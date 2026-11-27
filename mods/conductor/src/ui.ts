@@ -1,7 +1,7 @@
 // 画面 (7.8)。ペインのモデルと帯・ステータスラインの文を作る純粋関数と、summary の反映。
 // 描画そのもの (ui.render) は register.ts が行う。
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
-import type { HttpFetch, UiStatus } from "./caps.js";
+import type { HubFetch, UiStatus } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { type Grant, type Mode, isGrantActive } from "./modes.js";
 import { state } from "./state.js";
@@ -62,7 +62,7 @@ export function statusLineText(summary: SummaryShape): string {
 
 /** summary を取得してキャッシュし、ステータスラインへ反映する */
 export async function refreshSummaryUi(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   hubUrl: string,
   uiStatus: UiStatus,
 ): Promise<void> {

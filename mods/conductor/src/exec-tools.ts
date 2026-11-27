@@ -3,7 +3,7 @@ import { buildBrief } from "@quartetto/core/pure/brief";
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
 import type { ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
 import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-schemas";
-import type { Caps, HttpFetch } from "./caps.js";
+import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { toToolResult } from "./tools.js";
@@ -11,7 +11,7 @@ import { toToolResult } from "./tools.js";
 type Obj = Record<string, unknown>;
 
 async function fetchLeaseContext(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   hubUrl: string,
   leaseId: string,
 ): Promise<LeaseWithContext> {

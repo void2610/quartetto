@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { HttpFetch, ModelComplete } from "../src/caps.js";
+import type { HubFetch, ModelComplete } from "../src/caps.js";
 import { HUB_UNREACHABLE_TEXT, contextSectionText, refreshContextCache } from "../src/context.js";
 import { state } from "../src/state.js";
 import { classifyAndStore, parseClassification, recordUtterance } from "../src/utterances.js";
@@ -17,12 +17,12 @@ function resetState(): void {
 
 function fakeFetch(opts: {
   fetchImpl: (url: string, init?: { method?: string; body?: string }) => Promise<unknown>;
-}): { fetch: HttpFetch; calls: Call[] } {
+}): { fetch: HubFetch; calls: Call[] } {
   const calls: Call[] = [];
   const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({ url, method: init?.method, body: init?.body });
     return opts.fetchImpl(url, init);
-  }) as unknown as HttpFetch;
+  }) as unknown as HubFetch;
   return { fetch, calls };
 }
 

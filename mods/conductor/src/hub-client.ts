@@ -1,6 +1,48 @@
-// Hub への HTTP (7.4, V-02)。トークンは mod に持たず、プロキシのヘッダー注入を使う (CM-02)。
-// 実物の $.http.fetch は { status, ok, headers, text } を返すため、JSON は text から読む。
-import type { HttpFetch } from "./caps.js";
+// Hub への HTTP (7.4, CM-02, FIX-13)。トークンは mod に持たず、プロキシの注入を受ける。
+// $.http.fetch には注入されないため (V-02 確定)、curl を子プロセスで呼んで運ぶ。
+import type { HubFetch, HubResponse, ProcessRun } from "./caps.js";
+
+/** curl の制限時間 (秒) */
+export const CURL_MAX_TIME_SECONDS = 30;
+
+/**
+ * $.process.run の curl で HubFetch を作る (CM-02)。
+ * -sS で静かに、ただしエラーは出し、--max-time で打ち切り、-w で状態コードを
+ * 本文の後ろに改行区切りで付け、本文と状態コードを分けて読む
+ */
+export function createCurlHubFetch(run: ProcessRun): HubFetch {
+  return async (url, init) => {
+    const argv = [
+      "curl",
+      "-sS",
+      "--max-time",
+      String(CURL_MAX_TIME_SECONDS),
+      "-w",
+      "\n%{http_code}",
+      "-X",
+      init.method,
+      url,
+    ];
+    for (const [name, value] of Object.entries(init.headers)) {
+      argv.push("-H", `${name}: ${value}`);
+    }
+    if (init.body !== undefined) argv.push("--data-binary", init.body);
+    const res = await run(argv);
+    if (res.exitCode !== 0) {
+      throw new Error(`curl が失敗しました (exit ${res.exitCode}): ${res.stderr.trim()}`);
+    }
+    const cut = res.stdout.lastIndexOf("\n");
+    const status = cut >= 0 ? Number(res.stdout.slice(cut + 1)) : Number.NaN;
+    if (!Number.isInteger(status) || status < 100 || status > 599) {
+      throw new Error("curl の出力から状態コードを読めませんでした");
+    }
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      text: cut >= 0 ? res.stdout.slice(0, cut) : "",
+    };
+  };
+}
 
 export class HubRequestError extends Error {
   readonly code: string;
@@ -21,7 +63,7 @@ export interface HubRequestOptions {
 
 /** Hub に届かない・応答がエラーのときは HubRequestError を投げる (TL-01) */
 export async function hubRequest(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   baseUrl: string,
   method: string,
   path: string,
@@ -34,7 +76,7 @@ export async function hubRequest(
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
-  let res: Awaited<ReturnType<HttpFetch>>;
+  let res: HubResponse;
   try {
     res = await fetch(url.toString(), {
       method,
@@ -62,7 +104,7 @@ export async function hubRequest(
 }
 
 export function hubGet(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   baseUrl: string,
   path: string,
   query?: Record<string, string | undefined>,
@@ -71,7 +113,7 @@ export function hubGet(
 }
 
 export function hubPost(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   baseUrl: string,
   path: string,
   body: unknown,
@@ -80,10 +122,10 @@ export function hubPost(
   return hubRequest(fetch, baseUrl, "POST", path, { body, idempotencyKey });
 }
 
-export function hubPut(fetch: HttpFetch, baseUrl: string, path: string, body: unknown) {
+export function hubPut(fetch: HubFetch, baseUrl: string, path: string, body: unknown) {
   return hubRequest(fetch, baseUrl, "PUT", path, { body });
 }
 
-export function hubPatch(fetch: HttpFetch, baseUrl: string, path: string, body: unknown) {
+export function hubPatch(fetch: HubFetch, baseUrl: string, path: string, body: unknown) {
   return hubRequest(fetch, baseUrl, "PATCH", path, { body });
 }

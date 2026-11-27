@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HttpFetch } from "../src/caps.js";
+import type { HubFetch } from "../src/caps.js";
 import { HubRequestError, hubRequest } from "../src/hub-client.js";
 import { HUB_TOOLS, hubToolSpecs, runHubTool, toToolResult } from "../src/tools.js";
 
@@ -12,8 +12,8 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 function fakeFetch(
   impl: (url: string, init?: { headers?: Record<string, string> }) => Promise<unknown>,
-): HttpFetch {
-  return impl as unknown as HttpFetch;
+): HubFetch {
+  return impl as unknown as HubFetch;
 }
 
 describe("hub-client (7.4)", () => {
