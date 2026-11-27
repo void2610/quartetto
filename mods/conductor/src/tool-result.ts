@@ -1,0 +1,39 @@
+// $.tool.call の戻り値を、実際に使う値へほどく。
+// 実物は { result: [{ type: "text", text: "<JSON文字列>" }] } の形で返り、
+// JSON の中身は { ccr: ... } で包まれている (2026-11-28 実セッションで確認)。
+// そのまま辞書として読むと全ての値が undefined になり、状態判定が壊れる。
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseJsonText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+export function unwrapToolResult(res: unknown): unknown {
+  let value: unknown = res;
+  if (isRecord(value) && "result" in value) value = value.result;
+  if (Array.isArray(value)) {
+    const texts = value
+      .filter(
+        (b): b is { type: string; text: string } =>
+          isRecord(b) && b.type === "text" && typeof b.text === "string",
+      )
+      .map((b) => b.text);
+    if (texts.length === 0) return value;
+    value = parseJsonText(texts.join(""));
+  } else if (typeof value === "string") {
+    value = parseJsonText(value);
+  }
+  // ccr ラッパーを外す (値が文字列なら更に JSON として読む)
+  for (let depth = 0; depth < 3 && isRecord(value) && "ccr" in value; depth++) {
+    const inner: unknown = value.ccr;
+    value = typeof inner === "string" ? parseJsonText(inner) : inner;
+  }
+  return value;
+}
