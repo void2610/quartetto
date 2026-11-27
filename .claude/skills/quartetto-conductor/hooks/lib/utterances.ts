@@ -1,0 +1,110 @@
+// 発言の記録と分類 (7.6)。記録は非同期で、発言の送信は妨げない (UT-01)。
+import type { Dollar } from "claude-code";
+import { hubPatch, hubPost } from "./hub-client.js";
+
+export const CLASSIFICATIONS = [
+  "decision",
+  "preference",
+  "correction",
+  "instruction",
+  "other",
+] as const;
+export type Classification = (typeof CLASSIFICATIONS)[number];
+
+export interface ClassificationResult {
+  classification: Classification;
+  summary: string;
+}
+
+/** UT-03: モデルの出力は JSON に限定し、解析できなければ other */
+export function parseClassification(text: string): ClassificationResult {
+  try {
+    const parsed = JSON.parse(text) as { classification?: unknown; summary?: unknown };
+    if (
+      typeof parsed.classification === "string" &&
+      (CLASSIFICATIONS as readonly string[]).includes(parsed.classification) &&
+      typeof parsed.summary === "string"
+    ) {
+      return {
+        classification: parsed.classification as Classification,
+        summary: parsed.summary,
+      };
+    }
+  } catch {
+    // 解析できなければ other
+  }
+  return { classification: "other", summary: "" };
+}
+
+export function classificationPrompt(text: string): string {
+  return [
+    "次の人間の発言を decision / preference / correction / instruction / other のいずれかに分類し、",
+    'JSON だけを返してください。形式: {"classification": "...", "summary": "1文の要約"}',
+    "",
+    text,
+  ].join("\n");
+}
+
+export interface UtteranceRef {
+  session_id: string;
+  text: string;
+}
+
+/** UT-01 / UT-02: 原文のまま送る。届かなければ $.state に積む */
+export async function recordUtterance(
+  $: Dollar,
+  hubUrl: string,
+  utterance: UtteranceRef,
+): Promise<string | null> {
+  try {
+    const out = (await hubPost($, hubUrl, "/v1/utterances", utterance)) as { id?: string };
+    return typeof out?.id === "string" ? out.id : null;
+  } catch {
+    $.state.pendingUtterances = [...($.state.pendingUtterances ?? []), utterance];
+    return null;
+  }
+}
+
+/** UT-03〜UT-05: 分類して保存し、種類に応じて memories / agenda へ登録する */
+export async function classifyAndStore(
+  $: Dollar,
+  hubUrl: string,
+  utteranceId: string,
+  text: string,
+): Promise<ClassificationResult> {
+  const raw = await $.model.complete({
+    prompt: classificationPrompt(text),
+    effort: "low",
+  });
+  const result = parseClassification(raw);
+  await hubPatch($, hubUrl, `/v1/utterances/${utteranceId}`, {
+    classification: result.classification,
+  }).catch(() => undefined);
+  if (result.classification === "decision" || result.classification === "preference") {
+    // UT-04: source は user、quote は原文、content は1文の要約
+    await hubPost($, hubUrl, "/v1/memories", {
+      scope: "global",
+      kind: result.classification,
+      content: result.summary || text,
+      source: "user",
+      quote: text,
+      utterance_id: utteranceId,
+    }).catch(() => undefined);
+  } else if (result.classification === "correction") {
+    // UT-05: 記憶としては書かず、agenda に rule_candidate として登録する (R-12)
+    await hubPost($, hubUrl, "/v1/agenda", {
+      kind: "rule_candidate",
+      content: result.summary || text,
+      ref: utteranceId,
+    }).catch(() => undefined);
+  }
+  return result;
+}
+
+/** UT-01: 記録と分類を非同期に流す。発言の送信は妨げない */
+export function recordUtteranceAsync($: Dollar, hubUrl: string, utterance: UtteranceRef): void {
+  void (async () => {
+    const id = await recordUtterance($, hubUrl, utterance);
+    if (id) await classifyAndStore($, hubUrl, id, utterance.text).catch(() => undefined);
+  })();
+}

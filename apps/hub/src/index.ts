@@ -5,9 +5,9 @@ import { requireAuth } from "./auth.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { leaseRoutes } from "./routes/leases.js";
 import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
-import { runRoutes } from "./routes/runs.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 
@@ -70,7 +70,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
   const v1 = new Hono<{ Bindings: Env }>();
   v1.route("/", registryRoutes());
   v1.route("/", taskRoutes());
-  v1.route("/", runRoutes());
+  v1.route("/", leaseRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", systemRoutes());
   app.route("/v1", v1);

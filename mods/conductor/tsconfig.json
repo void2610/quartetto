@@ -3,7 +3,11 @@
   "compilerOptions": {
     "noEmit": true,
     "baseUrl": ".",
-    "paths": { "claude-code": ["./types/index.d.ts"] }
+    "paths": {
+      "claude-code": ["./types/index.d.ts"],
+      "@quartetto/core": ["../../packages/core/src/index.ts"],
+      "@quartetto/core/pure/*": ["../../packages/core/src/pure/*"]
+    }
   },
   "include": ["src", "types", "test"]
 }

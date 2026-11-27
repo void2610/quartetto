@@ -1,0 +1,387 @@
+// leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)
+import {
+  generateId,
+  leaseCreateSchema,
+  leasePatchSchema,
+  leaseReleaseSchema,
+  satisfiesAll,
+} from "@quartetto/core";
+import { Hono } from "hono";
+import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
+import type { Env } from "../env.js";
+import { ApiError, notFound } from "../errors.js";
+import { executorActive, poolActive } from "./registry.js";
+import { getTask } from "./tasks.js";
+
+export interface LeaseRow {
+  id: string;
+  executor_id: string;
+  project_id: string;
+  task_id: string | null;
+  status: string;
+  external_ref: string;
+  acquired_at: string;
+  updated_at: string;
+  released_at: string | null;
+  release_reason: string | null;
+}
+
+export const leaseOut = (r: LeaseRow) => ({
+  id: r.id,
+  executor_id: r.executor_id,
+  project_id: r.project_id,
+  task_id: r.task_id,
+  status: r.status,
+  external_ref: parseJson(r.external_ref, {}),
+  acquired_at: r.acquired_at,
+  updated_at: r.updated_at,
+  released_at: r.released_at,
+  release_reason: r.release_reason,
+});
+
+export async function getLease(db: D1Database, id: string): Promise<LeaseRow> {
+  const row = await db.prepare("SELECT * FROM leases WHERE id = ?").bind(id).first<LeaseRow>();
+  if (!row) throw notFound("lease");
+  return row;
+}
+
+interface ExecutorRowFull {
+  id: string;
+  kind: string;
+  name: string;
+  pool_id: string | null;
+  capabilities: string;
+  max_concurrency: number | null;
+  config: string;
+  enabled: number;
+}
+
+export interface Candidate {
+  executor_id: string;
+  kind: string;
+  name: string;
+  pool_id: string | null;
+  capabilities: string[];
+  available: boolean;
+  reason: string | null;
+  executor_active: number;
+  executor_max: number | null;
+  pool_active: number;
+  pool_capacity: number | null;
+  pool_paused_until: string | null;
+}
+
+/** 6.7 の候補: enabled で requires をすべて満たす実行先に、空き状況と理由を付けて返す */
+export async function computeCandidates(
+  db: D1Database,
+  requires: string[],
+  projectId: string,
+): Promise<Candidate[]> {
+  const { results } = await db
+    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY id")
+    .all<ExecutorRowFull>();
+  const candidates: Candidate[] = [];
+  for (const ex of results) {
+    const capabilities = parseJson<string[]>(ex.capabilities, []);
+    if (!satisfiesAll(capabilities, requires)) continue;
+    const executor_active = await executorActive(db, ex.id);
+    let pool_active = 0;
+    let pool_capacity: number | null = null;
+    let pool_paused_until: string | null = null;
+    if (ex.pool_id) {
+      pool_active = await poolActive(db, ex.pool_id);
+      const pool = await db
+        .prepare("SELECT capacity, paused_until FROM pools WHERE id = ?")
+        .bind(ex.pool_id)
+        .first<{ capacity: number | null; paused_until: string | null }>();
+      pool_capacity = pool?.capacity ?? null;
+      pool_paused_until = pool?.paused_until ?? null;
+    }
+    const config = parseJson<Record<string, unknown>>(ex.config, {});
+    let reason: string | null = null;
+    if (pool_paused_until && pool_paused_until > now()) {
+      reason = "pool_paused";
+    } else if (ex.max_concurrency !== null && executor_active >= ex.max_concurrency) {
+      reason = "capacity_exceeded";
+    } else if (pool_capacity !== null && pool_active >= pool_capacity) {
+      reason = "capacity_exceeded";
+    } else if (config.one_lease_per_project === true) {
+      const busy = await db
+        .prepare(
+          "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
+        )
+        .bind(ex.id, projectId)
+        .first();
+      if (busy) reason = "project_busy";
+    }
+    candidates.push({
+      executor_id: ex.id,
+      kind: ex.kind,
+      name: ex.name,
+      pool_id: ex.pool_id,
+      capabilities,
+      available: reason === null,
+      reason,
+      executor_active,
+      executor_max: ex.max_concurrency,
+      pool_active,
+      pool_capacity,
+      pool_paused_until,
+    });
+  }
+  // M-03: (1) 今すぐ取れるもの (2) 稼働数が少ないもの (3) id 昇順
+  candidates.sort((a, b) => {
+    if (a.available !== b.available) return a.available ? -1 : 1;
+    if (a.executor_active !== b.executor_active) return a.executor_active - b.executor_active;
+    return a.executor_id < b.executor_id ? -1 : 1;
+  });
+  return candidates;
+}
+
+/** 6.6 の条件をすべて含む1つの INSERT。0行なら取得できなかったということ */
+async function tryAcquire(
+  db: D1Database,
+  leaseId: string,
+  executorId: string,
+  projectId: string,
+  taskId: string | null,
+): Promise<boolean> {
+  const ts = now();
+  const result = await db
+    .prepare(
+      `INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
+       SELECT ?, e.id, ?, ?, 'active', '{}', ?, ?
+       FROM executors e
+       WHERE e.id = ?
+         AND e.enabled = 1
+         AND (e.max_concurrency IS NULL
+              OR (SELECT COUNT(*) FROM leases l WHERE l.executor_id = e.id AND l.status = 'active') < e.max_concurrency)
+         AND (e.pool_id IS NULL OR EXISTS (
+              SELECT 1 FROM pools p
+              WHERE p.id = e.pool_id
+                AND COALESCE(p.paused_until, '') <= ?
+                AND (p.capacity IS NULL
+                     OR (SELECT COUNT(*) FROM leases l JOIN executors e2 ON e2.id = l.executor_id
+                         WHERE e2.pool_id = p.id AND l.status = 'active') < p.capacity)))
+         AND (COALESCE(json_extract(e.config, '$.one_lease_per_project'), 0) = 0
+              OR NOT EXISTS (SELECT 1 FROM leases l
+                             WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))`,
+    )
+    .bind(leaseId, projectId, taskId, ts, ts, executorId, ts, projectId)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** C-02: 取得できなかった原因を調べて返す */
+async function diagnoseFailure(
+  db: D1Database,
+  executorId: string,
+  projectId: string,
+): Promise<ApiError> {
+  const ex = await db
+    .prepare("SELECT * FROM executors WHERE id = ?")
+    .bind(executorId)
+    .first<ExecutorRowFull>();
+  if (!ex) throw notFound("executor");
+  if (ex.enabled !== 1) {
+    return new ApiError("executor_disabled", `executor ${executorId} is disabled`);
+  }
+  if (ex.pool_id) {
+    const pool = await db
+      .prepare("SELECT capacity, paused_until FROM pools WHERE id = ?")
+      .bind(ex.pool_id)
+      .first<{ capacity: number | null; paused_until: string | null }>();
+    if (pool?.paused_until && pool.paused_until > now()) {
+      return new ApiError("pool_paused", `pool ${ex.pool_id} is paused`, {
+        paused_until: pool.paused_until,
+      });
+    }
+    const pool_active = await poolActive(db, ex.pool_id);
+    if (pool && pool.capacity !== null && pool_active >= pool.capacity) {
+      return new ApiError("capacity_exceeded", "pool is at capacity", {
+        pool: { active: pool_active, capacity: pool.capacity, id: ex.pool_id },
+      });
+    }
+  }
+  const executor_active = await executorActive(db, executorId);
+  if (ex.max_concurrency !== null && executor_active >= ex.max_concurrency) {
+    return new ApiError("capacity_exceeded", "executor is at capacity", {
+      executor: { active: executor_active, max: ex.max_concurrency },
+    });
+  }
+  const config = parseJson<Record<string, unknown>>(ex.config, {});
+  if (config.one_lease_per_project === true) {
+    const busy = await db
+      .prepare(
+        "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
+      )
+      .bind(executorId, projectId)
+      .first<{ id: string }>();
+    if (busy) {
+      return new ApiError("project_busy", "this executor already runs this project", {
+        lease_id: busy.id,
+      });
+    }
+  }
+  return new ApiError("capacity_exceeded", "no free slot", {});
+}
+
+export function leaseRoutes(): Hono<{ Bindings: Env }> {
+  const app = new Hono<{ Bindings: Env }>();
+
+  // 候補 (6.7)
+  app.get("/candidates", async (c) => {
+    const url = new URL(c.req.url);
+    const projectId = url.searchParams.get("project_id") ?? "";
+    const requiresParam = url.searchParams.get("requires");
+    let requires: string[] = requiresParam ? requiresParam.split(",").filter(Boolean) : [];
+    if (!requiresParam && projectId) {
+      const project = await c.env.DB.prepare("SELECT config FROM projects WHERE id = ?")
+        .bind(projectId)
+        .first<{ config: string }>();
+      if (project) {
+        requires =
+          parseJson<{ default_requires?: string[] }>(project.config, {}).default_requires ?? [];
+      }
+    }
+    const candidates = await computeCandidates(c.env.DB, requires, projectId);
+    return c.json({ candidates });
+  });
+
+  // lease の取得 (L-01, L-02, L-03)
+  app.post("/leases", async (c) => {
+    const input = leaseCreateSchema.parse(await c.req.json());
+    const db = c.env.DB;
+    const project = await db
+      .prepare("SELECT config FROM projects WHERE id = ?")
+      .bind(input.project_id)
+      .first<{ config: string }>();
+    if (!project) throw notFound("project");
+    if (input.task_id) await getTask(db, input.task_id);
+    const requires =
+      input.requires ??
+      parseJson<{ default_requires?: string[] }>(project.config, {}).default_requires ??
+      [];
+
+    const acquireFor = async (executorId: string): Promise<LeaseRow> => {
+      const leaseId = generateId("lease");
+      const ok = await tryAcquire(db, leaseId, executorId, input.project_id, input.task_id ?? null);
+      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id);
+      // L-06: 取得のたびにイベントを記録する
+      await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
+        executor_id: executorId,
+        project_id: input.project_id,
+      });
+      return getLease(db, leaseId);
+    };
+
+    if (input.executor_id) {
+      const ex = await db
+        .prepare("SELECT * FROM executors WHERE id = ?")
+        .bind(input.executor_id)
+        .first<ExecutorRowFull>();
+      if (!ex) throw notFound("executor");
+      if (ex.enabled !== 1) {
+        throw new ApiError("executor_disabled", `executor ${input.executor_id} is disabled`);
+      }
+      // C-01: 能力ラベルの条件は INSERT の前にアプリ側で確かめる (L-03)
+      const capabilities = parseJson<string[]>(ex.capabilities, []);
+      if (!satisfiesAll(capabilities, requires)) {
+        throw new ApiError("requirements_unmet", "executor does not satisfy requires", {
+          requires,
+          capabilities,
+        });
+      }
+      return c.json(leaseOut(await acquireFor(input.executor_id)), 201);
+    }
+
+    // executor_id を省くと候補を並び順に試す (L-02)。全滅なら C-03
+    const candidates = await computeCandidates(db, requires, input.project_id);
+    const failures: Record<string, string> = {};
+    for (const candidate of candidates) {
+      try {
+        return c.json(leaseOut(await acquireFor(candidate.executor_id)), 201);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          failures[candidate.executor_id] = err.code;
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new ApiError("no_executor_available", "no executor could take the lease", {
+      reasons: failures,
+    });
+  });
+
+  app.get("/leases", async (c) => {
+    const url = new URL(c.req.url);
+    const conditions: string[] = [];
+    const binds: unknown[] = [];
+    for (const key of ["status", "executor_id", "project_id", "task_id"] as const) {
+      const value = url.searchParams.get(key);
+      if (value) {
+        conditions.push(`${key} = ?`);
+        binds.push(value);
+      }
+    }
+    const { limit, offset } = pageParams(url);
+    const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM leases ${where} ORDER BY acquired_at DESC LIMIT ? OFFSET ?`,
+    )
+      .bind(...binds, limit, offset)
+      .all<LeaseRow>();
+    return c.json(pageResult(results.map(leaseOut), limit, offset));
+  });
+
+  app.get("/leases/:id", async (c) =>
+    c.json(leaseOut(await getLease(c.env.DB, c.req.param("id")))),
+  );
+
+  // external_ref は浅いマージ。返した lease は 409 (6.8)
+  app.patch("/leases/:id", async (c) => {
+    const db = c.env.DB;
+    const lease = await getLease(db, c.req.param("id"));
+    if (lease.status === "released") {
+      throw new ApiError("lease_released", "lease was already released");
+    }
+    const input = leasePatchSchema.parse(await c.req.json());
+    if (input.task_id) await getTask(db, input.task_id);
+    const mergedRef = {
+      ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
+      ...(input.external_ref_patch ?? {}),
+    };
+    await db
+      .prepare("UPDATE leases SET external_ref = ?, task_id = ?, updated_at = ? WHERE id = ?")
+      .bind(
+        stringifyJson(mergedRef),
+        input.task_id !== undefined ? input.task_id : lease.task_id,
+        now(),
+        lease.id,
+      )
+      .run();
+    return c.json(leaseOut(await getLease(db, lease.id)));
+  });
+
+  // lease の返却 (L-04)。すでに返していれば何もせず 200
+  app.post("/leases/:id/release", async (c) => {
+    const db = c.env.DB;
+    const lease = await getLease(db, c.req.param("id"));
+    const input = leaseReleaseSchema.parse(await c.req.json().catch(() => ({})));
+    if (lease.status === "released") return c.json(leaseOut(lease));
+    const ts = now();
+    await db
+      .prepare(
+        "UPDATE leases SET status = 'released', released_at = ?, release_reason = ?, updated_at = ? WHERE id = ?",
+      )
+      .bind(ts, input.reason ?? null, ts, lease.id)
+      .run();
+    await addEvent(db, { taskId: lease.task_id, leaseId: lease.id }, "lease.released", {
+      reason: input.reason ?? null,
+    });
+    return c.json(leaseOut(await getLease(db, lease.id)));
+  });
+
+  return app;
+}

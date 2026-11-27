@@ -18,15 +18,15 @@ export function stringifyJson(value: unknown): string {
 
 export async function addEvent(
   db: D1Database,
-  runId: string | null,
+  ref: { taskId?: string | null; leaseId?: string | null },
   type: string,
   payload: Record<string, unknown>,
 ): Promise<number> {
   const row = await db
     .prepare(
-      "INSERT INTO events (run_id, type, payload, created_at) VALUES (?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (?, ?, ?, ?, ?) RETURNING seq",
     )
-    .bind(runId, type, JSON.stringify(payload), now())
+    .bind(ref.taskId ?? null, ref.leaseId ?? null, type, JSON.stringify(payload), now())
     .first<{ seq: number }>();
   return row?.seq ?? 0;
 }

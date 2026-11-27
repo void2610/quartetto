@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { addEvent, now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError } from "../errors.js";
-import { NEEDS_ATTENTION_STATES } from "./runs.js";
+import { NEEDS_ATTENTION_STATES } from "./records.js";
 
 export function buildContextText(
   db: D1Database,
@@ -38,18 +38,28 @@ async function buildContext(
     sections.push(`## 決定と好み\n${lines.join("\n")}`);
   }
 
-  // 2. 進行中の Run
-  const runs = await db
+  // 2. 有効な lease (実行先、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
+  const leases = await db
     .prepare(
-      `SELECT r.id, r.status, r.executor_id, r.updated_at, t.title FROM runs r JOIN tasks t ON t.id = r.task_id
-       WHERE r.status NOT IN ('done','failed','cancelled') ORDER BY r.updated_at DESC`,
+      `SELECT l.executor_id, l.project_id, l.acquired_at, t.title FROM leases l
+       LEFT JOIN tasks t ON t.id = l.task_id
+       WHERE l.status = 'active' ORDER BY l.acquired_at`,
     )
-    .all<{ id: string; status: string; executor_id: string; updated_at: string; title: string }>();
-  if (runs.results.length) {
-    const lines = runs.results.map(
-      (r) => `- ${r.title} — ${r.executor_id} / ${r.status} / ${r.updated_at}`,
+    .all<{ executor_id: string; project_id: string; acquired_at: string; title: string | null }>();
+  const pausedPools = await db
+    .prepare(
+      "SELECT id, paused_until FROM pools WHERE paused_until IS NOT NULL AND paused_until > ?",
+    )
+    .bind(now())
+    .all<{ id: string; paused_until: string }>();
+  if (leases.results.length || pausedPools.results.length) {
+    const lines = leases.results.map(
+      (l) =>
+        `- ${l.title ?? "(タスクなし)"} — ${l.executor_id} / ${l.project_id} / ${l.acquired_at}`,
     );
-    sections.push(`## 進行中の Run\n${lines.join("\n")}`);
+    for (const p of pausedPools.results)
+      lines.push(`- pool ${p.id} は ${p.paused_until} まで停止中`);
+    sections.push(`## 実行中の lease\n${lines.join("\n")}`);
   }
 
   // 3. 対応が必要な PR
@@ -88,7 +98,18 @@ async function buildContext(
     );
   }
 
-  // 6. 前日の journal
+  // 6. 状態ラベルが done / cancelled 以外のタスク (更新の新しい順、最大30件)
+  const openTasks = await db
+    .prepare(
+      "SELECT title, status, updated_at FROM tasks WHERE status NOT IN ('done','cancelled') ORDER BY updated_at DESC LIMIT 30",
+    )
+    .all<{ title: string; status: string; updated_at: string }>();
+  if (openTasks.results.length) {
+    const lines = openTasks.results.map((t) => `- ${t.title} — ${t.status} / ${t.updated_at}`);
+    sections.push(`## 進行中のタスク\n${lines.join("\n")}`);
+  }
+
+  // 7. 前日の journal
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const jst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(yesterday);
   const journal = await db
@@ -119,33 +140,39 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
     const taskCounts = await db
       .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
       .all<{ status: string; n: number }>();
-    const tasks: Record<string, number> = {};
-    for (const row of taskCounts.results) tasks[row.status] = row.n;
-    const activeRuns = await db
+    const tasks_by_status: Record<string, number> = {};
+    for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
+    const activeLeases = await db
       .prepare(
-        `SELECT r.id, r.task_id, r.executor_id, r.status, r.updated_at, t.title FROM runs r JOIN tasks t ON t.id = r.task_id
-         WHERE r.status NOT IN ('done','failed','cancelled') ORDER BY r.updated_at DESC`,
+        `SELECT l.id, l.executor_id, l.project_id, l.task_id, l.acquired_at, t.title FROM leases l
+         LEFT JOIN tasks t ON t.id = l.task_id
+         WHERE l.status = 'active' ORDER BY l.acquired_at`,
       )
       .all<Record<string, unknown>>();
+    const pools = await db.prepare("SELECT * FROM pools ORDER BY id").all();
     const prs = await db
       .prepare(
-        `SELECT a.ref, a.state, a.run_id FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
+        `SELECT a.ref, a.state, a.task_id FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
       )
       .bind(...NEEDS_ATTENTION_STATES)
-      .all<{ ref: string; state: string; run_id: string }>();
+      .all<{ ref: string; state: string; task_id: string | null }>();
     const agendaRow = await db
       .prepare(
         "SELECT COUNT(*) AS open_questions FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
       )
       .first<{ open_questions: number }>();
-    const agendaAll = await db
-      .prepare("SELECT COUNT(*) AS n FROM agenda WHERE status = 'open'")
-      .first<{ n: number }>();
+    const due = await db
+      .prepare(
+        "SELECT id, kind, content, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
+      )
+      .bind(now())
+      .all();
     return c.json({
-      tasks,
-      active_runs: activeRuns.results,
+      tasks_by_status,
+      active_leases: activeLeases.results,
+      pools: pools.results,
       prs_needing_attention: prs.results,
-      agenda: { open: agendaAll?.n ?? 0, open_questions: agendaRow?.open_questions ?? 0 },
+      agenda: { open_questions: agendaRow?.open_questions ?? 0, due: due.results },
     });
   });
 
@@ -209,7 +236,7 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
     const created = (await keyRes.json()) as { key: string; expires?: string };
     const expiresAt = created.expires ?? new Date(Date.now() + 600_000).toISOString();
     // キーの値は記録しない (H-08)
-    await addEvent(db, null, "tailscale.key_issued", { expires_at: expiresAt });
+    await addEvent(db, {}, "tailscale.key_issued", { expires_at: expiresAt });
     c.header("Cache-Control", "no-store");
     return c.json({ key: created.key, expires_at: expiresAt });
   });

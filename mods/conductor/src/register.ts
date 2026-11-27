@@ -1,6 +1,7 @@
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ は呼び出しの場所で $.noun.method(...) の形で使う (MR-08)。
 import type { CommandEvent, Dollar, Register } from "claude-code";
+import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./context.js";
 import {
   type GuardContext,
   applyG01,
@@ -17,12 +18,54 @@ import {
   pruneGrants,
   revokeGrants,
 } from "./modes.js";
+import { registerHubTools } from "./tools.js";
+import { openPane, refreshSummaryUi } from "./ui.js";
+import { recordUtteranceAsync } from "./utterances.js";
 
-export const register: Register = (on, _options) => {
-  // セッション開始時は必ず think (MD-01)
+export const register: Register = (on, options) => {
+  const opts = options as { hub_url?: string; userConfig?: { hub_url?: string } };
+  const hubUrl = opts.hub_url ?? opts.userConfig?.hub_url ?? "";
+  let toolsRegistered = false;
+
+  // セッション開始時は必ず think (MD-01)。Hub ツールもここで登録する (7.4)
   on("session.start", ($, e, next) => {
     $.state.mode = "think";
     $.state.grants = $.state.grants ?? [];
+    if (hubUrl && !toolsRegistered) {
+      registerHubTools($, hubUrl);
+      toolsRegistered = true;
+    }
+    // CX-02: 文脈を取得してキャッシュする (非同期)
+    if (hubUrl) {
+      void refreshContextCache($, hubUrl);
+      void refreshSummaryUi($, hubUrl);
+    }
+    return next(e);
+  });
+
+  // UI-01: ペイン「Quartetto」の描画 (7.8)
+  on("ui.render", ($, e, next) => {
+    openPane($);
+    return next(e);
+  });
+
+  // CX-01: prompt.compose で quartetto-context の節を追加する
+  on("prompt.compose", ($, e, next) => {
+    const sections = [
+      ...(e.sections ?? []),
+      { name: CONTEXT_SECTION_NAME, text: contextSectionText($) },
+    ];
+    return next({ ...e, sections });
+  });
+
+  // UT-01: 人間の発言を原文のまま記録する。送信は妨げない
+  on("prompt.submit", ($, e, next) => {
+    if (hubUrl && e.origin.kind === "composer" && e.text && !e.text.startsWith("[qt-wake]")) {
+      recordUtteranceAsync($, hubUrl, {
+        session_id: e.session_id ?? "unknown",
+        text: e.text,
+      });
+    }
     return next(e);
   });
 

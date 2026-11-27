@@ -10,7 +10,7 @@ export interface QtReportArtifact {
 }
 
 export interface QtReport {
-  run_id: string;
+  lease_id: string;
   task_id: string;
   status: QtReportStatus;
   summary: string;
@@ -20,7 +20,7 @@ export interface QtReport {
   artifacts: QtReportArtifact[];
 }
 
-const RUN_ID_RE = /^run_[0-9a-f]{16}$/;
+const LEASE_ID_RE = /^lse_[0-9a-f]{16}$/;
 const TASK_ID_RE = /^tsk_[0-9a-f]{16}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,8 +34,8 @@ function isStringOrNull(value: unknown): value is string | null {
 /** 値が qt-report の形を満たすか検証し、満たせば QtReport として返す。満たさなければ null */
 export function validateQtReport(value: unknown): QtReport | null {
   if (!isRecord(value)) return null;
-  const { run_id, task_id, status, summary, pr, branch, questions, artifacts } = value;
-  if (typeof run_id !== "string" || !RUN_ID_RE.test(run_id)) return null;
+  const { lease_id, task_id, status, summary, pr, branch, questions, artifacts } = value;
+  if (typeof lease_id !== "string" || !LEASE_ID_RE.test(lease_id)) return null;
   if (typeof task_id !== "string" || !TASK_ID_RE.test(task_id)) return null;
   if (typeof status !== "string" || !(QT_REPORT_STATUSES as readonly string[]).includes(status)) {
     return null;
@@ -55,7 +55,7 @@ export function validateQtReport(value: unknown): QtReport | null {
     if (typeof a.ref !== "string" || a.ref.length < 1) return null;
   }
   return {
-    run_id,
+    lease_id,
     task_id,
     status: status as QtReportStatus,
     summary,

@@ -1,0 +1,294 @@
+// Hub ツールと実行ツールの登録 (7.4)。$.tool.register で isDeferred: false にする。
+// 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
+import {
+  type JsonSchema,
+  toolInputSchemas,
+  validateJsonSchema,
+} from "@quartetto/core/pure/json-schemas";
+import type { Dollar } from "claude-code";
+import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
+
+type ToolInput = Record<string, unknown>;
+
+interface ToolSpec {
+  name: string;
+  description: string;
+  schema: JsonSchema;
+  run: ($: Dollar, hubUrl: string, input: ToolInput, toolUseId?: string) => Promise<unknown>;
+}
+
+function withId(schema: JsonSchema): JsonSchema {
+  return {
+    type: "object",
+    properties: { id: { type: "string", minLength: 1 }, ...(schema.properties ?? {}) },
+    required: ["id", ...(schema.required ?? [])],
+    additionalProperties: false,
+  };
+}
+
+function withoutId(schema: JsonSchema, input: ToolInput): ToolInput {
+  const { id: _id, ...rest } = input;
+  return rest;
+}
+
+const idOf = (input: ToolInput): string => String(input.id ?? "");
+
+export const HUB_TOOLS: ToolSpec[] = [
+  {
+    name: "qt_summary",
+    description: "Hub の要約 (GET /v1/summary)",
+    schema: { type: "object", properties: {}, additionalProperties: false },
+    run: ($, hub) => hubGet($, hub, "/v1/summary"),
+  },
+  {
+    name: "qt_task_create",
+    description: "タスクを作る (POST /v1/tasks)",
+    schema: toolInputSchemas.taskCreate,
+    run: ($, hub, input, toolUseId) => hubPost($, hub, "/v1/tasks", input, toolUseId),
+  },
+  {
+    name: "qt_task_update",
+    description: "タスクを更新する (PATCH /v1/tasks/:id)",
+    schema: withId(toolInputSchemas.taskPatch),
+    run: ($, hub, input) =>
+      hubPatch($, hub, `/v1/tasks/${idOf(input)}`, withoutId(toolInputSchemas.taskPatch, input)),
+  },
+  {
+    name: "qt_task_list",
+    description: "タスクの一覧 (GET /v1/tasks)",
+    schema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        project_id: { type: "string" },
+        parent_id: { type: "string" },
+        q: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/tasks", {
+        status: input.status as string | undefined,
+        project_id: input.project_id as string | undefined,
+        parent_id: input.parent_id as string | undefined,
+        q: input.q as string | undefined,
+      }),
+  },
+  {
+    name: "qt_task_get",
+    description: "タスクと lease・artifact・直近のイベント (GET /v1/tasks/:id)",
+    schema: withId({ type: "object", properties: {} }),
+    run: ($, hub, input) => hubGet($, hub, `/v1/tasks/${idOf(input)}`),
+  },
+  {
+    name: "qt_candidates",
+    description: "実行先の候補 (GET /v1/candidates, 6.7)",
+    schema: {
+      type: "object",
+      properties: { project_id: { type: "string" }, requires: { type: "string" } },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/candidates", {
+        project_id: input.project_id as string | undefined,
+        requires: input.requires as string | undefined,
+      }),
+  },
+  {
+    name: "qt_lease_list",
+    description: "lease の一覧 (GET /v1/leases)。取得と返却は qt_exec_* が行う",
+    schema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        executor_id: { type: "string" },
+        project_id: { type: "string" },
+        task_id: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/leases", {
+        status: input.status as string | undefined,
+        executor_id: input.executor_id as string | undefined,
+        project_id: input.project_id as string | undefined,
+        task_id: input.task_id as string | undefined,
+      }),
+  },
+  {
+    name: "qt_artifact_upsert",
+    description: "artifact の作成または上書き (PUT /v1/artifacts)",
+    schema: toolInputSchemas.artifactPut,
+    run: ($, hub, input) => hubPut($, hub, "/v1/artifacts", input),
+  },
+  {
+    name: "qt_prs",
+    description: "PR の一覧 (GET /v1/prs)",
+    schema: {
+      type: "object",
+      properties: { state: { type: "string" }, needs_attention: { type: "boolean" } },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/prs", {
+        state: input.state as string | undefined,
+        needs_attention: input.needs_attention === true ? "1" : undefined,
+      }),
+  },
+  {
+    name: "qt_event_add",
+    description: "全体イベントを足す (POST /v1/events)",
+    schema: toolInputSchemas.eventCreate,
+    run: ($, hub, input, toolUseId) => hubPost($, hub, "/v1/events", input, toolUseId),
+  },
+  {
+    name: "qt_memory_add",
+    description: "記憶を足す (POST /v1/memories)",
+    schema: toolInputSchemas.memoryCreate,
+    run: ($, hub, input, toolUseId) => hubPost($, hub, "/v1/memories", input, toolUseId),
+  },
+  {
+    name: "qt_memory_search",
+    description: "記憶を探す (GET /v1/memories)。q は FTS5 検索",
+    schema: {
+      type: "object",
+      properties: {
+        q: { type: "string" },
+        scope: { type: "string" },
+        kind: { type: "string" },
+        status: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/memories", {
+        q: input.q as string | undefined,
+        scope: input.scope as string | undefined,
+        kind: input.kind as string | undefined,
+        status: input.status as string | undefined,
+      }),
+  },
+  {
+    name: "qt_memory_supersede",
+    description: "記憶を新しい内容で置き換える (POST /v1/memories/:id/supersede)",
+    schema: withId(toolInputSchemas.memoryCreate),
+    run: ($, hub, input, toolUseId) =>
+      hubPost(
+        $,
+        hub,
+        `/v1/memories/${idOf(input)}/supersede`,
+        withoutId(toolInputSchemas.memoryCreate, input),
+        toolUseId,
+      ),
+  },
+  {
+    name: "qt_agenda_add",
+    description: "agenda を足す (POST /v1/agenda)",
+    schema: toolInputSchemas.agendaCreate,
+    run: ($, hub, input, toolUseId) => hubPost($, hub, "/v1/agenda", input, toolUseId),
+  },
+  {
+    name: "qt_agenda_update",
+    description: "agenda の状態を変える (PATCH /v1/agenda/:id)",
+    schema: withId({
+      type: "object",
+      properties: { status: { type: "string", enum: ["open", "done", "dropped"] } },
+      required: ["status"],
+    }),
+    run: ($, hub, input) =>
+      hubPatch(
+        $,
+        hub,
+        `/v1/agenda/${idOf(input)}`,
+        withoutId({ type: "object", properties: {} }, input),
+      ),
+  },
+  {
+    name: "qt_agenda_list",
+    description: "agenda の一覧 (GET /v1/agenda)",
+    schema: {
+      type: "object",
+      properties: { status: { type: "string" } },
+      additionalProperties: false,
+    },
+    run: ($, hub, input) =>
+      hubGet($, hub, "/v1/agenda", { status: input.status as string | undefined }),
+  },
+  {
+    name: "qt_journal_put",
+    description: "その日のまとめを書く (PUT /v1/journal/:date)",
+    schema: {
+      type: "object",
+      properties: {
+        date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+        summary: { type: "string" },
+        refs: { type: "array", items: { type: "string" } },
+      },
+      required: ["date", "summary"],
+      additionalProperties: false,
+    },
+    run: ($, hub, input) => {
+      const { date, ...body } = input;
+      return hubPut($, hub, `/v1/journal/${String(date)}`, body);
+    },
+  },
+  {
+    name: "qt_project_put",
+    description: "プロジェクトを登録する (PUT /v1/projects/:id)",
+    schema: withId(toolInputSchemas.projectPut),
+    run: ($, hub, input) =>
+      hubPut($, hub, `/v1/projects/${idOf(input)}`, withoutId(toolInputSchemas.projectPut, input)),
+  },
+  {
+    name: "qt_pool_put",
+    description: "pool を登録する (PUT /v1/pools/:id)。L-05 の停止にも使う",
+    schema: withId(toolInputSchemas.poolPut),
+    run: ($, hub, input) =>
+      hubPut($, hub, `/v1/pools/${idOf(input)}`, withoutId(toolInputSchemas.poolPut, input)),
+  },
+  {
+    name: "qt_executor_put",
+    description: "実行先を登録する (PUT /v1/executors/:id)",
+    schema: withId(toolInputSchemas.executorPut),
+    run: ($, hub, input) =>
+      hubPut(
+        $,
+        hub,
+        `/v1/executors/${idOf(input)}`,
+        withoutId(toolInputSchemas.executorPut, input),
+      ),
+  },
+];
+
+/** TL-01: Hub が応答しないときは結果をエラーにし、理由を返す。黙って成功扱いにしない */
+export function toToolResult(err: unknown): { error: { code: string; message: string } } {
+  if (err instanceof HubRequestError) {
+    return { error: { code: err.code, message: err.message } };
+  }
+  return { error: { code: "internal", message: String(err) } };
+}
+
+export function registerHubTools($: Dollar, hubUrl: string): void {
+  for (const spec of HUB_TOOLS) {
+    $.tool.register(
+      {
+        name: spec.name,
+        description: spec.description,
+        inputSchema: spec.schema as unknown as Record<string, unknown>,
+        isDeferred: false,
+      },
+      async (input, ctx) => {
+        const errors = validateJsonSchema(spec.schema, input);
+        if (errors.length > 0) {
+          return { error: { code: "validation_failed", message: errors.join("; ") } };
+        }
+        try {
+          // TL-02: POST には毎回 Idempotency-Key を付ける (tool_use の ID から作る)
+          return await spec.run($, hubUrl, input, ctx?.toolUseId);
+        } catch (err) {
+          return toToolResult(err);
+        }
+      },
+    );
+  }
+}
