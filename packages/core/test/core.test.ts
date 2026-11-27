@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildBrief,
   generateId,
   isTaskStatusLabel,
   isValidId,
@@ -7,6 +8,21 @@ import {
   satisfies,
   satisfiesAll,
 } from "../src/index.js";
+
+describe("指示書 (9.1, FIX-11)", () => {
+  it("報告の形式を指示書自体に埋め込む", () => {
+    const brief = buildBrief({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      goal: "目的",
+      acceptance: ["条件"],
+    });
+    expect(brief).toContain("```qt-report");
+    expect(brief).toContain('"lease_id": "lse_0123456789abcdef"');
+    expect(brief).toContain('"branch": "qt/tsk_0123456789abcdef-<slug>"');
+    expect(brief).toContain("最大2回まで報告のやり直しを求められる");
+  });
+});
 
 describe("ids (6.2)", () => {
   it("prefix + 16進16桁の ID を生成する", () => {
