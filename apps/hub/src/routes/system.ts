@@ -1,8 +1,7 @@
-// health / summary / context / tailscale (6.8, 6.9, H-08)
+// health / summary / context (6.8, 6.9)
 import { Hono } from "hono";
-import { addEvent, now, parseJson } from "../db/helpers.js";
+import { now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
-import { ApiError } from "../errors.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
 
 export function buildContextText(
@@ -183,63 +182,7 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
     return c.json({ text, generated_at: now(), truncated });
   });
 
-  // Tailscale の一時キー発行 (H-08, 12.1)。発行は1分に1回まで。
-  app.post("/tailscale/auth-key", async (c) => {
-    const db = c.env.DB;
-    const last = await db
-      .prepare(
-        "SELECT created_at FROM events WHERE type = 'tailscale.key_issued' ORDER BY seq DESC LIMIT 1",
-      )
-      .first<{ created_at: string }>();
-    if (last && Date.now() - Date.parse(last.created_at) < 60_000) {
-      throw new ApiError("rate_limited", "tailscale auth key was issued less than a minute ago");
-    }
-    const clientId = c.env.TS_OAUTH_CLIENT_ID;
-    const clientSecret = c.env.TS_OAUTH_CLIENT_SECRET;
-    if (!clientId || !clientSecret) {
-      throw new ApiError("internal", "Tailscale OAuth client is not configured");
-    }
-    const base = c.env.TS_API_BASE ?? "https://api.tailscale.com";
-    const tokenRes = await fetch(`${base}/api/v2/oauth/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        grant_type: "client_credentials",
-      }),
-    });
-    if (!tokenRes.ok) throw new ApiError("internal", `tailscale oauth failed: ${tokenRes.status}`);
-    const token = (await tokenRes.json()) as { access_token: string };
-    const keyRes = await fetch(`${base}/api/v2/tailnet/-/keys`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token.access_token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        capabilities: {
-          devices: {
-            create: {
-              reusable: false,
-              ephemeral: true,
-              preauthorized: true,
-              tags: ["tag:quartetto-conductor"],
-            },
-          },
-        },
-        expirySeconds: 600,
-      }),
-    });
-    if (!keyRes.ok)
-      throw new ApiError("internal", `tailscale key creation failed: ${keyRes.status}`);
-    const created = (await keyRes.json()) as { key: string; expires?: string };
-    const expiresAt = created.expires ?? new Date(Date.now() + 600_000).toISOString();
-    // キーの値は記録しない (H-08)
-    await addEvent(db, {}, "tailscale.key_issued", { expires_at: expiresAt });
-    c.header("Cache-Control", "no-store");
-    return c.json({ key: created.key, expires_at: expiresAt });
-  });
+  // Tailscale の一時キー発行は廃止 (FIX-03)。接続は SSH 中継 (qt-relay) へ移行する
 
   return app;
 }
