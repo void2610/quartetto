@@ -1,8 +1,13 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import { createClaudeCloudAdapter, lastResponseText } from "../src/executors/claude-cloud.js";
+import {
+  createClaudeCloudAdapter,
+  lastResponseText,
+  normalizeBucket,
+} from "../src/executors/claude-cloud.js";
 import { parsePrRef, verifyFinished } from "../src/executors/verify.js";
+import { unwrapToolResult } from "../src/tool-result.js";
 
 const ctx: LeaseWithContext = {
   lease: {
@@ -37,12 +42,17 @@ const reportText = [
   "```",
 ].join("\n");
 
-/** toolImpl は (ツール名, tool を除いた引数) を受け、結果の値そのものを返す */
+/**
+ * toolImpl は (ツール名, tool を除いた引数) を受け、結果の値そのものを返す。
+ * 戻り値は実物の $.tool.call と同じ形へ包む:
+ * { result: [{ type: "text", text: "{\"ccr\": ...}" }] } (2026-11-28 実セッションで確認)
+ */
 function fakeCaps(toolImpl: (tool: string, input: Record<string, unknown>) => unknown): Caps {
   return {
     toolCall: async (input: { tool: string } & Record<string, unknown>) => {
       const { tool, ...rest } = input;
-      return { result: toolImpl(tool, rest) };
+      const value = toolImpl(tool, rest);
+      return { result: [{ type: "text", text: JSON.stringify({ ccr: value }) }] };
     },
   } as unknown as Caps;
 }
@@ -63,9 +73,9 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(seen[0]?.input.tags).toEqual(["quartetto", "lease:lse_0123456789abcdef"]);
   });
 
-  it("status: completed は qt-report を検証して finished (EX-05)", async () => {
+  it("status: SESSION_STATUS_BUCKET_COMPLETED は qt-report を検証して finished (EX-05)", async () => {
     const caps = fakeCaps((tool) => {
-      if (tool.endsWith("get_session")) return { status_bucket: "completed" };
+      if (tool.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" };
       if (tool.endsWith("list_events")) return [{ text: "途中" }, { text: reportText }];
       if (tool.endsWith("get_pull_request"))
         return { head: { ref: "qt/tsk_0123456789abcdef-work" } };
@@ -75,9 +85,9 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(status.state).toBe("finished");
   });
 
-  it("status: blocked で使用量の上限なら usage_limited", async () => {
+  it("status: SESSION_STATUS_BUCKET_BLOCKED で使用量の上限なら usage_limited", async () => {
     const caps = fakeCaps((tool) => {
-      if (tool.endsWith("get_session")) return { status_bucket: "blocked" };
+      if (tool.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_BLOCKED" };
       if (tool.endsWith("list_events")) return [{ text: "usage limit reached" }];
       throw new Error(`unexpected ${tool}`);
     });
@@ -89,6 +99,40 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(lastResponseText([{ text: "a" }, { kind: "x" }, { text: "b" }])).toBe("b");
     expect(lastResponseText({ events: [{ message: "m" }] })).toBe("m");
     expect(lastResponseText([])).toBe("");
+  });
+
+  it("status: SESSION_STATUS_BUCKET_WORKING は working のまま", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
+      throw new Error(`unexpected ${tool}`);
+    });
+    const status = await createClaudeCloudAdapter(caps).status(ctx);
+    expect(status.state).toBe("working");
+  });
+});
+
+describe("$.tool.call の戻り値のほどき方 (実物の形)", () => {
+  it("unwrapToolResult は text ブロックの JSON と ccr ラッパーを外す", () => {
+    const res = {
+      result: [{ type: "text", text: JSON.stringify({ ccr: { status_bucket: "x" } }) }],
+    };
+    expect(unwrapToolResult(res)).toEqual({ status_bucket: "x" });
+  });
+
+  it("unwrapToolResult は ccr が文字列でも読む", () => {
+    const res = { result: [{ type: "text", text: JSON.stringify({ ccr: '{"a":1}' }) }] };
+    expect(unwrapToolResult(res)).toEqual({ a: 1 });
+  });
+
+  it("unwrapToolResult は素のオブジェクトをそのまま返す", () => {
+    expect(unwrapToolResult({ head: { ref: "qt/x" } })).toEqual({ head: { ref: "qt/x" } });
+    expect(unwrapToolResult(null)).toBeNull();
+  });
+
+  it("normalizeBucket は接頭辞を落とす", () => {
+    expect(normalizeBucket("SESSION_STATUS_BUCKET_COMPLETED")).toBe("completed");
+    expect(normalizeBucket("working")).toBe("working");
+    expect(normalizeBucket(undefined)).toBe("");
   });
 });
 
