@@ -29,9 +29,6 @@ importers:
       hono:
         specifier: ^4.7.0
         version: 4.13.23
-      zod:
-        specifier: ^3.25.0
-        version: 3.25.76
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20251101.0
@@ -49,18 +46,7 @@ importers:
         specifier: ^4.40.0
         version: 4.168.0(@cloudflare/workers-types@4.20260702.1)(vitest@3.2.7(tsx@4.23.15))
 
-  mods/conductor:
-    dependencies:
-      '@quartetto/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      typescript:
-        specifier: ^5.8.0
-        version: 5.9.3
-      vitest:
-        specifier: ^3.2.0
-        version: 3.2.7(tsx@4.23.15)
+  mods/conductor: {}
 
   mods/worker: {}
 

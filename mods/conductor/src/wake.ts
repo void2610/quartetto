@@ -145,7 +145,7 @@ export async function wakeTick(
     for (const lease of leasesOut.items ?? []) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (!status) continue;
-      const prev = ($.state.execStatusCache ?? {})[lease.id] as { state?: string } | undefined;
+      const prev = $.state.execStatusCache?.[lease.id] as { state?: string } | undefined;
       if (prev?.state === status.state) continue;
       $.state.execStatusCache = {
         ...($.state.execStatusCache ?? {}),
