@@ -27,6 +27,10 @@ export interface PluginState {
   pendingUtterances: { session_id: string; text: string }[];
   /** 画面表示用に保持する直近の /v1/summary (7.8) */
   summaryCache: Record<string, unknown> | null;
+  /** PR ごとの差し戻し回数 (PR-05) */
+  prRework: Record<string, number>;
+  /** 通知済みの question_to_human の件数 (WK-06) */
+  questionNotified: number;
 }
 
 declare module "claude-code" {
@@ -158,6 +162,14 @@ declare module "claude-code" {
     };
     model: {
       complete(request: { prompt: string; effort?: string }): Promise<string>;
+    };
+    clock: {
+      every(ms: number, fn: ($: Dollar) => void | Promise<void>): void;
+      after(ms: number, fn: ($: Dollar) => void | Promise<void>): void;
+      sleep(ms: number): Promise<void>;
+    };
+    prompt: {
+      submit(text: string): void;
     };
   }
 

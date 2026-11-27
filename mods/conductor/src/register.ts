@@ -21,11 +21,13 @@ import {
 import { registerHubTools } from "./tools.js";
 import { openPane, refreshSummaryUi } from "./ui.js";
 import { recordUtteranceAsync } from "./utterances.js";
+import { startWakeLoop } from "./wake.js";
 
 export const register: Register = (on, options) => {
   const opts = options as { hub_url?: string; userConfig?: { hub_url?: string } };
   const hubUrl = opts.hub_url ?? opts.userConfig?.hub_url ?? "";
   let toolsRegistered = false;
+  let wakeStarted = false;
 
   // セッション開始時は必ず think (MD-01)。Hub ツールもここで登録する (7.4)
   on("session.start", ($, e, next) => {
@@ -39,6 +41,11 @@ export const register: Register = (on, options) => {
     if (hubUrl) {
       void refreshContextCache($, hubUrl);
       void refreshSummaryUi($, hubUrl);
+      // WK-01: 起床ループを始める
+      if (!wakeStarted) {
+        startWakeLoop($, hubUrl);
+        wakeStarted = true;
+      }
     }
     return next(e);
   });
