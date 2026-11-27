@@ -82,17 +82,15 @@ describe("G-03 / G-07", () => {
 describe("G-04", () => {
   it("think ではリポジトリ内への書き込みを拒否", () => {
     const call = { tool: "Write", input: { file_path: "/repo/src/a.ts" } };
-    expect(checkG04(call, ctx({ repoRoot: "/repo" }), "/repo/src/a.ts")?.action).toBe("deny");
+    expect(checkG04(call, ctx(), true)?.action).toBe("deny");
   });
   it("スクラッチパッドは許可", () => {
     const call = { tool: "Write", input: { file_path: "/tmp/scratchpad/a.txt" } };
-    expect(checkG04(call, ctx({ repoRoot: "/repo" }), "/tmp/scratchpad/a.txt")?.action).toBe(
-      "allow",
-    );
+    expect(checkG04(call, ctx(), false)?.action).toBe("allow");
   });
   it("build では制限しない", () => {
     const call = { tool: "Write", input: { file_path: "/repo/src/a.ts" } };
-    expect(checkG04(call, ctx({ mode: "build", repoRoot: "/repo" }), "/repo/src/a.ts")).toBeNull();
+    expect(checkG04(call, ctx({ mode: "build" }), true)).toBeNull();
   });
 });
 

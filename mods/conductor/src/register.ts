@@ -28,6 +28,7 @@ import {
   revokeGrants,
 } from "./modes.js";
 import { isQuartettoRemote } from "./session-gate.js";
+import { maybeSetupSsh } from "./ssh-setup.js";
 import { resetForSessionStart, state } from "./state.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { abovePromptText, paneLines, refreshSummaryUi } from "./ui.js";
@@ -45,7 +46,14 @@ function makeCaps($: EngineInterface): Caps {
     // $.tool.call の生成型は既知ツールの union で、MCP ツール名は実行時に決まるためここだけ型を外す
     toolCall: (input) =>
       $.tool.call(input as never) as Promise<{ result?: unknown; deny?: string }>,
-    modelComplete: (request) => $.model.complete(request),
+    modelComplete: async (request) => {
+      const r = await $.model.complete(request);
+      return r.isAnswered ? r.text : "";
+    },
+    vcsDetect: (input) => $.vcs.detect(input),
+    fsWrite: (path, text) => $.fs.write(path, text),
+    fsRead: (path) => $.fs.read(path) as Promise<string>,
+    fsExists: (path) => $.fs.exists(path),
     promptSubmit: (text) => $.prompt.submit({ text }),
     uiLog: (text, options) => $.ui.log(text, options),
     uiStatus: (text) => $.ui.status(text),
@@ -80,17 +88,19 @@ const reg = {
   sessionModel: "haiku",
   /** CM-04: sample-team/quartetto のセッションかどうか。session.start で判定する */
   active: false,
+  /** セッションの作業コピーの root (G-04 の比較用)。session.start で記録する */
+  sessionRoot: null as string | null,
 };
 
 /**
- * CM-04 の判定。正典は $.vcs.detect と書くが実物の $ に vcs はないため、
- * セッションの作業ディレクトリで git remote を読む (I-03)。
+ * CM-04 の判定。$.vcs.detect で作業コピーを取り、remote が sample-team/quartetto のときだけ有効にする。
+ * 型定義は /plugin-types で作り直した 2.1.331 のものを使う (FIX-12)。
  */
-async function detectQuartettoSession($: EngineInterface): Promise<boolean> {
+async function detectQuartettoSession($: EngineInterface, cwd: string): Promise<boolean> {
   try {
-    const caps = makeCaps($);
-    const r = await caps.processRun(["git", "remote", "get-url", "origin"]);
-    return r.exitCode === 0 && isQuartettoRemote(r.stdout);
+    const copy = await $.vcs.detect({ path: cwd });
+    reg.sessionRoot = copy?.root ?? null;
+    return copy !== null && isQuartettoRemote(copy.remote ?? "");
   } catch {
     return false;
   }
@@ -131,7 +141,7 @@ export const register: Register = (on, options) => {
   on("session.start", async ($, e, next) => {
     resetForSessionStart();
     // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
-    reg.active = await detectQuartettoSession($);
+    reg.active = await detectQuartettoSession($, e.cwd);
     if (!reg.active) return next(e);
     await registerTools($);
     if (hubUrl) {
@@ -149,6 +159,8 @@ export const register: Register = (on, options) => {
       void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
       // WK-01: 起床ループを始める
       ensureWake($);
+      // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/config)
+      void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
     }
     return next(e);
   });
@@ -260,24 +272,28 @@ export const register: Register = (on, options) => {
       grants: state.grants,
       now: new Date(),
       runVerify: async () => {
-        const result = await caps.processRun(["pnpm", "verify"]);
+        // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
+        const init = reg.sessionRoot ? { cwd: reg.sessionRoot } : undefined;
+        const result = await caps.processRun(["pnpm", "verify"], init);
         const tail = (result.stderr || result.stdout).split("\n").slice(-5).join("\n");
         return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
       },
     };
-    // G-04 はパスを解決してから判定する。実物の fs に stat はないため realpath で解決する
-    let resolvedPath: string | null = null;
+    // G-04: 書き込み先がセッションのリポジトリ内かどうかを $.vcs.detect で判定する (FIX-12)
+    let targetInRepo: boolean | null = null;
     const targetPath = input.file_path;
     if (typeof targetPath === "string" && (e.tool === "Write" || e.tool === "Edit")) {
       try {
-        const r = await caps.processRun(["realpath", targetPath]);
-        resolvedPath = r.exitCode === 0 ? r.stdout.trim() : targetPath;
-        ctx.repoRoot = resolvedPath.split("/.claude/")[0];
+        const copy = await caps.vcsDetect({ path: targetPath });
+        targetInRepo =
+          copy !== null &&
+          reg.sessionRoot !== null &&
+          (copy.root === reg.sessionRoot || copy.mainRoot === reg.sessionRoot);
       } catch {
-        resolvedPath = null;
+        targetInRepo = null;
       }
     }
-    const syncDecision = checkToolCallSync(call, ctx, resolvedPath);
+    const syncDecision = checkToolCallSync(call, ctx, targetInRepo);
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };

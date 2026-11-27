@@ -25,6 +25,8 @@ export interface ConductorState {
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
+  /** RL-07: SSH 準備を最後に行った時刻 (ISO)。未実施なら null */
+  sshSetupLastAt: string | null;
   questionNotified: number;
   pendingUtterances: UtteranceRef[];
 }
@@ -39,6 +41,7 @@ export const state: ConductorState = {
   execStatusCache: {},
   prRework: {},
   reportRetries: {},
+  sshSetupLastAt: null,
   questionNotified: 0,
   pendingUtterances: [],
 };

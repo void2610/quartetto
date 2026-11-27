@@ -15,8 +15,6 @@ export interface GuardContext {
   mode: Mode;
   grants: Grant[];
   now: Date;
-  /** リポジトリのルート (G-04)。未指定なら G-04 は判定しない */
-  repoRoot?: string;
   /** G-11 で pnpm verify を実行する関数 (build モードのみ呼ばれる) */
   runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
@@ -114,17 +112,18 @@ export function checkG03(call: ToolCallLike, ctx: GuardContext): GuardDecision |
 }
 
 // --- G-04: think モードでの Write / Edit (リポジトリ内は拒否) ---
+// 対象がリポジトリ内かどうかは register.ts が $.vcs.detect で判定して渡す (FIX-12)
 export function checkG04(
   call: ToolCallLike,
   ctx: GuardContext,
-  resolvedPath: string | null,
+  targetInRepo: boolean | null,
 ): GuardDecision | null {
   if (ctx.mode !== "think") return null;
   if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
   const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
   if (!path) return null;
   if (path.includes("/scratchpad/") || path.endsWith("/scratchpad")) return ALLOW;
-  if (resolvedPath && ctx.repoRoot && resolvedPath.startsWith(`${ctx.repoRoot}/`)) {
+  if (targetInRepo) {
     return deny(
       "think モードではリポジトリ内への書き込みはできません。/qt-mode build で切り替えること (G-04)",
     );
@@ -287,7 +286,7 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
 export function checkToolCallSync(
   call: ToolCallLike,
   ctx: GuardContext,
-  resolvedPath: string | null,
+  targetInRepo: boolean | null,
 ): GuardDecision {
   const checks: (GuardDecision | null)[] = [
     checkG12(call),
@@ -295,7 +294,7 @@ export function checkToolCallSync(
     checkG10(call),
     checkG06(call),
     checkG09(call),
-    checkG04(call, ctx, resolvedPath),
+    checkG04(call, ctx, targetInRepo),
     checkG05(call, ctx),
   ];
   for (const decision of checks) {
