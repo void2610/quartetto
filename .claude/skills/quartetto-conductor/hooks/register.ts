@@ -2,6 +2,7 @@
 // $ は呼び出しの場所で $.noun.method(...) の形で使う (MR-08)。
 import type { CommandEvent, Dollar, Register } from "claude-code";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
+import { execStatusForLease, registerExecTools } from "./lib/exec-tools.js";
 import {
   type GuardContext,
   applyG01,
@@ -43,7 +44,10 @@ export const register: Register = (on, options) => {
       void refreshSummaryUi($, hubUrl);
       // WK-01: 起床ループを始める
       if (!wakeStarted) {
-        startWakeLoop($, hubUrl);
+        // WK-03: アダプターの status を起床ループへ差し込む
+        startWakeLoop($, hubUrl, {
+          getExecStatus: (lease) => execStatusForLease($, hubUrl, lease),
+        });
         wakeStarted = true;
       }
     }
