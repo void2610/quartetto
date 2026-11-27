@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
-import { initEventCursor, wakeTick } from "../src/wake.js";
+import { REPORT_RETRY_LIMIT, initEventCursor, wakeTick } from "../src/wake.js";
 
 interface Route {
   match: (url: string, method: string) => boolean;
@@ -18,6 +19,7 @@ function resetState(): void {
   state.pendingUtterances = [];
   state.summaryCache = null;
   state.prRework = {};
+  state.reportRetries = {};
   state.questionNotified = 0;
 }
 
@@ -138,6 +140,41 @@ describe("起床ループ (7.7)", () => {
     const result = await wakeTick(caps, "https://hub.example");
     expect(result.notified).toBe(true);
     expect(notified.length).toBe(1);
+  });
+
+  it("報告が無い Worker へは最大2回までやり直しを求め、上限で起こす (FIX-11)", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const { caps, submitted } = fakeCaps(routes);
+    const sent: string[] = [];
+    const deps = {
+      getExecStatus: async () => ({ state: "needs_input", questions: [NO_REPORT_MESSAGE] }),
+      sendExec: async (_lease: unknown, text: string) => {
+        sent.push(text);
+      },
+    };
+    const base = Date.parse("2026-11-27T00:00:00.000Z");
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    expect(sent.length).toBe(1);
+    expect(submitted.length).toBe(0);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    expect(sent.length).toBe(REPORT_RETRY_LIMIT);
+    expect(submitted.length).toBe(0);
+    const third = await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
+    expect(sent.length).toBe(REPORT_RETRY_LIMIT);
+    expect(third.woke).toBe(true);
+    expect(submitted[0]).toContain("報告のないまま");
   });
 
   it("積んでいた発言を再送する (UT-02)", async () => {
