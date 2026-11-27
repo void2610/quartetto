@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
 // MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { DriverError, MuseDriver } from "./driver.js";
 import type { MuseStatus } from "./state.js";
 
@@ -94,6 +94,8 @@ export async function main(argv: string[], driver: DriverLike = new MuseDriver()
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// シンボリックリンク経由の起動でも一致するよう、実パスで比べる
+const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+if (import.meta.url === entryUrl) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

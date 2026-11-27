@@ -1,27 +1,18 @@
 // MU-06: 要素の指定はボタンの役割や表示文字列でまとめ、ここに集約する。
-// Muse の Web 画面 (muse.ai) の実物に合わせて調整する場所はここだけ。
-export interface RoleSelector {
-  role: "button" | "textbox" | "link" | "combobox";
-  name: string;
-}
-
+// 2026-11-28 に muse.ai の実画面 (日本語 UI) で確認した値。
 export const MUSE_BASE_URL = "https://muse.ai";
 
 export const SELECTORS = {
-  /** 新しいタスク (チャット) を始めるボタン */
-  newTask: { role: "button", name: "New chat" } as RoleSelector,
-  /** 指示を入力する欄 */
-  goalInput: { role: "textbox", name: "Message" } as RoleSelector,
-  /** 送信ボタン */
-  send: { role: "button", name: "Send" } as RoleSelector,
-  /** 実行を止めるボタン (表示されていれば実行中) */
-  stop: { role: "button", name: "Stop" } as RoleSelector,
-  /** 承認依頼の許可ボタン */
-  approvalAllow: { role: "button", name: "Allow" } as RoleSelector,
-  /** 承認依頼の文面を含む要素の CSS */
-  approvalContainerCss: "[data-approval-request]",
-  /** 会話の発言要素の CSS */
-  messageCss: "[data-message]",
-  /** アシスタントの最後の発言の CSS */
-  lastAssistantCss: "[data-message][data-role='assistant']",
+  /** 新しいサイドチャットを始めるボタン (タスクの開始) */
+  newSideChatNames: ["新しいサイドチャット", "New side chat"],
+  /** 入力欄は textarea で aria-label が「メッセージ」 */
+  composerLabels: ["メッセージ", "Message"],
+  /** 会話の発言バブル */
+  bubbleCss: ".hatch-chat-groupable-bubble",
+  /** 実行中に出る停止ボタンの名前 (部分一致で探す) */
+  stopNamePart: "停止",
+  /** 生成中は最後の発言の markdown 要素に付く属性 */
+  streamingSelector: '[data-hatch-markdown-streaming="true"]',
+  /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある) */
+  approvalNameParts: ["承認する", "許可する"],
 } as const;
