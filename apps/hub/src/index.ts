@@ -1,0 +1,82 @@
+// Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
+import { Hono } from "hono";
+import { ZodError } from "zod";
+import { requireAuth } from "./auth.js";
+import type { Env } from "./env.js";
+import { ApiError } from "./errors.js";
+import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { recordRoutes } from "./routes/records.js";
+import { registryRoutes } from "./routes/registry.js";
+import { runRoutes } from "./routes/runs.js";
+import { systemRoutes } from "./routes/system.js";
+import { taskRoutes } from "./routes/tasks.js";
+
+export const HUB_VERSION = "0.1.0";
+
+export function createApp(): Hono<{ Bindings: Env }> {
+  const app = new Hono<{ Bindings: Env }>();
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) return c.json(err.toBody(), err.status as 400);
+    if (err instanceof ZodError) {
+      return c.json(
+        {
+          error: {
+            code: "validation_failed",
+            message: "request body failed validation",
+            details: { issues: err.issues },
+          },
+        },
+        400,
+      );
+    }
+    console.error(err);
+    return c.json({ error: { code: "internal", message: "internal error", details: {} } }, 500);
+  });
+
+  // GET /v1/health だけは認証なし (H-03)
+  app.get("/v1/health", (c) => c.json({ ok: true, version: c.env.VERSION ?? HUB_VERSION }));
+
+  app.use("/v1/*", async (c, next) => {
+    await requireAuth(c.req.header("Authorization"), c.env.HUB_TOKEN);
+    // H-06: POST の冪等キー
+    const idempotencyKey = c.req.method === "POST" ? c.req.header("Idempotency-Key") : undefined;
+    if (idempotencyKey) {
+      const stored = await findStoredResponse(c.env.DB, idempotencyKey);
+      if (stored) {
+        return c.body(stored.response, stored.status as 200, {
+          "Content-Type": "application/json",
+        });
+      }
+      await next();
+      const response = c.res.clone();
+      const text = await response.text();
+      await storeResponse(
+        c.env.DB,
+        idempotencyKey,
+        c.req.method,
+        new URL(c.req.url).pathname,
+        response.status,
+        text,
+      );
+      return c.body(text, response.status as 200, {
+        "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+      });
+    }
+    await next();
+    return;
+  });
+
+  const v1 = new Hono<{ Bindings: Env }>();
+  v1.route("/", registryRoutes());
+  v1.route("/", taskRoutes());
+  v1.route("/", runRoutes());
+  v1.route("/", recordRoutes());
+  v1.route("/", systemRoutes());
+  app.route("/v1", v1);
+
+  return app;
+}
+
+const app = createApp();
+export default app;
