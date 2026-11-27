@@ -7,9 +7,37 @@ const now = new Date("2026-11-27T00:00:00.000Z");
 describe("画面 (7.8)", () => {
   const summary = {
     tasks_by_status: { open: 3, in_progress: 2, done: 5, cancelled: 1 },
-    active_leases: [{ id: "lse_1", executor_id: "cloud", project_id: "demo", task_id: null }],
-    prs_needing_attention: [{ ref: "sample-team/demo#7", state: "ci_failing" }],
-    agenda: { open_questions: 2, due: [{ content: "質問1" }] },
+    active_leases: [
+      {
+        id: "lse_1",
+        executor_id: "cloud",
+        project_id: "demo",
+        task_id: null,
+        acquired_at: "2026-11-27T00:00:00.000Z",
+        external_ref: {},
+      },
+    ],
+    pools: [],
+    prs_needing_attention: [
+      {
+        ref: "sample-team/demo#7",
+        state: "ci_failing",
+        task_id: null,
+        lease_id: null,
+        updated_at: "2026-11-27T00:00:00.000Z",
+      },
+    ],
+    agenda: {
+      open_questions: 2,
+      due: [
+        {
+          id: "agd_1",
+          kind: "question_to_human",
+          content: "質問1",
+          due_at: "2026-11-27T00:00:00.000Z",
+        },
+      ],
+    },
   };
 
   it("ペインは UI-01 の順と内容で組み立てる", () => {
