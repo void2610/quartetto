@@ -3,9 +3,13 @@ export type ErrorCode =
   | "unauthorized"
   | "not_found"
   | "validation_failed"
-  | "invalid_transition"
-  | "stale_status"
+  | "requirements_unmet"
+  | "executor_disabled"
   | "capacity_exceeded"
+  | "pool_paused"
+  | "project_busy"
+  | "no_executor_available"
+  | "lease_released"
   | "already_exists"
   | "rate_limited"
   | "internal";
@@ -14,9 +18,13 @@ const STATUS: Record<ErrorCode, number> = {
   unauthorized: 401,
   not_found: 404,
   validation_failed: 400,
-  invalid_transition: 409,
-  stale_status: 409,
+  requirements_unmet: 409,
+  executor_disabled: 409,
   capacity_exceeded: 409,
+  pool_paused: 409,
+  project_busy: 409,
+  no_executor_available: 409,
+  lease_released: 409,
   already_exists: 409,
   rate_limited: 429,
   internal: 500,

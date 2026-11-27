@@ -1,8 +1,6 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
-import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE } from "./pure/ids.js";
-import { RUN_STATUSES } from "./run-state.js";
-import { TASK_STATUSES } from "./task-state.js";
+import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 
 export const slugSchema = z.string().regex(SLUG_RE);
 export const labelSchema = z.string().regex(LABEL_RE);
@@ -17,7 +15,8 @@ export const projectPutSchema = z.object({
 });
 
 export const poolPutSchema = z.object({
-  capacity: z.number().int().min(1),
+  capacity: z.number().int().min(1).nullable().optional(),
+  paused_until: z.string().nullable().optional(),
   description: z.string().optional(),
 });
 
@@ -26,48 +25,80 @@ export const executorPutSchema = z.object({
   name: z.string().min(1),
   pool_id: slugSchema.nullable().optional(),
   capabilities: labelsSchema.optional(),
-  max_concurrency: z.number().int().min(1).optional(),
+  max_concurrency: z.number().int().min(1).nullable().optional(),
   config: jsonObjectSchema.optional(),
   enabled: z.boolean().optional(),
 });
 
-// --- Task ---
+// --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
+export const taskStatusLabelSchema = z.string().regex(TASK_STATUS_LABEL_RE);
+
 export const taskCreateSchema = z.object({
-  project_id: slugSchema,
+  project_id: slugSchema.nullable().optional(),
+  parent_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
   title: z.string().min(1),
-  brief: z.string().optional(),
-  requires: labelsSchema.optional(),
-  priority: z.number().int().min(0).max(9).optional(),
+  status: taskStatusLabelSchema.optional(),
+  notes: z.string().optional(),
+  data: jsonObjectSchema.optional(),
 });
 
 export const taskPatchSchema = z.object({
   title: z.string().min(1).optional(),
-  brief: z.string().optional(),
+  status: taskStatusLabelSchema.optional(),
+  notes: z.string().optional(),
+  data: jsonObjectSchema.optional(),
+  parent_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
+  project_id: slugSchema.nullable().optional(),
+});
+
+// --- Lease (6.5, 6.6) ---
+export const leaseCreateSchema = z.object({
+  project_id: slugSchema,
+  task_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
   requires: labelsSchema.optional(),
-  priority: z.number().int().min(0).max(9).optional(),
-  status: z.enum(TASK_STATUSES).optional(),
+  executor_id: slugSchema.optional(),
 });
 
-// --- Run ---
-export const runCreateSchema = z.object({
-  task_id: z.string().regex(/^tsk_[0-9a-f]{16}$/),
-  executor_id: slugSchema,
-  external_ref: jsonObjectSchema.optional(),
-});
-
-export const runTransitionSchema = z.object({
-  to: z.enum(RUN_STATUSES),
-  from: z.enum(RUN_STATUSES).optional(),
-  reason: z.string().optional(),
+export const leasePatchSchema = z.object({
   external_ref_patch: jsonObjectSchema.optional(),
+  task_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
 });
 
-export const runEventCreateSchema = z.object({
+export const leaseReleaseSchema = z.object({
+  reason: z.string().optional(),
+});
+
+// --- Event (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
+export const eventCreateSchema = z.object({
   type: z.string().regex(EVENT_TYPE_RE),
   payload: jsonObjectSchema.optional(),
+  task_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
+  lease_id: z
+    .string()
+    .regex(/^lse_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
 });
-
-export const globalEventCreateSchema = runEventCreateSchema;
 
 // --- Artifact ---
 export const artifactPutSchema = z.object({
@@ -75,6 +106,16 @@ export const artifactPutSchema = z.object({
   ref: z.string().min(1),
   state: z.string().nullable().optional(),
   data: jsonObjectSchema.optional(),
+  task_id: z
+    .string()
+    .regex(/^tsk_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
+  lease_id: z
+    .string()
+    .regex(/^lse_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
 });
 
 // --- Utterance ---
@@ -125,7 +166,7 @@ export const journalPutSchema = z.object({
 
 // --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---
 export const qtReportSchema = z.object({
-  run_id: z.string().regex(/^run_[0-9a-f]{16}$/),
+  lease_id: z.string().regex(/^lse_[0-9a-f]{16}$/),
   task_id: z.string().regex(/^tsk_[0-9a-f]{16}$/),
   status: z.enum(["done", "blocked", "needs_input"]),
   summary: z.string().min(1),

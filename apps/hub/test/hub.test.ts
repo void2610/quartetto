@@ -29,21 +29,27 @@ const patch = (path: string, body: unknown) =>
   req(path, { method: "PATCH", body: JSON.stringify(body) });
 
 let taskId = "";
-let runSeq = 0;
 
 async function makeExecutor(id: string, opts: Record<string, unknown> = {}): Promise<void> {
   const res = await put(`/v1/executors/${id}`, { kind: "claude-cloud", name: id, ...opts });
   expect(res.status).toBe(200);
 }
 
-async function makeRun(executorId: string): Promise<string> {
-  const res = await post("/v1/runs", { task_id: taskId, executor_id: executorId });
+async function makeProject(id: string, opts: Record<string, unknown> = {}): Promise<void> {
+  const res = await put(`/v1/projects/${id}`, { name: id, ...opts });
+  expect(res.status).toBe(200);
+}
+
+async function makeTask(opts: Record<string, unknown> = {}): Promise<string> {
+  const res = await post("/v1/tasks", { title: "テストタスク", ...opts });
   expect(res.status).toBe(201);
   return (res.body as { id: string }).id;
 }
 
-async function transition(runId: string, to: string, extra: Record<string, unknown> = {}) {
-  return post(`/v1/runs/${runId}/transition`, { to, ...extra });
+async function makeLease(
+  opts: Record<string, unknown>,
+): Promise<{ status: number; body: unknown }> {
+  return post("/v1/leases", opts);
 }
 
 beforeAll(async () => {
@@ -112,159 +118,160 @@ describe("health と認証 (H-03)", () => {
   });
 });
 
-describe("Task と Run の作成 (T-03, Q-02)", () => {
-  it("Run を作ると Task が in_progress になり Run は queued", async () => {
-    await makeExecutor("ex-basic", { pool_id: "claude-subscription" });
-    const runId = await makeRun("ex-basic");
-    const run = await req(`/v1/runs/${runId}`);
-    expect((run.body as { status: string }).status).toBe("queued");
-    const task = await req(`/v1/tasks/${taskId}`);
-    expect((task.body as { status: string }).status).toBe("in_progress");
+describe("Task の作成 (6.4, T-01)", () => {
+  it("プロジェクトなしでも作れ、状態は自由なラベル", async () => {
+    await makeProject("demo");
+    taskId = await makeTask({ project_id: "demo" });
+    const res = await post("/v1/tasks", { title: "自由ラベル", status: "waiting-human" });
+    expect(res.status).toBe(201);
+    expect((res.body as { status: string }).status).toBe("waiting-human");
+    const bad = await post("/v1/tasks", { title: "x", status: "Invalid Label" });
+    expect(bad.status).toBe(400);
   });
 });
 
-describe("Run の遷移表 (6.5)", () => {
-  it("許される遷移と許されない遷移", async () => {
-    await makeExecutor("ex-transitions", { pool_id: "claude-subscription", max_concurrency: 50 });
-    const okPaths: string[][] = [
-      ["starting", "running", "waiting_input", "running", "review_ready", "done"],
-      ["starting", "running", "done"],
-      ["running", "failed"],
-      ["failed"],
-      ["cancelled"],
-      ["starting", "failed"],
-    ];
-    for (const path of okPaths) {
-      const runId = await makeRun("ex-transitions");
-      for (const to of path) {
-        const res = await transition(runId, to);
-        expect(res.status, `${path.join("->")} step ${to}`).toBe(200);
-      }
-    }
-    const badPaths: [string[], string][] = [
-      [[], "waiting_input"],
-      [[], "review_ready"],
-      [[], "done"],
-      [["starting"], "waiting_input"],
-      [["starting"], "done"],
-      [["starting", "running", "done"], "running"],
-      [["failed"], "queued"],
-    ];
-    for (const [prefix, to] of badPaths) {
-      const runId = await makeRun("ex-transitions");
-      for (const step of prefix) await transition(runId, step);
-      const res = await transition(runId, to);
-      expect(res.status).toBe(409);
-      expect((res.body as { error: { code: string } }).error.code).toBe("invalid_transition");
-    }
-  });
-
-  it("from が食い違えば stale_status", async () => {
-    const runId = await makeRun("ex-transitions");
-    const res = await transition(runId, "starting", { from: "running" });
-    expect(res.status).toBe(409);
-    expect((res.body as { error: { code: string } }).error.code).toBe("stale_status");
-  });
-
-  it("遷移で status イベントと started_at / ended_at が付く", async () => {
-    const runId = await makeRun("ex-transitions");
-    await transition(runId, "starting");
-    await transition(runId, "running");
-    await transition(runId, "done");
-    const run = await req(`/v1/runs/${runId}`);
-    expect((run.body as { started_at: string }).started_at).toBeTruthy();
-    expect((run.body as { ended_at: string }).ended_at).toBeTruthy();
-    const events = await req(`/v1/runs/${runId}/events`);
+describe("Lease の取得 (6.5, 6.6)", () => {
+  it("executor を指定して取得でき、lease.acquired イベントが付く", async () => {
+    await makeExecutor("ex-a", { capabilities: ["coding"] });
+    const res = await makeLease({ project_id: "demo", task_id: taskId, executor_id: "ex-a" });
+    expect(res.status).toBe(201);
+    const lease = res.body as { id: string; status: string };
+    expect(lease.id).toMatch(/^lse_[0-9a-f]{16}$/);
+    expect(lease.status).toBe("active");
+    const events = await req(`/v1/events?task_id=${taskId}`);
     const types = (events.body as { items: { type: string }[] }).items.map((e) => e.type);
-    expect(types).toEqual(["status", "status", "status"]);
+    expect(types).toContain("lease.acquired");
+    const rel = await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
+    expect(rel.status).toBe(200);
+    expect((rel.body as { status: string }).status).toBe("released");
+    // すでに返していれば何もせず 200 (L-04)
+    const rel2 = await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
+    expect(rel2.status).toBe(200);
+    // 返した lease への PATCH は 409 lease_released
+    const p = await patch(`/v1/leases/${lease.id}`, { external_ref_patch: { a: 1 } });
+    expect(p.status).toBe(409);
+    expect((p.body as { error: { code: string } }).error.code).toBe("lease_released");
   });
-});
 
-describe("同時実行の上限 (6.6)", () => {
-  it("executor の上限で capacity_exceeded", async () => {
-    await makeExecutor("ex-cap1", { pool_id: "claude-subscription", max_concurrency: 1 });
-    const r1 = await makeRun("ex-cap1");
-    const r2 = await makeRun("ex-cap1");
-    expect((await transition(r1, "starting")).status).toBe(200);
-    const res = await transition(r2, "starting");
+  it("requires を満たさなければ 409 requirements_unmet (L-03)", async () => {
+    const res = await makeLease({
+      project_id: "demo",
+      executor_id: "ex-a",
+      requires: ["unity"],
+    });
     expect(res.status).toBe(409);
-    const body = res.body as { error: { code: string; details: { executor: { max: number } } } };
-    expect(body.error.code).toBe("capacity_exceeded");
-    expect(body.error.details.executor.max).toBe(1);
+    expect((res.body as { error: { code: string } }).error.code).toBe("requirements_unmet");
   });
 
-  it("pool の上限で capacity_exceeded", async () => {
-    await put("/v1/pools/small-pool", { capacity: 1 });
-    await makeExecutor("ex-pool-a", { pool_id: "small-pool", max_concurrency: 5 });
-    await makeExecutor("ex-pool-b", { pool_id: "small-pool", max_concurrency: 5 });
-    const r1 = await makeRun("ex-pool-a");
-    const r2 = await makeRun("ex-pool-b");
-    expect((await transition(r1, "starting")).status).toBe(200);
-    const res = await transition(r2, "starting");
+  it("無効化した executor は 409 executor_disabled", async () => {
+    await makeExecutor("ex-off", { enabled: false });
+    const res = await makeLease({ project_id: "demo", executor_id: "ex-off" });
     expect(res.status).toBe(409);
-    expect((res.body as { error: { code: string } }).error.code).toBe("capacity_exceeded");
+    expect((res.body as { error: { code: string } }).error.code).toBe("executor_disabled");
   });
 
-  it("SLOT を離れれば再び入れる", async () => {
-    const r1 = await makeRun("ex-cap1");
-    // ex-cap1 には前のテストの r1 が starting で残っているので先に終わらせる代わりに新しい executor で確認
-    await makeExecutor("ex-cap2", { pool_id: "claude-subscription", max_concurrency: 1 });
-    const a = await makeRun("ex-cap2");
-    const b = await makeRun("ex-cap2");
-    expect((await transition(a, "starting")).status).toBe(200);
-    expect((await transition(b, "starting")).status).toBe(409);
-    expect((await transition(a, "running")).status).toBe(200);
-    expect((await transition(a, "waiting_input")).status).toBe(200);
-    expect((await transition(b, "starting")).status).toBe(200);
-    expect(r1).toBeTruthy();
+  it("executor の上限で capacity_exceeded、返せば再び取れる", async () => {
+    await makeExecutor("ex-one", { max_concurrency: 1 });
+    const first = await makeLease({ project_id: "demo", executor_id: "ex-one" });
+    expect(first.status).toBe(201);
+    const second = await makeLease({ project_id: "demo", executor_id: "ex-one" });
+    expect(second.status).toBe(409);
+    expect((second.body as { error: { code: string } }).error.code).toBe("capacity_exceeded");
+    await post(`/v1/leases/${(first.body as { id: string }).id}/release`, { reason: "done" });
+    const third = await makeLease({ project_id: "demo", executor_id: "ex-one" });
+    expect(third.status).toBe(201);
+    await post(`/v1/leases/${(third.body as { id: string }).id}/release`, { reason: "done" });
+  });
+
+  it("pool の上限と停止 (C-02)", async () => {
+    const pool = await put("/v1/pools/pool-x", { capacity: 1 });
+    expect(pool.status).toBe(200);
+    await makeExecutor("ex-p1", { pool_id: "pool-x" });
+    await makeExecutor("ex-p2", { pool_id: "pool-x" });
+    const first = await makeLease({ project_id: "demo", executor_id: "ex-p1" });
+    expect(first.status).toBe(201);
+    const second = await makeLease({ project_id: "demo", executor_id: "ex-p2" });
+    expect(second.status).toBe(409);
+    expect((second.body as { error: { code: string } }).error.code).toBe("capacity_exceeded");
+    await post(`/v1/leases/${(first.body as { id: string }).id}/release`, { reason: "done" });
+    // pool を停止すると pool_paused
+    const future = new Date(Date.now() + 60 * 60_000).toISOString();
+    await put("/v1/pools/pool-x", { paused_until: future });
+    const paused = await makeLease({ project_id: "demo", executor_id: "ex-p1" });
+    expect(paused.status).toBe(409);
+    expect((paused.body as { error: { code: string } }).error.code).toBe("pool_paused");
+    await put("/v1/pools/pool-x", { paused_until: null });
+  });
+
+  it("one_lease_per_project で project_busy (C-02, R-24)", async () => {
+    await makeExecutor("ex-solo", { config: { one_lease_per_project: true } });
+    const first = await makeLease({ project_id: "demo", executor_id: "ex-solo" });
+    expect(first.status).toBe(201);
+    const second = await makeLease({ project_id: "demo", executor_id: "ex-solo" });
+    expect(second.status).toBe(409);
+    expect((second.body as { error: { code: string } }).error.code).toBe("project_busy");
+    await post(`/v1/leases/${(first.body as { id: string }).id}/release`, { reason: "done" });
+  });
+
+  it("executor を省くと候補順に取得し、全滅なら no_executor_available (L-02, C-03)", async () => {
+    const res = await makeLease({ project_id: "demo", requires: ["coding"] });
+    expect(res.status).toBe(201);
+    await post(`/v1/leases/${(res.body as { id: string }).id}/release`, { reason: "done" });
+    const none = await makeLease({ project_id: "demo", requires: ["agent:muse"] });
+    expect(none.status).toBe(409);
+    expect((none.body as { error: { code: string } }).error.code).toBe("no_executor_available");
+  });
+
+  it("project の default_requires が使われる (D-09)", async () => {
+    await makeProject("pc", { config: { default_requires: ["unity"] } });
+    await makeExecutor("ex-unity", { capabilities: ["unity:6000.3"] });
+    const res = await makeLease({ project_id: "pc", executor_id: "ex-unity" });
+    expect(res.status).toBe(201);
+    await post(`/v1/leases/${(res.body as { id: string }).id}/release`, { reason: "done" });
+    const unmet = await makeLease({ project_id: "pc", executor_id: "ex-a" });
+    expect(unmet.status).toBe(409);
+    expect((unmet.body as { error: { code: string } }).error.code).toBe("requirements_unmet");
   });
 });
 
 describe("候補選び (6.7)", () => {
-  it("requires を満たす executor だけが空き順で返る", async () => {
-    await makeExecutor("ex-unity-busy", {
-      pool_id: "claude-subscription",
-      capabilities: ["unity:6000.0", "os:macos"],
-      max_concurrency: 1,
-    });
-    await makeExecutor("ex-unity-free", {
-      pool_id: "claude-subscription",
-      capabilities: ["unity:6000.3"],
-      max_concurrency: 2,
-    });
-    await makeExecutor("ex-no-unity", {
-      pool_id: "claude-subscription",
-      capabilities: ["web"],
-      max_concurrency: 2,
-    });
-    const busyRun = await makeRun("ex-unity-busy");
-    await transition(busyRun, "starting");
-    const res = await req(`/v1/tasks/${taskId}/candidates`);
-    const candidates = (res.body as { candidates: { executor_id: string; free: boolean }[] })
-      .candidates;
-    const ids = candidates.map((cand) => cand.executor_id);
-    expect(ids).not.toContain("ex-no-unity");
-    expect(ids[0]).toBe("ex-unity-free");
-    expect(candidates.find((cand) => cand.executor_id === "ex-unity-busy")?.free).toBe(false);
-    expect(candidates.find((cand) => cand.executor_id === "ex-unity-free")?.free).toBe(true);
+  it("available と reason と使用数が付き、空き順で返る", async () => {
+    const res = await req("/v1/candidates?project_id=demo&requires=coding");
+    expect(res.status).toBe(200);
+    const candidates = (
+      res.body as {
+        candidates: {
+          executor_id: string;
+          available: boolean;
+          reason: string | null;
+          executor_active: number;
+        }[];
+      }
+    ).candidates;
+    expect(candidates.map((c) => c.executor_id)).toContain("ex-a");
+    expect(candidates.every((c) => c.executor_id !== "ex-off")).toBe(true);
+    const first = candidates[0];
+    expect(first?.available).toBe(true);
   });
 });
 
-describe("Artifact と PR (6.8, 10節)", () => {
-  it("上書きで state が変われば artifact イベントが付く", async () => {
-    const runId = await makeRun("ex-unity-free");
-    const first = await req(`/v1/runs/${runId}/artifacts`, {
-      method: "PUT",
-      body: JSON.stringify({ kind: "pr", ref: "void2610/demo#7", state: "open" }),
+describe("Artifact と PR (6.8)", () => {
+  it("上書きで state が変われば artifact イベントが付き、prs に出る", async () => {
+    const first = await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "void2610/demo#7",
+      state: "open",
+      task_id: taskId,
     });
     expect(first.status).toBe(200);
-    const second = await req(`/v1/runs/${runId}/artifacts`, {
-      method: "PUT",
-      body: JSON.stringify({ kind: "pr", ref: "void2610/demo#7", state: "ci_failing" }),
+    const second = await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "void2610/demo#7",
+      state: "ci_failing",
     });
     expect(second.status).toBe(200);
     expect((second.body as { id: string }).id).toBe((first.body as { id: string }).id);
-    const events = await req(`/v1/runs/${runId}/events`);
+    const events = await req(`/v1/events?task_id=${taskId}`);
     const artifactEvents = (
       events.body as { items: { type: string; payload: { to: string } }[] }
     ).items.filter((e) => e.type === "artifact");
@@ -369,7 +376,5 @@ describe("検証エラー (6.8)", () => {
   it("無いものは 404 not_found", async () => {
     const res = await req("/v1/tasks/tsk_0000000000000000");
     expect(res.status).toBe(404);
-    runSeq += 1;
-    expect(runSeq).toBeGreaterThan(0);
   });
 });

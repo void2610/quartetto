@@ -23,6 +23,10 @@ export interface PluginState {
   wakeLog: WakeLogEntry[];
   contextCache: { text: string; fetched_at: string } | null;
   execStatusCache: Record<string, unknown>;
+  /** Hub に届かず積んだ発言 (UT-02)。起床ループで再送する */
+  pendingUtterances: { session_id: string; text: string }[];
+  /** 画面表示用に保持する直近の /v1/summary (7.8) */
+  summaryCache: Record<string, unknown> | null;
 }
 
 declare module "claude-code" {
@@ -34,6 +38,17 @@ declare module "claude-code" {
 
   export interface ToolListEvent {
     tools: string[];
+    origin: { kind: string; name?: string };
+  }
+
+  export interface PromptSubmitEvent {
+    text: string;
+    session_id?: string;
+    origin: { kind: string; name?: string };
+  }
+
+  export interface PromptComposeEvent {
+    sections: { name: string; text: string }[];
     origin: { kind: string; name?: string };
   }
 
@@ -72,15 +87,58 @@ declare module "claude-code" {
       event: "command.run",
       handler: HookHandler<CommandEvent, unknown>,
     ): HookRegistration<CommandEvent, unknown>;
+    (
+      event: "prompt.submit",
+      handler: HookHandler<PromptSubmitEvent, unknown>,
+    ): HookRegistration<PromptSubmitEvent, unknown>;
+    (
+      event: "prompt.compose",
+      handler: HookHandler<PromptComposeEvent, unknown>,
+    ): HookRegistration<PromptComposeEvent, unknown>;
+    (
+      event: "ui.render",
+      handler: HookHandler<UiRenderEvent, unknown>,
+    ): HookRegistration<UiRenderEvent, unknown>;
     (event: string, handler: HookHandler<never, unknown>): HookRegistration<never, unknown>;
   };
 
+  export interface HttpResponse {
+    ok: boolean;
+    status: number;
+    json(): Promise<unknown>;
+    text(): Promise<string>;
+  }
+
+  export interface ToolDefinition {
+    name: string;
+    description?: string;
+    inputSchema: Record<string, unknown>;
+    isDeferred?: boolean;
+  }
+
+  export type ToolHandler = (
+    input: Record<string, unknown>,
+    ctx?: { toolUseId?: string },
+  ) => Promise<unknown>;
+
+  export interface UiRenderEvent {
+    surface: string;
+    origin: { kind: string; name?: string };
+  }
+
   export interface Dollar {
     state: PluginState;
+    http: {
+      fetch(
+        url: string,
+        init?: { method?: string; headers?: Record<string, string>; body?: string },
+      ): Promise<HttpResponse>;
+    };
     ui: {
       toast(message: string): void;
       notify(message: string): void;
       status(text: string): void;
+      open(pane: { title: string; model: unknown }): void;
     };
     fs: {
       stat(path: string, options?: { resolve?: boolean }): Promise<{ realPath: string }>;
@@ -92,10 +150,14 @@ declare module "claude-code" {
       ): Promise<{ code: number; stdout: string; stderr: string }>;
     };
     tool: {
+      register(def: ToolDefinition, handler: ToolHandler): void;
       call(request: { tool: string; input?: Record<string, unknown> }): Promise<unknown>;
     };
     session: {
       append(entry: { type: string; text: string }): void;
+    };
+    model: {
+      complete(request: { prompt: string; effort?: string }): Promise<string>;
     };
   }
 

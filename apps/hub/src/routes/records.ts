@@ -2,6 +2,8 @@
 import {
   agendaCreateSchema,
   agendaPatchSchema,
+  artifactPutSchema,
+  eventCreateSchema,
   generateId,
   journalPutSchema,
   memoryCreateSchema,
@@ -10,7 +12,7 @@ import {
   utterancePatchSchema,
 } from "@quartetto/core";
 import { Hono } from "hono";
-import { now, parseJson } from "../db/helpers.js";
+import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { notFound } from "../errors.js";
 
@@ -72,6 +74,48 @@ const agendaOut = (r: AgendaRow) => ({
   created_at: r.created_at,
   updated_at: r.updated_at,
   resolved_at: r.resolved_at,
+});
+
+export const NEEDS_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
+
+interface ArtifactRow {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  kind: string;
+  ref: string;
+  state: string | null;
+  data: string;
+  created_at: string;
+  updated_at: string;
+}
+interface EventRow {
+  seq: number;
+  task_id: string | null;
+  lease_id: string | null;
+  type: string;
+  payload: string;
+  created_at: string;
+}
+
+const artifactOut = (r: ArtifactRow) => ({
+  id: r.id,
+  task_id: r.task_id,
+  lease_id: r.lease_id,
+  kind: r.kind,
+  ref: r.ref,
+  state: r.state,
+  data: parseJson(r.data, {}),
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+});
+const eventOut = (r: EventRow) => ({
+  seq: r.seq,
+  task_id: r.task_id,
+  lease_id: r.lease_id,
+  type: r.type,
+  payload: parseJson(r.payload, {}),
+  created_at: r.created_at,
 });
 
 export function recordRoutes(): Hono<{ Bindings: Env }> {
@@ -341,6 +385,156 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       items: results.map((r) => ({ ...r, refs: parseJson<string[]>(r.refs, []) })),
       next_cursor: null,
     });
+  });
+
+  // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
+  app.post("/events", async (c) => {
+    const input = eventCreateSchema.parse(await c.req.json());
+    const seq = await addEvent(
+      c.env.DB,
+      { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null },
+      input.type,
+      input.payload ?? {},
+    );
+    return c.json({ seq }, 201);
+  });
+
+  app.get("/events", async (c) => {
+    const url = new URL(c.req.url);
+    const after = Number(url.searchParams.get("after") ?? "0") || 0;
+    const { limit } = pageParams(url);
+    const conditions = ["seq > ?"];
+    const binds: unknown[] = [after];
+    const taskId = url.searchParams.get("task_id");
+    if (taskId) {
+      conditions.push("task_id = ?");
+      binds.push(taskId);
+    }
+    const leaseId = url.searchParams.get("lease_id");
+    if (leaseId) {
+      conditions.push("lease_id = ?");
+      binds.push(leaseId);
+    }
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM events WHERE ${conditions.join(" AND ")} ORDER BY seq ASC LIMIT ?`,
+    )
+      .bind(...binds, limit)
+      .all<EventRow>();
+    return c.json({ items: results.map(eventOut), next_cursor: null });
+  });
+
+  // --- artifacts (6.8)。(kind, ref) で作成または上書き ---
+  app.put("/artifacts", async (c) => {
+    const db = c.env.DB;
+    const input = artifactPutSchema.parse(await c.req.json());
+    const existing = await db
+      .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
+      .bind(input.kind, input.ref)
+      .first<ArtifactRow>();
+    const ts = now();
+    if (existing) {
+      const nextState = input.state !== undefined ? input.state : existing.state;
+      await db
+        .prepare(
+          "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(
+          nextState,
+          input.data !== undefined ? stringifyJson(input.data) : existing.data,
+          input.task_id !== undefined ? input.task_id : existing.task_id,
+          input.lease_id !== undefined ? input.lease_id : existing.lease_id,
+          ts,
+          existing.id,
+        )
+        .run();
+      if (nextState !== existing.state) {
+        await addEvent(
+          db,
+          {
+            taskId: input.task_id ?? existing.task_id,
+            leaseId: input.lease_id ?? existing.lease_id,
+          },
+          "artifact",
+          { kind: input.kind, ref: input.ref, from: existing.state, to: nextState },
+        );
+      }
+      const row = await db
+        .prepare("SELECT * FROM artifacts WHERE id = ?")
+        .bind(existing.id)
+        .first<ArtifactRow>();
+      return c.json(artifactOut(row as ArtifactRow));
+    }
+    const id = generateId("artifact");
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        id,
+        input.task_id ?? null,
+        input.lease_id ?? null,
+        input.kind,
+        input.ref,
+        input.state ?? null,
+        stringifyJson(input.data ?? {}),
+        ts,
+        ts,
+      )
+      .run();
+    if (input.state) {
+      await addEvent(
+        db,
+        { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null },
+        "artifact",
+        { kind: input.kind, ref: input.ref, from: null, to: input.state },
+      );
+    }
+    const row = await db
+      .prepare("SELECT * FROM artifacts WHERE id = ?")
+      .bind(id)
+      .first<ArtifactRow>();
+    return c.json(artifactOut(row as ArtifactRow));
+  });
+
+  // --- PR 一覧 (6.8)。kind=pr の artifact にタスクとプロジェクトを結合 ---
+  app.get("/prs", async (c) => {
+    const url = new URL(c.req.url);
+    const state = url.searchParams.get("state");
+    const needsAttention = url.searchParams.get("needs_attention") === "1";
+    const conditions = ["a.kind = 'pr'"];
+    const binds: unknown[] = [];
+    if (state) {
+      conditions.push("a.state = ?");
+      binds.push(state);
+    }
+    if (needsAttention) {
+      conditions.push(`a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`);
+      binds.push(...NEEDS_ATTENTION_STATES);
+    }
+    const { results } = await c.env.DB.prepare(
+      `SELECT a.*, t.title AS task_title, t.project_id, p.repo AS project_repo
+       FROM artifacts a
+       LEFT JOIN tasks t ON t.id = a.task_id
+       LEFT JOIN projects p ON p.id = t.project_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY a.updated_at DESC`,
+    )
+      .bind(...binds)
+      .all<
+        ArtifactRow & {
+          task_title: string | null;
+          project_id: string | null;
+          project_repo: string | null;
+        }
+      >();
+    const items = results.map((r) => ({
+      ...artifactOut(r),
+      task_title: r.task_title,
+      project_id: r.project_id,
+      project_repo: r.project_repo,
+      needs_attention: r.state !== null && NEEDS_ATTENTION_STATES.includes(r.state),
+    }));
+    return c.json({ items, next_cursor: null });
   });
 
   return app;

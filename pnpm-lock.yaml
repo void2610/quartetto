@@ -50,6 +50,10 @@ importers:
         version: 4.168.0(@cloudflare/workers-types@4.20260702.1)(vitest@3.2.7(tsx@4.23.15))
 
   mods/conductor:
+    dependencies:
+      '@quartetto/core':
+        specifier: workspace:*
+        version: link:../../packages/core
     devDependencies:
       typescript:
         specifier: ^5.8.0

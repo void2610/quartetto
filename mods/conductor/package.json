@@ -10,5 +10,8 @@
   "devDependencies": {
     "typescript": "^5.8.0",
     "vitest": "^3.2.0"
+  },
+  "dependencies": {
+    "@quartetto/core": "workspace:*"
   }
 }

@@ -15,7 +15,8 @@ interface ProjectRow {
 }
 interface PoolRow {
   id: string;
-  capacity: number;
+  capacity: number | null;
+  paused_until: string | null;
   description: string;
   created_at: string;
   updated_at: string;
@@ -26,7 +27,7 @@ interface ExecutorRow {
   name: string;
   pool_id: string | null;
   capabilities: string;
-  max_concurrency: number;
+  max_concurrency: number | null;
   config: string;
   enabled: number;
   created_at: string;
@@ -44,6 +45,7 @@ const projectOut = (r: ProjectRow) => ({
 const poolOut = (r: PoolRow, active = 0) => ({
   id: r.id,
   capacity: r.capacity,
+  paused_until: r.paused_until,
   description: r.description,
   active,
   created_at: r.created_at,
@@ -65,9 +67,7 @@ const executorOut = (r: ExecutorRow, active = 0) => ({
 
 async function executorActive(db: D1Database, executorId: string): Promise<number> {
   const row = await db
-    .prepare(
-      "SELECT COUNT(*) AS n FROM runs WHERE executor_id = ? AND status IN ('starting','running')",
-    )
+    .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
     .bind(executorId)
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -76,7 +76,7 @@ async function executorActive(db: D1Database, executorId: string): Promise<numbe
 async function poolActive(db: D1Database, poolId: string): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS n FROM runs r JOIN executors e ON e.id = r.executor_id WHERE e.pool_id = ? AND r.status IN ('starting','running')",
+      "SELECT COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE e.pool_id = ? AND l.status = 'active'",
     )
     .bind(poolId)
     .first<{ n: number }>();
@@ -134,14 +134,23 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", "invalid pool id");
     const input = poolPutSchema.parse(await c.req.json());
     const db = c.env.DB;
+    const existing = await db.prepare("SELECT * FROM pools WHERE id = ?").bind(id).first<PoolRow>();
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO pools (id, capacity, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO pools (id, capacity, paused_until, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET capacity = excluded.capacity,
-           description = excluded.description, updated_at = excluded.updated_at`,
+           paused_until = excluded.paused_until, description = excluded.description,
+           updated_at = excluded.updated_at`,
       )
-      .bind(id, input.capacity, input.description ?? "", ts, ts)
+      .bind(
+        id,
+        input.capacity !== undefined ? input.capacity : (existing?.capacity ?? null),
+        input.paused_until !== undefined ? input.paused_until : (existing?.paused_until ?? null),
+        input.description ?? existing?.description ?? "",
+        ts,
+        ts,
+      )
       .run();
     const row = await db.prepare("SELECT * FROM pools WHERE id = ?").bind(id).first<PoolRow>();
     return c.json(poolOut(row as PoolRow, await poolActive(db, id)));
@@ -160,6 +169,10 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", "invalid executor id");
     const input = executorPutSchema.parse(await c.req.json());
     const db = c.env.DB;
+    const existing = await db
+      .prepare("SELECT * FROM executors WHERE id = ?")
+      .bind(id)
+      .first<ExecutorRow>();
     if (input.pool_id) {
       const pool = await db
         .prepare("SELECT id FROM pools WHERE id = ?")
@@ -181,11 +194,15 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         id,
         input.kind,
         input.name,
-        input.pool_id ?? null,
-        JSON.stringify(input.capabilities ?? []),
-        input.max_concurrency ?? 1,
-        stringifyJson(input.config ?? {}),
-        input.enabled === false ? 0 : 1,
+        input.pool_id !== undefined ? input.pool_id : (existing?.pool_id ?? null),
+        JSON.stringify(
+          input.capabilities ?? (existing ? parseJson<string[]>(existing.capabilities, []) : []),
+        ),
+        input.max_concurrency !== undefined
+          ? input.max_concurrency
+          : (existing?.max_concurrency ?? null),
+        stringifyJson(input.config ?? (existing ? parseJson(existing.config, {}) : {})),
+        input.enabled !== undefined ? (input.enabled ? 1 : 0) : (existing?.enabled ?? 1),
         ts,
         ts,
       )

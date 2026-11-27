@@ -3,7 +3,7 @@
 // mod は Hub ツールの入力スキーマとしてこれを使う (7.4)。
 
 export interface JsonSchema {
-  type?: string;
+  type?: string | string[];
   properties?: Record<string, JsonSchema>;
   required?: string[];
   items?: JsonSchema;
@@ -34,13 +34,11 @@ export const toolInputSchemas = {
     },
     ["name"],
   ),
-  poolPut: obj(
-    {
-      capacity: { type: "integer", minimum: 1 },
-      description: { type: "string" },
-    },
-    ["capacity"],
-  ),
+  poolPut: obj({
+    capacity: { type: ["integer", "null"] },
+    paused_until: { type: ["string", "null"] },
+    description: { type: "string" },
+  }),
   executorPut: obj(
     {
       kind: { type: "string", minLength: 1 },
@@ -56,22 +54,21 @@ export const toolInputSchemas = {
   taskCreate: obj(
     {
       project_id: slug,
+      parent_id: taskId,
       title: { type: "string", minLength: 1 },
-      brief: { type: "string" },
-      requires: labels,
-      priority: { type: "integer", minimum: 0, maximum: 9 },
+      status: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,31}$" },
+      notes: { type: "string" },
+      data: jsonObject,
     },
-    ["project_id", "title"],
+    ["title"],
   ),
   taskPatch: obj({
     title: { type: "string", minLength: 1 },
-    brief: { type: "string" },
-    requires: labels,
-    priority: { type: "integer", minimum: 0, maximum: 9 },
-    status: {
-      type: "string",
-      enum: ["open", "in_progress", "blocked", "review", "done", "cancelled"],
-    },
+    status: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,31}$" },
+    notes: { type: "string" },
+    data: jsonObject,
+    parent_id: taskId,
+    project_id: slug,
   }),
   leaseCreate: obj(
     {
@@ -141,6 +138,15 @@ export type ToolInputName = keyof typeof toolInputSchemas;
 
 /** JSON Schema の部分集合に対する手書き検証。問題があれば理由の配列を返す */
 export function validateJsonSchema(schema: JsonSchema, value: unknown, path = "$"): string[] {
+  if (Array.isArray(schema.type)) {
+    const attempts = schema.type.map((t) =>
+      validateJsonSchema({ ...schema, type: t }, value, path),
+    );
+    return attempts.some((errs) => errs.length === 0) ? [] : (attempts[0] ?? []);
+  }
+  if (schema.type === "null") {
+    return value === null ? [] : [`${path}: null でなければならない`];
+  }
   const errors: string[] = [];
   if (schema.enum && !(schema.enum as readonly unknown[]).includes(value)) {
     errors.push(`${path}: ${JSON.stringify(schema.enum)} のいずれかでなければならない`);
