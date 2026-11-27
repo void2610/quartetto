@@ -6,3 +6,13 @@ compatibility_date = "2025-11-01"
 binding = "DB"
 database_name = "quartetto"
 migrations_dir = "migrations"
+
+# SSH 中継の RelayHub (6.13, H-10)。Mac ごとに1インスタンス
+[durable_objects]
+bindings = [
+  { name = "RELAY_HUB", class_name = "RelayHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["RelayHub"]

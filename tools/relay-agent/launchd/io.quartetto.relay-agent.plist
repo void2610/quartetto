@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- relay-agent の launchd 常駐 (6.13, RL-08)。
+     ~/Library/LaunchAgents/ に置いて launchctl bootstrap で読み込む。
+     QT_HUB_URL と QT_RELAY_HOST は自分の環境に合わせて書き換えること。
+     トークンは環境変数ではなくキーチェーン (io.quartetto.relay-agent) から読む。
+     node と relay-agent のパスは配置先に合わせること (setup-relay-mac.sh が配置する)。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.quartetto.relay-agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/example/.local/node24/bin/node</string>
+    <string>/Users/example/Documents/GitHub/quartetto/tools/relay-agent/dist/cli.js</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>QT_HUB_URL</key>
+    <string>https://REPLACE_ME</string>
+    <key>QT_RELAY_HOST</key>
+    <string>REPLACE_ME</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/quartetto-relay-agent.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/quartetto-relay-agent.log</string>
+</dict>
+</plist>

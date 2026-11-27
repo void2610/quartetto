@@ -12,6 +12,8 @@ export type ErrorCode =
   | "lease_released"
   | "already_exists"
   | "rate_limited"
+  | "agent_offline"
+  | "ca_not_configured"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -27,6 +29,8 @@ const STATUS: Record<ErrorCode, number> = {
   lease_released: 409,
   already_exists: 409,
   rate_limited: 429,
+  agent_offline: 503,
+  ca_not_configured: 503,
   internal: 500,
 };
 

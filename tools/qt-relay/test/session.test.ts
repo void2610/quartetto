@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import { parseArgs, resolveConfig } from "../src/cli.js";
+import { DownTracker, UP_CHUNK_BYTES, UpSender, runRelaySession } from "../src/session.js";
+
+const STREAM = "a".repeat(32);
+
+// Hub の中継を模した fake fetch。down は「今ある分を返して、close されるまで開いたまま」にする
+class FakeRelay {
+  upPosts: { seq: number; data: Uint8Array }[] = [];
+  downFroms: number[] = [];
+  closeCount = 0;
+  downBytes = new Uint8Array(0);
+  private downWaiters: (() => void)[] = [];
+  private closed = false;
+  /** 最初の down 応答を途中で切る (from の追跡を見るため) */
+  cutFirstDownAfter: number | null = null;
+  private cutUsed = false;
+
+  fetch = async (url: string, init?: RequestInit): Promise<Response> => {
+    const u = new URL(url);
+    const parts = u.pathname.split("/").filter(Boolean); // ["v1","relay",host,...]
+    if (parts[3] === "open") {
+      return Response.json({ stream: STREAM });
+    }
+    if (parts[4] === "up") {
+      const data = new Uint8Array(await new Response(init?.body as BodyInit).arrayBuffer());
+      this.upPosts.push({ seq: Number(u.searchParams.get("seq")), data });
+      return Response.json({ ok: true });
+    }
+    if (parts[4] === "down") {
+      const from = Number(u.searchParams.get("from") ?? "0");
+      this.downFroms.push(from);
+      return new Response(this.downStream(from), {
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+    }
+    if (parts[4] === "close") {
+      this.closeCount += 1;
+      this.closed = true;
+      this.wake();
+      return Response.json({ ok: true });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  pushDown(data: Uint8Array): void {
+    const next = new Uint8Array(this.downBytes.length + data.length);
+    next.set(this.downBytes);
+    next.set(data, this.downBytes.length);
+    this.downBytes = next;
+    this.wake();
+  }
+
+  private wake(): void {
+    const waiters = this.downWaiters;
+    this.downWaiters = [];
+    for (const w of waiters) w();
+  }
+
+  private downStream(from: number): ReadableStream<Uint8Array> {
+    let offset = from;
+    return new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        for (;;) {
+          if (offset < this.downBytes.length) {
+            let end = this.downBytes.length;
+            const cut = !this.cutUsed && this.cutFirstDownAfter !== null;
+            if (cut) {
+              end = Math.min(end, from + (this.cutFirstDownAfter as number));
+            }
+            controller.enqueue(this.downBytes.subarray(offset, end));
+            offset = end;
+            if (cut && offset - from >= (this.cutFirstDownAfter as number)) {
+              this.cutUsed = true;
+              controller.close(); // 応答が途中で切れたふりをする
+            }
+            return;
+          }
+          if (this.closed) {
+            controller.close();
+            return;
+          }
+          await new Promise<void>((resolve) => this.downWaiters.push(resolve));
+        }
+      },
+    });
+  }
+}
+
+async function* inputOf(chunks: Uint8Array[]): AsyncIterable<Uint8Array> {
+  for (const chunk of chunks) yield chunk;
+}
+
+describe("UpSender (RL-03)", () => {
+  it("64KiB ごとに割り、seq を連番で送る", async () => {
+    const posts: { seq: number; size: number }[] = [];
+    const sender = new UpSender(async (seq, data) => {
+      posts.push({ seq, size: data.length });
+    });
+    await sender.send(new Uint8Array(UP_CHUNK_BYTES * 2 + 10));
+    expect(posts).toEqual([
+      { seq: 0, size: UP_CHUNK_BYTES },
+      { seq: 1, size: UP_CHUNK_BYTES },
+      { seq: 2, size: 10 },
+    ]);
+    expect(sender.nextSeq).toBe(3);
+  });
+});
+
+describe("DownTracker (RL-03)", () => {
+  it("受信済みバイト数を数え、55秒で張り直しと判定する", () => {
+    const tracker = new DownTracker(1000);
+    tracker.note(5);
+    tracker.note(3);
+    expect(tracker.received).toBe(8);
+    expect(tracker.shouldReopen(1000 + 54_999)).toBe(false);
+    expect(tracker.shouldReopen(1000 + 55_000)).toBe(true);
+    tracker.markReopen(2000);
+    expect(tracker.shouldReopen(2000 + 54_999)).toBe(false);
+  });
+});
+
+describe("runRelaySession (RL-03)", () => {
+  it("open → up (連番) → down → close の流れで双方向に流す", async () => {
+    const relay = new FakeRelay();
+    const written: Uint8Array[] = [];
+    const big = new Uint8Array(UP_CHUNK_BYTES + 5).fill(7);
+    const session = runRelaySession({
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example/",
+      token: "token",
+      host: "mac02",
+      input: inputOf([big, new TextEncoder().encode("x")]),
+      output: { write: (c) => written.push(c) },
+      reopenMs: 60_000,
+    });
+    // 入力が流れ終わる前に届いた down を模す
+    relay.pushDown(new TextEncoder().encode("banner\n"));
+    const result = await session;
+    expect(result.stream).toBe(STREAM);
+    expect(relay.upPosts.map((p) => p.seq)).toEqual([0, 1, 2]);
+    expect(relay.upPosts.map((p) => p.data.length)).toEqual([UP_CHUNK_BYTES, 5, 1]);
+    expect(relay.closeCount).toBe(1);
+    expect(written.map((c) => new TextDecoder().decode(c)).join("")).toBe("banner\n");
+    expect(result.bytesDown).toBe(7);
+    expect(result.bytesUp).toBe(UP_CHUNK_BYTES + 6);
+  });
+
+  it("down の応答が途中で切れたら、受信済みの位置から張り直す", async () => {
+    const relay = new FakeRelay();
+    relay.cutFirstDownAfter = 2;
+    relay.pushDown(new TextEncoder().encode("hello"));
+    const written: Uint8Array[] = [];
+    const result = await runRelaySession({
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example",
+      token: "token",
+      host: "mac02",
+      input: inputOf([new Uint8Array([1])]),
+      output: { write: (c) => written.push(c) },
+      reopenMs: 60_000,
+    });
+    expect(written.map((c) => new TextDecoder().decode(c)).join("")).toBe("hello");
+    expect(relay.downFroms).toEqual([0, 2]);
+    expect(result.bytesDown).toBe(5);
+  });
+
+  it("open が失敗したらエラーを投げる", async () => {
+    const failing = async () => new Response("agent offline", { status: 503 });
+    await expect(
+      runRelaySession({
+        fetchFn: failing as typeof fetch,
+        hubUrl: "https://hub.example",
+        token: "token",
+        host: "mac02",
+        input: inputOf([]),
+        output: { write: () => undefined },
+      }),
+    ).rejects.toThrow(/open に失敗/);
+  });
+});
+
+describe("cli の引数と環境変数", () => {
+  it("connect <host> だけを受ける", () => {
+    expect(parseArgs(["connect", "mac02"])).toEqual({ host: "mac02" });
+    expect(() => parseArgs(["connect"])).toThrow(/usage/);
+    expect(() => parseArgs(["status", "mac02"])).toThrow(/usage/);
+  });
+
+  it("トークンは QT_HUB_TOKEN を優先し、無ければ HUB_TOKEN", () => {
+    expect(
+      resolveConfig({ QT_HUB_URL: "https://h", QT_HUB_TOKEN: "a", HUB_TOKEN: "b" }).token,
+    ).toBe("a");
+    expect(resolveConfig({ QT_HUB_URL: "https://h", HUB_TOKEN: "b" }).token).toBe("b");
+    expect(() => resolveConfig({ HUB_TOKEN: "b" })).toThrow(/QT_HUB_URL/);
+    expect(() => resolveConfig({ QT_HUB_URL: "https://h" })).toThrow(/QT_HUB_TOKEN/);
+  });
+});

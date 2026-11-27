@@ -1,4 +1,6 @@
-// muse アダプター (9.4)。mac02 の qt-muse を Tailscale SSH で実行する (R-08)。
+// muse アダプター (9.4)。mac02 の qt-muse を SSH で実行する (R-08, FIX-04)。
+// 経路は RL-07 が ~/.ssh/config に書いた Host (中継経由) に任せる。
+// ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
@@ -16,8 +18,9 @@ interface QtMuseOutput {
 }
 
 function sshHost(lease: LeaseWithContext): string {
+  // ~/.ssh/config の Host 名 (= executor の config.ssh_host)。既定は mac02 (6.10)
   const host = lease.executor.config.ssh_host;
-  return typeof host === "string" && host ? host : "workhost";
+  return typeof host === "string" && host ? host : "mac02";
 }
 
 function taskUrl(lease: LeaseWithContext): string {
