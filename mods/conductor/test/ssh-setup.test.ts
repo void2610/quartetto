@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import {
+  buildSshConfigSection,
+  collectSshHosts,
+  maybeSetupSsh,
+  mergeSshConfig,
+} from "../src/ssh-setup.js";
+import { state } from "../src/state.js";
+
+const HOME = "/home/test";
+const KEY_PATH = `${HOME}/.ssh/quartetto/id_ed25519`;
+
+function fakeCaps() {
+  const files = new Map<string, string>();
+  const logs: string[] = [];
+  const runs: string[][] = [];
+  const posts: { url: string; body: Record<string, unknown> }[] = [];
+  let keyGenCount = 0;
+  const caps = {
+    fetch: async (url: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        posts.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
+      }
+      let body: unknown = {};
+      if (url.includes("/v1/executors")) {
+        body = {
+          items: [
+            {
+              id: "local-m1",
+              config: {
+                ssh_host: "m1",
+                ssh_user: "shuya",
+                ssh_host_key: "ssh-ed25519 AAAAHOSTKEY1",
+              },
+            },
+            // ssh_host_key が無い host は書かずに警告する (RL-07)
+            { id: "local-m5", config: { ssh_host: "m5", ssh_user: "shuya" } },
+            // ssh_user が無い executor (muse) は対象外
+            { id: "muse", config: { ssh_host: "m5" } },
+          ],
+        };
+      } else if (url.includes("/v1/ssh/cert")) {
+        body = { certificate: "ssh-ed25519-cert-v01@openssh.com FAAAKE" };
+      }
+      return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
+    },
+    processRun: async (argv: string[]) => {
+      runs.push(argv);
+      if (argv[0] === "printenv") return { exitCode: 0, stdout: `${HOME}\n`, stderr: "" };
+      if (argv[0] === "ssh-keygen") {
+        keyGenCount += 1;
+        files.set(KEY_PATH, "PRIVATE");
+        files.set(`${KEY_PATH}.pub`, "ssh-ed25519 AAAAUSER quartetto-conductor");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+    fsExists: async (path: string) => files.has(path),
+    fsRead: async (path: string) => {
+      const content = files.get(path);
+      if (content === undefined) throw new Error(`no such file: ${path}`);
+      return content;
+    },
+    fsWrite: async (path: string, text: string) => {
+      files.set(path, text);
+    },
+    uiLog: (text: string) => {
+      logs.push(text);
+    },
+  } as unknown as Caps;
+  return { caps, files, logs, runs, posts, keyGenCount: () => keyGenCount };
+}
+
+beforeEach(() => {
+  state.sshSetupLastAt = null;
+});
+
+describe("collectSshHosts (RL-07)", () => {
+  it("ssh_host と ssh_user を持つ executor だけを host 単位で集める", () => {
+    const hosts = collectSshHosts([
+      { config: { ssh_host: "m1", ssh_user: "shuya", ssh_host_key: "ssh-ed25519 AAAA" } },
+      { config: { ssh_host: "m1", ssh_user: "shuya" } },
+      { config: { ssh_host: "m5" } },
+      { config: {} },
+      {},
+    ]);
+    expect(hosts).toEqual([{ host: "m1", user: "shuya", hostKey: "ssh-ed25519 AAAA" }]);
+  });
+});
+
+describe("ssh config の区画 (RL-07)", () => {
+  it("Host ブロックは ProxyCommand と証明書と known_hosts 固定を含む", () => {
+    const section = buildSshConfigSection([
+      {
+        host: "m1",
+        user: "shuya",
+        keyPath: KEY_PATH,
+        certPath: `${KEY_PATH}-m1-cert.pub`,
+        knownHostsPath: `${HOME}/.ssh/quartetto_known_hosts`,
+      },
+    ]);
+    expect(section).toContain("Host m1");
+    expect(section).toContain("ProxyCommand qt-relay connect %h");
+    expect(section).toContain(`CertificateFile ${KEY_PATH}-m1-cert.pub`);
+    expect(section).toContain("StrictHostKeyChecking yes");
+  });
+
+  it("merge は既存の内容を残し、区画は置き換える", () => {
+    const section = buildSshConfigSection([]);
+    const once = mergeSshConfig("Host example\n  User someone\n", section);
+    expect(once).toContain("Host example");
+    const twice = mergeSshConfig(once, section);
+    expect(twice.match(/# >>> quartetto/g)).toHaveLength(1);
+    expect(twice).toContain("Host example");
+  });
+});
+
+describe("maybeSetupSsh (RL-07)", () => {
+  it("鍵を作り、証明書を取り、config と known_hosts を書く。host key が無い host は警告して省く", async () => {
+    const { caps, files, logs, posts, keyGenCount } = fakeCaps();
+    const now = new Date("2026-11-28T00:00:00.000Z");
+    expect(await maybeSetupSsh(caps, "https://hub.example", now)).toBe(true);
+    expect(keyGenCount()).toBe(1);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.url).toContain("/v1/ssh/cert");
+    expect(posts[0]?.body).toEqual({
+      public_key: "ssh-ed25519 AAAAUSER quartetto-conductor",
+      host: "m1",
+    });
+    expect(files.get(`${KEY_PATH}-m1-cert.pub`)).toContain("FAAAKE");
+    expect(files.get(`${HOME}/.ssh/quartetto_known_hosts`)).toBe("m1 ssh-ed25519 AAAAHOSTKEY1\n");
+    const config = files.get(`${HOME}/.ssh/config`) ?? "";
+    expect(config).toContain("Host m1");
+    expect(config).not.toContain("Host m5");
+    expect(logs.some((l) => l.includes("m5") && l.includes("ssh_host_key"))).toBe(true);
+    expect(state.sshSetupLastAt).toBe(now.toISOString());
+  });
+
+  it("50分以内は再実行しない。過ぎたら鍵は使い回す", async () => {
+    const { caps, keyGenCount } = fakeCaps();
+    const t0 = new Date("2026-11-28T00:00:00.000Z");
+    expect(await maybeSetupSsh(caps, "https://hub.example", t0)).toBe(true);
+    expect(
+      await maybeSetupSsh(caps, "https://hub.example", new Date(t0.getTime() + 49 * 60_000)),
+    ).toBe(false);
+    expect(
+      await maybeSetupSsh(caps, "https://hub.example", new Date(t0.getTime() + 51 * 60_000)),
+    ).toBe(true);
+    expect(keyGenCount()).toBe(1); // 鍵は既にあるので作り直さない
+  });
+
+  it("HOME が取れなければ何もしない", async () => {
+    const { caps } = fakeCaps();
+    const broken = {
+      ...caps,
+      processRun: async () => ({ exitCode: 1, stdout: "", stderr: "" }),
+    } as unknown as Caps;
+    expect(await maybeSetupSsh(broken, "https://hub.example", new Date())).toBe(false);
+    expect(state.sshSetupLastAt).toBeNull();
+  });
+});

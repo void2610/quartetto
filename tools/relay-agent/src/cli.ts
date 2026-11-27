@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// relay-agent (6.13, RL-01, RL-02)。m1 / m5 で launchd 常駐する。
+// Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
+// 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
+// 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、RELAY_AGENT_TOKEN (無ければキーチェーン)
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { type Socket, connect as netConnect } from "node:net";
+import WebSocket from "ws";
+import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
+
+export const KEYCHAIN_SERVICE = "dev.void2610.quartetto.relay-agent";
+export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
+
+/** Hub の URL (http/https) からエージェントの WebSocket URL を作る */
+export function hubToWsUrl(hubUrl: string, host: string): string {
+  const url = new URL(hubUrl);
+  if (url.protocol === "https:") url.protocol = "wss:";
+  else if (url.protocol === "http:") url.protocol = "ws:";
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/relay/${encodeURIComponent(host)}/agent`;
+  url.search = "";
+  return url.toString();
+}
+
+export interface AgentConfig {
+  hubUrl: string;
+  host: string;
+  token: string;
+  /** sshd のポート。宛先は常に 127.0.0.1 (KEY-03)。既定は22、検証用にだけ変える */
+  sshPort: number;
+}
+
+export function resolveAgentConfig(
+  env: NodeJS.ProcessEnv,
+  readKeychainToken: () => string | undefined = defaultKeychainToken,
+): AgentConfig {
+  const hubUrl = env.QT_HUB_URL;
+  if (!hubUrl) throw new Error("QT_HUB_URL が設定されていません");
+  const host = env.QT_RELAY_HOST;
+  if (!host) throw new Error("QT_RELAY_HOST が設定されていません");
+  const token = env.RELAY_AGENT_TOKEN ?? readKeychainToken();
+  if (!token) {
+    throw new Error(
+      `RELAY_AGENT_TOKEN が無く、キーチェーン (${KEYCHAIN_SERVICE}) にもトークンがありません`,
+    );
+  }
+  const sshPort = Number(env.QT_RELAY_SSH_PORT ?? "22");
+  if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
+    throw new Error("QT_RELAY_SSH_PORT が不正です");
+  }
+  return { hubUrl, host, token, sshPort };
+}
+
+function defaultKeychainToken(): string | undefined {
+  try {
+    const out = execFileSync("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** sshd への接続。宛先は 127.0.0.1 に固定 (RL-02, KEY-03)。ポートだけ検証用に変えられる */
+function connectSshd(port: number): TcpSocketLike {
+  const socket: Socket = netConnect({ host: "127.0.0.1", port });
+  socket.setNoDelay(true);
+  return {
+    write: (data) => {
+      socket.write(data);
+    },
+    end: () => {
+      socket.end();
+    },
+    onData: (cb) => {
+      socket.on("data", (data: Buffer) => cb(new Uint8Array(data)));
+    },
+    onClose: (cb) => {
+      socket.on("close", cb);
+      socket.on("error", () => socket.destroy());
+    },
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 1回分の接続。WebSocket が閉じたら解決する */
+function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(hubToWsUrl(config.hubUrl, config.host), {
+      headers: { Authorization: `Bearer ${config.token}` },
+    });
+    const agent = new RelayAgent({
+      send: (frame) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
+      },
+      connectTcp: () => connectSshd(config.sshPort),
+    });
+    const ping = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) ws.ping();
+    }, PING_INTERVAL_MS);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearInterval(ping);
+      agent.closeAll();
+      resolve();
+    };
+    ws.on("open", () => {
+      onOpen();
+      console.error(`relay-agent: connected for host ${config.host}`);
+    });
+    ws.on("message", (data: Buffer) => {
+      agent.handleFrame(new Uint8Array(data));
+    });
+    ws.on("close", finish);
+    ws.on("error", (err: Error) => {
+      console.error(`relay-agent: ${err.message}`);
+      finish();
+    });
+  });
+}
+
+export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const config = resolveAgentConfig(env);
+  let attempt = 0;
+  for (;;) {
+    await connectOnce(config, () => {
+      attempt = 0;
+    });
+    const wait = nextBackoffMs(attempt++);
+    console.error(`relay-agent: disconnected; reconnect in ${wait}ms`);
+    await sleep(wait);
+  }
+}
+
+const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+if (import.meta.url === entryUrl) {
+  run().catch((err: unknown) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });
+}

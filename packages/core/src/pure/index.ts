@@ -4,4 +4,6 @@ export * from "./executor.js";
 export * from "./ids.js";
 export * from "./json-schemas.js";
 export * from "./labels.js";
+export * from "./relay.js";
 export * from "./report.js";
+export * from "./summary.js";

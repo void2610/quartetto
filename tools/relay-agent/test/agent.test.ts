@@ -1,0 +1,186 @@
+import {
+  RELAY_FRAME_CLOSE,
+  RELAY_FRAME_DATA,
+  RELAY_FRAME_OPEN,
+  decodeRelayFrame,
+  encodeRelayFrame,
+} from "@quartetto/core/pure/relay";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
+import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "../src/agent.js";
+import { hubToWsUrl, resolveAgentConfig } from "../src/cli.js";
+
+const STREAM = "b".repeat(32);
+
+class FakeSocket implements TcpSocketLike {
+  written: Uint8Array[] = [];
+  ended = false;
+  private dataCb: ((data: Uint8Array) => void) | null = null;
+  private closeCb: (() => void) | null = null;
+  write = (data: Uint8Array): void => {
+    this.written.push(data);
+  };
+  end = (): void => {
+    this.ended = true;
+  };
+  onData = (cb: (data: Uint8Array) => void): void => {
+    this.dataCb = cb;
+  };
+  onClose = (cb: () => void): void => {
+    this.closeCb = cb;
+  };
+  emitData(data: Uint8Array): void {
+    this.dataCb?.(data);
+  }
+  emitClose(): void {
+    this.closeCb?.();
+  }
+}
+
+function setup() {
+  const sent: Uint8Array[] = [];
+  const sockets: FakeSocket[] = [];
+  const agent = new RelayAgent({
+    send: (frame) => sent.push(frame),
+    connectTcp: () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  return { agent, sent, sockets };
+}
+
+describe("RelayAgent (RL-01, RL-02)", () => {
+  it("OPEN で接続を作り、DATA を双方向に流し、CLOSE で閉じる", () => {
+    const { agent, sent, sockets } = setup();
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_OPEN, STREAM));
+    expect(sockets).toHaveLength(1);
+
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_DATA, STREAM, new TextEncoder().encode("ls\n")));
+    expect(sockets[0]?.written.map((c) => new TextDecoder().decode(c))).toEqual(["ls\n"]);
+
+    sockets[0]?.emitData(new TextEncoder().encode("file.txt\n"));
+    const dataFrame = decodeRelayFrame(sent[0] ?? new Uint8Array());
+    expect(dataFrame?.type).toBe(RELAY_FRAME_DATA);
+    expect(dataFrame?.streamId).toBe(STREAM);
+    expect(new TextDecoder().decode(dataFrame?.payload)).toBe("file.txt\n");
+
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_CLOSE, STREAM));
+    expect(sockets[0]?.ended).toBe(true);
+    expect(agent.openStreams).toBe(0);
+  });
+
+  it("sshd 側が閉じたら CLOSE を送る", () => {
+    const { agent, sent, sockets } = setup();
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_OPEN, STREAM));
+    sockets[0]?.emitClose();
+    const closeFrame = decodeRelayFrame(sent[0] ?? new Uint8Array());
+    expect(closeFrame?.type).toBe(RELAY_FRAME_CLOSE);
+    expect(agent.openStreams).toBe(0);
+  });
+
+  it("壊れたフレームと知らない stream の DATA は捨てる", () => {
+    const { agent, sockets } = setup();
+    agent.handleFrame(new Uint8Array([9, 9, 9]));
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_DATA, STREAM, new Uint8Array([1])));
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("再接続の間隔は1秒から最大30秒 (RL-01)", () => {
+    expect(nextBackoffMs(0)).toBe(1000);
+    expect(nextBackoffMs(1)).toBe(2000);
+    expect(nextBackoffMs(2)).toBe(4000);
+    expect(nextBackoffMs(4)).toBe(16000);
+    expect(nextBackoffMs(5)).toBe(30000);
+    expect(nextBackoffMs(20)).toBe(30000);
+  });
+});
+
+describe("cli の設定", () => {
+  it("Hub の URL を WebSocket の URL に読み替える", () => {
+    expect(hubToWsUrl("https://hub.example", "m5")).toBe("wss://hub.example/v1/relay/m5/agent");
+    expect(hubToWsUrl("http://localhost:8787/", "m1")).toBe(
+      "ws://localhost:8787/v1/relay/m1/agent",
+    );
+  });
+
+  it("トークンは環境変数を優先し、無ければキーチェーン", () => {
+    const config = resolveAgentConfig(
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5", RELAY_AGENT_TOKEN: "env-token" },
+      () => "keychain-token",
+    );
+    expect(config.token).toBe("env-token");
+    const fromKeychain = resolveAgentConfig(
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5" },
+      () => "keychain-token",
+    );
+    expect(fromKeychain.token).toBe("keychain-token");
+    expect(() => resolveAgentConfig({ QT_RELAY_HOST: "m5" }, () => undefined)).toThrow(
+      /QT_HUB_URL/,
+    );
+  });
+});
+
+describe("WebSocket 越しのフレーム配送", () => {
+  let server: WebSocketServer | null = null;
+  afterEach(async () => {
+    await new Promise<void>((resolve) => {
+      if (server) server.close(() => resolve());
+      else resolve();
+    });
+    server = null;
+  });
+
+  it("実物の WebSocket で OPEN / DATA / CLOSE が往復する", async () => {
+    server = new WebSocketServer({ port: 0 });
+    const port = (server.address() as { port: number }).port;
+
+    const hubSide = new Promise<WebSocket>((resolve) => {
+      server?.on("connection", (ws) => resolve(ws));
+    });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    await new Promise<void>((resolve, reject) => {
+      ws.on("open", () => resolve());
+      ws.on("error", reject);
+    });
+    const hub = await hubSide;
+    // エージェント側: 受けたフレームを芯へ、芯の送信は ws へ
+    const liveSockets: FakeSocket[] = [];
+    const liveAgent = new RelayAgent({
+      send: (frame) => ws.send(frame, { binary: true }),
+      connectTcp: () => {
+        const socket = new FakeSocket();
+        liveSockets.push(socket);
+        return socket;
+      },
+    });
+    ws.on("message", (data: Buffer) => liveAgent.handleFrame(new Uint8Array(data)));
+
+    const received: { type: number; payload: string }[] = [];
+    const gotData = new Promise<void>((resolve) => {
+      hub.on("message", (data: Buffer) => {
+        const frame = decodeRelayFrame(new Uint8Array(data));
+        if (frame) {
+          received.push({
+            type: frame.type,
+            payload: new TextDecoder().decode(frame.payload),
+          });
+          if (frame.type === RELAY_FRAME_DATA) resolve();
+        }
+      });
+    });
+
+    hub.send(encodeRelayFrame(RELAY_FRAME_OPEN, STREAM), { binary: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(liveSockets).toHaveLength(1);
+    liveSockets[0]?.emitData(new TextEncoder().encode("banner\n"));
+    await gotData;
+    expect(received).toEqual([{ type: RELAY_FRAME_DATA, payload: "banner\n" }]);
+
+    hub.send(encodeRelayFrame(RELAY_FRAME_CLOSE, STREAM), { binary: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(liveSockets[0]?.ended).toBe(true);
+    ws.close();
+  });
+});

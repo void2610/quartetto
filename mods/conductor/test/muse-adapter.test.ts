@@ -14,7 +14,7 @@ const ctx: LeaseWithContext = {
     id: "muse-m5",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ssh_host: "m5mac" },
+    config: { ssh_host: "m5" },
   },
   project: { id: "demo", repo: null, config: {} },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
@@ -39,7 +39,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     const out = await createMuseAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
     expect(out.external_ref).toEqual({ task_url: "https://muse.ai/task/9" });
-    expect(seen[0]?.[0]).toBe("m5mac");
+    expect(seen[0]?.[0]).toBe("m5");
     expect(seen[0]?.[1]).toBe("qt-muse");
     expect(seen[0]?.[2]).toBe("submit");
   });

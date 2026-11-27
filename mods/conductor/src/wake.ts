@@ -4,6 +4,7 @@
 import type { Caps } from "./caps.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubGet, hubPost } from "./hub-client.js";
+import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 
@@ -100,6 +101,9 @@ export async function wakeTick(
     }
     state.pendingUtterances = remaining;
   }
+
+  // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
+  await maybeSetupSsh(caps, hubUrl).catch(() => undefined);
 
   const reasons: string[] = [];
   const wakeKeys: string[] = [];
@@ -205,12 +209,9 @@ export async function wakeTick(
   }
 
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
-  const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(() => null)) as
-    | (SummaryShape & {
-        pools?: { id: string; paused_until: string | null }[];
-        agenda?: { open_questions: number; due?: { id: string; content: string }[] };
-      })
-    | null;
+  const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(
+    () => null,
+  )) as SummaryShape | null;
   if (summary) {
     state.summaryCache = summary as Record<string, unknown>;
     caps.uiStatus(statusLineText(summary));

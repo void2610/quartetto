@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
-import { createApp } from "../src/index.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -346,5 +346,124 @@ describe("検証エラー (6.8)", () => {
   it("無いものは 404 not_found", async () => {
     const res = await req("/v1/tasks/tsk_0000000000000000");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
+  function b64(bytes: Uint8Array): string {
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }
+  function sshStr(bytes: Uint8Array): Uint8Array {
+    const out = new Uint8Array(4 + bytes.length);
+    new DataView(out.buffer).setUint32(0, bytes.length);
+    out.set(bytes, 4);
+    return out;
+  }
+  async function makeEd25519(): Promise<{ publicLine: string; seedB64: string }> {
+    const pair = (await crypto.subtle.generateKey("Ed25519", true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as { x: string };
+    const rawPub = new Uint8Array(
+      atob(jwk.x.replace(/-/g, "+").replace(/_/g, "/"))
+        .split("")
+        .map((ch) => ch.charCodeAt(0)),
+    );
+    const blob = new Uint8Array([
+      ...sshStr(new TextEncoder().encode("ssh-ed25519")),
+      ...sshStr(rawPub),
+    ]);
+    const pkcs8 = new Uint8Array(
+      (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+    );
+    const seed = pkcs8.subarray(pkcs8.length - 32);
+    return { publicLine: `ssh-ed25519 ${b64(blob)} test`, seedB64: b64(new Uint8Array(seed)) };
+  }
+  function readStr(buf: Uint8Array, off: number): { text: string; next: number } {
+    const len = new DataView(buf.buffer, buf.byteOffset + off, 4).getUint32(0);
+    const bytes = buf.subarray(off + 4, off + 4 + len);
+    return { text: new TextDecoder().decode(bytes), next: off + 4 + len };
+  }
+  function certPrincipals(certificate: string): string[] {
+    const blob = new Uint8Array(
+      atob(certificate.split(" ")[1] ?? "")
+        .split("")
+        .map((ch) => ch.charCodeAt(0)),
+    );
+    let off = 0;
+    off = readStr(blob, off).next; // cert type
+    off = readStr(blob, off).next; // nonce
+    off = readStr(blob, off).next; // public key
+    off += 8; // serial
+    off += 4; // cert type
+    off = readStr(blob, off).next; // key id
+    const principalsBuf = readStr(blob, off);
+    const inner = new Uint8Array(
+      atob(b64(new Uint8Array([...new TextEncoder().encode(principalsBuf.text)]))) === ""
+        ? []
+        : new TextEncoder().encode(principalsBuf.text),
+    );
+    void inner;
+    // principals は長さ付き文字列の連結。生バイトから直接読む
+    const raw = blob.subarray(
+      off + 4,
+      off + 4 + new DataView(blob.buffer, blob.byteOffset + off, 4).getUint32(0),
+    );
+    const names: string[] = [];
+    let p = 0;
+    while (p < raw.length) {
+      const r = readStr(raw, p);
+      names.push(r.text);
+      p = r.next;
+    }
+    return names;
+  }
+
+  it("executor の ssh_user を principal にした証明書を発行する", async () => {
+    const ca = await makeEd25519();
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+    await makeExecutor("local-m5", {
+      kind: "claude-local",
+      config: { ssh_host: "m5", ssh_user: "shuya" },
+    });
+    const user = await makeEd25519();
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m5" });
+    expect(res.status).toBe(200);
+    const body = res.body as { certificate: string; valid_before: string };
+    expect(body.certificate.startsWith("ssh-ed25519-cert-v01@openssh.com ")).toBe(true);
+    expect(certPrincipals(body.certificate)).toEqual(["shuya"]);
+    const validBefore = Date.parse(body.valid_before);
+    expect(validBefore).toBeGreaterThan(Date.now() + 3500_000);
+    expect(validBefore).toBeLessThan(Date.now() + 3700_000);
+  });
+
+  it("知らない host は 404 not_found", async () => {
+    const user = await makeEd25519();
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m9" });
+    expect(res.status).toBe(404);
+    expect((res.body as { error: { code: string } }).error.code).toBe("not_found");
+  });
+
+  it("CA 未設定は 503", async () => {
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = undefined;
+    const user = await makeEd25519();
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m5" });
+    expect(res.status).toBe(503);
+  });
+
+  it("発行は1分に5回まで (H-08)", async () => {
+    const ca = await makeEd25519();
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+    const user = await makeEd25519();
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m5" });
+      statuses.push(res.status);
+    }
+    expect(statuses).toContain(429);
+    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(5);
   });
 });

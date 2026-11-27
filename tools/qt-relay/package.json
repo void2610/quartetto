@@ -1,0 +1,19 @@
+{
+  "bin": { "qt-relay": "./dist/cli.js" },
+  "dependencies": { "@quartetto/core": "workspace:*" },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0"
+  },
+  "name": "@quartetto/qt-relay",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
