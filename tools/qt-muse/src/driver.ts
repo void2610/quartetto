@@ -200,6 +200,47 @@ export class MuseDriver {
     }
   }
 
+  /** 会話の全履歴を読む (status の last_messages は最後の3件だけ) */
+  async history(taskUrl: string): Promise<{ task_url: string; messages: string[] }> {
+    const page = await this.open();
+    try {
+      await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(3_000);
+      const texts = await page.locator(SELECTORS.bubbleCss).allInnerTexts();
+      return {
+        task_url: taskUrl,
+        messages: texts.map((t) => t.trim()).filter(Boolean),
+      };
+    } catch (err) {
+      if (err instanceof DriverError) throw err;
+      const diagnostics = await saveDiagnostics(page, "history");
+      throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
+    } finally {
+      await this.close();
+    }
+  }
+
+  /** 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す */
+  async approve(taskUrl: string): Promise<{ ok: true }> {
+    const page = await this.open();
+    try {
+      await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(2_000);
+      for (const part of SELECTORS.approvalNameParts) {
+        const button = await findButtonInConversation(page, part);
+        if (button) {
+          await button.click();
+          await page.waitForTimeout(1_000);
+          return { ok: true };
+        }
+      }
+      const diagnostics = await saveDiagnostics(page, "approve");
+      throw new DriverError("承認ボタンが見つかりません", diagnostics);
+    } finally {
+      await this.close();
+    }
+  }
+
   /** 承認や追加指示への返信を送る */
   async reply(taskUrl: string, text: string): Promise<{ ok: true }> {
     const page = await this.open();

@@ -8,7 +8,9 @@ import type { MuseStatus } from "./state.js";
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
   status(taskUrl: string): Promise<MuseStatus>;
+  history(taskUrl: string): Promise<{ task_url: string; messages: string[] }>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
+  approve(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
 }
 
@@ -23,9 +25,12 @@ export interface ParsedArgs {
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
-  if (!command || !["submit", "status", "reply", "cancel"].includes(command)) {
+  if (
+    !command ||
+    !["submit", "status", "history", "reply", "approve", "cancel"].includes(command)
+  ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|reply|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>]",
+      "usage: qt-muse <submit|status|history|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>]",
     );
   }
   const options: Record<string, string> = {};
@@ -58,11 +63,15 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.submit(goalText(parsed.options));
     case "status":
       return driver.status(taskUrl(parsed.options));
+    case "history":
+      return driver.history(taskUrl(parsed.options));
     case "reply": {
       const text = parsed.options.text;
       if (!text) throw new UsageError("reply には --text が要ります");
       return driver.reply(taskUrl(parsed.options), text);
     }
+    case "approve":
+      return driver.approve(taskUrl(parsed.options));
     case "cancel":
       return driver.cancel(taskUrl(parsed.options));
     default:

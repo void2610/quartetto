@@ -56,6 +56,8 @@ export interface ExecutorAdapter {
   start(lease: LeaseWithContext, brief: string): Promise<{ external_ref: Record<string, unknown> }>;
   status(lease: LeaseWithContext): Promise<ExecStatus>;
   send(lease: LeaseWithContext, text: string): Promise<void>;
+  /** 承認カードのボタンを押すなど、画面側の承認操作ができるアダプターだけが持つ */
+  approve?(lease: LeaseWithContext): Promise<void>;
   cancel(lease: LeaseWithContext): Promise<void>;
   close(lease: LeaseWithContext): Promise<void>;
 }

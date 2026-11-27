@@ -74,7 +74,7 @@ const reg = {
 };
 
 async function registerTools($: EngineInterface): Promise<void> {
-  if (reg.toolsRegistered || !reg.hubUrl) return;
+  if (reg.toolsRegistered) return;
   reg.toolsRegistered = true;
   for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS]) {
     await $.tool.register({

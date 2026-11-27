@@ -83,6 +83,16 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
     },
 
+    async approve(lease) {
+      // MU-07: 承認ボタンを押すのも、許可を経た qt_exec_send (approve) からのみ
+      const out = await qtMuse(lease, ["approve", "--task", taskUrl(lease)]);
+      if (out.state === "driver_error") {
+        throw new Error(
+          `qt-muse の承認操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
+        );
+      }
+    },
+
     async cancel(lease) {
       await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
     },

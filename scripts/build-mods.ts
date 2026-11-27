@@ -141,6 +141,11 @@ export async function buildMod(target: ModTarget, outRoot: string = ROOT): Promi
   if (existsSync(typesSource)) {
     await writeFile(join(outDir, "types/index.d.ts"), await readFile(typesSource, "utf8"));
   }
+  // フロー試験 (claude plugin test 用) があればプラグイン直下へ写す
+  const flowTest = join(target.sourceDir, "flow.test.ts");
+  if (existsSync(flowTest)) {
+    await cp(flowTest, join(outDir, "flow.test.ts"));
+  }
   return true;
 }
 

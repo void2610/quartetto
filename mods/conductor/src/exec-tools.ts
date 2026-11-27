@@ -86,11 +86,16 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   },
   {
     name: "qt_exec_send",
-    description: "Worker に追加入力を送る",
+    description:
+      "Worker に追加入力を送る。approve: true のときは文章ではなく画面の承認ボタンを押す (対応するアダプターのみ)",
     inputSchema: {
       type: "object",
-      properties: { lease_id: { type: "string" }, text: { type: "string" } },
-      required: ["lease_id", "text"],
+      properties: {
+        lease_id: { type: "string" },
+        text: { type: "string" },
+        approve: { type: "boolean" },
+      },
+      required: ["lease_id"],
     },
   },
   {
@@ -174,7 +179,28 @@ export async function runExecTool(
       }
       case "qt_exec_send": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        await adapterFor(caps, ctx).send(ctx, String(input.text));
+        const adapter = adapterFor(caps, ctx);
+        if (input.approve === true) {
+          if (!adapter.approve) {
+            return {
+              error: {
+                code: "validation_failed",
+                message: `executor kind ${ctx.executor.kind} は承認ボタンの操作に対応していません`,
+              },
+            };
+          }
+          await adapter.approve(ctx);
+          return { ok: true };
+        }
+        if (typeof input.text !== "string" || !input.text) {
+          return {
+            error: {
+              code: "validation_failed",
+              message: "qt_exec_send には text か approve: true が要ります",
+            },
+          };
+        }
+        await adapter.send(ctx, input.text);
         return { ok: true };
       }
       case "qt_exec_cancel": {
