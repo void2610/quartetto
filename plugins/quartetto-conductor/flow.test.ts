@@ -30,9 +30,30 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
       ? SUMMARY
       : e.url.includes("/v1/context")
         ? { text: "文脈ダイジェスト" }
-        : {};
+        : e.url.includes("/v1/executors")
+          ? {
+              items: [
+                {
+                  id: "local-m1",
+                  config: {
+                    ssh_host: "m1",
+                    ssh_user: "shuya",
+                    ssh_host_key: "ssh-ed25519 AAAAHOSTKEY",
+                  },
+                },
+              ],
+            }
+          : e.url.includes("/v1/ssh/cert")
+            ? { certificate: "ssh-ed25519-cert-v01@openssh.com FAAAKE" }
+            : {};
     return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } };
   });
+  // RL-07 の SSH 準備: 鍵は無いことから始め、ssh-keygen (process.run) で作らせる
+  on("fs.exists", () => ({ value: false }));
+  on("fs.read", (_$, e: { path: string }) => ({
+    value: e.path.endsWith(".pub") ? "ssh-ed25519 AAAAUSER quartetto-conductor" : "",
+  }));
+  on("fs.write", () => ({ value: undefined }));
   on("session.model", () => ({ value: "haiku" }));
   on("ui.open", () => ({ value: undefined }));
   on("ui.status", () => ({ value: undefined }));
@@ -40,12 +61,18 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
   on("ui.log", () => ({ value: undefined }));
   on("clock.every", () => ({ value: { cancel: () => undefined } }));
   on("process.run", (_$, e: { argv: string[] }) => ({
-    value: {
-      exitCode: 0,
-      // CM-04 の判定用に git remote は quartetto を返し、それ以外 (realpath) は引数そのものを返す
-      stdout: e.argv[0] === "git" ? `${remoteUrl}\n` : `${e.argv[e.argv.length - 1] ?? ""}\n`,
-      stderr: "",
-    },
+    value: { exitCode: 0, stdout: `${e.argv[e.argv.length - 1] ?? ""}\n`, stderr: "" },
+  }));
+  // CM-04 / G-04 は $.vcs.detect で判定する (FIX-12)。root は session.start の cwd と同じ /repo
+  // 注意: vcs.detect のフックは { value } で包まず作業コピーそのものを返す (実エンジンの検証に合わせた)
+  on("vcs.detect", () => ({
+    vcs: "git",
+    root: "/repo",
+    mainRoot: null,
+    revision: null,
+    branch: "main",
+    defaultBranch: "main",
+    remote: remoteUrl,
   }));
   // チェーンの底 (エンジン本体) の答え
   on("session.start", (_$, e: { cwd: string }) => ({ cwd: e.cwd }));

@@ -8,7 +8,21 @@ export type ProcessRun = EngineInterface["process"]["run"];
 export type ToolCall = (
   input: { tool: string } & Record<string, unknown>,
 ) => Promise<{ result?: unknown; deny?: string; isError?: boolean }>;
-export type ModelComplete = EngineInterface["model"]["complete"];
+/**
+ * $.model.complete は 2.1.331 の型では ModelCompleteResult ({ text, usage, ... }) を返す。
+ * 機能ファイルには本文の文字列だけを渡す形に狭める (register.ts でほどく)
+ */
+export type ModelComplete = (
+  request: Parameters<EngineInterface["model"]["complete"]>[0],
+) => Promise<string>;
+/** $.vcs.detect: 作業コピーの root と remote を返す (CM-04, G-04, G-11) */
+export type VcsDetect = EngineInterface["vcs"]["detect"];
+/** $.fs.write: ファイルを書く (親ディレクトリも作る) */
+export type FsWrite = (path: string, text: string) => Promise<void>;
+/** $.fs.read: テキストとして読む */
+export type FsRead = (path: string) => Promise<string>;
+/** $.fs.exists */
+export type FsExists = EngineInterface["fs"]["exists"];
 /** $.prompt.submit は { text } の形で受ける。ここでは文字列だけに狭める */
 export type PromptSubmit = (text: string) => Promise<unknown>;
 export type UiLog = EngineInterface["ui"]["log"];
@@ -22,6 +36,10 @@ export interface Caps {
   processRun: ProcessRun;
   toolCall: ToolCall;
   modelComplete: ModelComplete;
+  vcsDetect: VcsDetect;
+  fsWrite: FsWrite;
+  fsRead: FsRead;
+  fsExists: FsExists;
   promptSubmit: PromptSubmit;
   uiLog: UiLog;
   uiStatus: UiStatus;
