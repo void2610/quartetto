@@ -6,28 +6,80 @@ export const DOWN_REOPEN_MS = 55_000; // down は55秒ごとに張り直す (RL-
 
 type FetchFn = typeof fetch;
 
-/** up の送信。seq は0からの連番で、前の送信が終わってから次を送る */
+/** 同時に飛ばす up の POST の上限 (FIX-20)。Hub は seq の到着順を問わず保持して順に流す (RL-03) */
+export const UP_MAX_IN_FLIGHT = 8;
+/** 受け付け済み (送信中＋待ち) の上限。これを超えたら send が待つ (背圧) */
+export const UP_MAX_BUFFERED = 16;
+
+/**
+ * up の送信 (FIX-20)。seq は0からの連番で割り、POST は最大 UP_MAX_IN_FLIGHT 件まで
+ * 並行に飛ばす。1件ずつ往復を待つとプロキシ越しの遅延で詰まるため。
+ * send は受け付け (背圧の範囲内) で戻り、flush が全件の完了を待つ
+ */
 export class UpSender {
   private seq = 0;
-  private tail: Promise<void> = Promise.resolve();
+  private inFlight = 0;
+  private failure: unknown = null;
+  private readonly queue: { seq: number; data: Uint8Array }[] = [];
+  private slotWaiters: (() => void)[] = [];
+  private drainWaiters: (() => void)[] = [];
 
-  constructor(private readonly post: (seq: number, data: Uint8Array) => Promise<void>) {}
+  constructor(
+    private readonly post: (seq: number, data: Uint8Array) => Promise<void>,
+    private readonly maxInFlight: number = UP_MAX_IN_FLIGHT,
+    private readonly maxBuffered: number = UP_MAX_BUFFERED,
+  ) {}
 
   get nextSeq(): number {
     return this.seq;
   }
 
-  send(data: Uint8Array): Promise<void> {
+  async send(data: Uint8Array): Promise<void> {
     for (let off = 0; off < data.length; off += UP_CHUNK_BYTES) {
+      if (this.failure) throw this.failure;
+      while (this.inFlight + this.queue.length >= this.maxBuffered) {
+        await new Promise<void>((resolve) => this.slotWaiters.push(resolve));
+        if (this.failure) throw this.failure;
+      }
       const chunk = data.subarray(off, off + UP_CHUNK_BYTES);
-      const seq = this.seq++;
-      this.tail = this.tail.then(() => this.post(seq, chunk));
+      this.queue.push({ seq: this.seq++, data: chunk });
+      this.pump();
     }
-    return this.tail;
+  }
+
+  private pump(): void {
+    while (this.inFlight < this.maxInFlight && this.queue.length > 0) {
+      const item = this.queue.shift();
+      if (!item) break;
+      this.inFlight++;
+      this.post(item.seq, item.data).then(
+        () => this.settled(),
+        (err: unknown) => {
+          this.failure ??= err;
+          this.settled();
+        },
+      );
+    }
+  }
+
+  private settled(): void {
+    this.inFlight--;
+    this.pump();
+    const slots = this.slotWaiters;
+    this.slotWaiters = [];
+    for (const wake of slots) wake();
+    if (this.inFlight === 0 && this.queue.length === 0) {
+      const drains = this.drainWaiters;
+      this.drainWaiters = [];
+      for (const wake of drains) wake();
+    }
   }
 
   async flush(): Promise<void> {
-    await this.tail;
+    while (this.inFlight > 0 || this.queue.length > 0) {
+      await new Promise<void>((resolve) => this.drainWaiters.push(resolve));
+    }
+    if (this.failure) throw this.failure;
   }
 }
 
