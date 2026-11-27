@@ -49,7 +49,14 @@ importers:
         specifier: ^4.40.0
         version: 4.168.0(@cloudflare/workers-types@4.20260702.1)(vitest@3.2.7(tsx@4.23.15))
 
-  mods/conductor: {}
+  mods/conductor:
+    devDependencies:
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(tsx@4.23.15)
 
   mods/worker: {}
 

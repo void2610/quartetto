@@ -1,5 +1,9 @@
 {
-  "dependencies": { "@quartetto/core": "workspace:*", "hono": "^4.7.0", "zod": "^3.25.0" },
+  "dependencies": {
+    "@quartetto/core": "workspace:*",
+    "hono": "^4.7.0",
+    "zod": "^3.25.0"
+  },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251101.0",
     "miniflare": "^4.20251101.0",
@@ -13,7 +17,8 @@
     "dev": "wrangler dev",
     "migrate:local": "wrangler d1 migrations apply quartetto --local",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "deploy": "wrangler d1 migrations apply quartetto --remote && wrangler deploy"
   },
   "type": "module",
   "version": "0.1.0"

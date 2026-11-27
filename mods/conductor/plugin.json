@@ -1,0 +1,13 @@
+{
+  "description": "Quartetto Conductor mod: ガード (7.2)、モードと許可 (7.3)、Hub ツール (7.4)",
+  "name": "quartetto-conductor",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "hub_url": {
+      "description": "Quartetto Hub の URL。トークンは持たず、プロキシのヘッダー注入を使う (CM-02)",
+      "title": "Hub URL",
+      "type": "string"
+    }
+  },
+  "version": "0.1.0"
+}

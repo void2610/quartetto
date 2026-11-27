@@ -1,0 +1,84 @@
+// qt-report の型と検証関数 (8.1)。外部依存なし (MR-02)。
+// zod 版は schemas.ts の qtReportSchema にあり、同じ形を保つ (5.2)。
+
+export const QT_REPORT_STATUSES = ["done", "blocked", "needs_input"] as const;
+export type QtReportStatus = (typeof QT_REPORT_STATUSES)[number];
+
+export interface QtReportArtifact {
+  kind: string;
+  ref: string;
+}
+
+export interface QtReport {
+  run_id: string;
+  task_id: string;
+  status: QtReportStatus;
+  summary: string;
+  pr: string | null;
+  branch: string | null;
+  questions: string[];
+  artifacts: QtReportArtifact[];
+}
+
+const RUN_ID_RE = /^run_[0-9a-f]{16}$/;
+const TASK_ID_RE = /^tsk_[0-9a-f]{16}$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return typeof value === "string" || value === null;
+}
+
+/** 値が qt-report の形を満たすか検証し、満たせば QtReport として返す。満たさなければ null */
+export function validateQtReport(value: unknown): QtReport | null {
+  if (!isRecord(value)) return null;
+  const { run_id, task_id, status, summary, pr, branch, questions, artifacts } = value;
+  if (typeof run_id !== "string" || !RUN_ID_RE.test(run_id)) return null;
+  if (typeof task_id !== "string" || !TASK_ID_RE.test(task_id)) return null;
+  if (typeof status !== "string" || !(QT_REPORT_STATUSES as readonly string[]).includes(status)) {
+    return null;
+  }
+  if (typeof summary !== "string" || summary.length < 1) return null;
+  const prValue = pr === undefined ? null : pr;
+  const branchValue = branch === undefined ? null : branch;
+  if (!isStringOrNull(prValue) || !isStringOrNull(branchValue)) return null;
+  const questionsValue = questions === undefined ? [] : questions;
+  if (!Array.isArray(questionsValue) || !questionsValue.every((q) => typeof q === "string")) {
+    return null;
+  }
+  const artifactsValue = artifacts === undefined ? [] : artifacts;
+  if (!Array.isArray(artifactsValue)) return null;
+  for (const a of artifactsValue) {
+    if (!isRecord(a) || typeof a.kind !== "string" || a.kind.length < 1) return null;
+    if (typeof a.ref !== "string" || a.ref.length < 1) return null;
+  }
+  return {
+    run_id,
+    task_id,
+    status: status as QtReportStatus,
+    summary,
+    pr: prValue,
+    branch: branchValue,
+    questions: questionsValue as string[],
+    artifacts: artifactsValue as QtReportArtifact[],
+  };
+}
+
+/** 応答テキストから ```qt-report ブロックを取り出して検証する。無ければ null */
+export function parseQtReport(text: string): QtReport | null {
+  const raw = extractQtReportRaw(text);
+  if (raw === null) return null;
+  try {
+    return validateQtReport(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** qt-report ブロックが存在するが検証に失敗しているかを区別するための生抽出 */
+export function extractQtReportRaw(text: string): string | null {
+  const match = text.match(/```qt-report\s*\n([\s\S]*?)\n```/);
+  return match?.[1] ?? null;
+}
