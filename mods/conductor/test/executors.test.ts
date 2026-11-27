@@ -1,6 +1,6 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
-import type { Dollar } from "claude-code";
 import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
 import { createClaudeCloudAdapter, lastResponseText } from "../src/executors/claude-cloud.js";
 import { parsePrRef, verifyFinished } from "../src/executors/verify.js";
 
@@ -37,25 +37,24 @@ const reportText = [
   "```",
 ].join("\n");
 
-function fakeDollar(toolImpl: (tool: string, input: Record<string, unknown>) => unknown): Dollar {
+/** toolImpl は (ツール名, tool を除いた引数) を受け、結果の値そのものを返す */
+function fakeCaps(toolImpl: (tool: string, input: Record<string, unknown>) => unknown): Caps {
   return {
-    state: {},
-    tool: {
-      call: async ({ tool, input }: { tool: string; input: Record<string, unknown> }) =>
-        toolImpl(tool, input),
-      register: () => undefined,
+    toolCall: async (input: { tool: string } & Record<string, unknown>) => {
+      const { tool, ...rest } = input;
+      return { result: toolImpl(tool, rest) };
     },
-  } as unknown as Dollar;
+  } as unknown as Caps;
 }
 
 describe("claude-cloud アダプター (9.2)", () => {
   it("start は create_session を呼び session_id を返す", async () => {
     const seen: { tool: string; input: Record<string, unknown> }[] = [];
-    const $ = fakeDollar((tool, input) => {
+    const caps = fakeCaps((tool, input) => {
       seen.push({ tool, input });
       return { session_id: "sess-9" };
     });
-    const adapter = createClaudeCloudAdapter($);
+    const adapter = createClaudeCloudAdapter(caps);
     const out = await adapter.start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
     expect(out.external_ref).toEqual({ session_id: "sess-9" });
     expect(seen[0]?.tool).toBe("mcp__claude-code-remote__create_session");
@@ -65,24 +64,24 @@ describe("claude-cloud アダプター (9.2)", () => {
   });
 
   it("status: completed は qt-report を検証して finished (EX-05)", async () => {
-    const $ = fakeDollar((tool) => {
+    const caps = fakeCaps((tool) => {
       if (tool.endsWith("get_session")) return { status_bucket: "completed" };
       if (tool.endsWith("list_events")) return [{ text: "途中" }, { text: reportText }];
       if (tool.endsWith("get_pull_request"))
         return { head: { ref: "qt/tsk_0123456789abcdef-work" } };
       throw new Error(`unexpected ${tool}`);
     });
-    const status = await createClaudeCloudAdapter($).status(ctx);
+    const status = await createClaudeCloudAdapter(caps).status(ctx);
     expect(status.state).toBe("finished");
   });
 
   it("status: blocked で使用量の上限なら usage_limited", async () => {
-    const $ = fakeDollar((tool) => {
+    const caps = fakeCaps((tool) => {
       if (tool.endsWith("get_session")) return { status_bucket: "blocked" };
       if (tool.endsWith("list_events")) return [{ text: "usage limit reached" }];
       throw new Error(`unexpected ${tool}`);
     });
-    const status = await createClaudeCloudAdapter($).status(ctx);
+    const status = await createClaudeCloudAdapter(caps).status(ctx);
     expect(status.state).toBe("usage_limited");
   });
 
@@ -100,15 +99,15 @@ describe("EX-05 検証", () => {
   });
 
   it("PR が GitHub に無ければ needs_input", async () => {
-    const $ = fakeDollar(() => null);
-    const status = await verifyFinished($, ctx, reportText);
+    const caps = fakeCaps(() => null);
+    const status = await verifyFinished(caps.toolCall, ctx, reportText);
     expect(status.state).toBe("needs_input");
   });
 
   it("lease_id が違えば needs_input", async () => {
-    const $ = fakeDollar(() => ({ head: { ref: "qt/tsk_0123456789abcdef-work" } }));
+    const caps = fakeCaps(() => ({ head: { ref: "qt/tsk_0123456789abcdef-work" } }));
     const bad = reportText.replace("lse_0123456789abcdef", "lse_ffffffffffffffff");
-    const status = await verifyFinished($, ctx, bad);
+    const status = await verifyFinished(caps.toolCall, ctx, bad);
     expect(status.state).toBe("needs_input");
   });
 });

@@ -1,6 +1,7 @@
 // claude-cloud アダプター (9.2)。mcp__claude-code-remote__* を $.tool.call で使う。
+// 実物の $.tool.call は引数を tool と同じ階層に並べ、結果は { result } で返る。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
-import type { Dollar } from "claude-code";
+import type { Caps } from "../caps.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -28,9 +29,15 @@ export function lastResponseText(events: unknown): string {
   return "";
 }
 
-export function createClaudeCloudAdapter($: Dollar): ExecutorAdapter {
-  const call = (name: string, input: Record<string, unknown>) =>
-    $.tool.call({ tool: `${REMOTE}${name}`, input });
+export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
+  const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
+    const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
+    if (!res || typeof res !== "object") return res;
+    if ("deny" in res && typeof res.deny === "string") {
+      throw new Error(`${name} が拒否されました: ${res.deny}`);
+    }
+    return "result" in res ? res.result : res;
+  };
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
     const events = await call("list_events", {
@@ -77,7 +84,7 @@ export function createClaudeCloudAdapter($: Dollar): ExecutorAdapter {
         }
         case "review_ready":
         case "completed":
-          return verifyFinished($, lease, await lastResponse(lease));
+          return verifyFinished(caps.toolCall, lease, await lastResponse(lease));
         default:
           return { state: "working", note: `status_bucket: ${bucket}` };
       }

@@ -1,7 +1,8 @@
 // muse アダプター (9.4)。m5 の qt-muse を Tailscale SSH で実行する (R-08)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
+// 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
-import type { Dollar } from "claude-code";
+import type { Caps } from "../caps.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
@@ -25,9 +26,9 @@ function taskUrl(lease: LeaseWithContext): string {
   return url;
 }
 
-export function createMuseAdapter($: Dollar): ExecutorAdapter {
+export function createMuseAdapter(caps: Caps): ExecutorAdapter {
   async function qtMuse(lease: LeaseWithContext, args: string[]): Promise<QtMuseOutput> {
-    const result = await $.process.run("ssh", [sshHost(lease), "qt-muse", ...args]);
+    const result = await caps.processRun(["ssh", sshHost(lease), "qt-muse", ...args]);
     const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
     try {
       return JSON.parse(line) as QtMuseOutput;
@@ -65,7 +66,7 @@ export function createMuseAdapter($: Dollar): ExecutorAdapter {
             };
           }
           const text = `\`\`\`qt-report\n${JSON.stringify(out.report)}\n\`\`\``;
-          return verifyFinished($, lease, text);
+          return verifyFinished(caps.toolCall, lease, text);
         }
         case "driver_error":
           return {

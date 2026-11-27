@@ -1,6 +1,6 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
-import type { Dollar } from "claude-code";
 import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
 import { createMuseAdapter } from "../src/executors/muse.js";
 
 const ctx: LeaseWithContext = {
@@ -20,30 +20,24 @@ const ctx: LeaseWithContext = {
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
 };
 
-function fakeDollar(stdout: string, seen?: string[][]): Dollar {
+function fakeCaps(stdout: string, seen?: string[][]): Caps {
   return {
-    state: {},
-    process: {
-      run: async (_cmd: string, args: string[]) => {
-        seen?.push(args);
-        return { code: 0, stdout, stderr: "" };
-      },
+    processRun: async (argv: readonly string[]) => {
+      seen?.push([...argv.slice(1)]);
+      return { exitCode: 0, stdout, stderr: "" };
     },
-    tool: {
-      call: async () => ({ head: { ref: "qt/tsk_0123456789abcdef-work" } }),
-      register: () => undefined,
-    },
-  } as unknown as Dollar;
+    toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
+  } as unknown as Caps;
 }
 
 describe("muse アダプター (9.4, MU-04)", () => {
   it("start は ssh で qt-muse submit を呼び task_url を返す", async () => {
     const seen: string[][] = [];
-    const $ = fakeDollar(
+    const caps = fakeCaps(
       JSON.stringify({ task_url: "https://muse.ai/task/9", state: "running" }),
       seen,
     );
-    const out = await createMuseAdapter($).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    const out = await createMuseAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
     expect(out.external_ref).toEqual({ task_url: "https://muse.ai/task/9" });
     expect(seen[0]?.[0]).toBe("m5mac");
     expect(seen[0]?.[1]).toBe("qt-muse");
@@ -51,7 +45,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
   });
 
   it("needs_approval は needs_input へ、driver_error は failed (保存先つき) へ", async () => {
-    const approval = fakeDollar(
+    const approval = fakeCaps(
       JSON.stringify({
         state: "needs_approval",
         approval_request: "実行を許可しますか",
@@ -59,7 +53,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
       }),
     );
     expect((await createMuseAdapter(approval).status(ctx)).state).toBe("needs_input");
-    const driver = fakeDollar(
+    const driver = fakeCaps(
       JSON.stringify({
         state: "driver_error",
         error: "要素なし",
@@ -82,8 +76,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       questions: [],
       artifacts: [],
     };
-    const $ = fakeDollar(JSON.stringify({ state: "done", report, last_messages: [] }));
-    const status = await createMuseAdapter($).status(ctx);
+    const caps = fakeCaps(JSON.stringify({ state: "done", report, last_messages: [] }));
+    const status = await createMuseAdapter(caps).status(ctx);
     expect(status.state).toBe("finished");
   });
 });

@@ -2,5 +2,7 @@
   "name": "quartetto-worker",
   "version": "0.1.0",
   "description": "Quartetto の Worker mod。lease を受けたセッションでだけ働き、報告の形式とブランチを守らせる",
-  "types": "./types/index.d.ts"
+  "author": {
+    "name": "void2610"
+  }
 }

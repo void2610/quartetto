@@ -1,5 +1,6 @@
-import type { Dollar } from "claude-code";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import { state } from "../src/state.js";
 import { initEventCursor, wakeTick } from "../src/wake.js";
 
 interface Route {
@@ -7,8 +8,21 @@ interface Route {
   respond: (url: string, init?: { body?: string }) => unknown;
 }
 
-function fakeDollar(routes: Route[]): {
-  $: Dollar;
+function resetState(): void {
+  state.mode = "think";
+  state.grants = [];
+  state.eventCursor = "0";
+  state.wakeLog = [];
+  state.contextCache = null;
+  state.execStatusCache = {};
+  state.pendingUtterances = [];
+  state.summaryCache = null;
+  state.prRework = {};
+  state.questionNotified = 0;
+}
+
+function fakeCaps(routes: Route[]): {
+  caps: Caps;
   submitted: string[];
   appended: string[];
   notified: string[];
@@ -18,50 +32,32 @@ function fakeDollar(routes: Route[]): {
   const appended: string[] = [];
   const notified: string[] = [];
   const posted: { url: string; body: Record<string, unknown> }[] = [];
-  const $ = {
-    state: {
-      mode: "think",
-      grants: [],
-      eventCursor: "0",
-      wakeLog: [],
-      contextCache: null,
-      execStatusCache: {},
-      pendingUtterances: [],
-      summaryCache: null,
-      prRework: {},
-      questionNotified: 0,
+  const caps = {
+    fetch: async (url: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        posted.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
+      }
+      const route = routes.find((r) => r.match(url, method));
+      const body = route ? route.respond(url, init) : {};
+      return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
     },
-    http: {
-      fetch: async (url: string, init?: { method?: string; body?: string }) => {
-        const method = init?.method ?? "GET";
-        if (method === "POST") {
-          posted.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
-        }
-        const route = routes.find((r) => r.match(url, method));
-        const body = route ? route.respond(url, init) : {};
-        return {
-          ok: true,
-          status: 200,
-          json: async () => body,
-          text: async () => JSON.stringify(body),
-        };
-      },
+    promptSubmit: async (text: string) => {
+      submitted.push(text);
     },
-    prompt: { submit: (text: string) => submitted.push(text) },
-    session: { append: (entry: { text: string }) => appended.push(entry.text) },
-    ui: {
-      toast: () => undefined,
-      notify: (m: string) => notified.push(m),
-      status: () => undefined,
-      open: () => undefined,
+    uiLog: (text: string) => {
+      appended.push(text);
     },
-    clock: { every: () => undefined, after: () => undefined, sleep: async () => undefined },
-    model: { complete: async () => "{}" },
-    tool: { register: () => undefined, call: async () => null },
-    fs: { stat: async () => ({ realPath: "" }) },
-    process: { run: async () => ({ code: 0, stdout: "", stderr: "" }) },
-  } as unknown as Dollar;
-  return { $, submitted, appended, notified, posted };
+    uiToast: (text: string) => {
+      notified.push(text);
+    },
+    uiStatus: () => undefined,
+    processRun: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    toolCall: async () => ({}),
+    modelComplete: async () => "{}",
+    clockEvery: () => ({ cancel: () => undefined }),
+  } as unknown as Caps;
+  return { caps, submitted, appended, notified, posted };
 }
 
 const emptyRoutes: Route[] = [
@@ -78,9 +74,11 @@ const emptyRoutes: Route[] = [
   },
 ];
 
+beforeEach(resetState);
+
 describe("起床ループ (7.7)", () => {
   it("cursor は最新の seq に初期化される (WK-02)", async () => {
-    const { $ } = fakeDollar([
+    const { caps } = fakeCaps([
       {
         match: (u, m) => u.includes("/v1/events") && m === "GET",
         respond: () => ({
@@ -88,8 +86,8 @@ describe("起床ループ (7.7)", () => {
         }),
       },
     ]);
-    await initEventCursor($, "https://hub.example");
-    expect($.state.eventCursor).toBe("41");
+    await initEventCursor(caps, "https://hub.example");
+    expect(state.eventCursor).toBe("41");
   });
 
   it("Worker が needs_input になったら [qt-wake] で起こし、2回目は起こさない (WK-04, WK-05)", async () => {
@@ -101,7 +99,7 @@ describe("起床ループ (7.7)", () => {
       payload: { state: "needs_input" },
     };
     let served = false;
-    const { $, submitted, appended } = fakeDollar([
+    const { caps, submitted, appended } = fakeCaps([
       {
         match: (u, m) => u.includes("/v1/events") && m === "GET",
         respond: () => {
@@ -113,18 +111,18 @@ describe("起床ループ (7.7)", () => {
       ...emptyRoutes.slice(1),
     ]);
     const now = new Date("2026-11-27T00:00:00.000Z");
-    const first = await wakeTick($, "https://hub.example", {}, now);
+    const first = await wakeTick(caps, "https://hub.example", {}, now);
     expect(first.woke).toBe(true);
     expect(submitted[0]).toContain("[qt-wake]");
     expect(appended.length).toBe(1);
-    expect($.state.eventCursor).toBe("5");
-    const second = await wakeTick($, "https://hub.example", {}, now);
+    expect(state.eventCursor).toBe("5");
+    const second = await wakeTick(caps, "https://hub.example", {}, now);
     expect(second.woke).toBe(false);
     expect(submitted.length).toBe(1);
   });
 
   it("新しい question_to_human は通知する (WK-06)", async () => {
-    const { $, notified } = fakeDollar([
+    const { caps, notified } = fakeCaps([
       emptyRoutes[0] as Route,
       {
         match: (u) => u.includes("/v1/summary"),
@@ -137,22 +135,22 @@ describe("起床ループ (7.7)", () => {
         }),
       },
     ]);
-    const result = await wakeTick($, "https://hub.example");
+    const result = await wakeTick(caps, "https://hub.example");
     expect(result.notified).toBe(true);
     expect(notified.length).toBe(1);
   });
 
   it("積んでいた発言を再送する (UT-02)", async () => {
-    const { $ } = fakeDollar(emptyRoutes);
-    $.state.pendingUtterances = [{ session_id: "s1", text: "原文" }];
-    const result = await wakeTick($, "https://hub.example");
+    const { caps } = fakeCaps(emptyRoutes);
+    state.pendingUtterances = [{ session_id: "s1", text: "原文" }];
+    const result = await wakeTick(caps, "https://hub.example");
     expect(result.resent).toBe(1);
-    expect($.state.pendingUtterances).toEqual([]);
+    expect(state.pendingUtterances).toEqual([]);
   });
 
   it("PR の差し戻しが3回を超えたら question_to_human を登録する (PR-05)", async () => {
     let seq = 0;
-    const { $, posted } = fakeDollar([
+    const { caps, posted } = fakeCaps([
       {
         match: (u, m) => u.includes("/v1/events") && m === "GET",
         respond: () => {
@@ -174,11 +172,11 @@ describe("起床ループ (7.7)", () => {
     ]);
     const base = new Date("2026-11-27T00:00:00.000Z").getTime();
     for (let i = 0; i < 4; i++) {
-      await wakeTick($, "https://hub.example", {}, new Date(base + i * 10 * 60_000));
+      await wakeTick(caps, "https://hub.example", {}, new Date(base + i * 10 * 60_000));
     }
     const agendas = posted.filter((p) => p.url.includes("/v1/agenda"));
     expect(agendas.length).toBe(1);
     expect((agendas[0]?.body as { kind: string }).kind).toBe("question_to_human");
-    expect($.state.prRework["void2610/demo#7"]).toBe(4);
+    expect(state.prRework["void2610/demo#7"]).toBe(4);
   });
 });

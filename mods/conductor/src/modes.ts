@@ -1,7 +1,14 @@
-// モードと許可 (7.3)。判定は純粋関数に寄せ、$.state の読み書きは register.ts が行う。
-import type { Grant, Mode } from "../types/index.js";
+// モードと許可 (7.3)。判定は純粋関数に寄せ、状態の読み書きは state.ts の保持を register.ts が行う。
+export type Mode = "think" | "build";
 
-export type { Grant, Mode };
+/** MD-03: 許可1件。expires_at は ISO 文字列 */
+export interface Grant {
+  id: string;
+  pattern: string;
+  expires_at: string;
+  once: boolean;
+  created_at: string;
+}
 
 export const DEFAULT_MODE: Mode = "think";
 export const DEFAULT_GRANT_MINUTES = 30;

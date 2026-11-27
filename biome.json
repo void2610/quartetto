@@ -7,7 +7,8 @@
       ".wrangler",
       ".claude/skills/quartetto-conductor",
       "plugins",
-      "pnpm-lock.yaml"
+      "pnpm-lock.yaml",
+      "mods/types"
     ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

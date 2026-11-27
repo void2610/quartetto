@@ -1,6 +1,7 @@
-import type { Dollar } from "claude-code";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { HttpFetch, ModelComplete } from "../src/caps.js";
 import { HUB_UNREACHABLE_TEXT, contextSectionText, refreshContextCache } from "../src/context.js";
+import { state } from "../src/state.js";
 import { classifyAndStore, parseClassification, recordUtterance } from "../src/utterances.js";
 
 interface Call {
@@ -9,51 +10,46 @@ interface Call {
   body?: string;
 }
 
-function fakeDollar(opts: {
+function resetState(): void {
+  state.pendingUtterances = [];
+  state.contextCache = null;
+}
+
+function fakeFetch(opts: {
   fetchImpl: (url: string, init?: { method?: string; body?: string }) => Promise<unknown>;
-  modelText?: string;
-}): { $: Dollar; calls: Call[] } {
+}): { fetch: HttpFetch; calls: Call[] } {
   const calls: Call[] = [];
-  const $ = {
-    state: { pendingUtterances: [] },
-    http: {
-      fetch: async (url: string, init?: { method?: string; body?: string }) => {
-        calls.push({ url, method: init?.method, body: init?.body });
-        return opts.fetchImpl(url, init);
-      },
-    },
-    model: { complete: async () => opts.modelText ?? "{}" },
-    tool: { register: () => undefined, call: async () => null },
-    ui: { toast: () => undefined, notify: () => undefined, status: () => undefined },
-    fs: { stat: async () => ({ realPath: "" }) },
-    process: { run: async () => ({ code: 0, stdout: "", stderr: "" }) },
-    session: { append: () => undefined },
-  } as unknown as Dollar;
-  return { $, calls };
+  const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    calls.push({ url, method: init?.method, body: init?.body });
+    return opts.fetchImpl(url, init);
+  }) as unknown as HttpFetch;
+  return { fetch, calls };
 }
 
 const okJson = (body: unknown) => ({
   ok: true,
   status: 200,
-  json: async () => body,
-  text: async () => JSON.stringify(body),
+  headers: {},
+  text: JSON.stringify(body),
 });
+
+beforeEach(resetState);
 
 describe("文脈の差し込み (7.5)", () => {
   it("取得できればキャッシュし、節の本文になる (CX-01, CX-02)", async () => {
-    const { $ } = fakeDollar({ fetchImpl: async () => okJson({ text: "文脈テキスト" }) });
-    await refreshContextCache($, "https://hub.example");
-    expect(contextSectionText($)).toBe("文脈テキスト");
+    const { fetch } = fakeFetch({ fetchImpl: async () => okJson({ text: "文脈テキスト" }) });
+    await refreshContextCache(fetch, "https://hub.example");
+    expect(contextSectionText()).toBe("文脈テキスト");
   });
 
   it("届かなければ未取得と書く (CX-04)", async () => {
-    const { $ } = fakeDollar({
+    const { fetch } = fakeFetch({
       fetchImpl: async () => {
         throw new Error("down");
       },
     });
-    await refreshContextCache($, "https://hub.example");
-    expect(contextSectionText($)).toBe(HUB_UNREACHABLE_TEXT);
+    await refreshContextCache(fetch, "https://hub.example");
+    expect(contextSectionText()).toBe(HUB_UNREACHABLE_TEXT);
   });
 });
 
@@ -69,23 +65,32 @@ describe("発言の記録と分類 (7.6)", () => {
     });
   });
 
-  it("届かなければ $.state に積む (UT-02)", async () => {
-    const { $ } = fakeDollar({
+  it("届かなければ状態に積む (UT-02)", async () => {
+    const { fetch } = fakeFetch({
       fetchImpl: async () => {
         throw new Error("down");
       },
     });
-    const id = await recordUtterance($, "https://hub.example", { session_id: "s1", text: "原文" });
+    const id = await recordUtterance(fetch, "https://hub.example", {
+      session_id: "s1",
+      text: "原文",
+    });
     expect(id).toBeNull();
-    expect($.state.pendingUtterances).toEqual([{ session_id: "s1", text: "原文" }]);
+    expect(state.pendingUtterances).toEqual([{ session_id: "s1", text: "原文" }]);
   });
 
   it("decision は memories に source=user で登録する (UT-04)", async () => {
-    const { $, calls } = fakeDollar({
-      fetchImpl: async () => okJson({}),
-      modelText: '{"classification":"decision","summary":"A に決めた"}',
-    });
-    await classifyAndStore($, "https://hub.example", "utt_0123456789abcdef", "A にしよう");
+    const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
+    const modelComplete = (async () =>
+      '{"classification":"decision","summary":"A に決めた"}') as unknown as ModelComplete;
+    await classifyAndStore(
+      fetch,
+      modelComplete,
+      "test-model",
+      "https://hub.example",
+      "utt_0123456789abcdef",
+      "A にしよう",
+    );
     const memoryPost = calls.find((c) => c.url.includes("/v1/memories"));
     expect(memoryPost).toBeDefined();
     const body = JSON.parse(memoryPost?.body ?? "{}") as Record<string, unknown>;
@@ -96,11 +101,17 @@ describe("発言の記録と分類 (7.6)", () => {
   });
 
   it("correction は agenda の rule_candidate に登録し、記憶には書かない (UT-05)", async () => {
-    const { $, calls } = fakeDollar({
-      fetchImpl: async () => okJson({}),
-      modelText: '{"classification":"correction","summary":"直してほしい"}',
-    });
-    await classifyAndStore($, "https://hub.example", "utt_0123456789abcdef", "違う、直して");
+    const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
+    const modelComplete = (async () =>
+      '{"classification":"correction","summary":"直してほしい"}') as unknown as ModelComplete;
+    await classifyAndStore(
+      fetch,
+      modelComplete,
+      "test-model",
+      "https://hub.example",
+      "utt_0123456789abcdef",
+      "違う、直して",
+    );
     expect(calls.some((c) => c.url.includes("/v1/agenda"))).toBe(true);
     expect(calls.some((c) => c.url.includes("/v1/memories"))).toBe(false);
   });
