@@ -1,7 +1,9 @@
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
-// session.start で $.clock.every を120秒間隔で始める (WK-01)。
-import type { Dollar } from "claude-code";
+// session.start で clock.every を120秒間隔で始める (WK-01)。
+// 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
+import type { Caps } from "./caps.js";
 import { hubGet, hubPost } from "./hub-client.js";
+import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 
 export const WAKE_INTERVAL_MS = 120_000;
@@ -38,26 +40,25 @@ export interface WakeTickResult {
   resent: number;
 }
 
-function wakeLogHas($: Dollar, key: string): boolean {
-  return ($.state.wakeLog ?? []).some((entry) => entry.note === `wake:${key}`);
+function wakeLogHas(key: string): boolean {
+  return state.wakeLog.some((entry) => entry.note === `wake:${key}`);
 }
 
-function pushWakeLog($: Dollar, now: Date, note: string): void {
-  const log = [...($.state.wakeLog ?? []), { at: now.toISOString(), note }];
-  $.state.wakeLog = log.slice(-200);
+function pushWakeLog(now: Date, note: string): void {
+  state.wakeLog = [...state.wakeLog, { at: now.toISOString(), note }].slice(-200);
 }
 
-function lastWakeAt($: Dollar): number {
-  const wakes = ($.state.wakeLog ?? []).filter((entry) => entry.note.startsWith("wake:"));
+function lastWakeAt(): number {
+  const wakes = state.wakeLog.filter((entry) => entry.note.startsWith("wake:"));
   const last = wakes[wakes.length - 1];
   return last ? Date.parse(last.at) : 0;
 }
 
 /** WK-02: セッション開始時の cursor は Hub の最新の seq にする */
-export async function initEventCursor($: Dollar, hubUrl: string): Promise<void> {
+export async function initEventCursor(caps: Caps, hubUrl: string): Promise<void> {
   let cursor = 0;
   for (;;) {
-    const out = (await hubGet($, hubUrl, "/v1/events", {
+    const out = (await hubGet(caps.fetch, hubUrl, "/v1/events", {
       after: String(cursor),
       limit: "500",
     })) as { items?: HubEvent[] };
@@ -66,30 +67,31 @@ export async function initEventCursor($: Dollar, hubUrl: string): Promise<void> 
     cursor = Math.max(cursor, ...items.map((e) => e.seq));
     if (items.length < 500) break;
   }
-  $.state.eventCursor = String(cursor);
+  state.eventCursor = String(cursor);
 }
 
 export async function wakeTick(
-  $: Dollar,
+  caps: Caps,
   hubUrl: string,
   deps: WakeDeps = {},
   now: Date = new Date(),
 ): Promise<WakeTickResult> {
   const result: WakeTickResult = { appended: 0, woke: false, notified: false, resent: 0 };
+  const fetch = caps.fetch;
 
   // UT-02: 積んでいた発言を再送する
-  const pending = $.state.pendingUtterances ?? [];
+  const pending = state.pendingUtterances;
   if (pending.length > 0) {
     const remaining: typeof pending = [];
     for (const utterance of pending) {
       try {
-        await hubPost($, hubUrl, "/v1/utterances", utterance);
+        await hubPost(fetch, hubUrl, "/v1/utterances", utterance);
         result.resent += 1;
       } catch {
         remaining.push(utterance);
       }
     }
-    $.state.pendingUtterances = remaining;
+    state.pendingUtterances = remaining;
   }
 
   const reasons: string[] = [];
@@ -97,8 +99,8 @@ export async function wakeTick(
   const appendLines: string[] = [];
 
   // WK-02: イベントを読む
-  const cursor = Number($.state.eventCursor ?? "0") || 0;
-  const eventsOut = (await hubGet($, hubUrl, "/v1/events", {
+  const cursor = Number(state.eventCursor ?? "0") || 0;
+  const eventsOut = (await hubGet(fetch, hubUrl, "/v1/events", {
     after: String(cursor),
     limit: "500",
   }).catch(() => ({ items: [] as HubEvent[] }))) as { items?: HubEvent[] };
@@ -106,11 +108,11 @@ export async function wakeTick(
   for (const ev of eventsOut.items ?? []) {
     maxSeq = Math.max(maxSeq, ev.seq);
     if (ev.type === "worker.status") {
-      const state = String(ev.payload.state ?? "");
-      appendLines.push(`Worker の状態が変わりました: ${ev.lease_id ?? ""} → ${state}`);
-      if (WAKE_ATTENTION_STATES.includes(state)) {
-        reasons.push(`Worker ${ev.lease_id ?? ""} が ${state} になりました`);
-        wakeKeys.push(`worker:${ev.lease_id}:${state}:${ev.seq}`);
+      const st = String(ev.payload.state ?? "");
+      appendLines.push(`Worker の状態が変わりました: ${ev.lease_id ?? ""} → ${st}`);
+      if (WAKE_ATTENTION_STATES.includes(st)) {
+        reasons.push(`Worker ${ev.lease_id ?? ""} が ${st} になりました`);
+        wakeKeys.push(`worker:${ev.lease_id}:${st}:${ev.seq}`);
       }
     } else if (ev.type === "artifact" && ev.payload.kind === "pr") {
       const to = String(ev.payload.to ?? "");
@@ -121,11 +123,11 @@ export async function wakeTick(
         wakeKeys.push(`pr:${ref}:${to}:${ev.seq}`);
         // PR-05: 差し戻しが3回を超えたら question_to_human を登録する
         if (to === "ci_failing" || to === "changes_requested") {
-          const counts = { ...($.state.prRework ?? {}) };
+          const counts = { ...state.prRework };
           counts[ref] = (counts[ref] ?? 0) + 1;
-          $.state.prRework = counts;
+          state.prRework = counts;
           if (counts[ref] === REWORK_LIMIT + 1) {
-            await hubPost($, hubUrl, "/v1/agenda", {
+            await hubPost(fetch, hubUrl, "/v1/agenda", {
               kind: "question_to_human",
               content: `PR ${ref} の差し戻しが${REWORK_LIMIT}回を超えました。判断をお願いします`,
               ref,
@@ -135,23 +137,25 @@ export async function wakeTick(
       }
     }
   }
-  $.state.eventCursor = String(maxSeq);
+  state.eventCursor = String(maxSeq);
 
   // WK-03: 有効な lease ごとにアダプターの status を呼び、前回と変わっていれば記録する
   if (deps.getExecStatus) {
-    const leasesOut = (await hubGet($, hubUrl, "/v1/leases", { status: "active" }).catch(() => ({
-      items: [] as ActiveLease[],
-    }))) as { items?: ActiveLease[] };
+    const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(
+      () => ({
+        items: [] as ActiveLease[],
+      }),
+    )) as { items?: ActiveLease[] };
     for (const lease of leasesOut.items ?? []) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (!status) continue;
-      const prev = $.state.execStatusCache?.[lease.id] as { state?: string } | undefined;
+      const prev = state.execStatusCache[lease.id];
       if (prev?.state === status.state) continue;
-      $.state.execStatusCache = {
-        ...($.state.execStatusCache ?? {}),
+      state.execStatusCache = {
+        ...state.execStatusCache,
         [lease.id]: { state: status.state },
       };
-      await hubPost($, hubUrl, "/v1/events", {
+      await hubPost(fetch, hubUrl, "/v1/events", {
         type: "worker.status",
         lease_id: lease.id,
         task_id: lease.task_id,
@@ -166,15 +170,15 @@ export async function wakeTick(
   }
 
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
-  const summary = (await hubGet($, hubUrl, "/v1/summary").catch(() => null)) as
+  const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(() => null)) as
     | (SummaryShape & {
         pools?: { id: string; paused_until: string | null }[];
         agenda?: { open_questions: number; due?: { id: string; content: string }[] };
       })
     | null;
   if (summary) {
-    $.state.summaryCache = summary as Record<string, unknown>;
-    $.ui.status(statusLineText(summary));
+    state.summaryCache = summary as Record<string, unknown>;
+    caps.uiStatus(statusLineText(summary));
     for (const due of summary.agenda?.due ?? []) {
       reasons.push(`agenda の期限が来ました: ${due.content}`);
       wakeKeys.push(`agenda:${due.id}`);
@@ -186,25 +190,28 @@ export async function wakeTick(
       }
     }
     const openQuestions = summary.agenda?.open_questions ?? 0;
-    if (openQuestions > ($.state.questionNotified ?? 0)) {
-      $.ui.notify("人間への新しい質問があります");
+    if (openQuestions > state.questionNotified) {
+      // WK-06: 実物に $.ui.notify はないため toast で知らせる
+      caps.uiToast("人間への新しい質問があります");
       result.notified = true;
     }
-    $.state.questionNotified = openQuestions;
+    state.questionNotified = openQuestions;
   }
 
   // CX-03: 差分だけを1行ずつ追加する。同じ内容を2回追加しない (cursor とポーリングの比較で担保)
   for (const line of appendLines) {
-    $.session.append({ type: "user", text: line });
+    caps.uiLog(line);
     result.appended += 1;
   }
 
   // WK-05: 条件を満たしたら [qt-wake] で起こす。同じイベントで2回起こさず、最短5分間隔
-  const freshKeys = wakeKeys.filter((key) => !wakeLogHas($, key));
+  const freshKeys = wakeKeys.filter((key) => !wakeLogHas(key));
   if (reasons.length > 0 && freshKeys.length > 0) {
-    if (now.getTime() - lastWakeAt($) >= WAKE_MIN_INTERVAL_MS) {
-      $.prompt.submit(`[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`);
-      for (const key of freshKeys) pushWakeLog($, now, `wake:${key}`);
+    if (now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
+      await caps.promptSubmit(
+        `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
+      );
+      for (const key of freshKeys) pushWakeLog(now, `wake:${key}`);
       result.woke = true;
     }
   }
@@ -213,9 +220,9 @@ export async function wakeTick(
 }
 
 /** WK-01: 起床ループを始める */
-export function startWakeLoop($: Dollar, hubUrl: string, deps: WakeDeps = {}): void {
-  void initEventCursor($, hubUrl).catch(() => undefined);
-  $.clock.every(WAKE_INTERVAL_MS, () => {
-    void wakeTick($, hubUrl, deps).catch(() => undefined);
+export function startWakeLoop(caps: Caps, hubUrl: string, deps: WakeDeps = {}): void {
+  void initEventCursor(caps, hubUrl).catch(() => undefined);
+  caps.clockEvery(WAKE_INTERVAL_MS, () => {
+    void wakeTick(caps, hubUrl, deps).catch(() => undefined);
   });
 }

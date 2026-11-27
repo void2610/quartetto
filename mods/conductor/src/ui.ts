@@ -1,7 +1,9 @@
-// 画面 (7.8)。ペインのモデルと帯・ステータスラインの文を作る純粋関数と、登録を担当する。
-import type { Dollar } from "claude-code";
+// 画面 (7.8)。ペインのモデルと帯・ステータスラインの文を作る純粋関数と、summary の反映。
+// 描画そのもの (ui.render) は register.ts が行う。
+import type { HttpFetch, UiStatus } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { type Grant, type Mode, isGrantActive } from "./modes.js";
+import { state } from "./state.js";
 
 export interface SummaryShape {
   tasks_by_status?: Record<string, number>;
@@ -61,20 +63,35 @@ export function statusLineText(summary: SummaryShape): string {
   return `qt: 稼働 ${running} · 要対応 ${attention}`;
 }
 
-/** summary を取得してキャッシュし、帯とステータスラインへ反映する */
-export async function refreshSummaryUi($: Dollar, hubUrl: string): Promise<void> {
+/** summary を取得してキャッシュし、ステータスラインへ反映する */
+export async function refreshSummaryUi(
+  fetch: HttpFetch,
+  hubUrl: string,
+  uiStatus: UiStatus,
+): Promise<void> {
   try {
-    const summary = (await hubGet($, hubUrl, "/v1/summary")) as SummaryShape;
-    $.state.summaryCache = summary as Record<string, unknown>;
-    $.ui.status(statusLineText(summary));
+    const summary = (await hubGet(fetch, hubUrl, "/v1/summary")) as SummaryShape;
+    state.summaryCache = summary as Record<string, unknown>;
+    uiStatus(statusLineText(summary));
   } catch {
     // 届かないときは表示を変えない (CX-04 の文脈とは別扱い)
   }
 }
 
-/** UI-01: ペイン「Quartetto」を開く */
-export function openPane($: Dollar): void {
-  const summary = ($.state.summaryCache ?? {}) as SummaryShape;
-  const model = buildPaneModel(summary, $.state.mode ?? "think", $.state.grants ?? [], new Date());
-  $.ui.open({ title: "Quartetto", model });
+/** UI-01: ペイン「Quartetto」の中身を行の並びで返す (描画は register.ts) */
+export function paneLines(now: Date): string[] {
+  const summary = (state.summaryCache ?? {}) as SummaryShape;
+  const model = buildPaneModel(summary, state.mode, state.grants, now);
+  const lines: string[] = [];
+  for (const q of model.questions) lines.push(`質問: ${q}`);
+  for (const pr of model.prs) lines.push(`PR ${pr.ref}: ${pr.state}`);
+  for (const lease of model.leases) {
+    lines.push(`lease ${lease.id}: ${lease.executor_id} / ${lease.project_id}`);
+  }
+  const tasks = Object.entries(model.open_tasks)
+    .map(([status, n]) => `${status} ${n}`)
+    .join(" · ");
+  if (tasks) lines.push(`タスク: ${tasks}`);
+  lines.push(`モード: ${model.mode} · 有効な許可 ${model.active_grants}`);
+  return lines;
 }

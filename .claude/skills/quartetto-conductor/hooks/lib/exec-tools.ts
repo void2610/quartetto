@@ -1,9 +1,9 @@
 import { buildBrief } from "./pure/brief.js";
 // qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
-// TL-03: タスクの状態ラベルは変えない。
+// TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
 import type { ExecutorAdapter, LeaseWithContext } from "./pure/executor.js";
-import { validateJsonSchema } from "./pure/json-schemas.js";
-import type { Dollar, ToolDefinition } from "claude-code";
+import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
+import type { Caps, HttpFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { toToolResult } from "./tools.js";
@@ -11,26 +11,34 @@ import { toToolResult } from "./tools.js";
 type Obj = Record<string, unknown>;
 
 async function fetchLeaseContext(
-  $: Dollar,
+  fetch: HttpFetch,
   hubUrl: string,
   leaseId: string,
 ): Promise<LeaseWithContext> {
-  const lease = (await hubGet($, hubUrl, `/v1/leases/${leaseId}`)) as Obj;
-  const executor = (await hubGet($, hubUrl, `/v1/executors/${String(lease.executor_id)}`)) as Obj;
-  const project = (await hubGet($, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
+  const lease = (await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj;
+  const executor = (await hubGet(
+    fetch,
+    hubUrl,
+    `/v1/executors/${String(lease.executor_id)}`,
+  )) as Obj;
+  const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
   const ctx: LeaseWithContext = {
     lease: lease as LeaseWithContext["lease"],
     executor: executor as LeaseWithContext["executor"],
     project: project as LeaseWithContext["project"],
   };
   if (typeof lease.task_id === "string") {
-    ctx.task = (await hubGet($, hubUrl, `/v1/tasks/${lease.task_id}`)) as LeaseWithContext["task"];
+    ctx.task = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/tasks/${lease.task_id}`,
+    )) as LeaseWithContext["task"];
   }
   return ctx;
 }
 
-function adapterFor($: Dollar, ctx: LeaseWithContext): ExecutorAdapter {
-  const adapter = createAdapter($, ctx.executor.kind);
+function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
+  const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter)
     throw new HubRequestError(
       0,
@@ -40,7 +48,13 @@ function adapterFor($: Dollar, ctx: LeaseWithContext): ExecutorAdapter {
   return adapter;
 }
 
-export const EXEC_TOOLS: ToolDefinition[] = [
+export interface ExecToolDef {
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+}
+
+export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
@@ -99,14 +113,19 @@ export const EXEC_TOOLS: ToolDefinition[] = [
   },
 ];
 
-async function execStart($: Dollar, hubUrl: string, input: Obj): Promise<Obj> {
-  const lease = (await hubPost($, hubUrl, "/v1/leases", {
+export function isExecToolName(name: string): boolean {
+  return EXEC_TOOLS.some((def) => def.name === name);
+}
+
+async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
+  const fetch = caps.fetch;
+  const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: input.project_id,
     task_id: input.task_id,
     executor_id: input.executor_id,
     requires: input.requires,
   })) as Obj;
-  const ctx = await fetchLeaseContext($, hubUrl, String(lease.id));
+  const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: String(input.task_id),
@@ -115,12 +134,12 @@ async function execStart($: Dollar, hubUrl: string, input: Obj): Promise<Obj> {
     constraints: input.constraints as string[] | undefined,
     extra: input.extra as string | undefined,
   });
-  const adapter = createAdapter($, ctx.executor.kind);
+  const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter)
     return { lease, error: `executor kind ${ctx.executor.kind} のアダプターがありません` };
   try {
     const { external_ref } = await adapter.start(ctx, brief);
-    const updated = (await hubPatch($, hubUrl, `/v1/leases/${String(lease.id)}`, {
+    const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: external_ref,
     })) as Obj;
     return { lease: updated, external_ref };
@@ -130,71 +149,74 @@ async function execStart($: Dollar, hubUrl: string, input: Obj): Promise<Obj> {
   }
 }
 
-export function registerExecTools($: Dollar, hubUrl: string): void {
-  for (const def of EXEC_TOOLS) {
-    $.tool.register({ ...def, isDeferred: false }, async (rawInput) => {
-      const validationErrors = validateJsonSchema(def.inputSchema, rawInput);
-      if (validationErrors.length > 0) {
-        return { error: { code: "validation_failed", message: validationErrors.join("; ") } };
+/** tool.call で届いた qt_exec_* の呼び出しを実行する */
+export async function runExecTool(
+  caps: Caps,
+  hubUrl: string,
+  name: string,
+  rawInput: Obj,
+): Promise<unknown> {
+  const def = EXEC_TOOLS.find((d) => d.name === name);
+  if (!def) return { error: { code: "not_found", message: `未知のツールです: ${name}` } };
+  const validationErrors = validateJsonSchema(def.inputSchema, rawInput);
+  if (validationErrors.length > 0) {
+    return { error: { code: "validation_failed", message: validationErrors.join("; ") } };
+  }
+  const fetch = caps.fetch;
+  const input = rawInput;
+  try {
+    switch (def.name) {
+      case "qt_exec_start":
+        return await execStart(caps, hubUrl, input);
+      case "qt_exec_status": {
+        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        return (await adapterFor(caps, ctx).status(ctx)) as Obj;
       }
-      try {
-        const input = rawInput;
-        switch (def.name) {
-          case "qt_exec_start":
-            return await execStart($, hubUrl, input);
-          case "qt_exec_status": {
-            const ctx = await fetchLeaseContext($, hubUrl, String(input.lease_id));
-            return (await adapterFor($, ctx).status(ctx)) as Obj;
-          }
-          case "qt_exec_send": {
-            const ctx = await fetchLeaseContext($, hubUrl, String(input.lease_id));
-            await adapterFor($, ctx).send(ctx, String(input.text));
-            return { ok: true };
-          }
-          case "qt_exec_cancel": {
-            const ctx = await fetchLeaseContext($, hubUrl, String(input.lease_id));
-            await adapterFor($, ctx).cancel(ctx);
-            const lease = (await hubPost(
-              $,
-              hubUrl,
-              `/v1/leases/${String(input.lease_id)}/release`,
-              {
-                reason: "cancelled",
-              },
-            )) as Obj;
-            return { ok: true, lease };
-          }
-          case "qt_exec_close": {
-            const ctx = await fetchLeaseContext($, hubUrl, String(input.lease_id));
-            await adapterFor($, ctx).close(ctx);
-            const lease = (await hubPost(
-              $,
-              hubUrl,
-              `/v1/leases/${String(input.lease_id)}/release`,
-              {
-                reason: "closed",
-              },
-            )) as Obj;
-            return { ok: true, lease };
-          }
-          default:
-            throw new HubRequestError(0, "unknown_tool", `unknown exec tool ${def.name}`);
-        }
-      } catch (err) {
-        return toToolResult(err);
+      case "qt_exec_send": {
+        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        await adapterFor(caps, ctx).send(ctx, String(input.text));
+        return { ok: true };
       }
-    });
+      case "qt_exec_cancel": {
+        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        await adapterFor(caps, ctx).cancel(ctx);
+        const lease = (await hubPost(
+          fetch,
+          hubUrl,
+          `/v1/leases/${String(input.lease_id)}/release`,
+          { reason: "cancelled" },
+        )) as Obj;
+        return { ok: true, lease };
+      }
+      case "qt_exec_close": {
+        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        await adapterFor(caps, ctx).close(ctx);
+        const lease = (await hubPost(
+          fetch,
+          hubUrl,
+          `/v1/leases/${String(input.lease_id)}/release`,
+          {
+            reason: "closed",
+          },
+        )) as Obj;
+        return { ok: true, lease };
+      }
+      default:
+        throw new HubRequestError(0, "unknown_tool", `unknown exec tool ${def.name}`);
+    }
+  } catch (err) {
+    return toToolResult(err);
   }
 }
 
 /** WK-03 用: 起床ループからアダプターの status を引く */
 export async function execStatusForLease(
-  $: Dollar,
+  caps: Caps,
   hubUrl: string,
   lease: { id: string },
 ): Promise<{ state: string } | null> {
-  const ctx = await fetchLeaseContext($, hubUrl, lease.id);
-  const adapter = createAdapter($, ctx.executor.kind);
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter) return null;
   return adapter.status(ctx);
 }

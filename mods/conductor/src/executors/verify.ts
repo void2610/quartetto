@@ -6,7 +6,7 @@ import {
   isQtBranchFor,
 } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
-import type { Dollar } from "claude-code";
+import type { ToolCall } from "../caps.js";
 
 interface PrRef {
   owner: string;
@@ -22,7 +22,7 @@ export function parsePrRef(pr: string): PrRef | null {
 
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
-  $: Dollar,
+  toolCall: ToolCall,
   lease: LeaseWithContext,
   lastResponse: string,
 ): Promise<ExecStatus> {
@@ -52,10 +52,15 @@ export async function verifyFinished(
       problems.push(`PR の参照 ${report.pr} が owner/repo#N の形ではありません`);
     } else {
       try {
-        const pr = (await $.tool.call({
+        const res = await toolCall({
           tool: "mcp__github__get_pull_request",
-          input: { owner: ref.owner, repo: ref.repo, pull_number: ref.number },
-        })) as { head?: { ref?: string } } | null;
+          owner: ref.owner,
+          repo: ref.repo,
+          pull_number: ref.number,
+        });
+        const pr = (res && typeof res === "object" && "result" in res ? res.result : null) as {
+          head?: { ref?: string };
+        } | null;
         if (!pr) problems.push(`PR ${report.pr} が GitHub に見つかりません`);
         else if (report.branch && pr.head?.ref && pr.head.ref !== report.branch) {
           problems.push(

@@ -1,6 +1,7 @@
 // 発言の記録と分類 (7.6)。記録は非同期で、発言の送信は妨げない (UT-01)。
-import type { Dollar } from "claude-code";
+import type { HttpFetch, ModelComplete } from "./caps.js";
 import { hubPatch, hubPost } from "./hub-client.js";
+import { state } from "./state.js";
 
 export const CLASSIFICATIONS = [
   "decision",
@@ -50,39 +51,41 @@ export interface UtteranceRef {
   text: string;
 }
 
-/** UT-01 / UT-02: 原文のまま送る。届かなければ $.state に積む */
+/** UT-01 / UT-02: 原文のまま送る。届かなければ状態に積む */
 export async function recordUtterance(
-  $: Dollar,
+  fetch: HttpFetch,
   hubUrl: string,
   utterance: UtteranceRef,
 ): Promise<string | null> {
   try {
-    const out = (await hubPost($, hubUrl, "/v1/utterances", utterance)) as { id?: string };
+    const out = (await hubPost(fetch, hubUrl, "/v1/utterances", utterance)) as { id?: string };
     return typeof out?.id === "string" ? out.id : null;
   } catch {
-    $.state.pendingUtterances = [...($.state.pendingUtterances ?? []), utterance];
+    state.pendingUtterances = [...state.pendingUtterances, utterance];
     return null;
   }
 }
 
 /** UT-03〜UT-05: 分類して保存し、種類に応じて memories / agenda へ登録する */
 export async function classifyAndStore(
-  $: Dollar,
+  fetch: HttpFetch,
+  modelComplete: ModelComplete,
+  model: string,
   hubUrl: string,
   utteranceId: string,
   text: string,
 ): Promise<ClassificationResult> {
-  const raw = await $.model.complete({
+  const raw = await modelComplete({
+    model,
     prompt: classificationPrompt(text),
-    effort: "low",
   });
   const result = parseClassification(raw);
-  await hubPatch($, hubUrl, `/v1/utterances/${utteranceId}`, {
+  await hubPatch(fetch, hubUrl, `/v1/utterances/${utteranceId}`, {
     classification: result.classification,
   }).catch(() => undefined);
   if (result.classification === "decision" || result.classification === "preference") {
     // UT-04: source は user、quote は原文、content は1文の要約
-    await hubPost($, hubUrl, "/v1/memories", {
+    await hubPost(fetch, hubUrl, "/v1/memories", {
       scope: "global",
       kind: result.classification,
       content: result.summary || text,
@@ -92,7 +95,7 @@ export async function classifyAndStore(
     }).catch(() => undefined);
   } else if (result.classification === "correction") {
     // UT-05: 記憶としては書かず、agenda に rule_candidate として登録する (R-12)
-    await hubPost($, hubUrl, "/v1/agenda", {
+    await hubPost(fetch, hubUrl, "/v1/agenda", {
       kind: "rule_candidate",
       content: result.summary || text,
       ref: utteranceId,
@@ -102,9 +105,18 @@ export async function classifyAndStore(
 }
 
 /** UT-01: 記録と分類を非同期に流す。発言の送信は妨げない */
-export function recordUtteranceAsync($: Dollar, hubUrl: string, utterance: UtteranceRef): void {
+export function recordUtteranceAsync(
+  fetch: HttpFetch,
+  modelComplete: ModelComplete,
+  model: string,
+  hubUrl: string,
+  utterance: UtteranceRef,
+): void {
   void (async () => {
-    const id = await recordUtterance($, hubUrl, utterance);
-    if (id) await classifyAndStore($, hubUrl, id, utterance.text).catch(() => undefined);
+    const id = await recordUtterance(fetch, hubUrl, utterance);
+    if (id)
+      await classifyAndStore(fetch, modelComplete, model, hubUrl, id, utterance.text).catch(
+        () => undefined,
+      );
   })();
 }
