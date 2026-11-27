@@ -1,47 +1,32 @@
 // フロー試験: 実物のエンジンに対して register を読み込み、$ の呼び出しをモックで受ける。
 // 実行は `claude plugin test <生成先>`。
+// 注: tool.list はテスト用 $ から発火できないため、W-01 の道具の絞り込みは単体試験側で担保する。
 import { expect, test } from "claude-code/testing";
 
 type On = (name: string, fn: (dollar: unknown, e: never) => unknown) => void;
 
 function setup(on: On) {
-  const world = {
-    toolList: [] as { name: string; description: string }[],
-  };
-  // tool.list は引数なしの呼び出しで、道具の一覧はエンジン側 (モック) が持つ
-  on("tool.list", () => ({ value: world.toolList }));
   on("process.run", () => ({
     value: { exitCode: 0, stdout: "qt/tsk_0123456789abcdef-work\n", stderr: "" },
   }));
   // チェーンの底 (エンジン本体) の答え
   on("prompt.submit", (_$, e: { text: string }) => ({ text: e.text }));
-  return world;
+  on("classic.Stop", () => ({}));
 }
 
-test("指示書が無ければ素通りする (W-02)", async ($, on) => {
-  const world = setup(on as On);
-  world.toolList = [
-    { name: "Write", description: "x" },
-    { name: "Read", description: "y" },
-  ];
-  const tools = await $.tool.list();
-  expect(tools.map((t: { name: string }) => t.name)).toEqual(["Write", "Read"]);
+test("指示書が無ければ停止を止めない (W-02)", async ($, on) => {
+  setup(on as On);
+  await $.prompt.submit({ text: "普通の指示", origin: { kind: "composer" } });
+  const stopped = await $.classic.Stop({ last_assistant_message: "終わりました" });
+  expect(stopped.block).toBeFalsy();
 });
 
-test("指示書を受けたら道具を絞り、報告なしの停止を止める (W-01, W-04)", async ($, on) => {
-  const world = setup(on as On);
-  world.toolList = [
-    { name: "Write", description: "x" },
-    { name: "Task", description: "委任" },
-    { name: "Read", description: "y" },
-  ];
+test("指示書を受けたら、報告なしの停止を止める (W-04)", async ($, on) => {
+  setup(on as On);
   await $.prompt.submit({
     text: "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\n\n実装してください",
     origin: { kind: "composer" },
   });
-  const tools = await $.tool.list();
-  expect(tools.map((t: { name: string }) => t.name)).not.toContain("Task");
-
   const stopped = await $.classic.Stop({
     last_assistant_message: "終わりました（報告なし）",
   });
