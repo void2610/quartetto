@@ -1,6 +1,6 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
-import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE } from "./ids.js";
+import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE } from "./pure/ids.js";
 import { RUN_STATUSES } from "./run-state.js";
 import { TASK_STATUSES } from "./task-state.js";
 
@@ -121,4 +121,16 @@ export const agendaPatchSchema = z.object({
 export const journalPutSchema = z.object({
   summary: z.string(),
   refs: z.array(z.string()).optional(),
+});
+
+// --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---
+export const qtReportSchema = z.object({
+  run_id: z.string().regex(/^run_[0-9a-f]{16}$/),
+  task_id: z.string().regex(/^tsk_[0-9a-f]{16}$/),
+  status: z.enum(["done", "blocked", "needs_input"]),
+  summary: z.string().min(1),
+  pr: z.string().nullable(),
+  branch: z.string().nullable(),
+  questions: z.array(z.string()).default([]),
+  artifacts: z.array(z.object({ kind: z.string().min(1), ref: z.string().min(1) })).default([]),
 });

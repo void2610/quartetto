@@ -1,4 +1,4 @@
-// ID の形式と生成 (6.2)
+// ID の形式と生成 (6.2)。外部依存なし (MR-02: mod へコピーされる)。
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const LABEL_RE = /^[a-z0-9][a-z0-9._-]*(:[a-z0-9._-]+)*$/;

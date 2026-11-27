@@ -1,0 +1,218 @@
+// ツール入力の JSON Schema と、手書きの検証関数 (5.2, LG-02)。
+// 外部依存なし (MR-02)。形は schemas.ts の zod スキーマと揃える。
+// mod は Hub ツールの入力スキーマとしてこれを使う (7.4)。
+
+export interface JsonSchema {
+  type?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  enum?: readonly string[];
+  pattern?: string;
+  minLength?: number;
+  minimum?: number;
+  maximum?: number;
+  additionalProperties?: boolean | JsonSchema;
+}
+
+const slug: JsonSchema = { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,62}$" };
+const label: JsonSchema = { type: "string", pattern: "^[a-z0-9][a-z0-9._-]*(:[a-z0-9._-]+)*$" };
+const labels: JsonSchema = { type: "array", items: label };
+const jsonObject: JsonSchema = { type: "object", additionalProperties: true };
+const taskId: JsonSchema = { type: "string", pattern: "^tsk_[0-9a-f]{16}$" };
+
+function obj(properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+export const toolInputSchemas = {
+  projectPut: obj(
+    {
+      name: { type: "string", minLength: 1 },
+      repo: { type: "string" },
+      config: jsonObject,
+    },
+    ["name"],
+  ),
+  poolPut: obj(
+    {
+      capacity: { type: "integer", minimum: 1 },
+      description: { type: "string" },
+    },
+    ["capacity"],
+  ),
+  executorPut: obj(
+    {
+      kind: { type: "string", minLength: 1 },
+      name: { type: "string", minLength: 1 },
+      pool_id: slug,
+      capabilities: labels,
+      max_concurrency: { type: "integer", minimum: 1 },
+      config: jsonObject,
+      enabled: { type: "boolean" },
+    },
+    ["kind", "name"],
+  ),
+  taskCreate: obj(
+    {
+      project_id: slug,
+      title: { type: "string", minLength: 1 },
+      brief: { type: "string" },
+      requires: labels,
+      priority: { type: "integer", minimum: 0, maximum: 9 },
+    },
+    ["project_id", "title"],
+  ),
+  taskPatch: obj({
+    title: { type: "string", minLength: 1 },
+    brief: { type: "string" },
+    requires: labels,
+    priority: { type: "integer", minimum: 0, maximum: 9 },
+    status: {
+      type: "string",
+      enum: ["open", "in_progress", "blocked", "review", "done", "cancelled"],
+    },
+  }),
+  leaseCreate: obj(
+    {
+      project_id: slug,
+      task_id: taskId,
+      requires: labels,
+      executor_id: slug,
+    },
+    ["project_id"],
+  ),
+  eventCreate: obj(
+    {
+      type: { type: "string", pattern: "^[a-z][a-z0-9_.-]*$" },
+      payload: jsonObject,
+    },
+    ["type"],
+  ),
+  artifactPut: obj(
+    {
+      kind: { type: "string", minLength: 1 },
+      ref: { type: "string", minLength: 1 },
+      state: { type: "string" },
+      data: jsonObject,
+    },
+    ["kind", "ref"],
+  ),
+  utteranceCreate: obj(
+    {
+      session_id: { type: "string", minLength: 1 },
+      text: { type: "string" },
+    },
+    ["session_id", "text"],
+  ),
+  memoryCreate: obj(
+    {
+      scope: { type: "string", minLength: 1 },
+      kind: { type: "string", enum: ["decision", "preference", "fact"] },
+      content: { type: "string", minLength: 1 },
+      source: { type: "string", minLength: 1 },
+      utterance_id: { type: "string", pattern: "^utt_[0-9a-f]{16}$" },
+      quote: { type: "string" },
+    },
+    ["scope", "kind", "content", "source"],
+  ),
+  agendaCreate: obj(
+    {
+      kind: {
+        type: "string",
+        enum: ["question_to_human", "waiting_on", "followup", "rule_candidate"],
+      },
+      content: { type: "string", minLength: 1 },
+      ref: { type: "string" },
+      due_at: { type: "string" },
+    },
+    ["kind", "content"],
+  ),
+  journalPut: obj(
+    {
+      summary: { type: "string" },
+      refs: { type: "array", items: { type: "string" } },
+    },
+    ["summary"],
+  ),
+} as const satisfies Record<string, JsonSchema>;
+
+export type ToolInputName = keyof typeof toolInputSchemas;
+
+/** JSON Schema の部分集合に対する手書き検証。問題があれば理由の配列を返す */
+export function validateJsonSchema(schema: JsonSchema, value: unknown, path = "$"): string[] {
+  const errors: string[] = [];
+  if (schema.enum && !(schema.enum as readonly unknown[]).includes(value)) {
+    errors.push(`${path}: ${JSON.stringify(schema.enum)} のいずれかでなければならない`);
+    return errors;
+  }
+  switch (schema.type) {
+    case "string": {
+      if (typeof value !== "string") {
+        errors.push(`${path}: 文字列でなければならない`);
+        break;
+      }
+      if (schema.minLength !== undefined && value.length < schema.minLength) {
+        errors.push(`${path}: ${schema.minLength} 文字以上でなければならない`);
+      }
+      if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
+        errors.push(`${path}: 形式が違う`);
+      }
+      break;
+    }
+    case "integer": {
+      if (typeof value !== "number" || !Number.isInteger(value)) {
+        errors.push(`${path}: 整数でなければならない`);
+        break;
+      }
+      if (schema.minimum !== undefined && value < schema.minimum) {
+        errors.push(`${path}: ${schema.minimum} 以上でなければならない`);
+      }
+      if (schema.maximum !== undefined && value > schema.maximum) {
+        errors.push(`${path}: ${schema.maximum} 以下でなければならない`);
+      }
+      break;
+    }
+    case "boolean": {
+      if (typeof value !== "boolean") errors.push(`${path}: 真偽値でなければならない`);
+      break;
+    }
+    case "array": {
+      if (!Array.isArray(value)) {
+        errors.push(`${path}: 配列でなければならない`);
+        break;
+      }
+      if (schema.items) {
+        value.forEach((item, i) => {
+          errors.push(...validateJsonSchema(schema.items as JsonSchema, item, `${path}[${i}]`));
+        });
+      }
+      break;
+    }
+    case "object": {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        errors.push(`${path}: オブジェクトでなければならない`);
+        break;
+      }
+      const record = value as Record<string, unknown>;
+      for (const key of schema.required ?? []) {
+        if (!(key in record)) errors.push(`${path}.${key}: 必須`);
+      }
+      const props = schema.properties ?? {};
+      for (const [key, val] of Object.entries(record)) {
+        const propSchema = props[key];
+        if (propSchema) {
+          errors.push(...validateJsonSchema(propSchema, val, `${path}.${key}`));
+        } else if (schema.additionalProperties === false) {
+          errors.push(`${path}.${key}: 未知の項目`);
+        } else if (typeof schema.additionalProperties === "object") {
+          errors.push(...validateJsonSchema(schema.additionalProperties, val, `${path}.${key}`));
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return errors;
+}

@@ -1,4 +1,4 @@
-// 能力ラベルの形式と照合 (6.7 M-01)
+// 能力ラベルの形式と照合 (6.7 M-01)。外部依存なし (MR-02)。
 import { LABEL_RE } from "./ids.js";
 
 export function isLabel(value: string): boolean {

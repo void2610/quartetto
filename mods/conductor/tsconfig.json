@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": { "claude-code": ["./types/index.d.ts"] }
+  },
+  "include": ["src", "types", "test"]
+}
