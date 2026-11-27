@@ -1,16 +1,13 @@
 // 画面 (7.8)。ペインのモデルと帯・ステータスラインの文を作る純粋関数と、summary の反映。
 // 描画そのもの (ui.render) は register.ts が行う。
+import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import type { HttpFetch, UiStatus } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { type Grant, type Mode, isGrantActive } from "./modes.js";
 import { state } from "./state.js";
 
-export interface SummaryShape {
-  tasks_by_status?: Record<string, number>;
-  active_leases?: { id: string; executor_id: string; project_id: string; task_id: string | null }[];
-  prs_needing_attention?: { ref: string; state: string }[];
-  agenda?: { open_questions: number; due?: { content: string }[] };
-}
+/** summary の形は Hub と @quartetto/core で共有する (6.8, FIX-06)。欠けた応答にも耐えるよう Partial で受ける */
+export type SummaryShape = Partial<SummaryResponse>;
 
 export interface PaneModel {
   title: "Quartetto";

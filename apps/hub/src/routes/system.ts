@@ -1,4 +1,5 @@
 // health / summary / context (6.8, 6.9)
+import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { Hono } from "hono";
 import { now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
@@ -135,26 +136,54 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
   app.get("/summary", async (c) => {
+    // 形は 6.8 の定義どおり。型は @quartetto/core で Hub と mod が共有する (FIX-06)
     const db = c.env.DB;
     const taskCounts = await db
       .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
       .all<{ status: string; n: number }>();
     const tasks_by_status: Record<string, number> = {};
     for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
-    const activeLeases = await db
+    const leaseRows = await db
       .prepare(
-        `SELECT l.id, l.executor_id, l.project_id, l.task_id, l.acquired_at, t.title FROM leases l
-         LEFT JOIN tasks t ON t.id = l.task_id
-         WHERE l.status = 'active' ORDER BY l.acquired_at`,
+        `SELECT id, executor_id, project_id, task_id, acquired_at, external_ref FROM leases
+         WHERE status = 'active' ORDER BY acquired_at`,
       )
-      .all<Record<string, unknown>>();
-    const pools = await db.prepare("SELECT * FROM pools ORDER BY id").all();
+      .all<{
+        id: string;
+        executor_id: string;
+        project_id: string;
+        task_id: string | null;
+        acquired_at: string;
+        external_ref: string;
+      }>();
+    const active_leases: SummaryResponse["active_leases"] = leaseRows.results.map((row) => ({
+      id: row.id,
+      executor_id: row.executor_id,
+      project_id: row.project_id,
+      task_id: row.task_id,
+      acquired_at: row.acquired_at,
+      external_ref: parseJson<Record<string, unknown>>(row.external_ref, {}),
+    }));
+    const poolRows = await db
+      .prepare(
+        `SELECT p.id, p.capacity, p.paused_until,
+           (SELECT COUNT(*) FROM leases l JOIN executors e ON e.id = l.executor_id
+            WHERE l.status = 'active' AND e.pool_id = p.id) AS active
+         FROM pools p ORDER BY p.id`,
+      )
+      .all<{ id: string; capacity: number | null; paused_until: string | null; active: number }>();
     const prs = await db
       .prepare(
-        `SELECT a.ref, a.state, a.task_id FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
+        `SELECT a.ref, a.state, a.task_id, a.lease_id, a.updated_at FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
       )
       .bind(...NEEDS_ATTENTION_STATES)
-      .all<{ ref: string; state: string; task_id: string | null }>();
+      .all<{
+        ref: string;
+        state: string;
+        task_id: string | null;
+        lease_id: string | null;
+        updated_at: string;
+      }>();
     const agendaRow = await db
       .prepare(
         "SELECT COUNT(*) AS open_questions FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
@@ -165,14 +194,15 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
         "SELECT id, kind, content, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
       )
       .bind(now())
-      .all();
-    return c.json({
+      .all<{ id: string; kind: string; content: string; due_at: string }>();
+    const summary: SummaryResponse = {
       tasks_by_status,
-      active_leases: activeLeases.results,
-      pools: pools.results,
+      active_leases,
+      pools: poolRows.results,
       prs_needing_attention: prs.results,
       agenda: { open_questions: agendaRow?.open_questions ?? 0, due: due.results },
-    });
+    };
+    return c.json(summary);
   });
 
   app.get("/context", async (c) => {
