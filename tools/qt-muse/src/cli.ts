@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
+// MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
+import { readFileSync } from "node:fs";
+import { DriverError, MuseDriver } from "./driver.js";
+import type { MuseStatus } from "./state.js";
+
+export interface DriverLike {
+  submit(goal: string): Promise<{ task_url: string; state: "running" }>;
+  status(taskUrl: string): Promise<MuseStatus>;
+  reply(taskUrl: string, text: string): Promise<{ ok: true }>;
+  cancel(taskUrl: string): Promise<{ ok: true }>;
+}
+
+export const EXIT = { ok: 0, failure: 1, usage: 2, driver: 3 } as const;
+
+export class UsageError extends Error {}
+
+export interface ParsedArgs {
+  command: string;
+  options: Record<string, string>;
+}
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const [command, ...rest] = argv;
+  if (!command || !["submit", "status", "reply", "cancel"].includes(command)) {
+    throw new UsageError(
+      "usage: qt-muse <submit|status|reply|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>]",
+    );
+  }
+  const options: Record<string, string> = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    if (!flag?.startsWith("--") || value === undefined) {
+      throw new UsageError(`引数の組み立てが不正です: ${rest.join(" ")}`);
+    }
+    options[flag.slice(2)] = value;
+  }
+  return { command, options };
+}
+
+function goalText(options: Record<string, string>): string {
+  if (options["goal-file"]) return readFileSync(options["goal-file"], "utf8");
+  if (options.goal) return options.goal;
+  throw new UsageError("submit には --goal-file か --goal が要ります");
+}
+
+function taskUrl(options: Record<string, string>): string {
+  const url = options.task;
+  if (!url) throw new UsageError("--task <url> が要ります");
+  return url;
+}
+
+export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promise<unknown> {
+  switch (parsed.command) {
+    case "submit":
+      return driver.submit(goalText(parsed.options));
+    case "status":
+      return driver.status(taskUrl(parsed.options));
+    case "reply": {
+      const text = parsed.options.text;
+      if (!text) throw new UsageError("reply には --text が要ります");
+      return driver.reply(taskUrl(parsed.options), text);
+    }
+    case "cancel":
+      return driver.cancel(taskUrl(parsed.options));
+    default:
+      throw new UsageError(`unknown command ${parsed.command}`);
+  }
+}
+
+export async function main(argv: string[], driver: DriverLike = new MuseDriver()): Promise<number> {
+  try {
+    const parsed = parseArgs(argv);
+    const out = await runCommand(driver, parsed);
+    process.stdout.write(`${JSON.stringify(out)}\n`);
+    return EXIT.ok;
+  } catch (err) {
+    if (err instanceof UsageError) {
+      process.stdout.write(`${JSON.stringify({ state: "failed", error: err.message })}\n`);
+      return EXIT.usage;
+    }
+    if (err instanceof DriverError) {
+      process.stdout.write(
+        `${JSON.stringify({ state: "driver_error", error: err.message, diagnostics: err.diagnostics })}\n`,
+      );
+      return EXIT.driver;
+    }
+    process.stdout.write(
+      `${JSON.stringify({ state: "failed", error: err instanceof Error ? err.message : String(err) })}\n`,
+    );
+    return EXIT.failure;
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
+}

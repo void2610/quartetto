@@ -3,11 +3,14 @@
 import type { ExecutorAdapter } from "../pure/executor.js";
 import type { Dollar } from "claude-code";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
+import { createMuseAdapter } from "./muse.js";
 
 export function createAdapter($: Dollar, kind: string): ExecutorAdapter | null {
   switch (kind) {
     case "claude-cloud":
       return createClaudeCloudAdapter($);
+    case "muse":
+      return createMuseAdapter($);
     default:
       return null;
   }
