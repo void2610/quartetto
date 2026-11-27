@@ -8,7 +8,9 @@ const fakeDriver: DriverLike = {
     state: "running",
   }),
   status: async () => ({ state: "running", last_messages: [] }),
+  history: async (taskUrl) => ({ task_url: taskUrl, messages: ["a", "b", "c", "d"] }),
   reply: async () => ({ ok: true }),
+  approve: async () => ({ ok: true }),
   cancel: async () => ({ ok: true }),
 };
 
@@ -27,6 +29,16 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
       task_url: string;
     };
     expect(out.task_url).toContain("goal=3");
+  });
+
+  it("history は全件を返し、approve はボタンを押す", async () => {
+    expect(await runCommand(fakeDriver, parseArgs(["history", "--task", "u"]))).toEqual({
+      task_url: "u",
+      messages: ["a", "b", "c", "d"],
+    });
+    expect(await runCommand(fakeDriver, parseArgs(["approve", "--task", "u"]))).toEqual({
+      ok: true,
+    });
   });
 
   it("status / reply / cancel が通る", async () => {

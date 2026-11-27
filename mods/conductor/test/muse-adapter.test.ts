@@ -44,6 +44,21 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[2]).toBe("submit");
   });
 
+  it("approve は qt-muse approve を呼び、driver_error は例外にする", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ ok: true }), seen);
+    await createMuseAdapter(caps).approve?.(ctx);
+    expect(seen[0]?.[2]).toBe("approve");
+    const driver = fakeCaps(
+      JSON.stringify({
+        state: "driver_error",
+        error: "承認ボタンが見つかりません",
+        diagnostics: "/d/x",
+      }),
+    );
+    await expect(createMuseAdapter(driver).approve?.(ctx)).rejects.toThrow("診断の保存先: /d/x");
+  });
+
   it("needs_approval は needs_input へ、driver_error は failed (保存先つき) へ", async () => {
     const approval = fakeCaps(
       JSON.stringify({
