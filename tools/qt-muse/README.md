@@ -1,0 +1,27 @@
+# qt-muse
+
+Muse の Web 画面 (muse.ai) を m5 の画面あり Chrome で操作する CLI (9.4)。
+Conductor の muse アダプターが Tailscale SSH で呼び出す。
+
+## 使い方
+
+```
+qt-muse submit --goal-file <path>   # 指示書を新しいタスクとして送る → {task_url, state}
+qt-muse submit --goal <text>        # ファイルの代わりに文面を直接渡す (アダプター用)
+qt-muse status --task <url>         # → {state, last_messages, approval_request?, report?}
+qt-muse reply --task <url> --text <text>
+qt-muse cancel --task <url>
+```
+
+出力は標準出力に JSON 1行。終了コードは 0=成功、1=操作の失敗、2=引数の誤り、
+3=画面の要素が見つからない (driver_error)。
+
+## m5 での準備
+
+- Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`dist/cli.js` を
+  `qt-muse` として PATH に置く (例: `~/.local/bin/qt-muse` へのシンボリックリンク)。
+- 初回だけ人間が手動で muse.ai にログインする。プロファイルは
+  `~/.local/share/qt-muse/profile` に保持され、リポジトリには入れない (MU-01)。
+- 画面の要素の指定は `src/selectors.ts` に集約してある (MU-06)。Muse の画面が
+  変わったら、まずここを実物に合わせて直す。失敗時はスクリーンショットと HTML が
+  `~/.local/share/qt-muse/diagnostics` に保存され、パスが出力に入る。

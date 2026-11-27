@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env.js";
@@ -59,7 +61,8 @@ beforeAll(async () => {
     d1Databases: { DB: "quartetto-test" },
   });
   const db = await mf.getD1Database("DB");
-  const sql = await readFile(new URL("../migrations/0001_init.sql", import.meta.url), "utf8");
+  const sqlPath = join(dirname(fileURLToPath(import.meta.url)), "../migrations/0001_init.sql");
+  const sql = await readFile(sqlPath, "utf8");
   // D1 の exec は複数行ステートメントを処理できないため、トリガーの BEGIN...END を保って分割し batch で適用する
   const statements: string[] = [];
   let current = "";
