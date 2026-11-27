@@ -64,11 +64,16 @@ export function sshRoutes(): Hono<{ Bindings: Env }> {
     const validAfter = nowSec - 300;
     const validBefore = nowSec + CERT_TTL_SECONDS;
     const fingerprint = await sshFingerprint(userKey.blob);
+    // Key ID には発行時刻を含める (FIX-14)。lease やセッションは Hub 側のこの要求には
+    // 含まれないため、時刻と乱数で発行を一意にする
+    const keyIdSuffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
     const certificate = await signUserCert({
       caKey: ca.key,
       caPublicRaw: ca.publicRaw,
       userPublicRaw: userKey.raw,
-      keyId: `quartetto-${body.host}`,
+      keyId: `quartetto-${body.host}-${new Date(nowSec * 1000).toISOString()}-${keyIdSuffix}`,
       principals: [sshUser],
       validAfter,
       validBefore,

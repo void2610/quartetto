@@ -422,6 +422,65 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     return names;
   }
 
+  function certFields(certificate: string): { serialHex: string; keyId: string; extText: string } {
+    const blob = new Uint8Array(
+      atob(certificate.split(" ")[1] ?? "")
+        .split("")
+        .map((ch) => ch.charCodeAt(0)),
+    );
+    let off = 0;
+    off = readStr(blob, off).next; // cert type
+    off = readStr(blob, off).next; // nonce
+    off = readStr(blob, off).next; // public key
+    const serialHex = Array.from(blob.subarray(off, off + 8), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+    off += 8; // serial
+    off += 4; // cert type
+    const keyId = readStr(blob, off);
+    off = keyId.next;
+    off = readStr(blob, off).next; // principals
+    off += 8 + 8; // valid after / before
+    off = readStr(blob, off).next; // critical options
+    const ext = readStr(blob, off);
+    return { serialHex, keyId: keyId.text, extText: ext.text };
+  }
+
+  it("証明書の細部が FIX-14 に合う (シリアルは乱数、Key ID に発行時刻、拡張は permit-pty だけ)", async () => {
+    const ca = await makeEd25519();
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+    await makeExecutor("local-m5", {
+      kind: "claude-local",
+      config: { ssh_host: "m5", ssh_user: "shuya" },
+    });
+    const user = await makeEd25519();
+    const one = certFields(
+      (
+        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m5" })).body as {
+          certificate: string;
+        }
+      ).certificate,
+    );
+    const two = certFields(
+      (
+        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m5" })).body as {
+          certificate: string;
+        }
+      ).certificate,
+    );
+    expect(one.serialHex).not.toBe(two.serialHex);
+    expect(one.keyId).toMatch(/^quartetto-m5-\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    expect(one.extText).toContain("permit-pty");
+    for (const banned of [
+      "permit-X11-forwarding",
+      "permit-agent-forwarding",
+      "permit-port-forwarding",
+      "permit-user-rc",
+    ]) {
+      expect(one.extText).not.toContain(banned);
+    }
+  });
+
   it("executor の ssh_user を principal にした証明書を発行する", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;

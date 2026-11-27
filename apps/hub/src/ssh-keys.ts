@@ -164,29 +164,26 @@ export interface UserCertParams {
   principals: string[];
   validAfter: number; // unix 秒
   validBefore: number; // unix 秒
-  serial?: number;
+  /** 8バイト。省略時は発行ごとに乱数 (FIX-14) */
+  serial?: Uint8Array;
 }
 
 /** OpenSSH ユーザー証明書 (ssh-ed25519-cert-v01@openssh.com) を作って署名する */
 export async function signUserCert(params: UserCertParams): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(32));
   const principalsBuf = concatBytes(...params.principals.map((p) => sshString(enc.encode(p))));
+  // 拡張は permit-pty だけ (FIX-14)。X11・agent・ポート転送は付けない
   const extensionsBuf = concatBytes(
-    ...[
-      "permit-agent-forwarding",
-      "permit-port-forwarding",
-      "permit-pty",
-      "permit-user-rc",
-      "permit-X11-forwarding",
-    ]
-      .sort()
-      .map((name) => concatBytes(sshString(enc.encode(name)), sshString(new Uint8Array(0)))),
+    sshString(enc.encode("permit-pty")),
+    sshString(new Uint8Array(0)),
   );
+  const serial = params.serial ?? crypto.getRandomValues(new Uint8Array(8));
+  if (serial.length !== 8) throw new Error("serial は8バイトでなければなりません");
   const toSign = concatBytes(
     sshString(enc.encode("ssh-ed25519-cert-v01@openssh.com")),
     sshString(nonce),
     sshString(params.userPublicRaw),
-    sshUint64(params.serial ?? 1),
+    serial,
     sshUint32(1), // user cert
     sshString(enc.encode(params.keyId)),
     sshString(principalsBuf),
