@@ -105,17 +105,23 @@ describe("cli の設定", () => {
     );
   });
 
-  it("トークンは環境変数を優先し、無ければキーチェーン", () => {
-    const config = resolveAgentConfig(
+  it("トークンは QT_RELAY_TOKEN_FILE のファイルから読む (FIX-15)", () => {
+    const fromFile = resolveAgentConfig(
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac02", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+      (path) => (path === "/run/secrets/qt" ? "file-token" : undefined),
+    );
+    expect(fromFile.token).toBe("file-token");
+    expect(() =>
+      resolveAgentConfig(
+        { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac02", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+        () => undefined,
+      ),
+    ).toThrow(/QT_RELAY_TOKEN_FILE/);
+    const fromEnv = resolveAgentConfig(
       { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac02", RELAY_AGENT_TOKEN: "env-token" },
-      () => "keychain-token",
+      () => undefined,
     );
-    expect(config.token).toBe("env-token");
-    const fromKeychain = resolveAgentConfig(
-      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac02" },
-      () => "keychain-token",
-    );
-    expect(fromKeychain.token).toBe("keychain-token");
+    expect(fromEnv.token).toBe("env-token");
     expect(() => resolveAgentConfig({ QT_RELAY_HOST: "mac02" }, () => undefined)).toThrow(
       /QT_HUB_URL/,
     );

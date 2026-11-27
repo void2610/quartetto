@@ -2,14 +2,13 @@
 // relay-agent (6.13, RL-01, RL-02)。mac01 / mac02 で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
-// 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、RELAY_AGENT_TOKEN (無ければキーチェーン)
-import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+// 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、
+// QT_RELAY_TOKEN_FILE (sops-nix が置いたトークンのファイル。FIX-15、キーチェーンは使わない)
+import { readFileSync, realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
 
-export const KEYCHAIN_SERVICE = "io.quartetto.relay-agent";
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
 
 /** Hub の URL (http/https) からエージェントの WebSocket URL を作る */
@@ -32,18 +31,25 @@ export interface AgentConfig {
 
 export function resolveAgentConfig(
   env: NodeJS.ProcessEnv,
-  readKeychainToken: () => string | undefined = defaultKeychainToken,
+  readTokenFile: (path: string) => string | undefined = defaultReadTokenFile,
 ): AgentConfig {
   const hubUrl = env.QT_HUB_URL;
   if (!hubUrl) throw new Error("QT_HUB_URL が設定されていません");
   const host = env.QT_RELAY_HOST;
   if (!host) throw new Error("QT_RELAY_HOST が設定されていません");
-  const token = env.RELAY_AGENT_TOKEN ?? readKeychainToken();
-  if (!token) {
-    throw new Error(
-      `RELAY_AGENT_TOKEN が無く、キーチェーン (${KEYCHAIN_SERVICE}) にもトークンがありません`,
-    );
+  // トークンは sops-nix が置いたファイルから読む (FIX-15)。RELAY_AGENT_TOKEN は開発用
+  let token: string | undefined;
+  if (env.QT_RELAY_TOKEN_FILE) {
+    token = readTokenFile(env.QT_RELAY_TOKEN_FILE);
+    if (!token) {
+      throw new Error(
+        `QT_RELAY_TOKEN_FILE (${env.QT_RELAY_TOKEN_FILE}) からトークンを読めませんでした`,
+      );
+    }
+  } else {
+    token = env.RELAY_AGENT_TOKEN;
   }
+  if (!token) throw new Error("QT_RELAY_TOKEN_FILE が設定されていません");
   const sshPort = Number(env.QT_RELAY_SSH_PORT ?? "22");
   if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
     throw new Error("QT_RELAY_SSH_PORT が不正です");
@@ -51,13 +57,9 @@ export function resolveAgentConfig(
   return { hubUrl, host, token, sshPort };
 }
 
-function defaultKeychainToken(): string | undefined {
+function defaultReadTokenFile(path: string): string | undefined {
   try {
-    const out = execFileSync("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return out.trim() || undefined;
+    return readFileSync(path, "utf8").trim() || undefined;
   } catch {
     return undefined;
   }
