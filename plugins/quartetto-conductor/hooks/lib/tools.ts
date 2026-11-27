@@ -6,7 +6,7 @@ import {
   toolInputSchemas,
   validateJsonSchema,
 } from "./pure/json-schemas.js";
-import type { HttpFetch } from "./caps.js";
+import type { HubFetch } from "./caps.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 
 type ToolInput = Record<string, unknown>;
@@ -15,7 +15,7 @@ interface ToolSpec {
   name: string;
   description: string;
   schema: JsonSchema;
-  run: (fetch: HttpFetch, hubUrl: string, input: ToolInput, toolUseId?: string) => Promise<unknown>;
+  run: (fetch: HubFetch, hubUrl: string, input: ToolInput, toolUseId?: string) => Promise<unknown>;
 }
 
 function withId(schema: JsonSchema): JsonSchema {
@@ -294,7 +294,7 @@ export function isHubToolName(name: string): boolean {
 
 /** tool.call で届いた Hub ツールの呼び出しを実行する。結果か TL-01 のエラー形を返す */
 export async function runHubTool(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   hubUrl: string,
   name: string,
   input: ToolInput,

@@ -25,12 +25,13 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
     registeredCommands.push(e.name);
     return { value: { command: e.name } };
   });
-  on("http.fetch", (_$, e: { url: string }) => {
-    const body = e.url.includes("/v1/summary")
+  // Hub への通信は curl の子プロセス (FIX-13)。process.run 側で受ける
+  const hubBody = (url: string) =>
+    url.includes("/v1/summary")
       ? SUMMARY
-      : e.url.includes("/v1/context")
+      : url.includes("/v1/context")
         ? { text: "文脈ダイジェスト" }
-        : e.url.includes("/v1/executors")
+        : url.includes("/v1/executors")
           ? {
               items: [
                 {
@@ -43,11 +44,9 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
                 },
               ],
             }
-          : e.url.includes("/v1/ssh/cert")
+          : url.includes("/v1/ssh/cert")
             ? { certificate: "ssh-ed25519-cert-v01@openssh.com FAAAKE" }
             : {};
-    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } };
-  });
   // RL-07 の SSH 準備: 鍵は無いことから始め、ssh-keygen (process.run) で作らせる
   on("fs.exists", () => ({ value: false }));
   on("fs.read", (_$, e: { path: string }) => ({
@@ -60,9 +59,17 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
   on("ui.toast", () => ({ value: undefined }));
   on("ui.log", () => ({ value: undefined }));
   on("clock.every", () => ({ value: { cancel: () => undefined } }));
-  on("process.run", (_$, e: { argv: string[] }) => ({
-    value: { exitCode: 0, stdout: `${e.argv[e.argv.length - 1] ?? ""}\n`, stderr: "" },
-  }));
+  on("process.run", (_$, e: { argv: string[] }) => {
+    if (e.argv[0] === "curl") {
+      const url = e.argv.find((a) => a.startsWith("http")) ?? "";
+      return {
+        value: { exitCode: 0, stdout: `${JSON.stringify(hubBody(url))}\n200`, stderr: "" },
+      };
+    }
+    return {
+      value: { exitCode: 0, stdout: `${e.argv[e.argv.length - 1] ?? ""}\n`, stderr: "" },
+    };
+  });
   // CM-04 / G-04 は $.vcs.detect で判定する (FIX-12)。root は session.start の cwd と同じ /repo
   // 注意: vcs.detect のフックは { value } で包まず作業コピーそのものを返す (実エンジンの検証に合わせた)
   on("vcs.detect", () => ({

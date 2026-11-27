@@ -1,5 +1,5 @@
 // 発言の記録と分類 (7.6)。記録は非同期で、発言の送信は妨げない (UT-01)。
-import type { HttpFetch, ModelComplete } from "./caps.js";
+import type { HubFetch, ModelComplete } from "./caps.js";
 import { hubPatch, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -53,7 +53,7 @@ export interface UtteranceRef {
 
 /** UT-01 / UT-02: 原文のまま送る。届かなければ状態に積む */
 export async function recordUtterance(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   hubUrl: string,
   utterance: UtteranceRef,
 ): Promise<string | null> {
@@ -68,7 +68,7 @@ export async function recordUtterance(
 
 /** UT-03〜UT-05: 分類して保存し、種類に応じて memories / agenda へ登録する */
 export async function classifyAndStore(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   modelComplete: ModelComplete,
   model: string,
   hubUrl: string,
@@ -106,7 +106,7 @@ export async function classifyAndStore(
 
 /** UT-01: 記録と分類を非同期に流す。発言の送信は妨げない */
 export function recordUtteranceAsync(
-  fetch: HttpFetch,
+  fetch: HubFetch,
   modelComplete: ModelComplete,
   model: string,
   hubUrl: string,

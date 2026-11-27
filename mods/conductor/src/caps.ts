@@ -2,8 +2,21 @@
 // 検証器は $ を import 越しに追えないため (実物の mods の caps.ts と同じ作法)。
 import type { EngineInterface } from "claude-code";
 
-export type HttpFetch = EngineInterface["http"]["fetch"];
 export type ProcessRun = EngineInterface["process"]["run"];
+/**
+ * Hub への HTTP の運び手 (CM-02, FIX-13)。$.http.fetch にはプロキシのトークンが
+ * 注入されないため (V-02 確定)、curl の子プロセスで運ぶ。register.ts が
+ * hub-client の createCurlHubFetch で組み立てる
+ */
+export interface HubResponse {
+  status: number;
+  ok: boolean;
+  text: string;
+}
+export type HubFetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+) => Promise<HubResponse>;
 /** $.tool.call は引数を tool と同じ階層に並べ、{ result } / { deny } を返す (実物の形に合わせた狭い型) */
 export type ToolCall = (
   input: { tool: string } & Record<string, unknown>,
@@ -32,7 +45,7 @@ export type ClockEvery = EngineInterface["clock"]["every"];
 
 /** 機能ファイルが受け取る能力の束。register.ts が $ から組み立てる */
 export interface Caps {
-  fetch: HttpFetch;
+  fetch: HubFetch;
   processRun: ProcessRun;
   toolCall: ToolCall;
   modelComplete: ModelComplete;

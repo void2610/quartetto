@@ -18,6 +18,7 @@ import {
   checkToolCallSync,
   checkToolCheck,
 } from "./guards.js";
+import { createCurlHubFetch } from "./hub-client.js";
 import {
   type Mode,
   canHumanOnlyChange,
@@ -41,7 +42,8 @@ const OWN_TOOL_RE = /^mcp__quartetto-conductor__qt_/;
 /** $ から機能ファイル用の能力の束を組み立てる。このファイルの最上位関数だけが $ を受け取る */
 function makeCaps($: EngineInterface): Caps {
   return {
-    fetch: (url, init) => $.http.fetch(url, init),
+    // Hub への通信は curl の子プロセスで運ぶ (CM-02, FIX-13)
+    fetch: createCurlHubFetch((argv, init) => $.process.run(argv, init)),
     processRun: (argv, init) => $.process.run(argv, init),
     // $.tool.call の生成型は既知ツールの union で、MCP ツール名は実行時に決まるためここだけ型を外す
     toolCall: (input) =>
