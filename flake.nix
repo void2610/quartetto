@@ -39,9 +39,11 @@
             mkdir -p node_modules/@quartetto node_modules/ws
             cp -r packages/core node_modules/@quartetto/core
             tar -xzf ${wsSrc} -C node_modules/ws --strip-components=1
-            # ws も含めて1ファイルに束ねる (配布先に node_modules を持ち込まないため)
+            # ws も含めて1ファイルに束ねる (配布先に node_modules を持ち込まないため)。
+            # ws が内部で require を動的に使うため、banner で createRequire を用意する
             esbuild tools/relay-agent/src/cli.ts --bundle --platform=node \
-              --format=esm --outfile=relay-agent.mjs
+              --format=esm --outfile=relay-agent.mjs \
+              --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
             runHook postBuild
           '';
 
