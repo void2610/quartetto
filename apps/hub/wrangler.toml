@@ -1,0 +1,8 @@
+name = "quartetto-hub"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quartetto"
+migrations_dir = "migrations"

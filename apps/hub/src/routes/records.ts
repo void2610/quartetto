@@ -1,0 +1,347 @@
+// utterances / memories / agenda / journal (6.8, 11節)
+import {
+  agendaCreateSchema,
+  agendaPatchSchema,
+  generateId,
+  journalPutSchema,
+  memoryCreateSchema,
+  memoryPatchSchema,
+  utteranceCreateSchema,
+  utterancePatchSchema,
+} from "@quartetto/core";
+import { Hono } from "hono";
+import { now, parseJson } from "../db/helpers.js";
+import type { Env } from "../env.js";
+import { notFound } from "../errors.js";
+
+interface UtteranceRow {
+  id: string;
+  session_id: string;
+  text: string;
+  classification: string | null;
+  classified_at: string | null;
+  created_at: string;
+}
+interface MemoryRow {
+  id: string;
+  scope: string;
+  kind: string;
+  content: string;
+  source: string;
+  utterance_id: string | null;
+  quote: string | null;
+  status: string;
+  supersedes: string | null;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+}
+interface AgendaRow {
+  id: string;
+  kind: string;
+  content: string;
+  ref: string | null;
+  due_at: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+const memoryOut = (r: MemoryRow) => ({
+  id: r.id,
+  scope: r.scope,
+  kind: r.kind,
+  content: r.content,
+  source: r.source,
+  utterance_id: r.utterance_id,
+  quote: r.quote,
+  status: r.status,
+  supersedes: r.supersedes,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+  last_used_at: r.last_used_at,
+});
+const agendaOut = (r: AgendaRow) => ({
+  id: r.id,
+  kind: r.kind,
+  content: r.content,
+  ref: r.ref,
+  due_at: r.due_at,
+  status: r.status,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+  resolved_at: r.resolved_at,
+});
+
+export function recordRoutes(): Hono<{ Bindings: Env }> {
+  const app = new Hono<{ Bindings: Env }>();
+
+  // --- utterances ---
+  app.post("/utterances", async (c) => {
+    const input = utteranceCreateSchema.parse(await c.req.json());
+    const id = generateId("utterance");
+    await c.env.DB.prepare(
+      "INSERT INTO utterances (id, session_id, text, created_at) VALUES (?, ?, ?, ?)",
+    )
+      .bind(id, input.session_id, input.text, now())
+      .run();
+    return c.json({ id }, 201);
+  });
+
+  app.patch("/utterances/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM utterances WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<UtteranceRow>();
+    if (!row) throw notFound("utterance");
+    const input = utterancePatchSchema.parse(await c.req.json());
+    await db
+      .prepare("UPDATE utterances SET classification = ?, classified_at = ? WHERE id = ?")
+      .bind(input.classification, now(), row.id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM utterances WHERE id = ?")
+      .bind(row.id)
+      .first<UtteranceRow>();
+    return c.json(updated);
+  });
+
+  // --- memories ---
+  app.post("/memories", async (c) => {
+    const input = memoryCreateSchema.parse(await c.req.json());
+    const id = generateId("memory");
+    const ts = now();
+    await c.env.DB.prepare(
+      `INSERT INTO memories (id, scope, kind, content, source, utterance_id, quote, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+    )
+      .bind(
+        id,
+        input.scope,
+        input.kind,
+        input.content,
+        input.source,
+        input.utterance_id ?? null,
+        input.quote ?? null,
+        ts,
+        ts,
+      )
+      .run();
+    const row = await c.env.DB.prepare("SELECT * FROM memories WHERE id = ?")
+      .bind(id)
+      .first<MemoryRow>();
+    return c.json(memoryOut(row as MemoryRow), 201);
+  });
+
+  app.get("/memories", async (c) => {
+    const db = c.env.DB;
+    const url = new URL(c.req.url);
+    const scope = url.searchParams.get("scope");
+    const kind = url.searchParams.get("kind");
+    const status = url.searchParams.get("status") ?? "active";
+    const q = url.searchParams.get("q");
+    const conditions: string[] = ["m.status = ?"];
+    const binds: unknown[] = [status];
+    if (scope) {
+      conditions.push("m.scope = ?");
+      binds.push(scope);
+    }
+    if (kind) {
+      conditions.push("m.kind = ?");
+      binds.push(kind);
+    }
+    let rows: MemoryRow[];
+    if (q) {
+      const { results } = await db
+        .prepare(
+          `SELECT m.* FROM memories m JOIN memories_fts f ON f.rowid = m.rowid
+           WHERE memories_fts MATCH ? AND ${conditions.join(" AND ")} ORDER BY m.created_at DESC`,
+        )
+        .bind(q, ...binds)
+        .all<MemoryRow>();
+      rows = results;
+    } else {
+      const { results } = await db
+        .prepare(
+          `SELECT m.* FROM memories m WHERE ${conditions.join(" AND ")} ORDER BY m.created_at DESC`,
+        )
+        .bind(...binds)
+        .all<MemoryRow>();
+      rows = results;
+    }
+    // 返したものの last_used_at を更新する
+    if (rows.length) {
+      const ts = now();
+      await db.batch(
+        rows.map((r) =>
+          db.prepare("UPDATE memories SET last_used_at = ? WHERE id = ?").bind(ts, r.id),
+        ),
+      );
+    }
+    return c.json({ items: rows.map(memoryOut), next_cursor: null });
+  });
+
+  app.post("/memories/:id/supersede", async (c) => {
+    const db = c.env.DB;
+    const old = await db
+      .prepare("SELECT * FROM memories WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<MemoryRow>();
+    if (!old) throw notFound("memory");
+    const input = memoryCreateSchema.parse(await c.req.json());
+    const id = generateId("memory");
+    const ts = now();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO memories (id, scope, kind, content, source, utterance_id, quote, status, supersedes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+        )
+        .bind(
+          id,
+          input.scope,
+          input.kind,
+          input.content,
+          input.source,
+          input.utterance_id ?? null,
+          input.quote ?? null,
+          old.id,
+          ts,
+          ts,
+        ),
+      db
+        .prepare("UPDATE memories SET status = 'superseded', updated_at = ? WHERE id = ?")
+        .bind(ts, old.id),
+    ]);
+    const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
+    return c.json(memoryOut(row as MemoryRow), 201);
+  });
+
+  app.patch("/memories/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM memories WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<MemoryRow>();
+    if (!row) throw notFound("memory");
+    memoryPatchSchema.parse(await c.req.json());
+    await db
+      .prepare("UPDATE memories SET status = 'deleted', updated_at = ? WHERE id = ?")
+      .bind(now(), row.id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM memories WHERE id = ?")
+      .bind(row.id)
+      .first<MemoryRow>();
+    return c.json(memoryOut(updated as MemoryRow));
+  });
+
+  // --- agenda ---
+  app.post("/agenda", async (c) => {
+    const input = agendaCreateSchema.parse(await c.req.json());
+    const id = generateId("agenda");
+    const ts = now();
+    await c.env.DB.prepare(
+      "INSERT INTO agenda (id, kind, content, ref, due_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+    )
+      .bind(id, input.kind, input.content, input.ref ?? null, input.due_at ?? null, ts, ts)
+      .run();
+    const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
+      .bind(id)
+      .first<AgendaRow>();
+    return c.json(agendaOut(row as AgendaRow), 201);
+  });
+
+  app.get("/agenda", async (c) => {
+    const url = new URL(c.req.url);
+    const status = url.searchParams.get("status");
+    const { results } = status
+      ? await c.env.DB.prepare("SELECT * FROM agenda WHERE status = ? ORDER BY due_at, created_at")
+          .bind(status)
+          .all<AgendaRow>()
+      : await c.env.DB.prepare("SELECT * FROM agenda ORDER BY due_at, created_at").all<AgendaRow>();
+    return c.json({ items: results.map(agendaOut), next_cursor: null });
+  });
+
+  app.patch("/agenda/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM agenda WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<AgendaRow>();
+    if (!row) throw notFound("agenda");
+    const input = agendaPatchSchema.parse(await c.req.json());
+    const resolvedAt = input.status === "done" || input.status === "dropped" ? now() : null;
+    await db
+      .prepare("UPDATE agenda SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?")
+      .bind(input.status, resolvedAt, now(), row.id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM agenda WHERE id = ?")
+      .bind(row.id)
+      .first<AgendaRow>();
+    return c.json(agendaOut(updated as AgendaRow));
+  });
+
+  // --- journal ---
+  app.put("/journal/:date", async (c) => {
+    const date = c.req.param("date");
+    const input = journalPutSchema.parse(await c.req.json());
+    const db = c.env.DB;
+    const ts = now();
+    await db
+      .prepare(
+        `INSERT INTO journal (date, summary, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(date) DO UPDATE SET summary = excluded.summary, refs = excluded.refs, updated_at = excluded.updated_at`,
+      )
+      .bind(date, input.summary, JSON.stringify(input.refs ?? []), ts, ts)
+      .run();
+    const row = await db
+      .prepare("SELECT date, summary, refs, created_at, updated_at FROM journal WHERE date = ?")
+      .bind(date)
+      .first<{
+        date: string;
+        summary: string;
+        refs: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+    return c.json({ ...row, refs: parseJson<string[]>(row?.refs ?? "[]", []) });
+  });
+
+  app.get("/journal/:date", async (c) => {
+    const row = await c.env.DB.prepare(
+      "SELECT date, summary, refs, created_at, updated_at FROM journal WHERE date = ?",
+    )
+      .bind(c.req.param("date"))
+      .first<{
+        date: string;
+        summary: string;
+        refs: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+    if (!row) throw notFound("journal");
+    return c.json({ ...row, refs: parseJson<string[]>(row.refs, []) });
+  });
+
+  app.get("/journal", async (c) => {
+    const { results } = await c.env.DB.prepare(
+      "SELECT date, summary, refs, created_at, updated_at FROM journal ORDER BY date DESC",
+    ).all<{
+      date: string;
+      summary: string;
+      refs: string;
+      created_at: string;
+      updated_at: string;
+    }>();
+    return c.json({
+      items: results.map((r) => ({ ...r, refs: parseJson<string[]>(r.refs, []) })),
+      next_cursor: null,
+    });
+  });
+
+  return app;
+}

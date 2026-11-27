@@ -1,0 +1,4 @@
+{
+  "name": "quartetto",
+  "plugins": [{ "name": "quartetto-worker", "source": "./plugins/quartetto-worker" }]
+}
