@@ -98,12 +98,38 @@ describe("UpSender (RL-03)", () => {
       posts.push({ seq, size: data.length });
     });
     await sender.send(new Uint8Array(UP_CHUNK_BYTES * 2 + 10));
+    await sender.flush();
     expect(posts).toEqual([
       { seq: 0, size: UP_CHUNK_BYTES },
       { seq: 1, size: UP_CHUNK_BYTES },
       { seq: 2, size: 10 },
     ]);
     expect(sender.nextSeq).toBe(3);
+  });
+
+  it("POST を並行に飛ばす (FIX-20)。往復の遅延があっても詰まらない", async () => {
+    let concurrent = 0;
+    let maxConcurrent = 0;
+    const sender = new UpSender(async () => {
+      concurrent++;
+      maxConcurrent = Math.max(maxConcurrent, concurrent);
+      await new Promise((r) => setTimeout(r, 30));
+      concurrent--;
+    });
+    const started = Date.now();
+    await sender.send(new Uint8Array(UP_CHUNK_BYTES * 8));
+    await sender.flush();
+    // 直列なら 8 件 × 30ms = 240ms 以上かかる。並行ならその半分未満で終わる
+    expect(maxConcurrent).toBeGreaterThan(1);
+    expect(Date.now() - started).toBeLessThan(120);
+  });
+
+  it("失敗は flush で伝わる", async () => {
+    const sender = new UpSender(async (seq) => {
+      if (seq === 1) throw new Error("boom");
+    });
+    await sender.send(new Uint8Array(UP_CHUNK_BYTES * 3));
+    await expect(sender.flush()).rejects.toThrow("boom");
   });
 });
 
