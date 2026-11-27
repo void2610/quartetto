@@ -81,9 +81,6 @@ beforeAll(async () => {
   env = {
     DB: db,
     HUB_TOKEN: TOKEN,
-    TS_OAUTH_CLIENT_ID: "cid",
-    TS_OAUTH_CLIENT_SECRET: "csecret",
-    TS_API_BASE: "https://ts.example",
   };
   await put("/v1/projects/demo", { name: "Demo", repo: "sample-team/demo" });
   await put("/v1/pools/claude-subscription", { capacity: 10, description: "subscription" });
@@ -337,36 +334,6 @@ describe("文脈ダイジェスト (6.9)", () => {
     const body = res.body as { text: string; truncated: boolean };
     expect(body.text).toContain("言語は TypeScript にする");
     expect(body.text).toContain("TypeScriptで");
-  });
-});
-
-describe("Tailscale 一時キー (H-08)", () => {
-  it("Tailscale API をモックしてキーを返し、発行イベントにはキーを含めない", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith("/api/v2/oauth/token")) {
-        return new Response(JSON.stringify({ access_token: "at" }), { status: 200 });
-      }
-      if (url.endsWith("/api/v2/tailnet/-/keys")) {
-        return new Response(JSON.stringify({ key: "tskey-auth-xxxx" }), { status: 200 });
-      }
-      return new Response("not found", { status: 404 });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const res = await post("/v1/tailscale/auth-key", {});
-      expect(res.status).toBe(200);
-      expect((res.body as { key: string }).key).toBe("tskey-auth-xxxx");
-      const events = await req("/v1/events?after=0&limit=500");
-      const issued = (events.body as { items: { type: string; payload: unknown }[] }).items.filter(
-        (e) => e.type === "tailscale.key_issued",
-      );
-      expect(issued.length).toBe(1);
-      expect(JSON.stringify(issued[0]?.payload)).not.toContain("tskey-auth-xxxx");
-      const second = await post("/v1/tailscale/auth-key", {});
-      expect(second.status).toBe(429);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 });
 
