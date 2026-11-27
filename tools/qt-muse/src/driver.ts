@@ -96,6 +96,29 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
   return null;
 }
 
+/**
+ * スクロールで遡るたびに得られる窓 (win) を、蓄積済みの履歴 (acc) の前へ重ね合わせる。
+ * 仮想化された一覧では窓の末尾側と acc の先頭側が重なるため、最長の重なりを探して残りを前に足す。
+ */
+export function mergeWindows(acc: string[], win: string[]): { messages: string[]; added: number } {
+  if (win.length === 0) return { messages: acc, added: 0 };
+  const maxOverlap = Math.min(win.length, acc.length);
+  for (let k = maxOverlap; k > 0; k--) {
+    let ok = true;
+    for (let i = 0; i < k; i++) {
+      if (win[win.length - k + i] !== acc[i]) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      const added = win.length - k;
+      return { messages: [...win.slice(0, added), ...acc], added };
+    }
+  }
+  return { messages: [...win, ...acc], added: win.length };
+}
+
 export class MuseDriver {
   private context: BrowserContext | null = null;
 
@@ -200,17 +223,52 @@ export class MuseDriver {
     }
   }
 
-  /** 会話の全履歴を読む (status の last_messages は最後の3件だけ) */
+  /** 会話の列へフォーカスする。見えているバブルの中心へホバーしてクリックする */
+  private async focusConversation(page: Page): Promise<boolean> {
+    const boxes = await page.locator(SELECTORS.bubbleCss).evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      }),
+    );
+    const viewport = page.viewportSize();
+    if (!viewport) return false;
+    const visible = boxes.find((b) => b.y > 0 && b.y < viewport.height - 50 && b.w > 100);
+    if (!visible) return false;
+    const cx = visible.x + visible.w / 2;
+    const cy = Math.min(visible.y + 40, viewport.height - 100);
+    await page.mouse.move(cx, cy);
+    await page.mouse.click(cx, cy);
+    await page.waitForTimeout(300);
+    return true;
+  }
+
+  /**
+   * 会話の全履歴を読む (status の last_messages は最後の3件だけ)。
+   * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
+   * 会話の列へフォーカスしてホイールで遡りながら、各時点の窓を重ね合わせて蓄積する。
+   */
   async history(taskUrl: string): Promise<{ task_url: string; messages: string[] }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(3_000);
-      const texts = await page.locator(SELECTORS.bubbleCss).allInnerTexts();
-      return {
-        task_url: taskUrl,
-        messages: texts.map((t) => t.trim()).filter(Boolean),
-      };
+      const readWindow = async (): Promise<string[]> =>
+        (await page.locator(SELECTORS.bubbleCss).allInnerTexts())
+          .map((t) => t.trim())
+          .filter(Boolean);
+      let acc = await readWindow();
+      if (await this.focusConversation(page)) {
+        let stale = 0;
+        for (let step = 0; step < 200 && stale < 3; step++) {
+          await page.mouse.wheel(0, -2400);
+          await page.waitForTimeout(700);
+          const merged = mergeWindows(acc, await readWindow());
+          stale = merged.added === 0 ? stale + 1 : 0;
+          acc = merged.messages;
+        }
+      }
+      return { task_url: taskUrl, messages: acc };
     } catch (err) {
       if (err instanceof DriverError) throw err;
       const diagnostics = await saveDiagnostics(page, "history");
