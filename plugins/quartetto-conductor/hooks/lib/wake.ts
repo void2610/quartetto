@@ -2,6 +2,7 @@
 // session.start で clock.every を120秒間隔で始める (WK-01)。
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
 import type { Caps } from "./caps.js";
+import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -12,6 +13,10 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** PR-05: 差し戻しがこの回数を超えたら人間に判断を仰ぐ */
 export const REWORK_LIMIT = 3;
+/** FIX-11: 報告が無い Worker へやり直しを求める上限 */
+export const REPORT_RETRY_LIMIT = 2;
+export const REPORT_RETRY_TEXT =
+  "最後の応答に qt-report ブロックがありませんでした。作業が終わっている場合は、指示書の「# 報告」の形式で qt-report を書いて報告し直してください。まだ終わっていない場合は、その旨を status: needs_input の qt-report で報告してください。";
 
 interface HubEvent {
   seq: number;
@@ -30,7 +35,9 @@ interface ActiveLease {
 
 export interface WakeDeps {
   /** WK-03: アダプターの status 取得 (MAC02 で差し込む)。未設定なら Hub イベントだけで回す */
-  getExecStatus?: (lease: ActiveLease) => Promise<{ state: string } | null>;
+  getExecStatus?: (lease: ActiveLease) => Promise<{ state: string; questions?: string[] } | null>;
+  /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
+  sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
 
 export interface WakeTickResult {
@@ -149,6 +156,34 @@ export async function wakeTick(
     for (const lease of leasesOut.items ?? []) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (!status) continue;
+      // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
+      const noReport =
+        status.state === "needs_input" &&
+        (status.questions ?? []).some((q) => q.includes(NO_REPORT_MESSAGE));
+      if (status.state !== "needs_input" && state.reportRetries[lease.id]) {
+        const retries = { ...state.reportRetries };
+        delete retries[lease.id];
+        state.reportRetries = retries;
+      }
+      if (noReport && deps.sendExec) {
+        const retries = state.reportRetries[lease.id] ?? 0;
+        if (retries < REPORT_RETRY_LIMIT) {
+          state.reportRetries = { ...state.reportRetries, [lease.id]: retries + 1 };
+          await deps.sendExec(lease, REPORT_RETRY_TEXT).catch(() => undefined);
+          appendLines.push(
+            `Worker ${lease.id} へ報告のやり直しを求めました (${retries + 1}/${REPORT_RETRY_LIMIT})`,
+          );
+          continue;
+        }
+        // 上限に達したら通常の注意喚起へ落とす (専用キーで一度だけ起こす)
+        if (!wakeLogHas(`worker:${lease.id}:noreport`)) {
+          reasons.push(
+            `Worker ${lease.id} が報告のないまま、やり直しの上限 (${REPORT_RETRY_LIMIT}回) に達しました`,
+          );
+          wakeKeys.push(`worker:${lease.id}:noreport`);
+        }
+        continue;
+      }
       const prev = state.execStatusCache[lease.id];
       if (prev?.state === status.state) continue;
       state.execStatusCache = {

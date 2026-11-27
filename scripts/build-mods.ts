@@ -3,8 +3,9 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
 // mods/* のソースを生成物へコピーする (MR-01, MR-02)。
-// - mods/conductor -> .claude/skills/quartetto-conductor/
+// - mods/conductor -> plugins/quartetto-conductor/
 // - mods/worker    -> plugins/quartetto-worker/
+// 置き場所は plugins/ にそろえる (FIX-02。.claude/skills/ はクラウドで読まれない: V-01)
 // バンドルはしない (V-12)。mod のソースと @quartetto/core の src/pure/ を
 // plugin フォルダへコピーし、import を相対パスへ書き換えるだけにする。
 // 生成物の形 (5.2):
@@ -26,7 +27,7 @@ interface ModTarget {
 const TARGETS: ModTarget[] = [
   {
     sourceDir: join(ROOT, "mods/conductor"),
-    outRel: ".claude/skills/quartetto-conductor",
+    outRel: "plugins/quartetto-conductor",
     pluginName: "quartetto-conductor",
   },
   {

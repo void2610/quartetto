@@ -23,6 +23,8 @@ export interface ConductorState {
   summaryCache: Record<string, unknown> | null;
   execStatusCache: Record<string, { state?: string }>;
   prRework: Record<string, number>;
+  /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
+  reportRetries: Record<string, number>;
   questionNotified: number;
   pendingUtterances: UtteranceRef[];
 }
@@ -36,6 +38,7 @@ export const state: ConductorState = {
   summaryCache: null,
   execStatusCache: {},
   prRework: {},
+  reportRetries: {},
   questionNotified: 0,
   pendingUtterances: [],
 };

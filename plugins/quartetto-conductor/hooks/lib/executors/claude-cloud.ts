@@ -1,7 +1,9 @@
 // claude-cloud アダプター (9.2)。mcp__claude-code-remote__* を $.tool.call で使う。
-// 実物の $.tool.call は引数を tool と同じ階層に並べ、結果は { result } で返る。
+// 実物の $.tool.call は引数を tool と同じ階層に並べ、結果は
+// { result: [{ type: "text", text: "<JSON>" }] } で返るため tool-result.ts でほどく。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
+import { unwrapToolResult } from "../tool-result.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -14,6 +16,17 @@ function sessionId(lease: LeaseWithContext): string {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * 実セッションの状態値は SESSION_STATUS_BUCKET_COMPLETED のように接頭辞が付く。
+ * 接頭辞を落として小文字へそろえる (2026-11-28 実セッションで確認)。
+ */
+export function normalizeBucket(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .replace(/^SESSION_STATUS_BUCKET_/i, "")
+    .toLowerCase();
 }
 
 /** list_events の最後の応答だけを読む (9.2 log)。全文は読まない */
@@ -36,7 +49,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
     if ("deny" in res && typeof res.deny === "string") {
       throw new Error(`${name} が拒否されました: ${res.deny}`);
     }
-    return "result" in res ? res.result : res;
+    return unwrapToolResult(res);
   };
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
@@ -68,7 +81,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
 
     async status(lease): Promise<ExecStatus> {
       const session = asRecord(await call("get_session", { session_id: sessionId(lease) }));
-      const bucket = String(session.status_bucket ?? session.status ?? "");
+      const bucket = normalizeBucket(session.status_bucket ?? session.status);
       switch (bucket) {
         case "working":
           return { state: "working" };
