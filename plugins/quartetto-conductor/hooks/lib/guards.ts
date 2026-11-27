@@ -261,7 +261,7 @@ export function checkG10(call: ToolCallLike): GuardDecision | null {
   if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
   const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
   if (
-    path.includes(".claude/skills/quartetto-conductor/") ||
+    path.includes("/plugins/quartetto-conductor/") ||
     path.includes("/plugins/quartetto-worker/") ||
     path.includes("/plugins/")
   ) {

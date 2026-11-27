@@ -4,7 +4,13 @@
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import type { Caps } from "./lib/caps.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
-import { EXEC_TOOLS, execStatusForLease, isExecToolName, runExecTool } from "./lib/exec-tools.js";
+import {
+  EXEC_TOOLS,
+  execSendForLease,
+  execStatusForLease,
+  isExecToolName,
+  runExecTool,
+} from "./lib/exec-tools.js";
 import {
   type GuardContext,
   applyG01,
@@ -21,6 +27,7 @@ import {
   pruneGrants,
   revokeGrants,
 } from "./lib/modes.js";
+import { isQuartettoRemote } from "./lib/session-gate.js";
 import { resetForSessionStart, state } from "./lib/state.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { abovePromptText, paneLines, refreshSummaryUi } from "./lib/ui.js";
@@ -71,7 +78,23 @@ const reg = {
   toolsRegistered: false,
   wakeStarted: false,
   sessionModel: "haiku",
+  /** CM-04: void2610/quartetto のセッションかどうか。session.start で判定する */
+  active: false,
 };
+
+/**
+ * CM-04 の判定。正典は $.vcs.detect と書くが実物の $ に vcs はないため、
+ * セッションの作業ディレクトリで git remote を読む (I-03)。
+ */
+async function detectQuartettoSession($: EngineInterface): Promise<boolean> {
+  try {
+    const caps = makeCaps($);
+    const r = await caps.processRun(["git", "remote", "get-url", "origin"]);
+    return r.exitCode === 0 && isQuartettoRemote(r.stdout);
+  } catch {
+    return false;
+  }
+}
 
 async function registerTools($: EngineInterface): Promise<void> {
   if (reg.toolsRegistered) return;
@@ -95,6 +118,7 @@ function ensureWake($: EngineInterface): void {
   // WK-03: アダプターの status を起床ループへ差し込む
   startWakeLoop(caps, reg.hubUrl, {
     getExecStatus: (lease) => execStatusForLease(caps, reg.hubUrl, lease),
+    sendExec: (lease, text) => execSendForLease(caps, reg.hubUrl, lease, text),
   });
 }
 
@@ -106,6 +130,9 @@ export const register: Register = (on, options) => {
   // セッション開始時は必ず think (MD-01)。Hub ツールもここで登録する (7.4)
   on("session.start", async ($, e, next) => {
     resetForSessionStart();
+    // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
+    reg.active = await detectQuartettoSession($);
+    if (!reg.active) return next(e);
     await registerTools($);
     if (hubUrl) {
       const caps = makeCaps($);
@@ -128,6 +155,7 @@ export const register: Register = (on, options) => {
 
   // UI-01 / UI-02: ペインと AbovePrompt の帯の描画
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
+    if (!reg.active) return next(e);
     const rest = await next(e);
     const ui = $.ui.resolve(e);
     const band = h(
@@ -139,7 +167,7 @@ export const register: Register = (on, options) => {
   });
 
   on("ui.render", { component: "Pane" }, async ($, e, next) => {
-    if ((e as { requestId?: string }).requestId !== "quartetto") {
+    if (!reg.active || (e as { requestId?: string }).requestId !== "quartetto") {
       return (await next(e)) as RenderElement;
     }
     const ui = $.ui.resolve(e);
@@ -150,6 +178,7 @@ export const register: Register = (on, options) => {
 
   // CX-01: prompt.context に quartetto-context のブロックを足す (実物に prompt.compose はない)
   on("prompt.context", (_$, e, next) => {
+    if (!reg.active) return next(e);
     return next({
       ...e,
       blocks: [...e.blocks, { name: CONTEXT_SECTION_NAME, text: contextSectionText() }],
@@ -158,6 +187,7 @@ export const register: Register = (on, options) => {
 
   // UT-01: 人間の発言を原文のまま記録する。送信は妨げない
   on("prompt.submit", ($, e, next) => {
+    if (!reg.active) return next(e);
     ensureWake($);
     if (hubUrl && e.origin.kind === "composer" && e.text && !e.text.startsWith("[qt-wake]")) {
       const caps = makeCaps($);
@@ -171,6 +201,7 @@ export const register: Register = (on, options) => {
 
   // G-01: 一覧から取り除く
   on("tool.list", async (_$, e, next) => {
+    if (!reg.active) return next(e);
     const res = await next(e);
     if (!res || !("value" in res) || !res.value) return res;
     const kept = new Set(applyG01(res.value.map((t) => t.name)));
@@ -179,6 +210,7 @@ export const register: Register = (on, options) => {
 
   // G-02 / G-03 / G-07: 外部に影響する操作の許可判定
   on("tool.check", ($, e, next) => {
+    if (!reg.active) return next(e);
     const ctx: GuardContext = {
       mode: state.mode,
       grants: pruneGrants(state.grants, new Date()),
@@ -219,6 +251,7 @@ export const register: Register = (on, options) => {
 
   // G-04〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
   on("tool.call", async ($, e, next) => {
+    if (!reg.active) return next(e);
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
@@ -255,6 +288,7 @@ export const register: Register = (on, options) => {
 
   // 自前ツール (qt_*) の実行を受ける。ガードを通った呼び出しだけがここへ来る
   on("tool.call", { tool: OWN_TOOL_RE }, async ($, e, _next) => {
+    if (!reg.active) return { deny: "quartetto のセッションではありません (CM-04)" };
     if (!hubUrl) return { deny: "Hub URL が設定されていません" };
     const caps = makeCaps($);
     const name = e.tool.replace(`mcp__${PLUGIN_NAME}__`, "");

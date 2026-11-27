@@ -7,6 +7,7 @@ import {
 } from "../pure/executor.js";
 import { parseQtReport } from "../pure/report.js";
 import type { ToolCall } from "../caps.js";
+import { unwrapToolResult } from "../tool-result.js";
 
 interface PrRef {
   owner: string;
@@ -20,6 +21,10 @@ export function parsePrRef(pr: string): PrRef | null {
   return { owner: match[1] as string, repo: match[2] as string, number: Number(match[3]) };
 }
 
+/** 報告が無いことを示す文面。起床ループはこの文面を見て報告のやり直しを求める (FIX-11) */
+export const NO_REPORT_MESSAGE =
+  "最後の応答に有効な qt-report がありません。形式を確かめて報告し直してください";
+
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
   toolCall: ToolCall,
@@ -30,7 +35,7 @@ export async function verifyFinished(
   if (!report) {
     return {
       state: "needs_input",
-      questions: ["最後の応答に有効な qt-report がありません。形式を確かめて報告し直してください"],
+      questions: [NO_REPORT_MESSAGE],
     };
   }
   const problems: string[] = [];
@@ -58,7 +63,8 @@ export async function verifyFinished(
           repo: ref.repo,
           pull_number: ref.number,
         });
-        const pr = (res && typeof res === "object" && "result" in res ? res.result : null) as {
+        const unwrapped = unwrapToolResult(res);
+        const pr = (typeof unwrapped === "object" && unwrapped !== null ? unwrapped : null) as {
           head?: { ref?: string };
         } | null;
         if (!pr) problems.push(`PR ${report.pr} が GitHub に見つかりません`);

@@ -71,7 +71,8 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         constraints: { type: "array", items: { type: "string" } },
         extra: { type: "string" },
       },
-      required: ["project_id", "task_id", "goal", "acceptance"],
+      // task_id は任意 (FIX-08)。無い場合は goal からタスクを自動で作る
+      required: ["project_id", "goal", "acceptance"],
     },
   },
   {
@@ -124,16 +125,31 @@ export function isExecToolName(name: string): boolean {
 
 async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const fetch = caps.fetch;
+  // FIX-08: task_id が無い場合は goal からタスクを自動で作る
+  let taskId = typeof input.task_id === "string" && input.task_id ? input.task_id : null;
+  if (!taskId) {
+    const title =
+      String(input.goal ?? "")
+        .split("\n")[0]
+        ?.trim()
+        .slice(0, 80) || "タスク";
+    const task = (await hubPost(fetch, hubUrl, "/v1/tasks", {
+      project_id: input.project_id,
+      title,
+      data: { goal: input.goal, acceptance: input.acceptance ?? [] },
+    })) as Obj;
+    taskId = String(task.id);
+  }
   const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: input.project_id,
-    task_id: input.task_id,
+    task_id: taskId,
     executor_id: input.executor_id,
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
   const brief = buildBrief({
     lease_id: String(lease.id),
-    task_id: String(input.task_id),
+    task_id: taskId,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: input.constraints as string[] | undefined,
@@ -240,9 +256,21 @@ export async function execStatusForLease(
   caps: Caps,
   hubUrl: string,
   lease: { id: string },
-): Promise<{ state: string } | null> {
+): Promise<{ state: string; questions?: string[] } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter) return null;
-  return adapter.status(ctx);
+  const status = await adapter.status(ctx);
+  return status as { state: string; questions?: string[] };
+}
+
+/** FIX-11 用: 起床ループから Worker へ文章を送る */
+export async function execSendForLease(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string },
+  text: string,
+): Promise<void> {
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  await adapterFor(caps, ctx).send(ctx, text);
 }

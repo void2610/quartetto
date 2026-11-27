@@ -171,7 +171,7 @@ describe("G-10 / G-12", () => {
   it("生成物の直接編集は拒否", () => {
     const call = {
       tool: "Write",
-      input: { file_path: "/repo/.claude/skills/quartetto-conductor/hooks/register.ts" },
+      input: { file_path: "/repo/plugins/quartetto-conductor/hooks/register.ts" },
     };
     expect(checkG10(call)?.action).toBe("deny");
   });

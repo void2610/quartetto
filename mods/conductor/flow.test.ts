@@ -14,7 +14,7 @@ const SUMMARY = {
 
 type On = (name: string, fn: (dollar: unknown, e: never) => unknown) => void;
 
-function setup(on: On) {
+function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
   const registeredTools: string[] = [];
   const registeredCommands: string[] = [];
   on("tool.register", (_$, e: { name: string }) => {
@@ -40,7 +40,12 @@ function setup(on: On) {
   on("ui.log", () => ({ value: undefined }));
   on("clock.every", () => ({ value: { cancel: () => undefined } }));
   on("process.run", (_$, e: { argv: string[] }) => ({
-    value: { exitCode: 0, stdout: `${e.argv[e.argv.length - 1] ?? ""}\n`, stderr: "" },
+    value: {
+      exitCode: 0,
+      // CM-04 の判定用に git remote は quartetto を返し、それ以外 (realpath) は引数そのものを返す
+      stdout: e.argv[0] === "git" ? `${remoteUrl}\n` : `${e.argv[e.argv.length - 1] ?? ""}\n`,
+      stderr: "",
+    },
   }));
   // チェーンの底 (エンジン本体) の答え
   on("session.start", (_$, e: { cwd: string }) => ({ cwd: e.cwd }));
@@ -76,4 +81,14 @@ test("session.start で登録し、think の Write は tool.call で拒み、bui
     content: "x",
   });
   expect((allowed as { deny?: string }).deny).toBeFalsy();
+});
+
+test("quartetto 以外のリポジトリでは何も登録しない (CM-04)", async ($, on) => {
+  const { registeredTools, registeredCommands } = setup(
+    on as On,
+    "git@github.com:void2610/other.git",
+  );
+  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+  expect(registeredTools).toEqual([]);
+  expect(registeredCommands).toEqual([]);
 });

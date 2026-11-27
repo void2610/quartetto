@@ -30,7 +30,20 @@ export function buildBrief(input: BriefInput): string {
     "# 制約",
     ...constraints.map((c) => `- ${c}`),
     "# 報告",
-    "最後の応答に qt-report ブロックを書く（形式は quartetto-worker の定義どおり）",
+    "最後の応答に、次の形式の qt-report ブロックを必ず書く:",
+    "```qt-report",
+    "{",
+    `  "lease_id": "${input.lease_id}",`,
+    `  "task_id": "${input.task_id}",`,
+    '  "status": "done",',
+    '  "summary": "やったことの要約",',
+    '  "pr": "owner/repo#123",',
+    `  "branch": "qt/${input.task_id}-<slug>",`,
+    '  "questions": [],',
+    '  "artifacts": []',
+    "}",
+    "```",
+    "status は done / blocked / needs_input のいずれか。blocked と needs_input のときは questions に理由と質問を書く。pr が無いときは pr と branch を省く。報告が無いと未完了として扱われ、最大2回まで報告のやり直しを求められる。",
   ];
   if (input.extra) lines.push("", input.extra);
   return `${lines.join("\n")}\n`;
