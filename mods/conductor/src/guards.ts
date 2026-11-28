@@ -195,6 +195,17 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
 }
 
 // --- G-08: マージは常に拒否 (A-04) ---
+// 先頭の語だけを見ると cd x && gh pr merge や gh api の merge で抜けるため、節ごとに見る
+function isMergeSegment(segment: string): boolean {
+  const joined = commandWords(segment).join(" ");
+  if (/^gh\s+pr\s+merge(\s|$)/.test(joined)) return true;
+  if (!/^gh\s+api(\s|$)/.test(joined)) return false;
+  if (/\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(joined)) return true;
+  return (
+    /\/pulls\/\d+\/merge\b/.test(joined) && /(^|\s)(-X|--method)(\s+|=)?(PUT|POST)\b/i.test(joined)
+  );
+}
+
 export function checkG08(call: ToolCallLike): GuardDecision | null {
   if (
     call.tool === "mcp__github__merge_pull_request" ||
@@ -203,7 +214,7 @@ export function checkG08(call: ToolCallLike): GuardDecision | null {
     return deny("PR のマージは人間が行います (G-08)");
   }
   const command = bashCommand(call);
-  if (command && /^gh\s+pr\s+merge(\s|$)/.test(commandWords(command).join(" "))) {
+  if (command && splitCommandSegments(command).some(isMergeSegment)) {
     return deny("PR のマージは人間が行います (G-08)");
   }
   return null;
