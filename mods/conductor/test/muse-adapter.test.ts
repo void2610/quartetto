@@ -1,7 +1,15 @@
+import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { shellJoin } from "../src/executors/host-shell.js";
 import { createMuseAdapter } from "../src/executors/muse.js";
+
+/** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
+function remoteArgv(command: string): string[] {
+  const out = execFileSync("/bin/sh", ["-c", `printf '%s\\0' ${command}`], { encoding: "utf8" });
+  return out.split("\0").slice(0, -1);
+}
 
 const ctx: LeaseWithContext = {
   lease: {
@@ -23,7 +31,8 @@ const ctx: LeaseWithContext = {
 function fakeCaps(stdout: string, seen?: string[][]): Caps {
   return {
     processRun: async (argv: readonly string[]) => {
-      seen?.push([...argv.slice(1)]);
+      // ssh <host> <リモートのコマンド文字列> を [host, ...リモートの引数] に戻して控える
+      seen?.push([argv[1] ?? "", ...remoteArgv(argv[2] ?? "")]);
       return { exitCode: 0, stdout, stderr: "" };
     },
     toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
@@ -42,6 +51,34 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[0]).toBe("mac02");
     expect(seen[0]?.[1]).toBe("qt-muse");
     expect(seen[0]?.[2]).toBe("submit");
+  });
+
+  it("指示書や返信の改行・引用符・$ などは、相手のシェルで分割・展開されず1つの引数で届く", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(
+      JSON.stringify({ task_url: "https://muse.ai/task/9", state: "running" }),
+      seen,
+    );
+    const brief =
+      'QT-LEASE: lse_0123456789abcdef\n# 目的\nit\'s $(echo injected); `echo injected` & "q"';
+    await createMuseAdapter(caps).start(ctx, brief);
+    expect(seen[0]).toEqual(["mac02", "qt-muse", "submit", "--goal", brief]);
+    await createMuseAdapter(caps).send(ctx, "直して; echo injected");
+    expect(seen[1]).toEqual([
+      "mac02",
+      "qt-muse",
+      "reply",
+      "--task",
+      "https://muse.ai/task/9",
+      "--text",
+      "直して; echo injected",
+    ]);
+  });
+
+  it("shellJoin は単一引用符を含む語も sh で元に戻る", () => {
+    for (const word of ["", "a b", "'", "a'b'c", "\\", "\n", "$HOME", "*"]) {
+      expect(remoteArgv(shellJoin([word]))).toEqual([word]);
+    }
   });
 
   it("approve は qt-muse approve を呼び、driver_error は例外にする", async () => {
