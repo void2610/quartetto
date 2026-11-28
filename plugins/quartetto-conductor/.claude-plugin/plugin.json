@@ -1,5 +1,5 @@
 {
-  "description": "Quartetto Conductor mod: ガード (7.2)、モードと許可 (7.3)、Hub ツール (7.4)",
+  "description": "Quartetto Conductor mod: ガード (7.2)、引用による許可 (7.3)、Hub ツール (7.4)",
   "name": "quartetto-conductor",
   "userConfig": {
     "hub_url": {

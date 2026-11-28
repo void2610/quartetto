@@ -1,7 +1,18 @@
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
+import { generateId } from "@quartetto/core";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
+import {
+  type Authorization,
+  createAuthorization,
+  findAuthorization,
+  isHumanUtterance,
+  isScope,
+  pruneAuthorizations,
+  revokeAuthorizations,
+  validateQuote,
+} from "./authorizations.js";
 import type { Caps } from "./caps.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./context.js";
 import {
@@ -17,17 +28,11 @@ import {
   checkG11,
   checkToolCallSync,
   checkToolCheck,
+  isDeployCommand,
+  isExternalImpactTool,
+  isReadOnlyCommand,
 } from "./guards.js";
 import { createCurlHubFetch } from "./hub-client.js";
-import {
-  type Mode,
-  canHumanOnlyChange,
-  consumeGrant,
-  createGrant,
-  findGrant,
-  pruneGrants,
-  revokeGrants,
-} from "./modes.js";
 import { isQuartettoRemote } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { resetForSessionStart, state } from "./state.js";
@@ -108,18 +113,100 @@ async function detectQuartettoSession($: EngineInterface, cwd: string): Promise<
   }
 }
 
+/** 7.3 (MD-02 / MD-04): 許可を取る・取り消すツール。人間が打つコマンドは置かない (MD-01) */
+const AUTHORIZE_TOOLS = [
+  {
+    name: "qt_authorize",
+    description:
+      "人間の指示の原文の一部 (quote、10文字以上) を示して scope の許可を取る (7.3)。scope は write / push_deploy / external",
+    inputSchema: {
+      type: "object",
+      properties: { scope: { type: "string" }, quote: { type: "string" } },
+      required: ["scope", "quote"],
+    },
+  },
+  {
+    name: "qt_revoke",
+    description: "許可を取り消す (MD-04)。id か all: true を指定する",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, all: { type: "boolean" } },
+    },
+  },
+] as const;
+
+export function isAuthorizeToolName(name: string): boolean {
+  return name === "qt_authorize" || name === "qt_revoke";
+}
+
+/** MD-05: 許可の作成と使用を Hub の全体イベントに記録する */
+function recordAuthorizationEvent(
+  $: EngineInterface,
+  type: "grant.created" | "grant.used",
+  auth: Authorization,
+  tool?: string,
+): void {
+  if (!reg.hubUrl) return;
+  const caps = makeCaps($);
+  void runHubTool(caps.fetch, reg.hubUrl, "qt_event_add", {
+    type,
+    payload: {
+      authorization_id: auth.id,
+      scope: auth.scope,
+      quote: auth.quote,
+      ...(tool ? { tool } : {}),
+    },
+  }).catch(() => undefined);
+}
+
+/** qt_authorize / qt_revoke の実行 (7.3) */
+async function runAuthorizeTool(
+  $: EngineInterface,
+  name: string,
+  input: Record<string, unknown>,
+): Promise<unknown> {
+  if (name === "qt_authorize") {
+    if (!isScope(input.scope)) {
+      return {
+        error: {
+          code: "validation_failed",
+          message: "scope は write / push_deploy / external のいずれかです",
+        },
+      };
+    }
+    if (typeof input.quote !== "string") {
+      return { error: { code: "validation_failed", message: "quote が必要です" } };
+    }
+    const now = new Date();
+    const verdict = validateQuote(state.humanUtterances, input.quote, now);
+    if (!verdict.ok) {
+      return { error: { code: "requirements_unmet", message: verdict.reason } };
+    }
+    const auth = createAuthorization(input.scope, input.quote, verdict.utterance.id, now);
+    state.authorizations = [...pruneAuthorizations(state.authorizations, now), auth];
+    recordAuthorizationEvent($, "grant.created", auth);
+    return { authorization: auth };
+  }
+  const target = input.all === true ? "all" : typeof input.id === "string" ? input.id : "";
+  if (!target) {
+    return {
+      error: { code: "validation_failed", message: "id か all: true を指定してください" },
+    };
+  }
+  const before = state.authorizations.length;
+  state.authorizations = revokeAuthorizations(state.authorizations, target);
+  return { revoked: before - state.authorizations.length };
+}
+
 async function registerTools($: EngineInterface): Promise<void> {
   if (reg.toolsRegistered) return;
   reg.toolsRegistered = true;
-  for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS]) {
+  for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS, ...AUTHORIZE_TOOLS]) {
     await $.tool.register({
       name: spec.name,
       description: spec.description,
       inputSchema: spec.inputSchema as unknown as Record<string, unknown>,
     });
-  }
-  for (const name of ["qt-mode", "qt-allow", "qt-grants", "qt-revoke"]) {
-    await $.command.register({ name, description: `Quartetto: ${name}` });
   }
 }
 
@@ -139,7 +226,7 @@ export const register: Register = (on, options) => {
   const hubUrl = opts.hub_url ?? opts.userConfig?.hub_url ?? "";
   reg.hubUrl = hubUrl;
 
-  // セッション開始時は必ず think (MD-01)。Hub ツールもここで登録する (7.4)
+  // セッション開始時: 許可と発言の控えを持ち直す (MD-03)。Hub ツールもここで登録する (7.4)
   on("session.start", async ($, e, next) => {
     resetForSessionStart();
     // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
@@ -172,11 +259,7 @@ export const register: Register = (on, options) => {
     if (!reg.active) return next(e);
     const rest = await next(e);
     const ui = $.ui.resolve(e);
-    const band = h(
-      ui.Text,
-      { dimColor: true },
-      abovePromptText(state.mode, state.grants, new Date()),
-    );
+    const band = h(ui.Text, { dimColor: true }, abovePromptText(state.authorizations, new Date()));
     return h(ui.Box, { flexDirection: "column" }, rest, band) as RenderElement;
   });
 
@@ -199,16 +282,23 @@ export const register: Register = (on, options) => {
     });
   });
 
-  // UT-01: 人間の発言を原文のまま記録する。送信は妨げない
+  // UT-01: 人間の発言を原文のまま記録する。送信は妨げない。
+  // MD-03 の照合用にセッション内の控えも持つ ([qt-wake] は人間の発言に数えない)
   on("prompt.submit", ($, e, next) => {
     if (!reg.active) return next(e);
     ensureWake($);
-    if (hubUrl && e.origin.kind === "composer" && e.text && !e.text.startsWith("[qt-wake]")) {
-      const caps = makeCaps($);
-      recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, hubUrl, {
-        session_id: "unknown",
-        text: e.text,
-      });
+    if (e.text && isHumanUtterance(e.origin.kind, e.text)) {
+      state.humanUtterances = [
+        ...state.humanUtterances,
+        { id: generateId("utterance"), text: e.text, at: new Date().toISOString() },
+      ].slice(-200);
+      if (hubUrl) {
+        const caps = makeCaps($);
+        recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, hubUrl, {
+          session_id: "unknown",
+          text: e.text,
+        });
+      }
     }
     return next(e);
   });
@@ -226,8 +316,7 @@ export const register: Register = (on, options) => {
   on("tool.check", ($, e, next) => {
     if (!reg.active) return next(e);
     const ctx: GuardContext = {
-      mode: state.mode,
-      grants: pruneGrants(state.grants, new Date()),
+      authorizations: pruneAuthorizations(state.authorizations, new Date()),
       now: new Date(),
     };
     const decision = checkToolCheck(
@@ -235,23 +324,10 @@ export const register: Register = (on, options) => {
       ctx,
     );
     if (decision.action === "allow") {
-      // MD-06: 許可を使った操作は Hub に grant.used として記録する
-      const grant = findGrant(ctx.grants, e.tool, ctx.now);
-      if (grant) {
-        if (grant.once) state.grants = consumeGrant(state.grants, grant.id);
-        if (hubUrl) {
-          const caps = makeCaps($);
-          void runHubTool(
-            caps.fetch,
-            hubUrl,
-            "qt_event_add",
-            {
-              type: "grant.used",
-              payload: { grant_id: grant.id, pattern: grant.pattern, tool: e.tool },
-            },
-            `grant-${grant.id}`,
-          ).catch(() => undefined);
-        }
+      // MD-05: 許可を使った操作は Hub に grant.used として記録する
+      if (isExternalImpactTool(e.tool)) {
+        const auth = findAuthorization(ctx.authorizations, "external", ctx.now);
+        if (auth) recordAuthorizationEvent($, "grant.used", auth, e.tool);
       }
       return { decision: "allow" };
     }
@@ -270,8 +346,7 @@ export const register: Register = (on, options) => {
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
     const ctx: GuardContext = {
-      mode: state.mode,
-      grants: state.grants,
+      authorizations: state.authorizations,
       now: new Date(),
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
@@ -299,6 +374,17 @@ export const register: Register = (on, options) => {
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
+    // MD-05: 許可を使って通った書き込み・push は grant.used として記録する
+    const bash = typeof input.command === "string" ? input.command : "";
+    let usedAuth: Authorization | null = null;
+    if (isDeployCommand(bash)) {
+      usedAuth = findAuthorization(ctx.authorizations, "push_deploy", ctx.now);
+    } else if (["Write", "Edit", "NotebookEdit"].includes(e.tool)) {
+      usedAuth = findAuthorization(ctx.authorizations, "write", ctx.now);
+    } else if (e.tool === "Bash" && bash && !isReadOnlyCommand(bash)) {
+      usedAuth = findAuthorization(ctx.authorizations, "write", ctx.now);
+    }
+    if (usedAuth) recordAuthorizationEvent($, "grant.used", usedAuth, e.tool);
     return next(e);
   }).catch((_$, e, next) =>
     next.called ? next(e) : { deny: "ガードの判定でエラーが発生したため拒否します" },
@@ -312,6 +398,9 @@ export const register: Register = (on, options) => {
     const name = e.tool.replace(`mcp__${PLUGIN_NAME}__`, "");
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const toolUseId = (e as { tool_use_id?: string }).tool_use_id;
+    if (isAuthorizeToolName(name)) {
+      return { result: await runAuthorizeTool($, name, input) };
+    }
     if (isHubToolName(name)) {
       return { result: await runHubTool(caps.fetch, hubUrl, name, input, toolUseId) };
     }
@@ -319,62 +408,5 @@ export const register: Register = (on, options) => {
       return { result: await runExecTool(caps, hubUrl, name, input) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
-  });
-
-  // 7.3: モードと許可のコマンド。変えられるのは人間の入力だけ (MD-05)
-  on("command.run", { command: "qt-mode" }, ($, e, _next) => {
-    if (!canHumanOnlyChange(e.origin.kind)) {
-      return { text: "モードと許可を変えられるのは人間の入力だけです (MD-05)" };
-    }
-    const mode = e.args.trim().split(/\s+/)[0] as Mode | undefined;
-    if (mode !== "think" && mode !== "build") return { text: "使い方: /qt-mode think|build" };
-    state.mode = mode;
-    $.ui.toast(`モードを ${mode} に切り替えました`);
-    $.ui.status(`quartetto: ${mode}`);
-    return { text: `モードを ${mode} に切り替えました` };
-  });
-
-  on("command.run", { command: "qt-allow" }, ($, e, _next) => {
-    if (!canHumanOnlyChange(e.origin.kind)) {
-      return { text: "モードと許可を変えられるのは人間の入力だけです (MD-05)" };
-    }
-    const args = e.args.trim().split(/\s+/).filter(Boolean);
-    const pattern = args[0];
-    if (!pattern) return { text: "使い方: /qt-allow <ツール名かパターン> [--for 30m] [--once]" };
-    let forMinutes: number | undefined;
-    let once = false;
-    for (let i = 1; i < args.length; i++) {
-      if (args[i] === "--for") {
-        const match = (args[++i] ?? "").match(/^(\d+)m$/);
-        if (match) forMinutes = Number(match[1]);
-      } else if (args[i] === "--once") {
-        once = true;
-      }
-    }
-    const now = new Date();
-    const grant = createGrant(pattern, now, { forMinutes, once });
-    state.grants = [...pruneGrants(state.grants, now), grant];
-    $.ui.toast(`許可しました: ${pattern} (${grant.expires_at} まで${once ? "、1回限り" : ""})`);
-    return { text: `許可しました: ${pattern} (${grant.expires_at} まで)` };
-  });
-
-  on("command.run", { command: "qt-grants" }, ($, _e, _next) => {
-    const grants = pruneGrants(state.grants, new Date());
-    state.grants = grants;
-    const lines = grants.map(
-      (g) => `${g.id} ${g.pattern} expires=${g.expires_at}${g.once ? " once" : ""}`,
-    );
-    return { text: lines.length ? lines.join("\n") : "有効な許可はありません" };
-  });
-
-  on("command.run", { command: "qt-revoke" }, ($, e, _next) => {
-    if (!canHumanOnlyChange(e.origin.kind)) {
-      return { text: "モードと許可を変えられるのは人間の入力だけです (MD-05)" };
-    }
-    const idOrAll = e.args.trim().split(/\s+/)[0];
-    if (!idOrAll) return { text: "使い方: /qt-revoke <id|all>" };
-    state.grants = revokeGrants(state.grants, idOrAll);
-    $.ui.toast("許可を取り消しました");
-    return { text: "許可を取り消しました" };
   });
 };

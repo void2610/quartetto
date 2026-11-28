@@ -1,6 +1,7 @@
 // ガード (7.2)。判定は純粋関数に寄せ、副作用 (パスの解決、verify の実行) は注入する。
 // すべてのガードは register.ts で F-33 の .catch を付け、例外時は拒否する。
-import { type Grant, type Mode, findGrant } from "./modes.js";
+// FIX-23: モードは廃止し、判定は scope ごとの許可 (7.3) で行う。
+import { type Authorization, type Scope, findAuthorization } from "./authorizations.js";
 
 export type GuardDecision =
   | { action: "allow" }
@@ -9,16 +10,23 @@ export type GuardDecision =
 
 const ALLOW: GuardDecision = { action: "allow" };
 const deny = (reason: string): GuardDecision => ({ action: "deny", reason });
-const confirm = (reason: string): GuardDecision => ({ action: "confirm", reason });
 
 export interface GuardContext {
-  mode: Mode;
-  grants: Grant[];
+  authorizations: Authorization[];
   now: Date;
-  /** G-11 で pnpm verify を実行する関数 (build モードのみ呼ばれる) */
+  /** G-11 で pnpm verify を実行する関数 */
   runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
+}
+
+function hasScope(ctx: GuardContext, scope: Scope): Authorization | null {
+  return findAuthorization(ctx.authorizations, scope, ctx.now);
+}
+
+/** 許可が無いときの拒否理由 (7.2): 引用で qt_authorize を呼ぶことを伝える */
+function authorizeReason(scope: Scope, guard: string): string {
+  return `許可がありません。人間の指示の原文を quote にして qt_authorize (scope: ${scope}) を呼ぶこと。指示がなければ人間に聞くこと (${guard})`;
 }
 
 export interface ToolCallLike {
@@ -47,7 +55,11 @@ export function commandWords(command: string): string[] {
 }
 
 // --- G-01: tool.list から取り除く ---
-export const G01_REMOVED_TOOLS = ["mcp__claude-code-remote__request_computer_folder"];
+export const G01_REMOVED_TOOLS = [
+  "mcp__claude-code-remote__request_computer_folder",
+  // G-13 (FIX-22, R-31): PR は webhook で受けるため購読は取り除く
+  "mcp__claude-code-remote__subscribe_pr_activity",
+];
 
 export function applyG01(tools: string[]): string[] {
   return tools.filter((t) => !G01_REMOVED_TOOLS.includes(t));
@@ -73,22 +85,21 @@ const REMOTE_SESSION_OPS = [
   "add_repo",
 ];
 
-const GMAIL_WRITE = /(send|reply|forward|delete|trash|remove)/i;
+const GMAIL_EXTERNAL = /(get_message|send_message)/i;
 const CALENDAR_WRITE = /(create|update|delete|respond|rsvp)/i;
 
 export function isExternalImpactTool(tool: string): boolean {
   if (/^qt_exec_(start|send|cancel)$/.test(tool)) return true;
   if (REMOTE_SESSION_OPS.some((op) => tool === `mcp__claude-code-remote__${op}`)) return true;
-  if (/gmail/i.test(tool)) return GMAIL_WRITE.test(tool);
+  if (/gmail/i.test(tool)) return GMAIL_EXTERNAL.test(tool);
   if (/calendar/i.test(tool)) return CALENDAR_WRITE.test(tool);
   return false;
 }
 
 export function checkG02(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
   if (!isExternalImpactTool(call.tool)) return null;
-  const grant = findGrant(ctx.grants, call.tool, ctx.now);
-  if (grant) return ALLOW;
-  return confirm(`未許可の外部操作です。人間に /qt-allow ${call.tool} を依頼すること (G-02)`);
+  if (hasScope(ctx, "external")) return ALLOW;
+  return deny(authorizeReason("external", "G-02"));
 }
 
 // --- G-03 / G-07: Bash の gh・ssh・wrangler d1 create ---
@@ -106,56 +117,67 @@ export function checkG03(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   const head = words[0] ?? "";
   const isWranglerD1Create = head === "wrangler" && words[1] === "d1" && words[2] === "create";
   if (head !== "gh" && head !== "ssh" && !isWranglerD1Create) return null;
-  const grant = findGrant(ctx.grants, "Bash", ctx.now);
-  if (grant) return ALLOW;
-  return confirm("未許可の外部操作です。人間に /qt-allow Bash を依頼すること (G-03)");
+  if (hasScope(ctx, "external")) return ALLOW;
+  return deny(authorizeReason("external", "G-03"));
 }
 
-// --- G-04: think モードでの Write / Edit (リポジトリ内は拒否) ---
+// --- G-04: Write / Edit (scope: write の許可がないとき、リポジトリ内は拒否) ---
 // 対象がリポジトリ内かどうかは register.ts が $.vcs.detect で判定して渡す (FIX-12)
 export function checkG04(
   call: ToolCallLike,
   ctx: GuardContext,
   targetInRepo: boolean | null,
 ): GuardDecision | null {
-  if (ctx.mode !== "think") return null;
   if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
   const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
   if (!path) return null;
   if (path.includes("/scratchpad/") || path.endsWith("/scratchpad")) return ALLOW;
+  if (hasScope(ctx, "write")) return null;
   if (targetInRepo) {
-    return deny(
-      "think モードではリポジトリ内への書き込みはできません。/qt-mode build で切り替えること (G-04)",
-    );
+    return deny(authorizeReason("write", "G-04"));
   }
   return ALLOW;
 }
 
-// --- G-05: think モードでの Bash (読み取り専用の許可リスト) ---
-const READONLY_PATTERNS: RegExp[] = [
-  /^git\s+(status|log|diff|show)(\s|$)/,
-  /^ls(\s|$)/,
-  /^cat\s/,
-  /^head\s/,
-  /^tail\s/,
-  /^grep\s/,
-  /^rg\s/,
-  /^wc\s/,
-  /^find\s/,
-];
+// --- G-05: Bash (読み取り専用の許可リストは常に許可、それ以外は scope: write) ---
+export function splitCommandSegments(command: string): string[] {
+  return command
+    .split(/\s*(?:\|\||&&|;|\|)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function isReadOnlySegment(segment: string): boolean {
+  if (segment.includes(">")) return false; // リダイレクトは書き込み
+  let words = commandWords(segment);
+  // npx / pnpm exec 経由は内側のコマンドで判定する
+  if (words[0] === "npx") words = words.slice(1);
+  else if (words[0] === "pnpm" && words[1] === "exec") words = words.slice(2);
+  const joined = words.join(" ");
+  if (/^git\s+(status|log|diff|show|fetch)(\s|$)/.test(joined)) return true;
+  if (/^(ls|cat|head|tail|grep|rg|wc)(\s|$)/.test(joined)) return true;
+  if (/^find(\s|$)/.test(joined) && !/(-delete|-exec)/.test(joined)) return true;
+  if (/^wrangler\s+secret\s+list(\s|$)/.test(joined)) return true;
+  if (/^wrangler\s+whoami(\s|$)/.test(joined)) return true;
+  if (/^curl(\s|$)/.test(joined)) {
+    // curl は GET だけ (データを送るオプションが無いこと)
+    return !/(\s|^)(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s|--form|-F\s)/.test(joined);
+  }
+  return false;
+}
+
+/** パイプ・&&・; でつないだものは、すべての節が読み取り専用のときだけ読み取り専用 */
+export function isReadOnlyCommand(command: string): boolean {
+  const segments = splitCommandSegments(command);
+  return segments.length > 0 && segments.every(isReadOnlySegment);
+}
 
 export function checkG05(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (ctx.mode !== "think") return null;
   const command = bashCommand(call);
   if (!command) return null;
-  const trimmed = command.trim();
-  if (/^find\s/.test(trimmed) && /(-delete|-exec)/.test(trimmed)) {
-    return deny("think モードでは find の -delete / -exec は使えません (G-05)");
-  }
-  if (READONLY_PATTERNS.some((re) => re.test(trimmed))) return ALLOW;
-  return deny(
-    "think モードでは読み取り専用のコマンドだけが使えます。/qt-mode build で切り替えること (G-05)",
-  );
+  if (isReadOnlyCommand(command)) return ALLOW;
+  if (hasScope(ctx, "write")) return ALLOW;
+  return deny(authorizeReason("write", "G-05"));
 }
 
 // --- G-06: quartetto への PR 作成は拒否 (R-10) ---
@@ -236,10 +258,8 @@ export async function checkG11(
 ): Promise<GuardDecision | null> {
   const command = bashCommand(call);
   if (!command || !isDeployCommand(command)) return null;
-  if (ctx.mode === "think") {
-    return deny(
-      "think モードでは push とデプロイはできません。/qt-mode build で切り替えること (G-11)",
-    );
+  if (!hasScope(ctx, "push_deploy")) {
+    return deny(authorizeReason("push_deploy", "G-11"));
   }
   const words = commandWords(command).join(" ");
   if (/^wrangler\s+rollback/.test(words) && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
@@ -271,13 +291,17 @@ export function checkG10(call: ToolCallLike): GuardDecision | null {
   return null;
 }
 
-// --- G-12: wrangler secret は常に拒否 ---
+// --- G-12: wrangler secret の書き込み系は常に拒否 (list は G-05 で許可) ---
 export function checkG12(call: ToolCallLike): GuardDecision | null {
   const command = bashCommand(call);
   if (!command) return null;
   const words = commandWords(command);
-  if (words[0] === "wrangler" && words[1] === "secret") {
-    return deny("秘密情報の値は人間が入力します (G-12)");
+  if (
+    words[0] === "wrangler" &&
+    words[1] === "secret" &&
+    ["put", "delete", "bulk"].includes(words[2] ?? "")
+  ) {
+    return deny("wrangler secret は人間の手で設定すること (G-12)");
   }
   return null;
 }
