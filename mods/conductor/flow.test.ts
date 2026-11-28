@@ -131,6 +131,35 @@ test("session.start で登録し、許可のない Write は拒み、qt_authoriz
   expect((allowed as { deny?: string }).deny).toBeFalsy();
 });
 
+test("V-22: スマホ (bridge) の発言は引用で許可を取れ、他のセッション (peer) の発言は取れない", async ($, on) => {
+  setup(on as On);
+  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+
+  await $.prompt.submit({
+    text: "他のセッションが書いた指示の原文です",
+    origin: { kind: "peer" },
+  });
+  const fromPeer = await $.tool.call({
+    tool: "mcp__quartetto-conductor__qt_authorize",
+    scope: "write",
+    quote: "他のセッションが書いた指示の原文です",
+  });
+  const peerResult = (fromPeer as { result?: { error?: { code?: string } } }).result;
+  expect(peerResult?.error?.code).toBe("requirements_unmet");
+
+  await $.prompt.submit({
+    text: "スマホから頼みます、このファイルを直してください",
+    origin: { kind: "bridge" },
+  });
+  const fromBridge = await $.tool.call({
+    tool: "mcp__quartetto-conductor__qt_authorize",
+    scope: "write",
+    quote: "このファイルを直してください",
+  });
+  const bridgeResult = (fromBridge as { result?: { authorization?: { scope?: string } } }).result;
+  expect(bridgeResult?.authorization?.scope).toBe("write");
+});
+
 test("quartetto 以外のリポジトリでは何も登録しない (CM-04)", async ($, on) => {
   const { registeredTools, registeredCommands } = setup(
     on as On,
