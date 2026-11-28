@@ -136,7 +136,21 @@ export function mergeWindows(
   if (win.length === 0) return { messages: acc, added: 0 };
   if (acc.length === 0) return { messages: [...win], added: win.length };
   const accKeys = acc.map(messageKey);
-  const winKeys = win.map(messageKey);
+  // 窓の中の二重描画を除く。仮想化の都合で、同じ発言が1つの窓に2回描かれることが
+  // ある (実測: 12窓中2窓で1件ずつ)。隣り合っていない・短くない同一文の再出現は
+  // 二重描画とみなして後ろを落とす。隣接した同一文と短い文は本物の繰り返しの
+  // 可能性があるため残す
+  const firstSeenAt = new Map<string, number>();
+  const winMessages = win.filter((msg, idx) => {
+    const key = messageKey(msg);
+    const first = firstSeenAt.get(key);
+    if (first === undefined) {
+      firstSeenAt.set(key, idx);
+      return true;
+    }
+    return !(idx - first > 1 && msg.text.length >= 50);
+  });
+  const winKeys = winMessages.map(messageKey);
   const n = accKeys.length;
   const m = winKeys.length;
   // dp[i][j] = acc[i..] と win[j..] の LCS の長さ
@@ -175,7 +189,7 @@ export function mergeWindows(
       accGap.push(acc[i] as ChatMessage);
       i++;
     } else if (j < m) {
-      winGap.push(win[j] as ChatMessage);
+      winGap.push(winMessages[j] as ChatMessage);
       j++;
     } else {
       break;
@@ -299,12 +313,22 @@ export class MuseDriver {
     );
     const viewport = page.viewportSize();
     if (!viewport) return false;
-    const visible = boxes.find((b) => b.y > 0 && b.y < viewport.height - 50 && b.w > 100);
-    if (!visible) return false;
-    const cx = visible.x + visible.w / 2;
-    const cy = Math.min(visible.y + 40, viewport.height - 100);
-    await page.mouse.move(cx, cy);
-    await page.mouse.click(cx, cy);
+    // 画面と重なる量が最大のバブルを選ぶ。長いバブルは上端が画面より上にあっても
+    // 画面を覆うため、上端が画面内にあることという条件では拾えない (実測で詰まった)
+    let best: { cx: number; cy: number; overlap: number } | null = null;
+    for (const b of boxes) {
+      if (b.w <= 100) continue;
+      const top = Math.max(b.y, 0);
+      const bottom = Math.min(b.y + b.h, viewport.height);
+      const overlap = bottom - top;
+      if (overlap <= 50) continue;
+      if (!best || overlap > best.overlap) {
+        best = { cx: b.x + b.w / 2, cy: (top + bottom) / 2, overlap };
+      }
+    }
+    if (!best) return false;
+    await page.mouse.move(best.cx, best.cy);
+    await page.mouse.click(best.cx, best.cy);
     await page.waitForTimeout(300);
     return true;
   }

@@ -92,4 +92,19 @@ describe("mergeWindows (history の蓄積)", () => {
     // 先頭の並びだけの窓 (他が描画から外れた) は何も足さない
     expect(mergeWindows(acc, [m("a"), m("b")]).added).toBe(0);
   });
+
+  it("FIX-24 差し戻し: 窓の中の二重描画 (離れた同一の長文) は落とす", () => {
+    const long =
+      "これは二重描画の確認のための十分に長い文章です。五十文字を確実に超える長さになるよう、さらに言葉を足しておきます。";
+    const acc = [m(long), m("b")];
+    const win = [m(long), m("x"), m(long), m("b")];
+    const merged = mergeWindows(acc, win);
+    expect(texts(merged.messages)).toEqual([long, "x", "b"]);
+    expect(merged.added).toBe(1);
+    // 隣接した同一文と短い文の繰り返しは本物の可能性があるため残す
+    const adjacent = mergeWindows([m("z")], [m(long), m(long), m("z")]);
+    expect(adjacent.messages.filter((msg) => msg.text === long)).toHaveLength(2);
+    const short = mergeWindows([m("z")], [m("はい", "human"), m("q"), m("はい", "human"), m("z")]);
+    expect(short.messages.filter((msg) => msg.text === "はい")).toHaveLength(2);
+  });
 });
