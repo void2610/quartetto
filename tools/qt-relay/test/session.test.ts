@@ -1,5 +1,6 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { parseArgs, resolveConfig } from "../src/cli.js";
+import { parseArgs, resolveConfig, wireTermination } from "../src/cli.js";
 import { DownTracker, UP_CHUNK_BYTES, UpSender, runRelaySession } from "../src/session.js";
 
 const STREAM = "a".repeat(32);
@@ -15,6 +16,8 @@ class FakeRelay {
   /** 最初の down 応答を途中で切る (from の追跡を見るため) */
   cutFirstDownAfter: number | null = null;
   private cutUsed = false;
+  /** /close の応答を返さない (abort されるまで pend する) */
+  hangClose = false;
 
   fetch = async (url: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(url);
@@ -38,6 +41,18 @@ class FakeRelay {
       this.closeCount += 1;
       this.closed = true;
       this.wake();
+      if (this.hangClose) {
+        // 実物の fetch と同じく、signal の abort で reject する
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          if (signal.aborted) {
+            reject(new Error("aborted"));
+            return;
+          }
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+      }
       return Response.json({ ok: true });
     }
     return new Response("not found", { status: 404 });
@@ -203,6 +218,99 @@ describe("runRelaySession (RL-03)", () => {
         output: { write: () => undefined },
       }),
     ).rejects.toThrow(/open に失敗/);
+  });
+
+  /** 入力が永遠に来ない入力 (セッションが生き続ける状態を模す) */
+  const neverInput: AsyncIterable<Uint8Array> = {
+    [Symbol.asyncIterator]() {
+      return { next: () => new Promise<IteratorResult<Uint8Array>>(() => {}) };
+    },
+  };
+  const tick = (ms = 50): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+  it("FIX-29: シグナルで終わったときに /close が送られる", async () => {
+    const relay = new FakeRelay();
+    const controller = new AbortController();
+    const session = runRelaySession({
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example",
+      token: "token",
+      host: "mac02",
+      input: neverInput,
+      output: { write: () => undefined },
+      reopenMs: 60_000,
+      signal: controller.signal,
+    });
+    await tick();
+    controller.abort();
+    const result = await session;
+    expect(relay.closeCount).toBe(1);
+    expect(result.terminated).toBe(true);
+  });
+
+  it("FIX-29: 標準出力への書き込みが失敗 (EPIPE) したら /close が送られる", async () => {
+    const relay = new FakeRelay();
+    const session = runRelaySession({
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example",
+      token: "token",
+      host: "mac02",
+      input: neverInput,
+      output: {
+        write: () => {
+          throw new Error("write EPIPE");
+        },
+      },
+      reopenMs: 60_000,
+    });
+    await tick();
+    relay.pushDown(new TextEncoder().encode("banner\n"));
+    const result = await session;
+    expect(relay.closeCount).toBe(1);
+    expect(result.terminated).toBe(true);
+  });
+
+  it("FIX-29: /close の応答が返らなくてもタイムアウトで終わる", async () => {
+    const relay = new FakeRelay();
+    relay.hangClose = true;
+    const started = Date.now();
+    const result = await runRelaySession({
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example",
+      token: "token",
+      host: "mac02",
+      input: inputOf([new Uint8Array([1])]),
+      output: { write: () => undefined },
+      reopenMs: 60_000,
+      closeTimeoutMs: 100,
+    });
+    expect(relay.closeCount).toBe(1);
+    expect(result.terminated).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe("wireTermination (FIX-29)", () => {
+  it("SIGTERM / SIGHUP / SIGINT で abort する", () => {
+    for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
+      const proc = new EventEmitter();
+      const stdout = new EventEmitter();
+      const controller = new AbortController();
+      wireTermination(controller, proc, stdout);
+      proc.emit(sig);
+      expect(controller.signal.aborted).toBe(true);
+    }
+  });
+
+  it("標準出力の EPIPE で abort し、それ以外のエラーでは abort しない", () => {
+    const proc = new EventEmitter();
+    const stdout = new EventEmitter();
+    const controller = new AbortController();
+    wireTermination(controller, proc, stdout);
+    stdout.emit("error", Object.assign(new Error("boom"), { code: "EIO" }));
+    expect(controller.signal.aborted).toBe(false);
+    stdout.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    expect(controller.signal.aborted).toBe(true);
   });
 });
 

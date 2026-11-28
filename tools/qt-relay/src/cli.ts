@@ -26,6 +26,26 @@ export function resolveConfig(env: NodeJS.ProcessEnv): { hubUrl: string; token: 
   return { hubUrl, token };
 }
 
+/** FIX-29: 終了シグナル。ssh はセッション終了時に ProxyCommand をこれらで終わらせる */
+export const TERMINATION_SIGNALS = ["SIGTERM", "SIGHUP", "SIGINT"] as const;
+
+/**
+ * FIX-29: シグナルと標準出力の EPIPE を AbortController へつなぐ。
+ * runRelaySession は abort を受けて /close を送ってから終わる。
+ */
+export function wireTermination(
+  controller: AbortController,
+  proc: NodeJS.EventEmitter = process,
+  stdout: NodeJS.EventEmitter = process.stdout,
+): void {
+  for (const sig of TERMINATION_SIGNALS) {
+    proc.on(sig, () => controller.abort());
+  }
+  stdout.on("error", (err: unknown) => {
+    if ((err as NodeJS.ErrnoException | null)?.code === "EPIPE") controller.abort();
+  });
+}
+
 async function main(): Promise<number> {
   let host: string;
   let config: { hubUrl: string; token: string };
@@ -36,8 +56,10 @@ async function main(): Promise<number> {
     console.error(err instanceof Error ? err.message : String(err));
     return EXIT.usage;
   }
+  const termination = new AbortController();
+  wireTermination(termination);
   try {
-    await runRelaySession({
+    const result = await runRelaySession({
       fetchFn: fetch,
       hubUrl: config.hubUrl,
       token: config.token,
@@ -48,8 +70,10 @@ async function main(): Promise<number> {
           process.stdout.write(chunk);
         },
       },
+      signal: termination.signal,
     });
-    return EXIT.ok;
+    // シグナルや EPIPE で終わった場合は異常終了として返す (中身は /close 済み)
+    return result.terminated ? EXIT.failure : EXIT.ok;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     return EXIT.failure;

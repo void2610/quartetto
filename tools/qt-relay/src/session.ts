@@ -105,6 +105,9 @@ export class DownTracker {
   }
 }
 
+/** /close の送信につけるタイムアウト (FIX-29)。終了処理がここで詰まらないようにする */
+export const CLOSE_TIMEOUT_MS = 3000;
+
 export interface RelaySessionDeps {
   fetchFn: FetchFn;
   hubUrl: string;
@@ -114,13 +117,21 @@ export interface RelaySessionDeps {
   output: { write: (chunk: Uint8Array) => void };
   now?: () => number;
   reopenMs?: number;
+  /** FIX-29: シグナルや EPIPE で終わるときに abort される。abort されたら /close を送って終わる */
+  signal?: AbortSignal;
+  /** /close のタイムアウト (ミリ秒)。既定は CLOSE_TIMEOUT_MS */
+  closeTimeoutMs?: number;
 }
 
 export interface RelaySessionResult {
   stream: string;
   bytesUp: number;
   bytesDown: number;
+  /** シグナルや EPIPE で終わったとき true (FIX-29) */
+  terminated: boolean;
 }
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySessionResult> {
   const now = deps.now ?? (() => Date.now());
@@ -137,10 +148,30 @@ export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySess
   const { stream } = (await openRes.json()) as { stream: string };
 
   const tracker = new DownTracker(now());
+  const closeTimeoutMs = deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
   let closing = false;
 
+  // FIX-29: ssh はセッション終了時に ProxyCommand をシグナルで終わらせるため、
+  // 標準入力の EOF だけに頼ると /close が送られずストリームが残る (RL-06 の上限に当たる)。
+  // シグナル (signal) と標準出力の EPIPE (write の失敗) を「終了」として扱い、
+  // どちらでも /close を送ってから終わる。
+  let terminated = false;
+  let wakeTerminate: () => void = () => {};
+  const terminatedPromise = new Promise<void>((resolve) => {
+    wakeTerminate = resolve;
+  });
+  const terminate = (): void => {
+    if (terminated) return;
+    terminated = true;
+    wakeTerminate();
+  };
+  if (deps.signal) {
+    if (deps.signal.aborted) terminate();
+    else deps.signal.addEventListener("abort", terminate, { once: true });
+  }
+
   const downLoop = (async () => {
-    while (!closing) {
+    while (!closing && !terminated) {
       tracker.markReopen(now());
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), reopenMs);
@@ -158,12 +189,18 @@ export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySess
           const { done, value } = await reader.read();
           if (done) break;
           if (value && value.length > 0) {
-            deps.output.write(value);
+            try {
+              deps.output.write(value);
+            } catch {
+              // 標準出力が壊れた (EPIPE)。読み手はもういないので終了する
+              terminate();
+              return;
+            }
             tracker.note(value.length);
           }
         }
       } catch (err) {
-        if (closing) return;
+        if (closing || terminated) return;
         if (ac.signal.aborted) continue; // 55秒の張り直し (RL-03)
         throw err;
       } finally {
@@ -171,6 +208,13 @@ export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySess
       }
     }
   })();
+  let downError: unknown = null;
+  const downDone = downLoop.then(
+    () => undefined,
+    (err: unknown) => {
+      downError = err;
+    },
+  );
 
   const sender = new UpSender(async (seq, data) => {
     const res = await deps.fetchFn(`${base}/${stream}/up?seq=${seq}`, {
@@ -185,21 +229,56 @@ export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySess
     }
   });
 
-  let bytesUp = 0;
-  try {
-    for await (const chunk of deps.input) {
-      if (chunk.length === 0) continue;
-      bytesUp += chunk.length;
-      await sender.send(chunk);
+  // /close は一度だけ、短いタイムアウトつきで送る (FIX-29)。失敗しても終了は止めない
+  let closeSent = false;
+  const sendClose = async (): Promise<void> => {
+    if (closeSent) return;
+    closeSent = true;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), closeTimeoutMs);
+    try {
+      await deps.fetchFn(`${base}/${stream}/close`, {
+        method: "POST",
+        headers,
+        signal: ac.signal,
+      });
+    } catch {
+      // 終了時の送信は失敗しても投げない
+    } finally {
+      clearTimeout(timer);
     }
-    await sender.flush();
-  } finally {
-    // 標準入力が閉じたら close する (RL-03)。新しい down は張らず、今の接続が残りを受け切って終わる
-    closing = true;
-    await deps
-      .fetchFn(`${base}/${stream}/close`, { method: "POST", headers })
-      .catch(() => undefined);
+  };
+
+  let bytesUp = 0;
+  let upError: unknown = null;
+  const pump = (async () => {
+    try {
+      for await (const chunk of deps.input) {
+        if (terminated) break;
+        if (chunk.length === 0) continue;
+        bytesUp += chunk.length;
+        await sender.send(chunk);
+      }
+      if (!terminated) await sender.flush();
+    } catch (err) {
+      upError = err;
+    }
+  })();
+  await Promise.race([pump, terminatedPromise]);
+
+  // 終わり方を問わず /close を送る (RL-03, FIX-29)
+  closing = true;
+  await sendClose();
+  if (terminated) {
+    // 終了時は down の残りを待ちすぎない
+    await Promise.race([downDone, sleep(closeTimeoutMs)]);
+  } else {
+    // 通常時は今の接続が残りを受け切って終わるのを待つ (RL-03)
+    await downDone;
   }
-  await downLoop;
-  return { stream, bytesUp, bytesDown: tracker.received };
+  if (!terminated) {
+    if (upError !== null) throw upError;
+    if (downError !== null) throw downError;
+  }
+  return { stream, bytesUp, bytesDown: tracker.received, terminated };
 }
