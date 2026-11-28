@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ChatMessage, mergeWindows } from "../src/driver.js";
 
-const m = (text: string, role: ChatMessage["role"] = "claude"): ChatMessage => ({ role, text });
+const m = (text: string, role: ChatMessage["role"] = "muse"): ChatMessage => ({ role, text });
 const texts = (list: ChatMessage[]): string[] => list.map((x) => x.text);
 
 describe("mergeWindows (history の蓄積)", () => {
@@ -55,7 +55,7 @@ describe("mergeWindows (history の蓄積)", () => {
 
   it("FIX-24: 役割が違えば別の発言として扱う", () => {
     const acc = [m("はい", "human")];
-    const merged = mergeWindows(acc, [m("はい", "claude")]);
+    const merged = mergeWindows(acc, [m("はい", "muse")]);
     expect(merged.added).toBe(1);
     expect(merged.messages).toHaveLength(2);
   });
@@ -71,5 +71,25 @@ describe("mergeWindows (history の蓄積)", () => {
       m("答え"),
     ]);
     expect(merged.added).toBe(2);
+  });
+
+  it("FIX-24 差し戻し: 窓の途中が欠けていても (部分列でも) 新しい分だけ足す", () => {
+    // 仮想化で b と d が描画から外れた窓。新しく描かれた x だけが増える
+    const acc = [m("a"), m("b"), m("c"), m("d"), m("e")];
+    const win = [m("x"), m("a"), m("c"), m("e")];
+    const merged = mergeWindows(acc, win);
+    expect(texts(merged.messages)).toEqual(["x", "a", "b", "c", "d", "e"]);
+    expect(merged.added).toBe(1);
+  });
+
+  it("FIX-24 差し戻し: 蓄積の先頭の並びを含む窓でも、並びを繰り返さない", () => {
+    // 旧方式では重なりが短い誤った位置合わせで先頭の並びが二重に出た
+    const acc = [m("a"), m("b"), m("c"), m("d"), m("e"), m("f")];
+    const win = [m("y"), m("a"), m("b")];
+    const merged = mergeWindows(acc, win);
+    expect(texts(merged.messages)).toEqual(["y", "a", "b", "c", "d", "e", "f"]);
+    expect(merged.added).toBe(1);
+    // 先頭の並びだけの窓 (他が描画から外れた) は何も足さない
+    expect(mergeWindows(acc, [m("a"), m("b")]).added).toBe(0);
   });
 });

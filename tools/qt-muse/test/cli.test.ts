@@ -11,9 +11,9 @@ const fakeDriver: DriverLike = {
   history: async (_taskUrl, last) => {
     const all = [
       { role: "human" as const, text: "a" },
-      { role: "claude" as const, text: "b" },
+      { role: "muse" as const, text: "b" },
       { role: "tool" as const, text: "c" },
-      { role: "claude" as const, text: "d" },
+      { role: "muse" as const, text: "d" },
     ];
     return { messages: last === undefined ? all : all.slice(-last) };
   },
@@ -51,9 +51,9 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(all).toEqual({
       messages: [
         { role: "human", text: "a" },
-        { role: "claude", text: "b" },
+        { role: "muse", text: "b" },
         { role: "tool", text: "c" },
-        { role: "claude", text: "d" },
+        { role: "muse", text: "d" },
       ],
     });
     const last2 = (await runCommand(
