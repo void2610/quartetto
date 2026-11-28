@@ -253,10 +253,14 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const input = leaseCreateSchema.parse(await c.req.json());
     const db = c.env.DB;
     const project = await db
-      .prepare("SELECT config FROM projects WHERE id = ?")
+      .prepare("SELECT config, status FROM projects WHERE id = ?")
       .bind(input.project_id)
-      .first<{ config: string }>();
+      .first<{ config: string; status?: string }>();
     if (!project) throw notFound("project");
+    // PJ-02 / C-02: archived のプロジェクトには新しい lease を発行しない
+    if (project.status === "archived") {
+      throw new ApiError("project_archived", "project is archived");
+    }
     if (input.task_id) await getTask(db, input.task_id);
     const requires =
       input.requires ??

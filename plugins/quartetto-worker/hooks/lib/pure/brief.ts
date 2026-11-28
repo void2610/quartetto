@@ -3,6 +3,8 @@
 export interface BriefInput {
   lease_id: string;
   task_id: string;
+  /** Conductor が決めた作業ブランチ名 (9.1 の QT-BRANCH) */
+  branch: string;
   goal: string;
   acceptance: string[];
   /** 追加の制約。既定の制約 (9.1) の後ろに足される */
@@ -12,7 +14,7 @@ export interface BriefInput {
 }
 
 export const DEFAULT_BRIEF_CONSTRAINTS = [
-  "作業ブランチは qt/<task_id>-<slug>。PR はドラフトで作る",
+  "作業ブランチは QT-BRANCH のもの。ほかのブランチには push しない。PR はドラフトで作る",
   "PR の監視はしない（Conductor が行う）",
   "判断に迷ったら status: needs_input で質問を書いて止まる",
 ] as const;
@@ -23,6 +25,7 @@ export function buildBrief(input: BriefInput): string {
   const lines = [
     `QT-LEASE: ${input.lease_id}`,
     `QT-TASK: ${input.task_id}`,
+    `QT-BRANCH: ${input.branch}`,
     "# 目的",
     input.goal,
     "# 受け入れ条件",
@@ -38,7 +41,7 @@ export function buildBrief(input: BriefInput): string {
     '  "status": "done",',
     '  "summary": "やったことの要約",',
     '  "pr": "owner/repo#123",',
-    `  "branch": "qt/${input.task_id}-<slug>",`,
+    `  "branch": "${input.branch}",`,
     '  "questions": [],',
     '  "artifacts": []',
     "}",
@@ -52,11 +55,17 @@ export function buildBrief(input: BriefInput): string {
 export interface BriefHeaders {
   lease_id: string | null;
   task_id: string | null;
+  branch: string | null;
 }
 
-/** 指示書の先頭にある QT-LEASE / QT-TASK を取り出す */
+/** 指示書の先頭にある QT-LEASE / QT-TASK / QT-BRANCH を取り出す */
 export function parseBriefHeaders(text: string): BriefHeaders {
   const lease = text.match(/^QT-LEASE:\s*(\S+)\s*$/m);
   const task = text.match(/^QT-TASK:\s*(\S+)\s*$/m);
-  return { lease_id: lease?.[1] ?? null, task_id: task?.[1] ?? null };
+  const branch = text.match(/^QT-BRANCH:\s*(\S+)\s*$/m);
+  return {
+    lease_id: lease?.[1] ?? null,
+    task_id: task?.[1] ?? null,
+    branch: branch?.[1] ?? null,
+  };
 }

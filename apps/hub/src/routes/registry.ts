@@ -1,15 +1,24 @@
 // projects / pools / executors の登録と取得
-import { executorPutSchema, poolPutSchema, projectPutSchema, slugSchema } from "@quartetto/core";
+import {
+  REPO_RE,
+  executorPutSchema,
+  poolPutSchema,
+  projectCreateSchema,
+  projectPutSchema,
+  slugSchema,
+} from "@quartetto/core";
 import { Hono } from "hono";
 import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { checkAppInstallation } from "../github-app.js";
 
 interface ProjectRow {
   id: string;
   name: string;
   repo: string | null;
   config: string;
+  status?: string;
   created_at: string;
   updated_at: string;
 }
@@ -39,6 +48,7 @@ const projectOut = (r: ProjectRow) => ({
   name: r.name,
   repo: r.repo,
   config: parseJson(r.config, {}),
+  status: r.status ?? "active",
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
@@ -94,20 +104,113 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", "invalid project id");
     const input = projectPutSchema.parse(await c.req.json());
     const db = c.env.DB;
+    // PJ-01: repo の形式と重複を確かめる
+    if (input.repo != null && !REPO_RE.test(input.repo)) {
+      throw new ApiError("validation_failed", "repo must be in owner/name form");
+    }
+    if (input.repo) {
+      const dup = await db
+        .prepare("SELECT id FROM projects WHERE repo = ? AND id != ?")
+        .bind(input.repo, id)
+        .first<{ id: string }>();
+      if (dup) {
+        throw new ApiError("already_exists", "repo is already registered", {
+          existing_id: dup.id,
+        });
+      }
+    }
+    const existing = await db
+      .prepare("SELECT * FROM projects WHERE id = ?")
+      .bind(id)
+      .first<ProjectRow>();
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, repo = excluded.repo,
-           config = excluded.config, updated_at = excluded.updated_at`,
+           config = excluded.config, status = excluded.status, updated_at = excluded.updated_at`,
       )
-      .bind(id, input.name, input.repo ?? null, stringifyJson(input.config ?? {}), ts, ts)
+      .bind(
+        id,
+        input.name,
+        input.repo ?? null,
+        stringifyJson(input.config ?? {}),
+        input.status ?? existing?.status ?? "active",
+        ts,
+        ts,
+      )
       .run();
     const row = await db
       .prepare("SELECT * FROM projects WHERE id = ?")
       .bind(id)
       .first<ProjectRow>();
     return c.json(projectOut(row as ProjectRow));
+  });
+
+  // PJ-01 / PJ-03: プロジェクトの新規登録。App のインストール確認を通す
+  app.post("/projects", async (c) => {
+    const input = projectCreateSchema.parse(await c.req.json());
+    const db = c.env.DB;
+    const dup = await db
+      .prepare("SELECT id FROM projects WHERE repo = ?")
+      .bind(input.repo)
+      .first<{ id: string }>();
+    if (dup) {
+      throw new ApiError("already_exists", "repo is already registered", {
+        existing_id: dup.id,
+      });
+    }
+    const installation = await checkAppInstallation(
+      c.env,
+      (url, init) => fetch(url, init),
+      input.repo,
+    );
+    if (installation !== "installed") {
+      throw new ApiError("app_not_installed", "GitHub App is not installed for this repository", {
+        repo: input.repo,
+        reason: installation,
+      });
+    }
+    const base =
+      (input.repo.split("/")[1] ?? "project").toLowerCase().replace(/[^a-z0-9-]/g, "-") ||
+      "project";
+    let id = base;
+    const clash = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first();
+    if (clash) id = `${base}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
+    const ts = now();
+    await db
+      .prepare(
+        "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
+      )
+      .bind(id, input.name, input.repo, stringifyJson(input.config ?? {}), ts, ts)
+      .run();
+    const row = await db
+      .prepare("SELECT * FROM projects WHERE id = ?")
+      .bind(id)
+      .first<ProjectRow>();
+    return c.json(projectOut(row as ProjectRow), 201);
+  });
+
+  // PJ-02: プロジェクトのアーカイブ。すでに archived なら 409 project_archived (C-02)
+  app.post("/projects/:id/archive", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM projects WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<ProjectRow>();
+    if (!row) throw notFound("project");
+    if ((row.status ?? "active") === "archived") {
+      throw new ApiError("project_archived", "project is already archived");
+    }
+    await db
+      .prepare("UPDATE projects SET status = 'archived', updated_at = ? WHERE id = ?")
+      .bind(now(), row.id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM projects WHERE id = ?")
+      .bind(row.id)
+      .first<ProjectRow>();
+    return c.json(projectOut(updated as ProjectRow));
   });
 
   app.get("/projects", async (c) => {

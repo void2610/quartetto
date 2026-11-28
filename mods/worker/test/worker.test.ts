@@ -6,7 +6,11 @@ import {
   pushTargetBranch,
 } from "../src/worker.js";
 
-const active = { leaseId: "lse_0123456789abcdef", taskId: "tsk_0123456789abcdef" };
+const active = {
+  leaseId: "lse_0123456789abcdef",
+  taskId: "tsk_0123456789abcdef",
+  branch: "work/tsk_0123456789abcdef-work",
+};
 const inactive = { leaseId: null, taskId: null };
 
 describe("Worker mod (8節)", () => {
@@ -35,16 +39,17 @@ describe("Worker mod (8節)", () => {
     ).toBe("deny");
   });
 
-  it("W-05: qt/ の形のブランチだけ push できる", () => {
+  it("W-05 (FIX-22): push できるのは QT-BRANCH だけ", () => {
     const push = (command: string, branch?: string) =>
       checkWorkerToolCall({ tool: "Bash", input: { command } }, active, branch).action;
-    expect(push("git push origin qt/tsk_0123456789abcdef-work")).toBe("allow");
+    expect(push("git push origin work/tsk_0123456789abcdef-work")).toBe("allow");
     expect(push("git push origin main")).toBe("deny");
     expect(push("git push origin feature-x")).toBe("deny");
-    expect(push("git push", "qt/tsk_0123456789abcdef-work")).toBe("allow");
+    expect(push("git push origin qt/tsk_0123456789abcdef-work")).toBe("deny");
+    expect(push("git push", "work/tsk_0123456789abcdef-work")).toBe("allow");
     expect(push("git push", "main")).toBe("deny");
-    expect(pushTargetBranch("git push origin HEAD:qt/tsk_0123456789abcdef-a")).toBe(
-      "qt/tsk_0123456789abcdef-a",
+    expect(pushTargetBranch("git push origin HEAD:work/tsk_0123456789abcdef-a")).toBe(
+      "work/tsk_0123456789abcdef-a",
     );
     expect(pushTargetBranch("git status")).toBeUndefined();
   });

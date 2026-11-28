@@ -13,12 +13,13 @@ interface WorkerState {
   briefRead: boolean;
   leaseId: string | null;
   taskId: string | null;
+  branch: string | null;
 }
 
-const state: WorkerState = { briefRead: false, leaseId: null, taskId: null };
+const state: WorkerState = { briefRead: false, leaseId: null, taskId: null, branch: null };
 
 export const register: Register = (on, _options) => {
-  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK 行を読み取り、状態に保存する
+  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH 行を読み取り、状態に保存する
   on("prompt.submit", (_$, e, next) => {
     if (!state.briefRead) {
       state.briefRead = true;
@@ -26,6 +27,7 @@ export const register: Register = (on, _options) => {
       if (headers.lease_id) {
         state.leaseId = headers.lease_id;
         state.taskId = headers.task_id;
+        state.branch = headers.branch;
       }
     }
     return next(e);
@@ -60,7 +62,7 @@ export const register: Register = (on, _options) => {
         tool: e.tool,
         input: e.tool === "Bash" ? { command: (e as { command?: unknown }).command } : input,
       },
-      { leaseId: state.leaseId, taskId: state.taskId },
+      { leaseId: state.leaseId, taskId: state.taskId, branch: state.branch },
       currentBranch,
     );
     if (decision.action === "deny") return { deny: decision.reason };

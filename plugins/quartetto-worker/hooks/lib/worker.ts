@@ -1,5 +1,4 @@
 // Worker mod の判定 (8節)。lease を受けたセッションでだけ働く (W-03)。
-import { isQtBranchFor } from "./pure/executor.js";
 import { extractQtReportRaw, parseQtReport } from "./pure/report.js";
 
 /** W-01 / W-02: 一覧から取り除くツール */
@@ -39,7 +38,7 @@ export function pushTargetBranch(command: string): string | null | undefined {
 
 export function checkWorkerToolCall(
   call: WorkerToolCall,
-  state: { leaseId: string | null; taskId: string | null },
+  state: { leaseId: string | null; taskId: string | null; branch?: string | null },
   currentBranch?: string | null,
 ): WorkerDecision {
   // W-03: QT-LEASE の無いセッションではすべて無効
@@ -51,14 +50,14 @@ export function checkWorkerToolCall(
   if (words[0] === "gh" && words[1] === "pr" && words[2] === "merge") {
     return { action: "deny", reason: "PR のマージは Conductor と人間が行います (W-02)" };
   }
-  // W-05: 作業ブランチは qt/<task-id>-<slug> に限る
+  // W-05 (FIX-22): push の対象は QT-BRANCH で指定されたブランチだけ
   const target = pushTargetBranch(command);
-  if (target !== undefined) {
+  if (target !== undefined && state.branch) {
     const branch = target ?? currentBranch ?? null;
-    if (branch && state.taskId && !isQtBranchFor(branch, state.taskId)) {
+    if (branch && branch !== state.branch) {
       return {
         action: "deny",
-        reason: `push 先は qt/${state.taskId}-<slug> の形だけです (W-05)。対象: ${branch}`,
+        reason: `push 先は QT-BRANCH (${state.branch}) だけです (W-05)。対象: ${branch}`,
       };
     }
   }

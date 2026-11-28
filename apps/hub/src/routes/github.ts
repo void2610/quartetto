@@ -1,0 +1,459 @@
+// GitHub webhook の受信と PR の状態決定 (10節 GH-01〜GH-05, GH-08, H-09)。
+// HUB_TOKEN の認証は通さず、X-Hub-Signature-256 で検証する (app.ts で前に登録)。
+import { generateId } from "@quartetto/core";
+import { Hono } from "hono";
+import { addEvent, now, parseJson, stringifyJson } from "../db/helpers.js";
+import type { Env } from "../env.js";
+import { redeliverFailedDeliveries } from "../github-app.js";
+
+export const PR_STATES = [
+  "open",
+  "ci_failing",
+  "changes_requested",
+  "approved",
+  "merged",
+  "closed",
+] as const;
+export type PrStateName = (typeof PR_STATES)[number];
+
+const HANDLED_EVENTS = new Set([
+  "pull_request",
+  "pull_request_review",
+  "pull_request_review_comment",
+  "issue_comment",
+  "check_suite",
+  "status",
+  "repository",
+  "installation_repositories",
+]);
+
+const ACTION_FILTERS: Record<string, Set<string>> = {
+  pull_request: new Set([
+    "opened",
+    "reopened",
+    "synchronize",
+    "ready_for_review",
+    "edited",
+    "closed",
+  ]),
+  pull_request_review: new Set(["submitted", "dismissed"]),
+  pull_request_review_comment: new Set(["created", "edited", "deleted"]),
+  issue_comment: new Set(["created", "edited", "deleted"]),
+  check_suite: new Set(["completed"]),
+  repository: new Set([
+    "archived",
+    "unarchived",
+    "renamed",
+    "transferred",
+    "deleted",
+    "publicized",
+    "privatized",
+    "edited",
+  ]),
+  installation_repositories: new Set(["added", "removed"]),
+};
+
+const SECRET_PATTERNS = [
+  "GITHUB_TOKEN",
+  "ghp_",
+  "gho_",
+  "sk-",
+  "AKIA",
+  "-----BEGIN",
+  "xoxb-",
+  "xoxp-",
+];
+
+/** GH-05: 本文は先頭500文字だけ。秘密らしい行は落とし、長いときは末尾に省略記号を付ける */
+export function summarizeBody(body: string | null | undefined): string {
+  if (!body) return "";
+  const kept = body
+    .split("\n")
+    .filter((line) => !SECRET_PATTERNS.some((pattern) => line.includes(pattern)));
+  const text = kept.join("\n");
+  if (text.length > 500) return `${text.slice(0, 500)}…（省略）`;
+  return text;
+}
+
+export type PrEventInput =
+  | { kind: "pull_request"; action: string; merged?: boolean }
+  | { kind: "review"; action: string; reviewState?: string }
+  | { kind: "check_suite"; conclusion?: string }
+  | { kind: "status"; state?: string };
+
+const CI_FAILURE_CONCLUSIONS = new Set([
+  "failure",
+  "error",
+  "cancelled",
+  "timed_out",
+  "action_required",
+  "stale",
+  "neutral",
+]);
+
+/** GH-04: イベントから PR の次の state を決める。merged / closed は synchronize 以外で動かない */
+export function nextPrState(current: PrStateName | null, ev: PrEventInput): PrStateName {
+  const base: PrStateName = current ?? "open";
+  if (current === "merged" || current === "closed") {
+    return ev.kind === "pull_request" && ev.action === "synchronize" ? "open" : current;
+  }
+  switch (ev.kind) {
+    case "pull_request":
+      if (["opened", "reopened", "synchronize", "ready_for_review"].includes(ev.action)) {
+        return "open";
+      }
+      if (ev.action === "closed") return ev.merged ? "merged" : "closed";
+      return base; // edited は state を変えない
+    case "review":
+      if (ev.action === "submitted") {
+        if (ev.reviewState === "approved") return "approved";
+        if (ev.reviewState === "changes_requested") return "changes_requested";
+        return base;
+      }
+      if (ev.action === "dismissed") {
+        return current === "changes_requested" ? "open" : base;
+      }
+      return base;
+    case "check_suite":
+      if (ev.conclusion === "success") return current === "ci_failing" ? "open" : base;
+      if (ev.conclusion && CI_FAILURE_CONCLUSIONS.has(ev.conclusion)) {
+        return current === "open" || current === "approved" ? "ci_failing" : base;
+      }
+      return base;
+    case "status":
+      if (ev.state === "success") return current === "ci_failing" ? "open" : base;
+      if (ev.state === "failure" || ev.state === "error") {
+        return current === "open" || current === "approved" ? "ci_failing" : base;
+      }
+      return base;
+  }
+}
+
+async function hmacSha256Hex(secret: string, body: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return new Uint8Array(signature);
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length % 2 !== 0) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++)
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+
+/** H-09: 定数時間の比較 */
+export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  let diff = a.length ^ b.length;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    diff |= (a[i % a.length] ?? 0) ^ (b[i % b.length] ?? 0);
+  }
+  return diff === 0;
+}
+
+export async function verifyWebhookSignature(
+  secret: string,
+  body: string,
+  header: string | null,
+): Promise<boolean> {
+  if (!header?.startsWith("sha256=")) return false;
+  const given = hexToBytes(header.slice("sha256=".length));
+  if (!given) return false;
+  const expected = await hmacSha256Hex(secret, body);
+  return constantTimeEqual(expected, given);
+}
+
+type Obj = Record<string, unknown>;
+
+function asObj(value: unknown): Obj {
+  return typeof value === "object" && value !== null ? (value as Obj) : {};
+}
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+interface ArtifactRow {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  state: string | null;
+  data: string;
+}
+
+interface PrData {
+  repo: string;
+  number: number;
+  title: string;
+  body: string;
+  branch: string;
+  head_sha: string;
+  url: string;
+}
+
+/** PR の artifact を作成または更新する。task_id / lease_id は PR-01 の結びつけを保つため触らない */
+async function upsertPrArtifact(
+  db: D1Database,
+  ref: string,
+  state: PrStateName,
+  data: Partial<PrData>,
+): Promise<void> {
+  const existing = await db
+    .prepare("SELECT * FROM artifacts WHERE kind = 'pr' AND ref = ?")
+    .bind(ref)
+    .first<ArtifactRow>();
+  const ts = now();
+  if (existing) {
+    const merged = { ...parseJson<PrData>(existing.data, {} as PrData), ...data };
+    await db
+      .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
+      .bind(state, stringifyJson(merged), ts, existing.id)
+      .run();
+    if (existing.state !== state) {
+      await addEvent(db, { taskId: existing.task_id, leaseId: existing.lease_id }, "artifact", {
+        kind: "pr",
+        ref,
+        from: existing.state,
+        to: state,
+      });
+    }
+    return;
+  }
+  await db
+    .prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'pr', ?, ?, ?, ?, ?)",
+    )
+    .bind(generateId("artifact"), ref, state, stringifyJson(data), ts, ts)
+    .run();
+  await addEvent(db, { taskId: null, leaseId: null }, "artifact", {
+    kind: "pr",
+    ref,
+    from: null,
+    to: state,
+  });
+}
+
+async function findProjectByRepo(
+  db: D1Database,
+  repo: string,
+): Promise<{ id: string; status: string } | null> {
+  return db
+    .prepare("SELECT id, status FROM projects WHERE repo = ?")
+    .bind(repo)
+    .first<{ id: string; status: string }>();
+}
+
+function prDataFromPayload(repo: string, pr: Obj): PrData {
+  const head = asObj(pr.head);
+  return {
+    repo,
+    number: asNumber(pr.number) ?? 0,
+    title: asString(pr.title),
+    body: summarizeBody(typeof pr.body === "string" ? pr.body : null),
+    branch: asString(head.ref),
+    head_sha: asString(head.sha),
+    url: asString(pr.html_url),
+  };
+}
+
+export function githubRoutes(): Hono<{ Bindings: Env }> {
+  const app = new Hono<{ Bindings: Env }>();
+  app.all("/github/webhook", async (c) => {
+    // GH-01: POST 以外は 405
+    if (c.req.method !== "POST") {
+      return c.json(
+        { error: { code: "method_not_allowed", message: "POST only", details: {} } },
+        405,
+      );
+    }
+    // GH-01: 形式の検査
+    const contentType = c.req.header("Content-Type") ?? "";
+    if (!contentType.includes("application/json")) {
+      return c.json(
+        {
+          error: {
+            code: "unsupported_media_type",
+            message: "application/json required",
+            details: {},
+          },
+        },
+        415,
+      );
+    }
+    const rawBody = await c.req.text();
+    if (rawBody.length > 1_000_000) {
+      return c.json(
+        { error: { code: "payload_too_large", message: "body exceeds 1MB", details: {} } },
+        413,
+      );
+    }
+    // H-09: 署名が合わなければ 401 で、何も書かない
+    const secret = c.env.GITHUB_WEBHOOK_SECRET;
+    if (
+      !secret ||
+      !(await verifyWebhookSignature(secret, rawBody, c.req.header("X-Hub-Signature-256") ?? null))
+    ) {
+      return c.json(
+        { error: { code: "unauthorized", message: "invalid signature", details: {} } },
+        401,
+      );
+    }
+    let payload: Obj;
+    try {
+      payload = asObj(JSON.parse(rawBody));
+    } catch {
+      return c.json(
+        { error: { code: "validation_failed", message: "body is not JSON", details: {} } },
+        400,
+      );
+    }
+    const event = c.req.header("X-GitHub-Event") ?? "";
+    if (!HANDLED_EVENTS.has(event)) return c.json({ ok: true, ignored: "event_type" }, 200);
+
+    // GH-03: 配信 ID を記録の前に登録し、同じ配信を2度処理しない
+    const deliveryId = c.req.header("X-GitHub-Delivery");
+    if (deliveryId) {
+      const registered = await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO github_deliveries (delivery_id, event, received_at) VALUES (?, ?, ?)",
+      )
+        .bind(deliveryId, event, now())
+        .run();
+      if ((registered.meta.changes ?? 0) === 0) return c.json({ ok: true, duplicate: true }, 202);
+    }
+
+    const action = asString(payload.action);
+    const filter = ACTION_FILTERS[event];
+    if (event === "status") {
+      if (!["success", "failure", "error"].includes(asString(payload.state))) {
+        return c.json({ ok: true, ignored: "status_state" }, 202);
+      }
+    } else if (filter && !filter.has(action)) {
+      return c.json({ ok: true, ignored: "action" }, 202);
+    }
+
+    const db = c.env.DB;
+    const repository = asObj(payload.repository);
+    const repoFullName = asString(repository.full_name);
+
+    // GH-08: GitHub 側の変化はイベントとして書くだけで、projects は変えない
+    if (event === "repository" || event === "installation_repositories") {
+      await addEvent(db, { taskId: null, leaseId: null }, "project.repo_changed", {
+        event,
+        action,
+        repo: repoFullName,
+        repo_id: asNumber(repository.id),
+      });
+      return c.json({ ok: true }, 202);
+    }
+
+    // GH-02: projects に status=active で登録されたリポジトリだけ扱う
+    const project = repoFullName ? await findProjectByRepo(db, repoFullName) : null;
+    if (!project || project.status !== "active") {
+      return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
+    }
+
+    if (event === "pull_request" || event === "pull_request_review") {
+      const pr = asObj(payload.pull_request);
+      const number = asNumber(pr.number);
+      if (number === null) return c.json({ ok: true, ignored: "no_pr" }, 202);
+      const ref = `${repoFullName}#${number}`;
+      const existing = await db
+        .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
+        .bind(ref)
+        .first<{ state: string | null }>();
+      const current = (existing?.state as PrStateName | null) ?? null;
+      const ev: PrEventInput =
+        event === "pull_request"
+          ? { kind: "pull_request", action, merged: pr.merged === true }
+          : {
+              kind: "review",
+              action,
+              reviewState: asString(asObj(payload.review).state),
+            };
+      const next = nextPrState(current, ev);
+      await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr));
+      return c.json({ ok: true }, 202);
+    }
+
+    if (event === "pull_request_review_comment" || event === "issue_comment") {
+      // GH-04: state は変えず、GH-05: 本文は保存しない。何も書かない
+      return c.json({ ok: true }, 202);
+    }
+
+    if (event === "check_suite" || event === "status") {
+      // GH-02: head の SHA が属するオープン PR に結びつける
+      const refs = new Set<string>();
+      if (event === "check_suite") {
+        const suite = asObj(payload.check_suite);
+        const linked = Array.isArray(suite.pull_requests) ? suite.pull_requests : [];
+        for (const item of linked) {
+          const n = asNumber(asObj(item).number);
+          if (n !== null) refs.add(`${repoFullName}#${n}`);
+        }
+        if (refs.size === 0) {
+          const sha = asString(suite.head_sha);
+          if (sha) {
+            const { results } = await db
+              .prepare(
+                "SELECT ref FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.head_sha') = ? AND json_extract(data, '$.repo') = ? AND state NOT IN ('merged', 'closed')",
+              )
+              .bind(sha, repoFullName)
+              .all<{ ref: string }>();
+            for (const row of results) refs.add(row.ref);
+          }
+        }
+      } else {
+        const sha = asString(payload.sha);
+        if (sha) {
+          const { results } = await db
+            .prepare(
+              "SELECT ref FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.head_sha') = ? AND json_extract(data, '$.repo') = ? AND state NOT IN ('merged', 'closed')",
+            )
+            .bind(sha, repoFullName)
+            .all<{ ref: string }>();
+          for (const row of results) refs.add(row.ref);
+        }
+      }
+      for (const ref of refs) {
+        const existing = await db
+          .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
+          .bind(ref)
+          .first<{ state: string | null }>();
+        if (!existing) continue;
+        const current = (existing.state as PrStateName | null) ?? null;
+        const ev: PrEventInput =
+          event === "check_suite"
+            ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
+            : { kind: "status", state: asString(payload.state) };
+        const next = nextPrState(current, ev);
+        if (next !== current) await upsertPrArtifact(db, ref, next, {});
+      }
+      return c.json({ ok: true }, 202);
+    }
+
+    return c.json({ ok: true, ignored: "unhandled" }, 202);
+  });
+
+  return app;
+}
+
+/** GH-06: Cron Trigger のハンドラー */
+export async function handleScheduled(
+  _event: unknown,
+  env: Env,
+  ctx: { waitUntil: (promise: Promise<unknown>) => void },
+): Promise<void> {
+  ctx.waitUntil(
+    redeliverFailedDeliveries(env, (url, init) => fetch(url, init)).then(() => undefined),
+  );
+}

@@ -8,6 +8,8 @@ export type ErrorCode =
   | "capacity_exceeded"
   | "pool_paused"
   | "project_busy"
+  | "project_archived"
+  | "app_not_installed"
   | "no_executor_available"
   | "lease_released"
   | "already_exists"
@@ -25,6 +27,8 @@ const STATUS: Record<ErrorCode, number> = {
   capacity_exceeded: 409,
   pool_paused: 409,
   project_busy: 409,
+  project_archived: 409,
+  app_not_installed: 422,
   no_executor_available: 409,
   lease_released: 409,
   already_exists: 409,

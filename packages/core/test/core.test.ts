@@ -9,18 +9,21 @@ import {
   satisfiesAll,
 } from "../src/index.js";
 
-describe("指示書 (9.1, FIX-11)", () => {
-  it("報告の形式を指示書自体に埋め込む", () => {
+describe("指示書 (9.1, FIX-11, FIX-22)", () => {
+  it("報告の形式を指示書自体に埋め込み、QT-BRANCH を入れる", () => {
     const brief = buildBrief({
       lease_id: "lse_0123456789abcdef",
       task_id: "tsk_0123456789abcdef",
+      branch: "work/tsk_0123456789abcdef",
       goal: "目的",
       acceptance: ["条件"],
     });
+    expect(brief).toContain("QT-BRANCH: work/tsk_0123456789abcdef");
     expect(brief).toContain("```qt-report");
     expect(brief).toContain('"lease_id": "lse_0123456789abcdef"');
-    expect(brief).toContain('"branch": "qt/tsk_0123456789abcdef-<slug>"');
+    expect(brief).toContain('"branch": "work/tsk_0123456789abcdef"');
     expect(brief).toContain("最大2回まで報告のやり直しを求められる");
+    expect(brief).not.toContain("qt/<task_id>-<slug>");
   });
 });
 
