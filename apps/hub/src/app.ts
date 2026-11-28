@@ -5,6 +5,7 @@ import { requireAuth } from "./auth.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
@@ -44,6 +45,11 @@ export function createApp(): Hono<{ Bindings: Env }> {
   const agentV1 = new Hono<{ Bindings: Env }>();
   agentV1.route("/", relayAgentRoutes());
   app.route("/v1", agentV1);
+
+  // GitHub webhook は HUB_TOKEN ではなく署名で認証するため前に登録する (H-09)
+  const githubV1 = new Hono<{ Bindings: Env }>();
+  githubV1.route("/", githubRoutes());
+  app.route("/v1", githubV1);
 
   app.use("/v1/*", async (c, next) => {
     await requireAuth(c.req.header("Authorization"), c.env.HUB_TOKEN);

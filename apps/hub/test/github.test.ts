@@ -1,0 +1,432 @@
+// FIX-22: GitHub webhook (10節) と PJ-01〜PJ-03、GH-06 のテスト
+import { createHmac, generateKeyPairSync } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.js";
+import type { Env } from "../src/env.js";
+import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
+import { nextPrState, summarizeBody } from "../src/routes/github.js";
+
+const TOKEN = "test-token";
+const SECRET = "test-webhook-secret";
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const PKCS1_PEM = privateKey.export({ type: "pkcs1", format: "pem" }) as string;
+
+let mf: Miniflare;
+let env: Env;
+let db: D1Database;
+const app = createApp();
+
+async function req(
+  path: string,
+  init: RequestInit = {},
+  withAuth = true,
+): Promise<{ status: number; body: unknown }> {
+  const headers = new Headers(init.headers);
+  if (withAuth) headers.set("Authorization", `Bearer ${TOKEN}`);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const res = await app.request(path, { ...init, headers }, env);
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+let deliveryCounter = 0;
+
+async function webhook(
+  event: string,
+  payload: Record<string, unknown>,
+  opts: { signature?: string | null; delivery?: string; contentType?: string } = {},
+): Promise<{ status: number; body: unknown }> {
+  const raw = JSON.stringify(payload);
+  const signature =
+    opts.signature === undefined
+      ? `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`
+      : opts.signature;
+  const headers: Record<string, string> = {
+    "Content-Type": opts.contentType ?? "application/json",
+    "X-GitHub-Event": event,
+    "X-GitHub-Delivery": opts.delivery ?? `delivery-${++deliveryCounter}`,
+  };
+  if (signature) headers["X-Hub-Signature-256"] = signature;
+  const res = await app.request("/v1/github/webhook", { method: "POST", headers, body: raw }, env);
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+function prPayload(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    action: "opened",
+    repository: { id: 42, full_name: "void2610/demo" },
+    pull_request: {
+      number: 7,
+      title: "テスト PR",
+      body: "本文です",
+      merged: false,
+      html_url: "https://github.com/void2610/demo/pull/7",
+      head: { ref: "work/tsk_demo", sha: "abc123" },
+    },
+    ...extra,
+  };
+}
+
+async function prState(ref: string): Promise<string | null> {
+  const res = await req("/v1/prs");
+  const items = (res.body as { items: { ref: string; state: string | null }[] }).items;
+  return items.find((i) => i.ref === ref)?.state ?? null;
+}
+
+async function prData(ref: string): Promise<Record<string, unknown> | null> {
+  const res = await req("/v1/prs");
+  const items = (res.body as { items: { ref: string; data: Record<string, unknown> }[] }).items;
+  return items.find((i) => i.ref === ref)?.data ?? null;
+}
+
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: true,
+    script: "export default { async fetch() { return new Response('ok'); } }",
+    d1Databases: { DB: "quartetto-github-test" },
+  });
+  db = await mf.getD1Database("DB");
+  const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
+  const sql = [
+    await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
+    await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
+  ].join("\n");
+  const statements: string[] = [];
+  let current = "";
+  let inTrigger = false;
+  for (const line of sql.split("\n")) {
+    current += `${line}\n`;
+    if (/CREATE TRIGGER/i.test(line)) inTrigger = true;
+    if (line.trimEnd().endsWith(";")) {
+      if (inTrigger && !/^\s*END;/.test(line)) continue;
+      inTrigger = false;
+      statements.push(current.trim().replace(/;$/, ""));
+      current = "";
+    }
+  }
+  await db.batch(statements.filter((s) => s.length > 0).map((s) => db.prepare(s)));
+  env = {
+    DB: db,
+    HUB_TOKEN: TOKEN,
+    GITHUB_WEBHOOK_SECRET: SECRET,
+    GITHUB_APP_ID: "123456",
+    GITHUB_APP_PRIVATE_KEY: PKCS1_PEM,
+  };
+  await req("/v1/projects/demo", {
+    method: "PUT",
+    body: JSON.stringify({ name: "Demo", repo: "void2610/demo" }),
+  });
+  await req("/v1/projects/old", {
+    method: "PUT",
+    body: JSON.stringify({ name: "Old", repo: "void2610/old" }),
+  });
+  await req("/v1/projects/old/archive", { method: "POST", body: "{}" });
+});
+
+afterAll(async () => {
+  await mf.dispose();
+});
+
+describe("署名と形式 (H-09, GH-01)", () => {
+  it("署名が正しければ 202 で処理する", async () => {
+    const res = await webhook("pull_request", prPayload());
+    expect(res.status).toBe(202);
+    expect(await prState("void2610/demo#7")).toBe("open");
+  });
+
+  it("署名が誤っていれば 401 で何も書かない", async () => {
+    const res = await webhook("pull_request", prPayload({ action: "closed" }), {
+      signature: `sha256=${"0".repeat(64)}`,
+    });
+    expect(res.status).toBe(401);
+    expect(await prState("void2610/demo#7")).toBe("open");
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM github_deliveries WHERE event = 'pull_request'")
+      .first<{ n: number }>();
+    // 正しい署名で届いた分だけが登録されている
+    expect(row?.n).toBe(1);
+  });
+
+  it("GET は 405、Content-Type が違えば 415、JSON でなければ 400", async () => {
+    const get = await app.request("/v1/github/webhook", { method: "GET" }, env);
+    expect(get.status).toBe(405);
+    const wrongType = await webhook("pull_request", prPayload(), { contentType: "text/plain" });
+    expect(wrongType.status).toBe(415);
+    const raw = "not json";
+    const badJson = await app.request(
+      "/v1/github/webhook",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-GitHub-Event": "pull_request",
+          "X-Hub-Signature-256": `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`,
+        },
+        body: raw,
+      },
+      env,
+    );
+    expect(badJson.status).toBe(400);
+  });
+
+  it("対象外のイベントは 200 で捨てる", async () => {
+    const res = await webhook("ping", { zen: "hi" });
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("同じ配信の2回目 (GH-03)", () => {
+  it("2回目は duplicate で、状態は変わらない", async () => {
+    const payload = prPayload({
+      action: "closed",
+      pull_request: {
+        number: 8,
+        title: "閉じる PR",
+        body: "",
+        merged: true,
+        html_url: "https://github.com/void2610/demo/pull/8",
+        head: { ref: "work/x", sha: "def456" },
+      },
+    });
+    const first = await webhook("pull_request", payload, { delivery: "dup-1" });
+    expect(first.status).toBe(202);
+    expect(await prState("void2610/demo#8")).toBe("merged");
+    const second = await webhook("pull_request", payload, { delivery: "dup-1" });
+    expect(second.status).toBe(202);
+    expect((second.body as { duplicate?: boolean }).duplicate).toBe(true);
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM github_deliveries WHERE delivery_id = 'dup-1'")
+      .first<{ n: number }>();
+    expect(row?.n).toBe(1);
+  });
+});
+
+describe("登録ゲート (GH-02)", () => {
+  it("未登録のリポジトリは 202 で捨て、記録しない", async () => {
+    const payload = prPayload();
+    (payload.repository as { full_name: string }).full_name = "someone/unknown";
+    const res = await webhook("pull_request", payload);
+    expect(res.status).toBe(202);
+    expect((res.body as { ignored?: string }).ignored).toBe("repo_not_registered");
+    expect(await prState("someone/unknown#7")).toBeNull();
+  });
+
+  it("archived のプロジェクトのリポジトリは捨てる", async () => {
+    const payload = prPayload();
+    (payload.repository as { full_name: string }).full_name = "void2610/old";
+    const res = await webhook("pull_request", payload);
+    expect(res.status).toBe(202);
+    expect(await prState("void2610/old#7")).toBeNull();
+  });
+});
+
+describe("GH-04 の state 遷移", () => {
+  it("純粋関数の遷移表", () => {
+    expect(nextPrState(null, { kind: "pull_request", action: "opened" })).toBe("open");
+    expect(
+      nextPrState("open", { kind: "review", action: "submitted", reviewState: "approved" }),
+    ).toBe("approved");
+    expect(
+      nextPrState("approved", {
+        kind: "review",
+        action: "submitted",
+        reviewState: "changes_requested",
+      }),
+    ).toBe("changes_requested");
+    expect(nextPrState("changes_requested", { kind: "review", action: "dismissed" })).toBe("open");
+    expect(nextPrState("open", { kind: "check_suite", conclusion: "failure" })).toBe("ci_failing");
+    expect(nextPrState("ci_failing", { kind: "check_suite", conclusion: "success" })).toBe("open");
+    expect(nextPrState("approved", { kind: "status", state: "failure" })).toBe("ci_failing");
+    expect(nextPrState("ci_failing", { kind: "status", state: "success" })).toBe("open");
+    expect(nextPrState("open", { kind: "status", state: "pending" })).toBe("open");
+    expect(nextPrState("open", { kind: "pull_request", action: "closed", merged: true })).toBe(
+      "merged",
+    );
+    expect(nextPrState("open", { kind: "pull_request", action: "closed", merged: false })).toBe(
+      "closed",
+    );
+    expect(
+      nextPrState("merged", { kind: "review", action: "submitted", reviewState: "approved" }),
+    ).toBe("merged");
+    expect(nextPrState("merged", { kind: "pull_request", action: "synchronize" })).toBe("open");
+    expect(nextPrState("open", { kind: "pull_request", action: "edited" })).toBe("open");
+  });
+
+  it("webhook の流れで遷移する", async () => {
+    const ref = "void2610/demo#9";
+    const base = prPayload();
+    (base.pull_request as { number: number }).number = 9;
+    await webhook("pull_request", base);
+    expect(await prState(ref)).toBe("open");
+    await webhook("pull_request_review", {
+      action: "submitted",
+      repository: { id: 42, full_name: "void2610/demo" },
+      review: { state: "approved" },
+      pull_request: base.pull_request as Record<string, unknown>,
+    });
+    expect(await prState(ref)).toBe("approved");
+    await webhook("check_suite", {
+      action: "completed",
+      repository: { id: 42, full_name: "void2610/demo" },
+      check_suite: { conclusion: "failure", head_sha: "abc123", pull_requests: [{ number: 9 }] },
+    });
+    expect(await prState(ref)).toBe("ci_failing");
+    await webhook("status", {
+      state: "success",
+      sha: "abc123",
+      repository: { id: 42, full_name: "void2610/demo" },
+    });
+    expect(await prState(ref)).toBe("open");
+  });
+});
+
+describe("GH-05 の要約", () => {
+  it("summarizeBody は500文字に切り、秘密の行を落とす", () => {
+    const body = `通常の行\nトークン ghp_1234567890 を含む行\n${"あ".repeat(600)}`;
+    const summary = summarizeBody(body);
+    expect(summary.length).toBeLessThanOrEqual(500 + "…（省略）".length);
+    expect(summary.endsWith("…（省略）")).toBe(true);
+    expect(summary).not.toContain("ghp_");
+    expect(summarizeBody("短い")).toBe("短い");
+    expect(summarizeBody(null)).toBe("");
+  });
+
+  it("webhook で保存される本文に全文と秘密が残らない", async () => {
+    const longBody = `概要\n秘密 sk-abcdefg を含む行\n${"x".repeat(700)}末尾の印字TAIL`;
+    const payload = prPayload();
+    (payload.pull_request as { number: number }).number = 10;
+    (payload.pull_request as { body: string }).body = longBody;
+    await webhook("pull_request", payload);
+    const data = await prData("void2610/demo#10");
+    const saved = String(data?.body ?? "");
+    expect(saved).not.toContain("TAIL");
+    expect(saved).not.toContain("sk-");
+    expect(saved.length).toBeLessThanOrEqual(500 + "…（省略）".length);
+  });
+});
+
+describe("GH-08 の repo_changed", () => {
+  it("repository イベントで projects は変わらず、イベントだけ残る", async () => {
+    const before = await req("/v1/projects/demo");
+    const res = await webhook("repository", {
+      action: "renamed",
+      repository: { id: 42, full_name: "void2610/demo-renamed" },
+    });
+    expect(res.status).toBe(202);
+    const after = await req("/v1/projects/demo");
+    expect((after.body as { repo: string }).repo).toBe((before.body as { repo: string }).repo);
+    const events = await req("/v1/events?limit=500");
+    const items = (events.body as { items: { type: string }[] }).items;
+    expect(items.some((e) => e.type === "project.repo_changed")).toBe(true);
+  });
+});
+
+describe("PJ-01〜PJ-03 と project_archived", () => {
+  it("PJ-01: App が入っていなければ 422 app_not_installed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("not found", { status: 404 })),
+    );
+    const res = await req("/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name: "New", repo: "void2610/newrepo" }),
+    });
+    expect(res.status).toBe(422);
+    expect((res.body as { error: { code: string } }).error.code).toBe("app_not_installed");
+    vi.unstubAllGlobals();
+  });
+
+  it("PJ-01: App が入っていれば 201、重複 repo は 409 で既存 id を返す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 200 })),
+    );
+    const res = await req("/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name: "New", repo: "void2610/newrepo" }),
+    });
+    expect(res.status).toBe(201);
+    expect((res.body as { status: string }).status).toBe("active");
+    const dup = await req("/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name: "New2", repo: "void2610/newrepo" }),
+    });
+    expect(dup.status).toBe(409);
+    expect(
+      (dup.body as { error: { details: { existing_id?: string } } }).error.details.existing_id,
+    ).toBe((res.body as { id: string }).id);
+    vi.unstubAllGlobals();
+  });
+
+  it("PJ-01: repo の形式が違えば 400", async () => {
+    const res = await req("/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name: "Bad", repo: "no-slash" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("PJ-02: archive は 200、2回目は 409 project_archived、archived には lease を出さない", async () => {
+    const first = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
+    expect(first.status).toBe(200);
+    expect((first.body as { status: string }).status).toBe("archived");
+    const second = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
+    expect(second.status).toBe(409);
+    expect((second.body as { error: { code: string } }).error.code).toBe("project_archived");
+    await req("/v1/executors/m1", {
+      method: "PUT",
+      body: JSON.stringify({ kind: "claude-local", name: "m1", capabilities: ["coding"] }),
+    });
+    const lease = await req("/v1/leases", {
+      method: "POST",
+      body: JSON.stringify({ project_id: "demo", executor_id: "m1" }),
+    });
+    expect(lease.status).toBe(409);
+    expect((lease.body as { error: { code: string } }).error.code).toBe("project_archived");
+  });
+});
+
+describe("GH-06 の再送と App JWT", () => {
+  it("createAppJwt は RS256 で iss と寿命を持つ (PKCS#1 を包む)", async () => {
+    const jwt = await createAppJwt("123456", PKCS1_PEM, 1_700_000_000);
+    const [header, payload] = jwt.split(".");
+    const decode = (s: string) => JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+    expect(decode(header ?? "").alg).toBe("RS256");
+    const claims = decode(payload ?? "");
+    expect(claims.iss).toBe("123456");
+    expect(claims.exp - claims.iat).toBe(600);
+  });
+
+  it("失敗した未処理の配信だけ再送する", async () => {
+    await db
+      .prepare(
+        "INSERT INTO github_deliveries (delivery_id, event, received_at) VALUES ('guid-seen', 'pull_request', '2026-11-28T00:00:00.000Z')",
+      )
+      .run();
+    const calls: string[] = [];
+    const mockFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("/app/hook/deliveries?")) {
+        return new Response(
+          JSON.stringify([
+            { id: 11, guid: "guid-new", status: "failed" },
+            { id: 12, guid: "guid-seen", status: "failed" },
+            { id: 13, guid: "guid-ok", status: "success" },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 202 });
+    };
+    const result = await redeliverFailedDeliveries(env, mockFetch);
+    expect(result.redelivered).toBe(1);
+    expect(calls.some((u) => u.includes("/app/hook/deliveries/11/attempts"))).toBe(true);
+    expect(calls.some((u) => u.includes("/app/hook/deliveries/12/attempts"))).toBe(false);
+    expect(calls.some((u) => u.includes("/app/hook/deliveries/13/attempts"))).toBe(false);
+  });
+});

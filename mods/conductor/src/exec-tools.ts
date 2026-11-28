@@ -5,7 +5,7 @@ import type { ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/exe
 import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-schemas";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
-import { HubRequestError, hubGet, hubPatch, hubPost } from "./hub-client.js";
+import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { toToolResult } from "./tools.js";
 
 type Obj = Record<string, unknown>;
@@ -70,6 +70,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         acceptance: { type: "array", items: { type: "string" } },
         constraints: { type: "array", items: { type: "string" } },
         extra: { type: "string" },
+        branch: { type: "string" },
       },
       // task_id は任意 (FIX-08)。無い場合は goal からタスクを自動で作る
       required: ["project_id", "goal", "acceptance"],
@@ -147,9 +148,12 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
+  // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
+  const branch = typeof input.branch === "string" && input.branch ? input.branch : `work/${taskId}`;
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
+    branch,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: input.constraints as string[] | undefined,
@@ -160,14 +164,47 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     return { lease, error: `executor kind ${ctx.executor.kind} のアダプターがありません` };
   try {
     const { external_ref } = await adapter.start(ctx, brief);
+    // EX-05 の照合用に QT-BRANCH を lease の external_ref へ控える
+    const refWithBranch = { ...external_ref, brief_branch: branch };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
-      external_ref_patch: external_ref,
+      external_ref_patch: refWithBranch,
     })) as Obj;
-    return { lease: updated, external_ref };
+    return { lease: updated, external_ref: refWithBranch };
   } catch (err) {
     // 7.4: アダプターが失敗したら lease とエラーを返す (lease は返却しない)
     return { lease, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** PR-01: EX-05 で確かめた報告の PR を Hub の artifact に結びつける。
+ *  webhook の artifact が先にあれば task_id と lease_id を足し、無いままなら
+ *  App の設定漏れを疑って question_to_human を登録する */
+export async function linkReportedPr(
+  caps: Caps,
+  hubUrl: string,
+  ctx: LeaseWithContext,
+  status: { state: string; report?: { pr?: string | null } },
+): Promise<void> {
+  if (status.state !== "finished" || !status.report?.pr) return;
+  const fetch = caps.fetch;
+  const ref = status.report.pr;
+  const prs = (await hubGet(fetch, hubUrl, "/v1/prs", { limit: "500" }).catch(() => ({
+    items: [] as { ref: string }[],
+  }))) as { items?: { ref: string }[] };
+  const found = (prs.items ?? []).some((p) => p.ref === ref);
+  if (!found) {
+    await hubPost(fetch, hubUrl, "/v1/agenda", {
+      kind: "question_to_human",
+      content: `PR ${ref} が Hub に記録されていません。GitHub App の設定 (webhook の配信先と対象リポジトリ) を確認してください`,
+      ref,
+    }).catch(() => undefined);
+  }
+  await hubPut(fetch, hubUrl, "/v1/artifacts", {
+    kind: "pr",
+    ref,
+    task_id: ctx.lease.task_id,
+    lease_id: ctx.lease.id,
+  }).catch(() => undefined);
 }
 
 /** tool.call で届いた qt_exec_* の呼び出しを実行する */
@@ -191,7 +228,9 @@ export async function runExecTool(
         return await execStart(caps, hubUrl, input);
       case "qt_exec_status": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        return (await adapterFor(caps, ctx).status(ctx)) as Obj;
+        const status = await adapterFor(caps, ctx).status(ctx);
+        await linkReportedPr(caps, hubUrl, ctx, status);
+        return status as Obj;
       }
       case "qt_exec_send": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
@@ -261,6 +300,7 @@ export async function execStatusForLease(
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter) return null;
   const status = await adapter.status(ctx);
+  await linkReportedPr(caps, hubUrl, ctx, status);
   return status as { state: string; questions?: string[] };
 }
 

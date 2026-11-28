@@ -61,8 +61,11 @@ beforeAll(async () => {
     d1Databases: { DB: "quartetto-test" },
   });
   const db = await mf.getD1Database("DB");
-  const sqlPath = join(dirname(fileURLToPath(import.meta.url)), "../migrations/0001_init.sql");
-  const sql = await readFile(sqlPath, "utf8");
+  const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
+  const sql = [
+    await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
+    await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
+  ].join("\n");
   // D1 の exec は複数行ステートメントを処理できないため、トリガーの BEGIN...END を保って分割し batch で適用する
   const statements: string[] = [];
   let current = "";

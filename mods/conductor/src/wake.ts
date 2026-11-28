@@ -128,8 +128,12 @@ export async function wakeTick(
     } else if (ev.type === "artifact" && ev.payload.kind === "pr") {
       const to = String(ev.payload.to ?? "");
       const ref = String(ev.payload.ref ?? "");
-      if (PR_ATTENTION_STATES.includes(to)) {
+      if (PR_ATTENTION_STATES.includes(to) || to === "merged" || to === "closed") {
         appendLines.push(`PR ${ref} が ${to} になりました`);
+      }
+      // PR-06: 起床は task_id のある PR が要対応か merged / closed に変わったときだけ。
+      // task_id のない PR (人間が作ったものなど) は記録だけで起こさない
+      if (ev.task_id && (PR_ATTENTION_STATES.includes(to) || to === "merged" || to === "closed")) {
         reasons.push(`PR ${ref} が ${to} になりました`);
         wakeKeys.push(`pr:${ref}:${to}:${ev.seq}`);
         // PR-05: 差し戻しが3回を超えたら question_to_human を登録する
@@ -146,6 +150,12 @@ export async function wakeTick(
           }
         }
       }
+    } else if (ev.type === "project.repo_changed") {
+      // PR-06 / GH-08: リポジトリ側の変化が記録されたら起こす
+      const repo = String(ev.payload.repo ?? "");
+      appendLines.push(`リポジトリに変化がありました: ${repo}`);
+      reasons.push(`リポジトリ ${repo} に変化がありました (project.repo_changed)`);
+      wakeKeys.push(`repo_changed:${ev.seq}`);
     }
   }
   state.eventCursor = String(maxSeq);

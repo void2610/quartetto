@@ -6,6 +6,12 @@ export interface Env {
   SSH_CA_PRIVATE_KEY?: string;
   /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05) */
   RELAY_AGENT_TOKENS?: string;
+  /** GitHub webhook の署名検証用シークレット (H-09)。値は人間が入れる */
+  GITHUB_WEBHOOK_SECRET?: string;
+  /** GitHub App の ID (GH-06, PJ-01)。値は人間が入れる */
+  GITHUB_APP_ID?: string;
+  /** GitHub App の秘密鍵 (PKCS#1 の PEM) (GH-06, PJ-01)。値は人間が入れる */
+  GITHUB_APP_PRIVATE_KEY?: string;
   /** RelayHub Durable Object (6.13, H-10) */
   RELAY_HUB?: DurableObjectNamespace;
 }

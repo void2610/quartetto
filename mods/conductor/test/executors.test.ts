@@ -154,4 +154,26 @@ describe("EX-05 検証", () => {
     const status = await verifyFinished(caps.toolCall, ctx, bad);
     expect(status.state).toBe("needs_input");
   });
+
+  it("FIX-22: 報告のブランチが QT-BRANCH と一致すれば finished、違えば needs_input", async () => {
+    const branchCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: { session_id: "sess-1", brief_branch: "work/tsk_0123456789abcdef-work" },
+      },
+    };
+    const matching = reportText.replace(
+      "qt/tsk_0123456789abcdef-work",
+      "work/tsk_0123456789abcdef-work",
+    );
+    const capsOk = fakeCaps(() => ({ head: { ref: "work/tsk_0123456789abcdef-work" } }));
+    expect((await verifyFinished(capsOk.toolCall, branchCtx, matching)).state).toBe("finished");
+    const capsNg = fakeCaps(() => ({ head: { ref: "qt/tsk_0123456789abcdef-work" } }));
+    const ng = await verifyFinished(capsNg.toolCall, branchCtx, reportText);
+    expect(ng.state).toBe("needs_input");
+    if (ng.state === "needs_input") {
+      expect(ng.questions.join(" ")).toContain("QT-BRANCH");
+    }
+  });
 });

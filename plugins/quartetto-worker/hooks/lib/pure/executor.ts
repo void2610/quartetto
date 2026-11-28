@@ -62,15 +62,8 @@ export interface ExecutorAdapter {
   close(lease: LeaseWithContext): Promise<void>;
 }
 
-const BRANCH_RE = /^qt\/(tsk_[0-9a-f]{16})-[a-z0-9][a-z0-9-]*$/;
-
-/** EX-02: 作業ブランチ名 qt/<task-id>-<slug> を作る */
+/** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
+ *  FIX-22 / R-33: 命名規則は廃止され、ブランチは Conductor が QT-BRANCH で決める */
 export function qtBranchName(taskId: string, slug: string): string {
   return `qt/${taskId}-${slug}`;
-}
-
-/** EX-02 / EX-05: ブランチ名が形を満たし、task_id が一致するか */
-export function isQtBranchFor(branch: string, taskId: string): boolean {
-  const match = branch.match(BRANCH_RE);
-  return match?.[1] === taskId;
 }

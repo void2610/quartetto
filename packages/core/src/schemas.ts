@@ -8,9 +8,21 @@ export const labelsSchema = z.array(labelSchema);
 export const jsonObjectSchema = z.record(z.string(), z.unknown());
 
 // --- 登録系 (PUT) ---
+/** リポジトリの形式 "owner/name" (PJ-01) */
+export const REPO_RE = /^[^/\s]+\/[^/\s]+$/;
+export const repoSchema = z.string().regex(REPO_RE);
+
 export const projectPutSchema = z.object({
   name: z.string().min(1),
   repo: z.string().nullable().optional(),
+  config: jsonObjectSchema.optional(),
+  status: z.enum(["active", "archived"]).optional(),
+});
+
+/** PJ-01: プロジェクトの新規登録。repo は必須で形式を満たすこと */
+export const projectCreateSchema = z.object({
+  name: z.string().min(1),
+  repo: repoSchema,
   config: jsonObjectSchema.optional(),
 });
 

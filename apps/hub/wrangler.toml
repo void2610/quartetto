@@ -18,3 +18,7 @@ bindings = [
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayHub"]
+
+# GitHub webhook の失敗配信の再送 (GH-06)
+[triggers]
+crons = ["*/10 * * * *"]

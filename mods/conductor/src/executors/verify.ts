@@ -1,10 +1,7 @@
 // EX-05: 契約は実行先の外でも検証する。qt-report を core のスキーマで検証し、
-// PR とブランチが GitHub に存在すること、ブランチ名が EX-02 の形であることを確かめる。
-import {
-  type ExecStatus,
-  type LeaseWithContext,
-  isQtBranchFor,
-} from "@quartetto/core/pure/executor";
+// PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
+// PR の head がそのブランチであることを確かめる (FIX-22)。
+import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import type { ToolCall } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
@@ -48,8 +45,15 @@ export async function verifyFinished(
   if (taskId && report.task_id !== taskId) {
     problems.push(`qt-report の task_id (${report.task_id}) がタスク (${taskId}) と一致しません`);
   }
-  if (report.branch && taskId && !isQtBranchFor(report.branch, taskId)) {
-    problems.push(`ブランチ ${report.branch} が qt/<task-id>-<slug> の形ではありません`);
+  // FIX-22: ブランチ検査は形ではなく QT-BRANCH との一致 (lease の external_ref に控えがある)
+  const expectedBranch =
+    typeof lease.lease.external_ref?.brief_branch === "string"
+      ? (lease.lease.external_ref.brief_branch as string)
+      : null;
+  if (report.branch && expectedBranch && report.branch !== expectedBranch) {
+    problems.push(
+      `報告のブランチ (${report.branch}) が指示書の QT-BRANCH (${expectedBranch}) と一致しません`,
+    );
   }
   if (report.pr) {
     const ref = parsePrRef(report.pr);
