@@ -155,7 +155,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_memory_search",
-    description: "記憶を探す (GET /v1/memories)。q は FTS5 検索",
+    description:
+      "記憶を探す (GET /v1/memories)。q は空白で区切った語をすべて含むもの (3 文字以上の部分一致)",
     schema: {
       type: "object",
       properties: {
