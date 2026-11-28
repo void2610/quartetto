@@ -172,6 +172,37 @@ describe("G-08", () => {
     expect(checkG08({ tool: "mcp__github__merge_pull_request", input: {} })?.action).toBe("deny");
     expect(checkG08(bash("gh pr merge 1"))?.action).toBe("deny");
   });
+  it("連結したコマンドの途中の gh pr merge も拒否", () => {
+    expect(checkG08(bash("cd ../demo && gh pr merge 7 --squash"))?.action).toBe("deny");
+    expect(checkG08(bash("gh pr view 7; GH_TOKEN=x gh pr merge 7"))?.action).toBe("deny");
+    expect(checkG08(bash("true || gh pr merge 7"))?.action).toBe("deny");
+  });
+  it("gh api の merge (REST の PUT と GraphQL の mutation) も拒否", () => {
+    expect(checkG08(bash("gh api -X PUT repos/sample-team/demo/pulls/7/merge"))?.action).toBe("deny");
+    expect(
+      checkG08(bash("gh api --method=PUT repos/sample-team/demo/pulls/7/merge -f merge_method=squash"))
+        ?.action,
+    ).toBe("deny");
+    expect(
+      checkG08(
+        bash(
+          "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+        ),
+      )?.action,
+    ).toBe("deny");
+    expect(
+      checkG08(
+        bash(
+          "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+        ),
+      )?.action,
+    ).toBe("deny");
+  });
+  it("マージでない gh は G-08 の対象外 (G-03 が別に判定する)", () => {
+    expect(checkG08(bash("gh pr view 7 --comments"))).toBeNull();
+    expect(checkG08(bash("gh api repos/sample-team/demo/pulls/7/merge"))).toBeNull();
+    expect(checkG08(bash("gh pr list --search merged"))).toBeNull();
+  });
 });
 
 describe("G-09 / G-11 (FIX-23)", () => {
