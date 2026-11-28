@@ -9,6 +9,13 @@ const fakeDriver: DriverLike = {
   }),
   status: async () => ({ state: "running", last_messages: [] }),
   history: async (taskUrl) => ({ task_url: taskUrl, messages: ["a", "b", "c", "d"] }),
+  list: async (limit) => ({
+    tasks: Array.from({ length: limit }, (_, i) => ({
+      task_url: `https://muse.ai/thread/${i}`,
+      title: `会話${i}`,
+      updated_at: i === 0 ? null : "2026-11-28T00:00:00.000Z",
+    })),
+  }),
   reply: async () => ({ ok: true }),
   approve: async () => ({ ok: true }),
   cancel: async () => ({ ok: true }),
@@ -52,6 +59,27 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(await runCommand(fakeDriver, parseArgs(["cancel", "--task", "u"]))).toEqual({
       ok: true,
     });
+  });
+
+  it("list は --limit を解釈し、既定は20、出力は tasks の形 (FIX-21)", async () => {
+    const five = (await runCommand(fakeDriver, parseArgs(["list", "--limit", "5"]))) as {
+      tasks: { task_url: string; title: string; updated_at: string | null }[];
+    };
+    expect(five.tasks).toHaveLength(5);
+    expect(five.tasks[0]).toEqual({
+      task_url: "https://muse.ai/thread/0",
+      title: "会話0",
+      updated_at: null,
+    });
+    const dflt = (await runCommand(fakeDriver, parseArgs(["list"]))) as { tasks: unknown[] };
+    expect(dflt.tasks).toHaveLength(20);
+    expect(() => parseArgs(["list", "--limit", "abc"])).not.toThrow();
+    await expect(runCommand(fakeDriver, parseArgs(["list", "--limit", "abc"]))).rejects.toThrow(
+      UsageError,
+    );
+    await expect(runCommand(fakeDriver, parseArgs(["list", "--limit", "0"]))).rejects.toThrow(
+      UsageError,
+    );
   });
 
   it("main の終了コード: 成功 0、引数誤り 2", async () => {

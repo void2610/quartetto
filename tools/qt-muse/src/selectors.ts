@@ -9,6 +9,10 @@ export const SELECTORS = {
   composerLabels: ["メッセージ", "Message"],
   /** 会話の発言バブル */
   bubbleCss: ".hatch-chat-groupable-bubble",
+  /** 会話一覧の各行 (FIX-21 の list 用。行はリンクではなく role=button の div) */
+  threadRowCss: '[data-testid="hatch-thread-row"]',
+  /** サイドチャット一覧のパネルを開く要素の aria-label */
+  sideChatsLabel: "サイドチャット",
   /** 実行中に出る停止ボタンの名前 (部分一致で探す) */
   stopNamePart: "停止",
   /** 生成中は最後の発言の markdown 要素に付く属性 */

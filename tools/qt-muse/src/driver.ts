@@ -15,6 +15,13 @@ export const PROFILE_DIR =
 export const DIAGNOSTICS_DIR =
   process.env.QT_MUSE_DIAGNOSTICS ?? join(homedir(), ".local", "share", "qt-muse", "diagnostics");
 
+/** 会話一覧の1件 (FIX-21 の list が返す形) */
+export interface MuseTaskSummary {
+  task_url: string;
+  title: string;
+  updated_at: string | null;
+}
+
 /** MU-05: 終了コード 3 (画面の要素が見つからない) に対応する失敗 */
 export class DriverError extends Error {
   readonly diagnostics?: string;
@@ -272,6 +279,90 @@ export class MuseDriver {
     } catch (err) {
       if (err instanceof DriverError) throw err;
       const diagnostics = await saveDiagnostics(page, "history");
+      throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
+    } finally {
+      await this.close();
+    }
+  }
+
+  /**
+   * 会話の一覧を画面の表示順 (新しい順) に返す (FIX-21)。
+   * 一覧の行はリンクではなく role=button の行で、URL は行を押して遷移先から得る。
+   * 行には相対時刻 (例: 8h) しか無く ISO の更新時刻は画面に無いため、updated_at は
+   * 行内に time 要素の datetime があればそれ、無ければ null。
+   */
+  async list(limit: number): Promise<{ tasks: MuseTaskSummary[] }> {
+    const page = await this.open();
+    try {
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(3_000);
+      const rows = page.locator(SELECTORS.threadRowCss);
+      // サイドチャット一覧のパネルが閉じていたら開く。行を押して戻ったあとも開き直す
+      const ensureRows = async (): Promise<boolean> => {
+        const first = page.locator(SELECTORS.threadRowCss).first();
+        if (await first.isVisible().catch(() => false)) return true;
+        const toggle = page.locator(`[aria-label="${SELECTORS.sideChatsLabel}"]`).first();
+        if ((await toggle.count()) > 0) {
+          await toggle.click().catch(() => {});
+          await page.waitForTimeout(1_500);
+        }
+        return first.isVisible().catch(() => false);
+      };
+      await ensureRows();
+      // 件数が足りなければ一覧をスクロールして行を増やす
+      const loadMoreRows = async (): Promise<void> => {
+        for (let attempt = 0; attempt < 3 && (await rows.count()) < limit; attempt++) {
+          const before = await rows.count();
+          await rows
+            .last()
+            .scrollIntoViewIfNeeded()
+            .catch(() => {});
+          await page.waitForTimeout(1_000);
+          if ((await rows.count()) <= before) break;
+        }
+      };
+      await loadMoreRows();
+      const wanted = Math.min(limit, await rows.count());
+      if (wanted === 0) {
+        const diagnostics = await saveDiagnostics(page, "list");
+        throw new DriverError("会話の一覧が見つかりません", diagnostics);
+      }
+      // 行を押すと画面が遷移し、履歴を戻っても一覧の状態は復元されない。
+      // そのため1件ごとに一覧を開き直してから行を読み、押して URL を得る
+      const tasks: MuseTaskSummary[] = [];
+      for (let i = 0; i < wanted; i++) {
+        if (i > 0) {
+          await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(2_500);
+          if (!(await ensureRows())) {
+            const diagnostics = await saveDiagnostics(page, "list");
+            throw new DriverError("会話の一覧が見つかりません", diagnostics);
+          }
+          await loadMoreRows();
+        }
+        const row = page.locator(SELECTORS.threadRowCss).nth(i);
+        const title =
+          (await row
+            .locator("span[title]")
+            .first()
+            .getAttribute("title")
+            .catch(() => null)) ??
+          (await row.innerText().catch(() => "")).split("\n")[0]?.trim() ??
+          "";
+        const updatedAt = await row
+          .locator("time[datetime]")
+          .first()
+          .getAttribute("datetime")
+          .catch(() => null);
+        await row.click({ timeout: 15_000 });
+        await page.waitForURL(/\/thread\/[0-9a-f-]+/, { timeout: 10_000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        tasks.push({ task_url: page.url(), title, updated_at: updatedAt });
+      }
+      return { tasks };
+    } catch (err) {
+      if (err instanceof DriverError) throw err;
+      const diagnostics = await saveDiagnostics(page, "list");
       throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
     } finally {
       await this.close();
