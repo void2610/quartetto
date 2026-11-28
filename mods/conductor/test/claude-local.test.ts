@@ -164,6 +164,8 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toContain("qt_settings.py");
     expect(startScript).toContain("mcp__github__merge_pull_request");
     expect(startScript).toContain("Bash(gh pr merge:*)");
+    // 無人の Worker が質問の画面を出して止まらないよう拒否する
+    expect(startScript).toContain('"AskUserQuestion"');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");

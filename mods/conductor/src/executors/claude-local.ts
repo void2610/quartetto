@@ -104,6 +104,8 @@ const SETTINGS_PY = [
   "import json, sys",
   "path, branch, base = sys.argv[1], sys.argv[2], sys.argv[3]",
   "deny = [",
+  // 無人の Worker が質問の画面を出すと誰も答えず止まる。迷ったら qt-report の needs_input で返させる
+  '    "AskUserQuestion",',
   '    "mcp__github__merge_pull_request",',
   '    "Bash(gh pr merge:*)",',
   '    "Bash(git push --force:*)",',
