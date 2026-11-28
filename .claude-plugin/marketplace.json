@@ -1,4 +1,8 @@
 {
   "name": "quartetto",
-  "plugins": [{ "name": "quartetto-worker", "source": "./plugins/quartetto-worker" }]
+  "owner": { "name": "void2610" },
+  "plugins": [
+    { "name": "quartetto-conductor", "source": "./plugins/quartetto-conductor" },
+    { "name": "quartetto-worker", "source": "./plugins/quartetto-worker" }
+  ]
 }
