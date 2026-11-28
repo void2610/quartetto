@@ -246,11 +246,48 @@ async function upsertPrArtifact(
 async function findProjectByRepo(
   db: D1Database,
   repo: string,
-): Promise<{ id: string; status: string } | null> {
+): Promise<{ id: string; repo: string; status: string } | null> {
   return db
-    .prepare("SELECT id, status FROM projects WHERE repo = ?")
+    .prepare("SELECT id, repo, status FROM projects WHERE repo = ?")
     .bind(repo)
-    .first<{ id: string; status: string }>();
+    .first<{ id: string; repo: string; status: string }>();
+}
+
+function asLogin(value: unknown): string {
+  if (typeof value === "string") return value;
+  return asString(asObj(value).login);
+}
+
+/**
+ * GH-08 の照合キー。renamed と transferred では projects の repo が変更前の名前のままなので、
+ * changes.repository.name.from と changes.owner.from から変更前の full_name も候補に入れる。
+ */
+export function repoCandidates(payload: Obj): string[] {
+  const repository = asObj(payload.repository);
+  const fullName = asString(repository.full_name);
+  const owner = asString(asObj(repository.owner).login);
+  const name = asString(repository.name);
+  const changes = asObj(payload.changes);
+  const oldName = asString(asObj(asObj(changes.repository).name).from);
+  const oldOwner = asLogin(asObj(changes.owner).from);
+  const candidates = new Set<string>();
+  if (fullName) candidates.add(fullName);
+  if (owner && oldName) candidates.add(`${owner}/${oldName}`);
+  if (oldOwner && name) candidates.add(`${oldOwner}/${name}`);
+  if (oldOwner && oldName) candidates.add(`${oldOwner}/${oldName}`);
+  return [...candidates];
+}
+
+/** 候補の名前のどれかで projects に登録されたリポジトリを探す (status は問わない) */
+async function findProjectByAnyName(
+  db: D1Database,
+  candidates: string[],
+): Promise<{ id: string; repo: string; status: string } | null> {
+  for (const candidate of candidates) {
+    const project = await findProjectByRepo(db, candidate);
+    if (project) return project;
+  }
+  return null;
 }
 
 function prDataFromPayload(repo: string, pr: Obj): PrData {
@@ -331,77 +368,126 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       if ((registered.meta.changes ?? 0) === 0) return c.json({ ok: true, duplicate: true }, 202);
     }
 
-    const action = asString(payload.action);
-    const filter = ACTION_FILTERS[event];
-    if (event === "status") {
-      if (!["success", "failure", "error"].includes(asString(payload.state))) {
-        return c.json({ ok: true, ignored: "status_state" }, 202);
-      }
-    } else if (filter && !filter.has(action)) {
-      return c.json({ ok: true, ignored: "action" }, 202);
-    }
-
-    const db = c.env.DB;
-    const repository = asObj(payload.repository);
-    const repoFullName = asString(repository.full_name);
-
-    // GH-08: GitHub 側の変化はイベントとして書くだけで、projects は変えない
-    if (event === "repository" || event === "installation_repositories") {
-      await addEvent(db, { taskId: null, leaseId: null }, "project.repo_changed", {
-        event,
-        action,
-        repo: repoFullName,
-        repo_id: asNumber(repository.id),
-      });
-      return c.json({ ok: true }, 202);
-    }
-
-    // GH-02: projects に status=active で登録されたリポジトリだけ扱う
-    const project = repoFullName ? await findProjectByRepo(db, repoFullName) : null;
-    if (!project || project.status !== "active") {
-      return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
-    }
-
-    if (event === "pull_request" || event === "pull_request_review") {
-      const pr = asObj(payload.pull_request);
-      const number = asNumber(pr.number);
-      if (number === null) return c.json({ ok: true, ignored: "no_pr" }, 202);
-      const ref = `${repoFullName}#${number}`;
-      const existing = await db
-        .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
-        .bind(ref)
-        .first<{ state: string | null }>();
-      const current = (existing?.state as PrStateName | null) ?? null;
-      const ev: PrEventInput =
-        event === "pull_request"
-          ? { kind: "pull_request", action, merged: pr.merged === true }
-          : {
-              kind: "review",
-              action,
-              reviewState: asString(asObj(payload.review).state),
-            };
-      const next = nextPrState(current, ev);
-      await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr));
-      return c.json({ ok: true }, 202);
-    }
-
-    if (event === "pull_request_review_comment" || event === "issue_comment") {
-      // GH-04: state は変えず、GH-05: 本文は保存しない。何も書かない
-      return c.json({ ok: true }, 202);
-    }
-
-    if (event === "check_suite" || event === "status") {
-      // GH-02: head の SHA が属するオープン PR に結びつける
-      const refs = new Set<string>();
-      if (event === "check_suite") {
-        const suite = asObj(payload.check_suite);
-        const linked = Array.isArray(suite.pull_requests) ? suite.pull_requests : [];
-        for (const item of linked) {
-          const n = asNumber(asObj(item).number);
-          if (n !== null) refs.add(`${repoFullName}#${n}`);
+    // 処理に失敗した配信は登録を取り消し、GH-06 の再送で拾えるようにする (FIX-22 差し戻し)。
+    // 登録自体は GH-03 のとおり処理の前に行い、並行する重複配信は引き続き捨てる
+    try {
+      const action = asString(payload.action);
+      const filter = ACTION_FILTERS[event];
+      if (event === "status") {
+        if (!["success", "failure", "error"].includes(asString(payload.state))) {
+          return c.json({ ok: true, ignored: "status_state" }, 202);
         }
-        if (refs.size === 0) {
-          const sha = asString(suite.head_sha);
+      } else if (filter && !filter.has(action)) {
+        return c.json({ ok: true, ignored: "action" }, 202);
+      }
+
+      const db = c.env.DB;
+      const repository = asObj(payload.repository);
+      const repoFullName = asString(repository.full_name);
+
+      // GH-08: GitHub 側の変化はイベントとして書くだけで、projects は変えない。
+      // 書くのは projects に登録されたリポジトリ (status は問わない) だけ (FIX-22 差し戻し)
+      if (event === "repository") {
+        const matched = await findProjectByAnyName(db, repoCandidates(payload));
+        if (!matched) return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
+        await addEvent(db, { taskId: null, leaseId: null }, "project.repo_changed", {
+          event,
+          action,
+          repo: matched.repo,
+          project_id: matched.id,
+          from: matched.repo,
+          to: repoFullName || matched.repo,
+          repo_id: asNumber(repository.id),
+        });
+        return c.json({ ok: true }, 202);
+      }
+
+      if (event === "installation_repositories") {
+        // ペイロードに repository は無く、対象は repositories_added / repositories_removed の配列
+        let recorded = 0;
+        const lists: [string, string][] = [
+          ["repositories_added", "added"],
+          ["repositories_removed", "removed"],
+        ];
+        for (const [key, listAction] of lists) {
+          const list = Array.isArray(payload[key]) ? (payload[key] as unknown[]) : [];
+          for (const item of list) {
+            const repoObj = asObj(item);
+            const fullName = asString(repoObj.full_name);
+            if (!fullName) continue;
+            const project = await findProjectByRepo(db, fullName);
+            if (!project) continue;
+            await addEvent(db, { taskId: null, leaseId: null }, "project.repo_changed", {
+              event,
+              action: listAction,
+              repo: fullName,
+              project_id: project.id,
+              repo_id: asNumber(repoObj.id),
+            });
+            recorded++;
+          }
+        }
+        return c.json({ ok: true, recorded }, 202);
+      }
+
+      // GH-02: projects に status=active で登録されたリポジトリだけ扱う
+      const project = repoFullName ? await findProjectByRepo(db, repoFullName) : null;
+      if (!project || project.status !== "active") {
+        return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
+      }
+
+      if (event === "pull_request" || event === "pull_request_review") {
+        const pr = asObj(payload.pull_request);
+        const number = asNumber(pr.number);
+        if (number === null) return c.json({ ok: true, ignored: "no_pr" }, 202);
+        const ref = `${repoFullName}#${number}`;
+        const existing = await db
+          .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
+          .bind(ref)
+          .first<{ state: string | null }>();
+        const current = (existing?.state as PrStateName | null) ?? null;
+        const ev: PrEventInput =
+          event === "pull_request"
+            ? { kind: "pull_request", action, merged: pr.merged === true }
+            : {
+                kind: "review",
+                action,
+                reviewState: asString(asObj(payload.review).state),
+              };
+        const next = nextPrState(current, ev);
+        await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr));
+        return c.json({ ok: true }, 202);
+      }
+
+      if (event === "pull_request_review_comment" || event === "issue_comment") {
+        // GH-04: state は変えず、GH-05: 本文は保存しない。何も書かない
+        return c.json({ ok: true }, 202);
+      }
+
+      if (event === "check_suite" || event === "status") {
+        // GH-02: head の SHA が属するオープン PR に結びつける
+        const refs = new Set<string>();
+        if (event === "check_suite") {
+          const suite = asObj(payload.check_suite);
+          const linked = Array.isArray(suite.pull_requests) ? suite.pull_requests : [];
+          for (const item of linked) {
+            const n = asNumber(asObj(item).number);
+            if (n !== null) refs.add(`${repoFullName}#${n}`);
+          }
+          if (refs.size === 0) {
+            const sha = asString(suite.head_sha);
+            if (sha) {
+              const { results } = await db
+                .prepare(
+                  "SELECT ref FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.head_sha') = ? AND json_extract(data, '$.repo') = ? AND state NOT IN ('merged', 'closed')",
+                )
+                .bind(sha, repoFullName)
+                .all<{ ref: string }>();
+              for (const row of results) refs.add(row.ref);
+            }
+          }
+        } else {
+          const sha = asString(payload.sha);
           if (sha) {
             const { results } = await db
               .prepare(
@@ -412,36 +498,36 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             for (const row of results) refs.add(row.ref);
           }
         }
-      } else {
-        const sha = asString(payload.sha);
-        if (sha) {
-          const { results } = await db
-            .prepare(
-              "SELECT ref FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.head_sha') = ? AND json_extract(data, '$.repo') = ? AND state NOT IN ('merged', 'closed')",
-            )
-            .bind(sha, repoFullName)
-            .all<{ ref: string }>();
-          for (const row of results) refs.add(row.ref);
+        for (const ref of refs) {
+          const existing = await db
+            .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
+            .bind(ref)
+            .first<{ state: string | null }>();
+          if (!existing) continue;
+          const current = (existing.state as PrStateName | null) ?? null;
+          const ev: PrEventInput =
+            event === "check_suite"
+              ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
+              : { kind: "status", state: asString(payload.state) };
+          const next = nextPrState(current, ev);
+          if (next !== current) await upsertPrArtifact(db, ref, next, {});
+        }
+        return c.json({ ok: true }, 202);
+      }
+
+      return c.json({ ok: true, ignored: "unhandled" }, 202);
+    } catch (err) {
+      if (deliveryId) {
+        try {
+          await c.env.DB.prepare("DELETE FROM github_deliveries WHERE delivery_id = ?")
+            .bind(deliveryId)
+            .run();
+        } catch {
+          // 登録の取り消し自体の失敗は元のエラーを優先する
         }
       }
-      for (const ref of refs) {
-        const existing = await db
-          .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
-          .bind(ref)
-          .first<{ state: string | null }>();
-        if (!existing) continue;
-        const current = (existing.state as PrStateName | null) ?? null;
-        const ev: PrEventInput =
-          event === "check_suite"
-            ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
-            : { kind: "status", state: asString(payload.state) };
-        const next = nextPrState(current, ev);
-        if (next !== current) await upsertPrArtifact(db, ref, next, {});
-      }
-      return c.json({ ok: true }, 202);
+      throw err;
     }
-
-    return c.json({ ok: true, ignored: "unhandled" }, 202);
   });
 
   return app;

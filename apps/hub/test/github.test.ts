@@ -311,18 +311,92 @@ describe("GH-05 の要約", () => {
 });
 
 describe("GH-08 の repo_changed", () => {
+  async function repoChangedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
+    const events = await req("/v1/events?limit=500");
+    const items = (events.body as { items: { type: string; payload: Record<string, unknown> }[] })
+      .items;
+    return items.filter((e) => e.type === "project.repo_changed");
+  }
+
   it("repository イベントで projects は変わらず、イベントだけ残る", async () => {
     const before = await req("/v1/projects/demo");
     const res = await webhook("repository", {
       action: "renamed",
-      repository: { id: 42, full_name: "sample-team/demo-renamed" },
+      repository: {
+        id: 42,
+        name: "demo-renamed",
+        full_name: "sample-team/demo-renamed",
+        owner: { login: "sample-team" },
+      },
+      changes: { repository: { name: { from: "demo" } } },
     });
     expect(res.status).toBe(202);
     const after = await req("/v1/projects/demo");
     expect((after.body as { repo: string }).repo).toBe((before.body as { repo: string }).repo);
-    const events = await req("/v1/events?limit=500");
-    const items = (events.body as { items: { type: string }[] }).items;
-    expect(items.some((e) => e.type === "project.repo_changed")).toBe(true);
+    const changed = await repoChangedEvents();
+    expect(changed.some((e) => e.payload.repo === "sample-team/demo")).toBe(true);
+  });
+
+  it("renamed は変更前の名前 (changes.repository.name.from) から引ける", async () => {
+    const before = (await repoChangedEvents()).length;
+    const res = await webhook("repository", {
+      action: "renamed",
+      repository: {
+        id: 42,
+        name: "demo2",
+        full_name: "sample-team/demo2",
+        owner: { login: "sample-team" },
+      },
+      changes: { repository: { name: { from: "demo" } } },
+    });
+    expect(res.status).toBe(202);
+    const changed = await repoChangedEvents();
+    expect(changed.length).toBe(before + 1);
+    const last = changed[changed.length - 1];
+    expect(last?.payload.repo).toBe("sample-team/demo");
+    expect(last?.payload.from).toBe("sample-team/demo");
+    expect(last?.payload.to).toBe("sample-team/demo2");
+  });
+
+  it("未登録のリポジトリの repository イベントは捨てる", async () => {
+    const before = (await repoChangedEvents()).length;
+    const res = await webhook("repository", {
+      action: "archived",
+      repository: {
+        id: 99,
+        name: "else",
+        full_name: "someone/else",
+        owner: { login: "someone" },
+      },
+    });
+    expect(res.status).toBe(202);
+    expect((res.body as { ignored?: string }).ignored).toBe("repo_not_registered");
+    expect((await repoChangedEvents()).length).toBe(before);
+  });
+
+  it("installation_repositories は added / removed の配列ごとに、登録済みだけ記録する", async () => {
+    const before = (await repoChangedEvents()).length;
+    const added = await webhook("installation_repositories", {
+      action: "added",
+      repositories_added: [
+        { id: 42, full_name: "sample-team/demo" },
+        { id: 99, full_name: "someone/else" },
+      ],
+      repositories_removed: [],
+    });
+    expect(added.status).toBe(202);
+    const removed = await webhook("installation_repositories", {
+      action: "removed",
+      repositories_added: [],
+      repositories_removed: [{ id: 42, full_name: "sample-team/demo" }],
+    });
+    expect(removed.status).toBe(202);
+    const changed = (await repoChangedEvents()).slice(before);
+    expect(changed.length).toBe(2);
+    expect(changed[0]?.payload.repo).toBe("sample-team/demo");
+    expect(changed[0]?.payload.action).toBe("added");
+    expect(changed[1]?.payload.repo).toBe("sample-team/demo");
+    expect(changed[1]?.payload.action).toBe("removed");
   });
 });
 
