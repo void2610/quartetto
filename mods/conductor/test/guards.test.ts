@@ -124,6 +124,21 @@ describe("G-09 / G-11", () => {
   });
   it("main への push は G-09 では止めない", () => {
     expect(checkG09(bash("git push origin main"))).toBeNull();
+    expect(checkG09(bash("git push origin"))).toBeNull();
+  });
+  it("リダイレクトとパイプの後ろを push 先と読まない", () => {
+    expect(checkG09(bash("CLAUDE_GIT_SKILL=push git push 2>&1 | tail -3"))).toBeNull();
+    expect(checkG09(bash("git push origin main > /tmp/push.log 2>&1"))).toBeNull();
+  });
+  it("前に別の節があっても push を見る", () => {
+    expect(checkG09(bash("cd /repo && git push origin feature"))?.action).toBe("deny");
+    expect(checkG09(bash("true; git push --force origin main"))?.action).toBe("deny");
+    expect(checkG09(bash("cd /repo\ngit push -f"))?.action).toBe("deny");
+  });
+  it("git -C <dir> push と +<refspec> も見る", () => {
+    expect(checkG09(bash("git -C /repo push origin feature"))?.action).toBe("deny");
+    expect(checkG09(bash("git push origin +main"))?.action).toBe("deny");
+    expect(checkG09(bash("git push origin HEAD:refs/heads/main"))).toBeNull();
   });
   it("verify を実行できなければデプロイを拒否", async () => {
     expect((await checkG11(bash("wrangler deploy"), ctx()))?.action).toBe("deny");
@@ -140,6 +155,15 @@ describe("G-09 / G-11", () => {
     const decision = await checkG11(bash("git push origin main"), ctx({ runVerify }));
     expect(decision?.action).toBe("deny");
     if (decision?.action === "deny") expect(decision.reason).toContain("test");
+  });
+  it("前に別の節がある push とデプロイも verify を通す", async () => {
+    expect((await checkG11(bash("cd /repo && git push"), ctx()))?.action).toBe("deny");
+    expect((await checkG11(bash("cd apps/hub && wrangler deploy"), ctx()))?.action).toBe("deny");
+    const runVerify = async () => ({ ok: true, stage: "", tail: "" });
+    expect((await checkG11(bash("git push 2>&1 | tail -3"), ctx({ runVerify })))?.action).toBe(
+      "allow",
+    );
+    expect(await checkG11(bash("git status && git log -1"), ctx())).toBeNull();
   });
   it("DP-02 の rollback は verify なしで許可", async () => {
     expect((await checkG11(bash("wrangler rollback"), ctx({ dp02: true })))?.action).toBe("allow");
