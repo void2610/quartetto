@@ -17,6 +17,20 @@ export const DIAGNOSTICS_DIR =
 
 /** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
+export const REPLY_LANDED_TIMEOUT_MS = 30_000;
+
+/** 送った文の最初の行 (先頭 40 文字) が、会話の末尾のバブルに現れたか */
+export function replyLanded(bubbleTexts: readonly string[], sent: string): boolean {
+  const head =
+    sent
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean)
+      ?.slice(0, 40) ?? "";
+  if (!head) return false;
+  return bubbleTexts.slice(-5).some((t) => t.includes(head));
+}
+
 export function resolveHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.QT_MUSE_HEADFUL !== "1";
 }
@@ -529,7 +543,19 @@ export class MuseDriver {
       await page.keyboard.insertText(text);
       await page.waitForTimeout(500);
       await page.keyboard.press("Enter");
-      return { ok: true };
+      // 会話に現れたのを見ずに閉じると、届いていないのに ok を返す (2026-11-28 に2回届かなかった)
+      const deadline = Date.now() + REPLY_LANDED_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        await page.waitForTimeout(1_000);
+        if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text)) {
+          return { ok: true };
+        }
+      }
+      const diagnostics = await saveDiagnostics(page, "reply-not-landed");
+      throw new DriverError(
+        `送った文が ${REPLY_LANDED_TIMEOUT_MS / 1000} 秒たっても会話に現れません`,
+        diagnostics,
+      );
     } finally {
       await this.close();
     }
