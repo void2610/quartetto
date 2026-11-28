@@ -8,7 +8,13 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "../src/agent.js";
-import { hubToWsUrl, resolveAgentConfig } from "../src/cli.js";
+import {
+  TOKEN_WAIT_MAX_MS,
+  hubToWsUrl,
+  resolveAgentConfig,
+  resolveAgentConfigAsync,
+  waitForToken,
+} from "../src/cli.js";
 
 const STREAM = "b".repeat(32);
 
@@ -125,6 +131,66 @@ describe("cli の設定", () => {
     expect(() => resolveAgentConfig({ QT_RELAY_HOST: "mac02" }, () => undefined)).toThrow(
       /QT_HUB_URL/,
     );
+  });
+
+  it("FIX-28: トークンのファイルが遅れて現れても、1回の起動のまま読み直して接続に進む", async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const clock = {
+      now: () => t,
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+        t += ms;
+      },
+      log: () => {},
+    };
+    let reads = 0;
+    const config = await resolveAgentConfigAsync(
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac02", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+      clock,
+      () => (++reads >= 3 ? "late-token" : undefined),
+    );
+    expect(config.token).toBe("late-token");
+    expect(reads).toBe(3);
+    // 間隔は広がっていく (1秒 → 2秒)
+    expect(sleeps).toEqual([1000, 2000]);
+  });
+
+  it("FIX-28: waitForToken は最大10分で諦め、間隔は30秒で頭打ちになる", async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const err = await waitForToken(
+      {
+        read: () => undefined,
+        now: () => t,
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          t += ms;
+        },
+        log: () => {},
+      },
+      "/run/secrets/qt",
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("10 分");
+    expect(t).toBeGreaterThanOrEqual(TOKEN_WAIT_MAX_MS);
+    expect(Math.max(...sleeps)).toBe(30_000);
+    expect(sleeps.slice(0, 3)).toEqual([1000, 2000, 4000]);
+  });
+
+  it("FIX-28: トークンが最初から読めれば待たない", async () => {
+    const token = await waitForToken(
+      {
+        read: () => "ready",
+        now: () => 0,
+        sleep: async () => {
+          throw new Error("sleep しないはず");
+        },
+        log: () => {},
+      },
+      "/run/secrets/qt",
+    );
+    expect(token).toBe("ready");
   });
 });
 
