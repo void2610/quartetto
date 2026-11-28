@@ -1,26 +1,15 @@
 // SSH 中継の入口 (6.8, 6.13)。実処理は RelayHub (Durable Object) に委ねる。
-// Conductor 側 (open / up / down / close) は通常の HUB_TOKEN 認証を通る。
+// Conductor 側 (open / up / down / close) は通常の認証 (HUB_TOKEN か relay トークン) を通る。
 // エージェント側 (agent) は Mac ごとのトークンで認証するため、認証ミドルウェアの対象外にし、
 // index.ts がミドルウェアより前に agentRoutes() を登録する (RL-05)。
 import { Hono } from "hono";
-import { verifyBearer } from "../auth.js";
-import { parseJson } from "../db/helpers.js";
+import { parseRelayAgentTokens, verifyBearer } from "../auth.js";
 import type { Env } from "../env.js";
 import { ApiError } from "../errors.js";
 
 function relayStub(env: Env, host: string): DurableObjectStub {
   if (!env.RELAY_HUB) throw new ApiError("internal", "RELAY_HUB is not configured");
   return env.RELAY_HUB.getByName(host);
-}
-
-/** RELAY_AGENT_TOKENS (ホスト名 → トークン の JSON) を読む */
-export function parseRelayAgentTokens(raw: string | undefined): Record<string, string> {
-  const parsed = parseJson<Record<string, unknown>>(raw, {});
-  const tokens: Record<string, string> = {};
-  for (const [host, value] of Object.entries(parsed)) {
-    if (typeof value === "string" && value) tokens[host] = value;
-  }
-  return tokens;
 }
 
 /** GET /v1/relay/:host/agent — エージェントの接続口。Bearer はその Mac のトークン (定数時間比較) */
@@ -37,7 +26,7 @@ export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
   return app;
 }
 
-/** Conductor 側の中継。Bearer は HUB_TOKEN (通常の認証ミドルウェアを通る) */
+/** Conductor 側の中継。Bearer は HUB_TOKEN か relay トークン (通常の認証ミドルウェアを通る。FIX-32) */
 export function relayRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   const forward = (c: { req: { raw: Request; param: (n: string) => string }; env: Env }) =>

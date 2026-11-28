@@ -4,7 +4,7 @@ export interface Env {
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
-  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05) */
+  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05)。ローカルの Conductor の認証にも使う (FIX-32) */
   RELAY_AGENT_TOKENS?: string;
   /** GitHub webhook の署名検証用シークレット (H-09)。値は人間が入れる */
   GITHUB_WEBHOOK_SECRET?: string;

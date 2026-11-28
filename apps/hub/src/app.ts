@@ -1,7 +1,7 @@
 // Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
 import { Hono } from "hono";
 import { ZodError } from "zod";
-import { requireAuth } from "./auth.js";
+import { authenticate, createRelayAuthRecorder, d1RelayAuthStore } from "./auth.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
@@ -51,8 +51,17 @@ export function createApp(): Hono<{ Bindings: Env }> {
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
 
+  // FIX-32: relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
+  const recordRelayAuth = createRelayAuthRecorder();
+
   app.use("/v1/*", async (c, next) => {
-    await requireAuth(c.req.header("Authorization"), c.env.HUB_TOKEN);
+    const principal = await authenticate(c.req.header("Authorization"), c.env);
+    if (principal.kind === "relay_token") {
+      await recordRelayAuth(d1RelayAuthStore(c.env.DB), principal.host, {
+        method: c.req.method,
+        path: new URL(c.req.url).pathname,
+      });
+    }
     // H-06: POST の冪等キー
     const idempotencyKey = c.req.method === "POST" ? c.req.header("Idempotency-Key") : undefined;
     if (idempotencyKey) {
