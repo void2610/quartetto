@@ -504,3 +504,75 @@ describe("GH-06 の再送と App JWT", () => {
     expect(calls.some((u) => u.includes("/app/hook/deliveries/13/attempts"))).toBe(false);
   });
 });
+
+describe("PR artifact とプロジェクトの結びつけ", () => {
+  interface PrItem {
+    ref: string;
+    state: string | null;
+    project_id: string | null;
+    project_repo: string | null;
+    data: Record<string, unknown>;
+  }
+
+  async function prItem(ref: string): Promise<PrItem | null> {
+    const res = await req("/v1/prs");
+    const items = (res.body as { items: PrItem[] }).items;
+    return items.find((i) => i.ref === ref) ?? null;
+  }
+
+  it("webhook が作る PR artifact に project_id が入り、GET /v1/prs で返る", async () => {
+    // demo は PJ-02 のテストで archived になっているため、この検証専用の project を使う
+    await req("/v1/projects/link", {
+      method: "PUT",
+      body: JSON.stringify({ name: "Link", repo: "void2610/link" }),
+    });
+    const res = await webhook("pull_request", {
+      action: "opened",
+      repository: { id: 43, full_name: "void2610/link" },
+      pull_request: {
+        number: 3,
+        title: "結びつけ確認 PR",
+        body: "本文",
+        merged: false,
+        html_url: "https://github.com/void2610/link/pull/3",
+        head: { ref: "work/tsk_link", sha: "link123" },
+      },
+    });
+    expect(res.status).toBe(202);
+    const item = await prItem("void2610/link#3");
+    expect(item?.project_id).toBe("link");
+    expect(item?.project_repo).toBe("void2610/link");
+    expect(item?.data.project_id).toBe("link");
+  });
+
+  it("check_suite の状態更新でも project_id が補われ、GET /v1/prs で返る", async () => {
+    // Conductor が先に作った想定の artifact (project_id なし) を直接入れる
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES ('art_link5', NULL, NULL, 'pr', 'void2610/link#5', 'open', ?, '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z')",
+      )
+      .bind(
+        JSON.stringify({
+          repo: "void2610/link",
+          number: 5,
+          title: "先行 PR",
+          body: "",
+          branch: "work/x",
+          head_sha: "linksha5",
+          url: "",
+        }),
+      )
+      .run();
+    const res = await webhook("check_suite", {
+      action: "completed",
+      repository: { id: 43, full_name: "void2610/link" },
+      check_suite: { head_sha: "linksha5", conclusion: "failure", pull_requests: [] },
+    });
+    expect(res.status).toBe(202);
+    expect(await prState("void2610/link#5")).toBe("ci_failing");
+    const item = await prItem("void2610/link#5");
+    expect(item?.data.project_id).toBe("link");
+    expect(item?.project_id).toBe("link");
+    expect(item?.project_repo).toBe("void2610/link");
+  });
+});

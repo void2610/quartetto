@@ -199,6 +199,8 @@ interface PrData {
   branch: string;
   head_sha: string;
   url: string;
+  /** 結びつくプロジェクト (projects.id)。webhook が作る artifact にも持たせる */
+  project_id?: string;
 }
 
 /** PR の artifact を作成または更新する。task_id / lease_id は PR-01 の結びつけを保つため触らない */
@@ -290,7 +292,7 @@ async function findProjectByAnyName(
   return null;
 }
 
-function prDataFromPayload(repo: string, pr: Obj): PrData {
+function prDataFromPayload(repo: string, pr: Obj, projectId: string): PrData {
   const head = asObj(pr.head);
   return {
     repo,
@@ -300,6 +302,7 @@ function prDataFromPayload(repo: string, pr: Obj): PrData {
     branch: asString(head.ref),
     head_sha: asString(head.sha),
     url: asString(pr.html_url),
+    project_id: projectId,
   };
 }
 
@@ -455,7 +458,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
                 reviewState: asString(asObj(payload.review).state),
               };
         const next = nextPrState(current, ev);
-        await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr));
+        await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr, project.id));
         return c.json({ ok: true }, 202);
       }
 
@@ -510,7 +513,8 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
               ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
               : { kind: "status", state: asString(payload.state) };
           const next = nextPrState(current, ev);
-          if (next !== current) await upsertPrArtifact(db, ref, next, {});
+          // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
+          if (next !== current) await upsertPrArtifact(db, ref, next, { project_id: project.id });
         }
         return c.json({ ok: true }, 202);
       }
