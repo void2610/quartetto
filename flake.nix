@@ -1,5 +1,5 @@
 # quartetto の配布用 flake (RL-10)。
-# 中継エージェントと qt-gui-run (FIX-27) を出す。nix-config
+# 中継エージェントと qt-gui-run (FIX-27) と qt-relay (FIX-32) を出す。nix-config
 # (sample-team/nix-config) が input として取り込み、launchd の
 # ProgramArguments や利用ユーザーの ~/.local/bin に使う。
 {
@@ -99,6 +99,39 @@
           '';
 
           meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)";
+        };
+
+        # mac01 のローカルで動く Conductor (R-37) が mac02 への ssh の ProxyCommand に使う (FIX-32)
+        qt-relay = pkgs.stdenv.mkDerivation {
+          pname = "quartetto-qt-relay";
+          version = "0.1.0";
+          src = self;
+
+          nativeBuildInputs = [ pkgs.esbuild ];
+
+          buildPhase = ''
+            runHook preBuild
+            esbuild tools/qt-relay/src/cli.ts --bundle --platform=node \
+              --format=esm --outfile=qt-relay.mjs
+            runHook postBuild
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/bin $out/libexec
+            cp qt-relay.mjs $out/libexec/qt-relay.mjs
+            cat > $out/bin/qt-relay <<'EOF'
+            #!/bin/sh
+            exec @node@/bin/node @out@/libexec/qt-relay.mjs "$@"
+            EOF
+            substituteInPlace $out/bin/qt-relay \
+              --replace-fail @node@ ${pkgs.nodejs_24} \
+              --replace-fail @out@ $out
+            chmod +x $out/bin/qt-relay
+            runHook postInstall
+          '';
+
+          meta.description = "SSH 中継のクライアント (6.13)。ssh の ProxyCommand として使う";
         };
 
         default = relay-agent;
