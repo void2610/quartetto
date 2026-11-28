@@ -3,6 +3,7 @@
 // ホスト鍵は executor の config.ssh_host_key を known_hosts に固定する。
 // ssh_host_key が無い host は、初回接続で鍵を信用する方式を使わないため設定を書かず警告する。
 import type { Caps } from "./caps.js";
+import { NO_SELF_HOST, isSelfHost } from "./host-shell.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -134,7 +135,9 @@ export async function setupSsh(
   const executorsOut = (await hubGet(caps.fetch, hubUrl, "/v1/executors")) as {
     items?: ExecutorLike[];
   };
-  const hosts = collectSshHosts(executorsOut.items ?? []);
+  // FIX-32 (5): 自ホストへはローカルで実行するため、証明書も ~/.ssh/config の Host も要らない
+  const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
+  const hosts = collectSshHosts(executorsOut.items ?? []).filter((h) => !isSelfHost(h.host, self));
 
   const ready: SshHostPaths[] = [];
   const knownHostsLines: string[] = [];

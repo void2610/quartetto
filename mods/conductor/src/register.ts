@@ -33,6 +33,7 @@ import {
   isExternalImpactTool,
   isReadOnlyCommand,
 } from "./guards.js";
+import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
@@ -57,6 +58,11 @@ function makeCaps($: EngineInterface): Caps {
       () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
     ),
     processRun: (argv, init) => $.process.run(argv, init),
+    // FIX-32 (5): 環境変数と hostname はプロセスの間変わらないため、1回だけ調べる
+    selfHost: () => {
+      reg.selfHost ??= detectSelfHost((argv, init) => $.process.run(argv, init));
+      return reg.selfHost;
+    },
     // $.tool.call の生成型は既知ツールの union で、MCP ツール名は実行時に決まるためここだけ型を外す
     toolCall: (input) =>
       $.tool.call(input as never) as Promise<{ result?: unknown; deny?: string }>,
@@ -99,6 +105,7 @@ const reg = {
   hubUrl: "",
   /** FIX-32: QT_HUB_TOKEN_FILE のパス。null ならプロキシの注入に任せる */
   hubTokenFile: null as string | null,
+  selfHost: null as Promise<SelfHost> | null,
   toolsRegistered: false,
   wakeStarted: false,
   sessionModel: "haiku",

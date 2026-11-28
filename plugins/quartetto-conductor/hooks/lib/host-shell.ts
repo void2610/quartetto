@@ -1,0 +1,73 @@
+import type { Caps, ProcessRun } from "./caps.js";
+
+// ssh は引数を空白でつないで相手のシェルに解釈させるため、引数ごとに単一引用符で包む。
+export function shellQuote(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+export function shellJoin(argv: readonly string[]): string {
+  return argv.map(shellQuote).join(" ");
+}
+
+export interface SelfHost {
+  /** QT_RELAY_HOST (中継での自ホスト名。m1 / m5) */
+  relayHost: string | null;
+  /** hostname の出力 (例 m1server、Macintosh.local) */
+  hostname: string | null;
+}
+
+export const NO_SELF_HOST: SelfHost = { relayHost: null, hostname: null };
+
+function lower(name: string | null | undefined): string {
+  return (name ?? "").trim().toLowerCase();
+}
+
+/** hostname は m1server のように中継名 (m1) と違うため、QT_RELAY_HOST とも比べる */
+export function isSelfHost(sshHost: string, self: SelfHost): boolean {
+  const target = lower(sshHost);
+  if (!target) return false;
+  const hostname = lower(self.hostname);
+  const candidates = [lower(self.relayHost), hostname, hostname.split(".")[0] ?? ""];
+  return candidates.some((name) => name !== "" && name === target);
+}
+
+export async function detectSelfHost(run: ProcessRun): Promise<SelfHost> {
+  const read = async (argv: string[]): Promise<string | null> => {
+    try {
+      const res = await run(argv);
+      return res.exitCode === 0 ? res.stdout.trim() || null : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    relayHost: await read(["printenv", "QT_RELAY_HOST"]),
+    hostname: await read(["hostname"]),
+  };
+}
+
+async function onSelf(caps: Caps, host: string): Promise<boolean> {
+  const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
+  return isSelfHost(host, self);
+}
+
+/** 自ホストへは中継と証明書を経ず、ローカルで実行する (FIX-32 (5)) */
+export async function runShellOnHost(
+  caps: Caps,
+  host: string,
+  script: string,
+): Promise<{ result: Awaited<ReturnType<ProcessRun>>; local: boolean }> {
+  const local = await onSelf(caps, host);
+  const result = await caps.processRun(local ? ["/bin/sh", "-c", script] : ["ssh", host, script]);
+  return { result, local };
+}
+
+export async function runArgvOnHost(
+  caps: Caps,
+  host: string,
+  argv: readonly string[],
+): Promise<{ result: Awaited<ReturnType<ProcessRun>>; local: boolean }> {
+  const local = await onSelf(caps, host);
+  const result = await caps.processRun(local ? [...argv] : ["ssh", host, shellJoin(argv)]);
+  return { result, local };
+}

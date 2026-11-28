@@ -11,13 +11,14 @@ import { state } from "../src/state.js";
 const HOME = "/home/test";
 const KEY_PATH = `${HOME}/.ssh/quartetto/id_ed25519`;
 
-function fakeCaps() {
+function fakeCaps(selfHost?: { relayHost: string | null; hostname: string | null }) {
   const files = new Map<string, string>();
   const logs: string[] = [];
   const runs: string[][] = [];
   const posts: { url: string; body: Record<string, unknown> }[] = [];
   let keyGenCount = 0;
   const caps = {
+    ...(selfHost ? { selfHost: async () => selfHost } : {}),
     fetch: async (url: string, init?: { method?: string; body?: string }) => {
       const method = init?.method ?? "GET";
       if (method === "POST") {
@@ -136,6 +137,14 @@ describe("maybeSetupSsh (RL-07)", () => {
     expect(config).not.toContain("Host m5");
     expect(logs.some((l) => l.includes("m5") && l.includes("ssh_host_key"))).toBe(true);
     expect(state.sshSetupLastAt).toBe(now.toISOString());
+  });
+
+  it("FIX-32 (5): 自ホスト (m1) の証明書と Host は作らない", async () => {
+    const { caps, files, posts } = fakeCaps({ relayHost: "m1", hostname: "m1server" });
+    expect(await maybeSetupSsh(caps, "https://hub.example")).toBe(true);
+    expect(posts.filter((p) => p.url.includes("/v1/ssh/cert"))).toHaveLength(0);
+    expect(files.has(`${KEY_PATH}-m1-cert.pub`)).toBe(false);
+    expect(files.get(`${HOME}/.ssh/config`) ?? "").not.toContain("Host m1");
   });
 
   it("50分以内は再実行しない。過ぎたら鍵は使い回す", async () => {

@@ -53,15 +53,26 @@ const reportText = [
 
 interface FakeOptions {
   dirty?: string;
+  /** FIX-32 (5): Conductor が動いている Mac */
+  selfHost?: { relayHost: string | null; hostname: string | null };
   toolImpl?: (tool: string, input: Record<string, unknown>) => unknown;
 }
 
 /** ssh のスクリプト内容で応答を切り替える偽 Caps。tool 側は実物の $.tool.call の形に包む */
-function fakeCaps(opts: FakeOptions = {}): { caps: Caps; scripts: string[]; tools: string[] } {
+function fakeCaps(opts: FakeOptions = {}): {
+  caps: Caps;
+  scripts: string[];
+  tools: string[];
+  commands: string[];
+} {
   const scripts: string[] = [];
   const tools: string[] = [];
+  const commands: string[] = [];
   const caps = {
+    ...(opts.selfHost ? { selfHost: async () => opts.selfHost } : {}),
     processRun: async (argv: readonly string[]) => {
+      // ssh <host> <script> と /bin/sh -c <script> のどちらでも、スクリプトは3番目
+      commands.push(`${argv[0]} ${argv[1]}`);
       const script = argv[2] ?? "";
       scripts.push(script);
       if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
@@ -100,7 +111,7 @@ function fakeCaps(opts: FakeOptions = {}): { caps: Caps; scripts: string[]; tool
       return { result: [{ type: "text", text: JSON.stringify({ ccr: value }) }] };
     },
   } as unknown as Caps;
-  return { caps, scripts, tools };
+  return { caps, scripts, tools, commands };
 }
 
 describe("claude-local アダプター (9.3, FIX-10)", () => {
@@ -265,6 +276,33 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect((err as HubRequestError).code).toBe("needs_input");
     expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
     expect(scripts.some((s) => s.includes("worktree remove"))).toBe(false);
+  });
+
+  it("FIX-32 (5): Conductor 自身の Mac (QT_RELAY_HOST=m1) では start も close も ssh を使わない", async () => {
+    const { caps, commands } = fakeCaps({ selfHost: { relayHost: "m1", hostname: "m1server" } });
+    const adapter = createClaudeLocalAdapter(caps);
+    await adapter.start(ctx, "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\n指示書");
+    await adapter.close(ctx);
+    expect(commands.length).toBeGreaterThan(0);
+    expect(commands.every((c) => c === "/bin/sh -c")).toBe(true);
+  });
+
+  it("FIX-32 (5): 別の Mac (m5) で動く Conductor からは従来どおり ssh m1", async () => {
+    const { caps, commands } = fakeCaps({ selfHost: { relayHost: "m5", hostname: "Macintosh" } });
+    await createClaudeLocalAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    expect(commands.every((c) => c === "ssh m1")).toBe(true);
+  });
+
+  it("FIX-32 (5): ローカルでの失敗はローカルと分かる文面で返す", async () => {
+    const { caps } = fakeCaps({ selfHost: { relayHost: "m1", hostname: "m1server" } });
+    caps.processRun = (async () => ({
+      exitCode: 3,
+      stdout: "",
+      stderr: "boom",
+    })) as unknown as Caps["processRun"];
+    await expect(createClaudeLocalAdapter(caps).start(ctx, "指示書")).rejects.toThrow(
+      "ローカル (m1) で失敗しました (exit 3): boom",
+    );
   });
 
   it("registry に claude-local が登録されている (EX-07)", () => {
