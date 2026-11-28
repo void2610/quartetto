@@ -10,8 +10,12 @@ export const CURL_MAX_TIME_SECONDS = 30;
  * -sS で静かに、ただしエラーは出し、--max-time で打ち切り、-w で状態コードを
  * 本文の後ろに改行区切りで付け、本文と状態コードを分けて読む
  */
-export function createCurlHubFetch(run: ProcessRun): HubFetch {
+export function createCurlHubFetch(
+  run: ProcessRun,
+  readToken?: () => Promise<string | null>,
+): HubFetch {
   return async (url, init) => {
+    const token = readToken ? await readToken() : null;
     const argv = [
       "curl",
       "-sS",
@@ -27,7 +31,11 @@ export function createCurlHubFetch(run: ProcessRun): HubFetch {
       argv.push("-H", `${name}: ${value}`);
     }
     if (init.body !== undefined) argv.push("--data-binary", init.body);
-    const res = await run(argv);
+    // トークンは ps に出ないよう引数に置かず、標準入力からヘッダーとして渡す (FIX-32)
+    if (token) argv.push("-H", "@-");
+    const res = token
+      ? await run(argv, { stdin: `Authorization: Bearer ${token}\n` })
+      : await run(argv);
     if (res.exitCode !== 0) {
       throw new Error(`curl が失敗しました (exit ${res.exitCode}): ${res.stderr.trim()}`);
     }

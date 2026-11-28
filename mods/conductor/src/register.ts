@@ -34,6 +34,7 @@ import {
   isReadOnlyCommand,
 } from "./guards.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
+import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote } from "./session-gate.js";
@@ -51,7 +52,10 @@ const OWN_TOOL_RE = /^mcp__quartetto-conductor__qt_/;
 function makeCaps($: EngineInterface): Caps {
   return {
     // Hub への通信は curl の子プロセスで運ぶ (CM-02, FIX-13)
-    fetch: createCurlHubFetch((argv, init) => $.process.run(argv, init)),
+    fetch: createCurlHubFetch(
+      (argv, init) => $.process.run(argv, init),
+      () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
+    ),
     processRun: (argv, init) => $.process.run(argv, init),
     // $.tool.call の生成型は既知ツールの union で、MCP ツール名は実行時に決まるためここだけ型を外す
     toolCall: (input) =>
@@ -93,6 +97,8 @@ function toolArgs(e: Record<string, unknown>): Record<string, unknown> {
 /** register の外側に置く共有状態。$ を渡せるのはファイル最上位の関数だけ (検証器の規則) */
 const reg = {
   hubUrl: "",
+  /** FIX-32: QT_HUB_TOKEN_FILE のパス。null ならプロキシの注入に任せる */
+  hubTokenFile: null as string | null,
   toolsRegistered: false,
   wakeStarted: false,
   sessionModel: "haiku",
@@ -256,6 +262,14 @@ export const register: Register = (on, _options) => {
       if (envRun.exitCode === 0) reg.hubUrl = resolveHubUrl(envRun.stdout);
     } catch {
       // 読めなければ既定値のまま
+    }
+    // FIX-32: ローカルの Conductor は QT_HUB_TOKEN_FILE のトークンを付ける
+    reg.hubTokenFile = null;
+    try {
+      const envRun = await caps.processRun(["printenv", "QT_HUB_TOKEN_FILE"]);
+      if (envRun.exitCode === 0) reg.hubTokenFile = resolveHubTokenFile(envRun.stdout);
+    } catch {
+      // 読めなければプロキシの注入に任せる
     }
     const hubUrl = reg.hubUrl;
     await registerTools($);
