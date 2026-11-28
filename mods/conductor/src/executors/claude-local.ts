@@ -189,36 +189,26 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       // FIX-26: direct のプロジェクトでは QT-BRANCH が既定ブランチそのものなので、
       // ブランチは作らず --detach で worktree を作る (push は Worker が HEAD:<base> で行う)
       const isDirect = branchPolicyOf(lease.project.config)?.mode === "direct";
-      const plistPath = `$HOME/Library/LaunchAgents/${paths.label}.plist`;
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
       const absWorktree = `${home}/Documents/GitHub/${paths.repo}-worktrees/${lease.lease.id}`;
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
       const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
-      const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${paths.label}</string>
-  <key>ProgramArguments</key><array>
-    <string>/opt/homebrew/bin/claude</string>
-    <string>remote-control</string>
-    <string>--spawn</string>
-    <string>session</string>
-    <string>--name</string>
-    <string>qt-${lease.lease.id}</string>
-    <string>--permission-mode</string>
-    <string>bypassPermissions</string>
-    <string>--settings</string>
-    <string>${absSettings}</string>
-  </array>
-  <key>WorkingDirectory</key><string>${absWorktree}</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin</string></dict>
-  <key>StandardOutPath</key><string>${absLog}</string>
-  <key>StandardErrorPath</key><string>${absLog}.err</string>
-  <key>RunAtLoad</key><false/>
-</dict>
-</plist>`;
+      // FIX-27: GUI セッションでの起動は共通の補助スクリプト qt-gui-run に寄せる。
+      // 常駐ホストは起動した側 (このアダプターの close) が終了まで責任を持つため
+      // --keep で登録と起動だけを行い、待ちと後片付けはしない
+      const guiRun = [
+        `"$HOME/.local/bin/qt-gui-run" --keep`,
+        `--label "${paths.label}"`,
+        `--workdir "${absWorktree}"`,
+        `--stdout "${absLog}"`,
+        `--stderr "${absLog}.err"`,
+        `--env "PATH=/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin"`,
+        "-- /opt/homebrew/bin/claude remote-control --spawn session",
+        `--name "qt-${lease.lease.id}"`,
+        "--permission-mode bypassPermissions",
+        `--settings "${absSettings}"`,
+      ].join(" ");
       const script = [
         "set -e",
         `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
@@ -235,12 +225,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         TRUST_PY,
         "PYEOF",
         `python3 "${paths.stateDir}/qt_trust.py" "${paths.worktree}"`,
-        `cat > "${plistPath}" <<PLIST`,
-        plist,
-        "PLIST",
-        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
-        `/bin/launchctl bootstrap "gui/$(id -u)" "${plistPath}"`,
-        `/bin/launchctl kickstart "gui/$(id -u)/${paths.label}"`,
+        guiRun,
         "echo QT_STARTED",
       ].join("\n");
       const out = await ssh(lease, script);
