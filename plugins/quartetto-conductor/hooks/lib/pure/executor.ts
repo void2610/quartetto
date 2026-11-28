@@ -19,6 +19,24 @@ export const EXEC_STATES: readonly ExecState[] = [
   "failed",
 ];
 
+/** ブランチの運用 (R-35, PJ-04)。projects.config.branch_policy に入る */
+export interface BranchPolicy {
+  mode: "pr" | "direct";
+  /** 既定のブランチ */
+  base: string;
+}
+
+/** project.config から branch_policy を取り出す。形が合わなければ null (PJ-04) */
+export function branchPolicyOf(config: unknown): BranchPolicy | null {
+  if (typeof config !== "object" || config === null) return null;
+  const bp = (config as Record<string, unknown>).branch_policy;
+  if (typeof bp !== "object" || bp === null) return null;
+  const { mode, base } = bp as Record<string, unknown>;
+  if (mode !== "pr" && mode !== "direct") return null;
+  if (typeof base !== "string" || !base) return null;
+  return { mode, base };
+}
+
 /** lease + executor + project + task (あれば) をまとめた、アダプターへ渡す文脈 */
 export interface LeaseWithContext {
   lease: {

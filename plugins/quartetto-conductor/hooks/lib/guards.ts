@@ -18,6 +18,8 @@ export interface GuardContext {
   runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
+  /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
+  projectPolicies?: Record<string, "pr" | "direct">;
 }
 
 function hasScope(ctx: GuardContext, scope: Scope): Authorization | null {
@@ -180,12 +182,14 @@ export function checkG05(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   return deny(authorizeReason("write", "G-05"));
 }
 
-// --- G-06: quartetto への PR 作成は拒否 (R-10) ---
-export function checkG06(call: ToolCallLike): GuardDecision | null {
+// --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
+export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
   if (call.tool !== "mcp__github__create_pull_request") return null;
   const repo = `${inputString(call.input, "owner")}/${inputString(call.input, "repo")}`;
-  if (repo === "void2610/quartetto") {
-    return deny("quartetto への PR は作りません。main へ直接 push すること (G-06, R-10)");
+  if (ctx.projectPolicies?.[repo] === "direct") {
+    return deny(
+      `direct のプロジェクト (${repo}) では PR を作りません。既定ブランチへ直接 push すること (G-06, R-35)`,
+    );
   }
   return null;
 }
@@ -316,7 +320,7 @@ export function checkToolCallSync(
     checkG12(call),
     checkG08(call),
     checkG10(call),
-    checkG06(call),
+    checkG06(call, ctx),
     checkG09(call),
     checkG04(call, ctx, targetInRepo),
     checkG05(call, ctx),

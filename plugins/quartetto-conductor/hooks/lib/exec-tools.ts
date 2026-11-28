@@ -1,7 +1,12 @@
 import { buildBrief } from "./pure/brief.js";
 // qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
-import type { ExecutorAdapter, LeaseWithContext } from "./pure/executor.js";
+import {
+  type BranchPolicy,
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  branchPolicyOf,
+} from "./pure/executor.js";
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
@@ -149,11 +154,20 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
-  const branch = typeof input.branch === "string" && input.branch ? input.branch : `work/${taskId}`;
+  // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
+  const policy = branchPolicyOf(ctx.project.config);
+  const isDirect = policy?.mode === "direct";
+  const branch = isDirect
+    ? (policy as BranchPolicy).base
+    : typeof input.branch === "string" && input.branch
+      ? input.branch
+      : `work/${taskId}`;
+  const pr: "draft" | "none" = isDirect ? "none" : "draft";
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
     branch,
+    pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: input.constraints as string[] | undefined,
@@ -164,8 +178,8 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     return { lease, error: `executor kind ${ctx.executor.kind} のアダプターがありません` };
   try {
     const { external_ref } = await adapter.start(ctx, brief);
-    // EX-05 の照合用に QT-BRANCH を lease の external_ref へ控える
-    const refWithBranch = { ...external_ref, brief_branch: branch };
+    // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
+    const refWithBranch = { ...external_ref, brief_branch: branch, brief_pr: pr };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: refWithBranch,
     })) as Obj;

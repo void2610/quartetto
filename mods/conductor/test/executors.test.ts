@@ -176,4 +176,55 @@ describe("EX-05 検証", () => {
       expect(ng.questions.join(" ")).toContain("QT-BRANCH");
     }
   });
+
+  it("FIX-26 (EX-05): QT-PR: none では報告のコミットが base に実在すれば finished", async () => {
+    const noneCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: { session_id: "sess-1", brief_branch: "main", brief_pr: "none" },
+      },
+      project: {
+        id: "demo",
+        repo: "https://github.com/void2610/demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      },
+    };
+    const noneReport = [
+      "終わりました。",
+      "```qt-report",
+      JSON.stringify({
+        lease_id: "lse_0123456789abcdef",
+        task_id: "tsk_0123456789abcdef",
+        status: "done",
+        summary: "直接 push しました",
+        pr: null,
+        branch: "main",
+        questions: [],
+        artifacts: [{ kind: "commit", ref: "bbbb2222" }],
+      }),
+      "```",
+    ].join("\n");
+    const git = (tool: string, input: Record<string, unknown>) => {
+      if (tool.endsWith("list_commits")) return [{ sha: "aaaa1111" }];
+      if (tool.endsWith("get_commit")) {
+        if (input.sha === "aaaa1111") return { parents: [{ sha: "bbbb2222" }] };
+        return { parents: [] };
+      }
+      throw new Error(`unexpected ${tool}`);
+    };
+    expect((await verifyFinished(fakeCaps(git).toolCall, noneCtx, noneReport)).state).toBe(
+      "finished",
+    );
+    // base に無いコミットは needs_input
+    const missing = noneReport.replace("bbbb2222", "cccc3333");
+    const ng = await verifyFinished(fakeCaps(git).toolCall, noneCtx, missing);
+    expect(ng.state).toBe("needs_input");
+    if (ng.state === "needs_input") expect(ng.questions.join(" ")).toContain("EX-05");
+    // QT-PR: none で PR が報告されたら needs_input (EX-02)
+    const withPr = noneReport.replace('"pr":null', '"pr":"void2610/demo#7"');
+    expect((await verifyFinished(fakeCaps(git).toolCall, noneCtx, withPr)).state).toBe(
+      "needs_input",
+    );
+  });
 });

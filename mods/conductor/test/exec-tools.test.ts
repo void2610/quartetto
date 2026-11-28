@@ -51,10 +51,115 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
   return { caps, posts };
 }
 
+/** branch_policy を持つプロジェクトで claude-cloud の開始まで通す偽 Caps (FIX-26) */
+function fakeCapsWithPolicy(config: Record<string, unknown>): {
+  caps: Caps;
+  patches: { url: string; body: Record<string, unknown> }[];
+  prompts: string[];
+} {
+  const patches: { url: string; body: Record<string, unknown> }[] = [];
+  const prompts: string[] = [];
+  const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+    const method = init?.method ?? "GET";
+    const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+    if (method === "PATCH") {
+      patches.push({ url, body });
+      return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", ...body });
+    }
+    if (method === "POST" && url.endsWith("/v1/leases"))
+      return jsonResponse(201, {
+        id: "lse_bbbbbbbbbbbbbbbb",
+        executor_id: "ex1",
+        project_id: "demo",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+      });
+    if (url.includes("/v1/leases/"))
+      return jsonResponse(200, {
+        id: "lse_bbbbbbbbbbbbbbbb",
+        executor_id: "ex1",
+        project_id: "demo",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+      });
+    if (url.includes("/v1/executors/"))
+      return jsonResponse(200, {
+        id: "ex1",
+        kind: "claude-cloud",
+        capabilities: [],
+        config: { environment_id: "env-1" },
+      });
+    if (url.includes("/v1/projects/"))
+      return jsonResponse(200, { id: "demo", repo: "https://github.com/void2610/demo", config });
+    if (url.includes("/v1/tasks/"))
+      return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+    return jsonResponse(404, { error: { code: "not_found", message: url } });
+  };
+  const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
+    if (input.tool.endsWith("create_session")) {
+      prompts.push(String(input.prompt ?? ""));
+      return {
+        result: [{ type: "text", text: JSON.stringify({ ccr: { session_id: "sess-1" } }) }],
+      };
+    }
+    return { result: [{ type: "text", text: JSON.stringify({ ccr: {} }) }] };
+  };
+  const caps = { fetch, toolCall } as unknown as Caps;
+  return { caps, patches, prompts };
+}
+
 describe("qt_exec_start (FIX-08)", () => {
   it("task_id は必須ではない", () => {
     const def = EXEC_TOOLS.find((d) => d.name === "qt_exec_start");
     expect(def?.inputSchema.required).not.toContain("task_id");
+  });
+
+  it("FIX-26 (PJ-05): direct では QT-BRANCH は base、QT-PR は none (input.branch は無視)", async () => {
+    const { caps, patches, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+      branch: "work/ignored",
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("main");
+    expect(out.external_ref?.brief_pr).toBe("none");
+    expect(prompts[0]).toContain("QT-BRANCH: main");
+    expect(prompts[0]).toContain("QT-PR: none");
+    expect(patches).toHaveLength(1);
+  });
+
+  it("FIX-26 (PJ-05): pr では QT-BRANCH は作業ブランチ、QT-PR は draft", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "pr", base: "main" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+      branch: "work/feature",
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("work/feature");
+    expect(out.external_ref?.brief_pr).toBe("draft");
+    expect(prompts[0]).toContain("QT-BRANCH: work/feature");
+    expect(prompts[0]).toContain("QT-PR: draft");
+  });
+
+  it("FIX-26: branch_policy が無ければ従来どおり draft", async () => {
+    const { caps } = fakeCapsWithPolicy({});
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_pr).toBe("draft");
+    expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
   });
 
   it("task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {

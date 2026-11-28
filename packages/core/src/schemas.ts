@@ -12,10 +12,29 @@ export const jsonObjectSchema = z.record(z.string(), z.unknown());
 export const REPO_RE = /^[^/\s]+\/[^/\s]+$/;
 export const repoSchema = z.string().regex(REPO_RE);
 
+/** PJ-04 (FIX-26): config.branch_policy の形。mode は pr / direct、base は既定のブランチ */
+export const branchPolicySchema = z.object({
+  mode: z.enum(["pr", "direct"]),
+  base: z.string().min(1),
+});
+
+/** config は自由な JSON のまま受け、branch_policy がある場合だけ形を検証する (FIX-26) */
+const projectConfigSchema = jsonObjectSchema.superRefine((config, ctx) => {
+  const bp = config.branch_policy;
+  if (bp !== undefined && !branchPolicySchema.safeParse(bp).success) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["branch_policy"],
+      message:
+        'config.branch_policy は {mode: "pr" | "direct", base: "<既定のブランチ>"} の形にしてください (PJ-04)',
+    });
+  }
+});
+
 export const projectPutSchema = z.object({
   name: z.string().min(1),
   repo: z.string().nullable().optional(),
-  config: jsonObjectSchema.optional(),
+  config: projectConfigSchema.optional(),
   status: z.enum(["active", "archived"]).optional(),
 });
 

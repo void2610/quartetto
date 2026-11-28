@@ -14,12 +14,23 @@ interface WorkerState {
   leaseId: string | null;
   taskId: string | null;
   branch: string | null;
+  /** QT-PR (FIX-26, W-03) */
+  pr: "draft" | "none" | null;
+  /** git pull --rebase を実行したか (W-05) */
+  pulledRebase: boolean;
 }
 
-const state: WorkerState = { briefRead: false, leaseId: null, taskId: null, branch: null };
+const state: WorkerState = {
+  briefRead: false,
+  leaseId: null,
+  taskId: null,
+  branch: null,
+  pr: null,
+  pulledRebase: false,
+};
 
 export const register: Register = (on, _options) => {
-  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH 行を読み取り、状態に保存する
+  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する
   on("prompt.submit", (_$, e, next) => {
     if (!state.briefRead) {
       state.briefRead = true;
@@ -28,6 +39,7 @@ export const register: Register = (on, _options) => {
         state.leaseId = headers.lease_id;
         state.taskId = headers.task_id;
         state.branch = headers.branch;
+        state.pr = headers.pr;
       }
     }
     return next(e);
@@ -62,7 +74,7 @@ export const register: Register = (on, _options) => {
         tool: e.tool,
         input: e.tool === "Bash" ? { command: (e as { command?: unknown }).command } : input,
       },
-      { leaseId: state.leaseId, taskId: state.taskId, branch: state.branch },
+      state,
       currentBranch,
     );
     if (decision.action === "deny") return { deny: decision.reason };

@@ -139,20 +139,31 @@ describe("G-05 (FIX-23)", () => {
   });
 });
 
-describe("G-06", () => {
-  it("quartetto への PR 作成は拒否", () => {
-    const call = {
-      tool: "mcp__github__create_pull_request",
-      input: { owner: "void2610", repo: "quartetto" },
-    };
-    expect(checkG06(call)?.action).toBe("deny");
+describe("G-06 (FIX-26)", () => {
+  const pr = (repo: string) => ({
+    tool: "mcp__github__create_pull_request",
+    input: { owner: "void2610", repo },
   });
-  it("他のリポジトリは対象外", () => {
-    const call = {
-      tool: "mcp__github__create_pull_request",
-      input: { owner: "void2610", repo: "other" },
-    };
-    expect(checkG06(call)).toBeNull();
+  it("direct のプロジェクトへの PR 作成は拒否 (branch_policy で決める)", () => {
+    expect(
+      checkG06(pr("quartetto"), ctx({ projectPolicies: { "void2610/quartetto": "direct" } }))
+        ?.action,
+    ).toBe("deny");
+    expect(
+      checkG06(
+        pr("particle-culture"),
+        ctx({ projectPolicies: { "void2610/particle-culture": "direct" } }),
+      )?.action,
+    ).toBe("deny");
+  });
+  it("pr のプロジェクトと、方針が分からないプロジェクトは対象外", () => {
+    expect(
+      checkG06(
+        pr("color-recollection"),
+        ctx({ projectPolicies: { "void2610/color-recollection": "pr" } }),
+      ),
+    ).toBeNull();
+    expect(checkG06(pr("quartetto"), ctx())).toBeNull();
   });
 });
 
