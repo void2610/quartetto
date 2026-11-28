@@ -2,13 +2,16 @@
 // qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
 // MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { readFileSync, realpathSync } from "node:fs";
-import { DriverError, MuseDriver } from "./driver.js";
+import { DriverError, MuseDriver, type MuseTaskSummary } from "./driver.js";
 import type { MuseStatus } from "./state.js";
+
+export type { MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
   status(taskUrl: string): Promise<MuseStatus>;
   history(taskUrl: string): Promise<{ task_url: string; messages: string[] }>;
+  list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
@@ -27,10 +30,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (
     !command ||
-    !["submit", "status", "history", "reply", "approve", "cancel"].includes(command)
+    !["submit", "status", "history", "list", "reply", "approve", "cancel"].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>]",
+      "usage: qt-muse <submit|status|history|list|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -57,6 +60,17 @@ function taskUrl(options: Record<string, string>): string {
   return url;
 }
 
+/** list の件数。既定は 20 (FIX-21) */
+function listLimit(options: Record<string, string>): number {
+  const raw = options.limit;
+  if (raw === undefined) return 20;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new UsageError(`--limit は1以上の整数で指定してください: ${raw}`);
+  }
+  return n;
+}
+
 export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promise<unknown> {
   switch (parsed.command) {
     case "submit":
@@ -65,6 +79,8 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.status(taskUrl(parsed.options));
     case "history":
       return driver.history(taskUrl(parsed.options));
+    case "list":
+      return driver.list(listLimit(parsed.options));
     case "reply": {
       const text = parsed.options.text;
       if (!text) throw new UsageError("reply には --text が要ります");
