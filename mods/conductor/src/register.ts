@@ -34,6 +34,7 @@ import {
 } from "./guards.js";
 import { createCurlHubFetch } from "./hub-client.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
+import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { resetForSessionStart, state } from "./state.js";
@@ -259,6 +260,12 @@ export const register: Register = (on, _options) => {
       ensureWake($);
       // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/config)
       void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
+      // FIX-30 (4): 前のセッションで閉じ損ねた中継ストリームを片付ける
+      void closeLeftoverRelayStreams(caps, hubUrl)
+        .then((n) => {
+          if (n > 0) return caps.uiLog(`quartetto: 閉じ損ねた中継ストリームを ${n} 件閉じました`);
+        })
+        .catch(() => undefined);
     }
     return next(e);
   });

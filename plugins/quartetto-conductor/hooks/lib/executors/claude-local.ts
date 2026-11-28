@@ -84,8 +84,39 @@ export function localPaths(lease: LeaseWithContext) {
     label: `com.void2610.qt-host-${leaseId}`,
     stateDir: "$HOME/.local/share/quartetto",
     log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
+    /** FIX-30: lease ごとの settings (worktree の外に置く) */
+    settings: `$HOME/.local/share/quartetto/settings-${leaseId}.json`,
   };
 }
+
+/**
+ * FIX-30 (V-24, R-36): spawn するセッションの permissions.deny を書く小さな python。
+ * bypassPermissions でも deny は効く。マージ・強制 push・QT-BRANCH 以外への push のうち、
+ * settings で表せるものを書く (base への push の拒否)。QT-BRANCH 以外への push 全般は
+ * quartetto-worker の W-05 が tool.call で止める (R-36)。
+ */
+const SETTINGS_PY = [
+  "import json, sys",
+  "path, branch, base = sys.argv[1], sys.argv[2], sys.argv[3]",
+  "deny = [",
+  '    "mcp__github__merge_pull_request",',
+  '    "Bash(gh pr merge:*)",',
+  '    "Bash(git push --force:*)",',
+  '    "Bash(git push --force-with-lease:*)",',
+  '    "Bash(git push -f:*)",',
+  '    "Bash(git push * --force)",',
+  '    "Bash(git push * --force-with-lease)",',
+  '    "Bash(git push * -f)",',
+  "]",
+  "if base and branch != base:",
+  "    deny += [",
+  '        f"Bash(git push origin {base}:*)",',
+  '        f"Bash(git push origin HEAD:{base}:*)",',
+  '        f"Bash(git push origin HEAD:{base})",',
+  "    ]",
+  'json.dump({"permissions": {"deny": deny}}, open(path, "w"), ensure_ascii=False, indent=2)',
+  'print("SETTINGS_WRITTEN")',
+].join("\n");
 
 /** worktree のパスを ~/.claude.json に信頼済みとして書く小さな python (SSH 側で実行する) */
 const TRUST_PY = [
@@ -159,6 +190,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const home = (await ssh(lease, "printenv HOME")).trim();
       const absWorktree = `${home}/Documents/GitHub/${paths.repo}-worktrees/${lease.lease.id}`;
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
+      const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
       const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -171,6 +203,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     <string>session</string>
     <string>--name</string>
     <string>qt-${lease.lease.id}</string>
+    <string>--permission-mode</string>
+    <string>bypassPermissions</string>
+    <string>--settings</string>
+    <string>${absSettings}</string>
   </array>
   <key>WorkingDirectory</key><string>${absWorktree}</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin</string></dict>
@@ -183,6 +219,12 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "set -e",
         `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
         `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"; fi`,
+        // FIX-30: settings を worktree の外へ書く (base は Mac 側で既定ブランチを引く)
+        `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
+        `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
+        SETTINGS_PY,
+        "PYEOF",
+        `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base"`,
         `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
         TRUST_PY,
         "PYEOF",
@@ -306,8 +348,19 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
         `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+        // FIX-30: lease ごとの settings は close で消す
+        `rm -f "${paths.settings}"`,
         `git -C "${paths.repoDir}" worktree remove "${worktreeAbs}"`,
       ];
+      // FIX-30 (3): 未 push のコミットがない作業ブランチを git branch -d で消す。
+      // 既定ブランチ (base) は消さない。-d が統合不足で断る場合はブランチが残る (それが -d の役目)
+      const workBranch = lease.lease.external_ref?.branch;
+      if (typeof workBranch === "string" && workBranch) {
+        script.push(
+          `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
+          `if [ "${workBranch}" != "$base" ]; then git -C "${paths.repoDir}" branch -d "${workBranch}" || true; fi`,
+        );
+      }
       if (lease.lease.external_ref?.trust_entry_created === true) {
         script.push(
           `cat > "${paths.stateDir}/qt_untrust.py" <<'PYEOF'`,
