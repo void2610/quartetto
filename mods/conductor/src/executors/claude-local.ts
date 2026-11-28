@@ -198,15 +198,19 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const out = await ssh(lease, script);
       const trustEntryCreated = out.includes("TRUST_CREATED");
 
-      // 起動ログにセッションの URL が出るまで待つ (V-06: ID はこの URL から得る)
-      let found: string | null = null;
-      for (let attempt = 0; attempt < 30 && !found; attempt++) {
-        const log = await ssh(
-          lease,
-          `grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" "${paths.log}" 2>/dev/null | head -1; sleep 2`,
-        );
-        found = log.match(SESSION_URL_RE)?.[1] ?? null;
-      }
+      // 起動ログにセッションの URL が出るまで待つ (V-06: ID はこの URL から得る)。
+      // FIX-29: ssh を2秒ごとに張り直すと中継のストリームを消費するため、
+      // 1 回の ssh の中で Mac 側が最大 60 秒ループして待つ
+      const waitScript = [
+        "for i in $(seq 1 30); do",
+        `  url=$(grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" "${paths.log}" 2>/dev/null | head -1)`,
+        '  if [ -n "$url" ]; then echo "$url"; exit 0; fi',
+        "  sleep 2",
+        "done",
+        "echo QT_NO_SESSION_URL",
+      ].join("\n");
+      const waited = await ssh(lease, waitScript);
+      const found = waited.match(SESSION_URL_RE)?.[1] ?? null;
       if (!found) {
         throw new Error(
           `セッションの URL が起動ログ (${paths.log}) に現れませんでした。Mac 側の claude のログインと信頼設定を確かめてください`,

@@ -148,6 +148,18 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__send_message");
   });
 
+  it("start の起動ログの待ち合わせは 1 回の ssh で Mac 側がループする (FIX-29)", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\n指示書",
+    );
+    const waits = scripts.filter((s) => s.includes("grep -o"));
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toContain("seq 1 30");
+    expect(waits[0]).toContain("sleep 2");
+  });
+
   it("start は QT-BRANCH の無い指示書では既定名で作る (fallback)", async () => {
     const { caps } = fakeCaps();
     const out = await createClaudeLocalAdapter(caps).start(
