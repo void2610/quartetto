@@ -1,0 +1,317 @@
+// claude-local アダプター (9.3, FIX-10)。m1 / m5 の Mac で lease ごとの git worktree を作り、
+// Remote Control 付きの Claude Code を起動する。起動方法は 9.3 の SSH 方式
+// (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
+// 経路は RL-07 が ~/.ssh/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
+//
+// 起動の細部は V-06 の残りとして 2026-11-28 に m5 で実測して決めた:
+// - claude CLI の認証は GUI セッションのキーチェーンにあり、SSH セッションでは
+//   `claude auth status` が loggedIn: false になる。spawn を SSH から直接は実行できないため、
+//   GUI セッションの LaunchAgent (lease ごとに com.void2610.qt-host-<lease>) の本体として
+//   `claude remote-control --spawn session` を起動する。launchd が本体を保持するので、
+//   起動したセッションは SSH 側の都合で落ちない。
+// - セッション ID は起動ログに出る https://claude.ai/code/session_<id> の URL から得る。
+// - worktree の作業フォルダは、先に ~/.claude.json の projects へ
+//   hasTrustDialogAccepted: true を書いておく (信頼ダイアログが書く値そのもの。
+//   親フォルダの信頼は継承されないことを実測した)。
+// status / send / cancel は 9.2 と同じ bridge ツールを使う (F-01, F-02)。
+import {
+  type ExecStatus,
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  qtBranchName,
+} from "../pure/executor.js";
+import type { Caps } from "../caps.js";
+import { HubRequestError } from "../hub-client.js";
+import { unwrapToolResult } from "../tool-result.js";
+import { lastResponseText, normalizeBucket } from "./claude-cloud.js";
+import { verifyFinished } from "./verify.js";
+
+const REMOTE = "mcp__claude-code-remote__";
+const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
+
+function sshHost(lease: LeaseWithContext): string {
+  const host = lease.executor.config.ssh_host;
+  if (typeof host !== "string" || !host)
+    throw new Error("executor の config に ssh_host がありません");
+  return host;
+}
+
+function sessionId(lease: LeaseWithContext): string {
+  const id = lease.lease.external_ref?.session_id;
+  if (typeof id !== "string" || !id) throw new Error("lease に session_id がありません");
+  return id;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/** project.repo (URL でも owner/repo でも) から ~/Documents/GitHub/<repo> の名前を取る */
+export function repoDirName(repo: string | null | undefined): string {
+  if (!repo) throw new Error("project に repo がありません");
+  const trimmed = repo.replace(/\/+$/, "").replace(/\.git$/, "");
+  const name = trimmed.split(/[/:]/).pop() ?? "";
+  if (!name) throw new Error(`repo からフォルダ名を決められません: ${repo}`);
+  return name;
+}
+
+/** ブランチ名の slug をタスク名から作る。ASCII 化できない場合は lease 由来の固定値 */
+export function branchSlug(lease: LeaseWithContext): string {
+  const title = lease.task?.title ?? "";
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  if (slug) return slug;
+  return `lease-${lease.lease.id
+    .replace(/[^a-z0-9]/gi, "")
+    .slice(-8)
+    .toLowerCase()}`;
+}
+
+/** lease ごとのパスとラベル (すべて Mac 側の $HOME 基準) */
+export function localPaths(lease: LeaseWithContext) {
+  const repo = repoDirName(lease.project.repo);
+  const leaseId = lease.lease.id;
+  const worktree = `$HOME/Documents/GitHub/${repo}-worktrees/${leaseId}`;
+  return {
+    repo,
+    repoDir: `$HOME/Documents/GitHub/${repo}`,
+    worktree,
+    label: `com.void2610.qt-host-${leaseId}`,
+    stateDir: "$HOME/.local/share/quartetto",
+    log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
+  };
+}
+
+/** worktree のパスを ~/.claude.json に信頼済みとして書く小さな python (SSH 側で実行する) */
+const TRUST_PY = [
+  "import json, os, sys",
+  'p = os.path.expanduser("~/.claude.json")',
+  "wt = sys.argv[1]",
+  "try:",
+  "    d = json.load(open(p))",
+  "except Exception:",
+  "    d = {}",
+  'projs = d.setdefault("projects", {})',
+  "existed = wt in projs",
+  'entry = projs.get(wt) or {"allowedTools": [], "mcpContextUris": [], "mcpServers": {}, "enabledMcpjsonServers": [], "disabledMcpjsonServers": [], "hasClaudeMdExternalIncludesApproved": False, "hasClaudeMdExternalIncludesWarningShown": False, "hasUnseenTeamArtifacts": False}',
+  'entry["hasTrustDialogAccepted"] = True',
+  "projs[wt] = entry",
+  'json.dump(d, open(p, "w"), ensure_ascii=False)',
+  'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
+].join("\n");
+
+const UNTRUST_PY = [
+  "import json, os, sys",
+  'p = os.path.expanduser("~/.claude.json")',
+  "wt = sys.argv[1]",
+  "try:",
+  "    d = json.load(open(p))",
+  "except Exception:",
+  "    d = {}",
+  'd.get("projects", {}).pop(wt, None)',
+  'json.dump(d, open(p, "w"), ensure_ascii=False)',
+].join("\n");
+
+export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
+  const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
+    const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
+    if (!res || typeof res !== "object") return res;
+    if ("deny" in res && typeof res.deny === "string") {
+      throw new Error(`${name} が拒否されました: ${res.deny}`);
+    }
+    return unwrapToolResult(res);
+  };
+
+  async function ssh(lease: LeaseWithContext, script: string): Promise<string> {
+    const result = await caps.processRun(["ssh", sshHost(lease), script]);
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `ssh ${sshHost(lease)} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
+      );
+    }
+    return result.stdout;
+  }
+
+  async function lastResponse(lease: LeaseWithContext): Promise<string> {
+    const events = await call("list_events", {
+      session_id: sessionId(lease),
+      kinds: ["assistant", "result"],
+    });
+    return lastResponseText(events);
+  }
+
+  return {
+    kind: "claude-local",
+
+    async start(lease, brief) {
+      const paths = localPaths(lease);
+      const taskId = lease.lease.task_id;
+      if (!taskId) throw new Error("lease に task_id がありません");
+      const branch = qtBranchName(taskId, branchSlug(lease));
+      const plistPath = `$HOME/Library/LaunchAgents/${paths.label}.plist`;
+      // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
+      const home = (await ssh(lease, "printenv HOME")).trim();
+      const absWorktree = `${home}/Documents/GitHub/${paths.repo}-worktrees/${lease.lease.id}`;
+      const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
+      const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${paths.label}</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/homebrew/bin/claude</string>
+    <string>remote-control</string>
+    <string>--spawn</string>
+    <string>session</string>
+    <string>--name</string>
+    <string>qt-${lease.lease.id}</string>
+  </array>
+  <key>WorkingDirectory</key><string>${absWorktree}</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key><string>${absLog}</string>
+  <key>StandardErrorPath</key><string>${absLog}.err</string>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>`;
+      const script = [
+        "set -e",
+        `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
+        `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"; fi`,
+        `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
+        TRUST_PY,
+        "PYEOF",
+        `python3 "${paths.stateDir}/qt_trust.py" "${paths.worktree}"`,
+        `cat > "${plistPath}" <<PLIST`,
+        plist,
+        "PLIST",
+        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
+        `/bin/launchctl bootstrap "gui/$(id -u)" "${plistPath}"`,
+        `/bin/launchctl kickstart "gui/$(id -u)/${paths.label}"`,
+        "echo QT_STARTED",
+      ].join("\n");
+      const out = await ssh(lease, script);
+      const trustEntryCreated = out.includes("TRUST_CREATED");
+
+      // 起動ログにセッションの URL が出るまで待つ (V-06: ID はこの URL から得る)
+      let found: string | null = null;
+      for (let attempt = 0; attempt < 30 && !found; attempt++) {
+        const log = await ssh(
+          lease,
+          `grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" "${paths.log}" 2>/dev/null | head -1; sleep 2`,
+        );
+        found = log.match(SESSION_URL_RE)?.[1] ?? null;
+      }
+      if (!found) {
+        throw new Error(
+          `セッションの URL が起動ログ (${paths.log}) に現れませんでした。Mac 側の claude のログインと信頼設定を確かめてください`,
+        );
+      }
+      const startedSessionId = found;
+
+      // EX-01: 指示書は 9.1 のまま、渡し方だけが実行先で違う (spawn 直後のセッションへ送る)
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await call("send_message", { session_id: startedSessionId, message: brief });
+          lastError = null;
+          break;
+        } catch (err) {
+          lastError = err;
+          await ssh(lease, "sleep 3");
+        }
+      }
+      if (lastError) throw lastError;
+
+      return {
+        external_ref: {
+          session_id: startedSessionId,
+          worktree: absWorktree,
+          branch,
+          host_label: paths.label,
+          trust_entry_created: trustEntryCreated,
+        },
+      };
+    },
+
+    async status(lease): Promise<ExecStatus> {
+      const session = asRecord(await call("get_session", { session_id: sessionId(lease) }));
+      const bucket = normalizeBucket(session.status_bucket ?? session.status);
+      switch (bucket) {
+        case "working":
+          return { state: "working" };
+        case "failed":
+          return {
+            state: "failed",
+            reason: String(session.status_reason ?? session.error ?? "session failed"),
+          };
+        case "blocked": {
+          const text = await lastResponse(lease);
+          if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
+          return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
+        }
+        case "review_ready":
+        case "completed":
+          return verifyFinished(caps.toolCall, lease, await lastResponse(lease));
+        default:
+          return { state: "working", note: `status_bucket: ${bucket}` };
+      }
+    },
+
+    async send(lease, text) {
+      await call("send_message", { session_id: sessionId(lease), message: text });
+    },
+
+    async cancel(lease) {
+      await call("interrupt_session", { session_id: sessionId(lease) });
+    },
+
+    async close(lease) {
+      const paths = localPaths(lease);
+      const worktreeAbs =
+        (lease.lease.external_ref?.worktree as string | undefined) ?? paths.worktree;
+      // 未 push の変更があれば worktree を消さず、needs_input で知らせる (9.3)。
+      // close は ExecStatus を返せないため、理由つきの needs_input エラーとして返す
+      const check = await ssh(
+        lease,
+        [
+          `if [ -d "${worktreeAbs}" ]; then`,
+          `  dirty=$(git -C "${worktreeAbs}" status --porcelain | wc -l | tr -d " ")`,
+          `  unpushed=$(git -C "${worktreeAbs}" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)`,
+          `  echo "dirty=$dirty unpushed=$unpushed"`,
+          "else",
+          `  echo "dirty=0 unpushed=0"`,
+          "fi",
+        ].join("\n"),
+      );
+      const dirty = Number(check.match(/dirty=(\d+)/)?.[1] ?? 0);
+      const unpushed = Number(check.match(/unpushed=(\d+)/)?.[1] ?? 0);
+      if (dirty > 0 || unpushed > 0) {
+        throw new HubRequestError(
+          409,
+          "needs_input",
+          `未 push の変更があるため worktree を削除しませんでした (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`,
+        );
+      }
+      await call("archive_session", { session_id: sessionId(lease) });
+      const script = [
+        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
+        `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+        `git -C "${paths.repoDir}" worktree remove "${worktreeAbs}"`,
+      ];
+      if (lease.lease.external_ref?.trust_entry_created === true) {
+        script.push(
+          `cat > "${paths.stateDir}/qt_untrust.py" <<'PYEOF'`,
+          UNTRUST_PY,
+          "PYEOF",
+          `python3 "${paths.stateDir}/qt_untrust.py" "${worktreeAbs}"`,
+        );
+      }
+      script.push("echo QT_CLOSED");
+      await ssh(lease, script.join("\n"));
+    },
+  };
+}

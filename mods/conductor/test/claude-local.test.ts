@@ -1,0 +1,198 @@
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import {
+  branchSlug,
+  createClaudeLocalAdapter,
+  localPaths,
+  repoDirName,
+} from "../src/executors/claude-local.js";
+import { createAdapter } from "../src/executors/registry.js";
+import { HubRequestError } from "../src/hub-client.js";
+
+const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
+
+const ctx: LeaseWithContext = {
+  lease: {
+    id: "lse_0123456789abcdef",
+    executor_id: "m1",
+    task_id: "tsk_0123456789abcdef",
+    external_ref: {
+      session_id: SESSION_ID,
+      worktree: "/Users/shuya/Documents/GitHub/demo-worktrees/lse_0123456789abcdef",
+      branch: "qt/tsk_0123456789abcdef-fix-the-thing",
+      host_label: "com.void2610.qt-host-lse_0123456789abcdef",
+      trust_entry_created: true,
+    },
+  },
+  executor: {
+    id: "m1",
+    kind: "claude-local",
+    capabilities: ["coding", "os:macos"],
+    config: { ssh_host: "m1", ssh_user: "shuya", one_lease_per_project: true },
+  },
+  project: { id: "demo", repo: "https://github.com/void2610/demo", config: {} },
+  task: { id: "tsk_0123456789abcdef", title: "Fix the thing" },
+};
+
+const reportText = [
+  "終わりました。",
+  "```qt-report",
+  JSON.stringify({
+    lease_id: "lse_0123456789abcdef",
+    task_id: "tsk_0123456789abcdef",
+    status: "done",
+    summary: "実装しました",
+    pr: "void2610/demo#7",
+    branch: "qt/tsk_0123456789abcdef-fix-the-thing",
+    questions: [],
+    artifacts: [],
+  }),
+  "```",
+].join("\n");
+
+interface FakeOptions {
+  dirty?: string;
+  toolImpl?: (tool: string, input: Record<string, unknown>) => unknown;
+}
+
+/** ssh のスクリプト内容で応答を切り替える偽 Caps。tool 側は実物の $.tool.call の形に包む */
+function fakeCaps(opts: FakeOptions = {}): { caps: Caps; scripts: string[]; tools: string[] } {
+  const scripts: string[] = [];
+  const tools: string[] = [];
+  const caps = {
+    processRun: async (argv: readonly string[]) => {
+      const script = argv[2] ?? "";
+      scripts.push(script);
+      if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
+      if (script.includes("worktree add"))
+        return {
+          exitCode: 0,
+          stdout: "Preparing worktree\nTRUST_CREATED\nQT_STARTED\n",
+          stderr: "",
+        };
+      if (script.includes("grep -o"))
+        return {
+          exitCode: 0,
+          stdout: `https://claude.ai/code/${SESSION_ID}\n`,
+          stderr: "",
+        };
+      if (script.includes("status --porcelain"))
+        return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
+      if (script.includes("worktree remove"))
+        return { exitCode: 0, stdout: "QT_CLOSED\n", stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+    toolCall: async (input: { tool: string } & Record<string, unknown>) => {
+      const { tool, ...rest } = input;
+      tools.push(tool);
+      const impl =
+        opts.toolImpl ??
+        ((t: string) => {
+          if (t.endsWith("get_session"))
+            return { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" };
+          if (t.endsWith("list_events")) return [{ text: reportText }];
+          if (t.endsWith("get_pull_request"))
+            return { head: { ref: "qt/tsk_0123456789abcdef-fix-the-thing" } };
+          return {};
+        });
+      const value = impl(tool, rest);
+      return { result: [{ type: "text", text: JSON.stringify({ ccr: value }) }] };
+    },
+  } as unknown as Caps;
+  return { caps, scripts, tools };
+}
+
+describe("claude-local アダプター (9.3, FIX-10)", () => {
+  it("repoDirName と branchSlug と localPaths", () => {
+    expect(repoDirName("https://github.com/void2610/demo")).toBe("demo");
+    expect(repoDirName("git@github.com:void2610/quartetto.git")).toBe("quartetto");
+    expect(repoDirName("void2610/quartetto")).toBe("quartetto");
+    expect(branchSlug(ctx)).toBe("fix-the-thing");
+    const paths = localPaths(ctx);
+    expect(paths.worktree).toContain("demo-worktrees/lse_0123456789abcdef");
+    expect(paths.label).toBe("com.void2610.qt-host-lse_0123456789abcdef");
+  });
+
+  it("start は worktree を作り LaunchAgent で spawn し、ログの URL から session_id を得て指示書を送る (EX-03)", async () => {
+    const { caps, scripts, tools } = fakeCaps();
+    const sent: Record<string, unknown>[] = [];
+    const base = caps.toolCall.bind(caps);
+    caps.toolCall = async (input) => {
+      if (input.tool.endsWith("send_message")) sent.push(input);
+      return base(input);
+    };
+    const out = await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\n指示書",
+    );
+    expect(out.external_ref.session_id).toBe(SESSION_ID);
+    expect(out.external_ref.branch).toBe("qt/tsk_0123456789abcdef-fix-the-thing");
+    expect(out.external_ref.worktree).toBe(
+      "/Users/shuya/Documents/GitHub/demo-worktrees/lse_0123456789abcdef",
+    );
+    expect(out.external_ref.trust_entry_created).toBe(true);
+    const startScript = scripts.find((s) => s.includes("worktree add")) ?? "";
+    expect(startScript).toContain(
+      'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "qt/tsk_0123456789abcdef-fix-the-thing"',
+    );
+    expect(startScript).toContain("hasTrustDialogAccepted");
+    expect(startScript).toContain("com.void2610.qt-host-lse_0123456789abcdef.plist");
+    expect(startScript).toContain(
+      "<string>/Users/shuya/Documents/GitHub/demo-worktrees/lse_0123456789abcdef</string>",
+    );
+    expect(startScript).toContain("remote-control");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.session_id).toBe(SESSION_ID);
+    expect(sent[0]?.message).toContain("指示書");
+    expect(tools).toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("status は 9.2 と同じ: COMPLETED は qt-report を検証して finished (EX-04, EX-05)", async () => {
+    const { caps } = fakeCaps();
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(status.state).toBe("finished");
+  });
+
+  it("status: WORKING は working、send は send_message、cancel は interrupt_session (EX-03)", async () => {
+    const { caps, tools } = fakeCaps({
+      toolImpl: (t) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
+        return {};
+      },
+    });
+    const adapter = createClaudeLocalAdapter(caps);
+    expect((await adapter.status(ctx)).state).toBe("working");
+    await adapter.send(ctx, "追加の指示");
+    await adapter.cancel(ctx);
+    expect(tools).toContain("mcp__claude-code-remote__send_message");
+    expect(tools).toContain("mcp__claude-code-remote__interrupt_session");
+  });
+
+  it("close は汚れていなければアーカイブし、LaunchAgent と worktree を片付ける (EX-03)", async () => {
+    const { caps, scripts, tools } = fakeCaps();
+    await createClaudeLocalAdapter(caps).close(ctx);
+    expect(tools).toContain("mcp__claude-code-remote__archive_session");
+    const closeScript = scripts.find((s) => s.includes("worktree remove")) ?? "";
+    expect(closeScript).toContain("bootout");
+    expect(closeScript).toContain(
+      'worktree remove "/Users/shuya/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
+    );
+  });
+
+  it("close は未 push の変更があれば消さず needs_input を返す (9.3)", async () => {
+    const { caps, scripts, tools } = fakeCaps({ dirty: "dirty=2 unpushed=1\n" });
+    const err = await createClaudeLocalAdapter(caps)
+      .close(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HubRequestError);
+    expect((err as HubRequestError).code).toBe("needs_input");
+    expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
+    expect(scripts.some((s) => s.includes("worktree remove"))).toBe(false);
+  });
+
+  it("registry に claude-local が登録されている (EX-07)", () => {
+    const { caps } = fakeCaps();
+    expect(createAdapter(caps, "claude-local")?.kind).toBe("claude-local");
+  });
+});
