@@ -3,12 +3,15 @@
 import type { ExecutorAdapter } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
+import { createClaudeLocalAdapter } from "./claude-local.js";
 import { createMuseAdapter } from "./muse.js";
 
 export function createAdapter(caps: Caps, kind: string): ExecutorAdapter | null {
   switch (kind) {
     case "claude-cloud":
       return createClaudeCloudAdapter(caps);
+    case "claude-local":
+      return createClaudeLocalAdapter(caps);
     case "muse":
       return createMuseAdapter(caps);
     default:
