@@ -14,6 +14,7 @@
 //   hasTrustDialogAccepted: true を書いておく (信頼ダイアログが書く値そのもの。
 //   親フォルダの信頼は継承されないことを実測した)。
 // status / send / cancel は 9.2 と同じ bridge ツールを使う (F-01, F-02)。
+import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import {
   type ExecStatus,
   type ExecutorAdapter,
@@ -151,7 +152,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const paths = localPaths(lease);
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
-      const branch = qtBranchName(taskId, branchSlug(lease));
+      // FIX-22 (9.1/9.3): worktree のブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
+      const branch = parseBriefHeaders(brief).branch ?? qtBranchName(taskId, branchSlug(lease));
       const plistPath = `$HOME/Library/LaunchAgents/${paths.label}.plist`;
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();

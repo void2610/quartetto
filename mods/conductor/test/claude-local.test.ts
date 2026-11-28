@@ -114,7 +114,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(paths.label).toBe("com.void2610.qt-host-lse_0123456789abcdef");
   });
 
-  it("start は worktree を作り LaunchAgent で spawn し、ログの URL から session_id を得て指示書を送る (EX-03)", async () => {
+  it("start は QT-BRANCH の worktree を作り LaunchAgent で spawn し、ログの URL から session_id を得て指示書を送る (EX-03, FIX-22)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     const sent: Record<string, unknown>[] = [];
     const base = caps.toolCall.bind(caps);
@@ -124,17 +124,17 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     };
     const out = await createClaudeLocalAdapter(caps).start(
       ctx,
-      "QT-LEASE: lse_0123456789abcdef\n指示書",
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\n指示書",
     );
     expect(out.external_ref.session_id).toBe(SESSION_ID);
-    expect(out.external_ref.branch).toBe("qt/tsk_0123456789abcdef-fix-the-thing");
+    expect(out.external_ref.branch).toBe("work/tsk_0123456789abcdef-fix");
     expect(out.external_ref.worktree).toBe(
       "/Users/shuya/Documents/GitHub/demo-worktrees/lse_0123456789abcdef",
     );
     expect(out.external_ref.trust_entry_created).toBe(true);
     const startScript = scripts.find((s) => s.includes("worktree add")) ?? "";
     expect(startScript).toContain(
-      'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "qt/tsk_0123456789abcdef-fix-the-thing"',
+      'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "work/tsk_0123456789abcdef-fix"',
     );
     expect(startScript).toContain("hasTrustDialogAccepted");
     expect(startScript).toContain("com.void2610.qt-host-lse_0123456789abcdef.plist");
@@ -146,6 +146,15 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");
     expect(tools).toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("start は QT-BRANCH の無い指示書では既定名で作る (fallback)", async () => {
+    const { caps } = fakeCaps();
+    const out = await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\n指示書",
+    );
+    expect(out.external_ref.branch).toBe("qt/tsk_0123456789abcdef-fix-the-thing");
   });
 
   it("status は 9.2 と同じ: COMPLETED は qt-report を検証して finished (EX-04, EX-05)", async () => {
