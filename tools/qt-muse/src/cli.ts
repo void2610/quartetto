@@ -151,10 +151,21 @@ export async function main(
   }
 }
 
+/** パイプへの書き込みは非同期で、すぐ process.exit すると 64KiB を超えた分が捨てられる。書き終わりを待って終える */
+export function exitAfterFlush(
+  stream: { write: (chunk: string, callback: () => void) => boolean },
+  exit: (code: number) => void,
+  code: number,
+): void {
+  stream.write("", () => exit(code));
+}
+
 // シンボリックリンク経由の起動でも一致するよう、実パスで比べる
 const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
 if (import.meta.url === entryUrl) {
   // ロックはプロファイルの隣に置き、どのコピーの qt-muse からでも同じロックで競合させる
   const lockPath = join(dirname(PROFILE_DIR), "qt-muse.lock");
-  main(process.argv.slice(2), new MuseDriver(), lockPath).then((code) => process.exit(code));
+  main(process.argv.slice(2), new MuseDriver(), lockPath).then((code) =>
+    exitAfterFlush(process.stdout, (c) => process.exit(c), code),
+  );
 }

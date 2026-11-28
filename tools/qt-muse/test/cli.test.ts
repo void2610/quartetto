@@ -1,6 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type DriverLike, EXIT, UsageError, main, parseArgs, runCommand } from "../src/cli.js";
+import {
+  type DriverLike,
+  EXIT,
+  UsageError,
+  exitAfterFlush,
+  main,
+  parseArgs,
+  runCommand,
+} from "../src/cli.js";
 import { toMuseStatus } from "../src/state.js";
+
+describe("終了の前に出力を書き終える", () => {
+  it("書き込みの完了を待ってから終える", () => {
+    let flushed: (() => void) | null = null;
+    const exits: number[] = [];
+    exitAfterFlush(
+      {
+        write: (_chunk, callback) => {
+          flushed = callback;
+          return false;
+        },
+      },
+      (code) => exits.push(code),
+      3,
+    );
+    expect(exits).toEqual([]);
+    (flushed as unknown as () => void)();
+    expect(exits).toEqual([3]);
+  });
+
+  it("パイプに 64KiB を超えて書いても切れない (ssh 越しの history)", () => {
+    const fixture = fileURLToPath(new URL("./fixtures/big-output.ts", import.meta.url));
+    const run = spawnSync(process.execPath, ["--import", "tsx", fixture], {
+      encoding: "utf8",
+      maxBuffer: 10_000_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout.length).toBe(300_001);
+  });
+});
 
 const fakeDriver: DriverLike = {
   submit: async (goal) => ({
