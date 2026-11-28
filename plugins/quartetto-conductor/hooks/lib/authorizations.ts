@@ -32,9 +32,14 @@ export const QUOTE_MAX_AGE_MS = 60 * 60_000;
 /** 引用は人間の発言の原文の一部10文字以上 (MD-02) */
 export const QUOTE_MIN_LENGTH = 10;
 
-/** UT-01 と同じ判定: 人間の入力 (composer) で、mod が送った [qt-wake] は除く */
+/** m1 のローカルの Conductor (R-37) では、人間はスマホから Remote Control (bridge) で話すため composer と並べる (V-22) */
+export const HUMAN_ORIGIN_KINDS: readonly string[] = ["composer", "bridge"];
+
+/** UT-01 と同じ判定: 人間の入力で、mod が送った [qt-wake] は除く */
 export function isHumanUtterance(originKind: string, text: string): boolean {
-  return originKind === "composer" && text.length > 0 && !text.startsWith("[qt-wake]");
+  return (
+    HUMAN_ORIGIN_KINDS.includes(originKind) && text.length > 0 && !text.startsWith("[qt-wake]")
+  );
 }
 
 export function createAuthorization(
