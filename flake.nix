@@ -1,6 +1,7 @@
 # quartetto の配布用 flake (RL-10)。
-# いま出すのは中継エージェントだけで、nix-config (sample-team/nix-config) が
-# input として取り込み、launchd の ProgramArguments に使う。
+# 中継エージェントと qt-gui-run (FIX-27) を出す。nix-config
+# (sample-team/nix-config) が input として取り込み、launchd の
+# ProgramArguments や利用ユーザーの ~/.local/bin に使う。
 {
   description = "quartetto — 中継エージェントの配布 (RL-10)";
 
@@ -64,6 +65,40 @@
           '';
 
           meta.description = "quartetto の SSH 中継エージェント (6.13)";
+        };
+
+        # qt-gui-run を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル (FIX-27)。
+        # GUI セッションで1回だけコマンドを動かす補助スクリプトで、依存はない
+        qt-gui-run = pkgs.stdenv.mkDerivation {
+          pname = "quartetto-qt-gui-run";
+          version = "0.1.0";
+          src = self;
+
+          nativeBuildInputs = [ pkgs.esbuild ];
+
+          buildPhase = ''
+            runHook preBuild
+            esbuild tools/qt-gui-run/src/cli.ts --bundle --platform=node \
+              --format=esm --outfile=qt-gui-run.mjs
+            runHook postBuild
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/bin $out/libexec
+            cp qt-gui-run.mjs $out/libexec/qt-gui-run.mjs
+            cat > $out/bin/qt-gui-run <<'EOF'
+            #!/bin/sh
+            exec @node@/bin/node @out@/libexec/qt-gui-run.mjs "$@"
+            EOF
+            substituteInPlace $out/bin/qt-gui-run \
+              --replace-fail @node@ ${pkgs.nodejs_24} \
+              --replace-fail @out@ $out
+            chmod +x $out/bin/qt-gui-run
+            runHook postInstall
+          '';
+
+          meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)";
         };
 
         default = relay-agent;

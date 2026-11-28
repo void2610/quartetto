@@ -137,9 +137,12 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "work/tsk_0123456789abcdef-fix"',
     );
     expect(startScript).toContain("hasTrustDialogAccepted");
-    expect(startScript).toContain("io.quartetto.qt-host-lse_0123456789abcdef.plist");
+    // FIX-27: 起動は qt-gui-run --keep に寄せる (plist の生成と bootstrap は Mac 側の共通部品)
+    expect(startScript).toContain("qt-gui-run");
+    expect(startScript).toContain("--keep");
+    expect(startScript).toContain('--label "io.quartetto.qt-host-lse_0123456789abcdef"');
     expect(startScript).toContain(
-      "<string>/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef</string>",
+      '--workdir "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
     );
     expect(startScript).toContain("remote-control");
     // FIX-30: bypassPermissions と lease ごとの settings (deny 入り) で spawn する
