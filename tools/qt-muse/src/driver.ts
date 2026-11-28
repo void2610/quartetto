@@ -103,27 +103,73 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
   return null;
 }
 
+export type ChatRole = "human" | "claude" | "tool";
+
+/** 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する */
+export interface ChatMessage {
+  role: ChatRole;
+  text: string;
+}
+
+/** 重ね合わせの照合キー。表示の揺れ (空白の差) を吸収し、役割も含める */
+function messageKey(m: ChatMessage): string {
+  return `${m.role}\n${m.text.replace(/\s+/g, " ").trim()}`;
+}
+
 /**
- * スクロールで遡るたびに得られる窓 (win) を、蓄積済みの履歴 (acc) の前へ重ね合わせる。
- * 仮想化された一覧では窓の末尾側と acc の先頭側が重なるため、最長の重なりを探して残りを前に足す。
+ * スクロールで遡るたびに得られる窓 (win) を、蓄積済みの履歴 (acc) へ重ね合わせる。
+ * 仮想化された一覧では、窓が acc の先頭と重なるとは限らず、途中がそのまま再び現れることもある。
+ * そのため窓と蓄積の位置関係 (ずらし量 d) の候補を全て試し、重なる部分が全て一致する
+ * ずらし量のうち重なりが最長のものを採用する (FIX-24)。
+ * 従来の「窓の末尾と acc の先頭だけを照合する」方式では、照合が外れた窓を丸ごと前へ
+ * 足してしまい、同じ並びが繰り返し現れる重複が出た (実測で履歴の約半分)。
  */
-export function mergeWindows(acc: string[], win: string[]): { messages: string[]; added: number } {
+export function mergeWindows(
+  acc: ChatMessage[],
+  win: ChatMessage[],
+): { messages: ChatMessage[]; added: number } {
   if (win.length === 0) return { messages: acc, added: 0 };
-  const maxOverlap = Math.min(win.length, acc.length);
-  for (let k = maxOverlap; k > 0; k--) {
+  if (acc.length === 0) return { messages: [...win], added: win.length };
+  const accKeys = acc.map(messageKey);
+  const winKeys = win.map(messageKey);
+  const indexByKey = new Map<string, number[]>();
+  accKeys.forEach((key, i) => {
+    const list = indexByKey.get(key);
+    if (list) list.push(i);
+    else indexByKey.set(key, [i]);
+  });
+  const candidates = new Set<number>();
+  winKeys.forEach((key, j) => {
+    for (const i of indexByKey.get(key) ?? []) candidates.add(i - j);
+  });
+  let best: { d: number; overlap: number } | null = null;
+  for (const d of candidates) {
+    let overlap = 0;
     let ok = true;
-    for (let i = 0; i < k; i++) {
-      if (win[win.length - k + i] !== acc[i]) {
+    for (let j = 0; j < win.length; j++) {
+      const i = j + d;
+      if (i < 0 || i >= acc.length) continue;
+      if (winKeys[j] !== accKeys[i]) {
         ok = false;
         break;
       }
+      overlap++;
     }
-    if (ok) {
-      const added = win.length - k;
-      return { messages: [...win.slice(0, added), ...acc], added };
+    if (!ok || overlap === 0) continue;
+    if (!best || overlap > best.overlap || (overlap === best.overlap && d < best.d)) {
+      best = { d, overlap };
     }
   }
-  return { messages: [...win, ...acc], added: win.length };
+  if (!best) return { messages: [...win, ...acc], added: win.length };
+  const { d } = best;
+  const start = Math.min(0, d);
+  const end = Math.max(acc.length, d + win.length);
+  const merged: ChatMessage[] = [];
+  for (let p = start; p < end; p++) {
+    if (p >= 0 && p < acc.length) merged.push(acc[p] as ChatMessage);
+    else merged.push(win[p - d] as ChatMessage);
+  }
+  return { messages: merged, added: merged.length - acc.length };
 }
 
 export class MuseDriver {
@@ -251,19 +297,36 @@ export class MuseDriver {
   }
 
   /**
-   * 会話の全履歴を読む (status の last_messages は最後の3件だけ)。
+   * 会話の全履歴を読む (MU-03 の {messages: [{role, text}]} の形。status の
+   * last_messages は最後の3件だけ)。役割はバブルの class から判定する (FIX-24):
+   * 人間は bg-chat-user-bubble、Muse は --hatch-agent-bubble-bg、それ以外 (カード類) はツール。
    * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
    * 会話の列へフォーカスしてホイールで遡りながら、各時点の窓を重ね合わせて蓄積する。
+   * last を渡すと末尾からその件数だけ返す (FIX-24)。
    */
-  async history(taskUrl: string): Promise<{ task_url: string; messages: string[] }> {
+  async history(taskUrl: string, last?: number): Promise<{ messages: ChatMessage[] }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(3_000);
-      const readWindow = async (): Promise<string[]> =>
-        (await page.locator(SELECTORS.bubbleCss).allInnerTexts())
-          .map((t) => t.trim())
-          .filter(Boolean);
+      const readWindow = async (): Promise<ChatMessage[]> => {
+        const raw = await page.locator(SELECTORS.bubbleCss).evaluateAll(
+          (els, markers) =>
+            els.map((el) => {
+              const cls = el.getAttribute("class") ?? "";
+              const role = cls.includes(markers.user)
+                ? "human"
+                : cls.includes(markers.agent)
+                  ? "claude"
+                  : "tool";
+              return { role, text: (el as HTMLElement).innerText ?? "" };
+            }),
+          { user: SELECTORS.userBubbleMarker, agent: SELECTORS.agentBubbleMarker },
+        );
+        return raw
+          .map((m) => ({ role: m.role as ChatRole, text: m.text.trim() }))
+          .filter((m) => m.text.length > 0);
+      };
       let acc = await readWindow();
       if (await this.focusConversation(page)) {
         let stale = 0;
@@ -275,7 +338,7 @@ export class MuseDriver {
           acc = merged.messages;
         }
       }
-      return { task_url: taskUrl, messages: acc };
+      return { messages: last === undefined ? acc : acc.slice(-last) };
     } catch (err) {
       if (err instanceof DriverError) throw err;
       const diagnostics = await saveDiagnostics(page, "history");
@@ -286,8 +349,11 @@ export class MuseDriver {
   }
 
   /**
-   * 会話の一覧を画面の表示順 (新しい順) に返す (FIX-21)。
-   * 一覧の行はリンクではなく role=button の行で、URL は行を押して遷移先から得る。
+   * 会話の一覧を画面の表示順 (新しい順) に返す (FIX-21、FIX-24 で高速化)。
+   * 行はリンクではなく role=button の行で、URL は行の属性にもページの HTML にも
+   * 現れない (thread の ID 自体が HTML に無いことを実測で確認)。
+   * スレッド画面でも一覧の行は表示されたままなので、行から行へ直接遷移して URL を読む。
+   * 1件あたり約0.4秒 (実測)。従来の「1件ごとに一覧を開き直す」方式は5件で約180秒だった。
    * 行には相対時刻 (例: 8h) しか無く ISO の更新時刻は画面に無いため、updated_at は
    * 行内に time 要素の datetime があればそれ、無ければ null。
    */
@@ -297,7 +363,7 @@ export class MuseDriver {
       await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(3_000);
       const rows = page.locator(SELECTORS.threadRowCss);
-      // サイドチャット一覧のパネルが閉じていたら開く。行を押して戻ったあとも開き直す
+      // サイドチャット一覧のパネルが閉じていたら開く
       const ensureRows = async (): Promise<boolean> => {
         const first = page.locator(SELECTORS.threadRowCss).first();
         if (await first.isVisible().catch(() => false)) return true;
@@ -308,7 +374,10 @@ export class MuseDriver {
         }
         return first.isVisible().catch(() => false);
       };
-      await ensureRows();
+      if (!(await ensureRows())) {
+        const diagnostics = await saveDiagnostics(page, "list");
+        throw new DriverError("会話の一覧が見つかりません", diagnostics);
+      }
       // 件数が足りなければ一覧をスクロールして行を増やす
       const loadMoreRows = async (): Promise<void> => {
         for (let attempt = 0; attempt < 3 && (await rows.count()) < limit; attempt++) {
@@ -322,25 +391,11 @@ export class MuseDriver {
         }
       };
       await loadMoreRows();
-      const wanted = Math.min(limit, await rows.count());
-      if (wanted === 0) {
-        const diagnostics = await saveDiagnostics(page, "list");
-        throw new DriverError("会話の一覧が見つかりません", diagnostics);
-      }
-      // 行を押すと画面が遷移し、履歴を戻っても一覧の状態は復元されない。
-      // そのため1件ごとに一覧を開き直してから行を読み、押して URL を得る
       const tasks: MuseTaskSummary[] = [];
-      for (let i = 0; i < wanted; i++) {
-        if (i > 0) {
-          await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
-          await page.waitForTimeout(2_500);
-          if (!(await ensureRows())) {
-            const diagnostics = await saveDiagnostics(page, "list");
-            throw new DriverError("会話の一覧が見つかりません", diagnostics);
-          }
-          await loadMoreRows();
-        }
-        const row = page.locator(SELECTORS.threadRowCss).nth(i);
+      let prevUrl = page.url();
+      while (tasks.length < limit) {
+        if (tasks.length >= (await rows.count())) break;
+        const row = rows.nth(tasks.length);
         const title =
           (await row
             .locator("span[title]")
@@ -354,10 +409,30 @@ export class MuseDriver {
           .first()
           .getAttribute("datetime")
           .catch(() => null);
+        // 表示中の行 (aria-current) は押しても遷移しないので、URL の変化を待たない
+        const isCurrent = (await row.getAttribute("aria-current").catch(() => null)) === "page";
         await row.click({ timeout: 15_000 });
-        await page.waitForURL(/\/thread\/[0-9a-f-]+/, { timeout: 10_000 }).catch(() => {});
-        await page.waitForTimeout(800);
+        if (!isCurrent) {
+          await page
+            .waitForURL((u) => u.toString() !== prevUrl, { timeout: 8_000 })
+            .catch(() => {});
+        }
+        await page.waitForTimeout(300);
         tasks.push({ task_url: page.url(), title, updated_at: updatedAt });
+        prevUrl = page.url();
+        if (tasks.length < limit) {
+          // 遷移先でも行は残る。パネルが閉じていたら開き直し、残りが足りなければ読み足す
+          const nextVisible = await rows
+            .nth(tasks.length)
+            .isVisible()
+            .catch(() => false);
+          if (!nextVisible) await ensureRows();
+          if (tasks.length + 1 >= (await rows.count())) await loadMoreRows();
+        }
+      }
+      if (tasks.length === 0) {
+        const diagnostics = await saveDiagnostics(page, "list");
+        throw new DriverError("会話の一覧が見つかりません", diagnostics);
       }
       return { tasks };
     } catch (err) {
