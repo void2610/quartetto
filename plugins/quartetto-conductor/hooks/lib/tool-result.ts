@@ -15,6 +15,11 @@ function parseJsonText(text: string): unknown {
   }
 }
 
+/** 自前ツール (qt_*) の結果。オブジェクトのまま返すと、実物のエンジン (2.1.332) が出力の形 (文字列か配列) に合わないとして拒否する */
+export function toToolResultText(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 export function unwrapToolResult(res: unknown): unknown {
   let value: unknown = res;
   if (isRecord(value) && "result" in value) value = value.result;
