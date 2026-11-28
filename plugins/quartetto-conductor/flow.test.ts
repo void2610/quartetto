@@ -125,6 +125,23 @@ test("機械で決まる規律は止める (G-08 のマージ、G-10 の生成�
   expect((generated as { deny?: string }).deny).toBeTruthy();
 });
 
+test("指示書 (QT-LEASE) を受けた Worker のセッションでは Conductor の道具も規律も働かせない", async ($, on) => {
+  setup(on as On);
+  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+  await $.prompt.submit({
+    text: "QT-LEASE: lse_0123456789abcdef\nQT-TASK: none\nQT-BRANCH: main\nQT-PR: none\n# 目的\nx",
+    origin: { kind: "peer" },
+  });
+  const summary = await $.tool.call({ tool: "mcp__quartetto-conductor__qt_summary" });
+  expect((summary as { deny?: string }).deny).toContain("CM-04");
+  const generated = await $.tool.call({
+    tool: "Write",
+    file_path: "/repo/plugins/quartetto-conductor/hooks/register.ts",
+    content: "x",
+  });
+  expect((generated as { deny?: string }).deny).toBeFalsy();
+});
+
 test("Hub ツールの結果は JSON の文字列で返す (実物のエンジンの出力の形)", async ($, on) => {
   setup(on as On);
   await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });

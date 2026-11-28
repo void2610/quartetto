@@ -6,3 +6,8 @@
 export function isQuartettoRemote(remoteUrl: string): boolean {
   return /(?:^|[/:])void2610\/quartetto(?:\.git)?\/?$/.test(remoteUrl.trim());
 }
+
+/** 9.1 の指示書 (QT-LEASE 行) を受けたセッションは Worker。quartetto の worktree で動いても Conductor ではない */
+export function isWorkerBrief(text: string): boolean {
+  return /^QT-LEASE:[ \t]*\S+/m.test(text);
+}

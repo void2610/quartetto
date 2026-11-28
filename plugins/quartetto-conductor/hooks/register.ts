@@ -18,7 +18,7 @@ import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./lib/hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
-import { isQuartettoRemote } from "./lib/session-gate.js";
+import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
 import { state } from "./lib/state.js";
 import { toToolResultText } from "./lib/tool-result.js";
@@ -226,6 +226,10 @@ export const register: Register = (on, _options) => {
   // UT-01: 人間の発言を原文のまま記録する。送信は妨げない ([qt-wake] は人間の発言に数えない)
   on("prompt.submit", ($, e, next) => {
     if (!reg.active) return next(e);
+    if (e.text && isWorkerBrief(e.text)) {
+      reg.active = false;
+      return next(e);
+    }
     ensureWake($);
     if (e.text && isHumanUtterance(e.origin.kind, e.text)) {
       if (reg.hubUrl) {
