@@ -329,4 +329,39 @@ describe("cli の引数と環境変数", () => {
     expect(() => resolveConfig({ HUB_TOKEN: "b" })).toThrow(/QT_HUB_URL/);
     expect(() => resolveConfig({ QT_HUB_URL: "https://h" })).toThrow(/QT_HUB_TOKEN/);
   });
+
+  it("QT_HUB_TOKEN_FILE があれば、そのファイルのトークンを環境変数より優先する (FIX-32)", () => {
+    const reads: string[] = [];
+    const readFile = (path: string) => {
+      reads.push(path);
+      return "relay-token-mac01\n";
+    };
+    const config = resolveConfig(
+      { QT_HUB_URL: "https://h", QT_HUB_TOKEN_FILE: "/run/secrets/t", QT_HUB_TOKEN: "a" },
+      readFile,
+    );
+    expect(config).toEqual({ hubUrl: "https://h", token: "relay-token-mac01" });
+    expect(reads).toEqual(["/run/secrets/t"]);
+  });
+
+  it("QT_HUB_TOKEN_FILE が空なら読まずに従来どおり環境変数を使う", () => {
+    const readFile = () => {
+      throw new Error("読まれないはず");
+    };
+    expect(
+      resolveConfig({ QT_HUB_URL: "https://h", QT_HUB_TOKEN_FILE: " ", HUB_TOKEN: "b" }, readFile)
+        .token,
+    ).toBe("b");
+  });
+
+  it("QT_HUB_TOKEN_FILE が読めない・中身が無いときは環境変数へ落とさず失敗する", () => {
+    const env = { QT_HUB_URL: "https://h", QT_HUB_TOKEN_FILE: "/run/secrets/t", HUB_TOKEN: "b" };
+    expect(() =>
+      resolveConfig(env, () => {
+        throw new Error("ENOENT");
+      }),
+    ).toThrow(/QT_HUB_TOKEN_FILE \(\/run\/secrets\/t\) を読めませんでした/);
+    expect(() => resolveConfig(env, () => "\n")).toThrow(/有効なトークンがありません/);
+    expect(() => resolveConfig(env, () => "two words")).toThrow(/有効なトークンがありません/);
+  });
 });
