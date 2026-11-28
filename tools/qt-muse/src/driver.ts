@@ -103,7 +103,7 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
   return null;
 }
 
-export type ChatRole = "human" | "claude" | "tool";
+export type ChatRole = "human" | "muse" | "tool";
 
 /** 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する */
 export interface ChatMessage {
@@ -118,11 +118,16 @@ function messageKey(m: ChatMessage): string {
 
 /**
  * スクロールで遡るたびに得られる窓 (win) を、蓄積済みの履歴 (acc) へ重ね合わせる。
- * 仮想化された一覧では、窓が acc の先頭と重なるとは限らず、途中がそのまま再び現れることもある。
- * そのため窓と蓄積の位置関係 (ずらし量 d) の候補を全て試し、重なる部分が全て一致する
- * ずらし量のうち重なりが最長のものを採用する (FIX-24)。
- * 従来の「窓の末尾と acc の先頭だけを照合する」方式では、照合が外れた窓を丸ごと前へ
- * 足してしまい、同じ並びが繰り返し現れる重複が出た (実測で履歴の約半分)。
+ * 仮想化された一覧の窓は連続した切り取りではなく「その時点で描かれている発言の
+ * 部分列」である。遡るにつれて古い発言が描かれて増える一方、離れた発言は描画から
+ * 外れるため、窓の途中が欠けたり、acc と重なる範囲が毎回変わったりする (実測)。
+ * そのため位置のずらし量を1つ決める方式ではなく、最長共通部分列 (LCS) で
+ * 対応付けし、両方の部分列になる並びへ合成する (FIX-24 差し戻し対応)。
+ * 従来の「ずらし量を1つ選ぶ」方式では、重なりが短い誤った位置合わせが混ざって
+ * 同じ並びを繰り返す重複 (実測で履歴の約半分) が出たり、窓が丸ごと含まれると
+ * 誤判定して新しい発言を取りこぼしたりした。
+ * 同じ文と役割の発言が複数ある場合、対応付けは最も早い位置に寄る。その場合でも
+ * 並び自体は両方の部分列になるが、件数がずれることがある (実物の ID が無いため)。
  */
 export function mergeWindows(
   acc: ChatMessage[],
@@ -132,44 +137,52 @@ export function mergeWindows(
   if (acc.length === 0) return { messages: [...win], added: win.length };
   const accKeys = acc.map(messageKey);
   const winKeys = win.map(messageKey);
-  const indexByKey = new Map<string, number[]>();
-  accKeys.forEach((key, i) => {
-    const list = indexByKey.get(key);
-    if (list) list.push(i);
-    else indexByKey.set(key, [i]);
-  });
-  const candidates = new Set<number>();
-  winKeys.forEach((key, j) => {
-    for (const i of indexByKey.get(key) ?? []) candidates.add(i - j);
-  });
-  let best: { d: number; overlap: number } | null = null;
-  for (const d of candidates) {
-    let overlap = 0;
-    let ok = true;
-    for (let j = 0; j < win.length; j++) {
-      const i = j + d;
-      if (i < 0 || i >= acc.length) continue;
-      if (winKeys[j] !== accKeys[i]) {
-        ok = false;
-        break;
-      }
-      overlap++;
-    }
-    if (!ok || overlap === 0) continue;
-    if (!best || overlap > best.overlap || (overlap === best.overlap && d < best.d)) {
-      best = { d, overlap };
+  const n = accKeys.length;
+  const m = winKeys.length;
+  // dp[i][j] = acc[i..] と win[j..] の LCS の長さ
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const at = (i: number, j: number): number => dp[i]?.[j] ?? 0;
+  for (let i = n - 1; i >= 0; i--) {
+    const row = dp[i] as number[];
+    for (let j = m - 1; j >= 0; j--) {
+      row[j] =
+        accKeys[i] === winKeys[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
-  if (!best) return { messages: [...win, ...acc], added: win.length };
-  const { d } = best;
-  const start = Math.min(0, d);
-  const end = Math.max(acc.length, d + win.length);
-  const merged: ChatMessage[] = [];
-  for (let p = start; p < end; p++) {
-    if (p >= 0 && p < acc.length) merged.push(acc[p] as ChatMessage);
-    else merged.push(win[p - d] as ChatMessage);
+  const messages: ChatMessage[] = [];
+  let added = 0;
+  let seenMatch = false;
+  let accGap: ChatMessage[] = [];
+  let winGap: ChatMessage[] = [];
+  const flushGap = () => {
+    // 最初の一致より前 (より古い側) では win の新規分を先に、それ以外は acc の順序を優先する
+    if (!seenMatch) messages.push(...winGap, ...accGap);
+    else messages.push(...accGap, ...winGap);
+    added += winGap.length;
+    accGap = [];
+    winGap = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && accKeys[i] === winKeys[j]) {
+      flushGap();
+      messages.push(acc[i] as ChatMessage);
+      seenMatch = true;
+      i++;
+      j++;
+    } else if (i < n && (j >= m || at(i, j) === at(i + 1, j))) {
+      accGap.push(acc[i] as ChatMessage);
+      i++;
+    } else if (j < m) {
+      winGap.push(win[j] as ChatMessage);
+      j++;
+    } else {
+      break;
+    }
   }
-  return { messages: merged, added: merged.length - acc.length };
+  flushGap();
+  return { messages, added };
 }
 
 export class MuseDriver {
@@ -317,7 +330,7 @@ export class MuseDriver {
               const role = cls.includes(markers.user)
                 ? "human"
                 : cls.includes(markers.agent)
-                  ? "claude"
+                  ? "muse"
                   : "tool";
               return { role, text: (el as HTMLElement).innerText ?? "" };
             }),
@@ -329,10 +342,12 @@ export class MuseDriver {
       };
       let acc = await readWindow();
       if (await this.focusConversation(page)) {
+        // 古い発言の読み込みは遅れて効くことがあり、数回は増えなくてもまだ先がある。
+        // 増えない回が続いてもすぐには止めず、待ちを少しずつ伸ばして粘る
         let stale = 0;
-        for (let step = 0; step < 200 && stale < 3; step++) {
+        for (let step = 0; step < 300 && stale < 6; step++) {
           await page.mouse.wheel(0, -2400);
-          await page.waitForTimeout(700);
+          await page.waitForTimeout(700 + Math.min(stale, 4) * 300);
           const merged = mergeWindows(acc, await readWindow());
           stale = merged.added === 0 ? stale + 1 : 0;
           acc = merged.messages;
@@ -396,19 +411,20 @@ export class MuseDriver {
       while (tasks.length < limit) {
         if (tasks.length >= (await rows.count())) break;
         const row = rows.nth(tasks.length);
+        const titleLoc = row.locator("span[title]").first();
         const title =
-          (await row
-            .locator("span[title]")
-            .first()
-            .getAttribute("title")
-            .catch(() => null)) ??
+          ((await titleLoc.count()) > 0
+            ? await titleLoc.getAttribute("title").catch(() => null)
+            : null) ??
           (await row.innerText().catch(() => "")).split("\n")[0]?.trim() ??
           "";
-        const updatedAt = await row
-          .locator("time[datetime]")
-          .first()
-          .getAttribute("datetime")
-          .catch(() => null);
+        // time 要素は実画面に無い。locator の getAttribute は要素が現れるまで
+        // 既定のタイムアウト一杯待ってしまうため、まず count で有無を見る
+        const timeLoc = row.locator("time[datetime]").first();
+        const updatedAt =
+          (await timeLoc.count()) > 0
+            ? await timeLoc.getAttribute("datetime").catch(() => null)
+            : null;
         // 表示中の行 (aria-current) は押しても遷移しないので、URL の変化を待たない
         const isCurrent = (await row.getAttribute("aria-current").catch(() => null)) === "page";
         await row.click({ timeout: 15_000 });
