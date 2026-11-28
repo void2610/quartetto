@@ -23,6 +23,9 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(brief).toContain('"lease_id": "lse_0123456789abcdef"');
     expect(brief).toContain('"branch": "work/tsk_0123456789abcdef"');
     expect(brief).toContain("最大2回まで報告のやり直しを求められる");
+    expect(brief).toContain(
+      "返事は send_message で送らず、最後の応答に書く。Conductor はセッションのログを読む",
+    );
     expect(brief).not.toContain("qt/<task_id>-<slug>");
   });
 });

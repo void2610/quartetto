@@ -47,6 +47,8 @@ export function buildBrief(input: BriefInput): string {
     "}",
     "```",
     "status は done / blocked / needs_input のいずれか。blocked と needs_input のときは questions に理由と質問を書く。pr が無いときは pr と branch を省く。報告が無いと未完了として扱われ、最大2回まで報告のやり直しを求められる。",
+    // FIX-30 (9.1): Worker から Conductor への send_message は使えない (信頼済みの端末の証明が要る)
+    "返事は send_message で送らず、最後の応答に書く。Conductor はセッションのログを読む。",
   ];
   if (input.extra) lines.push("", input.extra);
   return `${lines.join("\n")}\n`;

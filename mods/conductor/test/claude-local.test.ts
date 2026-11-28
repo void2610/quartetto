@@ -142,6 +142,13 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       "<string>/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef</string>",
     );
     expect(startScript).toContain("remote-control");
+    // FIX-30: bypassPermissions と lease ごとの settings (deny 入り) で spawn する
+    expect(startScript).toContain("--permission-mode");
+    expect(startScript).toContain("bypassPermissions");
+    expect(startScript).toContain("settings-lse_0123456789abcdef.json");
+    expect(startScript).toContain("qt_settings.py");
+    expect(startScript).toContain("mcp__github__merge_pull_request");
+    expect(startScript).toContain("Bash(gh pr merge:*)");
     expect(sent).toHaveLength(1);
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");
@@ -199,6 +206,9 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).toContain(
       'worktree remove "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
     );
+    // FIX-30: settings を消し、作業ブランチを git branch -d で消す
+    expect(closeScript).toContain("settings-lse_0123456789abcdef.json");
+    expect(closeScript).toContain('branch -d "qt/tsk_0123456789abcdef-fix-the-thing"');
   });
 
   it("close は未 push の変更があれば消さず needs_input を返す (9.3)", async () => {
