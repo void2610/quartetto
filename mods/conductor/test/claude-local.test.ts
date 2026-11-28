@@ -4,6 +4,7 @@ import type { Caps } from "../src/caps.js";
 import {
   WAIT_SESSION_URL_TIMEOUT_MS,
   branchSlug,
+  claudeProjectKey,
   createClaudeLocalAdapter,
   localPaths,
   repoDirName,
@@ -126,6 +127,12 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(paths.label).toBe("io.quartetto.qt-host-lse_0123456789abcdef");
   });
 
+  it("Claude Code の記録の置き場の名前は英数字以外を - にする (mac01 の実物と同じ)", () => {
+    expect(
+      claudeProjectKey("/Users/user/Documents/GitHub/quartetto-worktrees/lse_95d3596c15ca4684"),
+    ).toBe("-Users-user-Documents-GitHub-quartetto-worktrees-lse-95d3596c15ca4684");
+  });
+
   it("start は QT-BRANCH の worktree を作り LaunchAgent で spawn し、ログの URL から session_id を得て指示書を送る (EX-03, FIX-22)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     const sent: Record<string, unknown>[] = [];
@@ -148,6 +155,11 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toContain(
       'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "work/tsk_0123456789abcdef-fix"',
     );
+    // 既にある作業フォルダは使い回さず、起動をやめる
+    expect(startScript).toContain(
+      'if [ -e "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" ]; then',
+    );
+    expect(startScript).toContain("exit 3");
     expect(startScript).toContain("hasTrustDialogAccepted");
     // FIX-27: 起動は qt-gui-run --keep に寄せる (plist の生成と bootstrap は Mac 側の共通部品)
     expect(startScript).toContain("qt-gui-run");
@@ -238,6 +250,9 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).toContain("bootout");
     expect(closeScript).toContain(
       'worktree remove "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
+    );
+    expect(closeScript).toContain(
+      'rm -f "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo-worktrees-lse-0123456789abcdef/bridge-pointer.json"',
     );
     // FIX-30: settings を消し、作業ブランチを git branch -d で消す
     expect(closeScript).toContain("settings-lse_0123456789abcdef.json");

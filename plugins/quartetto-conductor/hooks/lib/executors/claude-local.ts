@@ -77,6 +77,11 @@ export function branchSlug(lease: LeaseWithContext): string {
     .toLowerCase()}`;
 }
 
+/** Claude Code がフォルダの記録を置く ~/.claude/projects/ の下の名前 (英数字以外を - にする。mac01 の実物で確認) */
+export function claudeProjectKey(absPath: string): string {
+  return absPath.replace(/[^A-Za-z0-9]/g, "-");
+}
+
 /** lease ごとのパスとラベル (すべて Mac 側の $HOME 基準) */
 export function localPaths(lease: LeaseWithContext) {
   const repo = repoDirName(lease.project.repo);
@@ -224,9 +229,11 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const script = [
         "set -e",
         `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
+        // 使い回すと、remote-control がフォルダの記録 (bridge-pointer.json) から古いセッションにつなぎ直して失敗する
+        `if [ -e "${paths.worktree}" ]; then echo "作業フォルダ ${paths.worktree} が既にあります。lease ごとに新しく作るため使い回しません。別の lease で始め直してください" >&2; exit 3; fi`,
         isDirect
-          ? `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add --detach "${paths.worktree}" "${branch}"; fi`
-          : `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"; fi`,
+          ? `git -C "${paths.repoDir}" worktree add --detach "${paths.worktree}" "${branch}"`
+          : `git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"`,
         // FIX-30: settings を worktree の外へ書く (base は Mac 側で既定ブランチを引く)
         `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
@@ -356,6 +363,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         // FIX-30: lease ごとの settings は close で消す
         `rm -f "${paths.settings}"`,
         `git -C "${paths.repoDir}" worktree remove "${worktreeAbs}"`,
+        `rm -f "$HOME/.claude/projects/${claudeProjectKey(worktreeAbs)}/bridge-pointer.json"`,
       ];
       // FIX-30 (3): 未 push のコミットがない作業ブランチを git branch -d で消す。
       // 既定ブランチ (base) は消さない。-d が統合不足で断る場合はブランチが残る (それが -d の役目)。
