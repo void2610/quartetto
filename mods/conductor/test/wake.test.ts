@@ -10,8 +10,6 @@ interface Route {
 }
 
 function resetState(): void {
-  state.authorizations = [];
-  state.humanUtterances = [];
   state.eventCursor = "0";
   state.wakeLog = [];
   state.contextCache = null;
