@@ -26,23 +26,79 @@ function commandWords(command: string): string[] {
 }
 
 /** git push の対象ブランチを取り出す。明示が無ければ null (現在のブランチで判定する) */
+/** && / ; でつないだコマンド列の中から git push の節の単語列を取る。push が無ければ null */
+export function pushSegmentWords(command: string): string[] | null {
+  for (const segment of command.split(/&&|;/)) {
+    const words = commandWords(segment);
+    const gitIndex = words.indexOf("git");
+    if (gitIndex !== -1 && words[gitIndex + 1] === "push") return words.slice(gitIndex);
+  }
+  return null;
+}
+
 export function pushTargetBranch(command: string): string | null | undefined {
-  const words = commandWords(command);
-  const gitIndex = words.indexOf("git");
-  if (gitIndex === -1 || words[gitIndex + 1] !== "push") return undefined;
-  const rest = words.slice(gitIndex + 2).filter((w) => !w.startsWith("-"));
+  const words = pushSegmentWords(command);
+  if (!words) return undefined;
+  const rest = words.slice(2).filter((w) => !w.startsWith("-"));
   if (rest.length < 2) return null;
   const refspec = rest[1] as string;
   return refspec.includes(":") ? (refspec.split(":")[1] as string) : refspec;
 }
 
+/** コマンドの中に git pull --rebase があるか (W-05 の前提の判定) */
+export function isPullRebaseCommand(command: string): boolean {
+  return command.split(/&&|;/).some((segment) => {
+    const words = commandWords(segment);
+    const gitIndex = words.indexOf("git");
+    return gitIndex !== -1 && words[gitIndex + 1] === "pull" && words.includes("--rebase");
+  });
+}
+
+/** git push が強制 push か (W-05)。--force / -f / +refspec を見る */
+export function isForcePush(command: string): boolean {
+  const words = pushSegmentWords(command);
+  if (!words) return false;
+  return words
+    .slice(2)
+    .some(
+      (w) =>
+        w === "--force" ||
+        w === "--force-with-lease" ||
+        w === "-f" ||
+        w.startsWith("--force-") ||
+        w.startsWith("+"),
+    );
+}
+
+export interface WorkerCheckState {
+  leaseId: string | null;
+  taskId: string | null;
+  branch?: string | null;
+  /** QT-PR (FIX-26, W-03) */
+  pr?: "draft" | "none" | null;
+  /** git pull --rebase をこのセッションで実行したか (W-05)。判定の中で更新される */
+  pulledRebase?: boolean;
+}
+
 export function checkWorkerToolCall(
   call: WorkerToolCall,
-  state: { leaseId: string | null; taskId: string | null; branch?: string | null },
+  state: WorkerCheckState,
   currentBranch?: string | null,
 ): WorkerDecision {
   // W-03: QT-LEASE の無いセッションではすべて無効
   if (!state.leaseId) return ALLOW;
+  // W-08 (FIX-26): QT-PR: none のときは PR を作らない
+  if (state.pr === "none") {
+    if (call.tool === "mcp__github__create_pull_request") {
+      return { action: "deny", reason: "QT-PR: none のため PR は作りません (W-08, R-35)" };
+    }
+    if (call.tool === "Bash") {
+      const w = commandWords(String(call.input.command ?? ""));
+      if (w[0] === "gh" && w[1] === "pr" && w[2] === "create") {
+        return { action: "deny", reason: "QT-PR: none のため PR は作りません (W-08, R-35)" };
+      }
+    }
+  }
   if (call.tool !== "Bash") return ALLOW;
   const command = String(call.input.command ?? "");
   const words = commandWords(command);
@@ -50,14 +106,28 @@ export function checkWorkerToolCall(
   if (words[0] === "gh" && words[1] === "pr" && words[2] === "merge") {
     return { action: "deny", reason: "PR のマージは Conductor と人間が行います (W-02)" };
   }
-  // W-05 (FIX-22): push の対象は QT-BRANCH で指定されたブランチだけ
+  // W-05 の前提: pull --rebase の実行を控える
+  if (isPullRebaseCommand(command)) state.pulledRebase = true;
+  // W-05 (FIX-22, FIX-26): push の対象は QT-BRANCH で指定されたブランチだけ。強制 push は拒否
   const target = pushTargetBranch(command);
-  if (target !== undefined && state.branch) {
-    const branch = target ?? currentBranch ?? null;
-    if (branch && branch !== state.branch) {
+  if (target !== undefined) {
+    if (isForcePush(command)) {
+      return { action: "deny", reason: "強制 push はできません (W-05)" };
+    }
+    if (state.branch) {
+      const branch = target ?? currentBranch ?? null;
+      if (branch && branch !== state.branch) {
+        return {
+          action: "deny",
+          reason: `push 先は QT-BRANCH (${state.branch}) だけです (W-05)。対象: ${branch}`,
+        };
+      }
+    }
+    // W-05: QT-PR: none (QT-BRANCH は既定のブランチ) では、push の前に git pull --rebase を求める
+    if (state.pr === "none" && !state.pulledRebase) {
       return {
         action: "deny",
-        reason: `push 先は QT-BRANCH (${state.branch}) だけです (W-05)。対象: ${branch}`,
+        reason: "QT-PR: none では push の前に git pull --rebase してください (W-05)",
       };
     }
   }

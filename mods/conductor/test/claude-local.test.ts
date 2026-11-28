@@ -211,6 +211,48 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).toContain('branch -d "qt/tsk_0123456789abcdef-fix-the-thing"');
   });
 
+  it("FIX-26: direct のプロジェクトでは worktree を --detach で作り、ブランチは作らない", async () => {
+    const directCtx: LeaseWithContext = {
+      ...ctx,
+      project: {
+        id: "demo",
+        repo: "https://github.com/sample-team/demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      },
+    };
+    const { caps, scripts } = fakeCaps();
+    const out = await createClaudeLocalAdapter(caps).start(
+      directCtx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: main\nQT-PR: none\n指示書",
+    );
+    expect(out.external_ref.branch).toBe("main");
+    expect(out.external_ref.branch_created).toBe(false);
+    const startScript = scripts.find((s) => s.includes("worktree add")) ?? "";
+    expect(startScript).toContain(
+      'worktree add --detach "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" "main"',
+    );
+    expect(startScript).not.toContain('worktree add "$HOME');
+  });
+
+  it("FIX-26: close は branch_created: false のとき作業ブランチを消さない", async () => {
+    const directCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: {
+          ...ctx.lease.external_ref,
+          branch: "main",
+          branch_created: false,
+        },
+      },
+    };
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).close(directCtx);
+    const closeScript = scripts.find((s) => s.includes("worktree remove")) ?? "";
+    expect(closeScript).toContain("worktree remove");
+    expect(closeScript).not.toContain("branch -d");
+  });
+
   it("close は未 push の変更があれば消さず needs_input を返す (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps({ dirty: "dirty=2 unpushed=1\n" });
     const err = await createClaudeLocalAdapter(caps)

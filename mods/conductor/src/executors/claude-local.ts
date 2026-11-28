@@ -19,6 +19,7 @@ import {
   type ExecStatus,
   type ExecutorAdapter,
   type LeaseWithContext,
+  branchPolicyOf,
   qtBranchName,
 } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
@@ -185,6 +186,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       if (!taskId) throw new Error("lease に task_id がありません");
       // FIX-22 (9.1/9.3): worktree のブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
       const branch = parseBriefHeaders(brief).branch ?? qtBranchName(taskId, branchSlug(lease));
+      // FIX-26: direct のプロジェクトでは QT-BRANCH が既定ブランチそのものなので、
+      // ブランチは作らず --detach で worktree を作る (push は Worker が HEAD:<base> で行う)
+      const isDirect = branchPolicyOf(lease.project.config)?.mode === "direct";
       const plistPath = `$HOME/Library/LaunchAgents/${paths.label}.plist`;
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
@@ -218,7 +222,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const script = [
         "set -e",
         `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
-        `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"; fi`,
+        isDirect
+          ? `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add --detach "${paths.worktree}" "${branch}"; fi`
+          : `if [ ! -d "${paths.worktree}" ]; then git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"; fi`,
         // FIX-30: settings を worktree の外へ書く (base は Mac 側で既定ブランチを引く)
         `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
@@ -279,6 +285,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           session_id: startedSessionId,
           worktree: absWorktree,
           branch,
+          branch_created: !isDirect,
           host_label: paths.label,
           trust_entry_created: trustEntryCreated,
         },
@@ -353,9 +360,14 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         `git -C "${paths.repoDir}" worktree remove "${worktreeAbs}"`,
       ];
       // FIX-30 (3): 未 push のコミットがない作業ブランチを git branch -d で消す。
-      // 既定ブランチ (base) は消さない。-d が統合不足で断る場合はブランチが残る (それが -d の役目)
+      // 既定ブランチ (base) は消さない。-d が統合不足で断る場合はブランチが残る (それが -d の役目)。
+      // FIX-26: direct では作業ブランチを作っていない (branch_created: false) ので消さない
       const workBranch = lease.lease.external_ref?.branch;
-      if (typeof workBranch === "string" && workBranch) {
+      if (
+        typeof workBranch === "string" &&
+        workBranch &&
+        lease.lease.external_ref?.branch_created !== false
+      ) {
         script.push(
           `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
           `if [ "${workBranch}" != "$base" ]; then git -C "${paths.repoDir}" branch -d "${workBranch}" || true; fi`,

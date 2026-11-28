@@ -1,10 +1,58 @@
 // EX-05: 契約は実行先の外でも検証する。qt-report を core のスキーマで検証し、
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
 // PR の head がそのブランチであることを確かめる (FIX-22)。
-import type { ExecStatus, LeaseWithContext } from "../pure/executor.js";
+// FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが base に実在することを確かめる。
+import {
+  type ExecStatus,
+  type LeaseWithContext,
+  branchPolicyOf,
+} from "../pure/executor.js";
 import { parseQtReport } from "../pure/report.js";
 import type { ToolCall } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
+
+/** project.repo (URL でも owner/repo でも) から owner と repo を取る */
+export function parseRepoFull(
+  repo: string | null | undefined,
+): { owner: string; repo: string } | null {
+  if (!repo) return null;
+  const trimmed = repo.replace(/\/+$/, "").replace(/\.git$/, "");
+  const parts = trimmed.split(/[/:]/).filter(Boolean);
+  if (parts.length < 2) return null;
+  return { owner: parts[parts.length - 2] as string, repo: parts[parts.length - 1] as string };
+}
+
+/** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26) */
+export async function commitExistsOnBase(
+  toolCall: ToolCall,
+  owner: string,
+  repo: string,
+  base: string,
+  sha: string,
+): Promise<boolean> {
+  try {
+    const tipRes = await toolCall({
+      tool: "mcp__github__list_commits",
+      owner,
+      repo,
+      sha: base,
+      per_page: 1,
+    });
+    const tipList = unwrapToolResult(tipRes);
+    let current: string | undefined = Array.isArray(tipList)
+      ? (tipList[0] as { sha?: string } | undefined)?.sha
+      : undefined;
+    for (let step = 0; step < 50 && current; step++) {
+      if (current === sha) return true;
+      const res = await toolCall({ tool: "mcp__github__get_commit", owner, repo, sha: current });
+      const commit = unwrapToolResult(res) as { parents?: { sha?: string }[] } | null;
+      current = commit?.parents?.[0]?.sha;
+    }
+    return current === sha;
+  } catch {
+    return false;
+  }
+}
 
 interface PrRef {
   owner: string;
@@ -55,7 +103,29 @@ export async function verifyFinished(
       `報告のブランチ (${report.branch}) が指示書の QT-BRANCH (${expectedBranch}) と一致しません`,
     );
   }
-  if (report.pr) {
+  // FIX-26 (EX-05): QT-PR: none の照合は PR ではなくコミットの実在に替える
+  const briefPr =
+    typeof lease.lease.external_ref?.brief_pr === "string"
+      ? (lease.lease.external_ref.brief_pr as string)
+      : null;
+  if (briefPr === "none") {
+    if (report.pr) {
+      problems.push(
+        `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,
+      );
+    }
+    const base = branchPolicyOf(lease.project.config)?.base ?? expectedBranch;
+    const repoFull = parseRepoFull(lease.project.repo);
+    const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
+    if (repoFull && base) {
+      for (const sha of commits) {
+        const exists = await commitExistsOnBase(toolCall, repoFull.owner, repoFull.repo, base, sha);
+        if (!exists) {
+          problems.push(`報告のコミット (${sha}) が ${base} に見つかりません (EX-05)`);
+        }
+      }
+    }
+  } else if (report.pr) {
     const ref = parsePrRef(report.pr);
     if (!ref) {
       problems.push(`PR の参照 ${report.pr} が owner/repo#N の形ではありません`);

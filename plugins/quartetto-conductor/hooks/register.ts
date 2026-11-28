@@ -2,6 +2,7 @@
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
 import { generateId } from "./lib/pure/index.js";
+import { branchPolicyOf } from "./lib/pure/executor.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import {
   type Authorization,
@@ -32,7 +33,7 @@ import {
   isExternalImpactTool,
   isReadOnlyCommand,
 } from "./lib/guards.js";
-import { createCurlHubFetch } from "./lib/hub-client.js";
+import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import { isQuartettoRemote } from "./lib/session-gate.js";
@@ -113,6 +114,20 @@ async function detectQuartettoSession($: EngineInterface, cwd: string): Promise<
   } catch {
     return false;
   }
+}
+
+/** FIX-26 (G-06): Hub の projects から branch_policy を引いて state に控える */
+async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void> {
+  const out = (await hubGet(caps.fetch, hubUrl, "/v1/projects", { limit: "500" })) as {
+    items?: { repo?: unknown; config?: unknown }[];
+  };
+  const policies: Record<string, "pr" | "direct"> = {};
+  for (const p of out.items ?? []) {
+    const repo = typeof p.repo === "string" ? p.repo : "";
+    const policy = branchPolicyOf(p.config);
+    if (repo && policy) policies[repo] = policy.mode;
+  }
+  state.projectPolicies = policies;
 }
 
 /** 7.3 (MD-02 / MD-04): 許可を取る・取り消すツール。人間が打つコマンドは置かない (MD-01) */
@@ -256,6 +271,8 @@ export const register: Register = (on, _options) => {
         .catch(() => undefined);
       // UI-01: ペイン「Quartetto」を開く
       void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
+      // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
+      void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
       // WK-01: 起床ループを始める
       ensureWake($);
       // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/config)
@@ -334,6 +351,7 @@ export const register: Register = (on, _options) => {
     const ctx: GuardContext = {
       authorizations: pruneAuthorizations(state.authorizations, new Date()),
       now: new Date(),
+      projectPolicies: state.projectPolicies,
     };
     const decision = checkToolCheck(
       { tool: e.tool, input: (e.input ?? {}) as Record<string, unknown> },
@@ -364,6 +382,7 @@ export const register: Register = (on, _options) => {
     const ctx: GuardContext = {
       authorizations: state.authorizations,
       now: new Date(),
+      projectPolicies: state.projectPolicies,
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
         const init = reg.sessionRoot ? { cwd: reg.sessionRoot } : undefined;

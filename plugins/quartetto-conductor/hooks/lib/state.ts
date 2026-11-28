@@ -31,6 +31,8 @@ export interface ConductorState {
   sshSetupLastAt: string | null;
   questionNotified: number;
   pendingUtterances: UtteranceRef[];
+  /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
+  projectPolicies: Record<string, "pr" | "direct">;
 }
 
 export const state: ConductorState = {
@@ -46,6 +48,7 @@ export const state: ConductorState = {
   sshSetupLastAt: null,
   questionNotified: 0,
   pendingUtterances: [],
+  projectPolicies: {},
 };
 
 /** セッション開始時: 許可と発言の控えはセッション単位で持ち直す (MD-03) */

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  branchPolicyOf,
   buildBrief,
   generateId,
   isTaskStatusLabel,
   isValidId,
+  parseBriefHeaders,
   parseQtReport,
+  projectPutSchema,
   satisfies,
   satisfiesAll,
 } from "../src/index.js";
@@ -27,6 +30,63 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
       "返事は send_message で送らず、最後の応答に書く。Conductor はセッションのログを読む",
     );
     expect(brief).not.toContain("qt/<task_id>-<slug>");
+  });
+
+  it("FIX-26: QT-PR の見出し (既定は draft、direct は none) と parse の往復", () => {
+    const base = {
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      branch: "main",
+      goal: "目的",
+      acceptance: ["条件"],
+    };
+    expect(buildBrief(base)).toContain("QT-PR: draft");
+    const none = buildBrief({ ...base, pr: "none" });
+    expect(none).toContain("QT-BRANCH: main");
+    expect(none).toContain("QT-PR: none");
+    expect(none).toContain("none なら PR を作らず、push の前に git pull --rebase する");
+    expect(parseBriefHeaders(none).pr).toBe("none");
+    expect(parseBriefHeaders(buildBrief(base)).pr).toBe("draft");
+    expect(parseBriefHeaders("QT-LEASE: lse_x\n本文").pr).toBeNull();
+  });
+});
+
+describe("branch_policy (PJ-04, FIX-26)", () => {
+  it("branchPolicyOf は正しい形だけを読む", () => {
+    expect(branchPolicyOf({ branch_policy: { mode: "direct", base: "main" } })).toEqual({
+      mode: "direct",
+      base: "main",
+    });
+    expect(branchPolicyOf({ branch_policy: { mode: "pr", base: "develop" } })).toEqual({
+      mode: "pr",
+      base: "develop",
+    });
+    expect(branchPolicyOf({})).toBeNull();
+    expect(branchPolicyOf(null)).toBeNull();
+    expect(branchPolicyOf({ branch_policy: { mode: "other", base: "main" } })).toBeNull();
+    expect(branchPolicyOf({ branch_policy: { mode: "direct", base: "" } })).toBeNull();
+    expect(branchPolicyOf({ branch_policy: "direct" })).toBeNull();
+  });
+
+  it("projectPutSchema は branch_policy の形を検証する", () => {
+    expect(
+      projectPutSchema.safeParse({
+        name: "demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      }).success,
+    ).toBe(true);
+    expect(projectPutSchema.safeParse({ name: "demo" }).success).toBe(true);
+    expect(projectPutSchema.safeParse({ name: "demo", config: { other: 1 } }).success).toBe(true);
+    expect(
+      projectPutSchema.safeParse({
+        name: "demo",
+        config: { branch_policy: { mode: "sometimes", base: "main" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      projectPutSchema.safeParse({ name: "demo", config: { branch_policy: { mode: "pr" } } })
+        .success,
+    ).toBe(false);
   });
 });
 
