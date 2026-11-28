@@ -53,10 +53,10 @@ export function applyG01(tools: string[]): string[] {
   return tools.filter((t) => !G01_REMOVED_TOOLS.includes(t));
 }
 
-/** パイプ・&&・; で区切った節 (G-08 で途中の節も見るため) */
+/** パイプ・&&・;・改行で区切った節 (G-08・G-09・G-11 で途中の節も見るため) */
 export function splitCommandSegments(command: string): string[] {
   return command
-    .split(/\s*(?:\|\||&&|;|\|)\s*/)
+    .split(/\s*(?:\|\||&&|;|\||\n)\s*/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -100,34 +100,65 @@ export function checkG08(call: ToolCallLike): GuardDecision | null {
 }
 
 // --- G-09 / G-11: push とデプロイ ---
-export function isGitPushCommand(command: string): boolean {
-  const words = commandWords(command);
-  return words[0] === "git" && words[1] === "push";
+// 2>&1 や > out.log を push 先の名前と読まないよう、リダイレクトは引数から外す
+function withoutRedirects(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? "";
+    if (/^(\d*|&)?(>>?|<)$/.test(word)) {
+      i++;
+      continue;
+    }
+    if (/^(\d*|&)?(>>?|<)/.test(word)) continue;
+    out.push(word);
+  }
+  return out;
 }
 
-function pushTarget(command: string): { branch: string | null; force: boolean } {
-  const words = commandWords(command);
-  const force = words.some(
-    (w) => w === "--force" || w === "-f" || w.startsWith("--force-with-lease"),
-  );
-  const positional = words.slice(2).filter((w) => !w.startsWith("-"));
-  // git push [remote] [refspec]
-  const refspec = positional[1] ?? positional[0];
-  let branch: string | null = null;
-  if (refspec) {
-    const dst = refspec.includes(":") ? refspec.split(":")[1] : refspec;
-    branch = dst ?? null;
+/** 節が git push なら、push の引数を返す。git -C <dir> などの大域オプションは飛ばす */
+function pushArgsOf(segment: string): string[] | null {
+  const words = withoutRedirects(commandWords(segment));
+  if (words[0] !== "git") return null;
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i] ?? "";
+    if (word === "-C" || word === "-c") {
+      i++;
+      continue;
+    }
+    if (word.startsWith("-")) continue;
+    return word === "push" ? words.slice(i + 1) : null;
   }
-  return { branch, force };
+  return null;
+}
+
+export function isGitPushCommand(command: string): boolean {
+  return splitCommandSegments(command).some((segment) => pushArgsOf(segment) !== null);
+}
+
+function pushTarget(args: string[]): { branches: string[]; force: boolean } {
+  // git push [remote] [refspec...]。+<refspec> も強制 push
+  const refspecs = args.filter((w) => !w.startsWith("-")).slice(1);
+  const force =
+    args.some((w) => w === "--force" || w === "-f" || w.startsWith("--force-with-lease")) ||
+    refspecs.some((r) => r.startsWith("+"));
+  const branches = refspecs.map((r) => {
+    const dst = r.includes(":") ? (r.split(":")[1] ?? "") : r;
+    return dst.replace(/^\+/, "").replace(/^refs\/heads\//, "");
+  });
+  return { branches, force };
 }
 
 export function checkG09(call: ToolCallLike): GuardDecision | null {
   const command = bashCommand(call);
-  if (!command || !isGitPushCommand(command)) return null;
-  const { branch, force } = pushTarget(command);
-  if (force) return deny("強制 push はできません (G-09, R-11)");
-  if (branch !== null && branch !== "main") {
-    return deny("quartetto では main 以外へ push しません (G-09, R-11)");
+  if (!command) return null;
+  for (const segment of splitCommandSegments(command)) {
+    const args = pushArgsOf(segment);
+    if (args === null) continue;
+    const { branches, force } = pushTarget(args);
+    if (force) return deny("強制 push はできません (G-09, R-11)");
+    if (branches.some((b) => b !== "main")) {
+      return deny("quartetto では main 以外へ push しません (G-09, R-11)");
+    }
   }
   return null; // main への push は G-11 を通す
 }
@@ -139,11 +170,14 @@ const DEPLOY_PATTERNS: RegExp[] = [
   /^wrangler\s+rollback(\s|$)/,
 ];
 
-export function isDeployCommand(command: string): boolean {
-  const words = commandWords(command);
-  const joined = words.join(" ");
-  if (isGitPushCommand(command)) return true;
+function isDeploySegment(segment: string): boolean {
+  if (pushArgsOf(segment) !== null) return true;
+  const joined = commandWords(segment).join(" ");
   return DEPLOY_PATTERNS.some((re) => re.test(joined));
+}
+
+export function isDeployCommand(command: string): boolean {
+  return splitCommandSegments(command).some(isDeploySegment);
 }
 
 /** G-11: push とデプロイの前に pnpm verify を通す (R-21)。人間の許可は要らない */
@@ -152,9 +186,10 @@ export async function checkG11(
   ctx: GuardContext,
 ): Promise<GuardDecision | null> {
   const command = bashCommand(call);
-  if (!command || !isDeployCommand(command)) return null;
-  const words = commandWords(command).join(" ");
-  if (/^wrangler\s+rollback/.test(words) && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
+  const deploys = command ? splitCommandSegments(command).filter(isDeploySegment) : [];
+  if (deploys.length === 0) return null;
+  const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(commandWords(s).join(" ")));
+  if (rollbackOnly && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
   if (!ctx.runVerify) {
     return deny("verify を実行できないため拒否します (G-11)");
   }
