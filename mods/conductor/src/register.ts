@@ -33,6 +33,7 @@ import {
   isReadOnlyCommand,
 } from "./guards.js";
 import { createCurlHubFetch } from "./hub-client.js";
+import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
 import { isQuartettoRemote } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { resetForSessionStart, state } from "./state.js";
@@ -221,10 +222,10 @@ function ensureWake($: EngineInterface): void {
   });
 }
 
-export const register: Register = (on, options) => {
-  const opts = options as { hub_url?: string; userConfig?: { hub_url?: string } };
-  const hubUrl = opts.hub_url ?? opts.userConfig?.hub_url ?? "";
-  reg.hubUrl = hubUrl;
+export const register: Register = (on, _options) => {
+  // FIX-25 / CM-02: Hub の URL は既定値を持ち、userConfig は使わない。
+  // 環境変数 QT_HUB_URL の上書きは session.start で読む
+  reg.hubUrl = DEFAULT_HUB_URL;
 
   // セッション開始時: 許可と発言の控えを持ち直す (MD-03)。Hub ツールもここで登録する (7.4)
   on("session.start", async ($, e, next) => {
@@ -232,9 +233,17 @@ export const register: Register = (on, options) => {
     // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
     reg.active = await detectQuartettoSession($, e.cwd);
     if (!reg.active) return next(e);
+    const caps = makeCaps($);
+    // FIX-25: QT_HUB_URL があれば既定値を上書きする
+    try {
+      const envRun = await caps.processRun(["printenv", "QT_HUB_URL"]);
+      if (envRun.exitCode === 0) reg.hubUrl = resolveHubUrl(envRun.stdout);
+    } catch {
+      // 読めなければ既定値のまま
+    }
+    const hubUrl = reg.hubUrl;
     await registerTools($);
     if (hubUrl) {
-      const caps = makeCaps($);
       // CX-02: 文脈を取得してキャッシュする (非同期)
       void refreshContextCache(caps.fetch, hubUrl);
       void refreshSummaryUi(caps.fetch, hubUrl, caps.uiStatus);
@@ -292,9 +301,9 @@ export const register: Register = (on, options) => {
         ...state.humanUtterances,
         { id: generateId("utterance"), text: e.text, at: new Date().toISOString() },
       ].slice(-200);
-      if (hubUrl) {
+      if (reg.hubUrl) {
         const caps = makeCaps($);
-        recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, hubUrl, {
+        recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, reg.hubUrl, {
           session_id: "unknown",
           text: e.text,
         });
@@ -393,7 +402,7 @@ export const register: Register = (on, options) => {
   // 自前ツール (qt_*) の実行を受ける。ガードを通った呼び出しだけがここへ来る
   on("tool.call", { tool: OWN_TOOL_RE }, async ($, e, _next) => {
     if (!reg.active) return { deny: "quartetto のセッションではありません (CM-04)" };
-    if (!hubUrl) return { deny: "Hub URL が設定されていません" };
+    if (!reg.hubUrl) return { deny: "Hub URL が設定されていません" };
     const caps = makeCaps($);
     const name = e.tool.replace(`mcp__${PLUGIN_NAME}__`, "");
     const input = toolArgs(e as unknown as Record<string, unknown>);
@@ -402,10 +411,10 @@ export const register: Register = (on, options) => {
       return { result: await runAuthorizeTool($, name, input) };
     }
     if (isHubToolName(name)) {
-      return { result: await runHubTool(caps.fetch, hubUrl, name, input, toolUseId) };
+      return { result: await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId) };
     }
     if (isExecToolName(name)) {
-      return { result: await runExecTool(caps, hubUrl, name, input) };
+      return { result: await runExecTool(caps, reg.hubUrl, name, input) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
   });
