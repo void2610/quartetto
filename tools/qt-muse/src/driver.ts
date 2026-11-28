@@ -335,8 +335,10 @@ export class MuseDriver {
 
   /**
    * 会話の全履歴を読む (MU-03 の {messages: [{role, text}]} の形。status の
-   * last_messages は最後の3件だけ)。役割はバブルの class から判定する (FIX-24):
-   * 人間は bg-chat-user-bubble、Muse は --hatch-agent-bubble-bg、それ以外 (カード類) はツール。
+   * last_messages は最後の3件だけ)。役割はバブルから判定する (FIX-24):
+   * 人間は class の bg-chat-user-bubble、Muse は本文 (.prose) を持つバブル、
+   * それ以外 (ツールの完了カード等) はツール。カードのバブルも背景色の変数を
+   * 含むため、class の目印だけでは Muse と分けられない (差し戻し対応で実測)。
    * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
    * 会話の列へフォーカスしてホイールで遡りながら、各時点の窓を重ね合わせて蓄積する。
    * last を渡すと末尾からその件数だけ返す (FIX-24)。
@@ -353,12 +355,12 @@ export class MuseDriver {
               const cls = el.getAttribute("class") ?? "";
               const role = cls.includes(markers.user)
                 ? "human"
-                : cls.includes(markers.agent)
+                : el.querySelector(markers.prose)
                   ? "muse"
                   : "tool";
               return { role, text: (el as HTMLElement).innerText ?? "" };
             }),
-          { user: SELECTORS.userBubbleMarker, agent: SELECTORS.agentBubbleMarker },
+          { user: SELECTORS.userBubbleMarker, prose: SELECTORS.proseSelector },
         );
         return raw
           .map((m) => ({ role: m.role as ChatRole, text: m.text.trim() }))
