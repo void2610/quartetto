@@ -41,6 +41,7 @@ import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import { isQuartettoRemote } from "./lib/session-gate.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
 import { resetForSessionStart, state } from "./lib/state.js";
+import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { abovePromptText, paneLines, refreshSummaryUi } from "./lib/ui.js";
 import { recordUtteranceAsync } from "./lib/utterances.js";
@@ -455,13 +456,15 @@ export const register: Register = (on, _options) => {
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const toolUseId = (e as { tool_use_id?: string }).tool_use_id;
     if (isAuthorizeToolName(name)) {
-      return { result: await runAuthorizeTool($, name, input) };
+      return { result: toToolResultText(await runAuthorizeTool($, name, input)) };
     }
     if (isHubToolName(name)) {
-      return { result: await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId) };
+      return {
+        result: toToolResultText(await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId)),
+      };
     }
     if (isExecToolName(name)) {
-      return { result: await runExecTool(caps, reg.hubUrl, name, input) };
+      return { result: toToolResultText(await runExecTool(caps, reg.hubUrl, name, input)) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
   });
