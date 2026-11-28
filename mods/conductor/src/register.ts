@@ -1,19 +1,8 @@
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
-import { generateId } from "@quartetto/core";
 import { branchPolicyOf } from "@quartetto/core/pure/executor";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
-import {
-  type Authorization,
-  createAuthorization,
-  findAuthorization,
-  isHumanUtterance,
-  isScope,
-  pruneAuthorizations,
-  revokeAuthorizations,
-  validateQuote,
-} from "./authorizations.js";
 import type { Caps } from "./caps.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./context.js";
 import {
@@ -23,16 +12,7 @@ import {
   isExecToolName,
   runExecTool,
 } from "./exec-tools.js";
-import {
-  type GuardContext,
-  applyG01,
-  checkG11,
-  checkToolCallSync,
-  checkToolCheck,
-  isDeployCommand,
-  isExternalImpactTool,
-  isReadOnlyCommand,
-} from "./guards.js";
+import { type GuardContext, applyG01, checkG11, checkToolCallSync } from "./guards.js";
 import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
@@ -40,11 +20,11 @@ import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
-import { resetForSessionStart, state } from "./state.js";
+import { state } from "./state.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
-import { abovePromptText, paneLines, refreshSummaryUi } from "./ui.js";
-import { recordUtteranceAsync } from "./utterances.js";
+import { paneLines, refreshSummaryUi } from "./ui.js";
+import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { startWakeLoop } from "./wake.js";
 
 const PLUGIN_NAME = "quartetto-conductor";
@@ -144,95 +124,10 @@ async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void>
   state.projectPolicies = policies;
 }
 
-/** 7.3 (MD-02 / MD-04): 許可を取る・取り消すツール。人間が打つコマンドは置かない (MD-01) */
-const AUTHORIZE_TOOLS = [
-  {
-    name: "qt_authorize",
-    description:
-      "人間の指示の原文の一部 (quote、10文字以上) を示して scope の許可を取る (7.3)。scope は write / push_deploy / external",
-    inputSchema: {
-      type: "object",
-      properties: { scope: { type: "string" }, quote: { type: "string" } },
-      required: ["scope", "quote"],
-    },
-  },
-  {
-    name: "qt_revoke",
-    description: "許可を取り消す (MD-04)。id か all: true を指定する",
-    inputSchema: {
-      type: "object",
-      properties: { id: { type: "string" }, all: { type: "boolean" } },
-    },
-  },
-] as const;
-
-export function isAuthorizeToolName(name: string): boolean {
-  return name === "qt_authorize" || name === "qt_revoke";
-}
-
-/** MD-05: 許可の作成と使用を Hub の全体イベントに記録する */
-function recordAuthorizationEvent(
-  $: EngineInterface,
-  type: "grant.created" | "grant.used",
-  auth: Authorization,
-  tool?: string,
-): void {
-  if (!reg.hubUrl) return;
-  const caps = makeCaps($);
-  void runHubTool(caps.fetch, reg.hubUrl, "qt_event_add", {
-    type,
-    payload: {
-      authorization_id: auth.id,
-      scope: auth.scope,
-      quote: auth.quote,
-      ...(tool ? { tool } : {}),
-    },
-  }).catch(() => undefined);
-}
-
-/** qt_authorize / qt_revoke の実行 (7.3) */
-async function runAuthorizeTool(
-  $: EngineInterface,
-  name: string,
-  input: Record<string, unknown>,
-): Promise<unknown> {
-  if (name === "qt_authorize") {
-    if (!isScope(input.scope)) {
-      return {
-        error: {
-          code: "validation_failed",
-          message: "scope は write / push_deploy / external のいずれかです",
-        },
-      };
-    }
-    if (typeof input.quote !== "string") {
-      return { error: { code: "validation_failed", message: "quote が必要です" } };
-    }
-    const now = new Date();
-    const verdict = validateQuote(state.humanUtterances, input.quote, now);
-    if (!verdict.ok) {
-      return { error: { code: "requirements_unmet", message: verdict.reason } };
-    }
-    const auth = createAuthorization(input.scope, input.quote, verdict.utterance.id, now);
-    state.authorizations = [...pruneAuthorizations(state.authorizations, now), auth];
-    recordAuthorizationEvent($, "grant.created", auth);
-    return { authorization: auth };
-  }
-  const target = input.all === true ? "all" : typeof input.id === "string" ? input.id : "";
-  if (!target) {
-    return {
-      error: { code: "validation_failed", message: "id か all: true を指定してください" },
-    };
-  }
-  const before = state.authorizations.length;
-  state.authorizations = revokeAuthorizations(state.authorizations, target);
-  return { revoked: before - state.authorizations.length };
-}
-
 async function registerTools($: EngineInterface): Promise<void> {
   if (reg.toolsRegistered) return;
   reg.toolsRegistered = true;
-  for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS, ...AUTHORIZE_TOOLS]) {
+  for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS]) {
     await $.tool.register({
       name: spec.name,
       description: spec.description,
@@ -257,9 +152,8 @@ export const register: Register = (on, _options) => {
   // 環境変数 QT_HUB_URL の上書きは session.start で読む
   reg.hubUrl = DEFAULT_HUB_URL;
 
-  // セッション開始時: 許可と発言の控えを持ち直す (MD-03)。Hub ツールもここで登録する (7.4)
+  // セッション開始時: Hub ツールを登録する (7.4)
   on("session.start", async ($, e, next) => {
-    resetForSessionStart();
     // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
     reg.active = await detectQuartettoSession($, e.cwd);
     if (!reg.active) return next(e);
@@ -309,22 +203,14 @@ export const register: Register = (on, _options) => {
     return next(e);
   });
 
-  // UI-01 / UI-02: ペインと AbovePrompt の帯の描画
-  on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
-    if (!reg.active) return next(e);
-    const rest = await next(e);
-    const ui = $.ui.resolve(e);
-    const band = h(ui.Text, { dimColor: true }, abovePromptText(state.authorizations, new Date()));
-    return h(ui.Box, { flexDirection: "column" }, rest, band) as RenderElement;
-  });
-
+  // UI-01: ペインの描画
   on("ui.render", { component: "Pane" }, async ($, e, next) => {
     if (!reg.active || (e as { requestId?: string }).requestId !== "quartetto") {
       return (await next(e)) as RenderElement;
     }
     const ui = $.ui.resolve(e);
     const rest = await next(e);
-    const lines = paneLines(new Date()).map((line) => h(ui.Text, null, line));
+    const lines = paneLines().map((line) => h(ui.Text, null, line));
     return h(ui.Box, { flexDirection: "column" }, rest, ...lines) as RenderElement;
   });
 
@@ -337,16 +223,11 @@ export const register: Register = (on, _options) => {
     });
   });
 
-  // UT-01: 人間の発言を原文のまま記録する。送信は妨げない。
-  // MD-03 の照合用にセッション内の控えも持つ ([qt-wake] は人間の発言に数えない)
+  // UT-01: 人間の発言を原文のまま記録する。送信は妨げない ([qt-wake] は人間の発言に数えない)
   on("prompt.submit", ($, e, next) => {
     if (!reg.active) return next(e);
     ensureWake($);
     if (e.text && isHumanUtterance(e.origin.kind, e.text)) {
-      state.humanUtterances = [
-        ...state.humanUtterances,
-        { id: generateId("utterance"), text: e.text, at: new Date().toISOString() },
-      ].slice(-200);
       if (reg.hubUrl) {
         const caps = makeCaps($);
         recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, reg.hubUrl, {
@@ -367,43 +248,13 @@ export const register: Register = (on, _options) => {
     return { value: res.value.filter((t) => kept.has(t.name)) };
   });
 
-  // G-02 / G-03 / G-07: 外部に影響する操作の許可判定
-  on("tool.check", ($, e, next) => {
-    if (!reg.active) return next(e);
-    const ctx: GuardContext = {
-      authorizations: pruneAuthorizations(state.authorizations, new Date()),
-      now: new Date(),
-      projectPolicies: state.projectPolicies,
-    };
-    const decision = checkToolCheck(
-      { tool: e.tool, input: (e.input ?? {}) as Record<string, unknown> },
-      ctx,
-    );
-    if (decision.action === "allow") {
-      // MD-05: 許可を使った操作は Hub に grant.used として記録する
-      if (isExternalImpactTool(e.tool)) {
-        const auth = findAuthorization(ctx.authorizations, "external", ctx.now);
-        if (auth) recordAuthorizationEvent($, "grant.used", auth, e.tool);
-      }
-      return { decision: "allow" };
-    }
-    if (decision.action === "confirm") return { decision: "ask", reason: decision.reason };
-    return { decision: "deny", reason: decision.reason };
-  }).catch((_$, e, next) =>
-    next.called
-      ? next(e)
-      : { decision: "deny", reason: "ガードの判定でエラーが発生したため拒否します (G-02)" },
-  );
-
-  // G-04〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
+  // G-06〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
   on("tool.call", async ($, e, next) => {
     if (!reg.active) return next(e);
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
     const ctx: GuardContext = {
-      authorizations: state.authorizations,
-      now: new Date(),
       projectPolicies: state.projectPolicies,
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
@@ -413,35 +264,10 @@ export const register: Register = (on, _options) => {
         return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
       },
     };
-    // G-04: 書き込み先がセッションのリポジトリ内かどうかを $.vcs.detect で判定する (FIX-12)
-    let targetInRepo: boolean | null = null;
-    const targetPath = input.file_path;
-    if (typeof targetPath === "string" && (e.tool === "Write" || e.tool === "Edit")) {
-      try {
-        const copy = await caps.vcsDetect({ path: targetPath });
-        targetInRepo =
-          copy !== null &&
-          reg.sessionRoot !== null &&
-          (copy.root === reg.sessionRoot || copy.mainRoot === reg.sessionRoot);
-      } catch {
-        targetInRepo = null;
-      }
-    }
-    const syncDecision = checkToolCallSync(call, ctx, targetInRepo);
+    const syncDecision = checkToolCallSync(call, ctx);
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
-    // MD-05: 許可を使って通った書き込み・push は grant.used として記録する
-    const bash = typeof input.command === "string" ? input.command : "";
-    let usedAuth: Authorization | null = null;
-    if (isDeployCommand(bash)) {
-      usedAuth = findAuthorization(ctx.authorizations, "push_deploy", ctx.now);
-    } else if (["Write", "Edit", "NotebookEdit"].includes(e.tool)) {
-      usedAuth = findAuthorization(ctx.authorizations, "write", ctx.now);
-    } else if (e.tool === "Bash" && bash && !isReadOnlyCommand(bash)) {
-      usedAuth = findAuthorization(ctx.authorizations, "write", ctx.now);
-    }
-    if (usedAuth) recordAuthorizationEvent($, "grant.used", usedAuth, e.tool);
     return next(e);
   }).catch((_$, e, next) =>
     next.called ? next(e) : { deny: "ガードの判定でエラーが発生したため拒否します" },
@@ -455,9 +281,6 @@ export const register: Register = (on, _options) => {
     const name = e.tool.replace(`mcp__${PLUGIN_NAME}__`, "");
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const toolUseId = (e as { tool_use_id?: string }).tool_use_id;
-    if (isAuthorizeToolName(name)) {
-      return { result: toToolResultText(await runAuthorizeTool($, name, input)) };
-    }
     if (isHubToolName(name)) {
       return {
         result: toToolResultText(await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId)),

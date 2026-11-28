@@ -1,7 +1,4 @@
-// ガード (7.2)。判定は純粋関数に寄せ、副作用 (パスの解決、verify の実行) は注入する。
-// すべてのガードは register.ts で F-33 の .catch を付け、例外時は拒否する。
-// FIX-23: モードは廃止し、判定は scope ごとの許可 (7.3) で行う。
-import { type Authorization, type Scope, findAuthorization } from "./authorizations.js";
+// ガード (7.2)。人間の手を要する判定は置かず、機械で決まる規律だけを止める (例外時の拒否は register.ts の .catch)
 
 export type GuardDecision =
   | { action: "allow" }
@@ -12,23 +9,12 @@ const ALLOW: GuardDecision = { action: "allow" };
 const deny = (reason: string): GuardDecision => ({ action: "deny", reason });
 
 export interface GuardContext {
-  authorizations: Authorization[];
-  now: Date;
   /** G-11 で pnpm verify を実行する関数 */
   runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
   projectPolicies?: Record<string, "pr" | "direct">;
-}
-
-function hasScope(ctx: GuardContext, scope: Scope): Authorization | null {
-  return findAuthorization(ctx.authorizations, scope, ctx.now);
-}
-
-/** 許可が無いときの拒否理由 (7.2): 引用で qt_authorize を呼ぶことを伝える */
-function authorizeReason(scope: Scope, guard: string): string {
-  return `許可がありません。人間の指示の原文を quote にして qt_authorize (scope: ${scope}) を呼ぶこと。指示がなければ人間に聞くこと (${guard})`;
 }
 
 export interface ToolCallLike {
@@ -67,119 +53,12 @@ export function applyG01(tools: string[]): string[] {
   return tools.filter((t) => !G01_REMOVED_TOOLS.includes(t));
 }
 
-// --- G-02: 外部に影響する操作 ---
-const REMOTE_SESSION_OPS = [
-  "create_session",
-  "send_message",
-  "archive_session",
-  "unarchive_session",
-  "interrupt_session",
-  "create_trigger",
-  "update_trigger",
-  "delete_trigger",
-  "fire_trigger",
-  "send_later",
-  "confirm_repository_trust",
-  "create_environment",
-  "update_environment",
-  "switch_environment",
-  "request_credential",
-  "add_repo",
-];
-
-const GMAIL_EXTERNAL = /(get_message|send_message)/i;
-const CALENDAR_WRITE = /(create|update|delete|respond|rsvp)/i;
-
-export function isExternalImpactTool(tool: string): boolean {
-  if (/^qt_exec_(start|send|cancel)$/.test(tool)) return true;
-  if (REMOTE_SESSION_OPS.some((op) => tool === `mcp__claude-code-remote__${op}`)) return true;
-  if (/gmail/i.test(tool)) return GMAIL_EXTERNAL.test(tool);
-  if (/calendar/i.test(tool)) return CALENDAR_WRITE.test(tool);
-  return false;
-}
-
-export function checkG02(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (!isExternalImpactTool(call.tool)) return null;
-  if (hasScope(ctx, "external")) return ALLOW;
-  return deny(authorizeReason("external", "G-02"));
-}
-
-// --- G-03 / G-07: Bash の gh・ssh・wrangler d1 create ---
-export function isQtMuseStatusCommand(command: string): boolean {
-  const words = commandWords(command);
-  // ssh <mac> qt-muse status ... (G-07: 読み取り)
-  return words[0] === "ssh" && words.includes("qt-muse") && words.includes("status");
-}
-
-export function checkG03(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  const command = bashCommand(call);
-  if (!command) return null;
-  if (isQtMuseStatusCommand(command)) return ALLOW; // G-07
-  const words = commandWords(command);
-  const head = words[0] ?? "";
-  const isWranglerD1Create = head === "wrangler" && words[1] === "d1" && words[2] === "create";
-  if (head !== "gh" && head !== "ssh" && !isWranglerD1Create) return null;
-  if (hasScope(ctx, "external")) return ALLOW;
-  return deny(authorizeReason("external", "G-03"));
-}
-
-// --- G-04: Write / Edit (scope: write の許可がないとき、リポジトリ内は拒否) ---
-// 対象がリポジトリ内かどうかは register.ts が $.vcs.detect で判定して渡す (FIX-12)
-export function checkG04(
-  call: ToolCallLike,
-  ctx: GuardContext,
-  targetInRepo: boolean | null,
-): GuardDecision | null {
-  if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
-  const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
-  if (!path) return null;
-  if (path.includes("/scratchpad/") || path.endsWith("/scratchpad")) return ALLOW;
-  if (hasScope(ctx, "write")) return null;
-  if (targetInRepo) {
-    return deny(authorizeReason("write", "G-04"));
-  }
-  return ALLOW;
-}
-
-// --- G-05: Bash (読み取り専用の許可リストは常に許可、それ以外は scope: write) ---
+/** パイプ・&&・; で区切った節 (G-08 で途中の節も見るため) */
 export function splitCommandSegments(command: string): string[] {
   return command
     .split(/\s*(?:\|\||&&|;|\|)\s*/)
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-export function isReadOnlySegment(segment: string): boolean {
-  if (segment.includes(">")) return false; // リダイレクトは書き込み
-  let words = commandWords(segment);
-  // npx / pnpm exec 経由は内側のコマンドで判定する
-  if (words[0] === "npx") words = words.slice(1);
-  else if (words[0] === "pnpm" && words[1] === "exec") words = words.slice(2);
-  const joined = words.join(" ");
-  if (/^git\s+(status|log|diff|show|fetch)(\s|$)/.test(joined)) return true;
-  if (/^(ls|cat|head|tail|grep|rg|wc)(\s|$)/.test(joined)) return true;
-  if (/^find(\s|$)/.test(joined) && !/(-delete|-exec)/.test(joined)) return true;
-  if (/^wrangler\s+secret\s+list(\s|$)/.test(joined)) return true;
-  if (/^wrangler\s+whoami(\s|$)/.test(joined)) return true;
-  if (/^curl(\s|$)/.test(joined)) {
-    // curl は GET だけ (データを送るオプションが無いこと)
-    return !/(\s|^)(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s|--form|-F\s)/.test(joined);
-  }
-  return false;
-}
-
-/** パイプ・&&・; でつないだものは、すべての節が読み取り専用のときだけ読み取り専用 */
-export function isReadOnlyCommand(command: string): boolean {
-  const segments = splitCommandSegments(command);
-  return segments.length > 0 && segments.every(isReadOnlySegment);
-}
-
-export function checkG05(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  const command = bashCommand(call);
-  if (!command) return null;
-  if (isReadOnlyCommand(command)) return ALLOW;
-  if (hasScope(ctx, "write")) return ALLOW;
-  return deny(authorizeReason("write", "G-05"));
 }
 
 // --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
@@ -267,15 +146,13 @@ export function isDeployCommand(command: string): boolean {
   return DEPLOY_PATTERNS.some((re) => re.test(joined));
 }
 
+/** G-11: push とデプロイの前に pnpm verify を通す (R-21)。人間の許可は要らない */
 export async function checkG11(
   call: ToolCallLike,
   ctx: GuardContext,
 ): Promise<GuardDecision | null> {
   const command = bashCommand(call);
   if (!command || !isDeployCommand(command)) return null;
-  if (!hasScope(ctx, "push_deploy")) {
-    return deny(authorizeReason("push_deploy", "G-11"));
-  }
   const words = commandWords(command).join(" ");
   if (/^wrangler\s+rollback/.test(words) && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
   if (!ctx.runVerify) {
@@ -306,7 +183,7 @@ export function checkG10(call: ToolCallLike): GuardDecision | null {
   return null;
 }
 
-// --- G-12: wrangler secret の書き込み系は常に拒否 (list は G-05 で許可) ---
+// --- G-12: wrangler secret の書き込み系は常に拒否 ---
 export function checkG12(call: ToolCallLike): GuardDecision | null {
   const command = bashCommand(call);
   if (!command) return null;
@@ -322,27 +199,16 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
 }
 
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
-export function checkToolCallSync(
-  call: ToolCallLike,
-  ctx: GuardContext,
-  targetInRepo: boolean | null,
-): GuardDecision {
+export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
     checkG12(call),
     checkG08(call),
     checkG10(call),
     checkG06(call, ctx),
     checkG09(call),
-    checkG04(call, ctx, targetInRepo),
-    checkG05(call, ctx),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;
   }
   return ALLOW;
-}
-
-/** tool.check の入口: G-02 / G-03 (G-07 を含む) */
-export function checkToolCheck(call: ToolCallLike, ctx: GuardContext): GuardDecision {
-  return checkG03(call, ctx) ?? checkG02(call, ctx) ?? ALLOW;
 }

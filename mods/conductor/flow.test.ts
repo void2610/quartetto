@@ -92,79 +92,37 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
   return { registeredTools, registeredCommands };
 }
 
-test("session.start で登録し、許可のない Write は拒み、qt_authorize の後に通す (G-04, MD-02)", async ($, on) => {
+test("session.start で登録し、人間の許可なしで書き込みも外部への操作も通す (R-34)", async ($, on) => {
   const { registeredTools, registeredCommands } = setup(on as On);
   await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
   expect(registeredTools).toContain("qt_summary");
   expect(registeredTools).toContain("qt_exec_start");
-  expect(registeredTools).toContain("qt_authorize");
-  expect(registeredTools).toContain("qt_revoke");
+  expect(registeredTools).not.toContain("qt_authorize");
+  expect(registeredTools).not.toContain("qt_revoke");
   // MD-01: モードも、人間が打つコマンドも置かない
   expect(registeredCommands).toEqual([]);
 
-  // G-04 は tool.check ではなく tool.call の段階で効く (パス解決が要るため)
-  const denied = await $.tool.call({
+  const write = await $.tool.call({
     tool: "Write",
     file_path: "/repo/.claude/skills/x/SKILL.md",
     content: "x",
   });
-  expect((denied as { deny?: string }).deny).toBeTruthy();
-
-  // 人間の発言をセッションに流し、その原文を quote にして許可を取る (MD-02 / MD-03)
-  await $.prompt.submit({
-    text: "このリポジトリのファイルを直してください",
-    origin: { kind: "composer" },
-  });
-  const auth = await $.tool.call({
-    tool: "mcp__quartetto-conductor__qt_authorize",
-    scope: "write",
-    quote: "このリポジトリのファイルを直してください",
-  });
-  // 実物のエンジンは自前ツールの結果を文字列か配列でしか受けない
-  const authText = (auth as { result?: unknown }).result;
-  expect(typeof authText).toBe("string");
-  const authResult = JSON.parse(authText as string) as { authorization?: { scope?: string } };
-  expect(authResult.authorization?.scope).toBe("write");
-
-  const allowed = await $.tool.call({
-    tool: "Write",
-    file_path: "/repo/.claude/skills/x/SKILL.md",
-    content: "x",
-  });
-  expect((allowed as { deny?: string }).deny).toBeFalsy();
+  expect((write as { deny?: string }).deny).toBeFalsy();
+  const bash = await $.tool.call({ tool: "Bash", command: "rm -rf dist && gh pr list" });
+  expect((bash as { deny?: string }).deny).toBeFalsy();
 });
 
-test("V-22: スマホ (bridge) の発言は引用で許可を取れ、他のセッション (peer) の発言は取れない", async ($, on) => {
+test("機械で決まる規律は止める (G-08 のマージ、G-10 の生成物)", async ($, on) => {
   setup(on as On);
   await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
-
-  await $.prompt.submit({
-    text: "他のセッションが書いた指示の原文です",
-    origin: { kind: "peer" },
+  const merge = await $.tool.call({ tool: "Bash", command: "gh pr merge 7 --squash" });
+  expect((merge as { deny?: string }).deny).toBeTruthy();
+  const generated = await $.tool.call({
+    tool: "Write",
+    file_path: "/repo/plugins/quartetto-conductor/hooks/register.ts",
+    content: "x",
   });
-  const fromPeer = await $.tool.call({
-    tool: "mcp__quartetto-conductor__qt_authorize",
-    scope: "write",
-    quote: "他のセッションが書いた指示の原文です",
-  });
-  const peerResult = JSON.parse((fromPeer as { result: string }).result) as {
-    error?: { code?: string };
-  };
-  expect(peerResult.error?.code).toBe("requirements_unmet");
-
-  await $.prompt.submit({
-    text: "スマホから頼みます、このファイルを直してください",
-    origin: { kind: "bridge" },
-  });
-  const fromBridge = await $.tool.call({
-    tool: "mcp__quartetto-conductor__qt_authorize",
-    scope: "write",
-    quote: "このファイルを直してください",
-  });
-  const bridgeResult = JSON.parse((fromBridge as { result: string }).result) as {
-    authorization?: { scope?: string };
-  };
-  expect(bridgeResult.authorization?.scope).toBe("write");
+  expect((generated as { deny?: string }).deny).toBeTruthy();
 });
 
 test("Hub ツールの結果は JSON の文字列で返す (実物のエンジンの出力の形)", async ($, on) => {

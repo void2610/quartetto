@@ -1,11 +1,6 @@
 // 画面 (7.8)。ペインのモデルと帯・ステータスラインの文を作る純粋関数と、summary の反映。
 // 描画そのもの (ui.render) は register.ts が行う。
 import type { SummaryResponse } from "./pure/summary.js";
-import {
-  type Authorization,
-  isAuthorizationActive,
-  pruneAuthorizations,
-} from "./authorizations.js";
 import type { HubFetch, UiStatus } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
@@ -19,15 +14,10 @@ export interface PaneModel {
   prs: { ref: string; state: string }[];
   leases: { id: string; executor_id: string; project_id: string }[];
   open_tasks: Record<string, number>;
-  active_authorizations: number;
 }
 
-/** UI-01: 上から、未回答の質問、対応が必要な PR、有効な lease、未完了のタスク、許可 */
-export function buildPaneModel(
-  summary: SummaryShape,
-  authorizations: Authorization[],
-  now: Date,
-): PaneModel {
+/** UI-01: 上から、未回答の質問、対応が必要な PR、有効な lease、未完了のタスク */
+export function buildPaneModel(summary: SummaryShape): PaneModel {
   const tasksByStatus = summary.tasks_by_status ?? {};
   const openTasks: Record<string, number> = {};
   for (const [status, n] of Object.entries(tasksByStatus)) {
@@ -43,16 +33,7 @@ export function buildPaneModel(
       project_id: l.project_id,
     })),
     open_tasks: openTasks,
-    active_authorizations: authorizations.filter((a) => isAuthorizationActive(a, now)).length,
   };
-}
-
-/** UI-02 (FIX-23): AbovePrompt の帯に、有効な許可 (scope と引用の先頭) を出す */
-export function abovePromptText(authorizations: Authorization[], now: Date): string {
-  const active = pruneAuthorizations(authorizations, now);
-  if (active.length === 0) return "quartetto: 許可なし";
-  const parts = active.map((a) => `${a.scope}「${a.quote.slice(0, 16)}」`);
-  return `quartetto: ${parts.join(" · ")}`;
 }
 
 /** UI-03: ステータスライン */
@@ -79,9 +60,9 @@ export async function refreshSummaryUi(
 }
 
 /** UI-01: ペイン「Quartetto」の中身を行の並びで返す (描画は register.ts) */
-export function paneLines(now: Date): string[] {
+export function paneLines(): string[] {
   const summary = (state.summaryCache ?? {}) as SummaryShape;
-  const model = buildPaneModel(summary, state.authorizations, now);
+  const model = buildPaneModel(summary);
   const lines: string[] = [];
   for (const q of model.questions) lines.push(`質問: ${q}`);
   for (const pr of model.prs) lines.push(`PR ${pr.ref}: ${pr.state}`);
@@ -92,7 +73,5 @@ export function paneLines(now: Date): string[] {
     .map(([status, n]) => `${status} ${n}`)
     .join(" · ");
   if (tasks) lines.push(`タスク: ${tasks}`);
-  const scopes = pruneAuthorizations(state.authorizations, now).map((a) => a.scope);
-  lines.push(`許可: ${scopes.length ? scopes.join(", ") : "なし"}`);
   return lines;
 }
