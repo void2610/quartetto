@@ -8,7 +8,15 @@ const fakeDriver: DriverLike = {
     state: "running",
   }),
   status: async () => ({ state: "running", last_messages: [] }),
-  history: async (taskUrl) => ({ task_url: taskUrl, messages: ["a", "b", "c", "d"] }),
+  history: async (_taskUrl, last) => {
+    const all = [
+      { role: "human" as const, text: "a" },
+      { role: "claude" as const, text: "b" },
+      { role: "tool" as const, text: "c" },
+      { role: "claude" as const, text: "d" },
+    ];
+    return { messages: last === undefined ? all : all.slice(-last) };
+  },
   list: async (limit) => ({
     tasks: Array.from({ length: limit }, (_, i) => ({
       task_url: `https://muse.ai/thread/${i}`,
@@ -38,11 +46,27 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(out.task_url).toContain("goal=3");
   });
 
-  it("history は全件を返し、approve はボタンを押す", async () => {
-    expect(await runCommand(fakeDriver, parseArgs(["history", "--task", "u"]))).toEqual({
-      task_url: "u",
-      messages: ["a", "b", "c", "d"],
+  it("history は {messages: [{role, text}]} を返し、--last で末尾だけ取る (MU-03, FIX-24)", async () => {
+    const all = await runCommand(fakeDriver, parseArgs(["history", "--task", "u"]));
+    expect(all).toEqual({
+      messages: [
+        { role: "human", text: "a" },
+        { role: "claude", text: "b" },
+        { role: "tool", text: "c" },
+        { role: "claude", text: "d" },
+      ],
     });
+    const last2 = (await runCommand(
+      fakeDriver,
+      parseArgs(["history", "--task", "u", "--last", "2"]),
+    )) as { messages: unknown[] };
+    expect(last2.messages).toHaveLength(2);
+    await expect(
+      runCommand(fakeDriver, parseArgs(["history", "--task", "u", "--last", "abc"])),
+    ).rejects.toThrow(UsageError);
+    await expect(
+      runCommand(fakeDriver, parseArgs(["history", "--task", "u", "--last", "0"])),
+    ).rejects.toThrow(UsageError);
     expect(await runCommand(fakeDriver, parseArgs(["approve", "--task", "u"]))).toEqual({
       ok: true,
     });

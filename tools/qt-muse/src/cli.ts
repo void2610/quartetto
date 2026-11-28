@@ -2,15 +2,23 @@
 // qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
 // MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { readFileSync, realpathSync } from "node:fs";
-import { DriverError, MuseDriver, type MuseTaskSummary } from "./driver.js";
+import { dirname, join } from "node:path";
+import {
+  type ChatMessage,
+  DriverError,
+  MuseDriver,
+  type MuseTaskSummary,
+  PROFILE_DIR,
+} from "./driver.js";
+import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
 import type { MuseStatus } from "./state.js";
 
-export type { MuseTaskSummary };
+export type { ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
   status(taskUrl: string): Promise<MuseStatus>;
-  history(taskUrl: string): Promise<{ task_url: string; messages: string[] }>;
+  history(taskUrl: string, last?: number): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
@@ -33,7 +41,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     !["submit", "status", "history", "list", "reply", "approve", "cancel"].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>]",
+      "usage: qt-muse <submit|status|history|list|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -71,6 +79,17 @@ function listLimit(options: Record<string, string>): number {
   return n;
 }
 
+/** history の --last。未指定なら全件 (FIX-24) */
+function lastCount(options: Record<string, string>): number | undefined {
+  const raw = options.last;
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new UsageError(`--last は1以上の整数で指定してください: ${raw}`);
+  }
+  return n;
+}
+
 export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promise<unknown> {
   switch (parsed.command) {
     case "submit":
@@ -78,7 +97,7 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
     case "status":
       return driver.status(taskUrl(parsed.options));
     case "history":
-      return driver.history(taskUrl(parsed.options));
+      return driver.history(taskUrl(parsed.options), lastCount(parsed.options));
     case "list":
       return driver.list(listLimit(parsed.options));
     case "reply": {
@@ -95,9 +114,16 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
   }
 }
 
-export async function main(argv: string[], driver: DriverLike = new MuseDriver()): Promise<number> {
+export async function main(
+  argv: string[],
+  driver: DriverLike = new MuseDriver(),
+  lockPath: string | null = null,
+): Promise<number> {
+  let lock: LockHandle | null = null;
   try {
     const parsed = parseArgs(argv);
+    // FIX-24: プロファイルを使う前にロックを取る (使用中なら最大120秒待つ)
+    if (lockPath) lock = await acquireLock(lockPath);
     const out = await runCommand(driver, parsed);
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return EXIT.ok;
@@ -105,6 +131,10 @@ export async function main(argv: string[], driver: DriverLike = new MuseDriver()
     if (err instanceof UsageError) {
       process.stdout.write(`${JSON.stringify({ state: "failed", error: err.message })}\n`);
       return EXIT.usage;
+    }
+    if (err instanceof LockTimeoutError) {
+      process.stdout.write(`${JSON.stringify({ state: "failed", error: err.message })}\n`);
+      return EXIT.failure;
     }
     if (err instanceof DriverError) {
       process.stdout.write(
@@ -116,11 +146,15 @@ export async function main(argv: string[], driver: DriverLike = new MuseDriver()
       `${JSON.stringify({ state: "failed", error: err instanceof Error ? err.message : String(err) })}\n`,
     );
     return EXIT.failure;
+  } finally {
+    lock?.release();
   }
 }
 
 // シンボリックリンク経由の起動でも一致するよう、実パスで比べる
 const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
 if (import.meta.url === entryUrl) {
-  main(process.argv.slice(2)).then((code) => process.exit(code));
+  // ロックはプロファイルの隣に置き、どのコピーの qt-muse からでも同じロックで競合させる
+  const lockPath = join(dirname(PROFILE_DIR), "qt-muse.lock");
+  main(process.argv.slice(2), new MuseDriver(), lockPath).then((code) => process.exit(code));
 }

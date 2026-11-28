@@ -9,6 +9,10 @@ export const SELECTORS = {
   composerLabels: ["メッセージ", "Message"],
   /** 会話の発言バブル */
   bubbleCss: ".hatch-chat-groupable-bubble",
+  /** 人間の発言バブルの class の目印 (FIX-24 の役割判定) */
+  userBubbleMarker: "bg-chat-user-bubble",
+  /** Muse の発言バブルの class の目印 (FIX-24 の役割判定) */
+  agentBubbleMarker: "--hatch-agent-bubble-bg",
   /** 会話一覧の各行 (FIX-21 の list 用。行はリンクではなく role=button の div) */
   threadRowCss: '[data-testid="hatch-thread-row"]',
   /** サイドチャット一覧のパネルを開く要素の aria-label */
