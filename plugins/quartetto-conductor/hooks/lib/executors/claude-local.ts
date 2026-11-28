@@ -299,7 +299,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         }
         case "review_ready":
         case "completed":
-          return verifyFinished(caps.toolCall, lease, await lastResponse(lease));
+          return verifyFinished(caps.toolCall, lease, await lastResponse(lease), caps.processRun);
         default:
           return { state: "working", note: `status_bucket: ${bucket}` };
       }
