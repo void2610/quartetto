@@ -15,6 +15,12 @@ export const PROFILE_DIR =
 export const DIAGNOSTICS_DIR =
   process.env.QT_MUSE_DIAGNOSTICS ?? join(homedir(), ".local", "share", "qt-muse", "diagnostics");
 
+/** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
+ *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
+export function resolveHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.QT_MUSE_HEADFUL !== "1";
+}
+
 /** 会話一覧の1件 (FIX-21 の list が返す形) */
 export interface MuseTaskSummary {
   task_url: string;
@@ -203,10 +209,10 @@ export class MuseDriver {
   private context: BrowserContext | null = null;
 
   async open(): Promise<Page> {
-    // MU-01: launchPersistentContext でプロファイルを保持。MU-02: 画面ありの Chrome
+    // MU-01: launchPersistentContext でプロファイルを保持。FIX-31: 既定は headless
     this.context = await chromium.launchPersistentContext(PROFILE_DIR, {
       channel: "chrome",
-      headless: false,
+      headless: resolveHeadless(),
     });
     const page = this.context.pages()[0] ?? (await this.context.newPage());
     return page;
