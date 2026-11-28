@@ -322,6 +322,25 @@ describe("記憶と FTS5 (V-08)", () => {
     const old = await req("/v1/memories?status=superseded");
     expect((old.body as { items: { id: string }[] }).items.map((m) => m.id)).toContain(id);
   });
+
+  it("記号を含む語でも検索でき、空白で区切った語はすべてを含むものだけを返す", async () => {
+    const created = await post("/v1/memories", {
+      scope: "global",
+      kind: "fact",
+      content: "FIX-33 は qt_* を登録し直す",
+      source: "doc:test",
+    });
+    const id = (created.body as { id: string }).id;
+    const ids = async (q: string) => {
+      const res = await req(`/v1/memories?q=${encodeURIComponent(q)}`);
+      expect(res.status).toBe(200);
+      return (res.body as { items: { id: string }[] }).items.map((m) => m.id);
+    };
+    expect(await ids("FIX-33")).toContain(id);
+    expect(await ids("qt_* 登録し")).toContain(id);
+    expect(await ids("FIX-33 夜に回す")).not.toContain(id);
+    expect(await ids('"FIX')).not.toContain(id);
+  });
 });
 
 describe("文脈ダイジェスト (6.9)", () => {

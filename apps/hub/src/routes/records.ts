@@ -16,6 +16,15 @@ import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpe
 import type { Env } from "../env.js";
 import { notFound } from "../errors.js";
 
+/** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
+export function toFtsMatch(q: string): string {
+  return q
+    .split(/\s+/)
+    .filter((word) => word.length > 0)
+    .map((word) => `"${word.replaceAll('"', '""')}"`)
+    .join(" ");
+}
+
 interface UtteranceRow {
   id: string;
   session_id: string;
@@ -197,13 +206,14 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       binds.push(kind);
     }
     let rows: MemoryRow[];
-    if (q) {
+    const match = q ? toFtsMatch(q) : "";
+    if (match) {
       const { results } = await db
         .prepare(
           `SELECT m.* FROM memories m JOIN memories_fts f ON f.rowid = m.rowid
            WHERE memories_fts MATCH ? AND ${conditions.join(" AND ")} ORDER BY m.created_at DESC`,
         )
-        .bind(q, ...binds)
+        .bind(match, ...binds)
         .all<MemoryRow>();
       rows = results;
     } else {
