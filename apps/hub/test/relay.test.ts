@@ -152,9 +152,12 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(ok.text).toBe("agent-connected");
   });
 
-  it("Conductor 側は HUB_TOKEN が要る", async () => {
+  it("Conductor 側は HUB_TOKEN か relay トークンが要る (FIX-32)", async () => {
     expect((await call("/v1/relay/mac02/open", { method: "POST" })).status).toBe(401);
-    expect((await call("/v1/relay/mac02/open", { method: "POST" }, AGENT_TOKEN)).status).toBe(401);
+    expect((await call("/v1/relay/mac02/open", { method: "POST" }, "wrong-token")).status).toBe(401);
+    // relay トークンは認証を通る。未接続の mac01 なので 503 になり、stream は開かない
+    const viaRelayToken = await call("/v1/relay/mac01/open", { method: "POST" }, AGENT_TOKEN);
+    expect(viaRelayToken.status).toBe(503);
   });
 
   it("エージェント未接続のホストは open が 503 agent_offline", async () => {
