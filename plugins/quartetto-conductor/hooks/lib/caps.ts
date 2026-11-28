@@ -1,6 +1,7 @@
 // $ の呼び出しは register.ts に閉じ、機能ファイルへはこの型の関数だけを渡す。
 // 検証器は $ を import 越しに追えないため (実物の mods の caps.ts と同じ作法)。
 import type { EngineInterface } from "claude-code";
+import type { SelfHost } from "./host-shell.js";
 
 export type ProcessRun = EngineInterface["process"]["run"];
 /**
@@ -45,6 +46,8 @@ export type ClockEvery = EngineInterface["clock"]["every"];
 
 /** 機能ファイルが受け取る能力の束。register.ts が $ から組み立てる */
 export interface Caps {
+  /** FIX-32 (5): この Conductor が動いている Mac。無ければ自ホストは無いものとして ssh を使う */
+  selfHost?: () => Promise<SelfHost>;
   fetch: HubFetch;
   processRun: ProcessRun;
   toolCall: ToolCall;

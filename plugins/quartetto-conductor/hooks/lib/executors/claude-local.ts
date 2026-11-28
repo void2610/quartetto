@@ -2,6 +2,7 @@
 // Remote Control 付きの Claude Code を起動する。起動方法は 9.3 の SSH 方式
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
 // 経路は RL-07 が ~/.ssh/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
+// Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
 //
 // 起動の細部は V-06 の残りとして 2026-11-28 に mac02 で実測して決めた:
 // - claude CLI の認証は GUI セッションのキーチェーンにあり、SSH セッションでは
@@ -23,6 +24,7 @@ import {
   qtBranchName,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
+import { runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
 import { lastResponseText, normalizeBucket } from "./claude-cloud.js";
@@ -160,10 +162,12 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   };
 
   async function ssh(lease: LeaseWithContext, script: string): Promise<string> {
-    const result = await caps.processRun(["ssh", sshHost(lease), script]);
+    const host = sshHost(lease);
+    const { result, local } = await runShellOnHost(caps, host, script);
     if (result.exitCode !== 0) {
+      const where = local ? `ローカル (${host})` : `ssh ${host}`;
       throw new Error(
-        `ssh ${sshHost(lease)} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
+        `${where} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
       );
     }
     return result.stdout;

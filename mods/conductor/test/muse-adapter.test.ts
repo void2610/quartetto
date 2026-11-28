@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import { shellJoin } from "../src/executors/host-shell.js";
 import { createMuseAdapter } from "../src/executors/muse.js";
+import { shellJoin } from "../src/host-shell.js";
 
 /** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
 function remoteArgv(command: string): string[] {

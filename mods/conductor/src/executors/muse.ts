@@ -5,7 +5,7 @@
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
-import { shellJoin } from "./host-shell.js";
+import { runArgvOnHost } from "../host-shell.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
@@ -32,7 +32,7 @@ function taskUrl(lease: LeaseWithContext): string {
 
 export function createMuseAdapter(caps: Caps): ExecutorAdapter {
   async function qtMuse(lease: LeaseWithContext, args: string[]): Promise<QtMuseOutput> {
-    const result = await caps.processRun(["ssh", sshHost(lease), shellJoin(["qt-muse", ...args])]);
+    const { result } = await runArgvOnHost(caps, sshHost(lease), ["qt-muse", ...args]);
     const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
     try {
       return JSON.parse(line) as QtMuseOutput;
