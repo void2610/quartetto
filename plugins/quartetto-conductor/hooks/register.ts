@@ -21,6 +21,7 @@ import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
 import { state } from "./lib/state.js";
+import { missingTools, ownToolNames } from "./lib/tool-presence.js";
 import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { paneLines, refreshSummaryUi } from "./lib/ui.js";
@@ -88,6 +89,7 @@ const reg = {
   hubTokenFile: null as string | null,
   selfHost: null as Promise<SelfHost> | null,
   toolsRegistered: false,
+  restoringTools: false,
   wakeStarted: false,
   sessionModel: "haiku",
   /** CM-04: void2610/quartetto のセッションかどうか。session.start で判定する */
@@ -124,16 +126,43 @@ async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void>
   state.projectPolicies = policies;
 }
 
-async function registerTools($: EngineInterface): Promise<void> {
-  if (reg.toolsRegistered) return;
-  reg.toolsRegistered = true;
-  for (const spec of [...hubToolSpecs(), ...EXEC_TOOLS]) {
+const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS];
+const OWN_TOOL_NAMES = ownToolNames(
+  PLUGIN_NAME,
+  OWN_TOOL_SPECS.map((spec) => spec.name),
+);
+
+async function registerEachTool($: EngineInterface): Promise<void> {
+  for (const spec of OWN_TOOL_SPECS) {
     await $.tool.register({
       name: spec.name,
       description: spec.description,
       inputSchema: spec.inputSchema as unknown as Record<string, unknown>,
     });
   }
+}
+
+async function registerTools($: EngineInterface): Promise<void> {
+  if (reg.toolsRegistered) return;
+  reg.toolsRegistered = true;
+  await registerEachTool($);
+}
+
+/** FIX-33: 本体に外された qt_* を登録し直す。同じ名前の登録は置き換えなので、全部を登録してよい */
+function restoreToolsIfMissing($: EngineInterface, listedNames: string[]): void {
+  if (!reg.toolsRegistered || reg.restoringTools) return;
+  const missing = missingTools(listedNames, OWN_TOOL_NAMES);
+  if (missing.length === 0) return;
+  reg.restoringTools = true;
+  void registerEachTool($)
+    .then(() =>
+      $.ui.log(`quartetto: 一覧から外れた qt_* の ${missing.length} 件を登録し直しました (FIX-33)`),
+    )
+    // 次の tool.list か prompt.submit でやり直す
+    .catch(() => undefined)
+    .finally(() => {
+      reg.restoringTools = false;
+    });
 }
 
 function ensureWake($: EngineInterface): void {
@@ -231,6 +260,16 @@ export const register: Register = (on, _options) => {
       return next(e);
     }
     ensureWake($);
+    // FIX-33: tool.list が呼ばれないまま外れていた場合に備え、ターンの初めにも確かめる
+    void $.tool
+      .list()
+      .then((tools) =>
+        restoreToolsIfMissing(
+          $,
+          tools.map((t) => t.name),
+        ),
+      )
+      .catch(() => undefined);
     if (e.text && isHumanUtterance(e.origin.kind, e.text)) {
       if (reg.hubUrl) {
         const caps = makeCaps($);
@@ -243,11 +282,15 @@ export const register: Register = (on, _options) => {
     return next(e);
   });
 
-  // G-01: 一覧から取り除く
-  on("tool.list", async (_$, e, next) => {
+  // G-01: 一覧から取り除く。FIX-33: ツール名が変わると本体が呼び直すので、外れた qt_* もここで見つける
+  on("tool.list", async ($, e, next) => {
     if (!reg.active) return next(e);
     const res = await next(e);
     if (!res || !("value" in res) || !res.value) return res;
+    restoreToolsIfMissing(
+      $,
+      res.value.map((t) => t.name),
+    );
     const kept = new Set(applyG01(res.value.map((t) => t.name)));
     return { value: res.value.filter((t) => kept.has(t.name)) };
   });
