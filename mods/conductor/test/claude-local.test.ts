@@ -2,6 +2,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
+  WAIT_SESSION_URL_TIMEOUT_MS,
   branchSlug,
   createClaudeLocalAdapter,
   localPaths,
@@ -167,6 +168,22 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");
     expect(tools).toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("start の起動ログの待ちには、Mac 側の最大 60 秒を超える制限時間を渡す", async () => {
+    const { caps } = fakeCaps();
+    const inits: (Record<string, unknown> | undefined)[] = [];
+    const scripts: string[] = [];
+    const base = caps.processRun;
+    caps.processRun = (async (argv: readonly string[], init?: Record<string, unknown>) => {
+      scripts.push(argv[2] ?? "");
+      inits.push(init);
+      return (base as (a: readonly string[]) => Promise<unknown>)(argv);
+    }) as unknown as Caps["processRun"];
+    await createClaudeLocalAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    const at = scripts.findIndex((s) => s.includes("grep -o"));
+    expect(inits[at]).toEqual({ timeoutMs: WAIT_SESSION_URL_TIMEOUT_MS });
+    expect(WAIT_SESSION_URL_TIMEOUT_MS).toBeGreaterThan(60_000);
   });
 
   it("start の起動ログの待ち合わせは 1 回の ssh で Mac 側がループする (FIX-29)", async () => {

@@ -31,6 +31,8 @@ import { lastResponseText, normalizeBucket } from "./claude-cloud.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
+/** 起動ログの待ち (Mac 側で最大 60 秒) に、中継の往復の余裕を足した制限時間 */
+export const WAIT_SESSION_URL_TIMEOUT_MS = 90_000;
 const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sshHost(lease: LeaseWithContext): string {
@@ -161,9 +163,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     return unwrapToolResult(res);
   };
 
-  async function ssh(lease: LeaseWithContext, script: string): Promise<string> {
+  async function ssh(
+    lease: LeaseWithContext,
+    script: string,
+    init?: { timeoutMs?: number },
+  ): Promise<string> {
     const host = sshHost(lease);
-    const { result, local } = await runShellOnHost(caps, host, script);
+    const { result, local } = await runShellOnHost(caps, host, script, init);
     if (result.exitCode !== 0) {
       const where = local ? `ローカル (${host})` : `ssh ${host}`;
       throw new Error(
@@ -246,7 +252,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "done",
         "echo QT_NO_SESSION_URL",
       ].join("\n");
-      const waited = await ssh(lease, waitScript);
+      // $.process.run の既定の制限時間 (30 秒) では、最大 60 秒の待ちの途中で打ち切られる
+      const waited = await ssh(lease, waitScript, { timeoutMs: WAIT_SESSION_URL_TIMEOUT_MS });
       const found = waited.match(SESSION_URL_RE)?.[1] ?? null;
       if (!found) {
         throw new Error(

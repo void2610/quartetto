@@ -56,9 +56,11 @@ export async function runShellOnHost(
   caps: Caps,
   host: string,
   script: string,
+  init?: { timeoutMs?: number },
 ): Promise<{ result: Awaited<ReturnType<ProcessRun>>; local: boolean }> {
   const local = await onSelf(caps, host);
-  const result = await caps.processRun(local ? ["/bin/sh", "-c", script] : ["ssh", host, script]);
+  const argv = local ? ["/bin/sh", "-c", script] : ["ssh", host, script];
+  const result = init ? await caps.processRun(argv, init) : await caps.processRun(argv);
   return { result, local };
 }
 
