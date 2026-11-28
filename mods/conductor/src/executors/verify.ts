@@ -2,14 +2,15 @@
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
 // PR の head がそのブランチであることを確かめる (FIX-22)。
 // FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが base に実在することを確かめる。
+// FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
 import {
   type ExecStatus,
   type LeaseWithContext,
   branchPolicyOf,
 } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
-import type { ToolCall } from "../caps.js";
-import { unwrapToolResult } from "../tool-result.js";
+import type { ProcessRun, ToolCall } from "../caps.js";
+import { type GithubReader, createGithubReader } from "./github.js";
 
 /** project.repo (URL でも owner/repo でも) から owner と repo を取る */
 export function parseRepoFull(
@@ -24,28 +25,22 @@ export function parseRepoFull(
 
 /** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26) */
 export async function commitExistsOnBase(
-  toolCall: ToolCall,
+  github: GithubReader,
   owner: string,
   repo: string,
   base: string,
   sha: string,
 ): Promise<boolean> {
   try {
-    const tipRes = await toolCall({
-      tool: "mcp__github__list_commits",
-      owner,
-      repo,
-      sha: base,
-      per_page: 1,
-    });
-    const tipList = unwrapToolResult(tipRes);
-    let current: string | undefined = Array.isArray(tipList)
-      ? (tipList[0] as { sha?: string } | undefined)?.sha
-      : undefined;
+    const tip = await github.listCommits(owner, repo, base);
+    let current: string | undefined =
+      tip.found && Array.isArray(tip.value)
+        ? (tip.value[0] as { sha?: string } | undefined)?.sha
+        : undefined;
     for (let step = 0; step < 50 && current; step++) {
       if (current === sha) return true;
-      const res = await toolCall({ tool: "mcp__github__get_commit", owner, repo, sha: current });
-      const commit = unwrapToolResult(res) as { parents?: { sha?: string }[] } | null;
+      const res = await github.getCommit(owner, repo, current);
+      const commit = (res.found ? res.value : null) as { parents?: { sha?: string }[] } | null;
       current = commit?.parents?.[0]?.sha;
     }
     return current === sha;
@@ -75,7 +70,9 @@ export async function verifyFinished(
   toolCall: ToolCall,
   lease: LeaseWithContext,
   lastResponse: string,
+  processRun?: ProcessRun,
 ): Promise<ExecStatus> {
+  const github = createGithubReader(toolCall, processRun);
   const report = parseQtReport(lastResponse);
   if (!report) {
     return {
@@ -119,7 +116,7 @@ export async function verifyFinished(
     const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
     if (repoFull && base) {
       for (const sha of commits) {
-        const exists = await commitExistsOnBase(toolCall, repoFull.owner, repoFull.repo, base, sha);
+        const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, base, sha);
         if (!exists) {
           problems.push(`報告のコミット (${sha}) が ${base} に見つかりません (EX-05)`);
         }
@@ -130,25 +127,18 @@ export async function verifyFinished(
     if (!ref) {
       problems.push(`PR の参照 ${report.pr} が owner/repo#N の形ではありません`);
     } else {
-      try {
-        const res = await toolCall({
-          tool: "mcp__github__get_pull_request",
-          owner: ref.owner,
-          repo: ref.repo,
-          pull_number: ref.number,
-        });
-        const unwrapped = unwrapToolResult(res);
-        const pr = (typeof unwrapped === "object" && unwrapped !== null ? unwrapped : null) as {
-          head?: { ref?: string };
-        } | null;
-        if (!pr) problems.push(`PR ${report.pr} が GitHub に見つかりません`);
-        else if (report.branch && pr.head?.ref && pr.head.ref !== report.branch) {
-          problems.push(
-            `PR のブランチ (${pr.head.ref}) が報告のブランチ (${report.branch}) と一致しません`,
-          );
-        }
-      } catch {
-        problems.push(`PR ${report.pr} を GitHub で確認できませんでした`);
+      const res = await github.getPullRequest(ref.owner, ref.repo, ref.number);
+      const pr = (
+        res.found && typeof res.value === "object" && res.value !== null ? res.value : null
+      ) as { head?: { ref?: string } } | null;
+      if (!res.found && res.reason === "error") {
+        problems.push(`PR ${report.pr} を GitHub で確認できませんでした (${res.detail})`);
+      } else if (!pr) {
+        problems.push(`PR ${report.pr} が GitHub に見つかりません`);
+      } else if (report.branch && pr.head?.ref && pr.head.ref !== report.branch) {
+        problems.push(
+          `PR のブランチ (${pr.head.ref}) が報告のブランチ (${report.branch}) と一致しません`,
+        );
       }
     }
   }

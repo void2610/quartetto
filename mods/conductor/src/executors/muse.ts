@@ -70,7 +70,7 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
             };
           }
           const text = `\`\`\`qt-report\n${JSON.stringify(out.report)}\n\`\`\``;
-          return verifyFinished(caps.toolCall, lease, text);
+          return verifyFinished(caps.toolCall, lease, text, caps.processRun);
         }
         case "driver_error":
           return {
