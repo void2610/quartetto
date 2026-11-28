@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createAuthorization } from "../src/authorizations.js";
 import {
   type GuardContext,
   applyG01,
@@ -13,74 +14,86 @@ import {
   checkG11,
   checkG12,
   checkToolCallSync,
+  isReadOnlyCommand,
 } from "../src/guards.js";
-import {
-  canHumanOnlyChange,
-  consumeGrant,
-  createGrant,
-  findGrant,
-  revokeGrants,
-} from "../src/modes.js";
 
-const now = new Date("2026-11-27T00:00:00.000Z");
+const now = new Date("2026-11-28T03:00:00.000Z");
 
 function ctx(overrides: Partial<GuardContext> = {}): GuardContext {
-  return { mode: "think", grants: [], now, ...overrides };
+  return { authorizations: [], now, ...overrides };
+}
+
+function auth(scope: "write" | "push_deploy" | "external", at: Date = now) {
+  return createAuthorization(scope, "人間の指示の原文の一部です", "utt_1", at);
 }
 
 function bash(command: string) {
   return { tool: "Bash", input: { command } };
 }
 
-describe("G-01", () => {
-  it("request_computer_folder を一覧から取り除く", () => {
-    expect(applyG01(["Bash", "mcp__claude-code-remote__request_computer_folder", "Read"])).toEqual([
-      "Bash",
-      "Read",
-    ]);
+describe("G-01 / G-13", () => {
+  it("request_computer_folder と subscribe_pr_activity を一覧から取り除く", () => {
+    expect(
+      applyG01([
+        "Bash",
+        "mcp__claude-code-remote__request_computer_folder",
+        "mcp__claude-code-remote__subscribe_pr_activity",
+        "Read",
+      ]),
+    ).toEqual(["Bash", "Read"]);
   });
 });
 
-describe("G-02", () => {
-  it("許可のない qt_exec_start は確認", () => {
-    expect(checkG02({ tool: "qt_exec_start", input: {} }, ctx())?.action).toBe("confirm");
+describe("G-02 (FIX-23)", () => {
+  it("許可のない qt_exec_start は拒否し、理由に qt_authorize の案内が入る", () => {
+    const decision = checkG02({ tool: "qt_exec_start", input: {} }, ctx());
+    expect(decision?.action).toBe("deny");
+    if (decision?.action === "deny") expect(decision.reason).toContain("qt_authorize");
   });
-  it("許可があれば許可", () => {
-    const grant = createGrant("qt_exec_start", now);
-    expect(checkG02({ tool: "qt_exec_start", input: {} }, ctx({ grants: [grant] }))?.action).toBe(
-      "allow",
-    );
+  it("scope: external の許可があれば許可", () => {
+    expect(
+      checkG02({ tool: "qt_exec_start", input: {} }, ctx({ authorizations: [auth("external")] }))
+        ?.action,
+    ).toBe("allow");
+  });
+  it("scope が違う許可では通らない", () => {
+    expect(
+      checkG02({ tool: "qt_exec_start", input: {} }, ctx({ authorizations: [auth("write")] }))
+        ?.action,
+    ).toBe("deny");
   });
   it("期限切れの許可は使えない", () => {
-    const grant = createGrant("qt_exec_start", new Date(now.getTime() - 60 * 60_000));
-    expect(checkG02({ tool: "qt_exec_start", input: {} }, ctx({ grants: [grant] }))?.action).toBe(
-      "confirm",
-    );
+    const expired = auth("external", new Date(now.getTime() - 31 * 60_000));
+    expect(
+      checkG02({ tool: "qt_exec_start", input: {} }, ctx({ authorizations: [expired] }))?.action,
+    ).toBe("deny");
   });
-  it("Gmail の読み取りは対象外", () => {
+  it("Gmail の読み取り (list) は対象外、get_message と send_message は対象", () => {
     expect(checkG02({ tool: "mcp__gmail__list_messages", input: {} }, ctx())).toBeNull();
-  });
-  it("Gmail の送信は対象", () => {
-    expect(checkG02({ tool: "mcp__gmail__send_message", input: {} }, ctx())?.action).toBe(
-      "confirm",
-    );
+    expect(checkG02({ tool: "mcp__gmail__get_message", input: {} }, ctx())?.action).toBe("deny");
+    expect(checkG02({ tool: "mcp__gmail__send_message", input: {} }, ctx())?.action).toBe("deny");
   });
 });
 
-describe("G-03 / G-07", () => {
-  it("gh は許可がなければ確認", () => {
-    expect(checkG03(bash("gh pr list"), ctx())?.action).toBe("confirm");
+describe("G-03 / G-07 (FIX-23)", () => {
+  it("gh は許可がなければ拒否", () => {
+    expect(checkG03(bash("gh pr list"), ctx())?.action).toBe("deny");
+  });
+  it("gh は scope: external の許可で通る", () => {
+    expect(checkG03(bash("gh pr list"), ctx({ authorizations: [auth("external")] }))?.action).toBe(
+      "allow",
+    );
   });
   it("ssh の qt-muse status は読み取りとして許可 (G-07)", () => {
     expect(checkG03(bash("ssh mac02 qt-muse status abc"), ctx())?.action).toBe("allow");
   });
-  it("ssh の qt-muse submit は確認", () => {
-    expect(checkG03(bash("ssh mac02 qt-muse submit abc"), ctx())?.action).toBe("confirm");
+  it("ssh の qt-muse submit は拒否", () => {
+    expect(checkG03(bash("ssh mac02 qt-muse submit abc"), ctx())?.action).toBe("deny");
   });
 });
 
-describe("G-04", () => {
-  it("think ではリポジトリ内への書き込みを拒否", () => {
+describe("G-04 (FIX-23)", () => {
+  it("許可がなければリポジトリ内への書き込みを拒否", () => {
     const call = { tool: "Write", input: { file_path: "/repo/src/a.ts" } };
     expect(checkG04(call, ctx(), true)?.action).toBe("deny");
   });
@@ -88,21 +101,41 @@ describe("G-04", () => {
     const call = { tool: "Write", input: { file_path: "/tmp/scratchpad/a.txt" } };
     expect(checkG04(call, ctx(), false)?.action).toBe("allow");
   });
-  it("build では制限しない", () => {
+  it("scope: write の許可があれば止めない", () => {
     const call = { tool: "Write", input: { file_path: "/repo/src/a.ts" } };
-    expect(checkG04(call, ctx({ mode: "build" }), true)).toBeNull();
+    expect(checkG04(call, ctx({ authorizations: [auth("write")] }), true)).toBeNull();
+  });
+  it("リポジトリ外は許可がなくても通す", () => {
+    const call = { tool: "Write", input: { file_path: "/tmp/other/a.txt" } };
+    expect(checkG04(call, ctx(), false)?.action).toBe("allow");
   });
 });
 
-describe("G-05", () => {
-  it("git status は許可", () => {
+describe("G-05 (FIX-23)", () => {
+  it("読み取り専用は許可なしで通る", () => {
     expect(checkG05(bash("git status"), ctx())?.action).toBe("allow");
+    expect(checkG05(bash("git fetch origin"), ctx())?.action).toBe("allow");
+    expect(checkG05(bash("wrangler secret list"), ctx())?.action).toBe("allow");
+    expect(checkG05(bash("wrangler whoami"), ctx())?.action).toBe("allow");
+    expect(checkG05(bash("curl -sS https://example.com"), ctx())?.action).toBe("allow");
   });
-  it("find -delete は拒否", () => {
+  it("読み取り専用だけをパイプでつないだものも通る", () => {
+    expect(isReadOnlyCommand("git status | head -5")).toBe(true);
+    expect(isReadOnlyCommand("git log --oneline | wc -l && ls")).toBe(true);
+    expect(isReadOnlyCommand("npx rg pattern")).toBe(true);
+    expect(checkG05(bash("git status | head -5"), ctx())?.action).toBe("allow");
+  });
+  it("書き込みを含む連結は拒否", () => {
+    expect(isReadOnlyCommand("git status && rm x")).toBe(false);
+    expect(isReadOnlyCommand("cat a.txt > b.txt")).toBe(false);
     expect(checkG05(bash("find . -delete"), ctx())?.action).toBe("deny");
-  });
-  it("rm は拒否", () => {
     expect(checkG05(bash("rm -rf x"), ctx())?.action).toBe("deny");
+    expect(checkG05(bash("curl -d x https://example.com"), ctx())?.action).toBe("deny");
+  });
+  it("scope: write の許可があれば書き込み系も通る", () => {
+    expect(checkG05(bash("rm -rf x"), ctx({ authorizations: [auth("write")] }))?.action).toBe(
+      "allow",
+    );
   });
 });
 
@@ -130,7 +163,7 @@ describe("G-08", () => {
   });
 });
 
-describe("G-09 / G-11", () => {
+describe("G-09 / G-11 (FIX-23)", () => {
   it("main 以外への push は拒否", () => {
     expect(checkG09(bash("git push origin feature"))?.action).toBe("deny");
   });
@@ -140,32 +173,45 @@ describe("G-09 / G-11", () => {
   it("main への push は G-09 では止めない", () => {
     expect(checkG09(bash("git push origin main"))).toBeNull();
   });
-  it("think ではデプロイを拒否", async () => {
+  it("scope: push_deploy がなければデプロイを拒否", async () => {
     expect((await checkG11(bash("wrangler deploy"), ctx()))?.action).toBe("deny");
+    expect(
+      (await checkG11(bash("wrangler deploy"), ctx({ authorizations: [auth("write")] })))?.action,
+    ).toBe("deny");
   });
-  it("build で verify が通れば許可", async () => {
+  it("push_deploy の許可があり verify が通れば許可", async () => {
     const runVerify = async () => ({ ok: true, stage: "", tail: "" });
     expect(
-      (await checkG11(bash("wrangler deploy"), ctx({ mode: "build", runVerify })))?.action,
+      (
+        await checkG11(
+          bash("wrangler deploy"),
+          ctx({ authorizations: [auth("push_deploy")], runVerify }),
+        )
+      )?.action,
     ).toBe("allow");
   });
-  it("build で verify が落ちたら段階つきで拒否", async () => {
+  it("verify が落ちたら段階つきで拒否", async () => {
     const runVerify = async () => ({ ok: false, stage: "test", tail: "1 failed" });
     const decision = await checkG11(
       bash("git push origin main"),
-      ctx({ mode: "build", runVerify }),
+      ctx({ authorizations: [auth("push_deploy")], runVerify }),
     );
     expect(decision?.action).toBe("deny");
     if (decision?.action === "deny") expect(decision.reason).toContain("test");
   });
-  it("DP-02 の rollback は verify なしで許可", async () => {
+  it("DP-02 の rollback は許可があれば verify なしで許可", async () => {
     expect(
-      (await checkG11(bash("wrangler rollback"), ctx({ mode: "build", dp02: true })))?.action,
+      (
+        await checkG11(
+          bash("wrangler rollback"),
+          ctx({ authorizations: [auth("push_deploy")], dp02: true }),
+        )
+      )?.action,
     ).toBe("allow");
   });
 });
 
-describe("G-10 / G-12", () => {
+describe("G-10 / G-12 (FIX-23)", () => {
   it("生成物の直接編集は拒否", () => {
     const call = {
       tool: "Write",
@@ -173,39 +219,25 @@ describe("G-10 / G-12", () => {
     };
     expect(checkG10(call)?.action).toBe("deny");
   });
-  it("wrangler secret は常に拒否", () => {
+  it("wrangler secret put / delete / bulk は常に拒否", () => {
     expect(checkG12(bash("wrangler secret put X"))?.action).toBe("deny");
+    expect(checkG12(bash("wrangler secret delete X"))?.action).toBe("deny");
+    expect(checkG12(bash("wrangler secret bulk"))?.action).toBe("deny");
+    expect(
+      checkToolCallSync(
+        bash("wrangler secret put X"),
+        ctx({ authorizations: [auth("write")] }),
+        null,
+      ).action,
+    ).toBe("deny");
+  });
+  it("wrangler secret list は G-12 の対象外", () => {
+    expect(checkG12(bash("wrangler secret list"))).toBeNull();
   });
 });
 
 describe("tool.call の入口", () => {
   it("通常の読み取りは許可", () => {
     expect(checkToolCallSync({ tool: "Read", input: {} }, ctx(), null).action).toBe("allow");
-  });
-});
-
-describe("modes (7.3)", () => {
-  it("既定の期限は 30 分", () => {
-    const grant = createGrant("Bash", now);
-    expect(new Date(grant.expires_at).getTime() - now.getTime()).toBe(30 * 60_000);
-    expect(grant.once).toBe(false);
-  });
-  it("--once は使うと消える", () => {
-    const grant = createGrant("Bash", now, { once: true });
-    expect(findGrant([grant], "Bash", now)?.id).toBe(grant.id);
-    expect(consumeGrant([grant], grant.id)).toEqual([]);
-  });
-  it("パターンの前方一致", () => {
-    const grant = createGrant("mcp__gmail__*", now);
-    expect(findGrant([grant], "mcp__gmail__send_message", now)?.id).toBe(grant.id);
-    expect(findGrant([grant], "Bash", now)).toBeNull();
-  });
-  it("revoke all で全て消える", () => {
-    const grant = createGrant("Bash", now);
-    expect(revokeGrants([grant], "all")).toEqual([]);
-  });
-  it("モード変更は人間の入力だけ (MD-05)", () => {
-    expect(canHumanOnlyChange("composer")).toBe(true);
-    expect(canHumanOnlyChange("plugin")).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 // セッション内の状態 (旧 CM-03 の PluginState)。
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
 // 状態はこのモジュールの値として持つ。セッションをまたぐ正は Hub 側にある (V-04)。
-import type { Grant, Mode } from "./modes.js";
+import type { Authorization, HumanUtterance } from "./authorizations.js";
 import type { UtteranceRef } from "./utterances.js";
 
 export interface ContextCache {
@@ -15,8 +15,10 @@ export interface WakeLogEntry {
 }
 
 export interface ConductorState {
-  mode: Mode;
-  grants: Grant[];
+  /** 有効な許可 (7.3)。FIX-23 でモードは廃止 */
+  authorizations: Authorization[];
+  /** MD-03 の照合用: このセッションで受けた人間の発言 */
+  humanUtterances: HumanUtterance[];
   eventCursor: string;
   wakeLog: WakeLogEntry[];
   contextCache: ContextCache | null;
@@ -32,8 +34,8 @@ export interface ConductorState {
 }
 
 export const state: ConductorState = {
-  mode: "think",
-  grants: [],
+  authorizations: [],
+  humanUtterances: [],
   eventCursor: "0",
   wakeLog: [],
   contextCache: null,
@@ -46,7 +48,8 @@ export const state: ConductorState = {
   pendingUtterances: [],
 };
 
-/** MD-01: セッション開始時は必ず think */
+/** セッション開始時: 許可と発言の控えはセッション単位で持ち直す (MD-03) */
 export function resetForSessionStart(): void {
-  state.mode = "think";
+  state.authorizations = [];
+  state.humanUtterances = [];
 }

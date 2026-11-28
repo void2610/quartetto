@@ -10,8 +10,8 @@ interface Route {
 }
 
 function resetState(): void {
-  state.mode = "think";
-  state.grants = [];
+  state.authorizations = [];
+  state.humanUtterances = [];
   state.eventCursor = "0";
   state.wakeLog = [];
   state.contextCache = null;
@@ -197,7 +197,7 @@ describe("起床ループ (7.7)", () => {
               {
                 seq,
                 type: "artifact",
-                task_id: null,
+                task_id: "tsk_0123456789abcdef",
                 lease_id: null,
                 payload: { kind: "pr", ref: "sample-team/demo#7", to: "ci_failing" },
               },
@@ -215,5 +215,54 @@ describe("起床ループ (7.7)", () => {
     expect(agendas.length).toBe(1);
     expect((agendas[0]?.body as { kind: string }).kind).toBe("question_to_human");
     expect(state.prRework["sample-team/demo#7"]).toBe(4);
+  });
+
+  it("PR-06: task_id のない PR は記録だけで起こさず、repo_changed では起こす", async () => {
+    const { caps } = fakeCaps([
+      {
+        match: (u, m) => u.includes("/v1/events") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              seq: 901,
+              type: "artifact",
+              task_id: null,
+              lease_id: null,
+              payload: { kind: "pr", ref: "sample-team/demo#11", to: "ci_failing" },
+            },
+          ],
+        }),
+      },
+      ...emptyRoutes.slice(1),
+    ]);
+    const far = new Date(Date.now() + 100 * 24 * 60 * 60_000);
+    const noWake = await wakeTick(caps, "https://hub.example", {}, far);
+    expect(noWake.woke).toBe(false);
+    expect(noWake.appended).toBe(1);
+
+    const { caps: caps2 } = fakeCaps([
+      {
+        match: (u, m) => u.includes("/v1/events") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              seq: 902,
+              type: "project.repo_changed",
+              task_id: null,
+              lease_id: null,
+              payload: { repo: "sample-team/demo", action: "renamed" },
+            },
+          ],
+        }),
+      },
+      ...emptyRoutes.slice(1),
+    ]);
+    const woke = await wakeTick(
+      caps2,
+      "https://hub.example",
+      {},
+      new Date(far.getTime() + 10 * 60_000),
+    );
+    expect(woke.woke).toBe(true);
   });
 });

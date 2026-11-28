@@ -84,38 +84,52 @@ function setup(on: On, remoteUrl = "git@github.com:sample-team/quartetto.git") {
   // チェーンの底 (エンジン本体) の答え
   on("session.start", (_$, e: { cwd: string }) => ({ cwd: e.cwd }));
   on("tool.call", () => ({ result: "ok" }));
+  on("prompt.submit", (_$, e: { text: string }) => ({ text: e.text }));
   return { registeredTools, registeredCommands };
 }
 
-test("session.start で登録し、think の Write は tool.call で拒み、build で通す (G-04)", async ($, on) => {
-  const { registeredTools, registeredCommands } = setup(on as On);
-  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
-  expect(registeredTools).toContain("qt_summary");
-  expect(registeredTools).toContain("qt_exec_start");
-  expect(registeredCommands).toEqual(["qt-mode", "qt-allow", "qt-grants", "qt-revoke"]);
+test(
+  "session.start で登録し、許可のない Write は拒み、qt_authorize の後に通す (G-04, MD-02)",
+  { options: { hub_url: "https://hub.example.test" } },
+  async ($, on) => {
+    const { registeredTools, registeredCommands } = setup(on as On);
+    await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+    expect(registeredTools).toContain("qt_summary");
+    expect(registeredTools).toContain("qt_exec_start");
+    expect(registeredTools).toContain("qt_authorize");
+    expect(registeredTools).toContain("qt_revoke");
+    // MD-01: モードも、人間が打つコマンドも置かない
+    expect(registeredCommands).toEqual([]);
 
-  // G-04 は tool.check ではなく tool.call の段階で効く (パス解決が要るため)
-  const denied = await $.tool.call({
-    tool: "Write",
-    file_path: "/repo/.claude/skills/x/SKILL.md",
-    content: "x",
-  });
-  expect((denied as { deny?: string }).deny).toBeTruthy();
+    // G-04 は tool.check ではなく tool.call の段階で効く (パス解決が要るため)
+    const denied = await $.tool.call({
+      tool: "Write",
+      file_path: "/repo/.claude/skills/x/SKILL.md",
+      content: "x",
+    });
+    expect((denied as { deny?: string }).deny).toBeTruthy();
 
-  const mode = await $.command.run({
-    command: "qt-mode",
-    args: "build",
-    origin: { kind: "composer" },
-  });
-  expect(mode.text).toContain("build");
+    // 人間の発言をセッションに流し、その原文を quote にして許可を取る (MD-02 / MD-03)
+    await $.prompt.submit({
+      text: "このリポジトリのファイルを直してください",
+      origin: { kind: "composer" },
+    });
+    const auth = await $.tool.call({
+      tool: "mcp__quartetto-conductor__qt_authorize",
+      scope: "write",
+      quote: "このリポジトリのファイルを直してください",
+    });
+    const authResult = (auth as { result?: { authorization?: { scope?: string } } }).result;
+    expect(authResult?.authorization?.scope).toBe("write");
 
-  const allowed = await $.tool.call({
-    tool: "Write",
-    file_path: "/repo/.claude/skills/x/SKILL.md",
-    content: "x",
-  });
-  expect((allowed as { deny?: string }).deny).toBeFalsy();
-});
+    const allowed = await $.tool.call({
+      tool: "Write",
+      file_path: "/repo/.claude/skills/x/SKILL.md",
+      content: "x",
+    });
+    expect((allowed as { deny?: string }).deny).toBeFalsy();
+  },
+);
 
 test("quartetto 以外のリポジトリでは何も登録しない (CM-04)", async ($, on) => {
   const { registeredTools, registeredCommands } = setup(
