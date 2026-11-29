@@ -472,8 +472,12 @@ export class MuseDriver {
       await this.required(page, "panel", () =>
         page.locator(SELECTORS.statusPanelCss).first().waitFor({ timeout: 20_000 }),
       );
-      await page.waitForTimeout(3_000);
-      const raw = await readPanelRaw(page);
+      // 活動の一覧は VM への接続のあとに読み込まれる (実測で 10 秒以上かかることがある)
+      let raw = await readPanelRaw(page);
+      for (let i = 0; i < 10 && raw && raw.items.length === 0; i++) {
+        await page.waitForTimeout(2_000);
+        raw = await readPanelRaw(page);
+      }
       if (!raw)
         throw new DriverError("右のパネルが見つかりません", await saveDiagnostics(page, "panel"));
       const status = panelStatus(raw.lines);
