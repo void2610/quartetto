@@ -4,6 +4,16 @@
 import { branchPolicyOf } from "./lib/pure/executor.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import type { Caps } from "./lib/caps.js";
+import {
+  CONSOLE_CONTEXT_SECTION_NAME,
+  recordChatMessage,
+  recordTurnComplete,
+  recordTurnStart,
+  refreshConsoleContextCache,
+  takeFirstTurnConsoleContext,
+  updateConductorState,
+} from "./lib/console-sync.js";
+import { startConsoleWaitLoop } from "./lib/console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
 import {
   EXEC_TOOLS,
@@ -65,6 +75,7 @@ function makeCaps($: EngineInterface): Caps {
     fsRead: (path) => $.fs.read(path) as Promise<string>,
     fsExists: (path) => $.fs.exists(path),
     promptSubmit: (text) => $.prompt.submit({ text }),
+    sessionId: async () => $.session.id(),
     uiLog: (text, options) => $.ui.log(text, options),
     uiStatus: (text) => $.ui.status(text),
     uiToast: (text, options) => $.ui.toast(text, options),
@@ -215,6 +226,8 @@ function ensureWake($: EngineInterface): void {
     getExecStatus: (lease) => execStatusForLease(caps, reg.hubUrl, lease),
     sendExec: (lease, text) => execSendForLease(caps, reg.hubUrl, lease, text),
   });
+  // CN-12: Console の伝言の待ち受けを session.start から途切れなく続ける
+  startConsoleWaitLoop(caps, reg.hubUrl);
 }
 
 export const register: Register = (on, _options) => {
@@ -246,6 +259,12 @@ export const register: Register = (on, _options) => {
     const hubUrl = reg.hubUrl;
     await registerTools($);
     if (hubUrl) {
+      // CN-15 / CN-17: セッションの ID を控え、様子と会話の控えを更新する
+      state.sessionId = caps.sessionId ? await caps.sessionId().catch(() => null) : null;
+      state.consoleContextInjected = false;
+      state.consoleContextCache = null;
+      void refreshConsoleContextCache(caps.fetch, hubUrl);
+      void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
       // CX-02: 文脈を取得してキャッシュする (非同期)
       void refreshContextCache(caps.fetch, hubUrl);
       void refreshSummaryUi(caps.fetch, hubUrl, caps.uiStatus);
@@ -285,12 +304,15 @@ export const register: Register = (on, _options) => {
   });
 
   // CX-01: prompt.context に quartetto-context のブロックを足す (実物に prompt.compose はない)
+  // CN-17: セッションの最初のターンには Console の会話の直近20件と前のセッションも差し込む
   on("prompt.context", (_$, e, next) => {
     if (!reg.active) return next(e);
-    return next({
-      ...e,
-      blocks: [...e.blocks, { name: CONTEXT_SECTION_NAME, text: contextSectionText() }],
-    });
+    const blocks = [...e.blocks, { name: CONTEXT_SECTION_NAME, text: contextSectionText() }];
+    const consoleText = takeFirstTurnConsoleContext();
+    if (consoleText) {
+      blocks.push({ name: CONSOLE_CONTEXT_SECTION_NAME, text: consoleText });
+    }
+    return next({ ...e, blocks });
   });
 
   // UT-01: 人間の発言を原文のまま記録する。送信は妨げない ([qt-wake] は人間の発言に数えない)
@@ -318,7 +340,31 @@ export const register: Register = (on, _options) => {
           session_id: "unknown",
           text: e.text,
         });
+        // CN-16: chat からの発言も Console の会話に source: "chat" で足す ([qt-wake] は含めない)
+        void recordChatMessage(caps.fetch, reg.hubUrl, e.text).catch(() => undefined);
       }
+    }
+    return next(e);
+  });
+
+  // CN-15: turn.start で様子を作業中にする (メインのループだけ)
+  on("turn.start", ($, e, next) => {
+    if (reg.active && reg.hubUrl && !e.agentId) {
+      const caps = makeCaps($);
+      void recordTurnStart(caps.fetch, reg.hubUrl, { agentId: e.agentId }).catch(() => undefined);
+    }
+    return next(e);
+  });
+
+  // CN-13: turn.complete で返事を記録し、様子を待機中にする (メインのループだけ)
+  on("turn.complete", ($, e, next) => {
+    if (reg.active && reg.hubUrl) {
+      const caps = makeCaps($);
+      void recordTurnComplete(caps.fetch, reg.hubUrl, {
+        answer: e.answer,
+        turnId: e.turnId,
+        agentId: e.agentId,
+      }).catch(() => undefined);
     }
     return next(e);
   });

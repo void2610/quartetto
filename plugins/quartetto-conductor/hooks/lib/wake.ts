@@ -2,6 +2,7 @@
 // session.start で clock.every を120秒間隔で始める (WK-01)。
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
 import type { Caps } from "./caps.js";
+import { updateConductorState } from "./console-sync.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -92,6 +93,12 @@ export async function wakeTick(
 ): Promise<WakeTickResult> {
   const result: WakeTickResult = { appended: 0, woke: false, notified: false, resent: 0 };
   const fetch = caps.fetch;
+
+  // CN-15: 起床ループの各回に Conductor の様子 (heartbeat) を更新する
+  await updateConductorState(fetch, hubUrl, {
+    state: state.conductorWorking ? "working" : "idle",
+    now,
+  }).catch(() => undefined);
 
   // UT-02: 積んでいた発言を再送する
   const pending = state.pendingUtterances;
@@ -261,11 +268,15 @@ export async function wakeTick(
   }))) as {
     items?: { id: string; action: string; ref: string | null; text: string | null }[];
   };
+  let hasConsoleMessage = false;
   for (const msg of consoleOut.items ?? []) {
     const picked = await hubPost(fetch, hubUrl, `/v1/console/messages/${msg.id}/pick`, {}).catch(
       () => null,
     );
     if (!picked) continue;
+    hasConsoleMessage = true;
+    // CN-13: この伝言で起きたターンの返事には in_reply_to を付ける
+    state.pendingConsoleReplyTo = msg.id;
     const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
     reasons.push(`人間（Console）から：${parts.join(" ")}`);
     wakeKeys.push(`console:${msg.id}`);
@@ -305,9 +316,10 @@ export async function wakeTick(
   }
 
   // WK-05: 条件を満たしたら [qt-wake] で起こす。同じイベントで2回起こさず、最短5分間隔
+  // CN-12 (3): WK-05 の最短5分の間隔は Console の伝言には掛けない
   const freshKeys = wakeKeys.filter((key) => !wakeLogHas(key));
   if (reasons.length > 0 && freshKeys.length > 0) {
-    if (now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
+    if (hasConsoleMessage || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
       await caps.promptSubmit(
         `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
       );

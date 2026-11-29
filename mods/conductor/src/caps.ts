@@ -16,7 +16,15 @@ export interface HubResponse {
 }
 export type HubFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    /** CN-12 / CM-02: curl の --max-time (秒)。待ち受けでは timeout_s + 10 を渡す */
+    maxTimeSeconds?: number;
+    /** CM-02: $.process.run の制限時間 (ms)。--max-time より長く渡す */
+    timeoutMs?: number;
+  },
 ) => Promise<HubResponse>;
 /** $.tool.call は引数を tool と同じ階層に並べ、{ result } / { deny } を返す (実物の形に合わせた狭い型) */
 export type ToolCall = (
@@ -57,6 +65,8 @@ export interface Caps {
   fsRead: FsRead;
   fsExists: FsExists;
   promptSubmit: PromptSubmit;
+  /** CN-15: $.session.id()。様子の session_id に使う */
+  sessionId?: () => Promise<string>;
   uiLog: UiLog;
   uiStatus: UiStatus;
   uiToast: UiToast;

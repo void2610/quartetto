@@ -1,4 +1,19 @@
-import { consoleMessageCreateSchema, generateId } from "@quartetto/core";
+import {
+  conductorStateUpdateSchema,
+  consoleChatMessageCreateSchema,
+  consoleMessageCreateSchema,
+  consoleReplyCreateSchema,
+  generateId,
+} from "@quartetto/core";
+import {
+  type ConductorState,
+  type ConductorStateUpdate,
+  type ConsoleChatMessageCreate,
+  type ConsoleConversationItem,
+  type ConsoleReply,
+  type ConsoleReplyCreate,
+  buildConversation,
+} from "@quartetto/core/pure/console";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
 // 読み取りは既存の Hub のクエリと同じ形を返し、書き込みは console_messages への追加だけ。
@@ -39,6 +54,25 @@ interface ConsoleMessageRow {
   text: string | null;
   created_at: string;
   picked_at: string | null;
+  source?: string | null;
+}
+
+interface ConsoleReplyRow {
+  id: string;
+  text: string;
+  in_reply_to: string | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+interface ConductorStateRow {
+  id: string;
+  state: string;
+  session_id: string | null;
+  turn_started_at: string | null;
+  turn_completed_at: string | null;
+  heartbeat_at: string | null;
+  updated_at: string;
 }
 
 export const consoleMessageOut = (r: ConsoleMessageRow): ConsoleMessage => ({
@@ -48,9 +82,123 @@ export const consoleMessageOut = (r: ConsoleMessageRow): ConsoleMessage => ({
   text: r.text,
   created_at: r.created_at,
   picked_at: r.picked_at,
+  source: r.source === "chat" ? "chat" : "console",
 });
 
-export function createConsoleService(db: D1Database): ConsoleApiShape {
+export const consoleReplyOut = (r: ConsoleReplyRow): ConsoleReply => ({
+  id: r.id,
+  text: r.text,
+  in_reply_to: r.in_reply_to,
+  turn_id: r.turn_id,
+  created_at: r.created_at,
+});
+
+export const conductorStateOut = (r: ConductorStateRow): ConductorState => ({
+  id: "conductor",
+  state: r.state as ConductorState["state"],
+  session_id: r.session_id,
+  turn_started_at: r.turn_started_at,
+  turn_completed_at: r.turn_completed_at,
+  heartbeat_at: r.heartbeat_at,
+  updated_at: r.updated_at,
+});
+
+/** CN-14 の会話。messages と replies の直近を時刻順 (古い順) に混ぜる */
+export async function getConversation(
+  db: D1Database,
+  limit = 50,
+): Promise<ConsoleConversationItem[]> {
+  const { results: messages } = await db
+    .prepare("SELECT * FROM console_messages ORDER BY created_at DESC LIMIT ?")
+    .bind(limit)
+    .all<ConsoleMessageRow>();
+  const { results: replies } = await db
+    .prepare("SELECT * FROM console_replies ORDER BY created_at DESC LIMIT ?")
+    .bind(limit)
+    .all<ConsoleReplyRow>();
+  return buildConversation(messages.map(consoleMessageOut), replies.map(consoleReplyOut), limit);
+}
+
+export async function getConductorState(db: D1Database): Promise<ConductorState | null> {
+  const row = await db
+    .prepare("SELECT * FROM conductor_state WHERE id = 'conductor'")
+    .first<ConductorStateRow>();
+  return row ? conductorStateOut(row) : null;
+}
+
+/** CN-13: Conductor の返事を1件足す */
+export async function addConsoleReply(
+  db: D1Database,
+  input: ConsoleReplyCreate,
+): Promise<ConsoleReply> {
+  const parsed = consoleReplyCreateSchema.parse(input);
+  const id = generateId("reply");
+  const ts = now();
+  await db
+    .prepare(
+      "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(id, parsed.text, parsed.in_reply_to ?? null, parsed.turn_id ?? null, ts)
+    .run();
+  const row = await db
+    .prepare("SELECT * FROM console_replies WHERE id = ?")
+    .bind(id)
+    .first<ConsoleReplyRow>();
+  return consoleReplyOut(row as ConsoleReplyRow);
+}
+
+/** CN-16: chat からの発言を source: "chat" で足す。picked_at は created_at と同じ時刻 */
+export async function addConsoleChatMessage(
+  db: D1Database,
+  input: ConsoleChatMessageCreate,
+): Promise<ConsoleMessage> {
+  const parsed = consoleChatMessageCreateSchema.parse(input);
+  const id = generateId("console");
+  const ts = now();
+  await db
+    .prepare(
+      "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at, source) VALUES (?, ?, ?, ?, ?, ?, 'chat')",
+    )
+    .bind(id, parsed.action ?? "note", parsed.ref ?? null, parsed.text, ts, ts)
+    .run();
+  const row = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  return consoleMessageOut(row as ConsoleMessageRow);
+}
+
+/** CN-15: Conductor の様子を上書きする (1行だけ) */
+export async function putConductorState(
+  db: D1Database,
+  input: ConductorStateUpdate,
+): Promise<ConductorState> {
+  const parsed = conductorStateUpdateSchema.parse(input);
+  const ts = now();
+  await db
+    .prepare(
+      `INSERT INTO conductor_state (id, state, session_id, turn_started_at, turn_completed_at, heartbeat_at, updated_at)
+       VALUES ('conductor', ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET state = excluded.state, session_id = excluded.session_id,
+         turn_started_at = excluded.turn_started_at, turn_completed_at = excluded.turn_completed_at,
+         heartbeat_at = excluded.heartbeat_at, updated_at = excluded.updated_at`,
+    )
+    .bind(
+      parsed.state,
+      parsed.session_id ?? null,
+      parsed.turn_started_at ?? null,
+      parsed.turn_completed_at ?? null,
+      parsed.heartbeat_at ?? null,
+      ts,
+    )
+    .run();
+  return (await getConductorState(db)) as ConductorState;
+}
+
+export function createConsoleService(
+  db: D1Database,
+  notifyInbox?: () => Promise<void>,
+): ConsoleApiShape {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
   const agenda = async (): Promise<ConsoleAgendaItem[]> => {
@@ -153,7 +301,7 @@ export function createConsoleService(db: D1Database): ConsoleApiShape {
     const ts = now();
     await db
       .prepare(
-        "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at) VALUES (?, ?, ?, ?, ?, NULL)",
+        "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at, source) VALUES (?, ?, ?, ?, ?, NULL, 'console')",
       )
       .bind(id, parsed.action, parsed.ref ?? null, parsed.text ?? null, ts)
       .run();
@@ -161,7 +309,10 @@ export function createConsoleService(db: D1Database): ConsoleApiShape {
       .prepare("SELECT * FROM console_messages WHERE id = ?")
       .bind(id)
       .first<ConsoleMessageRow>();
-    return consoleMessageOut(row as ConsoleMessageRow);
+    const message = consoleMessageOut(row as ConsoleMessageRow);
+    // CN-12 (1): 行を足したあと ConsoleInbox に知らせ、待ち受けている Conductor を起こす
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return message;
   };
 
   const snapshot = async (): Promise<ConsoleSnapshot> => ({
@@ -171,6 +322,8 @@ export function createConsoleService(db: D1Database): ConsoleApiShape {
     leases: await leases(),
     prs: await prs(),
     events: await events(),
+    conversation: await getConversation(db),
+    conductor: await getConductorState(db),
   });
 
   return { summary, agenda, tasks, leases, prs, events, snapshot, postMessage };
