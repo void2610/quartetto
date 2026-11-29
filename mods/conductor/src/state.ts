@@ -30,6 +30,8 @@ export interface ConductorState {
     string,
     { state?: string; changes?: number; since?: string; lastActivityAt?: string }
   >;
+  /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
+  execStatusPending: Record<string, { state: string; count: number }>;
   /** WK-10: lease ごとの muse 停滞の観測 (status の中身、変わらなくなった時刻、起こしたかどうか) */
   museStall: Record<string, { content: string; since: string; woke: boolean }>;
   prRework: Record<string, number>;
@@ -75,6 +77,7 @@ export const state: ConductorState = {
   contextCache: null,
   summaryCache: null,
   execStatusCache: {},
+  execStatusPending: {},
   museStall: {},
   prRework: {},
   reportRetries: {},

@@ -23,6 +23,8 @@ export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved
 export const MUSE_STALL_MS = 15 * 60_000;
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
+/** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
+export const STATUS_CONFIRM_COUNT = 2;
 /** WK-08: 同じ失敗の文で起こし直すまでの間隔 */
 export const STATUS_FAILURE_REWAKE_MS = 30 * 60_000;
 const STATUS_ERROR_HEAD = 200;
@@ -289,7 +291,40 @@ export async function wakeTick(
           ...state.execStatusCache,
           [lease.id]: { ...prev, lastActivityAt },
         };
+        // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
+        if (state.execStatusPending[lease.id]) {
+          const restPending = { ...state.execStatusPending };
+          delete restPending[lease.id];
+          state.execStatusPending = restPending;
+        }
         continue;
+      }
+      // FIX-62: needs_input と failed への変化は、2回続けて同じ状態を見てから記録・通知する。
+      // ステップの合間にパネルが一瞬 idle に見えるだけの揺れを、経過 (worker.status) と
+      // 起こしに残さない。finished など、それ以外の状態への変化は今まで通りすぐ記録する
+      if (status.state === "needs_input" || status.state === "failed") {
+        const pending = state.execStatusPending[lease.id];
+        const count = pending?.state === status.state ? pending.count + 1 : 1;
+        if (count < STATUS_CONFIRM_COUNT) {
+          state.execStatusPending = {
+            ...state.execStatusPending,
+            [lease.id]: { state: status.state, count },
+          };
+          // 記録はしないが、最後の動きの時刻だけは保つ
+          if (prev) {
+            state.execStatusCache = {
+              ...state.execStatusCache,
+              [lease.id]: { ...prev, lastActivityAt },
+            };
+          }
+          continue;
+        }
+      }
+      // 記録が決まったら保留は消す
+      if (state.execStatusPending[lease.id]) {
+        const restPending = { ...state.execStatusPending };
+        delete restPending[lease.id];
+        state.execStatusPending = restPending;
       }
       // FIX-43: 鍵は状態の変化ごとに一意にする (同じ lease の2回目の変化も起こす)
       const changes = (prev?.changes ?? 0) + 1;
