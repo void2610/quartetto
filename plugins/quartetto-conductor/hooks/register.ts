@@ -3,6 +3,7 @@
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
 import { branchPolicyOf } from "./lib/pure/executor.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
+import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
 import { appendToToolResult, deliverPendingConsoleMessages } from "./lib/console-deliver.js";
 import {
@@ -76,6 +77,7 @@ function makeCaps($: EngineInterface): Caps {
     fsExists: (path) => $.fs.exists(path),
     promptSubmit: (text) => $.prompt.submit({ text }),
     sessionId: async () => $.session.id(),
+    sessionRoot: () => reg.sessionRoot,
     // FIX-57 (手段 a): $.session.send で自分のセッション宛てに送る
     sessionSend: async (text) => {
       const sessionId = await $.session.id();
@@ -463,6 +465,16 @@ export const register: Register = (on, _options) => {
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
     const result = await next(e);
+    // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
+    const command = typeof input.command === "string" ? input.command : "";
+    const targets = e.tool === "Bash" ? deployTargetsOf(command) : [];
+    if (
+      targets.length > 0 &&
+      reg.sessionRoot &&
+      /Current Version ID/.test(JSON.stringify(result))
+    ) {
+      await recordDeployed(caps, reg.sessionRoot, targets).catch(() => undefined);
+    }
     // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに
     // Console の未読の伝言を見て、あれば pick してそのターンの中で届ける。
     // session.send で届かなかった分は、この呼び出しの結果の末尾に添える

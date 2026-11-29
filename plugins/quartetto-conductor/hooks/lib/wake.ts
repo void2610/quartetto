@@ -1,3 +1,4 @@
+import { withBrief } from "./brief.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
@@ -350,7 +351,11 @@ export async function wakeTick(
   if (reasons.length > 0 && freshKeys.length > 0) {
     if (hasConsoleMessage || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
       await caps.promptSubmit(
-        `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
+        await withBrief(
+          caps,
+          hubUrl,
+          `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
+        ),
       );
       for (const key of freshKeys) pushWakeLog(now, `wake:${key}`);
       for (const { id, error } of statusWakes) {
@@ -404,7 +409,7 @@ export async function wakeOnSessionStart(caps: Caps, hubUrl: string): Promise<bo
     lines.push(`- lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`- agenda: ${d.content}`);
-  await caps.promptSubmit(lines.join("\n"));
+  await caps.promptSubmit(await withBrief(caps, hubUrl, lines.join("\n")));
   return true;
 }
 

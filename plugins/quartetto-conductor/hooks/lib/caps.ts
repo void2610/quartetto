@@ -74,6 +74,8 @@ export interface Caps {
    * 実行中のターンの中に peer の伝言として届く)。届けば true、届かなければ false
    */
   sessionSend?: (text: string) => Promise<boolean>;
+  /** FIX-68: Conductor の作業コピーの root。あるときだけ通知に状態のブリーフを添える */
+  sessionRoot?: () => string | null;
   /** FIX-63: このセッションの直近の発言。伝言が会話に入ったかを確かめる */
   recentMessages?: (last: number) => Promise<{ role: string; text: string }[]>;
   uiLog: UiLog;
