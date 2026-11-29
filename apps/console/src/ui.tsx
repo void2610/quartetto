@@ -1,9 +1,10 @@
-// Console の画面 (CN-24)。Muse の Web 画面に倣った3列: 左サイドバー・中央の会話・右の作業パネル。
+// Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
   type ConsoleConversationItem,
   type ConsoleEventItem,
   type ConsoleExecutorDetail,
+  type ConsoleLeaseItem,
   type ConsoleRoute,
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
@@ -11,6 +12,7 @@ import {
   activeLeaseForTask,
   filterConsoleEvents,
   formatEventPayload,
+  isConductorStale,
   isTaskStalled,
   parseRoute,
   routeHash,
@@ -18,17 +20,38 @@ import {
   truncateLines,
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
-import { Menu, PanelRight } from "lucide-react";
+import {
+  Activity,
+  ArrowUp,
+  Bot,
+  Check,
+  ChevronRight,
+  CircleCheck,
+  CircleHelp,
+  CircleX,
+  Cloud,
+  Copy,
+  ExternalLink,
+  Eye,
+  GitPullRequest,
+  Inbox,
+  Laptop,
+  LoaderCircle,
+  Menu,
+  MessageCircle,
+  MessageSquare,
+  MoreHorizontal,
+  PanelRight,
+  Reply,
+  Search,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Badge } from "./components/ui/badge.js";
-import { Button } from "./components/ui/button.js";
-import { Card } from "./components/ui/card.js";
-import { Input } from "./components/ui/input.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
-import { Textarea } from "./components/ui/textarea.js";
 import {
   type LocalSendState,
   buildViewModel,
@@ -36,9 +59,11 @@ import {
   formatHm,
   formatJst,
   prUrl,
+  projectColor,
+  relativeText,
 } from "./view.js";
 
-/** 開いたときと発言が増えたときに最新の発言までスクロールする (CN-24) */
+/** 開いたときと発言が増えたときに最新の発言までスクロールする */
 export function scrollToLatest(container: { scrollTop: number; scrollHeight: number }): void {
   container.scrollTop = container.scrollHeight;
 }
@@ -52,6 +77,8 @@ export interface AppProps {
   executorDetail?: ConsoleExecutorDetail | null;
   sidebarOpen?: boolean;
   panelOpen?: boolean;
+  panelHidden?: boolean;
+  composerKey?: number;
   onSidebarOpenChange?: (open: boolean) => void;
   onPanelOpenChange?: (open: boolean) => void;
 }
@@ -60,81 +87,107 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
 }
 
-/** CN-06 のボタン。CN-21: active な lease を持つタスクにだけ付ける */
-function TaskButtons({ task, snapshot }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
-  if (!activeLeaseForTask(task, snapshot.leases)) return null;
+/** 「その他の操作」の中身。lease のあるタスクには CN-21 の操作を出す */
+function MoreMenu({ task, snapshot }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
   return (
-    <span className="actions">
-      <Button type="button" variant="outline" size="sm" data-action="go" data-ref={task.id}>
-        進めて
-      </Button>
-      <Button type="button" variant="outline" size="sm" data-action="stop" data-ref={task.id}>
-        止めて
-      </Button>
-      <Button type="button" variant="outline" size="sm" data-action="retry" data-ref={task.id}>
-        やり直して
-      </Button>
-    </span>
+    <details className="more-menu">
+      <summary className="btn-more" aria-label="その他の操作">
+        <MoreHorizontal size={18} />
+      </summary>
+      <div className="more-pop">
+        <a className="btn-secondary" href={routeHash({ kind: "task", taskId: task.id })}>
+          タスクを開く
+        </a>
+        {activeLeaseForTask(task, snapshot.leases) ? (
+          <>
+            <button type="button" className="btn-secondary" data-action="go" data-ref={task.id}>
+              進めて
+            </button>
+            <button type="button" className="btn-secondary" data-action="stop" data-ref={task.id}>
+              止めて
+            </button>
+            <button type="button" className="btn-secondary" data-action="retry" data-ref={task.id}>
+              やり直して
+            </button>
+          </>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
-/** CN-21: 判断待ちタスクのボタン。「済んだ」(go) と「返事を書く」(その場の入力欄から note) */
-function WaitingTaskActions({ task }: { task: ConsoleTaskItem }) {
+/** 判断待ちタスクの操作 (手本の形)。主は「完了にする」、副は「返信」、その他は「…」 */
+function WaitingTaskActions({
+  task,
+  snapshot,
+}: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
+  const [replyOpen, setReplyOpen] = React.useState(false);
+  const doneLabel = typeof task.data?.done_label === "string" ? task.data.done_label : "完了にする";
   return (
     <div>
-      <p className="notes-full">{task.notes}</p>
-      <span className="actions">
-        <Button
+      <div className="activity-actions">
+        <button
           type="button"
-          variant="outline"
-          size="sm"
+          className="btn-primary"
           data-action="go"
           data-ref={task.id}
-          data-text="済んだ"
+          data-text={doneLabel}
         >
-          済んだ
-        </Button>
-      </span>
-      <span className="reply-box">
-        <Input
-          type="text"
-          data-task-note-input={task.id}
-          placeholder="返事を書く"
-          aria-label="返事を書く"
-        />
-        <Button
+          <Check size={16} />
+          {doneLabel}
+        </button>
+        <button
           type="button"
-          variant="outline"
-          size="sm"
-          data-action="task-note"
+          className="btn-secondary"
+          data-action="task-note-open"
           data-ref={task.id}
+          onClick={() => setReplyOpen(true)}
         >
-          返事を書く
-        </Button>
-      </span>
+          <Reply size={16} />
+          返信
+        </button>
+        <MoreMenu task={task} snapshot={snapshot} />
+      </div>
+      {replyOpen ? (
+        <span>
+          <input
+            type="text"
+            className="pill-input"
+            data-task-note-input={task.id}
+            placeholder="返信を書く"
+            aria-label="返信を書く"
+          />
+          <button
+            type="button"
+            className="btn-secondary"
+            data-action="task-note"
+            data-ref={task.id}
+          >
+            送る
+          </button>
+        </span>
+      ) : null}
     </div>
   );
 }
 
 function MessageBubble({ item }: { item: ConsoleConversationItem }) {
-  const status = item.picked_at ? `受け取り済み ${formatHm(item.picked_at)}` : "未読";
-  const from = item.source === "chat" ? " アプリから" : "";
-  const head = [item.action ?? "", item.ref ?? ""].filter((p) => p.length > 0).join(" ");
+  const state = item.picked_at ? "既読" : "未読";
+  const from = item.source === "chat" ? " · アプリから" : "";
   return (
-    <div className="bubble-row is-message flex justify-end px-3 py-1">
-      <div className="bubble bubble-message max-w-[80%] rounded-2xl bg-primary px-3 py-2 text-primary-foreground">
-        <p className="meta">
-          {formatJst(item.created_at)} {status}
-          {from}
-          {head ? ` ・ ${head}` : ""}
-        </p>
-        <p className="reply-text">{item.text ?? ""}</p>
+    <div className="bubble-row is-message">
+      <div className="bubble bubble-message">
+        <p>{item.text ?? ""}</p>
       </div>
+      <p className="message-meta">
+        {formatHm(item.created_at)} · {state}
+        {from}
+      </p>
     </div>
   );
 }
 
-/** GFM の表は枠だけ横スクロールにして画面からはみ出させない (CN-24) */
+/** GFM の表は手本の形 (白い面・枠・見出し行) で描き、枠だけ横スクロールにする */
 function MarkdownTable({ children }: { children?: React.ReactNode }) {
   return (
     <div className="table-scroll">
@@ -143,77 +196,305 @@ function MarkdownTable({ children }: { children?: React.ReactNode }) {
   );
 }
 
-/** Conductor の返事の Markdown (CN-09)。GFM (表・取り消し線・自動リンク) を描き、生の HTML は描かない */
+/** コードブロックは上に言語名とコピーのボタンを出す */
+function MarkdownPre({ children }: { children?: React.ReactNode }) {
+  const codeEl = (Array.isArray(children) ? children[0] : children) as
+    | React.ReactElement<{ className?: string; children?: React.ReactNode }>
+    | undefined;
+  const lang = /language-([\w-]+)/.exec(codeEl?.props?.className ?? "")?.[1] ?? "";
+  const code = typeof codeEl?.props?.children === "string" ? codeEl.props.children : "";
+  return (
+    <div>
+      <div className="code-head">
+        <span>{lang}</span>
+        <button
+          type="button"
+          className="code-copy"
+          aria-label="コピー"
+          onClick={() => {
+            void navigator.clipboard?.writeText(code).catch(() => undefined);
+          }}
+        >
+          <Copy size={14} />
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
+/** Conductor の返事の Markdown。GFM を描き、生の HTML は描かない */
 function Markdown({ children }: { children: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ table: MarkdownTable }}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{ table: MarkdownTable, pre: MarkdownPre }}
+      >
         {children}
       </ReactMarkdown>
     </div>
   );
 }
 
-function ReplyBubble({ item }: { item: ConsoleConversationItem }) {
+const AVATAR_TONES = [
+  { bg: "var(--violet-bg)", color: "var(--violet)" },
+  { bg: "var(--blue-bg)", color: "var(--accent-text)" },
+  { bg: "var(--green-bg)", color: "var(--green)" },
+  { bg: "var(--amber-bg)", color: "var(--amber)" },
+];
+
+function avatarTone(key: string): { bg: string; color: string } {
+  let h = 0;
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return (
+    AVATAR_TONES[h % AVATAR_TONES.length] ?? { bg: "var(--violet-bg)", color: "var(--violet)" }
+  );
+}
+
+function workerChip(status: string | null): { tone: string; icon: React.ReactNode; label: string } {
+  switch (status) {
+    case "working":
+      return {
+        tone: "chip-blue",
+        icon: <LoaderCircle size={12} className="spin" />,
+        label: workerStatusLabel("working"),
+      };
+    case "needs_input":
+      return {
+        tone: "chip-amber",
+        icon: <MessageCircle size={12} />,
+        label: workerStatusLabel(status),
+      };
+    case "finished":
+      return {
+        tone: "chip-green",
+        icon: <CircleCheck size={12} />,
+        label: workerStatusLabel(status),
+      };
+    case "failed":
+      return { tone: "chip-red", icon: <CircleX size={12} />, label: workerStatusLabel(status) };
+    case "usage_limited":
+      return {
+        tone: "chip-amber",
+        icon: <TriangleAlert size={12} />,
+        label: workerStatusLabel(status),
+      };
+    default:
+      return {
+        tone: "chip-gray",
+        icon: <LoaderCircle size={12} />,
+        label: status ? workerStatusLabel(status) : "開始",
+      };
+  }
+}
+
+/** lease の開始を Conductor の返事の下に出すカード。lease があるときだけ描く */
+function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot }) {
+  const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+  if (!task) return null;
+  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+  const executorName = executor?.name ?? lease.executor_id;
+  const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
+  const tone = avatarTone(lease.executor_id);
+  const chip = workerChip(lease.latest_worker_status);
+  return (
+    <div className="lease-card">
+      <span
+        className="lease-avatar"
+        aria-hidden="true"
+        style={{ background: tone.bg, color: tone.color }}
+      >
+        {executorName.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="lease-main">
+        <div className="lease-title">{task.title}</div>
+        <div className="lease-sub">
+          {executorName}
+          {project ? ` · ${project.name}` : ""}
+        </div>
+      </div>
+      <span className={`chip ${chip.tone}`}>
+        {chip.icon}
+        {chip.label}
+      </span>
+      <a
+        className="open-thread"
+        href={routeHash({ kind: "task", taskId: task.id })}
+        aria-label="スレッドを開く"
+      >
+        <ExternalLink size={16} />
+      </a>
+    </div>
+  );
+}
+
+function ReplyBubble({
+  item,
+  leases,
+  snapshot,
+}: { item: ConsoleConversationItem; leases: ConsoleLeaseItem[]; snapshot: ConsoleSnapshot }) {
   const full = item.text ?? "";
   const { text: head, truncated } = truncateLines(full, 20);
   return (
-    <div className="bubble-row is-reply flex justify-start px-3 py-1">
-      <div className="bubble bubble-reply max-w-[85%] rounded-2xl px-3 py-2">
-        <p className="meta">Conductor {formatJst(item.created_at)}</p>
-        <Markdown>{head}</Markdown>
-        {truncated ? (
-          <details>
-            <summary>全文を見る</summary>
-            <Markdown>{full}</Markdown>
-          </details>
-        ) : null}
+    <div className="reply-row">
+      <div className="reply-avatar" aria-hidden="true">
+        <Bot size={18} />
+      </div>
+      <div className="reply-main">
+        <div className="reply-name-row">
+          <span className="reply-name">Conductor</span>
+          <span className="reply-time">{formatHm(item.created_at)}</span>
+        </div>
+        <div className="bubble bubble-reply">
+          <Markdown>{head}</Markdown>
+          {truncated ? (
+            <details>
+              <summary>全文を見る</summary>
+              <Markdown>{full}</Markdown>
+            </details>
+          ) : null}
+          {leases.map((lease) => (
+            <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
+/** 入力欄 (手本の形)。空のとき送信ボタンは押せない。最大8行まで伸びる */
+function Composer() {
+  const [text, setText] = React.useState("");
+  const areaRef = React.useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 高さの調整は入力のたびに行う
+  React.useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 8 * 24 + 12)}px`;
+  }, [text]);
+  return (
+    <div className="composer">
+      <textarea
+        ref={areaRef}
+        data-note-text
+        rows={1}
+        placeholder="Conductor にメッセージ"
+        aria-label="Conductor へのメッセージ"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button
+        type="button"
+        className="send-button"
+        data-send-note
+        aria-label="送信"
+        disabled={text.trim().length === 0}
+      >
+        <ArrowUp size={18} />
+      </button>
+    </div>
+  );
+}
+
+/** スマホで会話の上に出る判断待ちのカード (手本の形) */
+function WaitingCard({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const vm = buildViewModel(snapshot, now);
+  if (vm.counts.waiting === 0) return null;
+  const names = [
+    ...vm.waitingTasks.map((t) => t.title),
+    ...vm.questions.map((q) => q.content),
+    ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
+  ].join("、");
+  return (
+    <button type="button" className="waiting-card" data-panel-toggle>
+      <span className="activity-icon amber" style={{ flexBasis: 32, height: 32 }}>
+        <CircleHelp size={16} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
+          判断待ちが {vm.counts.waiting} 件
+        </span>
+        <span
+          style={{
+            fontSize: 12,
+            lineHeight: "16px",
+            color: "var(--muted)",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {names}
+        </span>
+      </span>
+      <ChevronRight size={18} style={{ color: "var(--muted)" }} />
+    </button>
+  );
+}
+
 function Conversation({
   snapshot,
+  now,
   local,
-  waitingCount,
+  composerKey,
 }: {
   snapshot: ConsoleSnapshot;
+  now: Date;
   local?: LocalSendState;
-  waitingCount: number;
+  composerKey?: number;
 }) {
-  const vm = buildViewModel(snapshot, new Date());
+  const vm = buildViewModel(snapshot, now);
   const items = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const count = items.length;
-  // CN-24: 開いたときと発言が増えたときに最新の発言までスクロールする
+  // 開いたときと発言が増えたときに最新の発言までスクロールする
+  // biome-ignore lint/correctness/useExhaustiveDependencies: スクロールは発言の件数が変わったときだけ行う
   // biome-ignore lint/correctness/useExhaustiveDependencies: スクロールは発言の件数が変わったときだけ行う
   React.useEffect(() => {
     if (viewportRef.current) scrollToLatest(viewportRef.current);
   }, [count]);
+  const conductor = snapshot.conductor ?? null;
+  const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
   return (
     <section className="chat">
-      {waitingCount > 0 ? (
-        <Button type="button" variant="ghost" size="sm" className="waiting-strip" data-open-panel>
-          判断待ち {waitingCount} 件
-        </Button>
-      ) : null}
+      <WaitingCard snapshot={snapshot} now={now} />
       <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
-        {items.length === 0 ? <p className="empty px-3">会話はまだありません</p> : null}
-        {items.map((item) =>
-          item.kind === "reply" ? (
-            <ReplyBubble key={item.id} item={item} />
-          ) : (
-            <MessageBubble key={item.id} item={item} />
-          ),
-        )}
-        {local?.error ? <p className="send-error px-3">送信に失敗しました：{local.error}</p> : null}
+        <div className="chat-inner">
+          {items.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>会話はまだありません</span>
+            </div>
+          ) : null}
+          {items.map((item, i) => {
+            if (item.kind !== "reply") return <MessageBubble key={item.id} item={item} />;
+            const prev = items[i - 1];
+            const leases = snapshot.leases.filter(
+              (l) =>
+                Date.parse(l.acquired_at) <= Date.parse(item.created_at) &&
+                (!prev || Date.parse(l.acquired_at) > Date.parse(prev.created_at)),
+            );
+            return <ReplyBubble key={item.id} item={item} leases={leases} snapshot={snapshot} />;
+          })}
+          {thinking ? (
+            <div className="thinking-row">
+              <div className="reply-avatar" aria-hidden="true">
+                <Bot size={18} />
+              </div>
+              <output className="thinking" aria-label="Conductor が作業中">
+                <span />
+                <span />
+                <span />
+              </output>
+            </div>
+          ) : null}
+          {local?.error ? <p className="send-error">送信に失敗しました：{local.error}</p> : null}
+        </div>
       </ScrollArea>
-      <div className="composer border-t bg-background p-3">
-        <Textarea className="flex-1" data-note-text rows={2} placeholder="Conductor への一言" />
-        <Button type="button" data-send-note>
-          送信
-        </Button>
+      <div className="composer-wrap">
+        <Composer key={composerKey ?? 0} />
       </div>
     </section>
   );
@@ -221,7 +502,13 @@ function Conversation({
 
 function EventList({ events }: { events: ConsoleEventItem[] }) {
   const filtered = filterConsoleEvents(events);
-  if (filtered.length === 0) return <p className="empty">出来事はありません</p>;
+  if (filtered.length === 0)
+    return (
+      <div className="empty-state">
+        <Inbox size={24} />
+        <span>出来事はありません</span>
+      </div>
+    );
   return (
     <div>
       {filtered.map((ev) => {
@@ -230,12 +517,13 @@ function EventList({ events }: { events: ConsoleEventItem[] }) {
         return (
           <div className="event" key={ev.seq}>
             <p>
-              {formatJst(ev.created_at)} {ev.type} {short}
+              <span className="t-time">{formatJst(ev.created_at)}</span> {ev.type}{" "}
+              <span className="payload">{short}</span>
             </p>
             {full !== short ? (
               <details>
                 <summary>全文を見る</summary>
-                <p className="event-full">{full}</p>
+                <p className="payload">{full}</p>
               </details>
             ) : null}
           </div>
@@ -245,7 +533,7 @@ function EventList({ events }: { events: ConsoleEventItem[] }) {
   );
 }
 
-function TaskCard({
+function TaskRow({
   snapshot,
   task,
   now,
@@ -256,19 +544,19 @@ function TaskCard({
     ? `実行先: ${lease.executor_id}${lease.latest_worker_status ? ` / Worker: ${workerStatusLabel(lease.latest_worker_status)}` : ""} ・ `
     : "";
   return (
-    <Card className={`task p-3${stalled ? " is-stalled" : ""}`}>
-      <p>
-        <a className="underline" href={routeHash({ kind: "task", taskId: task.id })}>
-          {task.title}
-        </a>{" "}
-        ({taskStatusLabel(task.status)})
-        {stalled ? <span className="stalled"> 止まっている</span> : null}
-      </p>
-      <p className="meta">
-        {meta}最終更新 {elapsedText(task.updated_at, now)} ({formatJst(task.updated_at)})
-      </p>
-      <TaskButtons task={task} snapshot={snapshot} />
-    </Card>
+    <div className={`list-row task${stalled ? " is-stalled" : ""}`}>
+      <div>
+        <p className="t-title">
+          <a href={routeHash({ kind: "task", taskId: task.id })}>{task.title}</a> (
+          {taskStatusLabel(task.status)})
+          {stalled ? <span className="stalled"> 止まっている</span> : null}
+        </p>
+        <p className="meta">
+          {meta}最終更新 {elapsedText(task.updated_at, now)} ({formatJst(task.updated_at)})
+        </p>
+      </div>
+      <MoreMenu task={task} snapshot={snapshot} />
+    </div>
   );
 }
 
@@ -279,16 +567,21 @@ function ProjectView({
 }: { snapshot: ConsoleSnapshot; now: Date; projectId: string | null }) {
   const project =
     projectId === null ? null : (snapshot.projects ?? []).find((p) => p.id === projectId);
-  const name = projectId === null ? "プロジェクト無し" : (project?.name ?? projectId);
+  const name = projectId === null ? "未分類" : (project?.name ?? projectId);
   const tasks = snapshot.tasks.filter(
     (t) => t.project_id === projectId && t.status !== "done" && t.status !== "cancelled",
   );
   return (
     <section className="p-3">
-      <h2 className="text-sm font-bold">{name}</h2>
-      {tasks.length === 0 ? <p className="empty">タスクはありません</p> : null}
+      <h2 className="t-heading">{name}</h2>
+      {tasks.length === 0 ? (
+        <div className="empty-state">
+          <Inbox size={24} />
+          <span>タスクはありません</span>
+        </div>
+      ) : null}
       {tasks.map((task) => (
-        <TaskCard key={task.id} snapshot={snapshot} task={task} now={now} />
+        <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
       ))}
     </section>
   );
@@ -298,35 +591,39 @@ export function TaskDetailView({ detail }: { detail: ConsoleTaskDetail }) {
   const { task } = detail;
   return (
     <section className="p-3">
-      <h2 className="text-sm font-bold">{task.title}</h2>
-      <p className="meta">
-        状態: {taskStatusLabel(task.status)} ・ 最終更新 {formatJst(task.updated_at)}
-      </p>
-      <p className="notes-full">{task.notes}</p>
-      <h3 className="text-sm font-bold">lease と実行先</h3>
-      {detail.leases.length === 0 ? <p className="empty">lease はありません</p> : null}
-      {detail.leases.map((lease) => (
-        <Card className="lease p-3" key={lease.id}>
-          <p>
+      <div className="detail-block">
+        <h2 className="t-heading">{task.title}</h2>
+        <p className="meta">
+          状態: {taskStatusLabel(task.status)} ・ 最終更新 {formatJst(task.updated_at)}
+        </p>
+        <p className="notes-full">{task.notes}</p>
+      </div>
+      <div className="detail-block">
+        <h3 className="t-heading">lease と実行先</h3>
+        {detail.leases.length === 0 ? <p className="empty">lease はありません</p> : null}
+        {detail.leases.map((lease) => (
+          <p key={lease.id}>
             {lease.id} ・ 実行先: {lease.executor_id}
             {lease.latest_worker_status
               ? ` ・ Worker: ${workerStatusLabel(lease.latest_worker_status)}`
               : ""}
           </p>
-        </Card>
-      ))}
-      <h3 className="text-sm font-bold">artifact</h3>
-      {detail.artifacts.length === 0 ? <p className="empty">artifact はありません</p> : null}
-      {detail.artifacts.map((a) => (
-        <Card className="artifact p-3" key={a.id}>
-          <p>
+        ))}
+      </div>
+      <div className="detail-block">
+        <h3 className="t-heading">artifact</h3>
+        {detail.artifacts.length === 0 ? <p className="empty">artifact はありません</p> : null}
+        {detail.artifacts.map((a) => (
+          <p key={a.id}>
             {a.kind} {a.ref}
             {a.state ? ` (${a.state})` : ""}
           </p>
-        </Card>
-      ))}
-      <h3 className="text-sm font-bold">直近のイベント</h3>
-      <EventList events={detail.events} />
+        ))}
+      </div>
+      <div className="detail-block">
+        <h3 className="t-heading">直近のイベント</h3>
+        <EventList events={detail.events} />
+      </div>
     </section>
   );
 }
@@ -339,8 +636,8 @@ function connectionText(executor: ConsoleSnapshot["executors"][number]): string 
 function ResourcesView({ snapshot }: { snapshot: ConsoleSnapshot }) {
   return (
     <section className="p-3">
-      <h2 className="text-sm font-bold">リソース</h2>
-      <h3 className="text-sm font-bold">実行先</h3>
+      <h2 className="t-heading">リソース</h2>
+      <h3 className="t-heading">実行先</h3>
       {(snapshot.executors ?? []).length === 0 ? <p className="empty">実行先はありません</p> : null}
       {(snapshot.executors ?? []).map((executor) => {
         const conn = connectionText(executor);
@@ -354,35 +651,36 @@ function ResourcesView({ snapshot }: { snapshot: ConsoleSnapshot }) {
                 .join("、")
             : "なし";
         return (
-          <Card className="executor p-3" key={executor.id}>
-            <p>
-              <a
-                className="underline"
-                href={routeHash({ kind: "resource", executorId: executor.id })}
-              >
-                {executor.name}
-              </a>{" "}
-              ({executor.kind}){conn ? ` ・ ${conn}` : ""}
-            </p>
-            <p className="meta">
-              active な lease: {leaseText} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
-              {executor.enabled ? "有効" : "無効"}
-            </p>
-          </Card>
+          <div className="list-row executor" key={executor.id}>
+            <div>
+              <p className="t-title">
+                <a href={routeHash({ kind: "resource", executorId: executor.id })}>
+                  {executor.name}
+                </a>{" "}
+                ({executor.kind}){conn ? ` ・ ${conn}` : ""}
+              </p>
+              <p className="meta">
+                active な lease: {leaseText} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
+                {executor.enabled ? "有効" : "無効"}
+              </p>
+            </div>
+          </div>
         );
       })}
-      <h3 className="text-sm font-bold">pool</h3>
+      <h3 className="t-heading">pool</h3>
       {(snapshot.pools ?? []).length === 0 ? <p className="empty">pool はありません</p> : null}
       {(snapshot.pools ?? []).map((pool) => (
-        <Card className="pool p-3" key={pool.id}>
-          <p>{pool.id}</p>
-          <p className="meta">
-            上限: {pool.capacity ?? "なし"} ・ 使用数: {pool.active} ・{" "}
-            {pool.paused_until
-              ? `一時停止中（${formatJst(pool.paused_until)} まで）`
-              : "一時停止なし"}
-          </p>
-        </Card>
+        <div className="list-row pool" key={pool.id}>
+          <div>
+            <p className="t-title">{pool.id}</p>
+            <p className="meta">
+              上限: {pool.capacity ?? "なし"} ・ 使用数: {pool.active} ・{" "}
+              {pool.paused_until
+                ? `一時停止中（${formatJst(pool.paused_until)} まで）`
+                : "一時停止なし"}
+            </p>
+          </div>
+        </div>
       ))}
     </section>
   );
@@ -393,133 +691,352 @@ export function ExecutorDetailView({ detail }: { detail: ConsoleExecutorDetail }
   const conn = connectionText(executor);
   return (
     <section className="p-3">
-      <h2 className="text-sm font-bold">{executor.name}</h2>
-      <p className="meta">
-        種類: {executor.kind}
-        {conn ? ` ・ つながり: ${conn}` : ""} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
-        {executor.enabled ? "有効" : "無効"}
-      </p>
-      <h3 className="text-sm font-bold">active な lease</h3>
-      {detail.leases.length === 0 ? <p className="empty">active な lease はありません</p> : null}
-      {detail.leases.map((lease) => (
-        <Card className="lease p-3" key={lease.id}>
-          <p>
+      <div className="detail-block">
+        <h2 className="t-heading">{executor.name}</h2>
+        <p className="meta">
+          種類: {executor.kind}
+          {conn ? ` ・ つながり: ${conn}` : ""} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
+          {executor.enabled ? "有効" : "無効"}
+        </p>
+      </div>
+      <div className="detail-block">
+        <h3 className="t-heading">active な lease</h3>
+        {detail.leases.length === 0 ? <p className="empty">active な lease はありません</p> : null}
+        {detail.leases.map((lease) => (
+          <p key={lease.id}>
             {lease.id}
             {lease.task_id ? ` ・ タスク ${lease.task_id}` : ""}
           </p>
-        </Card>
-      ))}
-      <h3 className="text-sm font-bold">直近の出来事</h3>
-      <EventList events={detail.events} />
+        ))}
+      </div>
+      <div className="detail-block">
+        <h3 className="t-heading">直近の出来事</h3>
+        <EventList events={detail.events} />
+      </div>
     </section>
   );
 }
 
-/** 右の作業パネルの中身 (CN-24 (4))。様子・active な lease ごとのタスク・判断待ち (CN-21 のボタンつき) */
-function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const vm = buildViewModel(snapshot, now);
+function NotesBody({ notes }: { notes: string }) {
+  if (notes.includes("\n")) {
+    return (
+      <ul className="activity-desc-list">
+        {notes
+          .split("\n")
+          .filter((l) => l.length > 0)
+          .map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+      </ul>
+    );
+  }
+  return <p className="activity-desc">{notes}</p>;
+}
+
+function ProjectChip({
+  snapshot,
+  projectId,
+}: { snapshot: ConsoleSnapshot; projectId: string | null }) {
+  const project = (snapshot.projects ?? []).find((p) => p.id === projectId);
+  if (!project) return null;
   return (
-    <div>
-      <section>
-        <h3 className="text-sm font-bold">Conductor の様子</h3>
-        {vm.conductorText ? (
-          <p className={vm.conductorStale ? "conductor conductor-stale" : "conductor"}>
-            {vm.conductorText}
-          </p>
-        ) : (
-          <p className="empty">様子はまだありません</p>
-        )}
-      </section>
-      <section>
-        <h3 className="text-sm font-bold">稼働中</h3>
-        {snapshot.leases.length === 0 ? <p className="empty">稼働中の lease はありません</p> : null}
-        {snapshot.leases.map((lease) => {
-          const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-          return (
-            <Card className="lease p-3" key={lease.id}>
-              <p>{task ? task.title : (lease.task_id ?? lease.id)}</p>
-              <p className="meta">
-                実行先: {lease.executor_id}
-                {lease.latest_worker_status
-                  ? ` ・ Worker: ${workerStatusLabel(lease.latest_worker_status)}`
-                  : ""}
-              </p>
-              {task ? <TaskButtons task={task} snapshot={snapshot} /> : null}
-            </Card>
-          );
-        })}
-      </section>
-      <section>
-        <h3 className="text-sm font-bold">判断待ち</h3>
-        {vm.questions.length === 0 &&
-        vm.approvedPrs.length === 0 &&
-        vm.waitingTasks.length === 0 ? (
-          <p className="empty">判断待ちはありません</p>
-        ) : null}
-        {vm.questions.map((q) => (
-          <Card className="question p-3" key={q.id}>
-            <p>{q.content}</p>
-            {q.options.length > 0 ? (
-              q.options.map((opt) => (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  key={opt}
-                  data-action="answer"
-                  data-ref={q.id}
-                  data-text={opt}
-                >
-                  {opt}
-                </Button>
-              ))
-            ) : (
-              <span>
-                <Input
-                  type="text"
-                  data-answer-input={q.id}
-                  placeholder="回答を入力"
-                  aria-label="回答を入力"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-action="answer-input"
-                  data-ref={q.id}
-                >
-                  送る
-                </Button>
-              </span>
-            )}
-          </Card>
-        ))}
-        {vm.approvedPrs.map((pr) => {
-          const url = prUrl(pr.ref);
-          return (
-            <Card className="pr p-3" key={pr.id}>
-              PR {pr.ref} はマージ可です
-              {url ? (
-                <a className="underline" href={url}>
-                  {" "}
-                  GitHub
-                </a>
-              ) : null}
-            </Card>
-          );
-        })}
-        {vm.waitingTasks.map((task) => (
-          <Card className="waiting p-3" key={task.id}>
-            <p>タスク「{task.title}」が人間の判断を待っています</p>
-            <WaitingTaskActions task={task} />
-          </Card>
-        ))}
-      </section>
-    </div>
+    <span className="chip-project">
+      <span
+        className="proj-swatch"
+        style={{ width: 8, height: 8, margin: 0, background: projectColor(project.id) }}
+      />
+      {project.name}
+    </span>
   );
 }
 
-/** サイドバーの中身 (CN-23)。最上部に Conductor、その下にプロジェクトとリソース */
+/** 右のパネルの中身 (手本の形) */
+function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const vm = buildViewModel(snapshot, now);
+  const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
+  const conductor = vm.conductor;
+  const stats = [
+    {
+      key: "waiting",
+      icon: <CircleHelp size={16} style={{ color: "var(--amber)" }} />,
+      num: vm.counts.waiting,
+      label: "判断待ち",
+      tone: "amber",
+    },
+    {
+      key: "running",
+      icon: <Activity size={16} style={{ color: "var(--accent-text)" }} />,
+      num: vm.counts.running,
+      label: "稼働中",
+      tone: "blue",
+    },
+    {
+      key: "stalled",
+      icon: <TriangleAlert size={16} style={{ color: "var(--muted)" }} />,
+      num: vm.counts.stalled,
+      label: "止まっている",
+      tone: "gray",
+    },
+  ].filter((s) => s.num > 0);
+  const recent = filterConsoleEvents(snapshot.events).slice(-8).reverse();
+  return (
+    <>
+      <div className="panel-close-row">
+        <button
+          type="button"
+          className="icon-button"
+          data-panel-close
+          aria-label="作業パネルを閉じる"
+        >
+          <X size={18} />
+        </button>
+      </div>
+      <div className="panel-identity">
+        <div className="panel-avatar" aria-hidden="true">
+          <Bot size={36} />
+        </div>
+        <div className="panel-name">Conductor</div>
+        {conductor ? (
+          vm.conductorStale ? (
+            <div className="panel-status is-stale conductor-stale">
+              <span className="status-dot" style={{ background: "var(--red)" }} />
+              止まっている
+            </div>
+          ) : conductor.state === "working" ? (
+            <div className="panel-status">
+              <span className="status-dot" style={{ background: "var(--green)" }} />
+              作業中
+              {conductor.turn_started_at ? ` · ${formatHm(conductor.turn_started_at)} から` : ""}
+            </div>
+          ) : (
+            <div className="panel-status">
+              <span className="status-dot" style={{ background: "var(--faint)" }} />
+              待機中
+              {conductor.turn_completed_at
+                ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}`
+                : ""}
+            </div>
+          )
+        ) : (
+          <div className="panel-status">
+            <span className="status-dot" style={{ background: "var(--faint)" }} />
+            様子はまだありません
+          </div>
+        )}
+      </div>
+      {stats.length > 0 ? (
+        <div className="stat-cards">
+          {stats.map((s) => (
+            <div key={s.key} className={`stat-card ${s.tone}`}>
+              {s.icon}
+              <div className="stat-num">{s.num}</div>
+              <div className="stat-label">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
+        {(
+          [
+            ["waiting", "判断待ち"],
+            ["running", "稼働中"],
+            ["recent", "最近"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={`panel-tab${tab === key ? " is-active" : ""}`}
+            data-panel-tab={key}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "waiting" ? (
+        <div className="activity-list">
+          {vm.questions.length === 0 &&
+          vm.approvedPrs.length === 0 &&
+          vm.waitingTasks.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>判断待ちはありません</span>
+            </div>
+          ) : null}
+          {vm.questions.map((q, i) => (
+            <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={q.id}>
+              <span className="activity-icon amber">
+                <CircleHelp size={18} />
+              </span>
+              <div className="activity-main">
+                <div className="activity-title">{q.content}</div>
+                <div className="activity-meta">
+                  <span className="activity-time">{relativeText(q.created_at, now)}</span>
+                </div>
+                <div className="activity-actions">
+                  {q.options.length > 0 ? (
+                    q.options.map((opt) => (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        key={opt}
+                        data-action="answer"
+                        data-ref={q.id}
+                        data-text={opt}
+                      >
+                        {opt}
+                      </button>
+                    ))
+                  ) : (
+                    <span>
+                      <input
+                        type="text"
+                        className="pill-input"
+                        data-answer-input={q.id}
+                        placeholder="回答を入力"
+                        aria-label="回答を入力"
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        data-action="answer-input"
+                        data-ref={q.id}
+                      >
+                        送る
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+          {vm.approvedPrs.map((pr, i) => {
+            const url = prUrl(pr.ref);
+            return (
+              <article
+                className={`activity-item${(vm.questions.length + i) % 2 === 1 ? " tinted" : ""}`}
+                key={pr.id}
+              >
+                <span className="activity-icon green">
+                  <GitPullRequest size={18} />
+                </span>
+                <div className="activity-main">
+                  <div className="activity-title">PR {pr.ref}</div>
+                  <p className="activity-desc">
+                    マージ可です
+                    {url ? <a href={url}> GitHub</a> : null}
+                  </p>
+                  <div className="activity-meta">
+                    <span className="activity-time">{relativeText(pr.updated_at, now)}</span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+          {vm.waitingTasks.map((task, i) => {
+            const idx = vm.questions.length + vm.approvedPrs.length + i;
+            return (
+              <article className={`activity-item${idx % 2 === 1 ? " tinted" : ""}`} key={task.id}>
+                <span className="activity-icon amber">
+                  <Eye size={18} />
+                </span>
+                <div className="activity-main">
+                  <div className="activity-title">{task.title}</div>
+                  <div className="activity-meta">
+                    <ProjectChip snapshot={snapshot} projectId={task.project_id} />
+                    <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+                  </div>
+                  {task.notes ? <NotesBody notes={task.notes} /> : null}
+                  <WaitingTaskActions task={task} snapshot={snapshot} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : tab === "running" ? (
+        <div className="activity-list">
+          {snapshot.leases.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>稼働中はありません</span>
+            </div>
+          ) : null}
+          {snapshot.leases.map((lease, i) => {
+            const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+            const chip = workerChip(lease.latest_worker_status);
+            return (
+              <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={lease.id}>
+                <span
+                  className={`activity-icon ${lease.latest_worker_status === "failed" ? "red" : lease.latest_worker_status === "needs_input" ? "amber" : lease.latest_worker_status === "finished" ? "green" : "blue"}`}
+                >
+                  {lease.latest_worker_status === "needs_input" ? (
+                    <MessageCircle size={18} />
+                  ) : lease.latest_worker_status === "finished" ? (
+                    <CircleCheck size={18} />
+                  ) : lease.latest_worker_status === "failed" ? (
+                    <CircleX size={18} />
+                  ) : (
+                    <LoaderCircle size={18} className="spin" />
+                  )}
+                </span>
+                <div className="activity-main">
+                  <div className="activity-title">
+                    {task ? task.title : (lease.task_id ?? lease.id)}
+                  </div>
+                  <div className="activity-meta">
+                    <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
+                    <span className="activity-time">
+                      {relativeText(lease.latest_worker_status_at ?? lease.acquired_at, now)}
+                    </span>
+                  </div>
+                  <p className="activity-desc">
+                    実行先: {lease.executor_id} · {chip.label}
+                  </p>
+                  {task ? (
+                    <div className="activity-actions">
+                      <MoreMenu task={task} snapshot={snapshot} />
+                    </div>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="activity-list">
+          {recent.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>最近の出来事はありません</span>
+            </div>
+          ) : null}
+          {recent.map((ev) => (
+            <article className="activity-item" key={ev.seq}>
+              <span className="activity-icon gray">
+                <Activity size={18} />
+              </span>
+              <div className="activity-main">
+                <div className="activity-title" style={{ fontWeight: 500 }}>
+                  {ev.type === "worker.status"
+                    ? `Worker: ${workerStatusLabel(String((ev.payload as { status?: unknown }).status ?? ""))}`
+                    : ev.type}
+                </div>
+                <div className="activity-meta">
+                  <span className="activity-time">{relativeText(ev.created_at, now)}</span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 左の一覧 (手本の形) */
 function SidebarContent({
   snapshot,
   now,
@@ -527,83 +1044,220 @@ function SidebarContent({
 }: { snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
   const vm = buildViewModel(snapshot, now);
   return (
-    <div>
-      {vm.conductorText ? (
-        <p className={vm.conductorStale ? "conductor conductor-stale" : "conductor"}>
-          {vm.conductorText}
-        </p>
-      ) : null}
-      <nav className="flex flex-col gap-1">
-        <a
-          className={`nav-item rounded-xl px-2 py-1.5${route.kind === "conductor" ? " is-active font-bold" : ""}`}
-          data-nav="conductor"
-          href="#/conductor"
+    <nav aria-label="メイン">
+      <div className="brand">
+        <div className="logo-mark" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+          <span />
+        </div>
+        <span className="brand-name">Quartetto</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="検索"
+          style={{ width: 32, height: 32, color: "var(--muted)" }}
         >
-          Conductor <Badge variant="outline">判断待ち {vm.counts.waiting}</Badge>
-        </a>
-        <p className="nav-label">プロジェクト</p>
-        {vm.sidebarProjects.map((p) => {
-          const active =
-            (route.kind === "project" && route.projectId === p.id) ||
-            (route.kind === "project-none" && p.id === null);
-          return (
-            <a
-              key={p.href}
-              className={`nav-item rounded-xl px-2 py-1.5${active ? " is-active font-bold" : ""}`}
-              data-nav="project"
-              href={p.href}
-            >
-              {p.name} <Badge variant="outline">タスク {p.taskCount}</Badge>{" "}
-              <Badge variant="outline">止まっている {p.stalledCount}</Badge>
-            </a>
-          );
-        })}
-        <a
-          className={`nav-item rounded-xl px-2 py-1.5${route.kind === "resources" || route.kind === "resource" ? " is-active font-bold" : ""}`}
-          data-nav="resources"
-          href="#/resources"
-        >
-          リソース
-        </a>
-      </nav>
-    </div>
+          <Search size={18} />
+        </button>
+      </div>
+      <a
+        className={`nav-item${route.kind === "conductor" ? " is-active" : ""}`}
+        data-nav="conductor"
+        href="#/conductor"
+        aria-current={route.kind === "conductor" ? "page" : undefined}
+      >
+        <MessageSquare size={18} />
+        <span style={{ flex: 1 }}>Conductor</span>
+        {vm.counts.waiting > 0 ? (
+          <span className="count-badge" aria-label={`判断待ち ${vm.counts.waiting} 件`}>
+            {vm.counts.waiting}
+          </span>
+        ) : null}
+      </a>
+      <p className="nav-label">プロジェクト</p>
+      {vm.sidebarProjects.map((p) => {
+        const active =
+          (route.kind === "project" && route.projectId === p.id) ||
+          (route.kind === "project-none" && p.id === null);
+        return (
+          <a
+            key={p.href}
+            className={`nav-item thin${active ? " is-active" : ""}`}
+            data-nav="project"
+            href={p.href}
+          >
+            {p.id === null ? (
+              <span className="lead">
+                <Inbox size={18} />
+              </span>
+            ) : (
+              <span className="proj-swatch" style={{ background: projectColor(p.id) }} />
+            )}
+            <span style={{ flex: 1 }}>{p.id === null ? "未分類" : p.name}</span>
+            {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
+            {p.stalledCount > 0 ? (
+              <span
+                className="status-dot"
+                style={{ background: "var(--red)" }}
+                aria-label="止まっている"
+              />
+            ) : null}
+          </a>
+        );
+      })}
+      <p className="nav-label">実行先</p>
+      {(snapshot.executors ?? []).map((executor) => {
+        const activeLease = snapshot.leases.some(
+          (l) => l.executor_id === executor.id && l.status === "active",
+        );
+        const dot = activeLease
+          ? "var(--accent)"
+          : executor.ssh_host && executor.agent_connected === false
+            ? "var(--faint)"
+            : "var(--green)";
+        const isClaude = executor.kind.includes("claude") && !executor.ssh_host;
+        const tone = avatarTone(executor.id);
+        return (
+          <a
+            key={executor.id}
+            className={`nav-item thin${route.kind === "resource" && route.executorId === executor.id ? " is-active" : ""}`}
+            data-nav="executor"
+            href={routeHash({ kind: "resource", executorId: executor.id })}
+          >
+            {isClaude ? (
+              <span className="exec-avatar" style={{ background: tone.bg, color: tone.color }}>
+                {executor.name.slice(0, 1).toUpperCase()}
+              </span>
+            ) : executor.kind === "cloud" ? (
+              <span className="lead">
+                <Cloud size={18} />
+              </span>
+            ) : (
+              <span className="lead">
+                <Laptop size={18} />
+              </span>
+            )}
+            <span style={{ flex: 1 }}>{executor.name}</span>
+            <span className="status-dot" style={{ background: dot }} />
+          </a>
+        );
+      })}
+      <a
+        className={`nav-item thin${route.kind === "resources" ? " is-active" : ""}`}
+        data-nav="resources"
+        href="#/resources"
+      >
+        <span className="lead">
+          <Activity size={18} />
+        </span>
+        <span style={{ flex: 1 }}>リソース</span>
+      </a>
+      <div className="hub-card">
+        <span className="status-dot" style={{ background: "var(--green)" }} />
+        <span style={{ flex: 1 }}>Hub に接続中</span>
+      </div>
+    </nav>
   );
 }
 
-/** 画面全体 (CN-24)。帯は最上部に1本だけ、題名の見出しは置かない */
+function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
+  switch (route.kind) {
+    case "conductor":
+      return "Conductor";
+    case "project":
+      return (
+        (snapshot.projects ?? []).find((p) => p.id === route.projectId)?.name ?? "プロジェクト"
+      );
+    case "project-none":
+      return "未分類";
+    case "task":
+      return "タスク";
+    case "resources":
+      return "リソース";
+    case "resource":
+      return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
+  }
+}
+
+function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const conductor = snapshot.conductor ?? null;
+  if (!conductor) return null;
+  if (isConductorStale(conductor, now)) {
+    return (
+      <span className="chip chip-red">
+        <span className="dot" />
+        止まっている
+      </span>
+    );
+  }
+  if (conductor.state === "working") {
+    return (
+      <span className="chip chip-green">
+        <span className="dot" />
+        作業中
+        {conductor.turn_started_at ? ` · ${formatHm(conductor.turn_started_at)} から` : ""}
+      </span>
+    );
+  }
+  return (
+    <span className="chip chip-gray">
+      <span className="dot" />
+      待機中
+      {conductor.turn_completed_at ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}` : ""}
+    </span>
+  );
+}
+
+/** 画面全体 (手本の形)。帯は置かない */
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const vm = buildViewModel(snapshot, now);
   const route = resolveRoute(props.route);
+  const conductor = snapshot.conductor ?? null;
   return (
-    <div className="app-shell bg-background text-foreground">
-      <header className="band bg-secondary px-3 py-2">
-        <Button
+    <div className="app-shell">
+      <div className="mobile-header">
+        <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
+          <Menu size={20} />
+        </button>
+        <div className="mh-center">
+          <span className="mh-name">{screenName(snapshot, route)}</span>
+          {route.kind === "conductor" && conductor ? (
+            <span className="mh-status">
+              <span
+                className="status-dot"
+                style={{
+                  width: 6,
+                  height: 6,
+                  background: vm.conductorStale
+                    ? "var(--red)"
+                    : conductor.state === "working"
+                      ? "var(--green)"
+                      : "var(--faint)",
+                }}
+              />
+              {vm.conductorStale
+                ? "止まっている"
+                : conductor.state === "working"
+                  ? "作業中"
+                  : "待機中"}
+            </span>
+          ) : null}
+        </div>
+        <button
           type="button"
-          variant="outline"
-          size="icon"
-          className="hamburger"
-          data-hamburger
-          aria-label="メニュー"
-        >
-          <Menu />
-        </Button>
-        <span className="band-counts whitespace-nowrap text-xs sm:text-sm">
-          判断待ち {vm.counts.waiting} ・ 稼働中 {vm.counts.running} ・ 止まっている{" "}
-          {vm.counts.stalled}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="panel-toggle"
+          className="icon-button"
           data-panel-toggle
+          aria-label="作業パネルを開く"
         >
-          <PanelRight /> <span className="panel-toggle-label">作業パネル</span>
-        </Button>
-      </header>
+          <PanelRight size={20} />
+          {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
+        </button>
+      </div>
       <div className="columns">
-        <aside className="sidebar border-r bg-secondary/50 p-3" data-sidebar>
+        <aside className="sidebar" data-sidebar>
           <SidebarContent snapshot={snapshot} now={now} route={route} />
         </aside>
         <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
@@ -613,11 +1267,25 @@ export function AppView(props: AppProps) {
           </SheetContent>
         </Sheet>
         <main className="center">
+          <header className="center-header">
+            <h1 className="screen-title">{screenName(snapshot, route)}</h1>
+            {route.kind === "conductor" ? <ConductorChip snapshot={snapshot} now={now} /> : null}
+            <span className="spacer" />
+            <button
+              type="button"
+              className="icon-button surface"
+              data-panel-toggle
+              aria-label="作業パネルを閉じる"
+            >
+              <PanelRight size={18} />
+            </button>
+          </header>
           {route.kind === "conductor" ? (
             <Conversation
               snapshot={snapshot}
+              now={now}
               local={props.local}
-              waitingCount={vm.counts.waiting}
+              composerKey={props.composerKey}
             />
           ) : route.kind === "project" ? (
             <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />
@@ -640,7 +1308,7 @@ export function AppView(props: AppProps) {
                   />
                 ) : (
                   <section className="p-3">
-                    <h2 className="text-sm font-bold">タスク</h2>
+                    <h2 className="t-heading">タスク</h2>
                     <p className="empty">タスクが見つかりません</p>
                   </section>
                 );
@@ -665,16 +1333,18 @@ export function AppView(props: AppProps) {
                 />
               ) : (
                 <section className="p-3">
-                  <h2 className="text-sm font-bold">リソース</h2>
+                  <h2 className="t-heading">リソース</h2>
                   <p className="empty">実行先が見つかりません</p>
                 </section>
               );
             })()
           )}
         </main>
-        <aside className="right-panel border-l bg-secondary/50 p-3" data-panel>
-          <RightPanelContent snapshot={snapshot} now={now} />
-        </aside>
+        {props.panelHidden ? null : (
+          <aside className="right-panel" data-panel>
+            <RightPanelContent snapshot={snapshot} now={now} />
+          </aside>
+        )}
         <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
           <SheetContent side="right" className="panel-sheet overflow-y-auto">
             <SheetTitle>作業パネル</SheetTitle>

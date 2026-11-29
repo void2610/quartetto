@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { describe, expect, it } from "vitest";
 import { AppView, scrollToLatest } from "../src/ui.js";
@@ -143,17 +143,24 @@ const html = (snap: ConsoleSnapshot, extra: Partial<AppExtra> = {}): string =>
 const panelOf = (page: string): string => page.slice(page.indexOf('data-panel="'));
 
 describe("画面の描画 (CN-11, CN-24)", () => {
-  it("帯の数と判断待ちが右のパネルに出る", () => {
+  it("黒い帯は無く、件数と判断待ちが右のパネルに出る (CN-24)", () => {
     const page = html(snapshot);
-    expect(page).toContain("判断待ち 3");
-    expect(page).toContain("止まっている 1");
+    expect(page).not.toContain('class="band');
+    expect(page).not.toContain("band-counts");
     const panel = panelOf(page);
+    expect(panel).toContain("stat-card");
+    expect(panel).toContain("判断待ち");
+    expect(panel).toContain("稼働中");
+    expect(panel).toContain("止まっている");
     expect(panel).toContain("進めてよいですか");
     expect(panel).toContain('data-action="answer"');
     expect(panel).toContain("はい");
     expect(panel).toContain("マージ可");
     expect(panel).toContain("https://github.com/void2610/demo/pull/12");
     expect(panel).toContain("判断待ちの作業");
+    // タブは「判断待ち」「稼働中」
+    expect(panel).toContain('data-panel-tab="waiting"');
+    expect(panel).toContain('data-panel-tab="running"');
   });
   it("プロジェクト画面では止まっている作業と実行先が出る", () => {
     const page = html(snapshot, { route: "#/projects/demo" });
@@ -217,19 +224,51 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     });
   it("人間の伝言は右寄せ、返事は左寄せで、未読と受け取り済みとアプリからが付く", () => {
     const page = html(conv({}));
-    expect(page).toContain("is-message flex justify-end");
-    expect(page).toContain("is-reply flex justify-start");
+    expect(page).toContain("bubble-row is-message");
+    expect(page).toContain("reply-row");
     expect(page).toContain("未読");
-    expect(page).toContain("受け取り済み 12:00");
+    expect(page).toContain("既読");
     expect(page).toContain("アプリから");
     expect(page).toContain("Conductor の返事です");
     expect(page).toContain("data-note-text");
     expect(page).toContain("data-send-note");
-    // 判断待ちは会話の中には固定されず、会話の上の細い帯と右のパネルに出る (CN-24)
+    // 判断待ちは会話の中には固定されず、右のパネルに出る (CN-24)
     const chatList = page.slice(page.indexOf("data-chat-list"), page.indexOf("composer"));
     expect(chatList).not.toContain("進めてよいですか");
-    expect(page.indexOf("data-open-panel")).toBeLessThan(page.indexOf("data-chat-list"));
-    expect(page).toContain("判断待ち 3 件");
+    expect(page).not.toContain("data-open-panel");
+  });
+  it("人間の伝言の吹き出しの中に時刻と状態は無い (CN-24)", () => {
+    const { container } = render(<AppView snapshot={conv({})} now={now} />);
+    const bubble = container.querySelector(".bubble-message");
+    expect(bubble?.textContent).toContain("まだ読まれていない伝言");
+    expect(bubble?.textContent).not.toContain("未読");
+    expect(bubble?.textContent).not.toContain("既読");
+    const meta = container.querySelector(".message-meta");
+    expect(meta?.textContent).toContain("未読");
+  });
+  it("入力欄が空のとき送信ボタンが押せない (CN-24)", () => {
+    render(<AppView snapshot={snapshot} now={now} />);
+    const button = document.querySelector("[data-send-note]") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const area = document.querySelector("[data-note-text]") as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: "一言" } });
+    expect(button.disabled).toBe(false);
+  });
+  it("Conductor が作業中の間は考え中の吹き出しが出る (CN-24)", () => {
+    const working: ConsoleSnapshot = {
+      ...snapshot,
+      conductor: {
+        id: "conductor",
+        state: "working",
+        session_id: "s1",
+        turn_started_at: now.toISOString(),
+        turn_completed_at: null,
+        heartbeat_at: now.toISOString(),
+        updated_at: now.toISOString(),
+      },
+    };
+    const { container } = render(<AppView snapshot={working} now={now} />);
+    expect(container.querySelector(".thinking")).not.toBeNull();
   });
   it("返事は Markdown として描かれ、生の HTML は描かれない (CN-09, CN-24)", () => {
     const page = html(
@@ -340,7 +379,7 @@ describe("Conductor の様子 (CN-15)", () => {
       ...snapshot,
       conductor: conductor({ state: "working", turn_started_at: now.toISOString() }),
     });
-    expect(page).toContain("Conductor：作業中（12:00 から）");
+    expect(panelOf(page)).toContain("作業中 · 12:00 から");
   });
   it("heartbeat_at が5分より古いと「Conductor が止まっている」と目立たせる", () => {
     const stale = conductor({
@@ -348,7 +387,7 @@ describe("Conductor の様子 (CN-15)", () => {
     });
     expect(conductorStatusText(stale, now)).toBe("Conductor が止まっている");
     const page = html({ ...snapshot, conductor: stale });
-    expect(page).toContain("Conductor が止まっている");
+    expect(panelOf(page)).toContain("止まっている");
     expect(page).toContain("conductor-stale");
     const fresh = conductor({ heartbeat_at: new Date(now.getTime() - 4 * 60_000).toISOString() });
     expect(conductorStatusText(fresh, now)).not.toBe("Conductor が止まっている");
@@ -356,12 +395,10 @@ describe("Conductor の様子 (CN-15)", () => {
 });
 
 describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
-  it("帯が最初の要素で題名の見出しが無く、3列が左・中央・右の順に並ぶ", async () => {
+  it("黒い帯の要素が無く、3列が左・中央・右の順に並ぶ", async () => {
     const page = html(snapshot);
-    const bandEnd = page.indexOf("</header>");
-    expect(page.indexOf('<header class="band')).toBeLessThan(page.indexOf("data-sidebar"));
-    expect(page.indexOf("data-hamburger")).toBeLessThan(bandEnd);
-    expect(page.indexOf("data-panel-toggle")).toBeLessThan(bandEnd);
+    expect(page).not.toContain('class="band');
+    expect(page).toContain("center-header");
     expect(page.indexOf("data-sidebar")).toBeLessThan(page.indexOf("data-chat-list"));
     expect(page.indexOf("data-chat-list")).toBeLessThan(page.indexOf('data-panel="'));
     const indexHtml = await readFile(
@@ -386,65 +423,61 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const under1024 = css.slice(css.indexOf("@media (max-width: 1023px)"));
     expect(under1024).toContain(".right-panel");
     expect(under1024).toContain("display: none");
-    expect(under1024).toContain(".panel-toggle");
     const under768 = css.slice(css.indexOf("@media (max-width: 767px)"));
     expect(under768).toContain(".sidebar");
-    expect(under768).toContain(".hamburger");
-    expect(css).toContain(".hamburger {\n  display: none;");
-    // 入力欄は画面の下に固定される
+    expect(under768).toContain(".mobile-header");
+    expect(css).toContain(".mobile-header {\n  display: none;");
+    // 入力欄は浮かせた入れ物で画面の下に出る
     expect(css).toContain(".composer");
-    expect(css).toContain("position: sticky");
-    expect(css).toContain("bottom: 0");
+    expect(css).toContain(".composer-wrap");
+    expect(css).toContain("border-radius: 26px");
+    expect(css).toContain("flex: 0 0 248px");
+    expect(css).toContain("font-family: Inter");
     // 表の枠だけ横スクロールになる
     expect(css).toContain(".markdown .table-scroll");
     expect(css).toContain("overflow-x: auto");
+    // CN-24 の実測色
+    expect(css).toContain("--bg: #fcfcfc");
+    expect(css).toContain("--accent: #0064d4");
+    expect(css).toContain("--bubble: #b8dbfe");
+    expect(css).toContain("--bg: #111112");
   });
-  it("帯の件数が狭い画面でも1行に収まる (CN-24)", async () => {
-    const page = html(snapshot);
-    expect(page).toContain("band-counts whitespace-nowrap");
-    expect(page).toContain("panel-toggle-label");
-    const css = await readFile(
-      join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css"),
-      "utf8",
-    );
-    expect(css).toContain("flex-wrap: nowrap");
-    const under768 = css.slice(css.indexOf("@media (max-width: 767px)"));
-    expect(under768).toContain(".panel-toggle-label");
-    expect(under768).toContain("display: none");
+  it("768px未満の見出し行にアイコンボタンが2つある (CN-24)", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const header = container.querySelector(".mobile-header");
+    expect(header).not.toBeNull();
+    const buttons = header?.querySelectorAll("button.icon-button");
+    expect(buttons?.length).toBe(2);
+    expect(header?.querySelector("[data-hamburger]")).not.toBeNull();
+    expect(header?.querySelector("[data-panel-toggle]")).not.toBeNull();
+    expect(header?.textContent).not.toContain("作業パネル");
+    expect(header?.querySelector(".mh-name")?.textContent).toBe("Conductor");
   });
-  it("サイドバーが Conductor・プロジェクト・リソースの3つで、バッジが付く", () => {
-    const page = html(snapshot);
-    expect(page).toContain('data-nav="conductor"');
-    expect(page).toContain('href="#/conductor"');
-    expect(page).toContain('href="#/projects/demo"');
-    expect(page).toContain("プロジェクト無し");
-    expect(page).toContain('href="#/projects/none"');
-    expect(page).toContain('data-nav="resources"');
-    expect(page).toContain('href="#/resources"');
-    expect(page).toContain("タスク 2");
-    expect(page).toContain("止まっている 1");
-    const withConductor = html({
-      ...snapshot,
-      conductor: {
-        id: "conductor",
-        state: "idle",
-        session_id: "s1",
-        turn_started_at: null,
-        turn_completed_at: now.toISOString(),
-        heartbeat_at: now.toISOString(),
-        updated_at: now.toISOString(),
-      },
-    });
-    expect(withConductor.indexOf("Conductor：待機中")).toBeLessThan(
-      withConductor.indexOf('data-nav="conductor"'),
-    );
+  it("サイドバーが Conductor・プロジェクト・リソースの3つで、件数は数字だけで0は出ない", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const sidebar = container.querySelector("[data-sidebar]");
+    expect(sidebar?.querySelector('[data-nav="conductor"]')).not.toBeNull();
+    expect(sidebar?.querySelector('[href="#/conductor"]')).not.toBeNull();
+    expect(sidebar?.querySelector('[href="#/projects/demo"]')).not.toBeNull();
+    expect(sidebar?.querySelector('[href="#/projects/none"]')).not.toBeNull();
+    expect(sidebar?.querySelector('[data-nav="resources"]')).not.toBeNull();
+    const demo = sidebar?.querySelector('[href="#/projects/demo"]');
+    expect(demo?.textContent).toContain("Demo");
+    expect(demo?.textContent).toContain("2");
+    expect(demo?.textContent).not.toContain("タスク");
+    expect(demo?.querySelector(".status-dot")).not.toBeNull();
+    const none = sidebar?.querySelector('[href="#/projects/none"]');
+    expect(none?.textContent?.trim()).toBe("未分類");
+    const conductorItem = sidebar?.querySelector('[data-nav="conductor"]');
+    expect(conductorItem?.querySelector(".count-badge")?.textContent?.trim()).toBe("3");
+    expect(sidebar?.querySelector(".badge")).toBeNull();
   });
   it("# で開くものが決まり、中央は選んだもの1つだけを見せる", () => {
     const projectPage = html(snapshot, { route: "#/projects/demo" });
     expect(projectPage).toContain("止まっている作業");
     expect(projectPage).not.toContain("data-chat-list");
     const nonePage = html(snapshot, { route: "#/projects/none" });
-    expect(nonePage).toContain("プロジェクト無し");
+    expect(nonePage).toContain("未分類");
     expect(nonePage).toContain("タスクはありません");
     const resourcesPage = html(snapshot, { route: "#/resources" });
     expect(resourcesPage).toContain("Mac1");
@@ -486,7 +519,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(screen.getAllByText("進めてよいですか").length).toBeGreaterThanOrEqual(2);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
-  it("判断待ちのタスクに notes の全文と「済んだ」「返事を書く」が右のパネルに付く (CN-21, CN-24)", () => {
+  it("判断待ちのタスクに notes の全文と「完了にする」「返信」「その他の操作」が右のパネルに付く (CN-21, 手本)", () => {
     const withNotes: ConsoleSnapshot = {
       ...snapshot,
       tasks: snapshot.tasks.map((t) =>
@@ -494,13 +527,28 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ),
     };
     const panel = panelOf(html(withNotes));
-    expect(panel).toContain("判断材料の1行目\n判断材料の2行目");
+    expect(panel).toContain("判断材料の1行目");
+    expect(panel).toContain("判断材料の2行目");
     expect(panel).toContain('data-action="go"');
-    expect(panel).toContain('data-text="済んだ"');
-    expect(panel).toContain(">済んだ</button>");
-    expect(panel).toContain('data-task-note-input="tsk_fedcba9876543210"');
-    expect(panel).toContain('data-action="task-note"');
-    expect(panel).toContain("返事を書く");
+    expect(panel).toContain('data-text="完了にする"');
+    expect(panel).toContain("完了にする");
+    expect(panel).toContain("返信");
+    expect(panel).toContain('aria-label="その他の操作"');
+    // 入力欄は「返信」を押したときだけ開く
+    expect(panel).not.toContain("data-task-note-input");
+    const { container } = render(<AppView snapshot={withNotes} now={now} />);
+    const openButton = container.querySelector('[data-action="task-note-open"]') as HTMLElement;
+    fireEvent.click(openButton);
+    expect(container.querySelector('[data-task-note-input="tsk_fedcba9876543210"]')).not.toBeNull();
+    expect(container.querySelector('[data-action="task-note"]')).not.toBeNull();
+  });
+  it("右のパネルの「稼働中」タブに lease の活動が出る (CN-24)", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);
+    const panel = container.querySelector("[data-panel]");
+    expect(panel?.textContent).toContain("止まっている作業");
+    expect(panel?.textContent).toContain("実行先: m1");
+    expect(panel?.textContent).toContain("running");
   });
   it("タスクの詳細が task(id) の中身を出す (CN-23)", () => {
     const page = html(snapshot, {
@@ -592,8 +640,76 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).not.toContain("relay.open");
     expect(page).not.toContain("ssh.session");
     expect(page).toContain("worker.status");
-    const short = (/worker\.status ([^<]+)<\/p>/.exec(page)?.[1] ?? "").replaceAll("&quot;", '"');
+    const short = (/class="payload">([^<]+)<\/span>/.exec(page)?.[1] ?? "").replaceAll(
+      "&quot;",
+      '"',
+    );
     expect(short.length).toBe(120);
     expect(page).toContain("全文を見る");
+  });
+});
+
+describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
+  it("スマホの判断待ちカードが会話の上に出る", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const card = container.querySelector(".waiting-card");
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain("判断待ちが 3 件");
+    expect(card?.textContent).toContain("判断待ちの作業");
+  });
+  it("件数が 0 の統計カードは出ない", () => {
+    const calm: ConsoleSnapshot = {
+      ...snapshot,
+      leases: snapshot.leases.map((l) => ({ ...l, latest_worker_status_at: now.toISOString() })),
+    };
+    const { container } = render(<AppView snapshot={calm} now={now} />);
+    const panel = container.querySelector("[data-panel]");
+    const cards = panel?.querySelectorAll(".stat-card");
+    expect(cards?.length).toBe(2);
+    expect(panel?.querySelector(".stat-cards")?.textContent).not.toContain("止まっている");
+  });
+  it("lease の開始が Conductor の返事の下にカードで出る", () => {
+    const withLease: ConsoleSnapshot = {
+      ...snapshot,
+      leases: [
+        {
+          id: "lse_0123456789abcdef",
+          executor_id: "m1",
+          project_id: "demo",
+          task_id: "tsk_0123456789abcdef",
+          status: "active",
+          external_ref: {},
+          acquired_at: "2026-04-01T11:59:00.000Z",
+          updated_at: "2026-04-01T11:59:00.000Z",
+          latest_worker_status: "working",
+          latest_worker_status_at: "2026-04-01T11:59:00.000Z",
+        },
+      ],
+      conversation: [
+        {
+          kind: "message",
+          id: "con_a",
+          text: "頼みます",
+          created_at: "2026-04-01T11:58:00.000Z",
+          action: "note",
+          ref: null,
+          picked_at: null,
+          source: "console",
+        },
+        {
+          kind: "reply",
+          id: "cor_a",
+          text: "始めます",
+          created_at: "2026-04-01T12:00:00.000Z",
+          in_reply_to: "con_a",
+          turn_id: "t9",
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={withLease} now={now} />);
+    const card = container.querySelector(".lease-card");
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain("止まっている作業");
+    expect(card?.querySelector('[aria-label="スレッドを開く"]')).not.toBeNull();
   });
 });
