@@ -82,6 +82,17 @@ export async function handleConsoleRequest(
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });
     }
+    // CN-29: 判断の answer の取り消し
+    if (request.method === "POST" && url.pathname === "/api/unanswer") {
+      const input = (await request.json()) as { ref?: unknown };
+      if (typeof input.ref !== "string" || input.ref === "") {
+        return Response.json(
+          { error: { code: "validation_failed", message: "ref が要ります" } },
+          { status: 400 },
+        );
+      }
+      return Response.json(await env.HUB.unanswer(input.ref));
+    }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {
       const changed = await env.HUB.waitForChange(25_000);

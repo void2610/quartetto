@@ -72,6 +72,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().postMessage(input);
   }
 
+  /** CN-29: answer の取り消し */
+  async unanswer(ref: string) {
+    return this.service().unanswer(ref);
+  }
+
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);
