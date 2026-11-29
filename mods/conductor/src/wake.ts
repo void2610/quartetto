@@ -42,7 +42,7 @@ interface HubEvent {
   payload: Record<string, unknown>;
 }
 
-interface ActiveLease {
+export interface ActiveLease {
   id: string;
   executor_id: string;
   project_id: string;
@@ -378,7 +378,11 @@ export async function wakeTick(
  * WK-09: セッション開始時に、Hub に active な lease か期限の来た agenda があれば
  * 1回だけ [qt-wake] で知らせる。WK-05 の最短5分の間隔は掛けない
  */
-export async function wakeOnSessionStart(caps: Caps, hubUrl: string): Promise<boolean> {
+export async function wakeOnSessionStart(
+  caps: Caps,
+  hubUrl: string,
+  deps: WakeDeps = {},
+): Promise<boolean> {
   const fetch = caps.fetch;
   const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => ({
     items: [] as ActiveLease[],
@@ -409,6 +413,18 @@ export async function wakeOnSessionStart(caps: Caps, hubUrl: string): Promise<bo
     lines.push(`- lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`- agenda: ${d.content}`);
+  // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
+  if (deps.getExecStatus) {
+    for (const lease of leases) {
+      const status = await deps.getExecStatus(lease).catch(() => null);
+      if (status) {
+        state.execStatusCache = {
+          ...state.execStatusCache,
+          [lease.id]: { ...state.execStatusCache[lease.id], state: status.state },
+        };
+      }
+    }
+  }
   await caps.promptSubmit(await withBrief(caps, hubUrl, lines.join("\n")));
   return true;
 }
