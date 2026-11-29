@@ -489,6 +489,8 @@ export function createConsoleService(
         status: string;
         created_at: string;
         updated_at: string;
+        emoji: string | null;
+        display_name: string | null;
       }>();
     return results.map((r) => ({ ...r, config: parseJson(r.config, {}) }));
   };
@@ -723,6 +725,33 @@ export function createConsoleService(
     return { ok: true };
   };
 
+  // FIX-58: プロジェクトの目印 (絵文字1つ) と表示名 (最大40字) だけを変える。
+  // id と repo は変えない。空 (null / 空文字) は「無し」として保存する
+  const updateProjectLabel = async (
+    id: string,
+    input: { emoji: string | null; display_name: string | null },
+  ): Promise<{ ok: boolean }> => {
+    const emoji = input.emoji?.trim() ? input.emoji.trim() : null;
+    if (emoji !== null) {
+      const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+      if ([...segmenter.segment(emoji)].length !== 1) {
+        throw new Error("目印は絵文字1つだけにしてください");
+      }
+    }
+    const displayName = input.display_name?.trim() ? input.display_name.trim() : null;
+    if (displayName !== null && [...displayName].length > 40) {
+      throw new Error("表示名は40字までにしてください");
+    }
+    const row = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first();
+    if (!row) return { ok: false };
+    await db
+      .prepare("UPDATE projects SET emoji = ?, display_name = ?, updated_at = ? WHERE id = ?")
+      .bind(emoji, displayName, now(), id)
+      .run();
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
 
@@ -765,6 +794,7 @@ export function createConsoleService(
     snapshot,
     postMessage,
     unanswer,
+    updateProjectLabel,
     attachment,
     waitForChange,
   };

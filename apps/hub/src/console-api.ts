@@ -77,6 +77,14 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().unanswer(ref);
   }
 
+  /** FIX-58: プロジェクトの目印と表示名だけを変える */
+  async updateProjectLabel(
+    id: string,
+    input: { emoji: string | null; display_name: string | null },
+  ) {
+    return this.service().updateProjectLabel(id, input);
+  }
+
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);

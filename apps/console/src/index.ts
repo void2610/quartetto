@@ -82,6 +82,22 @@ export async function handleConsoleRequest(
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });
     }
+    // FIX-58: プロジェクトの目印と表示名の変更
+    const labelMatch = /^\/api\/projects\/(.+)\/label$/.exec(url.pathname);
+    if (request.method === "POST" && labelMatch) {
+      const input = (await request.json()) as {
+        emoji?: unknown;
+        display_name?: unknown;
+      };
+      const emoji = typeof input.emoji === "string" ? input.emoji : null;
+      const displayName = typeof input.display_name === "string" ? input.display_name : null;
+      return Response.json(
+        await env.HUB.updateProjectLabel(decodeURIComponent(labelMatch[1] ?? ""), {
+          emoji,
+          display_name: displayName,
+        }),
+      );
+    }
     // CN-29: 判断の answer の取り消し
     if (request.method === "POST" && url.pathname === "/api/unanswer") {
       const input = (await request.json()) as { ref?: unknown };
