@@ -133,6 +133,47 @@ describe("Task の作成 (6.4, T-01)", () => {
   });
 });
 
+describe("判断待ちの要約 (CN-21, FIX-50)", () => {
+  it("waiting_on human で summary が無い・空・100 字超の作成を 400 で拒む", async () => {
+    const base = { title: "判断待ち", status: "waiting" };
+    expect((await post("/v1/tasks", { ...base, data: { waiting_on: "human" } })).status).toBe(400);
+    expect(
+      (await post("/v1/tasks", { ...base, data: { waiting_on: "human", summary: "" } })).status,
+    ).toBe(400);
+    expect(
+      (
+        await post("/v1/tasks", {
+          ...base,
+          data: { waiting_on: "human", summary: "あ".repeat(101) },
+        })
+      ).status,
+    ).toBe(400);
+    const ok = await post("/v1/tasks", {
+      ...base,
+      data: { waiting_on: "human", summary: "進めてよいか決めてください" },
+    });
+    expect(ok.status).toBe(201);
+  });
+  it("ほかのタスクは summary 無しで通る", async () => {
+    expect((await post("/v1/tasks", { title: "通常", status: "waiting" })).status).toBe(201);
+    expect(
+      (await post("/v1/tasks", { title: "通常2", data: { waiting_on: "worker" } })).status,
+    ).toBe(201);
+  });
+  it("PATCH で waiting_on を human にするとき summary が無ければ拒み、更新後の data で判定する", async () => {
+    const id = await makeTask({ title: "patch対象", status: "waiting" });
+    expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
+    const ok = await patch(`/v1/tasks/${id}`, {
+      data: { waiting_on: "human", summary: "要約あり" },
+    });
+    expect(ok.status).toBe(200);
+    // data を付けない部分更新は、更新後の data (summary あり) で判定するので通る
+    expect((await patch(`/v1/tasks/${id}`, { title: "patch対象2" })).status).toBe(200);
+    // summary を消す更新は拒む
+    expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
+  });
+});
+
 describe("Lease の取得 (6.5, 6.6)", () => {
   it("executor を指定して取得でき、lease.acquired イベントが付く", async () => {
     await makeExecutor("ex-a", { capabilities: ["coding"] });

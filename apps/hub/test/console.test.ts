@@ -107,7 +107,7 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
       project_id: null,
       title: "Console確認用",
       status: "waiting",
-      data: { waiting_on: "human" },
+      data: { waiting_on: "human", summary: "様子を見るか決めてください" },
     });
     expect(task.status).toBe(201);
     const msg = await svc.postMessage({ action: "note", text: "様子を見ています" });
