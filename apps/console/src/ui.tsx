@@ -119,6 +119,7 @@ import {
   isOwnSendingItem,
   matchSegments,
   mergeFinishedTasks,
+  messageDeliveryLabel,
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
@@ -829,9 +830,14 @@ export function AttachmentImages({
   );
 }
 
-function MessageBubble({ item }: { item: LocalConversationItem }) {
-  // FIX-57: 「既読」は Hub が pick を記録した時点だけ。送っただけでは「送信済み」
-  const state = item.picked_at ? "既読" : "送信済み";
+export function MessageBubble({
+  item,
+  now = new Date(),
+}: {
+  item: LocalConversationItem;
+  now?: Date;
+}) {
+  const delivery = messageDeliveryLabel(item, now);
   const from = item.source === "chat" ? " · アプリから" : "";
   const attachments = item.attachments ?? [];
   const localUrls = item.local_attachment_urls ?? [];
@@ -867,7 +873,19 @@ function MessageBubble({ item }: { item: LocalConversationItem }) {
           {item.text ? <p>{item.text}</p> : null}
         </div>
         <p className="message-meta">
-          {formatHm(item.created_at)} · {state}
+          {formatHm(item.created_at)} ·{" "}
+          <span
+            className={
+              delivery.kind === "failed"
+                ? "delivery-state failed"
+                : delivery.kind === "overdue"
+                  ? "delivery-state overdue"
+                  : "delivery-state"
+            }
+            data-delivery-state={delivery.kind}
+          >
+            {delivery.text}
+          </span>
           {from}
           {item.send_state === "sending" ? <span className="send-state"> · 送信中</span> : null}
           {item.send_state === "failed" ? (
@@ -1307,7 +1325,7 @@ function Conversation({
             </div>
           ) : null}
           {items.map((item, i) => {
-            if (item.kind !== "reply") return <MessageBubble key={item.id} item={item} />;
+            if (item.kind !== "reply") return <MessageBubble key={item.id} item={item} now={now} />;
             const prev = items[i - 1];
             const leases = snapshot.leases.filter(
               (l) =>

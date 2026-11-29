@@ -1,7 +1,12 @@
 // FIX-57: wake と待ち受けはターンの合間にしか届かないので、ツールの呼び出しのたびに未読を pick してそのターンへ届ける
 import { withBrief } from "./brief.js";
 import type { Caps } from "./caps.js";
-import { type ConsoleWaitMessage, logDelivery, saveConsoleAttachment } from "./console-wait.js";
+import {
+  type ConsoleWaitMessage,
+  logDelivery,
+  recordDelivered,
+  saveConsoleAttachment,
+} from "./console-wait.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -58,6 +63,8 @@ export async function deliverPendingConsoleMessages(
     result.appended.push(
       await withBrief(caps, hubUrl, consoleTurnMessageText(msg, attachmentPaths)),
     );
+    // context は必ず読まれるので、載せた時点で会話に入ったものとして Hub に記録する
+    await recordDelivered(caps, hubUrl, msg.id);
     await logDelivery(caps, `${new Date().toISOString()} ${msg.id} attempt=1 tool_context`);
   }
   return result;

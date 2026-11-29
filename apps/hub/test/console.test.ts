@@ -41,6 +41,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0008_project_sort_order.sql"), "utf8"),
     await readFile(join(dir, "0009_pool_usage.sql"), "utf8"),
     await readFile(join(dir, "0010_console_outbound_attachments.sql"), "utf8"),
+    await readFile(join(dir, "0011_console_delivered.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -375,6 +376,39 @@ describe("Conductor 用の伝言 API と pick (CN-07, CN-08)", () => {
   it("無い伝言の pick は 404", async () => {
     const res = await post("/v1/console/messages/con_0000000000000000/pick", {});
     expect(res.status).toBe(404);
+  });
+  it("delivered で delivered_at が入り snapshot の会話に出て、冪等で、failed は届いた伝言に付かない", async () => {
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({ action: "note", text: "配達の確認" });
+    expect(msg.delivered_at).toBeNull();
+    expect(msg.delivery_failed_at).toBeNull();
+    const cols = await env.DB.prepare("PRAGMA table_info(console_messages)").all<{
+      name: string;
+    }>();
+    expect(cols.results.map((c) => c.name)).toContain("delivered_at");
+    expect(cols.results.map((c) => c.name)).toContain("delivery_failed_at");
+    const first = await post(`/v1/console/messages/${msg.id}/delivered`, {});
+    expect(first.status).toBe(200);
+    const deliveredAt = (first.body as { delivered_at: string | null }).delivered_at;
+    expect(deliveredAt).not.toBeNull();
+    const again = await post(`/v1/console/messages/${msg.id}/delivered`, {});
+    expect((again.body as { delivered_at: string | null }).delivered_at).toBe(deliveredAt);
+    const snap = await svc.snapshot();
+    const item = snap.conversation.find((i) => i.id === msg.id);
+    expect(item?.delivered_at).toBe(deliveredAt);
+    const failed = await post(`/v1/console/messages/${msg.id}/delivery-failed`, {});
+    expect((failed.body as { delivery_failed_at: string | null }).delivery_failed_at).toBeNull();
+    const missing = await post("/v1/console/messages/con_0000000000000000/delivered", {});
+    expect(missing.status).toBe(404);
+  });
+  it("delivery-failed で delivery_failed_at が入り snapshot の会話に出る", async () => {
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({ action: "note", text: "届かない伝言" });
+    const res = await post(`/v1/console/messages/${msg.id}/delivery-failed`, {});
+    expect(res.status).toBe(200);
+    expect((res.body as { delivery_failed_at: string | null }).delivery_failed_at).not.toBeNull();
+    const snap = await svc.snapshot();
+    expect(snap.conversation.find((i) => i.id === msg.id)?.delivery_failed_at).not.toBeNull();
   });
   it("認証が無ければ 401", async () => {
     const res = await app.request("/v1/console/messages?pending=1", {}, env);
