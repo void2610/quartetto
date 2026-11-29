@@ -93,6 +93,8 @@ describe("Console Worker の 403 (CN-02)", () => {
     HUB: {
       snapshot: async () =>
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
+      task: async (id: string) => ({ task: { id } }) as never,
+      executor: async (id: string) => ({ executor: { id } }) as never,
       postMessage: async (input: unknown) => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
@@ -135,5 +137,22 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(posted.status).toBe(201);
     expect(rpcCalls).toEqual([{ action: "note", text: "一言" }]);
+  });
+  it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    const task = await handleConsoleRequest(
+      new Request("https://console.example/api/tasks/tsk_0123456789abcdef", { headers }),
+      e,
+    );
+    expect(task.status).toBe(200);
+    expect(await task.json()).toEqual({ task: { id: "tsk_0123456789abcdef" } });
+    const executor = await handleConsoleRequest(
+      new Request("https://console.example/api/executors/mac01", { headers }),
+      e,
+    );
+    expect(executor.status).toBe(200);
+    expect(await executor.json()).toEqual({ executor: { id: "mac01" } });
   });
 });

@@ -3,14 +3,27 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { ConsoleMessage, ConsoleMessageCreate } from "@quartetto/core/pure/console";
 import { consoleInboxClient } from "./console-inbox.js";
-import { createConsoleService } from "./console-service.js";
+import { type RelayStatusFn, createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 
 export class ConsoleApi extends WorkerEntrypoint<Env> {
   private service() {
     // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
-    return createConsoleService(this.env.DB, notify);
+    // CN-23: executors のつながりは RelayHub の /status に聞く
+    const relayStatus: RelayStatusFn | undefined = this.env.RELAY_HUB
+      ? async (host: string) => {
+          const stub = this.env.RELAY_HUB?.getByName(host);
+          if (!stub) return false;
+          const res = await stub.fetch(
+            new Request(`https://relay/v1/relay/${encodeURIComponent(host)}/status`),
+          );
+          if (!res.ok) return false;
+          const body = (await res.json()) as { agent_connected?: unknown };
+          return body.agent_connected === true;
+        }
+      : undefined;
+    return createConsoleService(this.env.DB, notify, relayStatus);
   }
   async summary() {
     return this.service().summary();
@@ -29,6 +42,21 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async events() {
     return this.service().events();
+  }
+  async projects() {
+    return this.service().projects();
+  }
+  async executors() {
+    return this.service().executors();
+  }
+  async pools() {
+    return this.service().pools();
+  }
+  async task(id: string) {
+    return this.service().task(id);
+  }
+  async executor(id: string) {
+    return this.service().executor(id);
   }
   async snapshot() {
     return this.service().snapshot();

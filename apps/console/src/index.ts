@@ -51,6 +51,15 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && url.pathname === "/api/snapshot") {
       return Response.json(await env.HUB.snapshot());
     }
+    // CN-23: タスクと実行先の詳細は task(id) / executor(id) の RPC で引く
+    const taskMatch = /^\/api\/tasks\/(.+)$/.exec(url.pathname);
+    if (request.method === "GET" && taskMatch) {
+      return Response.json(await env.HUB.task(decodeURIComponent(taskMatch[1] ?? "")));
+    }
+    const executorMatch = /^\/api\/executors\/(.+)$/.exec(url.pathname);
+    if (request.method === "GET" && executorMatch) {
+      return Response.json(await env.HUB.executor(decodeURIComponent(executorMatch[1] ?? "")));
+    }
     if (request.method === "POST" && url.pathname === "/api/messages") {
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });

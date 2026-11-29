@@ -20,12 +20,18 @@ import {
 import type {
   ConsoleAgendaItem,
   ConsoleApiShape,
+  ConsoleArtifactItem,
   ConsoleEventItem,
+  ConsoleExecutorDetail,
+  ConsoleExecutorItem,
   ConsoleLeaseItem,
   ConsoleMessage,
   ConsoleMessageCreate,
+  ConsolePoolItem,
   ConsolePrItem,
+  ConsoleProjectItem,
   ConsoleSnapshot,
+  ConsoleTaskDetail,
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
@@ -195,9 +201,49 @@ export async function putConductorState(
   return (await getConductorState(db)) as ConductorState;
 }
 
+/** 中継エージェントの接続の有無を引く関数 (CN-23)。ConsoleApi が RelayHub への問い合わせを渡す */
+export type RelayStatusFn = (host: string) => Promise<boolean>;
+
+interface TaskRow {
+  id: string;
+  project_id: string | null;
+  parent_id: string | null;
+  title: string;
+  status: string;
+  notes: string;
+  data: string;
+  created_at: string;
+  updated_at: string;
+}
+interface LeaseRow {
+  id: string;
+  executor_id: string;
+  project_id: string;
+  task_id: string | null;
+  status: string;
+  external_ref: string;
+  acquired_at: string;
+  updated_at: string;
+}
+interface EventRow {
+  seq: number;
+  task_id: string | null;
+  lease_id: string | null;
+  type: string;
+  payload: string;
+  created_at: string;
+}
+
+const taskOut = (r: TaskRow): ConsoleTaskItem => ({ ...r, data: parseJson(r.data, {}) });
+const eventOut = (r: EventRow): ConsoleEventItem => ({
+  ...r,
+  payload: parseJson(r.payload, {}),
+});
+
 export function createConsoleService(
   db: D1Database,
   notifyInbox?: () => Promise<void>,
+  relayStatus?: RelayStatusFn,
 ): ConsoleApiShape {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
@@ -213,56 +259,191 @@ export function createConsoleService(
       .prepare(
         "SELECT * FROM tasks WHERE status NOT IN ('done', 'cancelled') ORDER BY updated_at DESC",
       )
-      .all<{
-        id: string;
-        project_id: string | null;
-        parent_id: string | null;
-        title: string;
-        status: string;
-        notes: string;
-        data: string;
-        created_at: string;
-        updated_at: string;
-      }>();
-    return results.map((r) => ({ ...r, data: parseJson(r.data, {}) }));
+      .all<TaskRow>();
+    return results.map(taskOut);
+  };
+
+  const leaseOut = async (r: LeaseRow): Promise<ConsoleLeaseItem> => {
+    // それぞれの最新の worker.status とその時刻 (CN-05, CN-19)
+    const ev = await db
+      .prepare(
+        "SELECT payload, created_at FROM events WHERE lease_id = ? AND type = 'worker.status' ORDER BY seq DESC LIMIT 1",
+      )
+      .bind(r.id)
+      .first<{ payload: string; created_at: string }>();
+    const payload = ev ? parseJson<Record<string, unknown>>(ev.payload, {}) : {};
+    return {
+      id: r.id,
+      executor_id: r.executor_id,
+      project_id: r.project_id,
+      task_id: r.task_id,
+      status: r.status,
+      external_ref: parseJson(r.external_ref, {}),
+      acquired_at: r.acquired_at,
+      updated_at: r.updated_at,
+      latest_worker_status: typeof payload.state === "string" ? payload.state : null,
+      latest_worker_status_at: ev?.created_at ?? null,
+    };
+  };
+
+  const leasesFor = async (where: string, bind: string): Promise<ConsoleLeaseItem[]> => {
+    const { results } = await db
+      .prepare(`SELECT * FROM leases WHERE ${where} ORDER BY acquired_at`)
+      .bind(bind)
+      .all<LeaseRow>();
+    const out: ConsoleLeaseItem[] = [];
+    for (const r of results) out.push(await leaseOut(r));
+    return out;
   };
 
   const leases = async (): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
       .prepare("SELECT * FROM leases WHERE status = 'active' ORDER BY acquired_at")
+      .all<LeaseRow>();
+    const out: ConsoleLeaseItem[] = [];
+    for (const r of results) out.push(await leaseOut(r));
+    return out;
+  };
+
+  const projects = async (): Promise<ConsoleProjectItem[]> => {
+    const { results } = await db
+      .prepare("SELECT * FROM projects WHERE status = 'active' ORDER BY id")
       .all<{
         id: string;
-        executor_id: string;
-        project_id: string;
-        task_id: string | null;
+        name: string;
+        repo: string | null;
+        config: string;
         status: string;
-        external_ref: string;
-        acquired_at: string;
+        created_at: string;
         updated_at: string;
       }>();
-    const out: ConsoleLeaseItem[] = [];
+    return results.map((r) => ({ ...r, config: parseJson(r.config, {}) }));
+  };
+
+  const pools = async (): Promise<ConsolePoolItem[]> => {
+    const { results } = await db.prepare("SELECT * FROM pools ORDER BY id").all<{
+      id: string;
+      capacity: number | null;
+      paused_until: string | null;
+      description: string;
+      created_at: string;
+      updated_at: string;
+    }>();
+    const out: ConsolePoolItem[] = [];
     for (const r of results) {
-      // それぞれの最新の worker.status (CN-05)
-      const ev = await db
+      const row = await db
         .prepare(
-          "SELECT payload FROM events WHERE lease_id = ? AND type = 'worker.status' ORDER BY seq DESC LIMIT 1",
+          "SELECT COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE e.pool_id = ? AND l.status = 'active'",
         )
         .bind(r.id)
-        .first<{ payload: string }>();
-      const payload = ev ? parseJson<Record<string, unknown>>(ev.payload, {}) : {};
-      out.push({
-        id: r.id,
-        executor_id: r.executor_id,
-        project_id: r.project_id,
-        task_id: r.task_id,
-        status: r.status,
-        external_ref: parseJson(r.external_ref, {}),
-        acquired_at: r.acquired_at,
-        updated_at: r.updated_at,
-        latest_worker_status: typeof payload.state === "string" ? payload.state : null,
-      });
+        .first<{ n: number }>();
+      out.push({ ...r, active: row?.n ?? 0 });
     }
     return out;
+  };
+
+  const executorOut = async (r: {
+    id: string;
+    kind: string;
+    name: string;
+    pool_id: string | null;
+    capabilities: string;
+    max_concurrency: number | null;
+    config: string;
+    enabled: number;
+    created_at: string;
+    updated_at: string;
+  }): Promise<ConsoleExecutorItem> => {
+    const config = parseJson<Record<string, unknown>>(r.config, {});
+    const sshHost = typeof config.ssh_host === "string" ? config.ssh_host : null;
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
+      .bind(r.id)
+      .first<{ n: number }>();
+    return {
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      pool_id: r.pool_id,
+      capabilities: parseJson<string[]>(r.capabilities, []),
+      max_concurrency: r.max_concurrency,
+      config,
+      enabled: r.enabled === 1,
+      active: row?.n ?? 0,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      ssh_host: sshHost,
+      // つながりは RelayHub に聞く。聞き手が無い環境では切れているものとして出す
+      agent_connected: sshHost
+        ? relayStatus
+          ? await relayStatus(sshHost).catch(() => false)
+          : false
+        : null,
+    };
+  };
+
+  const executors = async (): Promise<ConsoleExecutorItem[]> => {
+    const { results } = await db
+      .prepare("SELECT * FROM executors ORDER BY id")
+      .all<Parameters<typeof executorOut>[0]>();
+    const out: ConsoleExecutorItem[] = [];
+    for (const r of results) out.push(await executorOut(r));
+    return out;
+  };
+
+  const task = async (id: string): Promise<ConsoleTaskDetail> => {
+    const row = await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first<TaskRow>();
+    if (!row) throw notFound("task");
+    const taskLeases = await leasesFor("task_id = ?", id);
+    const { results: artifactRows } = await db
+      .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
+      .bind(id)
+      .all<{
+        id: string;
+        task_id: string | null;
+        lease_id: string | null;
+        kind: string;
+        ref: string;
+        state: string | null;
+        data: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+    const artifacts: ConsoleArtifactItem[] = artifactRows.map((r) => ({
+      ...r,
+      data: parseJson(r.data, {}),
+    }));
+    const { results: eventRows } = await db
+      .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
+      .bind(id)
+      .all<EventRow>();
+    return { task: taskOut(row), leases: taskLeases, artifacts, events: eventRows.map(eventOut) };
+  };
+
+  const executor = async (id: string): Promise<ConsoleExecutorDetail> => {
+    const row = await db
+      .prepare("SELECT * FROM executors WHERE id = ?")
+      .bind(id)
+      .first<Parameters<typeof executorOut>[0]>();
+    if (!row) throw notFound("executor");
+    const activeLeases = await leasesFor("executor_id = ? AND status = 'active'", id);
+    // 直近の出来事はこの実行先の lease (active でないものも含む) に付いた lease.* と worker.status
+    const { results: allLeaseRows } = await db
+      .prepare("SELECT id FROM leases WHERE executor_id = ?")
+      .bind(id)
+      .all<{ id: string }>();
+    let detailEvents: ConsoleEventItem[] = [];
+    if (allLeaseRows.length > 0) {
+      const marks = allLeaseRows.map(() => "?").join(",");
+      const { results: eventRows } = await db
+        .prepare(
+          `SELECT * FROM events WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
+        )
+        .bind(...allLeaseRows.map((l) => l.id))
+        .all<EventRow>();
+      detailEvents = eventRows.map(eventOut);
+    }
+    return { executor: await executorOut(row), leases: activeLeases, events: detailEvents };
   };
 
   const prs = async (): Promise<ConsolePrItem[]> => {
@@ -284,15 +465,10 @@ export function createConsoleService(
   };
 
   const events = async (): Promise<ConsoleEventItem[]> => {
-    const { results } = await db.prepare("SELECT * FROM events ORDER BY seq DESC LIMIT 30").all<{
-      seq: number;
-      task_id: string | null;
-      lease_id: string | null;
-      type: string;
-      payload: string;
-      created_at: string;
-    }>();
-    return results.map((r) => ({ ...r, payload: parseJson(r.payload, {}) }));
+    const { results } = await db
+      .prepare("SELECT * FROM events ORDER BY seq DESC LIMIT 30")
+      .all<EventRow>();
+    return results.map(eventOut);
   };
 
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
@@ -324,9 +500,26 @@ export function createConsoleService(
     events: await events(),
     conversation: await getConversation(db),
     conductor: await getConductorState(db),
+    projects: await projects(),
+    executors: await executors(),
+    pools: await pools(),
   });
 
-  return { summary, agenda, tasks, leases, prs, events, snapshot, postMessage };
+  return {
+    summary,
+    agenda,
+    tasks,
+    leases,
+    prs,
+    events,
+    projects,
+    executors,
+    pools,
+    task,
+    executor,
+    snapshot,
+    postMessage,
+  };
 }
 
 /** Conductor 用の一覧 (CN-07)。pending=1 なら未 pick だけを古い順に返す */

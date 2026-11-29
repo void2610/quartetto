@@ -5,16 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quartetto Console</title>
 <style>
-  body { font-family: sans-serif; margin: 0 auto; max-width: 640px; padding: 12px; }
-  .band { background: #222; color: #fff; padding: 10px; border-radius: 8px; }
-  .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; }
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: sans-serif; margin: 0; max-width: 100%; overflow-x: hidden; }
+  h1 { font-size: 1rem; margin: 8px 12px; }
+  h2 { font-size: 0.95rem; }
+  h3 { font-size: 0.9rem; }
+  .band { background: #222; color: #fff; padding: 10px 12px; position: sticky; top: 0; z-index: 3; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    .card { border-color: #555 !important; }
+    .meta, .event { color: #aaa !important; }
+    .sidebar { background: #1a1a1a !important; }
+  }
+  .layout { display: flex; align-items: flex-start; max-width: 100%; }
+  .sidebar { width: 240px; flex: 0 0 240px; padding: 12px; background: #f4f4f4; min-height: 100vh; }
+  .sidebar nav { display: flex; flex-direction: column; gap: 6px; }
+  .nav-item { display: block; padding: 6px 8px; overflow-wrap: anywhere; }
+  .nav-item.is-active { font-weight: bold; }
+  .nav-label { font-size: 0.85rem; margin: 10px 0 2px; }
+  .badge { font-size: 0.8em; border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+  .main { flex: 1 1 auto; min-width: 0; padding: 12px; max-width: 100%; }
+  .hamburger { display: none; margin: 8px; padding: 6px 10px; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; }
   .is-stalled { border-color: #c00; }
   .stalled { color: #c00; font-weight: bold; }
   .meta, .event { color: #555; font-size: 0.9em; }
-  .reply-text { white-space: pre-wrap; }
-  .conductor-stale { color: #ff8080; font-weight: bold; }
+  .event p { overflow-wrap: anywhere; }
+  .reply-text, .notes-full { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .conductor-stale { color: #c00; font-weight: bold; }
   .send-error { color: #c00; font-weight: bold; }
   button { margin: 2px; padding: 6px 10px; }
+  input { max-width: 100%; }
+  @media (max-width: 767px) {
+    .hamburger { display: block; }
+    .sidebar { display: none; }
+    .sidebar.is-open { display: block; position: fixed; top: 0; left: 0; z-index: 5; height: 100vh; box-shadow: 2px 0 8px rgba(0,0,0,0.3); }
+    .layout { display: block; }
+  }
 </style>
 </head>
 <body>
