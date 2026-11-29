@@ -133,7 +133,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-panel-toggle]") || target.closest("[data-open-panel]")) {
-    if (window.innerWidth >= 1024) {
+    if (window.innerWidth >= 1024 && window.location.hash.startsWith("#/conductor")) {
       panelHidden = !panelHidden;
     } else {
       panelHidden = false;
