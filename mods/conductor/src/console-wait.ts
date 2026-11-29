@@ -81,6 +81,20 @@ export const MAX_DELIVERY_ATTEMPTS = 5;
 /** FIX-63: 確かめに読む直近の発言の数 */
 export const DELIVERY_CHECK_MESSAGES = 40;
 
+/** 伝言が Conductor の会話に入ったことを Hub に記録する (Console の吹き出しに出すため)。失敗しても配達は続ける */
+export async function recordDelivered(caps: Caps, hubUrl: string, id: string): Promise<void> {
+  await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivered`, {}).catch(
+    () => undefined,
+  );
+}
+
+/** 渡し直しを諦めた伝言の失敗を Hub に記録する */
+export async function recordDeliveryFailed(caps: Caps, hubUrl: string, id: string): Promise<void> {
+  await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivery-failed`, {}).catch(
+    () => undefined,
+  );
+}
+
 /** FIX-63: 渡した結果を1行ずつ手元に残す (消えた理由を後で確かめるため) */
 export async function logDelivery(caps: Caps, line: string): Promise<void> {
   if (typeof caps.processRun !== "function") return;
@@ -242,6 +256,7 @@ export async function confirmAndRedeliver(
       const { [id]: _done, ...rest } = state.pendingDeliveries;
       state.pendingDeliveries = rest;
       await persistPending(caps);
+      await recordDelivered(caps, hubUrl, id);
       out.confirmed += 1;
       if (cur.attempts > 1) {
         await logDelivery(
@@ -263,6 +278,7 @@ export async function confirmAndRedeliver(
         caps,
         `${new Date(now).toISOString()} ${id} gave_up attempts=${cur.attempts}`,
       );
+      await recordDeliveryFailed(caps, hubUrl, id);
       await hubPost(caps.fetch, hubUrl, "/v1/events", {
         type: "console.delivery_failed",
         payload: { message_id: id, attempts: cur.attempts },

@@ -47,6 +47,10 @@ export interface ConsoleMessage {
   created_at: string;
   picked_at: string | null;
   source: ConsoleMessageSource;
+  /** Conductor の会話に入ったと mod が確かめた時刻。入っていなければ null */
+  delivered_at?: string | null;
+  /** 渡し直しを諦めた時刻。届けられなかった伝言だけに入る */
+  delivery_failed_at?: string | null;
   /** CN-26: 添付のメタ (実体は attachment(id) で取る) */
   attachments: ConsoleAttachmentMeta[];
 }
@@ -110,6 +114,8 @@ export interface ConsoleConversationItem {
   action?: ConsoleMessageAction;
   ref?: string | null;
   picked_at?: string | null;
+  delivered_at?: string | null;
+  delivery_failed_at?: string | null;
   source?: ConsoleMessageSource;
   /** CN-26 / Conductor 画像: 添付のメタ (message と reply の両方) */
   attachments?: ConsoleAttachmentMeta[];
@@ -134,6 +140,8 @@ export function buildConversation(
         action: m.action,
         ref: m.ref,
         picked_at: m.picked_at,
+        delivered_at: m.delivered_at ?? null,
+        delivery_failed_at: m.delivery_failed_at ?? null,
         source: m.source,
         attachments: m.attachments ?? [],
       }),
@@ -222,6 +230,34 @@ export function isConductorStale(conductor: ConductorState | null | undefined, n
   if (!conductor?.heartbeat_at) return false;
   const t = Date.parse(conductor.heartbeat_at);
   return Number.isFinite(t) && now.getTime() - t > CONDUCTOR_STALE_MS;
+}
+
+/** 送ってからこの時間たっても Conductor に届いていなければ目立たせる */
+export const DELIVERY_OVERDUE_MS = 3 * 60_000;
+
+export type MessageDeliveryState = "delivered" | "failed" | "overdue" | "picked" | "sent";
+
+/**
+ * 伝言の配達の段階。delivered_at があれば届いた、delivery_failed_at があれば失敗、
+ * どちらも無く created_at から DELIVERY_OVERDUE_MS たっていれば overdue、
+ * picked_at があれば Hub が受け取った段階、無ければ送信済みだけ。
+ * chat 発言は Conductor 自身の側の発言なので、picked_at と同じ時刻を届いた時刻として扱う呼び出し側が判断する。
+ */
+export function messageDeliveryState(
+  item: {
+    created_at: string;
+    picked_at?: string | null;
+    delivered_at?: string | null;
+    delivery_failed_at?: string | null;
+  },
+  now: Date,
+): MessageDeliveryState {
+  if (item.delivery_failed_at) return "failed";
+  if (item.delivered_at) return "delivered";
+  const created = Date.parse(item.created_at);
+  if (Number.isFinite(created) && now.getTime() - created > DELIVERY_OVERDUE_MS) return "overdue";
+  if (item.picked_at) return "picked";
+  return "sent";
 }
 
 /** CN-06 の書き込み入力。人間から Conductor への伝言だけ */
