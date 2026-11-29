@@ -12,6 +12,7 @@ import {
   utterancePatchSchema,
 } from "@quartetto/core";
 import { Hono } from "hono";
+import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { notFound } from "../errors.js";
@@ -74,7 +75,10 @@ const memoryOut = (r: MemoryRow) => ({
   updated_at: r.updated_at,
   last_used_at: r.last_used_at,
 });
-export const agendaOut = (r: AgendaRow) => ({
+export const agendaOut = (
+  r: AgendaRow,
+  attachments: { id: string; mime: string; size: number }[] = [],
+) => ({
   id: r.id,
   kind: r.kind,
   content: r.content,
@@ -85,6 +89,7 @@ export const agendaOut = (r: AgendaRow) => ({
   created_at: r.created_at,
   updated_at: r.updated_at,
   resolved_at: r.resolved_at,
+  attachments,
 });
 
 export const NEEDS_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
@@ -297,6 +302,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   // --- agenda ---
   app.post("/agenda", async (c) => {
     const input = agendaCreateSchema.parse(await c.req.json());
+    const decoded = decodeAttachments(input.attachments);
     const id = generateId("agenda");
     const ts = now();
     await c.env.DB.prepare(
@@ -313,10 +319,11 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         ts,
       )
       .run();
+    const metas = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
     const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(id)
       .first<AgendaRow>();
-    return c.json(agendaOut(row as AgendaRow), 201);
+    return c.json(agendaOut(row as AgendaRow, metas), 201);
   });
 
   app.get("/agenda", async (c) => {
@@ -327,7 +334,14 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           .bind(status)
           .all<AgendaRow>()
       : await c.env.DB.prepare("SELECT * FROM agenda ORDER BY due_at, created_at").all<AgendaRow>();
-    return c.json({ items: results.map(agendaOut), next_cursor: null });
+    const metas = await attachmentMetasFor(
+      c.env.DB,
+      results.map((r) => r.id),
+    );
+    return c.json({
+      items: results.map((r) => agendaOut(r, metas.get(r.id) ?? [])),
+      next_cursor: null,
+    });
   });
 
   app.patch("/agenda/:id", async (c) => {
@@ -347,7 +361,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(row.id)
       .first<AgendaRow>();
-    return c.json(agendaOut(updated as AgendaRow));
+    const metas = await attachmentMetasFor(db, [row.id]);
+    return c.json(agendaOut(updated as AgendaRow, metas.get(row.id) ?? []));
   });
 
   // --- journal ---

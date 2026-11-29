@@ -60,3 +60,11 @@ mod の版を上げるときは、nix-config を darwin-rebuild で当てます�
 - mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは mac01 のキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
 - 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude の executor への `qt_exec_start` を止め、新しい作業は Muse に渡す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
+
+## Conductor から画像を送る
+
+Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断のカードに付けられます。画像は Hub の `console_attachments` に返事・判断の持ち主付きで保存され、Console ではサムネイルが出て、押すと大きく開きます。1件に4枚まで、1枚は Hub の上限 (1.5MB) までで、大きい画像は mod が大きさだけを縮めてから送ります (中身は加工しません)。
+
+- 返事に付ける: 返事の本文に1行で `[qt-image: /絶対パス/画像.png]` と書くか、Markdown の画像で絶対パスを指します。mod が印を読んで画像を Hub へ上げ、印は本文から除きます。直接送る場合は `qt_console_reply` に `text` と `image_paths` (絶対パスの配列) を渡します。
+- 判断のカードに付ける: `qt_agenda_add` に `image_paths` (絶対パスの配列) を一緒に渡します。カードの本文と「このあと」の一覧の両方に画像が出ます。
+- 読めないパスや対応外の形式は、その画像だけを落として返事・判断自体は送ります。道具の結果に `image_warnings` が付いたときは、その画像は届いていません。

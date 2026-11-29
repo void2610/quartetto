@@ -58,6 +58,8 @@ export interface ConsoleReply {
   in_reply_to: string | null;
   turn_id: string | null;
   created_at: string;
+  /** Conductor からの画像 (CN-27): 添付のメタ (実体は attachment(id) で取る) */
+  attachments?: ConsoleAttachmentMeta[];
 }
 
 /** CN-13 の返事の書き込み入力 */
@@ -65,6 +67,8 @@ export interface ConsoleReplyCreate {
   text: string;
   in_reply_to?: string | null;
   turn_id?: string | null;
+  /** Conductor からの画像: 最大4枚、各1.5MBまで */
+  attachments?: ConsoleAttachmentInput[];
 }
 
 /** CN-16 の chat 発言の書き込み入力。action が無ければ note として記録する */
@@ -107,7 +111,7 @@ export interface ConsoleConversationItem {
   ref?: string | null;
   picked_at?: string | null;
   source?: ConsoleMessageSource;
-  /** CN-26: 添付のメタ (kind が message のとき) */
+  /** CN-26 / Conductor 画像: 添付のメタ (message と reply の両方) */
   attachments?: ConsoleAttachmentMeta[];
   /** kind が reply のときだけ */
   in_reply_to?: string | null;
@@ -142,6 +146,7 @@ export function buildConversation(
         created_at: r.created_at,
         in_reply_to: r.in_reply_to,
         turn_id: r.turn_id,
+        attachments: r.attachments ?? [],
       }),
     ),
   ];
@@ -240,6 +245,8 @@ export interface ConsoleAgendaItem {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  /** Conductor からの画像: 添付のメタ。古い Hub では届かないので任意 */
+  attachments?: ConsoleAttachmentMeta[];
 }
 
 export interface ConsoleTaskItem {
@@ -466,6 +473,29 @@ export function validateQuestionOptions(kind: unknown, options: unknown): string
   return [];
 }
 
+export function validateAttachmentInputs(attachments: unknown, errors: string[]): void {
+  if (attachments === undefined) return;
+  if (!Array.isArray(attachments)) {
+    errors.push("$.attachments: 配列でなければならない");
+    return;
+  }
+  if (attachments.length > MAX_ATTACHMENTS_PER_MESSAGE)
+    errors.push(`$.attachments: ${MAX_ATTACHMENTS_PER_MESSAGE} 件まで`);
+  attachments.forEach((a, i) => {
+    const att = a as { mime?: unknown; data_base64?: unknown } | null;
+    if (typeof att !== "object" || att === null) {
+      errors.push(`$.attachments[${i}]: オブジェクトでなければならない`);
+      return;
+    }
+    if (typeof att.mime !== "string" || !att.mime.startsWith("image/"))
+      errors.push(`$.attachments[${i}].mime: image/* でなければならない`);
+    if (typeof att.data_base64 !== "string" || att.data_base64.length === 0)
+      errors.push(`$.attachments[${i}].data_base64: 空でない文字列でなければならない`);
+    else if (base64ByteLength(att.data_base64) > MAX_ATTACHMENT_BYTES)
+      errors.push(`$.attachments[${i}]: 1.5MB を超えている`);
+  });
+}
+
 /** CN-06 の伝言入力の検証。問題があれば理由の配列を返す */
 export function validateConsoleMessageCreate(value: unknown): string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -504,27 +534,7 @@ export function validateConsoleMessageCreate(value: unknown): string[] {
   }
   // CN-26: 添付は最大4枚、各1.5MBまで。大きさの最終判定は Hub が実バイトで行う
   const attachments = input.attachments;
-  if (attachments !== undefined) {
-    if (!Array.isArray(attachments)) {
-      errors.push("$.attachments: 配列でなければならない");
-    } else {
-      if (attachments.length > MAX_ATTACHMENTS_PER_MESSAGE)
-        errors.push(`$.attachments: ${MAX_ATTACHMENTS_PER_MESSAGE} 件まで`);
-      attachments.forEach((a, i) => {
-        const att = a as { mime?: unknown; data_base64?: unknown } | null;
-        if (typeof att !== "object" || att === null) {
-          errors.push(`$.attachments[${i}]: オブジェクトでなければならない`);
-          return;
-        }
-        if (typeof att.mime !== "string" || !att.mime.startsWith("image/"))
-          errors.push(`$.attachments[${i}].mime: image/* でなければならない`);
-        if (typeof att.data_base64 !== "string" || att.data_base64.length === 0)
-          errors.push(`$.attachments[${i}].data_base64: 空でない文字列でなければならない`);
-        else if (base64ByteLength(att.data_base64) > MAX_ATTACHMENT_BYTES)
-          errors.push(`$.attachments[${i}]: 1.5MB を超えている`);
-      });
-    }
-  }
+  validateAttachmentInputs(attachments, errors);
   if (input.action === "answer") {
     if (typeof text !== "string" || text.length === 0)
       errors.push("$.text: この action には text が要る");
@@ -571,6 +581,7 @@ export function validateConsoleReplyCreate(value: unknown): string[] {
   ) {
     errors.push("$.turn_id: 空でない文字列でなければならない");
   }
+  validateAttachmentInputs(input.attachments, errors);
   return errors;
 }
 
