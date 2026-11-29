@@ -28,6 +28,7 @@ let searchOpen = false;
 let sidebarOpen = false;
 let panelOpen = false;
 let panelHidden = false;
+let dropActive = false;
 let composerKey = 0;
 const local: LocalSendState = { items: [], error: null };
 
@@ -66,6 +67,7 @@ function renderApp(): void {
       panelOpen={panelOpen}
       panelHidden={panelHidden}
       composerKey={composerKey}
+      dropActive={dropActive}
       pendingAttachments={pendingAttachments.map((a) => ({ url: a.url }))}
       onSidebarOpenChange={(open) => {
         sidebarOpen = open;
@@ -194,6 +196,9 @@ async function sendNote(text: string): Promise<void> {
   local.items = [...local.items, item];
   composerKey += 1;
   renderApp();
+  // FIX-52: 送信のあと入力欄にフォーカスを戻す (描き直し後の textarea を取り直す)
+  noteTextarea()?.focus();
+  requestAnimationFrame(() => noteTextarea()?.focus());
   try {
     const attachments = await Promise.all(
       sending.map(async (a) => ({
@@ -332,6 +337,40 @@ document.addEventListener("paste", (event) => {
     void addImageFiles(files);
   }
 });
+
+// FIX-52: 中央の列へのドラッグ＆ドロップで画像を添付する (選択や貼り付けと同じ処理に通す)
+function setDropActive(next: boolean): void {
+  if (dropActive === next) return;
+  dropActive = next;
+  renderApp();
+}
+
+document.addEventListener("dragover", (event) => {
+  const target = event.target as HTMLElement;
+  if (!target.closest?.("[data-drop-zone]")) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  setDropActive(true);
+});
+
+document.addEventListener("dragleave", (event) => {
+  const zone = (event.target as HTMLElement).closest?.("[data-drop-zone]");
+  if (!zone) return;
+  // 列の中の子要素へ移っただけなら消さない
+  if (event.relatedTarget instanceof Node && zone.contains(event.relatedTarget)) return;
+  setDropActive(false);
+});
+
+document.addEventListener("drop", (event) => {
+  const target = event.target as HTMLElement;
+  if (!target.closest?.("[data-drop-zone]")) return;
+  event.preventDefault();
+  setDropActive(false);
+  const files = Array.from(event.dataTransfer?.files ?? []);
+  if (files.length > 0) void addImageFiles(files);
+});
+
+document.addEventListener("dragend", () => setDropActive(false));
 
 // 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
 window.addEventListener("keydown", (event) => {

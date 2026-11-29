@@ -134,6 +134,24 @@ body,
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
+}
+/* 画像のドラッグ中の重ね表示 (FIX-52) */
+.drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 500;
+  pointer-events: none;
 }
 .center-header {
   flex: 0 0 64px;
@@ -537,6 +555,9 @@ body,
 }
 .bubble-message p {
   margin: 0;
+  /* 人間の伝言は Markdown にせず、改行を保った文として出す (FIX-52) */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .message-meta {
   font-size: 12px;
