@@ -33,6 +33,8 @@ export const SELECTORS = {
   activityDoneIconPrefix: "M15.79 7.66",
   /** スレッドに作業が無いとき、アバターの下に出る表示 */
   panelIdleStatuses: ["リンク済み", "Linked"],
+  /** VM への接続を張り直している間の表示。作業中かどうかは分からない */
+  panelUnknownStatusParts: ["接続中", "Connecting"],
   /** 項目を押すと開く詳細 */
   dialogCss: '[role="dialog"]',
   /** 詳細の読み込み中に出る文字 */

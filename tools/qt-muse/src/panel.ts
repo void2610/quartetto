@@ -45,6 +45,7 @@ export function panelStatus(lines: readonly string[]): string | null {
 
 export function isPanelBusy(status: string | null): boolean {
   if (!status) return false;
+  if (SELECTORS.panelUnknownStatusParts.some((part) => status.includes(part))) return false;
   return !(SELECTORS.panelIdleStatuses as readonly string[]).includes(status);
 }
 
