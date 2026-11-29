@@ -533,6 +533,30 @@ export function isWaitingOnHuman(task: ConsoleTaskItem): boolean {
   return task.status === "waiting" && task.data?.waiting_on === "human";
 }
 
+/** CN-21: 判断待ちの要約 (data.summary) の上限 */
+export const WAITING_SUMMARY_MAX_LENGTH = 100;
+
+/** CN-21: タスクの data.summary。文字列でなければ null */
+export function taskSummary(data: Record<string, unknown> | null | undefined): string | null {
+  const summary = data?.summary;
+  return typeof summary === "string" && summary.length > 0 ? summary : null;
+}
+
+/** CN-21: waiting_on が human のタスクは data.summary (100 字以内の要約) が要る。問題があれば理由を返す */
+export function validateTaskWaitingSummary(task: {
+  data?: Record<string, unknown> | null;
+}): string[] {
+  if (task.data?.waiting_on !== "human") return [];
+  const summary = task.data?.summary;
+  if (typeof summary !== "string" || summary.trim().length === 0) {
+    return ["data.summary: 判断待ちのタスクには何を決めてほしいかの要約が要る"];
+  }
+  if ([...summary].length > WAITING_SUMMARY_MAX_LENGTH) {
+    return [`data.summary: 要約は ${WAITING_SUMMARY_MAX_LENGTH} 字以内にしてください`];
+  }
+  return [];
+}
+
 /** CN-19: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
 export function isTaskStalled(
   task: ConsoleTaskItem,
