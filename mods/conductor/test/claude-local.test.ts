@@ -294,6 +294,51 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__interrupt_session");
   });
 
+  it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).close(ctx);
+    const closeScript = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
+    const switchAt = closeScript.indexOf('switch "$base"');
+    const submoduleAt = closeScript.indexOf("submodule update --init --recursive");
+    expect(submoduleAt).toBeGreaterThan(switchAt);
+  });
+
+  it("FIX-64: セッションの無い lease (起動に失敗した) も close と cancel で片付けられる", async () => {
+    const noSession = {
+      ...ctx,
+      lease: { ...ctx.lease, external_ref: { host_label: ctx.lease.external_ref?.host_label } },
+    } as typeof ctx;
+    const { caps, scripts, tools } = fakeCaps();
+    const adapter = createClaudeLocalAdapter(caps);
+    await adapter.cancel(noSession);
+    await adapter.close(noSession);
+    expect(tools).not.toContain("mcp__claude-code-remote__interrupt_session");
+    expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
+    const closeScript = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
+    expect(closeScript).toContain("bootout");
+    expect(closeScript).not.toContain("bridge-pointer.json");
+  });
+
+  it("FIX-64: start は同じフォルダの remote-control が空くまで待ち、空かなければ起動しない", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\nQT-PR: draft\n指示書",
+    );
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain('pgrep -f "claude remote-control"');
+    expect(startScript).toContain('= "/Users/shuya/Documents/GitHub/demo"');
+    // 待ちは branch を切り替える前
+    expect(startScript.indexOf("QT_FOLDER_BUSY")).toBeLessThan(startScript.indexOf("switch"));
+    const busy = fakeCaps({ startOut: "QT_FOLDER_BUSY\n" });
+    await expect(
+      createClaudeLocalAdapter(busy.caps).start(
+        ctx,
+        "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\nQT-PR: draft\n指示書",
+      ),
+    ).rejects.toThrow(/別の claude remote-control/);
+  });
+
   it("close は汚れていなければアーカイブし、LaunchAgent を片付けて base に戻す。フォルダは消さない (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);

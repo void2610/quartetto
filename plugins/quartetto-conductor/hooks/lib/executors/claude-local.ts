@@ -34,6 +34,8 @@ import { verifyFinished } from "./verify.js";
 const REMOTE = "mcp__claude-code-remote__";
 /** 起動ログの待ち (Mac 側で最大 60 秒) に、中継の往復の余裕を足した制限時間 */
 export const WAIT_SESSION_URL_TIMEOUT_MS = 90_000;
+/** FIX-64: 起動の前処理 (同じフォルダの remote-control が空くのを最大 90 秒待つ) の制限時間 */
+export const START_SCRIPT_TIMEOUT_MS = 150_000;
 const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sshHost(lease: LeaseWithContext): string {
@@ -277,6 +279,17 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない
         `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
         `if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi`,
+        // FIX-64: 前の Worker の remote-control が終わりきる前に起動すると「already served」で失敗するので、空くまで待つ
+        "busy=1",
+        "for i in $(seq 1 45); do",
+        "  busy=0",
+        '  for pid in $(pgrep -f "claude remote-control" 2>/dev/null); do',
+        `    if [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "${absRepoDir}" ]; then busy=1; fi`,
+        "  done",
+        '  if [ "$busy" = 0 ]; then break; fi',
+        "  sleep 2",
+        "done",
+        'if [ "$busy" = 1 ]; then echo "QT_FOLDER_BUSY"; exit 0; fi',
         baseShell(paths.repoDir, policy?.base),
         ...(prMode === "draft"
           ? [`${git} switch "$base"`, pullShell(git), `${git} switch -c "${branch}"`]
@@ -294,7 +307,15 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         guiRun,
         "echo QT_STARTED",
       ].join("\n");
-      const out = await ssh(lease, script);
+      // 同じフォルダの remote-control が空くのを最大 90 秒待つため、既定の 30 秒より長くする
+      const out = await ssh(lease, script, { timeoutMs: START_SCRIPT_TIMEOUT_MS });
+      if (out.includes("QT_FOLDER_BUSY")) {
+        throw new HubRequestError(
+          409,
+          "needs_input",
+          `${absRepoDir} は別の claude remote-control が 90 秒たっても使い続けているため起動しませんでした`,
+        );
+      }
       const dirty = out.match(/QT_DIRTY changes=(\d+)/);
       if (dirty) {
         // close と同じく、ExecStatus を返せないため理由つきの needs_input エラーで返す
@@ -412,7 +433,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     },
 
     async cancel(lease) {
-      await call("interrupt_session", { session_id: sessionId(lease) });
+      // FIX-64: 起動に失敗した lease には止めるセッションが無い
+      const id = lease.lease.external_ref?.session_id;
+      if (typeof id !== "string" || !id) return;
+      await call("interrupt_session", { session_id: id });
     },
 
     async close(lease) {
@@ -438,8 +462,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           `未 push の変更があるため、作業フォルダをそのまま残しました (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`,
         );
       }
-      const session = sessionId(lease);
-      await call("archive_session", { session_id: session });
+      // FIX-64: 起動に失敗した lease にはセッションが無いので、片付けだけを行う
+      const rawSession = lease.lease.external_ref?.session_id;
+      const session = typeof rawSession === "string" ? rawSession : "";
+      if (session) await call("archive_session", { session_id: session });
       const workdir =
         (lease.lease.external_ref?.workdir as string | undefined) ??
         absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
@@ -450,7 +476,11 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         // FIX-30: lease ごとの settings は close で消す
         `rm -f "${paths.settings}"`,
         // 人間がこのフォルダで remote-control を起動したとき、アーカイブ済みのこのセッションへつなぎ直さないように (F-09)
-        `if grep -q "${session}" "${pointer}" 2>/dev/null; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
+        ...(session
+          ? [
+              `if grep -q "${session}" "${pointer}" 2>/dev/null; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
+            ]
+          : []),
       ];
       // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
       const workBranch = lease.lease.external_ref?.branch;
@@ -462,6 +492,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         script.push(
           baseShell(paths.repoDir, branchPolicyOf(lease.project.config)?.base),
           `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
+          // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
+          `${git} submodule update --init --recursive || true`,
           // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
           `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
         );
