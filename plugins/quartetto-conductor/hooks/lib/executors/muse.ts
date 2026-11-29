@@ -49,6 +49,7 @@ export function museBriefSection(repo: string | null, macAccess: string | null =
     "# Muse への決まり",
     `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
     "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
+    "- 裏で走らせたコマンドの結果が自動で届くのを待ち続けない。数分ごとに出力と終了状態を自分で見に行き、終わっていればすぐ次の手順へ進む",
     macRule,
     "- 止まるときは、試したコマンドと、その生の出力を貼る",
     "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",

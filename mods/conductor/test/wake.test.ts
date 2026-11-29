@@ -572,6 +572,38 @@ describe("起床ループ (7.7)", () => {
       expect(submitted.length).toBe(2);
     });
 
+    it("急かせるときは10分で mod が Muse を急かし、急かしても10分動かなければ Conductor を起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const sent: string[] = [];
+      let note = "Muse のパネル: ログ確認中";
+      const deps = {
+        getExecStatus: async () => ({ state: "working", note }),
+        sendExec: async (_lease: unknown, text: string) => {
+          sent.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(9);
+      expect(sent).toHaveLength(0);
+      await tick(10);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("結果が自動で届くのを待たず");
+      expect(submitted).toHaveLength(0);
+      await tick(19);
+      expect(submitted).toHaveLength(0);
+      await tick(20);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("20 分動いていません（mod が急かしても動きません）");
+      expect(sent).toHaveLength(1);
+      // 急かして動き出せば数え直し、次の停滞でまた急かす
+      note = "Muse のパネル: テストを実行中";
+      await tick(21);
+      await tick(31);
+      expect(sent).toHaveLength(2);
+    });
+
     it("muse 以外と working 以外では起こさない", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
