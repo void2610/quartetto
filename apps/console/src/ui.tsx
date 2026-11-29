@@ -2172,18 +2172,25 @@ function WaitingTaskItem({
   );
 }
 
-/** CN-29: 判断のカード。1件ずつ出し、選んで「決める」で answer を送る */
-function DecisionStack({
-  snapshot,
-  now,
-  variant = "panel",
-}: {
-  snapshot: ConsoleSnapshot;
-  now: Date;
-  variant?: "panel" | "sheet";
-}) {
-  const vm = buildViewModel(snapshot, now);
-  const questions = vm.questions;
+/**
+ * FIX-56: 判断の進み具合 (並び・決めた記録・帯・選択) は AppView に1つだけ持つ。
+ * DecisionStack はパネルとシートで作り直されるので、そこに持つとシートを
+ * 閉じて開き直したときに決めた記録が消え、答えた判断がまた出てしまう。
+ */
+interface DecisionSession {
+  queue: string[];
+  selection: number | "free" | null;
+  freeText: string;
+  banner: { id: string; answer: string } | null;
+  setSelection: (next: number | "free" | null) => void;
+  setFreeText: (next: string) => void;
+  decide: (id: string, answer: string) => void;
+  undo: () => void;
+  later: () => void;
+  jumpTo: (id: string) => void;
+}
+
+function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSession {
   const idsKey = questions.map((q) => q.id).join(",");
   const [queue, setQueue] = React.useState<string[]>(() => questions.map((q) => q.id));
   const [decidedIds, setDecidedIds] = React.useState<string[]>([]);
@@ -2192,7 +2199,8 @@ function DecisionStack({
   const [banner, setBanner] = React.useState<{ id: string; answer: string } | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 届いた判断を並びに取り込む。決めたものは外し、新しいものは末尾に足す
+  // 届いた判断を並びに取り込む。決めたものは外し、新しいものは末尾に足す。
+  // スナップショットから消えた決めた記録は捨てる (Hub が done にした分)
   // biome-ignore lint/correctness/useExhaustiveDependencies: 取り込みは判断の id の並びが変わったときだけ行う
   React.useEffect(() => {
     setQueue((prev) => {
@@ -2204,6 +2212,10 @@ function DecisionStack({
         .filter((id) => !alive.includes(id) && !decidedIds.includes(id));
       const next = [...alive, ...fresh];
       return next.join(",") === prev.join(",") ? prev : next;
+    });
+    setDecidedIds((prev) => {
+      const next = prev.filter((id) => questions.some((q) => q.id === id));
+      return next.length === prev.length ? prev : next;
     });
   }, [idsKey]);
 
@@ -2225,7 +2237,7 @@ function DecisionStack({
     setQueue((prev) => prev.filter((x) => x !== id));
     resetChoice();
     if (timerRef.current) clearTimeout(timerRef.current);
-    // 伝えた帯は5秒で消え、次のカードが見える
+    // 伝えた帯は5秒で消える。その間も次のカードは出たままにする
     timerRef.current = setTimeout(() => setBanner(null), 5000);
   };
 
@@ -2249,32 +2261,82 @@ function DecisionStack({
     resetChoice();
   };
 
-  if (banner) {
-    return (
-      <output className="decision-banner">
-        <span className="decision-banner-icon">
-          <CircleCheck size={16} />
-        </span>
-        <span className="decision-banner-text">
-          <strong>{banner.answer}</strong> と伝えました · 次の判断へ
-        </span>
-        <button
-          type="button"
-          className="decision-undo"
-          data-action="unanswer"
-          data-ref={banner.id}
-          onClick={undo}
-        >
-          取り消す
-        </button>
-      </output>
-    );
-  }
+  return {
+    queue,
+    selection,
+    freeText,
+    banner,
+    setSelection,
+    setFreeText,
+    decide,
+    undo,
+    later,
+    jumpTo,
+  };
+}
+
+/** CN-29: 判断のカード。1件ずつ出し、選んで「決める」で answer を送る */
+function DecisionStack({
+  snapshot,
+  now,
+  variant = "panel",
+  session,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  variant?: "panel" | "sheet";
+  session?: DecisionSession;
+}) {
+  const vm = buildViewModel(snapshot, now);
+  const questions = vm.questions;
+  const local = useDecisionSession(questions);
+  const {
+    queue,
+    selection,
+    freeText,
+    banner,
+    setSelection,
+    setFreeText,
+    decide,
+    undo,
+    later,
+    jumpTo,
+  } = session ?? local;
+
+  const bannerEl = banner ? (
+    <output className="decision-banner">
+      <span className="decision-banner-icon">
+        <CircleCheck size={16} />
+      </span>
+      <span className="decision-banner-text">
+        <strong>{banner.answer}</strong> と伝えました · 次の判断へ
+      </span>
+      <button
+        type="button"
+        className="decision-undo"
+        data-action="unanswer"
+        data-ref={banner.id}
+        onClick={undo}
+      >
+        取り消す
+      </button>
+    </output>
+  ) : null;
 
   const current = questions.find((q) => q.id === queue[0]);
-  if (!current) return null;
-  const total = queue.length + decidedIds.length;
-  const position = decidedIds.length + 1;
+  if (!current) {
+    // FIX-56: 最後の1件を決めたら、帯と「判断待ちはありません」だけを出す
+    if (!banner) return null;
+    return (
+      <div className={`decision-stack${variant === "sheet" ? " sheet" : ""}`}>
+        {bannerEl}
+        <div className="decision-empty">判断待ちはありません</div>
+      </div>
+    );
+  }
+  // FIX-56: 数え方は開いたときの件数ではなく、いまの判断待ちの件数
+  const total = queue.length;
+  const position = 1;
   const parsed = parseDecisionContent(current.content);
   const project =
     snapshot.projects.find((p) => p.name === parsed.projectName) ??
@@ -2295,7 +2357,12 @@ function DecisionStack({
 
   return (
     <div className={`decision-stack${variant === "sheet" ? " sheet" : ""}`}>
-      <article className="decision-card">
+      {/* FIX-56: 帯は次のカードの上に重ねて出す。カードはすぐ次へ進む */}
+      {bannerEl}
+      {/* FIX-56: カードは判断ごとに作り直す。決めるボタンの DOM を次のカードと
+          使い回すと、client の伝言送信 (document の click で data-* を読む) が
+          次の判断の ref と空の text を拾ってしまう */}
+      <article className="decision-card" key={current.id}>
         <div className="decision-head">
           <span className="decision-chip">
             <span
@@ -2397,7 +2464,15 @@ function DecisionStack({
   );
 }
 
-function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+function RightPanelContent({
+  snapshot,
+  now,
+  decisionSession,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  decisionSession?: DecisionSession;
+}) {
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
   const conductor = vm.conductor;
@@ -2514,7 +2589,7 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
             </div>
           ) : null}
           {/* CN-29: 判断は1件ずつカードで出す */}
-          <DecisionStack snapshot={snapshot} now={now} />
+          <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
           {vm.approvedPrs.map((pr, i) => {
             const url = prUrl(pr.ref);
             return (
@@ -3113,6 +3188,8 @@ export function AppView(props: AppProps) {
   const conductor = snapshot.conductor ?? null;
   // CN-29: スマホでは判断を下から出る1枚で扱う
   const [decisionOpen, setDecisionOpen] = React.useState(false);
+  // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
+  const decisionSession = useDecisionSession(vm.questions);
   return (
     <CtxMenuHost>
       <div className="app-shell">
@@ -3256,13 +3333,13 @@ export function AppView(props: AppProps) {
           </main>
           {route.kind === "conductor" && !props.panelHidden ? (
             <aside className="right-panel" data-panel>
-              <RightPanelContent snapshot={snapshot} now={now} />
+              <RightPanelContent snapshot={snapshot} now={now} decisionSession={decisionSession} />
             </aside>
           ) : null}
           <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
             <SheetContent side="right" className="panel-sheet overflow-y-auto">
               <SheetTitle>作業パネル</SheetTitle>
-              <RightPanelContent snapshot={snapshot} now={now} />
+              <RightPanelContent snapshot={snapshot} now={now} decisionSession={decisionSession} />
             </SheetContent>
           </Sheet>
           <SearchPalette
@@ -3284,7 +3361,12 @@ export function AppView(props: AppProps) {
           {/* biome-ignore lint/a11y/useSemanticElements: 下から出るシートは div で組み、開閉は state で持つ */}
           <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="判断">
             <div className="ctx-grab" aria-hidden="true" />
-            <DecisionStack snapshot={snapshot} now={now} variant="sheet" />
+            <DecisionStack
+              snapshot={snapshot}
+              now={now}
+              variant="sheet"
+              session={decisionSession}
+            />
           </div>
         </div>
       ) : null}

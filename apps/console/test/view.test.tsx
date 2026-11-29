@@ -1588,6 +1588,12 @@ describe("判断のカード (CN-29, FIX-55)", () => {
       const banner = container.querySelector(".decision-banner");
       expect(banner?.textContent).toContain("まだしない");
       expect(banner?.textContent).toContain("と伝えました");
+      // FIX-56: 帯は次のカードの上に出て、カードはすぐ次へ進む。数え方は残りの件数
+      expect(card().textContent).toContain("色を変えますか");
+      expect(card().textContent).toContain("1 / 2");
+      expect(container.querySelectorAll(".decision-progress span")).toHaveLength(2);
+      const stack = container.querySelector(".decision-stack") as HTMLElement;
+      expect(stack.firstElementChild?.className).toContain("decision-banner");
       const undo = banner?.querySelector('[data-action="unanswer"]') as HTMLElement;
       expect(undo.dataset.ref).toBe("agd_1111111111111111");
       fireEvent.click(undo);
@@ -1600,11 +1606,67 @@ describe("判断のカード (CN-29, FIX-55)", () => {
         vi.advanceTimersByTime(5000);
       });
       expect(container.querySelector(".decision-banner")).toBeNull();
-      expect(card().textContent).toContain("2 / 3");
+      expect(card().textContent).toContain("1 / 2");
       expect(card().textContent).toContain("色を変えますか");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("決めたら決めるボタンは作り直され、元のボタンは答えた判断の ref と text を保つ (FIX-56)", () => {
+    const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
+    const card = container.querySelector(".decision-card") as HTMLElement;
+    fireEvent.click(card.querySelector('[data-decision-option="0"]') as HTMLElement);
+    const before = card.querySelector('[data-action="answer"]') as HTMLElement;
+    expect(before.dataset.ref).toBe("agd_1111111111111111");
+    expect(before.dataset.text).toBe("デプロイする");
+    fireEvent.click(before);
+    const after = container.querySelector('[data-action="answer"]') as HTMLElement;
+    // 次のカードのボタンは別の要素で、元の要素の data-* は送信側が読むので変わらない
+    expect(after).not.toBe(before);
+    expect(before.dataset.ref).toBe("agd_1111111111111111");
+    expect(before.dataset.text).toBe("デプロイする");
+    expect(after.dataset.ref).toBe("agd_2222222222222222");
+  });
+
+  it("シートを閉じて開き直しても、答えた判断は出ない (FIX-56)", () => {
+    const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
+    const openSheet = () =>
+      fireEvent.click(container.querySelector("[data-decision-open]") as HTMLElement);
+    const sheet = () => container.querySelector(".decision-sheet") as HTMLElement;
+    openSheet();
+    expect(sheet()).not.toBeNull();
+    const card = () => sheet().querySelector(".decision-card") as HTMLElement;
+    expect(card().textContent).toContain("デプロイしてよいですか。");
+    fireEvent.click(card().querySelector('[data-decision-option="0"]') as HTMLElement);
+    fireEvent.click(card().querySelector('[data-action="answer"]') as HTMLElement);
+    // 決めたあともシートは閉じず、次のカードと帯が出る
+    expect(sheet()).not.toBeNull();
+    expect(sheet().querySelector(".decision-banner")?.textContent).toContain("と伝えました");
+    expect(card().textContent).toContain("色を変えますか");
+    expect(card().textContent).toContain("1 / 2");
+    fireEvent.click(container.querySelector('button[aria-label="判断を閉じる"]') as HTMLElement);
+    expect(container.querySelector(".decision-sheet")).toBeNull();
+    openSheet();
+    expect(sheet()).not.toBeNull();
+    expect(card().textContent).toContain("色を変えますか");
+    expect(card().textContent).not.toContain("デプロイしてよいですか。");
+    expect(card().textContent).toContain("1 / 2");
+  });
+
+  it("最後の1件を決めたら「判断待ちはありません」と帯だけが出る (FIX-56)", () => {
+    const snap1: ConsoleSnapshot = {
+      ...snap3,
+      summary: { ...snap3.summary, agenda: { open_questions: 1, due: [] } },
+      agenda: [snap3.agenda[0] as (typeof snap3.agenda)[number]],
+    };
+    const { container } = render(<AppView snapshot={snap1} now={now} route="#/conductor" />);
+    const card = container.querySelector(".decision-card") as HTMLElement;
+    fireEvent.click(card.querySelector('[data-decision-option="0"]') as HTMLElement);
+    fireEvent.click(card.querySelector('[data-action="answer"]') as HTMLElement);
+    expect(container.querySelector(".decision-card")).toBeNull();
+    expect(container.querySelector(".decision-banner")?.textContent).toContain("と伝えました");
+    expect(container.querySelector(".decision-empty")?.textContent).toBe("判断待ちはありません");
   });
 
   it("「あとで」で末尾へ回り、残りの題名を押すと先頭に来る", () => {
