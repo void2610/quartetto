@@ -436,14 +436,9 @@ export function createConsoleService(
     return results.map(taskOut);
   };
 
-  const leaseOut = async (r: LeaseRow): Promise<ConsoleLeaseItem> => {
-    // それぞれの最新の worker.status とその時刻 (CN-05, CN-19)
-    const ev = await db
-      .prepare(
-        "SELECT payload, created_at FROM events WHERE lease_id = ? AND type = 'worker.status' ORDER BY seq DESC LIMIT 1",
-      )
-      .bind(r.id)
-      .first<{ payload: string; created_at: string }>();
+  type LeaseEvent = { payload: string; created_at: string };
+
+  const leaseOutWith = (r: LeaseRow, ev: LeaseEvent | undefined): ConsoleLeaseItem => {
     const payload = ev ? parseJson<Record<string, unknown>>(ev.payload, {}) : {};
     return {
       id: r.id,
@@ -459,23 +454,42 @@ export function createConsoleService(
     };
   };
 
+  // FIX-60: 最新の worker.status を lease ごとに1件ずつ引くと N+1 になるので、
+  // まとめて1回で引き、seq の新しい順に最初の1件を lease ごとに拾う
+  const latestStatusByLease = async (ids: string[]): Promise<Map<string, LeaseEvent>> => {
+    const map = new Map<string, LeaseEvent>();
+    if (ids.length === 0) return map;
+    const marks = ids.map(() => "?").join(",");
+    const { results } = await db
+      .prepare(
+        `SELECT lease_id, payload, created_at FROM events WHERE lease_id IN (${marks}) AND type = 'worker.status' ORDER BY seq DESC`,
+      )
+      .bind(...ids)
+      .all<{ lease_id: string; payload: string; created_at: string }>();
+    for (const row of results) {
+      if (!map.has(row.lease_id)) map.set(row.lease_id, row);
+    }
+    return map;
+  };
+
+  const leasesOut = async (rows: LeaseRow[]): Promise<ConsoleLeaseItem[]> => {
+    const latest = await latestStatusByLease(rows.map((r) => r.id));
+    return rows.map((r) => leaseOutWith(r, latest.get(r.id)));
+  };
+
   const leasesFor = async (where: string, bind: string): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
       .prepare(`SELECT * FROM leases WHERE ${where} ORDER BY acquired_at`)
       .bind(bind)
       .all<LeaseRow>();
-    const out: ConsoleLeaseItem[] = [];
-    for (const r of results) out.push(await leaseOut(r));
-    return out;
+    return leasesOut(results);
   };
 
   const leases = async (): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
       .prepare("SELECT * FROM leases WHERE status = 'active' ORDER BY acquired_at")
       .all<LeaseRow>();
-    const out: ConsoleLeaseItem[] = [];
-    for (const r of results) out.push(await leaseOut(r));
-    return out;
+    return leasesOut(results);
   };
 
   const projects = async (): Promise<ConsoleProjectItem[]> => {
@@ -496,28 +510,27 @@ export function createConsoleService(
   };
 
   const pools = async (): Promise<ConsolePoolItem[]> => {
-    const { results } = await db.prepare("SELECT * FROM pools ORDER BY id").all<{
-      id: string;
-      capacity: number | null;
-      paused_until: string | null;
-      description: string;
-      created_at: string;
-      updated_at: string;
-    }>();
-    const out: ConsolePoolItem[] = [];
-    for (const r of results) {
-      const row = await db
+    // FIX-60: 使用数は pool ごとに数えず、GROUP BY の1回でまとめて数える
+    const [{ results }, { results: counts }] = await Promise.all([
+      db.prepare("SELECT * FROM pools ORDER BY id").all<{
+        id: string;
+        capacity: number | null;
+        paused_until: string | null;
+        description: string;
+        created_at: string;
+        updated_at: string;
+      }>(),
+      db
         .prepare(
-          "SELECT COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE e.pool_id = ? AND l.status = 'active'",
+          "SELECT e.pool_id AS pool_id, COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE l.status = 'active' AND e.pool_id IS NOT NULL GROUP BY e.pool_id",
         )
-        .bind(r.id)
-        .first<{ n: number }>();
-      out.push({ ...r, active: row?.n ?? 0 });
-    }
-    return out;
+        .all<{ pool_id: string; n: number }>(),
+    ]);
+    const activeByPool = new Map(counts.map((c) => [c.pool_id, c.n]));
+    return results.map((r) => ({ ...r, active: activeByPool.get(r.id) ?? 0 }));
   };
 
-  const executorOut = async (r: {
+  type ExecutorRow = {
     id: string;
     kind: string;
     name: string;
@@ -528,13 +541,19 @@ export function createConsoleService(
     enabled: number;
     created_at: string;
     updated_at: string;
-  }): Promise<ConsoleExecutorItem> => {
+  };
+
+  const executorOut = async (r: ExecutorRow, active?: number): Promise<ConsoleExecutorItem> => {
     const config = parseJson<Record<string, unknown>>(r.config, {});
     const sshHost = typeof config.ssh_host === "string" ? config.ssh_host : null;
-    const row = await db
-      .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
-      .bind(r.id)
-      .first<{ n: number }>();
+    let activeCount = active;
+    if (activeCount === undefined) {
+      const row = await db
+        .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
+        .bind(r.id)
+        .first<{ n: number }>();
+      activeCount = row?.n ?? 0;
+    }
     return {
       id: r.id,
       kind: r.kind,
@@ -544,7 +563,7 @@ export function createConsoleService(
       max_concurrency: r.max_concurrency,
       config,
       enabled: r.enabled === 1,
-      active: row?.n ?? 0,
+      active: activeCount,
       created_at: r.created_at,
       updated_at: r.updated_at,
       ssh_host: sshHost,
@@ -558,40 +577,48 @@ export function createConsoleService(
   };
 
   const executors = async (): Promise<ConsoleExecutorItem[]> => {
-    const { results } = await db
-      .prepare("SELECT * FROM executors ORDER BY id")
-      .all<Parameters<typeof executorOut>[0]>();
-    const out: ConsoleExecutorItem[] = [];
-    for (const r of results) out.push(await executorOut(r));
-    return out;
+    // FIX-60: 使用数は GROUP BY の1回。つながりの確認は実行先ごとに並べて聞く
+    const [{ results }, { results: counts }] = await Promise.all([
+      db.prepare("SELECT * FROM executors ORDER BY id").all<ExecutorRow>(),
+      db
+        .prepare(
+          "SELECT executor_id, COUNT(*) AS n FROM leases WHERE status = 'active' GROUP BY executor_id",
+        )
+        .all<{ executor_id: string; n: number }>(),
+    ]);
+    const activeByExecutor = new Map(counts.map((c) => [c.executor_id, c.n]));
+    return Promise.all(results.map((r) => executorOut(r, activeByExecutor.get(r.id) ?? 0)));
   };
 
   const task = async (id: string): Promise<ConsoleTaskDetail> => {
     const row = await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first<TaskRow>();
     if (!row) throw notFound("task");
-    const taskLeases = await leasesFor("task_id = ?", id);
-    const { results: artifactRows } = await db
-      .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
-      .bind(id)
-      .all<{
-        id: string;
-        task_id: string | null;
-        lease_id: string | null;
-        kind: string;
-        ref: string;
-        state: string | null;
-        data: string;
-        created_at: string;
-        updated_at: string;
-      }>();
+    // FIX-60: 本体が引けたら、残り3つは並べて引く
+    const [taskLeases, { results: artifactRows }, { results: eventRows }] = await Promise.all([
+      leasesFor("task_id = ?", id),
+      db
+        .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
+        .bind(id)
+        .all<{
+          id: string;
+          task_id: string | null;
+          lease_id: string | null;
+          kind: string;
+          ref: string;
+          state: string | null;
+          data: string;
+          created_at: string;
+          updated_at: string;
+        }>(),
+      db
+        .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
+        .bind(id)
+        .all<EventRow>(),
+    ]);
     const artifacts: ConsoleArtifactItem[] = artifactRows.map((r) => ({
       ...r,
       data: parseJson(r.data, {}),
     }));
-    const { results: eventRows } = await db
-      .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
-      .bind(id)
-      .all<EventRow>();
     return { task: taskOut(row), leases: taskLeases, artifacts, events: eventRows.map(eventOut) };
   };
 
@@ -599,14 +626,13 @@ export function createConsoleService(
     const row = await db
       .prepare("SELECT * FROM executors WHERE id = ?")
       .bind(id)
-      .first<Parameters<typeof executorOut>[0]>();
+      .first<ExecutorRow>();
     if (!row) throw notFound("executor");
-    const activeLeases = await leasesFor("executor_id = ? AND status = 'active'", id);
-    // 直近の出来事はこの実行先の lease (active でないものも含む) に付いた lease.* と worker.status
-    const { results: allLeaseRows } = await db
-      .prepare("SELECT id FROM leases WHERE executor_id = ?")
-      .bind(id)
-      .all<{ id: string }>();
+    // FIX-60: 実行中の lease と全 lease の id は並べて引く
+    const [activeLeases, { results: allLeaseRows }] = await Promise.all([
+      leasesFor("executor_id = ? AND status = 'active'", id),
+      db.prepare("SELECT id FROM leases WHERE executor_id = ?").bind(id).all<{ id: string }>(),
+    ]);
     let detailEvents: ConsoleEventItem[] = [];
     if (allLeaseRows.length > 0) {
       const marks = allLeaseRows.map(() => "?").join(",");
@@ -763,20 +789,50 @@ export function createConsoleService(
     return waitInbox(clamped);
   };
 
-  const snapshot = async (): Promise<ConsoleSnapshot> => ({
-    summary: await summary(),
-    agenda: await agenda(),
-    decided_agenda: await decidedAgenda(),
-    tasks: await tasks(),
-    leases: await leases(),
-    prs: await prs(),
-    events: await events(),
-    conversation: await getConversation(db),
-    conductor: await getConductorState(db),
-    projects: await projects(),
-    executors: await executors(),
-    pools: await pools(),
-  });
+  // FIX-60: 12個の問い合わせを1つずつ順に待つと本番で数秒かかる。全て並べて引く
+  const snapshot = async (): Promise<ConsoleSnapshot> => {
+    const [
+      summaryR,
+      agendaR,
+      decidedR,
+      tasksR,
+      leasesR,
+      prsR,
+      eventsR,
+      conversationR,
+      conductorR,
+      projectsR,
+      executorsR,
+      poolsR,
+    ] = await Promise.all([
+      summary(),
+      agenda(),
+      decidedAgenda(),
+      tasks(),
+      leases(),
+      prs(),
+      events(),
+      getConversation(db),
+      getConductorState(db),
+      projects(),
+      executors(),
+      pools(),
+    ]);
+    return {
+      summary: summaryR,
+      agenda: agendaR,
+      decided_agenda: decidedR,
+      tasks: tasksR,
+      leases: leasesR,
+      prs: prsR,
+      events: eventsR,
+      conversation: conversationR,
+      conductor: conductorR,
+      projects: projectsR,
+      executors: executorsR,
+      pools: poolsR,
+    };
+  };
 
   return {
     summary,
