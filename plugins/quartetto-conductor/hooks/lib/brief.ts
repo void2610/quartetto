@@ -197,7 +197,7 @@ export async function stateBrief(
       const cached = state.execStatusCache[lease.id];
       const st = cached?.state ?? "不明";
       const since = cached?.since ? ` ${elapsed(cached.since, now)}` : "";
-      // Muse はパネルの中身が最後に変わった時刻、claude-local はセッションの最後の更新時刻
+      // Muse はスレッドの中身が最後に変わった時刻、claude-local はセッションの最後の更新時刻
       const last = state.museStall[lease.id]?.since ?? cached?.lastActivityAt;
       const moved = last ? `・最後の動き ${elapsed(last, now)}前` : "";
       workers.push(

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isPanelBusy, panelStatus, parsePanelItem } from "../src/panel.js";
+import {
+  isPanelBusy,
+  panelStatus,
+  parsePanelItem,
+  selectThreadPanelItems,
+  threadIdFromUrl,
+} from "../src/panel.js";
 import { toMuseStatus } from "../src/state.js";
 
 const DONE_ICON = "M15.79 7.66C16.08 7.27 16.63 7.18 17.02 7.47";
@@ -52,6 +58,53 @@ describe("MU-20 活動の項目", () => {
   });
 });
 
+describe("スレッドと項目の照合 (2026-11-30)", () => {
+  const urlA = "https://muse.ai/thread/aaaaaaaa-1111-4111-8111-111111111111";
+  const urlB = "https://muse.ai/thread/bbbbbbbb-2222-4222-8222-222222222222";
+  const itemA = {
+    lines: ["自分の作業", "自分のコマンドを実行中", "05:01"],
+    iconPath: null,
+    day: "今日",
+    link: urlA,
+  };
+  const itemB = {
+    lines: ["他の作業", "cd ~/workspace/other && sed …", "05:02"],
+    iconPath: null,
+    day: "今日",
+    link: urlB,
+  };
+  const itemNoLink = {
+    lines: ["印のない作業", "誰のコマンドか分からない", "05:03"],
+    iconPath: null,
+    day: "今日",
+    link: null,
+  };
+
+  it("スレッドの URL から ID を取る", () => {
+    expect(threadIdFromUrl(urlA)).toBe("aaaaaaaa-1111-4111-8111-111111111111");
+    expect(threadIdFromUrl("https://muse.ai")).toBeNull();
+  });
+
+  it("パネルに2つのスレッドの項目があるとき、他方の項目を拾わない", () => {
+    const items = [itemA, itemB, itemNoLink];
+    // A の status は A の項目だけ、B の status は B の項目だけ
+    expect(selectThreadPanelItems(items, urlA)).toEqual([itemA]);
+    expect(selectThreadPanelItems(items, urlB)).toEqual([itemB]);
+    // 他方の項目の題名・詳細が自分の照合結果に混ざらない
+    expect(
+      selectThreadPanelItems(items, urlA)
+        .map((i) => i.lines.join(" "))
+        .join(" "),
+    ).not.toContain("cd ~/workspace/other");
+  });
+
+  it("印のない項目 (実画面の通常の形) は、どのスレッドのものとも確定できないので拾わない", () => {
+    expect(selectThreadPanelItems([itemNoLink], urlA)).toEqual([]);
+    expect(selectThreadPanelItems([itemB, itemNoLink], urlA)).toEqual([]);
+    expect(selectThreadPanelItems([itemA], "https://muse.ai")).toEqual([]);
+  });
+});
+
 describe("MU-20 状態の変換", () => {
   const base = { stopVisible: false, approvalText: null, errorText: null };
 
@@ -81,18 +134,29 @@ describe("MU-20 状態の変換", () => {
     ).toBe("running");
   });
 
-  it("FIX-44: 見出しが「リンク済み」でも実行中の経過があれば running", () => {
-    expect(isPanelBusy("リンク済み", ["手順", "ビルドを実行中"])).toBe(true);
-    expect(isPanelBusy("リンク済み", ["手順", "テストを作業中…"])).toBe(true);
-    expect(isPanelBusy("リンク済み", ["手順", "完了しました"])).toBe(false);
+  it("項目の経過 (他のスレッドのものかもしれない) では busy にならない", () => {
+    // FIX-44 で項目の経過を見ていた判定は、他のスレッドの「実行中」で終わったスレッドが
+    // 作業中と読まれる事故 (2026-11-30) のため廃止。busy はアバターの下の表示だけから作る
+    expect(isPanelBusy("リンク済み")).toBe(false);
     expect(
       toMuseStatus({
         ...base,
         messages: ["作業を開始いたしました"],
         panelStatus: "リンク済み",
         panelActiveLines: ["ビルドを実行中"],
+        panelActiveLast: "ビルドを実行中",
       }).state,
-    ).toBe("running");
+    ).toBe("done");
+    // 最後の発言が Conductor のときも、他のスレッドの項目で running に倒さない
+    expect(
+      toMuseStatus({
+        ...base,
+        messages: ["自分:\n\n次の作業をしてください。"],
+        panelStatus: "リンク済み",
+        panelActiveLines: ["cd ~/workspace/other && sed … を実行中"],
+        panelActiveLast: "cd ~/workspace/other && sed … を実行中",
+      }).state,
+    ).toBe("needs_input");
   });
 
   it("FIX-51: 最後の発言が Conductor の指示書 (見本の qt-report を含む) なら done にならない", () => {

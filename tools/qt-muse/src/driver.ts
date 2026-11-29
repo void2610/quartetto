@@ -15,6 +15,7 @@ import {
   isPanelBusy,
   panelStatus,
   parsePanelItem,
+  selectThreadPanelItems,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
@@ -125,10 +126,22 @@ async function readPanelRaw(
           break;
         }
       }
+      // スレッドを指す手がかりの控え: 項目自身・その中のリンク・祖先のリンクの
+      // href / data 属性のうち /thread/<id> を含むもの。実画面では付いておらず null になる
+      const linkOf = (el: Element): string | null => {
+        for (let n: Element | null = el; n; n = n.parentElement) {
+          for (const attr of ["href", "data-thread-id", "data-thread-url", "data-href"]) {
+            const v = n.getAttribute?.(attr);
+            if (v?.includes("/thread/")) return v;
+          }
+        }
+        return button.querySelector("a[href]")?.getAttribute("href") ?? null;
+      };
       return {
         lines: (button as HTMLElement).innerText.split("\n"),
         iconPath: button.querySelector("svg path")?.getAttribute("d") ?? null,
         day,
+        link: linkOf(button),
       };
     });
     return { lines, items };
@@ -456,12 +469,15 @@ export class MuseDriver {
       // 報告が出ていれば、画面の別の場所にある停止ボタンに引きずられず done とみなす
       const last = messages[messages.length - 1] ?? "";
       const hasReport = last.length > 0 && parseQtReport(last) !== null;
-      // WK-10 / FIX-44: パネルの状態と、作業中の項目の最後の経過も status で返す
+      // WK-10 改: パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
+      // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざり、
+      // 実画面ではスレッドを指す属性が無いため、通常は1件も確定できず経過は返さない。
+      // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
       const panelRaw = await readPanelRaw(page).catch(() => null);
-      const parsedPanel = (panelRaw?.items ?? []).map((item, index) => ({
-        index,
-        item: parsePanelItem(item),
-      }));
+      const threadItems = new Set(selectThreadPanelItems(panelRaw?.items ?? [], taskUrl));
+      const parsedPanel = (panelRaw?.items ?? []).flatMap((item, index) =>
+        threadItems.has(item) ? [{ index, item: parsePanelItem(item) }] : [],
+      );
       const active =
         parsedPanel.some((p) => p.item && !p.item.done) && !hasReport
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
@@ -583,7 +599,8 @@ export class MuseDriver {
    * 行には相対時刻 (例: 8h) しか無く ISO の更新時刻は画面に無いため、updated_at は
    * 行内に time 要素の datetime があればそれ、無ければ null。
    */
-  /** MU-20: 一覧はスレッドを示さないため、未完了の項目は押して詳細 (手順・実行中のもの) も読み、照合の手がかりにする */
+  /** MU-20: パネル全体の読み取り (明示的に panel を見るとき用)。items / active は全スレッド分の
+   *  一覧で、開いているスレッドのものではない。status の判定には使わない (status は照合できた項目だけを使う) */
   async panel(taskUrl: string, limit: number, activeLimit = 3): Promise<PanelSnapshot> {
     const page = await this.open();
     try {
@@ -605,10 +622,8 @@ export class MuseDriver {
       const active = await readActiveItems(page, parsed, activeLimit);
       return {
         status,
-        busy: isPanelBusy(
-          status,
-          active.flatMap((a) => a.lines),
-        ),
+        // busy は開いているスレッドのアバターの下の表示だけから作る (項目は全スレッド分)
+        busy: isPanelBusy(status),
         items: items.slice(0, limit),
         active,
       };
