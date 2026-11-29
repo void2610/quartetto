@@ -4,6 +4,7 @@
 import { branchPolicyOf } from "./lib/pure/executor.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import type { Caps } from "./lib/caps.js";
+import { appendToToolResult, deliverPendingConsoleMessages } from "./lib/console-deliver.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -75,6 +76,12 @@ function makeCaps($: EngineInterface): Caps {
     fsExists: (path) => $.fs.exists(path),
     promptSubmit: (text) => $.prompt.submit({ text }),
     sessionId: async () => $.session.id(),
+    // FIX-57 (手段 a): $.session.send で自分のセッション宛てに送る
+    sessionSend: async (text) => {
+      const sessionId = await $.session.id();
+      const sent = await $.session.send({ to: { sessionId }, text });
+      return sent.isDelivered === true;
+    },
     uiLog: (text, options) => $.ui.log(text, options),
     uiStatus: (text) => $.ui.status(text),
     uiToast: (text, options) => $.ui.toast(text, options),
@@ -410,7 +417,10 @@ export const register: Register = (on, _options) => {
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
-        const init = reg.sessionRoot ? { cwd: reg.sessionRoot } : undefined;
+        // verify は数分かかるので、$.process.run の既定の30秒ではなく上限の10分を渡す
+        const init = reg.sessionRoot
+          ? { cwd: reg.sessionRoot, timeoutMs: 600_000 }
+          : { timeoutMs: 600_000 };
         const result = await caps.processRun(["pnpm", "verify"], init);
         const tail = (result.stderr || result.stdout).split("\n").slice(-5).join("\n");
         return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
@@ -420,7 +430,17 @@ export const register: Register = (on, _options) => {
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
-    return next(e);
+    const result = await next(e);
+    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに
+    // Console の未読の伝言を見て、あれば pick してそのターンの中で届ける。
+    // session.send で届かなかった分は、この呼び出しの結果の末尾に添える
+    if (!e.agentId && reg.hubUrl) {
+      const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
+      if (delivery && delivery.appended.length > 0) {
+        return appendToToolResult(result, delivery.appended);
+      }
+    }
+    return result;
   }).catch((_$, e, next) =>
     next.called ? next(e) : { deny: "ガードの判定でエラーが発生したため拒否します" },
   );
