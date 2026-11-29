@@ -88,10 +88,13 @@ import {
   type LocalConversationItem,
   type LocalSendState,
   buildViewModel,
+  conversationTailKey,
   elapsedText,
   formatHm,
   formatJst,
   includesQuery,
+  isNearBottom,
+  isOwnSendingItem,
   matchSegments,
   prUrl,
   projectColor,
@@ -115,6 +118,8 @@ export interface AppProps {
   detailLoading?: boolean;
   /** CN-26: 送信前の添付 (オブジェクト URL) */
   pendingAttachments?: { url: string }[];
+  /** FIX-52: 画像をドラッグしている間の重ね表示 */
+  dropActive?: boolean;
   /** 検索のパレット (Search.dc.html) */
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
@@ -591,13 +596,33 @@ function Conversation({
   const vm = buildViewModel(snapshot, now);
   const items = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
   const viewportRef = React.useRef<HTMLDivElement>(null);
-  const count = items.length;
-  // 開いたときと発言が増えたときに最新の発言までスクロールする
-  // biome-ignore lint/correctness/useExhaustiveDependencies: スクロールは発言の件数が変わったときだけ行う
-  // biome-ignore lint/correctness/useExhaustiveDependencies: スクロールは発言の件数が変わったときだけ行う
+  // FIX-52: 件数ではなく最後の項目の変化で追従する。一番下を見ているときだけ動かし、自分が送ったときは必ず動かす
+  const tailKey = conversationTailKey(items);
+  const lastItem = items[items.length - 1];
+  const stickRef = React.useRef(true);
+  const prevTailRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (viewportRef.current) scrollToLatest(viewportRef.current);
-  }, [count]);
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onScroll = () => {
+      stickRef.current = isNearBottom(viewport);
+    };
+    viewport.addEventListener("scroll", onScroll);
+    return () => viewport.removeEventListener("scroll", onScroll);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 追従は最後の項目のキーが変わったときだけ行う
+  React.useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const first = prevTailRef.current === null;
+    const changed = prevTailRef.current !== tailKey;
+    prevTailRef.current = tailKey;
+    if (!first && !changed) return;
+    if (first || stickRef.current || isOwnSendingItem(lastItem)) {
+      scrollToLatest(viewport);
+      stickRef.current = true;
+    }
+  }, [tailKey]);
   const conductor = snapshot.conductor ?? null;
   const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
   return (
@@ -2379,7 +2404,13 @@ export function AppView(props: AppProps) {
             <SidebarContent snapshot={snapshot} now={now} route={route} />
           </SheetContent>
         </Sheet>
-        <main className="center">
+        <main className="center" data-drop-zone>
+          {props.dropActive ? (
+            <div className="drop-overlay" aria-hidden="true">
+              <ImagePlus size={28} />
+              <span>ここに落として画像を添付</span>
+            </div>
+          ) : null}
           <header className="center-header">
             <h1 className="screen-title">{screenName(snapshot, route)}</h1>
             {route.kind === "conductor" ? <ConductorChip snapshot={snapshot} now={now} /> : null}
