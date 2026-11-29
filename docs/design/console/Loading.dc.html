@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>読み込み中</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+@keyframes qt-shimmer{0%{opacity:1}50%{opacity:.55}100%{opacity:1}}
+.sk{background:#ECEDEF;border-radius:8px;animation:qt-shimmer 1.4s ease-in-out infinite}
+</style>
+</helmet>
+<div aria-busy="true" aria-label="読み込み中" style="width: 100%; height: 900px; display: flex; flex-wrap: wrap; background: #FCFCFC; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; overflow: hidden">
+
+<div style="flex: 0 0 248px; height: 900px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid #ECEDEE; display: flex; flex-direction: column; gap: 10px">
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px">
+    <div aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #111112; box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
+      <span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #8AB8F0"></span>
+    </div>
+    <span style="font-size: 15px; font-weight: 600; color: #111112">Quartetto</span>
+  </div>
+  <div class="sk" style="height: 36px; border-radius: 12px"></div>
+  <div class="sk" style="width: 72px; height: 10px; margin: 14px 10px 4px"></div>
+  <div class="sk" style="width: 78%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 64%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 70%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 56%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 48px; height: 10px; margin: 18px 10px 4px"></div>
+  <div class="sk" style="width: 40%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 46%; height: 14px; margin: 6px 10px"></div>
+  <div class="sk" style="width: 38%; height: 14px; margin: 6px 10px"></div>
+</div>
+
+<div style="flex: 999 1 560px; min-width: 0; height: 900px; display: flex; flex-direction: column">
+  <div style="flex: 0 0 64px; display: flex; align-items: center; gap: 12px; padding: 0 24px">
+    <span style="font-size: 16px; font-weight: 600; color: #111112">Conductor</span>
+    <div class="sk" style="width: 120px; height: 24px; border-radius: 999px"></div>
+  </div>
+  <div style="flex: 1; min-height: 0; padding: 8px 24px">
+    <div style="max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; justify-content: flex-end"><div class="sk" style="width: 46%; height: 48px; border-radius: 22px"></div></div>
+      <div style="display: flex; gap: 12px">
+        <div class="sk" style="flex: 0 0 32px; height: 32px; border-radius: 999px"></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+          <div class="sk" style="width: 140px; height: 14px"></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+            <div class="sk" style="width: 92%; height: 14px; background: #E4E5E7"></div>
+            <div class="sk" style="width: 84%; height: 14px; background: #E4E5E7"></div>
+            <div class="sk" style="width: 60%; height: 14px; background: #E4E5E7"></div>
+          </div>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end"><div class="sk" style="width: 30%; height: 48px; border-radius: 22px"></div></div>
+      <div style="display: flex; gap: 12px">
+        <div class="sk" style="flex: 0 0 32px; height: 32px; border-radius: 999px"></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+          <div class="sk" style="width: 140px; height: 14px"></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+            <div class="sk" style="width: 88%; height: 14px; background: #E4E5E7"></div>
+            <div class="sk" style="width: 70%; height: 14px; background: #E4E5E7"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div style="flex: 0 0 auto; padding: 0 24px 20px">
+    <div style="max-width: 880px; margin: 0 auto; box-sizing: border-box; height: 54px; background: #FFFFFF; border: 1px solid #E6E7E9; border-radius: 26px; box-shadow: 0 4px 16px rgba(17, 17, 18, 0.06); display: flex; align-items: center; padding: 0 8px 0 20px; gap: 10px">
+      <span style="flex: 1; font-size: 15px; color: #9A9DA1">Conductor にメッセージ</span>
+      <span aria-hidden="true" style="width: 36px; height: 36px; border-radius: 999px; background: #E9EAEB"></span>
+    </div>
+  </div>
+</div>
+
+<div style="flex: 0 0 360px; height: 900px; box-sizing: border-box; border-left: 1px solid #ECEDEE; padding: 62px 20px 20px; display: flex; flex-direction: column; align-items: stretch; gap: 18px">
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+    <div class="sk" style="width: 80px; height: 80px; border-radius: 999px"></div>
+    <div class="sk" style="width: 120px; height: 18px"></div>
+    <div class="sk" style="width: 150px; height: 12px"></div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+    <div class="sk" style="height: 86px; border-radius: 16px"></div>
+    <div class="sk" style="height: 86px; border-radius: 16px"></div>
+    <div class="sk" style="height: 86px; border-radius: 16px"></div>
+  </div>
+  <div class="sk" style="height: 40px; border-radius: 999px"></div>
+  <div style="display: flex; gap: 12px; padding: 12px">
+    <div class="sk" style="flex: 0 0 36px; height: 36px; border-radius: 999px"></div>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+      <div class="sk" style="width: 80%; height: 14px"></div>
+      <div class="sk" style="width: 50%; height: 12px"></div>
+      <div class="sk" style="width: 90%; height: 12px"></div>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

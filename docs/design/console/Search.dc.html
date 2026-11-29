@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>検索</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; background: #FCFCFC; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; color: #111112; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: flex">
+    <div style="flex: 0 0 248px; border-right: 1px solid #ECEDEE"></div>
+    <div style="flex: 1"></div>
+    <div style="flex: 0 0 360px; border-left: 1px solid #ECEDEE"></div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(17, 17, 18, 0.28)"></div>
+
+  <div role="dialog" aria-modal="true" aria-label="検索" style="position: absolute; left: 50%; top: 96px; transform: translateX(-50%); width: min(640px, calc(100% - 32px)); background: #FFFFFF; border-radius: 20px; box-shadow: 0 24px 64px rgba(17, 17, 18, 0.24), 0 2px 8px rgba(17, 17, 18, 0.08); overflow: hidden">
+    <div style="display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #ECEDEE">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+      <label for="palette-q" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">タスク・プロジェクト・実行先を探す</label>
+      <input id="palette-q" value="console" style="flex: 1; border: 0; outline: none; background: transparent; font-family: inherit; font-size: 16px; line-height: 24px; color: #111112">
+      <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; background: #F3F4F5; font-size: 11px; font-weight: 500; color: #5E6166">esc</span>
+    </div>
+
+    <div style="max-height: 440px; overflow: auto; padding: 8px">
+      <div style="padding: 8px 10px 4px; font-size: 12px; font-weight: 500; color: #5E6166">タスク</div>
+      <a href="Task.dc.html" aria-selected="true" style="display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: #F3F4F5; color: #111112; text-decoration: none">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-size: 14px; line-height: 20px"><strong style="font-weight: 600">Console</strong> を見やすくし、サイドバーを付ける</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: #0064D4"></span>quartetto · FIX-42</span>
+        </span>
+        <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; font-size: 12px; font-weight: 500">進行中</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 10 4 15 9 20"></polyline><path d="M20 4v7a4 4 0 0 1-4 4H4"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; color: #111112; text-decoration: none">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #F3F4F5; color: #5E6166; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle></svg></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-size: 14px; line-height: 20px"><strong style="font-weight: 600">Console</strong> から画像を添付できるようにする</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: #0064D4"></span>quartetto · FIX-46</span>
+        </span>
+        <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F3F4F5; color: #5E6166; font-size: 12px; font-weight: 500">未着手</span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; color: #111112; text-decoration: none">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-size: 14px; line-height: 20px"><strong style="font-weight: 600">Console</strong> だけで Conductor とやり取りする</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: #0064D4"></span>quartetto · FIX-39</span>
+        </span>
+        <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500">完了</span>
+      </a>
+
+      <div style="padding: 12px 10px 4px; font-size: 12px; font-weight: 500; color: #5E6166">移動</div>
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; color: #111112; text-decoration: none">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #F3F4F5; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#111112" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></span>
+        <span style="flex: 1; font-size: 14px">Conductor との会話</span>
+      </a>
+      <a href="Resources.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; color: #111112; text-decoration: none">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #F3F4F5; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#111112" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line></svg></span>
+        <span style="flex: 1; font-size: 14px">すべての実行先</span>
+      </a>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-top: 1px solid #ECEDEE; background: #FAFAFB; font-size: 12px; color: #5E6166">
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: #FFFFFF; border: 1px solid #E3E4E6; font-size: 11px">↑↓</span>選ぶ</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: #FFFFFF; border: 1px solid #E3E4E6; font-size: 11px">Enter</span>開く</span>
+      <span style="flex: 1"></span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: #FFFFFF; border: 1px solid #E3E4E6; font-size: 11px">⌘K</span>開閉</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
