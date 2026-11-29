@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { resetsInLabel, stopUntilOf, usageLevelOf, usageWindowText } from "../src/pure/usage.js";
+
+const w = (kind: string, percent_used: number, resets_at: string | null = null) => ({
+  kind,
+  percent_used,
+  resets_at,
+});
+
+describe("Claude の契約枠の使用量", () => {
+  it("窓ごとの境目で、最も厳しい水準を返す", () => {
+    expect(usageLevelOf([w("five_hour", 79), w("seven_day", 84)])).toBe("ok");
+    expect(usageLevelOf([w("five_hour", 80), w("seven_day", 10)])).toBe("save");
+    expect(usageLevelOf([w("five_hour", 10), w("seven_day", 85)])).toBe("save");
+    expect(usageLevelOf([w("five_hour", 95), w("seven_day", 85)])).toBe("stop");
+    expect(usageLevelOf([w("five_hour", 50), w("seven_day", 97)])).toBe("stop");
+    expect(usageLevelOf([])).toBe("ok");
+  });
+
+  it("止める期限は、止める水準の窓が戻る時刻のうち遅いほう", () => {
+    const five = "2026-11-30T03:00:00.000Z";
+    const week = "2026-12-03T00:00:00.000Z";
+    expect(stopUntilOf([w("five_hour", 96, five), w("seven_day", 50, week)])).toBe(five);
+    expect(stopUntilOf([w("five_hour", 96, five), w("seven_day", 98, week)])).toBe(week);
+    expect(stopUntilOf([w("five_hour", 90, five)])).toBeNull();
+  });
+
+  it("戻るまでの時間と1行の表示", () => {
+    const now = new Date("2026-11-30T01:00:00.000Z");
+    expect(resetsInLabel("2026-11-30T01:30:00.000Z", now)).toBe("30分後");
+    expect(resetsInLabel("2026-11-30T03:10:00.000Z", now)).toBe("2時間10分後");
+    expect(resetsInLabel("2026-12-02T04:00:00.000Z", now)).toBe("2日3時間後");
+    expect(resetsInLabel(null, now)).toBeNull();
+    expect(usageWindowText(w("five_hour", 42.4, "2026-11-30T03:10:00.000Z"), now)).toBe(
+      "5時間 42%（2時間10分後に戻る）",
+    );
+  });
+});

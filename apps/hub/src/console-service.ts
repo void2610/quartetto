@@ -38,6 +38,7 @@ import type {
 } from "@quartetto/core/pure/console";
 import { MAX_ATTACHMENT_BYTES } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
+import type { PoolUsage } from "@quartetto/core/pure/usage";
 import { now, parseJson } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 import { NEEDS_ATTENTION_STATES, agendaOut } from "./routes/records.js";
@@ -529,6 +530,7 @@ export function createConsoleService(
         capacity: number | null;
         paused_until: string | null;
         description: string;
+        usage: string | null;
         created_at: string;
         updated_at: string;
       }>(),
@@ -539,7 +541,11 @@ export function createConsoleService(
         .all<{ pool_id: string; n: number }>(),
     ]);
     const activeByPool = new Map(counts.map((c) => [c.pool_id, c.n]));
-    return results.map((r) => ({ ...r, active: activeByPool.get(r.id) ?? 0 }));
+    return results.map((r) => ({
+      ...r,
+      usage: r.usage ? (parseJson(r.usage, null) as PoolUsage | null) : null,
+      active: activeByPool.get(r.id) ?? 0,
+    }));
   };
 
   type ExecutorRow = {

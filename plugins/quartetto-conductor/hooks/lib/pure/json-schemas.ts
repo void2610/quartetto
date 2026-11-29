@@ -38,6 +38,7 @@ export const toolInputSchemas = {
     capacity: { type: ["integer", "null"] },
     paused_until: { type: ["string", "null"] },
     description: { type: "string" },
+    usage: { type: ["object", "null"], additionalProperties: true },
   }),
   executorPut: obj(
     {

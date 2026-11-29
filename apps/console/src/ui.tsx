@@ -26,6 +26,12 @@ import {
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
 import {
+  type PoolUsage,
+  resetsInLabel,
+  usageWindowLabel,
+  windowLevelOf,
+} from "@quartetto/core/pure/usage";
+import {
   Activity,
   ArrowDown,
   ArrowRight,
@@ -2231,15 +2237,70 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
                   <span className="dot" />
                   一時停止中
                 </span>
+              ) : pool.usage?.level === "stop" ? (
+                <span className="chip chip-lg chip-red">
+                  <span className="dot" />
+                  上限の手前
+                </span>
+              ) : pool.usage?.level === "save" ? (
+                <span className="chip chip-lg chip-amber">
+                  <span className="dot" />
+                  節約中
+                </span>
               ) : (
                 <span className="chip chip-lg chip-green">
                   <span className="dot" />
                   利用できます
                 </span>
               )}
+              {pool.usage && pool.usage.windows.length > 0 ? (
+                <PoolUsageMeters
+                  usage={pool.usage}
+                  paused={paused ? pool.paused_until : null}
+                  now={now}
+                />
+              ) : null}
             </section>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Claude の契約枠の 5時間・1週間の使用率。色は窓ごとの節約・上限の手前の水準 */
+function PoolUsageMeters({
+  usage,
+  paused,
+  now,
+}: { usage: PoolUsage; paused: string | null; now: Date }) {
+  return (
+    <div className="pool-usage">
+      {usage.windows.map((w) => {
+        const pct = Math.min(100, Math.max(0, w.percent_used));
+        const label = usageWindowLabel(w.kind);
+        const reset = resetsInLabel(w.resets_at, now);
+        return (
+          <div key={w.kind} className="pool-usage-row" data-tone={windowLevelOf(w)}>
+            <span className="pool-usage-label">{label}</span>
+            <div
+              className="pool-usage-bar"
+              role="meter"
+              aria-label={`${label}の使用率`}
+              aria-valuenow={Math.round(pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <span style={{ width: `${pct}%` }} />
+            </div>
+            <span className="pool-usage-pct">{Math.round(pct)}%</span>
+            {reset ? <span className="pool-usage-reset">{reset}に戻る</span> : null}
+          </div>
+        );
+      })}
+      <div className="pool-usage-at">
+        {formatHm(usage.measured_at)} 時点
+        {paused ? ` · ${formatJst(paused)} まで新しい Claude の作業を止めています` : ""}
       </div>
     </div>
   );

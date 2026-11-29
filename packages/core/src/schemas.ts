@@ -45,10 +45,24 @@ export const projectCreateSchema = z.object({
   config: jsonObjectSchema.optional(),
 });
 
+export const poolUsageSchema = z.object({
+  windows: z.array(
+    z.object({
+      kind: z.string().min(1),
+      percent_used: z.number().min(0),
+      resets_at: z.string().nullable(),
+    }),
+  ),
+  level: z.enum(["ok", "save", "stop"]),
+  measured_at: z.string(),
+  paused_by_usage: z.boolean().optional(),
+});
+
 export const poolPutSchema = z.object({
   capacity: z.number().int().min(1).nullable().optional(),
   paused_until: z.string().nullable().optional(),
   description: z.string().optional(),
+  usage: poolUsageSchema.nullable().optional(),
 });
 
 export const executorPutSchema = z.object({

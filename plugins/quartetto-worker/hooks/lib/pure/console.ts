@@ -1,6 +1,7 @@
 // Console (15節) の型と検証。外部依存なし (MR-02: mod へコピーされる)。
 // RPC の入出力の型は Hub と Console がここで共有する (CN-09)。
 import type { SummaryResponse } from "./summary.js";
+import type { PoolUsage } from "./usage.js";
 
 export const CONSOLE_MESSAGE_ACTIONS = ["answer", "go", "stop", "retry", "note"] as const;
 export type ConsoleMessageAction = (typeof CONSOLE_MESSAGE_ACTIONS)[number];
@@ -239,6 +240,8 @@ export interface ConsolePoolItem {
   capacity: number | null;
   paused_until: string | null;
   description: string;
+  /** Claude の契約枠の使用量 (mod が測って書く)。測っていなければ null */
+  usage?: PoolUsage | null;
   active: number;
   created_at: string;
   updated_at: string;
