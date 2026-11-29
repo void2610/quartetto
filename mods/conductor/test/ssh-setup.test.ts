@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import {
-  buildSshConfigSection,
-  collectSshHosts,
-  maybeSetupSsh,
-  mergeSshConfig,
-} from "../src/ssh-setup.js";
+import { buildSshConfigSection, collectSshHosts, maybeSetupSsh } from "../src/ssh-setup.js";
 import { state } from "../src/state.js";
 
 const HOME = "/home/test";
@@ -107,20 +102,11 @@ describe("ssh config の区画 (RL-07)", () => {
     expect(section).toContain(`CertificateFile ${KEY_PATH}-m1-cert.pub`);
     expect(section).toContain("StrictHostKeyChecking yes");
   });
-
-  it("merge は既存の内容を残し、区画は置き換える", () => {
-    const section = buildSshConfigSection([]);
-    const once = mergeSshConfig("Host example\n  User someone\n", section);
-    expect(once).toContain("Host example");
-    const twice = mergeSshConfig(once, section);
-    expect(twice.match(/# >>> quartetto/g)).toHaveLength(1);
-    expect(twice).toContain("Host example");
-  });
 });
 
 describe("maybeSetupSsh (RL-07)", () => {
   it("鍵を作り、証明書を取り、config と known_hosts を書く。host key が無い host は警告して省く", async () => {
-    const { caps, files, logs, posts, keyGenCount } = fakeCaps();
+    const { caps, files, logs, runs, posts, keyGenCount } = fakeCaps();
     const now = new Date("2026-11-28T00:00:00.000Z");
     expect(await maybeSetupSsh(caps, "https://hub.example", now)).toBe(true);
     expect(keyGenCount()).toBe(1);
@@ -132,7 +118,10 @@ describe("maybeSetupSsh (RL-07)", () => {
     });
     expect(files.get(`${KEY_PATH}-m1-cert.pub`)).toContain("FAAAKE");
     expect(files.get(`${HOME}/.ssh/quartetto_known_hosts`)).toBe("m1 ssh-ed25519 AAAAHOSTKEY1\n");
-    const config = files.get(`${HOME}/.ssh/config`) ?? "";
+    const config = files.get(`${HOME}/.ssh/quartetto/config`) ?? "";
+    // FIX-37: sops 管理の ~/.ssh/config は書かない
+    expect(files.has(`${HOME}/.ssh/config`)).toBe(false);
+    expect(runs).toContainEqual(["chmod", "600", `${HOME}/.ssh/quartetto/config`]);
     expect(config).toContain("Host m1");
     expect(config).not.toContain("Host m5");
     expect(logs.some((l) => l.includes("m5") && l.includes("ssh_host_key"))).toBe(true);
@@ -144,7 +133,7 @@ describe("maybeSetupSsh (RL-07)", () => {
     expect(await maybeSetupSsh(caps, "https://hub.example")).toBe(true);
     expect(posts.filter((p) => p.url.includes("/v1/ssh/cert"))).toHaveLength(0);
     expect(files.has(`${KEY_PATH}-m1-cert.pub`)).toBe(false);
-    expect(files.get(`${HOME}/.ssh/config`) ?? "").not.toContain("Host m1");
+    expect(files.get(`${HOME}/.ssh/quartetto/config`) ?? "").not.toContain("Host m1");
   });
 
   it("50分以内は再実行しない。過ぎたら鍵は使い回す", async () => {
@@ -158,6 +147,20 @@ describe("maybeSetupSsh (RL-07)", () => {
       await maybeSetupSsh(caps, "https://hub.example", new Date(t0.getTime() + 51 * 60_000)),
     ).toBe(true);
     expect(keyGenCount()).toBe(1); // 鍵は既にあるので作り直さない
+  });
+
+  it("FIX-37: 区画のファイルが消えていれば、50分を待たずにすぐ書き直す", async () => {
+    const { caps, files } = fakeCaps();
+    const t0 = new Date("2026-11-28T00:00:00.000Z");
+    expect(await maybeSetupSsh(caps, "https://hub.example", t0)).toBe(true);
+    const later = new Date(t0.getTime() + 60_000);
+    expect(await maybeSetupSsh(caps, "https://hub.example", later)).toBe(false);
+    files.delete(`${HOME}/.ssh/quartetto/config`);
+    expect(await maybeSetupSsh(caps, "https://hub.example", later)).toBe(true);
+    expect(files.get(`${HOME}/.ssh/quartetto/config`)).toContain("# >>> quartetto (RL-07)");
+    files.set(`${HOME}/.ssh/quartetto/config`, "Host other\n");
+    expect(await maybeSetupSsh(caps, "https://hub.example", later)).toBe(true);
+    expect(files.get(`${HOME}/.ssh/quartetto/config`)).toContain("# >>> quartetto (RL-07)");
   });
 
   it("HOME が取れなければ何もしない", async () => {

@@ -1,5 +1,7 @@
 // Conductor 側の SSH 準備 (6.13, RL-07)。session.start と起床ループの tick から呼ばれる。
-// 一時鍵を作り、Hub から host ごとの証明書を取り、~/.ssh/config に中継経由の Host を書く。
+// 一時鍵を作り、Hub から host ごとの証明書を取り、~/.ssh/quartetto/config に中継経由の Host を書く。
+// ~/.ssh/config は sops の管理下で darwin-rebuild のたびに上書きされるため触らない (FIX-37)。
+// nix-config の /etc/ssh/ssh_config.d/060-quartetto-relay.conf がこのファイルを Include する。
 // ホスト鍵は executor の config.ssh_host_key を known_hosts に固定する。
 // ssh_host_key が無い host は、初回接続で鍵を信用する方式を使わないため設定を書かず警告する。
 import type { Caps } from "./caps.js";
@@ -50,7 +52,7 @@ export interface SshHostPaths {
   knownHostsPath: string;
 }
 
-/** ~/.ssh/config に書く quartetto の区画 */
+/** ~/.ssh/quartetto/config に書く quartetto の区画 */
 export function buildSshConfigSection(hosts: SshHostPaths[]): string {
   const lines = [CONFIG_BEGIN];
   for (const h of hosts) {
@@ -67,19 +69,6 @@ export function buildSshConfigSection(hosts: SshHostPaths[]): string {
   }
   lines.push(CONFIG_END);
   return `${lines.join("\n")}\n`;
-}
-
-/** 既存の ~/.ssh/config に quartetto の区画を差し込む (既にあれば置き換える) */
-export function mergeSshConfig(existing: string, section: string): string {
-  const begin = existing.indexOf(CONFIG_BEGIN);
-  const end = existing.indexOf(CONFIG_END);
-  if (begin >= 0 && end > begin) {
-    const endOfLine = existing.indexOf("\n", end);
-    const tail = endOfLine >= 0 ? existing.slice(endOfLine + 1) : "";
-    return `${existing.slice(0, begin)}${section}${tail}`;
-  }
-  const head = existing && !existing.endsWith("\n") ? `${existing}\n` : existing;
-  return `${head}${section}`;
 }
 
 async function writeFile(caps: Caps, path: string, content: string): Promise<boolean> {
@@ -135,7 +124,7 @@ export async function setupSsh(
   const executorsOut = (await hubGet(caps.fetch, hubUrl, "/v1/executors")) as {
     items?: ExecutorLike[];
   };
-  // FIX-32 (5): 自ホストへはローカルで実行するため、証明書も ~/.ssh/config の Host も要らない
+  // FIX-32 (5): 自ホストへはローカルで実行するため、証明書も Host の区画も要らない
   const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
   const hosts = collectSshHosts(executorsOut.items ?? []).filter((h) => !isSelfHost(h.host, self));
 
@@ -159,25 +148,42 @@ export async function setupSsh(
     ready.push({ host: h.host, user: h.user, keyPath, certPath, knownHostsPath });
   }
 
-  if (ready.length > 0) {
-    if (!(await writeFile(caps, knownHostsPath, `${knownHostsLines.join("\n")}\n`))) return false;
-    const existing = (await readFile(caps, `${sshDir}/config`)) ?? "";
-    const merged = mergeSshConfig(existing, buildSshConfigSection(ready));
-    if (!(await writeFile(caps, `${sshDir}/config`, merged))) return false;
-  }
+  if (
+    ready.length > 0 &&
+    !(await writeFile(caps, knownHostsPath, `${knownHostsLines.join("\n")}\n`))
+  )
+    return false;
+  // Host が無くても印だけの区画を置く (起床ループが毎回「区画が無い」と見て書き直さないため)
+  const configPath = `${keyDir}/config`;
+  if (!(await writeFile(caps, configPath, buildSshConfigSection(ready)))) return false;
+  await caps.processRun(["chmod", "600", configPath]);
 
   state.sshSetupLastAt = now.toISOString();
   return true;
 }
 
-/** 前回の実行から50分以上空いているときだけ RL-07 を行う。失敗しても例外にしない */
+/** 区画のファイルが無い、または区画の印が無いか (起床ループは間隔を待たずに書き直す) */
+async function sectionMissing(caps: Caps): Promise<boolean> {
+  try {
+    const home = await caps.processRun(["printenv", "HOME"]);
+    const dir = home.exitCode === 0 ? home.stdout.trim() : "";
+    if (!dir) return false;
+    const text = await readFile(caps, `${dir}/.ssh/quartetto/config`);
+    return text === null || !text.includes(CONFIG_BEGIN);
+  } catch {
+    return false;
+  }
+}
+
+/** 前回の実行から50分以上空いているか、区画のファイルが無いときに RL-07 を行う。失敗しても例外にしない */
 export async function maybeSetupSsh(
   caps: Caps,
   hubUrl: string,
   now: Date = new Date(),
 ): Promise<boolean> {
   const last = state.sshSetupLastAt ? Date.parse(state.sshSetupLastAt) : 0;
-  if (last && now.getTime() - last < SSH_SETUP_INTERVAL_MS) return false;
+  if (last && now.getTime() - last < SSH_SETUP_INTERVAL_MS && !(await sectionMissing(caps)))
+    return false;
   try {
     return await setupSsh(caps, hubUrl, now);
   } catch {
