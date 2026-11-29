@@ -9,6 +9,7 @@ import type {
 import { MAX_ATTACHMENTS_PER_MESSAGE, parseRoute } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
+import { DetailStore } from "./detail-store.js";
 import { processImageFile } from "./image.js";
 import { AppView } from "./ui.js";
 import {
@@ -21,9 +22,9 @@ import {
 import "./styles.css";
 
 let lastSnapshot: ConsoleSnapshot | null = null;
-let taskDetail: ConsoleTaskDetail | null = null;
-let executorDetail: ConsoleExecutorDetail | null = null;
-let detailLoading = false;
+// FIX-60: 詳細は id ごとに覚えておく。読み直しで消さないので画面がスケルトンに戻らない
+const taskStore = new DetailStore<ConsoleTaskDetail>();
+const executorStore = new DetailStore<ConsoleExecutorDetail>();
 let searchOpen = false;
 let sidebarOpen = false;
 let panelOpen = false;
@@ -44,6 +45,17 @@ const root = rootEl ? createRoot(rootEl) : null;
 
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
+  // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
+  // AppView はスケルトンにしない (スケルトンは詳細が無い間だけ)
+  const route = parseRoute(window.location.hash);
+  const taskDetail = route.kind === "task" ? taskStore.get(route.taskId) : null;
+  const executorDetail = route.kind === "resource" ? executorStore.get(route.executorId) : null;
+  const detailLoading =
+    route.kind === "task"
+      ? taskStore.isLoading(route.taskId)
+      : route.kind === "resource"
+        ? executorStore.isLoading(route.executorId)
+        : false;
   root.render(
     <AppView
       snapshot={lastSnapshot}
@@ -81,26 +93,32 @@ function renderApp(): void {
   );
 }
 
-/** CN-23: # がタスク / 実行先の詳細なら、その中身を引いてから描き直す */
+/**
+ * CN-23: # がタスク / 実行先の詳細なら、その中身を引く。
+ * FIX-60: 覚えている詳細は消さない。裏で取り直して、届いたら差し替えるだけ。
+ * スケルトンになるのは、その id の詳細をまだ一度も持っていないときだけ。
+ */
 async function loadDetail(): Promise<void> {
   const route = parseRoute(window.location.hash);
-  taskDetail = null;
-  executorDetail = null;
-  detailLoading = route.kind === "task" || route.kind === "resource";
-  if (detailLoading) renderApp();
-  try {
-    if (route.kind === "task") {
-      const res = await fetch(`/api/tasks/${encodeURIComponent(route.taskId)}`);
-      if (res.ok) taskDetail = (await res.json()) as ConsoleTaskDetail;
-    } else if (route.kind === "resource") {
-      const res = await fetch(`/api/executors/${encodeURIComponent(route.executorId)}`);
-      if (res.ok) executorDetail = (await res.json()) as ConsoleExecutorDetail;
-    }
-  } catch {
-    // 詳細が引けなければ snapshot からの描画に任せる
+  if (route.kind === "task") {
+    const id = route.taskId;
+    const pending = taskStore.load(id, async () => {
+      const res = await fetch(`/api/tasks/${encodeURIComponent(id)}`);
+      return res.ok ? ((await res.json()) as ConsoleTaskDetail) : null;
+    });
+    renderApp();
+    await pending;
+    renderApp();
+  } else if (route.kind === "resource") {
+    const id = route.executorId;
+    const pending = executorStore.load(id, async () => {
+      const res = await fetch(`/api/executors/${encodeURIComponent(id)}`);
+      return res.ok ? ((await res.json()) as ConsoleExecutorDetail) : null;
+    });
+    renderApp();
+    await pending;
+    renderApp();
   }
-  detailLoading = false;
-  renderApp();
 }
 
 async function postMessage(
@@ -148,7 +166,22 @@ async function refresh(): Promise<void> {
   }
   local.items = local.items.filter((i) => !serverTexts.has(i.text));
   renderApp();
+}
+
+/** FIX-60: snapshot と詳細は同時に取り始める (詳細は refreshAll / loadDetail 側) */
+function refreshAll(): void {
+  void refresh();
   void loadDetail();
+}
+
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+/** FIX-60: 変化が続けて来たら 300ms まとめてから1回だけ読み直す */
+function scheduleRefreshAll(): void {
+  if (refreshTimer !== null) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    refreshAll();
+  }, 300);
 }
 
 /** Blob を base64 へ (Hub への添付の形) */
@@ -207,7 +240,7 @@ async function sendNote(text: string): Promise<void> {
       })),
     );
     await postMessage("note", undefined, text, attachments.length ? attachments : undefined);
-    void refresh();
+    refreshAll();
   } catch (err) {
     item.send_state = "failed";
     item.send_error = err instanceof Error ? err.message : String(err);
@@ -289,7 +322,7 @@ document.addEventListener("click", (event) => {
         display_name: labelSave.dataset.name || null,
       }),
     })
-      .then(refresh)
+      .then(() => refreshAll())
       .catch(() => undefined);
     return;
   }
@@ -299,7 +332,7 @@ document.addEventListener("click", (event) => {
   const ref = button.dataset.ref ?? "";
   if (action === "answer") {
     void postMessage("answer", ref, button.dataset.text ?? "")
-      .then(refresh)
+      .then(() => refreshAll())
       .catch(() => undefined);
   } else if (action === "unanswer") {
     // CN-29: 判断の取り消しは Hub の unanswer RPC で行う
@@ -308,7 +341,7 @@ document.addEventListener("click", (event) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ref }),
     })
-      .then(refresh)
+      .then(() => refreshAll())
       .catch(() => undefined);
   } else if (action === "answer-input") {
     const input = document.querySelector(
@@ -316,7 +349,7 @@ document.addEventListener("click", (event) => {
     ) as HTMLInputElement | null;
     if (input?.value)
       void postMessage("answer", ref, input.value)
-        .then(refresh)
+        .then(() => refreshAll())
         .catch(() => undefined);
   } else if (action === "task-note") {
     // CN-21: 「返事を書く」はその場の入力欄から note を送る (ref はタスクの id)
@@ -325,11 +358,11 @@ document.addEventListener("click", (event) => {
     ) as HTMLInputElement | null;
     if (input?.value)
       void postMessage("note", ref, input.value)
-        .then(refresh)
+        .then(() => refreshAll())
         .catch(() => undefined);
   } else if (action === "go" || action === "stop" || action === "retry") {
     void postMessage(action, ref, button.dataset.text)
-      .then(refresh)
+      .then(() => refreshAll())
       .catch(() => undefined);
   }
 });
@@ -405,7 +438,7 @@ window.addEventListener("qt-menu-action", (event) => {
   const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
   if (!detail?.action) return;
   void postMessage(detail.action, detail.ref, detail.text)
-    .then(refresh)
+    .then(() => refreshAll())
     .catch(() => undefined);
 });
 
@@ -418,23 +451,26 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
-// CN-23: # が変わったら (戻るを含む) その画面を出す
+// CN-23: # が変わったら (戻るを含む) その画面を出す。
+// FIX-60: snapshot と詳細を同時に取り始める
 window.addEventListener("hashchange", () => {
   sidebarOpen = false;
   renderApp();
-  void loadDetail();
+  refreshAll();
 });
 
-void refresh();
+// FIX-60: 最初の読み込みも snapshot と詳細を同時に取り始める
+refreshAll();
 
-// CN-25: 30秒ごとの読み直しはやめ、Hub の変化を長い待ち受けで待って、変化があればすぐ読み直す
+// CN-25: 30秒ごとの読み直しはやめ、Hub の変化を長い待ち受けで待って、変化があればすぐ読み直す。
+// FIX-60: 変化が続けて来たら 300ms まとめて1回だけ読み直す
 async function watchLoop(): Promise<void> {
   for (;;) {
     try {
       const res = await fetch("/api/wait");
       if (res.ok) {
         const body = (await res.json()) as { changed?: boolean };
-        if (body.changed) await refresh();
+        if (body.changed) scheduleRefreshAll();
         // 空 (時間切れ) なら、そのまま待ち直す
       } else {
         await new Promise((resolve) => setTimeout(resolve, 5_000));
@@ -447,5 +483,5 @@ async function watchLoop(): Promise<void> {
 void watchLoop();
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void refresh();
+  if (!document.hidden) scheduleRefreshAll();
 });
