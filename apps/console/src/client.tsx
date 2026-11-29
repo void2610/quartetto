@@ -10,13 +10,14 @@ import { parseRoute } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { AppView } from "./ui.js";
-import { type LocalSendState, optimisticMessage } from "./view.js";
+import { type LocalSendState, isSearchShortcut, optimisticMessage } from "./view.js";
 import "./styles.css";
 
 let lastSnapshot: ConsoleSnapshot | null = null;
 let taskDetail: ConsoleTaskDetail | null = null;
 let executorDetail: ConsoleExecutorDetail | null = null;
 let detailLoading = false;
+let searchOpen = false;
 let sidebarOpen = false;
 let panelOpen = false;
 let panelHidden = false;
@@ -37,6 +38,16 @@ function renderApp(): void {
       taskDetail={taskDetail}
       executorDetail={executorDetail}
       detailLoading={detailLoading}
+      searchOpen={searchOpen}
+      onSearchOpenChange={(open) => {
+        searchOpen = open;
+        renderApp();
+      }}
+      onSearchTasks={async (q) => {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        if (!res.ok) throw new Error(`検索に失敗しました (${res.status})`);
+        return (await res.json()) as ConsoleSnapshot["tasks"];
+      }}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}
@@ -131,6 +142,12 @@ function noteTextarea(): HTMLTextAreaElement | null {
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest("[data-search-open]")) {
+    searchOpen = true;
+    sidebarOpen = false;
+    renderApp();
+    return;
+  }
   // CN-24: ハンバーガーは帯の左端、作業パネルのボタンは帯の右端
   if (target.closest("[data-hamburger]")) {
     sidebarOpen = true;
@@ -209,6 +226,15 @@ document.addEventListener("keydown", (event) => {
       void sendNote(input.value);
       input.value = "";
     }
+  }
+});
+
+// 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
+window.addEventListener("keydown", (event) => {
+  if (isSearchShortcut(event)) {
+    event.preventDefault();
+    searchOpen = !searchOpen;
+    renderApp();
   }
 });
 

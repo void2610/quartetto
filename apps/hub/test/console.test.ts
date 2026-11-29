@@ -121,6 +121,18 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     expect(Array.isArray(snap.leases)).toBe(true);
     expect(Array.isArray(snap.prs)).toBe(true);
   });
+  it("searchTasks は題名の部分一致で探し、空の語では何も返さない (検索のパレット)", async () => {
+    const svc = createConsoleService(env.DB);
+    await post("/v1/tasks", {
+      project_id: null,
+      title: "検索で見つける作業",
+      status: "waiting",
+    });
+    const found = await svc.searchTasks("見つける");
+    expect(found.some((t) => t.title === "検索で見つける作業")).toBe(true);
+    expect(await svc.searchTasks("存在しない語")).toEqual([]);
+    expect(await svc.searchTasks("  ")).toEqual([]);
+  });
   it("不正な伝言は validation_failed (zod) で弾く", async () => {
     const svc = createConsoleService(env.DB);
     await expect(svc.postMessage({ action: "note" } as never)).rejects.toBeTruthy();
