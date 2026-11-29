@@ -72,6 +72,22 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sent.endsWith("```\n")).toBe(true);
   });
 
+  it("executor の config.mac_access があれば、Mac の禁止の代わりに許可の範囲を書く", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
+    const allowed = {
+      ...ctx,
+      executor: {
+        ...ctx.executor,
+        config: { ...ctx.executor.config, mac_access: "Tailscale で mac01 に入って Unity を使う" },
+      },
+    };
+    await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n");
+    const sent = seen[0]?.[4] ?? "";
+    expect(sent).toContain("次の範囲で許可されている：Tailscale で mac01 に入って Unity を使う");
+    expect(sent).not.toContain("人間の Mac へ SSH しない");
+  });
+
   it("指示書や返信の改行・引用符・$ などは、相手のシェルで分割・展開されず1つの引数で届く", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(
