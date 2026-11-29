@@ -716,7 +716,8 @@ export function executorMenuItems(
 }
 
 function MessageBubble({ item }: { item: LocalConversationItem }) {
-  const state = item.picked_at ? "既読" : "未読";
+  // FIX-57: 「既読」は Hub が pick を記録した時点だけ。送っただけでは「送信済み」
+  const state = item.picked_at ? "既読" : "送信済み";
   const from = item.source === "chat" ? " · アプリから" : "";
   const attachments = item.attachments ?? [];
   const localUrls = item.local_attachment_urls ?? [];

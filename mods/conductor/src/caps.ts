@@ -69,6 +69,11 @@ export interface Caps {
   promptSubmit: PromptSubmit;
   /** CN-15: $.session.id()。様子の session_id に使う */
   sessionId?: () => Promise<string>;
+  /**
+   * FIX-57: $.session.send で自分のセッションへ送る (SendMessage と同じ配達で、
+   * 実行中のターンの中に peer の伝言として届く)。届けば true、届かなければ false
+   */
+  sessionSend?: (text: string) => Promise<boolean>;
   uiLog: UiLog;
   uiStatus: UiStatus;
   uiToast: UiToast;
