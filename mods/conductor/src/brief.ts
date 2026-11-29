@@ -112,6 +112,15 @@ async function modBehind(caps: Caps, root: string): Promise<number> {
   return r && r.exitCode === 0 ? Number(r.stdout.trim()) : 0;
 }
 
+/** 経過時間を「n分」「h時間m分」で出す */
+export function elapsed(fromIso: string, now: Date): string {
+  const ms = now.getTime() - Date.parse(fromIso);
+  if (!Number.isFinite(ms) || ms < 0) return "0分";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes}分`;
+  return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
+}
+
 function hhmm(now: Date): string {
   return now.toLocaleTimeString("ja-JP", {
     timeZone: "Asia/Tokyo",
@@ -143,8 +152,15 @@ export async function stateBrief(
         title = (task?.title ?? "").slice(0, 30);
         if (title) state.briefTitles = { ...state.briefTitles, [lease.task_id]: title };
       }
-      const st = state.execStatusCache[lease.id]?.state ?? "不明";
-      workers.push(`${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）${st}`);
+      const cached = state.execStatusCache[lease.id];
+      const st = cached?.state ?? "不明";
+      const since = cached?.since ? ` ${elapsed(cached.since, now)}` : "";
+      // Muse はパネルの中身が最後に変わった時刻、claude-local はセッションの最後の更新時刻
+      const last = state.museStall[lease.id]?.since ?? cached?.lastActivityAt;
+      const moved = last ? `・最後の動き ${elapsed(last, now)}前` : "";
+      workers.push(
+        `${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）${st}${since}${moved}`,
+      );
     }
     lines.push(`- Worker：${workers.length > 0 ? workers.join(" / ") : "なし"}`);
     lines.push(`- 判断待ち：${summary.agenda?.open_questions ?? 0} 件`);

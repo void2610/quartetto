@@ -401,7 +401,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const bucket = normalizeBucket(session.status_bucket ?? session.status);
       switch (bucket) {
         case "working":
-          return { state: "working" };
+          // FIX-68: ブリーフに「最後の動き」を出すため、セッションの最後の更新時刻を返す
+          return {
+            state: "working",
+            ...(typeof session.updated_at === "string"
+              ? { last_activity_at: session.updated_at }
+              : {}),
+          };
         case "failed":
           return {
             state: "failed",
