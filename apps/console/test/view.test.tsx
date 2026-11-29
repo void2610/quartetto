@@ -1637,3 +1637,91 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(container.querySelector(".decision-banner")?.textContent).toContain("様子を見てから");
   });
 });
+
+describe("動き (CN-28, FIX-54)", () => {
+  const cssPath = join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css");
+
+  it("prefers-reduced-motion では transform の動きが無く、回転と点の繰り返しが止まる", async () => {
+    const css = await readFile(cssPath, "utf8");
+    // CN-28 の block はファイル末尾にある (前の skeleton 用の block と取り違えない)
+    const start = css.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    expect(start).toBeGreaterThan(0);
+    const block = css.slice(start);
+    // 位置と大きさの動きは透明度だけ (qt-fade-in) に置き換わる
+    expect(block).toContain("animation: qt-fade-in 100ms");
+    expect(block).not.toContain("qt-sheet-up");
+    expect(block).not.toContain("qt-msg-reply");
+    expect(block).not.toContain("qt-menu-in");
+    // 回るアイコンと点の繰り返しは止まる
+    expect(block).toContain(".spin");
+    expect(block).toContain(".thinking span");
+    expect(block).toContain("animation: none");
+    // 押したときの縮小も止まる
+    expect(block).toContain("scale: none");
+  });
+
+  it("動きの値が正典どおり入っている", async () => {
+    const css = await readFile(cssPath, "utf8");
+    expect(css).toContain("cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(css).toContain("cubic-bezier(0.4, 0, 1, 1)");
+    // 点は 0.15 秒ずつずれて 1.2 秒で繰り返す
+    expect(css).toContain("qt-dot-pulse 1.2s");
+    expect(css).toContain("animation-delay: 0.15s");
+    expect(css).toContain("animation-delay: 0.3s");
+    // 全文は grid-template-rows 0fr→1fr で開く
+    expect(css).toContain("grid-template-rows: 0fr");
+    expect(css).toContain("grid-template-rows: 1fr");
+    expect(css).toContain(".notes-fold");
+    // 回るアイコンは1回転1秒
+    expect(css).toContain("animation: spin 1s linear infinite");
+  });
+
+  it("返事が途中で伸びても、発言の現れの動きは走らない (要素が作り直されない)", () => {
+    const withReply = (text: string): ConsoleSnapshot => ({
+      ...snapshot,
+      conversation: [
+        {
+          kind: "reply",
+          id: "rep_0123456789abcdef",
+          text,
+          created_at: now.toISOString(),
+        },
+      ],
+    });
+    const { container, rerender } = render(
+      <AppView snapshot={withReply("書きかけ")} now={now} route="#/conductor" />,
+    );
+    const before = container.querySelector(".bubble-reply");
+    expect(before).not.toBeNull();
+    rerender(
+      <AppView
+        snapshot={withReply("書きかけの返事が伸びて完成しました")}
+        now={now}
+        route="#/conductor"
+      />,
+    );
+    const after = container.querySelector(".bubble-reply");
+    // 同じ要素のまま中身だけ伸びる。マウント時の animation は再び走らない
+    expect(after).toBe(before);
+    expect(after?.textContent).toContain("完成しました");
+  });
+
+  it("判断待ちの notes は「全文を見る」で .notes-fold が開く", () => {
+    const withNotes: ConsoleSnapshot = {
+      ...snapshot,
+      tasks: snapshot.tasks.map((t) =>
+        t.id === "tsk_fedcba9876543210"
+          ? { ...t, notes: "判断材料です", data: { waiting_on: "human", summary: "要約です" } }
+          : t,
+      ),
+    };
+    const { container } = render(<AppView snapshot={withNotes} now={now} />);
+    expect(container.querySelector(".notes-fold")).toBeNull();
+    fireEvent.click(
+      container.querySelector('[data-show-notes="tsk_fedcba9876543210"]') as HTMLElement,
+    );
+    const fold = container.querySelector(".notes-fold");
+    expect(fold).not.toBeNull();
+    expect(fold?.textContent).toContain("判断材料です");
+  });
+});
