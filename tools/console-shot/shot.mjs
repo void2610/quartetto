@@ -29,6 +29,14 @@ await shot(phone, "#/conductor", "phone-menu", async (p) => {
   await p.click('button[aria-label*="メニュー"]', { timeout: 5000 }).catch(() => undefined);
   await p.waitForTimeout(500);
 });
+await shot(phone, "#/conductor", "phone-decision", async (p) => {
+  await p
+    .getByText("判断待ちが")
+    .first()
+    .click({ timeout: 5000 })
+    .catch(() => undefined);
+  await p.waitForTimeout(800);
+});
 await shot(phone, "#/resources", "phone-resources");
 const desk = await browser.newContext({
   viewport: { width: 1280, height: 900 },
