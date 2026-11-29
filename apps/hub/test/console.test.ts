@@ -36,6 +36,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0004_console_conversation.sql"), "utf8"),
     await readFile(join(dir, "0005_console_attachments.sql"), "utf8"),
     await readFile(join(dir, "0006_console_reply_finalized.sql"), "utf8"),
+    await readFile(join(dir, "0007_project_label.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -237,6 +238,53 @@ describe("判断の束の決めたもの (FIX-59)", () => {
     const mine = (snap.decided_agenda ?? []).filter((a) => a.id.startsWith("agd_fix59_"));
     expect(mine.map((a) => a.id)).toEqual(["agd_fix59_dq1", "agd_fix59_dq2"]);
     expect(mine.every((a) => a.status === "done")).toBe(true);
+  });
+});
+
+describe("プロジェクトの目印と表示名 (FIX-58)", () => {
+  afterAll(async () => {
+    // ほかのテストの projects の数え方へ漏らさない
+    await env.DB.prepare("DELETE FROM projects WHERE id = 'fix58-proj'").run();
+  });
+  it("emoji と display_name が保存され、snapshot に出て、id と repo は変わらない", async () => {
+    const svc = createConsoleService(env.DB);
+    await env.DB.prepare(
+      "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('fix58-proj', 'fix58-proj', 'void2610/fix58', '{}', 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    ).run();
+    expect(
+      await svc.updateProjectLabel("fix58-proj", { emoji: "🧪", display_name: "粒子培養" }),
+    ).toEqual({ ok: true });
+    const snap = await svc.snapshot();
+    const project = snap.projects.find((p) => p.id === "fix58-proj");
+    expect(project?.emoji).toBe("🧪");
+    expect(project?.display_name).toBe("粒子培養");
+    expect(project?.id).toBe("fix58-proj");
+    expect(project?.repo).toBe("void2610/fix58");
+    // 空に戻せる
+    expect(await svc.updateProjectLabel("fix58-proj", { emoji: null, display_name: "" })).toEqual({
+      ok: true,
+    });
+    const snap2 = await svc.snapshot();
+    const cleared = snap2.projects.find((p) => p.id === "fix58-proj");
+    expect(cleared?.emoji).toBeNull();
+    expect(cleared?.display_name).toBeNull();
+    // 無いプロジェクトは ok: false
+    expect(await svc.updateProjectLabel("no-such", { emoji: "🌱", display_name: null })).toEqual({
+      ok: false,
+    });
+  });
+  it("絵文字2つと41字の表示名は拒む", async () => {
+    const svc = createConsoleService(env.DB);
+    await expect(
+      svc.updateProjectLabel("fix58-proj", { emoji: "🧪🌱", display_name: null }),
+    ).rejects.toThrow("絵文字1つ");
+    await expect(
+      svc.updateProjectLabel("fix58-proj", { emoji: null, display_name: "あ".repeat(41) }),
+    ).rejects.toThrow("40字");
+    // ZWJ でつながる絵文字は1つとして通る
+    await expect(
+      svc.updateProjectLabel("fix58-proj", { emoji: "👨‍💻", display_name: "あ".repeat(40) }),
+    ).resolves.toEqual({ ok: true });
   });
 });
 

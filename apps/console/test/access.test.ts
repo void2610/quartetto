@@ -99,6 +99,10 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
       },
+      updateProjectLabel: async (id: string, input: unknown) => {
+        rpcCalls.push({ label: id, ...(input as object) });
+        return { ok: true } as never;
+      },
       attachment: async (id: string) =>
         id === "att_0123456789abcdef"
           ? ({
@@ -147,6 +151,25 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(posted.status).toBe(201);
     expect(rpcCalls).toEqual([{ action: "note", text: "一言" }]);
+  });
+  it("FIX-58: プロジェクトの目印と表示名は RPC の updateProjectLabel へ届く", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    const before = rpcCalls.length;
+    const res = await handleConsoleRequest(
+      new Request("https://console.example/api/projects/proj-a/label", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ emoji: "🧪", display_name: "粒子培養" }),
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(rpcCalls.slice(before)).toEqual([
+      { label: "proj-a", emoji: "🧪", display_name: "粒子培養" },
+    ]);
   });
   it("CN-26: 添付は RPC へそのまま届き、画像はバイナリで返る", async () => {
     const token = await sign(validPayload);

@@ -1477,7 +1477,9 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
   it("プロジェクト・実行先・判断待ちタスクの右クリックで正しい項目が出る", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     fireEvent.contextMenu(container.querySelector('[data-nav="project"]') as HTMLElement);
+    // FIX-58: 先頭に「名前と目印を変える」が来る
     expect(menuLabels(container)).toEqual([
+      "名前と目印を変える",
       "新しいタブで開く",
       "GitHub で開く",
       "名前をコピー",
@@ -1796,6 +1798,111 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(decide?.dataset.text).toBe("様子を見てから");
     fireEvent.click(decide as HTMLElement);
     expect(container.querySelector(".decision-banner")?.textContent).toContain("様子を見てから");
+  });
+});
+
+describe("プロジェクトの目印と表示名 (FIX-58)", () => {
+  const snap58: ConsoleSnapshot = {
+    ...snapshot,
+    projects: [
+      {
+        id: "proj-a",
+        name: "proj-a",
+        repo: "void2610/proj-a",
+        config: {},
+        status: "active",
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+        emoji: "🧪",
+        display_name: "粒子培養",
+      },
+      {
+        id: "proj-b",
+        name: "ベータ",
+        repo: null,
+        config: {},
+        status: "active",
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+        emoji: null,
+        display_name: null,
+      },
+    ],
+  };
+
+  it("左の一覧は絵文字と表示名で出し、無ければ色の四角と名前で出す", () => {
+    const { container } = render(<AppView snapshot={snap58} now={now} />);
+    const items = [...container.querySelectorAll('[data-nav="project"]')];
+    const a = items.find((el) => el.getAttribute("href") === "#/projects/proj-a");
+    expect(a?.textContent).toContain("🧪");
+    expect(a?.textContent).toContain("粒子培養");
+    expect(a?.textContent).not.toContain("proj-a");
+    const b = items.find((el) => el.getAttribute("href") === "#/projects/proj-b");
+    expect(b?.textContent).toContain("ベータ");
+    expect(b?.querySelector(".proj-swatch")).not.toBeNull();
+  });
+
+  it("プロジェクトの画面の見出しは表示名で、鉛筆から変える画面が開く", () => {
+    const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-a" />);
+    expect(container.querySelector(".project-head .task-title")?.textContent).toBe("粒子培養");
+    fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
+    const dialog = container.querySelector(".project-label-dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("id proj-a");
+    expect(dialog?.textContent).toContain("void2610/proj-a");
+    const nameInput = dialog?.querySelector("[data-project-label-name]") as HTMLInputElement;
+    expect(nameInput.value).toBe("粒子培養");
+    // 絵文字の候補は24個、選ばれているものに selected が付く
+    const options = [...(dialog?.querySelectorAll("[data-emoji-option]") ?? [])];
+    expect(options).toHaveLength(24);
+    expect(
+      options.find((el) => el.getAttribute("data-emoji-option") === "🧪")?.className,
+    ).toContain("selected");
+  });
+
+  it("ダイアログで変えて保存すると、送信の data が揃い、閉じて「保存しました」が出る", () => {
+    const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-a" />);
+    fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
+    const dialog = () => container.querySelector(".project-label-dialog") as HTMLElement;
+    const nameInput = dialog().querySelector("[data-project-label-name]") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "新しい名前" } });
+    fireEvent.click(dialog().querySelector('[data-emoji-option="🌱"]') as HTMLElement);
+    const save = dialog().querySelector("[data-project-label-save]") as HTMLElement;
+    expect(save.dataset.projectLabelSave).toBe("proj-a");
+    expect(save.dataset.emoji).toBe("🌱");
+    // 送信は client がボタンの data-* から読む (閉じたあとでは入力欄が無いため)
+    expect(save.dataset.name).toBe("新しい名前");
+    expect(nameInput.value).toBe("新しい名前");
+    fireEvent.click(save);
+    expect(container.querySelector(".project-label-dialog")).toBeNull();
+    expect(container.querySelector(".ctx-toast")?.textContent).toContain("保存しました");
+  });
+
+  it("右クリックのメニューの先頭からも変える画面が開く", () => {
+    const { container } = render(<AppView snapshot={snap58} now={now} />);
+    fireEvent.contextMenu(container.querySelector('[data-nav="project"]') as HTMLElement);
+    const item = [...container.querySelectorAll("[data-ctx-item]")].find((el) =>
+      el.textContent.includes("名前と目印を変える"),
+    ) as HTMLElement;
+    expect(item).toBeDefined();
+    fireEvent.click(item);
+    expect(container.querySelector(".project-label-dialog")).not.toBeNull();
+  });
+
+  it("任意の絵文字は1つだけ入り、目印を外すと空になる", () => {
+    const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-b" />);
+    fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
+    const dialog = () => container.querySelector(".project-label-dialog") as HTMLElement;
+    const custom = dialog().querySelector("[data-project-label-custom]") as HTMLInputElement;
+    fireEvent.change(custom, { target: { value: "🦊🦊" } });
+    expect(custom.value).toBe("🦊");
+    const save = dialog().querySelector("[data-project-label-save]") as HTMLElement;
+    expect(save.dataset.emoji).toBe("🦊");
+    const clear = [...dialog().querySelectorAll("button")].find((el) =>
+      el.textContent.includes("目印を外す"),
+    ) as HTMLElement;
+    fireEvent.click(clear);
+    expect(save.dataset.emoji).toBe("");
   });
 });
 

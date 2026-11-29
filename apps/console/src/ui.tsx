@@ -8,6 +8,7 @@ import {
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
   type ConsoleLeaseItem,
+  type ConsoleProjectItem,
   type ConsoleRoute,
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
@@ -59,6 +60,7 @@ import {
   Moon,
   MoreHorizontal,
   PanelRight,
+  Pencil,
   PencilLine,
   Play,
   Reply,
@@ -107,6 +109,8 @@ import {
   parseDecisionOption,
   prUrl,
   projectColor,
+  projectDisplayName,
+  projectEmoji,
   relativeText,
   titleNumber,
 } from "./view.js";
@@ -278,6 +282,42 @@ function useCtxMenu(): { open: (state: CtxMenuState) => void } {
 export function copyWithToast(text: string): void {
   void navigator.clipboard?.writeText(text).catch(() => undefined);
   window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: "コピーしました" }));
+}
+
+/** 知らせ (トースト) を出す (CN-27) */
+export function showToast(text: string): void {
+  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: text }));
+}
+
+/** FIX-58: プロジェクトの「名前と目印を変える」画面を開く (AppView が受けて出す) */
+export function openProjectLabelEditor(projectId: string): void {
+  window.dispatchEvent(new CustomEvent<string>("qt-project-label", { detail: projectId }));
+}
+
+/**
+ * FIX-58: プロジェクトの目印。絵文字があれば 16px を幅 20px の枠の中央に、
+ * 無ければ今の色の四角 (10px、角丸 3px) を同じ枠に出す
+ */
+export function ProjectMark({
+  project,
+  seed,
+}: {
+  project?: { id: string; emoji?: string | null } | null;
+  seed?: string;
+}) {
+  const emoji = project ? projectEmoji(project) : null;
+  return (
+    <span className="proj-mark" aria-hidden="true">
+      {emoji ? (
+        <span className="proj-mark-emoji">{emoji}</span>
+      ) : (
+        <span
+          className="proj-swatch"
+          style={{ margin: 0, background: projectColor(project?.id ?? seed ?? "") }}
+        />
+      )}
+    </span>
+  );
 }
 
 function isCoarsePointer(): boolean {
@@ -627,17 +667,26 @@ export function taskMenuItems(
 
 /** プロジェクトのメニューの項目 (CN-27 (2)) */
 export function projectMenuItems(input: {
+  id?: string | null;
   name: string;
   href: string;
   repo?: string | null;
 }): CtxMenuItem[] {
-  const items: CtxMenuItem[] = [
-    {
-      label: "新しいタブで開く",
-      icon: <ExternalLink size={18} />,
-      onSelect: () => window.open(input.href, "_blank"),
-    },
-  ];
+  const items: CtxMenuItem[] = [];
+  // FIX-58: 先頭に「名前と目印を変える」、その下に区切り線
+  if (input.id) {
+    items.push({
+      label: "名前と目印を変える",
+      icon: <Pencil size={18} />,
+      onSelect: () => openProjectLabelEditor(input.id as string),
+    });
+  }
+  items.push({
+    label: "新しいタブで開く",
+    icon: <ExternalLink size={18} />,
+    separatorBefore: input.id ? true : undefined,
+    onSelect: () => window.open(input.href, "_blank"),
+  });
   if (input.repo) {
     items.push({
       label: "GitHub で開く",
@@ -916,7 +965,7 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
           <div className="lease-sub">
             <span>
               {executorName}
-              {project ? ` · ${project.name}` : ""}
+              {project ? ` · ${projectDisplayName(project)}` : ""}
             </span>
             <span className={`chip chip-in-sub ${chip.tone}`}>
               {chip.icon}
@@ -1308,14 +1357,27 @@ function ProjectView({
 }: { snapshot: ConsoleSnapshot; now: Date; projectId: string | null }) {
   const project =
     projectId === null ? null : (snapshot.projects ?? []).find((p) => p.id === projectId);
-  const name = projectId === null ? "未分類" : (project?.name ?? projectId);
+  const name = projectId === null ? "未分類" : project ? projectDisplayName(project) : projectId;
   const tasks = snapshot.tasks.filter(
     (t) => t.project_id === projectId && t.status !== "done" && t.status !== "cancelled",
   );
   return (
     <div className="page-wrap">
       <div className="page-inner">
-        <h1 className="task-title">{name}</h1>
+        <div className="project-head">
+          <h1 className="task-title">{name}</h1>
+          {project ? (
+            <button
+              type="button"
+              className="project-label-btn"
+              data-project-label-open={project.id}
+              aria-label="名前と目印を変える"
+              onClick={() => openProjectLabelEditor(project.id)}
+            >
+              <Pencil size={16} />
+            </button>
+          ) : null}
+        </div>
         <div>
           {tasks.length === 0 ? (
             <div className="empty-state">
@@ -1667,16 +1729,8 @@ export function TaskDetailView({
         <nav className="breadcrumb" aria-label="パンくず">
           {task.project_id ? (
             <a href={routeHash({ kind: "project", projectId: task.project_id })}>
-              <span
-                className="proj-swatch"
-                style={{
-                  width: 8,
-                  height: 8,
-                  margin: 0,
-                  background: projectColor(task.project_id),
-                }}
-              />
-              {project?.name ?? task.project_id}
+              <ProjectMark project={project} seed={task.project_id} />
+              {project ? projectDisplayName(project) : task.project_id}
             </a>
           ) : (
             <a href="#/projects/none">
@@ -1967,7 +2021,7 @@ function ExecutorCard({
                 <span className="exec-task-main">
                   <span className="exec-task-title">{task?.title ?? lease.task_id}</span>
                   <span className="exec-task-sub">
-                    {project?.name ?? lease.project_id ?? ""} ·{" "}
+                    {project ? projectDisplayName(project) : (lease.project_id ?? "")} ·{" "}
                     {relativeText(lease.acquired_at, now)}
                     から
                   </span>
@@ -2102,11 +2156,8 @@ function ProjectChip({
   if (!project) return null;
   return (
     <span className="chip-project">
-      <span
-        className="proj-swatch"
-        style={{ width: 8, height: 8, margin: 0, background: projectColor(project.id) }}
-      />
-      <span className="chip-project-name">{project.name}</span>
+      <ProjectMark project={project} />
+      <span className="chip-project-name">{projectDisplayName(project)}</span>
     </span>
   );
 }
@@ -2380,12 +2431,12 @@ function DecisionStack({
   const decidedItems = decidedIds
     .map((id) => vm.decidedQuestions.find((q) => q.id === id) ?? questions.find((q) => q.id === id))
     .filter((q) => q !== undefined);
-  const markColorFor = (q: ConsoleAgendaItem): string => {
+  const projectFor = (q: ConsoleAgendaItem) => {
     const p = parseDecisionContent(q.content);
-    const proj =
+    return (
       (snapshot.projects ?? []).find((x) => x.name === p.projectName) ??
-      (snapshot.projects ?? []).find((x) => x.id === q.ref);
-    return projectColor(proj?.id ?? p.projectName ?? "判断");
+      (snapshot.projects ?? []).find((x) => x.id === q.ref)
+    );
   };
 
   const bannerEl = banner ? (
@@ -2426,7 +2477,7 @@ function DecisionStack({
   const project =
     snapshot.projects.find((p) => p.name === parsed.projectName) ??
     snapshot.projects.find((p) => p.id === current.ref);
-  const chipName = parsed.projectName ?? project?.name ?? "判断";
+  const chipName = project ? projectDisplayName(project) : (parsed.projectName ?? "判断");
   const options = current.options.map(parseDecisionOption);
   const answerText =
     selection === "free"
@@ -2450,10 +2501,7 @@ function DecisionStack({
       <article className="decision-card" key={current.id}>
         <div className="decision-head">
           <span className="decision-chip">
-            <span
-              className="decision-chip-color"
-              style={{ background: projectColor(project?.id ?? chipName) }}
-            />
+            <ProjectMark project={project} seed={chipName} />
             {chipName}
           </span>
           <span className="decision-count">
@@ -2549,9 +2597,9 @@ function DecisionStack({
                     onClick={() => jumpTo(q.id)}
                   >
                     <span className="decision-rest-mark">
-                      <span
-                        className="decision-rest-swatch"
-                        style={{ background: markColorFor(q) }}
+                      <ProjectMark
+                        project={projectFor(q)}
+                        seed={parseDecisionContent(q.content).projectName ?? "判断"}
                       />
                     </span>
                     <span className="decision-rest-title">
@@ -2586,9 +2634,9 @@ function DecisionStack({
                   {decidedItems.map((q) => (
                     <div key={q.id} className="decision-rest-item decided">
                       <span className="decision-rest-mark">
-                        <span
-                          className="decision-rest-swatch"
-                          style={{ background: markColorFor(q) }}
+                        <ProjectMark
+                          project={projectFor(q)}
+                          seed={parseDecisionContent(q.content).projectName ?? "判断"}
                         />
                       </span>
                       <span className="decision-rest-title decided">
@@ -2915,7 +2963,7 @@ function SidebarContent({
           p.id === null
             ? null
             : ((snapshot.projects ?? []).find((pr) => pr.id === p.id)?.repo ?? null);
-        const items = projectMenuItems({ name, href: p.href, repo });
+        const items = projectMenuItems({ id: p.id, name, href: p.href, repo });
         return (
           <CtxTarget key={p.href} label="プロジェクトのメニュー" excerpt={name} items={items}>
             <a
@@ -2928,9 +2976,19 @@ function SidebarContent({
                   <Inbox size={18} />
                 </span>
               ) : (
-                <span className="proj-swatch" style={{ background: projectColor(p.id) }} />
+                <ProjectMark project={{ id: p.id, emoji: p.emoji }} />
               )}
-              <span style={{ flex: 1 }}>{name}</span>
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {name}
+              </span>
               {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
               {p.stalledCount > 0 ? (
                 <span
@@ -3003,10 +3061,10 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
   switch (route.kind) {
     case "conductor":
       return "Conductor";
-    case "project":
-      return (
-        (snapshot.projects ?? []).find((p) => p.id === route.projectId)?.name ?? "プロジェクト"
-      );
+    case "project": {
+      const found = (snapshot.projects ?? []).find((p) => p.id === route.projectId);
+      return found ? projectDisplayName(found) : "プロジェクト";
+    }
     case "project-none":
       return "未分類";
     case "task":
@@ -3154,7 +3212,9 @@ function SearchPalette({
       : (remote ??
         snapshot.tasks.filter((t) => includesQuery(t.title, q) || includesQuery(taskLabel(t), q)))
   ).slice(0, 20);
-  const projects = (snapshot.projects ?? []).filter((p) => includesQuery(p.name, q));
+  const projects = (snapshot.projects ?? []).filter(
+    (p) => includesQuery(p.name, q) || includesQuery(projectDisplayName(p), q),
+  );
   const executors = (snapshot.executors ?? []).filter(
     (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
   );
@@ -3166,8 +3226,13 @@ function SearchPalette({
     window.location.hash = hash;
     onOpenChange(false);
   };
-  const projectName = (id: string | null) =>
-    id ? ((snapshot.projects ?? []).find((p) => p.id === id)?.name ?? id) : "未分類";
+  const projectName = (id: string | null) => {
+    if (!id) return "未分類";
+    const found = (snapshot.projects ?? []).find((p) => p.id === id);
+    return found ? projectDisplayName(found) : id;
+  };
+  const projectOf = (id: string | null) =>
+    id ? (snapshot.projects ?? []).find((p) => p.id === id) : undefined;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPortal>
@@ -3208,10 +3273,9 @@ function SearchPalette({
                           <Highlight text={task.title} query={q} />
                         </span>
                         <span className="search-item-sub">
-                          <span
-                            className="swatch"
-                            aria-hidden="true"
-                            style={{ background: projectColor(task.project_id ?? "") }}
+                          <ProjectMark
+                            project={projectOf(task.project_id)}
+                            seed={task.project_id ?? ""}
                           />
                           {projectName(task.project_id)} · {taskLabel(task)}
                         </span>
@@ -3234,19 +3298,11 @@ function SearchPalette({
                         onSelect={() => go(`#/projects/${project.id}`)}
                       >
                         <span className="search-avatar" aria-hidden="true">
-                          <span
-                            className="swatch"
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 3,
-                              background: projectColor(project.id),
-                            }}
-                          />
+                          <ProjectMark project={project} />
                         </span>
                         <span className="search-item-main">
                           <span className="search-item-title">
-                            <Highlight text={project.name} query={q} />
+                            <Highlight text={projectDisplayName(project)} query={q} />
                           </span>
                           <span className="search-item-sub">
                             {count > 0 ? `${count} 件のタスク` : "タスクはありません"}
@@ -3328,6 +3384,190 @@ function SearchPalette({
   );
 }
 
+/** FIX-58: 目印の絵文字の候補 (24個、手本 Project.dc.html の値) */
+export const PROJECT_EMOJI_CANDIDATES = [
+  "🎮",
+  "🧪",
+  "🌱",
+  "🎨",
+  "🎻",
+  "🛠️",
+  "🚀",
+  "📦",
+  "🎲",
+  "🧩",
+  "🏰",
+  "👻",
+  "🔦",
+  "🎯",
+  "🐉",
+  "🦉",
+  "📚",
+  "🎵",
+  "⚙️",
+  "🧱",
+  "🛰️",
+  "🌙",
+  "🌸",
+  "🔬",
+];
+
+/** 文字列の先頭の書記素 (絵文字) を1つだけ取り出す */
+export function firstGrapheme(text: string): string {
+  const t = text.trim();
+  if (!t) return "";
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    for (const part of segmenter.segment(t)) return part.segment;
+    return "";
+  }
+  return [...t][0] ?? "";
+}
+
+/** FIX-58: プロジェクトの名前と目印を変える画面。保存の送信は client が data-* から行う */
+export function ProjectLabelDialog({
+  project,
+  onClose,
+}: {
+  project: ConsoleProjectItem;
+  onClose: () => void;
+}) {
+  const [name, setName] = React.useState(project.display_name ?? "");
+  const [emoji, setEmoji] = React.useState(project.emoji ?? "");
+  const [custom, setCustom] = React.useState("");
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const saveRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    nameRef.current?.focus();
+    nameRef.current?.select();
+  }, []);
+  const doSave = () => {
+    showToast("保存しました");
+    onClose();
+  };
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveRef.current?.click();
+    }
+  };
+  return (
+    <div className="project-label-wrap">
+      <button type="button" className="ctx-backdrop" aria-label="閉じる" onClick={onClose} />
+      <div
+        className="project-label-dialog"
+        // biome-ignore lint/a11y/useSemanticElements: ダイアログは div で組み、Esc はここで受ける
+        role="dialog"
+        aria-modal="true"
+        aria-label="名前と目印"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      >
+        <div className="ctx-grab pl-grab" aria-hidden="true" />
+        <div className="pl-head">
+          <span className="pl-tile" aria-hidden="true">
+            {emoji ? (
+              <span className="pl-tile-emoji">{emoji}</span>
+            ) : (
+              <span className="pl-tile-swatch" style={{ background: projectColor(project.id) }} />
+            )}
+          </span>
+          <div className="pl-head-main">
+            <div className="pl-title">名前と目印</div>
+            <div className="pl-sub">
+              id {project.id}
+              {project.repo ? ` · リポジトリ ${project.repo}` : ""}（どちらも変わりません）
+            </div>
+          </div>
+        </div>
+        <label className="pl-field">
+          <span className="pl-label">表示名</span>
+          <input
+            ref={nameRef}
+            className="pl-input"
+            data-project-label-name
+            value={name}
+            maxLength={40}
+            placeholder={project.name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={onEnter}
+          />
+        </label>
+        <div className="pl-field">
+          <div className="pl-label-row">
+            <span className="pl-label">目印</span>
+            <span className="pl-hint">ほかの絵文字は下の欄に入れる</span>
+          </div>
+          <div className="pl-grid" role="radiogroup" aria-label="目印の絵文字">
+            {PROJECT_EMOJI_CANDIDATES.map((candidate) => (
+              <button
+                type="button"
+                key={candidate}
+                // biome-ignore lint/a11y/useSemanticElements: 絵文字の候補は button で組む
+                role="radio"
+                aria-checked={emoji === candidate}
+                className={`pl-emoji${emoji === candidate ? " selected" : ""}`}
+                data-emoji-option={candidate}
+                onClick={() => {
+                  setEmoji(candidate);
+                  setCustom("");
+                }}
+              >
+                {candidate}
+              </button>
+            ))}
+          </div>
+          <div className="pl-custom-row">
+            <input
+              className="pl-input pl-custom"
+              data-project-label-custom
+              placeholder="絵文字を1つ入れる"
+              value={custom}
+              onChange={(e) => {
+                const g = firstGrapheme(e.target.value);
+                setCustom(g);
+                if (g) setEmoji(g);
+              }}
+              onKeyDown={onEnter}
+            />
+            <button
+              type="button"
+              className="pl-clear"
+              onClick={() => {
+                setEmoji("");
+                setCustom("");
+              }}
+            >
+              目印を外す
+            </button>
+          </div>
+        </div>
+        <div className="pl-actions">
+          <span className="spacer" />
+          <button type="button" className="pl-cancel" onClick={onClose}>
+            やめる
+          </button>
+          <button
+            ref={saveRef}
+            type="button"
+            className="pl-save"
+            data-project-label-save={project.id}
+            data-emoji={emoji}
+            data-name={name}
+            onClick={doSave}
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const vm = buildViewModel(snapshot, now);
@@ -3335,6 +3575,16 @@ export function AppView(props: AppProps) {
   const conductor = snapshot.conductor ?? null;
   // CN-29: スマホでは判断を下から出る1枚で扱う
   const [decisionOpen, setDecisionOpen] = React.useState(false);
+  // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
+  const [labelProjectId, setLabelProjectId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onLabel = (e: Event) => setLabelProjectId((e as CustomEvent<string>).detail);
+    window.addEventListener("qt-project-label", onLabel);
+    return () => window.removeEventListener("qt-project-label", onLabel);
+  }, []);
+  const labelProject = labelProjectId
+    ? (snapshot.projects ?? []).find((p) => p.id === labelProjectId)
+    : undefined;
   // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
   const decisionSession = useDecisionSession(vm.questions, vm.decidedQuestions);
   return (
@@ -3497,6 +3747,13 @@ export function AppView(props: AppProps) {
           />
         </div>
       </div>
+      {labelProject ? (
+        <ProjectLabelDialog
+          key={labelProject.id}
+          project={labelProject}
+          onClose={() => setLabelProjectId(null)}
+        />
+      ) : null}
       {decisionOpen ? (
         <div className="decision-sheet-wrap">
           <button
