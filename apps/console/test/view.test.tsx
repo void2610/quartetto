@@ -641,6 +641,33 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).toContain("担当はまだいません");
     expect(page).toContain("成果物はまだありません");
   });
+  it("閉じた lease だけのタスクは、担当を「閉じた」と出し、回るアイコンも操作のボタンも出さない", () => {
+    const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
+    const closed = {
+      ...lease,
+      status: "released",
+      latest_worker_status: "working",
+      updated_at: new Date(now.getTime() - 60 * 60_000).toISOString(),
+    };
+    const page = html(snapshot, {
+      route: "#/tasks/tsk_0123456789abcdef",
+      taskDetail: {
+        task: snapshot.tasks[0] as ConsoleSnapshot["tasks"][number],
+        leases: [closed],
+        artifacts: [],
+        events: [],
+      },
+    });
+    const owner = page.slice(
+      page.indexOf('aria-label="担当"'),
+      page.indexOf('aria-label="成果物"'),
+    );
+    expect(owner).toContain("閉じた");
+    expect(owner).toContain("に閉じた");
+    expect(owner).not.toContain("作業中");
+    expect(owner).not.toContain("spin");
+    expect(owner).not.toContain("続けさせる");
+  });
   it("リソースのカードと切断の赤いチップと pool のチップが出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
       ...snapshot,
