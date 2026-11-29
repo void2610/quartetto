@@ -95,6 +95,31 @@ describe("MU-20 状態の変換", () => {
     ).toBe("running");
   });
 
+  it("FIX-51: 最後の発言が Conductor の指示書 (見本の qt-report を含む) なら done にならない", () => {
+    const brief =
+      '自分:\n\n次の作業をしてください。\n\n# 報告\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"やったことの要約","questions":[],"artifacts":[]}\n```';
+    // パネルが作業中なら running
+    const busy = toMuseStatus({ ...base, messages: [brief], panelStatus: "実装中" });
+    expect(busy.state).toBe("running");
+    expect(busy.report ?? null).toBeNull();
+    // パネルが作業中でなければ返事待ち (needs_input)
+    const waiting = toMuseStatus({ ...base, messages: [brief], panelStatus: "リンク済み" });
+    expect(waiting.state).toBe("needs_input");
+    expect(waiting.report ?? null).toBeNull();
+  });
+
+  it("FIX-51: Muse の発言の qt-report は今までどおり読める", () => {
+    const report =
+      '終わりました。\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
+    const status = toMuseStatus({
+      ...base,
+      messages: ["自分:\n\n指示書", report],
+      panelStatus: "リンク済み",
+    });
+    expect(status.state).toBe("done");
+    expect(status.report?.status).toBe("done");
+  });
+
   it("報告があれば、パネルの表示にかかわらず done", () => {
     const report =
       '```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
