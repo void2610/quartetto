@@ -115,4 +115,39 @@ describe("通知に添える状態のブリーフ (FIX-68)", () => {
       console: "headsha",
     });
   });
+
+  it("無視すると決めた workflow だけが落ちている PR は、対応の要る PR に出さない", async () => {
+    const { caps } = fakeCaps({}, {});
+    const base = caps.fetch;
+    const withProjects = {
+      ...caps,
+      fetch: (async (url: string, init?: unknown) =>
+        url.endsWith("/v1/projects")
+          ? {
+              ok: true,
+              status: 200,
+              text: JSON.stringify({
+                items: [{ repo: "sample-team-org/demo", config: { ci_ignore_workflows: ["Format"] } }],
+              }),
+            }
+          : (base as unknown as (u: string, i?: unknown) => Promise<unknown>)(
+              url,
+              init,
+            )) as unknown as HubFetch,
+      processRun: async (argv: string[]) => {
+        if (argv[0] === "gh")
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              { state: "FAILURE", workflow: "Format" },
+              { state: "SUCCESS", workflow: "Test" },
+            ]),
+            stderr: "",
+          };
+        return caps.processRun(argv);
+      },
+    } as unknown as Caps;
+    const text = await stateBrief(withProjects, "https://hub.example", null, new Date());
+    expect(text).not.toContain("sample-team-org/demo#7");
+  });
 });

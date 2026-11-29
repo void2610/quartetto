@@ -112,6 +112,43 @@ async function modBehind(caps: Caps, root: string): Promise<number> {
   return r && r.exitCode === 0 ? Number(r.stdout.trim()) : 0;
 }
 
+/**
+ * CI の失敗が、プロジェクトで無視すると決めた workflow (config.ci_ignore_workflows) だけかを gh で確かめる。
+ * Hub の check_suite の知らせには workflow の名前が無いため、Hub の state だけでは見分けられない
+ */
+async function onlyIgnoredChecksFail(caps: Caps, hubUrl: string, ref: string): Promise<boolean> {
+  const m = ref.match(/^([^#]+)#(\d+)$/);
+  if (!m) return false;
+  const [, repo, number] = m;
+  const projects = (await hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null)) as {
+    items?: { repo?: string; config?: { ci_ignore_workflows?: string[] } }[];
+  } | null;
+  const ignored = projects?.items?.find((p) => p.repo === repo)?.config?.ci_ignore_workflows ?? [];
+  if (ignored.length === 0) return false;
+  const r = await caps
+    .processRun([
+      "gh",
+      "pr",
+      "checks",
+      String(number),
+      "-R",
+      String(repo),
+      "--json",
+      "state,workflow",
+    ])
+    .catch(() => null);
+  if (!r) return false;
+  try {
+    const checks = JSON.parse(r.stdout) as { state?: string; workflow?: string }[];
+    const failing = checks.filter((c) =>
+      ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"].includes(c.state ?? ""),
+    );
+    return failing.length > 0 && failing.every((c) => ignored.includes(c.workflow ?? ""));
+  } catch {
+    return false;
+  }
+}
+
 /** 経過時間を「n分」「h時間m分」で出す */
 export function elapsed(fromIso: string, now: Date): string {
   const ms = now.getTime() - Date.parse(fromIso);
@@ -164,7 +201,11 @@ export async function stateBrief(
     }
     lines.push(`- Worker：${workers.length > 0 ? workers.join(" / ") : "なし"}`);
     lines.push(`- 判断待ち：${summary.agenda?.open_questions ?? 0} 件`);
-    const prs = (summary.prs_needing_attention ?? []).map((p) => `${p.ref} ${p.state}`);
+    const prs: string[] = [];
+    for (const p of summary.prs_needing_attention ?? []) {
+      if (p.state === "ci_failing" && (await onlyIgnoredChecksFail(caps, hubUrl, p.ref))) continue;
+      prs.push(`${p.ref} ${p.state}`);
+    }
     if (prs.length > 0) lines.push(`- 対応の要る PR：${prs.join("、")}`);
   }
   if (root) {
