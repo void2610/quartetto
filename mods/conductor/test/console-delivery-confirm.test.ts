@@ -78,6 +78,18 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
     expect(submitted).toHaveLength(1);
   });
 
+  it("調べ物の出力に id が出ただけでは、届いたとみなさない", async () => {
+    const { caps, submitted } = fakeCaps({
+      recent: () => [{ role: "user", text: `message ${msg.id} picked 2026-11-29 無視すんな` }],
+    });
+    const t0 = 1_500_000;
+    await deliverConsoleMessage(caps, "https://hub.example", msg, t0);
+    const out = await confirmAndRedeliver(caps, "https://hub.example", t0 + REDELIVER_AFTER_MS);
+    expect(out.confirmed).toBe(0);
+    expect(out.resent).toBe(1);
+    expect(submitted).toHaveLength(2);
+  });
+
   it("渡しても会話に現れなければ、時間を置いて同じ文で渡し直す", async () => {
     const { caps, submitted } = fakeCaps({});
     const t0 = 2_000_000;

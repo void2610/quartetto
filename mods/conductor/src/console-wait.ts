@@ -82,7 +82,7 @@ export const MAX_DELIVERY_ATTEMPTS = 5;
 export const DELIVERY_CHECK_MESSAGES = 40;
 
 /** FIX-63: 渡した結果を1行ずつ手元に残す (消えた理由を後で確かめるため) */
-async function logDelivery(caps: Caps, line: string): Promise<void> {
+export async function logDelivery(caps: Caps, line: string): Promise<void> {
   if (typeof caps.processRun !== "function") return;
   await caps
     .processRun([
@@ -217,6 +217,11 @@ export async function deliverConsoleMessage(
  * 渡してから REDELIVER_AFTER_MS たっても入っていなければ渡し直し、上限で諦めて Hub に記録する。
  * 直近の発言が読めない環境では、二重に渡さないよう何もしない
  */
+/** 伝言が会話に入ったときの文の目印 (待ち受け・見回りの文と、ターンの途中の文) */
+export function deliveryMarkers(id: string): string[] {
+  return [`人間（Console・${id}）`, `Console から新しい伝言（${id}）`];
+}
+
 export async function confirmAndRedeliver(
   caps: Caps,
   hubUrl: string,
@@ -230,7 +235,10 @@ export async function confirmAndRedeliver(
   for (const id of ids) {
     const cur = state.pendingDeliveries[id];
     if (!cur) continue;
-    if (recent.some((m) => m.role === "user" && m.text.includes(id))) {
+    // id だけで見ると、調べ物で会話の一覧を出しただけで届いたと誤る。配達の文の目印で見る
+    if (
+      recent.some((m) => m.role === "user" && deliveryMarkers(id).some((k) => m.text.includes(k)))
+    ) {
       const { [id]: _done, ...rest } = state.pendingDeliveries;
       state.pendingDeliveries = rest;
       await persistPending(caps);

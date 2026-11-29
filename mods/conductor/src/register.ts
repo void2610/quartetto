@@ -6,7 +6,11 @@ import { usageWindowText } from "@quartetto/core/pure/usage";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
-import { appendToToolResult, deliverPendingConsoleMessages } from "./console-deliver.js";
+import {
+  canCarryContext,
+  deliverPendingConsoleMessages,
+  withToolContext,
+} from "./console-deliver.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -80,12 +84,6 @@ function makeCaps($: EngineInterface): Caps {
     promptSubmitAsUser: (text) => $.prompt.submit({ text, asUser: true }),
     sessionId: async () => $.session.id(),
     sessionRoot: () => reg.sessionRoot,
-    // FIX-57 (手段 a): $.session.send で自分のセッション宛てに送る
-    sessionSend: async (text) => {
-      const sessionId = await $.session.id();
-      const sent = await $.session.send({ to: { sessionId }, text });
-      return sent.isDelivered === true;
-    },
     sessionRateLimits: async () => (await $.session.usage()).rateLimits,
     recentMessages: async (last) => {
       const rows = await $.session.messages({ last });
@@ -484,13 +482,12 @@ export const register: Register = (on, _options) => {
     ) {
       await recordDeployed(caps, reg.sessionRoot, targets).catch(() => undefined);
     }
-    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに
-    // Console の未読の伝言を見て、あれば pick してそのターンの中で届ける。
-    // session.send で届かなかった分は、この呼び出しの結果の末尾に添える
-    if (!e.agentId && reg.hubUrl) {
+    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに未読の伝言を pick し、
+    // この呼び出しの結果の context に載せて、そのターンの中で届ける。拒否された結果には載せられないので pick しない
+    if (!e.agentId && reg.hubUrl && canCarryContext(result)) {
       const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
       if (delivery && delivery.appended.length > 0) {
-        return appendToToolResult(result, delivery.appended);
+        return withToolContext(result, delivery.appended);
       }
     }
     return result;
