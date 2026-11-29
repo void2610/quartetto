@@ -2,6 +2,7 @@
 // wake と待ち受けはターンの合間にしか起こせない (prompt.submit はターンが
 // 終わるまで届かない) ので、メインのループのツールの呼び出しが終わるたびに
 // 未読を見て、pick してそのターンの中で届ける。
+import { withBrief } from "./brief.js";
 import type { Caps } from "./caps.js";
 import {
   type ConsoleWaitMessage,
@@ -66,7 +67,7 @@ export async function deliverPendingConsoleMessages(
       const saved = await saveConsoleAttachment(caps, hubUrl, att).catch(() => null);
       if (saved) attachmentPaths.push(saved);
     }
-    const text = consoleTurnMessageText(msg, attachmentPaths);
+    const text = await withBrief(caps, hubUrl, consoleTurnMessageText(msg, attachmentPaths));
     let sent = false;
     if (caps.sessionSend) {
       sent = await caps.sessionSend(text).catch(() => false);

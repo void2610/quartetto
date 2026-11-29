@@ -1,0 +1,171 @@
+// FIX-68: 人間が Console で一目でわかる状態を、Conductor も通知のたびに見落とさないよう通知に添える
+import type { Caps } from "./caps.js";
+import { hubGet } from "./hub-client.js";
+import { state } from "./state.js";
+import type { SummaryShape } from "./ui.js";
+
+/** 最後にデプロイした版の記録 (ホームの下)。デプロイのコマンドが通ったときに mod が書く */
+export const DEPLOYED_FILE = ".local/share/quartetto/deployed.json";
+
+/** デプロイの対象 (package.json の deploy:hub / deploy:console) と、変われば出し直しが要るフォルダ */
+const DEPLOY_TARGETS = [
+  { name: "hub", label: "Hub", re: /\bdeploy:hub\b/, paths: ["apps/hub", "packages/core"] },
+  {
+    name: "console",
+    label: "Console",
+    re: /\bdeploy:console\b/,
+    paths: ["apps/console", "packages/core"],
+  },
+] as const;
+
+interface ActiveLease {
+  id: string;
+  executor_id: string;
+  task_id: string | null;
+}
+
+/** コマンドに含まれるデプロイの対象 (hub / console) */
+export function deployTargetsOf(command: string): string[] {
+  return DEPLOY_TARGETS.filter((t) => t.re.test(command)).map((t) => t.name);
+}
+
+async function home(caps: Caps): Promise<string> {
+  const r = await caps.processRun(["printenv", "HOME"]).catch(() => null);
+  return r && r.exitCode === 0 ? r.stdout.trim() : "";
+}
+
+async function readDeployed(caps: Caps): Promise<Record<string, string>> {
+  const h = await home(caps);
+  if (!h) return {};
+  try {
+    return JSON.parse(await caps.fsRead(`${h}/${DEPLOYED_FILE}`)) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/** デプロイのコマンドが通ったあと、その対象を作業コピーの HEAD で出したと記録する */
+export async function recordDeployed(caps: Caps, root: string, targets: string[]): Promise<void> {
+  if (targets.length === 0) return;
+  const head = await caps.processRun(["git", "-C", root, "rev-parse", "HEAD"]).catch(() => null);
+  if (!head || head.exitCode !== 0) return;
+  const h = await home(caps);
+  if (!h) return;
+  const current = await readDeployed(caps);
+  for (const t of targets) current[t] = head.stdout.trim();
+  await caps.fsWrite(`${h}/${DEPLOYED_FILE}`, JSON.stringify(current)).catch(() => undefined);
+}
+
+/** origin/main と、出した版の間で、その対象のフォルダが変わったコミットの数 */
+async function undeployed(caps: Caps, root: string): Promise<string[]> {
+  const deployed = await readDeployed(caps);
+  const out: string[] = [];
+  for (const t of DEPLOY_TARGETS) {
+    const from = deployed[t.name];
+    if (!from) continue;
+    const r = await caps
+      .processRun([
+        "git",
+        "-C",
+        root,
+        "rev-list",
+        "--count",
+        `${from}..origin/main`,
+        "--",
+        ...t.paths,
+      ])
+      .catch(() => null);
+    const n = r && r.exitCode === 0 ? Number(r.stdout.trim()) : 0;
+    if (n > 0) out.push(`${t.label} ${n} コミット`);
+  }
+  return out;
+}
+
+/** 入っている mod の版と origin/main の間で、mod が変わったコミットの数 */
+async function modBehind(caps: Caps, root: string): Promise<number> {
+  const h = await home(caps);
+  if (!h) return 0;
+  let sha = "";
+  try {
+    const installed = JSON.parse(
+      await caps.fsRead(`${h}/.claude/plugins/installed_plugins.json`),
+    ) as {
+      plugins?: Record<string, { gitCommitSha?: string }[]>;
+    };
+    sha = installed.plugins?.["quartetto-conductor@quartetto"]?.[0]?.gitCommitSha ?? "";
+  } catch {
+    return 0;
+  }
+  if (!sha) return 0;
+  const r = await caps
+    .processRun([
+      "git",
+      "-C",
+      root,
+      "rev-list",
+      "--count",
+      `${sha}..origin/main`,
+      "--",
+      "plugins/quartetto-conductor",
+    ])
+    .catch(() => null);
+  return r && r.exitCode === 0 ? Number(r.stdout.trim()) : 0;
+}
+
+function hhmm(now: Date): string {
+  return now.toLocaleTimeString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Hub や git に届かない部分は省き、通知そのものは止めない */
+export async function stateBrief(
+  caps: Caps,
+  hubUrl: string,
+  root: string | null,
+  now: Date = new Date(),
+): Promise<string> {
+  const lines: string[] = [`いまの状態（${hhmm(now)}）`];
+  const summary = (await hubGet(caps.fetch, hubUrl, "/v1/summary").catch(() => null)) as
+    | (SummaryShape & { active_leases?: ActiveLease[] })
+    | null;
+  if (summary) {
+    const leases = summary.active_leases ?? [];
+    const workers: string[] = [];
+    for (const lease of leases) {
+      let title = state.briefTitles[lease.task_id ?? ""] ?? "";
+      if (!title && lease.task_id) {
+        const task = (await hubGet(caps.fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(
+          () => null,
+        )) as { title?: string } | null;
+        title = (task?.title ?? "").slice(0, 30);
+        if (title) state.briefTitles = { ...state.briefTitles, [lease.task_id]: title };
+      }
+      const st = state.execStatusCache[lease.id]?.state ?? "不明";
+      workers.push(`${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）${st}`);
+    }
+    lines.push(`- Worker：${workers.length > 0 ? workers.join(" / ") : "なし"}`);
+    lines.push(`- 判断待ち：${summary.agenda?.open_questions ?? 0} 件`);
+    const prs = (summary.prs_needing_attention ?? []).map((p) => `${p.ref} ${p.state}`);
+    if (prs.length > 0) lines.push(`- 対応の要る PR：${prs.join("、")}`);
+  }
+  if (root) {
+    await caps.processRun(["git", "-C", root, "fetch", "-q", "origin", "main"]).catch(() => null);
+    const pending = await undeployed(caps, root).catch(() => []);
+    if (pending.length > 0) lines.push(`- 未デプロイ：${pending.join("、")}`);
+    const behind = await modBehind(caps, root).catch(() => 0);
+    if (behind > 0)
+      lines.push(`- mod：origin/main より ${behind} コミット古い（起動し直しで入る）`);
+  }
+  return lines.join("\n");
+}
+
+/** 通知の文の末尾にブリーフを添える。作業コピーの root が分からない環境 (テスト) では添えない */
+export async function withBrief(caps: Caps, hubUrl: string, text: string): Promise<string> {
+  const root = caps.sessionRoot?.() ?? null;
+  if (!root) return text;
+  const brief = await stateBrief(caps, hubUrl, root).catch(() => "");
+  return brief ? `${text}\n\n${brief}` : text;
+}
