@@ -14,6 +14,7 @@ function resetState(): void {
   state.wakeLog = [];
   state.contextCache = null;
   state.execStatusCache = {};
+  state.execStatusPending = {};
   state.museStall = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
@@ -407,14 +408,123 @@ describe("起床ループ (7.7)", () => {
     const min = 60_000;
     await wakeTick(caps, "https://hub.example", deps, new Date(base));
     current = "needs_input";
+    // FIX-62: 1回見ただけでは起こさない。2回続けて見て初めて起こす
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * min));
+    expect(submitted.length).toBe(0);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 12 * min));
     expect(submitted.length).toBe(1);
     current = "working";
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * min));
     current = "needs_input";
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 30 * min));
+    expect(submitted.length).toBe(1);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 32 * min));
     expect(submitted.length).toBe(2);
     expect(submitted[1]).toContain("needs_input");
+  });
+
+  describe("FIX-62: needs_input / failed は2回続けて見てから記録・通知する", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_2b29a3cc636c4178",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
+      },
+    ];
+    const base = Date.parse("2026-11-29T00:00:00.000Z");
+    const min = 60_000;
+    const statusPosts = (posted: { body: Record<string, unknown> }[]) =>
+      posted.filter((p) => p.body.type === "worker.status");
+
+    it("needs_input を1回見ただけでは記録も通知もせず、2回続けば記録して起こす", async () => {
+      const { caps, submitted, appended, posted } = fakeCaps(routes);
+      let current = "working";
+      const deps = { getExecStatus: async () => ({ state: current }) };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([{ state: "working" }]);
+      current = "needs_input";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      // 1回だけ: worker.status は積まれず、経過の行も出ず、起こさない
+      expect(statusPosts(posted)).toHaveLength(1);
+      expect(appended.filter((l) => l.includes("needs_input"))).toHaveLength(0);
+      expect(submitted).toHaveLength(0);
+      expect(state.execStatusCache[lease.id]?.state).toBe("working");
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+      // 2回連続: 記録して起こす
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "working" },
+        { state: "needs_input" },
+      ]);
+      expect(appended.filter((l) => l.includes("needs_input"))).toHaveLength(1);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("needs_input");
+      expect(state.execStatusCache[lease.id]?.state).toBe("needs_input");
+    });
+
+    it("working へ戻る揺れは数え直しになり、経過に残らない", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      let current = "working";
+      const deps = { getExecStatus: async () => ({ state: current }) };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      current = "needs_input";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      current = "working";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+      current = "needs_input";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 6 * min));
+      // 揺れのあとの1回目なので、まだ記録も通知もしない
+      expect(statusPosts(posted)).toHaveLength(1);
+      expect(submitted).toHaveLength(0);
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 8 * min));
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "working" },
+        { state: "needs_input" },
+      ]);
+      expect(submitted).toHaveLength(1);
+    });
+
+    it("failed も2回続けて見てから記録・通知する", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      let current = "working";
+      const deps = { getExecStatus: async () => ({ state: current }) };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      current = "failed";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      expect(statusPosts(posted)).toHaveLength(1);
+      expect(submitted).toHaveLength(0);
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "working" },
+        { state: "failed" },
+      ]);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("failed");
+    });
+
+    it("finished は1回見ただけで記録・通知する", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      let current = "working";
+      const deps = { getExecStatus: async () => ({ state: current }) };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      current = "finished";
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "working" },
+        { state: "finished" },
+      ]);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("finished");
+    });
   });
 
   describe("WK-10: muse の停滞", () => {
