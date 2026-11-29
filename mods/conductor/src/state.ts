@@ -25,7 +25,9 @@ export interface ConductorState {
   wakeLog: WakeLogEntry[];
   contextCache: ContextCache | null;
   summaryCache: Record<string, unknown> | null;
-  execStatusCache: Record<string, { state?: string }>;
+  execStatusCache: Record<string, { state?: string; changes?: number }>;
+  /** WK-10: lease ごとの muse 停滞の観測 (status の中身、変わらなくなった時刻、起こしたかどうか) */
+  museStall: Record<string, { content: string; since: string; woke: boolean }>;
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
@@ -65,6 +67,7 @@ export const state: ConductorState = {
   contextCache: null,
   summaryCache: null,
   execStatusCache: {},
+  museStall: {},
   prRework: {},
   reportRetries: {},
   statusFailures: {},

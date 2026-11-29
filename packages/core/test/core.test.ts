@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   branchPolicyOf,
   buildBrief,
+  extractQtReportRaw,
   generateId,
   isTaskStatusLabel,
   isValidId,
@@ -144,6 +145,33 @@ describe("qt-report (8.1)", () => {
     const report = parseQtReport(text);
     expect(report?.status).toBe("done");
     expect(report?.pr).toBe("sample-team/example#1");
+  });
+  it("FIX-44: 画面の形 (囲みが崩れ、キーの間に空行) からも取り出す", () => {
+    const text = [
+      "作業が終わりました。",
+      "qt-report",
+      "{",
+      '  "lease_id": "lse_0123456789abcdef",',
+      "",
+      '  "task_id": "tsk_0123456789abcdef",',
+      "",
+      '  "status": "done",',
+      "",
+      '  "summary": "実装しました",',
+      "",
+      '  "pr": null,',
+      "",
+      '  "branch": "main",',
+      "",
+      '  "questions": [],',
+      "",
+      '  "artifacts": []',
+      "}",
+    ].join("\n");
+    const report = parseQtReport(text);
+    expect(report?.status).toBe("done");
+    expect(report?.summary).toBe("実装しました");
+    expect(extractQtReportRaw(text)).toContain('"lease_id"');
   });
   it("ブロックが無ければ null", () => {
     expect(parseQtReport("報告なし")).toBeNull();

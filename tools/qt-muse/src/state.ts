@@ -1,6 +1,6 @@
 // qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した純粋な部分。
 import { type QtReport, parseQtReport } from "@quartetto/core/pure/report";
-import { isPanelBusy } from "./panel.js";
+import { isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
 export type MuseTaskState = "running" | "needs_approval" | "done" | "failed" | "driver_error";
 
@@ -12,6 +12,8 @@ export interface MuseStatus {
   diagnostics?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** WK-10: このスレッドの作業中の項目の最後の経過 */
+  panel_active_last?: string | null;
 }
 
 /** ページから読んだ生の観測 */
@@ -26,6 +28,10 @@ export interface RawObservation {
   errorText: string | null;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
+  /** FIX-44: このスレッドの完了していない項目の経過の行 */
+  panelActiveLines?: string[];
+  /** WK-10: 作業中の項目の最後の経過 */
+  panelActiveLast?: string | null;
 }
 
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
@@ -40,14 +46,21 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       approval_request: obs.approvalText,
     };
   }
-  const panel = obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus };
+  const panel = {
+    ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
+    ...(obs.panelActiveLast === undefined ? {} : { panel_active_last: obs.panelActiveLast }),
+  };
   if (obs.stopVisible) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   const last = obs.messages[obs.messages.length - 1] ?? "";
   const report = parseQtReport(last);
   // 会話に出さずに VM で作業を続けている間も、パネルにはこのスレッドの作業が出る (MU-20)
-  if (!report && isPanelBusy(obs.panelStatus ?? null)) {
+  if (!report && isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? [])) {
+    return { state: "running", last_messages: obs.messages, ...panel };
+  }
+  // FIX-44: パネルの状態が分からない (接続中… や null) ときは done に倒さず running とする
+  if (!report && isPanelStatusUnknown(obs.panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   // 応答が済んでいて報告があるか、少なくとも発言があれば done とみなす

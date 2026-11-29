@@ -9,6 +9,7 @@ import { parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import {
   type PanelActive,
+  type PanelItem,
   type PanelSnapshot,
   type RawPanelItem,
   isPanelBusy,
@@ -105,9 +106,43 @@ async function readPanelRaw(
   }, SELECTORS.activityItemCss);
 }
 
-async function readPanelStatus(page: Page): Promise<string | null> {
-  const raw = await readPanelRaw(page).catch(() => null);
-  return raw ? panelStatus(raw.lines) : null;
+/** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
+async function readActiveItems(
+  page: Page,
+  parsed: { index: number; item: PanelItem | null }[],
+  activeLimit: number,
+): Promise<PanelActive[]> {
+  const active: PanelActive[] = [];
+  for (const { index, item } of parsed) {
+    if (!item || item.done || active.length >= activeLimit) continue;
+    const button = page
+      .locator(SELECTORS.statusPanelCss)
+      .first()
+      .locator(SELECTORS.activityItemCss)
+      .nth(index);
+    await button.click();
+    const dialog = page.locator(SELECTORS.dialogCss).first();
+    const opened = await dialog
+      .waitFor({ timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    let text = opened ? await dialog.innerText() : "";
+    // 詳細は開いてから読み込まれる (実測で 1〜3 秒)
+    for (let i = 0; i < 20 && SELECTORS.loadingTextParts.some((p) => text.includes(p)); i++) {
+      await page.waitForTimeout(500);
+      text = await dialog.innerText();
+    }
+    const all = text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    // 手順は古い順に並ぶので、見出しの 3 行と最新の手順を残す
+    const lines = all.length > 63 ? [...all.slice(0, 3), "…", ...all.slice(-60)] : all;
+    active.push({ title: item.title, lines });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
+  }
+  return active;
 }
 
 async function buttonByNames(page: Page, names: readonly string[]): Promise<Locator | null> {
@@ -352,12 +387,26 @@ export class MuseDriver {
       // 報告が出ていれば、画面の別の場所にある停止ボタンに引きずられず done とみなす
       const last = messages[messages.length - 1] ?? "";
       const hasReport = last.length > 0 && parseQtReport(last) !== null;
+      // WK-10 / FIX-44: パネルの状態と、作業中の項目の最後の経過も status で返す
+      const panelRaw = await readPanelRaw(page).catch(() => null);
+      const parsedPanel = (panelRaw?.items ?? []).map((item, index) => ({
+        index,
+        item: parsePanelItem(item),
+      }));
+      const active =
+        parsedPanel.some((p) => p.item && !p.item.done) && !hasReport
+          ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
+          : [];
+      const activeLines = active.flatMap((a) => a.lines);
       const obs: RawObservation = {
         stopVisible: stop !== null && !hasReport,
         approvalText,
         messages,
         errorText: null,
-        panelStatus: await readPanelStatus(page),
+        panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
+        panelActiveLines: activeLines,
+        panelActiveLast:
+          activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,
       };
       return toMuseStatus(obs);
     } catch (err) {
@@ -483,37 +532,16 @@ export class MuseDriver {
       const status = panelStatus(raw.lines);
       const parsed = raw.items.map((item, index) => ({ index, item: parsePanelItem(item) }));
       const items = parsed.flatMap((p) => (p.item ? [p.item] : []));
-      const active: PanelActive[] = [];
-      for (const { index, item } of parsed) {
-        if (!item || item.done || active.length >= activeLimit) continue;
-        const button = page
-          .locator(SELECTORS.statusPanelCss)
-          .first()
-          .locator(SELECTORS.activityItemCss)
-          .nth(index);
-        await button.click();
-        const dialog = page.locator(SELECTORS.dialogCss).first();
-        const opened = await dialog
-          .waitFor({ timeout: 5_000 })
-          .then(() => true)
-          .catch(() => false);
-        let text = opened ? await dialog.innerText() : "";
-        // 詳細は開いてから読み込まれる (実測で 1〜3 秒)
-        for (let i = 0; i < 20 && SELECTORS.loadingTextParts.some((p) => text.includes(p)); i++) {
-          await page.waitForTimeout(500);
-          text = await dialog.innerText();
-        }
-        const all = text
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean);
-        // 手順は古い順に並ぶので、見出しの 3 行と最新の手順を残す
-        const lines = all.length > 63 ? [...all.slice(0, 3), "…", ...all.slice(-60)] : all;
-        active.push({ title: item.title, lines });
-        await page.keyboard.press("Escape");
-        await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
-      }
-      return { status, busy: isPanelBusy(status), items: items.slice(0, limit), active };
+      const active = await readActiveItems(page, parsed, activeLimit);
+      return {
+        status,
+        busy: isPanelBusy(
+          status,
+          active.flatMap((a) => a.lines),
+        ),
+        items: items.slice(0, limit),
+        active,
+      };
     } catch (err) {
       if (err instanceof DriverError) throw err;
       const diagnostics = await saveDiagnostics(page, "panel");

@@ -80,5 +80,32 @@ export function parseQtReport(text: string): QtReport | null {
 /** qt-report ブロックが存在するが検証に失敗しているかを区別するための生抽出 */
 export function extractQtReportRaw(text: string): string | null {
   const match = text.match(/```qt-report\s*\n([\s\S]*?)\n```/);
-  return match?.[1] ?? null;
+  if (match?.[1]) return match[1];
+  // FIX-44: 画面から読むと囲みが崩れ、「qt-report」の行の後にキーの間へ空行の入った JSON が続く形になる
+  const lines = text.split("\n");
+  const marker = lines.findIndex((line) => line.trim() === "qt-report");
+  if (marker < 0) return null;
+  const rest = lines.slice(marker + 1).join("\n");
+  const start = rest.indexOf("{");
+  if (start < 0) return null;
+  // 対応する閉じ括弧までを切り出す (文字列の中の括弧は数えない)
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < rest.length; i++) {
+    const ch = rest[i] as string;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return rest.slice(start, i + 1);
+    }
+  }
+  return null;
 }

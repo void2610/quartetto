@@ -72,6 +72,29 @@ describe("MU-20 状態の変換", () => {
     ).toBe("done");
   });
 
+  it("FIX-44: 「接続中…」や null では done に倒さず running", () => {
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "接続中…" }).state,
+    ).toBe("running");
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: null }).state,
+    ).toBe("running");
+  });
+
+  it("FIX-44: 見出しが「リンク済み」でも実行中の経過があれば running", () => {
+    expect(isPanelBusy("リンク済み", ["手順", "ビルドを実行中"])).toBe(true);
+    expect(isPanelBusy("リンク済み", ["手順", "テストを作業中…"])).toBe(true);
+    expect(isPanelBusy("リンク済み", ["手順", "完了しました"])).toBe(false);
+    expect(
+      toMuseStatus({
+        ...base,
+        messages: ["作業を開始いたしました"],
+        panelStatus: "リンク済み",
+        panelActiveLines: ["ビルドを実行中"],
+      }).state,
+    ).toBe("running");
+  });
+
   it("報告があれば、パネルの表示にかかわらず done", () => {
     const report =
       '```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
