@@ -978,7 +978,8 @@ export function TaskDetailView({
     : null;
   const museUrl =
     activeLease && owner?.kind === "muse" ? activeLease.external_ref?.task_url : undefined;
-  const events = filterConsoleEvents(detail.events).slice().reverse();
+  // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
+  const events = filterConsoleEvents(detail.events);
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
   const jstDay = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
@@ -1386,10 +1387,10 @@ export function ExecutorDetailView({
   snapshot,
   now,
 }: { detail: ConsoleExecutorDetail; snapshot: ConsoleSnapshot; now: Date }) {
-  const events = filterConsoleEvents(detail.events)
-    .filter((ev) => ev.type.startsWith("lease.") || ev.type === "worker.status")
-    .slice()
-    .reverse();
+  // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
+  const events = filterConsoleEvents(detail.events).filter(
+    (ev) => ev.type.startsWith("lease.") || ev.type === "worker.status",
+  );
   return (
     <div className="page-wrap">
       <div className="page-inner">
@@ -1475,7 +1476,8 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
       tone: "gray",
     },
   ];
-  const recent = filterConsoleEvents(snapshot.events).slice(-8).reverse();
+  // 最近の出来事も新しい順の先頭から取る
+  const recent = filterConsoleEvents(snapshot.events).slice(0, 8);
   return (
     <>
       <div className="panel-close-row">

@@ -754,6 +754,105 @@ describe("読み込み中 (Loading.dc.html)", () => {
   });
 });
 
+describe("経過の並び (新しい順)", () => {
+  // Hub は seq DESC (新しい順) で返す。その並びをそのまま出すこと
+  const descEvents: ConsoleSnapshot["events"] = [
+    {
+      seq: 3,
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+      type: "worker.status",
+      payload: { state: "finished" },
+      created_at: now.toISOString(),
+    },
+    {
+      seq: 2,
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+      type: "worker.status",
+      payload: { state: "working" },
+      created_at: now.toISOString(),
+    },
+    {
+      seq: 1,
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+      type: "lease.acquired",
+      payload: {},
+      created_at: now.toISOString(),
+    },
+  ];
+  const timelineTitles = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll(".timeline .tl-title")).map((el) => el.textContent);
+
+  it("タスクの詳細の経過はいちばん上が最も新しい", () => {
+    const { container } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/tasks/tsk_0123456789abcdef"
+        taskDetail={{
+          task: snapshot.tasks[0] as ConsoleSnapshot["tasks"][number],
+          leases: snapshot.leases,
+          artifacts: [],
+          events: descEvents,
+        }}
+      />,
+    );
+    expect(timelineTitles(container)).toEqual([
+      "Mac1 が作業を終えました",
+      "Mac1 が作業を始めました",
+      "Conductor が Mac1 に依頼しました",
+    ]);
+  });
+
+  it("実行先の詳細の経過はいちばん上が最も新しい", async () => {
+    const { ExecutorDetailView } = await import("../src/ui.js");
+    const { container } = render(
+      <ExecutorDetailView
+        snapshot={snapshot}
+        now={now}
+        detail={{
+          executor: snapshot.executors[0] as ConsoleSnapshot["executors"][number],
+          leases: snapshot.leases,
+          events: descEvents,
+        }}
+      />,
+    );
+    expect(timelineTitles(container)).toEqual([
+      "Mac1 が作業を終えました",
+      "Mac1 が作業を始めました",
+      "Conductor が Mac1 に依頼しました",
+    ]);
+  });
+
+  it("最近の出来事は新しい順の先頭8件で、いちばん上が最も新しい", () => {
+    const many: ConsoleSnapshot["events"] = Array.from({ length: 10 }, (_, i) => ({
+      seq: 10 - i,
+      task_id: null,
+      lease_id: null,
+      type: `custom.${10 - i}`,
+      payload: {},
+      created_at: now.toISOString(),
+    }));
+    const { container } = render(
+      <AppView snapshot={{ ...snapshot, events: many }} now={now} route="#/conductor" />,
+    );
+    const tab = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "最近",
+    );
+    expect(tab).toBeTruthy();
+    fireEvent.click(tab as HTMLButtonElement);
+    const titles = Array.from(container.querySelectorAll(".activity-item .activity-title")).map(
+      (el) => el.textContent,
+    );
+    expect(titles).toHaveLength(8);
+    expect(titles[0]).toBe("custom.10");
+    expect(titles).not.toContain("custom.2");
+    expect(titles).not.toContain("custom.1");
+  });
+});
+
 describe("検索のパレット (Search.dc.html)", () => {
   it("⌘K と Ctrl+K が検索のキーで、検索ボタンがサイドバーにある", async () => {
     const { isSearchShortcut, matchSegments } = await import("../src/view.js");
