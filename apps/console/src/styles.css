@@ -188,6 +188,9 @@ body,
   inset: 0;
   z-index: 79;
   background: rgba(17, 17, 18, 0.32);
+  border: none;
+  padding: 0;
+  cursor: default;
 }
 .ctx-sheet {
   position: fixed;
