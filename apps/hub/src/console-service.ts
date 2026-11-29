@@ -497,8 +497,11 @@ export function createConsoleService(
   };
 
   const projects = async (): Promise<ConsoleProjectItem[]> => {
+    // FIX-66: 並びは sort_order の順 (同点は id 順)。移行前の行は NULL なので末尾に寄せる
     const { results } = await db
-      .prepare("SELECT * FROM projects WHERE status = 'active' ORDER BY id")
+      .prepare(
+        "SELECT * FROM projects WHERE status = 'active' ORDER BY sort_order IS NULL, sort_order, id",
+      )
       .all<{
         id: string;
         name: string;
@@ -509,8 +512,13 @@ export function createConsoleService(
         updated_at: string;
         emoji: string | null;
         display_name: string | null;
+        sort_order: number | null;
       }>();
-    return results.map((r) => ({ ...r, config: parseJson(r.config, {}) }));
+    return results.map((r) => ({
+      ...r,
+      config: parseJson(r.config, {}),
+      sort_order: r.sort_order ?? 0,
+    }));
   };
 
   const pools = async (): Promise<ConsolePoolItem[]> => {
@@ -782,6 +790,21 @@ export function createConsoleService(
     return { ok: true };
   };
 
+  // FIX-66: プロジェクトの並びをまとめて保存する。渡された順に 10, 20, 30… と振り直す。
+  // 渡されなかったプロジェクトは触らない
+  const reorderProjects = async (ids: string[]): Promise<{ ok: boolean }> => {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.some((x) => typeof x !== "string")) {
+      throw new Error("並びの指定が不正です");
+    }
+    const unique = [...new Set(ids)];
+    const statements = unique.map((id, i) =>
+      db.prepare("UPDATE projects SET sort_order = ? WHERE id = ?").bind((i + 1) * 10, id),
+    );
+    await db.batch(statements);
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
 
@@ -855,6 +878,7 @@ export function createConsoleService(
     postMessage,
     unanswer,
     updateProjectLabel,
+    reorderProjects,
     attachment,
     waitForChange,
   };

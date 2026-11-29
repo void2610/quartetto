@@ -149,6 +149,14 @@ export interface ConsoleViewModel {
   sidebarProjects: SidebarProject[];
 }
 
+/** FIX-66: プロジェクトは sort_order の順に出す (同点は Hub の返した順を保つ) */
+export function projectsInOrder<T extends { sort_order?: number }>(projects: T[]): T[] {
+  return projects
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => (a.p.sort_order ?? 0) - (b.p.sort_order ?? 0) || a.i - b.i)
+    .map(({ p }) => p);
+}
+
 function openTasks(snapshot: ConsoleSnapshot): ConsoleTaskItem[] {
   // Hub の tasks() は done / cancelled を除くが、snapshot の形だけでも同じ数え方にする (CN-23)
   return snapshot.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");
@@ -170,7 +178,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     byProject.set(key, [...(byProject.get(key) ?? []), task]);
   }
   const tasks = openTasks(snapshot);
-  const sidebarProjects: SidebarProject[] = (snapshot.projects ?? []).map((p) => {
+  const sidebarProjects: SidebarProject[] = projectsInOrder(snapshot.projects ?? []).map((p) => {
     const own = tasks.filter((t) => t.project_id === p.id);
     return {
       id: p.id,
