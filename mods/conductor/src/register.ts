@@ -82,6 +82,18 @@ function makeCaps($: EngineInterface): Caps {
       const sent = await $.session.send({ to: { sessionId }, text });
       return sent.isDelivered === true;
     },
+    recentMessages: async (last) => {
+      const rows = await $.session.messages({ last });
+      if ("deny" in rows) return [];
+      // ツールの結果に添えた伝言 (FIX-57 の手段 b) も見つけられるよう、結果の文も含める
+      return rows.map((r) => {
+        const results = (r as { toolResults?: { text?: string }[] }).toolResults ?? [];
+        return {
+          role: r.role,
+          text: [r.text ?? "", ...results.map((t) => t.text ?? "")].join("\n"),
+        };
+      });
+    },
     uiLog: (text, options) => $.ui.log(text, options),
     uiStatus: (text) => $.ui.status(text),
     uiToast: (text, options) => $.ui.toast(text, options),

@@ -3,6 +3,11 @@
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
 import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
+import {
+  type ConsoleWaitMessage,
+  confirmAndRedeliver,
+  deliverConsoleMessage,
+} from "./console-wait.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -294,29 +299,18 @@ export async function wakeTick(
     }
   }
 
-  // CN-08: Console からの未読の伝言を見つけたら pick し、人間の発言として起こす。
-  // pick は1回だけ効くので、pick に成功した伝言だけを理由に足す (二重に起こさない)。
+  // CN-08: Console からの未読の伝言を見つけたら、待ち受けと同じ関数で1件ずつ渡す (FIX-63)
   const consoleOut = (await hubGet(fetch, hubUrl, "/v1/console/messages", {
     pending: "1",
-  }).catch(() => ({
-    items: [] as { id: string; action: string; ref: string | null; text: string | null }[],
-  }))) as {
-    items?: { id: string; action: string; ref: string | null; text: string | null }[];
-  };
-  let hasConsoleMessage = false;
+  }).catch(() => ({ items: [] as ConsoleWaitMessage[] }))) as { items?: ConsoleWaitMessage[] };
   for (const msg of consoleOut.items ?? []) {
-    const picked = await hubPost(fetch, hubUrl, `/v1/console/messages/${msg.id}/pick`, {}).catch(
-      () => null,
-    );
-    if (!picked) continue;
-    hasConsoleMessage = true;
-    // CN-13: この伝言で起きたターンの返事には in_reply_to を付ける
-    state.pendingConsoleReplyTo = msg.id;
-    const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
-    reasons.push(`人間（Console）から：${parts.join(" ")}`);
-    wakeKeys.push(`console:${msg.id}`);
+    if (!(await deliverConsoleMessage(caps, hubUrl, msg, now.getTime()))) continue;
+    result.woke = true;
     appendLines.push(`Console から伝言が届きました: ${msg.action} ${msg.ref ?? ""}`);
   }
+  // FIX-63: 渡したのに会話に入っていない伝言を渡し直す
+  await confirmAndRedeliver(caps, hubUrl, now.getTime()).catch(() => undefined);
+  const hasConsoleMessage = false;
 
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
   const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(

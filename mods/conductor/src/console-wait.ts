@@ -22,7 +22,8 @@ export interface ConsoleWaitMessage {
 /** [qt-wake] で起こす文 (CN-12 (3))。CN-26: 保存した添付の絶対パスを末尾に並べる */
 export function consoleWakeText(msg: ConsoleWaitMessage, attachmentPaths: string[] = []): string {
   const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
-  const base = `[qt-wake] 人間（Console）から：${parts.join(" ")}`;
+  // FIX-63: id を入れ、会話に入ったかを id で確かめる
+  const base = `[qt-wake] 人間（Console・${msg.id}）から：${parts.join(" ")}`;
   if (attachmentPaths.length === 0) return base;
   return `${base}\n添付画像:\n${attachmentPaths.map((p) => `- ${p}`).join("\n")}`;
 }
@@ -72,6 +73,140 @@ export async function saveConsoleAttachment(
   return path;
 }
 
+/** FIX-63: 渡したのに会話に現れない伝言を渡し直すまでの時間 */
+export const REDELIVER_AFTER_MS = 60_000;
+/** FIX-63: 渡す回数の上限。超えたら諦めて Hub に記録する */
+export const MAX_DELIVERY_ATTEMPTS = 5;
+/** FIX-63: 確かめに読む直近の発言の数 */
+export const DELIVERY_CHECK_MESSAGES = 40;
+
+/** FIX-63: 渡した結果を1行ずつ手元に残す (消えた理由を後で確かめるため) */
+async function logDelivery(caps: Caps, line: string): Promise<void> {
+  if (typeof caps.processRun !== "function") return;
+  await caps
+    .processRun([
+      "sh",
+      "-c",
+      'd="$HOME/.local/share/quartetto"; mkdir -p "$d" && printf "%s\\n" "$1" >> "$d/console-delivery.log"',
+      "sh",
+      line,
+    ])
+    .catch(() => undefined);
+}
+
+/** FIX-63: 控えの伝言を1回渡し、$.prompt.submit の結果 (drop・例外) を記録する */
+async function submitDelivery(caps: Caps, id: string, now: number): Promise<void> {
+  const cur = state.pendingDeliveries[id];
+  if (!cur) return;
+  const attempt = cur.attempts + 1;
+  state.pendingDeliveries = {
+    ...state.pendingDeliveries,
+    [id]: { ...cur, attempts: attempt, lastAt: now },
+  };
+  let outcome = "submitted";
+  try {
+    const result = await caps.promptSubmit(cur.text);
+    if (result && typeof result === "object" && "drop" in result) {
+      outcome = `drop: ${String((result as { drop: unknown }).drop)}`;
+    }
+  } catch (err) {
+    outcome = `error: ${String(err)}`;
+  }
+  await logDelivery(caps, `${new Date(now).toISOString()} ${id} attempt=${attempt} ${outcome}`);
+}
+
+/**
+ * FIX-63: 別の経路 (FIX-57 のターンの途中の配達) で渡した伝言も控えに入れ、
+ * 会話に現れなければ [qt-wake] の文で渡し直せるようにする
+ */
+export function trackDelivery(id: string, wakeText: string, now: number = Date.now()): void {
+  state.pendingDeliveries = {
+    ...state.pendingDeliveries,
+    [id]: { text: wakeText, attempts: 1, lastAt: now },
+  };
+}
+
+/**
+ * 伝言を1件 pick して Conductor に渡す。pick できたものだけを渡し (二重に起こさない)、
+ * 会話に入ったと確かめられるまで控えに残す (FIX-63)。見回り (wake.ts) からも同じ関数で渡す
+ */
+export async function deliverConsoleMessage(
+  caps: Caps,
+  hubUrl: string,
+  msg: ConsoleWaitMessage,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const picked = await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${msg.id}/pick`, {}).catch(
+    () => null,
+  );
+  if (!picked) return false;
+  // CN-13: この伝言で起きたターンの返事には in_reply_to を付ける
+  state.pendingConsoleReplyTo = msg.id;
+  // CN-26: 添付は先に手元へ保存し、保存できたものの絶対パスを文に入れる
+  const attachmentPaths: string[] = [];
+  for (const att of msg.attachments ?? []) {
+    const saved = await saveConsoleAttachment(caps, hubUrl, att).catch(() => null);
+    if (saved) attachmentPaths.push(saved);
+  }
+  state.pendingDeliveries = {
+    ...state.pendingDeliveries,
+    [msg.id]: { text: consoleWakeText(msg, attachmentPaths), attempts: 0, lastAt: now },
+  };
+  await submitDelivery(caps, msg.id, now);
+  return true;
+}
+
+/**
+ * FIX-63: 控えの伝言が会話に入ったかを直近の発言で確かめ、入っていれば控えから消す。
+ * 渡してから REDELIVER_AFTER_MS たっても入っていなければ渡し直し、上限で諦めて Hub に記録する。
+ * 直近の発言が読めない環境では、二重に渡さないよう何もしない
+ */
+export async function confirmAndRedeliver(
+  caps: Caps,
+  hubUrl: string,
+  now: number = Date.now(),
+): Promise<{ confirmed: number; resent: number; gaveUp: number }> {
+  const out = { confirmed: 0, resent: 0, gaveUp: 0 };
+  const ids = Object.keys(state.pendingDeliveries);
+  if (ids.length === 0 || !caps.recentMessages) return out;
+  const recent = await caps.recentMessages(DELIVERY_CHECK_MESSAGES).catch(() => null);
+  if (!recent) return out;
+  for (const id of ids) {
+    const cur = state.pendingDeliveries[id];
+    if (!cur) continue;
+    if (recent.some((m) => m.role === "user" && m.text.includes(id))) {
+      const { [id]: _done, ...rest } = state.pendingDeliveries;
+      state.pendingDeliveries = rest;
+      out.confirmed += 1;
+      if (cur.attempts > 1) {
+        await logDelivery(
+          caps,
+          `${new Date(now).toISOString()} ${id} confirmed attempts=${cur.attempts}`,
+        );
+      }
+      continue;
+    }
+    if (now - cur.lastAt < REDELIVER_AFTER_MS) continue;
+    if (cur.attempts >= MAX_DELIVERY_ATTEMPTS) {
+      const { [id]: _lost, ...rest } = state.pendingDeliveries;
+      state.pendingDeliveries = rest;
+      out.gaveUp += 1;
+      await logDelivery(
+        caps,
+        `${new Date(now).toISOString()} ${id} gave_up attempts=${cur.attempts}`,
+      );
+      await hubPost(caps.fetch, hubUrl, "/v1/events", {
+        type: "console.delivery_failed",
+        payload: { message_id: id, attempts: cur.attempts },
+      }).catch(() => undefined);
+      continue;
+    }
+    await submitDelivery(caps, id, now);
+    out.resent += 1;
+  }
+  return out;
+}
+
 /**
  * 待ち受けを1回行う。返った伝言は pick し、pick できたものだけを [qt-wake] で起こす。
  * WK-05 の最短 5 分の間隔は Console の伝言には掛けない (CN-12 (3))。
@@ -92,23 +227,7 @@ export async function consoleWaitOnce(
   const items = out.items ?? [];
   let woke = 0;
   for (const msg of items) {
-    const picked = await hubPost(
-      caps.fetch,
-      hubUrl,
-      `/v1/console/messages/${msg.id}/pick`,
-      {},
-    ).catch(() => null);
-    if (!picked) continue;
-    // CN-13: この伝言で起きたターンの返事には in_reply_to を付ける
-    state.pendingConsoleReplyTo = msg.id;
-    // CN-26: 添付は先に手元へ保存し、保存できたものの絶対パスを文に入れる
-    const attachmentPaths: string[] = [];
-    for (const att of msg.attachments ?? []) {
-      const saved = await saveConsoleAttachment(caps, hubUrl, att).catch(() => null);
-      if (saved) attachmentPaths.push(saved);
-    }
-    await caps.promptSubmit(consoleWakeText(msg, attachmentPaths));
-    woke += 1;
+    if (await deliverConsoleMessage(caps, hubUrl, msg)) woke += 1;
   }
   return { received: items.length, woke };
 }

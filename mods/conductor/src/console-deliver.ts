@@ -3,7 +3,12 @@
 // 終わるまで届かない) ので、メインのループのツールの呼び出しが終わるたびに
 // 未読を見て、pick してそのターンの中で届ける。
 import type { Caps } from "./caps.js";
-import { type ConsoleWaitMessage, saveConsoleAttachment } from "./console-wait.js";
+import {
+  type ConsoleWaitMessage,
+  consoleWakeText,
+  saveConsoleAttachment,
+  trackDelivery,
+} from "./console-wait.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -13,7 +18,8 @@ export function consoleTurnMessageText(
   attachmentPaths: string[] = [],
 ): string {
   const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
-  const base = `Console から新しい伝言：${parts.join(" ")}`;
+  // FIX-63: id を入れ、会話に入ったかを id で確かめる
+  const base = `Console から新しい伝言（${msg.id}）：${parts.join(" ")}`;
   if (attachmentPaths.length === 0) return base;
   return `${base}\n添付画像:\n${attachmentPaths.map((p) => `- ${p}`).join("\n")}`;
 }
@@ -65,6 +71,8 @@ export async function deliverPendingConsoleMessages(
     if (caps.sessionSend) {
       sent = await caps.sessionSend(text).catch(() => false);
     }
+    // FIX-63: どちらの手段でも、会話に現れなければ見回りで渡し直す
+    trackDelivery(msg.id, consoleWakeText(msg, attachmentPaths));
     if (sent) {
       result.sent.push(msg.id);
     } else {

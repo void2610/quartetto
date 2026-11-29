@@ -59,7 +59,7 @@ describe("ターン内配達 (FIX-57)", () => {
     expect(result.appended).toEqual([]);
     expect(sentTexts).toHaveLength(1);
     expect(sentTexts[0]).toContain(
-      "Console から新しい伝言：answer agd_1111111111111111 デプロイする",
+      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
     );
     // その後の返事がこの伝言への返事になる
     expect(state.pendingConsoleReplyTo).toBe(MSG.id);
@@ -73,7 +73,7 @@ describe("ターン内配達 (FIX-57)", () => {
     expect(result.picked).toEqual([MSG.id]);
     expect(result.sent).toEqual([]);
     expect(result.appended).toEqual([
-      "Console から新しい伝言：answer agd_1111111111111111 デプロイする",
+      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
     ]);
   });
 
@@ -150,10 +150,10 @@ describe("ツールの結果へ添える (FIX-57 手段 b)", () => {
   });
   it("伝言の文は action と ref と本文を並べる", () => {
     expect(consoleTurnMessageText(MSG)).toBe(
-      "Console から新しい伝言：answer agd_1111111111111111 デプロイする",
+      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
     );
     expect(consoleTurnMessageText({ id: "x", action: "note", ref: null, text: null })).toBe(
-      "Console から新しい伝言：note",
+      "Console から新しい伝言（x）：note",
     );
   });
 });
