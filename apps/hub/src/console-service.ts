@@ -658,6 +658,23 @@ export function createConsoleService(
         .run();
       metas.push({ id: attId, mime: a.mime, size: a.bytes.length });
     }
+    // FIX-56: answer を受けたら、その場で agenda を done にする。Conductor が
+    // qt_agenda_update するまで open のままだと、読み直したスナップショットの
+    // 判断待ちに残り、決めた判断がまた出てしまう。伝言自体は今までどおり残す
+    if (parsed.action === "answer" && parsed.ref) {
+      const ag = await db
+        .prepare("SELECT kind, status FROM agenda WHERE id = ?")
+        .bind(parsed.ref)
+        .first<{ kind: string; status: string }>();
+      if (ag?.kind === "question_to_human" && ag.status === "open") {
+        await db
+          .prepare(
+            "UPDATE agenda SET status = 'done', resolved_at = ?, updated_at = ? WHERE id = ?",
+          )
+          .bind(ts, ts, parsed.ref)
+          .run();
+      }
+    }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
       .bind(id)
