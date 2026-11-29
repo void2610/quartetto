@@ -18,6 +18,8 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのこのスレッドの状態 */
   panel_status?: string | null;
+  /** WK-10: このスレッドの作業中の項目の最後の経過 */
+  panel_active_last?: string | null;
 }
 
 function sshHost(lease: LeaseWithContext): string {
@@ -82,10 +84,15 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
     async status(lease): Promise<ExecStatus> {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
       switch (out.state) {
-        case "running":
-          return out.panel_status
-            ? { state: "working", note: `Muse のパネル: ${out.panel_status}` }
+        case "running": {
+          // WK-10: 停滞の検知に使うため、パネルの状態と最後の経過を note に入れる
+          const parts = [out.panel_status, out.panel_active_last].filter(
+            (p): p is string => typeof p === "string" && p.length > 0,
+          );
+          return parts.length > 0
+            ? { state: "working", note: `Muse のパネル: ${parts.join(" / ")}` }
             : { state: "working" };
+        }
         case "needs_approval":
           return {
             state: "needs_input",

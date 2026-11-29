@@ -43,9 +43,22 @@ export function panelStatus(lines: readonly string[]): string | null {
   return second;
 }
 
-export function isPanelBusy(status: string | null): boolean {
+/** パネルの状態が作業中かどうか分からない表示か (接続中… など)。読めなかった null も分からない側に倒す */
+export function isPanelStatusUnknown(status: string | null): boolean {
+  if (!status) return true;
+  return SELECTORS.panelUnknownStatusParts.some((part) => status.includes(part));
+}
+
+/** 進行中の経過に出る、作業中を示す部分 */
+const ACTIVE_PROGRESS_PARTS = ["実行中", "作業中"];
+
+export function isPanelBusy(status: string | null, activeLines: readonly string[] = []): boolean {
+  // FIX-44: 見出しが「リンク済み」でも、完了していない項目の経過に実行中・作業中があれば busy
+  if (activeLines.some((line) => ACTIVE_PROGRESS_PARTS.some((part) => line.includes(part)))) {
+    return true;
+  }
   if (!status) return false;
-  if (SELECTORS.panelUnknownStatusParts.some((part) => status.includes(part))) return false;
+  if (isPanelStatusUnknown(status)) return false;
   return !(SELECTORS.panelIdleStatuses as readonly string[]).includes(status);
 }
 
