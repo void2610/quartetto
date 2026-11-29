@@ -57,7 +57,10 @@ interface PrRef {
 }
 
 export function parsePrRef(pr: string): PrRef | null {
-  const match = pr.match(/^([^/]+)\/([^#]+)#(\d+)$/);
+  // Worker は PR を URL で書くこともあるので、GitHub の PR の URL も受け付ける
+  const match =
+    pr.trim().match(/^([^/\s]+)\/([^#\s]+)#(\d+)$/) ??
+    pr.trim().match(/^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/);
   if (!match) return null;
   return { owner: match[1] as string, repo: match[2] as string, number: Number(match[3]) };
 }
