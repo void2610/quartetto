@@ -335,11 +335,29 @@ export interface ConsoleSnapshot {
   pools: ConsolePoolItem[];
 }
 
+/** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
+export interface ConsoleFinishedTasksPage {
+  tasks: ConsoleTaskItem[];
+  /** そのプロジェクトの終わったタスクの総数 */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** 終わったタスクの1ページの大きさ */
+export const FINISHED_TASKS_PAGE_SIZE = 20;
+
 /** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06, CN-23) */
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
   tasks(): Promise<ConsoleTaskItem[]>;
+  /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
+  finishedTasks(
+    projectId: string | null,
+    limit?: number,
+    offset?: number,
+  ): Promise<ConsoleFinishedTasksPage>;
   leases(): Promise<ConsoleLeaseItem[]>;
   prs(): Promise<ConsolePrItem[]>;
   events(): Promise<ConsoleEventItem[]>;

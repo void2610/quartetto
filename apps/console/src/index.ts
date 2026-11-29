@@ -74,6 +74,22 @@ export async function handleConsoleRequest(
         headers: { "Content-Type": found.mime, "Cache-Control": "private, max-age=3600" },
       });
     }
+    // 終わったタスク: プロジェクト画面が開いたときにだけ引く (snapshot には入れない)。
+    // /api/projects/none/finished-tasks はプロジェクト無し (project_id が NULL)
+    const finishedMatch = /^\/api\/projects\/(.+)\/finished-tasks$/.exec(url.pathname);
+    if (request.method === "GET" && finishedMatch) {
+      const rawId = decodeURIComponent(finishedMatch[1] ?? "");
+      const projectId = rawId === "none" ? null : rawId;
+      const limitParam = Number(url.searchParams.get("limit") ?? "");
+      const offsetParam = Number(url.searchParams.get("offset") ?? "");
+      return Response.json(
+        await env.HUB.finishedTasks(
+          projectId,
+          Number.isFinite(limitParam) && limitParam > 0 ? limitParam : undefined,
+          Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : undefined,
+        ),
+      );
+    }
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
     if (request.method === "GET" && url.pathname === "/api/search") {
       return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));

@@ -113,6 +113,10 @@ describe("Console Worker の 403 (CN-02)", () => {
             } as never)
           : null,
       waitForChange: async () => true,
+      finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
+        rpcCalls.push({ finished: projectId, limit, offset });
+        return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
+      },
     } as unknown as ConsoleEnv["HUB"],
   };
 
@@ -216,6 +220,29 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: true });
+  });
+  it("終わったタスクは finishedTasks の RPC へ届き、none はプロジェクト無しになる", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    const before = rpcCalls.length;
+    const res = await handleConsoleRequest(
+      new Request("https://console.example/api/projects/demo/finished-tasks?limit=20&offset=20", {
+        headers,
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ tasks: [], total: 0, limit: 20, offset: 20 });
+    const noneRes = await handleConsoleRequest(
+      new Request("https://console.example/api/projects/none/finished-tasks", { headers }),
+      e,
+    );
+    expect(noneRes.status).toBe(200);
+    expect(rpcCalls.slice(before)).toEqual([
+      { finished: "demo", limit: 20, offset: 20 },
+      { finished: null, limit: undefined, offset: undefined },
+    ]);
   });
   it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
     const token = await sign(validPayload);
