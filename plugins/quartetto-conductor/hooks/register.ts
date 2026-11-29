@@ -80,6 +80,7 @@ function makeCaps($: EngineInterface): Caps {
     uiStatus: (text) => $.ui.status(text),
     uiToast: (text, options) => $.ui.toast(text, options),
     clockEvery: (ms, fn) => $.clock.every(ms, fn),
+    clockSleep: (ms, options) => $.clock.sleep(ms, options),
   };
 }
 

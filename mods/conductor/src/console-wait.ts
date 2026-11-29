@@ -64,15 +64,17 @@ export interface ConsoleWaitLoopOptions {
   timeoutS?: number;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-/** 待ち受けを途切れなく続ける (CN-12 (3))。失敗したら 5 秒あけてやり直す */
+/**
+ * 待ち受けを途切れなく続ける (CN-12 (3))。失敗したら 5 秒あけてやり直す。
+ * 待ちは $.clock.sleep (Caps.clockSleep) で行う (F-39)。setTimeout は使わない。
+ * 待ちそのものが失敗しても、待ち受けは止めない。
+ */
 export async function consoleWaitLoop(
   caps: Caps,
   hubUrl: string,
   options: ConsoleWaitLoopOptions = {},
 ): Promise<void> {
-  const sleep = options.sleep ?? defaultSleep;
+  const sleep = options.sleep ?? caps.clockSleep ?? (async () => undefined);
   let done = 0;
   while (options.iterations === undefined || done < options.iterations) {
     done += 1;
@@ -80,7 +82,11 @@ export async function consoleWaitLoop(
       await consoleWaitOnce(caps, hubUrl, options.timeoutS);
     } catch {
       if (options.iterations !== undefined && done >= options.iterations) break;
-      await sleep(CONSOLE_WAIT_RETRY_MS);
+      try {
+        await sleep(CONSOLE_WAIT_RETRY_MS);
+      } catch {
+        // 待ちの失敗は吸って、次の待ち受けへ進む
+      }
     }
   }
 }
