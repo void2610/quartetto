@@ -39,6 +39,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0007_project_label.sql"), "utf8"),
     await readFile(join(dir, "0008_project_sort_order.sql"), "utf8"),
     await readFile(join(dir, "0009_pool_usage.sql"), "utf8"),
+    await readFile(join(dir, "0010_console_outbound_attachments.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -699,6 +700,78 @@ describe("画像の添付 (CN-26)", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as { status?: number }).status).toBe(413);
+  });
+});
+
+describe("Conductor からの画像 (返事と判断)", () => {
+  const tiny = Buffer.from([1, 2, 3, 4, 5]).toString("base64");
+  it("返事の添付を保存し、会話と取得で読み戻せる。同じ turn の追記でも付く", async () => {
+    const svc = createConsoleService(env.DB);
+    const first = await req("/v1/console/replies", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "画面はこれです",
+        turn_id: "turn-img-1",
+        attachments: [{ mime: "image/png", data_base64: tiny }],
+      }),
+    });
+    expect(first.status).toBe(201);
+    const firstBody = first.body as { id: string; attachments: { id: string }[] };
+    expect(firstBody.attachments).toHaveLength(1);
+    const second = await req("/v1/console/replies", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "拡大はこちら",
+        turn_id: "turn-img-1",
+        attachments: [{ mime: "image/png", data_base64: tiny }],
+      }),
+    });
+    expect((second.body as { id: string }).id).toBe(firstBody.id);
+    expect((second.body as { attachments: unknown[] }).attachments).toHaveLength(2);
+    const snap = await svc.snapshot();
+    const item = snap.conversation.find((i) => i.id === firstBody.id);
+    expect(item?.attachments).toHaveLength(2);
+    const data = await svc.attachment(firstBody.attachments[0]?.id as string);
+    expect(data?.data_base64).toBe(tiny);
+  });
+  it("判断 (agenda) の添付を保存し、GET と snapshot で読み戻せる", async () => {
+    const created = await post("/v1/agenda", {
+      kind: "question_to_human",
+      content: "この説明欄で合っていますか",
+      options: ["合っている", "違う"],
+      attachments: [{ mime: "image/jpeg", data_base64: tiny }],
+    });
+    expect(created.status).toBe(201);
+    const body = created.body as { id: string; attachments: { id: string; mime: string }[] };
+    expect(body.attachments).toHaveLength(1);
+    expect(body.attachments[0]?.mime).toBe("image/jpeg");
+    const list = await req("/v1/agenda?status=open");
+    const listed = (list.body as { items: { id: string; attachments: unknown[] }[] }).items.find(
+      (i) => i.id === body.id,
+    );
+    expect(listed?.attachments).toHaveLength(1);
+    const svc = createConsoleService(env.DB);
+    const snap = await svc.snapshot();
+    expect(snap.agenda.find((a) => a.id === body.id)?.attachments).toHaveLength(1);
+    const data = await svc.attachment(body.attachments[0]?.id as string);
+    expect(data?.data_base64).toBe(tiny);
+  });
+  it("返事と判断の大きすぎる添付は 413 で断る", async () => {
+    const big = Buffer.alloc(1_572_865, 7).toString("base64");
+    const reply = await req("/v1/console/replies", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "大きい",
+        attachments: [{ mime: "image/png", data_base64: big }],
+      }),
+    });
+    expect(reply.status).toBe(413);
+    const agenda = await post("/v1/agenda", {
+      kind: "followup",
+      content: "大きい",
+      attachments: [{ mime: "image/png", data_base64: big }],
+    });
+    expect(agenda.status).toBe(413);
   });
 });
 

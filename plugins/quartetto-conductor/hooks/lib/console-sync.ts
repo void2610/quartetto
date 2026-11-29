@@ -2,7 +2,8 @@
 // 返事の記録・様子の更新・chat 発言の記録・最初のターンへの会話の差し込み。
 import type { ConsoleConversationItem } from "./pure/console.js";
 import { truncateLines } from "./pure/console.js";
-import type { HubFetch } from "./caps.js";
+import type { HubFetch, ProcessRun } from "./caps.js";
+import { extractImageMarkers, loadImages, makeImageLoader } from "./console-images.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -48,6 +49,21 @@ export async function recordTurnStart(
   return true;
 }
 
+/** 本文の画像の印を読み、Hub へ送る本文 (印を除いたもの) と添付を作る。読めない画像は落とし、返事自体は壊さない */
+export async function prepareReplyText(
+  text: string,
+  processRun?: ProcessRun,
+): Promise<{ text: string; attachments: { mime: string; data_base64: string }[] }> {
+  const extracted = extractImageMarkers(text);
+  if (extracted.paths.length === 0 || !processRun) return { text, attachments: [] };
+  const loaded = await loadImages(extracted.paths, makeImageLoader(processRun)).catch(() => ({
+    attachments: [],
+    warnings: [],
+  }));
+  // 印は Hub の本文には残さない (Console には添付として出る)
+  return { text: extracted.text || text, attachments: loaded.attachments };
+}
+
 /**
  * CN-25: turn.step のたびに、その step のアシスタントの文を返事として Hub に記録する。
  * 同じ turn_id の返事へ Hub 側で追記される。サブエージェント (agentId あり) の文は記録しない。
@@ -57,14 +73,18 @@ export async function recordTurnStepReply(
   fetch: HubFetch,
   hubUrl: string,
   input: { text?: string; turnId?: string; agentId?: string },
+  processRun?: ProcessRun,
 ): Promise<boolean> {
   if (input.agentId) return false;
   if (!input.turnId) return false;
   if (!input.text || input.text.trim().length === 0) return false;
+  const prepared = await prepareReplyText(input.text, processRun);
+  if (prepared.text.trim().length === 0 && prepared.attachments.length === 0) return false;
   await hubPost(fetch, hubUrl, "/v1/console/replies", {
-    text: input.text,
+    text: prepared.text || input.text,
     in_reply_to: state.pendingConsoleReplyTo,
     turn_id: input.turnId,
+    ...(prepared.attachments.length > 0 ? { attachments: prepared.attachments } : {}),
   });
   return true;
 }
@@ -79,6 +99,7 @@ export async function recordTurnComplete(
   fetch: HubFetch,
   hubUrl: string,
   input: { answer?: string; turnId?: string; agentId?: string; now?: Date },
+  processRun?: ProcessRun,
 ): Promise<boolean> {
   if (input.agentId) return false;
   const hasAnswer = !!input.answer && input.answer.trim().length > 0;
@@ -93,11 +114,13 @@ export async function recordTurnComplete(
     recorded = fin?.finalized === true;
   }
   if (!recorded && hasAnswer) {
+    const prepared = await prepareReplyText(input.answer as string, processRun);
     await hubPost(fetch, hubUrl, "/v1/console/replies", {
-      text: input.answer,
+      text: prepared.text || (input.answer as string),
       in_reply_to: state.pendingConsoleReplyTo,
       turn_id: turnId,
       finalized: true,
+      ...(prepared.attachments.length > 0 ? { attachments: prepared.attachments } : {}),
     });
     recorded = true;
   }

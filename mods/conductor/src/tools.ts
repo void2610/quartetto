@@ -6,7 +6,8 @@ import {
   toolInputSchemas,
   validateJsonSchema,
 } from "@quartetto/core/pure/json-schemas";
-import type { HubFetch } from "./caps.js";
+import type { HubFetch, ProcessRun } from "./caps.js";
+import { attachmentsFromToolInput } from "./console-images.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 
 type ToolInput = Record<string, unknown>;
@@ -15,7 +16,13 @@ interface ToolSpec {
   name: string;
   description: string;
   schema: JsonSchema;
-  run: (fetch: HubFetch, hubUrl: string, input: ToolInput, toolUseId?: string) => Promise<unknown>;
+  run: (
+    fetch: HubFetch,
+    hubUrl: string,
+    input: ToolInput,
+    toolUseId?: string,
+    processRun?: ProcessRun,
+  ) => Promise<unknown>;
 }
 
 function withId(schema: JsonSchema): JsonSchema {
@@ -190,9 +197,60 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_agenda_add",
-    description: "agenda を足す (POST /v1/agenda)",
+    description:
+      "agenda を足す (POST /v1/agenda)。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと判断のカードに画像が付く",
     schema: toolInputSchemas.agendaCreate,
-    run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/agenda", input, toolUseId),
+    run: async (fetch, hub, input, toolUseId, processRun) => {
+      const { image_paths: _paths, ...rest } = input;
+      const { attachments, warnings } = await attachmentsFromToolInput(input, processRun);
+      const body = attachments.length > 0 ? { ...rest, attachments } : rest;
+      const out = (await hubPost(fetch, hub, "/v1/agenda", body, toolUseId)) as Record<
+        string,
+        unknown
+      >;
+      return warnings.length > 0 ? { ...out, image_warnings: warnings } : out;
+    },
+  },
+  {
+    name: "qt_console_reply",
+    description:
+      "Console の会話に返事を足す (POST /v1/console/replies)。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く",
+    schema: {
+      type: "object",
+      properties: {
+        text: { type: "string", minLength: 1 },
+        in_reply_to: { type: "string" },
+        turn_id: { type: "string" },
+        image_paths: { type: "array", items: { type: "string", minLength: 1 } },
+        attachments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              mime: { type: "string", minLength: 1 },
+              data_base64: { type: "string", minLength: 1 },
+            },
+            required: ["mime", "data_base64"],
+          },
+        },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    run: async (fetch, hub, input, toolUseId, processRun) => {
+      const { image_paths: _paths, ...rest } = input;
+      const { attachments, warnings } = await attachmentsFromToolInput(input, processRun);
+      const body = {
+        ...rest,
+        finalized: true,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      };
+      const out = (await hubPost(fetch, hub, "/v1/console/replies", body, toolUseId)) as Record<
+        string,
+        unknown
+      >;
+      return warnings.length > 0 ? { ...out, image_warnings: warnings } : out;
+    },
   },
   {
     name: "qt_agenda_update",
@@ -300,6 +358,7 @@ export async function runHubTool(
   name: string,
   input: ToolInput,
   toolUseId?: string,
+  processRun?: ProcessRun,
 ): Promise<unknown> {
   const spec = HUB_TOOLS.find((s) => s.name === name);
   if (!spec) return { error: { code: "not_found", message: `未知のツールです: ${name}` } };
@@ -309,7 +368,7 @@ export async function runHubTool(
   }
   try {
     // TL-02: POST には毎回 Idempotency-Key を付ける (tool_use の ID から作る)
-    return await spec.run(fetch, hubUrl, input, toolUseId);
+    return await spec.run(fetch, hubUrl, input, toolUseId, processRun);
   } catch (err) {
     return toToolResult(err);
   }

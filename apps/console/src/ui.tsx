@@ -803,6 +803,32 @@ export function executorMenuItems(
   return items;
 }
 
+export function AttachmentImages({
+  attachments,
+  className = "bubble-attachments",
+}: {
+  attachments?: { id: string; mime: string; size: number }[];
+  className?: string;
+}) {
+  const list = attachments ?? [];
+  if (list.length === 0) return null;
+  return (
+    <div className={className}>
+      {list.map((a) => (
+        <a
+          key={a.id}
+          href={`/api/attachments/${a.id}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="添付画像を大きく見る"
+        >
+          <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function MessageBubble({ item }: { item: LocalConversationItem }) {
   // FIX-57: 「既読」は Hub が pick を記録した時点だけ。送っただけでは「送信済み」
   const state = item.picked_at ? "既読" : "送信済み";
@@ -1079,6 +1105,7 @@ function ReplyBubble({
                 )}
               </button>
             ) : null}
+            <AttachmentImages attachments={item.attachments} />
             {leases.map((lease) => (
               <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
             ))}
@@ -2958,6 +2985,7 @@ function DecisionStack({
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
         {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
+        <AttachmentImages attachments={current.attachments} className="decision-attachments" />
         {asking ? (
           <span className="ask-pending-chip" data-ask-pending={current.id}>
             <LoaderCircle size={12} className="spin" />
@@ -2968,6 +2996,7 @@ function DecisionStack({
           <div className="ask-explanation" data-ask-explanation={current.id} key={ex.id}>
             <div className="ask-explanation-label">Conductor からの説明</div>
             <Markdown>{ex.text ?? ""}</Markdown>
+            <AttachmentImages attachments={ex.attachments} className="decision-attachments" />
           </div>
         ))}
         <div className="decision-options">
@@ -3066,6 +3095,22 @@ function DecisionStack({
                         seed={parseDecisionContent(q.content).projectName ?? "判断"}
                       />
                     </span>
+                    {(q.attachments ?? []).length > 0 ? (
+                      <a
+                        className="decision-rest-thumb"
+                        href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="添付画像を大きく見る"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <img
+                          src={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
+                          alt="添付画像"
+                          loading="lazy"
+                        />
+                      </a>
+                    ) : null}
                     <span className="decision-rest-title">
                       {parseDecisionContent(q.content).question}
                     </span>
@@ -3103,6 +3148,21 @@ function DecisionStack({
                           seed={parseDecisionContent(q.content).projectName ?? "判断"}
                         />
                       </span>
+                      {(q.attachments ?? []).length > 0 ? (
+                        <a
+                          className="decision-rest-thumb"
+                          href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label="添付画像を大きく見る"
+                        >
+                          <img
+                            src={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
+                            alt="添付画像"
+                            loading="lazy"
+                          />
+                        </a>
+                      ) : null}
                       <span className="decision-rest-title decided">
                         {parseDecisionContent(q.content).question}
                       </span>
