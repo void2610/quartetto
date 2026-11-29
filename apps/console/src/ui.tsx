@@ -27,7 +27,9 @@ import {
   ArrowUp,
   Bot,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   CircleCheck,
   CircleDollarSign,
   CircleHelp,
@@ -82,6 +84,7 @@ import {
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import {
+  type LocalConversationItem,
   type LocalSendState,
   buildViewModel,
   elapsedText,
@@ -92,6 +95,7 @@ import {
   prUrl,
   projectColor,
   relativeText,
+  titleNumber,
 } from "./view.js";
 
 /** 開いたときと発言が増えたときに最新の発言までスクロールする */
@@ -215,14 +219,21 @@ function WaitingTaskActions({
   );
 }
 
-function MessageBubble({ item }: { item: ConsoleConversationItem }) {
+function MessageBubble({ item }: { item: LocalConversationItem }) {
   const state = item.picked_at ? "既読" : "未読";
   const from = item.source === "chat" ? " · アプリから" : "";
   const attachments = item.attachments ?? [];
+  const localUrls = item.local_attachment_urls ?? [];
   return (
     <div className="bubble-row is-message">
       <div className="bubble bubble-message">
-        {attachments.length > 0 ? (
+        {localUrls.length > 0 ? (
+          <div className="bubble-attachments">
+            {localUrls.map((url) => (
+              <img key={url} src={url} alt="添付画像" />
+            ))}
+          </div>
+        ) : attachments.length > 0 ? (
           <div className="bubble-attachments">
             {attachments.map((a) => (
               <a
@@ -242,6 +253,10 @@ function MessageBubble({ item }: { item: ConsoleConversationItem }) {
       <p className="message-meta">
         {formatHm(item.created_at)} · {state}
         {from}
+        {item.send_state === "sending" ? <span className="send-state"> · 送信中</span> : null}
+        {item.send_state === "failed" ? (
+          <span className="send-state failed"> · 送信に失敗しました：{item.send_error}</span>
+        ) : null}
       </p>
     </div>
   );
@@ -304,6 +319,20 @@ const AVATAR_TONES = [
   { bg: "var(--amber-bg)", color: "var(--amber)" },
 ];
 
+/** 実行先の種類の印 (claude-local はノート PC、muse は M、claude-cloud は雲) */
+function KindGlyph({ kind, size = 18 }: { kind: string; size?: number }) {
+  if (kind === "muse") return <>M</>;
+  if (kind.includes("cloud")) return <Cloud size={size} />;
+  return <Laptop size={size} />;
+}
+
+/** 種類でアバターの色を決める (muse だけ紫) */
+function kindAvatarStyle(kind: string): { background: string; color: string } {
+  return kind === "muse"
+    ? { background: "var(--violet-bg)", color: "var(--violet)" }
+    : { background: "var(--surface)", color: "var(--text)" };
+}
+
 function avatarTone(key: string): { bg: string; color: string } {
   let h = 0;
   for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -360,21 +389,33 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
   const chip = workerChip(lease.latest_worker_status);
   return (
     <div className="lease-card">
-      <span
-        className="lease-avatar"
-        aria-hidden="true"
-        style={{ background: tone.bg, color: tone.color }}
-      >
-        {executorName.slice(0, 1).toUpperCase()}
-      </span>
+      {executor ? (
+        <span className="lease-avatar" aria-hidden="true" style={kindAvatarStyle(executor.kind)}>
+          <KindGlyph kind={executor.kind} size={18} />
+        </span>
+      ) : (
+        <span
+          className="lease-avatar"
+          aria-hidden="true"
+          style={{ background: tone.bg, color: tone.color }}
+        >
+          {executorName.slice(0, 1).toUpperCase()}
+        </span>
+      )}
       <div className="lease-main">
         <div className="lease-title">{task.title}</div>
         <div className="lease-sub">
-          {executorName}
-          {project ? ` · ${project.name}` : ""}
+          <span>
+            {executorName}
+            {project ? ` · ${project.name}` : ""}
+          </span>
+          <span className={`chip chip-in-sub ${chip.tone}`}>
+            {chip.icon}
+            {chip.label}
+          </span>
         </div>
       </div>
-      <span className={`chip ${chip.tone}`}>
+      <span className={`chip chip-outer ${chip.tone}`}>
         {chip.icon}
         {chip.label}
       </span>
@@ -394,6 +435,7 @@ function ReplyBubble({
   leases,
   snapshot,
 }: { item: ConsoleConversationItem; leases: ConsoleLeaseItem[]; snapshot: ConsoleSnapshot }) {
+  const [expanded, setExpanded] = React.useState(false);
   const full = item.text ?? "";
   const { text: head, truncated } = truncateLines(full, 20);
   return (
@@ -407,12 +449,26 @@ function ReplyBubble({
           <span className="reply-time">{formatHm(item.created_at)}</span>
         </div>
         <div className="bubble bubble-reply">
-          <Markdown>{head}</Markdown>
+          <Markdown>{expanded ? full : head}</Markdown>
           {truncated ? (
-            <details>
-              <summary>全文を見る</summary>
-              <Markdown>{full}</Markdown>
-            </details>
+            <button
+              type="button"
+              className="show-full-btn"
+              data-show-full
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? (
+                <>
+                  閉じる
+                  <ChevronUp size={14} />
+                </>
+              ) : (
+                <>
+                  全文を見る
+                  <ChevronDown size={14} />
+                </>
+              )}
+            </button>
           ) : null}
           {leases.map((lease) => (
             <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
@@ -1011,7 +1067,9 @@ export function TaskDetailView({
 }: { detail: ConsoleTaskDetail; snapshot: ConsoleSnapshot; now: Date }) {
   const { task } = detail;
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
-  const label = taskLabel(task);
+  // 番号は題名の先頭から取る (tsk_ の ID は出さない)。無ければチップ自体を出さない
+  const number = titleNumber(task.title);
+  const crumbTail = number ?? task.title.slice(0, 20);
   const activeLease = detail.leases.find((l) => l.status === "active") ?? null;
   const primaryLease =
     activeLease ??
@@ -1057,7 +1115,7 @@ export function TaskDetailView({
             </a>
           )}
           <ChevronRight size={14} />
-          <span>{label}</span>
+          <span>{crumbTail}</span>
         </nav>
         <header className="task-head">
           <div
@@ -1072,7 +1130,7 @@ export function TaskDetailView({
             <h1 className="task-title">{task.title}</h1>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <StatusChipLg status={task.status} />
-              <span className="mono-chip">{label}</span>
+              {number ? <span className="mono-chip">{number}</span> : null}
               <span className="head-meta">
                 更新 {relativeText(task.updated_at, now)} · 作成{" "}
                 {sameDay ? `今日 ${formatHm(task.created_at)}` : formatJst(task.created_at)}
@@ -1125,12 +1183,9 @@ export function TaskDetailView({
                     <span
                       className="owner-avatar"
                       aria-hidden="true"
-                      style={{
-                        background: avatarTone(owner.id).bg,
-                        color: avatarTone(owner.id).color,
-                      }}
+                      style={kindAvatarStyle(owner.kind)}
                     >
-                      {owner.name.slice(0, 1).toUpperCase()}
+                      <KindGlyph kind={owner.kind} size={20} />
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="owner-name">{owner.name}</div>
