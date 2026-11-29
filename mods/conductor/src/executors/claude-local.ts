@@ -1,5 +1,5 @@
-// claude-local アダプター (9.3, FIX-10)。mac01 / mac02 の Mac で lease ごとの git worktree を作り、
-// Remote Control 付きの Claude Code を起動する。起動方法は 9.3 の SSH 方式
+// claude-local アダプター (9.3, FIX-10)。mac01 / mac02 の Mac の普段のフォルダ ~/Documents/GitHub/<repo> で
+// Remote Control 付きの Claude Code を起動する (R-38: worktree は作らない)。起動方法は 9.3 の SSH 方式
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
 // 経路は RL-07 が ~/.ssh/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
 // Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
@@ -11,7 +11,7 @@
 //   `claude remote-control --spawn session` を起動する。launchd が本体を保持するので、
 //   起動したセッションは SSH 側の都合で落ちない。
 // - セッション ID は起動ログに出る https://claude.ai/code/session_<id> の URL から得る。
-// - worktree の作業フォルダは、先に ~/.claude.json の projects へ
+// - 作業フォルダは、先に ~/.claude.json の projects へ
 //   hasTrustDialogAccepted: true を書いておく (信頼ダイアログが書く値そのもの。
 //   親フォルダの信頼は継承されないことを実測した)。
 // status / send / cancel は 9.2 と同じ bridge ツールを使う (F-01, F-02)。
@@ -86,17 +86,27 @@ export function claudeProjectKey(absPath: string): string {
 export function localPaths(lease: LeaseWithContext) {
   const repo = repoDirName(lease.project.repo);
   const leaseId = lease.lease.id;
-  const worktree = `$HOME/Documents/GitHub/${repo}-worktrees/${leaseId}`;
   return {
     repo,
+    /** R-38: Worker は人間が普段使うこのフォルダでそのまま作業する */
     repoDir: `$HOME/Documents/GitHub/${repo}`,
-    worktree,
     label: `io.quartetto.qt-host-${leaseId}`,
     stateDir: "$HOME/.local/share/quartetto",
     log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
-    /** FIX-30: lease ごとの settings (worktree の外に置く) */
+    /** FIX-30: lease ごとの settings (リポジトリの外に置く) */
     settings: `$HOME/.local/share/quartetto/settings-${leaseId}.json`,
   };
+}
+
+/** Mac 側のシェルで $base を決める。branch_policy の base を優先し、無ければ origin/HEAD、それも無ければ main */
+function baseShell(repoDir: string, policyBase: string | undefined): string {
+  if (policyBase) return `base="${policyBase}"`;
+  return `base=$(git -C "${repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`;
+}
+
+/** remote-control がフォルダごとに置く最後のセッションの記録 (F-09) */
+function bridgePointer(absRepoDir: string): string {
+  return `$HOME/.claude/projects/${claudeProjectKey(absRepoDir)}/bridge-pointer.json`;
 }
 
 /**
@@ -130,7 +140,7 @@ const SETTINGS_PY = [
   'print("SETTINGS_WRITTEN")',
 ].join("\n");
 
-/** worktree のパスを ~/.claude.json に信頼済みとして書く小さな python (SSH 側で実行する) */
+/** 作業フォルダを ~/.claude.json に信頼済みとして書く小さな python (SSH 側で実行する) */
 const TRUST_PY = [
   "import json, os, sys",
   'p = os.path.expanduser("~/.claude.json")',
@@ -146,18 +156,6 @@ const TRUST_PY = [
   "projs[wt] = entry",
   'json.dump(d, open(p, "w"), ensure_ascii=False)',
   'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
-].join("\n");
-
-const UNTRUST_PY = [
-  "import json, os, sys",
-  'p = os.path.expanduser("~/.claude.json")',
-  "wt = sys.argv[1]",
-  "try:",
-  "    d = json.load(open(p))",
-  "except Exception:",
-  "    d = {}",
-  'd.get("projects", {}).pop(wt, None)',
-  'json.dump(d, open(p, "w"), ensure_ascii=False)',
 ].join("\n");
 
 export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
@@ -201,14 +199,16 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const paths = localPaths(lease);
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
-      // FIX-22 (9.1/9.3): worktree のブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
-      const branch = parseBriefHeaders(brief).branch ?? qtBranchName(taskId, branchSlug(lease));
-      // FIX-26: direct のプロジェクトでは QT-BRANCH が既定ブランチそのものなので、
-      // ブランチは作らず --detach で worktree を作る (push は Worker が HEAD:<base> で行う)
-      const isDirect = branchPolicyOf(lease.project.config)?.mode === "direct";
+      const headers = parseBriefHeaders(brief);
+      // FIX-22 (9.1/9.3): 作業ブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
+      const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
+      const policy = branchPolicyOf(lease.project.config);
+      // FIX-26: QT-PR が none (direct) なら QT-BRANCH は base そのものなので、ブランチは作らない
+      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "draft");
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
-      const absWorktree = `${home}/Documents/GitHub/${paths.repo}-worktrees/${lease.lease.id}`;
+      const absRepoDir = `${home}/Documents/GitHub/${paths.repo}`;
+      const pointer = bridgePointer(absRepoDir);
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
       const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
       // FIX-27: GUI セッションでの起動は共通の補助スクリプト qt-gui-run に寄せる。
@@ -217,7 +217,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const guiRun = [
         `"$HOME/.local/bin/qt-gui-run" --keep`,
         `--label "${paths.label}"`,
-        `--workdir "${absWorktree}"`,
+        `--workdir "${absRepoDir}"`,
         `--stdout "${absLog}"`,
         `--stderr "${absLog}.err"`,
         `--env "PATH=/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin"`,
@@ -226,16 +226,20 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "--permission-mode bypassPermissions",
         `--settings "${absSettings}"`,
       ].join(" ");
+      const git = `git -C "${paths.repoDir}"`;
       const script = [
         "set -e",
-        `mkdir -p "$HOME/Documents/GitHub/${paths.repo}-worktrees" "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
-        // 使い回すと、remote-control がフォルダの記録 (bridge-pointer.json) から古いセッションにつなぎ直して失敗する
-        `if [ -e "${paths.worktree}" ]; then echo "作業フォルダ ${paths.worktree} が既にあります。lease ごとに新しく作るため使い回しません。別の lease で始め直してください" >&2; exit 3; fi`,
-        isDirect
-          ? `git -C "${paths.repoDir}" worktree add --detach "${paths.worktree}" "${branch}"`
-          : `git -C "${paths.repoDir}" worktree add "${paths.worktree}" -b "${branch}"`,
-        // FIX-30: settings を worktree の外へ書く (base は Mac 側で既定ブランチを引く)
-        `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
+        `mkdir -p "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
+        `if [ ! -d "${paths.repoDir}/.git" ]; then echo "${paths.repoDir} に ${paths.repo} の clone がありません" >&2; exit 4; fi`,
+        // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない
+        `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
+        `if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi`,
+        baseShell(paths.repoDir, policy?.base),
+        ...(prMode === "draft"
+          ? [`${git} switch "$base"`, `${git} pull --ff-only`, `${git} switch -c "${branch}"`]
+          : [`${git} switch "${branch}"`, `${git} pull --ff-only`]),
+        // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
+        `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
         SETTINGS_PY,
         "PYEOF",
@@ -243,12 +247,20 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
         TRUST_PY,
         "PYEOF",
-        `python3 "${paths.stateDir}/qt_trust.py" "${paths.worktree}"`,
+        `python3 "${paths.stateDir}/qt_trust.py" "${absRepoDir}"`,
         guiRun,
         "echo QT_STARTED",
       ].join("\n");
       const out = await ssh(lease, script);
-      const trustEntryCreated = out.includes("TRUST_CREATED");
+      const dirty = out.match(/QT_DIRTY changes=(\d+)/);
+      if (dirty) {
+        // close と同じく、ExecStatus を返せないため理由つきの needs_input エラーで返す
+        throw new HubRequestError(
+          409,
+          "needs_input",
+          `${absRepoDir} に未コミットの変更が ${dirty[1]} 件あるため起動しませんでした。変更を片付けてから始め直してください`,
+        );
+      }
 
       // 起動ログにセッションの URL が出るまで待つ (V-06: ID はこの URL から得る)。
       // FIX-29: ssh を2秒ごとに張り直すと中継のストリームを消費するため、
@@ -288,11 +300,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       return {
         external_ref: {
           session_id: startedSessionId,
-          worktree: absWorktree,
+          workdir: absRepoDir,
           branch,
-          branch_created: !isDirect,
+          branch_created: prMode === "draft",
           host_label: paths.label,
-          trust_entry_created: trustEntryCreated,
         },
       };
     },
@@ -331,20 +342,15 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
 
     async close(lease) {
       const paths = localPaths(lease);
-      const worktreeAbs =
-        (lease.lease.external_ref?.worktree as string | undefined) ?? paths.worktree;
-      // 未 push の変更があれば worktree を消さず、needs_input で知らせる (9.3)。
+      const git = `git -C "${paths.repoDir}"`;
+      // 未 push の変更があればフォルダをそのまま残し、needs_input で知らせる (9.3)。
       // close は ExecStatus を返せないため、理由つきの needs_input エラーとして返す
       const check = await ssh(
         lease,
         [
-          `if [ -d "${worktreeAbs}" ]; then`,
-          `  dirty=$(git -C "${worktreeAbs}" status --porcelain | wc -l | tr -d " ")`,
-          `  unpushed=$(git -C "${worktreeAbs}" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)`,
-          `  echo "dirty=$dirty unpushed=$unpushed"`,
-          "else",
-          `  echo "dirty=0 unpushed=0"`,
-          "fi",
+          `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
+          `unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)`,
+          `echo "dirty=$dirty unpushed=$unpushed"`,
         ].join("\n"),
       );
       const dirty = Number(check.match(/dirty=(\d+)/)?.[1] ?? 0);
@@ -353,21 +359,24 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         throw new HubRequestError(
           409,
           "needs_input",
-          `未 push の変更があるため worktree を削除しませんでした (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`,
+          `未 push の変更があるため、作業フォルダをそのまま残しました (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`,
         );
       }
-      await call("archive_session", { session_id: sessionId(lease) });
+      const session = sessionId(lease);
+      await call("archive_session", { session_id: session });
+      const workdir =
+        (lease.lease.external_ref?.workdir as string | undefined) ??
+        `${(await ssh(lease, "printenv HOME")).trim()}/Documents/GitHub/${paths.repo}`;
+      const pointer = bridgePointer(workdir);
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
         `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
         // FIX-30: lease ごとの settings は close で消す
         `rm -f "${paths.settings}"`,
-        `git -C "${paths.repoDir}" worktree remove "${worktreeAbs}"`,
-        `rm -f "$HOME/.claude/projects/${claudeProjectKey(worktreeAbs)}/bridge-pointer.json"`,
+        // 人間がこのフォルダで remote-control を起動したとき、アーカイブ済みのこのセッションへつなぎ直さないように (F-09)
+        `if grep -q "${session}" "${pointer}" 2>/dev/null; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
       ];
-      // FIX-30 (3): 未 push のコミットがない作業ブランチを git branch -d で消す。
-      // 既定ブランチ (base) は消さない。-d が統合不足で断る場合はブランチが残る (それが -d の役目)。
-      // FIX-26: direct では作業ブランチを作っていない (branch_created: false) ので消さない
+      // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
       const workBranch = lease.lease.external_ref?.branch;
       if (
         typeof workBranch === "string" &&
@@ -375,16 +384,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         lease.lease.external_ref?.branch_created !== false
       ) {
         script.push(
-          `base=$(git -C "${paths.repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`,
-          `if [ "${workBranch}" != "$base" ]; then git -C "${paths.repoDir}" branch -d "${workBranch}" || true; fi`,
-        );
-      }
-      if (lease.lease.external_ref?.trust_entry_created === true) {
-        script.push(
-          `cat > "${paths.stateDir}/qt_untrust.py" <<'PYEOF'`,
-          UNTRUST_PY,
-          "PYEOF",
-          `python3 "${paths.stateDir}/qt_untrust.py" "${worktreeAbs}"`,
+          baseShell(paths.repoDir, branchPolicyOf(lease.project.config)?.base),
+          `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
+          // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
+          `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
         );
       }
       script.push("echo QT_CLOSED");

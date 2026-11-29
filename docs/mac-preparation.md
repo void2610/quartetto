@@ -48,13 +48,14 @@ GUI の設定が要るため、darwin-rebuild では自動化できません。�
 ## 6. claude-local (M7) の前提
 
 Conductor の claude-local アダプター (9.3) が Worker を起動できるよう、各 Mac で
-次を用意します。起動そのもの (lease ごとの git worktree の作成、LaunchAgent の
-登録と解除、作業フォルダの信頼の事前承認) はアダプターが SSH 越しに行うため、
+次を用意します。Worker は普段のフォルダ `~/Documents/GitHub/<repo>` でそのまま
+作業します (R-38。worktree は作りません)。起動そのもの (作業ブランチの用意、LaunchAgent
+の登録と解除、作業フォルダの信頼の事前承認) はアダプターが SSH 越しに行うため、
 人間の作業はこの前提だけです。
 
 - claude CLI にログインしておくこと。認証は GUI セッションのキーチェーンにあり、
   SSH セッションでは `claude auth status` が未ログインになるため、ターミナルで
   `claude auth login` を済ませておく
 - 4 節のリモートユーザへのフルディスクアクセス許可 (SSH 越しに `~/Documents/GitHub`
-  のリポジトリと worktree を操作するため)
+  のリポジトリを操作するため)
 - 対象リポジトリが `~/Documents/GitHub/<repo>` にチェックアウトされていること

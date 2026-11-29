@@ -52,7 +52,10 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
 }
 
 /** branch_policy を持つプロジェクトで claude-cloud の開始まで通す偽 Caps (FIX-26) */
-function fakeCapsWithPolicy(config: Record<string, unknown>): {
+function fakeCapsWithPolicy(
+  config: Record<string, unknown>,
+  local?: { stdout: string },
+): {
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
   prompts: string[];
@@ -81,12 +84,17 @@ function fakeCapsWithPolicy(config: Record<string, unknown>): {
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
     if (url.includes("/v1/executors/"))
-      return jsonResponse(200, {
-        id: "ex1",
-        kind: "claude-cloud",
-        capabilities: [],
-        config: { environment_id: "env-1" },
-      });
+      return jsonResponse(
+        200,
+        local
+          ? { id: "ex1", kind: "claude-local", capabilities: [], config: { ssh_host: "mac02" } }
+          : {
+              id: "ex1",
+              kind: "claude-cloud",
+              capabilities: [],
+              config: { environment_id: "env-1" },
+            },
+      );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
     if (url.includes("/v1/tasks/"))
@@ -102,7 +110,12 @@ function fakeCapsWithPolicy(config: Record<string, unknown>): {
     }
     return { result: [{ type: "text", text: JSON.stringify({ ccr: {} }) }] };
   };
-  const caps = { fetch, toolCall } as unknown as Caps;
+  const processRun = async (argv: readonly string[]) => ({
+    exitCode: 0,
+    stdout: argv[2] === "printenv HOME" ? "/Users/user\n" : (local?.stdout ?? ""),
+    stderr: "",
+  });
+  const caps = { fetch, toolCall, processRun } as unknown as Caps;
   return { caps, patches, prompts };
 }
 
@@ -160,6 +173,20 @@ describe("qt_exec_start (FIX-08)", () => {
     })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
     expect(out.external_ref?.brief_pr).toBe("draft");
     expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
+  });
+
+  it("9.3: claude-local が作業フォルダの汚れで起動しなかったときは code: needs_input を返す", async () => {
+    const { caps, patches } = fakeCapsWithPolicy({}, { stdout: "QT_DIRTY changes=2\n" });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { code?: string; error?: string };
+    expect(out.code).toBe("needs_input");
+    expect(out.error).toContain("未コミットの変更が 2 件");
+    expect(patches).toHaveLength(0);
   });
 
   it("task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {

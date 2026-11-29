@@ -21,10 +21,10 @@ const ctx: LeaseWithContext = {
     task_id: "tsk_0123456789abcdef",
     external_ref: {
       session_id: SESSION_ID,
-      worktree: "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef",
+      workdir: "/Users/user/Documents/GitHub/demo",
       branch: "qt/tsk_0123456789abcdef-fix-the-thing",
+      branch_created: true,
       host_label: "io.quartetto.qt-host-lse_0123456789abcdef",
-      trust_entry_created: true,
     },
   },
   executor: {
@@ -55,6 +55,8 @@ const reportText = [
 
 interface FakeOptions {
   dirty?: string;
+  /** start のスクリプトの出力 (既定は起動できた場合) */
+  startOut?: string;
   /** FIX-32 (5): Conductor が動いている Mac */
   selfHost?: { relayHost: string | null; hostname: string | null };
   toolImpl?: (tool: string, input: Record<string, unknown>) => unknown;
@@ -78,10 +80,10 @@ function fakeCaps(opts: FakeOptions = {}): {
       const script = argv[2] ?? "";
       scripts.push(script);
       if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/user\n", stderr: "" };
-      if (script.includes("worktree add"))
+      if (script.includes("echo QT_STARTED"))
         return {
           exitCode: 0,
-          stdout: "Preparing worktree\nTRUST_CREATED\nQT_STARTED\n",
+          stdout: opts.startOut ?? "Switched to a new branch\nTRUST_CREATED\nQT_STARTED\n",
           stderr: "",
         };
       if (script.includes("grep -o"))
@@ -92,7 +94,7 @@ function fakeCaps(opts: FakeOptions = {}): {
         };
       if (script.includes("status --porcelain"))
         return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
-      if (script.includes("worktree remove"))
+      if (script.includes("echo QT_CLOSED"))
         return { exitCode: 0, stdout: "QT_CLOSED\n", stderr: "" };
       return { exitCode: 0, stdout: "", stderr: "" };
     },
@@ -123,17 +125,22 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(repoDirName("sample-team/quartetto")).toBe("quartetto");
     expect(branchSlug(ctx)).toBe("fix-the-thing");
     const paths = localPaths(ctx);
-    expect(paths.worktree).toContain("demo-worktrees/lse_0123456789abcdef");
+    // R-38: worktree を作らず、普段のフォルダで作業する
+    expect(paths.repoDir).toBe("$HOME/Documents/GitHub/demo");
+    expect(Object.keys(paths)).not.toContain("worktree");
     expect(paths.label).toBe("io.quartetto.qt-host-lse_0123456789abcdef");
   });
 
   it("Claude Code の記録の置き場の名前は英数字以外を - にする (mac01 の実物と同じ)", () => {
-    expect(
-      claudeProjectKey("/Users/user/Documents/GitHub/quartetto-worktrees/lse_95d3596c15ca4684"),
-    ).toBe("-Users-user-Documents-GitHub-quartetto-worktrees-lse-95d3596c15ca4684");
+    expect(claudeProjectKey("/Users/user/Documents/GitHub/quartetto")).toBe(
+      "-Users-user-Documents-GitHub-quartetto",
+    );
+    expect(claudeProjectKey("/Users/user/Documents/GitHub/color_journal")).toBe(
+      "-Users-user-Documents-GitHub-color-journal",
+    );
   });
 
-  it("start は QT-BRANCH の worktree を作り LaunchAgent で spawn し、ログの URL から session_id を得て指示書を送る (EX-03, FIX-22)", async () => {
+  it("start は普段のフォルダで base を最新にして QT-BRANCH を作り、LaunchAgent で spawn して指示書を送る (R-38, 9.3, FIX-22)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     const sent: Record<string, unknown>[] = [];
     const base = caps.toolCall.bind(caps);
@@ -143,31 +150,37 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     };
     const out = await createClaudeLocalAdapter(caps).start(
       ctx,
-      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\n指示書",
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\nQT-PR: draft\n指示書",
     );
     expect(out.external_ref.session_id).toBe(SESSION_ID);
     expect(out.external_ref.branch).toBe("work/tsk_0123456789abcdef-fix");
-    expect(out.external_ref.worktree).toBe(
-      "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef",
+    expect(out.external_ref.branch_created).toBe(true);
+    expect(out.external_ref.workdir).toBe("/Users/user/Documents/GitHub/demo");
+    expect(out.external_ref).not.toHaveProperty("worktree");
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).not.toContain("worktree");
+    // 未コミットの変更があれば切り替えずに止める
+    expect(startScript).toContain('git -C "$HOME/Documents/GitHub/demo" status --porcelain');
+    expect(startScript).toContain("QT_DIRTY");
+    const switchBase = startScript.indexOf('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
+    const pull = startScript.indexOf('git -C "$HOME/Documents/GitHub/demo" pull --ff-only');
+    const create = startScript.indexOf(
+      'git -C "$HOME/Documents/GitHub/demo" switch -c "work/tsk_0123456789abcdef-fix"',
     );
-    expect(out.external_ref.trust_entry_created).toBe(true);
-    const startScript = scripts.find((s) => s.includes("worktree add")) ?? "";
+    expect(switchBase).toBeGreaterThan(startScript.indexOf("QT_DIRTY"));
+    expect(pull).toBeGreaterThan(switchBase);
+    expect(create).toBeGreaterThan(pull);
+    // F-09: 前のセッションの記録を退避する
     expect(startScript).toContain(
-      'worktree add "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" -b "work/tsk_0123456789abcdef-fix"',
+      'mv "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo/bridge-pointer.json"',
     );
-    // 既にある作業フォルダは使い回さず、起動をやめる
-    expect(startScript).toContain(
-      'if [ -e "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" ]; then',
-    );
-    expect(startScript).toContain("exit 3");
     expect(startScript).toContain("hasTrustDialogAccepted");
+    expect(startScript).toContain('qt_trust.py" "/Users/user/Documents/GitHub/demo"');
     // FIX-27: 起動は qt-gui-run --keep に寄せる (plist の生成と bootstrap は Mac 側の共通部品)
     expect(startScript).toContain("qt-gui-run");
     expect(startScript).toContain("--keep");
     expect(startScript).toContain('--label "io.quartetto.qt-host-lse_0123456789abcdef"');
-    expect(startScript).toContain(
-      '--workdir "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
-    );
+    expect(startScript).toContain('--workdir "/Users/user/Documents/GitHub/demo"');
     expect(startScript).toContain("remote-control");
     // FIX-30: bypassPermissions と lease ごとの settings (deny 入り) で spawn する
     expect(startScript).toContain("--permission-mode");
@@ -182,6 +195,18 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");
     expect(tools).toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("start は作業フォルダに未コミットの変更があれば起動せず needs_input を返す (9.3)", async () => {
+    const { caps, scripts, tools } = fakeCaps({ startOut: "QT_DIRTY changes=3\n" });
+    const err = await createClaudeLocalAdapter(caps)
+      .start(ctx, "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HubRequestError);
+    expect((err as HubRequestError).code).toBe("needs_input");
+    expect((err as HubRequestError).message).toContain("3 件");
+    expect(scripts.some((s) => s.includes("grep -o"))).toBe(false);
+    expect(tools).not.toContain("mcp__claude-code-remote__send_message");
   });
 
   it("start の起動ログの待ちには、Mac 側の最大 60 秒を超える制限時間を渡す", async () => {
@@ -242,24 +267,27 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__interrupt_session");
   });
 
-  it("close は汚れていなければアーカイブし、LaunchAgent と worktree を片付ける (EX-03)", async () => {
+  it("close は汚れていなければアーカイブし、LaunchAgent を片付けて base に戻す。フォルダは消さない (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
     expect(tools).toContain("mcp__claude-code-remote__archive_session");
-    const closeScript = scripts.find((s) => s.includes("worktree remove")) ?? "";
+    const closeScript = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
     expect(closeScript).toContain("bootout");
+    expect(closeScript).not.toContain("worktree");
+    expect(closeScript).not.toContain("rm -rf");
+    // フォルダの信頼は残す
+    expect(closeScript).not.toContain("qt_untrust.py");
+    expect(closeScript).toContain('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
+    // このセッションを指す記録だけを退避する (F-09)
     expect(closeScript).toContain(
-      'worktree remove "/Users/user/Documents/GitHub/demo-worktrees/lse_0123456789abcdef"',
-    );
-    expect(closeScript).toContain(
-      'rm -f "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo-worktrees-lse-0123456789abcdef/bridge-pointer.json"',
+      `grep -q "${SESSION_ID}" "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo/bridge-pointer.json"`,
     );
     // FIX-30: settings を消し、作業ブランチを git branch -d で消す
     expect(closeScript).toContain("settings-lse_0123456789abcdef.json");
     expect(closeScript).toContain('branch -d "qt/tsk_0123456789abcdef-fix-the-thing"');
   });
 
-  it("FIX-26: direct のプロジェクトでは worktree を --detach で作り、ブランチは作らない", async () => {
+  it("FIX-26: QT-PR が none (direct) では base を pull --ff-only するだけで、ブランチは作らない", async () => {
     const directCtx: LeaseWithContext = {
       ...ctx,
       project: {
@@ -275,11 +303,11 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     );
     expect(out.external_ref.branch).toBe("main");
     expect(out.external_ref.branch_created).toBe(false);
-    const startScript = scripts.find((s) => s.includes("worktree add")) ?? "";
-    expect(startScript).toContain(
-      'worktree add --detach "$HOME/Documents/GitHub/demo-worktrees/lse_0123456789abcdef" "main"',
-    );
-    expect(startScript).not.toContain('worktree add "$HOME');
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain('base="main"');
+    expect(startScript).toContain('git -C "$HOME/Documents/GitHub/demo" switch "main"');
+    expect(startScript).toContain('git -C "$HOME/Documents/GitHub/demo" pull --ff-only');
+    expect(startScript).not.toContain("switch -c");
   });
 
   it("FIX-26: close は branch_created: false のとき作業ブランチを消さない", async () => {
@@ -296,12 +324,13 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     };
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(directCtx);
-    const closeScript = scripts.find((s) => s.includes("worktree remove")) ?? "";
-    expect(closeScript).toContain("worktree remove");
+    const closeScript = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
+    expect(closeScript).toContain("bootout");
+    expect(closeScript).not.toContain("switch");
     expect(closeScript).not.toContain("branch -d");
   });
 
-  it("close は未 push の変更があれば消さず needs_input を返す (9.3)", async () => {
+  it("close は未 push の変更があればフォルダをそのまま残し needs_input を返す (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps({ dirty: "dirty=2 unpushed=1\n" });
     const err = await createClaudeLocalAdapter(caps)
       .close(ctx)
@@ -309,7 +338,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(err).toBeInstanceOf(HubRequestError);
     expect((err as HubRequestError).code).toBe("needs_input");
     expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
-    expect(scripts.some((s) => s.includes("worktree remove"))).toBe(false);
+    expect(scripts.some((s) => s.includes("echo QT_CLOSED"))).toBe(false);
   });
 
   it("FIX-32 (5): Conductor 自身の Mac (QT_RELAY_HOST=mac01) では start も close も ssh を使わない", async () => {
