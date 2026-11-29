@@ -92,6 +92,8 @@ export const toolInputSchemas = {
       ref: { type: "string", minLength: 1 },
       state: { type: "string" },
       data: jsonObject,
+      task_id: taskId,
+      lease_id: { type: "string", pattern: "^lse_[0-9a-f]{16}$" },
     },
     ["kind", "ref"],
   ),
