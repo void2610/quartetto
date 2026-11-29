@@ -68,8 +68,13 @@ export async function runArgvOnHost(
   caps: Caps,
   host: string,
   argv: readonly string[],
+  timeoutMs?: number,
 ): Promise<{ result: Awaited<ReturnType<ProcessRun>>; local: boolean }> {
   const local = await onSelf(caps, host);
-  const result = await caps.processRun(local ? [...argv] : ["ssh", host, shellJoin(argv)]);
+  const cmd = local ? [...argv] : ["ssh", host, shellJoin(argv)];
+  const result =
+    timeoutMs === undefined
+      ? await caps.processRun(cmd)
+      : await caps.processRun(cmd, { timeoutMs });
   return { result, local };
 }

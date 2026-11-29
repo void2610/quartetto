@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import { createMuseAdapter } from "../src/executors/muse.js";
+import { QT_MUSE_TIMEOUT_MS, createMuseAdapter } from "../src/executors/muse.js";
 import { shellJoin } from "../src/host-shell.js";
 
 /** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
@@ -40,6 +40,27 @@ function fakeCaps(stdout: string, seen?: string[][]): Caps {
 }
 
 describe("muse アダプター (9.4, MU-04)", () => {
+  it("qt-muse は既定の30秒ではなく、操作の結果まで待てる時間で呼ぶ", async () => {
+    const inits: unknown[] = [];
+    const caps = {
+      processRun: async (_argv: readonly string[], init?: unknown) => {
+        inits.push(init);
+        return { exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+      },
+    } as unknown as Caps;
+    const adapter = createMuseAdapter(caps);
+    const lease = {
+      ...ctx,
+      lease: { ...ctx.lease, external_ref: { task_url: "https://muse.ai/thread/x" } },
+    };
+    await adapter.approve?.(lease).catch(() => undefined);
+    expect(
+      inits.some(
+        (i) => (i as { timeoutMs?: number } | undefined)?.timeoutMs === QT_MUSE_TIMEOUT_MS,
+      ),
+    ).toBe(true);
+  });
+
   it("start は ssh で qt-muse submit を呼び task_url を返す", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(
