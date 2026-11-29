@@ -2,6 +2,7 @@
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
 // PR の head がそのブランチであることを確かめる (FIX-22)。
 // FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが base に実在することを確かめる。
+// FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
 import {
   type ExecStatus,
@@ -71,6 +72,8 @@ export async function verifyFinished(
   lease: LeaseWithContext,
   lastResponse: string,
   processRun?: ProcessRun,
+  /** repo が無いプロジェクトで、報告のコミットが作業フォルダに実在するか (FIX-36) */
+  localCommitExists?: (sha: string) => Promise<boolean>,
 ): Promise<ExecStatus> {
   const github = createGithubReader(toolCall, processRun);
   const report = parseQtReport(lastResponse);
@@ -105,7 +108,21 @@ export async function verifyFinished(
     typeof lease.lease.external_ref?.brief_pr === "string"
       ? (lease.lease.external_ref.brief_pr as string)
       : null;
-  if (briefPr === "none") {
+  if (!lease.project.repo && localCommitExists) {
+    // FIX-36: repo が無いので GitHub は見ず、PR は作れない。コミットは作業フォルダで確かめる
+    if (report.pr) {
+      problems.push(
+        `repo の無いプロジェクトで PR (${report.pr}) が報告されています。PR は作れません`,
+      );
+    }
+    for (const a of (report.artifacts ?? []).filter((x) => x.kind === "commit")) {
+      if (!/^[0-9a-f]{4,64}$/i.test(a.ref)) {
+        problems.push(`報告のコミット (${a.ref}) が sha の形ではありません`);
+      } else if (!(await localCommitExists(a.ref))) {
+        problems.push(`報告のコミット (${a.ref}) が作業フォルダに見つかりません (EX-05)`);
+      }
+    }
+  } else if (briefPr === "none") {
     if (report.pr) {
       problems.push(
         `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,

@@ -3,6 +3,7 @@
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
 // 経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
 // Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
+// FIX-36: projects.config.local = {host, path} があれば path を作業フォルダにする (repo が無くてもよい)。
 //
 // 起動の細部は V-06 の残りとして 2026-11-28 に mac02 で実測して決めた:
 // - claude CLI の認証は GUI セッションのキーチェーンにあり、SSH セッションでは
@@ -52,6 +53,35 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+/** projects.config.local (FIX-36)。~/Documents/GitHub の外のプロジェクトを、その Mac のその場所で扱う */
+export function projectLocalOf(
+  config: Record<string, unknown> | null | undefined,
+): { host: string; path: string } | null {
+  const local = asRecord(config?.local);
+  const { host, path } = local;
+  if (typeof host !== "string" || !host || typeof path !== "string" || !path) return null;
+  return { host, path: path.replace(/\/+$/, "") || "/" };
+}
+
+/** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
+function localShellPath(path: string): string {
+  if (path === "~") return "$HOME";
+  return path.startsWith("~/") ? `$HOME/${path.slice(2)}` : path;
+}
+
+/** local.path があればそれ、無ければ ~/Documents/GitHub/<repo>。Mac 側のシェルで使う形 */
+function workDirShell(lease: LeaseWithContext): string {
+  const local = projectLocalOf(lease.project.config);
+  return local
+    ? localShellPath(local.path)
+    : `$HOME/Documents/GitHub/${repoDirName(lease.project.repo)}`;
+}
+
+/** workDirShell の $HOME を home に置き換えた絶対パス (plist や記録のキーは絶対パスで書く) */
+function absWorkDir(lease: LeaseWithContext, home: string): string {
+  return workDirShell(lease).replace(/^\$HOME/, home);
+}
+
 /** project.repo (URL でも owner/repo でも) から ~/Documents/GitHub/<repo> の名前を取る */
 export function repoDirName(repo: string | null | undefined): string {
   if (!repo) throw new Error("project に repo がありません");
@@ -84,12 +114,13 @@ export function claudeProjectKey(absPath: string): string {
 
 /** lease ごとのパスとラベル (すべて Mac 側の $HOME 基準) */
 export function localPaths(lease: LeaseWithContext) {
-  const repo = repoDirName(lease.project.repo);
+  const repoDir = workDirShell(lease);
+  const repo = repoDir.split("/").pop() ?? repoDir;
   const leaseId = lease.lease.id;
   return {
     repo,
     /** R-38: Worker は人間が普段使うこのフォルダでそのまま作業する */
-    repoDir: `$HOME/Documents/GitHub/${repo}`,
+    repoDir,
     label: `io.quartetto.qt-host-${leaseId}`,
     stateDir: "$HOME/.local/share/quartetto",
     log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
@@ -102,6 +133,11 @@ export function localPaths(lease: LeaseWithContext) {
 function baseShell(repoDir: string, policyBase: string | undefined): string {
   if (policyBase) return `base="${policyBase}"`;
   return `base=$(git -C "${repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`;
+}
+
+/** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない (FIX-36) */
+function pullShell(git: string): string {
+  return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only; fi`;
 }
 
 /** remote-control がフォルダごとに置く最後のセッションの記録 (F-09) */
@@ -196,6 +232,12 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     kind: "claude-local",
 
     async start(lease, brief) {
+      const local = projectLocalOf(lease.project.config);
+      if (local && local.host !== sshHost(lease)) {
+        throw new Error(
+          `このプロジェクトは ${local.host} でしか動かせません (実行先 ${sshHost(lease)})`,
+        );
+      }
       const paths = localPaths(lease);
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
@@ -207,7 +249,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "draft");
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
-      const absRepoDir = `${home}/Documents/GitHub/${paths.repo}`;
+      const absRepoDir = absWorkDir(lease, home);
       const pointer = bridgePointer(absRepoDir);
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
       const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
@@ -236,8 +278,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         `if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi`,
         baseShell(paths.repoDir, policy?.base),
         ...(prMode === "draft"
-          ? [`${git} switch "$base"`, `${git} pull --ff-only`, `${git} switch -c "${branch}"`]
-          : [`${git} switch "${branch}"`, `${git} pull --ff-only`]),
+          ? [`${git} switch "$base"`, pullShell(git), `${git} switch -c "${branch}"`]
+          : [`${git} switch "${branch}"`, pullShell(git)]),
         // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
@@ -339,7 +381,26 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         }
         case "review_ready":
         case "completed":
-          return verifyFinished(caps.toolCall, lease, await lastResponse(lease), caps.processRun);
+          return verifyFinished(
+            caps.toolCall,
+            lease,
+            await lastResponse(lease),
+            caps.processRun,
+            // repo が無いプロジェクトでは、作業フォルダでコミットの実在を確かめる (FIX-36, EX-05)
+            async (sha) => {
+              const dir = lease.lease.external_ref?.workdir;
+              const target =
+                typeof dir === "string" && dir
+                  ? dir
+                  : absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
+              const { result } = await runShellOnHost(
+                caps,
+                sshHost(lease),
+                `git -C "${target}" cat-file -e "${sha}^{commit}"`,
+              );
+              return result.exitCode === 0;
+            },
+          );
         default:
           return { state: "working", note: `status_bucket: ${bucket}` };
       }
@@ -362,7 +423,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         lease,
         [
           `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
-          `unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)`,
+          // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない (FIX-36)
+          `if [ -n "$(${git} remote)" ]; then unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0); else unpushed=0; fi`,
           `echo "dirty=$dirty unpushed=$unpushed"`,
         ].join("\n"),
       );
@@ -379,7 +441,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       await call("archive_session", { session_id: session });
       const workdir =
         (lease.lease.external_ref?.workdir as string | undefined) ??
-        `${(await ssh(lease, "printenv HOME")).trim()}/Documents/GitHub/${paths.repo}`;
+        absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
       const pointer = bridgePointer(workdir);
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
