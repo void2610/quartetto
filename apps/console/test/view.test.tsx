@@ -1521,6 +1521,7 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
       (el) => el.textContent.includes("判断待ちの作業"),
     ) as HTMLElement;
     fireEvent.contextMenu(waitingItem);
+    expect(menuLabels(container)).toContain("詳しく聞く");
     expect(menuLabels(container)).toContain("済んだ");
     expect(menuLabels(container)).toContain("返事を書く");
     expect(menuLabels(container)).toContain("題名をコピー");
@@ -1613,6 +1614,83 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     fireEvent.click(card.querySelector('[data-decision-option="0"]') as HTMLElement);
     expect(decide?.disabled).toBe(false);
     expect(decide?.dataset.text).toBe("デプロイする");
+  });
+
+  it("「詳しく聞く」で note が送られ、カードは残って印が付き、決めたことにはならない", () => {
+    const sent: unknown[] = [];
+    const onMenuAction = (e: Event) => sent.push((e as CustomEvent).detail);
+    window.addEventListener("qt-menu-action", onMenuAction);
+    try {
+      const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
+      const card = () => container.querySelector(".decision-card") as HTMLElement;
+      const askBtn = card().querySelector('[data-ask-about="agd_1111111111111111"]');
+      expect(askBtn).not.toBeNull();
+      expect(askBtn?.textContent).toContain("詳しく聞く");
+      fireEvent.click(askBtn as HTMLElement);
+      expect(sent).toEqual([
+        {
+          action: "note",
+          ref: "agd_1111111111111111",
+          text: "このカードについて詳しく教えてください：デプロイしてよいですか。",
+        },
+      ]);
+      // カードは答えずに残り、番号は進まず、印が付く
+      expect(card().textContent).toContain("デプロイしてよいですか。");
+      expect(card().textContent).toContain("1 / 3");
+      expect(
+        card().querySelector('[data-ask-pending="agd_1111111111111111"]')?.textContent,
+      ).toContain("詳しく聞いています");
+      expect(container.querySelector("[data-decision-done-toggle]")).toBeNull();
+      const segs = [...container.querySelectorAll(".decision-progress span")];
+      expect(segs[0]?.className).toContain("later");
+      expect(segs[0]?.className).not.toBe("filled");
+      // 二重に送らない
+      expect((askBtn as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      window.removeEventListener("qt-menu-action", onMenuAction);
+    }
+  });
+
+  it("説明が付いたら印が外れ、説明がカードの下に出る", () => {
+    const askMsg = {
+      kind: "message" as const,
+      id: "con_0123456789abcdef",
+      text: "このカードについて詳しく教えてください：デプロイしてよいですか。",
+      created_at: now.toISOString(),
+      action: "note" as const,
+      ref: "agd_1111111111111111",
+      picked_at: now.toISOString(),
+      source: "console" as const,
+      attachments: [],
+    };
+    const pending = render(
+      <AppView snapshot={{ ...snap3, conversation: [askMsg] }} now={now} route="#/conductor" />,
+    );
+    expect(
+      pending.container.querySelector('[data-ask-pending="agd_1111111111111111"]'),
+    ).not.toBeNull();
+    pending.unmount();
+    const reply = {
+      kind: "reply" as const,
+      id: "cor_0123456789abcdef",
+      text: "Hub と Console の両方へ出すと、本番の画面が新しい判断カードに変わります。",
+      created_at: now.toISOString(),
+      in_reply_to: askMsg.id,
+      turn_id: null,
+    };
+    const { container } = render(
+      <AppView
+        snapshot={{ ...snap3, conversation: [askMsg, reply] }}
+        now={now}
+        route="#/conductor"
+      />,
+    );
+    expect(container.querySelector('[data-ask-pending="agd_1111111111111111"]')).toBeNull();
+    const ex = container.querySelector('[data-ask-explanation="agd_1111111111111111"]');
+    expect(ex?.textContent).toContain("Conductor からの説明");
+    expect(ex?.textContent).toContain("本番の画面が新しい判断カードに変わります");
+    // 会話にも出たままである
+    expect(container.textContent).toContain("本番の画面が新しい判断カードに変わります");
   });
 
   it("「決める」で帯が出て次のカードへ進み、「取り消す」で戻る", () => {

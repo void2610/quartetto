@@ -313,6 +313,23 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     expect(Array.isArray(snap.leases)).toBe(true);
     expect(Array.isArray(snap.prs)).toBe(true);
   });
+  it("「詳しく聞く」の note は ref と問いを保ち、agenda は open のまま、会話に出る", async () => {
+    const svc = createConsoleService(env.DB);
+    const snap0 = await svc.snapshot();
+    const card = snap0.agenda.find((a) => a.kind === "question_to_human" && a.status === "open");
+    expect(card).toBeTruthy();
+    const text = "このカードについて詳しく教えてください：デプロイしてよいですか。";
+    const msg = await svc.postMessage({ action: "note", ref: card?.id, text });
+    expect(msg.ref).toBe(card?.id);
+    expect(msg.text).toBe(text);
+    const snap = await svc.snapshot();
+    expect(snap.agenda.find((a) => a.id === card?.id)?.status).toBe("open");
+    expect(
+      snap.conversation.some(
+        (i) => i.kind === "message" && i.id === msg.id && i.ref === card?.id && i.text === text,
+      ),
+    ).toBe(true);
+  });
   it("searchTasks は題名の部分一致で探し、空の語では何も返さない (検索のパレット)", async () => {
     const svc = createConsoleService(env.DB);
     await post("/v1/tasks", {
