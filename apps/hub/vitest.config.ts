@@ -1,0 +1,4 @@
+import { defineConfig } from "vitest/config";
+
+// m1 では Unity の Worker と並んで走るため、Miniflare の起動が既定の 10 秒を超えることがある
+export default defineConfig({ test: { hookTimeout: 60_000, testTimeout: 30_000 } });
