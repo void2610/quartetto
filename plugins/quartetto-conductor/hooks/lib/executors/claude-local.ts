@@ -172,7 +172,8 @@ const SETTINGS_PY = [
   '        f"Bash(git push origin HEAD:{base}:*)",',
   '        f"Bash(git push origin HEAD:{base})",',
   "    ]",
-  'json.dump({"permissions": {"deny": deny}}, open(path, "w"), ensure_ascii=False, indent=2)',
+  // 同期で入った古いプラグインの think ガード (G-04・G-05) に書き込みを拒まれないよう無効にする (FIX-48)
+  'json.dump({"permissions": {"deny": deny}, "enabledPlugins": {"quartetto-conductor@synced": False}}, open(path, "w"), ensure_ascii=False, indent=2)',
   'print("SETTINGS_WRITTEN")',
 ].join("\n");
 
