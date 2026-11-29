@@ -1,6 +1,7 @@
 // Console の伝言の待ち受け (CN-12)。ポーリングではなく、届いた時点で Conductor を起こす。
 // session.start から途切れなく続け、失敗したら 5 秒あけてやり直す。
 import type { ConsoleAttachmentMeta } from "./pure/console.js";
+import { withBrief } from "./brief.js";
 import type { Caps } from "./caps.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
@@ -150,7 +151,11 @@ export async function deliverConsoleMessage(
   }
   state.pendingDeliveries = {
     ...state.pendingDeliveries,
-    [msg.id]: { text: consoleWakeText(msg, attachmentPaths), attempts: 0, lastAt: now },
+    [msg.id]: {
+      text: await withBrief(caps, hubUrl, consoleWakeText(msg, attachmentPaths)),
+      attempts: 0,
+      lastAt: now,
+    },
   };
   await submitDelivery(caps, msg.id, now);
   return true;
