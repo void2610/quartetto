@@ -3,6 +3,7 @@
 import {
   type ConductorState,
   type ConsoleConversationItem,
+  type ConsoleEventItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   consoleCounts,
@@ -363,4 +364,33 @@ export function parseDecisionOption(raw: string): DecisionOption {
     };
   }
   return { label: trimmed, text: trimmed, recommended: false };
+}
+
+/**
+ * FIX-61 (17): 経過の並びで、同じ lease の worker.status が続けて3件以上
+ * 並んだら1行にまとめる (状態の行き来で埋まるのを防ぐ)。まとめた行は
+ * 開くと中身をそのまま見られる。Hub のデータは変えない。
+ */
+export type TimelineGroup =
+  | { kind: "single"; event: ConsoleEventItem }
+  | { kind: "statusRun"; events: ConsoleEventItem[] };
+
+export function groupTimelineEvents(events: ConsoleEventItem[]): TimelineGroup[] {
+  const groups: TimelineGroup[] = [];
+  let run: ConsoleEventItem[] = [];
+  const flush = () => {
+    if (run.length >= 3) groups.push({ kind: "statusRun", events: run });
+    else for (const event of run) groups.push({ kind: "single", event });
+    run = [];
+  };
+  for (const ev of events) {
+    if (ev.type === "worker.status" && run.length > 0 && run[0]?.lease_id !== ev.lease_id) flush();
+    if (ev.type === "worker.status") run.push(ev);
+    else {
+      flush();
+      groups.push({ kind: "single", event: ev });
+    }
+  }
+  flush();
+  return groups;
 }

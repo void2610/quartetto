@@ -417,9 +417,13 @@ export function createConsoleService(
   };
 
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
+    // FIX-61 (16): active な lease のタスクは状態にかかわらず入れる。
+    // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
     const { results } = await db
       .prepare(
-        "SELECT * FROM tasks WHERE status NOT IN ('done', 'cancelled') ORDER BY updated_at DESC",
+        "SELECT * FROM tasks WHERE status NOT IN ('done', 'cancelled')" +
+          " OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL)" +
+          " ORDER BY updated_at DESC",
       )
       .all<TaskRow>();
     return results.map(taskOut);

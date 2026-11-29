@@ -101,6 +101,7 @@ import {
   elapsedText,
   formatHm,
   formatJst,
+  groupTimelineEvents,
   includesQuery,
   isNearBottom,
   isOwnSendingItem,
@@ -925,7 +926,7 @@ function workerChip(status: string | null): { tone: string; icon: React.ReactNod
     default:
       return {
         tone: "chip-gray",
-        icon: <LoaderCircle size={12} />,
+        icon: <LoaderCircle size={12} className="spin" />,
         label: status ? workerStatusLabel(status) : "開始",
       };
   }
@@ -1126,12 +1127,17 @@ function WaitingCard({
   if (vm.counts.waiting === 0) return null;
   // CN-29: 判断があればカードから判断のシートを開く
   const hasDecisions = vm.questions.length > 0;
-  const names = [
-    // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
-    ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
-    ...vm.questions.map((q) => q.content),
-    ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
-  ].join("、");
+  // FIX-61 (8): 判断待ちがあれば2行目はタスクの要約ではなく先頭の問いを出す
+  const firstQuestion = vm.questions[0]
+    ? parseDecisionContent(vm.questions[0].content).question
+    : null;
+  const names =
+    firstQuestion ??
+    [
+      // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
+      ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
+      ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
+    ].join("、");
   return (
     <button
       type="button"
@@ -1213,7 +1219,10 @@ function Conversation({
   const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
   return (
     <section className="chat">
-      <WaitingCard snapshot={snapshot} now={now} onOpenDecision={onOpenDecision} />
+      {/* FIX-61 (8): カードの後ろに地の色を敷き、会話が潜り込まないようにする */}
+      <div className="waiting-card-zone">
+        <WaitingCard snapshot={snapshot} now={now} onOpenDecision={onOpenDecision} />
+      </div>
       <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
         <div className="chat-inner">
           {items.length === 0 ? (
@@ -1290,7 +1299,8 @@ function EventList({ events }: { events: ConsoleEventItem[] }) {
 function statusIcon(status: string): React.ReactNode {
   switch (status) {
     case "in_progress":
-      return <LoaderCircle size={16} />;
+      // FIX-61: 進行中は CN-28 (9) のとおり1回転1秒で回す
+      return <LoaderCircle size={16} className="spin" />;
     case "waiting":
       return <CircleHelp size={16} />;
     case "review":
@@ -1324,27 +1334,20 @@ function TaskRow({
         data-task-row={task.id}
       >
         <span className={`status-circle tone-${tone}`}>{statusIcon(task.status)}</span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span
-            className="t-title"
-            style={{
-              display: "block",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {task.title}
+        {/* FIX-61 (11): スマホでは題名とメタを2段に組む (CSS で出し分ける) */}
+        <span className="task-row-main">
+          <span className="t-title">{task.title}</span>
+          <span className="t-meta">
+            {stalled ? (
+              <span className="chip chip-red">
+                <span className="dot" />
+                止まっている
+              </span>
+            ) : null}
+            <StatusChipLg status={task.status} />
+            <span className="activity-time">{relativeText(task.updated_at, now)}</span>
           </span>
         </span>
-        {stalled ? (
-          <span className="chip chip-red">
-            <span className="dot" />
-            止まっている
-          </span>
-        ) : null}
-        <StatusChipLg status={task.status} />
-        <span className="activity-time">{relativeText(task.updated_at, now)}</span>
       </a>
     </CtxTarget>
   );
@@ -1518,7 +1521,7 @@ function timelineRow(
   if (ev.type === "worker.status") {
     if (status === "working" || status === "running")
       return {
-        icon: <LoaderCircle size={16} />,
+        icon: <LoaderCircle size={16} className="spin" />,
         tone: "blue",
         title: `${name} が作業を始めました`,
       };
@@ -1571,26 +1574,106 @@ function TimelineList({
     const p = ev.payload as { status?: unknown; state?: unknown };
     return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
   });
+  // FIX-61 (17): 状態の行き来は1行にまとめ、開くと中身が見える
+  const [openRuns, setOpenRuns] = React.useState<ReadonlySet<number>>(new Set());
+  const groups = groupTimelineEvents(events);
+  let cursor = 0;
+  const renderRow = (ev: ConsoleEventItem, i: number) => {
+    const row = timelineRow(ev, leases, snapshot);
+    return (
+      <li key={ev.seq}>
+        <div className="tl-rail">
+          <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
+          {i < events.length - 1 ? <span className="tl-line" /> : null}
+        </div>
+        <div className="tl-body">
+          <div className="tl-head">
+            {row.typeChip ? (
+              <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
+            ) : (
+              <span className="tl-title">{row.title}</span>
+            )}
+            <span className="tl-time">{formatHm(ev.created_at)}</span>
+          </div>
+          {artifacts && i === finishedIdx
+            ? artifacts.map((a) => (
+                <div className="commit-row" key={a.id}>
+                  <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
+                  <span className="ref">{shortRef(a)}</span>
+                  <span
+                    style={{
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {artifactTitle(a)}
+                  </span>
+                </div>
+              ))
+            : null}
+        </div>
+      </li>
+    );
+  };
   return (
     <ol className="timeline">
-      {events.map((ev, i) => {
-        const row = timelineRow(ev, leases, snapshot);
+      {groups.map((g) => {
+        if (g.kind === "single") {
+          const i = cursor;
+          cursor += 1;
+          return renderRow(g.event, i);
+        }
+        const runEvents = g.events;
+        const first = runEvents[0];
+        const lastEv = runEvents[runEvents.length - 1];
+        if (!first || !lastEv) return null;
+        const start = cursor;
+        cursor += runEvents.length;
+        const open = openRuns.has(first.seq);
+        const headRow = timelineRow(first, leases, snapshot);
         return (
-          <li key={ev.seq}>
+          <li key={`run-${first.seq}`}>
             <div className="tl-rail">
-              <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
-              {i < events.length - 1 ? <span className="tl-line" /> : null}
+              <span className={`tl-icon tone-${headRow.tone}`}>{headRow.icon}</span>
+              {cursor < events.length ? <span className="tl-line" /> : null}
             </div>
             <div className="tl-body">
               <div className="tl-head">
-                {row.typeChip ? (
-                  <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
-                ) : (
-                  <span className="tl-title">{row.title}</span>
-                )}
-                <span className="tl-time">{formatHm(ev.created_at)}</span>
+                <button
+                  type="button"
+                  className="tl-group-toggle"
+                  data-timeline-group={first.seq}
+                  aria-expanded={open}
+                  onClick={() =>
+                    setOpenRuns((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(first.seq)) next.delete(first.seq);
+                      else next.add(first.seq);
+                      return next;
+                    })
+                  }
+                >
+                  状態が {runEvents.length} 回変わりました
+                  {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                <span className="tl-time">
+                  {formatHm(lastEv.created_at)}〜{formatHm(first.created_at)}
+                </span>
               </div>
-              {artifacts && i === finishedIdx
+              {open
+                ? runEvents.map((ev) => {
+                    const row = timelineRow(ev, leases, snapshot);
+                    return (
+                      <div className="tl-subrow" key={ev.seq}>
+                        <span>{row.typeChip ?? row.title}</span>
+                        <span className="tl-time">{formatHm(ev.created_at)}</span>
+                      </div>
+                    );
+                  })
+                : null}
+              {artifacts && finishedIdx >= start && finishedIdx < cursor
                 ? artifacts.map((a) => (
                     <div className="commit-row" key={a.id}>
                       <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
@@ -1698,6 +1781,9 @@ export function TaskDetailView({
   now,
 }: { detail: ConsoleTaskDetail; snapshot: ConsoleSnapshot; now: Date }) {
   const { task } = detail;
+  // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
+  const [notesOpen, setNotesOpen] = React.useState(false);
+  const memoSummary = taskSummary(task.data);
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   // 番号は題名の先頭から取る (tsk_ の ID は出さない)。無ければチップ自体を出さない
   const number = titleNumber(task.title);
@@ -1730,16 +1816,18 @@ export function TaskDetailView({
           {task.project_id ? (
             <a href={routeHash({ kind: "project", projectId: task.project_id })}>
               <ProjectMark project={project} seed={task.project_id} />
-              {project ? projectDisplayName(project) : task.project_id}
+              <span className="crumb-name">
+                {project ? projectDisplayName(project) : task.project_id}
+              </span>
             </a>
           ) : (
             <a href="#/projects/none">
               <Inbox size={14} />
-              未分類
+              <span className="crumb-name">未分類</span>
             </a>
           )}
-          <ChevronRight size={14} />
-          <span>{crumbTail}</span>
+          <ChevronRight size={14} style={{ flex: "none" }} />
+          <span className="crumb-tail">{crumbTail}</span>
         </nav>
         <header className="task-head">
           <div
@@ -1751,7 +1839,19 @@ export function TaskDetailView({
               gap: 10,
             }}
           >
-            <h1 className="task-title">{task.title}</h1>
+            {/* FIX-61 (13): 「…」は題名の行の右端に置く */}
+            <div className="task-title-row">
+              <h1 className="task-title">{task.title}</h1>
+              <div className="task-title-actions">
+                {typeof museUrl === "string" && museUrl.length > 0 ? (
+                  <a className="btn-pill-surface" href={museUrl}>
+                    <ExternalLink size={16} />
+                    Muse で開く
+                  </a>
+                ) : null}
+                <MoreMenu task={task} snapshot={snapshot} surface />
+              </div>
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <StatusChipLg status={task.status} />
               {number ? <span className="mono-chip">{number}</span> : null}
@@ -1761,22 +1861,44 @@ export function TaskDetailView({
               </span>
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {typeof museUrl === "string" && museUrl.length > 0 ? (
-              <a className="btn-pill-surface" href={museUrl}>
-                <ExternalLink size={16} />
-                Muse で開く
-              </a>
-            ) : null}
-            <MoreMenu task={task} snapshot={snapshot} surface />
-          </div>
         </header>
         <div className="detail-grid">
           <div className="detail-left">
             <section className="section-card surface" aria-label="メモ">
               <h2 className="section-title">メモ</h2>
               {task.notes ? (
-                <Markdown>{task.notes}</Markdown>
+                memoSummary ? (
+                  <>
+                    <p className="activity-summary">{memoSummary}</p>
+                    {notesOpen ? (
+                      <div className="notes-fold">
+                        <div className="notes-fold-inner">
+                          <Markdown>{task.notes}</Markdown>
+                        </div>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="show-full-btn"
+                      data-show-notes={task.id}
+                      onClick={() => setNotesOpen(!notesOpen)}
+                    >
+                      {notesOpen ? (
+                        <>
+                          閉じる
+                          <ChevronUp size={14} />
+                        </>
+                      ) : (
+                        <>
+                          全文を見る
+                          <ChevronDown size={14} />
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <Markdown>{task.notes}</Markdown>
+                )
               ) : (
                 <p className="activity-desc">メモはありません</p>
               )}
@@ -1895,6 +2017,14 @@ function kindLabel(kind: string): string {
 }
 
 function connectionChip(executor: ConsoleExecutorItem) {
+  // FIX-61 (追加): enabled が false の実行先は灰の丸で「使わない」
+  if (!executor.enabled)
+    return (
+      <span className="chip chip-gray">
+        <span className="dot" />
+        使わない
+      </span>
+    );
   if (executor.agent_connected === null)
     return (
       <span className="chip chip-gray">
@@ -2016,7 +2146,7 @@ function ExecutorCard({
                 }
               >
                 <span className="exec-task-icon">
-                  <LoaderCircle size={14} />
+                  <LoaderCircle size={14} className="spin" />
                 </span>
                 <span className="exec-task-main">
                   <span className="exec-task-title">{task?.title ?? lease.task_id}</span>
@@ -2038,7 +2168,7 @@ function ExecutorCard({
 
 function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const executors = snapshot.executors ?? [];
-  const connected = executors.filter((e) => e.agent_connected === true).length;
+  const connected = executors.filter((e) => e.enabled && e.agent_connected === true).length;
   const working = executors.reduce((sum, e) => sum + e.active, 0);
   return (
     <div className="page-wrap">
@@ -2226,25 +2356,33 @@ function WaitingTaskItem({
 }
 
 /**
- * FIX-56 / FIX-59: 判断の進み具合 (並び・決めた記録・帯・選択) は AppView に1つだけ持つ。
+ * FIX-56 / FIX-61: 判断の進み具合 (束・済ませた記録・帯・選択) は AppView に1つだけ持つ。
  * DecisionStack はパネルとシートで作り直されるので、そこに持つとシートを
- * 閉じて開き直したときに決めた記録が消え、答えた判断がまた出てしまう。
+ * 閉じて開き直したときに記録が消え、答えた判断がまた出てしまう。
  *
- * FIX-59 の並び: 表示は [決めたもの (resolved_at 順)…, open (created_at 順)…]。
- * 番号は「決めた件数 + いま見ている open の位置 + 1」/「決めた件数 + open の件数」。
- * 「あとで」は並びを回さず位置だけを進める (番号と区切りが前に進む)。
+ * FIX-61 の数え方 (束モデル): 「束」は画面の中で持つ (Hub の決めたものでは数えない)。
+ * 束 = ページを開いた時点の判断待ち (created_at 順)。そのあと届いた判断は束の末尾に足す。
+ * 右上は「i / N」: N は束の件数、i は束の中で済ませた数 (決めた + あとで) + 1。
+ * 束のすべてを済ませたら、束をそのときの判断待ち (あとでにしたもの + 新しく届いたもの)
+ * で作り直して i を 1 に戻す。ページを読み込み直したときも同じく作り直す。
  */
 interface DecisionSession {
-  /** open の並び (created_at 順) から決めたものを除いた id の並び */
-  openIds: string[];
-  /** 決めたものの件数 (スナップショットの束 + ここで決めて未反映のもの) */
-  decidedCount: number;
-  /** 決めたものの id (表示の順: スナップショットの束 → ここで決めた順) */
-  decidedIds: string[];
-  /** ここで決めたものの答え (id → 答え)。スナップショットの分は分からないので無い */
+  /** 束の id の並び (created_at 順 + 後から届いたものを末尾へ) */
+  bundleIds: string[];
+  /** 束の中で済ませたもの (id → 決めた / あとで) */
+  states: Record<string, "decided" | "later">;
+  /** ここで決めたものの答え (id → 答え) */
   decidedAnswers: Record<string, string>;
-  /** いま見ている open の位置 (openIds の中で 0 始まり) */
-  index: number;
+  /** いま見ている判断の id */
+  currentId: string | null;
+  /** i: 束の中で済ませた数 + 1 */
+  position: number;
+  /** N: 束の件数 */
+  total: number;
+  /** このあと: 束の中で、いま見ているもの以外のまだ済ませていないもの */
+  restIds: string[];
+  /** 束の中で決めたものの id (束の順) */
+  decidedIds: string[];
   selection: number | "free" | null;
   freeText: string;
   banner: { id: string; answer: string } | null;
@@ -2256,64 +2394,50 @@ interface DecisionSession {
   jumpTo: (id: string) => void;
 }
 
-function useDecisionSession(
-  questions: ConsoleSnapshot["agenda"],
-  decidedFromSnapshot: ConsoleSnapshot["agenda"],
-): DecisionSession {
+function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSession {
   const sortedOpen = questions
     .slice()
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-  const snapshotDecidedIds = decidedFromSnapshot.map((q) => q.id);
-  const snapshotDecidedKey = snapshotDecidedIds.join(",");
-  // ここで決めて、まだスナップショットに反映されていないもの (決めた時刻と答えつき)
-  const [decidedLocal, setDecidedLocal] = React.useState<
-    { id: string; at: string; answer: string }[]
-  >([]);
-  const [indexRaw, setIndex] = React.useState(0);
-  const [pendingCursorId, setPendingCursorId] = React.useState<string | null>(null);
+  const openIds = sortedOpen.map((q) => q.id);
+  const openKey = openIds.join(",");
+  const [bundle, setBundle] = React.useState<string[] | null>(null);
+  const [states, setStates] = React.useState<Record<string, "decided" | "later">>({});
+  const [decidedAnswers, setDecidedAnswers] = React.useState<Record<string, string>>({});
+  const [cursorId, setCursorId] = React.useState<string | null>(null);
   const [selection, setSelection] = React.useState<number | "free" | null>(null);
   const [freeText, setFreeText] = React.useState("");
   const [banner, setBanner] = React.useState<{ id: string; answer: string } | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  // この画面で決めたものは、Hub の反映が遅れても束へ戻さない
+  const decidedRef = React.useRef<Set<string>>(new Set());
 
-  // スナップショットの束に入ったものは、そちらが正なので手元の記録から外す
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 束の id の並びが変わったときだけ行う
-  React.useEffect(() => {
-    setDecidedLocal((prev) => {
-      const next = prev.filter((e) => !snapshotDecidedIds.includes(e.id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [snapshotDecidedKey]);
-
-  const oldestOpenCreatedAt = sortedOpen[0]?.created_at ?? null;
-  const decidedLocalIds = decidedLocal
-    .filter(
-      (e) =>
-        !snapshotDecidedIds.includes(e.id) &&
-        // Hub の束の定義と同じ: open がある間は、最古の open 以後に決めたものだけを数える
-        (oldestOpenCreatedAt === null || e.at >= oldestOpenCreatedAt),
-    )
-    .map((e) => e.id);
-  const decidedCount = snapshotDecidedIds.length + decidedLocalIds.length;
-  const decidedIds = [...snapshotDecidedIds, ...decidedLocalIds];
-  const decidedAnswers: Record<string, string> = {};
-  for (const e of decidedLocal) decidedAnswers[e.id] = e.answer;
-  const openIds = sortedOpen
-    .filter((q) => !decidedLocal.some((e) => e.id === q.id) && !snapshotDecidedIds.includes(q.id))
-    .map((q) => q.id);
-  const index = openIds.length === 0 ? 0 : Math.min(indexRaw, openIds.length - 1);
-  const openIdsKey = openIds.join(",");
-
-  // 取り消しで open に戻るものがスナップショットに現れたら、その位置へ合わせる
+  // 束の初期化 (ページを開いた時点の判断待ち) と、後から届いた判断の末尾への追加
   // biome-ignore lint/correctness/useExhaustiveDependencies: open の並びが変わったときだけ確かめる
   React.useEffect(() => {
-    if (!pendingCursorId) return;
-    const at = openIds.indexOf(pendingCursorId);
-    if (at >= 0) {
-      setIndex(at);
-      setPendingCursorId(null);
-    }
-  }, [openIdsKey]);
+    setBundle((prev) => {
+      if (prev === null) return openIds;
+      const known = new Set(prev);
+      const added = openIds.filter(
+        (id) => !known.has(id) && states[id] === undefined && !decidedRef.current.has(id),
+      );
+      return added.length > 0 ? [...prev, ...added] : prev;
+    });
+  }, [openKey]);
+
+  const bundleIds = bundle ?? openIds;
+  const doneCount = bundleIds.filter((id) => states[id] !== undefined).length;
+  const allDone = bundleIds.length > 0 && doneCount === bundleIds.length;
+
+  // 束のすべてを済ませたら、そのときの判断待ちで束を作り直して 1 から始める
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 済ませ終わった瞬間だけ行う
+  React.useEffect(() => {
+    if (!allDone) return;
+    const next = openIds.filter((id) => states[id] !== "decided");
+    setBundle(next);
+    setStates({});
+    setDecidedAnswers({});
+    setCursorId(null);
+  }, [allDone, openKey]);
 
   React.useEffect(
     () => () => {
@@ -2322,19 +2446,25 @@ function useDecisionSession(
     [],
   );
 
+  const openSet = new Set(openIds);
+  const pendingIds = bundleIds.filter((id) => states[id] === undefined && openSet.has(id));
+  const currentId =
+    cursorId !== null && pendingIds.includes(cursorId) ? cursorId : (pendingIds[0] ?? null);
+  const position = Math.min(doneCount + 1, Math.max(bundleIds.length, 1));
+  const restIds = pendingIds.filter((id) => id !== currentId);
+  const decidedIds = bundleIds.filter((id) => states[id] === "decided");
+
   const resetChoice = () => {
     setSelection(null);
     setFreeText("");
   };
 
   const decide = (id: string, answer: string) => {
+    decidedRef.current.add(id);
     setBanner({ id, answer });
-    setDecidedLocal((prev) => [
-      ...prev.filter((e) => e.id !== id),
-      { id, at: new Date().toISOString(), answer },
-    ]);
-    // 位置はそのまま (次のものを指す)。末尾のものを決めたら先頭に戻す
-    if (index >= openIds.length - 1) setIndex(0);
+    setStates((prev) => ({ ...prev, [id]: "decided" }));
+    setDecidedAnswers((prev) => ({ ...prev, [id]: answer }));
+    if (cursorId === id) setCursorId(null);
     resetChoice();
     if (timerRef.current) clearTimeout(timerRef.current);
     // 伝えた帯は5秒で消える。その間も次のカードは出たままにする
@@ -2345,44 +2475,41 @@ function useDecisionSession(
     if (!banner) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     const id = banner.id;
+    decidedRef.current.delete(id);
     setBanner(null);
-    setDecidedLocal((prev) => prev.filter((e) => e.id !== id));
-    // 元の created_at の位置に戻す。まだスナップショットに open として現れて
-    // いなければ、現れたときに位置を合わせる
-    const restored = sortedOpen
-      .filter(
-        (q) =>
-          q.id === id ||
-          (!decidedLocal.some((e) => e.id === q.id && e.id !== id) &&
-            !snapshotDecidedIds.includes(q.id)),
-      )
-      .map((q) => q.id);
-    const at = restored.indexOf(id);
-    if (at >= 0) {
-      setIndex(at);
-    } else {
-      setPendingCursorId(id);
-    }
+    setStates((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setCursorId(id);
     resetChoice();
   };
 
   const later = () => {
-    if (openIds.length > 1) setIndex((index + 1) % openIds.length);
+    if (currentId === null) return;
+    const id = currentId;
+    setStates((prev) => ({ ...prev, [id]: "later" }));
+    // 次にまだ済ませていないものを指す (無ければ導出の先頭に戻る)
+    const after = bundleIds.filter((b) => b !== id && states[b] === undefined && openSet.has(b));
+    setCursorId(after[0] ?? null);
     resetChoice();
   };
 
   const jumpTo = (id: string) => {
-    const at = openIds.indexOf(id);
-    if (at >= 0) setIndex(at);
+    setCursorId(id);
     resetChoice();
   };
 
   return {
-    openIds,
-    decidedCount,
-    decidedIds,
+    bundleIds,
+    states,
     decidedAnswers,
-    index,
+    currentId,
+    position,
+    total: bundleIds.length,
+    restIds,
+    decidedIds,
     selection,
     freeText,
     banner,
@@ -2409,13 +2536,16 @@ function DecisionStack({
 }) {
   const vm = buildViewModel(snapshot, now);
   const questions = vm.questions;
-  const local = useDecisionSession(questions, vm.decidedQuestions);
+  const local = useDecisionSession(questions);
   const {
-    openIds,
-    decidedCount,
-    decidedIds,
+    bundleIds,
+    states,
     decidedAnswers,
-    index,
+    currentId,
+    position,
+    total,
+    restIds,
+    decidedIds,
     selection,
     freeText,
     banner,
@@ -2459,10 +2589,10 @@ function DecisionStack({
     </output>
   ) : null;
 
-  const current = questions.find((q) => q.id === openIds[index]);
+  const current = questions.find((q) => q.id === currentId);
   if (!current) {
     // FIX-56: 最後の1件を決めたら、帯と「判断待ちはありません」だけを出す
-    if (!banner && decidedCount === 0) return null;
+    if (!banner && decidedIds.length === 0) return null;
     return (
       <div className={`decision-stack${variant === "sheet" ? " sheet" : ""}`}>
         {bannerEl}
@@ -2470,9 +2600,7 @@ function DecisionStack({
       </div>
     );
   }
-  // FIX-59: 番号は「決めた件数 + いま見ている open の位置 + 1」、全体は束の全部
-  const total = decidedCount + openIds.length;
-  const position = decidedCount + index + 1;
+  // FIX-61: 番号は束モデルの i / N (session が数える)
   const parsed = parseDecisionContent(current.content);
   const project =
     snapshot.projects.find((p) => p.name === parsed.projectName) ??
@@ -2486,8 +2614,7 @@ function DecisionStack({
         ? (options[selection]?.text ?? "")
         : "";
   const canDecide = selection === "free" ? freeText.trim() !== "" : selection !== null;
-  const rest = openIds
-    .filter((id) => id !== current.id)
+  const rest = restIds
     .map((id) => questions.find((q) => q.id === id))
     .filter((q) => q !== undefined);
 
@@ -2509,13 +2636,17 @@ function DecisionStack({
           </span>
         </div>
         <div className="decision-progress" aria-hidden="true">
-          {Array.from({ length: total }, (_, i) => {
+          {bundleIds.map((id) => {
+            // FIX-61: 決めたものは塗り、あとでは薄い塗り、いま見ているものは塗りで太く、まだは灰
             const cls =
-              i < decidedCount ? "filled" : i === position - 1 ? "filled current" : undefined;
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 進み具合の区切りに固有の id は無い
-              <span key={i} className={cls} />
-            );
+              states[id] === "decided"
+                ? "filled"
+                : states[id] === "later"
+                  ? "later"
+                  : id === current.id
+                    ? "filled current"
+                    : undefined;
+            return <span key={id} className={cls} />;
           })}
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
@@ -2560,13 +2691,7 @@ function DecisionStack({
           ) : null}
         </div>
         <div className="decision-foot">
-          <button
-            type="button"
-            className="decision-later"
-            data-decision-later
-            disabled={openIds.length <= 1}
-            onClick={later}
-          >
+          <button type="button" className="decision-later" data-decision-later onClick={later}>
             あとで
           </button>
           <button
@@ -2586,7 +2711,7 @@ function DecisionStack({
         <div className="decision-lists">
           {rest.length > 0 ? (
             <>
-              <div className="decision-list-head">残り {rest.length} 件</div>
+              <div className="decision-list-head">このあと {rest.length} 件</div>
               <div className="decision-rest">
                 {rest.map((q) => (
                   <button
@@ -2661,10 +2786,13 @@ function RightPanelContent({
   snapshot,
   now,
   decisionSession,
+  inSheet,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   decisionSession?: DecisionSession;
+  /** FIX-61 (4): シートの中では閉じるボタンをシート側の1つだけにする */
+  inSheet?: boolean;
 }) {
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
@@ -2696,16 +2824,18 @@ function RightPanelContent({
   const recent = filterConsoleEvents(snapshot.events).slice(0, 8);
   return (
     <>
-      <div className="panel-close-row">
-        <button
-          type="button"
-          className="icon-button"
-          data-panel-close
-          aria-label="作業パネルを閉じる"
-        >
-          <X size={18} />
-        </button>
-      </div>
+      {inSheet ? null : (
+        <div className="panel-close-row">
+          <button
+            type="button"
+            className="icon-button"
+            data-panel-close
+            aria-label="作業パネルを閉じる"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
       <div className="panel-identity">
         <div className="panel-avatar" aria-hidden="true">
           <Bot size={36} />
@@ -2745,7 +2875,17 @@ function RightPanelContent({
             <div key={s.key} className={`stat-card ${s.tone}`}>
               {s.icon}
               <div className="stat-num">{s.num}</div>
-              <div className="stat-label">{s.label}</div>
+              <div className="stat-label">
+                {/* FIX-61 (4): スマホでは収まらないラベルを短く出す */}
+                {s.key === "stalled" ? (
+                  <>
+                    <span className="stat-label-full">{s.label}</span>
+                    <span className="stat-label-short">停止</span>
+                  </>
+                ) : (
+                  s.label
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -2904,6 +3044,8 @@ function executorStateOf(
   executor: ConsoleExecutorItem,
   active: boolean,
 ): { label: string; color: string } {
+  // FIX-61 (追加): enabled が false の実行先は接続の有無ではなく「使わない」を出す
+  if (!executor.enabled) return { label: "使わない", color: "var(--faint)" };
   if (active) return { label: "作業中", color: "var(--accent)" };
   if (executor.agent_connected === false) return { label: "切断", color: "var(--red)" };
   if (executor.agent_connected === null) return { label: "待機", color: "var(--faint)" };
@@ -3586,7 +3728,7 @@ export function AppView(props: AppProps) {
     ? (snapshot.projects ?? []).find((p) => p.id === labelProjectId)
     : undefined;
   // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
-  const decisionSession = useDecisionSession(vm.questions, vm.decidedQuestions);
+  const decisionSession = useDecisionSession(vm.questions);
   return (
     <CtxMenuHost>
       <div className="app-shell">
@@ -3634,7 +3776,8 @@ export function AppView(props: AppProps) {
           </aside>
           <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
             <SheetContent side="left" className="sidebar-sheet overflow-y-auto">
-              <SheetTitle>メニュー</SheetTitle>
+              {/* FIX-61 (6): 見出しの行はブランド行と重複するので画面には出さない */}
+              <SheetTitle className="sr-only">メニュー</SheetTitle>
               <SidebarContent snapshot={snapshot} now={now} route={route} />
             </SheetContent>
           </Sheet>
@@ -3735,8 +3878,13 @@ export function AppView(props: AppProps) {
           ) : null}
           <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
             <SheetContent side="right" className="panel-sheet overflow-y-auto">
-              <SheetTitle>作業パネル</SheetTitle>
-              <RightPanelContent snapshot={snapshot} now={now} decisionSession={decisionSession} />
+              <SheetTitle className="sr-only">作業パネル</SheetTitle>
+              <RightPanelContent
+                snapshot={snapshot}
+                now={now}
+                decisionSession={decisionSession}
+                inSheet
+              />
             </SheetContent>
           </Sheet>
           <SearchPalette
