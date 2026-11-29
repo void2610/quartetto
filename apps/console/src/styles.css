@@ -69,6 +69,7 @@ body,
 .band {
   flex: none;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
 }
@@ -117,6 +118,10 @@ body,
   }
   .hamburger {
     display: inline-flex;
+  }
+  /* 狭い画面では作業パネルのボタンをアイコンだけにして帯の件数を1行に収める (CN-24) */
+  .panel-toggle-label {
+    display: none;
   }
 }
 /* 会話: 一覧 (ScrollArea) が伸び、入力欄は画面の下に固定される (CN-24) */
@@ -167,6 +172,23 @@ body,
   overflow-x: auto;
   padding: 8px;
   border-radius: 8px;
+}
+/* GFM の表は枠だけを横スクロールにし、画面の幅を超えさせない (CN-24) */
+.markdown .table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.markdown table {
+  border-collapse: collapse;
+  width: max-content;
+  max-width: none;
+  font-size: 0.9em;
+}
+.markdown th,
+.markdown td {
+  border: 1px solid hsl(var(--border));
+  padding: 4px 8px;
+  text-align: left;
 }
 .reply-text,
 .notes-full {

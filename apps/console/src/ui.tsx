@@ -21,6 +21,7 @@ import {
 import { Menu, PanelRight } from "lucide-react";
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Badge } from "./components/ui/badge.js";
 import { Button } from "./components/ui/button.js";
 import { Card } from "./components/ui/card.js";
@@ -133,6 +134,26 @@ function MessageBubble({ item }: { item: ConsoleConversationItem }) {
   );
 }
 
+/** GFM の表は枠だけ横スクロールにして画面からはみ出させない (CN-24) */
+function MarkdownTable({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="table-scroll">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+/** Conductor の返事の Markdown (CN-09)。GFM (表・取り消し線・自動リンク) を描き、生の HTML は描かない */
+function Markdown({ children }: { children: string }) {
+  return (
+    <div className="markdown">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ table: MarkdownTable }}>
+        {children}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
 function ReplyBubble({ item }: { item: ConsoleConversationItem }) {
   const full = item.text ?? "";
   const { text: head, truncated } = truncateLines(full, 20);
@@ -140,15 +161,11 @@ function ReplyBubble({ item }: { item: ConsoleConversationItem }) {
     <div className="bubble-row is-reply flex justify-start px-3 py-1">
       <div className="bubble bubble-reply max-w-[85%] rounded-2xl px-3 py-2">
         <p className="meta">Conductor {formatJst(item.created_at)}</p>
-        <div className="markdown">
-          <ReactMarkdown>{head}</ReactMarkdown>
-        </div>
+        <Markdown>{head}</Markdown>
         {truncated ? (
           <details>
             <summary>全文を見る</summary>
-            <div className="markdown">
-              <ReactMarkdown>{full}</ReactMarkdown>
-            </div>
+            <Markdown>{full}</Markdown>
           </details>
         ) : null}
       </div>
@@ -571,7 +588,7 @@ export function AppView(props: AppProps) {
         >
           <Menu />
         </Button>
-        <span className="band-counts">
+        <span className="band-counts whitespace-nowrap text-xs sm:text-sm">
           判断待ち {vm.counts.waiting} ・ 稼働中 {vm.counts.running} ・ 止まっている{" "}
           {vm.counts.stalled}
         </span>
@@ -582,7 +599,7 @@ export function AppView(props: AppProps) {
           className="panel-toggle"
           data-panel-toggle
         >
-          <PanelRight /> 作業パネル
+          <PanelRight /> <span className="panel-toggle-label">作業パネル</span>
         </Button>
       </header>
       <div className="columns">

@@ -252,6 +252,35 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     expect(page).toContain("&lt;script&gt;");
     expect(screen.getByText("太字").tagName).toBe("STRONG");
   });
+  it("GFM の表・取り消し線・自動リンクが描かれ、生の HTML は描かれない (CN-09)", () => {
+    const { container } = render(
+      <AppView
+        snapshot={conv({
+          conversation: [
+            {
+              kind: "reply",
+              id: "cor_0123456789abcdef",
+              text: "| 観点 | 結果 |\n| --- | --- |\n| 速さ | 良い |\n\n~~古い~~ https://example.com\n\n<b>太字タグ</b>",
+              created_at: now.toISOString(),
+              in_reply_to: null,
+              turn_id: null,
+            },
+          ],
+        })}
+        now={now}
+      />,
+    );
+    const table = container.querySelector(".markdown table");
+    expect(table).not.toBeNull();
+    expect(table?.closest(".table-scroll")).not.toBeNull();
+    expect(table?.textContent).toContain("観点");
+    expect(table?.textContent).toContain("速さ");
+    expect(container.querySelector(".markdown del")?.textContent).toBe("古い");
+    const link = container.querySelector('.markdown a[href="https://example.com"]');
+    expect(link).not.toBeNull();
+    expect(container.innerHTML).not.toContain("<b>");
+    expect(container.innerHTML).toContain("&lt;b&gt;");
+  });
   it("20行を超える返事は先頭20行と「全文を見る」で畳む", () => {
     const long = Array.from({ length: 25 }, (_, i) => `行${i + 1}`).join("\n");
     const page = html(
@@ -366,6 +395,22 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(css).toContain(".composer");
     expect(css).toContain("position: sticky");
     expect(css).toContain("bottom: 0");
+    // 表の枠だけ横スクロールになる
+    expect(css).toContain(".markdown .table-scroll");
+    expect(css).toContain("overflow-x: auto");
+  });
+  it("帯の件数が狭い画面でも1行に収まる (CN-24)", async () => {
+    const page = html(snapshot);
+    expect(page).toContain("band-counts whitespace-nowrap");
+    expect(page).toContain("panel-toggle-label");
+    const css = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css"),
+      "utf8",
+    );
+    expect(css).toContain("flex-wrap: nowrap");
+    const under768 = css.slice(css.indexOf("@media (max-width: 767px)"));
+    expect(under768).toContain(".panel-toggle-label");
+    expect(under768).toContain("display: none");
   });
   it("サイドバーが Conductor・プロジェクト・リソースの3つで、バッジが付く", () => {
     const page = html(snapshot);
