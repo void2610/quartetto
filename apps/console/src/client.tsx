@@ -16,6 +16,7 @@ import "./styles.css";
 let lastSnapshot: ConsoleSnapshot | null = null;
 let taskDetail: ConsoleTaskDetail | null = null;
 let executorDetail: ConsoleExecutorDetail | null = null;
+let detailLoading = false;
 let sidebarOpen = false;
 let panelOpen = false;
 let panelHidden = false;
@@ -35,6 +36,7 @@ function renderApp(): void {
       route={window.location.hash}
       taskDetail={taskDetail}
       executorDetail={executorDetail}
+      detailLoading={detailLoading}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}
@@ -56,6 +58,8 @@ async function loadDetail(): Promise<void> {
   const route = parseRoute(window.location.hash);
   taskDetail = null;
   executorDetail = null;
+  detailLoading = route.kind === "task" || route.kind === "resource";
+  if (detailLoading) renderApp();
   try {
     if (route.kind === "task") {
       const res = await fetch(`/api/tasks/${encodeURIComponent(route.taskId)}`);
@@ -67,6 +71,7 @@ async function loadDetail(): Promise<void> {
   } catch {
     // 詳細が引けなければ snapshot からの描画に任せる
   }
+  detailLoading = false;
   renderApp();
 }
 

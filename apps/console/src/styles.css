@@ -30,6 +30,7 @@
   --violet-bg: #eeeafd;
   --card: #ffffff;
   --tinted: #f7f8f9;
+  --sk: #ecedef;
   --code-bg: rgba(0, 0, 0, 0.05);
   --shadow: 0 4px 16px rgba(17, 17, 18, 0.06);
 }
@@ -1643,4 +1644,27 @@ body,
   font-size: 12px;
   line-height: 16px;
   color: var(--muted);
+}
+
+/* 読み込み中のスケルトン (Loading.dc.html) */
+.sk {
+  background: var(--sk);
+  border-radius: 8px;
+  animation: qt-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes qt-shimmer {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+  }
 }
