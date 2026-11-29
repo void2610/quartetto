@@ -427,9 +427,10 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
       {menu ? (
         menu.sheet ? (
           <>
-            <div
+            <button
+              type="button"
               className="ctx-backdrop"
-              aria-hidden="true"
+              aria-label="メニューを閉じる"
               onClick={() => setMenu(null)}
               data-ctx-backdrop
             />
@@ -462,10 +463,10 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
         )
       ) : null}
       {toast ? (
-        <div className="ctx-toast" role="status">
+        <output className="ctx-toast">
           <Check size={16} />
           {toast}
-        </div>
+        </output>
       ) : null}
     </CtxMenuApi.Provider>
   );
@@ -2250,7 +2251,7 @@ function DecisionStack({
 
   if (banner) {
     return (
-      <div className="decision-banner" role="status">
+      <output className="decision-banner">
         <span className="decision-banner-icon">
           <CircleCheck size={16} />
         </span>
@@ -2266,7 +2267,7 @@ function DecisionStack({
         >
           取り消す
         </button>
-      </div>
+      </output>
     );
   }
 
@@ -2309,18 +2310,18 @@ function DecisionStack({
         </div>
         <div className="decision-progress" aria-hidden="true">
           {Array.from({ length: total }, (_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: 進み具合の区切りに固有の id は無い
             <span key={i} className={i < position ? "filled" : undefined} />
           ))}
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
         {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
-        <div className="decision-options" role="radiogroup" aria-label="選択肢">
+        <div className="decision-options">
           {options.map((opt, i) => (
             <button
               type="button"
               key={`${opt.label}-${i}`}
-              role="radio"
-              aria-checked={selection === i}
+              aria-pressed={selection === i}
               className={`decision-option${selection === i ? " selected" : ""}`}
               data-decision-option={i}
               onClick={() => setSelection(i)}
@@ -2332,8 +2333,7 @@ function DecisionStack({
           ))}
           <button
             type="button"
-            role="radio"
-            aria-checked={selection === "free"}
+            aria-pressed={selection === "free"}
             className={`decision-option free${selection === "free" ? " selected" : ""}`}
             data-decision-free
             onClick={() => setSelection("free")}
@@ -3281,7 +3281,8 @@ export function AppView(props: AppProps) {
             aria-label="判断を閉じる"
             onClick={() => setDecisionOpen(false)}
           />
-          <div className="decision-sheet" role="dialog" aria-label="判断">
+          {/* biome-ignore lint/a11y/useSemanticElements: 下から出るシートは div で組み、開閉は state で持つ */}
+          <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="判断">
             <div className="ctx-grab" aria-hidden="true" />
             <DecisionStack snapshot={snapshot} now={now} variant="sheet" />
           </div>

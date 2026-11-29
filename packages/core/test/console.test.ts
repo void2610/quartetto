@@ -22,12 +22,12 @@ import {
   taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
-  validateQuestionOptions,
   validateConductorStateUpdate,
   validateConsoleChatMessageCreate,
   validateConsoleMessageCreate,
   validateConsoleMessageSource,
   validateConsoleReplyCreate,
+  validateQuestionOptions,
   validateTaskWaitingSummary,
   workerStatusLabel,
 } from "../src/index.js";
