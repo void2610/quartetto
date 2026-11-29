@@ -23,6 +23,19 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
 export const MUSE_STALL_MS = 15 * 60_000;
+
+/**
+ * WK-10 改: 停滞の検知で比べる中身は、そのスレッド自身の中身だけにする。
+ * アダプターはスレッドの最後の発言を "Muse のスレッド: …" の note で渡す。
+ * パネル由来の note ("Muse のパネル: …"、旧い qt-muse / アダプターが返す) は
+ * 他のスレッドの項目の文が混ざるため、中身として数えず空 (不変) に倒す:
+ * 他のスレッドの動きで数え直しにならず、起こす文にも他のスレッドの文を混ぜない。
+ */
+export function museStallContent(note: string | undefined): string {
+  if (!note) return "";
+  if (note.startsWith("Muse のスレッド:")) return note;
+  return "";
+}
 /** 1回の通知に並べる訂正・苦情の数 (残りは数だけ伝える) */
 export const RULE_CANDIDATES_PER_WAKE = 10;
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
@@ -305,9 +318,10 @@ export async function wakeTick(
         }
         continue;
       }
-      // WK-10: muse の working の中身が 15 分変わらなければ停滞として起こす (同じ停滞では2回起こさない)
+      // WK-10 改: muse の working の中身 (そのスレッド自身の発言) が変わらなければ停滞として
+      // 数える。パネルの項目は他のスレッドの動きでも変わるため数えない (同じ停滞では2回起こさない)
       if (kindById.get(lease.executor_id) === "muse" && status.state === "working") {
-        const content = status.note ?? "";
+        const content = museStallContent(status.note);
         const stall = state.museStall[lease.id];
         if (!stall || stall.content !== content) {
           state.museStall = {
@@ -333,8 +347,9 @@ export async function wakeTick(
             : now.getTime() - Date.parse(stall.since) >= MUSE_STALL_MS)
         ) {
           const minutes = Math.floor((now.getTime() - Date.parse(stall.since)) / 60_000);
+          const detail = content.replace(/^Muse のスレッド: /, "");
           reasons.push(
-            `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}：${content.replace(/^Muse のパネル: /, "")}`,
+            `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}${detail ? `：${detail}` : ""}`,
           );
           wakeKeys.push(`muse-stall:${lease.id}:${stall.since}`);
           state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };

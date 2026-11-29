@@ -20,10 +20,18 @@ interface QtMuseOutput {
   report?: Record<string, unknown> | null;
   diagnostics?: string;
   error?: string;
-  /** MU-20: 右のパネルのこのスレッドの状態 */
+  /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
-  /** WK-10: このスレッドの作業中の項目の最後の経過 */
+  /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過。
+   *  停滞の検知には使わない (検知はスレッドの中身で数える) */
   panel_active_last?: string | null;
+}
+
+/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言)。
+ *  パネルの項目は全スレッド分が混ざるため、ここには入れない */
+export function museThreadContent(out: QtMuseOutput): string {
+  const last = [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0) ?? "";
+  return last.replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
 /** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
@@ -115,12 +123,12 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
       switch (out.state) {
         case "running": {
-          // WK-10: 停滞の検知に使うため、パネルの状態と最後の経過を note に入れる
-          const parts = [out.panel_status, out.panel_active_last].filter(
-            (p): p is string => typeof p === "string" && p.length > 0,
-          );
-          return parts.length > 0
-            ? { state: "working", note: `Muse のパネル: ${parts.join(" / ")}` }
+          // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言) が変わったかで数える。
+          // パネルの項目 (panel_active_last) は他のスレッドの動きで変わるため note に入れない。
+          // panel_status はアバターの下のこのスレッドの表示だが、中身の代わりにはしない
+          const content = museThreadContent(out);
+          return content
+            ? { state: "working", note: `Muse のスレッド: ${content}` }
             : { state: "working" };
         }
         case "needs_approval":

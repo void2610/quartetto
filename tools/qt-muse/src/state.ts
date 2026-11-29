@@ -66,7 +66,8 @@ export interface MuseStatus {
   diagnostics?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
-  /** WK-10: このスレッドの作業中の項目の最後の経過 */
+  /** WK-10 改: このスレッドのものと確定できた項目だけから作る最後の経過。
+   *  確定できないときは driver が入れないため、他のスレッドの項目の文がここに出ることはない */
   panel_active_last?: string | null;
 }
 
@@ -84,9 +85,11 @@ export interface RawObservation {
   permissionText?: string | null;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
-  /** FIX-44: このスレッドの完了していない項目の経過の行 */
+  /** このスレッドのものと確定できた項目の経過の行だけ (driver が照合して入れる)。
+   *  状態の判定には使わない (判定はアバターの下の表示とスレッドの中の信号だけ)。
+   *  確定できない項目の行をここへ入れてはいけない */
   panelActiveLines?: string[];
-  /** WK-10: 作業中の項目の最後の経過 */
+  /** WK-10 改: このスレッドのものと確定できた項目の最後の経過。確定できなければ null */
   panelActiveLast?: string | null;
 }
 
@@ -128,14 +131,14 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     // FIX-51 (取りこぼし): パネルの状態が分からない (null や「接続中…」) ときも running に倒す。
     // needs_input は、パネルの状態が読めていて idle のときだけ (isPanelBusy が false で
     // isPanelStatusUnknown でもない場合に限る)
-    return isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? []) ||
-      isPanelStatusUnknown(obs.panelStatus ?? null)
+    return isPanelBusy(obs.panelStatus ?? null) || isPanelStatusUnknown(obs.panelStatus ?? null)
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
   const report = parseQtReport(last);
-  // 会話に出さずに VM で作業を続けている間も、パネルにはこのスレッドの作業が出る (MU-20)
-  if (!report && isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? [])) {
+  // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
+  // 活動の項目は全スレッド分が混ざりスレッドと確定できないため、判定には使わない
+  if (!report && isPanelBusy(obs.panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   // FIX-44: パネルの状態が分からない (接続中… や null) ときは done に倒さず running とする

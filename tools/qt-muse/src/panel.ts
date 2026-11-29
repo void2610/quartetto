@@ -1,4 +1,16 @@
 // 右のパネル (MU-20)。アバターの下の状態は開いているスレッドのもの、活動の一覧は全サイドチャット分でスレッドの印が無い
+//
+// スレッドの見分け方の調査 (2026-11-30):
+// - 活動の項目 (button) から取れるのは行の文字・アイコン・日の見出しだけで、
+//   スレッドの ID や URL を指す属性 (href / data-*) は項目にもその中にも無い
+//   (readPanelRaw が取る link は、将来その属性が付いたときのための控えで、実画面では null)。
+// - 項目を押しても画面は遷移せず、その場でダイアログ (role=dialog) が開くだけで、
+//   ダイアログの中身 (状態・手順・実行中のもの) にもスレッドの題名や ID は無い。
+// - スレッドの中の作業のカードは会話の列のバブルとして出るため、そちらはスレッド固有。
+// したがって項目とスレッドの対応は、link にスレッドの URL が含まれるときだけ確定できる。
+// 確定できない項目は「どのスレッドのものか分からない」ものとして、状態の判定には使わない。
+// 他のスレッドの項目の文 (実行中のコマンドなど) をこのスレッドの状態として返す事故
+// (2026-11-30 00:10〜04:58 に Conductor が確認) はこの規則で防ぐ。
 import { SELECTORS } from "./selectors.js";
 
 export interface PanelItem {
@@ -31,6 +43,8 @@ export interface RawPanelItem {
   lines: string[];
   iconPath: string | null;
   day: string | null;
+  /** 項目やその中にある、スレッドを指すリンク・属性。実画面では付いていないため null */
+  link?: string | null;
 }
 
 const TIME_RE = /^\d{1,2}:\d{2}$/;
@@ -49,14 +63,32 @@ export function isPanelStatusUnknown(status: string | null): boolean {
   return SELECTORS.panelUnknownStatusParts.some((part) => status.includes(part));
 }
 
-/** 進行中の経過に出る、作業中を示す部分 */
-const ACTIVE_PROGRESS_PARTS = ["実行中", "作業中"];
+/** スレッドの URL (/thread/<id>) から ID を取る。取れなければ null */
+export function threadIdFromUrl(url: string): string | null {
+  return /\/thread\/([0-9a-zA-Z-]+)/.exec(url)?.[1] ?? null;
+}
 
-export function isPanelBusy(status: string | null, activeLines: readonly string[] = []): boolean {
-  // FIX-44: 見出しが「リンク済み」でも、完了していない項目の経過に実行中・作業中があれば busy
-  if (activeLines.some((line) => ACTIVE_PROGRESS_PARTS.some((part) => line.includes(part)))) {
-    return true;
-  }
+/**
+ * 活動の項目のうち、開いているスレッドのものと確定できるものだけを返す。
+ * 確定の手がかりは項目の link がそのスレッドの ID を含むことだけ。
+ * link が無い項目 (実画面の通常の形) は、他のスレッドのものかもしれないため返さない。
+ */
+export function selectThreadPanelItems<T extends RawPanelItem>(
+  items: readonly T[],
+  threadUrl: string,
+): T[] {
+  const id = threadIdFromUrl(threadUrl);
+  if (!id) return [];
+  return items.filter((item) => typeof item.link === "string" && item.link.includes(id));
+}
+
+/**
+ * アバターの下の表示 (開いているスレッド自身の状態) だけから作業中かを判定する。
+ * 活動の項目の経過の行は、スレッドと確定できない限りここへ渡してはいけない:
+ * 他のスレッドの「実行中」で、終わったスレッドが作業中と読まれる事故になる。
+ * (FIX-44 で項目の経過を見ていた判定は、この事故のため廃止した)
+ */
+export function isPanelBusy(status: string | null): boolean {
   if (!status) return false;
   if (isPanelStatusUnknown(status)) return false;
   return !(SELECTORS.panelIdleStatuses as readonly string[]).includes(status);
