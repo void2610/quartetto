@@ -145,6 +145,19 @@ describe("muse アダプター (9.4, MU-04)", () => {
       state: "working",
       note: "Muse のパネル: 編集中",
     });
+    // WK-10: 最後の経過も note に入る (停滞の検知の中身になる)
+    const withProgress = fakeCaps(
+      JSON.stringify({
+        state: "running",
+        last_messages: [],
+        panel_status: "編集中",
+        panel_active_last: "ビルドを実行中",
+      }),
+    );
+    expect(await createMuseAdapter(withProgress).status(ctx)).toEqual({
+      state: "working",
+      note: "Muse のパネル: 編集中 / ビルドを実行中",
+    });
     const idle = fakeCaps(
       JSON.stringify({
         state: "done",

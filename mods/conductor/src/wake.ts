@@ -13,6 +13,8 @@ export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
 export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished", "failed"];
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
+/** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
+export const MUSE_STALL_MS = 15 * 60_000;
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** WK-08: 同じ失敗の文で起こし直すまでの間隔 */
@@ -43,7 +45,9 @@ interface ActiveLease {
 
 export interface WakeDeps {
   /** WK-03: アダプターの status 取得 (M5 で差し込む)。未設定なら Hub イベントだけで回す */
-  getExecStatus?: (lease: ActiveLease) => Promise<{ state: string; questions?: string[] } | null>;
+  getExecStatus?: (
+    lease: ActiveLease,
+  ) => Promise<{ state: string; questions?: string[]; note?: string } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
@@ -181,6 +185,14 @@ export async function wakeTick(
         items: [] as ActiveLease[],
       }),
     )) as { items?: ActiveLease[] };
+    // WK-10: 停滞の検知は executor の kind が muse のときだけ
+    const kindById = new Map<string, string>();
+    if ((leasesOut.items ?? []).length > 0) {
+      const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
+        items: [] as { id: string; kind?: string }[],
+      }))) as { items?: { id: string; kind?: string }[] };
+      for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
+    }
     for (const lease of leasesOut.items ?? []) {
       let failure: string | null = null;
       const status = await deps.getExecStatus(lease).catch((e: unknown) => {
@@ -239,11 +251,34 @@ export async function wakeTick(
         }
         continue;
       }
+      // WK-10: muse の working の中身が 15 分変わらなければ停滞として起こす (同じ停滞では2回起こさない)
+      if (kindById.get(lease.executor_id) === "muse" && status.state === "working") {
+        const content = status.note ?? "";
+        const stall = state.museStall[lease.id];
+        if (!stall || stall.content !== content) {
+          state.museStall = {
+            ...state.museStall,
+            [lease.id]: { content, since: now.toISOString(), woke: false },
+          };
+        } else if (!stall.woke && now.getTime() - Date.parse(stall.since) >= MUSE_STALL_MS) {
+          reasons.push(
+            `${lease.id}（muse）が 15 分動いていません：${content.replace(/^Muse のパネル: /, "")}`,
+          );
+          wakeKeys.push(`muse-stall:${lease.id}:${stall.since}`);
+          state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };
+        }
+      } else if (state.museStall[lease.id]) {
+        const rest = { ...state.museStall };
+        delete rest[lease.id];
+        state.museStall = rest;
+      }
       const prev = state.execStatusCache[lease.id];
       if (prev?.state === status.state) continue;
+      // FIX-43: 鍵は状態の変化ごとに一意にする (同じ lease の2回目の変化も起こす)
+      const changes = (prev?.changes ?? 0) + 1;
       state.execStatusCache = {
         ...state.execStatusCache,
-        [lease.id]: { state: status.state },
+        [lease.id]: { state: status.state, changes },
       };
       await hubPost(fetch, hubUrl, "/v1/events", {
         type: "worker.status",
@@ -254,7 +289,7 @@ export async function wakeTick(
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
       if (WAKE_ATTENTION_STATES.includes(status.state)) {
         reasons.push(`Worker ${lease.id} が ${status.state} になりました`);
-        wakeKeys.push(`worker:${lease.id}:${status.state}:poll`);
+        wakeKeys.push(`worker:${lease.id}:${status.state}:poll:${changes}`);
       }
     }
   }
@@ -338,6 +373,45 @@ export async function wakeTick(
   }
 
   return result;
+}
+
+/**
+ * WK-09: セッション開始時に、Hub に active な lease か期限の来た agenda があれば
+ * 1回だけ [qt-wake] で知らせる。WK-05 の最短5分の間隔は掛けない
+ */
+export async function wakeOnSessionStart(caps: Caps, hubUrl: string): Promise<boolean> {
+  const fetch = caps.fetch;
+  const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => ({
+    items: [] as ActiveLease[],
+  }))) as { items?: ActiveLease[] };
+  const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(
+    () => null,
+  )) as SummaryShape | null;
+  const leases = leasesOut.items ?? [];
+  const due = summary?.agenda?.due ?? [];
+  if (leases.length === 0 && due.length === 0) return false;
+  const nameById = new Map<string, string>();
+  if (leases.length > 0) {
+    const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
+      items: [] as { id: string; name?: string }[],
+    }))) as { items?: { id: string; name?: string }[] };
+    for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
+  }
+  const lines = ["[qt-wake] 起動し直しました。続きを進めてください"];
+  for (const lease of leases) {
+    let title = "";
+    if (lease.task_id) {
+      const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(
+        () => null,
+      )) as { title?: string } | null;
+      title = task?.title ?? "";
+    }
+    const executor = nameById.get(lease.executor_id) ?? lease.executor_id;
+    lines.push(`- lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
+  }
+  for (const d of due) lines.push(`- agenda: ${d.content}`);
+  await caps.promptSubmit(lines.join("\n"));
+  return true;
 }
 
 /** WK-01: 起床ループを始める */

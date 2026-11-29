@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
-import { REPORT_RETRY_LIMIT, initEventCursor, wakeTick } from "../src/wake.js";
+import { REPORT_RETRY_LIMIT, initEventCursor, wakeOnSessionStart, wakeTick } from "../src/wake.js";
 
 interface Route {
   match: (url: string, method: string) => boolean;
@@ -14,6 +14,7 @@ function resetState(): void {
   state.wakeLog = [];
   state.contextCache = null;
   state.execStatusCache = {};
+  state.museStall = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
   state.prRework = {};
@@ -377,6 +378,181 @@ describe("起床ループ (7.7)", () => {
     );
     expect(second.woke).toBe(false);
     expect(submitted).toHaveLength(1);
+  });
+
+  it("FIX-43: 同じ lease が working → needs_input を2回繰り返したら2回とも起こす", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
+      },
+    ];
+    const { caps, submitted } = fakeCaps(routes);
+    let current = "working";
+    const deps = { getExecStatus: async () => ({ state: current }) };
+    const base = Date.parse("2026-11-29T00:00:00.000Z");
+    const min = 60_000;
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    current = "needs_input";
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * min));
+    expect(submitted.length).toBe(1);
+    current = "working";
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * min));
+    current = "needs_input";
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 30 * min));
+    expect(submitted.length).toBe(2);
+    expect(submitted[1]).toContain("needs_input");
+  });
+
+  describe("WK-10: muse の停滞", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "muse-web",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({ items: [{ id: "muse-web", kind: "muse" }] }),
+      },
+    ];
+    const base = Date.parse("2026-11-29T00:00:00.000Z");
+    const min = 60_000;
+
+    it("working の中身が15分変わらなければ起こし、同じ停滞で2回起こさず、変われば数え直す", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      let note = "Muse のパネル: 編集中 / ビルドを実行中";
+      const deps = { getExecStatus: async () => ({ state: "working", note }) };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(14);
+      expect(submitted.length).toBe(0);
+      await tick(15);
+      expect(submitted.length).toBe(1);
+      expect(submitted[0]).toContain(
+        "lse_0123456789abcdef（muse）が 15 分動いていません：編集中 / ビルドを実行中",
+      );
+      await tick(30);
+      expect(submitted.length).toBe(1);
+      note = "Muse のパネル: 編集中 / テストを実行中";
+      await tick(31);
+      await tick(45);
+      expect(submitted.length).toBe(1);
+      await tick(46);
+      expect(submitted.length).toBe(2);
+    });
+
+    it("muse 以外と working 以外では起こさない", async () => {
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [{ ...lease, executor_id: "cloud" }] }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
+        },
+      ]);
+      const deps = {
+        getExecStatus: async () => ({ state: "working", note: "Muse のパネル: 編集中" }),
+      };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * min));
+      expect(submitted.length).toBe(0);
+
+      const again = fakeCaps(routes);
+      const idleDeps = {
+        getExecStatus: async () => ({ state: "finished", note: "Muse のパネル: 編集中" }),
+      };
+      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base));
+      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base + 20 * min));
+      expect(again.submitted.filter((t) => t.includes("動いていません"))).toHaveLength(0);
+    });
+  });
+
+  describe("WK-09: セッション開始時の起床", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "muse-web",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    it("active な lease があれば1回だけ起こし、id・executor・題名が入る。5分の間隔は掛けない", async () => {
+      const { caps, submitted } = fakeCaps([
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          respond: () => ({ items: [{ id: "muse-web", name: "Muse (Web)" }] }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/tasks/") && m === "GET",
+          respond: () => ({ id: lease.task_id, title: "Console を見やすくする" }),
+        },
+        {
+          match: (u) => u.includes("/v1/summary"),
+          respond: () => ({
+            tasks_by_status: {},
+            active_leases: [lease],
+            prs_needing_attention: [],
+            agenda: { open_questions: 0, due: [{ id: "agd_1", content: "判断をお願いします" }] },
+            pools: [],
+          }),
+        },
+      ]);
+      // 直前に起きたばかりでも (WK-05 の間隔内でも) 起こす
+      state.wakeLog = [{ at: new Date().toISOString(), note: "wake:x" }];
+      const woke = await wakeOnSessionStart(caps, "https://hub.example");
+      expect(woke).toBe(true);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("[qt-wake] 起動し直しました。続きを進めてください");
+      expect(submitted[0]).toContain("lse_0123456789abcdef");
+      expect(submitted[0]).toContain("Muse (Web)");
+      expect(submitted[0]).toContain("Console を見やすくする");
+      expect(submitted[0]).toContain("判断をお願いします");
+    });
+
+    it("lease も期限の agenda も無ければ起こさない", async () => {
+      const { caps, submitted } = fakeCaps([
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [] }),
+        },
+        {
+          match: (u) => u.includes("/v1/summary"),
+          respond: () => ({
+            tasks_by_status: {},
+            active_leases: [],
+            prs_needing_attention: [],
+            agenda: { open_questions: 0, due: [] },
+            pools: [],
+          }),
+        },
+      ]);
+      expect(await wakeOnSessionStart(caps, "https://hub.example")).toBe(false);
+      expect(submitted).toHaveLength(0);
+    });
   });
 
   it("CN-08: 未読の伝言が無ければ起こさない", async () => {

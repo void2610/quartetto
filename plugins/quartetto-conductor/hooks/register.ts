@@ -44,7 +44,7 @@ import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { paneLines, refreshSummaryUi } from "./lib/ui.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./lib/utterances.js";
-import { startWakeLoop } from "./lib/wake.js";
+import { startWakeLoop, wakeOnSessionStart } from "./lib/wake.js";
 
 const PLUGIN_NAME = "quartetto-conductor";
 const OWN_TOOL_RE = /^mcp__quartetto-conductor__qt_/;
@@ -222,6 +222,8 @@ function ensureWake($: EngineInterface): void {
   if (reg.wakeStarted || !reg.hubUrl) return;
   reg.wakeStarted = true;
   const caps = makeCaps($);
+  // WK-09: 前のセッションから続く lease や agenda があれば、開始時に1回だけ起こす
+  void wakeOnSessionStart(caps, reg.hubUrl).catch(() => undefined);
   // WK-03: アダプターの status を起床ループへ差し込む
   startWakeLoop(caps, reg.hubUrl, {
     getExecStatus: (lease) => execStatusForLease(caps, reg.hubUrl, lease),
