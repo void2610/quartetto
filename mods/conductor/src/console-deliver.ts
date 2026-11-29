@@ -1,15 +1,7 @@
-// FIX-57: Console の伝言を、Conductor の作業中のターンへ届ける。
-// wake と待ち受けはターンの合間にしか起こせない (prompt.submit はターンが
-// 終わるまで届かない) ので、メインのループのツールの呼び出しが終わるたびに
-// 未読を見て、pick してそのターンの中で届ける。
+// FIX-57: wake と待ち受けはターンの合間にしか届かないので、ツールの呼び出しのたびに未読を pick してそのターンへ届ける
 import { withBrief } from "./brief.js";
 import type { Caps } from "./caps.js";
-import {
-  type ConsoleWaitMessage,
-  consoleWakeText,
-  saveConsoleAttachment,
-  trackDelivery,
-} from "./console-wait.js";
+import { type ConsoleWaitMessage, logDelivery, saveConsoleAttachment } from "./console-wait.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -28,24 +20,20 @@ export function consoleTurnMessageText(
 export interface ConsoleDeliverResult {
   /** pick できた伝言の id (pick は1回だけ効くので、二重配達の防止になる) */
   picked: string[];
-  /** 手段 (a) の $.session.send で自分のセッションへ届けた伝言の id */
-  sent: string[];
-  /** 手段 (b) でツールの結果へ添える文 (session.send で届かなかった分) */
+  /** ツールの結果の context に載せる文 */
   appended: string[];
 }
 
 /**
- * 未読の伝言を全部 pick し、そのターンへ届ける。
- * 届け方は (a) $.session.send (自分のセッション宛て。peer の伝言として
- * 実行中のターンの中に届く) を先に試し、届かなければ (b) 呼び出し側で
- * ツールの結果の末尾へ添える文として返す。
- * pick に失敗した伝言 (wake や待ち受けが先に pick した分) は届けない。
+ * 未読の伝言を全部 pick し、ツールの結果の context に載せる文として返す。
+ * context はモデルがツールの結果の直後に必ず読む欄で、結果の形 (Bash の記録など) に左右されない。
+ * pick に失敗した伝言 (wake や待ち受けが先に pick した分) は届けない
  */
 export async function deliverPendingConsoleMessages(
   caps: Caps,
   hubUrl: string,
 ): Promise<ConsoleDeliverResult> {
-  const result: ConsoleDeliverResult = { picked: [], sent: [], appended: [] };
+  const result: ConsoleDeliverResult = { picked: [], appended: [] };
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/console/messages", {
     pending: "1",
   }).catch(() => ({ items: [] as ConsoleWaitMessage[] }))) as {
@@ -67,39 +55,24 @@ export async function deliverPendingConsoleMessages(
       const saved = await saveConsoleAttachment(caps, hubUrl, att).catch(() => null);
       if (saved) attachmentPaths.push(saved);
     }
-    const text = await withBrief(caps, hubUrl, consoleTurnMessageText(msg, attachmentPaths));
-    let sent = false;
-    if (caps.sessionSend) {
-      sent = await caps.sessionSend(text).catch(() => false);
-    }
-    if (sent) {
-      // FIX-63: session.send は届いたかが分からないので、会話に現れなければ見回りで渡し直す
-      trackDelivery(msg.id, consoleWakeText(msg, attachmentPaths));
-      result.sent.push(msg.id);
-    } else {
-      // FIX-69: ツールの結果に添えた文は必ず会話に入るので、控えに残さない (渡し直すと二重になる)
-      result.appended.push(text);
-    }
+    result.appended.push(
+      await withBrief(caps, hubUrl, consoleTurnMessageText(msg, attachmentPaths)),
+    );
+    await logDelivery(caps, `${new Date().toISOString()} ${msg.id} attempt=1 tool_context`);
   }
   return result;
 }
 
-/**
- * 手段 (b): ツールの呼び出しの結果の末尾へ伝言の文を添える。
- * 結果の形 (文字列 / { result: 文字列 } / { result: text ブロックの配列 }) に
- * 合わせて足し、形が分からない結果は壊さないようそのまま返す。
- */
-export function appendToToolResult<T>(result: T, texts: string[]): T {
-  if (texts.length === 0) return result;
-  const suffix = texts.join("\n");
-  if (typeof result === "string") return `${result}\n${suffix}` as T;
-  if (result && typeof result === "object" && "result" in result) {
-    const inner = (result as { result?: unknown }).result;
-    if (typeof inner === "string") return { ...result, result: `${inner}\n${suffix}` } as T;
-    if (Array.isArray(inner)) {
-      return { ...result, result: [...inner, { type: "text", text: suffix }] } as T;
-    }
-    if (inner === undefined) return { ...result, result: suffix } as T;
-  }
-  return result;
+/** 伝言を載せられる結果か (拒否された呼び出しの結果には context が無い) */
+export function canCarryContext(result: unknown): boolean {
+  if (!result || typeof result !== "object") return false;
+  const deny = (result as { deny?: unknown }).deny;
+  return typeof deny !== "string";
+}
+
+/** ツールの呼び出しの結果の context の末尾に伝言の文を足す */
+export function withToolContext<T>(result: T, texts: string[]): T {
+  if (texts.length === 0 || !canCarryContext(result)) return result;
+  const prev = (result as { context?: readonly string[] }).context ?? [];
+  return { ...(result as object), context: [...prev, ...texts] } as T;
 }
