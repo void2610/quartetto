@@ -1,0 +1,188 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* shadcn/ui のテーマ変数。ダークは OS の設定に合わせて切り替える (CN-24) */
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 3.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 3.9%;
+    --primary: 0 0% 9%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 0 0% 96.1%;
+    --secondary-foreground: 0 0% 9%;
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 0 0% 45.1%;
+    --accent: 0 0% 96.1%;
+    --accent-foreground: 0 0% 9%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+    --ring: 0 0% 3.9%;
+    --radius: 0.5rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: 0 0% 3.9%;
+      --foreground: 0 0% 98%;
+      --card: 0 0% 3.9%;
+      --card-foreground: 0 0% 98%;
+      --primary: 0 0% 98%;
+      --primary-foreground: 0 0% 9%;
+      --secondary: 0 0% 14.9%;
+      --secondary-foreground: 0 0% 98%;
+      --muted: 0 0% 14.9%;
+      --muted-foreground: 0 0% 63.9%;
+      --accent: 0 0% 14.9%;
+      --accent-foreground: 0 0% 98%;
+      --destructive: 0 62.8% 30.6%;
+      --destructive-foreground: 0 0% 98%;
+      --border: 0 0% 14.9%;
+      --input: 0 0% 14.9%;
+      --ring: 0 0% 83.1%;
+    }
+  }
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    overflow-x: hidden;
+  }
+}
+
+/* CN-24 の3列レイアウト。帯は最上部に1本、中央が会話、右が作業パネル */
+html,
+body,
+#app {
+  height: 100%;
+}
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.band {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.columns {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.sidebar {
+  width: 260px;
+  flex: none;
+  overflow-y: auto;
+}
+.center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.right-panel {
+  width: 320px;
+  flex: none;
+  overflow-y: auto;
+}
+/* 1024px 未満では右のパネルを畳み、帯の右端のボタンで Sheet で重ねて開く (CN-24) */
+.panel-toggle {
+  display: none;
+  margin-left: auto;
+}
+@media (max-width: 1023px) {
+  .right-panel {
+    display: none;
+  }
+  .panel-toggle {
+    display: inline-flex;
+  }
+}
+/* 768px 未満では左のサイドバーも畳み、帯の左端のハンバーガーで Sheet で重ねて開く (CN-24) */
+.hamburger {
+  display: none;
+}
+@media (max-width: 767px) {
+  .sidebar {
+    display: none;
+  }
+  .hamburger {
+    display: inline-flex;
+  }
+}
+/* 会話: 一覧 (ScrollArea) が伸び、入力欄は画面の下に固定される (CN-24) */
+.chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.chat-list {
+  flex: 1;
+  min-height: 0;
+}
+.composer {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+/* Markdown の見た目 (CN-24)。見出しは小さく保つ */
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 0.4em 0;
+}
+.markdown p {
+  margin: 0.3em 0;
+}
+.markdown ul {
+  list-style: disc;
+  padding-left: 1.2em;
+  margin: 0.3em 0;
+}
+.markdown ol {
+  list-style: decimal;
+  padding-left: 1.2em;
+  margin: 0.3em 0;
+}
+.markdown code {
+  font-family: monospace;
+  font-size: 0.9em;
+}
+.markdown pre {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 8px;
+}
+.reply-text,
+.notes-full {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.meta {
+  font-size: 0.75rem;
+  color: hsl(var(--muted-foreground));
+}
+.stalled,
+.conductor-stale,
+.send-error {
+  color: hsl(var(--destructive));
+  font-weight: 700;
+}
+.event p {
+  overflow-wrap: anywhere;
+}
