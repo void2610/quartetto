@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { describe, expect, it } from "vitest";
 import {
@@ -292,6 +295,27 @@ describe("Conductor の様子 (CN-15, FIX-39)", () => {
 });
 
 describe("FIX-42: サイドバーと詳細 (CN-19〜CN-23)", () => {
+  it("帯が body の最初の要素で、ハンバーガーボタンが帯の中にある (CN-20, CN-23)", async () => {
+    const html = renderConsoleHtml(snapshot, now);
+    // 描画の先頭が帯で、帯の中 (</header> より前) にハンバーガーがある
+    expect(html.startsWith('<header class="band">')).toBe(true);
+    const bandEnd = html.indexOf("</header>");
+    const burger = html.indexOf("data-hamburger");
+    expect(burger).toBeGreaterThan(0);
+    expect(burger).toBeLessThan(bandEnd);
+    expect(html.split("data-hamburger")).toHaveLength(2);
+    // ページ側: h1 が無く、body の最初の要素は帯を描く #app である
+    const page = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../public/index.html"),
+      "utf8",
+    );
+    expect(page).not.toContain("<h1");
+    expect(/<body>\s*<main id="app">/.test(page)).toBe(true);
+    // 768px 以上ではボタンを出さず、未満では帯の中で出す
+    expect(page).toContain(".hamburger { display: none;");
+    const mobileCss = page.slice(page.indexOf("@media (max-width: 767px)"));
+    expect(mobileCss).toContain(".hamburger { display: inline-block; }");
+  });
   it("サイドバーが Conductor・プロジェクト・リソースの3つで、バッジとハンバーガーが付く", () => {
     const html = renderConsoleHtml(snapshot, now);
     expect(html).toContain("data-hamburger");
