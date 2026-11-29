@@ -309,6 +309,12 @@ export interface ConsoleEventItem {
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
+  /**
+   * FIX-59: 今回の判断の束で決めたもの (kind: question_to_human で status: done、
+   * resolved_at が open の question_to_human の最古の created_at 以降。resolved_at 順)。
+   * open が無ければ空。古い Hub では届かないので任意
+   */
+  decided_agenda?: ConsoleAgendaItem[];
   tasks: ConsoleTaskItem[];
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];

@@ -183,6 +183,63 @@ describe("判断の選択肢 (CN-29)", () => {
   });
 });
 
+describe("判断の束の決めたもの (FIX-59)", () => {
+  it("snapshot の decided_agenda に、open の最古以降に決めた question だけが resolved_at 順で返る", async () => {
+    const svc = createConsoleService(env.DB);
+    const seed = async (
+      id: string,
+      kind: string,
+      status: string,
+      createdAt: string,
+      resolvedAt: string | null,
+    ) => {
+      await env.DB.prepare(
+        "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at, resolved_at) VALUES (?, ?, ?, NULL, NULL, ?, '[]', ?, ?, ?)",
+      )
+        .bind(id, kind, `庭小人：${id}`, status, createdAt, createdAt, resolvedAt)
+        .run();
+    };
+    // 束の open (最古は 00:00)
+    await seed("agd_fix59_open1", "question_to_human", "open", "2026-01-01T00:00:00.000Z", null);
+    await seed("agd_fix59_open2", "question_to_human", "open", "2026-01-01T00:10:00.000Z", null);
+    // 束の決めたもの (resolved_at 順に dq1 → dq2)
+    await seed(
+      "agd_fix59_dq2",
+      "question_to_human",
+      "done",
+      "2026-01-01T00:02:00.000Z",
+      "2026-01-01T00:20:00.000Z",
+    );
+    await seed(
+      "agd_fix59_dq1",
+      "question_to_human",
+      "done",
+      "2026-01-01T00:01:00.000Z",
+      "2026-01-01T00:05:00.000Z",
+    );
+    // 最古の open より前に決めたものは束に入らない
+    await seed(
+      "agd_fix59_old",
+      "question_to_human",
+      "done",
+      "2025-12-31T23:00:00.000Z",
+      "2025-12-31T23:30:00.000Z",
+    );
+    // question_to_human でない done は入らない
+    await seed(
+      "agd_fix59_fu",
+      "followup",
+      "done",
+      "2026-01-01T00:03:00.000Z",
+      "2026-01-01T00:15:00.000Z",
+    );
+    const snap = await svc.snapshot();
+    const mine = (snap.decided_agenda ?? []).filter((a) => a.id.startsWith("agd_fix59_"));
+    expect(mine.map((a) => a.id)).toEqual(["agd_fix59_dq1", "agd_fix59_dq2"]);
+    expect(mine.every((a) => a.status === "done")).toBe(true);
+  });
+});
+
 describe("Console RPC の読み書き (CN-05, CN-06)", () => {
   it("postMessage で伝言を足し、snapshot に summary / agenda / tasks が入る", async () => {
     const svc = createConsoleService(env.DB);

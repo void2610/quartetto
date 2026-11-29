@@ -118,6 +118,8 @@ export interface SidebarProject {
 export interface ConsoleViewModel {
   counts: { waiting: number; running: number; stalled: number };
   questions: ConsoleSnapshot["agenda"];
+  /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
+  decidedQuestions: ConsoleSnapshot["agenda"];
   approvedPrs: ConsoleSnapshot["prs"];
   waitingTasks: ConsoleTaskItem[];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
@@ -138,6 +140,10 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
   );
+  const decidedQuestions = (snapshot.decided_agenda ?? [])
+    .filter((a) => a.status === "done" && a.kind === "question_to_human")
+    .slice()
+    .sort((a, b) => (a.resolved_at ?? "").localeCompare(b.resolved_at ?? ""));
   const approvedPrs = snapshot.prs.filter((p) => p.state === "approved");
   const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman);
   const byProject = new Map<string, ConsoleTaskItem[]>();
@@ -167,6 +173,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
   return {
     counts: consoleCounts(snapshot, now),
     questions,
+    decidedQuestions,
     approvedPrs,
     waitingTasks,
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
