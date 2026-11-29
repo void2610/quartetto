@@ -85,6 +85,8 @@ export interface AppProps {
   route?: ConsoleRoute | string;
   taskDetail?: ConsoleTaskDetail | null;
   executorDetail?: ConsoleExecutorDetail | null;
+  /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */
+  detailLoading?: boolean;
   sidebarOpen?: boolean;
   panelOpen?: boolean;
   panelHidden?: boolean;
@@ -854,6 +856,81 @@ function TimelineList({
         );
       })}
     </ol>
+  );
+}
+
+/** タスク詳細の読み込み中の形 (Loading.dc.html) */
+function TaskSkeleton() {
+  return (
+    <div className="page-wrap" aria-busy="true" aria-label="読み込み中">
+      <div className="page-inner">
+        <div className="sk" style={{ width: 180, height: 12 }} />
+        <div className="sk" style={{ width: "55%", height: 30, borderRadius: 12 }} />
+        <div style={{ display: "flex", gap: 8 }}>
+          <div className="sk" style={{ width: 90, height: 26, borderRadius: 999 }} />
+          <div className="sk" style={{ width: 70, height: 26, borderRadius: 999 }} />
+          <div className="sk" style={{ width: 150, height: 14 }} />
+        </div>
+        <div className="detail-grid">
+          <div className="detail-left">
+            <div className="section-card surface" aria-hidden="true">
+              <div className="sk" style={{ width: 60, height: 12 }} />
+              <div className="sk" style={{ width: "92%", height: 14 }} />
+              <div className="sk" style={{ width: "78%", height: 14 }} />
+              <div className="sk" style={{ width: "64%", height: 14 }} />
+            </div>
+            <div className="section-card bordered" aria-hidden="true">
+              <div className="sk" style={{ width: 60, height: 12 }} />
+              <div className="sk" style={{ width: "70%", height: 14 }} />
+              <div className="sk" style={{ width: "55%", height: 14 }} />
+              <div className="sk" style={{ width: "66%", height: 14 }} />
+            </div>
+          </div>
+          <div className="detail-right">
+            <div className="section-card surface tight" aria-hidden="true">
+              <div className="sk" style={{ width: 60, height: 12 }} />
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <div className="sk" style={{ width: 40, height: 40, borderRadius: 999 }} />
+                <div className="sk" style={{ width: "50%", height: 14 }} />
+              </div>
+            </div>
+            <div className="section-card bordered tight" aria-hidden="true">
+              <div className="sk" style={{ width: 60, height: 12 }} />
+              <div className="sk" style={{ width: "80%", height: 14 }} />
+              <div className="sk" style={{ width: "70%", height: 14 }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 実行先詳細の読み込み中の形 (Loading.dc.html) */
+function ResourceSkeleton() {
+  return (
+    <div className="page-wrap" aria-busy="true" aria-label="読み込み中">
+      <div className="page-inner">
+        <div className="exec-card" aria-hidden="true">
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div className="sk" style={{ width: 44, height: 44, borderRadius: 14 }} />
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="sk" style={{ width: 140, height: 16 }} />
+              <div className="sk" style={{ width: 200, height: 12 }} />
+            </div>
+            <div className="sk" style={{ width: 70, height: 24, borderRadius: 999 }} />
+          </div>
+          <div className="sk" style={{ width: "100%", height: 6, borderRadius: 999 }} />
+          <div className="sk" style={{ width: "100%", height: 44, borderRadius: 14 }} />
+        </div>
+        <div className="section-card bordered" aria-hidden="true">
+          <div className="sk" style={{ width: 60, height: 12 }} />
+          <div className="sk" style={{ width: "70%", height: 14 }} />
+          <div className="sk" style={{ width: "55%", height: 14 }} />
+          <div className="sk" style={{ width: "66%", height: 14 }} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1887,7 +1964,9 @@ export function AppView(props: AppProps) {
           ) : route.kind === "project-none" ? (
             <ProjectView snapshot={snapshot} now={now} projectId={null} />
           ) : route.kind === "task" ? (
-            props.taskDetail ? (
+            props.detailLoading && !props.taskDetail ? (
+              <TaskSkeleton />
+            ) : props.taskDetail ? (
               <TaskDetailView detail={props.taskDetail} snapshot={snapshot} now={now} />
             ) : (
               (() => {
@@ -1913,6 +1992,8 @@ export function AppView(props: AppProps) {
             )
           ) : route.kind === "resources" ? (
             <ResourcesView snapshot={snapshot} now={now} />
+          ) : props.detailLoading && !props.executorDetail ? (
+            <ResourceSkeleton />
           ) : props.executorDetail ? (
             <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
           ) : (
