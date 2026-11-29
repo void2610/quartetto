@@ -2030,17 +2030,16 @@ body,
 .exec-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 10px 0 38px;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 0 10px 6px 38px;
+  margin-top: -4px;
 }
 .exec-state-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--surface);
   font-size: 12px;
-  color: var(--text);
+  line-height: 18px;
+  color: var(--muted);
 }
