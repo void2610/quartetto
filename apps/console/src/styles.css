@@ -1158,6 +1158,18 @@ body,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* 判断待ちの要約は 2 行で省略する (CN-21, FIX-50) */
+.activity-summary {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .activity-desc-list {
   margin: 0;
   padding: 0 0 0 18px;

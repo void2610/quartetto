@@ -27,6 +27,7 @@ import {
   validateConsoleMessageCreate,
   validateConsoleMessageSource,
   validateConsoleReplyCreate,
+  validateTaskWaitingSummary,
   workerStatusLabel,
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
@@ -327,6 +328,34 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
   it("30分未満は止まっていない", () => {
     expect(isStalled(new Date(now.getTime() - 29 * 60_000).toISOString(), now)).toBe(false);
     expect(isStalled(new Date(now.getTime() - 30 * 60_000).toISOString(), now)).toBe(true);
+  });
+});
+
+describe("判断待ちの要約 (CN-21, FIX-50)", () => {
+  it("waiting_on が human のタスクは summary が無い・空・100 字超だと通らない", () => {
+    expect(validateTaskWaitingSummary({ data: { waiting_on: "human" } })).not.toEqual([]);
+    expect(validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "" } })).not.toEqual(
+      [],
+    );
+    expect(
+      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "  " } }),
+    ).not.toEqual([]);
+    expect(
+      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "あ".repeat(101) } }),
+    ).not.toEqual([]);
+    expect(
+      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "あ".repeat(100) } }),
+    ).toEqual([]);
+    expect(
+      validateTaskWaitingSummary({
+        data: { waiting_on: "human", summary: "進めてよいか決めてください" },
+      }),
+    ).toEqual([]);
+  });
+  it("ほかのタスクは summary 無しで通る", () => {
+    expect(validateTaskWaitingSummary({ data: {} })).toEqual([]);
+    expect(validateTaskWaitingSummary({ data: { waiting_on: "worker" } })).toEqual([]);
+    expect(validateTaskWaitingSummary({})).toEqual([]);
   });
 });
 

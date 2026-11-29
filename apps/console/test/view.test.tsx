@@ -537,16 +537,25 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(screen.getAllByText("進めてよいですか").length).toBeGreaterThanOrEqual(2);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
-  it("判断待ちのタスクに notes の全文と「完了にする」「返信」「その他の操作」が右のパネルに付く (CN-21, 手本)", () => {
+  it("判断待ちのタスクに要約が 2 行で出て notes は畳まれ、「全文を見る」で開閉できる (CN-21, FIX-50)", () => {
     const withNotes: ConsoleSnapshot = {
       ...snapshot,
       tasks: snapshot.tasks.map((t) =>
-        t.id === "tsk_fedcba9876543210" ? { ...t, notes: "判断材料の1行目\n判断材料の2行目" } : t,
+        t.id === "tsk_fedcba9876543210"
+          ? {
+              ...t,
+              notes: "判断材料の1行目\n判断材料の2行目",
+              data: { waiting_on: "human", summary: "進めてよいか決めてください" },
+            }
+          : t,
       ),
     };
     const panel = panelOf(html(withNotes));
-    expect(panel).toContain("判断材料の1行目");
-    expect(panel).toContain("判断材料の2行目");
+    expect(panel).toContain("activity-summary");
+    expect(panel).toContain("進めてよいか決めてください");
+    // notes の全文は最初は畳まれている
+    expect(panel).not.toContain("判断材料の1行目");
+    expect(panel).toContain("全文を見る");
     expect(panel).toContain('data-action="go"');
     expect(panel).toContain('data-text="完了にする"');
     expect(panel).toContain("完了にする");
@@ -555,6 +564,17 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     // 入力欄は「返信」を押したときだけ開く
     expect(panel).not.toContain("data-task-note-input");
     const { container } = render(<AppView snapshot={withNotes} now={now} />);
+    const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+    const showButton = container.querySelector(
+      '[data-show-notes="tsk_fedcba9876543210"]',
+    ) as HTMLElement;
+    fireEvent.click(showButton);
+    expect(panelEl.textContent).toContain("判断材料の1行目");
+    expect(panelEl.textContent).toContain("判断材料の2行目");
+    expect(showButton.textContent).toContain("閉じる");
+    fireEvent.click(showButton);
+    expect(panelEl.textContent).not.toContain("判断材料の1行目");
+    expect(showButton.textContent).toContain("全文を見る");
     const openButton = container.querySelector('[data-action="task-note-open"]') as HTMLElement;
     fireEvent.click(openButton);
     expect(container.querySelector('[data-task-note-input="tsk_fedcba9876543210"]')).not.toBeNull();

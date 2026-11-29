@@ -19,6 +19,7 @@ import {
   parseRoute,
   routeHash,
   taskStatusLabel,
+  taskSummary,
   truncateLines,
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
@@ -542,7 +543,8 @@ function WaitingCard({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }
   const vm = buildViewModel(snapshot, now);
   if (vm.counts.waiting === 0) return null;
   const names = [
-    ...vm.waitingTasks.map((t) => t.title),
+    // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
+    ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
     ...vm.questions.map((q) => q.content),
     ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
   ].join("、");
@@ -1515,22 +1517,6 @@ export function ExecutorDetailView({
   );
 }
 
-function NotesBody({ notes }: { notes: string }) {
-  if (notes.includes("\n")) {
-    return (
-      <ul className="activity-desc-list">
-        {notes
-          .split("\n")
-          .filter((l) => l.length > 0)
-          .map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-      </ul>
-    );
-  }
-  return <p className="activity-desc">{notes}</p>;
-}
-
 function ProjectChip({
   snapshot,
   projectId,
@@ -1545,6 +1531,56 @@ function ProjectChip({
       />
       {project.name}
     </span>
+  );
+}
+
+/** 判断待ちの項目 (CN-21, FIX-50)。要約だけを出し、notes の全文は「全文を見る」でその場に開く */
+function WaitingTaskItem({
+  snapshot,
+  task,
+  now,
+  tinted,
+}: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date; tinted: boolean }) {
+  const [expanded, setExpanded] = React.useState(false);
+  const summary = taskSummary(task.data);
+  return (
+    <article className={`activity-item${tinted ? " tinted" : ""}`}>
+      <span className="activity-icon amber">
+        <Eye size={18} />
+      </span>
+      <div className="activity-main">
+        <div className="activity-title">{task.title}</div>
+        {summary ? <p className="activity-summary">{summary}</p> : null}
+        <div className="activity-meta">
+          <ProjectChip snapshot={snapshot} projectId={task.project_id} />
+          <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+        </div>
+        {task.notes ? (
+          <>
+            {expanded ? <Markdown>{task.notes}</Markdown> : null}
+            <button
+              type="button"
+              className="show-full-btn"
+              data-show-notes={task.id}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? (
+                <>
+                  閉じる
+                  <ChevronUp size={14} />
+                </>
+              ) : (
+                <>
+                  全文を見る
+                  <ChevronDown size={14} />
+                </>
+              )}
+            </button>
+          </>
+        ) : null}
+        <WaitingTaskActions task={task} snapshot={snapshot} />
+      </div>
+    </article>
   );
 }
 
@@ -1737,20 +1773,13 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
           {vm.waitingTasks.map((task, i) => {
             const idx = vm.questions.length + vm.approvedPrs.length + i;
             return (
-              <article className={`activity-item${idx % 2 === 1 ? " tinted" : ""}`} key={task.id}>
-                <span className="activity-icon amber">
-                  <Eye size={18} />
-                </span>
-                <div className="activity-main">
-                  <div className="activity-title">{task.title}</div>
-                  <div className="activity-meta">
-                    <ProjectChip snapshot={snapshot} projectId={task.project_id} />
-                    <span className="activity-time">{relativeText(task.updated_at, now)}</span>
-                  </div>
-                  {task.notes ? <NotesBody notes={task.notes} /> : null}
-                  <WaitingTaskActions task={task} snapshot={snapshot} />
-                </div>
-              </article>
+              <WaitingTaskItem
+                key={task.id}
+                snapshot={snapshot}
+                task={task}
+                now={now}
+                tinted={idx % 2 === 1}
+              />
             );
           })}
         </div>
