@@ -162,12 +162,14 @@ describe("画面の描画 (CN-11, CN-24)", () => {
     expect(panel).toContain('data-panel-tab="waiting"');
     expect(panel).toContain('data-panel-tab="running"');
   });
-  it("プロジェクト画面では止まっている作業と実行先が出る", () => {
-    const page = html(snapshot, { route: "#/projects/demo" });
-    expect(page).toContain("止まっている作業");
-    expect(page).toContain('<span class="stalled"> 止まっている</span>');
-    expect(page).toContain("実行先: mac01");
-    expect(page).toContain("Worker: running");
+  it("プロジェクト画面のタスクの項目に状態のチップと相対時刻が付く (手本)", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} route="#/projects/demo" />);
+    const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]');
+    expect(row?.textContent).toContain("止まっている作業");
+    expect(row?.textContent).toContain("進行中");
+    expect(row?.querySelector(".chip-red")?.textContent).toContain("止まっている");
+    expect(row?.textContent).toContain("45分前");
+    expect(row?.querySelector(".status-circle")).not.toBeNull();
   });
   it("view model の数が帯と一致する", () => {
     const vm = buildViewModel(snapshot, now);
@@ -485,9 +487,9 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
   });
   it("状態の値が日本語の名前で出る (CN-20)", () => {
     const page = html(snapshot, { route: "#/projects/demo" });
-    expect(page).toContain("(進行中)");
-    expect(page).toContain("(待ち)");
-    expect(page).not.toContain("(in_progress)");
+    expect(page).toContain("進行中");
+    expect(page).toContain("待ち");
+    expect(page).not.toContain("in_progress");
     expect(page).not.toContain("(waiting)");
   });
   it("lease の無いタスクに進めて・止めて・やり直してが出ず、lease のあるタスクには出る (CN-21)", () => {
@@ -497,10 +499,12 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       agenda: [],
       prs: [],
     };
-    const leasedPage = html(leasedOnly, { route: "#/projects/demo" });
-    expect(leasedPage).toContain("進めて");
-    expect(leasedPage).toContain("止めて");
-    expect(leasedPage).toContain("やり直して");
+    const { container } = render(<AppView snapshot={leasedOnly} now={now} />);
+    fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);
+    const runningPanel = container.querySelector("[data-panel]")?.innerHTML ?? "";
+    expect(runningPanel).toContain("進めて");
+    expect(runningPanel).toContain("止めて");
+    expect(runningPanel).toContain("やり直して");
     const waitingOnly: ConsoleSnapshot = {
       ...snapshot,
       tasks: [snapshot.tasks[1] as ConsoleSnapshot["tasks"][number]],
@@ -572,10 +576,29 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         events: snapshot.events,
       },
     });
-    expect(page).toContain("lease と実行先");
-    expect(page).toContain("lse_0123456789abcdef");
+    expect(page).toContain("メモ");
+    expect(page).toContain("経過");
+    expect(page).toContain("担当");
+    expect(page).toContain("Mac1");
+    expect(page).toContain("Mac1 が作業を始めました");
+    expect(page).toContain("成果物");
     expect(page).toContain("sample-team/demo#12");
-    expect(page).toContain("直近のイベント");
+    expect(page).not.toContain('"status"');
+  });
+  it("lease が無いタスクの詳細では3つのボタンが出ず担当の空の状態が出る (手本)", () => {
+    const page = html(snapshot, {
+      route: "#/tasks/tsk_fedcba9876543210",
+      taskDetail: {
+        task: snapshot.tasks[1] as ConsoleSnapshot["tasks"][number],
+        leases: [],
+        artifacts: [],
+        events: [],
+      },
+    });
+    expect(page).not.toContain("続けさせる");
+    expect(page).not.toContain("やり直させる");
+    expect(page).toContain("担当はまだいません");
+    expect(page).toContain("成果物はまだありません");
   });
   it("リソースに実行先ごとのつながり・lease・上限が出て、切れている Mac が「切断」と出る (CN-23)", () => {
     const disconnected: ConsoleSnapshot = {
@@ -601,7 +624,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(detail).toContain("active な lease");
     expect(detail).toContain("切断");
   });
-  it("relay.* と ssh.* の出来事が出ず、長い payload が120字で切られる (CN-22)", () => {
+  it("経過に relay.* と ssh.* と JSON が出ず、worker.status が日本語の文で出る (CN-22, 手本)", () => {
     const longPayload = { state: "working", note: "あ".repeat(200) };
     const page = html(snapshot, {
       route: "#/tasks/tsk_0123456789abcdef",
@@ -639,13 +662,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     });
     expect(page).not.toContain("relay.open");
     expect(page).not.toContain("ssh.session");
-    expect(page).toContain("worker.status");
-    const short = (/class="payload">([^<]+)<\/span>/.exec(page)?.[1] ?? "").replaceAll(
-      "&quot;",
-      '"',
-    );
-    expect(short.length).toBe(120);
-    expect(page).toContain("全文を見る");
+    // payload の JSON は出さず、文で出す
+    expect(page).not.toContain("worker.status");
+    expect(page).not.toContain("あ".repeat(50));
+    expect(page).not.toContain('"note"');
+    expect(page).toContain("Mac1 が作業を始めました");
   });
 });
 
@@ -657,7 +678,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(card?.textContent).toContain("判断待ちが 3 件");
     expect(card?.textContent).toContain("判断待ちの作業");
   });
-  it("件数が 0 の統計カードは出ない", () => {
+  it("統計カードは 0 でも3枚とも出る (左の一覧の件数だけ 0 を出さない)", () => {
     const calm: ConsoleSnapshot = {
       ...snapshot,
       leases: snapshot.leases.map((l) => ({ ...l, latest_worker_status_at: now.toISOString() })),
@@ -665,8 +686,9 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const { container } = render(<AppView snapshot={calm} now={now} />);
     const panel = container.querySelector("[data-panel]");
     const cards = panel?.querySelectorAll(".stat-card");
-    expect(cards?.length).toBe(2);
-    expect(panel?.querySelector(".stat-cards")?.textContent).not.toContain("止まっている");
+    expect(cards?.length).toBe(3);
+    expect(panel?.querySelector(".stat-cards")?.textContent).toContain("止まっている");
+    expect(panel?.querySelector(".stat-cards")?.textContent).toContain("0");
   });
   it("lease の開始が Conductor の返事の下にカードで出る", () => {
     const withLease: ConsoleSnapshot = {
