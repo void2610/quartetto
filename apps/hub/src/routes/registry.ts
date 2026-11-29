@@ -27,6 +27,7 @@ interface PoolRow {
   capacity: number | null;
   paused_until: string | null;
   description: string;
+  usage: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +58,7 @@ const poolOut = (r: PoolRow, active = 0) => ({
   capacity: r.capacity,
   paused_until: r.paused_until,
   description: r.description,
+  usage: r.usage ? parseJson(r.usage, null) : null,
   active,
   created_at: r.created_at,
   updated_at: r.updated_at,
@@ -241,16 +243,21 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO pools (id, capacity, paused_until, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO pools (id, capacity, paused_until, description, usage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET capacity = excluded.capacity,
            paused_until = excluded.paused_until, description = excluded.description,
-           updated_at = excluded.updated_at`,
+           usage = excluded.usage, updated_at = excluded.updated_at`,
       )
       .bind(
         id,
         input.capacity !== undefined ? input.capacity : (existing?.capacity ?? null),
         input.paused_until !== undefined ? input.paused_until : (existing?.paused_until ?? null),
         input.description ?? existing?.description ?? "",
+        input.usage !== undefined
+          ? input.usage === null
+            ? null
+            : JSON.stringify(input.usage)
+          : (existing?.usage ?? null),
         ts,
         ts,
       )

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
@@ -62,10 +62,11 @@ beforeAll(async () => {
   });
   const db = await mf.getD1Database("DB");
   const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-  const sql = [
-    await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
-  ].join("\n");
+  // 本番と同じく、すべてのマイグレーションを番号の順に当てる
+  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();
+  const sql = (await Promise.all(files.map((f) => readFile(join(migrationsDir, f), "utf8")))).join(
+    "\n",
+  );
   // D1 の exec は複数行ステートメントを処理できないため、トリガーの BEGIN...END を保って分割し batch で適用する
   const statements: string[] = [];
   let current = "";
@@ -245,6 +246,26 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect(paused.status).toBe(409);
     expect((paused.body as { error: { code: string } }).error.code).toBe("pool_paused");
     await put("/v1/pools/pool-x", { paused_until: null });
+  });
+
+  it("Claude の契約枠の使用量を書き、ほかの項目を変えずに読み戻す", async () => {
+    await put("/v1/pools/pool-u", { capacity: 3, description: "契約枠" });
+    const usage = {
+      windows: [
+        { kind: "five_hour", percent_used: 82, resets_at: "2026-11-30T03:00:00.000Z" },
+        { kind: "seven_day", percent_used: 40, resets_at: null },
+      ],
+      level: "save",
+      measured_at: "2026-11-30T01:00:00.000Z",
+    };
+    const res = await put("/v1/pools/pool-u", { usage });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ capacity: 3, description: "契約枠", usage });
+    const bad = await put("/v1/pools/pool-u", { usage: { level: "full" } });
+    expect(bad.status).toBe(400);
+    // usage を省いた書き込みは、記録済みの使用量を消さない
+    const kept = await put("/v1/pools/pool-u", { capacity: 4 });
+    expect(kept.body).toMatchObject({ capacity: 4, usage });
   });
 
   it("one_lease_per_project で project_busy (C-02, R-24)", async () => {
