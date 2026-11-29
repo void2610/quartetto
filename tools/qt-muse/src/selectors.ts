@@ -5,6 +5,8 @@ export const MUSE_BASE_URL = "https://muse.ai";
 export const SELECTORS = {
   /** 新しいサイドチャットを始めるボタン (タスクの開始) */
   newSideChatNames: ["新しいサイドチャット", "New side chat"],
+  /** 同じボタンの data-testid (言語に左右されない) */
+  newSideChatCss: '[data-testid="hatch-chat-compose"]',
   /** 入力欄は textarea で aria-label が「メッセージ」 */
   composerLabels: ["メッセージ", "Message"],
   /** 会話の発言バブル */
