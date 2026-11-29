@@ -13,6 +13,10 @@ interface QtMuseOutput {
   task_url?: string;
   last_messages?: string[];
   approval_request?: string;
+  /** 許可のカードが求めている内容の文 */
+  permission_request?: string;
+  /** Muse 側の応答エラーの文 */
+  muse_error?: string;
   report?: Record<string, unknown> | null;
   diagnostics?: string;
   error?: string;
@@ -21,6 +25,9 @@ interface QtMuseOutput {
   /** WK-10: このスレッドの作業中の項目の最後の経過 */
   panel_active_last?: string | null;
 }
+
+/** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
+export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れました";
 
 function sshHost(lease: LeaseWithContext): string {
   // qt-muse を実行する Mac (= executor の config.ssh_host)。既定は mac01 (6.10)
@@ -108,9 +115,17 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
             : { state: "working" };
         }
         case "needs_approval":
+          // 許可のカードは求めている内容の文ごと Conductor に渡して判断させる
           return {
             state: "needs_input",
-            questions: [out.approval_request ?? "Muse が承認を求めています"],
+            questions: [
+              out.permission_request ?? out.approval_request ?? "Muse が承認を求めています",
+            ],
+          };
+        case "muse_error":
+          return {
+            state: "needs_input",
+            questions: [`${MUSE_ERROR_MESSAGE}: ${out.muse_error ?? "回答中に問題が発生しました"}`],
           };
         case "needs_input":
           // FIX-51: 最後の発言が Conductor のもので Muse がまだ返事をしていない (返事待ち)
@@ -148,6 +163,16 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       if (out.state === "driver_error") {
         throw new Error(
           `qt-muse の承認操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
+        );
+      }
+    },
+
+    async deny(lease) {
+      // 許可を断るのも、許可を経た qt_exec_send (deny) からのみ
+      const out = await qtMuse(lease, ["deny", "--task", taskUrl(lease)]);
+      if (out.state === "driver_error") {
+        throw new Error(
+          `qt-muse の拒否操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
         );
       }
     },

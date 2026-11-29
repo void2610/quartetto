@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
-import { REPORT_RETRY_LIMIT, initEventCursor, wakeOnSessionStart, wakeTick } from "../src/wake.js";
+import {
+  MUSE_ERROR_RETRY_TEXT,
+  MUSE_ERROR_WAKE_COUNT,
+  REPORT_RETRY_LIMIT,
+  initEventCursor,
+  wakeOnSessionStart,
+  wakeTick,
+} from "../src/wake.js";
 
 interface Route {
   match: (url: string, method: string) => boolean;
@@ -20,6 +28,7 @@ function resetState(): void {
   state.summaryCache = null;
   state.prRework = {};
   state.reportRetries = {};
+  state.museErrorRetries = {};
   state.statusFailures = {};
   state.questionNotified = 0;
 }
@@ -524,6 +533,102 @@ describe("起床ループ (7.7)", () => {
       ]);
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain("finished");
+    });
+  });
+
+  describe("Muse 側の応答エラー (mod が自分で続きを頼む)", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "muse-web",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({ items: [{ id: "muse-web", kind: "muse" }] }),
+      },
+    ];
+    const base = Date.parse("2026-11-30T00:00:00.000Z");
+    const min = 60_000;
+    const errorStatus = {
+      state: "needs_input",
+      questions: [`${MUSE_ERROR_MESSAGE}: 回答中に問題が発生しました。もう一度お試しください。`],
+    };
+
+    it("エラーを見たら起こさずに続きを頼み、3回続いたときだけ起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const sent: string[] = [];
+      const deps = {
+        getExecStatus: async () => errorStatus,
+        sendExec: async (_lease: unknown, text: string) => {
+          sent.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      expect(sent).toEqual([MUSE_ERROR_RETRY_TEXT]);
+      expect(sent[0]).toBe("前の応答がエラーで途切れました。続きから進めてください");
+      expect(submitted).toHaveLength(0);
+      await tick(10);
+      expect(sent).toHaveLength(MUSE_ERROR_WAKE_COUNT - 1);
+      expect(submitted).toHaveLength(0);
+      const third = await tick(20);
+      expect(sent).toHaveLength(MUSE_ERROR_WAKE_COUNT - 1);
+      expect(third.woke).toBe(true);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("応答エラーが 3 回続いています");
+      expect(submitted[0]).toContain("回答中に問題が発生しました");
+    });
+
+    it("エラーから回復したら数え直しになる", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const sent: string[] = [];
+      let current: { state: string; questions?: string[] } = errorStatus;
+      const deps = {
+        getExecStatus: async () => current,
+        sendExec: async (_lease: unknown, text: string) => {
+          sent.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      current = { state: "working" };
+      await tick(10);
+      expect(state.museErrorRetries[lease.id]).toBeUndefined();
+      current = errorStatus;
+      await tick(20);
+      expect(sent).toHaveLength(2);
+      expect(submitted).toHaveLength(0);
+    });
+
+    it("許可のカードの通知には、求めている内容の文が入る", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const card = "Muse にこのファイルをアップロードして公開リンクを作成を許可しますか？";
+      let current = "working";
+      const deps = {
+        getExecStatus: async () =>
+          current === "working"
+            ? { state: "working" }
+            : { state: "needs_input", questions: [card] },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      current = "needs_input";
+      await tick(10);
+      // FIX-62: 2回続けて見てから起こす
+      await tick(12);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("needs_input");
+      expect(submitted[0]).toContain(card);
     });
   });
 

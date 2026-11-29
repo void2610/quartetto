@@ -17,7 +17,13 @@ import {
   parsePanelItem,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
-import { type MuseStatus, type RawObservation, toMuseStatus } from "./state.js";
+import {
+  type MuseStatus,
+  type RawObservation,
+  detectMuseError,
+  permissionCardPresent,
+  toMuseStatus,
+} from "./state.js";
 
 export const PROFILE_DIR =
   process.env.QT_MUSE_PROFILE ?? join(homedir(), ".local", "share", "qt-muse", "profile");
@@ -39,6 +45,28 @@ export function replyLanded(bubbleTexts: readonly string[], sent: string): boole
       ?.slice(0, 40) ?? "";
   if (!head) return false;
   return bubbleTexts.slice(-5).some((t) => t.includes(head));
+}
+
+export const PERMISSION_CARD_GONE_ATTEMPTS = 10;
+export const PERMISSION_CARD_GONE_INTERVAL_MS = 500;
+
+/** 許可のカードが消えるまで確かめる。消えなければ false (押したのに閉じていない) */
+export async function pollUntilCardGone(
+  isPresent: () => Promise<boolean>,
+  attempts: number = PERMISSION_CARD_GONE_ATTEMPTS,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (!(await isPresent())) return true;
+    if (i + 1 < attempts) await sleep(PERMISSION_CARD_GONE_INTERVAL_MS);
+  }
+  return !(await isPresent());
+}
+
+/** 許可のカードが出ているときに reply を止める理由。カードが無ければ null */
+export function replyBlockedByPermissionCard(cardText: string | null): string | null {
+  if (!cardText) return null;
+  return `許可のカードが出ているため返信できません: ${cardText}`;
 }
 
 export function resolveHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -390,13 +418,29 @@ export class MuseDriver {
       const streaming = (await page.locator(SELECTORS.streamingSelector).count()) > 0;
       const stopButton = await findButtonInConversation(page, SELECTORS.stopNamePart);
       const stop = streaming ? (stopButton ?? "streaming") : stopButton;
+      // 許可のカード (許可する/許可しない の対) は、本文ごと読む。カードがあれば承認より優先する
+      const permissionText = await this.permissionCardText(page);
       let approvalText: string | null = null;
-      for (const part of SELECTORS.approvalNameParts) {
-        const approvalButton = await findButtonInConversation(page, part);
-        if (approvalButton) {
-          approvalText = `承認を求められています (${part})`;
-          break;
+      if (!permissionText) {
+        for (const part of SELECTORS.approvalNameParts) {
+          const approvalButton = await findButtonInConversation(page, part);
+          if (approvalButton) {
+            approvalText = `承認を求められています (${part})`;
+            break;
+          }
         }
+      }
+      // Muse 側の応答エラーは発言だけでなく画面の表示からも探す
+      let errorText = detectMuseError(messages[messages.length - 1] ?? "");
+      if (!errorText) {
+        const bodyText = await page
+          .locator("body")
+          .innerText()
+          .catch(() => "");
+        // 本文の行のうち、発言にも現れる行だけをエラーとみなす (引用などの誤検出を避ける)
+        const candidate = detectMuseError(bodyText);
+        if (candidate && (messages[messages.length - 1] ?? "").includes(candidate))
+          errorText = candidate;
       }
       // 報告が出ていれば、画面の別の場所にある停止ボタンに引きずられず done とみなす
       const last = messages[messages.length - 1] ?? "";
@@ -415,8 +459,9 @@ export class MuseDriver {
       const obs: RawObservation = {
         stopVisible: stop !== null && !hasReport,
         approvalText,
+        permissionText,
         messages,
-        errorText: null,
+        errorText,
         panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
         panelActiveLines: activeLines,
         panelActiveLast:
@@ -653,25 +698,95 @@ export class MuseDriver {
     }
   }
 
-  /** 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す */
-  async approve(taskUrl: string): Promise<{ ok: true }> {
+  /** 許可のカードの本文を読む。カード (許可しないボタン) が無ければ null。
+   *  ボタンの祖先のうち、許可する/許可しない の両方を含む最小の要素の文をカードの本文とする */
+  private async permissionCardText(page: Page): Promise<string | null> {
+    let denyButton: Locator | null = null;
+    for (const part of SELECTORS.denyNameParts) {
+      denyButton = await findButtonInConversation(page, part);
+      if (denyButton) break;
+    }
+    if (!denyButton) return null;
+    const text = await denyButton
+      .evaluate((el) => {
+        let node: HTMLElement | null = el as HTMLElement;
+        let fallback = "";
+        for (let depth = 0; depth < 10 && node; depth++) {
+          const t = (node.innerText ?? "").trim();
+          if (t) fallback = t;
+          if (t.includes("許可する") && t.includes("許可しない") && t.length <= 1000) return t;
+          node = node.parentElement;
+        }
+        return fallback;
+      })
+      .catch(() => "");
+    return text.trim() ? text.trim().slice(0, 1000) : "許可を求められています";
+  }
+
+  /** 会話の列に許可/承認のボタンが残っているか (カードが消えたかの確認用) */
+  private async permissionButtonPresent(page: Page): Promise<boolean> {
+    const labels: string[] = [];
+    for (const part of [...SELECTORS.approvalNameParts, ...SELECTORS.denyNameParts]) {
+      if (await findButtonInConversation(page, part)) labels.push(part);
+    }
+    return permissionCardPresent(labels);
+  }
+
+  /** 許可のカードのボタンを押し、カードが消えたことを確かめてから ok を返す */
+  private async pressPermissionButton(
+    taskUrl: string,
+    parts: readonly string[],
+    label: string,
+    missingLabel: string,
+  ): Promise<{ ok: true }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
-      for (const part of SELECTORS.approvalNameParts) {
+      for (const part of parts) {
         const button = await findButtonInConversation(page, part);
         if (button) {
           await button.click();
-          await page.waitForTimeout(1_000);
+          const gone = await pollUntilCardGone(
+            () => this.permissionButtonPresent(page),
+            PERMISSION_CARD_GONE_ATTEMPTS,
+            (ms) => page.waitForTimeout(ms),
+          );
+          if (!gone) {
+            const diagnostics = await saveDiagnostics(page, `${label}-card-remains`);
+            throw new DriverError(
+              `${label}ボタンを押しましたが、許可のカードが消えませんでした`,
+              diagnostics,
+            );
+          }
           return { ok: true };
         }
       }
-      const diagnostics = await saveDiagnostics(page, "approve");
-      throw new DriverError("承認ボタンが見つかりません", diagnostics);
+      const diagnostics = await saveDiagnostics(page, label);
+      throw new DriverError(missingLabel, diagnostics);
     } finally {
       await this.close();
     }
+  }
+
+  /** 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す */
+  async approve(taskUrl: string): Promise<{ ok: true }> {
+    return this.pressPermissionButton(
+      taskUrl,
+      SELECTORS.approvalNameParts,
+      "approve",
+      "承認ボタンが見つかりません",
+    );
+  }
+
+  /** 許可のカードで「許可しない」を押す */
+  async deny(taskUrl: string): Promise<{ ok: true }> {
+    return this.pressPermissionButton(
+      taskUrl,
+      SELECTORS.denyNameParts,
+      "deny",
+      "許可しないボタンが見つかりません",
+    );
   }
 
   /** 承認や追加指示への返信を送る */
@@ -680,6 +795,13 @@ export class MuseDriver {
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
+      // 許可のカードが出ている間は返信がスレッドに入らない (2026-11-30 実測)。
+      // 入っていないのに ok を返さないよう、カードを理由にエラーを返す
+      const blocked = replyBlockedByPermissionCard(await this.permissionCardText(page));
+      if (blocked) {
+        const diagnostics = await saveDiagnostics(page, "reply-blocked-by-permission-card");
+        throw new DriverError(blocked, diagnostics);
+      }
       const input = await this.required(page, "reply-input", async () => {
         const loc = await composer(page);
         if (!loc) throw new Error("composer not found");

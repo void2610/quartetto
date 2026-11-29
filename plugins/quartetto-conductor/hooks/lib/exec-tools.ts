@@ -94,13 +94,14 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_send",
     description:
-      "Worker に追加入力を送る。approve: true のときは文章ではなく画面の承認ボタンを押す (対応するアダプターのみ)",
+      "Worker に追加入力を送る。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (対応するアダプターのみ)",
     inputSchema: {
       type: "object",
       properties: {
         lease_id: { type: "string" },
         text: { type: "string" },
         approve: { type: "boolean" },
+        deny: { type: "boolean" },
       },
       required: ["lease_id"],
     },
@@ -256,6 +257,14 @@ export async function runExecTool(
         return status as Obj;
       }
       case "qt_exec_send": {
+        if (input.approve === true && input.deny === true) {
+          return {
+            error: {
+              code: "validation_failed",
+              message: "qt_exec_send の approve と deny は同時に指定できません",
+            },
+          };
+        }
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const adapter = adapterFor(caps, ctx);
         if (input.approve === true) {
@@ -270,11 +279,23 @@ export async function runExecTool(
           await adapter.approve(ctx);
           return { ok: true };
         }
+        if (input.deny === true) {
+          if (!adapter.deny) {
+            return {
+              error: {
+                code: "validation_failed",
+                message: `executor kind ${ctx.executor.kind} は許可を断る操作に対応していません`,
+              },
+            };
+          }
+          await adapter.deny(ctx);
+          return { ok: true };
+        }
         if (typeof input.text !== "string" || !input.text) {
           return {
             error: {
               code: "validation_failed",
-              message: "qt_exec_send には text か approve: true が要ります",
+              message: "qt_exec_send には text か approve: true か deny: true が要ります",
             },
           };
         }

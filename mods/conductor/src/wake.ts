@@ -9,6 +9,7 @@ import {
   confirmAndRedeliver,
   deliverConsoleMessage,
 } from "./console-wait.js";
+import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -28,6 +29,10 @@ export const RULE_CANDIDATES_PER_WAKE = 10;
 export const MUSE_NUDGE_MS = 10 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
 /** Muse は裏で走らせたコマンドの結果が自動で届くのを待ち続けて止まることがある */
+/** Muse 側の応答エラーが続いた回数の上限。これに達したら Conductor を起こす */
+export const MUSE_ERROR_WAKE_COUNT = 3;
+/** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
+export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
 export const MUSE_NUDGE_TEXT =
   "Conductor の見回りです。10分ほど動きが見えません。裏で走らせたコマンドの結果が自動で届くのを待たず、いまその出力と終了状態を直接見て、次の手順へ進んでください。止まる必要があるなら、何を待っているかを1行で返してください。";
 /** WK-08: status の失敗がこの回数続いたら起こす */
@@ -244,6 +249,34 @@ export async function wakeTick(
         state.statusFailures = rest;
       }
       if (!status) continue;
+      // Muse 側の応答エラーは、Conductor を起こさず mod が自分で続きを頼む。
+      // 同じエラーが MUSE_ERROR_WAKE_COUNT 回続いたときだけ Conductor を起こす
+      const isMuseError =
+        status.state === "needs_input" &&
+        (status.questions ?? []).some((q) => q.includes(MUSE_ERROR_MESSAGE));
+      if (!isMuseError && state.museErrorRetries[lease.id]) {
+        const retries = { ...state.museErrorRetries };
+        delete retries[lease.id];
+        state.museErrorRetries = retries;
+      }
+      if (isMuseError && deps.sendExec) {
+        const count = (state.museErrorRetries[lease.id] ?? 0) + 1;
+        state.museErrorRetries = { ...state.museErrorRetries, [lease.id]: count };
+        if (count < MUSE_ERROR_WAKE_COUNT) {
+          await deps.sendExec(lease, MUSE_ERROR_RETRY_TEXT).catch(() => undefined);
+          appendLines.push(
+            `Worker ${lease.id} の応答がエラーで途切れたため、mod が続きを頼みました (${count}/${MUSE_ERROR_WAKE_COUNT})`,
+          );
+          continue;
+        }
+        if (!wakeLogHas(`worker:${lease.id}:museerror`)) {
+          reasons.push(
+            `Worker ${lease.id} の Muse 側の応答エラーが ${count} 回続いています：${(status.questions ?? []).join(" / ")}`,
+          );
+          wakeKeys.push(`worker:${lease.id}:museerror`);
+        }
+        continue;
+      }
       // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
       const noReport =
         status.state === "needs_input" &&
@@ -369,7 +402,12 @@ export async function wakeTick(
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
       if (WAKE_ATTENTION_STATES.includes(status.state)) {
-        reasons.push(`Worker ${lease.id} が ${status.state} になりました`);
+        // 許可のカードなどの判断材料は、求めている内容の文ごと通知に入れる
+        const detail =
+          status.state === "needs_input" && (status.questions ?? []).length > 0
+            ? `：${(status.questions ?? []).join(" / ")}`
+            : "";
+        reasons.push(`Worker ${lease.id} が ${status.state} になりました${detail}`);
         wakeKeys.push(`worker:${lease.id}:${status.state}:poll:${changes}`);
       }
     }

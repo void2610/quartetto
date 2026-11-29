@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replyLanded } from "../src/driver.js";
+import { pollUntilCardGone, replyBlockedByPermissionCard, replyLanded } from "../src/driver.js";
 
 describe("replyLanded (reply が会話に届いたかの確認)", () => {
   const sent =
@@ -25,5 +25,25 @@ describe("replyLanded (reply が会話に届いたかの確認)", () => {
 
   it("空の文は届いたとみなさない", () => {
     expect(replyLanded(["自分:\n\n"], "\n  \n")).toBe(false);
+  });
+});
+
+describe("許可のカードへの対応 (approve / deny / reply)", () => {
+  it("pollUntilCardGone はカードが消えたら true、残り続けたら false", async () => {
+    const noSleep = async () => {};
+    let calls = 0;
+    await expect(pollUntilCardGone(async () => ++calls < 3, 10, noSleep)).resolves.toBe(true);
+    await expect(pollUntilCardGone(async () => true, 3, noSleep)).resolves.toBe(false);
+    await expect(pollUntilCardGone(async () => false, 3, noSleep)).resolves.toBe(true);
+  });
+
+  it("replyBlockedByPermissionCard はカードがあるときだけ理由を返す", () => {
+    expect(replyBlockedByPermissionCard(null)).toBeNull();
+    expect(replyBlockedByPermissionCard("ファイルを公開を許可しますか？")).toContain(
+      "許可のカードが出ているため返信できません",
+    );
+    expect(replyBlockedByPermissionCard("ファイルを公開を許可しますか？")).toContain(
+      "許可しますか？",
+    );
   });
 });
