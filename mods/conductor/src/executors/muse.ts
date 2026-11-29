@@ -28,6 +28,11 @@ function sshHost(lease: LeaseWithContext): string {
   return typeof host === "string" && host ? host : "m1";
 }
 
+function macAccessOf(lease: LeaseWithContext): string | null {
+  const v = lease.executor.config.mac_access;
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
 function taskUrl(lease: LeaseWithContext): string {
   const url = lease.lease.external_ref?.task_url;
   if (typeof url !== "string" || !url) throw new Error("lease に task_url がありません");
@@ -35,12 +40,16 @@ function taskUrl(lease: LeaseWithContext): string {
 }
 
 /** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
-export function museBriefSection(repo: string | null): string {
+export function museBriefSection(repo: string | null, macAccess: string | null = null): string {
+  // 人間が Mac の利用を許したときは executor の config.mac_access にその範囲を書く
+  const macRule = macAccess
+    ? `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`
+    : "- m1・m5・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる";
   return [
     "# Muse への決まり",
     `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
     "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
-    "- m1・m5・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
+    macRule,
     "- 止まるときは、試したコマンドと、その生の出力を貼る",
     "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",
     "",
@@ -48,8 +57,12 @@ export function museBriefSection(repo: string | null): string {
 }
 
 /** 指示書の「# 報告」の節 (MU-09) の前に MU-16 の節を入れる。見つからなければ末尾に足す */
-export function withMuseSection(brief: string, repo: string | null): string {
-  const section = museBriefSection(repo);
+export function withMuseSection(
+  brief: string,
+  repo: string | null,
+  macAccess: string | null = null,
+): string {
+  const section = museBriefSection(repo, macAccess);
   const at = brief.search(/^# 報告[ \t]*$/m);
   if (at < 0) return `${brief.replace(/\n*$/, "\n\n")}${section}`;
   return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
@@ -74,7 +87,7 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       const out = await qtMuse(lease, [
         "submit",
         "--goal",
-        withMuseSection(brief, lease.project.repo),
+        withMuseSection(brief, lease.project.repo, macAccessOf(lease)),
       ]);
       if (!out.task_url)
         throw new Error(`qt-muse submit が task_url を返しませんでした: ${out.error ?? ""}`);
