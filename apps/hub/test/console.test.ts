@@ -100,6 +100,46 @@ describe("agenda の options (CN-07)", () => {
   });
 });
 
+describe("判断の選択肢 (CN-29)", () => {
+  it("question_to_human で options が無い・1個・5個なら 400 で拒む", async () => {
+    for (const options of [undefined, ["だけ"], ["1", "2", "3", "4", "5"]]) {
+      const created = await post("/v1/agenda", {
+        kind: "question_to_human",
+        content: "庭小人：決めてください",
+        ...(options ? { options } : {}),
+      });
+      expect(created.status).toBe(400);
+    }
+  });
+  it("question_to_human で options が2個なら通り、ほかの kind は options 無しで通る", async () => {
+    const question = await post("/v1/agenda", {
+      kind: "question_to_human",
+      content: "庭小人：決めてください",
+      options: ["やる（おすすめ）", "やらない"],
+    });
+    expect(question.status).toBe(201);
+    const followup = await post("/v1/agenda", { kind: "followup", content: "あとで" });
+    expect(followup.status).toBe(201);
+  });
+  it("unanswer で answer の伝言が消え、agenda が open に戻る", async () => {
+    const svc = createConsoleService(env.DB);
+    const created = await post("/v1/agenda", {
+      kind: "question_to_human",
+      content: "庭小人：どちらにしますか。理由は一つだけです",
+      options: ["A案（おすすめ）", "B案"],
+    });
+    const agendaId = (created.body as { id: string }).id;
+    await svc.postMessage({ action: "answer", ref: agendaId, text: "A案" });
+    await env.DB.prepare("UPDATE agenda SET status = 'done' WHERE id = ?").bind(agendaId).run();
+    expect(await svc.unanswer(agendaId)).toEqual({ ok: true });
+    const snap = await svc.snapshot();
+    const item = snap.agenda.find((a) => a.id === agendaId);
+    expect(item?.status).toBe("open");
+    expect(snap.conversation.some((c) => c.kind === "message" && c.text === "A案")).toBe(false);
+    expect(await svc.unanswer(agendaId)).toEqual({ ok: false });
+  });
+});
+
 describe("Console RPC の読み書き (CN-05, CN-06)", () => {
   it("postMessage で伝言を足し、snapshot に summary / agenda / tasks が入る", async () => {
     const svc = createConsoleService(env.DB);

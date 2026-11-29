@@ -222,6 +222,8 @@ function noteTextarea(): HTMLTextAreaElement | null {
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  // CN-29: 判断のシートを開くカードは React 側で扱うので、パネルの開閉に触れない
+  if (target.closest("[data-decision-open]")) return;
   if (target.closest("[data-search-open]")) {
     searchOpen = true;
     sidebarOpen = false;
@@ -280,6 +282,15 @@ document.addEventListener("click", (event) => {
   const ref = button.dataset.ref ?? "";
   if (action === "answer") {
     void postMessage("answer", ref, button.dataset.text ?? "")
+      .then(refresh)
+      .catch(() => undefined);
+  } else if (action === "unanswer") {
+    // CN-29: 判断の取り消しは Hub の unanswer RPC で行う
+    void fetch("/api/unanswer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref }),
+    })
       .then(refresh)
       .catch(() => undefined);
   } else if (action === "answer-input") {

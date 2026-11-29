@@ -22,6 +22,7 @@ import {
   taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
+  validateQuestionOptions,
   validateConductorStateUpdate,
   validateConsoleChatMessageCreate,
   validateConsoleMessageCreate,
@@ -65,6 +66,25 @@ describe("agenda の options (CN-07)", () => {
     expect(parseAgendaOptions(["A"])).toEqual(["A"]);
     expect(parseAgendaOptions("A")).toEqual([]);
     expect(parseAgendaOptions(undefined)).toEqual([]);
+  });
+  it("CN-29: question_to_human は選択肢が2〜4個要る", () => {
+    expect(validateQuestionOptions("question_to_human", undefined)).toHaveLength(1);
+    expect(validateQuestionOptions("question_to_human", ["だけ"])).toHaveLength(1);
+    expect(validateQuestionOptions("question_to_human", ["1", "2", "3", "4", "5"])).toHaveLength(1);
+    expect(validateQuestionOptions("question_to_human", ["A", "B"])).toEqual([]);
+    expect(validateQuestionOptions("question_to_human", ["A", "B", "C", "D"])).toEqual([]);
+    expect(validateQuestionOptions("followup", undefined)).toEqual([]);
+    expect(
+      agendaCreateSchema.safeParse({ kind: "question_to_human", content: "x", options: ["だけ"] })
+        .success,
+    ).toBe(false);
+    expect(
+      agendaCreateSchema.safeParse({
+        kind: "question_to_human",
+        content: "x",
+        options: ["A", "B"],
+      }).success,
+    ).toBe(true);
   });
 });
 
