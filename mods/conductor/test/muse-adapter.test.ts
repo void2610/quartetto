@@ -132,6 +132,50 @@ describe("muse アダプター (9.4, MU-04)", () => {
     await expect(createMuseAdapter(driver).approve?.(ctx)).rejects.toThrow("診断の保存先: /d/x");
   });
 
+  it("deny は qt-muse deny を呼び、driver_error は例外にする", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ ok: true }), seen);
+    await createMuseAdapter(caps).deny?.(ctx);
+    expect(seen[0]?.[2]).toBe("deny");
+    const driver = fakeCaps(
+      JSON.stringify({
+        state: "driver_error",
+        error: "許可しないボタンが見つかりません",
+        diagnostics: "/d/y",
+      }),
+    );
+    await expect(createMuseAdapter(driver).deny?.(ctx)).rejects.toThrow("診断の保存先: /d/y");
+  });
+
+  it("muse_error は専用の文面で needs_input へ、許可のカードは内容の文ごと渡す", async () => {
+    const err = fakeCaps(
+      JSON.stringify({
+        state: "muse_error",
+        muse_error: "回答中に問題が発生しました。もう一度お試しください。",
+        last_messages: [],
+      }),
+    );
+    const errStatus = await createMuseAdapter(err).status(ctx);
+    expect(errStatus.state).toBe("needs_input");
+    if (errStatus.state === "needs_input") {
+      expect(errStatus.questions[0]).toContain("Muse 側の応答がエラーで途切れました");
+      expect(errStatus.questions[0]).toContain("回答中に問題が発生しました");
+    }
+    const card = "Muse にこのファイルをアップロードして公開リンクを作成を許可しますか？";
+    const perm = fakeCaps(
+      JSON.stringify({
+        state: "needs_approval",
+        approval_request: card,
+        permission_request: card,
+        last_messages: [],
+      }),
+    );
+    expect(await createMuseAdapter(perm).status(ctx)).toEqual({
+      state: "needs_input",
+      questions: [card],
+    });
+  });
+
   it("needs_approval は needs_input へ、driver_error は failed (保存先つき) へ", async () => {
     const approval = fakeCaps(
       JSON.stringify({

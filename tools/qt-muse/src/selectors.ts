@@ -27,6 +27,8 @@ export const SELECTORS = {
   streamingSelector: '[data-hatch-markdown-streaming="true"]',
   /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある) */
   approvalNameParts: ["承認する", "許可する"],
+  /** 許可のカードで断るボタンの候補。許可する と対で出る (2026-11-30 実測) */
+  denyNameParts: ["許可しない", "承認しない", "拒否する"],
   /** MU-20: 右のパネル。2026-11-29 に実画面で確認した値 */
   statusPanelCss: '[data-testid="hatch-status-panel-sliding-surface"]',
   /** 活動の一覧の項目は時刻 (tabular-nums) を持つボタン */

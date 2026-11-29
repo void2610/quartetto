@@ -25,6 +25,7 @@ export interface DriverLike {
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
+  deny(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
 }
 
@@ -41,12 +42,20 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (
     !command ||
-    !["submit", "status", "history", "list", "panel", "reply", "approve", "cancel"].includes(
-      command,
-    )
+    ![
+      "submit",
+      "status",
+      "history",
+      "list",
+      "panel",
+      "reply",
+      "approve",
+      "deny",
+      "cancel",
+    ].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -114,6 +123,8 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
     }
     case "approve":
       return driver.approve(taskUrl(parsed.options));
+    case "deny":
+      return driver.deny(taskUrl(parsed.options));
     case "cancel":
       return driver.cancel(taskUrl(parsed.options));
     default:
