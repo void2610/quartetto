@@ -71,6 +71,10 @@ export class RelayHub {
       if (parts[2] === "agent" && request.method === "GET") {
         return this.acceptAgent(request, core);
       }
+      // GET /relay/:host/status: エージェントの接続の有無 (CN-23)
+      if (parts[2] === "status" && request.method === "GET") {
+        return Response.json({ agent_connected: core.isAgentConnected() });
+      }
       // POST /relay/:host/open
       if (parts[2] === "open" && request.method === "POST") {
         const { stream } = await core.openStream();

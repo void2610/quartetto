@@ -253,6 +253,109 @@ describe("待ち受け (CN-12)", () => {
   });
 });
 
+describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)", () => {
+  const put = (path: string, body: unknown) =>
+    req(path, { method: "PUT", body: JSON.stringify(body) });
+  it("projects は active だけ、executors はつながりつき、pools は使用数つきで返る", async () => {
+    expect(
+      (await put("/v1/projects/demo42", { name: "Demo42", repo: "sample-team/demo42" })).status,
+    ).toBe(200);
+    expect(
+      (await put("/v1/projects/archived42", { name: "Archived42", status: "archived" })).status,
+    ).toBe(200);
+    expect((await put("/v1/pools/pool42", { capacity: 2, description: "テスト用" })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await put("/v1/executors/m42", {
+          kind: "claude-local",
+          name: "Mac42",
+          pool_id: "pool42",
+          max_concurrency: 3,
+          config: { ssh_host: "m42" },
+          enabled: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await put("/v1/executors/cloud42", {
+          kind: "claude-cloud",
+          name: "Cloud42",
+          config: {},
+          enabled: true,
+        })
+      ).status,
+    ).toBe(200);
+
+    const connected = new Set(["m42"]);
+    const svc = createConsoleService(env.DB, undefined, async (host) => connected.has(host));
+    const projects = await svc.projects();
+    expect(projects.map((p) => p.id)).toContain("demo42");
+    expect(projects.map((p) => p.id)).not.toContain("archived42");
+    const executors = await svc.executors();
+    const m42 = executors.find((e) => e.id === "m42");
+    expect(m42?.ssh_host).toBe("m42");
+    expect(m42?.agent_connected).toBe(true);
+    expect(m42?.max_concurrency).toBe(3);
+    expect(m42?.enabled).toBe(true);
+    expect(executors.find((e) => e.id === "cloud42")?.agent_connected).toBeNull();
+    const disconnected = createConsoleService(env.DB, undefined, async () => false);
+    expect((await disconnected.executors()).find((e) => e.id === "m42")?.agent_connected).toBe(
+      false,
+    );
+    const pools = await svc.pools();
+    expect(pools.find((p) => p.id === "pool42")).toMatchObject({ capacity: 2, active: 0 });
+    const snap = await svc.snapshot();
+    expect(snap.projects.map((p) => p.id)).toContain("demo42");
+    expect(snap.executors.map((e) => e.id)).toContain("m42");
+    expect(snap.pools.map((p) => p.id)).toContain("pool42");
+  });
+  it("task(id) は notes・lease と実行先・最新の worker.status・artifact・直近のイベントを出す", async () => {
+    const created = await post("/v1/tasks", {
+      project_id: "demo42",
+      title: "詳細確認用",
+      status: "in_progress",
+      notes: "1行目\n2行目",
+    });
+    expect(created.status).toBe(201);
+    const taskId = (created.body as { id: string }).id;
+    const ts = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, ?, ?, ?, 'active', '{}', ?, ?)",
+    )
+      .bind("lse_4242424242424242", "m42", "demo42", taskId, ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (?, ?, 'worker.status', ?, ?)",
+    )
+      .bind(taskId, "lse_4242424242424242", JSON.stringify({ state: "working" }), ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, 'pr', 'sample-team/demo42#7', 'approved', '{}', ?, ?)",
+    )
+      .bind("art_4242424242424242", taskId, "lse_4242424242424242", ts, ts)
+      .run();
+    const svc = createConsoleService(env.DB);
+    const detail = await svc.task(taskId);
+    expect(detail.task.notes).toBe("1行目\n2行目");
+    expect(detail.leases).toHaveLength(1);
+    expect(detail.leases[0]?.executor_id).toBe("m42");
+    expect(detail.leases[0]?.latest_worker_status).toBe("working");
+    expect(detail.leases[0]?.latest_worker_status_at).toBe(ts);
+    expect(detail.artifacts.map((a) => a.ref)).toContain("sample-team/demo42#7");
+    expect(detail.events.map((e) => e.type)).toContain("worker.status");
+    await expect(svc.task("tsk_0000000000000000")).rejects.toBeTruthy();
+
+    const exDetail = await svc.executor("m42");
+    expect(exDetail.executor.id).toBe("m42");
+    expect(exDetail.leases.map((l) => l.id)).toContain("lse_4242424242424242");
+    expect(exDetail.events.map((e) => e.type)).toContain("worker.status");
+    await expect(svc.executor("no-such")).rejects.toBeTruthy();
+  });
+});
+
 describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
   it("POST /v1/console/replies で返事が足され、snapshot の conversation と conductor に出る", async () => {
     const svc = createConsoleService(env.DB);

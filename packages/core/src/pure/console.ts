@@ -177,6 +177,76 @@ export interface ConsoleLeaseItem {
   acquired_at: string;
   updated_at: string;
   latest_worker_status: string | null;
+  /** 最新の worker.status の時刻 (CN-19 の「止まっている」判定の基準) */
+  latest_worker_status_at: string | null;
+}
+
+/** Hub の projects の1件 (CN-23)。snapshot には status: active だけが入る */
+export interface ConsoleProjectItem {
+  id: string;
+  name: string;
+  repo: string | null;
+  config: Record<string, unknown>;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Hub の pools の1件 (CN-23)。active は使用数 (active な lease の数) */
+export interface ConsolePoolItem {
+  id: string;
+  capacity: number | null;
+  paused_until: string | null;
+  description: string;
+  active: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Hub の executors の1件 (CN-23)。ssh_host を持つものは中継エージェントの接続の有無を付ける */
+export interface ConsoleExecutorItem {
+  id: string;
+  kind: string;
+  name: string;
+  pool_id: string | null;
+  capabilities: string[];
+  max_concurrency: number | null;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  active: number;
+  created_at: string;
+  updated_at: string;
+  ssh_host: string | null;
+  /** ssh_host を持たないものは null、持つものは接続中なら true、切れていれば false */
+  agent_connected: boolean | null;
+}
+
+/** artifacts の1件 (CN-23 のタスク詳細) */
+export interface ConsoleArtifactItem {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  kind: string;
+  ref: string;
+  state: string | null;
+  data: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
+export interface ConsoleTaskDetail {
+  task: ConsoleTaskItem;
+  leases: ConsoleLeaseItem[];
+  artifacts: ConsoleArtifactItem[];
+  events: ConsoleEventItem[];
+}
+
+/** executor(id) の中身 (CN-23)。実行先本体と active な lease・直近の出来事 */
+export interface ConsoleExecutorDetail {
+  executor: ConsoleExecutorItem;
+  leases: ConsoleLeaseItem[];
+  events: ConsoleEventItem[];
 }
 
 export interface ConsolePrItem {
@@ -200,7 +270,7 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18 で追加 */
+/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / executors / pools は CN-23 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
@@ -210,9 +280,12 @@ export interface ConsoleSnapshot {
   events: ConsoleEventItem[];
   conversation: ConsoleConversationItem[];
   conductor: ConductorState | null;
+  projects: ConsoleProjectItem[];
+  executors: ConsoleExecutorItem[];
+  pools: ConsolePoolItem[];
 }
 
-/** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06) */
+/** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06, CN-23) */
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
@@ -220,6 +293,11 @@ export interface ConsoleApiShape {
   leases(): Promise<ConsoleLeaseItem[]>;
   prs(): Promise<ConsolePrItem[]>;
   events(): Promise<ConsoleEventItem[]>;
+  projects(): Promise<ConsoleProjectItem[]>;
+  executors(): Promise<ConsoleExecutorItem[]>;
+  pools(): Promise<ConsolePoolItem[]>;
+  task(id: string): Promise<ConsoleTaskDetail>;
+  executor(id: string): Promise<ConsoleExecutorDetail>;
   snapshot(): Promise<ConsoleSnapshot>;
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
 }
@@ -372,7 +450,7 @@ export function validateConductorStateUpdate(value: unknown): string[] {
   return errors;
 }
 
-/** CN-04 (3): 最後の更新から30分以上変化が無いものを「止まっている」とする */
+/** CN-19: 最後の変化から30分以上変化が無いものを「止まっている」とする */
 export const STALLED_AFTER_MS = 30 * 60_000;
 
 export function isStalled(updatedAt: string, now: Date): boolean {
@@ -385,13 +463,34 @@ export function isWaitingOnHuman(task: ConsoleTaskItem): boolean {
   return task.status === "waiting" && task.data?.waiting_on === "human";
 }
 
+/** CN-19: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
+export function isTaskStalled(
+  task: ConsoleTaskItem,
+  leases: ConsoleLeaseItem[],
+  now: Date,
+): boolean {
+  const lease = leases.find((l) => l.task_id === task.id && l.status === "active");
+  if (!lease) return false;
+  // worker.status がまだ無い lease は、lease の取得時刻を最後の変化として扱う
+  const base = lease.latest_worker_status_at ?? lease.acquired_at;
+  return isStalled(base, now);
+}
+
+/** そのタスクの active な lease (CN-21 のボタンの有無に使う) */
+export function activeLeaseForTask(
+  task: ConsoleTaskItem,
+  leases: ConsoleLeaseItem[],
+): ConsoleLeaseItem | undefined {
+  return leases.find((l) => l.task_id === task.id && l.status === "active");
+}
+
 export interface ConsoleCounts {
   waiting: number;
   running: number;
   stalled: number;
 }
 
-/** CN-04 (1) 上部の帯の数。判断待ち = open の question_to_human + approved の PR + human 待ちのタスク */
+/** 帯の数 (CN-19)。判断待ち = open の question_to_human + approved の PR + human 待ちのタスク、稼働中 = active な lease の数 */
 export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCounts {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
@@ -400,7 +499,107 @@ export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCoun
   const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman).length;
   return {
     waiting: questions + approvedPrs + waitingTasks,
-    running: snapshot.tasks.length,
-    stalled: snapshot.tasks.filter((t) => isStalled(t.updated_at, now)).length,
+    running: snapshot.leases.filter((l) => l.status === "active").length,
+    stalled: snapshot.tasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
   };
+}
+
+/** CN-20: タスクの状態の日本語の名前。表に無い値はそのまま出す */
+export const TASK_STATUS_LABELS: Record<string, string> = {
+  open: "未着手",
+  in_progress: "進行中",
+  waiting: "待ち",
+  review: "レビュー",
+  done: "完了",
+  cancelled: "取り消し",
+};
+
+export function taskStatusLabel(status: string): string {
+  return TASK_STATUS_LABELS[status] ?? status;
+}
+
+/** CN-20: worker.status の日本語の名前。表に無い値はそのまま出す */
+export const WORKER_STATUS_LABELS: Record<string, string> = {
+  working: "作業中",
+  needs_input: "入力待ち",
+  usage_limited: "使用量の上限",
+  finished: "完了",
+  failed: "失敗",
+};
+
+export function workerStatusLabel(status: string): string {
+  return WORKER_STATUS_LABELS[status] ?? status;
+}
+
+/** CN-22: 機械の出来事 (relay.* / ssh.*) か */
+export function isMachineEvent(event: ConsoleEventItem): boolean {
+  return event.type.startsWith("relay.") || event.type.startsWith("ssh.");
+}
+
+function workerStatusValue(event: ConsoleEventItem): string {
+  const state = event.payload?.state;
+  return typeof state === "string" ? state : JSON.stringify(event.payload ?? {});
+}
+
+/** CN-22: 機械の出来事と、直前と同じ値の worker.status を除く */
+export function filterConsoleEvents(events: ConsoleEventItem[]): ConsoleEventItem[] {
+  const out: ConsoleEventItem[] = [];
+  for (const event of events) {
+    if (isMachineEvent(event)) continue;
+    if (event.type === "worker.status") {
+      const prev = out[out.length - 1];
+      if (prev?.type === "worker.status" && workerStatusValue(prev) === workerStatusValue(event)) {
+        continue;
+      }
+    }
+    out.push(event);
+  }
+  return out;
+}
+
+/** CN-22: payload を1行に縮めて120字で切る */
+export function formatEventPayload(payload: Record<string, unknown>, max = 120): string {
+  const oneLine = JSON.stringify(payload ?? {}).replace(/\s+/g, " ");
+  return oneLine.length > max ? oneLine.slice(0, max) : oneLine;
+}
+
+/** CN-23: URL の # で開いているもの */
+export type ConsoleRoute =
+  | { kind: "conductor" }
+  | { kind: "project"; projectId: string }
+  | { kind: "project-none" }
+  | { kind: "task"; taskId: string }
+  | { kind: "resources" }
+  | { kind: "resource"; executorId: string };
+
+/** CN-23: # を読む。空と未知のものは最初に開く Conductor にする */
+export function parseRoute(hash: string): ConsoleRoute {
+  const h = hash.replace(/^#/, "");
+  if (h === "/projects/none") return { kind: "project-none" };
+  const project = /^\/projects\/(.+)$/.exec(h);
+  if (project) return { kind: "project", projectId: decodeURIComponent(project[1] ?? "") };
+  const task = /^\/tasks\/(.+)$/.exec(h);
+  if (task) return { kind: "task", taskId: decodeURIComponent(task[1] ?? "") };
+  if (h === "/resources") return { kind: "resources" };
+  const resource = /^\/resources\/(.+)$/.exec(h);
+  if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
+  return { kind: "conductor" };
+}
+
+/** CN-23: route から # を作る (parseRoute と往復する) */
+export function routeHash(route: ConsoleRoute): string {
+  switch (route.kind) {
+    case "conductor":
+      return "#/conductor";
+    case "project":
+      return `#/projects/${encodeURIComponent(route.projectId)}`;
+    case "project-none":
+      return "#/projects/none";
+    case "task":
+      return `#/tasks/${encodeURIComponent(route.taskId)}`;
+    case "resources":
+      return "#/resources";
+    case "resource":
+      return `#/resources/${encodeURIComponent(route.executorId)}`;
+  }
 }
