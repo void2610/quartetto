@@ -25,4 +25,16 @@ export const SELECTORS = {
   streamingSelector: '[data-hatch-markdown-streaming="true"]',
   /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある) */
   approvalNameParts: ["承認する", "許可する"],
+  /** MU-20: 右のパネル。2026-11-29 に実画面で確認した値 */
+  statusPanelCss: '[data-testid="hatch-status-panel-sliding-surface"]',
+  /** 活動の一覧の項目は時刻 (tabular-nums) を持つボタン */
+  activityItemCss: "button:has(.tabular-nums)",
+  /** 完了した項目のアイコン (丸の中のチェック) の path の書き出し。進行中は別の絵 */
+  activityDoneIconPrefix: "M15.79 7.66",
+  /** スレッドに作業が無いとき、アバターの下に出る表示 */
+  panelIdleStatuses: ["リンク済み", "Linked"],
+  /** 項目を押すと開く詳細 */
+  dialogCss: '[role="dialog"]',
+  /** 詳細の読み込み中に出る文字 */
+  loadingTextParts: ["読み込み中", "Loading"],
 } as const;

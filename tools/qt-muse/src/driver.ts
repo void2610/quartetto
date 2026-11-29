@@ -7,6 +7,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
+import {
+  type PanelActive,
+  type PanelSnapshot,
+  type RawPanelItem,
+  isPanelBusy,
+  panelStatus,
+  parsePanelItem,
+} from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import { type MuseStatus, type RawObservation, toMuseStatus } from "./state.js";
 
@@ -65,6 +73,43 @@ async function saveDiagnostics(page: Page, label: string): Promise<string> {
 }
 
 /** 名前の候補からボタンを探す */
+/** MU-20: 右のパネルの文字と活動の項目。パネルが無ければ null */
+async function readPanelRaw(
+  page: Page,
+): Promise<{ lines: string[]; items: RawPanelItem[] } | null> {
+  const surface = page.locator(SELECTORS.statusPanelCss).first();
+  if ((await surface.count()) === 0) return null;
+  return surface.evaluate((el, itemCss) => {
+    const lines = (el as HTMLElement).innerText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const items = Array.from(el.querySelectorAll(itemCss)).map((button) => {
+      // 項目の見出し (今日・昨日) は、項目を含まない最初の子が1行だけの祖先にある
+      let day: string | null = null;
+      for (let a = button.parentElement; a && a !== el; a = a.parentElement) {
+        const head = a.firstElementChild as HTMLElement | null;
+        const text = head && !head.contains(button) ? head.innerText.trim() : "";
+        if (text && !text.includes("\n")) {
+          day = text;
+          break;
+        }
+      }
+      return {
+        lines: (button as HTMLElement).innerText.split("\n"),
+        iconPath: button.querySelector("svg path")?.getAttribute("d") ?? null,
+        day,
+      };
+    });
+    return { lines, items };
+  }, SELECTORS.activityItemCss);
+}
+
+async function readPanelStatus(page: Page): Promise<string | null> {
+  const raw = await readPanelRaw(page).catch(() => null);
+  return raw ? panelStatus(raw.lines) : null;
+}
+
 async function buttonByNames(page: Page, names: readonly string[]): Promise<Locator | null> {
   for (const name of names) {
     const loc = page.getByRole("button", { name });
@@ -312,6 +357,7 @@ export class MuseDriver {
         approvalText,
         messages,
         errorText: null,
+        panelStatus: await readPanelStatus(page),
       };
       return toMuseStatus(obs);
     } catch (err) {
@@ -418,6 +464,61 @@ export class MuseDriver {
    * 行には相対時刻 (例: 8h) しか無く ISO の更新時刻は画面に無いため、updated_at は
    * 行内に time 要素の datetime があればそれ、無ければ null。
    */
+  /** MU-20: 一覧はスレッドを示さないため、未完了の項目は押して詳細 (手順・実行中のもの) も読み、照合の手がかりにする */
+  async panel(taskUrl: string, limit: number, activeLimit = 3): Promise<PanelSnapshot> {
+    const page = await this.open();
+    try {
+      await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
+      await this.required(page, "panel", () =>
+        page.locator(SELECTORS.statusPanelCss).first().waitFor({ timeout: 20_000 }),
+      );
+      await page.waitForTimeout(3_000);
+      const raw = await readPanelRaw(page);
+      if (!raw)
+        throw new DriverError("右のパネルが見つかりません", await saveDiagnostics(page, "panel"));
+      const status = panelStatus(raw.lines);
+      const parsed = raw.items.map((item, index) => ({ index, item: parsePanelItem(item) }));
+      const items = parsed.flatMap((p) => (p.item ? [p.item] : []));
+      const active: PanelActive[] = [];
+      for (const { index, item } of parsed) {
+        if (!item || item.done || active.length >= activeLimit) continue;
+        const button = page
+          .locator(SELECTORS.statusPanelCss)
+          .first()
+          .locator(SELECTORS.activityItemCss)
+          .nth(index);
+        await button.click();
+        const dialog = page.locator(SELECTORS.dialogCss).first();
+        const opened = await dialog
+          .waitFor({ timeout: 5_000 })
+          .then(() => true)
+          .catch(() => false);
+        let text = opened ? await dialog.innerText() : "";
+        // 詳細は開いてから読み込まれる (実測で 1〜3 秒)
+        for (let i = 0; i < 20 && SELECTORS.loadingTextParts.some((p) => text.includes(p)); i++) {
+          await page.waitForTimeout(500);
+          text = await dialog.innerText();
+        }
+        const all = text
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
+        // 手順は古い順に並ぶので、見出しの 3 行と最新の手順を残す
+        const lines = all.length > 63 ? [...all.slice(0, 3), "…", ...all.slice(-60)] : all;
+        active.push({ title: item.title, lines });
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
+      }
+      return { status, busy: isPanelBusy(status), items: items.slice(0, limit), active };
+    } catch (err) {
+      if (err instanceof DriverError) throw err;
+      const diagnostics = await saveDiagnostics(page, "panel");
+      throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
+    } finally {
+      await this.close();
+    }
+  }
+
   async list(limit: number): Promise<{ tasks: MuseTaskSummary[] }> {
     const page = await this.open();
     try {

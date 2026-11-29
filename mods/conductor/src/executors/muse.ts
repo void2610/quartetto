@@ -16,6 +16,8 @@ interface QtMuseOutput {
   report?: Record<string, unknown> | null;
   diagnostics?: string;
   error?: string;
+  /** MU-20: 右のパネルのこのスレッドの状態 */
+  panel_status?: string | null;
 }
 
 function sshHost(lease: LeaseWithContext): string {
@@ -81,7 +83,9 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
       switch (out.state) {
         case "running":
-          return { state: "working" };
+          return out.panel_status
+            ? { state: "working", note: `Muse のパネル: ${out.panel_status}` }
+            : { state: "working" };
         case "needs_approval":
           return {
             state: "needs_input",
@@ -91,7 +95,9 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
           if (!out.report) {
             return {
               state: "needs_input",
-              questions: ["Muse の最後の応答に qt-report がありませんでした"],
+              questions: [
+                `Muse の最後の応答に qt-report がありませんでした${out.panel_status ? `（Muse のパネル: ${out.panel_status}）` : ""}`,
+              ],
             };
           }
           const text = `\`\`\`qt-report\n${JSON.stringify(out.report)}\n\`\`\``;
