@@ -9,6 +9,7 @@ import {
   checkG11,
   checkG12,
   checkToolCallSync,
+  pushDeployDirs,
 } from "../src/guards.js";
 
 function ctx(overrides: Partial<GuardContext> = {}): GuardContext {
@@ -164,6 +165,31 @@ describe("G-09 / G-11", () => {
       "allow",
     );
     expect(await checkG11(bash("git status && git log -1"), ctx())).toBeNull();
+  });
+  it("remote が quartetto でないフォルダへの push・デプロイは G-09 と G-11 を効かせない", async () => {
+    const failing = async () => ({ ok: false, stage: "verify", tail: "NG" });
+    const c = ctx({ nonQuartettoDirs: new Set(["~/nix-config"]), runVerify: failing });
+    const cmd =
+      "cd ~/nix-config && git add a && git commit -m x && git fetch -q origin && CLAUDE_GIT_SKILL=push git push";
+    expect(await checkG11(bash(cmd), c)).toBeNull();
+    expect(await checkG11(bash("git -C ~/nix-config push"), c)).toBeNull();
+    expect(checkG09(bash("cd ~/nix-config && git push -f origin feature"), c)).toBeNull();
+  });
+  it("quartetto への push と、フォルダを決められない push は今までどおり verify する", async () => {
+    const failing = async () => ({ ok: false, stage: "verify", tail: "NG" });
+    const c = ctx({ nonQuartettoDirs: new Set(["~/nix-config"]), runVerify: failing });
+    expect((await checkG11(bash("git push"), c))?.action).toBe("deny");
+    expect((await checkG11(bash("cd ~/quartetto && git push"), c))?.action).toBe("deny");
+    expect((await checkG11(bash("git -C ~/quartetto push"), c))?.action).toBe("deny");
+    expect((await checkG11(bash("cd $DIR && git push"), c))?.action).toBe("deny");
+    expect((await checkG11(bash("cd ~/nix-config; cd - && git push"), c))?.action).toBe("deny");
+    const mixed = "cd ~/nix-config && git push && cd ~/quartetto && git push";
+    expect((await checkG11(bash(mixed), c))?.action).toBe("deny");
+  });
+  it("pushDeployDirs は cd と git -C の対象を返す", () => {
+    expect(pushDeployDirs("cd ~/a && git push")).toEqual(["~/a"]);
+    expect(pushDeployDirs("cd /r && git -C sub push")).toEqual(["/r/sub"]);
+    expect(pushDeployDirs("git push")).toEqual([]);
   });
   it("DP-02 の rollback は verify なしで許可", async () => {
     expect((await checkG11(bash("wrangler rollback"), ctx({ dp02: true })))?.action).toBe("allow");
