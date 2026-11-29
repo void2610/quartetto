@@ -195,6 +195,11 @@ export const consoleMessageCreateSchema = z
     action: consoleMessageActionSchema,
     ref: z.string().min(1).nullable().optional(),
     text: z.string().nullable().optional(),
+    // CN-26: 画像の添付は最大4枚まで (大きさは Hub が実バイトで判定する)
+    attachments: z
+      .array(z.object({ mime: z.string().min(1), data_base64: z.string().min(1) }))
+      .max(4)
+      .optional(),
   })
   .superRefine((input, ctx) => {
     if (
@@ -211,7 +216,7 @@ export const consoleMessageCreateSchema = z
         });
       }
     }
-    if (input.action === "answer" || input.action === "note") {
+    if (input.action === "answer") {
       if (!input.text) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -219,6 +224,14 @@ export const consoleMessageCreateSchema = z
           message: "この action には text が要る",
         });
       }
+    }
+    // CN-26: note は画像だけでも送れる
+    if (input.action === "note" && !input.text && !(input.attachments?.length ?? 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["text"],
+        message: "この action には text が要る",
+      });
     }
   });
 
