@@ -723,3 +723,42 @@ describe("返事をすぐ出す (CN-25)", () => {
     await expect(core.wait(30)).resolves.toBe(false);
   });
 });
+
+describe("snapshot のタスク (FIX-61)", () => {
+  it("active な lease のタスクは完了していても snapshot に入り、lease の無い完了タスクは入らない", async () => {
+    const ts = "2026-11-29T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES ('p61', 'P61', NULL, '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, created_at, updated_at) VALUES ('e61', 'muse', 'E61', NULL, '[]', NULL, '{}', 1, ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_61leased', 'p61', NULL, '完了したが lease 中の作業', 'done', '', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_61plain', 'p61', NULL, '完了しただけの作業', 'done', '', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES ('lse_61', 'e61', 'p61', 'tsk_61leased', 'active', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    const svc = createConsoleService(env.DB);
+    const snap = await svc.snapshot();
+    const ids = snap.tasks.map((t) => t.id);
+    expect(ids).toContain("tsk_61leased");
+    expect(ids).not.toContain("tsk_61plain");
+    expect(snap.tasks.find((t) => t.id === "tsk_61leased")?.title).toBe(
+      "完了したが lease 中の作業",
+    );
+  });
+});
