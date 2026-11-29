@@ -130,6 +130,16 @@ describe("$.tool.call の戻り値のほどき方 (実物の形)", () => {
     expect(unwrapToolResult(res)).toEqual({ status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY" });
   });
 
+  it("FIX-64: MCP の { content: [...] } の形と、text のブロック1つだけの形も読む", () => {
+    const json = JSON.stringify({ ccr: { status_bucket: "x" } });
+    expect(unwrapToolResult({ result: { content: [{ type: "text", text: json }] } })).toEqual({
+      status_bucket: "x",
+    });
+    expect(unwrapToolResult({ result: { type: "text", text: json } })).toEqual({
+      status_bucket: "x",
+    });
+  });
+
   it("unwrapToolResult は ccr が文字列でも読む", () => {
     const res = { result: [{ type: "text", text: JSON.stringify({ ccr: '{"a":1}' }) }] };
     expect(unwrapToolResult(res)).toEqual({ a: 1 });

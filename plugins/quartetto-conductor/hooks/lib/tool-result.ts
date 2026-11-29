@@ -33,6 +33,9 @@ export function toToolResultText(value: unknown): string {
 export function unwrapToolResult(res: unknown): unknown {
   let value: unknown = res;
   if (isRecord(value) && "result" in value) value = value.result;
+  // MCP の CallToolResult の形 ({ content: [...] }) と、text のブロック1つだけの形も読む
+  if (isRecord(value) && Array.isArray(value.content)) value = value.content;
+  if (isRecord(value) && value.type === "text" && typeof value.text === "string") value = [value];
   if (Array.isArray(value)) {
     const texts = value
       .filter(
