@@ -1735,12 +1735,26 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
   );
 }
 
+/** サイドバーの状態チップの色と文 (Main.dc.html)。作業中は青、接続中は緑、切断は赤、待機は灰 */
+function executorStateOf(
+  executor: ConsoleExecutorItem,
+  active: boolean,
+): { label: string; color: string } {
+  if (active) return { label: "作業中", color: "var(--accent)" };
+  if (executor.agent_connected === false) return { label: "切断", color: "var(--red)" };
+  if (executor.agent_connected === null) return { label: "待機", color: "var(--faint)" };
+  return { label: "接続中", color: "var(--green)" };
+}
+
 function SidebarContent({
   snapshot,
   now,
   route,
 }: { snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
   const vm = buildViewModel(snapshot, now);
+  const activeLeaseCount = snapshot.leases.filter((l) => l.status === "active").length;
+  const hasActiveLease = (executorId: string) =>
+    snapshot.leases.some((l) => l.executor_id === executorId && l.status === "active");
   return (
     <nav aria-label="メイン">
       <div className="brand">
@@ -1806,53 +1820,45 @@ function SidebarContent({
           </a>
         );
       })}
-      <p className="nav-label">実行先</p>
-      {(snapshot.executors ?? []).map((executor) => {
-        const activeLease = snapshot.leases.some(
-          (l) => l.executor_id === executor.id && l.status === "active",
-        );
-        const dot = activeLease
-          ? "var(--accent)"
-          : executor.ssh_host && executor.agent_connected === false
-            ? "var(--faint)"
-            : "var(--green)";
-        const isClaude = executor.kind.includes("claude") && !executor.ssh_host;
-        const tone = avatarTone(executor.id);
-        return (
-          <a
-            key={executor.id}
-            className={`nav-item thin${route.kind === "resource" && route.executorId === executor.id ? " is-active" : ""}`}
-            data-nav="executor"
-            href={routeHash({ kind: "resource", executorId: executor.id })}
-          >
-            {isClaude ? (
-              <span className="exec-avatar" style={{ background: tone.bg, color: tone.color }}>
-                {executor.name.slice(0, 1).toUpperCase()}
-              </span>
-            ) : executor.kind === "cloud" ? (
-              <span className="lead">
-                <Cloud size={18} />
-              </span>
-            ) : (
-              <span className="lead">
-                <Laptop size={18} />
-              </span>
-            )}
-            <span style={{ flex: 1 }}>{executor.name}</span>
-            <span className="status-dot" style={{ background: dot }} />
-          </a>
-        );
-      })}
+      <div style={{ height: 12 }} />
       <a
-        className={`nav-item thin${route.kind === "resources" ? " is-active" : ""}`}
+        className={`nav-item${route.kind === "resources" || route.kind === "resource" ? " is-active" : ""}`}
         data-nav="resources"
         href="#/resources"
+        style={{ fontWeight: 500 }}
       >
-        <span className="lead">
-          <Activity size={18} />
-        </span>
+        <Server size={18} />
         <span style={{ flex: 1 }}>リソース</span>
+        {activeLeaseCount > 0 ? (
+          <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
+            {activeLeaseCount} 件作業中
+          </span>
+        ) : null}
       </a>
+      <output
+        className="exec-chips"
+        aria-label={(snapshot.executors ?? [])
+          .map((e) => `${e.name} ${executorStateOf(e, hasActiveLease(e.id)).label}`)
+          .join("、")}
+      >
+        {(snapshot.executors ?? []).map((executor) => {
+          const chipState = executorStateOf(executor, hasActiveLease(executor.id));
+          return (
+            <span
+              key={executor.id}
+              className="exec-state-chip"
+              data-exec-chip={executor.id}
+              title={`${executor.name}：${chipState.label}`}
+            >
+              <span
+                className="status-dot"
+                style={{ width: 6, height: 6, background: chipState.color }}
+              />
+              {executor.name}
+            </span>
+          );
+        })}
+      </output>
       <div className="hub-card">
         <span className="status-dot" style={{ background: "var(--green)" }} />
         <span style={{ flex: 1 }}>Hub に接続中</span>
