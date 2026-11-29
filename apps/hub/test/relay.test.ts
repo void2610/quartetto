@@ -8,6 +8,7 @@ import { addEvent } from "../src/db/helpers.js";
 import type { Env } from "../src/env.js";
 import { ApiError } from "../src/errors.js";
 import { RelayCore } from "../src/relay-core.js";
+import { wrapD1Database } from "./d1-limit.js";
 
 const HUB_TOKEN = "hub-token";
 const AGENT_TOKEN = "agent-token-mac02";
@@ -93,7 +94,7 @@ beforeAll(async () => {
     script: "export default { async fetch() { return new Response('ok'); } }",
     d1Databases: { DB: "quartetto-relay-test" },
   });
-  const db = await mf.getD1Database("DB");
+  const db = wrapD1Database(await mf.getD1Database("DB"));
   const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
   const sql = [
     await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),

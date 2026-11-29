@@ -7,6 +7,7 @@ import { createApp } from "../src/app.js";
 import { ConsoleInboxCore } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
+import { wrapD1Database } from "./d1-limit.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -63,7 +64,7 @@ beforeAll(async () => {
     script: "export default { async fetch() { return new Response('ok'); } }",
     d1Databases: { DB: "quartetto-console-test" },
   });
-  const db = await mf.getD1Database("DB");
+  const db = wrapD1Database(await mf.getD1Database("DB"));
   await applyMigrations(db);
   env = { DB: db, HUB_TOKEN: TOKEN };
 });
@@ -989,5 +990,63 @@ describe("プロジェクトの並び替え (FIX-66)", () => {
     ]);
     // 不正な指定は拒む
     await expect(svc.reorderProjects([])).rejects.toThrow("並びの指定が不正");
+  });
+});
+
+describe("D1 の値の数の上限 (1文100個まで)", () => {
+  it("値を101個結ぶと落ち、100個なら通る", () => {
+    const values = Array.from({ length: 101 }, (_, i) => i);
+    expect(() => env.DB.prepare("SELECT 1").bind(...values)).toThrow(/too many SQL variables/);
+    expect(() => env.DB.prepare("SELECT 1").bind(...values.slice(0, 100))).not.toThrow();
+  });
+
+  it("判断待ちが120件あっても agenda と snapshot が読める", async () => {
+    const ts = "2026-03-01T00:00:00.000Z";
+    const statements = Array.from({ length: 120 }, (_, i) =>
+      env.DB.prepare(
+        "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at, resolved_at) VALUES (?, 'followup', ?, NULL, NULL, 'open', '[]', ?, ?, NULL)",
+      ).bind(`d1lim-${i}`, `上限の確認 ${i}`, ts, ts),
+    );
+    await env.DB.batch(statements);
+    try {
+      const svc = createConsoleService(env.DB);
+      const agenda = await svc.agenda();
+      expect(agenda.filter((a) => a.id.startsWith("d1lim-"))).toHaveLength(120);
+      const snap = await svc.snapshot();
+      expect(snap.agenda.filter((a) => a.id.startsWith("d1lim-"))).toHaveLength(120);
+    } finally {
+      await env.DB.prepare("DELETE FROM agenda WHERE id LIKE 'd1lim-%'").run();
+    }
+  });
+
+  it("lease が120件あっても snapshot の leases が読める (IN の分割)", async () => {
+    const ts = "2026-03-01T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('d1lim-proj', 'd1lim', NULL, '{}', 'active', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, created_at, updated_at) VALUES ('d1lim-exec', 'test', 'd1lim', NULL, '[]', NULL, '{}', 1, ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    const statements = Array.from({ length: 120 }, (_, i) =>
+      env.DB.prepare(
+        "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'd1lim-exec', 'd1lim-proj', NULL, 'active', '{}', ?, ?)",
+      ).bind(`lse_d1lim${String(i).padStart(4, "0")}`, ts, ts),
+    );
+    await env.DB.batch(statements);
+    try {
+      const svc = createConsoleService(env.DB);
+      const leases = await svc.leases();
+      expect(leases.filter((l) => l.id.startsWith("lse_d1lim"))).toHaveLength(120);
+      const detail = await svc.executor("d1lim-exec");
+      expect(detail.leases).toHaveLength(120);
+    } finally {
+      await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_d1lim%'").run();
+      await env.DB.prepare("DELETE FROM executors WHERE id = 'd1lim-exec'").run();
+      await env.DB.prepare("DELETE FROM projects WHERE id = 'd1lim-proj'").run();
+    }
   });
 });

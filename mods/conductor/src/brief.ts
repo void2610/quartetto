@@ -45,7 +45,11 @@ async function readDeployed(caps: Caps): Promise<Record<string, string>> {
   }
 }
 
-/** デプロイのコマンドが通ったあと、その対象を作業コピーの HEAD で出したと記録する */
+/**
+ * デプロイのコマンドが通ったあと、その対象を作業コピーの HEAD で出したと記録する。
+ * 記録の続きで register.ts が deploy-smoke の smokeAfterDeploy を走らせ、
+ * 本番の Console が読めるかを確かめる (落ちたら Conductor を起こす)
+ */
 export async function recordDeployed(caps: Caps, root: string, targets: string[]): Promise<void> {
   if (targets.length === 0) return;
   const head = await caps.processRun(["git", "-C", root, "rev-parse", "HEAD"]).catch(() => null);

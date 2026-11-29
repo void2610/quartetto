@@ -12,6 +12,7 @@ import {
 } from "../src/auth.js";
 import type { Env } from "../src/env.js";
 import { ApiError } from "../src/errors.js";
+import { wrapD1Database } from "./d1-limit.js";
 
 const HUB_TOKEN = "hub-token";
 const MAC01_TOKEN = "relay-token-mac01";
@@ -162,7 +163,7 @@ describe("Hub の認証ミドルウェア (H-03, FIX-32)", () => {
       script: "export default { async fetch() { return new Response('ok'); } }",
       d1Databases: { DB: "quartetto-auth-test" },
     });
-    const db = await mf.getD1Database("DB");
+    const db = wrapD1Database(await mf.getD1Database("DB"));
     const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
     const sql = [
       await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
