@@ -310,6 +310,45 @@ export interface ConsoleLeaseItem {
   latest_worker_status: string | null;
   /** 最新の worker.status の時刻 (CN-19 の「止まっている」判定の基準) */
   latest_worker_status_at: string | null;
+  /** mod の見回りが送った「いまの作業の1行」(120字まで)。まだ送られていなければ null */
+  activity_text: string | null;
+  /** Worker が最後に動いた時刻 (mod の見回りが送る)。まだ送られていなければ null */
+  last_activity_at: string | null;
+}
+
+/** Worker の「いまの作業の1行」の上限 */
+export const ACTIVITY_TEXT_MAX_LENGTH = 120;
+
+/** 最後の動きからこの時間を超えたら「止まっているかもしれない」と目立たせる */
+export const ACTIVITY_STALE_MS = 15 * 60_000;
+
+/**
+ * 任意の発言・メモから「いまの作業の1行」を作る。
+ * 先頭の意味のある行を取り、空白を1つに寄せ、120字までに切り詰める。
+ * Muse の note の接頭辞 ("Muse のスレッド: ") は作業の内容ではないので外す。
+ */
+export function activityLine(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const cleaned = text
+    .replace(/^Muse のスレッド:\s*/, "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .find((line) => line.length > 0);
+  if (!cleaned) return null;
+  const chars = [...cleaned];
+  return chars.length > ACTIVITY_TEXT_MAX_LENGTH
+    ? chars.slice(0, ACTIVITY_TEXT_MAX_LENGTH).join("")
+    : cleaned;
+}
+
+/** 最後の動きから15分を超えているか。時刻が無ければ目立たせない */
+export function isLeaseActivityStale(
+  lease: Pick<ConsoleLeaseItem, "last_activity_at">,
+  now: Date,
+): boolean {
+  if (!lease.last_activity_at) return false;
+  const t = Date.parse(lease.last_activity_at);
+  return Number.isFinite(t) && now.getTime() - t > ACTIVITY_STALE_MS;
 }
 
 /** Hub の projects の1件 (CN-23)。snapshot には status: active だけが入る */

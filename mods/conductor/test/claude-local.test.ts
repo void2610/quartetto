@@ -317,13 +317,20 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
         if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
         if (t.endsWith("list_events"))
           return {
-            data: [{ created_at: "2026-11-29T12:55:00Z" }, { created_at: "2026-11-29T12:57:23Z" }],
+            data: [
+              { created_at: "2026-11-29T12:55:00Z", text: "古い発言" },
+              { created_at: "2026-11-29T12:57:23Z", text: "テストを書いています" },
+            ],
           };
         return {};
       },
     });
     const status = await createClaudeLocalAdapter(caps).status(ctx);
-    expect(status).toEqual({ state: "working", last_activity_at: "2026-11-29T12:57:23Z" });
+    expect(status).toEqual({
+      state: "working",
+      last_activity_at: "2026-11-29T12:57:23Z",
+      note: "テストを書いています",
+    });
   });
 
   it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {

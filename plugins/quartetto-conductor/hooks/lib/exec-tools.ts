@@ -339,13 +339,23 @@ export async function execStatusForLease(
   caps: Caps,
   hubUrl: string,
   lease: { id: string },
-): Promise<{ state: string; questions?: string[]; note?: string } | null> {
+): Promise<{
+  state: string;
+  questions?: string[];
+  note?: string;
+  last_activity_at?: string;
+} | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter) return null;
   const status = await adapter.status(ctx);
   await linkReportedPr(caps, hubUrl, ctx, status);
-  return status as { state: string; questions?: string[]; note?: string };
+  return status as {
+    state: string;
+    questions?: string[];
+    note?: string;
+    last_activity_at?: string;
+  };
 }
 
 /** FIX-11 用: 起床ループから Worker へ文章を送る */

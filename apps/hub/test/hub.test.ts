@@ -199,6 +199,31 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect((p.body as { error: { code: string } }).error.code).toBe("lease_released");
   });
 
+  it("PATCH で activity_text と last_activity_at を送れ、他の PATCH で消えず、120字超は 400", async () => {
+    await makeExecutor("ex-act", { capabilities: ["coding"] });
+    const res = await makeLease({ project_id: "demo", task_id: taskId, executor_id: "ex-act" });
+    expect(res.status).toBe(201);
+    const lease = res.body as { id: string; activity_text: unknown; last_activity_at: unknown };
+    expect(lease.activity_text).toBeNull();
+    expect(lease.last_activity_at).toBeNull();
+    const at = "2026-11-30T01:00:00.000Z";
+    const p = await patch(`/v1/leases/${lease.id}`, {
+      activity_text: "テストを書いています",
+      last_activity_at: at,
+    });
+    expect(p.status).toBe(200);
+    expect((p.body as { activity_text: string }).activity_text).toBe("テストを書いています");
+    expect((p.body as { last_activity_at: string }).last_activity_at).toBe(at);
+    // activity を含まない PATCH では消えない
+    const p2 = await patch(`/v1/leases/${lease.id}`, { external_ref_patch: { a: 1 } });
+    expect((p2.body as { activity_text: string }).activity_text).toBe("テストを書いています");
+    // 120字超は拒む
+    expect(
+      (await patch(`/v1/leases/${lease.id}`, { activity_text: "あ".repeat(121) })).status,
+    ).toBe(400);
+    await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
+  });
+
   it("requires を満たさなければ 409 requirements_unmet (L-03)", async () => {
     const res = await makeLease({
       project_id: "demo",

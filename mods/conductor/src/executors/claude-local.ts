@@ -197,6 +197,32 @@ const TRUST_PY = [
   'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
 ].join("\n");
 
+/** 最新の発言 (created_at が最大のもの) の時刻と本文。list_events の返り値の形 (data / events / 配列) に依らない */
+export function latestEventActivity(events: unknown): { at?: string; text?: string } {
+  const record = asRecord(events);
+  const list: unknown[] = Array.isArray(events)
+    ? events
+    : Array.isArray(record.data)
+      ? record.data
+      : Array.isArray(record.events)
+        ? record.events
+        : [];
+  let best: Record<string, unknown> | undefined;
+  let bestAt = "";
+  for (const item of list) {
+    const ev = asRecord(item);
+    const at = typeof ev.created_at === "string" ? ev.created_at : "";
+    if (!best || at >= bestAt) {
+      best = ev;
+      bestAt = at;
+    }
+  }
+  if (!best) return {};
+  const raw = best.text ?? best.content ?? best.message;
+  const text = typeof raw === "string" && raw.trim() ? raw : undefined;
+  return { ...(bestAt ? { at: bestAt } : {}), ...(text ? { text } : {}) };
+}
+
 export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
     const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
@@ -402,15 +428,17 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       switch (bucket) {
         case "working": {
           // FIX-68: セッションの updated_at は作業中でもほとんど変わらないので、最新の発言の時刻を「最後の動き」にする
-          const events = asRecord(
-            await call("list_events", { session_id: sessionId(lease), limit: 3 }).catch(() => null),
-          );
-          const times = ((events.data as unknown[] | undefined) ?? [])
-            .map((ev) => asRecord(ev).created_at)
-            .filter((t): t is string => typeof t === "string")
-            .sort();
-          const last = times.at(-1);
-          return { state: "working", ...(last ? { last_activity_at: last } : {}) };
+          // あわせて最新の発言の本文を note (いまの作業の1行の元) として返す
+          const rawEvents = await call("list_events", {
+            session_id: sessionId(lease),
+            limit: 3,
+          }).catch(() => null);
+          const latest = latestEventActivity(rawEvents);
+          return {
+            state: "working",
+            ...(latest.at ? { last_activity_at: latest.at } : {}),
+            ...(latest.text ? { note: latest.text } : {}),
+          };
         }
         case "failed":
           return {
