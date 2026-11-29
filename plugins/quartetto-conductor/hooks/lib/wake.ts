@@ -22,6 +22,12 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
 export const MUSE_STALL_MS = 15 * 60_000;
+/** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
+export const MUSE_NUDGE_MS = 10 * 60_000;
+export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
+/** Muse は裏で走らせたコマンドの結果が自動で届くのを待ち続けて止まることがある */
+export const MUSE_NUDGE_TEXT =
+  "Conductor の見回りです。10分ほど動きが見えません。裏で走らせたコマンドの結果が自動で届くのを待たず、いまその出力と終了状態を直接見て、次の手順へ進んでください。止まる必要があるなら、何を待っているかを1行で返してください。";
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
@@ -273,9 +279,27 @@ export async function wakeTick(
             ...state.museStall,
             [lease.id]: { content, since: now.toISOString(), woke: false },
           };
-        } else if (!stall.woke && now.getTime() - Date.parse(stall.since) >= MUSE_STALL_MS) {
+        } else if (
+          deps.sendExec &&
+          !stall.nudgedAt &&
+          now.getTime() - Date.parse(stall.since) >= MUSE_NUDGE_MS
+        ) {
+          // 人間や Conductor が気づくのを待たず、まず mod が急かす (急かせば中身が変わり数え直しになる)
+          await deps.sendExec(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
+          appendLines.push(`${lease.id}（muse）が10分動かないため、mod が急かしました`);
+          state.museStall = {
+            ...state.museStall,
+            [lease.id]: { ...stall, nudgedAt: now.toISOString() },
+          };
+        } else if (
+          !stall.woke &&
+          (stall.nudgedAt
+            ? now.getTime() - Date.parse(stall.nudgedAt) >= MUSE_AFTER_NUDGE_MS
+            : now.getTime() - Date.parse(stall.since) >= MUSE_STALL_MS)
+        ) {
+          const minutes = Math.floor((now.getTime() - Date.parse(stall.since)) / 60_000);
           reasons.push(
-            `${lease.id}（muse）が 15 分動いていません：${content.replace(/^Muse のパネル: /, "")}`,
+            `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}：${content.replace(/^Muse のパネル: /, "")}`,
           );
           wakeKeys.push(`muse-stall:${lease.id}:${stall.since}`);
           state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };
