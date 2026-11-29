@@ -157,6 +157,35 @@ export function projectsInOrder<T extends { sort_order?: number }>(projects: T[]
     .map(({ p }) => p);
 }
 
+/** 終わったタスクか (done / cancelled) */
+export function isFinishedTask(task: ConsoleTaskItem): boolean {
+  return task.status === "done" || task.status === "cancelled";
+}
+
+/** そのプロジェクトの終わったタスクを updated_at の新しい順に並べる (snapshot だけから作る場合の形) */
+export function finishedTasksOf(
+  tasks: ConsoleTaskItem[],
+  projectId: string | null,
+): ConsoleTaskItem[] {
+  return tasks
+    .filter((t) => t.project_id === projectId && isFinishedTask(t))
+    .slice()
+    .sort((a, b) =>
+      a.updated_at === b.updated_at
+        ? b.id.localeCompare(a.id)
+        : b.updated_at.localeCompare(a.updated_at),
+    );
+}
+
+/** 読み足したページを既存の一覧へ足す。同じ id は二重に足さず、順序は既存を保つ */
+export function mergeFinishedTasks(
+  existing: ConsoleTaskItem[],
+  incoming: ConsoleTaskItem[],
+): ConsoleTaskItem[] {
+  const seen = new Set(existing.map((t) => t.id));
+  return [...existing, ...incoming.filter((t) => !seen.has(t.id))];
+}
+
 function openTasks(snapshot: ConsoleSnapshot): ConsoleTaskItem[] {
   // Hub の tasks() は done / cancelled を除くが、snapshot の形だけでも同じ数え方にする (CN-23)
   return snapshot.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");

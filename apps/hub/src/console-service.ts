@@ -26,6 +26,7 @@ import type {
   ConsoleEventItem,
   ConsoleExecutorDetail,
   ConsoleExecutorItem,
+  ConsoleFinishedTasksPage,
   ConsoleLeaseItem,
   ConsoleMessage,
   ConsoleMessageCreate,
@@ -36,6 +37,7 @@ import type {
   ConsoleTaskDetail,
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
+import { FINISHED_TASKS_PAGE_SIZE } from "@quartetto/core/pure/console";
 import { MAX_ATTACHMENT_BYTES } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import type { PoolUsage } from "@quartetto/core/pure/usage";
@@ -428,6 +430,40 @@ export function createConsoleService(
       )
       .all<TaskRow>();
     return results.map(taskOut);
+  };
+
+  // 終わったタスク: snapshot には入れず、プロジェクト画面が開いたときにだけ引く。
+  // done / cancelled を updated_at の新しい順に、limit / offset で1ページずつ返す
+  const finishedTasks = async (
+    projectId: string | null,
+    limit = FINISHED_TASKS_PAGE_SIZE,
+    offset = 0,
+  ): Promise<ConsoleFinishedTasksPage> => {
+    const pageSize = Math.max(1, Math.min(Math.floor(limit) || FINISHED_TASKS_PAGE_SIZE, 100));
+    const pageOffset = Math.max(0, Math.floor(offset) || 0);
+    const where =
+      projectId === null
+        ? "project_id IS NULL AND status IN ('done', 'cancelled')"
+        : "project_id = ? AND status IN ('done', 'cancelled')";
+    const binds = projectId === null ? [] : [projectId];
+    const [countRow, { results }] = await Promise.all([
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM tasks WHERE ${where}`)
+        .bind(...binds)
+        .first<{ n: number }>(),
+      db
+        .prepare(
+          `SELECT * FROM tasks WHERE ${where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
+        )
+        .bind(...binds, pageSize, pageOffset)
+        .all<TaskRow>(),
+    ]);
+    return {
+      tasks: results.map(taskOut),
+      total: countRow?.n ?? 0,
+      limit: pageSize,
+      offset: pageOffset,
+    };
   };
 
   // 検索のパレット用: GET /v1/tasks?q= と同じく題名の部分一致で探す (全状態が対象)
@@ -876,6 +912,7 @@ export function createConsoleService(
     summary,
     agenda,
     tasks,
+    finishedTasks,
     leases,
     prs,
     events,

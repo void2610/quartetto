@@ -776,6 +776,83 @@ describe("snapshot のタスク (FIX-61)", () => {
   });
 });
 
+describe("終わったタスク (finishedTasks)", () => {
+  it("そのプロジェクトの done / cancelled だけを updated_at の新しい順に返し、snapshot には入らない", async () => {
+    const svc = createConsoleService(env.DB);
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('other-proj', 'other-proj', NULL, '{}', 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    ).run();
+    const seed = async (
+      id: string,
+      projectId: string | null,
+      status: string,
+      updatedAt: string,
+    ) => {
+      await env.DB.prepare(
+        "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, '', '{}', ?, ?)",
+      )
+        .bind(id, projectId, `終わった確認 ${id}`, status, updatedAt, updatedAt)
+        .run();
+    };
+    await seed("tsk_fin_old", "demo42", "done", "2026-01-01T00:00:00.000Z");
+    await seed("tsk_fin_new", "demo42", "cancelled", "2026-01-03T00:00:00.000Z");
+    await seed("tsk_fin_mid", "demo42", "done", "2026-01-02T00:00:00.000Z");
+    await seed("tsk_fin_open", "demo42", "in_progress", "2026-01-04T00:00:00.000Z");
+    await seed("tsk_fin_other", "other-proj", "done", "2026-01-05T00:00:00.000Z");
+    await seed("tsk_fin_none", null, "done", "2026-01-06T00:00:00.000Z");
+
+    const page = await svc.finishedTasks("demo42");
+    expect(page.total).toBe(3);
+    expect(page.limit).toBe(20);
+    expect(page.offset).toBe(0);
+    expect(page.tasks.map((t) => t.id)).toEqual(["tsk_fin_new", "tsk_fin_mid", "tsk_fin_old"]);
+    expect(page.tasks.map((t) => t.status)).toEqual(["cancelled", "done", "done"]);
+
+    // snapshot には終わったタスクは入らない (進行中のものは入る)
+    const snap = await svc.snapshot();
+    expect(snap.tasks.map((t) => t.id)).not.toContain("tsk_fin_new");
+    expect(snap.tasks.map((t) => t.id)).toContain("tsk_fin_open");
+
+    // プロジェクト無しは project_id が NULL のものだけ
+    const nonePage = await svc.finishedTasks(null);
+    expect(nonePage.tasks.map((t) => t.id)).toContain("tsk_fin_none");
+    expect(nonePage.tasks.map((t) => t.id)).not.toContain("tsk_fin_old");
+  });
+
+  it("20件ずつ読み足せる (limit / offset と総数)", async () => {
+    const svc = createConsoleService(env.DB);
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('fin-page', 'fin-page', NULL, '{}', 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    ).run();
+    for (let i = 0; i < 25; i++) {
+      const suffix = String(i).padStart(2, "0");
+      await env.DB.prepare(
+        "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, 'fin-page', NULL, ?, 'done', '', '{}', ?, ?)",
+      )
+        .bind(
+          `tsk_finpage_${suffix}`,
+          `ページ確認 ${suffix}`,
+          `2026-02-01T00:${suffix}:00.000Z`,
+          `2026-02-01T00:${suffix}:00.000Z`,
+        )
+        .run();
+    }
+    const first = await svc.finishedTasks("fin-page", 20, 0);
+    expect(first.total).toBe(25);
+    expect(first.tasks).toHaveLength(20);
+    expect(first.tasks[0]?.id).toBe("tsk_finpage_24");
+    const rest = await svc.finishedTasks("fin-page", 20, 20);
+    expect(rest.tasks).toHaveLength(5);
+    expect(rest.tasks[0]?.id).toBe("tsk_finpage_04");
+    const ids = [...first.tasks, ...rest.tasks].map((t) => t.id);
+    expect(new Set(ids).size).toBe(25);
+    // 既定の大きさは20件
+    const defaulted = await svc.finishedTasks("fin-page");
+    expect(defaulted.limit).toBe(20);
+    expect(defaulted.tasks).toHaveLength(20);
+  });
+});
+
 describe("プロジェクトの並び替え (FIX-66)", () => {
   const ids = ["fix66-a", "fix66-b", "fix66-c"];
   afterAll(async () => {

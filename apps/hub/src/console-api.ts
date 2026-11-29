@@ -38,6 +38,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async tasks() {
     return this.service().tasks();
   }
+  async finishedTasks(projectId: string | null, limit?: number, offset?: number) {
+    return this.service().finishedTasks(projectId, limit, offset);
+  }
   async leases() {
     return this.service().leases();
   }
