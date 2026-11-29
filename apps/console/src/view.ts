@@ -252,6 +252,36 @@ export function titleNumber(title: string): string | null {
   return /^([A-Z]+-\d+|#\d+)$/.test(head) ? head : null;
 }
 
+/** 会話の一番下からこの距離以内にいれば「一番下を見ている」とする (FIX-52) */
+export const NEAR_BOTTOM_PX = 80;
+
+export function isNearBottom(
+  el: { scrollTop: number; scrollHeight: number; clientHeight: number },
+  threshold = NEAR_BOTTOM_PX,
+): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+}
+
+/** 会話の最後の項目の変化の検知キー。件数ではなく id と本文の長さと添付の数で見る (FIX-52: 50 件で切っても、返事が伸びても検知できる) */
+export function conversationTailKey(
+  items: readonly {
+    id: string;
+    text?: string | null;
+    attachments?: unknown[];
+    local_attachment_urls?: string[];
+  }[],
+): string {
+  const last = items[items.length - 1];
+  if (!last) return "";
+  const attachments = (last.attachments?.length ?? 0) + (last.local_attachment_urls?.length ?? 0);
+  return `${last.id}:${last.text?.length ?? 0}:${attachments}`;
+}
+
+/** 自分が送った直後の項目か (必ず一番下へ追従する) */
+export function isOwnSendingItem(item: { id: string; send_state?: string } | undefined): boolean {
+  return !!item && (item.send_state === "sending" || item.id.startsWith("local_"));
+}
+
 /** Enter の扱い (CN-24 (6)): 変換の確定は無視し、細かいポインタの端末だけ Enter で送る */
 export function enterKeyAction(
   e: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number },

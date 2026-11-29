@@ -10,8 +10,11 @@ import {
   buildViewModel,
   canAddAttachments,
   conductorStatusText,
+  conversationTailKey,
   enterKeyAction,
   fitLongSide,
+  isNearBottom,
+  isOwnSendingItem,
   optimisticMessage,
   prUrl,
   titleNumber,
@@ -1253,5 +1256,101 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     fireEvent.click(button);
     expect(container.textContent).toContain("行25");
     expect(button.textContent).toContain("閉じる");
+  });
+});
+
+describe("Console の不具合の直し (FIX-52)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+
+  it("(1) 改行を含む伝言が改行つきで描かれ、吹き出しは改行を保つ CSS になっている", async () => {
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      conversation: [
+        {
+          kind: "message",
+          id: "con_0123456789abcdef",
+          text: "1行目\n2行目",
+          created_at: now.toISOString(),
+          action: "note",
+          ref: null,
+          picked_at: null,
+          source: "console",
+          attachments: [],
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const bubble = container.querySelector(".bubble-message p");
+    expect(bubble?.textContent).toBe("1行目\n2行目");
+    const css = await readFile(join(here, "../src/styles.css"), "utf8");
+    const block = /\.bubble-message p \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(block).toContain("white-space: pre-wrap");
+    expect(block).toContain("overflow-wrap: anywhere");
+  });
+
+  it("(2) 最後の項目の検知キーは件数ではなく id と本文の長さと添付の数", () => {
+    const item = { id: "cor_1", text: "abc", attachments: [] as unknown[] };
+    expect(conversationTailKey([item])).toBe("cor_1:3:0");
+    expect(conversationTailKey([{ ...item, text: "abcd" }])).toBe("cor_1:4:0");
+    expect(conversationTailKey([{ ...item, attachments: [{}] }])).toBe("cor_1:3:1");
+    expect(isNearBottom({ scrollTop: 720, scrollHeight: 1000, clientHeight: 200 })).toBe(true);
+    expect(isNearBottom({ scrollTop: 700, scrollHeight: 1000, clientHeight: 200 })).toBe(false);
+    expect(isOwnSendingItem({ id: "local_1", send_state: "sending" })).toBe(true);
+    expect(isOwnSendingItem({ id: "cor_1" })).toBe(false);
+  });
+
+  it("(2) 本文が伸びたとき、一番下にいれば追従し、上に読み戻していれば動かない", () => {
+    const snapWith = (text: string): ConsoleSnapshot => ({
+      ...snapshot,
+      conversation: [
+        {
+          kind: "reply",
+          id: "cor_fedcba9876543210",
+          text,
+          created_at: now.toISOString(),
+          in_reply_to: null,
+          turn_id: "t1",
+        },
+      ],
+    });
+    const { container, rerender } = render(<AppView snapshot={snapWith("短い")} now={now} />);
+    const viewport = container.querySelector(
+      "[data-radix-scroll-area-viewport]",
+    ) as HTMLElement | null;
+    expect(viewport).not.toBeNull();
+    if (!viewport) return;
+    Object.defineProperty(viewport, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(viewport, "clientHeight", { value: 200, configurable: true });
+    // 一番下にいる (残り 0px)
+    viewport.scrollTop = 800;
+    fireEvent.scroll(viewport);
+    rerender(<AppView snapshot={snapWith("短いけれど伸びた本文です")} now={now} />);
+    expect(viewport.scrollTop).toBe(1000);
+    // 上に読み戻している
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    rerender(
+      <AppView snapshot={snapWith("短いけれど伸びた本文です。さらに伸びました")} now={now} />,
+    );
+    expect(viewport.scrollTop).toBe(0);
+  });
+
+  it("(3) 送信のあと入力欄にフォーカスを戻す実装になっている", async () => {
+    const client = await readFile(join(here, "../src/client.tsx"), "utf8");
+    const sendNote = client.slice(client.indexOf("async function sendNote"));
+    expect(sendNote).toContain("noteTextarea()?.focus()");
+  });
+
+  it("(4) ドラッグ中は重ね表示が出て、drop は画像の添付処理に通す実装になっている", async () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} dropActive />);
+    expect(container.querySelector(".drop-overlay")?.textContent).toContain(
+      "ここに落として画像を添付",
+    );
+    expect(container.querySelector("[data-drop-zone]")).not.toBeNull();
+    const client = await readFile(join(here, "../src/client.tsx"), "utf8");
+    expect(client).toContain('addEventListener("dragover"');
+    expect(client).toContain('addEventListener("drop"');
+    // 画像以外は addImageFiles の絞り込みで受けない
+    expect(client).toContain('f.type.startsWith("image/")');
   });
 });
