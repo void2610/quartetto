@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プロジェクトの目印と表示名</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; display: flex; gap: 32px; padding: 40px 48px; box-sizing: border-box; flex-wrap: wrap; align-content: flex-start">
+
+  <section style="flex: 0 0 236px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 13px; font-weight: 600; color: #5E6166">左の一覧：絵文字と表示名</div>
+    <div style="display: flex; flex-direction: column; gap: 2px; width: 236px">
+      <div style="font-size: 12px; color: #5E6166; padding: 4px 10px 6px">プロジェクト</div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 14px"><span aria-hidden="true" style="width: 20px; text-align: center; font-size: 16px; line-height: 20px">🎨</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">色の日記</span></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 14px; background: #F3F4F5"><span aria-hidden="true" style="width: 20px; text-align: center; font-size: 16px; line-height: 20px">🧪</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">粒子培養</span><span style="font-size: 12px; color: #5E6166">3</span></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 14px"><span aria-hidden="true" style="width: 20px; text-align: center; font-size: 16px; line-height: 20px">🎻</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Quartetto</span><span style="font-size: 12px; color: #5E6166">5</span></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 14px"><span aria-hidden="true" style="width: 20px; display: flex; justify-content: center"><span style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4"></span></span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">strix</span></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 14px"><span aria-hidden="true" style="width: 20px; text-align: center; font-size: 16px; line-height: 20px">🌱</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">森の庭</span><span style="font-size: 12px; color: #5E6166">1</span></div>
+    </div>
+    <div style="font-size: 12px; line-height: 18px; color: #5E6166">絵文字は 16px を幅 20px の枠の中央に。絵文字が無いものは、いまの色の四角（10px、角丸 3px）を同じ枠に。表示名は1行で、長いものは「…」で切る。同じ出し方を、判断のカードのチップ、タスクの画面、検索、リソースの作業カードにも使う。</div>
+  </section>
+
+  <section style="flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 13px; font-weight: 600; color: #5E6166">右クリックのメニューの先頭に「名前と目印を変える」</div>
+    <div role="menu" aria-label="プロジェクトのメニュー" style="width: 224px; box-sizing: border-box; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12); font-size: 15px">
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px; background: #F3F4F5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"></path></svg>名前と目印を変える</div>
+      <div aria-hidden="true" style="height: 1px; background: #ECEDEE; margin: 6px 8px"></div>
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"></path></svg>新しいタブで開く</div>
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>名前をコピー</div>
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>リンクをコピー</div>
+    </div>
+    <div style="font-size: 12px; line-height: 18px; color: #5E6166">プロジェクトの画面の見出しの横にも、同じ鉛筆のアイコンボタン（32px、角丸 10px）を置く。</div>
+  </section>
+
+  <section style="flex: 0 0 400px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 13px; font-weight: 600; color: #5E6166">変える画面（デスクトップは中央のダイアログ）</div>
+    <div role="dialog" aria-label="名前と目印" style="width: 400px; max-width: 100%; box-sizing: border-box; background: #FFFFFF; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.12), 0 16px 48px rgba(17, 17, 18, 0.16)">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span aria-hidden="true" style="width: 48px; height: 48px; border-radius: 14px; background: #F3F4F5; display: flex; align-items: center; justify-content: center; font-size: 28px">🧪</span>
+        <div style="flex: 1; min-width: 0">
+          <div style="font-size: 16px; font-weight: 600; line-height: 24px">名前と目印</div>
+          <div style="font-size: 12px; color: #5E6166; line-height: 18px">id particle-lab · リポジトリ sample-team/particle-lab（どちらも変わりません）</div>
+        </div>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">表示名
+        <span style="display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 12px; border: 1.5px solid #0064D4; font-size: 15px; font-weight: 400">粒子培養<span aria-hidden="true" style="width: 1.5px; height: 18px; background: #0064D4; margin-left: 1px"></span></span>
+      </label>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: center; font-size: 13px; font-weight: 500">目印<span style="flex: 1"></span><span style="font-size: 12px; font-weight: 400; color: #5E6166">ほかの絵文字は下の欄に入れる</span></div>
+        <div role="radiogroup" aria-label="目印の絵文字" style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px">
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎮</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; background: #E6F0FB; box-shadow: inset 0 0 0 2px #0064D4">🧪</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🌱</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎨</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎻</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🛠️</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🚀</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">📦</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎲</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🧩</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🏰</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">👻</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🔦</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎯</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🐉</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🦉</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">📚</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🎵</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">⚙️</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🧱</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🛰️</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🌙</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🌸</span>
+          <span style="height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px">🔬</span>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <span style="flex: 1; display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid #E3E4E6; font-size: 14px; color: #9A9DA1">絵文字を1つ入れる</span>
+          <span style="display: inline-flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 999px; color: #5E6166; font-size: 14px">目印を外す</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="flex: 1"></span>
+        <button type="button" style="height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: #F3F4F5; color: #111112; font-family: inherit; font-size: 14px; font-weight: 500">やめる</button>
+        <button type="button" style="height: 36px; padding: 0 18px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600">保存</button>
+      </div>
+    </div>
+    <div style="font-size: 12px; line-height: 18px; color: #5E6166">開いた時は表示名の欄にフォーカス。Enter で保存、Esc でやめる。保存したらダイアログを閉じ、「保存しました」の知らせ（CN-27 と同じ）。表示名を空にしたら id で出す。</div>
+  </section>
+
+  <section style="flex: 0 0 360px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 13px; font-weight: 600; color: #5E6166">スマホ：長押しのメニューから、下から出る1枚で</div>
+    <div style="width: 360px; max-width: 100%; border-radius: 24px 24px 0 0; background: #FFFFFF; box-shadow: 0 -8px 32px rgba(17, 17, 18, 0.16); padding: 10px 16px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+      <div aria-hidden="true" style="width: 36px; height: 4px; border-radius: 999px; background: #D7D9DC; margin: 2px auto 2px"></div>
+      <div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 14px; background: #F3F4F5; display: flex; align-items: center; justify-content: center; font-size: 26px">🌱</span><span style="font-size: 17px; font-weight: 600">名前と目印</span></div>
+      <span style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #E3E4E6; font-size: 16px">森の庭</span>
+      <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px">
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🎮</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🧪</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #E6F0FB; box-shadow: inset 0 0 0 2px #0064D4">🌱</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🎨</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🎻</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🛠️</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🚀</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">📦</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🎲</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🧩</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">🏰</span>
+        <span style="height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px">👻</span>
+      </div>
+      <span style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #E3E4E6; font-size: 15px; color: #9A9DA1">絵文字を1つ入れる</span>
+      <div style="display: flex; gap: 8px"><button type="button" style="flex: 1; height: 44px; border: 0; border-radius: 999px; background: #F3F4F5; color: #111112; font-family: inherit; font-size: 15px; font-weight: 500">やめる</button><button type="button" style="flex: 2; height: 44px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 600">保存</button></div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
