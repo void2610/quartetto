@@ -2490,3 +2490,241 @@ body,
   max-height: 88vh;
   overflow-y: auto;
 }
+
+/* CN-28: 動き。短い 120ms / ふつう 200ms / 長い 280ms、入りは ease-out 系、出は ease-in 系で7割 */
+:root {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+@keyframes qt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes qt-menu-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes qt-sheet-up {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes qt-sheet-left {
+  from {
+    translate: -100% 0;
+  }
+}
+@keyframes qt-sheet-right {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes qt-msg-reply {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes qt-msg-own {
+  from {
+    opacity: 0;
+    translate: 8px 0;
+  }
+}
+@keyframes qt-screen-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes qt-palette-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes qt-notes-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+@keyframes qt-dot-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+/* (1) メニュー: 押した場所を起点に広がる */
+.ctx-menu {
+  transform-origin: top left;
+  animation: qt-menu-in 200ms var(--ease-out);
+}
+.ctx-backdrop {
+  animation: qt-fade-in 200ms var(--ease-out);
+}
+.ctx-sheet {
+  animation: qt-sheet-up 280ms var(--ease-out);
+}
+.ctx-toast {
+  animation: qt-msg-reply 200ms var(--ease-out);
+}
+/* (2) Sheet: 端から滑り込む。暗幕は透明度だけ */
+.sidebar-sheet[data-state="open"] {
+  animation: qt-sheet-left 280ms var(--ease-out);
+}
+.panel-sheet[data-state="open"] {
+  animation: qt-sheet-right 280ms var(--ease-out);
+}
+.sheet-overlay[data-state="open"] {
+  animation: qt-fade-in 200ms var(--ease-out);
+}
+.decision-sheet {
+  animation: qt-sheet-up 280ms var(--ease-out);
+}
+/* (3) 新しい発言: マウント時だけ動くので、伸びている返事では走らない */
+.reply-row {
+  animation: qt-msg-reply 200ms var(--ease-out);
+}
+.bubble-row.is-message {
+  animation: qt-msg-own 200ms var(--ease-out);
+}
+/* (4) Conductor の「…」: 0.15 秒ずつずらす */
+.thinking span {
+  animation: qt-dot-pulse 1.2s ease-in-out infinite;
+}
+.thinking span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.thinking span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+/* (5)(6) 画面の切り替えと、スケルトンから中身への入れ替え (どちらもマウント時の透明度) */
+.chat,
+.page-wrap {
+  animation: qt-screen-in 200ms var(--ease-out);
+}
+/* (7) 判断待ちの「全文を見る」 */
+.notes-fold {
+  display: grid;
+  animation: qt-notes-open 200ms var(--ease-out);
+}
+.notes-fold-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+/* (8) ボタン: 押すと 0.97、載せたときの色は短く */
+.btn-primary,
+.btn-secondary,
+.btn-pill-surface,
+.icon-button,
+.panel-tab,
+.ctx-item,
+.decision-option,
+.decision-decide,
+.decision-later,
+.decision-undo,
+.nav-more,
+.show-full-btn {
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    scale 120ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+.btn-primary:active,
+.btn-secondary:active,
+.btn-pill-surface:active,
+.icon-button:active,
+.panel-tab:active,
+.ctx-item:active,
+.decision-option:active,
+.decision-decide:active,
+.decision-later:active,
+.nav-more:active {
+  scale: 0.97;
+}
+/* (9) 状態のチップの色の変化 */
+.chip,
+.status-dot,
+.exec-state-chip,
+.stat-card,
+.decision-progress span {
+  transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color
+    200ms var(--ease-out);
+}
+/* (10) 検索のパレット */
+.search-overlay {
+  animation: qt-fade-in 200ms var(--ease-out);
+}
+.search-content {
+  animation: qt-palette-in 200ms var(--ease-out);
+}
+/* 動きを減らす設定では、位置と大きさの動きをやめ、透明度だけを 100ms 以内にする */
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu,
+  .ctx-sheet,
+  .ctx-toast,
+  .ctx-backdrop,
+  .sheet-overlay,
+  .search-overlay,
+  .search-content,
+  .reply-row,
+  .bubble-row.is-message,
+  .chat,
+  .page-wrap {
+    animation: qt-fade-in 100ms linear;
+  }
+  .sidebar-sheet[data-state="open"],
+  .panel-sheet[data-state="open"],
+  .decision-sheet,
+  .notes-fold {
+    animation: none;
+  }
+  .thinking span,
+  .spin {
+    animation: none;
+  }
+  .btn-primary:active,
+  .btn-secondary:active,
+  .btn-pill-surface:active,
+  .icon-button:active,
+  .panel-tab:active,
+  .ctx-item:active,
+  .decision-option:active,
+  .decision-decide:active,
+  .decision-later:active,
+  .nav-more:active {
+    scale: none;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-pill-surface,
+  .icon-button,
+  .panel-tab,
+  .ctx-item,
+  .decision-option,
+  .decision-decide,
+  .decision-later,
+  .decision-undo,
+  .nav-more,
+  .show-full-btn,
+  .chip,
+  .status-dot,
+  .exec-state-chip,
+  .stat-card,
+  .decision-progress span {
+    transition-duration: 100ms;
+    transition-property: opacity, background-color, color, border-color;
+  }
+}
