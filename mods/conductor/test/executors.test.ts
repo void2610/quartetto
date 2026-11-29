@@ -161,6 +161,17 @@ describe("EX-05 検証", () => {
   it("parsePrRef", () => {
     expect(parsePrRef("void2610/demo#7")).toEqual({ owner: "void2610", repo: "demo", number: 7 });
     expect(parsePrRef("demo#7")).toBeNull();
+    expect(parsePrRef("https://github.com/void2610-org/color-recollection/pull/365")).toEqual({
+      owner: "void2610-org",
+      repo: "color-recollection",
+      number: 365,
+    });
+    expect(parsePrRef("https://github.com/o/r/pull/9/files")).toEqual({
+      owner: "o",
+      repo: "r",
+      number: 9,
+    });
+    expect(parsePrRef("https://github.com/o/r/issues/9")).toBeNull();
   });
 
   it("PR が GitHub に無ければ needs_input", async () => {
