@@ -60,7 +60,18 @@ export function conductorStatusText(conductor: ConductorState | null, now: Date)
 }
 
 /** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
-export function optimisticMessage(text: string, now: Date): ConsoleConversationItem {
+/** 送信直後の楽観的な吹き出し。添付は blob URL のサムネイルで出し、送信の成否を持つ */
+export interface LocalConversationItem extends ConsoleConversationItem {
+  local_attachment_urls?: string[];
+  send_state?: "sending" | "failed";
+  send_error?: string;
+}
+
+export function optimisticMessage(
+  text: string,
+  now: Date,
+  attachmentUrls: string[] = [],
+): LocalConversationItem {
   return {
     kind: "message",
     id: `local_${now.getTime()}`,
@@ -70,11 +81,13 @@ export function optimisticMessage(text: string, now: Date): ConsoleConversationI
     ref: null,
     picked_at: null,
     source: "console",
+    local_attachment_urls: attachmentUrls,
+    send_state: "sending",
   };
 }
 
 export interface LocalSendState {
-  items: ConsoleConversationItem[];
+  items: LocalConversationItem[];
   error: string | null;
 }
 
@@ -231,4 +244,20 @@ export function includesQuery(text: string, query: string): boolean {
 /** 検索のパレットを開閉するキー (⌘K / Ctrl+K) */
 export function isSearchShortcut(e: { metaKey: boolean; ctrlKey: boolean; key: string }): boolean {
   return (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+}
+
+/** 題名の先頭の番号 (「FIX-42：…」の FIX-42、「#198：…」の #198)。番号が無ければ null */
+export function titleNumber(title: string): string | null {
+  const head = title.split(/[：:]/, 1)[0]?.trim() ?? "";
+  return /^([A-Z]+-\d+|#\d+)$/.test(head) ? head : null;
+}
+
+/** Enter の扱い (CN-24 (6)): 変換の確定は無視し、細かいポインタの端末だけ Enter で送る */
+export function enterKeyAction(
+  e: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number },
+  pointerFine: boolean,
+): "send" | "newline" | "ignore" {
+  if (e.isComposing || e.keyCode === 229) return "ignore";
+  if (e.key !== "Enter") return "ignore";
+  return !e.shiftKey && pointerFine ? "send" : "newline";
 }

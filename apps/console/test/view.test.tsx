@@ -5,14 +5,16 @@ import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { AppView, scrollToLatest } from "../src/ui.js";
+import { AppView, TaskDetailView, scrollToLatest } from "../src/ui.js";
 import {
   buildViewModel,
   canAddAttachments,
   conductorStatusText,
+  enterKeyAction,
   fitLongSide,
   optimisticMessage,
   prUrl,
+  titleNumber,
 } from "../src/view.js";
 
 const now = new Date("2026-11-29T03:00:00.000Z");
@@ -347,7 +349,8 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     );
     expect(page).toContain("全文を見る");
     expect(page).toContain("行20");
-    expect(page).toContain("行25");
+    // 全文はボタンで開くまで描かない (details の常時描画はやめた)
+    expect(page).not.toContain("行25");
   });
   it("送信の直後に一覧へ足され、失敗が表示される (CN-14)", () => {
     const page = html(snapshot, {
@@ -1101,5 +1104,134 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain("止まっている作業");
     expect(card?.querySelector('[aria-label="スレッドを開く"]')).not.toBeNull();
+  });
+});
+
+describe("スマホの直し (390px) と Enter の扱い", () => {
+  it("titleNumber は題名の先頭の番号だけを取り、無ければ null", () => {
+    expect(titleNumber("FIX-42：サイドバーを出す")).toBe("FIX-42");
+    expect(titleNumber("#198：直す")).toBe("#198");
+    expect(titleNumber("ただの題名")).toBeNull();
+    expect(titleNumber("tsk_0123456789abcdef")).toBeNull();
+    expect(titleNumber("下準備：FIX-42 の話")).toBeNull();
+  });
+
+  it("Enter は変換中は無視、粗いポインタでは改行、細かいポインタでは送信", () => {
+    expect(enterKeyAction({ key: "Enter", shiftKey: false, isComposing: true }, true)).toBe(
+      "ignore",
+    );
+    expect(enterKeyAction({ key: "Enter", shiftKey: false, keyCode: 229 }, true)).toBe("ignore");
+    expect(enterKeyAction({ key: "Enter", shiftKey: false }, false)).toBe("newline");
+    expect(enterKeyAction({ key: "Enter", shiftKey: false }, true)).toBe("send");
+    expect(enterKeyAction({ key: "Enter", shiftKey: true }, true)).toBe("newline");
+  });
+
+  it("実行先グリッドは画面幅に収まる指定で、題名は1行で省略される", async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = await readFile(join(here, "../src/styles.css"), "utf8");
+    expect(css).toContain("minmax(min(320px, 100%), 1fr)");
+    const nameBlock = css.slice(css.indexOf(".exec-name {"), css.indexOf(".exec-name {") + 200);
+    expect(nameBlock).toContain("text-overflow: ellipsis");
+  });
+
+  const replyWithLease = {
+    kind: "reply",
+    id: "cor_0123456789abcdef",
+    text: "作業を始めました",
+    created_at: now.toISOString(),
+    in_reply_to: null,
+    turn_id: "t1",
+  } as const;
+
+  it("作業カードのアバターは実行先の種類どおり (claude-local はアイコン、muse は M)", () => {
+    const local = html({ ...snapshot, conversation: [replyWithLease] });
+    const avatarOf = (page: string) =>
+      page.match(/lease-avatar[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "";
+    expect(avatarOf(local)).toContain("<svg");
+    expect(avatarOf(local)).not.toContain(">M<");
+    const museSnap: ConsoleSnapshot = {
+      ...snapshot,
+      executors: snapshot.executors.map((e) => ({ ...e, kind: "muse" })),
+      conversation: [replyWithLease],
+    };
+    expect(avatarOf(html(museSnap))).toContain("M");
+  });
+
+  it("タスク詳細: 番号が無い題名ではチップを出さず、tsk_ の ID も出ない", () => {
+    const taskFixture = {
+      id: "tsk_0123456789abcdef",
+      project_id: "demo",
+      parent_id: null,
+      title: "止まっている作業",
+      status: "in_progress",
+      notes: "",
+      data: {},
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    };
+    const detail = { task: taskFixture, leases: [], artifacts: [], events: [] };
+    const first = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(first.container.querySelector(".mono-chip")).toBeNull();
+    expect(first.container.querySelector(".breadcrumb")?.textContent).toContain("止まっている作業");
+    expect(first.container.querySelector(".breadcrumb")?.textContent).not.toContain("tsk_");
+    const numbered = {
+      ...detail,
+      task: { ...taskFixture, title: "FIX-42：サイドバーを出す" },
+    };
+    const second = render(<TaskDetailView detail={numbered} snapshot={snapshot} now={now} />);
+    expect(second.container.querySelector(".mono-chip")?.textContent).toBe("FIX-42");
+    expect(second.container.querySelector(".breadcrumb")?.textContent).toContain("FIX-42");
+  });
+
+  it("送った直後の吹き出しに blob URL のサムネイルと「送信中」が出て、保存後は Hub の画像になる", () => {
+    const sending = html(snapshot, {
+      local: { items: [optimisticMessage("画像つきの伝言", now, ["blob:mock-1"])], error: null },
+    });
+    expect(sending).toContain('src="blob:mock-1"');
+    expect(sending).toContain("送信中");
+    const saved = html({
+      ...snapshot,
+      conversation: [
+        {
+          kind: "message",
+          id: "con_0123456789abcdef",
+          text: "画像つきの伝言",
+          created_at: now.toISOString(),
+          action: "note",
+          ref: null,
+          picked_at: null,
+          source: "console",
+          attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 10 }],
+        },
+      ],
+    });
+    expect(saved).toContain('src="/api/attachments/att_0123456789abcdef"');
+    expect(saved).not.toContain("blob:mock-1");
+  });
+
+  it("長い返事は「全文を見る」ボタンで開閉できる", () => {
+    const longText = Array.from({ length: 25 }, (_, i) => `行${i + 1}`).join("\n");
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      leases: [],
+      conversation: [
+        {
+          kind: "reply",
+          id: "cor_fedcba9876543210",
+          text: longText,
+          created_at: now.toISOString(),
+          in_reply_to: null,
+          turn_id: "t9",
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const button = container.querySelector("[data-show-full]") as HTMLButtonElement | null;
+    expect(button?.textContent).toContain("全文を見る");
+    expect(container.textContent).not.toContain("行25");
+    if (!button) throw new Error("全文を見るボタンがありません");
+    fireEvent.click(button);
+    expect(container.textContent).toContain("行25");
+    expect(button.textContent).toContain("閉じる");
   });
 });

@@ -6,18 +6,15 @@ import type {
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
-import {
-  MAX_ATTACHMENTS_PER_MESSAGE,
-  MAX_ATTACHMENT_BYTES,
-  parseRoute,
-} from "@quartetto/core/pure/console";
+import { MAX_ATTACHMENTS_PER_MESSAGE, parseRoute } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
+import { processImageFile } from "./image.js";
 import { AppView } from "./ui.js";
 import {
   type LocalSendState,
   canAddAttachments,
-  fitLongSide,
+  enterKeyAction,
   isSearchShortcut,
   optimisticMessage,
 } from "./view.js";
@@ -144,6 +141,9 @@ async function refresh(): Promise<void> {
   const serverTexts = new Set(
     (lastSnapshot.conversation ?? []).filter((i) => i.kind === "message").map((i) => i.text),
   );
+  for (const dropped of local.items.filter((i) => serverTexts.has(i.text))) {
+    for (const url of dropped.local_attachment_urls ?? []) URL.revokeObjectURL(url);
+  }
   local.items = local.items.filter((i) => !serverTexts.has(i.text));
   renderApp();
   void loadDetail();
@@ -160,32 +160,6 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(bin);
 }
 
-/** CN-26: 画像を長い辺 2048px までに縮め、WebP (品質 0.85) にし、1.5MB を超えたら一段ずつ縮める */
-async function processImage(file: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  let { width, height } = fitLongSide(bitmap.width, bitmap.height, 2048);
-  try {
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("画像を処理できませんでした");
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/webp", 0.85),
-      );
-      if (!blob) throw new Error("画像を変換できませんでした");
-      if (blob.size <= MAX_ATTACHMENT_BYTES) return blob;
-      width = Math.max(1, Math.round(width * 0.8));
-      height = Math.max(1, Math.round(height * 0.8));
-    }
-    throw new Error("画像が大きすぎます");
-  } finally {
-    bitmap.close();
-  }
-}
-
 /** CN-26: 選んだ / 貼った画像を添付に足す。最大4枚までで、超えたら足さずに理由を出す */
 async function addImageFiles(files: File[]): Promise<void> {
   const images = files.filter((f) => f.type.startsWith("image/"));
@@ -198,7 +172,7 @@ async function addImageFiles(files: File[]): Promise<void> {
   local.error = null;
   try {
     for (const file of images) {
-      const blob = await processImage(file);
+      const blob = await processImageFile(file);
       pendingAttachments = [...pendingAttachments, { blob, url: URL.createObjectURL(blob) }];
     }
   } catch (err) {
@@ -207,12 +181,17 @@ async function addImageFiles(files: File[]): Promise<void> {
   renderApp();
 }
 
-/** CN-14: 送信の直後に一覧へ足し、失敗したらその場で出す */
+/** CN-14: 送信の直後に一覧へ足し、失敗したらその場で出す。添付は blob URL のサムネイルで即座に出し、Hub に保存されて読み直されたら Hub の画像に差し替わる */
 async function sendNote(text: string): Promise<void> {
   local.error = null;
-  local.items = [...local.items, optimisticMessage(text, new Date())];
   const sending = pendingAttachments;
   pendingAttachments = [];
+  const item = optimisticMessage(
+    text,
+    new Date(),
+    sending.map((a) => a.url),
+  );
+  local.items = [...local.items, item];
   composerKey += 1;
   renderApp();
   try {
@@ -223,10 +202,11 @@ async function sendNote(text: string): Promise<void> {
       })),
     );
     await postMessage("note", undefined, text, attachments.length ? attachments : undefined);
-    for (const a of sending) URL.revokeObjectURL(a.url);
     void refresh();
   } catch (err) {
-    local.error = err instanceof Error ? err.message : String(err);
+    item.send_state = "failed";
+    item.send_error = err instanceof Error ? err.message : String(err);
+    local.error = item.send_error;
     renderApp();
   }
 }
@@ -321,17 +301,16 @@ document.addEventListener("click", (event) => {
   }
 });
 
-// CN-24: デスクトップは Enter で送り、Shift+Enter で改行する
+// CN-24 (6): 細かいポインタの端末は Enter で送り Shift+Enter で改行する。変換の確定と粗いポインタでは送らない
 document.addEventListener("keydown", (event) => {
   const target = event.target as HTMLElement;
   if (!target.matches?.("textarea[data-note-text]")) return;
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    const input = target as HTMLTextAreaElement;
-    if (input.value || pendingAttachments.length > 0) {
-      void sendNote(input.value);
-      input.value = "";
-    }
+  if (enterKeyAction(event, window.matchMedia("(pointer: fine)").matches) !== "send") return;
+  event.preventDefault();
+  const input = target as HTMLTextAreaElement;
+  if (input.value || pendingAttachments.length > 0) {
+    void sendNote(input.value);
+    input.value = "";
   }
 });
 
