@@ -1,0 +1,152 @@
+// 画面の描画 (CN-04, CN-11)。Hub の値をそのまま見せ、画面で推測や要約を作らない。
+// 純粋関数だけを置き、client.ts (ブラウザ) とテストの両方から使う。
+import {
+  type ConsoleSnapshot,
+  type ConsoleTaskItem,
+  consoleCounts,
+  isStalled,
+  isWaitingOnHuman,
+} from "@quartetto/core/pure/console";
+
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** 時刻は日本時間で表示する (CN-11) */
+export function formatJst(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+/** 最後の更新からの経過時間 */
+export function elapsedText(updatedAt: string, now: Date): string {
+  const mins = Math.max(0, Math.floor((now.getTime() - Date.parse(updatedAt)) / 60_000));
+  if (mins < 60) return `${mins}分前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}時間${mins % 60}分前`;
+  return `${Math.floor(hours / 24)}日前`;
+}
+
+/** PR の ref (owner/repo#123) から GitHub の PR へのリンクを作る。作れなければ null */
+export function prUrl(ref: string): string | null {
+  if (ref.startsWith("https://")) return ref;
+  const m = /^([^/\s]+)\/([^#\s]+)#(\d+)$/.exec(ref);
+  return m ? `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}` : null;
+}
+
+export interface ConsoleViewModel {
+  counts: { waiting: number; running: number; stalled: number };
+  questions: ConsoleSnapshot["agenda"];
+  approvedPrs: ConsoleSnapshot["prs"];
+  waitingTasks: ConsoleTaskItem[];
+  tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
+  events: ConsoleSnapshot["events"];
+}
+
+export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleViewModel {
+  const questions = snapshot.agenda.filter(
+    (a) => a.status === "open" && a.kind === "question_to_human",
+  );
+  const approvedPrs = snapshot.prs.filter((p) => p.state === "approved");
+  const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman);
+  const byProject = new Map<string, ConsoleTaskItem[]>();
+  for (const task of snapshot.tasks) {
+    const key = task.project_id ?? "(プロジェクトなし)";
+    byProject.set(key, [...(byProject.get(key) ?? []), task]);
+  }
+  return {
+    counts: consoleCounts(snapshot, now),
+    questions,
+    approvedPrs,
+    waitingTasks,
+    tasksByProject: [...byProject.entries()].map(([project, tasks]) => ({ project, tasks })),
+    events: snapshot.events.slice(0, 30),
+  };
+}
+
+function taskButtons(task: ConsoleTaskItem): string {
+  const ref = escapeHtml(task.id);
+  return `<span class="actions"><button data-action="go" data-ref="${ref}">進めて</button><button data-action="stop" data-ref="${ref}">止めて</button><button data-action="retry" data-ref="${ref}">やり直して</button></span>`;
+}
+
+function executorFor(snapshot: ConsoleSnapshot, task: ConsoleTaskItem): string {
+  const lease = snapshot.leases.find((l) => l.task_id === task.id);
+  if (!lease) return "";
+  const status = lease.latest_worker_status ? ` / Worker: ${lease.latest_worker_status}` : "";
+  return `実行先: ${lease.executor_id}${status}`;
+}
+
+/** 画面全体の HTML (CN-04 の並び) */
+export function renderConsoleHtml(snapshot: ConsoleSnapshot, now: Date): string {
+  const vm = buildViewModel(snapshot, now);
+  const parts: string[] = [];
+  parts.push(
+    `<header class="band">判断待ち ${vm.counts.waiting} ・ 稼働中 ${vm.counts.running} ・ 止まっている ${vm.counts.stalled}</header>`,
+  );
+  parts.push("<section><h2>判断待ち</h2>");
+  if (vm.questions.length === 0 && vm.approvedPrs.length === 0 && vm.waitingTasks.length === 0) {
+    parts.push(`<p class="empty">判断待ちはありません</p>`);
+  }
+  for (const q of vm.questions) {
+    parts.push(`<div class="card question"><p>${escapeHtml(q.content)}</p>`);
+    if (q.options.length > 0) {
+      for (const opt of q.options) {
+        parts.push(
+          `<button data-action="answer" data-ref="${escapeHtml(q.id)}" data-text="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`,
+        );
+      }
+    } else {
+      parts.push(
+        `<input type="text" data-answer-input="${escapeHtml(q.id)}" placeholder="回答を入力">` +
+          `<button data-action="answer-input" data-ref="${escapeHtml(q.id)}">送る</button>`,
+      );
+    }
+    parts.push("</div>");
+  }
+  for (const pr of vm.approvedPrs) {
+    const url = prUrl(pr.ref);
+    const link = url ? ` <a href="${escapeHtml(url)}">GitHub</a>` : "";
+    parts.push(`<div class="card pr">PR ${escapeHtml(pr.ref)} はマージ可です${link}</div>`);
+  }
+  for (const task of vm.waitingTasks) {
+    parts.push(
+      `<div class="card waiting">タスク「${escapeHtml(task.title)}」が人間の判断を待っています ${taskButtons(task)}</div>`,
+    );
+  }
+  parts.push("</section>");
+  parts.push("<section><h2>進行中</h2>");
+  if (vm.tasksByProject.length === 0) parts.push(`<p class="empty">進行中のタスクはありません</p>`);
+  for (const group of vm.tasksByProject) {
+    parts.push(`<h3>${escapeHtml(group.project)}</h3>`);
+    for (const task of group.tasks) {
+      const stalled = isStalled(task.updated_at, now);
+      const badge = stalled ? ` <span class="stalled">止まっている</span>` : "";
+      const meta = executorFor(snapshot, task);
+      parts.push(
+        `<div class="card task${stalled ? " is-stalled" : ""}"><p>${escapeHtml(task.title)} (${escapeHtml(task.status)})${badge}</p>` +
+          `<p class="meta">${meta ? `${escapeHtml(meta)} ・ ` : ""}最終更新 ${elapsedText(task.updated_at, now)} (${formatJst(task.updated_at)})</p>` +
+          `${taskButtons(task)}</div>`,
+      );
+    }
+  }
+  parts.push("</section>");
+  parts.push("<section><h2>最近の出来事</h2>");
+  for (const ev of vm.events) {
+    parts.push(
+      `<p class="event">${formatJst(ev.created_at)} ${escapeHtml(ev.type)} ${escapeHtml(JSON.stringify(ev.payload))}</p>`,
+    );
+  }
+  parts.push("</section>");
+  return parts.join("\n");
+}

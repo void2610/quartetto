@@ -10,6 +10,7 @@ export const ID_PREFIXES = {
   artifact: "art_",
   memory: "mem_",
   agenda: "agd_",
+  console: "con_",
   utterance: "utt_",
 } as const;
 

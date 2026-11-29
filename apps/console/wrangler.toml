@@ -1,0 +1,19 @@
+name = "quartetto-console"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+# 画面の static assets (CN-01, CN-09)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Hub への経路はサービスバインディングの RPC だけ (CN-03)。HUB_TOKEN は持たない
+[[services]]
+binding = "HUB"
+service = "quartetto-hub"
+entrypoint = "ConsoleApi"
+
+# Access の検証 (CN-02)。値は Conductor が後で入れる
+[vars]
+ACCESS_TEAM_DOMAIN = ""
+ACCESS_AUD = ""

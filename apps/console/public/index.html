@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quartetto Console</title>
+<style>
+  body { font-family: sans-serif; margin: 0 auto; max-width: 640px; padding: 12px; }
+  .band { background: #222; color: #fff; padding: 10px; border-radius: 8px; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .is-stalled { border-color: #c00; }
+  .stalled { color: #c00; font-weight: bold; }
+  .meta, .event { color: #555; font-size: 0.9em; }
+  button { margin: 2px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<h1>Quartetto Console</h1>
+<main id="app">読み込み中…</main>
+<form id="note-form">
+  <input type="text" id="note-text" placeholder="Conductor への一言">
+  <button type="submit">note を送る</button>
+</form>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

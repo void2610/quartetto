@@ -1,0 +1,21 @@
+{
+  "dependencies": { "@quartetto/core": "workspace:*" },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251101.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.40.0"
+  },
+  "name": "@quartetto/console",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/client.ts --bundle --format=esm --outfile=public/app.js",
+    "deploy": "pnpm run deploy:console",
+    "deploy:console": "pnpm build && wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

@@ -54,6 +54,7 @@ interface AgendaRow {
   ref: string | null;
   due_at: string | null;
   status: string;
+  options?: string;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
@@ -73,13 +74,14 @@ const memoryOut = (r: MemoryRow) => ({
   updated_at: r.updated_at,
   last_used_at: r.last_used_at,
 });
-const agendaOut = (r: AgendaRow) => ({
+export const agendaOut = (r: AgendaRow) => ({
   id: r.id,
   kind: r.kind,
   content: r.content,
   ref: r.ref,
   due_at: r.due_at,
   status: r.status,
+  options: parseJson<string[]>(r.options ?? "[]", []),
   created_at: r.created_at,
   updated_at: r.updated_at,
   resolved_at: r.resolved_at,
@@ -298,9 +300,18 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const id = generateId("agenda");
     const ts = now();
     await c.env.DB.prepare(
-      "INSERT INTO agenda (id, kind, content, ref, due_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+      "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?)",
     )
-      .bind(id, input.kind, input.content, input.ref ?? null, input.due_at ?? null, ts, ts)
+      .bind(
+        id,
+        input.kind,
+        input.content,
+        input.ref ?? null,
+        input.due_at ?? null,
+        JSON.stringify(input.options ?? []),
+        ts,
+        ts,
+      )
       .run();
     const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(id)
