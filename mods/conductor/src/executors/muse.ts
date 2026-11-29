@@ -29,6 +29,9 @@ interface QtMuseOutput {
 /** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
 export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れました";
 
+/** qt-muse の1回の呼び出しに待つ時間 (ページの読み込みと、操作の結果を確かめる最大30秒の待ちを含む) */
+export const QT_MUSE_TIMEOUT_MS = 120_000;
+
 function sshHost(lease: LeaseWithContext): string {
   // qt-muse を実行する Mac (= executor の config.ssh_host)。既定は mac01 (6.10)
   const host = lease.executor.config.ssh_host;
@@ -78,7 +81,13 @@ export function withMuseSection(
 
 export function createMuseAdapter(caps: Caps): ExecutorAdapter {
   async function qtMuse(lease: LeaseWithContext, args: string[]): Promise<QtMuseOutput> {
-    const { result } = await runArgvOnHost(caps, sshHost(lease), ["qt-muse", ...args]);
+    // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
+    const { result } = await runArgvOnHost(
+      caps,
+      sshHost(lease),
+      ["qt-muse", ...args],
+      QT_MUSE_TIMEOUT_MS,
+    );
     const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
     try {
       return JSON.parse(line) as QtMuseOutput;

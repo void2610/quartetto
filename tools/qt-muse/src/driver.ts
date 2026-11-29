@@ -230,6 +230,17 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
       ? { minX: Math.min(column.minX, box.x), maxX: Math.max(column.maxX, box.x + box.width) }
       : { minX: box.x, maxX: box.x + box.width };
   }
+  // 右寄せの自分の発言しか無いと列が狭くなり、左寄せの許可のカードを外してしまうので、入力欄の幅も列に含める
+  const input = await composer(page);
+  const inputBox = input ? await input.boundingBox().catch(() => null) : null;
+  if (inputBox) {
+    column = column
+      ? {
+          minX: Math.min(column.minX, inputBox.x),
+          maxX: Math.max(column.maxX, inputBox.x + inputBox.width),
+        }
+      : { minX: inputBox.x, maxX: inputBox.x + inputBox.width };
+  }
   const buttons = await page.getByRole("button").all();
   for (const button of buttons) {
     const label = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
