@@ -2,6 +2,7 @@
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
 // 状態はこのモジュールの値として持つ。セッションをまたぐ正は Hub 側にある (V-04)。
 import type { ConsoleConversationItem } from "@quartetto/core/pure/console";
+import type { PoolUsage } from "@quartetto/core/pure/usage";
 import type { UtteranceRef } from "./utterances.js";
 
 export interface ContextCache {
@@ -69,6 +70,13 @@ export interface ConductorState {
   } | null;
   /** CN-17: 会話の差し込みはセッションの最初のターンだけ */
   consoleContextInjected: boolean;
+  /** Claude の契約枠の使用量 (最後に測った値と水準)。起動し直した後の最初は Hub から読む */
+  usage: PoolUsage | null;
+  usageLoaded: boolean;
+  usageMeasuredAt: number | null;
+  usageReportedAt: number | null;
+  /** G-15: Claude の契約枠を使う executor の id */
+  claudeExecutorIds: string[];
 }
 
 export const state: ConductorState = {
@@ -96,4 +104,9 @@ export const state: ConductorState = {
   briefTitles: {},
   consoleContextCache: null,
   consoleContextInjected: false,
+  usage: null,
+  usageLoaded: false,
+  usageMeasuredAt: null,
+  usageReportedAt: null,
+  claudeExecutorIds: [],
 };
