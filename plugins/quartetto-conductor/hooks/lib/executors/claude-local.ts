@@ -292,7 +292,18 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         'if [ "$busy" = 1 ]; then echo "QT_FOLDER_BUSY"; exit 0; fi',
         baseShell(paths.repoDir, policy?.base),
         ...(prMode === "draft"
-          ? [`${git} switch "$base"`, pullShell(git), `${git} switch -c "${branch}"`]
+          ? [
+              `${git} switch "$base"`,
+              pullShell(git),
+              // FIX-67: origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
+              `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
+              `  ${git} fetch origin "${branch}"`,
+              `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
+              `  ${git} submodule update --init --recursive || true`,
+              "else",
+              `  ${git} switch -c "${branch}"`,
+              "fi",
+            ]
           : [`${git} switch "${branch}"`, pullShell(git)]),
         // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,

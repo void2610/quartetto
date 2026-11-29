@@ -294,6 +294,23 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__interrupt_session");
   });
 
+  it("FIX-67: origin に同じ名前のブランチがあれば、新しく作らずその続きから始める", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef\nQT-PR: draft\n指示書",
+    );
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain(
+      'ls-remote --exit-code --heads origin "work/tsk_0123456789abcdef"',
+    );
+    expect(startScript).toContain(
+      'switch -c "work/tsk_0123456789abcdef" --track "origin/work/tsk_0123456789abcdef"',
+    );
+    // 無ければ従来どおり base から作る
+    expect(startScript).toMatch(/else\n\s*git -C "[^"]+" switch -c "work\/tsk_0123456789abcdef"\n/);
+  });
+
   it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
