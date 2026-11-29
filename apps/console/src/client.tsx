@@ -18,6 +18,8 @@ let taskDetail: ConsoleTaskDetail | null = null;
 let executorDetail: ConsoleExecutorDetail | null = null;
 let sidebarOpen = false;
 let panelOpen = false;
+let panelHidden = false;
+let composerKey = 0;
 const local: LocalSendState = { items: [], error: null };
 
 const rootEl = document.getElementById("app");
@@ -35,6 +37,8 @@ function renderApp(): void {
       executorDetail={executorDetail}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
+      panelHidden={panelHidden}
+      composerKey={composerKey}
       onSidebarOpenChange={(open) => {
         sidebarOpen = open;
         renderApp();
@@ -105,6 +109,7 @@ async function refresh(): Promise<void> {
 async function sendNote(text: string): Promise<void> {
   local.error = null;
   local.items = [...local.items, optimisticMessage(text, new Date())];
+  composerKey += 1;
   renderApp();
   try {
     await postMessage("note", undefined, text);
@@ -128,7 +133,18 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-panel-toggle]") || target.closest("[data-open-panel]")) {
-    panelOpen = true;
+    if (window.innerWidth >= 1024) {
+      panelHidden = !panelHidden;
+    } else {
+      panelHidden = false;
+      panelOpen = true;
+    }
+    renderApp();
+    return;
+  }
+  if (target.closest("[data-panel-close]")) {
+    panelOpen = false;
+    panelHidden = true;
     renderApp();
     return;
   }
