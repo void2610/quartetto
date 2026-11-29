@@ -81,6 +81,23 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(seenHeaders["Idempotency-Key"]).toBe("tu_1");
   });
 
+  it("qt_agenda_add は options を Hub へそのまま送る (CN-07)", async () => {
+    let seenBody = "";
+    const fetch = fakeFetch(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      seenBody = (init as unknown as { body?: string })?.body ?? "";
+      return jsonResponse(201, { id: "agd_0123456789abcdef", options: ["A", "B"] });
+    });
+    const out = await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_agenda_add",
+      { kind: "question_to_human", content: "どちら", options: ["A", "B"] },
+      "tu_2",
+    );
+    expect(out).toEqual({ id: "agd_0123456789abcdef", options: ["A", "B"] });
+    expect(JSON.parse(seenBody).options).toEqual(["A", "B"]);
+  });
+
   it("入力が壊れていれば Hub を呼ばずに validation_failed", async () => {
     let called = false;
     const fetch = fakeFetch(async () => {

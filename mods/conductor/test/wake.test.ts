@@ -335,4 +335,61 @@ describe("起床ループ (7.7)", () => {
     );
     expect(woke.woke).toBe(true);
   });
+
+  it("CN-08: Console の伝言を pick して [qt-wake] で起こし、pick 済みは起こさない", async () => {
+    const msg = {
+      id: "con_0123456789abcdef",
+      action: "answer",
+      ref: "agd_0123456789abcdef",
+      text: "A案で",
+      picked_at: null,
+    };
+    let picked = false;
+    const { caps, submitted, posted } = fakeCaps([
+      emptyRoutes[0] as Route,
+      {
+        match: (u, m) => u.includes("/v1/console/messages") && m === "GET",
+        respond: () => ({ items: picked ? [] : [msg] }),
+      },
+      {
+        match: (u, m) => u.includes("/pick") && m === "POST",
+        respond: () => {
+          picked = true;
+          return { ...msg, picked_at: "2026-11-29T00:00:00.000Z" };
+        },
+      },
+      ...emptyRoutes.slice(1),
+    ]);
+    const now = new Date("2026-11-29T00:00:00.000Z");
+    const first = await wakeTick(caps, "https://hub.example", {}, now);
+    expect(first.woke).toBe(true);
+    expect(submitted[0]).toContain("[qt-wake]");
+    expect(submitted[0]).toContain("人間（Console）から：answer agd_0123456789abcdef A案で");
+    const picks = posted.filter(
+      (p) => p.url.includes("/v1/console/messages/") && p.url.includes("/pick"),
+    );
+    expect(picks).toHaveLength(1);
+    const second = await wakeTick(
+      caps,
+      "https://hub.example",
+      {},
+      new Date(now.getTime() + 10 * 60_000),
+    );
+    expect(second.woke).toBe(false);
+    expect(submitted).toHaveLength(1);
+  });
+
+  it("CN-08: 未読の伝言が無ければ起こさない", async () => {
+    const empty = fakeCaps([
+      emptyRoutes[0] as Route,
+      {
+        match: (u, m) => u.includes("/v1/console/messages") && m === "GET",
+        respond: () => ({ items: [] }),
+      },
+      ...emptyRoutes.slice(1),
+    ]);
+    const result = await wakeTick(empty.caps, "https://hub.example", {}, new Date());
+    expect(result.woke).toBe(false);
+    expect(empty.submitted).toHaveLength(0);
+  });
 });
