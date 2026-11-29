@@ -17,6 +17,7 @@ describe("MU-20 パネルの状態", () => {
   it("作業が無いときの表示 (リンク済み) と空は busy ではない", () => {
     expect(isPanelBusy("編集中")).toBe(true);
     expect(isPanelBusy("リンク済み")).toBe(false);
+    expect(isPanelBusy("接続中…")).toBe(false);
     expect(isPanelBusy(null)).toBe(false);
   });
 });
