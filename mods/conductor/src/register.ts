@@ -12,7 +12,13 @@ import {
   isExecToolName,
   runExecTool,
 } from "./exec-tools.js";
-import { type GuardContext, applyG01, checkG11, checkToolCallSync } from "./guards.js";
+import {
+  type GuardContext,
+  applyG01,
+  checkG11,
+  checkToolCallSync,
+  pushDeployDirs,
+} from "./guards.js";
 import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
@@ -110,6 +116,39 @@ async function detectQuartettoSession($: EngineInterface, cwd: string): Promise<
   } catch {
     return false;
   }
+}
+
+/** G-09・G-11: コマンドの push・デプロイ先のうち、remote が sample-team/quartetto でないと分かったフォルダ */
+async function nonQuartettoDirsOf(
+  $: EngineInterface,
+  call: { tool: string; input: Record<string, unknown> },
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const command = call.tool === "Bash" ? call.input.command : "";
+  if (typeof command !== "string" || !command) return out;
+  const dirs = pushDeployDirs(command);
+  if (dirs.length === 0) return out;
+  let home = "";
+  if (dirs.some((d) => d.startsWith("~"))) {
+    try {
+      home = (await makeCaps($).processRun(["printenv", "HOME"])).stdout.trim();
+    } catch {
+      // HOME が分からなければ ~ のフォルダは決められないものとして効かせる
+    }
+  }
+  for (const dir of dirs) {
+    let abs = dir;
+    if (dir === "~" || dir.startsWith("~/")) abs = home ? home + dir.slice(1) : "";
+    else if (!dir.startsWith("/")) abs = reg.sessionRoot ? `${reg.sessionRoot}/${dir}` : "";
+    if (!abs.startsWith("/")) continue;
+    try {
+      const copy = await $.vcs.detect({ path: abs });
+      if (copy && !isQuartettoRemote(copy.remote ?? "")) out.add(dir);
+    } catch {
+      // 決められないときは効かせる
+    }
+  }
+  return out;
 }
 
 /** FIX-26 (G-06): Hub の projects から branch_policy を引いて state に控える */
@@ -303,6 +342,7 @@ export const register: Register = (on, _options) => {
     const call = { tool: e.tool, input };
     const ctx: GuardContext = {
       projectPolicies: state.projectPolicies,
+      nonQuartettoDirs: await nonQuartettoDirsOf($, call),
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
         const init = reg.sessionRoot ? { cwd: reg.sessionRoot } : undefined;

@@ -15,6 +15,8 @@ export interface GuardContext {
   dp02?: boolean;
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
   projectPolicies?: Record<string, "pr" | "direct">;
+  /** G-09・G-11: remote が sample-team/quartetto でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
+  nonQuartettoDirs?: ReadonlySet<string>;
 }
 
 export interface ToolCallLike {
@@ -148,10 +150,11 @@ function pushTarget(args: string[]): { branches: string[]; force: boolean } {
   return { branches, force };
 }
 
-export function checkG09(call: ToolCallLike): GuardDecision | null {
+export function checkG09(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
   const command = bashCommand(call);
   if (!command) return null;
-  for (const segment of splitCommandSegments(command)) {
+  for (const { segment, dir } of segmentsWithDir(command)) {
+    if (isOutsideQuartetto(dir, ctx)) continue;
     const args = pushArgsOf(segment);
     if (args === null) continue;
     const { branches, force } = pushTarget(args);
@@ -161,6 +164,63 @@ export function checkG09(call: ToolCallLike): GuardDecision | null {
     }
   }
   return null; // main への push は G-11 を通す
+}
+
+/** cd と git -C が決める作業フォルダ。決められない (変数・cd -・未指定) ときは null */
+const UNKNOWN_DIR = Symbol("unknown-dir");
+type Cwd = string | null | typeof UNKNOWN_DIR;
+
+function unquote(word: string): string {
+  return word.replace(/^(["'])(.*)\1$/, "$2");
+}
+
+function joinDir(base: string | null, dir: string): string {
+  if (!base || dir.startsWith("/") || dir.startsWith("~")) return dir;
+  return `${base.replace(/\/$/, "")}/${dir}`;
+}
+
+function cdTarget(segment: string, cwd: Cwd): Cwd | undefined {
+  const words = commandWords(segment);
+  if (words[0] !== "cd") return undefined;
+  const arg = unquote(words[1] ?? "");
+  if (!arg || arg === "-" || /[$`*]/.test(arg) || cwd === UNKNOWN_DIR) return UNKNOWN_DIR;
+  return joinDir(cwd, arg);
+}
+
+function gitDirOf(segment: string): string | null {
+  const words = commandWords(segment);
+  if (words[0] !== "git") return null;
+  for (let i = 1; i < words.length; i++) {
+    if (words[i] === "-C") return unquote(words[i + 1] ?? "") || null;
+    if (words[i] !== "-c" && !(words[i] ?? "").startsWith("-")) break;
+    if (words[i] === "-c") i++;
+  }
+  return null;
+}
+
+/** 節ごとの対象フォルダ (コマンドに書かれた綴り)。決められない節は null */
+export function segmentsWithDir(command: string): { segment: string; dir: string | null }[] {
+  let cwd: Cwd = null;
+  return splitCommandSegments(command).map((segment) => {
+    const moved = cdTarget(segment, cwd);
+    if (moved !== undefined) cwd = moved;
+    let dir: Cwd = cwd;
+    const c = gitDirOf(segment);
+    if (c !== null) dir = /[$`*]/.test(c) || cwd === UNKNOWN_DIR ? UNKNOWN_DIR : joinDir(cwd, c);
+    return { segment, dir: typeof dir === "string" ? dir : null };
+  });
+}
+
+/** push・デプロイの対象フォルダ (綴りのまま)。register.ts が remote を調べる */
+export function pushDeployDirs(command: string): string[] {
+  const dirs = segmentsWithDir(command)
+    .filter(({ segment }) => isDeploySegment(segment))
+    .map(({ dir }) => dir);
+  return [...new Set(dirs.filter((d): d is string => d !== null))];
+}
+
+function isOutsideQuartetto(dir: string | null, ctx: GuardContext): boolean {
+  return dir !== null && (ctx.nonQuartettoDirs?.has(dir) ?? false);
 }
 
 const DEPLOY_PATTERNS: RegExp[] = [
@@ -186,7 +246,11 @@ export async function checkG11(
   ctx: GuardContext,
 ): Promise<GuardDecision | null> {
   const command = bashCommand(call);
-  const deploys = command ? splitCommandSegments(command).filter(isDeploySegment) : [];
+  const deploys = command
+    ? segmentsWithDir(command)
+        .filter(({ segment, dir }) => isDeploySegment(segment) && !isOutsideQuartetto(dir, ctx))
+        .map(({ segment }) => segment)
+    : [];
   if (deploys.length === 0) return null;
   const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(commandWords(s).join(" ")));
   if (rollbackOnly && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
@@ -240,7 +304,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG08(call),
     checkG10(call),
     checkG06(call, ctx),
-    checkG09(call),
+    checkG09(call, ctx),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;
