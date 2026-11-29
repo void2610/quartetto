@@ -47,13 +47,17 @@ export interface ActiveLease {
   executor_id: string;
   project_id: string;
   task_id: string | null;
+  acquired_at?: string;
 }
 
 export interface WakeDeps {
   /** WK-03: アダプターの status 取得 (M5 で差し込む)。未設定なら Hub イベントだけで回す */
-  getExecStatus?: (
-    lease: ActiveLease,
-  ) => Promise<{ state: string; questions?: string[]; note?: string } | null>;
+  getExecStatus?: (lease: ActiveLease) => Promise<{
+    state: string;
+    questions?: string[];
+    note?: string;
+    last_activity_at?: string;
+  } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
@@ -279,12 +283,21 @@ export async function wakeTick(
         state.museStall = rest;
       }
       const prev = state.execStatusCache[lease.id];
-      if (prev?.state === status.state) continue;
+      const lastActivityAt = status.last_activity_at ?? prev?.lastActivityAt;
+      if (prev?.state === status.state) {
+        state.execStatusCache = {
+          ...state.execStatusCache,
+          [lease.id]: { ...prev, lastActivityAt },
+        };
+        continue;
+      }
       // FIX-43: 鍵は状態の変化ごとに一意にする (同じ lease の2回目の変化も起こす)
       const changes = (prev?.changes ?? 0) + 1;
+      // 起動し直した後の最初の観測は、いつからその状態かが分からないので lease の取得時刻を使う
+      const since = prev ? now.toISOString() : (lease.acquired_at ?? now.toISOString());
       state.execStatusCache = {
         ...state.execStatusCache,
-        [lease.id]: { state: status.state, changes },
+        [lease.id]: { state: status.state, changes, since, lastActivityAt },
       };
       await hubPost(fetch, hubUrl, "/v1/events", {
         type: "worker.status",
@@ -418,9 +431,15 @@ export async function wakeOnSessionStart(
     for (const lease of leases) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (status) {
+        const prev = state.execStatusCache[lease.id];
         state.execStatusCache = {
           ...state.execStatusCache,
-          [lease.id]: { ...state.execStatusCache[lease.id], state: status.state },
+          [lease.id]: {
+            ...prev,
+            state: status.state,
+            since: prev?.since ?? lease.acquired_at,
+            lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
+          },
         };
       }
     }

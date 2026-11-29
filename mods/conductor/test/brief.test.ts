@@ -50,7 +50,14 @@ function fakeCaps(files: Record<string, string>, revCounts: Record<string, strin
 describe("通知に添える状態のブリーフ (FIX-68)", () => {
   beforeEach(() => {
     state.briefTitles = {};
-    state.execStatusCache = { lse_aaaaaaaaaaaaaaaa: { state: "working" } };
+    state.museStall = {};
+    state.execStatusCache = {
+      lse_aaaaaaaaaaaaaaaa: {
+        state: "working",
+        since: "2026-11-29T11:00:00Z",
+        lastActivityAt: "2026-11-29T12:40:00Z",
+      },
+    };
   });
 
   it("Worker と実際の状態、判断待ち、対応の要る PR、未デプロイ、mod の遅れを出す", async () => {
@@ -76,7 +83,9 @@ describe("通知に添える状態のブリーフ (FIX-68)", () => {
       new Date("2026-11-29T12:45:00Z"),
     );
     expect(text).toContain("いまの状態（21:45）");
-    expect(text).toContain("lse_aaaaaaaaaaaaaaaa（m1・カラリコ：台詞を差し替える）working");
+    expect(text).toContain(
+      "lse_aaaaaaaaaaaaaaaa（m1・カラリコ：台詞を差し替える）working 1時間45分・最後の動き 5分前",
+    );
     expect(text).toContain("lse_bbbbbbbbbbbbbbbb（muse）不明");
     expect(text).toContain("- 判断待ち：3 件");
     expect(text).toContain("void2610-org/demo#7 ci_failing");
