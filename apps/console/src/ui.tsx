@@ -58,6 +58,7 @@ import {
   Moon,
   MoreHorizontal,
   PanelRight,
+  PencilLine,
   Play,
   Reply,
   Search,
@@ -101,6 +102,8 @@ import {
   isNearBottom,
   isOwnSendingItem,
   matchSegments,
+  parseDecisionContent,
+  parseDecisionOption,
   prUrl,
   projectColor,
   relativeText,
@@ -1058,9 +1061,19 @@ function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
 }
 
 /** スマホで会話の上に出る判断待ちのカード (手本の形) */
-function WaitingCard({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+function WaitingCard({
+  snapshot,
+  now,
+  onOpenDecision,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  onOpenDecision?: () => void;
+}) {
   const vm = buildViewModel(snapshot, now);
   if (vm.counts.waiting === 0) return null;
+  // CN-29: 判断があればカードから判断のシートを開く
+  const hasDecisions = vm.questions.length > 0;
   const names = [
     // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
     ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
@@ -1068,7 +1081,12 @@ function WaitingCard({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }
     ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
   ].join("、");
   return (
-    <button type="button" className="waiting-card" data-panel-toggle>
+    <button
+      type="button"
+      className="waiting-card"
+      data-panel-toggle
+      {...(hasDecisions ? { "data-decision-open": true, onClick: onOpenDecision } : {})}
+    >
       <span className="activity-icon amber" style={{ flexBasis: 32, height: 32 }}>
         <CircleHelp size={16} />
       </span>
@@ -1100,12 +1118,14 @@ function Conversation({
   local,
   composerKey,
   pendingAttachments,
+  onOpenDecision,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   local?: LocalSendState;
   composerKey?: number;
   pendingAttachments?: { url: string }[];
+  onOpenDecision?: () => void;
 }) {
   const vm = buildViewModel(snapshot, now);
   const items = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
@@ -1141,7 +1161,7 @@ function Conversation({
   const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
   return (
     <section className="chat">
-      <WaitingCard snapshot={snapshot} now={now} />
+      <WaitingCard snapshot={snapshot} now={now} onOpenDecision={onOpenDecision} />
       <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
         <div className="chat-inner">
           {items.length === 0 ? (
@@ -2144,6 +2164,232 @@ function WaitingTaskItem({
   );
 }
 
+/** CN-29: 判断のカード。1件ずつ出し、選んで「決める」で answer を送る */
+function DecisionStack({
+  snapshot,
+  now,
+  variant = "panel",
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  variant?: "panel" | "sheet";
+}) {
+  const vm = buildViewModel(snapshot, now);
+  const questions = vm.questions;
+  const idsKey = questions.map((q) => q.id).join(",");
+  const [queue, setQueue] = React.useState<string[]>(() => questions.map((q) => q.id));
+  const [decidedIds, setDecidedIds] = React.useState<string[]>([]);
+  const [selection, setSelection] = React.useState<number | "free" | null>(null);
+  const [freeText, setFreeText] = React.useState("");
+  const [banner, setBanner] = React.useState<{ id: string; answer: string } | null>(null);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 届いた判断を並びに取り込む。決めたものは外し、新しいものは末尾に足す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 取り込みは判断の id の並びが変わったときだけ行う
+  React.useEffect(() => {
+    setQueue((prev) => {
+      const alive = prev.filter(
+        (id) => questions.some((q) => q.id === id) && !decidedIds.includes(id),
+      );
+      const fresh = questions
+        .map((q) => q.id)
+        .filter((id) => !alive.includes(id) && !decidedIds.includes(id));
+      const next = [...alive, ...fresh];
+      return next.join(",") === prev.join(",") ? prev : next;
+    });
+  }, [idsKey]);
+
+  React.useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const resetChoice = () => {
+    setSelection(null);
+    setFreeText("");
+  };
+
+  const decide = (id: string, answer: string) => {
+    setBanner({ id, answer });
+    setDecidedIds((prev) => [...prev, id]);
+    setQueue((prev) => prev.filter((x) => x !== id));
+    resetChoice();
+    if (timerRef.current) clearTimeout(timerRef.current);
+    // 伝えた帯は5秒で消え、次のカードが見える
+    timerRef.current = setTimeout(() => setBanner(null), 5000);
+  };
+
+  const undo = () => {
+    if (!banner) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    const id = banner.id;
+    setBanner(null);
+    setDecidedIds((prev) => prev.filter((x) => x !== id));
+    setQueue((prev) => [id, ...prev.filter((x) => x !== id)]);
+    resetChoice();
+  };
+
+  const later = () => {
+    setQueue((prev) => (prev.length > 1 ? [...prev.slice(1), prev[0] as string] : prev));
+    resetChoice();
+  };
+
+  const jumpTo = (id: string) => {
+    setQueue((prev) => [id, ...prev.filter((x) => x !== id)]);
+    resetChoice();
+  };
+
+  if (banner) {
+    return (
+      <div className="decision-banner" role="status">
+        <span className="decision-banner-icon">
+          <CircleCheck size={16} />
+        </span>
+        <span className="decision-banner-text">
+          <strong>{banner.answer}</strong> と伝えました · 次の判断へ
+        </span>
+        <button
+          type="button"
+          className="decision-undo"
+          data-action="unanswer"
+          data-ref={banner.id}
+          onClick={undo}
+        >
+          取り消す
+        </button>
+      </div>
+    );
+  }
+
+  const current = questions.find((q) => q.id === queue[0]);
+  if (!current) return null;
+  const total = queue.length + decidedIds.length;
+  const position = decidedIds.length + 1;
+  const parsed = parseDecisionContent(current.content);
+  const project =
+    snapshot.projects.find((p) => p.name === parsed.projectName) ??
+    snapshot.projects.find((p) => p.id === current.ref);
+  const chipName = parsed.projectName ?? project?.name ?? "判断";
+  const options = current.options.map(parseDecisionOption);
+  const answerText =
+    selection === "free"
+      ? freeText.trim()
+      : selection !== null
+        ? (options[selection]?.text ?? "")
+        : "";
+  const canDecide = selection === "free" ? freeText.trim() !== "" : selection !== null;
+  const rest = queue
+    .slice(1)
+    .map((id) => questions.find((q) => q.id === id))
+    .filter((q) => q !== undefined);
+
+  return (
+    <div className={`decision-stack${variant === "sheet" ? " sheet" : ""}`}>
+      <article className="decision-card">
+        <div className="decision-head">
+          <span className="decision-chip">
+            <span
+              className="decision-chip-color"
+              style={{ background: projectColor(project?.id ?? chipName) }}
+            />
+            {chipName}
+          </span>
+          <span className="decision-count">
+            {position} / {total}
+          </span>
+        </div>
+        <div className="decision-progress" aria-hidden="true">
+          {Array.from({ length: total }, (_, i) => (
+            <span key={i} className={i < position ? "filled" : undefined} />
+          ))}
+        </div>
+        <h3 className="decision-q">{parsed.question}</h3>
+        {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
+        <div className="decision-options" role="radiogroup" aria-label="選択肢">
+          {options.map((opt, i) => (
+            <button
+              type="button"
+              key={`${opt.label}-${i}`}
+              role="radio"
+              aria-checked={selection === i}
+              className={`decision-option${selection === i ? " selected" : ""}`}
+              data-decision-option={i}
+              onClick={() => setSelection(i)}
+            >
+              <span className="decision-radio" aria-hidden="true" />
+              <span className="decision-option-label">{opt.label}</span>
+              {opt.recommended ? <span className="decision-rec">おすすめ</span> : null}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selection === "free"}
+            className={`decision-option free${selection === "free" ? " selected" : ""}`}
+            data-decision-free
+            onClick={() => setSelection("free")}
+          >
+            <span className="decision-radio" aria-hidden="true" />
+            <span className="decision-option-label">
+              <PencilLine size={15} /> 自分で書く
+            </span>
+          </button>
+          {selection === "free" ? (
+            <textarea
+              className="decision-free-input"
+              data-decision-free-input
+              rows={3}
+              value={freeText}
+              placeholder="答えを書く"
+              aria-label="答えを書く"
+              onChange={(e) => setFreeText((e.target as HTMLTextAreaElement).value)}
+            />
+          ) : null}
+        </div>
+        <div className="decision-foot">
+          <button
+            type="button"
+            className="decision-later"
+            data-decision-later
+            disabled={queue.length <= 1}
+            onClick={later}
+          >
+            あとで
+          </button>
+          <button
+            type="button"
+            className="decision-decide"
+            data-action="answer"
+            data-ref={current.id}
+            data-text={answerText}
+            disabled={!canDecide}
+            onClick={() => decide(current.id, answerText)}
+          >
+            決める <ArrowRight size={16} />
+          </button>
+        </div>
+      </article>
+      {rest.length > 0 ? (
+        <div className="decision-rest">
+          {rest.map((q) => (
+            <button
+              type="button"
+              key={q.id}
+              className="decision-rest-item"
+              data-decision-rest={q.id}
+              onClick={() => jumpTo(q.id)}
+            >
+              {parseDecisionContent(q.content).question}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
@@ -2260,53 +2506,8 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
               <span>判断待ちはありません</span>
             </div>
           ) : null}
-          {vm.questions.map((q, i) => (
-            <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={q.id}>
-              <span className="activity-icon amber">
-                <CircleHelp size={18} />
-              </span>
-              <div className="activity-main">
-                <div className="activity-title">{q.content}</div>
-                <div className="activity-meta">
-                  <span className="activity-time">{relativeText(q.created_at, now)}</span>
-                </div>
-                <div className="activity-actions">
-                  {q.options.length > 0 ? (
-                    q.options.map((opt) => (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        key={opt}
-                        data-action="answer"
-                        data-ref={q.id}
-                        data-text={opt}
-                      >
-                        {opt}
-                      </button>
-                    ))
-                  ) : (
-                    <span>
-                      <input
-                        type="text"
-                        className="pill-input"
-                        data-answer-input={q.id}
-                        placeholder="回答を入力"
-                        aria-label="回答を入力"
-                      />
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        data-action="answer-input"
-                        data-ref={q.id}
-                      >
-                        送る
-                      </button>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
+          {/* CN-29: 判断は1件ずつカードで出す */}
+          <DecisionStack snapshot={snapshot} now={now} />
           {vm.approvedPrs.map((pr, i) => {
             const url = prUrl(pr.ref);
             return (
@@ -2903,6 +3104,8 @@ export function AppView(props: AppProps) {
   const vm = buildViewModel(snapshot, now);
   const route = resolveRoute(props.route);
   const conductor = snapshot.conductor ?? null;
+  // CN-29: スマホでは判断を下から出る1枚で扱う
+  const [decisionOpen, setDecisionOpen] = React.useState(false);
   return (
     <CtxMenuHost>
       <div className="app-shell">
@@ -2981,6 +3184,7 @@ export function AppView(props: AppProps) {
                 local={props.local}
                 composerKey={props.composerKey}
                 pendingAttachments={props.pendingAttachments}
+                onOpenDecision={() => setDecisionOpen(true)}
               />
             ) : route.kind === "project" ? (
               <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />
@@ -3062,6 +3266,20 @@ export function AppView(props: AppProps) {
           />
         </div>
       </div>
+      {decisionOpen ? (
+        <div className="decision-sheet-wrap">
+          <button
+            type="button"
+            className="ctx-backdrop"
+            aria-label="判断を閉じる"
+            onClick={() => setDecisionOpen(false)}
+          />
+          <div className="decision-sheet" role="dialog" aria-label="判断">
+            <div className="ctx-grab" aria-hidden="true" />
+            <DecisionStack snapshot={snapshot} now={now} variant="sheet" />
+          </div>
+        </div>
+      ) : null}
     </CtxMenuHost>
   );
 }

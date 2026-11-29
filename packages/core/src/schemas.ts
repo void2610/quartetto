@@ -178,14 +178,32 @@ export const memoryPatchSchema = z.object({
 });
 
 // --- Agenda ---
-export const agendaCreateSchema = z.object({
-  kind: z.enum(["question_to_human", "waiting_on", "followup", "rule_candidate"]),
-  content: z.string().min(1),
-  ref: z.string().nullable().optional(),
-  due_at: z.string().nullable().optional(),
-  /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
-  options: z.array(z.string().min(1)).optional(),
-});
+export const agendaCreateSchema = z
+  .object({
+    kind: z.enum(["question_to_human", "waiting_on", "followup", "rule_candidate"]),
+    content: z.string().min(1),
+    ref: z.string().nullable().optional(),
+    due_at: z.string().nullable().optional(),
+    /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
+    options: z.array(z.string().min(1)).optional(),
+  })
+  // CN-29: question_to_human は選択肢が2〜4個要る
+  .superRefine((input, ctx) => {
+    if (input.kind !== "question_to_human") return;
+    if (!input.options || input.options.length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["options"],
+        message: "question_to_human には選択肢が2個以上要る",
+      });
+    } else if (input.options.length > 4) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["options"],
+        message: "question_to_human の選択肢は4個まで",
+      });
+    }
+  });
 
 // --- Console の伝言 (CN-06, CN-07)。検証の本体は pure/console.ts と形を揃える ---
 export const consoleMessageActionSchema = z.enum(["answer", "go", "stop", "retry", "note"]);

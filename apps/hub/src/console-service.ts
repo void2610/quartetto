@@ -668,6 +668,25 @@ export function createConsoleService(
     return message;
   };
 
+  // CN-29: answer の取り消し。最新の answer 伝言と添付を消し、agenda を open に戻す
+  const unanswer = async (ref: string): Promise<{ ok: boolean }> => {
+    const row = await db
+      .prepare(
+        "SELECT id FROM console_messages WHERE action = 'answer' AND ref = ? ORDER BY created_at DESC LIMIT 1",
+      )
+      .bind(ref)
+      .first<{ id: string }>();
+    if (!row) return { ok: false };
+    await db.prepare("DELETE FROM console_attachments WHERE message_id = ?").bind(row.id).run();
+    await db.prepare("DELETE FROM console_messages WHERE id = ?").bind(row.id).run();
+    await db
+      .prepare("UPDATE agenda SET status = 'open', resolved_at = NULL, updated_at = ? WHERE id = ?")
+      .bind(now(), ref)
+      .run();
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
 
@@ -708,6 +727,7 @@ export function createConsoleService(
     searchTasks,
     snapshot,
     postMessage,
+    unanswer,
     attachment,
     waitForChange,
   };

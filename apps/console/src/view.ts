@@ -291,3 +291,50 @@ export function enterKeyAction(
   if (e.key !== "Enter") return "ignore";
   return !e.shiftKey && pointerFine ? "send" : "newline";
 }
+
+export interface DecisionContent {
+  projectName: string | null;
+  question: string;
+  supplement: string | null;
+}
+
+/** CN-29: 判断の content を「名前：問い。補足」に分ける。先頭の名前はチップで出すので問いから外す */
+export function parseDecisionContent(content: string): DecisionContent {
+  let rest = content.trim();
+  let projectName: string | null = null;
+  const prefix = /^([^\s：:。．.？?！!]{1,16})[：:]\s*/.exec(rest);
+  if (prefix) {
+    projectName = prefix[1] ?? null;
+    rest = rest.slice(prefix[0].length);
+  }
+  const sentenceEnd = rest.search(/[。．.？?！!]/);
+  if (sentenceEnd >= 0 && sentenceEnd < rest.length - 1) {
+    const question = rest.slice(0, sentenceEnd + 1).trim();
+    const supplement = rest.slice(sentenceEnd + 1).trim();
+    return { projectName, question, supplement: supplement === "" ? null : supplement };
+  }
+  return { projectName, question: rest, supplement: null };
+}
+
+export interface DecisionOption {
+  /** 画面に出す文（おすすめの印を除いたもの） */
+  label: string;
+  /** answer として送る文（label と同じ） */
+  text: string;
+  recommended: boolean;
+}
+
+const RECOMMENDED_SUFFIX = "（おすすめ）";
+
+/** CN-29: 選択肢の末尾の「（おすすめ）」を印として分け、送る文からは除く */
+export function parseDecisionOption(raw: string): DecisionOption {
+  const trimmed = raw.trim();
+  if (trimmed.endsWith(RECOMMENDED_SUFFIX)) {
+    return {
+      label: trimmed.slice(0, -RECOMMENDED_SUFFIX.length).trim(),
+      text: trimmed.slice(0, -RECOMMENDED_SUFFIX.length).trim(),
+      recommended: true,
+    };
+  }
+  return { label: trimmed, text: trimmed, recommended: false };
+}
