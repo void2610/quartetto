@@ -75,19 +75,27 @@ export async function insertAttachments(
   return metas;
 }
 
+const ATTACHMENT_OWNER_CHUNK = 90;
+
 export async function attachmentMetasFor(
   db: D1Database,
   ownerIds: string[],
 ): Promise<Map<string, ConsoleAttachmentMeta[]>> {
   const out = new Map<string, ConsoleAttachmentMeta[]>();
   if (ownerIds.length === 0) return out;
-  const placeholders = ownerIds.map(() => "?").join(", ");
-  const { results } = await db
-    .prepare(
-      `SELECT id, message_id, mime, size, owner_id FROM console_attachments WHERE owner_id IN (${placeholders}) OR message_id IN (${placeholders}) ORDER BY created_at ASC`,
-    )
-    .bind(...ownerIds, ...ownerIds)
-    .all<ConsoleAttachmentRow>();
+  // D1 は1つの文に100個までしか値を結べないので分けて引く。既存の行も 0010 で owner_id が入っている
+  const results: ConsoleAttachmentRow[] = [];
+  for (let i = 0; i < ownerIds.length; i += ATTACHMENT_OWNER_CHUNK) {
+    const chunk = ownerIds.slice(i, i + ATTACHMENT_OWNER_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const page = await db
+      .prepare(
+        `SELECT id, message_id, mime, size, owner_id FROM console_attachments WHERE owner_id IN (${placeholders}) ORDER BY created_at ASC`,
+      )
+      .bind(...chunk)
+      .all<ConsoleAttachmentRow>();
+    results.push(...page.results);
+  }
   for (const r of results) {
     const key = r.owner_id ?? r.message_id;
     const list = out.get(key) ?? [];
