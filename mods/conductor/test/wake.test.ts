@@ -527,6 +527,30 @@ describe("起床ループ (7.7)", () => {
     });
   });
 
+  describe("人間の訂正・苦情 (rule_candidate)", () => {
+    it("拾った訂正があれば意図と原因を考えるよう起こし、同じものでは二度起こさない", async () => {
+      const agenda = [
+        { id: "agd_1111111111111111", kind: "rule_candidate", content: "終わったタスクが見えない" },
+        { id: "agd_2222222222222222", kind: "question_to_human", content: "どちらにしますか" },
+      ];
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+          respond: () => ({ items: agenda }),
+        },
+      ]);
+      const base = Date.parse("2026-11-30T00:00:00.000Z");
+      await wakeTick(caps, "https://hub.example", {}, new Date(base));
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("人間の訂正・苦情が 1 件あります");
+      expect(submitted[0]).toContain("agd_1111111111111111：終わったタスクが見えない");
+      expect(submitted[0]).not.toContain("agd_2222222222222222");
+      await wakeTick(caps, "https://hub.example", {}, new Date(base + 10 * 60_000));
+      expect(submitted).toHaveLength(1);
+    });
+  });
+
   describe("WK-10: muse の停滞", () => {
     const lease = {
       id: "lse_0123456789abcdef",
