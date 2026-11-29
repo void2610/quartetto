@@ -1,31 +1,50 @@
-// ブラウザ側 (CN-23)。/api/snapshot を読み、view.ts の描画で差し替える。
-// 30秒ごとと、画面に戻ったときに読み直す (CN-05)。
+// ブラウザ側 (CN-09, CN-24)。React で描き、/api/snapshot を読み直す (CN-05)。
 // CN-14: note は送ったら読み直しを待たずに一覧へ足し、失敗したらその場で失敗と理由を出す。
-// CN-23: 開いているものは URL の # に持ち、読み直しと戻るで保つ。タスクと実行先の詳細は専用の API から引く。
+// CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
   ConsoleExecutorDetail,
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
 import { parseRoute } from "@quartetto/core/pure/console";
-import { type LocalSendState, optimisticMessage, renderConsoleHtml } from "./view.js";
+import * as React from "react";
+import { createRoot } from "react-dom/client";
+import { AppView } from "./ui.js";
+import { type LocalSendState, optimisticMessage } from "./view.js";
+import "./styles.css";
 
 let lastSnapshot: ConsoleSnapshot | null = null;
 let taskDetail: ConsoleTaskDetail | null = null;
 let executorDetail: ConsoleExecutorDetail | null = null;
 let sidebarOpen = false;
+let panelOpen = false;
 const local: LocalSendState = { items: [], error: null };
 
-function render(): void {
-  const root = document.getElementById("app");
+const rootEl = document.getElementById("app");
+const root = rootEl ? createRoot(rootEl) : null;
+
+function renderApp(): void {
   if (!root || !lastSnapshot) return;
-  root.innerHTML = renderConsoleHtml(lastSnapshot, new Date(), local, {
-    route: window.location.hash,
-    taskDetail,
-    executorDetail,
-  });
-  const sidebar = root.querySelector("[data-sidebar]");
-  if (sidebar && sidebarOpen) sidebar.classList.add("is-open");
+  root.render(
+    <AppView
+      snapshot={lastSnapshot}
+      now={new Date()}
+      local={local}
+      route={window.location.hash}
+      taskDetail={taskDetail}
+      executorDetail={executorDetail}
+      sidebarOpen={sidebarOpen}
+      panelOpen={panelOpen}
+      onSidebarOpenChange={(open) => {
+        sidebarOpen = open;
+        renderApp();
+      }}
+      onPanelOpenChange={(open) => {
+        panelOpen = open;
+        renderApp();
+      }}
+    />,
+  );
 }
 
 /** CN-23: # がタスク / 実行先の詳細なら、その中身を引いてから描き直す */
@@ -44,7 +63,7 @@ async function loadDetail(): Promise<void> {
   } catch {
     // 詳細が引けなければ snapshot からの描画に任せる
   }
-  render();
+  renderApp();
 }
 
 async function postMessage(action: string, ref?: string, text?: string): Promise<void> {
@@ -66,11 +85,10 @@ async function postMessage(action: string, ref?: string, text?: string): Promise
 }
 
 async function refresh(): Promise<void> {
-  const root = document.getElementById("app");
-  if (!root) return;
+  if (!rootEl) return;
   const res = await fetch("/api/snapshot");
   if (!res.ok) {
-    root.textContent = `読み込めませんでした (${res.status})`;
+    rootEl.textContent = `読み込めませんでした (${res.status})`;
     return;
   }
   lastSnapshot = (await res.json()) as ConsoleSnapshot;
@@ -79,7 +97,7 @@ async function refresh(): Promise<void> {
     (lastSnapshot.conversation ?? []).filter((i) => i.kind === "message").map((i) => i.text),
   );
   local.items = local.items.filter((i) => !serverTexts.has(i.text));
-  render();
+  renderApp();
   void loadDetail();
 }
 
@@ -87,31 +105,45 @@ async function refresh(): Promise<void> {
 async function sendNote(text: string): Promise<void> {
   local.error = null;
   local.items = [...local.items, optimisticMessage(text, new Date())];
-  render();
+  renderApp();
   try {
     await postMessage("note", undefined, text);
     void refresh();
   } catch (err) {
     local.error = err instanceof Error ? err.message : String(err);
-    render();
+    renderApp();
   }
+}
+
+function noteTextarea(): HTMLTextAreaElement | null {
+  return document.querySelector("textarea[data-note-text]");
 }
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
-  // CN-23: ハンバーガーでサイドバーを開閉し、項目を選ぶか外側を押すと閉じる
+  // CN-24: ハンバーガーは帯の左端、作業パネルのボタンは帯の右端
   if (target.closest("[data-hamburger]")) {
-    sidebarOpen = !sidebarOpen;
-    render();
+    sidebarOpen = true;
+    renderApp();
+    return;
+  }
+  if (target.closest("[data-panel-toggle]") || target.closest("[data-open-panel]")) {
+    panelOpen = true;
+    renderApp();
     return;
   }
   if (target.closest("[data-sidebar] a")) {
     sidebarOpen = false;
+    renderApp();
     return;
   }
-  if (sidebarOpen && !target.closest("[data-sidebar]")) {
-    sidebarOpen = false;
-    render();
+  if (target.closest("[data-send-note]")) {
+    const input = noteTextarea();
+    if (input?.value) {
+      void sendNote(input.value);
+      input.value = "";
+    }
+    return;
   }
   const button = target.closest("button[data-action]") as HTMLElement | null;
   if (!button) return;
@@ -145,19 +177,24 @@ document.addEventListener("click", (event) => {
   }
 });
 
-// 会話の下の入力欄 (CN-14)。描画のたびに作り直されるため submit は委譲で受ける
-document.addEventListener("submit", (event) => {
-  const form = (event.target as HTMLElement).closest?.("form[data-note-form]");
-  if (!form) return;
-  event.preventDefault();
-  const input = form.querySelector("input[data-note-text]") as HTMLInputElement | null;
-  if (input?.value) void sendNote(input.value);
+// CN-24: デスクトップは Enter で送り、Shift+Enter で改行する
+document.addEventListener("keydown", (event) => {
+  const target = event.target as HTMLElement;
+  if (!target.matches?.("textarea[data-note-text]")) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    const input = target as HTMLTextAreaElement;
+    if (input.value) {
+      void sendNote(input.value);
+      input.value = "";
+    }
+  }
 });
 
 // CN-23: # が変わったら (戻るを含む) その画面を出す
 window.addEventListener("hashchange", () => {
   sidebarOpen = false;
-  render();
+  renderApp();
   void loadDetail();
 });
 

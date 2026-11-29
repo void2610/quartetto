@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["@cloudflare/workers-types"]
+    "types": ["@cloudflare/workers-types"],
+    "jsx": "react-jsx"
   },
   "extends": "../../tsconfig.base.json",
   "include": ["src", "test"]
