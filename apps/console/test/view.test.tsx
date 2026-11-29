@@ -2133,3 +2133,119 @@ describe("FIX-61 判断の束モデル", () => {
     expect(container.textContent).toContain("決めた 1 件");
   });
 });
+
+describe("プロジェクトの並び替え (FIX-66)", () => {
+  const proj = (id: string, sort_order: number) => ({
+    id,
+    name: id,
+    repo: null,
+    config: {},
+    status: "active",
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    sort_order,
+  });
+  // id の順と sort_order の順が違う並びで、表示は sort_order の順 (b, c, a) になる
+  const snap66: ConsoleSnapshot = {
+    ...snapshot,
+    projects: [proj("p-a", 30), proj("p-b", 10), proj("p-c", 20)],
+  };
+  const rowOrder = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-project-row]")].map((el) =>
+      el.getAttribute("data-project-row"),
+    );
+  const openMenu = (container: HTMLElement, id: string) => {
+    const row = container.querySelector(`[data-project-row="${id}"]`) as HTMLElement;
+    fireEvent.contextMenu(row);
+    return [...container.querySelectorAll("[data-ctx-item]")];
+  };
+  const clickMenu = (container: HTMLElement, id: string, label: string) => {
+    const item = openMenu(container, id).find((el) => el.textContent.includes(label));
+    expect(item, `${id} のメニューに「${label}」がある`).toBeDefined();
+    fireEvent.click(item as HTMLElement);
+  };
+
+  it("左の一覧は sort_order の順に出る", () => {
+    const { container } = render(<AppView snapshot={snap66} now={now} />);
+    expect(rowOrder(container)).toEqual(["p-b", "p-c", "p-a"]);
+  });
+
+  it("メニューの「上へ」「下へ」は先頭と末尾では出ない", () => {
+    const { container } = render(<AppView snapshot={snap66} now={now} />);
+    const labels = (id: string) => openMenu(container, id).map((el) => el.textContent.trim());
+    expect(labels("p-b")).toContain("下へ");
+    expect(labels("p-b")).not.toContain("上へ");
+    expect(labels("p-c")).toContain("上へ");
+    expect(labels("p-c")).toContain("下へ");
+    expect(labels("p-a")).toContain("上へ");
+    expect(labels("p-a")).not.toContain("下へ");
+  });
+
+  it("「下へ」で順が変わり、保存が新しい順で呼ばれる", async () => {
+    const sent: { url: string; body: string }[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: { body?: string }) => {
+      sent.push({ url, body: init?.body ?? "" });
+      return { ok: true, json: async () => ({ ok: true }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = render(<AppView snapshot={snap66} now={now} />);
+      clickMenu(container, "p-b", "下へ");
+      expect(rowOrder(container)).toEqual(["p-c", "p-b", "p-a"]);
+      await act(async () => {});
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.url).toBe("/api/projects/reorder");
+      expect((JSON.parse(sent[0]?.body ?? "{}") as { ids: string[] }).ids).toEqual([
+        "p-c",
+        "p-b",
+        "p-a",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ドラッグして離すと順が変わり、保存が呼ばれる", async () => {
+    const sent: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: { body?: string }) => {
+      sent.push(init?.body ?? "");
+      return { ok: true, json: async () => ({ ok: true }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = render(<AppView snapshot={snap66} now={now} />);
+      const first = container.querySelector('[data-project-row="p-b"]') as HTMLElement;
+      const third = container.querySelector('[data-project-row="p-a"]') as HTMLElement;
+      fireEvent.dragStart(first);
+      fireEvent.dragOver(third);
+      fireEvent.drop(third);
+      // p-a の前 (rect が 0 のため上半分扱い) に入る
+      expect(rowOrder(container)).toEqual(["p-c", "p-b", "p-a"]);
+      await act(async () => {});
+      expect(sent).toHaveLength(1);
+      expect((JSON.parse(sent[0] ?? "{}") as { ids: string[] }).ids).toEqual(["p-c", "p-b", "p-a"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("保存に失敗すると元の順へ戻り「保存できませんでした」が出る", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error("network");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { container } = render(<AppView snapshot={snap66} now={now} />);
+      clickMenu(container, "p-b", "下へ");
+      expect(rowOrder(container)).toEqual(["p-c", "p-b", "p-a"]);
+      await act(async () => {});
+      await act(async () => {});
+      expect(rowOrder(container)).toEqual(["p-b", "p-c", "p-a"]);
+      expect(container.querySelector(".nav-save-error")?.textContent).toContain(
+        "保存できませんでした",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

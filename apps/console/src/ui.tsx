@@ -27,6 +27,7 @@ import {
 } from "@quartetto/core/pure/console";
 import {
   Activity,
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   Bot,
@@ -112,6 +113,7 @@ import {
   projectColor,
   projectDisplayName,
   projectEmoji,
+  projectsInOrder,
   relativeText,
   titleNumber,
 } from "./view.js";
@@ -3061,6 +3063,94 @@ function SidebarContent({
   const activeLeaseCount = snapshot.leases.filter((l) => l.status === "active").length;
   const hasActiveLease = (executorId: string) =>
     snapshot.leases.some((l) => l.executor_id === executorId && l.status === "active");
+  // FIX-66: プロジェクトの並び替え。表示の順はまず Hub の sort_order (vm の順) で、
+  // 並び替えた直後は保存の成否が分かるまで手元の順 (localIds) で出す。
+  // 「プロジェクト無し」は常に対象外で末尾に置く
+  const realProjects = vm.sidebarProjects.filter((p) => p.id !== null);
+  const noneProject = vm.sidebarProjects.find((p) => p.id === null) ?? null;
+  const serverIds = realProjects.map((p) => p.id as string);
+  const [localIds, setLocalIds] = React.useState<string[] | null>(null);
+  const [dragId, setDragId] = React.useState<string | null>(null);
+  const [dropIndex, setDropIndex] = React.useState<number | null>(null);
+  const [saveError, setSaveError] = React.useState(false);
+  const orderedIds =
+    localIds !== null &&
+    localIds.length === serverIds.length &&
+    localIds.every((id) => serverIds.includes(id))
+      ? localIds
+      : serverIds;
+  const projectById = new Map(realProjects.map((p) => [p.id as string, p] as const));
+  const orderedProjects = orderedIds.flatMap((id) => {
+    const found = projectById.get(id);
+    return found ? [found] : [];
+  });
+  const displayProjects = noneProject ? [...orderedProjects, noneProject] : orderedProjects;
+  const applyOrder = (next: string[]) => {
+    const prev = orderedIds;
+    setLocalIds(next);
+    setSaveError(false);
+    void (async () => {
+      try {
+        const res = await fetch("/api/projects/reorder", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: next }),
+        });
+        if (!res.ok) throw new Error("並びを保存できませんでした");
+        const body = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        if (body?.ok === false) throw new Error("並びを保存できませんでした");
+      } catch {
+        // 保存できなければ元の順へ戻して知らせる
+        setLocalIds(prev);
+        setSaveError(true);
+      }
+    })();
+  };
+  const moveProject = (id: string, dir: -1 | 1) => {
+    const i = orderedIds.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= orderedIds.length) return;
+    const next = [...orderedIds];
+    const tmp = next[i] as string;
+    next[i] = next[j] as string;
+    next[j] = tmp;
+    applyOrder(next);
+  };
+  const commitDrop = () => {
+    if (dragId === null || dropIndex === null) return;
+    const from = orderedIds.indexOf(dragId);
+    setDragId(null);
+    setDropIndex(null);
+    if (from < 0) return;
+    const next = [...orderedIds];
+    next.splice(from, 1);
+    next.splice(dropIndex > from ? dropIndex - 1 : dropIndex, 0, dragId);
+    if (next.some((v, i) => v !== orderedIds[i])) applyOrder(next);
+  };
+  const dragFrom = dragId !== null ? orderedIds.indexOf(dragId) : -1;
+  const showLineAt = (k: number) =>
+    dragId !== null && dropIndex === k && k !== dragFrom && k !== dragFrom + 1;
+  // CN-28: 入れ替わりの動きは 200ms。reduced-motion では動かさない
+  const rowEls = React.useRef(new Map<string, HTMLElement>());
+  const prevTops = React.useRef(new Map<string, number>());
+  React.useLayoutEffect(() => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    for (const id of orderedIds) {
+      const el = rowEls.current.get(id);
+      if (!el) continue;
+      const top = el.getBoundingClientRect().top;
+      const prev = prevTops.current.get(id);
+      if (!reduced && prev !== undefined && prev !== top && typeof el.animate === "function") {
+        el.animate(
+          [{ transform: `translateY(${prev - top}px)` }, { transform: "translateY(0px)" }],
+          { duration: 200, easing: "ease" },
+        );
+      }
+      prevTops.current.set(id, top);
+    }
+  }, [orderedIds]);
   return (
     <nav aria-label="メイン">
       <div className="brand">
@@ -3096,7 +3186,7 @@ function SidebarContent({
         ) : null}
       </a>
       <p className="nav-label">プロジェクト</p>
-      {vm.sidebarProjects.map((p) => {
+      {displayProjects.map((p) => {
         const active =
           (route.kind === "project" && route.projectId === p.id) ||
           (route.kind === "project-none" && p.id === null);
@@ -3106,44 +3196,98 @@ function SidebarContent({
             ? null
             : ((snapshot.projects ?? []).find((pr) => pr.id === p.id)?.repo ?? null);
         const items = projectMenuItems({ id: p.id, name, href: p.href, repo });
+        // FIX-66: 先頭と末尾では出さない「上へ」「下へ」をメニューへ足す
+        const orderIndex = p.id === null ? -1 : orderedIds.indexOf(p.id);
+        if (p.id !== null && orderIndex >= 0) {
+          const reorderItems: CtxMenuItem[] = [];
+          if (orderIndex > 0) {
+            reorderItems.push({
+              label: "上へ",
+              icon: <ArrowUp size={18} />,
+              onSelect: () => moveProject(p.id as string, -1),
+            });
+          }
+          if (orderIndex < orderedIds.length - 1) {
+            reorderItems.push({
+              label: "下へ",
+              icon: <ArrowDown size={18} />,
+              onSelect: () => moveProject(p.id as string, 1),
+            });
+          }
+          if (reorderItems.length > 0) items.splice(1, 0, ...reorderItems);
+        }
         return (
-          <CtxTarget key={p.href} label="プロジェクトのメニュー" excerpt={name} items={items}>
-            <a
-              className={`nav-item thin${active ? " is-active" : ""}`}
-              data-nav="project"
-              href={p.href}
-            >
-              {p.id === null ? (
-                <span className="lead">
-                  <Inbox size={18} />
-                </span>
-              ) : (
-                <ProjectMark project={{ id: p.id, emoji: p.emoji }} />
-              )}
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+          <React.Fragment key={p.href}>
+            {p.id !== null && showLineAt(orderIndex) ? (
+              <div className="nav-drop-line" aria-hidden="true" />
+            ) : null}
+            <CtxTarget label="プロジェクトのメニュー" excerpt={name} items={items}>
+              <a
+                className={`nav-item thin${active ? " is-active" : ""}${dragId === p.id && p.id !== null ? " is-dragging" : ""}`}
+                data-nav="project"
+                data-project-row={p.id ?? undefined}
+                href={p.href}
+                draggable={p.id !== null}
+                ref={(el) => {
+                  if (el && p.id !== null) rowEls.current.set(p.id, el);
+                }}
+                onDragStart={(e) => {
+                  if (p.id === null) return;
+                  setDragId(p.id);
+                  setDropIndex(null);
+                  e.dataTransfer?.setData("text/plain", p.id);
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setDropIndex(null);
+                }}
+                onDragOver={(e) => {
+                  if (dragId === null || p.id === null || orderIndex < 0) return;
+                  e.preventDefault();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const after = e.clientY > rect.top + rect.height / 2;
+                  setDropIndex(after ? orderIndex + 1 : orderIndex);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  commitDrop();
                 }}
               >
-                {name}
-              </span>
-              {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
-              {p.stalledCount > 0 ? (
+                {p.id === null ? (
+                  <span className="lead">
+                    <Inbox size={18} />
+                  </span>
+                ) : (
+                  <ProjectMark project={{ id: p.id, emoji: p.emoji }} />
+                )}
                 <span
-                  className="status-dot"
-                  style={{ background: "var(--red)" }}
-                  aria-label="止まっている"
-                />
-              ) : null}
-              <NavMoreButton items={items} label="プロジェクトのメニュー" />
-            </a>
-          </CtxTarget>
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {name}
+                </span>
+                {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
+                {p.stalledCount > 0 ? (
+                  <span
+                    className="status-dot"
+                    style={{ background: "var(--red)" }}
+                    aria-label="止まっている"
+                  />
+                ) : null}
+                <NavMoreButton items={items} label="プロジェクトのメニュー" />
+              </a>
+            </CtxTarget>
+          </React.Fragment>
         );
       })}
+      {showLineAt(orderedIds.length) ? <div className="nav-drop-line" aria-hidden="true" /> : null}
+      {saveError ? <output className="nav-save-error">保存できませんでした</output> : null}
       <div style={{ height: 12 }} />
       <a
         className={`nav-item nav-item-resources${route.kind === "resources" || route.kind === "resource" ? " is-active" : ""}`}
@@ -3354,7 +3498,7 @@ function SearchPalette({
       : (remote ??
         snapshot.tasks.filter((t) => includesQuery(t.title, q) || includesQuery(taskLabel(t), q)))
   ).slice(0, 20);
-  const projects = (snapshot.projects ?? []).filter(
+  const projects = projectsInOrder(snapshot.projects ?? []).filter(
     (p) => includesQuery(p.name, q) || includesQuery(projectDisplayName(p), q),
   );
   const executors = (snapshot.executors ?? []).filter(

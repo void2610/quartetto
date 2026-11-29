@@ -85,6 +85,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().updateProjectLabel(id, input);
   }
 
+  /** FIX-66: プロジェクトの並びをまとめて保存する */
+  async reorderProjects(ids: string[]) {
+    return this.service().reorderProjects(ids);
+  }
+
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);

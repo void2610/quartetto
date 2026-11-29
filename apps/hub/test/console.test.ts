@@ -37,6 +37,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0005_console_attachments.sql"), "utf8"),
     await readFile(join(dir, "0006_console_reply_finalized.sql"), "utf8"),
     await readFile(join(dir, "0007_project_label.sql"), "utf8"),
+    await readFile(join(dir, "0008_project_sort_order.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -760,5 +761,38 @@ describe("snapshot のタスク (FIX-61)", () => {
     expect(snap.tasks.find((t) => t.id === "tsk_61leased")?.title).toBe(
       "完了したが lease 中の作業",
     );
+  });
+});
+
+describe("プロジェクトの並び替え (FIX-66)", () => {
+  const ids = ["fix66-a", "fix66-b", "fix66-c"];
+  afterAll(async () => {
+    await env.DB.prepare("DELETE FROM projects WHERE id LIKE 'fix66-%'").run();
+  });
+  it("reorderProjects で sort_order が振り直され、一覧がその順で返る", async () => {
+    const svc = createConsoleService(env.DB);
+    for (const id of ids) {
+      await env.DB.prepare(
+        "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, NULL, '{}', 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+      )
+        .bind(id, id)
+        .run();
+    }
+    // 既定は id の順
+    const before = (await svc.projects()).filter((p) => ids.includes(p.id));
+    expect(before.map((p) => p.id)).toEqual(["fix66-a", "fix66-b", "fix66-c"]);
+    expect(await svc.reorderProjects(["fix66-c", "fix66-a", "fix66-b"])).toEqual({ ok: true });
+    const after = (await svc.projects()).filter((p) => ids.includes(p.id));
+    expect(after.map((p) => p.id)).toEqual(["fix66-c", "fix66-a", "fix66-b"]);
+    expect(after.map((p) => p.sort_order)).toEqual([10, 20, 30]);
+    // snapshot でも同じ順に出る
+    const snap = await svc.snapshot();
+    expect(snap.projects.filter((p) => ids.includes(p.id)).map((p) => p.id)).toEqual([
+      "fix66-c",
+      "fix66-a",
+      "fix66-b",
+    ]);
+    // 不正な指定は拒む
+    await expect(svc.reorderProjects([])).rejects.toThrow("並びの指定が不正");
   });
 });
