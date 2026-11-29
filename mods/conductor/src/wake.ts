@@ -22,6 +22,8 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
 export const MUSE_STALL_MS = 15 * 60_000;
+/** 1回の通知に並べる訂正・苦情の数 (残りは数だけ伝える) */
+export const RULE_CANDIDATES_PER_WAKE = 10;
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
 export const MUSE_NUDGE_MS = 10 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
@@ -385,6 +387,23 @@ export async function wakeTick(
   // FIX-63: 渡したのに会話に入っていない伝言を渡し直す
   await confirmAndRedeliver(caps, hubUrl, now.getTime()).catch(() => undefined);
   const hasConsoleMessage = false;
+
+  // 人間の訂正・苦情 (rule_candidate) は拾うだけでは直らないので、意図と原因を考えさせる
+  const rules = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
+    items: [] as { id: string; kind: string; content: string }[],
+  }))) as { items?: { id: string; kind: string; content: string }[] };
+  const freshRules = (rules.items ?? []).filter(
+    (a) => a.kind === "rule_candidate" && !wakeLogHas(`rule:${a.id}`),
+  );
+  if (freshRules.length > 0) {
+    reasons.push(
+      `人間の訂正・苦情が ${freshRules.length} 件あります。それぞれ意図と原因を考え、原因が Quartetto の仕組みにあれば直すかタスクにして、済んだら agenda を done にしてください：\n${freshRules
+        .slice(0, RULE_CANDIDATES_PER_WAKE)
+        .map((a) => `  - ${a.id}：${a.content}`)
+        .join("\n")}`,
+    );
+    for (const a of freshRules) wakeKeys.push(`rule:${a.id}`);
+  }
 
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
   const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(
