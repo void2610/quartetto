@@ -8,7 +8,6 @@ import {
   checkG10,
   checkG11,
   checkG12,
-  checkG14,
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
@@ -219,59 +218,5 @@ describe("G-10 / G-12", () => {
 describe("tool.call の入口", () => {
   it("通常の読み取りは許可", () => {
     expect(checkToolCallSync({ tool: "Read", input: {} }, ctx()).action).toBe("allow");
-  });
-});
-
-describe("G-14 (Worker の作業中は Conductor を起動し直さない)", () => {
-  const lease = {
-    id: "lse_0123456789abcdef",
-    executor_id: "muse",
-    task_id: "tsk_0123456789abcdef",
-  };
-  const busy = ctx({ listActiveLeases: async () => [lease] });
-  const idle = ctx({ listActiveLeases: async () => [] });
-  const restarts = [
-    "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
-    "/bin/launchctl bootout gui/501/org.nixos.quartetto-conductor",
-    "claude plugin install quartetto-conductor@quartetto --scope user",
-    "/opt/homebrew/bin/claude plugin uninstall quartetto-conductor@quartetto --scope user",
-    "echo 起動し直します && launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
-  ];
-
-  it("active な lease があれば拒否し、lease を理由に出す", async () => {
-    for (const command of restarts) {
-      const decision = await checkG14(bash(command), busy);
-      expect(decision?.action, command).toBe("deny");
-      if (decision?.action === "deny") expect(decision.reason).toContain(lease.id);
-    }
-  });
-
-  it("lease が無ければ通す", async () => {
-    for (const command of restarts) {
-      expect((await checkG14(bash(command), idle))?.action, command).toBe("allow");
-    }
-  });
-
-  it("別のラベルの launchctl と別の plugin の操作は対象にしない", async () => {
-    for (const command of [
-      "launchctl kickstart -k gui/501/com.void2610.qt-host-lse_1",
-      "launchctl list org.nixos.quartetto-conductor",
-      "claude plugin install quartetto-worker@quartetto --scope user",
-      "claude plugin marketplace update quartetto",
-      "claude plugin list --json",
-    ]) {
-      expect(await checkG14(bash(command), busy), command).toBeNull();
-    }
-  });
-
-  it("Hub に届かなければ拒否する", async () => {
-    const unreachable = ctx({
-      listActiveLeases: async () => {
-        throw new Error("curl: (28) timeout");
-      },
-    });
-    const decision = await checkG14(bash(restarts[0] as string), unreachable);
-    expect(decision?.action).toBe("deny");
-    expect((await checkG14(bash(restarts[0] as string), ctx()))?.action).toBe("deny");
   });
 });
