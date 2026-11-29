@@ -372,6 +372,15 @@ document.addEventListener("drop", (event) => {
 
 document.addEventListener("dragend", () => setDropActive(false));
 
+// CN-27: メニューの「済んだ」など、data-action のボタン経由でない操作を受ける
+window.addEventListener("qt-menu-action", (event) => {
+  const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
+  if (!detail?.action) return;
+  void postMessage(detail.action, detail.ref, detail.text)
+    .then(refresh)
+    .catch(() => undefined);
+});
+
 // 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
 window.addEventListener("keydown", (event) => {
   if (isSearchShortcut(event)) {

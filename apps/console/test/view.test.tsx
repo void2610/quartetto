@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AppView, TaskDetailView, scrollToLatest } from "../src/ui.js";
@@ -1352,5 +1352,145 @@ describe("Console の不具合の直し (FIX-52)", () => {
     expect(client).toContain('addEventListener("drop"');
     // 画像以外は addImageFiles の絞り込みで受けない
     expect(client).toContain('f.type.startsWith("image/")');
+  });
+});
+
+describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
+  const withConversation: ConsoleSnapshot = {
+    ...snapshot,
+    conversation: [
+      {
+        kind: "message",
+        id: "con_0123456789abcdef",
+        text: "人間の伝言です",
+        created_at: now.toISOString(),
+        action: "note",
+        ref: null,
+        picked_at: null,
+        source: "console",
+        attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 10 }],
+      },
+      {
+        kind: "reply",
+        id: "cor_0123456789abcdef",
+        text: "Conductor の返事です",
+        created_at: now.toISOString(),
+        in_reply_to: null,
+        turn_id: "t1",
+      },
+    ],
+  };
+  const menuLabels = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("[data-ctx-item]")).map((b) => b.textContent);
+
+  it("発言の右クリックで正しい項目が出る (返事だけ Markdown でコピー、人間の伝言は画像を開く)", () => {
+    const { container } = render(<AppView snapshot={withConversation} now={now} />);
+    fireEvent.contextMenu(container.querySelector(".bubble-reply") as HTMLElement);
+    expect(menuLabels(container)).toEqual([
+      "コピー",
+      "Markdown でコピー",
+      "引用して返信",
+      "この発言へのリンク",
+    ]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.contextMenu(container.querySelector(".bubble-message") as HTMLElement);
+    expect(menuLabels(container)).toEqual([
+      "コピー",
+      "引用して返信",
+      "画像を開く",
+      "この発言へのリンク",
+    ]);
+  });
+
+  it("コピーでクリップボードに入り「コピーしました」の知らせが出る", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { container } = render(<AppView snapshot={withConversation} now={now} />);
+    fireEvent.contextMenu(container.querySelector(".bubble-reply") as HTMLElement);
+    const copy = Array.from(container.querySelectorAll("[data-ctx-item]")).find(
+      (b) => b.textContent === "コピー",
+    ) as HTMLElement;
+    fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith("Conductor の返事です");
+    expect(container.textContent).toContain("コピーしました");
+  });
+
+  it("引用して返信で入力欄に引用が入りフォーカスされる", async () => {
+    const { container } = render(<AppView snapshot={withConversation} now={now} />);
+    fireEvent.contextMenu(container.querySelector(".bubble-reply") as HTMLElement);
+    const quote = Array.from(container.querySelectorAll("[data-ctx-item]")).find(
+      (b) => b.textContent === "引用して返信",
+    ) as HTMLElement;
+    fireEvent.click(quote);
+    const textarea = container.querySelector("textarea[data-note-text]") as HTMLTextAreaElement;
+    expect(textarea.value.startsWith("> Conductor の返事です")).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("キーボード (Shift+F10) で開けて Esc で閉じる", () => {
+    const { container } = render(<AppView snapshot={withConversation} now={now} />);
+    const target = container.querySelector(".bubble-reply") as HTMLElement;
+    fireEvent.keyDown(target, { key: "F10", shiftKey: true });
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
+    const menu = container.querySelector('[role="menu"]') as HTMLElement;
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("長押し (500ms) で下から出るメニューが開く", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("coarse"),
+      media: q,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<AppView snapshot={withConversation} now={now} />);
+      fireEvent.pointerDown(container.querySelector(".bubble-reply") as HTMLElement, {
+        pointerType: "touch",
+      });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(container.querySelector(".ctx-sheet")).not.toBeNull();
+      expect(container.querySelector(".ctx-excerpt")?.textContent).toContain(
+        "Conductor の返事です",
+      );
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = original;
+    }
+  });
+
+  it("プロジェクト・実行先・判断待ちタスクの右クリックで正しい項目が出る", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    fireEvent.contextMenu(container.querySelector('[data-nav="project"]') as HTMLElement);
+    expect(menuLabels(container)).toEqual([
+      "新しいタブで開く",
+      "GitHub で開く",
+      "名前をコピー",
+      "リンクをコピー",
+    ]);
+    const waitingItem = Array.from(container.querySelectorAll("[data-panel] .activity-item")).find(
+      (el) => el.textContent.includes("判断待ちの作業"),
+    ) as HTMLElement;
+    fireEvent.contextMenu(waitingItem);
+    expect(menuLabels(container)).toContain("済んだ");
+    expect(menuLabels(container)).toContain("返事を書く");
+    expect(menuLabels(container)).toContain("題名をコピー");
+    const resources = render(<AppView snapshot={snapshot} now={now} route="#/resources" />);
+    fireEvent.contextMenu(resources.container.querySelector(".exec-card") as HTMLElement);
+    expect(menuLabels(resources.container)).toEqual([
+      "詳細を開く",
+      "名前をコピー",
+      "作業中のタスクを開く",
+    ]);
   });
 });
