@@ -136,6 +136,157 @@ body,
   min-height: 0;
   position: relative;
 }
+/* 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) */
+.ctx-menu {
+  position: fixed;
+  z-index: 80;
+  width: 224px;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  .ctx-menu {
+    background: rgba(30, 31, 33, 0.92);
+  }
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-item:hover,
+.ctx-item:focus-visible {
+  background: var(--surface);
+  outline: none;
+}
+.ctx-item.danger {
+  color: var(--red);
+}
+.ctx-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+.ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  background: rgba(17, 17, 18, 0.32);
+}
+.ctx-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+  box-sizing: border-box;
+  padding: 8px 12px 28px;
+  border-radius: 24px 24px 0 0;
+  background: var(--card);
+  box-shadow: 0 -8px 32px rgba(17, 17, 18, 0.16);
+}
+.ctx-sheet .ctx-item {
+  height: 48px;
+  gap: 12px;
+  font-size: 16px;
+}
+.ctx-grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-2);
+  margin: 4px auto 10px;
+}
+.ctx-excerpt {
+  padding: 0 8px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: #111112;
+  color: #ffffff;
+  font-size: 14px;
+  box-shadow: 0 6px 16px rgba(17, 17, 18, 0.2);
+}
+.msg-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+.bubble-row:hover .msg-actions,
+.bubble-row:focus-within .msg-actions,
+.reply-row:hover .msg-actions,
+.reply-row:focus-within .msg-actions {
+  opacity: 1;
+}
+.msg-action-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.msg-action-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.bubble-row.is-message .msg-actions {
+  align-self: flex-end;
+}
+.nav-more {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  flex: none;
+}
+.nav-item:hover .nav-more,
+.nav-item:focus-within .nav-more {
+  opacity: 1;
+}
+
 /* 画像のドラッグ中の重ね表示 (FIX-52) */
 .drop-overlay {
   position: absolute;
