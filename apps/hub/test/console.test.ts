@@ -35,6 +35,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0003_console.sql"), "utf8"),
     await readFile(join(dir, "0004_console_conversation.sql"), "utf8"),
     await readFile(join(dir, "0005_console_attachments.sql"), "utf8"),
+    await readFile(join(dir, "0006_console_reply_finalized.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -480,5 +481,57 @@ describe("画像の添付 (CN-26)", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as { status?: number }).status).toBe(413);
+  });
+});
+
+describe("返事をすぐ出す (CN-25)", () => {
+  it("同じ turn_id の返事は1件に追記され、確定したら追記できない", async () => {
+    const post = (body: unknown) =>
+      req("/v1/console/replies", { method: "POST", body: JSON.stringify(body) });
+    const first = await post({ text: "まず様子を見ます", turn_id: "turn-cn25" });
+    expect(first.status).toBe(201);
+    const firstId = (first.body as { id: string }).id;
+    const second = await post({ text: "次に直します", turn_id: "turn-cn25" });
+    expect(second.status).toBe(201);
+    expect((second.body as { id: string }).id).toBe(firstId);
+    expect((second.body as { text: string }).text).toBe("まず様子を見ます\n\n次に直します");
+    const svc = createConsoleService(env.DB);
+    const snap = await svc.snapshot();
+    const replies = snap.conversation.filter((i) => i.kind === "reply" && i.id === firstId);
+    expect(replies).toHaveLength(1);
+    const fin = await req("/v1/console/replies/finalize", {
+      method: "POST",
+      body: JSON.stringify({ turn_id: "turn-cn25" }),
+    });
+    expect(fin.status).toBe(200);
+    expect((fin.body as { finalized: boolean }).finalized).toBe(true);
+    const late = await post({ text: "遅れた文", turn_id: "turn-cn25" });
+    expect(late.status).toBe(409);
+    const unknown = await req("/v1/console/replies/finalize", {
+      method: "POST",
+      body: JSON.stringify({ turn_id: "turn-nothing" }),
+    });
+    expect((unknown.body as { finalized: boolean }).finalized).toBe(false);
+  });
+  it("waitForChange は25秒で切り、変化があれば true を返す", async () => {
+    const noInbox = createConsoleService(env.DB);
+    await expect(noInbox.waitForChange(25_000)).resolves.toBe(false);
+    let seen = 0;
+    const withInbox = createConsoleService(env.DB, undefined, undefined, async (ms) => {
+      seen = ms;
+      return true;
+    });
+    await expect(withInbox.waitForChange(60_000)).resolves.toBe(true);
+    expect(seen).toBe(25_000);
+    const timeout = createConsoleService(env.DB, undefined, undefined, async () => false);
+    await expect(timeout.waitForChange(25_000)).resolves.toBe(false);
+  });
+  it("ConsoleInbox の待ちは notify で解ける", async () => {
+    const { ConsoleInboxCore } = await import("../src/console-inbox-core.js");
+    const core = new ConsoleInboxCore();
+    const waiting = core.wait(5_000);
+    core.notify();
+    await expect(waiting).resolves.toBe(true);
+    await expect(core.wait(30)).resolves.toBe(false);
   });
 });

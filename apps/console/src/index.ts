@@ -82,6 +82,11 @@ export async function handleConsoleRequest(
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });
     }
+    // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
+    if (request.method === "GET" && url.pathname === "/api/wait") {
+      const changed = await env.HUB.waitForChange(25_000);
+      return Response.json({ changed });
+    }
     return Response.json({ error: { code: "not_found", message: "not found" } }, { status: 404 });
   } catch (err) {
     // RPC 側の検証エラーなどは 400 として返す

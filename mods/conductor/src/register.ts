@@ -9,6 +9,7 @@ import {
   recordChatMessage,
   recordTurnComplete,
   recordTurnStart,
+  recordTurnStepReply,
   refreshConsoleContextCache,
   takeFirstTurnConsoleContext,
   updateConductorState,
@@ -370,6 +371,21 @@ export const register: Register = (on, _options) => {
       }).catch(() => undefined);
     }
     return next(e);
+  });
+
+  // CN-25: turn.step のたびに、その step のアシスタントの文を返事として記録する (メインのループだけ)。
+  // turn.step はストリームのフックなので、塊をそのまま流し、結果の answer を記録する
+  on("turn.step", async function* ($, e, next) {
+    const result = yield* next(e);
+    if (reg.active && reg.hubUrl && !e.agentId && result?.answer) {
+      const caps = makeCaps($);
+      void recordTurnStepReply(caps.fetch, reg.hubUrl, {
+        text: result.answer,
+        turnId: e.turnId,
+        agentId: e.agentId,
+      }).catch(() => undefined);
+    }
+    return result;
   });
 
   // G-01: 一覧から取り除く。FIX-33: ツール名が変わると本体が呼び直すので、外れた qt_* もここで見つける

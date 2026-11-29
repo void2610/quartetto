@@ -72,6 +72,8 @@ interface ConsoleReplyRow {
   in_reply_to: string | null;
   turn_id: string | null;
   created_at: string;
+  /** CN-25: turn.complete で確定した時刻。追記は確定まで */
+  finalized_at?: string | null;
 }
 
 interface ConductorStateRow {
@@ -215,24 +217,82 @@ export async function getConductorState(db: D1Database): Promise<ConductorState 
 }
 
 /** CN-13: Conductor の返事を1件足す */
+/** CN-25: 返事の入力。finalized が true なら作った (追記した) 時点で確定する */
+export type ConsoleReplyCreateInput = ConsoleReplyCreate & { finalized?: boolean };
+
+/**
+ * CN-13 / CN-25: Conductor の返事を足す。turn_id が同じ未確定の返事があれば、
+ * 新しい行は作らずその返事に追記する (turn.step のたびに呼ばれる)。
+ * 確定済みの返事への追記は already_exists (409)。
+ */
 export async function addConsoleReply(
   db: D1Database,
-  input: ConsoleReplyCreate,
+  input: ConsoleReplyCreateInput,
 ): Promise<ConsoleReply> {
+  const finalizeNow = input.finalized === true;
   const parsed = consoleReplyCreateSchema.parse(input);
-  const id = generateId("reply");
   const ts = now();
+  if (parsed.turn_id) {
+    const existing = await db
+      .prepare("SELECT * FROM console_replies WHERE turn_id = ?")
+      .bind(parsed.turn_id)
+      .first<ConsoleReplyRow>();
+    if (existing) {
+      if (existing.finalized_at) {
+        throw new ApiError("already_exists", "console reply is already finalized", {
+          turn_id: parsed.turn_id,
+        });
+      }
+      const text = existing.text ? `${existing.text}\n\n${parsed.text}` : parsed.text;
+      await db
+        .prepare("UPDATE console_replies SET text = ?, finalized_at = ? WHERE id = ?")
+        .bind(text, finalizeNow ? ts : null, existing.id)
+        .run();
+      const updated = await db
+        .prepare("SELECT * FROM console_replies WHERE id = ?")
+        .bind(existing.id)
+        .first<ConsoleReplyRow>();
+      return consoleReplyOut(updated as ConsoleReplyRow);
+    }
+  }
+  const id = generateId("reply");
   await db
     .prepare(
-      "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at, finalized_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(id, parsed.text, parsed.in_reply_to ?? null, parsed.turn_id ?? null, ts)
+    .bind(
+      id,
+      parsed.text,
+      parsed.in_reply_to ?? null,
+      parsed.turn_id ?? null,
+      ts,
+      finalizeNow ? ts : null,
+    )
     .run();
   const row = await db
     .prepare("SELECT * FROM console_replies WHERE id = ?")
     .bind(id)
     .first<ConsoleReplyRow>();
   return consoleReplyOut(row as ConsoleReplyRow);
+}
+
+/** CN-25: turn.complete で返事を確定する。その turn の返事があれば true */
+export async function finalizeConsoleReply(
+  db: D1Database,
+  turnId: string,
+): Promise<{ finalized: boolean }> {
+  const existing = await db
+    .prepare("SELECT * FROM console_replies WHERE turn_id = ?")
+    .bind(turnId)
+    .first<ConsoleReplyRow>();
+  if (!existing) return { finalized: false };
+  if (!existing.finalized_at) {
+    await db
+      .prepare("UPDATE console_replies SET finalized_at = ? WHERE id = ?")
+      .bind(now(), existing.id)
+      .run();
+  }
+  return { finalized: true };
 }
 
 /** CN-16: chat からの発言を source: "chat" で足す。picked_at は created_at と同じ時刻 */
@@ -326,6 +386,7 @@ export function createConsoleService(
   db: D1Database,
   notifyInbox?: () => Promise<void>,
   relayStatus?: RelayStatusFn,
+  waitInbox?: (timeoutMs: number) => Promise<boolean>,
 ): ConsoleApiShape {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
@@ -610,6 +671,14 @@ export function createConsoleService(
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
 
+  // CN-25: Console の長い待ち受け。最大25秒で空 (false) を返す
+  const waitForChange = async (timeoutMs: number): Promise<boolean> => {
+    if (!waitInbox) return false;
+    const clamped = Math.max(0, Math.min(Math.floor(timeoutMs) || 0, 25_000));
+    if (clamped <= 0) return false;
+    return waitInbox(clamped);
+  };
+
   const snapshot = async (): Promise<ConsoleSnapshot> => ({
     summary: await summary(),
     agenda: await agenda(),
@@ -640,6 +709,7 @@ export function createConsoleService(
     snapshot,
     postMessage,
     attachment,
+    waitForChange,
   };
 }
 

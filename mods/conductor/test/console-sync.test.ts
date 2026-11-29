@@ -4,6 +4,7 @@ import {
   recordChatMessage,
   recordTurnComplete,
   recordTurnStart,
+  recordTurnStepReply,
   takeFirstTurnConsoleContext,
 } from "../src/console-sync.js";
 import {
@@ -206,33 +207,100 @@ describe("待ち受け (CN-12)", () => {
   });
 });
 
-describe("返事の記録 (CN-13) と様子 (CN-15)", () => {
-  it("turn.complete で返事が1件記録され、Console の伝言で起きたターンなら in_reply_to が付く", async () => {
+describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
+  const creates = (calls: Call[]) =>
+    calls.filter((c) => c.url.includes("/v1/console/replies") && !c.url.includes("/finalize"));
+  it("CN-25: turn.step の文がその都度記録され、同じ turn は Hub で追記される形で送る", async () => {
     state.pendingConsoleReplyTo = "con_0123456789abcdef";
     const { fetch, calls } = fakeFetch(() => ({}));
+    expect(
+      await recordTurnStepReply(fetch, "https://hub.example", {
+        text: "まず様子を見ます",
+        turnId: "turn-9",
+      }),
+    ).toBe(true);
+    expect(
+      await recordTurnStepReply(fetch, "https://hub.example", {
+        text: "次に直します",
+        turnId: "turn-9",
+      }),
+    ).toBe(true);
+    const posts = creates(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toEqual({
+      text: "まず様子を見ます",
+      in_reply_to: "con_0123456789abcdef",
+      turn_id: "turn-9",
+    });
+    expect(posts[1]?.body.turn_id).toBe("turn-9");
+    // 控えは complete まで残る
+    expect(state.pendingConsoleReplyTo).toBe("con_0123456789abcdef");
+  });
+  it("CN-25: サブエージェントの文と空の文は記録しない", async () => {
+    const { fetch, calls } = fakeFetch(() => ({}));
+    expect(
+      await recordTurnStepReply(fetch, "https://hub.example", {
+        text: "サブの文",
+        turnId: "turn-9",
+        agentId: "agent-1",
+      }),
+    ).toBe(false);
+    expect(
+      await recordTurnStepReply(fetch, "https://hub.example", { text: "  ", turnId: "turn-9" }),
+    ).toBe(false);
+    expect(await recordTurnStepReply(fetch, "https://hub.example", { text: "turnId 無し" })).toBe(
+      false,
+    );
+    expect(creates(calls)).toHaveLength(0);
+  });
+  it("CN-25: turn.complete は step で記録済みなら確定だけを行い、全文を送り直さない", async () => {
+    state.pendingConsoleReplyTo = "con_0123456789abcdef";
+    const { fetch, calls } = fakeFetch((call) =>
+      call.url.includes("/finalize") ? { finalized: true } : {},
+    );
     const recorded = await recordTurnComplete(fetch, "https://hub.example", {
-      answer: "原文のままの返事\n2行目",
+      answer: "全文 (送り直さない)",
       turnId: "turn-9",
       now: new Date("2026-11-29T03:00:00.000Z"),
     });
     expect(recorded).toBe(true);
-    const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
-    expect(replies).toHaveLength(1);
-    expect(replies[0]?.body).toEqual({
-      text: "原文のままの返事\n2行目",
-      in_reply_to: "con_0123456789abcdef",
-      turn_id: "turn-9",
-    });
+    expect(calls.filter((c) => c.url.includes("/finalize"))).toHaveLength(1);
+    expect(creates(calls)).toHaveLength(0);
     expect(state.pendingConsoleReplyTo).toBeNull();
     const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
     expect(puts.at(-1)?.body.state).toBe("idle");
     expect(puts.at(-1)?.body.turn_completed_at).toBe("2026-11-29T03:00:00.000Z");
     expect(puts.at(-1)?.body.session_id).toBe("session-new");
   });
+  it("turn.complete で step の記録が無ければ返事が1件記録され、Console の伝言で起きたターンなら in_reply_to が付く", async () => {
+    state.pendingConsoleReplyTo = "con_0123456789abcdef";
+    const { fetch, calls } = fakeFetch((call) =>
+      call.url.includes("/finalize") ? { finalized: false } : {},
+    );
+    const recorded = await recordTurnComplete(fetch, "https://hub.example", {
+      answer: "原文のままの返事\n2行目",
+      turnId: "turn-9",
+      now: new Date("2026-11-29T03:00:00.000Z"),
+    });
+    expect(recorded).toBe(true);
+    const replies = creates(calls);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.body).toEqual({
+      text: "原文のままの返事\n2行目",
+      in_reply_to: "con_0123456789abcdef",
+      turn_id: "turn-9",
+      finalized: true,
+    });
+    expect(state.pendingConsoleReplyTo).toBeNull();
+    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    expect(puts.at(-1)?.body.state).toBe("idle");
+  });
   it("Console の伝言でないターンの返事は in_reply_to が null", async () => {
-    const { fetch, calls } = fakeFetch(() => ({}));
+    const { fetch, calls } = fakeFetch((call) =>
+      call.url.includes("/finalize") ? { finalized: false } : {},
+    );
     await recordTurnComplete(fetch, "https://hub.example", { answer: "返事", turnId: "t" });
-    const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
+    const replies = creates(calls);
     expect(replies[0]?.body.in_reply_to).toBeNull();
   });
   it("サブエージェントのターンと空の answer は記録しない", async () => {
