@@ -49,9 +49,31 @@ export async function recordTurnStart(
 }
 
 /**
- * CN-13: turn.complete のたびに (agentId が無いメインのループで、answer が空でないもの)
- * answer を原文のまま console_replies に足す。そのターンを起こしたのが Console の伝言なら
- * in_reply_to にその con_ の id を入れる。あわせて様子を待機中にする (CN-15)。
+ * CN-25: turn.step のたびに、その step のアシスタントの文を返事として Hub に記録する。
+ * 同じ turn_id の返事へ Hub 側で追記される。サブエージェント (agentId あり) の文は記録しない。
+ * そのターンを起こしたのが Console の伝言なら in_reply_to を付ける (控えは complete まで残す)。
+ */
+export async function recordTurnStepReply(
+  fetch: HubFetch,
+  hubUrl: string,
+  input: { text?: string; turnId?: string; agentId?: string },
+): Promise<boolean> {
+  if (input.agentId) return false;
+  if (!input.turnId) return false;
+  if (!input.text || input.text.trim().length === 0) return false;
+  await hubPost(fetch, hubUrl, "/v1/console/replies", {
+    text: input.text,
+    in_reply_to: state.pendingConsoleReplyTo,
+    turn_id: input.turnId,
+  });
+  return true;
+}
+
+/**
+ * CN-13 / CN-25: turn.complete で返事を確定し、様子を待機中にする (CN-15)。
+ * step で記録済みなら確定だけを行う。記録が無ければ従来どおり answer を原文のまま
+ * 1件の返事として足して確定する。そのターンを起こしたのが Console の伝言なら
+ * in_reply_to にその con_ の id が付く。
  */
 export async function recordTurnComplete(
   fetch: HubFetch,
@@ -59,21 +81,33 @@ export async function recordTurnComplete(
   input: { answer?: string; turnId?: string; agentId?: string; now?: Date },
 ): Promise<boolean> {
   if (input.agentId) return false;
-  if (!input.answer || input.answer.trim().length === 0) return false;
+  const hasAnswer = !!input.answer && input.answer.trim().length > 0;
+  const turnId = input.turnId ?? null;
+  if (!turnId && !hasAnswer) return false;
   const now = input.now ?? new Date();
-  const inReplyTo = state.pendingConsoleReplyTo;
-  await hubPost(fetch, hubUrl, "/v1/console/replies", {
-    text: input.answer,
-    in_reply_to: inReplyTo,
-    turn_id: input.turnId ?? null,
-  });
-  if (inReplyTo) state.pendingConsoleReplyTo = null;
+  let recorded = false;
+  if (turnId) {
+    const fin = (await hubPost(fetch, hubUrl, "/v1/console/replies/finalize", {
+      turn_id: turnId,
+    }).catch(() => null)) as { finalized?: boolean } | null;
+    recorded = fin?.finalized === true;
+  }
+  if (!recorded && hasAnswer) {
+    await hubPost(fetch, hubUrl, "/v1/console/replies", {
+      text: input.answer,
+      in_reply_to: state.pendingConsoleReplyTo,
+      turn_id: turnId,
+      finalized: true,
+    });
+    recorded = true;
+  }
+  if (turnId || recorded) state.pendingConsoleReplyTo = null;
   await updateConductorState(fetch, hubUrl, {
     state: "idle",
     turnCompletedAt: now.toISOString(),
     now,
   }).catch(() => undefined);
-  return true;
+  return recorded;
 }
 
 /** CN-16: chat からの人間の発言を source: "chat" で会話に足す */

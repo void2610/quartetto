@@ -108,6 +108,7 @@ describe("Console Worker の 403 (CN-02)", () => {
               data_base64: Buffer.from([1, 2, 3, 4, 5]).toString("base64"),
             } as never)
           : null,
+      waitForChange: async () => true,
     } as unknown as ConsoleEnv["HUB"],
   };
 
@@ -181,6 +182,17 @@ describe("Console Worker の 403 (CN-02)", () => {
       e,
     );
     expect(missing.status).toBe(404);
+  });
+  it("CN-25: /api/wait は Hub の waitForChange の結果を返す", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    const res = await handleConsoleRequest(
+      new Request("https://console.example/api/wait", { headers }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ changed: true });
   });
   it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
     const token = await sign(validPayload);
