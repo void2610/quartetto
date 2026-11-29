@@ -2774,6 +2774,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .decision-later {
   height: 36px;
@@ -2786,10 +2787,68 @@ body,
   font-weight: 500;
   cursor: pointer;
   font-family: inherit;
+  white-space: nowrap;
 }
 .decision-later:disabled {
   opacity: 0.4;
   cursor: default;
+}
+/* 「詳しく聞く」: あとでと同じ副の操作の形。押してもカードは残る */
+.decision-ask {
+  height: 36px;
+  padding: 0 14px;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: none;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+}
+.decision-ask:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.decision-stack.sheet .decision-ask {
+  flex: 1;
+  height: 44px;
+  justify-content: center;
+}
+/* 「詳しく聞いています」の印と、カードの下に出る Conductor の説明 */
+.ask-pending-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--amber-bg);
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.ask-explanation {
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.ask-explanation-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.ask-explanation p {
+  margin: 0;
 }
 .decision-decide {
   height: 36px;
@@ -2805,6 +2864,7 @@ body,
   align-items: center;
   gap: 6px;
   font-family: inherit;
+  white-space: nowrap;
 }
 .decision-decide:disabled {
   background: var(--surface-strong);

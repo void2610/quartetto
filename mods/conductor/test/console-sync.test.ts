@@ -82,6 +82,17 @@ describe("待ち受け (CN-12)", () => {
     // CN-13: in_reply_to の控えが残る
     expect(state.pendingConsoleReplyTo).toBe(msg.id);
   });
+  it("「詳しく聞く」の note は [qt-wake] にカードの id と問いが入る", () => {
+    const ask = {
+      id: "con_fedcba9876543210",
+      action: "note",
+      ref: "agd_1111111111111111",
+      text: "このカードについて詳しく教えてください：デプロイしてよいですか。",
+    };
+    expect(consoleWakeText(ask)).toBe(
+      "[qt-wake] 人間（Console・con_fedcba9876543210）から：note agd_1111111111111111 このカードについて詳しく教えてください：デプロイしてよいですか。",
+    );
+  });
   it("CN-26: 添付は pick のあとに保存し、絶対パスを [qt-wake] に入れる", async () => {
     const withImage = {
       ...msg,

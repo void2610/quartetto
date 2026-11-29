@@ -15,11 +15,14 @@ import {
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
   activeLeaseForTask,
+  askAboutText,
+  explanationsFor,
   filterConsoleEvents,
   formatEventPayload,
   isConductorStale,
   isTaskStalled,
   parseRoute,
+  pendingAskRefs,
   routeHash,
   taskStatusLabel,
   taskSummary,
@@ -663,9 +666,24 @@ export function taskMenuItems(
   if (waiting) {
     items.push(
       {
+        label: "詳しく聞く",
+        icon: <CircleHelp size={18} />,
+        separatorBefore: true,
+        onSelect: () => {
+          window.dispatchEvent(
+            new CustomEvent("qt-menu-action", {
+              detail: {
+                action: "note",
+                ref: task.id,
+                text: askAboutText(taskSummary(task.data) ?? task.title),
+              },
+            }),
+          );
+        },
+      },
+      {
         label: "済んだ",
         icon: <Check size={18} />,
-        separatorBefore: true,
         onSelect: () => {
           window.dispatchEvent(
             new CustomEvent("qt-menu-action", {
@@ -2549,6 +2567,8 @@ function WaitingTaskItem({
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date; tinted: boolean }) {
   const [expanded, setExpanded] = React.useState(false);
   const summary = taskSummary(task.data);
+  const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
+  const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
     <CtxTarget
       label="タスクのメニュー"
@@ -2562,6 +2582,18 @@ function WaitingTaskItem({
         <div className="activity-main">
           <div className="activity-title">{task.title}</div>
           {summary ? <p className="activity-summary">{summary}</p> : null}
+          {asking ? (
+            <span className="ask-pending-chip" data-ask-pending={task.id}>
+              <LoaderCircle size={12} className="spin" />
+              詳しく聞いています
+            </span>
+          ) : null}
+          {explanations.map((ex) => (
+            <div className="ask-explanation" data-ask-explanation={task.id} key={ex.id}>
+              <div className="ask-explanation-label">Conductor からの説明</div>
+              <Markdown>{ex.text ?? ""}</Markdown>
+            </div>
+          ))}
           <div className="activity-meta">
             <ProjectChip snapshot={snapshot} projectId={task.project_id} />
             <span className="activity-time">{relativeText(task.updated_at, now)}</span>
@@ -2634,11 +2666,14 @@ interface DecisionSession {
   selection: number | "free" | null;
   freeText: string;
   banner: { id: string; answer: string } | null;
+  /** 「詳しく聞く」を押したカードの id。答えたことにはせず、カードは残したまま印を付ける */
+  askedIds: string[];
   setSelection: (next: number | "free" | null) => void;
   setFreeText: (next: string) => void;
   decide: (id: string, answer: string) => void;
   undo: () => void;
   later: () => void;
+  ask: () => void;
   jumpTo: (id: string) => void;
 }
 
@@ -2654,6 +2689,7 @@ function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSessi
   const [cursorId, setCursorId] = React.useState<string | null>(null);
   const [selection, setSelection] = React.useState<number | "free" | null>(null);
   const [freeText, setFreeText] = React.useState("");
+  const [askedIds, setAskedIds] = React.useState<string[]>([]);
   const [banner, setBanner] = React.useState<{ id: string; answer: string } | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // この画面で決めたものは、Hub の反映が遅れても束へ戻さない
@@ -2749,6 +2785,13 @@ function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSessi
     resetChoice();
   };
 
+  // 「詳しく聞く」: カードは答えずに残し、印だけを付ける。束の数え方は「あとで」と
+  // 同じ (決めたことにはしない) なので states には入れず、区切りは薄い塗りにする
+  const ask = () => {
+    if (currentId === null) return;
+    setAskedIds((prev) => (prev.includes(currentId) ? prev : [...prev, currentId]));
+  };
+
   return {
     bundleIds,
     states,
@@ -2761,11 +2804,13 @@ function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSessi
     selection,
     freeText,
     banner,
+    askedIds,
     setSelection,
     setFreeText,
     decide,
     undo,
     later,
+    ask,
     jumpTo,
   };
 }
@@ -2797,11 +2842,13 @@ function DecisionStack({
     selection,
     freeText,
     banner,
+    askedIds,
     setSelection,
     setFreeText,
     decide,
     undo,
     later,
+    ask,
     jumpTo,
   } = session ?? local;
   // 決めたものの表示 (スナップショットの束 + ここで決めたもの)。既定は閉じたまま
@@ -2850,6 +2897,12 @@ function DecisionStack({
   }
   // FIX-61: 番号は束モデルの i / N (session が数える)
   const parsed = parseDecisionContent(current.content);
+  const explanations = explanationsFor(snapshot.conversation ?? [], current.id);
+  // 印は会話の状態が正本 (伝言が届き、説明がまだ無い間)。押した直後の楽観表示として
+  // session の askedIds も見るが、説明が付いたら外す
+  const asking =
+    explanations.length === 0 &&
+    (pendingAskRefs(snapshot.conversation ?? []).has(current.id) || askedIds.includes(current.id));
   const project =
     snapshot.projects.find((p) => p.name === parsed.projectName) ??
     snapshot.projects.find((p) => p.id === current.ref);
@@ -2886,11 +2939,17 @@ function DecisionStack({
         <div className="decision-progress" aria-hidden="true">
           {bundleIds.map((id) => {
             // FIX-61: 決めたものは塗り、あとでは薄い塗り、いま見ているものは塗りで太く、まだは灰
+            // 「詳しく聞く」も決めたことにはしないので、あとでと同じ薄い塗りにする
+            const asked =
+              states[id] !== "decided" &&
+              (askedIds.includes(id) || pendingAskRefs(snapshot.conversation ?? []).has(id));
             const cls =
               states[id] === "decided"
                 ? "filled"
-                : states[id] === "later"
-                  ? "later"
+                : states[id] === "later" || asked
+                  ? id === current.id
+                    ? "later current"
+                    : "later"
                   : id === current.id
                     ? "filled current"
                     : undefined;
@@ -2899,6 +2958,18 @@ function DecisionStack({
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
         {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
+        {asking ? (
+          <span className="ask-pending-chip" data-ask-pending={current.id}>
+            <LoaderCircle size={12} className="spin" />
+            詳しく聞いています
+          </span>
+        ) : null}
+        {explanations.map((ex) => (
+          <div className="ask-explanation" data-ask-explanation={current.id} key={ex.id}>
+            <div className="ask-explanation-label">Conductor からの説明</div>
+            <Markdown>{ex.text ?? ""}</Markdown>
+          </div>
+        ))}
         <div className="decision-options">
           {options.map((opt, i) => (
             <button
@@ -2941,6 +3012,26 @@ function DecisionStack({
         <div className="decision-foot">
           <button type="button" className="decision-later" data-decision-later onClick={later}>
             あとで
+          </button>
+          <button
+            type="button"
+            className="decision-ask"
+            data-ask-about={current.id}
+            disabled={asking}
+            onClick={() => {
+              ask();
+              window.dispatchEvent(
+                new CustomEvent("qt-menu-action", {
+                  detail: {
+                    action: "note",
+                    ref: current.id,
+                    text: askAboutText(parsed.question),
+                  },
+                }),
+              );
+            }}
+          >
+            <CircleHelp size={16} /> 詳しく聞く
           </button>
           <button
             type="button"
