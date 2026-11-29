@@ -123,6 +123,10 @@ export const leasePatchSchema = z.object({
     .regex(/^tsk_[0-9a-f]{16}$/)
     .nullable()
     .optional(),
+  /** Worker の「いまの作業の1行」(mod の見回りが送る) */
+  activity_text: z.string().max(120).nullable().optional(),
+  /** Worker が最後に動いた時刻 (ISO 8601) */
+  last_activity_at: z.string().nullable().optional(),
 });
 
 export const leaseReleaseSchema = z.object({

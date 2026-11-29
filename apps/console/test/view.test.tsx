@@ -85,6 +85,8 @@ const snapshot: ConsoleSnapshot = {
       updated_at: now.toISOString(),
       latest_worker_status: "running",
       latest_worker_status_at: new Date(now.getTime() - 45 * 60_000).toISOString(),
+      activity_text: null,
+      last_activity_at: null,
     },
   ],
   projects: [
@@ -1248,6 +1250,8 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
           updated_at: "2026-04-01T11:59:00.000Z",
           latest_worker_status: "working",
           latest_worker_status_at: "2026-04-01T11:59:00.000Z",
+          activity_text: null,
+          last_activity_at: null,
         },
       ],
       conversation: [
@@ -2298,6 +2302,69 @@ describe("FIX-61", () => {
     expect(container.querySelector(".notes-fold")).toBeNull();
     fireEvent.click(container.querySelector("[data-show-notes]") as HTMLElement);
     expect(container.querySelector(".notes-fold")?.textContent).toContain("agd_0123456789");
+  });
+});
+
+describe("Worker のいまの作業と最後の動き", () => {
+  const leaseWith = (minAgo: number, text = "テストを書いています") => ({
+    ...(snapshot.leases[0] as ConsoleSnapshot["leases"][number]),
+    activity_text: text,
+    last_activity_at: new Date(now.getTime() - minAgo * 60_000).toISOString(),
+  });
+  it("担当カードに作業の1行と最後の動きが出て、15分超は目立つ", () => {
+    const fresh = leaseWith(3);
+    const detail = { task: snapshot.tasks[0], leases: [fresh], artifacts: [], events: [] } as never;
+    const first = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    const el = first.container.querySelector("[data-lease-activity]");
+    expect(el?.textContent).toContain("テストを書いています");
+    expect(el?.textContent).toContain("最後の動き 3分前");
+    expect(el?.getAttribute("data-stale")).toBeNull();
+    first.unmount();
+    const stale = leaseWith(20);
+    const detail2 = {
+      task: snapshot.tasks[0],
+      leases: [stale],
+      artifacts: [],
+      events: [],
+    } as never;
+    const second = render(<TaskDetailView detail={detail2} snapshot={snapshot} now={now} />);
+    const el2 = second.container.querySelector("[data-lease-activity]");
+    expect(el2?.getAttribute("data-stale")).toBe("true");
+    expect(el2?.className).toContain("stale");
+    expect(el2?.textContent).toContain("最後の動き 20分前");
+    expect(el2?.textContent).toContain("止まっているかもしれません");
+  });
+  it("実行先カードと稼働中の一覧にも作業の1行が出る", () => {
+    const lease = leaseWith(20);
+    const snap = { ...snapshot, leases: [lease] } as ConsoleSnapshot;
+    const detail = {
+      executor: snapshot.executors[0],
+      leases: [lease],
+      events: [],
+    } as never;
+    const exec = render(<ExecutorDetailView detail={detail} snapshot={snap} now={now} />);
+    expect(exec.container.querySelector("[data-lease-activity]")?.textContent).toContain(
+      "テストを書いています",
+    );
+    exec.unmount();
+    const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
+    const runningTab = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "稼働中",
+    );
+    expect(runningTab).toBeTruthy();
+    fireEvent.click(runningTab as HTMLButtonElement);
+    const items = Array.from(container.querySelectorAll("[data-lease-activity]"));
+    expect(items.some((el) => el.textContent?.includes("止まっているかもしれません"))).toBe(true);
+  });
+  it("activity が無い lease では何も出さない", () => {
+    const detail = {
+      task: snapshot.tasks[0],
+      leases: snapshot.leases,
+      artifacts: [],
+      events: [],
+    } as never;
+    const { container } = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(container.querySelector("[data-lease-activity]")).toBeNull();
   });
 });
 

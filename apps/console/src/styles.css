@@ -1697,6 +1697,38 @@ body,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Worker のいまの作業の1行と最後の動き。15分を超えたら赤で目立たせる */
+.lease-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lease-activity-text {
+  color: var(--text, inherit);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lease-activity-time {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.lease-activity.stale {
+  background: var(--red-bg);
+  color: var(--red);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.lease-activity.stale .lease-activity-text,
+.lease-activity.stale .lease-activity-time {
+  color: var(--red);
+}
 /* 判断待ちの要約は 2 行で省略する (CN-21, FIX-50) */
 .activity-summary {
   font-size: 13px;

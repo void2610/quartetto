@@ -24,6 +24,8 @@ export interface LeaseRow {
   updated_at: string;
   released_at: string | null;
   release_reason: string | null;
+  activity_text?: string | null;
+  last_activity_at?: string | null;
 }
 
 export const leaseOut = (r: LeaseRow) => ({
@@ -37,6 +39,8 @@ export const leaseOut = (r: LeaseRow) => ({
   updated_at: r.updated_at,
   released_at: r.released_at,
   release_reason: r.release_reason,
+  activity_text: r.activity_text ?? null,
+  last_activity_at: r.last_activity_at ?? null,
 });
 
 export async function getLease(db: D1Database, id: string): Promise<LeaseRow> {
@@ -356,11 +360,18 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
       ...(input.external_ref_patch ?? {}),
     };
+    // activity_text / last_activity_at は指定されたときだけ更新する (1文・値2つだけなので D1 の上限に影響しない)
     await db
-      .prepare("UPDATE leases SET external_ref = ?, task_id = ?, updated_at = ? WHERE id = ?")
+      .prepare(
+        "UPDATE leases SET external_ref = ?, task_id = ?, activity_text = ?, last_activity_at = ?, updated_at = ? WHERE id = ?",
+      )
       .bind(
         stringifyJson(mergedRef),
         input.task_id !== undefined ? input.task_id : lease.task_id,
+        input.activity_text !== undefined ? input.activity_text : (lease.activity_text ?? null),
+        input.last_activity_at !== undefined
+          ? input.last_activity_at
+          : (lease.last_activity_at ?? null),
         now(),
         lease.id,
       )

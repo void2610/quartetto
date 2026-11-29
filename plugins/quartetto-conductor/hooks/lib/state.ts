@@ -26,10 +26,16 @@ export interface ConductorState {
   wakeLog: WakeLogEntry[];
   contextCache: ContextCache | null;
   summaryCache: Record<string, unknown> | null;
-  /** since はこの状態になった時刻、lastActivityAt は Worker が最後に動いた時刻 (FIX-68 のブリーフ) */
+  /** since はこの状態になった時刻、lastActivityAt は Worker が最後に動いた時刻 (FIX-68 のブリーフ)、activityText はいまの作業の1行 */
   execStatusCache: Record<
     string,
-    { state?: string; changes?: number; since?: string; lastActivityAt?: string }
+    {
+      state?: string;
+      changes?: number;
+      since?: string;
+      lastActivityAt?: string;
+      activityText?: string;
+    }
   >;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
   execStatusPending: Record<string, { state: string; count: number }>;

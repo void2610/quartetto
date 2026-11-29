@@ -1,3 +1,4 @@
+import { activityLine } from "./pure/console.js";
 import { withBrief } from "./brief.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
@@ -11,7 +12,7 @@ import {
 } from "./console-wait.js";
 import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
-import { hubGet, hubPost } from "./hub-client.js";
+import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -36,6 +37,61 @@ export function museStallContent(note: string | undefined): string {
   if (note.startsWith("Muse のスレッド:")) return note;
   return "";
 }
+export interface LeaseActivity {
+  activity_text: string | null;
+  last_activity_at: string | null;
+}
+
+/**
+ * status から Hub へ送る「いまの作業の1行・最後の動き」を決める。
+ * - 作業の1行: working のときだけ note から作る (Muse はスレッドの最後の発言、claude-local は最新の発言)。
+ *   note が無いときは前回の1行を保つ (消さない)。
+ * - 最後の動き: アダプターが last_activity_at を返せばそれ。無くて1行が変わったら、いま変わったとみなす。
+ *   muse の停滞検知が持つ since (中身が変わらなくなった時刻) があればそれを優先する。
+ */
+export function leaseActivityFor(
+  status: { state: string; note?: string; last_activity_at?: string },
+  prev: { activityText?: string; lastActivityAt?: string } | undefined,
+  now: Date,
+  stallSince?: string,
+): LeaseActivity {
+  const line = status.state === "working" ? activityLine(status.note) : null;
+  const activity_text = line ?? prev?.activityText ?? null;
+  let last_activity_at: string | null = status.last_activity_at ?? stallSince ?? null;
+  if (!last_activity_at && line && line !== prev?.activityText) {
+    last_activity_at = now.toISOString();
+  }
+  if (!last_activity_at) last_activity_at = prev?.lastActivityAt ?? null;
+  return { activity_text, last_activity_at };
+}
+
+/** 変わったときだけ Hub の lease へ activity を送り、キャッシュにも反映する。失敗しても見回りは止めない */
+async function reportLeaseActivity(
+  caps: Caps,
+  hubUrl: string,
+  leaseId: string,
+  status: { state: string; note?: string; last_activity_at?: string },
+  now: Date,
+  stallSince?: string,
+): Promise<void> {
+  const prev = state.execStatusCache[leaseId];
+  const activity = leaseActivityFor(status, prev, now, stallSince);
+  const changed =
+    activity.activity_text !== (prev?.activityText ?? null) ||
+    activity.last_activity_at !== (prev?.lastActivityAt ?? null);
+  state.execStatusCache = {
+    ...state.execStatusCache,
+    [leaseId]: {
+      ...prev,
+      activityText: activity.activity_text ?? undefined,
+      lastActivityAt: activity.last_activity_at ?? undefined,
+    },
+  };
+  if (!changed) return;
+  if (activity.activity_text === null && activity.last_activity_at === null) return;
+  await hubPatch(caps.fetch, hubUrl, `/v1/leases/${leaseId}`, activity).catch(() => undefined);
+}
+
 /** 1回の通知に並べる訂正・苦情の数 (残りは数だけ伝える) */
 export const RULE_CANDIDATES_PER_WAKE = 10;
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
@@ -359,6 +415,15 @@ export async function wakeTick(
         delete rest[lease.id];
         state.museStall = rest;
       }
+      // いまの作業の1行と最後の動きを、変わったときだけ Hub へ送る (Console が出す)
+      await reportLeaseActivity(
+        caps,
+        hubUrl,
+        lease.id,
+        status,
+        now,
+        state.museStall[lease.id]?.since,
+      );
       const prev = state.execStatusCache[lease.id];
       const lastActivityAt = status.last_activity_at ?? prev?.lastActivityAt;
       if (prev?.state === status.state) {
@@ -407,7 +472,13 @@ export async function wakeTick(
       const since = prev ? now.toISOString() : (lease.acquired_at ?? now.toISOString());
       state.execStatusCache = {
         ...state.execStatusCache,
-        [lease.id]: { state: status.state, changes, since, lastActivityAt },
+        [lease.id]: {
+          state: status.state,
+          changes,
+          since,
+          lastActivityAt,
+          activityText: prev?.activityText,
+        },
       };
       await hubPost(fetch, hubUrl, "/v1/events", {
         type: "worker.status",
@@ -582,6 +653,7 @@ export async function wakeOnSessionStart(
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
           },
         };
+        await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
       }
     }
   }
