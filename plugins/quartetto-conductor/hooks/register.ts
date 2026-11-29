@@ -24,11 +24,9 @@ import {
   runExecTool,
 } from "./lib/exec-tools.js";
 import {
-  type ActiveLeaseSummary,
   type GuardContext,
   applyG01,
   checkG11,
-  checkG14,
   checkToolCallSync,
   pushDeployDirs,
 } from "./lib/guards.js";
@@ -401,7 +399,7 @@ export const register: Register = (on, _options) => {
     return { value: res.value.filter((t) => kept.has(t.name)) };
   });
 
-  // G-06〜G-14: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
+  // G-06〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
   on("tool.call", async ($, e, next) => {
     if (!reg.active) return next(e);
     const caps = makeCaps($);
@@ -417,18 +415,9 @@ export const register: Register = (on, _options) => {
         const tail = (result.stderr || result.stdout).split("\n").slice(-5).join("\n");
         return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
       },
-      listActiveLeases: async () => {
-        if (!reg.hubUrl) throw new Error("Hub URL が設定されていません");
-        const out = (await hubGet(caps.fetch, reg.hubUrl, "/v1/leases", { status: "active" })) as {
-          items?: ActiveLeaseSummary[];
-        };
-        return out.items ?? [];
-      },
     };
     const syncDecision = checkToolCallSync(call, ctx);
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
-    const g14 = await checkG14(call, ctx);
-    if (g14 && g14.action !== "allow") return { deny: g14.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
     return next(e);
