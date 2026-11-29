@@ -5,6 +5,7 @@ import {
   type ConsoleConversationItem,
   type ConsoleEventItem,
   type ConsoleExecutorDetail,
+  type ConsoleExecutorItem,
   type ConsoleLeaseItem,
   type ConsoleRoute,
   type ConsoleSnapshot,
@@ -28,6 +29,7 @@ import {
   Check,
   ChevronRight,
   CircleCheck,
+  CircleDollarSign,
   CircleHelp,
   CircleX,
   Cloud,
@@ -43,6 +45,7 @@ import {
   Menu,
   MessageCircle,
   MessageSquare,
+  Moon,
   MoreHorizontal,
   PanelRight,
   Play,
@@ -740,10 +743,10 @@ interface TimelineRow {
 /** 経過の1行 (Task.dc.html)。出来事をアイコンつきの文にし、payload は出さない */
 function timelineRow(
   ev: ConsoleEventItem,
-  detail: ConsoleTaskDetail,
+  leases: ConsoleLeaseItem[],
   snapshot: ConsoleSnapshot,
 ): TimelineRow {
-  const lease = detail.leases.find((l) => l.id === ev.lease_id) ?? detail.leases[0] ?? null;
+  const lease = leases.find((l) => l.id === ev.lease_id) ?? leases[0] ?? null;
   const executor = (snapshot.executors ?? []).find((e) => e.id === lease?.executor_id);
   const name = executor?.name ?? lease?.executor_id ?? "実行先";
   const payload = ev.payload as { status?: unknown; state?: unknown };
@@ -793,6 +796,67 @@ function timelineRow(
   return { icon: <Activity size={16} />, tone: "gray", title: "", typeChip: ev.type };
 }
 
+/** 経過の時系列 (2枚目と3枚目で共通)。artifacts を渡すと finished の行に commit 行を添える */
+function TimelineList({
+  events,
+  leases,
+  snapshot,
+  artifacts,
+}: {
+  events: ConsoleEventItem[];
+  leases: ConsoleLeaseItem[];
+  snapshot: ConsoleSnapshot;
+  artifacts?: ConsoleArtifactItem[];
+}) {
+  const finishedIdx = events.findIndex((ev) => {
+    const p = ev.payload as { status?: unknown; state?: unknown };
+    return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
+  });
+  return (
+    <ol className="timeline">
+      {events.map((ev, i) => {
+        const row = timelineRow(ev, leases, snapshot);
+        return (
+          <li key={ev.seq}>
+            <div className="tl-rail">
+              <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
+              {i < events.length - 1 ? <span className="tl-line" /> : null}
+            </div>
+            <div className="tl-body">
+              <div className="tl-head">
+                {row.typeChip ? (
+                  <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
+                ) : (
+                  <span className="tl-title">{row.title}</span>
+                )}
+                <span className="tl-time">{formatHm(ev.created_at)}</span>
+              </div>
+              {artifacts && i === finishedIdx
+                ? artifacts.map((a) => (
+                    <div className="commit-row" key={a.id}>
+                      <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
+                      <span className="ref">{shortRef(a)}</span>
+                      <span
+                        style={{
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {artifactTitle(a)}
+                      </span>
+                    </div>
+                  ))
+                : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** タスクの詳細 (Task.dc.html の値) */
 export function TaskDetailView({
   detail,
@@ -813,10 +877,6 @@ export function TaskDetailView({
   const museUrl =
     activeLease && owner?.kind === "muse" ? activeLease.external_ref?.task_url : undefined;
   const events = filterConsoleEvents(detail.events).slice().reverse();
-  const finishedIdx = events.findIndex((ev) => {
-    const p = ev.payload as { status?: unknown; state?: unknown };
-    return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
-  });
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
   const jstDay = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
@@ -900,50 +960,12 @@ export function TaskDetailView({
                   <span>経過はまだありません</span>
                 </div>
               ) : (
-                <ol className="timeline">
-                  {events.map((ev, i) => {
-                    const row = timelineRow(ev, detail, snapshot);
-                    return (
-                      <li key={ev.seq}>
-                        <div className="tl-rail">
-                          <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
-                          {i < events.length - 1 ? <span className="tl-line" /> : null}
-                        </div>
-                        <div className="tl-body">
-                          <div className="tl-head">
-                            {row.typeChip ? (
-                              <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
-                            ) : (
-                              <span className="tl-title">{row.title}</span>
-                            )}
-                            <span className="tl-time">{formatHm(ev.created_at)}</span>
-                          </div>
-                          {i === finishedIdx
-                            ? outputArtifacts.map((a) => (
-                                <div className="commit-row" key={a.id}>
-                                  <GitCommitHorizontal
-                                    size={16}
-                                    style={{ color: "var(--muted)" }}
-                                  />
-                                  <span className="ref">{shortRef(a)}</span>
-                                  <span
-                                    style={{
-                                      minWidth: 0,
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                      whiteSpace: "nowrap",
-                                    }}
-                                  >
-                                    {artifactTitle(a)}
-                                  </span>
-                                </div>
-                              ))
-                            : null}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
+                <TimelineList
+                  events={events}
+                  leases={detail.leases}
+                  snapshot={snapshot}
+                  artifacts={outputArtifacts}
+                />
               )}
             </section>
           </div>
@@ -1039,92 +1061,255 @@ export function TaskDetailView({
   );
 }
 
-function connectionText(executor: ConsoleSnapshot["executors"][number]): string {
-  if (!executor.ssh_host) return "";
-  return executor.agent_connected ? "接続中" : "切断";
+function kindLabel(kind: string): string {
+  if (kind === "claude-local") return "Claude（ローカル）";
+  if (kind === "claude-cloud") return "Claude（クラウド）";
+  if (kind === "muse") return "Web";
+  return kind;
 }
 
-function ResourcesView({ snapshot }: { snapshot: ConsoleSnapshot }) {
-  return (
-    <section className="p-3">
-      <h2 className="t-heading">リソース</h2>
-      <h3 className="t-heading">実行先</h3>
-      {(snapshot.executors ?? []).length === 0 ? <p className="empty">実行先はありません</p> : null}
-      {(snapshot.executors ?? []).map((executor) => {
-        const conn = connectionText(executor);
-        const activeLeases = snapshot.leases.filter(
-          (l) => l.executor_id === executor.id && l.status === "active",
-        );
-        const leaseText =
-          activeLeases.length > 0
-            ? activeLeases
-                .map((l) => `${l.id}${l.task_id ? ` (タスク ${l.task_id})` : ""}`)
-                .join("、")
-            : "なし";
-        return (
-          <div className="list-row executor" key={executor.id}>
-            <div>
-              <p className="t-title">
-                <a href={routeHash({ kind: "resource", executorId: executor.id })}>
-                  {executor.name}
-                </a>{" "}
-                ({executor.kind}){conn ? ` ・ ${conn}` : ""}
-              </p>
-              <p className="meta">
-                active な lease: {leaseText} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
-                {executor.enabled ? "有効" : "無効"}
-              </p>
-            </div>
-          </div>
-        );
-      })}
-      <h3 className="t-heading">pool</h3>
-      {(snapshot.pools ?? []).length === 0 ? <p className="empty">pool はありません</p> : null}
-      {(snapshot.pools ?? []).map((pool) => (
-        <div className="list-row pool" key={pool.id}>
-          <div>
-            <p className="t-title">{pool.id}</p>
-            <p className="meta">
-              上限: {pool.capacity ?? "なし"} ・ 使用数: {pool.active} ・{" "}
-              {pool.paused_until
-                ? `一時停止中（${formatJst(pool.paused_until)} まで）`
-                : "一時停止なし"}
-            </p>
-          </div>
-        </div>
-      ))}
-    </section>
+function connectionChip(executor: ConsoleExecutorItem) {
+  if (executor.agent_connected === null)
+    return (
+      <span className="chip chip-gray">
+        <span className="dot" />
+        待機
+      </span>
+    );
+  return executor.agent_connected ? (
+    <span className="chip chip-green">
+      <span className="dot" />
+      接続中
+    </span>
+  ) : (
+    <span className="chip chip-red">
+      <span className="dot" />
+      切断
+    </span>
   );
 }
 
-export function ExecutorDetailView({ detail }: { detail: ConsoleExecutorDetail }) {
-  const { executor } = detail;
-  const conn = connectionText(executor);
+function ExecutorAvatar({ executor }: { executor: ConsoleExecutorItem }) {
+  if (executor.kind === "muse")
+    return (
+      <span
+        className="exec-avatar"
+        aria-hidden="true"
+        style={{ background: "var(--violet-bg)", color: "var(--violet)" }}
+      >
+        M
+      </span>
+    );
+  if (executor.kind.includes("cloud"))
+    return (
+      <span className="exec-avatar" aria-hidden="true">
+        <Cloud size={22} />
+      </span>
+    );
   return (
-    <section className="p-3">
-      <div className="detail-block">
-        <h2 className="t-heading">{executor.name}</h2>
-        <p className="meta">
-          種類: {executor.kind}
-          {conn ? ` ・ つながり: ${conn}` : ""} ・ 上限: {executor.max_concurrency ?? "なし"} ・{" "}
-          {executor.enabled ? "有効" : "無効"}
-        </p>
+    <span className="exec-avatar" aria-hidden="true">
+      <Laptop size={22} />
+    </span>
+  );
+}
+
+/** 実行先のカード (Resources.dc.html の値)。一覧と詳細で共通 */
+function ExecutorCard({
+  snapshot,
+  executor,
+  leases,
+  now,
+  linkName,
+}: {
+  snapshot: ConsoleSnapshot;
+  executor: ConsoleExecutorItem;
+  leases: ConsoleLeaseItem[];
+  now: Date;
+  linkName?: boolean;
+}) {
+  const desc =
+    typeof executor.config?.description === "string" ? executor.config.description : null;
+  const sub = [
+    desc ?? (executor.ssh_host ? `${executor.ssh_host} から操作` : null),
+    kindLabel(executor.kind),
+  ]
+    .filter((p) => p !== null)
+    .join(" · ");
+  const used = executor.active;
+  const max = executor.max_concurrency;
+  const pct = max !== null && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+  return (
+    <article className="exec-card">
+      <div className="exec-top">
+        <ExecutorAvatar executor={executor} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="exec-name">
+            {linkName ? (
+              <a href={routeHash({ kind: "resource", executorId: executor.id })}>{executor.name}</a>
+            ) : (
+              executor.name
+            )}
+          </div>
+          <div className="exec-sub">{sub}</div>
+        </div>
+        {connectionChip(executor)}
       </div>
-      <div className="detail-block">
-        <h3 className="t-heading">active な lease</h3>
-        {detail.leases.length === 0 ? <p className="empty">active な lease はありません</p> : null}
-        {detail.leases.map((lease) => (
-          <p key={lease.id}>
-            {lease.id}
-            {lease.task_id ? ` ・ タスク ${lease.task_id}` : ""}
-          </p>
-        ))}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="meter-row">
+          <span>同時に動かせる数</span>
+          <span className="meter-value">
+            {used} / {max === null ? "上限なし" : max}
+          </span>
+        </div>
+        <div className="meter" aria-hidden="true">
+          <div className="meter-fill" style={{ width: `${pct}%` }} />
+        </div>
       </div>
-      <div className="detail-block">
-        <h3 className="t-heading">直近の出来事</h3>
-        <EventList events={detail.events} />
+      {leases.length === 0 ? (
+        <div className="exec-empty">
+          <Moon size={16} />
+          作業はありません
+        </div>
+      ) : (
+        leases.map((lease) => {
+          const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+          const project = (snapshot.projects ?? []).find((p) => p.id === lease.project_id);
+          return (
+            <a
+              key={lease.id}
+              className="exec-task"
+              href={
+                lease.task_id ? routeHash({ kind: "task", taskId: lease.task_id }) : "#/resources"
+              }
+            >
+              <span className="exec-task-icon">
+                <LoaderCircle size={14} />
+              </span>
+              <span className="exec-task-main">
+                <span className="exec-task-title">{task?.title ?? lease.task_id}</span>
+                <span className="exec-task-sub">
+                  {project?.name ?? lease.project_id ?? ""} · {relativeText(lease.acquired_at, now)}
+                  から
+                </span>
+              </span>
+              <ChevronRight size={16} style={{ color: "var(--muted)" }} />
+            </a>
+          );
+        })
+      )}
+    </article>
+  );
+}
+
+function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const executors = snapshot.executors ?? [];
+  const connected = executors.filter((e) => e.agent_connected === true).length;
+  const working = executors.reduce((sum, e) => sum + e.active, 0);
+  return (
+    <div className="page-wrap">
+      <div className="page-inner">
+        <header className="res-head">
+          <h1 className="task-title">実行先</h1>
+          {connected > 0 ? (
+            <span className="chip chip-lg chip-green">
+              <span className="dot" />
+              {connected} 台が接続中
+            </span>
+          ) : null}
+          {working > 0 ? (
+            <span className="chip chip-lg chip-blue">
+              <span className="dot" />
+              {working} 件が作業中
+            </span>
+          ) : null}
+        </header>
+        {executors.length === 0 ? (
+          <div className="empty-state">
+            <Inbox size={24} />
+            <span>実行先はありません</span>
+          </div>
+        ) : (
+          <div className="res-grid">
+            {executors.map((executor) => (
+              <ExecutorCard
+                key={executor.id}
+                snapshot={snapshot}
+                executor={executor}
+                leases={snapshot.leases.filter(
+                  (l) => l.executor_id === executor.id && l.status === "active",
+                )}
+                now={now}
+                linkName
+              />
+            ))}
+          </div>
+        )}
+        {(snapshot.pools ?? []).map((pool) => {
+          const members = executors.filter((e) => e.pool_id === pool.id).map((e) => e.name);
+          const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
+          return (
+            <section key={pool.id} className="pool-card" aria-label={pool.description || pool.id}>
+              <span className="pool-icon">
+                <CircleDollarSign size={20} />
+              </span>
+              <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                <h2 className="pool-name">{pool.description || pool.id}</h2>
+                <div className="pool-sub">
+                  {members.length > 0 ? `${members.join("・")}が共有 · ` : ""}使用中 {pool.active}
+                  {pool.capacity !== null ? ` / ${pool.capacity}` : ""}
+                </div>
+              </div>
+              {paused ? (
+                <span className="chip chip-lg chip-amber">
+                  <span className="dot" />
+                  一時停止中
+                </span>
+              ) : (
+                <span className="chip chip-lg chip-green">
+                  <span className="dot" />
+                  利用できます
+                </span>
+              )}
+            </section>
+          );
+        })}
       </div>
-    </section>
+    </div>
+  );
+}
+
+/** 実行先の詳細。同じカードの下に lease.* と worker.status の経過 (手本) */
+export function ExecutorDetailView({
+  detail,
+  snapshot,
+  now,
+}: { detail: ConsoleExecutorDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const events = filterConsoleEvents(detail.events)
+    .filter((ev) => ev.type.startsWith("lease.") || ev.type === "worker.status")
+    .slice()
+    .reverse();
+  return (
+    <div className="page-wrap">
+      <div className="page-inner">
+        <ExecutorCard
+          snapshot={snapshot}
+          executor={detail.executor}
+          leases={detail.leases.filter((l) => l.status === "active")}
+          now={now}
+        />
+        <section className="section-card bordered" aria-label="経過">
+          <h2 className="section-title">経過</h2>
+          {events.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>経過はまだありません</span>
+            </div>
+          ) : (
+            <TimelineList events={events} leases={detail.leases} snapshot={snapshot} />
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
 
@@ -1161,7 +1346,6 @@ function ProjectChip({
   );
 }
 
-/** 右のパネルの中身 (手本の形) */
 function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
@@ -1447,7 +1631,6 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
   );
 }
 
-/** 左の一覧 (手本の形) */
 function SidebarContent({
   snapshot,
   now,
@@ -1622,6 +1805,7 @@ function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
 }
 
 /** 画面全体 (手本の形)。帯は置かない */
+
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const vm = buildViewModel(snapshot, now);
@@ -1728,14 +1912,16 @@ export function AppView(props: AppProps) {
               })()
             )
           ) : route.kind === "resources" ? (
-            <ResourcesView snapshot={snapshot} />
+            <ResourcesView snapshot={snapshot} now={now} />
           ) : props.executorDetail ? (
-            <ExecutorDetailView detail={props.executorDetail} />
+            <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
           ) : (
             (() => {
               const executor = (snapshot.executors ?? []).find((e) => e.id === route.executorId);
               return executor ? (
                 <ExecutorDetailView
+                  snapshot={snapshot}
+                  now={now}
                   detail={{
                     executor,
                     leases: snapshot.leases.filter((l) => l.executor_id === executor.id),
