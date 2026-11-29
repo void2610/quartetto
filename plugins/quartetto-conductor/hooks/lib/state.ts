@@ -51,6 +51,8 @@ export interface ConductorState {
   pendingConsoleReplyTo: string | null;
   /** CN-12: 待ち受けループを始めたかどうか */
   consoleWaitStarted: boolean;
+  /** FIX-63: pick したが会話に入ったと確かめられていない伝言 (id → 渡した文・回数・最後に渡した時刻) */
+  pendingDeliveries: Record<string, { text: string; attempts: number; lastAt: number }>;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
   consoleContextCache: {
     items: ConsoleConversationItem[];
@@ -81,6 +83,7 @@ export const state: ConductorState = {
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,
   consoleWaitStarted: false,
+  pendingDeliveries: {},
   consoleContextCache: null,
   consoleContextInjected: false,
 };

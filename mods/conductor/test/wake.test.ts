@@ -365,7 +365,9 @@ describe("起床ループ (7.7)", () => {
     const first = await wakeTick(caps, "https://hub.example", {}, now);
     expect(first.woke).toBe(true);
     expect(submitted[0]).toContain("[qt-wake]");
-    expect(submitted[0]).toContain("人間（Console）から：answer agd_0123456789abcdef A案で");
+    expect(submitted[0]).toContain(
+      "人間（Console・con_0123456789abcdef）から：answer agd_0123456789abcdef A案で",
+    );
     const picks = posted.filter(
       (p) => p.url.includes("/v1/console/messages/") && p.url.includes("/pick"),
     );
