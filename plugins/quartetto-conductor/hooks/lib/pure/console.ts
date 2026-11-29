@@ -337,6 +337,8 @@ export interface ConsoleApiShape {
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
+  /** CN-29: answer の取り消し。送った伝言を消し、agenda を open に戻す */
+  unanswer(ref: string): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
@@ -358,6 +360,18 @@ export function validateAgendaOptions(value: unknown): string[] {
 
 export function parseAgendaOptions(value: unknown): string[] {
   return validateAgendaOptions(value).length === 0 && Array.isArray(value) ? value : [];
+}
+
+/** CN-29: question_to_human の判断は選択肢が2〜4個要る。問題があれば理由を返す */
+export function validateQuestionOptions(kind: unknown, options: unknown): string[] {
+  if (kind !== "question_to_human") return [];
+  if (!Array.isArray(options) || options.length < 2) {
+    return ["options: question_to_human には選択肢が2個以上要る"];
+  }
+  if (options.length > 4) {
+    return ["options: question_to_human の選択肢は4個まで"];
+  }
+  return [];
 }
 
 /** CN-06 の伝言入力の検証。問題があれば理由の配列を返す */
