@@ -122,8 +122,17 @@ export const toolInputSchemas = {
       content: { type: "string", minLength: 1 },
       ref: { type: "string" },
       due_at: { type: "string" },
+      options: { type: "array", items: { type: "string", minLength: 1 } },
     },
     ["kind", "content"],
+  ),
+  consoleMessageCreate: obj(
+    {
+      action: { type: "string", enum: ["answer", "go", "stop", "retry", "note"] },
+      ref: { type: "string", minLength: 1 },
+      text: { type: "string" },
+    },
+    ["action"],
   ),
   journalPut: obj(
     {

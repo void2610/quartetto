@@ -5,6 +5,7 @@ import { authenticate, createRelayAuthRecorder, d1RelayAuthStore } from "./auth.
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { consoleRoutes } from "./routes/console.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { recordRoutes } from "./routes/records.js";
@@ -98,6 +99,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
+  v1.route("/", consoleRoutes());
   app.route("/v1", v1);
 
   return app;

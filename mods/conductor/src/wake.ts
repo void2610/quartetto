@@ -252,6 +252,26 @@ export async function wakeTick(
     }
   }
 
+  // CN-08: Console からの未読の伝言を見つけたら pick し、人間の発言として起こす。
+  // pick は1回だけ効くので、pick に成功した伝言だけを理由に足す (二重に起こさない)。
+  const consoleOut = (await hubGet(fetch, hubUrl, "/v1/console/messages", {
+    pending: "1",
+  }).catch(() => ({
+    items: [] as { id: string; action: string; ref: string | null; text: string | null }[],
+  }))) as {
+    items?: { id: string; action: string; ref: string | null; text: string | null }[];
+  };
+  for (const msg of consoleOut.items ?? []) {
+    const picked = await hubPost(fetch, hubUrl, `/v1/console/messages/${msg.id}/pick`, {}).catch(
+      () => null,
+    );
+    if (!picked) continue;
+    const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
+    reasons.push(`人間（Console）から：${parts.join(" ")}`);
+    wakeKeys.push(`console:${msg.id}`);
+    appendLines.push(`Console から伝言が届きました: ${msg.action} ${msg.ref ?? ""}`);
+  }
+
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
   const summary = (await hubGet(fetch, hubUrl, "/v1/summary").catch(
     () => null,

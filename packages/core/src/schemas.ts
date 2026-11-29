@@ -183,7 +183,44 @@ export const agendaCreateSchema = z.object({
   content: z.string().min(1),
   ref: z.string().nullable().optional(),
   due_at: z.string().nullable().optional(),
+  /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
+  options: z.array(z.string().min(1)).optional(),
 });
+
+// --- Console の伝言 (CN-06, CN-07)。検証の本体は pure/console.ts と形を揃える ---
+export const consoleMessageActionSchema = z.enum(["answer", "go", "stop", "retry", "note"]);
+
+export const consoleMessageCreateSchema = z
+  .object({
+    action: consoleMessageActionSchema,
+    ref: z.string().min(1).nullable().optional(),
+    text: z.string().nullable().optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (
+      input.action === "answer" ||
+      input.action === "go" ||
+      input.action === "stop" ||
+      input.action === "retry"
+    ) {
+      if (!input.ref) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ref"],
+          message: "この action には ref が要る",
+        });
+      }
+    }
+    if (input.action === "answer" || input.action === "note") {
+      if (!input.text) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["text"],
+          message: "この action には text が要る",
+        });
+      }
+    }
+  });
 
 export const agendaPatchSchema = z.object({
   status: z.enum(["open", "done", "dropped"]),

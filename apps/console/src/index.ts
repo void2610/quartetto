@@ -1,0 +1,70 @@
+// Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
+// 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
+// Console は HUB_TOKEN を持たない。
+import type { ConsoleApiShape, ConsoleMessageCreate } from "@quartetto/core/pure/console";
+import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
+
+export interface ConsoleEnv {
+  /** サービスバインディング (Hub の ConsoleApi への RPC) */
+  HUB: ConsoleApiShape;
+  /** static assets */
+  ASSETS?: { fetch: (request: Request) => Promise<Response> };
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  /** テスト・ローカル用: JWKS の JSON を直接入れる場合だけ使う。通常は certs から取る */
+  ACCESS_JWKS_JSON?: string;
+}
+
+export interface ConsoleDeps {
+  verify?: (token: string | null, config: AccessConfig) => Promise<Record<string, unknown>>;
+  fetchFn?: typeof fetch;
+}
+
+function forbidden(message: string): Response {
+  return Response.json({ error: { code: "forbidden", message } }, { status: 403 });
+}
+
+export async function handleConsoleRequest(
+  request: Request,
+  env: ConsoleEnv,
+  deps: ConsoleDeps = {},
+): Promise<Response> {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/api/")) {
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response("not found", { status: 404 });
+  }
+  // CN-02: API は Access の JWT が合わなければ 403
+  const verify = deps.verify ?? verifyAccessJwt;
+  const config: AccessConfig = {
+    teamDomain: env.ACCESS_TEAM_DOMAIN ?? "",
+    aud: env.ACCESS_AUD ?? "",
+    jwks: env.ACCESS_JWKS_JSON ? JSON.parse(env.ACCESS_JWKS_JSON) : undefined,
+    fetchFn: deps.fetchFn,
+  };
+  try {
+    await verify(request.headers.get("Cf-Access-Jwt-Assertion"), config);
+  } catch (err) {
+    return forbidden(err instanceof AccessError ? err.message : "Access の検証に失敗しました");
+  }
+  try {
+    if (request.method === "GET" && url.pathname === "/api/snapshot") {
+      return Response.json(await env.HUB.snapshot());
+    }
+    if (request.method === "POST" && url.pathname === "/api/messages") {
+      const input = (await request.json()) as ConsoleMessageCreate;
+      return Response.json(await env.HUB.postMessage(input), { status: 201 });
+    }
+    return Response.json({ error: { code: "not_found", message: "not found" } }, { status: 404 });
+  } catch (err) {
+    // RPC 側の検証エラーなどは 400 として返す
+    return Response.json(
+      { error: { code: "validation_failed", message: String(err) } },
+      { status: 400 },
+    );
+  }
+}
+
+export default {
+  fetch: (request: Request, env: ConsoleEnv) => handleConsoleRequest(request, env),
+};
