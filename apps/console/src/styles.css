@@ -2424,6 +2424,12 @@ body,
   border-radius: 16px;
   padding: 12px 14px;
 }
+.decision-empty {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  padding: 4px 2px;
+}
 .decision-banner-icon {
   flex: none;
   width: 28px;

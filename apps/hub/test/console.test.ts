@@ -138,6 +138,49 @@ describe("判断の選択肢 (CN-29)", () => {
     expect(snap.conversation.some((c) => c.kind === "message" && c.text === "A案")).toBe(false);
     expect(await svc.unanswer(agendaId)).toEqual({ ok: false });
   });
+  it("answer の伝言で agenda が done になり、snapshot の判断待ちから消える (FIX-56)", async () => {
+    const svc = createConsoleService(env.DB);
+    const created = await post("/v1/agenda", {
+      kind: "question_to_human",
+      content: "森の庭：進めてよいですか",
+      options: ["進める（おすすめ）", "止める"],
+    });
+    const agendaId = (created.body as { id: string }).id;
+    const msg = await svc.postMessage({ action: "answer", ref: agendaId, text: "進める" });
+    expect(msg.action).toBe("answer");
+    // agenda は done で resolved_at が入り、snapshot の agenda (open だけ) から消える
+    const row = await env.DB.prepare("SELECT status, resolved_at FROM agenda WHERE id = ?")
+      .bind(agendaId)
+      .first<{ status: string; resolved_at: string | null }>();
+    expect(row?.status).toBe("done");
+    expect(row?.resolved_at).not.toBeNull();
+    const snap = await svc.snapshot();
+    expect(snap.agenda.some((a) => a.id === agendaId)).toBe(false);
+    // 伝言は Conductor へ届くよう conversation に残る
+    expect(snap.conversation.some((c) => c.kind === "message" && c.text === "進める")).toBe(true);
+    const pending = await req("/v1/console/messages?pending=1");
+    const items = (pending.body as { items: { id: string }[] }).items;
+    expect(items.map((i) => i.id)).toContain(msg.id);
+    // unanswer で open に戻り、snapshot にも戻る
+    expect(await svc.unanswer(agendaId)).toEqual({ ok: true });
+    const back = await env.DB.prepare("SELECT status, resolved_at FROM agenda WHERE id = ?")
+      .bind(agendaId)
+      .first<{ status: string; resolved_at: string | null }>();
+    expect(back?.status).toBe("open");
+    expect(back?.resolved_at).toBeNull();
+    const snap2 = await svc.snapshot();
+    expect(snap2.agenda.some((a) => a.id === agendaId)).toBe(true);
+  });
+  it("answer でも question_to_human でない agenda は done にしない (FIX-56)", async () => {
+    const svc = createConsoleService(env.DB);
+    const created = await post("/v1/agenda", { kind: "followup", content: "あとで確認する" });
+    const agendaId = (created.body as { id: string }).id;
+    await svc.postMessage({ action: "answer", ref: agendaId, text: "メモ" });
+    const row = await env.DB.prepare("SELECT status FROM agenda WHERE id = ?")
+      .bind(agendaId)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("open");
+  });
 });
 
 describe("Console RPC の読み書き (CN-05, CN-06)", () => {
