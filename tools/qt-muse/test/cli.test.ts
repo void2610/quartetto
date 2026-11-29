@@ -48,6 +48,18 @@ const fakeDriver: DriverLike = {
     state: "running",
   }),
   status: async () => ({ state: "running", last_messages: [] }),
+  panel: async (taskUrl, limit) => ({
+    status: taskUrl,
+    busy: false,
+    items: Array.from({ length: limit }, (_, i) => ({
+      day: "今日",
+      time: "13:45",
+      title: `t${i}`,
+      detail: "",
+      done: true,
+    })),
+    active: [],
+  }),
   history: async (_taskUrl, last) => {
     const all = [
       { role: "human" as const, text: "a" },
@@ -149,6 +161,23 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
   it("main の終了コード: 成功 0、引数誤り 2", async () => {
     expect(await main(["status", "--task", "u"], fakeDriver)).toBe(EXIT.ok);
     expect(await main(["nope"], fakeDriver)).toBe(EXIT.usage);
+  });
+});
+
+describe("panel (MU-20)", () => {
+  it("--task が無ければ muse.ai の既定の画面、--limit で件数を絞る", async () => {
+    const out = (await runCommand(fakeDriver, parseArgs(["panel", "--limit", "2"]))) as {
+      status: string;
+      items: unknown[];
+    };
+    expect(out.status).toBe("https://muse.ai");
+    expect(out.items).toHaveLength(2);
+    const withTask = (await runCommand(
+      fakeDriver,
+      parseArgs(["panel", "--task", "https://muse.ai/thread/x"]),
+    )) as { status: string; items: unknown[] };
+    expect(withTask.status).toBe("https://muse.ai/thread/x");
+    expect(withTask.items).toHaveLength(20);
   });
 });
 

@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { isPanelBusy, panelStatus, parsePanelItem } from "../src/panel.js";
+import { toMuseStatus } from "../src/state.js";
+
+const DONE_ICON = "M15.79 7.66C16.08 7.27 16.63 7.18 17.02 7.47";
+const SPINNER_ICON = "M0,-35 C19.316499710083";
+
+describe("MU-20 パネルの状態", () => {
+  it("2 行目をスレッドの状態として読み、日の見出しは状態にしない", () => {
+    expect(panelStatus(["Muse", "テストを編集中", "今日", "FIX-39 作業リストを更新"])).toBe(
+      "テストを編集中",
+    );
+    expect(panelStatus(["Muse", "今日", "項目", "13:45"])).toBeNull();
+    expect(panelStatus(["Muse"])).toBeNull();
+  });
+
+  it("作業が無いときの表示 (リンク済み) と空は busy ではない", () => {
+    expect(isPanelBusy("編集中")).toBe(true);
+    expect(isPanelBusy("リンク済み")).toBe(false);
+    expect(isPanelBusy(null)).toBe(false);
+  });
+});
+
+describe("MU-20 活動の項目", () => {
+  it("題名・詳細・時刻と完了かどうかを読む", () => {
+    expect(
+      parsePanelItem({
+        lines: ["FIX-39 作業リストを更新", "src/console-inbox.ts を編集中", "13:45"],
+        iconPath: SPINNER_ICON,
+        day: "今日",
+      }),
+    ).toEqual({
+      day: "今日",
+      time: "13:45",
+      title: "FIX-39 作業リストを更新",
+      detail: "src/console-inbox.ts を編集中",
+      done: false,
+    });
+    expect(
+      parsePanelItem({
+        lines: ["Biome ignore app.js file", "", "13:26"],
+        iconPath: DONE_ICON,
+        day: null,
+      })?.done,
+    ).toBe(true);
+  });
+
+  it("時刻で終わらないものは項目にしない", () => {
+    expect(parsePanelItem({ lines: ["今日"], iconPath: null, day: null })).toBeNull();
+    expect(parsePanelItem({ lines: ["題名", "説明"], iconPath: null, day: null })).toBeNull();
+  });
+});
+
+describe("MU-20 状態の変換", () => {
+  const base = { stopVisible: false, approvalText: null, errorText: null };
+
+  it("報告が無く、パネルにこのスレッドの作業が出ていれば running", () => {
+    const status = toMuseStatus({
+      ...base,
+      messages: ["作業を開始いたしました"],
+      panelStatus: "編集中",
+    });
+    expect(status.state).toBe("running");
+    expect(status.panel_status).toBe("編集中");
+  });
+
+  it("パネルが作業無し (リンク済み) なら done のまま", () => {
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "リンク済み" })
+        .state,
+    ).toBe("done");
+  });
+
+  it("報告があれば、パネルの表示にかかわらず done", () => {
+    const report =
+      '```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
+    const status = toMuseStatus({ ...base, messages: [report], panelStatus: "編集中" });
+    expect(status.state).toBe("done");
+    expect(status.report).not.toBeNull();
+  });
+});

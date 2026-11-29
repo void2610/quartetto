@@ -137,6 +137,28 @@ describe("muse アダプター (9.4, MU-04)", () => {
     if (failed.state === "failed") expect(failed.reason).toContain("diagnostics/x");
   });
 
+  it("MU-20: パネルの状態を running の note と、報告の無い done の質問に添える", async () => {
+    const running = fakeCaps(
+      JSON.stringify({ state: "running", last_messages: [], panel_status: "編集中" }),
+    );
+    expect(await createMuseAdapter(running).status(ctx)).toEqual({
+      state: "working",
+      note: "Muse のパネル: 編集中",
+    });
+    const idle = fakeCaps(
+      JSON.stringify({
+        state: "done",
+        report: null,
+        last_messages: [],
+        panel_status: "リンク済み",
+      }),
+    );
+    expect(await createMuseAdapter(idle).status(ctx)).toEqual({
+      state: "needs_input",
+      questions: ["Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み）"],
+    });
+  });
+
   it("done は report を EX-05 で検証して finished", async () => {
     const report = {
       lease_id: "lse_0123456789abcdef",

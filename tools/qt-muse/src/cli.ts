@@ -11,6 +11,8 @@ import {
   PROFILE_DIR,
 } from "./driver.js";
 import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
+import type { PanelSnapshot } from "./panel.js";
+import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
 export type { ChatMessage, MuseTaskSummary };
@@ -20,6 +22,7 @@ export interface DriverLike {
   status(taskUrl: string): Promise<MuseStatus>;
   history(taskUrl: string, last?: number): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
+  panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
@@ -38,10 +41,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (
     !command ||
-    !["submit", "status", "history", "list", "reply", "approve", "cancel"].includes(command)
+    !["submit", "status", "history", "list", "panel", "reply", "approve", "cancel"].includes(
+      command,
+    )
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -100,6 +105,8 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.history(taskUrl(parsed.options), lastCount(parsed.options));
     case "list":
       return driver.list(listLimit(parsed.options));
+    case "panel":
+      return driver.panel(parsed.options.task ?? MUSE_BASE_URL, listLimit(parsed.options));
     case "reply": {
       const text = parsed.options.text;
       if (!text) throw new UsageError("reply には --text が要ります");
