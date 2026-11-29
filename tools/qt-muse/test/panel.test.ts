@@ -108,6 +108,24 @@ describe("MU-20 状態の変換", () => {
     expect(waiting.report ?? null).toBeNull();
   });
 
+  it("FIX-51 (取りこぼし): 最後の発言が Conductor でパネルの状態が分からなければ running", () => {
+    const brief = "自分:\n\n次の作業をしてください。";
+    // パネルが読めない (null) ときに needs_input にしない
+    expect(toMuseStatus({ ...base, messages: [brief], panelStatus: null }).state).toBe("running");
+    expect(toMuseStatus({ ...base, messages: [brief] }).state).toBe("running");
+    // 「接続中…」のような分からない表示のときも running
+    expect(toMuseStatus({ ...base, messages: [brief], panelStatus: "接続中…" }).state).toBe(
+      "running",
+    );
+    // 読めていて作業中の表示なら running、idle (リンク済み) のときだけ needs_input
+    expect(toMuseStatus({ ...base, messages: [brief], panelStatus: "環境設定中" }).state).toBe(
+      "running",
+    );
+    expect(toMuseStatus({ ...base, messages: [brief], panelStatus: "リンク済み" }).state).toBe(
+      "needs_input",
+    );
+  });
+
   it("FIX-51: Muse の発言の qt-report は今までどおり読める", () => {
     const report =
       '終わりました。\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
