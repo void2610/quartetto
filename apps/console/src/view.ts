@@ -110,9 +110,26 @@ export function prUrl(ref: string): string | null {
 export interface SidebarProject {
   id: string | null;
   name: string;
+  /** FIX-58: 目印の絵文字。無ければ null (色の四角で出す) */
+  emoji: string | null;
   href: string;
   taskCount: number;
   stalledCount: number;
+}
+
+/** FIX-58: プロジェクトの表示名。display_name があればそれ、無ければ name */
+export function projectDisplayName(project: {
+  name: string;
+  display_name?: string | null;
+}): string {
+  const display = project.display_name?.trim();
+  return display ? display : project.name;
+}
+
+/** FIX-58: プロジェクトの目印の絵文字。無ければ null */
+export function projectEmoji(project: { emoji?: string | null }): string | null {
+  const emoji = project.emoji?.trim();
+  return emoji ? emoji : null;
 }
 
 export interface ConsoleViewModel {
@@ -156,7 +173,8 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     const own = tasks.filter((t) => t.project_id === p.id);
     return {
       id: p.id,
-      name: p.name,
+      name: projectDisplayName(p),
+      emoji: projectEmoji(p),
       href: routeHash({ kind: "project", projectId: p.id }),
       taskCount: own.length,
       stalledCount: own.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
@@ -166,6 +184,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
   sidebarProjects.push({
     id: null,
     name: "プロジェクト無し",
+    emoji: null,
     href: routeHash({ kind: "project-none" }),
     taskCount: noneTasks.length,
     stalledCount: noneTasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,

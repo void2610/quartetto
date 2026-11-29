@@ -225,6 +225,10 @@ export interface ConsoleProjectItem {
   status: string;
   created_at: string;
   updated_at: string;
+  /** FIX-58: 目印の絵文字 (1つ)。無い・空は null として扱う */
+  emoji?: string | null;
+  /** FIX-58: 表示名 (最大40字)。無い・空は id (name) で出す */
+  display_name?: string | null;
 }
 
 /** Hub の pools の1件 (CN-23)。active は使用数 (active な lease の数) */
@@ -345,6 +349,11 @@ export interface ConsoleApiShape {
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
   /** CN-29: answer の取り消し。送った伝言を消し、agenda を open に戻す */
   unanswer(ref: string): Promise<{ ok: boolean }>;
+  /** FIX-58: プロジェクトの目印と表示名だけを変える。id と repo は変えない */
+  updateProjectLabel(
+    id: string,
+    input: { emoji: string | null; display_name: string | null },
+  ): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */

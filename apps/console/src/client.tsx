@@ -276,6 +276,23 @@ document.addEventListener("click", (event) => {
     }
     return;
   }
+  const labelSave = target.closest("[data-project-label-save]") as HTMLElement | null;
+  if (labelSave) {
+    // FIX-58: プロジェクトの目印と表示名を保存する。値は保存ボタン自身の data-* から読む
+    // (React の onClick でダイアログが閉じたあとでは入力欄がもう無いため)
+    const id = labelSave.dataset.projectLabelSave ?? "";
+    void fetch(`/api/projects/${encodeURIComponent(id)}/label`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        emoji: labelSave.dataset.emoji || null,
+        display_name: labelSave.dataset.name || null,
+      }),
+    })
+      .then(refresh)
+      .catch(() => undefined);
+    return;
+  }
   const button = target.closest("button[data-action]") as HTMLElement | null;
   if (!button) return;
   const action = button.dataset.action ?? "";
