@@ -2,7 +2,18 @@
 import { type QtReport, parseQtReport } from "@quartetto/core/pure/report";
 import { isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
-export type MuseTaskState = "running" | "needs_approval" | "done" | "failed" | "driver_error";
+export type MuseTaskState =
+  | "running"
+  | "needs_approval"
+  | "needs_input"
+  | "done"
+  | "failed"
+  | "driver_error";
+
+/** 発言が Conductor (人間側) のものか。Muse の画面では自分の発言が「自分:」で始まる */
+export function isConductorMessage(message: string): boolean {
+  return message.trimStart().startsWith("自分:");
+}
 
 export interface MuseStatus {
   state: MuseTaskState;
@@ -54,6 +65,13 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   const last = obs.messages[obs.messages.length - 1] ?? "";
+  // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Conductor の指示書なら、
+  // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
+  if (isConductorMessage(last)) {
+    return isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? [])
+      ? { state: "running", last_messages: obs.messages, ...panel }
+      : { state: "needs_input", last_messages: obs.messages, ...panel };
+  }
   const report = parseQtReport(last);
   // 会話に出さずに VM で作業を続けている間も、パネルにはこのスレッドの作業が出る (MU-20)
   if (!report && isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? [])) {
