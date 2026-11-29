@@ -10,9 +10,16 @@ Conductor と同じ Mac にあり、muse アダプターが ssh を使わずロ�
 qt-muse submit --goal-file <path>   # 指示書を新しいタスクとして送る → {task_url, state}
 qt-muse submit --goal <text>        # ファイルの代わりに文面を直接渡す (アダプター用)
 qt-muse status --task <url>         # → {state, last_messages, approval_request?, report?}
+qt-muse panel [--task <url>] [--limit <n>]  # 右のパネル → {status, busy, items, active}
 qt-muse reply --task <url> --text <text>
 qt-muse cancel --task <url>
 ```
+
+`panel` (MU-20) の `status` は開いたスレッドのアバターの下の表示 (作業が無ければ「リンク済み」)。
+`items` は全サイドチャットの活動の一覧で、どのスレッドの項目かは画面に出ない。完了していない
+項目 (`done: false`) は押して開いた詳細 (経過の手順と実行中のもの) を `active` に入れるので、
+題名や作業フォルダから目的の作業を見分ける。`status` も同じ表示を `panel_status` に入れ、
+報告が無くてもパネルにこのスレッドの作業が出ていれば `running` とする。
 
 出力は標準出力に JSON 1行。終了コードは 0=成功、1=操作の失敗、2=引数の誤り、
 3=画面の要素が見つからない (driver_error)。
