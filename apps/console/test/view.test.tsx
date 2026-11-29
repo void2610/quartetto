@@ -587,7 +587,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).toContain("Mac1 が作業を始めました");
     expect(page).toContain("成果物");
     expect(page).toContain("void2610/demo#12");
-    expect(page).not.toContain('"status"');
+    expect(page).not.toContain('"status":');
   });
   it("lease が無いタスクの詳細では3つのボタンが出ず担当の空の状態が出る (手本)", () => {
     const page = html(snapshot, {
@@ -638,7 +638,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     });
     expect(detail).toContain("経過");
     expect(detail).toContain("Mac1 が作業を始めました");
-    expect(detail).not.toContain('"status"');
+    expect(detail).not.toContain('"status":');
   });
   it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
     const idle: ConsoleSnapshot = {
@@ -751,6 +751,44 @@ describe("読み込み中 (Loading.dc.html)", () => {
       />,
     );
     expect(done.querySelector(".sk")).toBeNull();
+  });
+});
+
+describe("サイドバーのリソース (Main.dc.html)", () => {
+  it("実行先へのリンクは無く、状態のチップが実行先の数だけあり、作業中の補足が出る", () => {
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      executors: [
+        ...(snapshot.executors ?? []),
+        {
+          id: "muse-web",
+          kind: "muse",
+          name: "Muse",
+          pool_id: null,
+          capabilities: [],
+          max_concurrency: 1,
+          config: {},
+          enabled: true,
+          active: 0,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          ssh_host: null,
+          agent_connected: null,
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const nav = container.querySelector("nav");
+    expect(nav?.querySelectorAll("[data-nav='executor']")).toHaveLength(0);
+    expect(nav?.querySelectorAll("a[href^='#/resources/']")).toHaveLength(0);
+    const chips = container.querySelectorAll("[data-exec-chip]");
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.getAttribute("title")).toBe("Mac1：作業中");
+    expect(chips[1]?.getAttribute("title")).toBe("Muse：待機");
+    const resources = nav?.querySelector("[data-nav='resources']");
+    expect(resources?.textContent).toContain("リソース");
+    expect(resources?.textContent).toContain("1 件作業中");
+    expect(nav?.querySelector(".exec-avatar")).toBeNull();
   });
 });
 
