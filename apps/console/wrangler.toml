@@ -13,7 +13,7 @@ binding = "HUB"
 service = "quartetto-hub"
 entrypoint = "ConsoleApi"
 
-# Access の検証 (CN-02)。値は Conductor が後で入れる
+# Access の検証 (CN-02)。aud は Access のアプリ quartetto-console (V-25) の値
 [vars]
-ACCESS_TEAM_DOMAIN = ""
-ACCESS_AUD = ""
+ACCESS_TEAM_DOMAIN = "https://void2610.cloudflareaccess.com"
+ACCESS_AUD = "ecabe9793280d6a23df398ae72102599e7bb679408cf668f611074fc14250f0c"
