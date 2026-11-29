@@ -397,6 +397,25 @@ export function createConsoleService(
     return results.map((r) => agendaOut(r) as ConsoleAgendaItem);
   };
 
+  // FIX-59: 今回の判断の束で決めたもの。open の question_to_human の最古の
+  // created_at 以降に resolved_at がある done の question_to_human を、resolved_at 順に返す。
+  // open が無ければ束は無いので空
+  const decidedAgenda = async (): Promise<ConsoleAgendaItem[]> => {
+    const oldest = await db
+      .prepare(
+        "SELECT MIN(created_at) AS min_created FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
+      )
+      .first<{ min_created: string | null }>();
+    if (!oldest?.min_created) return [];
+    const { results } = await db
+      .prepare(
+        "SELECT * FROM agenda WHERE kind = 'question_to_human' AND status = 'done' AND resolved_at IS NOT NULL AND resolved_at >= ? ORDER BY resolved_at ASC, created_at ASC",
+      )
+      .bind(oldest.min_created)
+      .all<AgendaRowFull>();
+    return results.map((r) => agendaOut(r) as ConsoleAgendaItem);
+  };
+
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
     const { results } = await db
       .prepare(
@@ -718,6 +737,7 @@ export function createConsoleService(
   const snapshot = async (): Promise<ConsoleSnapshot> => ({
     summary: await summary(),
     agenda: await agenda(),
+    decided_agenda: await decidedAgenda(),
     tasks: await tasks(),
     leases: await leases(),
     prs: await prs(),

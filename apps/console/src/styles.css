@@ -93,6 +93,9 @@
 .t-time {
   font-size: 12px;
   color: var(--muted);
+  /* FIX-59: 時刻は折らない */
+  white-space: nowrap;
+  flex: none;
 }
 .t-heading {
   font-size: 16px;
@@ -500,6 +503,9 @@ body,
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
 .chip .dot {
   width: 6px;
@@ -538,6 +544,21 @@ body,
   font-size: 12px;
   font-weight: 500;
   color: var(--text);
+  /* FIX-59: 長いプロジェクト名でも1行で、丸からはみ出さない */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  min-width: 0;
+}
+.chip-project .proj-swatch {
+  flex: none;
+}
+.chip-project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .tinted .chip-project {
   background: var(--card);
@@ -753,6 +774,9 @@ body,
 .reply-time {
   font-size: 12px;
   color: var(--muted);
+  /* FIX-59: 時刻は折らない */
+  white-space: nowrap;
+  flex: none;
 }
 .bubble-reply {
   background: var(--surface);
@@ -1324,6 +1348,9 @@ body,
 .activity-time {
   font-size: 12px;
   color: var(--muted);
+  /* FIX-59: 時刻は折らない */
+  white-space: nowrap;
+  flex: none;
 }
 .activity-desc {
   font-size: 13px;
@@ -1547,6 +1574,7 @@ body,
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
   color: var(--text);
+  white-space: nowrap;
 }
 .mono-chip-sm {
   height: 22px;
@@ -1672,6 +1700,9 @@ body,
 .tl-time {
   font-size: 12px;
   color: var(--muted);
+  /* FIX-59: 時刻は折らない */
+  white-space: nowrap;
+  flex: none;
 }
 .commit-row {
   display: flex;
@@ -2101,6 +2132,7 @@ body,
 .search-item-sub {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 6px;
   font-size: 12px;
   line-height: 16px;
@@ -2180,14 +2212,26 @@ body,
   }
 }
 
-/* サイドバーの実行先の状態チップ (Main.dc.html の値) */
+/* サイドバーの実行先の状態チップ (Main.dc.html の値)。
+   FIX-59: 状態の行はリソースの項目の中の2行目。負の margin で詰めると
+   項目の地の色に食い込むので、項目ごと覆う形にする */
+.nav-item-resources {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.nav-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .exec-chips {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 12px;
+  column-gap: 10px;
   row-gap: 2px;
-  padding: 0 10px 6px 38px;
-  margin-top: -4px;
+  padding-left: 28px;
+  font-weight: 400;
 }
 .exec-state-chip {
   display: inline-flex;
@@ -2243,6 +2287,7 @@ body,
 .decision-progress {
   display: flex;
   gap: 4px;
+  align-items: center;
 }
 .decision-progress span {
   flex: 1;
@@ -2252,6 +2297,10 @@ body,
 }
 .decision-progress span.filled {
   background: var(--accent);
+}
+/* FIX-59: いま見ているものの区切りは塗り + 少し太く */
+.decision-progress span.current {
+  height: 4px;
 }
 .decision-q {
   font-size: 16px;
@@ -2457,23 +2506,131 @@ body,
   font-family: inherit;
   padding: 0;
 }
-.decision-rest {
+/* FIX-59: 残りの判断・決めた判断は地の文ではなく部品の行で出す */
+.decision-lists {
   display: flex;
   flex-direction: column;
 }
+.decision-list-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 16px;
+  padding: 0 4px 8px;
+}
+.decision-rest {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 4px;
+}
 .decision-rest-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 10px;
   border: none;
   background: transparent;
+  border-radius: 12px;
   text-align: left;
-  padding: 6px 4px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--muted);
   cursor: pointer;
   font-family: inherit;
+  color: var(--text);
+  transition: background 120ms, transform 120ms;
+  min-width: 0;
+}
+button.decision-rest-item:hover {
+  background: rgba(17, 17, 18, 0.04);
+}
+button.decision-rest-item:active {
+  transform: scale(0.98);
+}
+.decision-rest-item.decided {
+  cursor: default;
+}
+.decision-rest-mark {
+  flex: none;
+  width: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.decision-rest-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.decision-rest-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.decision-rest-title.decided {
+  color: var(--muted);
+}
+.decision-rest-answer {
+  flex: none;
+  max-width: 40%;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.decision-rest-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms;
+}
+.decision-rest-chevron.open {
+  transform: rotate(180deg);
+}
+.decision-done-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin-top: 8px;
+  padding: 0 14px 0 10px;
+  border: none;
+  background: transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: background 120ms, transform 120ms;
+}
+.decision-done-toggle:hover {
+  background: rgba(17, 17, 18, 0.04);
+}
+.decision-done-toggle:active {
+  transform: scale(0.98);
+}
+.decision-done-check {
+  flex: none;
+  width: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #1a7f45;
+}
+.decision-done-label {
+  flex: 1;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+@media (prefers-color-scheme: dark) {
+  button.decision-rest-item:hover,
+  .decision-done-toggle:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
 }
 .decision-sheet-wrap {
   position: fixed;
