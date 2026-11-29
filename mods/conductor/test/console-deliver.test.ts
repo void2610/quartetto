@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
-  appendToToolResult,
+  canCarryContext,
   consoleTurnMessageText,
   deliverPendingConsoleMessages,
+  withToolContext,
 } from "../src/console-deliver.js";
 import type { ConsoleWaitMessage } from "../src/console-wait.js";
 import { state } from "../src/state.js";
@@ -37,8 +38,11 @@ function fakeHub(opts: { failPick?: boolean } = {}) {
   return { fetch, pickCalls };
 }
 
-function fakeCaps(fetch: Caps["fetch"], sessionSend?: (text: string) => Promise<boolean>): Caps {
-  return { fetch, sessionSend } as unknown as Caps;
+function fakeCaps(fetch: Caps["fetch"]): Caps {
+  return {
+    fetch,
+    processRun: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+  } as unknown as Caps;
 }
 
 beforeEach(() => {
@@ -46,107 +50,51 @@ beforeEach(() => {
 });
 
 describe("ターン内配達 (FIX-57)", () => {
-  it("未読を pick して $.session.send でそのターンへ届け、in_reply_to が付く", async () => {
+  it("未読を pick してツールの結果の context に載せる文として返し、in_reply_to が付く", async () => {
     const hub = fakeHub();
-    const sentTexts: string[] = [];
-    const caps = fakeCaps(hub.fetch as Caps["fetch"], async (text) => {
-      sentTexts.push(text);
-      return true;
-    });
-    const result = await deliverPendingConsoleMessages(caps, HUB);
+    const result = await deliverPendingConsoleMessages(fakeCaps(hub.fetch as Caps["fetch"]), HUB);
     expect(result.picked).toEqual([MSG.id]);
-    expect(result.sent).toEqual([MSG.id]);
-    expect(result.appended).toEqual([]);
-    expect(sentTexts).toHaveLength(1);
-    expect(sentTexts[0]).toContain(
+    expect(result.appended).toEqual([
       "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
-    );
-    // その後の返事がこの伝言への返事になる
+    ]);
     expect(state.pendingConsoleReplyTo).toBe(MSG.id);
     expect(hub.pickCalls).toEqual([MSG.id]);
   });
 
-  it("session.send が無ければツールの結果へ添える文として返す", async () => {
-    const hub = fakeHub();
-    const caps = fakeCaps(hub.fetch as Caps["fetch"]);
-    const result = await deliverPendingConsoleMessages(caps, HUB);
-    expect(result.picked).toEqual([MSG.id]);
-    expect(result.sent).toEqual([]);
-    expect(result.appended).toEqual([
-      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
-    ]);
-  });
-
-  it("session.send が届けられなければ (false) 添える文へ回す", async () => {
-    const hub = fakeHub();
-    const caps = fakeCaps(hub.fetch as Caps["fetch"], async () => false);
-    const result = await deliverPendingConsoleMessages(caps, HUB);
-    expect(result.sent).toEqual([]);
-    expect(result.appended).toHaveLength(1);
-  });
-
   it("pick に失敗した伝言は届けない (wake や待ち受けが先に pick した分)", async () => {
     const hub = fakeHub({ failPick: true });
-    const sentTexts: string[] = [];
-    const caps = fakeCaps(hub.fetch as Caps["fetch"], async (text) => {
-      sentTexts.push(text);
-      return true;
-    });
-    const result = await deliverPendingConsoleMessages(caps, HUB);
-    expect(result.picked).toEqual([]);
-    expect(result.sent).toEqual([]);
-    expect(result.appended).toEqual([]);
-    expect(sentTexts).toEqual([]);
+    const result = await deliverPendingConsoleMessages(fakeCaps(hub.fetch as Caps["fetch"]), HUB);
+    expect(result).toEqual({ picked: [], appended: [] });
     expect(state.pendingConsoleReplyTo).toBeNull();
   });
 
   it("pick は1回だけ: 届けたあとは pending に残らず、wake で二重に届かない", async () => {
     const hub = fakeHub();
-    const caps = fakeCaps(hub.fetch as Caps["fetch"], async () => true);
-    const first = await deliverPendingConsoleMessages(caps, HUB);
-    expect(first.picked).toEqual([MSG.id]);
-    // wake も同じ pending を見るので、2回目の配達では何も来ない
-    const second = await deliverPendingConsoleMessages(caps, HUB);
-    expect(second.picked).toEqual([]);
-    expect(second.sent).toEqual([]);
+    const caps = fakeCaps(hub.fetch as Caps["fetch"]);
+    expect((await deliverPendingConsoleMessages(caps, HUB)).picked).toEqual([MSG.id]);
+    expect(await deliverPendingConsoleMessages(caps, HUB)).toEqual({ picked: [], appended: [] });
     expect(hub.pickCalls).toEqual([MSG.id]);
-  });
-
-  it("未読が無ければ何もしない", async () => {
-    const hub = fakeHub();
-    await deliverPendingConsoleMessages(
-      fakeCaps(hub.fetch as Caps["fetch"], async () => true),
-      HUB,
-    );
-    const caps = fakeCaps(hub.fetch as Caps["fetch"], async () => true);
-    const result = await deliverPendingConsoleMessages(caps, HUB);
-    expect(result).toEqual({ picked: [], sent: [], appended: [] });
   });
 });
 
-describe("ツールの結果へ添える (FIX-57 手段 b)", () => {
-  it("文字列の結果の末尾に足す", () => {
-    expect(appendToToolResult("結果", ["伝言"])).toBe("結果\n伝言");
+describe("ツールの結果の context に載せる (FIX-57)", () => {
+  it("Bash の記録のような形の結果でも、結果を変えずに context の末尾に足す", () => {
+    const bash = { result: { stdout: "ok", stderr: "", interrupted: false }, isError: false };
+    const out = withToolContext(bash, ["伝言"]) as typeof bash & { context: string[] };
+    expect(out.result).toBe(bash.result);
+    expect(out.context).toEqual(["伝言"]);
   });
-  it("{ result: 文字列 } の末尾に足す", () => {
-    expect(appendToToolResult({ result: "結果", other: 1 }, ["伝言"])).toEqual({
-      result: "結果\n伝言",
-      other: 1,
-    });
-  });
-  it("{ result: text ブロックの配列 } にはブロックを足す", () => {
-    const out = appendToToolResult({ result: [{ type: "text", text: "結果" }] }, ["伝言"]) as {
-      result: { type: string; text: string }[];
+  it("ほかの hook の context は残して後ろに足す", () => {
+    const out = withToolContext({ result: "結果", context: ["前の添え書き"] }, ["伝言"]) as {
+      context: string[];
     };
-    expect(out.result).toEqual([
-      { type: "text", text: "結果" },
-      { type: "text", text: "伝言" },
-    ]);
+    expect(out.context).toEqual(["前の添え書き", "伝言"]);
   });
-  it("形が分からない結果と、添える文が無いときはそのまま返す", () => {
-    const weird = { foo: 1 };
-    expect(appendToToolResult(weird, ["伝言"])).toBe(weird);
-    expect(appendToToolResult("結果", [])).toBe("結果");
+  it("拒否された結果には載せられないので、pick もしない", () => {
+    const denied = { deny: "ガードが止めた" };
+    expect(canCarryContext(denied)).toBe(false);
+    expect(withToolContext(denied, ["伝言"])).toBe(denied);
+    expect(canCarryContext({ result: "結果" })).toBe(true);
   });
   it("伝言の文は action と ref と本文を並べる", () => {
     expect(consoleTurnMessageText(MSG)).toBe(
