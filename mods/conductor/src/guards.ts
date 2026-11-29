@@ -17,6 +17,14 @@ export interface GuardContext {
   projectPolicies?: Record<string, "pr" | "direct">;
   /** G-09・G-11: remote が sample-team/quartetto でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
   nonQuartettoDirs?: ReadonlySet<string>;
+  /** G-14: Hub の active な lease の一覧。取れなければ例外を投げる */
+  listActiveLeases?: () => Promise<ActiveLeaseSummary[]>;
+}
+
+export interface ActiveLeaseSummary {
+  id: string;
+  executor_id: string;
+  task_id: string | null;
 }
 
 export interface ToolCallLike {
@@ -295,6 +303,60 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
     return deny("wrangler secret は人間の手で設定すること (G-12)");
   }
   return null;
+}
+
+// --- G-14: Worker の作業中は Conductor を起動し直さない (MU-17) ---
+const CONDUCTOR_LAUNCHD_LABEL = "org.nixos.quartetto-conductor";
+const CONDUCTOR_PLUGIN = "quartetto-conductor";
+const LAUNCHCTL_RESTARTS = ["kickstart", "bootout", "kill", "unload", "stop", "remove"];
+const PLUGIN_CHANGES = ["install", "i", "uninstall", "remove", "update", "enable", "disable"];
+
+function baseName(word: string): string {
+  return word.split("/").pop() ?? word;
+}
+
+function isConductorRestartSegment(segment: string): boolean {
+  const words = commandWords(segment).map(unquote);
+  const head = baseName(words[0] ?? "");
+  if (head === "launchctl" && LAUNCHCTL_RESTARTS.includes(words[1] ?? "")) {
+    return words.slice(2).some((w) => w.includes(CONDUCTOR_LAUNCHD_LABEL));
+  }
+  if (head === "claude" && words[1] === "plugin" && PLUGIN_CHANGES.includes(words[2] ?? "")) {
+    return words
+      .slice(3)
+      .some((w) => w === CONDUCTOR_PLUGIN || w.startsWith(`${CONDUCTOR_PLUGIN}@`));
+  }
+  return false;
+}
+
+export function isConductorRestartCommand(command: string): boolean {
+  return splitCommandSegments(command).some(isConductorRestartSegment);
+}
+
+export async function checkG14(
+  call: ToolCallLike,
+  ctx: GuardContext,
+): Promise<GuardDecision | null> {
+  const command = bashCommand(call);
+  if (!command || !isConductorRestartCommand(command)) return null;
+  if (!ctx.listActiveLeases) {
+    return deny("Hub の lease を確かめられないため、Conductor の起動し直しを拒否します (G-14)");
+  }
+  let leases: ActiveLeaseSummary[];
+  try {
+    leases = await ctx.listActiveLeases();
+  } catch (err) {
+    return deny(
+      `Hub に届かず lease を確かめられないため、Conductor の起動し直しを拒否します: ${String(err)} (G-14)`,
+    );
+  }
+  if (leases.length === 0) return ALLOW;
+  const list = leases
+    .map((l) => `${l.id}（${l.executor_id}、タスク ${l.task_id ?? "なし"}）`)
+    .join("、");
+  return deny(
+    `Worker の作業中は Conductor を起動し直せません。active な lease: ${list}。作業を見届けて lease を返してから行うこと (G-14)`,
+  );
 }
 
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
