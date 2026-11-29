@@ -23,7 +23,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
           return body.agent_connected === true;
         }
       : undefined;
-    return createConsoleService(this.env.DB, notify, relayStatus);
+    // CN-25: Console の長い待ち受けも同じ ConsoleInbox で待つ
+    const wait = this.env.CONSOLE_INBOX
+      ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
+      : undefined;
+    return createConsoleService(this.env.DB, notify, relayStatus, wait);
   }
   async summary() {
     return this.service().summary();
@@ -71,5 +75,10 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);
+  }
+
+  /** CN-25: 返事・伝言・様子の変化を待つ (最大25秒) */
+  async waitForChange(timeoutMs: number) {
+    return this.service().waitForChange(timeoutMs);
   }
 }

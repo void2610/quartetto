@@ -339,6 +339,8 @@ export interface ConsoleApiShape {
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
+  /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
+  waitForChange(timeoutMs: number): Promise<boolean>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */

@@ -761,6 +761,16 @@ describe("読み込み中 (Loading.dc.html)", () => {
   });
 });
 
+describe("返事をすぐ出す (CN-25)", () => {
+  it("client.tsx に30秒の setInterval は無く、/api/wait の長い待ち受けで読み直す", async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const client = await readFile(join(here, "../src/client.tsx"), "utf8");
+    expect(client).not.toContain("setInterval");
+    expect(client).toContain("/api/wait");
+    expect(client).toContain("watchLoop");
+  });
+});
+
 describe("画像の添付 (CN-26)", () => {
   it("長い辺を 2048px に縮め、足せる枚数は4枚まで", () => {
     expect(fitLongSide(4000, 2000)).toEqual({ width: 2048, height: 1024 });

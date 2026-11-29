@@ -371,7 +371,26 @@ window.addEventListener("hashchange", () => {
 });
 
 void refresh();
-setInterval(() => void refresh(), 30_000);
+
+// CN-25: 30秒ごとの読み直しはやめ、Hub の変化を長い待ち受けで待って、変化があればすぐ読み直す
+async function watchLoop(): Promise<void> {
+  for (;;) {
+    try {
+      const res = await fetch("/api/wait");
+      if (res.ok) {
+        const body = (await res.json()) as { changed?: boolean };
+        if (body.changed) await refresh();
+        // 空 (時間切れ) なら、そのまま待ち直す
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+      }
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
+  }
+}
+void watchLoop();
+
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) void refresh();
 });

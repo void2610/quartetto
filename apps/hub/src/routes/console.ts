@@ -5,6 +5,7 @@ import { consoleInboxClient } from "../console-inbox.js";
 import {
   addConsoleChatMessage,
   addConsoleReply,
+  finalizeConsoleReply,
   getConductorState,
   getConsoleAttachment,
   getConversation,
@@ -61,7 +62,14 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     const body = (await c.req.json().catch(() => null)) as Parameters<
       typeof addConsoleChatMessage
     >[1];
-    return c.json(await addConsoleChatMessage(c.env.DB, body), { status: 201 });
+    const message = await addConsoleChatMessage(c.env.DB, body);
+    // CN-25: 伝言の変化も Console の待ち受けへ知らせる
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .notify()
+        .catch(() => undefined);
+    }
+    return c.json(message, { status: 201 });
   });
 
   app.post("/console/messages/:id/pick", async (c) => {
@@ -75,16 +83,37 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     return c.json(found);
   });
 
-  // CN-13: Conductor の返事を足す
+  // CN-13 / CN-25: Conductor の返事を足す (同じ turn_id なら追記)。Console の待ち受けを解く
   app.post("/console/replies", async (c) => {
     const body = (await c.req.json().catch(() => null)) as Parameters<typeof addConsoleReply>[1];
-    return c.json(await addConsoleReply(c.env.DB, body), { status: 201 });
+    const reply = await addConsoleReply(c.env.DB, body);
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .notify()
+        .catch(() => undefined);
+    }
+    return c.json(reply, { status: 201 });
   });
 
-  // CN-15: Conductor の様子を更新する
+  // CN-25: turn.complete で返事を確定する
+  app.post("/console/replies/finalize", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { turn_id?: string } | null;
+    if (!body?.turn_id) {
+      throw new ApiError("validation_failed", "turn_id が要る", {});
+    }
+    return c.json(await finalizeConsoleReply(c.env.DB, body.turn_id));
+  });
+
+  // CN-15: Conductor の様子を更新する。CN-25: 変化を Console の待ち受けへ知らせる
   app.put("/console/conductor", async (c) => {
     const body = (await c.req.json().catch(() => null)) as Parameters<typeof putConductorState>[1];
-    return c.json(await putConductorState(c.env.DB, body));
+    const updated = await putConductorState(c.env.DB, body);
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .notify()
+        .catch(() => undefined);
+    }
+    return c.json(updated);
   });
 
   // CN-17: 新しいセッションの最初のターンに差し込む会話と前のセッション
