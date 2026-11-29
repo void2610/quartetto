@@ -98,6 +98,9 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
             state: "needs_input",
             questions: [out.approval_request ?? "Muse が承認を求めています"],
           };
+        case "needs_input":
+          // FIX-51: 最後の発言が Conductor のもので Muse がまだ返事をしていない (返事待ち)
+          return { state: "needs_input", questions: ["Muse の返事待ちです"] };
         case "done": {
           if (!out.report) {
             return {
