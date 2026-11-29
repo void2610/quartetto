@@ -7,6 +7,7 @@ import {
   type ConsoleEventItem,
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
+  type ConsoleFinishedTasksPage,
   type ConsoleLeaseItem,
   type ConsoleProjectItem,
   type ConsoleRoute,
@@ -106,6 +107,7 @@ import {
   buildViewModel,
   conversationTailKey,
   elapsedText,
+  finishedTasksOf,
   formatHm,
   formatJst,
   groupTimelineEvents,
@@ -113,6 +115,7 @@ import {
   isNearBottom,
   isOwnSendingItem,
   matchSegments,
+  mergeFinishedTasks,
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
@@ -147,6 +150,13 @@ export interface AppProps {
   onSearchOpenChange?: (open: boolean) => void;
   /** タスクの検索 (Hub の searchTasks)。無ければ snapshot から探す */
   onSearchTasks?: (q: string) => Promise<ConsoleTaskItem[]>;
+  /** 終わったタスクを Hub から引く (プロジェクト画面を開いたとき)。無ければ snapshot から出す */
+  onLoadFinishedTasks?: (
+    projectId: string | null,
+    offset: number,
+  ) => Promise<ConsoleFinishedTasksPage>;
+  /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
+  finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
   panelOpen?: boolean;
   panelHidden?: boolean;
@@ -1371,11 +1381,126 @@ function TaskRow({
   );
 }
 
+/** 終わったタスクの区切り。最初は閉じておき、見出しに件数を出す。開くと20件ずつ読み足せる */
+export function FinishedTasksSection({
+  snapshot,
+  now,
+  projectId,
+  onLoadFinishedTasks,
+  initialPage,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  projectId: string | null;
+  onLoadFinishedTasks?: AppProps["onLoadFinishedTasks"];
+  initialPage?: ConsoleFinishedTasksPage;
+}) {
+  const fallback = React.useMemo(
+    () => finishedTasksOf(snapshot.tasks, projectId),
+    [snapshot.tasks, projectId],
+  );
+  const [open, setOpen] = React.useState(false);
+  const [items, setItems] = React.useState<ConsoleTaskItem[]>(initialPage?.tasks ?? []);
+  const [total, setTotal] = React.useState<number | null>(initialPage?.total ?? null);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const loadedRef = React.useRef(initialPage !== undefined);
+  const loadingRef = React.useRef(false);
+
+  const load = React.useCallback(
+    async (offset: number) => {
+      if (!onLoadFinishedTasks || loadingRef.current) return;
+      loadingRef.current = true;
+      setLoading(true);
+      setError(null);
+      try {
+        const page = await onLoadFinishedTasks(projectId, offset);
+        loadedRef.current = true;
+        setTotal(page.total);
+        setItems((prev) => (offset === 0 ? page.tasks : mergeFinishedTasks(prev, page.tasks)));
+      } catch {
+        setError("読み込めませんでした");
+      } finally {
+        loadingRef.current = false;
+        setLoading(false);
+      }
+    },
+    [onLoadFinishedTasks, projectId],
+  );
+
+  // プロジェクト画面を開いたときに Hub から引く (snapshot には入れない)。件数を見出しに出すため最初のページだけ先に取る
+  React.useEffect(() => {
+    if (initialPage !== undefined) return;
+    if (!onLoadFinishedTasks) return;
+    void load(0);
+  }, [initialPage, onLoadFinishedTasks, load]);
+
+  const usingRemote = onLoadFinishedTasks !== undefined || initialPage !== undefined;
+  const shownItems = usingRemote ? items : fallback;
+  const shownTotal = usingRemote ? (total ?? shownItems.length) : fallback.length;
+  const hasMore = usingRemote && shownItems.length < shownTotal;
+
+  return (
+    <section className="finished-tasks" data-finished-tasks>
+      <button
+        type="button"
+        className="decision-done-toggle finished-toggle"
+        data-finished-toggle
+        aria-expanded={open}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && onLoadFinishedTasks && !loadedRef.current) void load(0);
+        }}
+      >
+        <span className="decision-done-check">
+          <CircleCheck size={16} />
+        </span>
+        <span className="decision-done-label">終わったタスク {shownTotal} 件</span>
+        <ChevronDown size={16} className={`decision-rest-chevron${open ? " open" : ""}`} />
+      </button>
+      {open ? (
+        <div className="finished-list">
+          {shownItems.length === 0 && !loading ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>終わったタスクはありません</span>
+            </div>
+          ) : null}
+          {shownItems.map((task) => (
+            <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
+          ))}
+          {error ? <p className="send-error">{error}</p> : null}
+          {loading ? <p className="finished-status">読み込み中…</p> : null}
+          {hasMore && !loading ? (
+            <button
+              type="button"
+              className="btn-secondary finished-more"
+              data-finished-more
+              onClick={() => void load(shownItems.length)}
+            >
+              もっと見る（あと {shownTotal - shownItems.length} 件）
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function ProjectView({
   snapshot,
   now,
   projectId,
-}: { snapshot: ConsoleSnapshot; now: Date; projectId: string | null }) {
+  onLoadFinishedTasks,
+  finishedTasks,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  projectId: string | null;
+  onLoadFinishedTasks?: AppProps["onLoadFinishedTasks"];
+  finishedTasks?: ConsoleFinishedTasksPage;
+}) {
   const project =
     projectId === null ? null : (snapshot.projects ?? []).find((p) => p.id === projectId);
   const name = projectId === null ? "未分類" : project ? projectDisplayName(project) : projectId;
@@ -1410,6 +1535,13 @@ function ProjectView({
             <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
           ))}
         </div>
+        <FinishedTasksSection
+          snapshot={snapshot}
+          now={now}
+          projectId={projectId}
+          onLoadFinishedTasks={onLoadFinishedTasks}
+          initialPage={finishedTasks}
+        />
       </div>
     </div>
   );
@@ -4029,9 +4161,21 @@ export function AppView(props: AppProps) {
                 onOpenDecision={() => setDecisionOpen(true)}
               />
             ) : route.kind === "project" ? (
-              <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />
+              <ProjectView
+                snapshot={snapshot}
+                now={now}
+                projectId={route.projectId}
+                onLoadFinishedTasks={props.onLoadFinishedTasks}
+                finishedTasks={props.finishedTasks}
+              />
             ) : route.kind === "project-none" ? (
-              <ProjectView snapshot={snapshot} now={now} projectId={null} />
+              <ProjectView
+                snapshot={snapshot}
+                now={now}
+                projectId={null}
+                onLoadFinishedTasks={props.onLoadFinishedTasks}
+                finishedTasks={props.finishedTasks}
+              />
             ) : route.kind === "task" ? (
               props.detailLoading && !props.taskDetail ? (
                 <TaskSkeleton />

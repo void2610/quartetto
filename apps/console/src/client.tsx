@@ -3,6 +3,7 @@
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
   ConsoleExecutorDetail,
+  ConsoleFinishedTasksPage,
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
@@ -43,6 +44,17 @@ let pendingAttachments: PendingAttachment[] = [];
 const rootEl = document.getElementById("app");
 const root = rootEl ? createRoot(rootEl) : null;
 
+/** 終わったタスクを Hub から引く。参照を安定させるため renderApp の外に置く */
+async function loadFinishedTasks(
+  projectId: string | null,
+  offset: number,
+): Promise<ConsoleFinishedTasksPage> {
+  const segment = projectId === null ? "none" : encodeURIComponent(projectId);
+  const res = await fetch(`/api/projects/${segment}/finished-tasks?limit=20&offset=${offset}`);
+  if (!res.ok) throw new Error(`終わったタスクを読み込めませんでした (${res.status})`);
+  return (await res.json()) as ConsoleFinishedTasksPage;
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
@@ -75,6 +87,7 @@ function renderApp(): void {
         if (!res.ok) throw new Error(`検索に失敗しました (${res.status})`);
         return (await res.json()) as ConsoleSnapshot["tasks"];
       }}
+      onLoadFinishedTasks={loadFinishedTasks}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}
