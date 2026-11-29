@@ -222,6 +222,34 @@ export const consoleMessageCreateSchema = z
     }
   });
 
+/** CN-13: Conductor の返事。pure/console.ts の validateConsoleReplyCreate と形を揃える */
+export const consoleReplyCreateSchema = z.object({
+  text: z.string().min(1),
+  in_reply_to: z
+    .string()
+    .regex(/^con_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
+  turn_id: z.string().min(1).nullable().optional(),
+});
+
+/** CN-16: chat からの発言 (source: "chat")。pure の validateConsoleChatMessageCreate と揃える */
+export const consoleChatMessageCreateSchema = z.object({
+  source: z.literal("chat"),
+  text: z.string().min(1),
+  action: consoleMessageActionSchema.optional(),
+  ref: z.string().min(1).nullable().optional(),
+});
+
+/** CN-15: Conductor の様子の更新。pure の validateConductorStateUpdate と揃える */
+export const conductorStateUpdateSchema = z.object({
+  state: z.enum(["working", "idle"]),
+  session_id: z.string().min(1).nullable().optional(),
+  turn_started_at: z.string().min(1).nullable().optional(),
+  turn_completed_at: z.string().min(1).nullable().optional(),
+  heartbeat_at: z.string().min(1).nullable().optional(),
+});
+
 export const agendaPatchSchema = z.object({
   status: z.enum(["open", "done", "dropped"]),
 });

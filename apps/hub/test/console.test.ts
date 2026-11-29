@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { ConsoleInboxCore } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 
@@ -32,6 +33,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0001_init.sql"), "utf8"),
     await readFile(join(dir, "0002_github_webhook.sql"), "utf8"),
     await readFile(join(dir, "0003_console.sql"), "utf8"),
+    await readFile(join(dir, "0004_console_conversation.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -154,5 +156,165 @@ describe("Conductor 用の伝言 API と pick (CN-07, CN-08)", () => {
   it("認証が無ければ 401", async () => {
     const res = await app.request("/v1/console/messages?pending=1", {}, env);
     expect(res.status).toBe(401);
+  });
+});
+
+// --- FIX-39 (CN-12〜CN-18) ---
+
+/** ConsoleInbox (Durable Object) の代役。実物と同じ fetch 契約で Core を叩く */
+class FakeConsoleInbox {
+  readonly core = new ConsoleInboxCore();
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/notify")) {
+      return Response.json({ ok: true, woke: this.core.notify() });
+    }
+    if (url.pathname.endsWith("/wait")) {
+      const notified = await this.core.wait(Number(url.searchParams.get("timeout_ms") ?? "0"));
+      return Response.json({ ok: true, notified });
+    }
+    return new Response("not found", { status: 404 });
+  }
+}
+
+const fakeInbox = new FakeConsoleInbox();
+function useFakeInbox(): void {
+  env = {
+    ...env,
+    CONSOLE_INBOX: {
+      getByName: () => fakeInbox,
+    } as unknown as DurableObjectNamespace,
+  };
+}
+
+describe("マイグレーション 0004 (CN-18)", () => {
+  it("console_messages.source と console_replies と conductor_state がある", async () => {
+    const cols = await env.DB.prepare("PRAGMA table_info(console_messages)").all<{
+      name: string;
+    }>();
+    expect(cols.results.map((c) => c.name)).toContain("source");
+    const tables = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('console_replies', 'conductor_state')",
+    ).all<{ name: string }>();
+    expect(tables.results.map((t) => t.name).sort()).toEqual([
+      "conductor_state",
+      "console_replies",
+    ]);
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({ action: "note", text: "source の確認" });
+    expect(msg.source).toBe("console");
+  });
+});
+
+describe("待ち受け (CN-12)", () => {
+  it("伝言の投稿で待ちが解けて、その伝言が返る", async () => {
+    useFakeInbox();
+    // 前のテストの未読を全部 pick して、待ちが張られる状態にする
+    const pendingBefore = await req("/v1/console/messages?pending=1");
+    for (const item of (pendingBefore.body as { items: { id: string }[] }).items) {
+      await post(`/v1/console/messages/${item.id}/pick`, {});
+    }
+    const svc = createConsoleService(env.DB, async () => {
+      await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+    });
+    const waiting = req("/v1/console/messages/wait?timeout_s=5");
+    // 待ちが張られてから投稿する
+    await new Promise((r) => setTimeout(r, 50));
+    const msg = await svc.postMessage({ action: "note", text: "起きてください" });
+    const res = await waiting;
+    expect(res.status).toBe(200);
+    const items = (res.body as { items: { id: string; text: string }[] }).items;
+    expect(items.map((i) => i.id)).toContain(msg.id);
+  });
+  it("時間切れなら空の items が返る", async () => {
+    useFakeInbox();
+    // 前のテストの未読を全部 pick して空にする
+    const pending = await req("/v1/console/messages?pending=1");
+    for (const item of (pending.body as { items: { id: string }[] }).items) {
+      await post(`/v1/console/messages/${item.id}/pick`, {});
+    }
+    const started = Date.now();
+    const res = await req("/v1/console/messages/wait?timeout_s=1");
+    expect(res.status).toBe(200);
+    expect((res.body as { items: unknown[] }).items).toEqual([]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+  });
+  it("timeout_s が範囲外なら 400", async () => {
+    const res = await req("/v1/console/messages/wait?timeout_s=99");
+    expect(res.status).toBe(400);
+  });
+  it("未読があれば待たずにすぐ返る", async () => {
+    useFakeInbox();
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({ action: "note", text: "先に届いていた伝言" });
+    const res = await req("/v1/console/messages/wait?timeout_s=5");
+    expect((res.body as { items: { id: string }[] }).items.map((i) => i.id)).toContain(msg.id);
+    await post(`/v1/console/messages/${msg.id}/pick`, {});
+  });
+});
+
+describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
+  it("POST /v1/console/replies で返事が足され、snapshot の conversation と conductor に出る", async () => {
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({ action: "note", text: "様子はどうですか" });
+    const reply = await req("/v1/console/replies", {
+      method: "POST",
+      body: JSON.stringify({ text: "順調です", in_reply_to: msg.id, turn_id: "turn-1" }),
+    });
+    expect(reply.status).toBe(201);
+    const replyBody = reply.body as { id: string; in_reply_to: string };
+    expect(replyBody.id).toMatch(/^cor_[0-9a-f]{16}$/);
+    expect(replyBody.in_reply_to).toBe(msg.id);
+
+    const put = await req("/v1/console/conductor", {
+      method: "PUT",
+      body: JSON.stringify({
+        state: "idle",
+        session_id: "session-1",
+        turn_completed_at: "2026-11-29T03:00:00.000Z",
+        heartbeat_at: "2026-11-29T03:00:00.000Z",
+      }),
+    });
+    expect(put.status).toBe(200);
+    expect((put.body as { state: string }).state).toBe("idle");
+
+    const snap = await svc.snapshot();
+    expect(snap.conductor?.session_id).toBe("session-1");
+    const kinds = snap.conversation.map((i) => `${i.kind}:${i.id}`);
+    expect(kinds).toContain(`message:${msg.id}`);
+    expect(kinds).toContain(`reply:${replyBody.id}`);
+    // 会話は古いものが上、新しいものが下 (CN-14)
+    expect(kinds.indexOf(`message:${msg.id}`)).toBeLessThan(kinds.indexOf(`reply:${replyBody.id}`));
+  });
+  it("不正な返事と様子は 400", async () => {
+    const badReply = await req("/v1/console/replies", {
+      method: "POST",
+      body: JSON.stringify({ text: "" }),
+    });
+    expect(badReply.status).toBe(400);
+    const badState = await req("/v1/console/conductor", {
+      method: "PUT",
+      body: JSON.stringify({ state: "sleeping" }),
+    });
+    expect(badState.status).toBe(400);
+  });
+  it("POST /v1/console/messages (source: chat) は picked_at が created_at と同じで、pending に出ない (CN-16)", async () => {
+    const created = await post("/v1/console/messages", {
+      source: "chat",
+      text: "アプリからの発言",
+    });
+    expect(created.status).toBe(201);
+    const body = created.body as { source: string; picked_at: string; created_at: string };
+    expect(body.source).toBe("chat");
+    expect(body.picked_at).toBe(body.created_at);
+    const pending = await req("/v1/console/messages?pending=1");
+    expect(
+      (pending.body as { items: { source: string }[] }).items.every((i) => i.source !== "chat"),
+    ).toBe(true);
+    const conv = await req("/v1/console/conversation");
+    expect(conv.status).toBe(200);
+    expect(
+      (conv.body as { items: { source?: string }[] }).items.some((i) => i.source === "chat"),
+    ).toBe(true);
   });
 });

@@ -1,11 +1,15 @@
 // 画面の描画 (CN-04, CN-11)。Hub の値をそのまま見せ、画面で推測や要約を作らない。
 // 純粋関数だけを置き、client.ts (ブラウザ) とテストの両方から使う。
 import {
+  type ConductorState,
+  type ConsoleConversationItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   consoleCounts,
+  isConductorStale,
   isStalled,
   isWaitingOnHuman,
+  truncateLines,
 } from "@quartetto/core/pure/console";
 
 export function escapeHtml(text: string): string {
@@ -27,6 +31,94 @@ export function formatJst(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
+}
+
+/** 時刻を hh:mm (日本時間) で表示する (CN-14, CN-15) */
+export function formatHm(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+/** CN-15: 帯に出す Conductor の様子。heartbeat が 5 分より古ければ「止まっている」を目立たせる */
+export function conductorStatusText(conductor: ConductorState | null, now: Date): string {
+  if (!conductor) return "";
+  if (isConductorStale(conductor, now)) return "Conductor が止まっている";
+  if (conductor.state === "working") {
+    return conductor.turn_started_at
+      ? `Conductor：作業中（${formatHm(conductor.turn_started_at)} から）`
+      : "Conductor：作業中";
+  }
+  return conductor.turn_completed_at
+    ? `Conductor：待機中（最後の返事 ${formatHm(conductor.turn_completed_at)}）`
+    : "Conductor：待機中";
+}
+
+/** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
+export function optimisticMessage(text: string, now: Date): ConsoleConversationItem {
+  return {
+    kind: "message",
+    id: `local_${now.getTime()}`,
+    text,
+    created_at: now.toISOString(),
+    action: "note",
+    ref: null,
+    picked_at: null,
+    source: "console",
+  };
+}
+
+export interface LocalSendState {
+  items: ConsoleConversationItem[];
+  error: string | null;
+}
+
+/** 会話の1件の HTML (CN-14) */
+export function renderConversationItem(item: ConsoleConversationItem): string {
+  if (item.kind === "reply") {
+    const full = item.text ?? "";
+    const { text: head, truncated } = truncateLines(full, 20);
+    if (!truncated) {
+      return `<div class="card reply"><p class="meta">Conductor ${formatJst(item.created_at)}</p><p class="reply-text">${escapeHtml(full)}</p></div>`;
+    }
+    return (
+      `<div class="card reply"><p class="meta">Conductor ${formatJst(item.created_at)}</p>` +
+      `<p class="reply-text">${escapeHtml(head)}</p>` +
+      `<details><summary>全文を見る</summary><p class="reply-text">${escapeHtml(full)}</p></details></div>`
+    );
+  }
+  const status = item.picked_at ? `受け取り済み ${formatHm(item.picked_at)}` : "未読";
+  const from = item.source === "chat" ? " アプリから" : "";
+  const head = [item.action ?? "", item.ref ?? ""].filter((p) => p.length > 0).join(" ");
+  const body = item.text ?? "";
+  return (
+    `<div class="card message"><p class="meta">${formatJst(item.created_at)} ${escapeHtml(status)}${escapeHtml(from)}${head ? ` ・ ${escapeHtml(head)}` : ""}</p>` +
+    `<p>${escapeHtml(body)}</p></div>`
+  );
+}
+
+/** 「Conductor との会話」の HTML (CN-14)。古いものを上、新しいものを下に直近50件 */
+export function renderConversationHtml(
+  items: ConsoleConversationItem[],
+  local?: LocalSendState,
+): string {
+  const parts: string[] = ["<section><h2>Conductor との会話</h2>"];
+  const all = [...items, ...(local?.items ?? [])].slice(-50);
+  if (all.length === 0) parts.push(`<p class="empty">会話はまだありません</p>`);
+  for (const item of all) parts.push(renderConversationItem(item));
+  if (local?.error) {
+    parts.push(`<p class="send-error">送信に失敗しました：${escapeHtml(local.error)}</p>`);
+  }
+  parts.push(
+    `<form data-note-form><input type="text" data-note-text placeholder="Conductor への一言">` +
+      `<button type="submit">note を送る</button></form>`,
+  );
+  parts.push("</section>");
+  return parts.join("\n");
 }
 
 /** 最後の更新からの経過時間 */
@@ -52,6 +144,10 @@ export interface ConsoleViewModel {
   waitingTasks: ConsoleTaskItem[];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
   events: ConsoleSnapshot["events"];
+  conversation: ConsoleConversationItem[];
+  conductor: ConductorState | null;
+  conductorText: string;
+  conductorStale: boolean;
 }
 
 export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleViewModel {
@@ -72,6 +168,10 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     waitingTasks,
     tasksByProject: [...byProject.entries()].map(([project, tasks]) => ({ project, tasks })),
     events: snapshot.events.slice(0, 30),
+    conversation: (snapshot.conversation ?? []).slice(-50),
+    conductor: snapshot.conductor ?? null,
+    conductorText: conductorStatusText(snapshot.conductor ?? null, now),
+    conductorStale: isConductorStale(snapshot.conductor ?? null, now),
   };
 }
 
@@ -87,13 +187,21 @@ function executorFor(snapshot: ConsoleSnapshot, task: ConsoleTaskItem): string {
   return `実行先: ${lease.executor_id}${status}`;
 }
 
-/** 画面全体の HTML (CN-04 の並び) */
-export function renderConsoleHtml(snapshot: ConsoleSnapshot, now: Date): string {
+/** 画面全体の HTML (CN-04 の並び)。帯のすぐ下に会話 (CN-14) を置く */
+export function renderConsoleHtml(
+  snapshot: ConsoleSnapshot,
+  now: Date,
+  local?: LocalSendState,
+): string {
   const vm = buildViewModel(snapshot, now);
   const parts: string[] = [];
+  const conductor = vm.conductorText
+    ? ` <span class="conductor${vm.conductorStale ? " conductor-stale" : ""}">${escapeHtml(vm.conductorText)}</span>`
+    : "";
   parts.push(
-    `<header class="band">判断待ち ${vm.counts.waiting} ・ 稼働中 ${vm.counts.running} ・ 止まっている ${vm.counts.stalled}</header>`,
+    `<header class="band">判断待ち ${vm.counts.waiting} ・ 稼働中 ${vm.counts.running} ・ 止まっている ${vm.counts.stalled}${conductor}</header>`,
   );
+  parts.push(renderConversationHtml(vm.conversation, local));
   parts.push("<section><h2>判断待ち</h2>");
   if (vm.questions.length === 0 && vm.approvedPrs.length === 0 && vm.waitingTasks.length === 0) {
     parts.push(`<p class="empty">判断待ちはありません</p>`);

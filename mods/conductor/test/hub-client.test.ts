@@ -53,6 +53,38 @@ describe("createCurlHubFetch (FIX-13)", () => {
     expect(argv[at + 1]).toBe('{"title":"x"}');
   });
 
+  it("待ち受けでは --max-time を延ばし、timeoutMs を $.process.run に渡す (CN-12, CM-02)", async () => {
+    const inits: unknown[] = [];
+    const run = (async (argv: string[], init?: unknown) => {
+      inits.push(init);
+      return {
+        exitCode: 0,
+        stdout: '{"items":[]}\n200',
+        stderr: "",
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      };
+    }) as unknown as ProcessRun;
+    const fetch = createCurlHubFetch(run);
+    const out = await hubRequest(fetch, "https://hub.example", "GET", "/v1/console/messages/wait", {
+      query: { timeout_s: "55" },
+      maxTimeSeconds: 65,
+      timeoutMs: 75_000,
+    });
+    expect(out).toEqual({ items: [] });
+    expect(inits).toEqual([{ timeoutMs: 75_000 }]);
+    const { run: run2, calls } = fakeRun({ exitCode: 0, stdout: "{}\n200", stderr: "" });
+    const fetch2 = createCurlHubFetch(run2);
+    await fetch2("https://hub.example/v1/console/messages/wait?timeout_s=55", {
+      method: "GET",
+      headers: {},
+      maxTimeSeconds: 65,
+      timeoutMs: 75_000,
+    });
+    const argv = calls[0] ?? [];
+    expect(argv[argv.indexOf("--max-time") + 1]).toBe("65");
+  });
+
   it("curl の失敗は例外にし、hubRequest では hub_unreachable になる (TL-01)", async () => {
     const { run } = fakeRun({ exitCode: 7, stdout: "", stderr: "could not connect" });
     const fetch = createCurlHubFetch(run);

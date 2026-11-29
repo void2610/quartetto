@@ -20,7 +20,7 @@ export function createCurlHubFetch(
       "curl",
       "-sS",
       "--max-time",
-      String(CURL_MAX_TIME_SECONDS),
+      String(init.maxTimeSeconds ?? CURL_MAX_TIME_SECONDS),
       "-w",
       "\n%{http_code}",
       "-X",
@@ -33,9 +33,14 @@ export function createCurlHubFetch(
     if (init.body !== undefined) argv.push("--data-binary", init.body);
     // トークンは ps に出ないよう引数に置かず、標準入力からヘッダーとして渡す (FIX-32)
     if (token) argv.push("-H", "@-");
-    const res = token
-      ? await run(argv, { stdin: `Authorization: Bearer ${token}\n` })
-      : await run(argv);
+    // CM-02: $.process.run の既定の制限時間は30秒なので、待ち受けでは timeoutMs を長く渡す
+    const runInit: { stdin?: string; timeoutMs?: number } = {};
+    if (token) runInit.stdin = `Authorization: Bearer ${token}\n`;
+    if (init.timeoutMs !== undefined) runInit.timeoutMs = init.timeoutMs;
+    const res =
+      runInit.stdin !== undefined || runInit.timeoutMs !== undefined
+        ? await run(argv, runInit)
+        : await run(argv);
     if (res.exitCode !== 0) {
       throw new Error(`curl が失敗しました (exit ${res.exitCode}): ${res.stderr.trim()}`);
     }
@@ -67,6 +72,10 @@ export interface HubRequestOptions {
   /** POST の冪等キー (TL-02)。tool_use の ID から作る */
   idempotencyKey?: string;
   query?: Record<string, string | undefined>;
+  /** CN-12 / CM-02: curl の --max-time (秒) */
+  maxTimeSeconds?: number;
+  /** CM-02: $.process.run の制限時間 (ms) */
+  timeoutMs?: number;
 }
 
 /** Hub に届かない・応答がエラーのときは HubRequestError を投げる (TL-01) */
@@ -90,6 +99,8 @@ export async function hubRequest(
       method,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      maxTimeSeconds: options.maxTimeSeconds,
+      timeoutMs: options.timeoutMs,
     });
   } catch (err) {
     throw new HubRequestError(0, "hub_unreachable", `Hub に接続できません: ${String(err)}`);
@@ -116,8 +127,9 @@ export function hubGet(
   baseUrl: string,
   path: string,
   query?: Record<string, string | undefined>,
+  options: Pick<HubRequestOptions, "maxTimeSeconds" | "timeoutMs"> = {},
 ) {
-  return hubRequest(fetch, baseUrl, "GET", path, { query });
+  return hubRequest(fetch, baseUrl, "GET", path, { query, ...options });
 }
 
 export function hubPost(

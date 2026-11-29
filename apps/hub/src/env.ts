@@ -14,4 +14,6 @@ export interface Env {
   GITHUB_APP_PRIVATE_KEY?: string;
   /** RelayHub Durable Object (6.13, H-10) */
   RELAY_HUB?: DurableObjectNamespace;
+  /** ConsoleInbox Durable Object (CN-12)。1インスタンスで伝言の待ち受けを解く */
+  CONSOLE_INBOX?: DurableObjectNamespace;
 }

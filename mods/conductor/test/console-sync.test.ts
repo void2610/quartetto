@@ -1,0 +1,221 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Caps, HubFetch } from "../src/caps.js";
+import {
+  recordChatMessage,
+  recordTurnComplete,
+  recordTurnStart,
+  takeFirstTurnConsoleContext,
+} from "../src/console-sync.js";
+import {
+  CONSOLE_WAIT_RETRY_MS,
+  consoleWaitLoop,
+  consoleWaitOnce,
+  consoleWakeText,
+} from "../src/console-wait.js";
+import { state } from "../src/state.js";
+
+interface Call {
+  url: string;
+  method: string;
+  body: Record<string, unknown>;
+  init?: { maxTimeSeconds?: number; timeoutMs?: number };
+}
+
+function fakeFetch(handler: (call: Call) => unknown): { fetch: HubFetch; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    const call: Call = {
+      url,
+      method: init?.method ?? "GET",
+      body: init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+      init: init as Call["init"],
+    };
+    calls.push(call);
+    const body = handler(call);
+    return { ok: true, status: 200, text: JSON.stringify(body ?? {}) };
+  }) as unknown as HubFetch;
+  return { fetch, calls };
+}
+
+function resetState(): void {
+  state.sessionId = "session-new";
+  state.pendingConsoleReplyTo = null;
+  state.turnStartedAt = null;
+  state.turnCompletedAt = null;
+  state.conductorWorking = false;
+  state.consoleWaitStarted = false;
+  state.consoleContextCache = null;
+  state.consoleContextInjected = false;
+}
+
+beforeEach(resetState);
+
+describe("待ち受け (CN-12)", () => {
+  const msg = { id: "con_0123456789abcdef", action: "note", ref: null, text: "様子を見て" };
+  it("伝言の投稿で待ちが解け、pick して [qt-wake] で起こす。WK-05 の間隔は掛けない", async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
+      return {};
+    });
+    const submitted: string[] = [];
+    const caps = {
+      fetch,
+      promptSubmit: async (text: string) => {
+        submitted.push(text);
+      },
+    } as unknown as Caps;
+    const result = await consoleWaitOnce(caps, "https://hub.example");
+    expect(result).toEqual({ received: 1, woke: 1 });
+    expect(submitted).toEqual(["[qt-wake] 人間（Console）から：note 様子を見て"]);
+    expect(consoleWakeText(msg)).toBe("[qt-wake] 人間（Console）から：note 様子を見て");
+    // CM-02: curl は timeout_s + 10、process.run はそれより長い timeoutMs
+    const waitCall = calls.find((c) => c.url.includes("/wait"));
+    expect(waitCall?.url).toContain("timeout_s=55");
+    expect(waitCall?.init?.maxTimeSeconds).toBe(65);
+    expect(waitCall?.init?.timeoutMs).toBeGreaterThan(65_000);
+    // CN-13: in_reply_to の控えが残る
+    expect(state.pendingConsoleReplyTo).toBe(msg.id);
+  });
+  it("pick に失敗した伝言では起こさない", async () => {
+    const { fetch } = fakeFetch((call) => {
+      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      throw new Error("409 already picked");
+    });
+    const submitted: string[] = [];
+    const caps = {
+      fetch,
+      promptSubmit: async (text: string) => {
+        submitted.push(text);
+      },
+    } as unknown as Caps;
+    // pick の hubPost は失敗を null にするので woke は 0
+    const result = await consoleWaitOnce(caps, "https://hub.example").catch(() => null);
+    expect(result === null || result.woke === 0).toBe(true);
+    expect(submitted).toEqual([]);
+  });
+  it("失敗したら5秒あけてやり直す", async () => {
+    let attempts = 0;
+    const { fetch } = fakeFetch(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("hub unreachable");
+      return { items: [] };
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const sleeps: number[] = [];
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 2,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    expect(attempts).toBe(2);
+    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
+    expect(CONSOLE_WAIT_RETRY_MS).toBe(5_000);
+  });
+});
+
+describe("返事の記録 (CN-13) と様子 (CN-15)", () => {
+  it("turn.complete で返事が1件記録され、Console の伝言で起きたターンなら in_reply_to が付く", async () => {
+    state.pendingConsoleReplyTo = "con_0123456789abcdef";
+    const { fetch, calls } = fakeFetch(() => ({}));
+    const recorded = await recordTurnComplete(fetch, "https://hub.example", {
+      answer: "原文のままの返事\n2行目",
+      turnId: "turn-9",
+      now: new Date("2026-11-29T03:00:00.000Z"),
+    });
+    expect(recorded).toBe(true);
+    const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.body).toEqual({
+      text: "原文のままの返事\n2行目",
+      in_reply_to: "con_0123456789abcdef",
+      turn_id: "turn-9",
+    });
+    expect(state.pendingConsoleReplyTo).toBeNull();
+    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    expect(puts.at(-1)?.body.state).toBe("idle");
+    expect(puts.at(-1)?.body.turn_completed_at).toBe("2026-11-29T03:00:00.000Z");
+    expect(puts.at(-1)?.body.session_id).toBe("session-new");
+  });
+  it("Console の伝言でないターンの返事は in_reply_to が null", async () => {
+    const { fetch, calls } = fakeFetch(() => ({}));
+    await recordTurnComplete(fetch, "https://hub.example", { answer: "返事", turnId: "t" });
+    const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
+    expect(replies[0]?.body.in_reply_to).toBeNull();
+  });
+  it("サブエージェントのターンと空の answer は記録しない", async () => {
+    const { fetch, calls } = fakeFetch(() => ({}));
+    expect(
+      await recordTurnComplete(fetch, "https://hub.example", {
+        answer: "サブの返事",
+        agentId: "agent-1",
+      }),
+    ).toBe(false);
+    expect(await recordTurnComplete(fetch, "https://hub.example", { answer: "" })).toBe(false);
+    expect(await recordTurnComplete(fetch, "https://hub.example", { answer: "  \n" })).toBe(false);
+    expect(await recordTurnComplete(fetch, "https://hub.example", {})).toBe(false);
+    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
+  });
+  it("turn.start で様子が working になり、サブエージェントではならない (CN-15)", async () => {
+    const { fetch, calls } = fakeFetch(() => ({}));
+    expect(await recordTurnStart(fetch, "https://hub.example", { agentId: "a" })).toBe(false);
+    expect(
+      await recordTurnStart(fetch, "https://hub.example", {
+        now: new Date("2026-11-29T03:00:00.000Z"),
+      }),
+    ).toBe(true);
+    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body.state).toBe("working");
+    expect(puts[0]?.body.turn_started_at).toBe("2026-11-29T03:00:00.000Z");
+    expect(puts[0]?.body.heartbeat_at).toBe("2026-11-29T03:00:00.000Z");
+  });
+});
+
+describe("chat の発言の記録 (CN-16)", () => {
+  it("source: chat で POST する", async () => {
+    const { fetch, calls } = fakeFetch(() => ({}));
+    expect(await recordChatMessage(fetch, "https://hub.example", "アプリからの指示")).toBe(true);
+    const posts = calls.filter((c) => c.url.includes("/v1/console/messages"));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.body).toEqual({ source: "chat", text: "アプリからの指示" });
+  });
+});
+
+describe("最初のターンへの差し込み (CN-17)", () => {
+  it("直近の会話と前のセッションが入り、返事は20行まで。差し込みは1回だけ", () => {
+    const longReply = Array.from({ length: 25 }, (_, i) => `返事の行${i + 1}`).join("\n");
+    state.consoleContextCache = {
+      items: [
+        {
+          kind: "message",
+          id: "con_0123456789abcdef",
+          text: "前の伝言",
+          created_at: "2026-11-29T01:00:00.000Z",
+          action: "note",
+          ref: null,
+          picked_at: null,
+          source: "chat",
+        },
+        {
+          kind: "reply",
+          id: "cor_0123456789abcdef",
+          text: longReply,
+          created_at: "2026-11-29T01:05:00.000Z",
+          in_reply_to: null,
+          turn_id: null,
+        },
+      ],
+      previousSessionId: "session-old",
+      fetched_at: "2026-11-29T02:00:00.000Z",
+    };
+    const text = takeFirstTurnConsoleContext();
+    expect(text).toContain("前のセッション: session-old");
+    expect(text).toContain("人間（アプリから）");
+    expect(text).toContain("前の伝言");
+    expect(text).toContain("返事の行20");
+    expect(text).not.toContain("返事の行21");
+    expect(takeFirstTurnConsoleContext()).toBeNull();
+  });
+});

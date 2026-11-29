@@ -4,5 +4,6 @@ import { app } from "./app.js";
 import { handleScheduled } from "./routes/github.js";
 
 export { RelayHub } from "./relay.js";
+export { ConsoleInbox } from "./console-inbox.js";
 export { ConsoleApi } from "./console-api.js";
 export default { fetch: app.fetch, scheduled: handleScheduled };

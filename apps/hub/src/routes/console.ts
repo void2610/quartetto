@@ -1,7 +1,30 @@
-// Conductor 用の Console 伝言の受け口 (CN-07)。認証は app.ts の HUB_TOKEN ミドルウェアが行う。
+// Conductor 用の Console 伝言の受け口 (CN-07, CN-12, CN-13, CN-15, CN-16)。
+// 認証は app.ts の HUB_TOKEN ミドルウェアが行う。
 import { Hono } from "hono";
-import { listConsoleMessages, pickConsoleMessage } from "../console-service.js";
+import { consoleInboxClient } from "../console-inbox.js";
+import {
+  addConsoleChatMessage,
+  addConsoleReply,
+  getConductorState,
+  getConversation,
+  listConsoleMessages,
+  pickConsoleMessage,
+  putConductorState,
+} from "../console-service.js";
 import type { Env } from "../env.js";
+import { ApiError } from "../errors.js";
+
+/** timeout_s は 1〜55 (CN-12)。無ければ 25 */
+export function parseWaitTimeoutS(raw: string | null): number {
+  if (raw === null || raw === "") return 25;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 55) {
+    throw new ApiError("validation_failed", "timeout_s は 1〜55 の整数でなければならない", {
+      timeout_s: raw,
+    });
+  }
+  return n;
+}
 
 export function consoleRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
@@ -11,8 +34,57 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     return c.json({ items: await listConsoleMessages(c.env.DB, pending) });
   });
 
+  // CN-12 (2): 未読があればすぐ返し、無ければ ConsoleInbox で次の伝言を待ち、来た時点で返す
+  app.get("/console/messages/wait", async (c) => {
+    const timeoutS = parseWaitTimeoutS(new URL(c.req.url).searchParams.get("timeout_s"));
+    const pending = await listConsoleMessages(c.env.DB, true);
+    if (pending.length > 0) return c.json({ items: pending });
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .wait(timeoutS * 1000)
+        .catch(() => false);
+      return c.json({ items: await listConsoleMessages(c.env.DB, true) });
+    }
+    // バインディングが無い環境では、DB を短い間隔で見直して待つ (本番は ConsoleInbox が起こす)
+    const deadline = Date.now() + timeoutS * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const items = await listConsoleMessages(c.env.DB, true);
+      if (items.length > 0) return c.json({ items });
+    }
+    return c.json({ items: [] });
+  });
+
+  // CN-16: Conductor が chat からの人間の発言を source: "chat" で足す
+  app.post("/console/messages", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Parameters<
+      typeof addConsoleChatMessage
+    >[1];
+    return c.json(await addConsoleChatMessage(c.env.DB, body), { status: 201 });
+  });
+
   app.post("/console/messages/:id/pick", async (c) => {
     return c.json(await pickConsoleMessage(c.env.DB, c.req.param("id")));
+  });
+
+  // CN-13: Conductor の返事を足す
+  app.post("/console/replies", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Parameters<typeof addConsoleReply>[1];
+    return c.json(await addConsoleReply(c.env.DB, body), { status: 201 });
+  });
+
+  // CN-15: Conductor の様子を更新する
+  app.put("/console/conductor", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Parameters<typeof putConductorState>[1];
+    return c.json(await putConductorState(c.env.DB, body));
+  });
+
+  // CN-17: 新しいセッションの最初のターンに差し込む会話と前のセッション
+  app.get("/console/conversation", async (c) => {
+    return c.json({
+      items: await getConversation(c.env.DB, 20),
+      conductor: await getConductorState(c.env.DB),
+    });
   });
 
   return app;
