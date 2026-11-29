@@ -734,6 +734,17 @@ describe("Conductor からの画像 (返事と判断)", () => {
     const data = await svc.attachment(firstBody.attachments[0]?.id as string);
     expect(data?.data_base64).toBe(tiny);
   });
+  it("会話が100件を超えても snapshot が読める (D1 の値の数の上限)", async () => {
+    for (let i = 0; i < 120; i++) {
+      const res = await req("/v1/console/replies", {
+        method: "POST",
+        body: JSON.stringify({ text: `多い返事 ${i}`, turn_id: `turn-many-${i}` }),
+      });
+      expect(res.status).toBe(201);
+    }
+    const snap = await createConsoleService(env.DB).snapshot();
+    expect(snap.conversation.length).toBe(50);
+  });
   it("判断 (agenda) の添付を保存し、GET と snapshot で読み戻せる", async () => {
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
