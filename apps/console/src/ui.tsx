@@ -25,6 +25,7 @@ import {
 } from "@quartetto/core/pure/console";
 import {
   Activity,
+  ArrowRight,
   ArrowUp,
   Bot,
   Check,
@@ -37,15 +38,19 @@ import {
   CircleX,
   Cloud,
   CloudUpload,
+  Code,
   Copy,
   CornerDownLeft,
   ExternalLink,
   Eye,
+  GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
+  Image as ImageIcon,
   ImagePlus,
   Inbox,
   Laptop,
+  Link as LinkIcon,
   LoaderCircle,
   Menu,
   MessageCircle,
@@ -176,6 +181,20 @@ function WaitingTaskActions({
   snapshot,
 }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
   const [replyOpen, setReplyOpen] = React.useState(false);
+  // CN-27: タスクのメニューの「返事を書く」でその場の入力欄を開く
+  React.useEffect(() => {
+    const onReply = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== task.id) return;
+      setReplyOpen(true);
+      window.setTimeout(() => {
+        document
+          .querySelector<HTMLInputElement>(`input[data-task-note-input="${task.id}"]`)
+          ?.focus();
+      }, 50);
+    };
+    window.addEventListener("qt-task-reply", onReply);
+    return () => window.removeEventListener("qt-task-reply", onReply);
+  }, [task.id]);
   const doneLabel = typeof task.data?.done_label === "string" ? task.data.done_label : "完了にする";
   return (
     <div>
@@ -225,46 +244,519 @@ function WaitingTaskActions({
   );
 }
 
+// ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
+export interface CtxMenuItem {
+  label: string;
+  icon: React.ReactNode;
+  danger?: boolean;
+  separatorBefore?: boolean;
+  onSelect: () => void;
+}
+
+export interface CtxMenuState {
+  items: CtxMenuItem[];
+  label: string;
+  excerpt?: string;
+  x: number;
+  y: number;
+  sheet: boolean;
+}
+
+const CtxMenuApi = React.createContext<{ open: (state: CtxMenuState) => void }>({
+  open: () => undefined,
+});
+
+function useCtxMenu(): { open: (state: CtxMenuState) => void } {
+  return React.useContext(CtxMenuApi);
+}
+
+/** コピーして「コピーしました」の知らせを出す */
+export function copyWithToast(text: string): void {
+  void navigator.clipboard?.writeText(text).catch(() => undefined);
+  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: "コピーしました" }));
+}
+
+function isCoarsePointer(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+}
+
+/** 右クリック・長押し (500ms)・Shift+F10 / メニューキーでメニューを開く対象で包む */
+export function CtxTarget({
+  label,
+  excerpt,
+  items,
+  children,
+}: {
+  label: string;
+  excerpt?: string;
+  items: CtxMenuItem[];
+  children: React.ReactNode;
+}) {
+  const api = useCtxMenu();
+  const timerRef = React.useRef<number | null>(null);
+  const sheetOpenedAtRef = React.useRef(0);
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  const openSheet = () => {
+    sheetOpenedAtRef.current = Date.now();
+    api.open({ items, label, excerpt, x: 0, y: 0, sheet: true });
+  };
+  return (
+    <div
+      style={{ display: "contents" }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        clearTimer();
+        // 長押しで開いた直後の contextmenu は二重に開かない
+        if (Date.now() - sheetOpenedAtRef.current < 700) return;
+        api.open({ items, label, excerpt, x: e.clientX, y: e.clientY, sheet: false });
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse" || !isCoarsePointer()) return;
+        clearTimer();
+        timerRef.current = window.setTimeout(openSheet, 500);
+      }}
+      onPointerUp={clearTimer}
+      onPointerMove={clearTimer}
+      onPointerLeave={clearTimer}
+      onKeyDown={(e) => {
+        if (!((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) return;
+        e.preventDefault();
+        const rect = (e.target as HTMLElement).getBoundingClientRect();
+        if (isCoarsePointer()) openSheet();
+        else api.open({ items, label, excerpt, x: rect.left, y: rect.bottom, sheet: false });
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** 開いているメニューと「コピーしました」の知らせを描く (AppView の内側に置く) */
+export function CtxMenuHost({ children }: { children: React.ReactNode }) {
+  const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
+  const [toast, setToast] = React.useState<string | null>(null);
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  const returnFocusRef = React.useRef<Element | null>(null);
+  const api = React.useMemo(
+    () => ({
+      open: (state: CtxMenuState) => {
+        returnFocusRef.current = document.activeElement;
+        setMenu(state);
+      },
+    }),
+    [],
+  );
+  React.useEffect(() => {
+    const onToast = (e: Event) => setToast((e as CustomEvent<string>).detail);
+    window.addEventListener("qt-toast", onToast);
+    return () => window.removeEventListener("qt-toast", onToast);
+  }, []);
+  React.useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 1600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+  React.useEffect(() => {
+    if (!menu) return;
+    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]");
+    items?.[0]?.focus();
+    const close = () => setMenu(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [menu]);
+  const closeAndRun = (item: CtxMenuItem) => {
+    setMenu(null);
+    (returnFocusRef.current as HTMLElement | null)?.focus?.();
+    item.onSelect();
+  };
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setMenu(null);
+      (returnFocusRef.current as HTMLElement | null)?.focus?.();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]") ?? [],
+    );
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === "ArrowDown"
+        ? items[(idx + 1) % items.length]
+        : items[(idx - 1 + items.length) % items.length];
+    next?.focus();
+  };
+  const renderItems = () =>
+    menu?.items.map((item) => (
+      <React.Fragment key={item.label}>
+        {item.separatorBefore ? <div className="ctx-sep" aria-hidden="true" /> : null}
+        <button
+          type="button"
+          role="menuitem"
+          data-ctx-item
+          className={`ctx-item${item.danger ? " danger" : ""}`}
+          onClick={() => closeAndRun(item)}
+        >
+          {item.icon}
+          {item.label}
+        </button>
+      </React.Fragment>
+    ));
+  return (
+    <CtxMenuApi.Provider value={api}>
+      {children}
+      {menu ? (
+        menu.sheet ? (
+          <>
+            <div
+              className="ctx-backdrop"
+              aria-hidden="true"
+              onClick={() => setMenu(null)}
+              data-ctx-backdrop
+            />
+            <div
+              className="ctx-sheet"
+              role="menu"
+              aria-label={menu.label}
+              ref={menuRef}
+              onKeyDown={onMenuKeyDown}
+            >
+              <div className="ctx-grab" aria-hidden="true" />
+              {menu.excerpt ? <div className="ctx-excerpt">{menu.excerpt}</div> : null}
+              {renderItems()}
+            </div>
+          </>
+        ) : (
+          <div
+            className="ctx-menu"
+            role="menu"
+            aria-label={menu.label}
+            ref={menuRef}
+            onKeyDown={onMenuKeyDown}
+            style={{
+              left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
+              top: Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 38 - 24)),
+            }}
+          >
+            {renderItems()}
+          </div>
+        )
+      ) : null}
+      {toast ? (
+        <div className="ctx-toast" role="status">
+          <Check size={16} />
+          {toast}
+        </div>
+      ) : null}
+    </CtxMenuApi.Provider>
+  );
+}
+
+/** 発言のメニューの項目 (CN-27 (1)) */
+export function messageMenuItems(item: LocalConversationItem): CtxMenuItem[] {
+  const text = item.text ?? "";
+  const items: CtxMenuItem[] = [
+    {
+      label: "コピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(text),
+    },
+  ];
+  if (item.kind === "reply") {
+    items.push({
+      label: "Markdown でコピー",
+      icon: <Code size={18} />,
+      onSelect: () => copyWithToast(text),
+    });
+  }
+  items.push({
+    label: "引用して返信",
+    icon: <Reply size={18} />,
+    onSelect: () => {
+      window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: text }));
+    },
+  });
+  const attachment = (item.attachments ?? [])[0];
+  if (attachment) {
+    items.push({
+      label: "画像を開く",
+      icon: <ImageIcon size={18} />,
+      onSelect: () => window.open(`/api/attachments/${attachment.id}`, "_blank"),
+    });
+  }
+  items.push({
+    label: "この発言へのリンク",
+    icon: <LinkIcon size={18} />,
+    separatorBefore: true,
+    onSelect: () =>
+      copyWithToast(
+        `${window.location.origin}${window.location.pathname}#/conductor?message=${item.id}`,
+      ),
+  });
+  return items;
+}
+
+/** 発言にマウスを載せたとき吹き出しの下に出る操作の列 (CN-27 (1)) */
+export function MessageActions({ item }: { item: LocalConversationItem }) {
+  const api = useCtxMenu();
+  const items = messageMenuItems(item);
+  return (
+    <div className="msg-actions" role="toolbar" aria-label="発言の操作">
+      <button
+        type="button"
+        className="msg-action-btn"
+        aria-label="コピー"
+        onClick={() => copyWithToast(item.text ?? "")}
+      >
+        <Copy size={16} />
+      </button>
+      <button
+        type="button"
+        className="msg-action-btn"
+        aria-label="引用して返信"
+        onClick={() =>
+          window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: item.text ?? "" }))
+        }
+      >
+        <Reply size={16} />
+      </button>
+      <button
+        type="button"
+        className="msg-action-btn"
+        aria-label="その他"
+        onClick={(e) => {
+          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          api.open({
+            items,
+            label: "発言のメニュー",
+            excerpt: item.text ?? undefined,
+            x: rect.left,
+            y: rect.bottom,
+            sheet: isCoarsePointer(),
+          });
+        }}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+    </div>
+  );
+}
+
+/** タスクのメニューの項目 (CN-27 (4)) */
+export function taskMenuItems(
+  snapshot: ConsoleSnapshot,
+  task: ConsoleTaskItem,
+  waiting: boolean,
+): CtxMenuItem[] {
+  const href = routeHash({ kind: "task", taskId: task.id });
+  const items: CtxMenuItem[] = [
+    {
+      label: "開く",
+      icon: <ArrowRight size={18} />,
+      onSelect: () => {
+        window.location.hash = href;
+      },
+    },
+    {
+      label: "新しいタブで開く",
+      icon: <ExternalLink size={18} />,
+      onSelect: () => window.open(href, "_blank"),
+    },
+    {
+      label: "題名をコピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(task.title),
+    },
+  ];
+  const lease = activeLeaseForTask(task, snapshot.leases);
+  const taskUrl =
+    typeof lease?.external_ref?.task_url === "string" ? lease.external_ref.task_url : null;
+  if (taskUrl) {
+    items.push({
+      label: "Muse で開く",
+      icon: <Bot size={18} />,
+      onSelect: () => window.open(taskUrl, "_blank"),
+    });
+  }
+  if (waiting) {
+    items.push(
+      {
+        label: "済んだ",
+        icon: <Check size={18} />,
+        separatorBefore: true,
+        onSelect: () => {
+          window.dispatchEvent(
+            new CustomEvent("qt-menu-action", {
+              detail: { action: "go", ref: task.id, text: "済んだ" },
+            }),
+          );
+        },
+      },
+      {
+        label: "返事を書く",
+        icon: <Reply size={18} />,
+        onSelect: () => {
+          window.dispatchEvent(new CustomEvent<string>("qt-task-reply", { detail: task.id }));
+        },
+      },
+    );
+  }
+  return items;
+}
+
+/** プロジェクトのメニューの項目 (CN-27 (2)) */
+export function projectMenuItems(input: {
+  name: string;
+  href: string;
+  repo?: string | null;
+}): CtxMenuItem[] {
+  const items: CtxMenuItem[] = [
+    {
+      label: "新しいタブで開く",
+      icon: <ExternalLink size={18} />,
+      onSelect: () => window.open(input.href, "_blank"),
+    },
+  ];
+  if (input.repo) {
+    items.push({
+      label: "GitHub で開く",
+      icon: <GitBranch size={18} />,
+      onSelect: () => window.open(`https://github.com/${input.repo}`, "_blank"),
+    });
+  }
+  items.push(
+    {
+      label: "名前をコピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(input.name),
+    },
+    {
+      label: "リンクをコピー",
+      icon: <LinkIcon size={18} />,
+      onSelect: () =>
+        copyWithToast(`${window.location.origin}${window.location.pathname}${input.href}`),
+    },
+  );
+  return items;
+}
+
+/** 一覧の項目の右端に出る「…」ボタン。押すと右クリックと同じメニューを開く (CN-27 (2)) */
+export function NavMoreButton({ items, label }: { items: CtxMenuItem[]; label: string }) {
+  const api = useCtxMenu();
+  return (
+    <button
+      type="button"
+      className="nav-more"
+      aria-label="その他の操作"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        api.open({ items, label, x: rect.left, y: rect.bottom, sheet: isCoarsePointer() });
+      }}
+    >
+      <MoreHorizontal size={16} />
+    </button>
+  );
+}
+
+/** 実行先のメニューの項目 (CN-27 (3)) */
+export function executorMenuItems(
+  snapshot: ConsoleSnapshot,
+  executor: ConsoleExecutorItem,
+): CtxMenuItem[] {
+  const items: CtxMenuItem[] = [
+    {
+      label: "詳細を開く",
+      icon: <Eye size={18} />,
+      onSelect: () => {
+        window.location.hash = routeHash({ kind: "resource", executorId: executor.id });
+      },
+    },
+    {
+      label: "名前をコピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(executor.name),
+    },
+  ];
+  const active = snapshot.leases.find(
+    (l) => l.executor_id === executor.id && l.status === "active" && l.task_id,
+  );
+  if (active?.task_id) {
+    items.push({
+      label: "作業中のタスクを開く",
+      icon: <ArrowRight size={18} />,
+      onSelect: () => {
+        window.location.hash = routeHash({ kind: "task", taskId: active.task_id as string });
+      },
+    });
+  }
+  return items;
+}
+
 function MessageBubble({ item }: { item: LocalConversationItem }) {
   const state = item.picked_at ? "既読" : "未読";
   const from = item.source === "chat" ? " · アプリから" : "";
   const attachments = item.attachments ?? [];
   const localUrls = item.local_attachment_urls ?? [];
   return (
-    <div className="bubble-row is-message">
-      <div className="bubble bubble-message">
-        {localUrls.length > 0 ? (
-          <div className="bubble-attachments">
-            {localUrls.map((url) => (
-              <img key={url} src={url} alt="添付画像" />
-            ))}
-          </div>
-        ) : attachments.length > 0 ? (
-          <div className="bubble-attachments">
-            {attachments.map((a) => (
-              <a
-                key={a.id}
-                href={`/api/attachments/${a.id}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="添付画像を大きく見る"
-              >
-                <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
-              </a>
-            ))}
-          </div>
-        ) : null}
-        {item.text ? <p>{item.text}</p> : null}
+    <CtxTarget
+      label="発言のメニュー"
+      excerpt={item.text ?? undefined}
+      items={messageMenuItems(item)}
+    >
+      <div className="bubble-row is-message">
+        <div className="bubble bubble-message">
+          {localUrls.length > 0 ? (
+            <div className="bubble-attachments">
+              {localUrls.map((url) => (
+                <img key={url} src={url} alt="添付画像" />
+              ))}
+            </div>
+          ) : attachments.length > 0 ? (
+            <div className="bubble-attachments">
+              {attachments.map((a) => (
+                <a
+                  key={a.id}
+                  href={`/api/attachments/${a.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="添付画像を大きく見る"
+                >
+                  <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
+                </a>
+              ))}
+            </div>
+          ) : null}
+          {item.text ? <p>{item.text}</p> : null}
+        </div>
+        <p className="message-meta">
+          {formatHm(item.created_at)} · {state}
+          {from}
+          {item.send_state === "sending" ? <span className="send-state"> · 送信中</span> : null}
+          {item.send_state === "failed" ? (
+            <span className="send-state failed"> · 送信に失敗しました：{item.send_error}</span>
+          ) : null}
+        </p>
+        <MessageActions item={item} />
       </div>
-      <p className="message-meta">
-        {formatHm(item.created_at)} · {state}
-        {from}
-        {item.send_state === "sending" ? <span className="send-state"> · 送信中</span> : null}
-        {item.send_state === "failed" ? (
-          <span className="send-state failed"> · 送信に失敗しました：{item.send_error}</span>
-        ) : null}
-      </p>
-    </div>
+    </CtxTarget>
   );
 }
 
@@ -394,45 +886,51 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
   const tone = avatarTone(lease.executor_id);
   const chip = workerChip(lease.latest_worker_status);
   return (
-    <div className="lease-card">
-      {executor ? (
-        <span className="lease-avatar" aria-hidden="true" style={kindAvatarStyle(executor.kind)}>
-          <KindGlyph kind={executor.kind} size={18} />
-        </span>
-      ) : (
-        <span
-          className="lease-avatar"
-          aria-hidden="true"
-          style={{ background: tone.bg, color: tone.color }}
-        >
-          {executorName.slice(0, 1).toUpperCase()}
-        </span>
-      )}
-      <div className="lease-main">
-        <div className="lease-title">{task.title}</div>
-        <div className="lease-sub">
-          <span>
-            {executorName}
-            {project ? ` · ${project.name}` : ""}
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, false)}
+    >
+      <div className="lease-card">
+        {executor ? (
+          <span className="lease-avatar" aria-hidden="true" style={kindAvatarStyle(executor.kind)}>
+            <KindGlyph kind={executor.kind} size={18} />
           </span>
-          <span className={`chip chip-in-sub ${chip.tone}`}>
-            {chip.icon}
-            {chip.label}
+        ) : (
+          <span
+            className="lease-avatar"
+            aria-hidden="true"
+            style={{ background: tone.bg, color: tone.color }}
+          >
+            {executorName.slice(0, 1).toUpperCase()}
           </span>
+        )}
+        <div className="lease-main">
+          <div className="lease-title">{task.title}</div>
+          <div className="lease-sub">
+            <span>
+              {executorName}
+              {project ? ` · ${project.name}` : ""}
+            </span>
+            <span className={`chip chip-in-sub ${chip.tone}`}>
+              {chip.icon}
+              {chip.label}
+            </span>
+          </div>
         </div>
+        <span className={`chip chip-outer ${chip.tone}`}>
+          {chip.icon}
+          {chip.label}
+        </span>
+        <a
+          className="open-thread"
+          href={routeHash({ kind: "task", taskId: task.id })}
+          aria-label="スレッドを開く"
+        >
+          <ExternalLink size={16} />
+        </a>
       </div>
-      <span className={`chip chip-outer ${chip.tone}`}>
-        {chip.icon}
-        {chip.label}
-      </span>
-      <a
-        className="open-thread"
-        href={routeHash({ kind: "task", taskId: task.id })}
-        aria-label="スレッドを開く"
-      >
-        <ExternalLink size={16} />
-      </a>
-    </div>
+    </CtxTarget>
   );
 }
 
@@ -445,43 +943,46 @@ function ReplyBubble({
   const full = item.text ?? "";
   const { text: head, truncated } = truncateLines(full, 20);
   return (
-    <div className="reply-row">
-      <div className="reply-avatar" aria-hidden="true">
-        <Bot size={18} />
-      </div>
-      <div className="reply-main">
-        <div className="reply-name-row">
-          <span className="reply-name">Conductor</span>
-          <span className="reply-time">{formatHm(item.created_at)}</span>
+    <CtxTarget label="発言のメニュー" excerpt={full} items={messageMenuItems(item)}>
+      <div className="reply-row">
+        <div className="reply-avatar" aria-hidden="true">
+          <Bot size={18} />
         </div>
-        <div className="bubble bubble-reply">
-          <Markdown>{expanded ? full : head}</Markdown>
-          {truncated ? (
-            <button
-              type="button"
-              className="show-full-btn"
-              data-show-full
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? (
-                <>
-                  閉じる
-                  <ChevronUp size={14} />
-                </>
-              ) : (
-                <>
-                  全文を見る
-                  <ChevronDown size={14} />
-                </>
-              )}
-            </button>
-          ) : null}
-          {leases.map((lease) => (
-            <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
-          ))}
+        <div className="reply-main">
+          <div className="reply-name-row">
+            <span className="reply-name">Conductor</span>
+            <span className="reply-time">{formatHm(item.created_at)}</span>
+          </div>
+          <div className="bubble bubble-reply">
+            <Markdown>{expanded ? full : head}</Markdown>
+            {truncated ? (
+              <button
+                type="button"
+                className="show-full-btn"
+                data-show-full
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? (
+                  <>
+                    閉じる
+                    <ChevronUp size={14} />
+                  </>
+                ) : (
+                  <>
+                    全文を見る
+                    <ChevronDown size={14} />
+                  </>
+                )}
+              </button>
+            ) : null}
+            {leases.map((lease) => (
+              <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
+            ))}
+          </div>
+          <MessageActions item={item} />
         </div>
       </div>
-    </div>
+    </CtxTarget>
   );
 }
 
@@ -489,6 +990,19 @@ function ReplyBubble({
 function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
   const [text, setText] = React.useState("");
   const areaRef = React.useRef<HTMLTextAreaElement>(null);
+  // CN-27: 「引用して返信」は入力欄に「> 」で始まる引用を入れてフォーカスする
+  React.useEffect(() => {
+    const onQuote = (e: Event) => {
+      const quoted = (e as CustomEvent<string>).detail
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n");
+      setText((prev) => (prev ? `${quoted}\n\n${prev}` : `${quoted}\n`));
+      requestAnimationFrame(() => areaRef.current?.focus());
+    };
+    window.addEventListener("qt-quote", onQuote);
+    return () => window.removeEventListener("qt-quote", onQuote);
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 高さの調整は入力のたびに行う
   React.useEffect(() => {
     const el = areaRef.current;
@@ -727,34 +1241,40 @@ function TaskRow({
   const stalled = isTaskStalled(task, snapshot.leases, now);
   const tone = statusTone(task.status);
   return (
-    <a
-      className="task-row"
-      href={routeHash({ kind: "task", taskId: task.id })}
-      data-task-row={task.id}
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, false)}
     >
-      <span className={`status-circle tone-${tone}`}>{statusIcon(task.status)}</span>
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span
-          className="t-title"
-          style={{
-            display: "block",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {task.title}
+      <a
+        className="task-row"
+        href={routeHash({ kind: "task", taskId: task.id })}
+        data-task-row={task.id}
+      >
+        <span className={`status-circle tone-${tone}`}>{statusIcon(task.status)}</span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span
+            className="t-title"
+            style={{
+              display: "block",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {task.title}
+          </span>
         </span>
-      </span>
-      {stalled ? (
-        <span className="chip chip-red">
-          <span className="dot" />
-          止まっている
-        </span>
-      ) : null}
-      <StatusChipLg status={task.status} />
-      <span className="activity-time">{relativeText(task.updated_at, now)}</span>
-    </a>
+        {stalled ? (
+          <span className="chip chip-red">
+            <span className="dot" />
+            止まっている
+          </span>
+        ) : null}
+        <StatusChipLg status={task.status} />
+        <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+      </a>
+    </CtxTarget>
   );
 }
 
@@ -1368,65 +1888,74 @@ function ExecutorCard({
   const max = executor.max_concurrency;
   const pct = max !== null && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
   return (
-    <article className="exec-card">
-      <div className="exec-top">
-        <ExecutorAvatar executor={executor} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="exec-name">
-            {linkName ? (
-              <a href={routeHash({ kind: "resource", executorId: executor.id })}>{executor.name}</a>
-            ) : (
-              executor.name
-            )}
+    <CtxTarget
+      label="実行先のメニュー"
+      excerpt={executor.name}
+      items={executorMenuItems(snapshot, executor)}
+    >
+      <article className="exec-card">
+        <div className="exec-top">
+          <ExecutorAvatar executor={executor} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="exec-name">
+              {linkName ? (
+                <a href={routeHash({ kind: "resource", executorId: executor.id })}>
+                  {executor.name}
+                </a>
+              ) : (
+                executor.name
+              )}
+            </div>
+            <div className="exec-sub">{sub}</div>
           </div>
-          <div className="exec-sub">{sub}</div>
+          {connectionChip(executor)}
         </div>
-        {connectionChip(executor)}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div className="meter-row">
-          <span>同時に動かせる数</span>
-          <span className="meter-value">
-            {used} / {max === null ? "上限なし" : max}
-          </span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div className="meter-row">
+            <span>同時に動かせる数</span>
+            <span className="meter-value">
+              {used} / {max === null ? "上限なし" : max}
+            </span>
+          </div>
+          <div className="meter" aria-hidden="true">
+            <div className="meter-fill" style={{ width: `${pct}%` }} />
+          </div>
         </div>
-        <div className="meter" aria-hidden="true">
-          <div className="meter-fill" style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-      {leases.length === 0 ? (
-        <div className="exec-empty">
-          <Moon size={16} />
-          作業はありません
-        </div>
-      ) : (
-        leases.map((lease) => {
-          const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-          const project = (snapshot.projects ?? []).find((p) => p.id === lease.project_id);
-          return (
-            <a
-              key={lease.id}
-              className="exec-task"
-              href={
-                lease.task_id ? routeHash({ kind: "task", taskId: lease.task_id }) : "#/resources"
-              }
-            >
-              <span className="exec-task-icon">
-                <LoaderCircle size={14} />
-              </span>
-              <span className="exec-task-main">
-                <span className="exec-task-title">{task?.title ?? lease.task_id}</span>
-                <span className="exec-task-sub">
-                  {project?.name ?? lease.project_id ?? ""} · {relativeText(lease.acquired_at, now)}
-                  から
+        {leases.length === 0 ? (
+          <div className="exec-empty">
+            <Moon size={16} />
+            作業はありません
+          </div>
+        ) : (
+          leases.map((lease) => {
+            const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+            const project = (snapshot.projects ?? []).find((p) => p.id === lease.project_id);
+            return (
+              <a
+                key={lease.id}
+                className="exec-task"
+                href={
+                  lease.task_id ? routeHash({ kind: "task", taskId: lease.task_id }) : "#/resources"
+                }
+              >
+                <span className="exec-task-icon">
+                  <LoaderCircle size={14} />
                 </span>
-              </span>
-              <ChevronRight size={16} style={{ color: "var(--muted)" }} />
-            </a>
-          );
-        })
-      )}
-    </article>
+                <span className="exec-task-main">
+                  <span className="exec-task-title">{task?.title ?? lease.task_id}</span>
+                  <span className="exec-task-sub">
+                    {project?.name ?? lease.project_id ?? ""} ·{" "}
+                    {relativeText(lease.acquired_at, now)}
+                    から
+                  </span>
+                </span>
+                <ChevronRight size={16} style={{ color: "var(--muted)" }} />
+              </a>
+            );
+          })
+        )}
+      </article>
+    </CtxTarget>
   );
 }
 
@@ -1569,43 +2098,49 @@ function WaitingTaskItem({
   const [expanded, setExpanded] = React.useState(false);
   const summary = taskSummary(task.data);
   return (
-    <article className={`activity-item${tinted ? " tinted" : ""}`}>
-      <span className="activity-icon amber">
-        <Eye size={18} />
-      </span>
-      <div className="activity-main">
-        <div className="activity-title">{task.title}</div>
-        {summary ? <p className="activity-summary">{summary}</p> : null}
-        <div className="activity-meta">
-          <ProjectChip snapshot={snapshot} projectId={task.project_id} />
-          <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, true)}
+    >
+      <article className={`activity-item${tinted ? " tinted" : ""}`}>
+        <span className="activity-icon amber">
+          <Eye size={18} />
+        </span>
+        <div className="activity-main">
+          <div className="activity-title">{task.title}</div>
+          {summary ? <p className="activity-summary">{summary}</p> : null}
+          <div className="activity-meta">
+            <ProjectChip snapshot={snapshot} projectId={task.project_id} />
+            <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+          </div>
+          {task.notes ? (
+            <>
+              {expanded ? <Markdown>{task.notes}</Markdown> : null}
+              <button
+                type="button"
+                className="show-full-btn"
+                data-show-notes={task.id}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? (
+                  <>
+                    閉じる
+                    <ChevronUp size={14} />
+                  </>
+                ) : (
+                  <>
+                    全文を見る
+                    <ChevronDown size={14} />
+                  </>
+                )}
+              </button>
+            </>
+          ) : null}
+          <WaitingTaskActions task={task} snapshot={snapshot} />
         </div>
-        {task.notes ? (
-          <>
-            {expanded ? <Markdown>{task.notes}</Markdown> : null}
-            <button
-              type="button"
-              className="show-full-btn"
-              data-show-notes={task.id}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? (
-                <>
-                  閉じる
-                  <ChevronUp size={14} />
-                </>
-              ) : (
-                <>
-                  全文を見る
-                  <ChevronDown size={14} />
-                </>
-              )}
-            </button>
-          </>
-        ) : null}
-        <WaitingTaskActions task={task} snapshot={snapshot} />
-      </div>
-    </article>
+      </article>
+    </CtxTarget>
   );
 }
 
@@ -1947,30 +2482,38 @@ function SidebarContent({
         const active =
           (route.kind === "project" && route.projectId === p.id) ||
           (route.kind === "project-none" && p.id === null);
+        const name = p.id === null ? "未分類" : p.name;
+        const repo =
+          p.id === null
+            ? null
+            : ((snapshot.projects ?? []).find((pr) => pr.id === p.id)?.repo ?? null);
+        const items = projectMenuItems({ name, href: p.href, repo });
         return (
-          <a
-            key={p.href}
-            className={`nav-item thin${active ? " is-active" : ""}`}
-            data-nav="project"
-            href={p.href}
-          >
-            {p.id === null ? (
-              <span className="lead">
-                <Inbox size={18} />
-              </span>
-            ) : (
-              <span className="proj-swatch" style={{ background: projectColor(p.id) }} />
-            )}
-            <span style={{ flex: 1 }}>{p.id === null ? "未分類" : p.name}</span>
-            {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
-            {p.stalledCount > 0 ? (
-              <span
-                className="status-dot"
-                style={{ background: "var(--red)" }}
-                aria-label="止まっている"
-              />
-            ) : null}
-          </a>
+          <CtxTarget key={p.href} label="プロジェクトのメニュー" excerpt={name} items={items}>
+            <a
+              className={`nav-item thin${active ? " is-active" : ""}`}
+              data-nav="project"
+              href={p.href}
+            >
+              {p.id === null ? (
+                <span className="lead">
+                  <Inbox size={18} />
+                </span>
+              ) : (
+                <span className="proj-swatch" style={{ background: projectColor(p.id) }} />
+              )}
+              <span style={{ flex: 1 }}>{name}</span>
+              {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
+              {p.stalledCount > 0 ? (
+                <span
+                  className="status-dot"
+                  style={{ background: "var(--red)" }}
+                  aria-label="止まっている"
+                />
+              ) : null}
+              <NavMoreButton items={items} label="プロジェクトのメニュー" />
+            </a>
+          </CtxTarget>
         );
       })}
       <div style={{ height: 12 }} />
@@ -1997,18 +2540,24 @@ function SidebarContent({
         {(snapshot.executors ?? []).map((executor) => {
           const chipState = executorStateOf(executor, hasActiveLease(executor.id));
           return (
-            <span
+            <CtxTarget
               key={executor.id}
-              className="exec-state-chip"
-              data-exec-chip={executor.id}
-              title={`${executor.name}：${chipState.label}`}
+              label="実行先のメニュー"
+              excerpt={executor.name}
+              items={executorMenuItems(snapshot, executor)}
             >
               <span
-                className="status-dot"
-                style={{ width: 6, height: 6, background: chipState.color }}
-              />
-              {executor.name}
-            </span>
+                className="exec-state-chip"
+                data-exec-chip={executor.id}
+                title={`${executor.name}：${chipState.label}`}
+              >
+                <span
+                  className="status-dot"
+                  style={{ width: 6, height: 6, background: chipState.color }}
+                />
+                {executor.name}
+              </span>
+            </CtxTarget>
           );
         })}
       </output>
@@ -2355,162 +2904,164 @@ export function AppView(props: AppProps) {
   const route = resolveRoute(props.route);
   const conductor = snapshot.conductor ?? null;
   return (
-    <div className="app-shell">
-      <div className="mobile-header">
-        <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
-          <Menu size={20} />
-        </button>
-        <div className="mh-center">
-          <span className="mh-name">{screenName(snapshot, route)}</span>
-          {route.kind === "conductor" && conductor ? (
-            <span className="mh-status">
-              <span
-                className="status-dot"
-                style={{
-                  width: 6,
-                  height: 6,
-                  background: vm.conductorStale
-                    ? "var(--red)"
-                    : conductor.state === "working"
-                      ? "var(--green)"
-                      : "var(--faint)",
-                }}
-              />
-              {vm.conductorStale
-                ? "止まっている"
-                : conductor.state === "working"
-                  ? "作業中"
-                  : "待機中"}
-            </span>
-          ) : null}
+    <CtxMenuHost>
+      <div className="app-shell">
+        <div className="mobile-header">
+          <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
+            <Menu size={20} />
+          </button>
+          <div className="mh-center">
+            <span className="mh-name">{screenName(snapshot, route)}</span>
+            {route.kind === "conductor" && conductor ? (
+              <span className="mh-status">
+                <span
+                  className="status-dot"
+                  style={{
+                    width: 6,
+                    height: 6,
+                    background: vm.conductorStale
+                      ? "var(--red)"
+                      : conductor.state === "working"
+                        ? "var(--green)"
+                        : "var(--faint)",
+                  }}
+                />
+                {vm.conductorStale
+                  ? "止まっている"
+                  : conductor.state === "working"
+                    ? "作業中"
+                    : "待機中"}
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            data-panel-toggle
+            aria-label="作業パネルを開く"
+          >
+            <PanelRight size={20} />
+            {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
+          </button>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          data-panel-toggle
-          aria-label="作業パネルを開く"
-        >
-          <PanelRight size={20} />
-          {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
-        </button>
-      </div>
-      <div className="columns">
-        <aside className="sidebar" data-sidebar>
-          <SidebarContent snapshot={snapshot} now={now} route={route} />
-        </aside>
-        <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
-          <SheetContent side="left" className="sidebar-sheet overflow-y-auto">
-            <SheetTitle>メニュー</SheetTitle>
+        <div className="columns">
+          <aside className="sidebar" data-sidebar>
             <SidebarContent snapshot={snapshot} now={now} route={route} />
-          </SheetContent>
-        </Sheet>
-        <main className="center" data-drop-zone>
-          {props.dropActive ? (
-            <div className="drop-overlay" aria-hidden="true">
-              <ImagePlus size={28} />
-              <span>ここに落として画像を添付</span>
-            </div>
-          ) : null}
-          <header className="center-header">
-            <h1 className="screen-title">{screenName(snapshot, route)}</h1>
-            {route.kind === "conductor" ? <ConductorChip snapshot={snapshot} now={now} /> : null}
-            <span className="spacer" />
-            <button
-              type="button"
-              className="icon-button surface"
-              data-panel-toggle
-              aria-label="作業パネルを閉じる"
-            >
-              <PanelRight size={18} />
-            </button>
-          </header>
-          {route.kind === "conductor" ? (
-            <Conversation
-              snapshot={snapshot}
-              now={now}
-              local={props.local}
-              composerKey={props.composerKey}
-              pendingAttachments={props.pendingAttachments}
-            />
-          ) : route.kind === "project" ? (
-            <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />
-          ) : route.kind === "project-none" ? (
-            <ProjectView snapshot={snapshot} now={now} projectId={null} />
-          ) : route.kind === "task" ? (
-            props.detailLoading && !props.taskDetail ? (
-              <TaskSkeleton />
-            ) : props.taskDetail ? (
-              <TaskDetailView detail={props.taskDetail} snapshot={snapshot} now={now} />
+          </aside>
+          <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
+            <SheetContent side="left" className="sidebar-sheet overflow-y-auto">
+              <SheetTitle>メニュー</SheetTitle>
+              <SidebarContent snapshot={snapshot} now={now} route={route} />
+            </SheetContent>
+          </Sheet>
+          <main className="center" data-drop-zone>
+            {props.dropActive ? (
+              <div className="drop-overlay" aria-hidden="true">
+                <ImagePlus size={28} />
+                <span>ここに落として画像を添付</span>
+              </div>
+            ) : null}
+            <header className="center-header">
+              <h1 className="screen-title">{screenName(snapshot, route)}</h1>
+              {route.kind === "conductor" ? <ConductorChip snapshot={snapshot} now={now} /> : null}
+              <span className="spacer" />
+              <button
+                type="button"
+                className="icon-button surface"
+                data-panel-toggle
+                aria-label="作業パネルを閉じる"
+              >
+                <PanelRight size={18} />
+              </button>
+            </header>
+            {route.kind === "conductor" ? (
+              <Conversation
+                snapshot={snapshot}
+                now={now}
+                local={props.local}
+                composerKey={props.composerKey}
+                pendingAttachments={props.pendingAttachments}
+              />
+            ) : route.kind === "project" ? (
+              <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />
+            ) : route.kind === "project-none" ? (
+              <ProjectView snapshot={snapshot} now={now} projectId={null} />
+            ) : route.kind === "task" ? (
+              props.detailLoading && !props.taskDetail ? (
+                <TaskSkeleton />
+              ) : props.taskDetail ? (
+                <TaskDetailView detail={props.taskDetail} snapshot={snapshot} now={now} />
+              ) : (
+                (() => {
+                  const task = snapshot.tasks.find((t) => t.id === route.taskId);
+                  return task ? (
+                    <TaskDetailView
+                      snapshot={snapshot}
+                      now={now}
+                      detail={{
+                        task,
+                        leases: snapshot.leases.filter((l) => l.task_id === task.id),
+                        artifacts: [],
+                        events: snapshot.events.filter((e) => e.task_id === task.id),
+                      }}
+                    />
+                  ) : (
+                    <section className="p-3">
+                      <h2 className="t-heading">タスク</h2>
+                      <p className="empty">タスクが見つかりません</p>
+                    </section>
+                  );
+                })()
+              )
+            ) : route.kind === "resources" ? (
+              <ResourcesView snapshot={snapshot} now={now} />
+            ) : props.detailLoading && !props.executorDetail ? (
+              <ResourceSkeleton />
+            ) : props.executorDetail ? (
+              <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
             ) : (
               (() => {
-                const task = snapshot.tasks.find((t) => t.id === route.taskId);
-                return task ? (
-                  <TaskDetailView
+                const executor = (snapshot.executors ?? []).find((e) => e.id === route.executorId);
+                return executor ? (
+                  <ExecutorDetailView
                     snapshot={snapshot}
                     now={now}
                     detail={{
-                      task,
-                      leases: snapshot.leases.filter((l) => l.task_id === task.id),
-                      artifacts: [],
-                      events: snapshot.events.filter((e) => e.task_id === task.id),
+                      executor,
+                      leases: snapshot.leases.filter((l) => l.executor_id === executor.id),
+                      events: snapshot.events.filter((e) =>
+                        snapshot.leases.some((l) => l.id === e.lease_id),
+                      ),
                     }}
                   />
                 ) : (
                   <section className="p-3">
-                    <h2 className="t-heading">タスク</h2>
-                    <p className="empty">タスクが見つかりません</p>
+                    <h2 className="t-heading">リソース</h2>
+                    <p className="empty">実行先が見つかりません</p>
                   </section>
                 );
               })()
-            )
-          ) : route.kind === "resources" ? (
-            <ResourcesView snapshot={snapshot} now={now} />
-          ) : props.detailLoading && !props.executorDetail ? (
-            <ResourceSkeleton />
-          ) : props.executorDetail ? (
-            <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
-          ) : (
-            (() => {
-              const executor = (snapshot.executors ?? []).find((e) => e.id === route.executorId);
-              return executor ? (
-                <ExecutorDetailView
-                  snapshot={snapshot}
-                  now={now}
-                  detail={{
-                    executor,
-                    leases: snapshot.leases.filter((l) => l.executor_id === executor.id),
-                    events: snapshot.events.filter((e) =>
-                      snapshot.leases.some((l) => l.id === e.lease_id),
-                    ),
-                  }}
-                />
-              ) : (
-                <section className="p-3">
-                  <h2 className="t-heading">リソース</h2>
-                  <p className="empty">実行先が見つかりません</p>
-                </section>
-              );
-            })()
-          )}
-        </main>
-        {route.kind === "conductor" && !props.panelHidden ? (
-          <aside className="right-panel" data-panel>
-            <RightPanelContent snapshot={snapshot} now={now} />
-          </aside>
-        ) : null}
-        <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
-          <SheetContent side="right" className="panel-sheet overflow-y-auto">
-            <SheetTitle>作業パネル</SheetTitle>
-            <RightPanelContent snapshot={snapshot} now={now} />
-          </SheetContent>
-        </Sheet>
-        <SearchPalette
-          snapshot={snapshot}
-          open={props.searchOpen ?? false}
-          onOpenChange={props.onSearchOpenChange ?? (() => undefined)}
-          onSearchTasks={props.onSearchTasks}
-        />
+            )}
+          </main>
+          {route.kind === "conductor" && !props.panelHidden ? (
+            <aside className="right-panel" data-panel>
+              <RightPanelContent snapshot={snapshot} now={now} />
+            </aside>
+          ) : null}
+          <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
+            <SheetContent side="right" className="panel-sheet overflow-y-auto">
+              <SheetTitle>作業パネル</SheetTitle>
+              <RightPanelContent snapshot={snapshot} now={now} />
+            </SheetContent>
+          </Sheet>
+          <SearchPalette
+            snapshot={snapshot}
+            open={props.searchOpen ?? false}
+            onOpenChange={props.onSearchOpenChange ?? (() => undefined)}
+            onSearchTasks={props.onSearchTasks}
+          />
+        </div>
       </div>
-    </div>
+    </CtxMenuHost>
   );
 }
