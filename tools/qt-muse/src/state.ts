@@ -68,7 +68,11 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Conductor の指示書なら、
   // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
   if (isConductorMessage(last)) {
-    return isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? [])
+    // FIX-51 (取りこぼし): パネルの状態が分からない (null や「接続中…」) ときも running に倒す。
+    // needs_input は、パネルの状態が読めていて idle のときだけ (isPanelBusy が false で
+    // isPanelStatusUnknown でもない場合に限る)
+    return isPanelBusy(obs.panelStatus ?? null, obs.panelActiveLines ?? []) ||
+      isPanelStatusUnknown(obs.panelStatus ?? null)
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
