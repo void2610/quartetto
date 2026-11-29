@@ -229,6 +229,8 @@ export interface ConsoleProjectItem {
   emoji?: string | null;
   /** FIX-58: 表示名 (最大40字)。無い・空は id (name) で出す */
   display_name?: string | null;
+  /** FIX-66: 並び順 (10, 20, 30…)。一覧・メニュー・検索はこの順に出す */
+  sort_order?: number;
 }
 
 /** Hub の pools の1件 (CN-23)。active は使用数 (active な lease の数) */
@@ -354,6 +356,8 @@ export interface ConsoleApiShape {
     id: string,
     input: { emoji: string | null; display_name: string | null },
   ): Promise<{ ok: boolean }>;
+  /** FIX-66: プロジェクトの並びをまとめて保存する。渡された順に sort_order を振り直す */
+  reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */

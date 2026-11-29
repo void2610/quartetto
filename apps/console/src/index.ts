@@ -82,6 +82,14 @@ export async function handleConsoleRequest(
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });
     }
+    // FIX-66: プロジェクトの並びの保存
+    if (request.method === "POST" && url.pathname === "/api/projects/reorder") {
+      const input = (await request.json()) as { ids?: unknown };
+      const ids = Array.isArray(input.ids)
+        ? input.ids.filter((x): x is string => typeof x === "string")
+        : [];
+      return Response.json(await env.HUB.reorderProjects(ids));
+    }
     // FIX-58: プロジェクトの目印と表示名の変更
     const labelMatch = /^\/api\/projects\/(.+)\/label$/.exec(url.pathname);
     if (request.method === "POST" && labelMatch) {
