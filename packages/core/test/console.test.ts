@@ -7,12 +7,18 @@ import {
   consoleCounts,
   consoleMessageCreateSchema,
   consoleReplyCreateSchema,
+  filterConsoleEvents,
+  formatEventPayload,
   generateId,
   isConductorStale,
   isStalled,
+  isTaskStalled,
   isValidId,
   isWaitingOnHuman,
   parseAgendaOptions,
+  parseRoute,
+  routeHash,
+  taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
   validateConductorStateUpdate,
@@ -20,6 +26,7 @@ import {
   validateConsoleMessageCreate,
   validateConsoleMessageSource,
   validateConsoleReplyCreate,
+  workerStatusLabel,
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
 
@@ -224,6 +231,9 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   events: [],
   conversation: [],
   conductor: null,
+  projects: [],
+  executors: [],
+  pools: [],
   ...over,
 });
 
@@ -272,12 +282,124 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
         },
       ],
     });
-    expect(consoleCounts(s, now)).toEqual({ waiting: 3, running: 1, stalled: 1 });
+    // CN-19: lease の無い waiting タスクは止まっておらず、稼働中は active な lease の数 (0)
+    expect(consoleCounts(s, now)).toEqual({ waiting: 3, running: 0, stalled: 0 });
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
   it("30分未満は止まっていない", () => {
     expect(isStalled(new Date(now.getTime() - 29 * 60_000).toISOString(), now)).toBe(false);
     expect(isStalled(new Date(now.getTime() - 30 * 60_000).toISOString(), now)).toBe(true);
+  });
+});
+
+describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", () => {
+  const now = new Date("2026-11-29T03:00:00.000Z");
+  const task = (over: Record<string, unknown> = {}) => ({
+    id: "tsk_0123456789abcdef",
+    project_id: "demo",
+    parent_id: null,
+    title: "t",
+    status: "in_progress",
+    notes: "",
+    data: {},
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    ...over,
+  });
+  const lease = (over: Record<string, unknown> = {}) => ({
+    id: "lse_0123456789abcdef",
+    executor_id: "m1",
+    project_id: "demo",
+    task_id: "tsk_0123456789abcdef",
+    status: "active",
+    external_ref: {},
+    acquired_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    latest_worker_status: "working",
+    latest_worker_status_at: now.toISOString(),
+    ...over,
+  });
+  it("lease の無い open / waiting のタスクに「止まっている」は付かない (CN-19)", () => {
+    expect(
+      isTaskStalled(
+        task({ status: "open", updated_at: new Date(now.getTime() - 90 * 60_000).toISOString() }),
+        [],
+        now,
+      ),
+    ).toBe(false);
+    expect(isTaskStalled(task({ status: "waiting" }), [], now)).toBe(false);
+  });
+  it("lease があって最新の worker.status から30分以上変化が無ければ付く (CN-19)", () => {
+    const old = lease({
+      latest_worker_status_at: new Date(now.getTime() - 30 * 60_000).toISOString(),
+    });
+    expect(isTaskStalled(task(), [old], now)).toBe(true);
+    const fresh = lease({
+      latest_worker_status_at: new Date(now.getTime() - 29 * 60_000).toISOString(),
+    });
+    expect(isTaskStalled(task(), [fresh], now)).toBe(false);
+    const s = snapshot({ tasks: [task()], leases: [old] });
+    expect(consoleCounts(s, now)).toEqual({ waiting: 0, running: 1, stalled: 1 });
+  });
+  it("状態の値は日本語の名前で出し、表に無い値はそのまま出す (CN-20)", () => {
+    expect(taskStatusLabel("open")).toBe("未着手");
+    expect(taskStatusLabel("in_progress")).toBe("進行中");
+    expect(taskStatusLabel("waiting")).toBe("待ち");
+    expect(taskStatusLabel("review")).toBe("レビュー");
+    expect(taskStatusLabel("done")).toBe("完了");
+    expect(taskStatusLabel("cancelled")).toBe("取り消し");
+    expect(taskStatusLabel("unknown_state")).toBe("unknown_state");
+    expect(workerStatusLabel("working")).toBe("作業中");
+    expect(workerStatusLabel("needs_input")).toBe("入力待ち");
+    expect(workerStatusLabel("usage_limited")).toBe("使用量の上限");
+    expect(workerStatusLabel("finished")).toBe("完了");
+    expect(workerStatusLabel("failed")).toBe("失敗");
+    expect(workerStatusLabel("running")).toBe("running");
+  });
+  it("relay.* と ssh.* と直前と同じ worker.status は出さない (CN-22)", () => {
+    const ev = (seq: number, type: string, payload: Record<string, unknown> = {}) => ({
+      seq,
+      task_id: null,
+      lease_id: null,
+      type,
+      payload,
+      created_at: now.toISOString(),
+    });
+    const filtered = filterConsoleEvents([
+      ev(5, "worker.status", { state: "working" }),
+      ev(4, "worker.status", { state: "working" }),
+      ev(3, "relay.open", { host: "m1" }),
+      ev(2, "ssh.session", {}),
+      ev(1, "worker.status", { state: "failed" }),
+    ]);
+    expect(filtered.map((e) => e.seq)).toEqual([5, 1]);
+  });
+  it("長い payload は120字で切られる (CN-22)", () => {
+    const text = formatEventPayload({ state: "x".repeat(200) });
+    expect(text.length).toBe(120);
+    expect(formatEventPayload({ a: 1 })).toBe('{"a":1}');
+  });
+  it("# で開くものが決まり、往復で保たれる (CN-23)", () => {
+    expect(parseRoute("")).toEqual({ kind: "conductor" });
+    expect(parseRoute("#/conductor")).toEqual({ kind: "conductor" });
+    expect(parseRoute("#/projects/demo")).toEqual({ kind: "project", projectId: "demo" });
+    expect(parseRoute("#/projects/none")).toEqual({ kind: "project-none" });
+    expect(parseRoute("#/tasks/tsk_0123456789abcdef")).toEqual({
+      kind: "task",
+      taskId: "tsk_0123456789abcdef",
+    });
+    expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
+    expect(parseRoute("#/resources/m1")).toEqual({ kind: "resource", executorId: "m1" });
+    for (const r of [
+      { kind: "conductor" } as const,
+      { kind: "project", projectId: "demo" } as const,
+      { kind: "project-none" } as const,
+      { kind: "task", taskId: "tsk_x" } as const,
+      { kind: "resources" } as const,
+      { kind: "resource", executorId: "m1" } as const,
+    ]) {
+      expect(parseRoute(routeHash(r))).toEqual(r);
+    }
   });
 });

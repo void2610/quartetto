@@ -37,6 +37,9 @@ class FakeRelayHub {
         this.core.setAgentConnected(true);
         return new Response("agent-connected");
       }
+      if (parts[2] === "status") {
+        return Response.json({ agent_connected: this.core.isAgentConnected() });
+      }
       if (parts[2] === "open") {
         const { stream } = await this.core.openStream();
         return Response.json({ stream });
@@ -197,6 +200,16 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
       "SELECT type FROM events WHERE type IN ('relay.open', 'relay.close') ORDER BY seq",
     ).all<{ type: string }>();
     expect(events.results.map((r) => r.type)).toEqual(["relay.open", "relay.close"]);
+  });
+
+  it("GET /v1/relay/:host/status はエージェントの接続の有無を返す (CN-23)", async () => {
+    const connectedRes = await call("/v1/relay/m5/status", {}, HUB_TOKEN);
+    expect(connectedRes.status).toBe(200);
+    expect(connectedRes.body).toEqual({ agent_connected: true });
+    const disconnectedRes = await call("/v1/relay/m1/status", {}, HUB_TOKEN);
+    expect(disconnectedRes.status).toBe(200);
+    expect(disconnectedRes.body).toEqual({ agent_connected: false });
+    expect((await call("/v1/relay/m5/status")).status).toBe(401);
   });
 
   it("無い stream への up は 404", async () => {
