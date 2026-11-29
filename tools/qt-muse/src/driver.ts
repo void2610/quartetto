@@ -27,6 +27,7 @@ export const DIAGNOSTICS_DIR =
 /** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
+export const NEW_SIDE_CHAT_TIMEOUT_MS = 30_000;
 
 /** 送った文の最初の行 (先頭 40 文字) が、会話の末尾のバブルに現れたか */
 export function replyLanded(bubbleTexts: readonly string[], sent: string): boolean {
@@ -149,6 +150,20 @@ async function buttonByNames(page: Page, names: readonly string[]): Promise<Loca
   for (const name of names) {
     const loc = page.getByRole("button", { name });
     if ((await loc.count()) > 0) return loc.first();
+  }
+  return null;
+}
+
+/** 新しいサイドチャットのボタンを、画面が描かれるまで待って探す */
+async function waitForNewSideChat(page: Page, timeoutMs: number): Promise<Locator | null> {
+  // 読み込みが遅いと domcontentloaded の数秒後にはまだサイドバーが無い
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const byTestId = page.locator(SELECTORS.newSideChatCss);
+    if ((await byTestId.count()) > 0) return byTestId.first();
+    const byName = await buttonByNames(page, SELECTORS.newSideChatNames);
+    if (byName) return byName;
+    await page.waitForTimeout(500);
   }
   return null;
 }
@@ -334,8 +349,7 @@ export class MuseDriver {
     const page = await this.open();
     try {
       await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(2_500);
-      const newChat = await buttonByNames(page, SELECTORS.newSideChatNames);
+      const newChat = await waitForNewSideChat(page, NEW_SIDE_CHAT_TIMEOUT_MS);
       if (!newChat) {
         const diagnostics = await saveDiagnostics(page, "new-side-chat");
         throw new DriverError("新しいサイドチャットのボタンが見つかりません", diagnostics);
