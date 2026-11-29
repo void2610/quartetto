@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>タスクの詳細</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0064D4}a:hover{color:#004FA8}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; display: flex; flex-wrap: wrap; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; overflow: hidden">
+
+<nav aria-label="メイン" style="flex: 0 0 248px; height: 900px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid #ECEDEE; display: flex; flex-direction: column; gap: 2px">
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px">
+    <div aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #111112; box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
+      <span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #8AB8F0"></span>
+    </div>
+    <span style="flex: 1; font-size: 15px; font-weight: 600">Quartetto</span>
+  </div>
+  <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+    <span style="flex: 1">Conductor</span>
+    <span aria-label="判断待ち 2 件" style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center">2</span>
+  </a>
+  <div style="padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: #5E6166">プロジェクト</div>
+  <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: #EDEEF0; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4; margin: 0 4px"></span>
+    <span style="flex: 1">quartetto</span>
+    <span style="font-size: 12px; color: #5E6166">3</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #1A7F45; margin: 0 4px"></span>
+    <span style="flex: 1">particle-lab</span>
+    <span style="font-size: 12px; color: #5E6166">3</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #B45309; margin: 0 4px"></span>
+    <span style="flex: 1">UltraRealFPS</span>
+    <span style="font-size: 12px; color: #5E6166">1</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #D93A3F; margin: 0 4px"></span>
+    <span style="flex: 1">color-journal</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #5B3FD1; margin: 0 4px"></span>
+    <span style="flex: 1">strix</span>
+  </a>
+  <div style="padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: #5E6166">実行先</div>
+  <a href="Resources.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line></svg>
+    <span style="flex: 1">すべての実行先</span>
+    <span style="font-size: 12px; color: #5E6166">4</span>
+  </a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; height: 900px; overflow: auto; box-sizing: border-box; padding: 20px 32px 32px">
+  <div style="max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+    <nav aria-label="パンくず" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #5E6166">
+      <a href="#" style="display: inline-flex; align-items: center; gap: 6px; color: #5E6166; text-decoration: none"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: #0064D4"></span>quartetto</a>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      <span>FIX-42</span>
+    </nav>
+
+    <header style="display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap">
+      <div style="flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+        <h1 style="margin: 0; font-size: 24px; font-weight: 600; line-height: 32px">Console を見やすくし、サイドバーを付ける</h1>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; font-size: 13px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #0B5CBF"></span>進行中</span>
+          <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: #F3F4F5; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px">FIX-42</span>
+          <span style="font-size: 13px; color: #5E6166">更新 3分前 · 作成 今日 14:19</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px">
+        <a href="#" style="display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; background: #F3F4F5; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"></path></svg>Muse で開く
+        </a>
+        <button type="button" aria-label="その他の操作" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>
+        </button>
+      </div>
+    </header>
+
+    <div style="display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap">
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+        <section aria-labelledby="memo" style="background: #F3F4F5; border-radius: 20px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="memo" style="margin: 0; font-size: 13px; font-weight: 600; color: #5E6166">メモ</h2>
+          <p style="margin: 0">人間の依頼：Claude や Muse に倣ったサイドバーを付ける。スマホではハンバーガーボタンで開く。</p>
+          <ul style="margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 4px">
+            <li>サイドバーは <strong style="font-weight: 600">Conductor・プロジェクト・リソース</strong> の3つ</li>
+            <li>見た目は Muse の画面の実測値（CN-24）</li>
+            <li>実装は Muse、デプロイと照合は Conductor</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="timeline" style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+          <h2 id="timeline" style="margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #5E6166">経過</h2>
+          <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+            <li style="display: flex; gap: 14px">
+              <div style="display: flex; flex-direction: column; align-items: center">
+                <span aria-hidden="true" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></span>
+                <span aria-hidden="true" style="flex: 1; width: 2px; min-height: 16px; background: #ECEDEE"></span>
+              </div>
+              <div style="flex: 1; min-width: 0; padding: 4px 0 18px; display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 600">Muse が作業を終えました</span><span style="font-size: 12px; color: #5E6166">15:18</span></div>
+                <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: #F7F8F9; font-size: 13px">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><line x1="3" x2="9" y1="12" y2="12"></line><line x1="15" x2="21" y1="12" y2="12"></line></svg>
+                  <span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; color: #0064D4">8962bf4</span>
+                  <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Console を React + Vite + Tailwind + shadcn/ui で作り直す</span>
+                </div>
+              </div>
+            </li>
+            <li style="display: flex; gap: 14px">
+              <div style="display: flex; flex-direction: column; align-items: center">
+                <span aria-hidden="true" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; background: #F3F4F5; color: #5E6166; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"></path><path d="M12 12v9"></path><path d="m16 16-4-4-4 4"></path></svg></span>
+                <span aria-hidden="true" style="flex: 1; width: 2px; min-height: 16px; background: #ECEDEE"></span>
+              </div>
+              <div style="flex: 1; min-width: 0; padding: 4px 0 18px">
+                <div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 600">Conductor が Console をデプロイしました</span><span style="font-size: 12px; color: #5E6166">15:22</span></div>
+                <div style="font-size: 13px; color: #5E6166">検証が通ってから公開</div>
+              </div>
+            </li>
+            <li style="display: flex; gap: 14px">
+              <div style="display: flex; flex-direction: column; align-items: center">
+                <span aria-hidden="true" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span>
+                <span aria-hidden="true" style="flex: 1; width: 2px; min-height: 16px; background: #ECEDEE"></span>
+              </div>
+              <div style="flex: 1; min-width: 0; padding: 4px 0 18px">
+                <div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 600">Muse が作業を始めました</span><span style="font-size: 12px; color: #5E6166">15:04</span></div>
+              </div>
+            </li>
+            <li style="display: flex; gap: 14px">
+              <div style="display: flex; flex-direction: column; align-items: center">
+                <span aria-hidden="true" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; background: #EEEAFD; color: #5B3FD1; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"></path><path d="M22 2 11 13"></path></svg></span>
+              </div>
+              <div style="flex: 1; min-width: 0; padding: 4px 0 4px">
+                <div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 600">Conductor が Muse に依頼しました</span><span style="font-size: 12px; color: #5E6166">14:33</span></div>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
+
+      <div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <section aria-labelledby="owner" style="background: #F3F4F5; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+          <h2 id="owner" style="margin: 0; font-size: 13px; font-weight: 600; color: #5E6166">担当</h2>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <span aria-hidden="true" style="flex: 0 0 40px; height: 40px; border-radius: 999px; background: #EEEAFD; color: #5B3FD1; font-size: 16px; font-weight: 600; line-height: 40px; text-align: center">M</span>
+            <div style="flex: 1; min-width: 0">
+              <div style="font-size: 15px; font-weight: 600; line-height: 22px">Muse</div>
+              <div style="font-size: 12px; line-height: 16px; color: #5E6166">mac01 から操作 · 18分前に開始</div>
+            </div>
+            <span style="display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; font-size: 12px; font-weight: 500">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>作業中
+            </span>
+          </div>
+          <div role="group" aria-label="作業の操作" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+            <button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>続けさせる
+            </button>
+            <button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>やり直させる
+            </button>
+            <button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: #FFFFFF; color: #C2363B; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="5" y="5" rx="2"></rect></svg>止める
+            </button>
+          </div>
+        </section>
+
+        <section aria-labelledby="outputs" style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="outputs" style="margin: 0; font-size: 13px; font-weight: 600; color: #5E6166">成果物</h2>
+          <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 0 -10px; border-radius: 12px; color: #111112; text-decoration: none">
+            <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 999px; background: #F3F4F5; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><line x1="3" x2="9" y1="12" y2="12"></line><line x1="15" x2="21" y1="12" y2="12"></line></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="font-size: 13px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">React で作り直す</span>
+              <span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11px; line-height: 16px; color: #5E6166">8962bf4 · main</span>
+            </span>
+          </a>
+          <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 0 -10px; border-radius: 12px; color: #111112; text-decoration: none">
+            <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 999px; background: #F3F4F5; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><line x1="3" x2="9" y1="12" y2="12"></line><line x1="15" x2="21" y1="12" y2="12"></line></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="font-size: 13px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">サイドバーを付ける</span>
+              <span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11px; line-height: 16px; color: #5E6166">abf7382 · main</span>
+            </span>
+          </a>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
