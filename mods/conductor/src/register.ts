@@ -134,7 +134,76 @@ const reg = {
   active: false,
   /** セッションの作業コピーの root (G-04 の比較用)。session.start で記録する */
   sessionRoot: null as string | null,
+  /** FIX-65: このモジュールで有効化を始めたか (入れ直された mod は session.start を受けない) */
+  activationStarted: false,
 };
+
+/**
+ * セッションで mod を有効にする (CM-04)。session.start と、会話の途中で mod が入れ直されたとき (FIX-65) に呼ぶ。
+ * 入れ直された mod には session.start が来ないので、最初の発言・ツールの呼び出し・ターンの始まりで呼ぶ
+ */
+async function activateSession($: EngineInterface, cwd: string): Promise<void> {
+  reg.activationStarted = true;
+  // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
+  reg.active = await detectQuartettoSession($, cwd);
+  if (!reg.active) return;
+  const caps = makeCaps($);
+  // FIX-25: QT_HUB_URL があれば既定値を上書きする
+  try {
+    const envRun = await caps.processRun(["printenv", "QT_HUB_URL"]);
+    if (envRun.exitCode === 0) reg.hubUrl = resolveHubUrl(envRun.stdout);
+  } catch {
+    // 読めなければ既定値のまま
+  }
+  // FIX-32: ローカルの Conductor は QT_HUB_TOKEN_FILE のトークンを付ける
+  reg.hubTokenFile = null;
+  try {
+    const envRun = await caps.processRun(["printenv", "QT_HUB_TOKEN_FILE"]);
+    if (envRun.exitCode === 0) reg.hubTokenFile = resolveHubTokenFile(envRun.stdout);
+  } catch {
+    // 読めなければプロキシの注入に任せる
+  }
+  const hubUrl = reg.hubUrl;
+  await registerTools($);
+  if (hubUrl) {
+    // CN-15 / CN-17: セッションの ID を控え、様子と会話の控えを更新する
+    state.sessionId = caps.sessionId ? await caps.sessionId().catch(() => null) : null;
+    state.consoleContextInjected = false;
+    state.consoleContextCache = null;
+    void refreshConsoleContextCache(caps.fetch, hubUrl);
+    void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
+    // CX-02: 文脈を取得してキャッシュする (非同期)
+    void refreshContextCache(caps.fetch, hubUrl);
+    void refreshSummaryUi(caps.fetch, hubUrl, caps.uiStatus);
+    void $.session
+      .model()
+      .then((m) => {
+        if (m) reg.sessionModel = m;
+      })
+      .catch(() => undefined);
+    // UI-01: ペイン「Quartetto」を開く
+    void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
+    // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
+    void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
+    // WK-01: 起床ループを始める
+    ensureWake($);
+    // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
+    void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
+    // FIX-30 (4): 前のセッションで閉じ損ねた中継ストリームを片付ける
+    void closeLeftoverRelayStreams(caps, hubUrl)
+      .then((n) => {
+        if (n > 0) return caps.uiLog(`quartetto: 閉じ損ねた中継ストリームを ${n} 件閉じました`);
+      })
+      .catch(() => undefined);
+  }
+}
+
+/** FIX-65: 会話の途中で入れ直された mod は session.start を受けないので、最初のフックで有効にする */
+async function ensureActivated($: EngineInterface): Promise<void> {
+  if (reg.activationStarted) return;
+  const cwd = await $.session.cwd().catch(() => "");
+  if (cwd) await activateSession($, cwd);
+}
 
 /**
  * CM-04 の判定。$.vcs.detect で作業コピーを取り、remote が void2610/quartetto のときだけ有効にする。
@@ -258,58 +327,7 @@ export const register: Register = (on, _options) => {
 
   // セッション開始時: Hub ツールを登録する (7.4)
   on("session.start", async ($, e, next) => {
-    // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
-    reg.active = await detectQuartettoSession($, e.cwd);
-    if (!reg.active) return next(e);
-    const caps = makeCaps($);
-    // FIX-25: QT_HUB_URL があれば既定値を上書きする
-    try {
-      const envRun = await caps.processRun(["printenv", "QT_HUB_URL"]);
-      if (envRun.exitCode === 0) reg.hubUrl = resolveHubUrl(envRun.stdout);
-    } catch {
-      // 読めなければ既定値のまま
-    }
-    // FIX-32: ローカルの Conductor は QT_HUB_TOKEN_FILE のトークンを付ける
-    reg.hubTokenFile = null;
-    try {
-      const envRun = await caps.processRun(["printenv", "QT_HUB_TOKEN_FILE"]);
-      if (envRun.exitCode === 0) reg.hubTokenFile = resolveHubTokenFile(envRun.stdout);
-    } catch {
-      // 読めなければプロキシの注入に任せる
-    }
-    const hubUrl = reg.hubUrl;
-    await registerTools($);
-    if (hubUrl) {
-      // CN-15 / CN-17: セッションの ID を控え、様子と会話の控えを更新する
-      state.sessionId = caps.sessionId ? await caps.sessionId().catch(() => null) : null;
-      state.consoleContextInjected = false;
-      state.consoleContextCache = null;
-      void refreshConsoleContextCache(caps.fetch, hubUrl);
-      void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
-      // CX-02: 文脈を取得してキャッシュする (非同期)
-      void refreshContextCache(caps.fetch, hubUrl);
-      void refreshSummaryUi(caps.fetch, hubUrl, caps.uiStatus);
-      void $.session
-        .model()
-        .then((m) => {
-          if (m) reg.sessionModel = m;
-        })
-        .catch(() => undefined);
-      // UI-01: ペイン「Quartetto」を開く
-      void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
-      // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
-      void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
-      // WK-01: 起床ループを始める
-      ensureWake($);
-      // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
-      void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
-      // FIX-30 (4): 前のセッションで閉じ損ねた中継ストリームを片付ける
-      void closeLeftoverRelayStreams(caps, hubUrl)
-        .then((n) => {
-          if (n > 0) return caps.uiLog(`quartetto: 閉じ損ねた中継ストリームを ${n} 件閉じました`);
-        })
-        .catch(() => undefined);
-    }
+    await activateSession($, e.cwd);
     return next(e);
   });
 
@@ -337,7 +355,8 @@ export const register: Register = (on, _options) => {
   });
 
   // UT-01: 人間の発言を原文のまま記録する。送信は妨げない ([qt-wake] は人間の発言に数えない)
-  on("prompt.submit", ($, e, next) => {
+  on("prompt.submit", async ($, e, next) => {
+    await ensureActivated($);
     if (!reg.active) return next(e);
     if (e.text && isWorkerBrief(e.text)) {
       reg.active = false;
@@ -420,6 +439,7 @@ export const register: Register = (on, _options) => {
 
   // G-06〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
   on("tool.call", async ($, e, next) => {
+    await ensureActivated($);
     if (!reg.active) return next(e);
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
