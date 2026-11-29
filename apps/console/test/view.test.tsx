@@ -714,6 +714,46 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
   });
 });
 
+describe("読み込み中 (Loading.dc.html)", () => {
+  it("index.html に文字の「読み込み中」が無くスケルトンがある", async () => {
+    const indexHtml = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../index.html"),
+      "utf8",
+    );
+    expect(indexHtml).not.toContain("読み込み中…");
+    expect(indexHtml).toContain("ld-root");
+    expect(indexHtml).toContain("ld-sk");
+    expect(indexHtml).toContain("@keyframes qt-shimmer");
+    expect(indexHtml).toContain("prefers-reduced-motion");
+  });
+  it("最初の snapshot の後にスケルトンは出ない", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    expect(container.querySelector(".sk")).toBeNull();
+    expect(container.querySelector("[aria-busy]")).toBeNull();
+  });
+  it("詳細の読み込み中はその画面の形のスケルトンが出る", () => {
+    const { container } = render(
+      <AppView snapshot={snapshot} now={now} route="#/tasks/tsk_0123456789abcdef" detailLoading />,
+    );
+    expect(container.querySelector(".sk")).not.toBeNull();
+    expect(container.querySelector("[aria-busy]")).not.toBeNull();
+    const { container: done } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/tasks/tsk_0123456789abcdef"
+        taskDetail={{
+          task: snapshot.tasks[0] as ConsoleSnapshot["tasks"][number],
+          leases: [],
+          artifacts: [],
+          events: [],
+        }}
+      />,
+    );
+    expect(done.querySelector(".sk")).toBeNull();
+  });
+});
+
 describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
   it("スマホの判断待ちカードが会話の上に出る", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
