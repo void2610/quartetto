@@ -239,9 +239,18 @@ describe("Console Worker の 403 (CN-02)", () => {
       e,
     );
     expect(noneRes.status).toBe(200);
+    // limit=0 (件数だけの先読み) もそのまま Hub へ届く
+    const countRes = await handleConsoleRequest(
+      new Request("https://console.example/api/projects/demo/finished-tasks?limit=0&offset=0", {
+        headers,
+      }),
+      e,
+    );
+    expect(countRes.status).toBe(200);
     expect(rpcCalls.slice(before)).toEqual([
       { finished: "demo", limit: 20, offset: 20 },
       { finished: null, limit: undefined, offset: undefined },
+      { finished: "demo", limit: 0, offset: undefined },
     ]);
   });
   it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {

@@ -2374,13 +2374,74 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     expect(container.querySelector("[data-finished-more]")).toBeNull();
   });
 
-  it("終わったタスクが無いプロジェクトでは件数は0で、開くと空の状態が出る", () => {
+  it("終わったタスクが本当に0件のプロジェクトでは、区切り自体を出さない", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} route="#/projects/demo" />);
-    const toggle = container.querySelector("[data-finished-toggle]");
-    expect(toggle?.textContent).toContain("終わったタスク 0 件");
-    fireEvent.click(toggle as HTMLElement);
-    expect(container.querySelector(".finished-list")?.textContent).toContain(
-      "終わったタスクはありません",
+    expect(container.querySelector("[data-finished-tasks]")).toBeNull();
+    expect(container.querySelector("[data-finished-toggle]")).toBeNull();
+  });
+
+  it("件数の先読み中は見出しに件数を出さず、読めたら開く前に正しい件数が出る", async () => {
+    let resolveCount: (n: number) => void = () => {};
+    const countPromise = new Promise<number>((resolve) => {
+      resolveCount = resolve;
+    });
+    const countCalls: (string | null)[] = [];
+    const onLoadFinishedTasksCount = (projectId: string | null) => {
+      countCalls.push(projectId);
+      return countPromise;
+    };
+    const pageCalls: number[] = [];
+    const onLoadFinishedTasks = async (_projectId: string | null, offset: number) => {
+      pageCalls.push(offset);
+      return {
+        tasks: [
+          finishedTask("tsk_done_1", "終わった作業その1", "done", "2026-11-28T03:00:00.000Z"),
+        ],
+        total: 1,
+        limit: 20,
+        offset,
+      };
+    };
+    const { container } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/projects/demo"
+        onLoadFinishedTasks={onLoadFinishedTasks}
+        onLoadFinishedTasksCount={onLoadFinishedTasksCount}
+      />,
     );
+    // 画面を開いた時点で件数だけを先に読む。一覧はまだ読まない
+    expect(countCalls).toEqual(["demo"]);
+    expect(pageCalls).toEqual([]);
+    const toggle = container.querySelector("[data-finished-toggle]");
+    // 読み込み中は「0 件」のような誤読される件数を出さない
+    expect(toggle?.textContent).toContain("終わったタスク");
+    expect(toggle?.textContent).not.toContain("件");
+    await act(async () => {
+      resolveCount(1);
+    });
+    // 開く前に見出しへ正しい件数が出る
+    expect(toggle?.textContent).toContain("終わったタスク 1 件");
+    expect(pageCalls).toEqual([]);
+    // 開いたときに初めて一覧を読む
+    fireEvent.click(toggle as HTMLElement);
+    await act(async () => {});
+    expect(pageCalls).toEqual([0]);
+    expect(container.querySelector('[data-task-row="tsk_done_1"]')).not.toBeNull();
+  });
+
+  it("件数の先読みが0件なら、読み終わった時点で区切りを出さない", async () => {
+    const onLoadFinishedTasksCount = async () => 0;
+    const { container } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/projects/demo"
+        onLoadFinishedTasksCount={onLoadFinishedTasksCount}
+      />,
+    );
+    await act(async () => {});
+    expect(container.querySelector("[data-finished-tasks]")).toBeNull();
   });
 });

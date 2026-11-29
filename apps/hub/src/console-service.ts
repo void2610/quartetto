@@ -433,13 +433,16 @@ export function createConsoleService(
   };
 
   // 終わったタスク: snapshot には入れず、プロジェクト画面が開いたときにだけ引く。
-  // done / cancelled を updated_at の新しい順に、limit / offset で1ページずつ返す
+  // done / cancelled を updated_at の新しい順に、limit / offset で1ページずつ返す。
+  // limit = 0 は件数 (total) だけが要るときで、行は返さない (見出しの先読み用)
   const finishedTasks = async (
     projectId: string | null,
     limit = FINISHED_TASKS_PAGE_SIZE,
     offset = 0,
   ): Promise<ConsoleFinishedTasksPage> => {
-    const pageSize = Math.max(1, Math.min(Math.floor(limit) || FINISHED_TASKS_PAGE_SIZE, 100));
+    const pageSize = Number.isFinite(limit)
+      ? Math.max(0, Math.min(Math.floor(limit), 100))
+      : FINISHED_TASKS_PAGE_SIZE;
     const pageOffset = Math.max(0, Math.floor(offset) || 0);
     const where =
       projectId === null
