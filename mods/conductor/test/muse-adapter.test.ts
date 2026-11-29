@@ -218,27 +218,36 @@ describe("muse アダプター (9.4, MU-04)", () => {
     if (failed.state === "failed") expect(failed.reason).toContain("diagnostics/x");
   });
 
-  it("MU-20: パネルの状態を running の note と、報告の無い done の質問に添える", async () => {
+  it("MU-20 改: running の note はそのスレッドの中身 (最後の発言) で、パネルの項目は混ぜない", async () => {
     const running = fakeCaps(
-      JSON.stringify({ state: "running", last_messages: [], panel_status: "編集中" }),
+      JSON.stringify({
+        state: "running",
+        last_messages: ["作業を始めました"],
+        panel_status: "編集中",
+      }),
     );
     expect(await createMuseAdapter(running).status(ctx)).toEqual({
       state: "working",
-      note: "Muse のパネル: 編集中",
+      note: "Muse のスレッド: 作業を始めました",
     });
-    // WK-10: 最後の経過も note に入る (停滞の検知の中身になる)
+    // WK-10 改: panel_active_last (他のスレッドの項目かもしれない) は note に入れない。
+    // 停滞の検知はスレッドの中身の変化で数える
     const withProgress = fakeCaps(
       JSON.stringify({
         state: "running",
-        last_messages: [],
+        last_messages: ["自分の作業中です"],
         panel_status: "編集中",
-        panel_active_last: "ビルドを実行中",
+        panel_active_last: "cd ~/workspace/other && sed …",
       }),
     );
-    expect(await createMuseAdapter(withProgress).status(ctx)).toEqual({
-      state: "working",
-      note: "Muse のパネル: 編集中 / ビルドを実行中",
-    });
+    const st = await createMuseAdapter(withProgress).status(ctx);
+    expect(st).toEqual({ state: "working", note: "Muse のスレッド: 自分の作業中です" });
+    expect(JSON.stringify(st)).not.toContain("cd ~/workspace/other");
+    // 発言が無ければ note は付けない (パネルの文で代用しない)
+    const noMessages = fakeCaps(
+      JSON.stringify({ state: "running", last_messages: [], panel_status: "編集中" }),
+    );
+    expect(await createMuseAdapter(noMessages).status(ctx)).toEqual({ state: "working" });
     const idle = fakeCaps(
       JSON.stringify({
         state: "done",

@@ -679,7 +679,7 @@ describe("起床ループ (7.7)", () => {
 
     it("working の中身が15分変わらなければ起こし、同じ停滞で2回起こさず、変われば数え直す", async () => {
       const { caps, submitted } = fakeCaps(routes);
-      let note = "Muse のパネル: 編集中 / ビルドを実行中";
+      let note = "Muse のスレッド: ビルドを実行中";
       const deps = { getExecStatus: async () => ({ state: "working", note }) };
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
@@ -689,11 +689,11 @@ describe("起床ループ (7.7)", () => {
       await tick(15);
       expect(submitted.length).toBe(1);
       expect(submitted[0]).toContain(
-        "lse_0123456789abcdef（muse）が 15 分動いていません：編集中 / ビルドを実行中",
+        "lse_0123456789abcdef（muse）が 15 分動いていません：ビルドを実行中",
       );
       await tick(30);
       expect(submitted.length).toBe(1);
-      note = "Muse のパネル: 編集中 / テストを実行中";
+      note = "Muse のスレッド: テストを実行中";
       await tick(31);
       await tick(45);
       expect(submitted.length).toBe(1);
@@ -701,10 +701,31 @@ describe("起床ループ (7.7)", () => {
       expect(submitted.length).toBe(2);
     });
 
+    it("パネル由来の note は他のスレッドの動きで変わっても数え直しにならず、起こす文にも混ざらない", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      // 旧いアダプターが返すパネルの note: 中身は他のスレッドの項目のコマンド
+      let note = "Muse のパネル: 編集中 / proc_aaa を実行中";
+      const deps = { getExecStatus: async () => ({ state: "working", note }) };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      // 他のスレッドが動いてパネルの文が変わる
+      note = "Muse のパネル: 編集中 / cd ~/workspace/other && sed …";
+      await tick(5);
+      await tick(14);
+      expect(submitted.length).toBe(0);
+      // 自分のスレッドの中身は変わっていないので、最初の観測から15分で起こす
+      await tick(15);
+      expect(submitted.length).toBe(1);
+      expect(submitted[0]).toContain("15 分動いていません");
+      expect(submitted[0]).not.toContain("cd ~/workspace/other");
+      expect(submitted[0]).not.toContain("proc_aaa");
+    });
+
     it("急かせるときは10分で mod が Muse を急かし、急かしても10分動かなければ Conductor を起こす", async () => {
       const { caps, submitted } = fakeCaps(routes);
       const sent: string[] = [];
-      let note = "Muse のパネル: ログ確認中";
+      let note = "Muse のスレッド: ログ確認中";
       const deps = {
         getExecStatus: async () => ({ state: "working", note }),
         sendExec: async (_lease: unknown, text: string) => {
@@ -727,7 +748,7 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("20 分動いていません（mod が急かしても動きません）");
       expect(sent).toHaveLength(1);
       // 急かして動き出せば数え直し、次の停滞でまた急かす
-      note = "Muse のパネル: テストを実行中";
+      note = "Muse のスレッド: テストを実行中";
       await tick(21);
       await tick(31);
       expect(sent).toHaveLength(2);
@@ -746,7 +767,7 @@ describe("起床ループ (7.7)", () => {
         },
       ]);
       const deps = {
-        getExecStatus: async () => ({ state: "working", note: "Muse のパネル: 編集中" }),
+        getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 編集中" }),
       };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * min));
@@ -754,7 +775,7 @@ describe("起床ループ (7.7)", () => {
 
       const again = fakeCaps(routes);
       const idleDeps = {
-        getExecStatus: async () => ({ state: "finished", note: "Muse のパネル: 編集中" }),
+        getExecStatus: async () => ({ state: "finished", note: "Muse のスレッド: 編集中" }),
       };
       await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base));
       await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base + 20 * min));
