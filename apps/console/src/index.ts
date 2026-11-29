@@ -60,6 +60,10 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && executorMatch) {
       return Response.json(await env.HUB.executor(decodeURIComponent(executorMatch[1] ?? "")));
     }
+    // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
+    if (request.method === "GET" && url.pathname === "/api/search") {
+      return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));
+    }
     if (request.method === "POST" && url.pathname === "/api/messages") {
       const input = (await request.json()) as ConsoleMessageCreate;
       return Response.json(await env.HUB.postMessage(input), { status: 201 });

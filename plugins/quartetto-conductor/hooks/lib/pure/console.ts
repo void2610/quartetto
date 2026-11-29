@@ -298,6 +298,8 @@ export interface ConsoleApiShape {
   pools(): Promise<ConsolePoolItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
   executor(id: string): Promise<ConsoleExecutorDetail>;
+  /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
+  searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
 }

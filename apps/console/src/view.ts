@@ -183,3 +183,32 @@ export function projectColor(id: string): string {
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PROJECT_COLORS[h % PROJECT_COLORS.length] ?? "#5E6166";
 }
+
+export interface MatchSegment {
+  text: string;
+  hit: boolean;
+}
+
+/** 検索で一致した部分を太字に分ける (Search.dc.html)。大文字小文字は区別しない */
+export function matchSegments(text: string, query: string): MatchSegment[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [{ text, hit: false }];
+  const idx = text.toLowerCase().indexOf(q);
+  if (idx < 0) return [{ text, hit: false }];
+  const parts: MatchSegment[] = [];
+  if (idx > 0) parts.push({ text: text.slice(0, idx), hit: false });
+  parts.push({ text: text.slice(idx, idx + q.length), hit: true });
+  if (idx + q.length < text.length) parts.push({ text: text.slice(idx + q.length), hit: false });
+  return parts;
+}
+
+/** 検索の部分一致 (大文字小文字は区別しない) */
+export function includesQuery(text: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return q.length === 0 || text.toLowerCase().includes(q);
+}
+
+/** 検索のパレットを開閉するキー (⌘K / Ctrl+K) */
+export function isSearchShortcut(e: { metaKey: boolean; ctrlKey: boolean; key: string }): boolean {
+  return (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+}
