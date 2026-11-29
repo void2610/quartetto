@@ -11,6 +11,7 @@ import {
   projectPutSchema,
   satisfies,
   satisfiesAll,
+  validateQtReport,
 } from "../src/index.js";
 
 describe("指示書 (9.1, FIX-11, FIX-22)", () => {
@@ -145,6 +146,19 @@ describe("qt-report (8.1)", () => {
     const report = parseQtReport(text);
     expect(report?.status).toBe("done");
     expect(report?.pr).toBe("sample-team/example#1");
+  });
+  it("成果物が文字列だけでも報告を捨てず、URL とファイルに分けて読む", () => {
+    const report = validateQtReport({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      status: "done",
+      summary: "実装しました",
+      artifacts: ["https://github.com/o/r/pull/1", "Docs/pr/shot.png"],
+    });
+    expect(report?.artifacts).toEqual([
+      { kind: "url", ref: "https://github.com/o/r/pull/1" },
+      { kind: "file", ref: "Docs/pr/shot.png" },
+    ]);
   });
   it("FIX-44: 画面の形 (囲みが崩れ、キーの間に空行) からも取り出す", () => {
     const text = [

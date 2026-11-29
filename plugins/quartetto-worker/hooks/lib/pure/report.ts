@@ -48,8 +48,12 @@ export function validateQtReport(value: unknown): QtReport | null {
   if (!Array.isArray(questionsValue) || !questionsValue.every((q) => typeof q === "string")) {
     return null;
   }
-  const artifactsValue = artifacts === undefined ? [] : artifacts;
-  if (!Array.isArray(artifactsValue)) return null;
+  const rawArtifacts = artifacts === undefined ? [] : artifacts;
+  if (!Array.isArray(rawArtifacts)) return null;
+  // Worker が成果物を文字列だけで書いても報告全体を捨てない (捨てると終わった Worker が作業中に見える)
+  const artifactsValue = rawArtifacts.map((a: unknown) =>
+    typeof a === "string" ? { kind: /^https?:\/\//.test(a) ? "url" : "file", ref: a } : a,
+  );
   for (const a of artifactsValue) {
     if (!isRecord(a) || typeof a.kind !== "string" || a.kind.length < 1) return null;
     if (typeof a.ref !== "string" || a.ref.length < 1) return null;
