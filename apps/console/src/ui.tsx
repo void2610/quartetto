@@ -940,6 +940,16 @@ function workerChip(status: string | null): { tone: string; icon: React.ReactNod
   }
 }
 
+/** 閉じた lease は最後の worker.status に関わらず「閉じた」と出す (回るアイコンで作業中に見せない) */
+function leaseChip(lease: ConsoleLeaseItem): {
+  tone: string;
+  icon: React.ReactNode;
+  label: string;
+} {
+  if (lease.status === "active") return workerChip(lease.latest_worker_status);
+  return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
+}
+
 /** lease の開始を Conductor の返事の下に出すカード。lease があるときだけ描く */
 function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
@@ -948,7 +958,7 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
   const executorName = executor?.name ?? lease.executor_id;
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   const tone = avatarTone(lease.executor_id);
-  const chip = workerChip(lease.latest_worker_status);
+  const chip = leaseChip(lease);
   return (
     <CtxTarget
       label="タスクのメニュー"
@@ -1946,10 +1956,13 @@ export function TaskDetailView({
                       <div className="owner-sub">
                         {owner.ssh_host ? `${owner.ssh_host} から操作 · ` : ""}
                         {relativeText(primaryLease.acquired_at, now)}に開始
+                        {primaryLease.status === "active"
+                          ? ""
+                          : ` · ${relativeText(primaryLease.updated_at, now)}に閉じた`}
                       </div>
                     </div>
                     {(() => {
-                      const chip = workerChip(primaryLease.latest_worker_status);
+                      const chip = leaseChip(primaryLease);
                       return (
                         <span className={`chip ${chip.tone}`}>
                           {chip.icon}
@@ -3032,7 +3045,7 @@ function RightPanelContent({
           ) : null}
           {snapshot.leases.map((lease, i) => {
             const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-            const chip = workerChip(lease.latest_worker_status);
+            const chip = leaseChip(lease);
             return (
               <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={lease.id}>
                 <span
