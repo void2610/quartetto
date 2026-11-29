@@ -1,6 +1,7 @@
 // セッション内の状態 (旧 CM-03 の PluginState)。
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
 // 状態はこのモジュールの値として持つ。セッションをまたぐ正は Hub 側にある (V-04)。
+import type { ConsoleConversationItem } from "./pure/console.js";
 import type { UtteranceRef } from "./utterances.js";
 
 export interface ContextCache {
@@ -36,6 +37,26 @@ export interface ConductorState {
   pendingUtterances: UtteranceRef[];
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
   projectPolicies: Record<string, "pr" | "direct">;
+  /** CN-15: このセッションの ID ($.session.id()) */
+  sessionId: string | null;
+  /** CN-15: Conductor の様子。turn.start で working、turn.complete で idle */
+  conductorWorking: boolean;
+  /** CN-15: 今のターンが始まった時刻 (ISO) */
+  turnStartedAt: string | null;
+  /** CN-15: 最後に返事をした時刻 (ISO) */
+  turnCompletedAt: string | null;
+  /** CN-13: 直近にこのセッションを起こした Console の伝言の id (con_)。返事の in_reply_to に使う */
+  pendingConsoleReplyTo: string | null;
+  /** CN-12: 待ち受けループを始めたかどうか */
+  consoleWaitStarted: boolean;
+  /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
+  consoleContextCache: {
+    items: ConsoleConversationItem[];
+    previousSessionId: string | null;
+    fetched_at: string;
+  } | null;
+  /** CN-17: 会話の差し込みはセッションの最初のターンだけ */
+  consoleContextInjected: boolean;
 }
 
 export const state: ConductorState = {
@@ -51,4 +72,12 @@ export const state: ConductorState = {
   questionNotified: 0,
   pendingUtterances: [],
   projectPolicies: {},
+  sessionId: null,
+  conductorWorking: false,
+  turnStartedAt: null,
+  turnCompletedAt: null,
+  pendingConsoleReplyTo: null,
+  consoleWaitStarted: false,
+  consoleContextCache: null,
+  consoleContextInjected: false,
 };

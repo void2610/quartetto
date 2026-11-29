@@ -5,6 +5,10 @@ import type { SummaryResponse } from "./summary.js";
 export const CONSOLE_MESSAGE_ACTIONS = ["answer", "go", "stop", "retry", "note"] as const;
 export type ConsoleMessageAction = (typeof CONSOLE_MESSAGE_ACTIONS)[number];
 
+/** console_messages.source (CN-18)。console = Console の画面から、chat = Claude のアプリや端末から (CN-16) */
+export const CONSOLE_MESSAGE_SOURCES = ["console", "chat"] as const;
+export type ConsoleMessageSource = (typeof CONSOLE_MESSAGE_SOURCES)[number];
+
 /** console_messages の1件 (CN-07)。id は con_ + 16進16桁 */
 export interface ConsoleMessage {
   id: string;
@@ -13,6 +17,120 @@ export interface ConsoleMessage {
   text: string | null;
   created_at: string;
   picked_at: string | null;
+  source: ConsoleMessageSource;
+}
+
+/** console_replies の1件 (CN-13, CN-18)。id は cor_ + 16進16桁。text は Conductor の answer の原文 */
+export interface ConsoleReply {
+  id: string;
+  text: string;
+  in_reply_to: string | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+/** CN-13 の返事の書き込み入力 */
+export interface ConsoleReplyCreate {
+  text: string;
+  in_reply_to?: string | null;
+  turn_id?: string | null;
+}
+
+/** CN-16 の chat 発言の書き込み入力。action が無ければ note として記録する */
+export interface ConsoleChatMessageCreate {
+  source: "chat";
+  text: string;
+  action?: ConsoleMessageAction;
+  ref?: string | null;
+}
+
+/** conductor_state の1行 (CN-15, CN-18)。id は常に "conductor" */
+export type ConductorStateValue = "working" | "idle";
+export interface ConductorState {
+  id: "conductor";
+  state: ConductorStateValue;
+  session_id: string | null;
+  turn_started_at: string | null;
+  turn_completed_at: string | null;
+  heartbeat_at: string | null;
+  updated_at: string;
+}
+
+/** CN-15 の様子の更新入力 */
+export interface ConductorStateUpdate {
+  state: ConductorStateValue;
+  session_id?: string | null;
+  turn_started_at?: string | null;
+  turn_completed_at?: string | null;
+  heartbeat_at?: string | null;
+}
+
+/** CN-14 の会話の1件。console_messages と console_replies を時刻順に混ぜたもの */
+export interface ConsoleConversationItem {
+  kind: "message" | "reply";
+  id: string;
+  text: string | null;
+  created_at: string;
+  /** kind が message のときだけ */
+  action?: ConsoleMessageAction;
+  ref?: string | null;
+  picked_at?: string | null;
+  source?: ConsoleMessageSource;
+  /** kind が reply のときだけ */
+  in_reply_to?: string | null;
+  turn_id?: string | null;
+}
+
+/** messages と replies を時刻順 (古い順) に混ぜ、直近 limit 件だけを返す (CN-14) */
+export function buildConversation(
+  messages: ConsoleMessage[],
+  replies: ConsoleReply[],
+  limit = 50,
+): ConsoleConversationItem[] {
+  const items: ConsoleConversationItem[] = [
+    ...messages.map(
+      (m): ConsoleConversationItem => ({
+        kind: "message",
+        id: m.id,
+        text: m.text,
+        created_at: m.created_at,
+        action: m.action,
+        ref: m.ref,
+        picked_at: m.picked_at,
+        source: m.source,
+      }),
+    ),
+    ...replies.map(
+      (r): ConsoleConversationItem => ({
+        kind: "reply",
+        id: r.id,
+        text: r.text,
+        created_at: r.created_at,
+        in_reply_to: r.in_reply_to,
+        turn_id: r.turn_id,
+      }),
+    ),
+  ];
+  items.sort((a, b) =>
+    a.created_at === b.created_at ? (a.id < b.id ? -1 : 1) : a.created_at < b.created_at ? -1 : 1,
+  );
+  return limit > 0 ? items.slice(-limit) : items;
+}
+
+/** 先頭 maxLines 行だけを返す。超えたら truncated が true (CN-14, CN-17) */
+export function truncateLines(text: string, maxLines = 20): { text: string; truncated: boolean } {
+  const lines = text.split("\n");
+  if (lines.length <= maxLines) return { text, truncated: false };
+  return { text: lines.slice(0, maxLines).join("\n"), truncated: true };
+}
+
+/** CN-15: heartbeat_at が 5 分より古ければ「止まっている」 */
+export const CONDUCTOR_STALE_MS = 5 * 60_000;
+
+export function isConductorStale(conductor: ConductorState | null | undefined, now: Date): boolean {
+  if (!conductor?.heartbeat_at) return false;
+  const t = Date.parse(conductor.heartbeat_at);
+  return Number.isFinite(t) && now.getTime() - t > CONDUCTOR_STALE_MS;
 }
 
 /** CN-06 の書き込み入力。人間から Conductor への伝言だけ */
@@ -82,7 +200,7 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット */
+/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
@@ -90,6 +208,8 @@ export interface ConsoleSnapshot {
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];
   events: ConsoleEventItem[];
+  conversation: ConsoleConversationItem[];
+  conductor: ConductorState | null;
 }
 
 /** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06) */
@@ -143,6 +263,9 @@ export function validateConsoleMessageCreate(value: unknown): string[] {
   if (text !== undefined && text !== null && typeof text !== "string") {
     errors.push("$.text: 文字列でなければならない");
   }
+  if (input.source !== undefined && input.source !== "console") {
+    errors.push('$.source: Console からの伝言は "console" でなければならない');
+  }
   // answer は agenda への回答なので ref と text が要る。note は自由な一言なので text が要る。
   // go / stop / retry は対象の行から送るので ref が要る。
   if (
@@ -157,6 +280,94 @@ export function validateConsoleMessageCreate(value: unknown): string[] {
   if (input.action === "answer" || input.action === "note") {
     if (typeof text !== "string" || text.length === 0)
       errors.push("$.text: この action には text が要る");
+  }
+  return errors;
+}
+
+const CON_ID_RE = /^con_[0-9a-f]{16}$/;
+
+/** source の検証 (CN-18) */
+export function validateConsoleMessageSource(value: unknown): string[] {
+  return typeof value === "string" && (CONSOLE_MESSAGE_SOURCES as readonly string[]).includes(value)
+    ? []
+    : [`$.source: ${CONSOLE_MESSAGE_SOURCES.join(" / ")} のいずれかでなければならない`];
+}
+
+/** CN-13 の返事入力の検証。text は原文のまま、空でないこと */
+export function validateConsoleReplyCreate(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return ["$: オブジェクトでなければならない"];
+  }
+  const input = value as Record<string, unknown>;
+  const errors: string[] = [];
+  if (typeof input.text !== "string" || input.text.length === 0) {
+    errors.push("$.text: 空でない文字列でなければならない");
+  }
+  if (
+    input.in_reply_to !== undefined &&
+    input.in_reply_to !== null &&
+    (typeof input.in_reply_to !== "string" || !CON_ID_RE.test(input.in_reply_to))
+  ) {
+    errors.push("$.in_reply_to: con_ + 16進16桁でなければならない");
+  }
+  if (
+    input.turn_id !== undefined &&
+    input.turn_id !== null &&
+    (typeof input.turn_id !== "string" || input.turn_id.length === 0)
+  ) {
+    errors.push("$.turn_id: 空でない文字列でなければならない");
+  }
+  return errors;
+}
+
+/** CN-16 の chat 発言入力の検証。source は chat 固定で text が要る */
+export function validateConsoleChatMessageCreate(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return ["$: オブジェクトでなければならない"];
+  }
+  const input = value as Record<string, unknown>;
+  const errors: string[] = [];
+  if (input.source !== "chat") errors.push('$.source: "chat" でなければならない');
+  if (typeof input.text !== "string" || input.text.length === 0) {
+    errors.push("$.text: 空でない文字列でなければならない");
+  }
+  if (
+    input.action !== undefined &&
+    (typeof input.action !== "string" ||
+      !(CONSOLE_MESSAGE_ACTIONS as readonly string[]).includes(input.action))
+  ) {
+    errors.push(`$.action: ${CONSOLE_MESSAGE_ACTIONS.join(" / ")} のいずれかでなければならない`);
+  }
+  if (
+    input.ref !== undefined &&
+    input.ref !== null &&
+    (typeof input.ref !== "string" || input.ref.length === 0)
+  ) {
+    errors.push("$.ref: 空でない文字列でなければならない");
+  }
+  return errors;
+}
+
+/** CN-15 の様子の更新入力の検証 */
+export function validateConductorStateUpdate(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return ["$: オブジェクトでなければならない"];
+  }
+  const input = value as Record<string, unknown>;
+  const errors: string[] = [];
+  if (input.state !== "working" && input.state !== "idle") {
+    errors.push("$.state: working / idle のいずれかでなければならない");
+  }
+  for (const key of [
+    "session_id",
+    "turn_started_at",
+    "turn_completed_at",
+    "heartbeat_at",
+  ] as const) {
+    const v = input[key];
+    if (v !== undefined && v !== null && (typeof v !== "string" || v.length === 0)) {
+      errors.push(`$.${key}: 空でない文字列でなければならない`);
+    }
   }
   return errors;
 }

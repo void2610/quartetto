@@ -1,0 +1,139 @@
+// Console との会話の同期 (FIX-39, CN-13, CN-15, CN-16, CN-17)。
+// 返事の記録・様子の更新・chat 発言の記録・最初のターンへの会話の差し込み。
+import type { ConsoleConversationItem } from "@quartetto/core/pure/console";
+import { truncateLines } from "@quartetto/core/pure/console";
+import type { HubFetch } from "./caps.js";
+import { hubGet, hubPost, hubPut } from "./hub-client.js";
+import { state } from "./state.js";
+
+export const CONSOLE_CONTEXT_SECTION_NAME = "quartetto-console-conversation";
+
+/** CN-15: conductor_state を更新する。heartbeat_at は毎回今の時刻 */
+export async function updateConductorState(
+  fetch: HubFetch,
+  hubUrl: string,
+  input: {
+    state: "working" | "idle";
+    turnStartedAt?: string | null;
+    turnCompletedAt?: string | null;
+    now?: Date;
+  },
+): Promise<void> {
+  const now = input.now ?? new Date();
+  state.conductorWorking = input.state === "working";
+  if (input.turnCompletedAt) state.turnCompletedAt = input.turnCompletedAt;
+  await hubPut(fetch, hubUrl, "/v1/console/conductor", {
+    state: input.state,
+    session_id: state.sessionId,
+    turn_started_at: input.turnStartedAt ?? state.turnStartedAt,
+    turn_completed_at: input.turnCompletedAt ?? state.turnCompletedAt,
+    heartbeat_at: now.toISOString(),
+  });
+}
+
+/** CN-15: turn.start (メインのループだけ) で作業中にする */
+export async function recordTurnStart(
+  fetch: HubFetch,
+  hubUrl: string,
+  input: { agentId?: string; now?: Date } = {},
+): Promise<boolean> {
+  if (input.agentId) return false;
+  const now = input.now ?? new Date();
+  state.turnStartedAt = now.toISOString();
+  await updateConductorState(fetch, hubUrl, {
+    state: "working",
+    turnStartedAt: state.turnStartedAt,
+    now,
+  }).catch(() => undefined);
+  return true;
+}
+
+/**
+ * CN-13: turn.complete のたびに (agentId が無いメインのループで、answer が空でないもの)
+ * answer を原文のまま console_replies に足す。そのターンを起こしたのが Console の伝言なら
+ * in_reply_to にその con_ の id を入れる。あわせて様子を待機中にする (CN-15)。
+ */
+export async function recordTurnComplete(
+  fetch: HubFetch,
+  hubUrl: string,
+  input: { answer?: string; turnId?: string; agentId?: string; now?: Date },
+): Promise<boolean> {
+  if (input.agentId) return false;
+  if (!input.answer || input.answer.trim().length === 0) return false;
+  const now = input.now ?? new Date();
+  const inReplyTo = state.pendingConsoleReplyTo;
+  await hubPost(fetch, hubUrl, "/v1/console/replies", {
+    text: input.answer,
+    in_reply_to: inReplyTo,
+    turn_id: input.turnId ?? null,
+  });
+  if (inReplyTo) state.pendingConsoleReplyTo = null;
+  await updateConductorState(fetch, hubUrl, {
+    state: "idle",
+    turnCompletedAt: now.toISOString(),
+    now,
+  }).catch(() => undefined);
+  return true;
+}
+
+/** CN-16: chat からの人間の発言を source: "chat" で会話に足す */
+export async function recordChatMessage(
+  fetch: HubFetch,
+  hubUrl: string,
+  text: string,
+): Promise<boolean> {
+  if (!text) return false;
+  await hubPost(fetch, hubUrl, "/v1/console/messages", { source: "chat", text });
+  return true;
+}
+
+/** CN-17: セッション開始時に会話の直近と前のセッションを引いて控える */
+export async function refreshConsoleContextCache(fetch: HubFetch, hubUrl: string): Promise<void> {
+  try {
+    const out = (await hubGet(fetch, hubUrl, "/v1/console/conversation")) as {
+      items?: ConsoleConversationItem[];
+      conductor?: { session_id?: string | null } | null;
+    };
+    state.consoleContextCache = {
+      items: Array.isArray(out?.items) ? out.items : [],
+      previousSessionId:
+        typeof out?.conductor?.session_id === "string" ? out.conductor.session_id : null,
+      fetched_at: new Date().toISOString(),
+    };
+  } catch {
+    state.consoleContextCache = null;
+  }
+}
+
+/** CN-17: 差し込む本文。Conductor の返事は先頭20行まで */
+export function consoleContextText(): string | null {
+  const cache = state.consoleContextCache;
+  if (!cache || cache.items.length === 0) {
+    return cache?.previousSessionId && cache.previousSessionId !== state.sessionId
+      ? `前のセッション: ${cache.previousSessionId}`
+      : null;
+  }
+  const lines: string[] = ["Console との会話（直近）:"];
+  if (cache.previousSessionId && cache.previousSessionId !== state.sessionId) {
+    lines.push(`前のセッション: ${cache.previousSessionId}`);
+  }
+  for (const item of cache.items.slice(-20)) {
+    if (item.kind === "reply") {
+      lines.push(`Conductor: ${truncateLines(item.text ?? "", 20).text}`);
+    } else {
+      const from = item.source === "chat" ? "人間（アプリから）" : "人間（Console）";
+      const head = [item.action ?? "", item.ref ?? ""].filter((p) => p.length > 0).join(" ");
+      lines.push(`${from}: ${head ? `${head} ` : ""}${item.text ?? ""}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** CN-17: 最初のターンだけ差し込む。2回目以降は null */
+export function takeFirstTurnConsoleContext(): string | null {
+  if (state.consoleContextInjected) return null;
+  const text = consoleContextText();
+  if (text === null) return null;
+  state.consoleContextInjected = true;
+  return text;
+}

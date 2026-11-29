@@ -2,12 +2,15 @@
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { ConsoleMessage, ConsoleMessageCreate } from "@quartetto/core/pure/console";
+import { consoleInboxClient } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 
 export class ConsoleApi extends WorkerEntrypoint<Env> {
   private service() {
-    return createConsoleService(this.env.DB);
+    // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
+    const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
+    return createConsoleService(this.env.DB, notify);
   }
   async summary() {
     return this.service().summary();

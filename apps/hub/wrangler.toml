@@ -10,14 +10,20 @@ database_id = "00000000-0000-4000-8000-000000000000"
 migrations_dir = "migrations"
 
 # SSH 中継の RelayHub (6.13, H-10)。Mac ごとに1インスタンス
+# ConsoleInbox (CN-12)。Console の伝言の待ち受けを解く1インスタンス
 [durable_objects]
 bindings = [
-  { name = "RELAY_HUB", class_name = "RelayHub" }
+  { name = "RELAY_HUB", class_name = "RelayHub" },
+  { name = "CONSOLE_INBOX", class_name = "ConsoleInbox" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayHub"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ConsoleInbox"]
 
 # GitHub webhook の失敗配信の再送 (GH-06)
 [triggers]

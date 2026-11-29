@@ -11,6 +11,7 @@ export const ID_PREFIXES = {
   memory: "mem_",
   agenda: "agd_",
   console: "con_",
+  reply: "cor_",
   utterance: "utt_",
 } as const;
 
