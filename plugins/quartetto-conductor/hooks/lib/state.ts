@@ -13,6 +13,12 @@ export interface WakeLogEntry {
   note: string;
 }
 
+export interface StatusFailure {
+  count: number;
+  error: string;
+  woke?: { at: string; error: string };
+}
+
 export interface ConductorState {
   eventCursor: string;
   wakeLog: WakeLogEntry[];
@@ -22,6 +28,8 @@ export interface ConductorState {
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
+  /** WK-08: lease ごとの status の連続の失敗。error は直近の文、wokeAt は最後に起こした時刻 (ISO) と、そのときの文 */
+  statusFailures: Record<string, StatusFailure>;
   /** RL-07: SSH 準備を最後に行った時刻 (ISO)。未実施なら null */
   sshSetupLastAt: string | null;
   questionNotified: number;
@@ -38,6 +46,7 @@ export const state: ConductorState = {
   execStatusCache: {},
   prRework: {},
   reportRetries: {},
+  statusFailures: {},
   sshSetupLastAt: null,
   questionNotified: 0,
   pendingUtterances: [],

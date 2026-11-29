@@ -12,6 +12,12 @@ export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
 export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished", "failed"];
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
+/** WK-08: status の失敗がこの回数続いたら起こす */
+export const STATUS_FAILURE_LIMIT = 2;
+/** WK-08: 同じ失敗の文で起こし直すまでの間隔 */
+export const STATUS_FAILURE_REWAKE_MS = 30 * 60_000;
+const STATUS_ERROR_HEAD = 200;
+
 /** PR-05: 差し戻しがこの回数を超えたら人間に判断を仰ぐ */
 export const REWORK_LIMIT = 3;
 /** FIX-11: 報告が無い Worker へやり直しを求める上限 */
@@ -108,6 +114,7 @@ export async function wakeTick(
   const reasons: string[] = [];
   const wakeKeys: string[] = [];
   const appendLines: string[] = [];
+  const statusWakes: { id: string; error: string }[] = [];
 
   // WK-02: イベントを読む
   const cursor = Number(state.eventCursor ?? "0") || 0;
@@ -168,7 +175,34 @@ export async function wakeTick(
       }),
     )) as { items?: ActiveLease[] };
     for (const lease of leasesOut.items ?? []) {
-      const status = await deps.getExecStatus(lease).catch(() => null);
+      let failure: string | null = null;
+      const status = await deps.getExecStatus(lease).catch((e: unknown) => {
+        failure = (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD);
+        return null;
+      });
+      if (failure !== null) {
+        const prevFailure = state.statusFailures[lease.id];
+        const count = (prevFailure?.count ?? 0) + 1;
+        state.statusFailures = {
+          ...state.statusFailures,
+          [lease.id]: { count, error: failure, woke: prevFailure?.woke },
+        };
+        const woke = prevFailure?.woke;
+        const sameError = woke?.error === failure;
+        const quiet =
+          sameError && now.getTime() - Date.parse(woke?.at ?? "") < STATUS_FAILURE_REWAKE_MS;
+        if (count >= STATUS_FAILURE_LIMIT && !quiet) {
+          reasons.push(`${lease.id}（${lease.executor_id}）の状態を取れません：${failure}`);
+          wakeKeys.push(`status-fail:${lease.id}:${now.getTime()}`);
+          statusWakes.push({ id: lease.id, error: failure });
+        }
+        continue;
+      }
+      if (state.statusFailures[lease.id]) {
+        const rest = { ...state.statusFailures };
+        delete rest[lease.id];
+        state.statusFailures = rest;
+      }
       if (!status) continue;
       // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
       const noReport =
@@ -258,6 +292,15 @@ export async function wakeTick(
         `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
       );
       for (const key of freshKeys) pushWakeLog(now, `wake:${key}`);
+      for (const { id, error } of statusWakes) {
+        const cur = state.statusFailures[id];
+        if (cur) {
+          state.statusFailures = {
+            ...state.statusFailures,
+            [id]: { ...cur, woke: { at: now.toISOString(), error } },
+          };
+        }
+      }
       result.woke = true;
     }
   }
