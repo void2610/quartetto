@@ -21,6 +21,8 @@ import type {
   ConsoleAgendaItem,
   ConsoleApiShape,
   ConsoleArtifactItem,
+  ConsoleAttachmentData,
+  ConsoleAttachmentMeta,
   ConsoleEventItem,
   ConsoleExecutorDetail,
   ConsoleExecutorItem,
@@ -34,6 +36,7 @@ import type {
   ConsoleTaskDetail,
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
+import { MAX_ATTACHMENT_BYTES } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { now, parseJson } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
@@ -81,7 +84,10 @@ interface ConductorStateRow {
   updated_at: string;
 }
 
-export const consoleMessageOut = (r: ConsoleMessageRow): ConsoleMessage => ({
+export const consoleMessageOut = (
+  r: ConsoleMessageRow,
+  attachments: ConsoleAttachmentMeta[] = [],
+): ConsoleMessage => ({
   id: r.id,
   action: r.action as ConsoleMessage["action"],
   ref: r.ref,
@@ -89,7 +95,75 @@ export const consoleMessageOut = (r: ConsoleMessageRow): ConsoleMessage => ({
   created_at: r.created_at,
   picked_at: r.picked_at,
   source: r.source === "chat" ? "chat" : "console",
+  attachments,
 });
+
+interface ConsoleAttachmentRow {
+  id: string;
+  message_id: string;
+  mime: string;
+  size: number;
+  data?: ArrayBuffer;
+  created_at: string;
+}
+
+/** CN-26: 伝言の id の集合について、添付のメタを message_id ごとに引く */
+export async function attachmentMetasFor(
+  db: D1Database,
+  messageIds: string[],
+): Promise<Map<string, ConsoleAttachmentMeta[]>> {
+  const out = new Map<string, ConsoleAttachmentMeta[]>();
+  if (messageIds.length === 0) return out;
+  const placeholders = messageIds.map(() => "?").join(", ");
+  const { results } = await db
+    .prepare(
+      `SELECT id, message_id, mime, size FROM console_attachments WHERE message_id IN (${placeholders}) ORDER BY created_at ASC`,
+    )
+    .bind(...messageIds)
+    .all<ConsoleAttachmentRow>();
+  for (const r of results) {
+    const list = out.get(r.message_id) ?? [];
+    list.push({ id: r.id, mime: r.mime, size: r.size });
+    out.set(r.message_id, list);
+  }
+  return out;
+}
+
+/** base64 をバイト列へ (ssh-keys.ts と同じ運び) */
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64.replace(/\s/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/** バイト列を base64 へ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+/** CN-26: 添付の実体を1件取る。無ければ null */
+export async function getConsoleAttachment(
+  db: D1Database,
+  id: string,
+): Promise<ConsoleAttachmentData | null> {
+  const row = await db
+    .prepare("SELECT * FROM console_attachments WHERE id = ?")
+    .bind(id)
+    .first<ConsoleAttachmentRow>();
+  if (!row?.data) return null;
+  return {
+    id: row.id,
+    mime: row.mime,
+    size: row.size,
+    data_base64: bytesToBase64(new Uint8Array(row.data)),
+  };
+}
 
 export const consoleReplyOut = (r: ConsoleReplyRow): ConsoleReply => ({
   id: r.id,
@@ -122,7 +196,15 @@ export async function getConversation(
     .prepare("SELECT * FROM console_replies ORDER BY created_at DESC LIMIT ?")
     .bind(limit)
     .all<ConsoleReplyRow>();
-  return buildConversation(messages.map(consoleMessageOut), replies.map(consoleReplyOut), limit);
+  const metas = await attachmentMetasFor(
+    db,
+    messages.map((m) => m.id),
+  );
+  return buildConversation(
+    messages.map((m) => consoleMessageOut(m, metas.get(m.id) ?? [])),
+    replies.map(consoleReplyOut),
+    limit,
+  );
 }
 
 export async function getConductorState(db: D1Database): Promise<ConductorState | null> {
@@ -484,6 +566,18 @@ export function createConsoleService(
 
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
     const parsed = consoleMessageCreateSchema.parse(input);
+    // CN-26: 添付は実バイトで大きさを判定し、1.5MBを超えたら 413 で断る
+    const decoded = (parsed.attachments ?? []).map((a) => ({
+      mime: a.mime,
+      bytes: base64ToBytes(a.data_base64),
+    }));
+    for (const a of decoded) {
+      if (a.bytes.length > MAX_ATTACHMENT_BYTES) {
+        throw new ApiError("payload_too_large", "添付が 1.5MB を超えています", {
+          size: a.bytes.length,
+        });
+      }
+    }
     const id = generateId("console");
     const ts = now();
     await db
@@ -492,15 +586,29 @@ export function createConsoleService(
       )
       .bind(id, parsed.action, parsed.ref ?? null, parsed.text ?? null, ts)
       .run();
+    const metas: ConsoleAttachmentMeta[] = [];
+    for (const a of decoded) {
+      const attId = generateId("attachment");
+      await db
+        .prepare(
+          "INSERT INTO console_attachments (id, message_id, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(attId, id, a.mime, a.bytes.length, a.bytes, ts)
+        .run();
+      metas.push({ id: attId, mime: a.mime, size: a.bytes.length });
+    }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
       .bind(id)
       .first<ConsoleMessageRow>();
-    const message = consoleMessageOut(row as ConsoleMessageRow);
+    const message = consoleMessageOut(row as ConsoleMessageRow, metas);
     // CN-12 (1): 行を足したあと ConsoleInbox に知らせ、待ち受けている Conductor を起こす
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return message;
   };
+
+  const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
+    getConsoleAttachment(db, id);
 
   const snapshot = async (): Promise<ConsoleSnapshot> => ({
     summary: await summary(),
@@ -531,6 +639,7 @@ export function createConsoleService(
     searchTasks,
     snapshot,
     postMessage,
+    attachment,
   };
 }
 
@@ -546,7 +655,11 @@ export async function listConsoleMessages(
     : await db
         .prepare("SELECT * FROM console_messages ORDER BY created_at DESC LIMIT 50")
         .all<ConsoleMessageRow>();
-  return results.map(consoleMessageOut);
+  const metas = await attachmentMetasFor(
+    db,
+    results.map((r) => r.id),
+  );
+  return results.map((r) => consoleMessageOut(r, metas.get(r.id) ?? []));
 }
 
 /** pick は1回だけ効く (CN-07, CN-08)。すでに pick 済みなら already_exists (409) */
@@ -567,5 +680,6 @@ export async function pickConsoleMessage(db: D1Database, id: string): Promise<Co
     .prepare("SELECT * FROM console_messages WHERE id = ?")
     .bind(id)
     .first<ConsoleMessageRow>();
-  return consoleMessageOut(updated as ConsoleMessageRow);
+  const metas = await attachmentMetasFor(db, [id]);
+  return consoleMessageOut(updated as ConsoleMessageRow, metas.get(id) ?? []);
 }

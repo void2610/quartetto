@@ -9,6 +9,34 @@ export type ConsoleMessageAction = (typeof CONSOLE_MESSAGE_ACTIONS)[number];
 export const CONSOLE_MESSAGE_SOURCES = ["console", "chat"] as const;
 export type ConsoleMessageSource = (typeof CONSOLE_MESSAGE_SOURCES)[number];
 
+/** 伝言への画像の添付 (CN-26)。実体は Hub の D1 に置き、一覧にはメタだけを載せる */
+export interface ConsoleAttachmentMeta {
+  id: string;
+  mime: string;
+  size: number;
+}
+
+/** 添付の入力 (Console から Hub へ送る形) */
+export interface ConsoleAttachmentInput {
+  mime: string;
+  data_base64: string;
+}
+
+/** 添付の実体 (取得の応答) */
+export interface ConsoleAttachmentData extends ConsoleAttachmentMeta {
+  data_base64: string;
+}
+
+/** CN-26: 伝言1件に付けられる画像の数と1枚の大きさの上限 */
+export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+export const MAX_ATTACHMENT_BYTES = 1_572_864;
+
+/** base64 の文字列から元のバイト数を出す (パディング込み) */
+export function base64ByteLength(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
+}
+
 /** console_messages の1件 (CN-07)。id は con_ + 16進16桁 */
 export interface ConsoleMessage {
   id: string;
@@ -18,6 +46,8 @@ export interface ConsoleMessage {
   created_at: string;
   picked_at: string | null;
   source: ConsoleMessageSource;
+  /** CN-26: 添付のメタ (実体は attachment(id) で取る) */
+  attachments: ConsoleAttachmentMeta[];
 }
 
 /** console_replies の1件 (CN-13, CN-18)。id は cor_ + 16進16桁。text は Conductor の answer の原文 */
@@ -76,6 +106,8 @@ export interface ConsoleConversationItem {
   ref?: string | null;
   picked_at?: string | null;
   source?: ConsoleMessageSource;
+  /** CN-26: 添付のメタ (kind が message のとき) */
+  attachments?: ConsoleAttachmentMeta[];
   /** kind が reply のときだけ */
   in_reply_to?: string | null;
   turn_id?: string | null;
@@ -98,6 +130,7 @@ export function buildConversation(
         ref: m.ref,
         picked_at: m.picked_at,
         source: m.source,
+        attachments: m.attachments ?? [],
       }),
     ),
     ...replies.map(
@@ -138,6 +171,8 @@ export interface ConsoleMessageCreate {
   action: ConsoleMessageAction;
   ref?: string | null;
   text?: string | null;
+  /** CN-26: 画像の添付 (最大4枚、各1.5MBまで) */
+  attachments?: ConsoleAttachmentInput[];
 }
 
 /** agenda の1件 (CN-05)。options は question_to_human の選択肢 (CN-07) */
@@ -302,6 +337,8 @@ export interface ConsoleApiShape {
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
+  /** CN-26: 添付の実体を取る。無ければ null */
+  attachment(id: string): Promise<ConsoleAttachmentData | null>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */
@@ -357,8 +394,37 @@ export function validateConsoleMessageCreate(value: unknown): string[] {
     if (typeof ref !== "string" || ref.length === 0)
       errors.push("$.ref: この action には ref が要る");
   }
-  if (input.action === "answer" || input.action === "note") {
+  // CN-26: 添付は最大4枚、各1.5MBまで。大きさの最終判定は Hub が実バイトで行う
+  const attachments = input.attachments;
+  if (attachments !== undefined) {
+    if (!Array.isArray(attachments)) {
+      errors.push("$.attachments: 配列でなければならない");
+    } else {
+      if (attachments.length > MAX_ATTACHMENTS_PER_MESSAGE)
+        errors.push(`$.attachments: ${MAX_ATTACHMENTS_PER_MESSAGE} 件まで`);
+      attachments.forEach((a, i) => {
+        const att = a as { mime?: unknown; data_base64?: unknown } | null;
+        if (typeof att !== "object" || att === null) {
+          errors.push(`$.attachments[${i}]: オブジェクトでなければならない`);
+          return;
+        }
+        if (typeof att.mime !== "string" || !att.mime.startsWith("image/"))
+          errors.push(`$.attachments[${i}].mime: image/* でなければならない`);
+        if (typeof att.data_base64 !== "string" || att.data_base64.length === 0)
+          errors.push(`$.attachments[${i}].data_base64: 空でない文字列でなければならない`);
+        else if (base64ByteLength(att.data_base64) > MAX_ATTACHMENT_BYTES)
+          errors.push(`$.attachments[${i}]: 1.5MB を超えている`);
+      });
+    }
+  }
+  if (input.action === "answer") {
     if (typeof text !== "string" || text.length === 0)
+      errors.push("$.text: この action には text が要る");
+  }
+  if (input.action === "note") {
+    // CN-26: 画像だけの伝言も送れる
+    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+    if ((typeof text !== "string" || text.length === 0) && !hasAttachments)
       errors.push("$.text: この action には text が要る");
   }
   return errors;

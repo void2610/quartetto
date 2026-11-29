@@ -190,6 +190,26 @@ export interface MatchSegment {
 }
 
 /** 検索で一致した部分を太字に分ける (Search.dc.html)。大文字小文字は区別しない */
+/** CN-26: 画像の長い辺が上限に収まる大きさ。既に収まっていればそのまま */
+export function fitLongSide(
+  width: number,
+  height: number,
+  max = 2048,
+): { width: number; height: number } {
+  const long = Math.max(width, height);
+  if (long <= max || long === 0) return { width, height };
+  const scale = max / long;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/** CN-26: 添付を足せるか (伝言1件に最大4枚) */
+export function canAddAttachments(current: number, adding: number, max = 4): boolean {
+  return current + adding <= max;
+}
+
 export function matchSegments(text: string, query: string): MatchSegment[] {
   const q = query.trim().toLowerCase();
   if (!q) return [{ text, hit: false }];

@@ -77,6 +77,42 @@ describe("待ち受け (CN-12)", () => {
     // CN-13: in_reply_to の控えが残る
     expect(state.pendingConsoleReplyTo).toBe(msg.id);
   });
+  it("CN-26: 添付は pick のあとに保存し、絶対パスを [qt-wake] に入れる", async () => {
+    const withImage = {
+      ...msg,
+      attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 5 }],
+    };
+    const { fetch } = fakeFetch((call) => {
+      if (call.url.includes("/v1/console/messages/wait")) return { items: [withImage] };
+      if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
+      if (call.url.includes("/v1/console/attachments/att_0123456789abcdef"))
+        return { id: "att_0123456789abcdef", mime: "image/webp", size: 5, data_base64: "AQIDBAU=" };
+      return {};
+    });
+    const submitted: string[] = [];
+    const runs: { argv: string[]; stdin?: string }[] = [];
+    const caps = {
+      fetch,
+      promptSubmit: async (text: string) => {
+        submitted.push(text);
+      },
+      processRun: async (argv: string[], init?: { stdin?: string }) => {
+        runs.push({ argv, stdin: init?.stdin });
+        if (argv[0] === "printenv") return { stdout: "/home/test\n", stderr: "", exitCode: 0 };
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+    } as unknown as Caps;
+    const result = await consoleWaitOnce(caps, "https://hub.example");
+    expect(result).toEqual({ received: 1, woke: 1 });
+    const path = "/home/test/.local/share/quartetto/attachments/att_0123456789abcdef.webp";
+    expect(submitted).toEqual([
+      `[qt-wake] 人間（Console）から：note 様子を見て\n添付画像:\n- ${path}`,
+    ]);
+    expect(consoleWakeText(withImage, [path])).toContain(path);
+    const decode = runs.find((r) => r.argv[0] === "python3");
+    expect(decode?.argv[3]).toBe(path);
+    expect(decode?.stdin).toBe("AQIDBAU=");
+  });
   it("pick に失敗した伝言では起こさない", async () => {
     const { fetch } = fakeFetch((call) => {
       if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };

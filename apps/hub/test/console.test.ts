@@ -34,6 +34,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0002_github_webhook.sql"), "utf8"),
     await readFile(join(dir, "0003_console.sql"), "utf8"),
     await readFile(join(dir, "0004_console_conversation.sql"), "utf8"),
+    await readFile(join(dir, "0005_console_attachments.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -431,5 +432,53 @@ describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
     expect(
       (conv.body as { items: { source?: string }[] }).items.some((i) => i.source === "chat"),
     ).toBe(true);
+  });
+});
+
+describe("画像の添付 (CN-26)", () => {
+  // 1x1 の WebP らしいバイト列 (中身の検証はしない)
+  const tiny = Buffer.from([1, 2, 3, 4, 5]).toString("base64");
+  it("添付つきの伝言を保存し、会話と取得で読み戻せる", async () => {
+    const svc = createConsoleService(env.DB);
+    const msg = await svc.postMessage({
+      action: "note",
+      text: "画像つき",
+      attachments: [{ mime: "image/webp", data_base64: tiny }],
+    });
+    expect(msg.attachments).toHaveLength(1);
+    expect(msg.attachments[0]?.mime).toBe("image/webp");
+    expect(msg.attachments[0]?.size).toBe(5);
+    expect(msg.attachments[0]?.id).toMatch(/^att_[0-9a-f]{16}$/);
+    const snap = await svc.snapshot();
+    const item = snap.conversation.find((i) => i.id === msg.id);
+    expect(item?.attachments?.[0]?.id).toBe(msg.attachments[0]?.id);
+    const data = await svc.attachment(msg.attachments[0]?.id as string);
+    expect(data?.data_base64).toBe(tiny);
+    expect(data?.size).toBe(5);
+    // mod 用の HTTP でも取れる
+    const res = await req(`/v1/console/attachments/${msg.attachments[0]?.id}`);
+    expect(res.status).toBe(200);
+    expect((res.body as { data_base64: string }).data_base64).toBe(tiny);
+    const missing = await req("/v1/console/attachments/att_0000000000000000");
+    expect(missing.status).toBe(404);
+    // pending の一覧にもメタが載る (mod が pick の前に添付を知る)
+    const pending = await req("/v1/console/messages?pending=1");
+    const listed = (pending.body as { items: { id: string; attachments: unknown[] }[] }).items.find(
+      (i) => i.id === msg.id,
+    );
+    expect(listed?.attachments).toHaveLength(1);
+  });
+  it("1.5MB を超える添付は 413 で断る", async () => {
+    const svc = createConsoleService(env.DB);
+    const big = Buffer.alloc(1_572_865, 7).toString("base64");
+    const err = await svc
+      .postMessage({
+        action: "note",
+        text: "大きい",
+        attachments: [{ mime: "image/webp", data_base64: big }],
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as { status?: number }).status).toBe(413);
   });
 });

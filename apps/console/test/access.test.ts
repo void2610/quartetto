@@ -99,6 +99,15 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
       },
+      attachment: async (id: string) =>
+        id === "att_0123456789abcdef"
+          ? ({
+              id,
+              mime: "image/webp",
+              size: 5,
+              data_base64: Buffer.from([1, 2, 3, 4, 5]).toString("base64"),
+            } as never)
+          : null,
     } as unknown as ConsoleEnv["HUB"],
   };
 
@@ -137,6 +146,41 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(posted.status).toBe(201);
     expect(rpcCalls).toEqual([{ action: "note", text: "一言" }]);
+  });
+  it("CN-26: 添付は RPC へそのまま届き、画像はバイナリで返る", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    const withImage = await handleConsoleRequest(
+      new Request("https://console.example/api/messages", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "note",
+          text: "画像つき",
+          attachments: [{ mime: "image/webp", data_base64: "AQIDBAU=" }],
+        }),
+      }),
+      e,
+    );
+    expect(withImage.status).toBe(201);
+    expect(rpcCalls[rpcCalls.length - 1]).toEqual({
+      action: "note",
+      text: "画像つき",
+      attachments: [{ mime: "image/webp", data_base64: "AQIDBAU=" }],
+    });
+    const img = await handleConsoleRequest(
+      new Request("https://console.example/api/attachments/att_0123456789abcdef", { headers }),
+      e,
+    );
+    expect(img.status).toBe(200);
+    expect(img.headers.get("Content-Type")).toBe("image/webp");
+    expect(Array.from(new Uint8Array(await img.arrayBuffer()))).toEqual([1, 2, 3, 4, 5]);
+    const missing = await handleConsoleRequest(
+      new Request("https://console.example/api/attachments/att_0000000000000000", { headers }),
+      e,
+    );
+    expect(missing.status).toBe(404);
   });
   it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
     const token = await sign(validPayload);

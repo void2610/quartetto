@@ -67,4 +67,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage> {
     return this.service().postMessage(input);
   }
+
+  /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
+  async attachment(id: string) {
+    return this.service().attachment(id);
+  }
 }

@@ -6,7 +6,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AppView, scrollToLatest } from "../src/ui.js";
-import { buildViewModel, conductorStatusText, optimisticMessage, prUrl } from "../src/view.js";
+import {
+  buildViewModel,
+  canAddAttachments,
+  conductorStatusText,
+  fitLongSide,
+  optimisticMessage,
+  prUrl,
+} from "../src/view.js";
 
 const now = new Date("2026-11-29T03:00:00.000Z");
 
@@ -751,6 +758,64 @@ describe("読み込み中 (Loading.dc.html)", () => {
       />,
     );
     expect(done.querySelector(".sk")).toBeNull();
+  });
+});
+
+describe("画像の添付 (CN-26)", () => {
+  it("長い辺を 2048px に縮め、足せる枚数は4枚まで", () => {
+    expect(fitLongSide(4000, 2000)).toEqual({ width: 2048, height: 1024 });
+    expect(fitLongSide(1000, 3000)).toEqual({ width: 683, height: 2048 });
+    expect(fitLongSide(800, 600)).toEqual({ width: 800, height: 600 });
+    expect(canAddAttachments(0, 4)).toBe(true);
+    expect(canAddAttachments(0, 5)).toBe(false);
+    expect(canAddAttachments(3, 1)).toBe(true);
+    expect(canAddAttachments(3, 2)).toBe(false);
+    expect(canAddAttachments(4, 1)).toBe(false);
+  });
+
+  it("入力欄に添付ボタンとファイルの受け口があり、送信前のサムネイルには外すボタンが付く", () => {
+    const { container } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        pendingAttachments={[{ url: "blob:one" }, { url: "blob:two" }]}
+      />,
+    );
+    expect(container.querySelector("[data-attach-input]")).toBeTruthy();
+    expect(container.querySelector("label.attach-button, .attach-button")).toBeTruthy();
+    const thumbs = container.querySelectorAll(".composer-thumb img");
+    expect(thumbs).toHaveLength(2);
+    expect(thumbs[0]?.getAttribute("src")).toBe("blob:one");
+    const remove = container.querySelectorAll("[data-remove-attachment]");
+    expect(remove).toHaveLength(2);
+    expect(remove[1]?.getAttribute("data-remove-attachment")).toBe("1");
+    // 文字が無くても添付があれば送信ボタンは押せる
+    const send = container.querySelector("[data-send-note]") as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+  });
+
+  it("会話の吹き出しに添付のサムネイルが出て、クリックで原寸へのリンクになる", () => {
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      conversation: [
+        {
+          kind: "message",
+          id: "con_att1",
+          text: "画像つき",
+          created_at: now.toISOString(),
+          action: "note",
+          ref: null,
+          picked_at: null,
+          source: "console",
+          attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 5 }],
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const img = container.querySelector(".bubble-attachments img");
+    expect(img?.getAttribute("src")).toBe("/api/attachments/att_0123456789abcdef");
+    const link = img?.closest("a");
+    expect(link?.getAttribute("href")).toBe("/api/attachments/att_0123456789abcdef");
   });
 });
 

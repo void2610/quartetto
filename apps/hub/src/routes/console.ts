@@ -6,13 +6,14 @@ import {
   addConsoleChatMessage,
   addConsoleReply,
   getConductorState,
+  getConsoleAttachment,
   getConversation,
   listConsoleMessages,
   pickConsoleMessage,
   putConductorState,
 } from "../console-service.js";
 import type { Env } from "../env.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notFound } from "../errors.js";
 
 /** timeout_s は 1〜55 (CN-12)。無ければ 25 */
 export function parseWaitTimeoutS(raw: string | null): number {
@@ -65,6 +66,13 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
 
   app.post("/console/messages/:id/pick", async (c) => {
     return c.json(await pickConsoleMessage(c.env.DB, c.req.param("id")));
+  });
+
+  // CN-26: 添付の実体を返す (mod が pick のあとに取りに来る)
+  app.get("/console/attachments/:id", async (c) => {
+    const found = await getConsoleAttachment(c.env.DB, c.req.param("id"));
+    if (!found) throw notFound("console attachment");
+    return c.json(found);
   });
 
   // CN-13: Conductor の返事を足す
