@@ -186,7 +186,12 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     return { lease: updated, external_ref: refWithBranch };
   } catch (err) {
     // 7.4: アダプターが失敗したら lease とエラーを返す (lease は返却しない)
-    return { lease, error: err instanceof Error ? err.message : String(err) };
+    return {
+      lease,
+      error: err instanceof Error ? err.message : String(err),
+      // 9.3: 作業フォルダが汚れていて起動しなかったときは needs_input と分かるようにする
+      ...(err instanceof HubRequestError ? { code: err.code } : {}),
+    };
   }
 }
 
