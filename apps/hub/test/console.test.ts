@@ -850,6 +850,11 @@ describe("終わったタスク (finishedTasks)", () => {
     const defaulted = await svc.finishedTasks("fin-page");
     expect(defaulted.limit).toBe(20);
     expect(defaulted.tasks).toHaveLength(20);
+    // limit = 0 は件数だけ (見出しの先読み用): 行は返さず total だけが返る
+    const countOnly = await svc.finishedTasks("fin-page", 0, 0);
+    expect(countOnly.total).toBe(25);
+    expect(countOnly.tasks).toEqual([]);
+    expect(countOnly.limit).toBe(0);
   });
 });
 

@@ -85,7 +85,10 @@ export async function handleConsoleRequest(
       return Response.json(
         await env.HUB.finishedTasks(
           projectId,
-          Number.isFinite(limitParam) && limitParam > 0 ? limitParam : undefined,
+          // limit=0 は件数だけの先読みなので、そのまま Hub へ渡す
+          url.searchParams.has("limit") && Number.isFinite(limitParam) && limitParam >= 0
+            ? limitParam
+            : undefined,
           Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : undefined,
         ),
       );

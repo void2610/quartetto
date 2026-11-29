@@ -55,6 +55,15 @@ async function loadFinishedTasks(
   return (await res.json()) as ConsoleFinishedTasksPage;
 }
 
+/** 終わったタスクの件数だけを先に引く (見出し用)。limit=0 で行は返らない */
+async function loadFinishedTasksCount(projectId: string | null): Promise<number> {
+  const segment = projectId === null ? "none" : encodeURIComponent(projectId);
+  const res = await fetch(`/api/projects/${segment}/finished-tasks?limit=0&offset=0`);
+  if (!res.ok) throw new Error(`終わったタスクの件数を読み込めませんでした (${res.status})`);
+  const page = (await res.json()) as ConsoleFinishedTasksPage;
+  return page.total;
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
@@ -88,6 +97,7 @@ function renderApp(): void {
         return (await res.json()) as ConsoleSnapshot["tasks"];
       }}
       onLoadFinishedTasks={loadFinishedTasks}
+      onLoadFinishedTasksCount={loadFinishedTasksCount}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}

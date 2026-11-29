@@ -155,6 +155,8 @@ export interface AppProps {
     projectId: string | null,
     offset: number,
   ) => Promise<ConsoleFinishedTasksPage>;
+  /** 終わったタスクの件数だけを先に引く (見出し用) */
+  onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
   finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
@@ -1387,25 +1389,36 @@ export function FinishedTasksSection({
   now,
   projectId,
   onLoadFinishedTasks,
+  onLoadFinishedTasksCount,
   initialPage,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   projectId: string | null;
   onLoadFinishedTasks?: AppProps["onLoadFinishedTasks"];
+  onLoadFinishedTasksCount?: AppProps["onLoadFinishedTasksCount"];
   initialPage?: ConsoleFinishedTasksPage;
 }) {
   const fallback = React.useMemo(
     () => finishedTasksOf(snapshot.tasks, projectId),
     [snapshot.tasks, projectId],
   );
+  const usingRemote =
+    onLoadFinishedTasks !== undefined ||
+    onLoadFinishedTasksCount !== undefined ||
+    initialPage !== undefined;
   const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<ConsoleTaskItem[]>(initialPage?.tasks ?? []);
-  const [total, setTotal] = React.useState<number | null>(initialPage?.total ?? null);
+  // 件数は null の間は未取得。見出しに 0 件と出すと「無い」と誤読されるため、
+  // 読めるまでは件数を出さない (Conductor ご指摘 2026-11-30)
+  const [total, setTotal] = React.useState<number | null>(
+    initialPage ? initialPage.total : usingRemote ? null : fallback.length,
+  );
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const loadedRef = React.useRef(initialPage !== undefined);
   const loadingRef = React.useRef(false);
+  const countingRef = React.useRef(false);
 
   const load = React.useCallback(
     async (offset: number) => {
@@ -1428,17 +1441,38 @@ export function FinishedTasksSection({
     [onLoadFinishedTasks, projectId],
   );
 
-  // プロジェクト画面を開いたときに Hub から引く (snapshot には入れない)。件数を見出しに出すため最初のページだけ先に取る
+  // プロジェクト画面を開いたら、件数 (total) だけを先に読んで見出しへ出す。
+  // snapshot には入れない。一覧の行は開いたときに取る (件数だけの読み取りが
+  // 無い呼び出し元では、最初のページを読むことが件数の先読みを兼ねる)
   React.useEffect(() => {
     if (initialPage !== undefined) return;
-    if (!onLoadFinishedTasks) return;
-    void load(0);
-  }, [initialPage, onLoadFinishedTasks, load]);
+    if (onLoadFinishedTasksCount) {
+      if (countingRef.current) return;
+      countingRef.current = true;
+      let cancelled = false;
+      onLoadFinishedTasksCount(projectId)
+        .then((n) => {
+          if (!cancelled) setTotal(n);
+        })
+        .catch(() => {
+          // 件数が読めなくても見出しは件数なしで出し、開いたときに一覧側で読み直す
+          countingRef.current = false;
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (onLoadFinishedTasks) void load(0);
+  }, [initialPage, onLoadFinishedTasksCount, onLoadFinishedTasks, load, projectId]);
 
-  const usingRemote = onLoadFinishedTasks !== undefined || initialPage !== undefined;
   const shownItems = usingRemote ? items : fallback;
-  const shownTotal = usingRemote ? (total ?? shownItems.length) : fallback.length;
-  const hasMore = usingRemote && shownItems.length < shownTotal;
+  const shownTotal = usingRemote ? total : fallback.length;
+  const hasMore = usingRemote && shownTotal !== null && shownItems.length < shownTotal;
+  const remaining = shownTotal === null ? 0 : shownTotal - shownItems.length;
+
+  // 終わったタスクが本当に0件なら、開いても空の区切りは出さない。
+  // 進行中の一覧の見やすさを優先し、区切り自体を省く
+  if (shownTotal === 0) return null;
 
   return (
     <section className="finished-tasks" data-finished-tasks>
@@ -1456,7 +1490,9 @@ export function FinishedTasksSection({
         <span className="decision-done-check">
           <CircleCheck size={16} />
         </span>
-        <span className="decision-done-label">終わったタスク {shownTotal} 件</span>
+        <span className="decision-done-label">
+          {shownTotal === null ? "終わったタスク" : `終わったタスク ${shownTotal} 件`}
+        </span>
         <ChevronDown size={16} className={`decision-rest-chevron${open ? " open" : ""}`} />
       </button>
       {open ? (
@@ -1479,7 +1515,7 @@ export function FinishedTasksSection({
               data-finished-more
               onClick={() => void load(shownItems.length)}
             >
-              もっと見る（あと {shownTotal - shownItems.length} 件）
+              もっと見る（あと {remaining} 件）
             </button>
           ) : null}
         </div>
@@ -1493,12 +1529,14 @@ function ProjectView({
   now,
   projectId,
   onLoadFinishedTasks,
+  onLoadFinishedTasksCount,
   finishedTasks,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   projectId: string | null;
   onLoadFinishedTasks?: AppProps["onLoadFinishedTasks"];
+  onLoadFinishedTasksCount?: AppProps["onLoadFinishedTasksCount"];
   finishedTasks?: ConsoleFinishedTasksPage;
 }) {
   const project =
@@ -1536,10 +1574,12 @@ function ProjectView({
           ))}
         </div>
         <FinishedTasksSection
+          key={projectId ?? "none"}
           snapshot={snapshot}
           now={now}
           projectId={projectId}
           onLoadFinishedTasks={onLoadFinishedTasks}
+          onLoadFinishedTasksCount={onLoadFinishedTasksCount}
           initialPage={finishedTasks}
         />
       </div>
@@ -4166,6 +4206,7 @@ export function AppView(props: AppProps) {
                 now={now}
                 projectId={route.projectId}
                 onLoadFinishedTasks={props.onLoadFinishedTasks}
+                onLoadFinishedTasksCount={props.onLoadFinishedTasksCount}
                 finishedTasks={props.finishedTasks}
               />
             ) : route.kind === "project-none" ? (
@@ -4174,6 +4215,7 @@ export function AppView(props: AppProps) {
                 now={now}
                 projectId={null}
                 onLoadFinishedTasks={props.onLoadFinishedTasks}
+                onLoadFinishedTasksCount={props.onLoadFinishedTasksCount}
                 finishedTasks={props.finishedTasks}
               />
             ) : route.kind === "task" ? (
