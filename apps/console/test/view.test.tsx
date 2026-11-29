@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppView, scrollToLatest } from "../src/ui.js";
 import { buildViewModel, conductorStatusText, optimisticMessage, prUrl } from "../src/view.js";
 
@@ -751,6 +751,78 @@ describe("読み込み中 (Loading.dc.html)", () => {
       />,
     );
     expect(done.querySelector(".sk")).toBeNull();
+  });
+});
+
+describe("検索のパレット (Search.dc.html)", () => {
+  it("⌘K と Ctrl+K が検索のキーで、検索ボタンがサイドバーにある", async () => {
+    const { isSearchShortcut, matchSegments } = await import("../src/view.js");
+    expect(isSearchShortcut({ metaKey: true, ctrlKey: false, key: "k" })).toBe(true);
+    expect(isSearchShortcut({ metaKey: false, ctrlKey: true, key: "K" })).toBe(true);
+    expect(isSearchShortcut({ metaKey: false, ctrlKey: false, key: "k" })).toBe(false);
+    expect(matchSegments("Console を見やすくする", "見やすく")).toEqual([
+      { text: "Console を", hit: false },
+      { text: "見やすく", hit: true },
+      { text: "する", hit: false },
+    ]);
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    expect(container.querySelector("[data-search-open]")).not.toBeNull();
+    const client = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../src/client.tsx"),
+      "utf8",
+    );
+    expect(client).toContain("isSearchShortcut");
+    expect(client).toContain("/api/search?q=");
+  });
+
+  it("開くとタスク・プロジェクト・実行先・移動のグループが出る", () => {
+    render(<AppView snapshot={snapshot} now={now} searchOpen onSearchOpenChange={() => {}} />);
+    expect(screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す")).not.toBeNull();
+    const headings = Array.from(document.querySelectorAll("[cmdk-group-heading]")).map(
+      (el) => el.textContent,
+    );
+    expect(headings).toEqual(["タスク", "プロジェクト", "実行先", "移動"]);
+    expect(screen.getByText("止まっている作業")).not.toBeNull();
+    expect(screen.getByText("Conductor との会話")).not.toBeNull();
+  });
+
+  it("打つとタスクを探し、Enter でその # へ移る", async () => {
+    const onSearchOpenChange = vi.fn();
+    const onSearchTasks = vi.fn(async () => snapshot.tasks);
+    render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        searchOpen
+        onSearchOpenChange={onSearchOpenChange}
+        onSearchTasks={onSearchTasks}
+      />,
+    );
+    const input = screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す");
+    fireEvent.change(input, { target: { value: "判断" } });
+    await screen.findByText("判断待ちの作業");
+    expect(screen.queryByText("止まっている作業")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
+    expect(onSearchOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("esc で閉じ、見つからなければ空の状態を出す", async () => {
+    const onSearchOpenChange = vi.fn();
+    render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        searchOpen
+        onSearchOpenChange={onSearchOpenChange}
+        onSearchTasks={async () => []}
+      />,
+    );
+    const input = screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す");
+    fireEvent.change(input, { target: { value: "zzz" } });
+    await screen.findByText("見つかりません");
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    expect(onSearchOpenChange).toHaveBeenCalledWith(false);
   });
 });
 

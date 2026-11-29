@@ -35,6 +35,7 @@ import {
   Cloud,
   CloudUpload,
   Copy,
+  CornerDownLeft,
   ExternalLink,
   Eye,
   GitCommitHorizontal,
@@ -51,7 +52,9 @@ import {
   Play,
   Reply,
   Search,
+  SearchX,
   Send,
+  Server,
   Square,
   TriangleAlert,
   Undo2,
@@ -60,6 +63,21 @@ import {
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "./components/ui/command.js";
+import {
+  Dialog,
+  DialogContentPrimitive,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from "./components/ui/dialog.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import {
@@ -68,6 +86,8 @@ import {
   elapsedText,
   formatHm,
   formatJst,
+  includesQuery,
+  matchSegments,
   prUrl,
   projectColor,
   relativeText,
@@ -87,6 +107,11 @@ export interface AppProps {
   executorDetail?: ConsoleExecutorDetail | null;
   /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */
   detailLoading?: boolean;
+  /** 検索のパレット (Search.dc.html) */
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
+  /** タスクの検索 (Hub の searchTasks)。無ければ snapshot から探す */
+  onSearchTasks?: (q: string) => Promise<ConsoleTaskItem[]>;
   sidebarOpen?: boolean;
   panelOpen?: boolean;
   panelHidden?: boolean;
@@ -1728,6 +1753,7 @@ function SidebarContent({
           type="button"
           className="icon-button"
           aria-label="検索"
+          data-search-open
           style={{ width: 32, height: 32, color: "var(--muted)" }}
         >
           <Search size={18} />
@@ -1883,6 +1909,285 @@ function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
 
 /** 画面全体 (手本の形)。帯は置かない */
 
+/** 検索で一致した部分を太字にする (Search.dc.html) */
+function Highlight({ text, query }: { text: string; query: string }) {
+  return (
+    <>
+      {matchSegments(text, query).map((segment, i) =>
+        segment.hit ? (
+          <strong key={`${i}-${segment.text}`} style={{ fontWeight: 600 }}>
+            {segment.text}
+          </strong>
+        ) : (
+          <React.Fragment key={`${i}-${segment.text}`}>{segment.text}</React.Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+function SearchStatusChip({ status }: { status: string }) {
+  const tone = statusTone(status);
+  const chipClass =
+    tone === "blue"
+      ? "chip-blue"
+      : tone === "amber"
+        ? "chip-amber"
+        : tone === "violet"
+          ? ""
+          : tone === "green"
+            ? "chip-green"
+            : "chip-gray";
+  const style =
+    tone === "violet" ? { background: "var(--violet-bg)", color: "var(--violet)" } : undefined;
+  return (
+    <span className={`chip chip-xs ${chipClass}`} style={style}>
+      {taskStatusLabel(status)}
+    </span>
+  );
+}
+
+function SearchAvatar({ executor }: { executor: ConsoleExecutorItem }) {
+  if (executor.kind === "muse")
+    return (
+      <span
+        className="search-avatar"
+        aria-hidden="true"
+        style={{ background: "var(--violet-bg)", color: "var(--violet)", fontWeight: 600 }}
+      >
+        M
+      </span>
+    );
+  return (
+    <span className="search-avatar" aria-hidden="true">
+      {executor.kind.includes("cloud") ? <Cloud size={16} /> : <Laptop size={16} />}
+    </span>
+  );
+}
+
+/** 検索のコマンドパレット (Search.dc.html)。⌘K・Ctrl+K・検索ボタンで開く */
+function SearchPalette({
+  snapshot,
+  open,
+  onOpenChange,
+  onSearchTasks,
+}: {
+  snapshot: ConsoleSnapshot;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSearchTasks?: (q: string) => Promise<ConsoleTaskItem[]>;
+}) {
+  const [query, setQuery] = React.useState("");
+  const [remote, setRemote] = React.useState<ConsoleTaskItem[] | null>(null);
+  React.useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setRemote(null);
+    }
+  }, [open]);
+  // タスクは入力から 150ms 待ってから Hub に探しに行く
+  React.useEffect(() => {
+    const q = query.trim();
+    if (!open || !q || !onSearchTasks) {
+      setRemote(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      onSearchTasks(q)
+        .then((items) => {
+          if (!cancelled) setRemote(items);
+        })
+        .catch(() => {
+          if (!cancelled) setRemote(null);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, open, onSearchTasks]);
+  const q = query.trim();
+  const tasks = (
+    q === ""
+      ? snapshot.tasks.slice(0, 8)
+      : (remote ??
+        snapshot.tasks.filter((t) => includesQuery(t.title, q) || includesQuery(taskLabel(t), q)))
+  ).slice(0, 20);
+  const projects = (snapshot.projects ?? []).filter((p) => includesQuery(p.name, q));
+  const executors = (snapshot.executors ?? []).filter(
+    (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
+  );
+  const navItems = [
+    { hash: "#/conductor", label: "Conductor との会話", icon: <MessageSquare size={16} /> },
+    { hash: "#/resources", label: "すべての実行先", icon: <Server size={16} /> },
+  ].filter((n) => includesQuery(n.label, q));
+  const go = (hash: string) => {
+    window.location.hash = hash;
+    onOpenChange(false);
+  };
+  const projectName = (id: string | null) =>
+    id ? ((snapshot.projects ?? []).find((p) => p.id === id)?.name ?? id) : "未分類";
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPortal>
+        <DialogOverlay className="search-overlay" />
+        <DialogContentPrimitive className="search-content" aria-label="検索">
+          <DialogTitle className="sr-only">検索</DialogTitle>
+          <Command shouldFilter={false} className="search-command" label="検索">
+            <div className="search-input-row">
+              <CommandInput
+                placeholder="タスク・プロジェクト・実行先を探す"
+                value={query}
+                onValueChange={setQuery}
+                autoFocus
+              />
+              <span className="esc-chip" aria-hidden="true">
+                esc
+              </span>
+            </div>
+            <CommandList className="search-list">
+              <CommandEmpty className="search-empty">
+                <SearchX size={20} aria-hidden="true" />
+                見つかりません
+              </CommandEmpty>
+              {tasks.length > 0 ? (
+                <CommandGroup heading="タスク" className="search-group">
+                  {tasks.map((task) => (
+                    <CommandItem
+                      key={task.id}
+                      value={`task:${task.id}`}
+                      className="search-item"
+                      onSelect={() => go(`#/tasks/${task.id}`)}
+                    >
+                      <span className={`status-circle tone-${statusTone(task.status)}`}>
+                        {statusIcon(task.status)}
+                      </span>
+                      <span className="search-item-main">
+                        <span className="search-item-title">
+                          <Highlight text={task.title} query={q} />
+                        </span>
+                        <span className="search-item-sub">
+                          <span
+                            className="swatch"
+                            aria-hidden="true"
+                            style={{ background: projectColor(task.project_id ?? "") }}
+                          />
+                          {projectName(task.project_id)} · {taskLabel(task)}
+                        </span>
+                      </span>
+                      <SearchStatusChip status={task.status} />
+                      <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
+              {projects.length > 0 ? (
+                <CommandGroup heading="プロジェクト" className="search-group">
+                  {projects.map((project) => {
+                    const count = snapshot.tasks.filter((t) => t.project_id === project.id).length;
+                    return (
+                      <CommandItem
+                        key={project.id}
+                        value={`project:${project.id}`}
+                        className="search-item"
+                        onSelect={() => go(`#/projects/${project.id}`)}
+                      >
+                        <span className="search-avatar" aria-hidden="true">
+                          <span
+                            className="swatch"
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 3,
+                              background: projectColor(project.id),
+                            }}
+                          />
+                        </span>
+                        <span className="search-item-main">
+                          <span className="search-item-title">
+                            <Highlight text={project.name} query={q} />
+                          </span>
+                          <span className="search-item-sub">
+                            {count > 0 ? `${count} 件のタスク` : "タスクはありません"}
+                          </span>
+                        </span>
+                        <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ) : null}
+              {executors.length > 0 ? (
+                <CommandGroup heading="実行先" className="search-group">
+                  {executors.map((executor) => (
+                    <CommandItem
+                      key={executor.id}
+                      value={`executor:${executor.id}`}
+                      className="search-item"
+                      onSelect={() => go(`#/resources/${executor.id}`)}
+                    >
+                      <SearchAvatar executor={executor} />
+                      <span className="search-item-main">
+                        <span className="search-item-title">
+                          <Highlight text={executor.name} query={q} />
+                        </span>
+                        <span className="search-item-sub">
+                          {kindLabel(executor.kind)} ·{" "}
+                          {executor.agent_connected === null
+                            ? "待機"
+                            : executor.agent_connected
+                              ? "接続中"
+                              : "切断"}
+                        </span>
+                      </span>
+                      <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
+              {navItems.length > 0 ? (
+                <CommandGroup heading="移動" className="search-group">
+                  {navItems.map((item) => (
+                    <CommandItem
+                      key={item.hash}
+                      value={`nav:${item.hash}`}
+                      className="search-item"
+                      onSelect={() => go(item.hash)}
+                    >
+                      <span className="search-avatar" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span className="search-item-main">
+                        <span className="search-item-title">
+                          <Highlight text={item.label} query={q} />
+                        </span>
+                      </span>
+                      <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
+            </CommandList>
+            <div className="search-footer" aria-hidden="true">
+              <span className="search-hint">
+                <span className="kbd">↑↓</span>選ぶ
+              </span>
+              <span className="search-hint">
+                <span className="kbd">Enter</span>開く
+              </span>
+              <span style={{ flex: 1 }} />
+              <span className="search-hint">
+                <span className="kbd">⌘K</span>開閉
+              </span>
+            </div>
+          </Command>
+        </DialogContentPrimitive>
+      </DialogPortal>
+    </Dialog>
+  );
+}
+
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const vm = buildViewModel(snapshot, now);
@@ -2031,6 +2336,12 @@ export function AppView(props: AppProps) {
             <RightPanelContent snapshot={snapshot} now={now} />
           </SheetContent>
         </Sheet>
+        <SearchPalette
+          snapshot={snapshot}
+          open={props.searchOpen ?? false}
+          onOpenChange={props.onSearchOpenChange ?? (() => undefined)}
+          onSearchTasks={props.onSearchTasks}
+        />
       </div>
     </div>
   );

@@ -263,6 +263,17 @@ export function createConsoleService(
     return results.map(taskOut);
   };
 
+  // 検索のパレット用: GET /v1/tasks?q= と同じく題名の部分一致で探す (全状態が対象)
+  const searchTasks = async (q: string): Promise<ConsoleTaskItem[]> => {
+    const query = q.trim();
+    if (!query) return [];
+    const { results } = await db
+      .prepare("SELECT * FROM tasks WHERE title LIKE ? ORDER BY updated_at DESC LIMIT 20")
+      .bind(`%${query}%`)
+      .all<TaskRow>();
+    return results.map(taskOut);
+  };
+
   const leaseOut = async (r: LeaseRow): Promise<ConsoleLeaseItem> => {
     // それぞれの最新の worker.status とその時刻 (CN-05, CN-19)
     const ev = await db
@@ -517,6 +528,7 @@ export function createConsoleService(
     pools,
     task,
     executor,
+    searchTasks,
     snapshot,
     postMessage,
   };
