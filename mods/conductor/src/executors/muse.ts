@@ -30,6 +30,27 @@ function taskUrl(lease: LeaseWithContext): string {
   return url;
 }
 
+/** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
+export function museBriefSection(repo: string | null): string {
+  return [
+    "# Muse への決まり",
+    `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
+    "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
+    "- m1・m5・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
+    "- 止まるときは、試したコマンドと、その生の出力を貼る",
+    "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",
+    "",
+  ].join("\n");
+}
+
+/** 指示書の「# 報告」の節 (MU-09) の前に MU-16 の節を入れる。見つからなければ末尾に足す */
+export function withMuseSection(brief: string, repo: string | null): string {
+  const section = museBriefSection(repo);
+  const at = brief.search(/^# 報告[ \t]*$/m);
+  if (at < 0) return `${brief.replace(/\n*$/, "\n\n")}${section}`;
+  return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
+}
+
 export function createMuseAdapter(caps: Caps): ExecutorAdapter {
   async function qtMuse(lease: LeaseWithContext, args: string[]): Promise<QtMuseOutput> {
     const { result } = await runArgvOnHost(caps, sshHost(lease), ["qt-muse", ...args]);
@@ -46,7 +67,11 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
 
     async start(lease, brief) {
       // MU-03 の submit は --goal-file が正。ファイルが要らない --goal で指示書を渡す
-      const out = await qtMuse(lease, ["submit", "--goal", brief]);
+      const out = await qtMuse(lease, [
+        "submit",
+        "--goal",
+        withMuseSection(brief, lease.project.repo),
+      ]);
       if (!out.task_url)
         throw new Error(`qt-muse submit が task_url を返しませんでした: ${out.error ?? ""}`);
       return { external_ref: { task_url: out.task_url } };

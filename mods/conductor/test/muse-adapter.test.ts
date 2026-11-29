@@ -53,6 +53,25 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[2]).toBe("submit");
   });
 
+  it("start は指示書の qt-report の形式の前に MU-16 の節を入れる", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
+    const repoCtx = { ...ctx, project: { ...ctx.project, repo: "void2610/quartetto" } };
+    const brief = "QT-LEASE: lse_0123456789abcdef\n# 目的\nやる\n# 報告\n```qt-report\n{}\n```\n";
+    await createMuseAdapter(caps).start(repoCtx, brief);
+    const sent = seen[0]?.[4] ?? "";
+    const section = sent.indexOf("# Muse への決まり");
+    expect(section).toBeGreaterThan(sent.indexOf("# 目的"));
+    expect(section).toBeLessThan(sent.indexOf("# 報告"));
+    expect(sent).toContain("void2610/quartetto を clone し");
+    expect(sent).toContain("改めて許可を求めない");
+    expect(sent).toContain("定期報告 (cron、watchdog、heartbeat、リマインド) を作らない");
+    expect(sent).toContain("人間の Mac へ SSH しない");
+    expect(sent).toContain("生の出力を貼る");
+    expect(sent).toContain("コミットのハッシュ");
+    expect(sent.endsWith("```\n")).toBe(true);
+  });
+
   it("指示書や返信の改行・引用符・$ などは、相手のシェルで分割・展開されず1つの引数で届く", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(
@@ -62,7 +81,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const brief =
       'QT-LEASE: lse_0123456789abcdef\n# 目的\nit\'s $(echo injected); `echo injected` & "q"';
     await createMuseAdapter(caps).start(ctx, brief);
-    expect(seen[0]).toEqual(["m5", "qt-muse", "submit", "--goal", brief]);
+    expect(seen[0]?.slice(0, 4)).toEqual(["m5", "qt-muse", "submit", "--goal"]);
+    expect(seen[0]?.[4]?.startsWith(brief)).toBe(true);
     await createMuseAdapter(caps).send(ctx, "直して; echo injected");
     expect(seen[1]).toEqual([
       "m5",
