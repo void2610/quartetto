@@ -393,6 +393,128 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     );
   });
 
+  describe("FIX-36: ~/Documents/GitHub の外のプロジェクト", () => {
+    const localCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: { ...ctx.lease.external_ref, workdir: "/Users/user/Projects/UltraRealFPS" },
+      },
+      project: {
+        id: "ultra",
+        repo: null,
+        config: {
+          local: { host: "mac01", path: "/Users/user/Projects/UltraRealFPS" },
+          branch_policy: { mode: "direct", base: "main" },
+        },
+      },
+    };
+
+    it("local.path を作業フォルダにし、repo が無くても起動できる", async () => {
+      const { caps, scripts } = fakeCaps();
+      const out = await createClaudeLocalAdapter(caps).start(
+        localCtx,
+        "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: main\nQT-PR: none\n指示書",
+      );
+      expect(localPaths(localCtx).repoDir).toBe("/Users/user/Projects/UltraRealFPS");
+      expect(out.external_ref.workdir).toBe("/Users/user/Projects/UltraRealFPS");
+      const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+      expect(startScript).toContain('--workdir "/Users/user/Projects/UltraRealFPS"');
+      expect(startScript).not.toContain("Documents/GitHub");
+    });
+
+    it("start は remote が無ければ pull を飛ばす (remote の有無を Mac 側で見る)", async () => {
+      const { caps, scripts } = fakeCaps();
+      await createClaudeLocalAdapter(caps).start(
+        localCtx,
+        "QT-LEASE: lse_0123456789abcdef\n指示書",
+      );
+      const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+      expect(startScript).toContain(
+        'if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]; then git -C "/Users/user/Projects/UltraRealFPS" pull --ff-only; fi',
+      );
+      expect(startScript).not.toMatch(/^git .* pull --ff-only$/m);
+    });
+
+    it("local.host と実行先の host が違えば、起動せずエラーで止める", async () => {
+      const { caps, scripts } = fakeCaps();
+      const other: LeaseWithContext = {
+        ...localCtx,
+        project: { ...localCtx.project, config: { local: { host: "mac02", path: "/x/y" } } },
+      };
+      await expect(createClaudeLocalAdapter(caps).start(other, "指示書")).rejects.toThrow(
+        "このプロジェクトは mac02 でしか動かせません",
+      );
+      expect(scripts).toHaveLength(0);
+    });
+
+    it("close の未 push の判定は remote が無ければ 0 として数える", async () => {
+      const { caps, scripts } = fakeCaps();
+      await createClaudeLocalAdapter(caps).close(localCtx);
+      const check = scripts.find((s) => s.includes("status --porcelain")) ?? "";
+      expect(check).toContain('if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]');
+      expect(check).toContain("else unpushed=0; fi");
+    });
+
+    function reportWith(artifacts: unknown[], pr?: string): string {
+      return [
+        "```qt-report",
+        JSON.stringify({
+          lease_id: "lse_0123456789abcdef",
+          task_id: "tsk_0123456789abcdef",
+          status: "done",
+          summary: "実装しました",
+          ...(pr ? { pr } : {}),
+          questions: [],
+          artifacts,
+        }),
+        "```",
+      ].join("\n");
+    }
+
+    it("status は repo が無ければ GitHub を見ず、コミットが作業フォルダに実在すれば finished", async () => {
+      const text = reportWith([{ kind: "commit", ref: "abc1234" }]);
+      const { caps, scripts, tools } = fakeCaps({
+        toolImpl: (t) =>
+          t.endsWith("get_session")
+            ? { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }
+            : t.endsWith("list_events")
+              ? [{ text }]
+              : {},
+      });
+      const status = await createClaudeLocalAdapter(caps).status(localCtx);
+      expect(status.state).toBe("finished");
+      expect(scripts).toContain(
+        'git -C "/Users/user/Projects/UltraRealFPS" cat-file -e "abc1234^{commit}"',
+      );
+      expect(tools.some((t) => t.includes("github"))).toBe(false);
+    });
+
+    it("status は作業フォルダに無いコミットと、repo の無いプロジェクトの PR を needs_input にする", async () => {
+      const text = reportWith([{ kind: "commit", ref: "abc1234" }], "sample-team/x#1");
+      const { caps } = fakeCaps({
+        toolImpl: (t) =>
+          t.endsWith("get_session")
+            ? { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }
+            : t.endsWith("list_events")
+              ? [{ text }]
+              : {},
+      });
+      const base = caps.processRun;
+      caps.processRun = (async (argv: readonly string[]) =>
+        (argv[2] ?? "").includes("cat-file")
+          ? { exitCode: 128, stdout: "", stderr: "fatal" }
+          : (base as (a: readonly string[]) => Promise<unknown>)(
+              argv,
+            )) as unknown as Caps["processRun"];
+      const status = await createClaudeLocalAdapter(caps).status(localCtx);
+      expect(status.state).toBe("needs_input");
+      const questions = status.state === "needs_input" ? status.questions.join("\n") : "";
+      expect(questions).toContain("見つかりません");
+      expect(questions).toContain("PR");
+    });
+  });
+
   it("registry に claude-local が登録されている (EX-07)", () => {
     const { caps } = fakeCaps();
     expect(createAdapter(caps, "claude-local")?.kind).toBe("claude-local");
