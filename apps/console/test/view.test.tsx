@@ -238,11 +238,11 @@ describe("会話の表示 (CN-14, CN-24)", () => {
       ],
       ...over,
     });
-  it("人間の伝言は右寄せ、返事は左寄せで、未読と受け取り済みとアプリからが付く", () => {
+  it("人間の伝言は右寄せ、返事は左寄せで、送信済みと既読とアプリからが付く (FIX-57)", () => {
     const page = html(conv({}));
     expect(page).toContain("bubble-row is-message");
     expect(page).toContain("reply-row");
-    expect(page).toContain("未読");
+    expect(page).toContain("送信済み");
     expect(page).toContain("既読");
     expect(page).toContain("アプリから");
     expect(page).toContain("Conductor の返事です");
@@ -257,10 +257,11 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     const { container } = render(<AppView snapshot={conv({})} now={now} />);
     const bubble = container.querySelector(".bubble-message");
     expect(bubble?.textContent).toContain("まだ読まれていない伝言");
-    expect(bubble?.textContent).not.toContain("未読");
+    expect(bubble?.textContent).not.toContain("送信済み");
     expect(bubble?.textContent).not.toContain("既読");
     const meta = container.querySelector(".message-meta");
-    expect(meta?.textContent).toContain("未読");
+    // FIX-57: pick されるまでは「送信済み」、pick 後に「既読」
+    expect(meta?.textContent).toContain("送信済み");
   });
   it("入力欄が空のとき送信ボタンが押せない (CN-24)", () => {
     render(<AppView snapshot={snapshot} now={now} />);
