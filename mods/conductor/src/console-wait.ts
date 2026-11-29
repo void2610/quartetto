@@ -104,16 +104,67 @@ async function submitDelivery(caps: Caps, id: string, now: number): Promise<void
     ...state.pendingDeliveries,
     [id]: { ...cur, attempts: attempt, lastAt: now },
   };
+  const dropOf = (result: unknown): string | null =>
+    result && typeof result === "object" && "drop" in result
+      ? String((result as { drop: unknown }).drop)
+      : null;
   let outcome = "submitted";
   try {
-    const result = await caps.promptSubmit(cur.text);
-    if (result && typeof result === "object" && "drop" in result) {
-      outcome = `drop: ${String((result as { drop: unknown }).drop)}`;
+    let drop = dropOf(await caps.promptSubmit(cur.text));
+    // FIX-69: 人間がアプリで止めたセッションは、人間の入力が来るまで mod の通知を落とすので、人間の言葉として渡し直す
+    if (drop && /stopped/i.test(drop) && caps.promptSubmitAsUser) {
+      const first = drop;
+      drop = dropOf(await caps.promptSubmitAsUser(cur.text));
+      outcome = drop
+        ? `drop: ${first} / asUser drop: ${drop}`
+        : `asUser submitted (after drop: ${first})`;
+    } else if (drop) {
+      outcome = `drop: ${drop}`;
     }
   } catch (err) {
     outcome = `error: ${String(err)}`;
   }
+  await persistPending(caps);
   await logDelivery(caps, `${new Date(now).toISOString()} ${id} attempt=${attempt} ${outcome}`);
+}
+
+/** FIX-69: 起動し直しで控えが消えないよう、手元のファイルにも残す */
+export const PENDING_DELIVERIES_FILE = ".local/share/quartetto/pending-deliveries.json";
+
+async function homeDir(caps: Caps): Promise<string> {
+  if (typeof caps.processRun !== "function") return "";
+  const r = await caps.processRun(["printenv", "HOME"]).catch(() => null);
+  return r && r.exitCode === 0 ? r.stdout.trim() : "";
+}
+
+export async function persistPending(caps: Caps): Promise<void> {
+  if (typeof caps.fsWrite !== "function") return;
+  const home = await homeDir(caps);
+  if (!home) return;
+  await caps
+    .fsWrite(`${home}/${PENDING_DELIVERIES_FILE}`, JSON.stringify(state.pendingDeliveries))
+    .catch(() => undefined);
+}
+
+/** FIX-69: 起動し直した後、前の mod が渡し切れなかった控えを読み戻す */
+export async function restorePending(caps: Caps): Promise<number> {
+  if (typeof caps.fsRead !== "function") return 0;
+  const home = await homeDir(caps);
+  if (!home) return 0;
+  try {
+    const saved = JSON.parse(await caps.fsRead(`${home}/${PENDING_DELIVERIES_FILE}`)) as Record<
+      string,
+      { text: string; attempts: number; lastAt: number }
+    >;
+    // 読み戻した控えはすぐ渡し直せるよう、最後に渡した時刻を古くする
+    const restored = Object.fromEntries(
+      Object.entries(saved).map(([id, d]) => [id, { ...d, lastAt: 0 }]),
+    );
+    state.pendingDeliveries = { ...restored, ...state.pendingDeliveries };
+    return Object.keys(restored).length;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -182,6 +233,7 @@ export async function confirmAndRedeliver(
     if (recent.some((m) => m.role === "user" && m.text.includes(id))) {
       const { [id]: _done, ...rest } = state.pendingDeliveries;
       state.pendingDeliveries = rest;
+      await persistPending(caps);
       out.confirmed += 1;
       if (cur.attempts > 1) {
         await logDelivery(
@@ -192,9 +244,12 @@ export async function confirmAndRedeliver(
       continue;
     }
     if (now - cur.lastAt < REDELIVER_AFTER_MS) continue;
+    // FIX-69: ターンの途中は渡した文が会話に入るのを待っている (渡し直すと二重になる)
+    if (state.conductorWorking) continue;
     if (cur.attempts >= MAX_DELIVERY_ATTEMPTS) {
       const { [id]: _lost, ...rest } = state.pendingDeliveries;
       state.pendingDeliveries = rest;
+      await persistPending(caps);
       out.gaveUp += 1;
       await logDelivery(
         caps,

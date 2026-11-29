@@ -5,6 +5,7 @@ import {
   REDELIVER_AFTER_MS,
   confirmAndRedeliver,
   deliverConsoleMessage,
+  restorePending,
 } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 
@@ -136,5 +137,59 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
     );
     expect(out).toEqual({ confirmed: 0, resent: 0, gaveUp: 0 });
     expect(submitted).toHaveLength(1);
+  });
+
+  it("FIX-69: 止められたセッションに落とされたら、人間の言葉として渡し直す", async () => {
+    const asUser: string[] = [];
+    const { caps, logs } = fakeCaps({
+      submit: async () => ({ drop: "the session was stopped and nobody has sent input since" }),
+    });
+    const withAsUser = {
+      ...caps,
+      promptSubmitAsUser: async (text: string) => {
+        asUser.push(text);
+        return { text };
+      },
+    } as Caps;
+    await deliverConsoleMessage(withAsUser, "https://hub.example", msg, 7_000_000);
+    expect(asUser).toHaveLength(1);
+    expect(logs.some((l) => l.includes("asUser submitted"))).toBe(true);
+  });
+
+  it("FIX-69: ターンの途中は渡し直さない (会話に入るのを待っている)", async () => {
+    const { caps, submitted } = fakeCaps({});
+    const t0 = 8_000_000;
+    await deliverConsoleMessage(caps, "https://hub.example", msg, t0);
+    state.conductorWorking = true;
+    const out = await confirmAndRedeliver(caps, "https://hub.example", t0 + REDELIVER_AFTER_MS * 2);
+    state.conductorWorking = false;
+    expect(out.resent).toBe(0);
+    expect(submitted).toHaveLength(1);
+  });
+
+  it("FIX-69: 控えは手元のファイルに残り、起動し直した後に読み戻して渡し直せる", async () => {
+    const files: Record<string, string> = {};
+    const { caps } = fakeCaps({});
+    const withFs = {
+      ...caps,
+      processRun: async (argv: string[]) =>
+        argv[0] === "printenv"
+          ? { stdout: "/home/t\n", stderr: "", exitCode: 0 }
+          : { stdout: "", stderr: "", exitCode: 0 },
+      fsWrite: async (path: string, text: string) => {
+        files[path] = text;
+      },
+      fsRead: async (path: string) => {
+        const v = files[path];
+        if (v === undefined) throw new Error("ENOENT");
+        return v;
+      },
+    } as unknown as Caps;
+    await deliverConsoleMessage(withFs, "https://hub.example", msg, 9_000_000);
+    expect(Object.keys(files)).toContain("/home/t/.local/share/quartetto/pending-deliveries.json");
+    // 起動し直しで state は空になる
+    state.pendingDeliveries = {};
+    expect(await restorePending(withFs)).toBe(1);
+    expect(state.pendingDeliveries[msg.id]?.lastAt).toBe(0);
   });
 });

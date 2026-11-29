@@ -67,6 +67,8 @@ export interface Caps {
   fsRead: FsRead;
   fsExists: FsExists;
   promptSubmit: PromptSubmit;
+  /** FIX-69: 人間の言葉として渡す。止められたセッションは、人間の入力が来るまで mod の通知を落とすため */
+  promptSubmitAsUser?: PromptSubmit;
   /** CN-15: $.session.id()。様子の session_id に使う */
   sessionId?: () => Promise<string>;
   /**
