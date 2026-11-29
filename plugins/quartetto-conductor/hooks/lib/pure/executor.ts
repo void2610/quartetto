@@ -3,7 +3,7 @@ import type { QtReport } from "./report.js";
 
 /** EX-04: status が返す共通状態 */
 export type ExecStatus =
-  | { state: "working"; note?: string }
+  | { state: "working"; note?: string; last_activity_at?: string }
   | { state: "needs_input"; questions: string[] }
   | { state: "usage_limited"; resets_at?: string }
   | { state: "finished"; report: QtReport }

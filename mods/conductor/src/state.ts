@@ -25,7 +25,11 @@ export interface ConductorState {
   wakeLog: WakeLogEntry[];
   contextCache: ContextCache | null;
   summaryCache: Record<string, unknown> | null;
-  execStatusCache: Record<string, { state?: string; changes?: number }>;
+  /** since はこの状態になった時刻、lastActivityAt は Worker が最後に動いた時刻 (FIX-68 のブリーフ) */
+  execStatusCache: Record<
+    string,
+    { state?: string; changes?: number; since?: string; lastActivityAt?: string }
+  >;
   /** WK-10: lease ごとの muse 停滞の観測 (status の中身、変わらなくなった時刻、起こしたかどうか) */
   museStall: Record<string, { content: string; since: string; woke: boolean }>;
   prRework: Record<string, number>;
