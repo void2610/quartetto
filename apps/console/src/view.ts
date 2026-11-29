@@ -419,9 +419,6 @@ export function renderExecutorDetailHtml(detail: ConsoleExecutorDetail, now: Dat
 /** CN-23: サイドバー。最上部に Conductor の様子、その下は Conductor・プロジェクト・リソースの3つだけ */
 function renderSidebarHtml(vm: ConsoleViewModel, route: ConsoleRoute): string {
   const parts: string[] = [];
-  parts.push(
-    `<button type="button" class="hamburger" data-hamburger aria-label="メニュー">☰</button>`,
-  );
   parts.push(`<aside class="sidebar" data-sidebar>`);
   if (vm.conductorText) {
     parts.push(
@@ -454,7 +451,7 @@ export interface RenderOptions {
   executorDetail?: ConsoleExecutorDetail | null;
 }
 
-/** 画面全体の HTML (CN-23 の2列)。帯を最上部に置き、本体はサイドバーで選んだもの1つだけを見せる */
+/** 画面全体の HTML (CN-23 の2列)。帯を画面の最上部に置き (CN-20)、本体はサイドバーで選んだもの1つだけを見せる */
 export function renderConsoleHtml(
   snapshot: ConsoleSnapshot,
   now: Date,
@@ -467,8 +464,9 @@ export function renderConsoleHtml(
       ? parseRoute(options.route)
       : (options?.route ?? { kind: "conductor" });
   const parts: string[] = [];
+  // CN-23: ハンバーガーボタンは帯の左端 (同じ行) に置く。768px 以上では CSS で出さない
   parts.push(
-    `<header class="band">判断待ち ${vm.counts.waiting} ・ 稼働中 ${vm.counts.running} ・ 止まっている ${vm.counts.stalled}</header>`,
+    `<header class="band"><button type="button" class="hamburger" data-hamburger aria-label="メニュー">☰</button>判断待ち ${vm.counts.waiting} ・ 稼働中 ${vm.counts.running} ・ 止まっている ${vm.counts.stalled}</header>`,
   );
   parts.push(`<div class="layout">`);
   parts.push(renderSidebarHtml(vm, route));

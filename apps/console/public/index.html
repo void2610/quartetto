@@ -8,7 +8,6 @@
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
   body { font-family: sans-serif; margin: 0; max-width: 100%; overflow-x: hidden; }
-  h1 { font-size: 1rem; margin: 8px 12px; }
   h2 { font-size: 0.95rem; }
   h3 { font-size: 0.9rem; }
   .band { background: #222; color: #fff; padding: 10px 12px; position: sticky; top: 0; z-index: 3; }
@@ -26,7 +25,7 @@
   .nav-label { font-size: 0.85rem; margin: 10px 0 2px; }
   .badge { font-size: 0.8em; border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
   .main { flex: 1 1 auto; min-width: 0; padding: 12px; max-width: 100%; }
-  .hamburger { display: none; margin: 8px; padding: 6px 10px; }
+  .hamburger { display: none; margin: 0 8px 0 0; padding: 2px 8px; vertical-align: middle; }
   .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; }
   .is-stalled { border-color: #c00; }
   .stalled { color: #c00; font-weight: bold; }
@@ -38,7 +37,7 @@
   button { margin: 2px; padding: 6px 10px; }
   input { max-width: 100%; }
   @media (max-width: 767px) {
-    .hamburger { display: block; }
+    .hamburger { display: inline-block; }
     .sidebar { display: none; }
     .sidebar.is-open { display: block; position: fixed; top: 0; left: 0; z-index: 5; height: 100vh; box-shadow: 2px 0 8px rgba(0,0,0,0.3); }
     .layout { display: block; }
@@ -46,7 +45,6 @@
 </style>
 </head>
 <body>
-<h1>Quartetto Console</h1>
 <main id="app">読み込み中…</main>
 <script type="module" src="/app.js"></script>
 </body>
