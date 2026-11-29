@@ -513,7 +513,7 @@ body,
   min-height: 0;
 }
 .chat-inner {
-  max-width: 720px;
+  max-width: 880px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -707,10 +707,22 @@ body,
 .markdown ul,
 .markdown ol {
   margin: 0 0 14px;
-  padding: 0 0 0 18px;
+  padding: 0 0 0 20px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li ul {
+  list-style: circle;
+}
+.markdown li::marker {
+  color: var(--muted);
 }
 .markdown li::marker {
   color: var(--muted);
@@ -789,7 +801,7 @@ body,
   padding: 0 24px 20px;
 }
 .composer {
-  max-width: 720px;
+  max-width: 880px;
   margin: 0 auto;
   box-sizing: border-box;
   background: var(--card);
@@ -1473,4 +1485,162 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* 実行先 (Resources.dc.html の値) */
+.res-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+@media (max-width: 480px) {
+  .res-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.exec-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.exec-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.exec-avatar {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--text);
+}
+.exec-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.exec-name a {
+  color: inherit;
+  text-decoration: none;
+}
+.exec-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.meter-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.meter-value {
+  color: var(--text);
+  font-weight: 500;
+}
+.meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.exec-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+.exec-task-icon {
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--blue-bg);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.exec-task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.exec-task-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exec-task-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.exec-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--tinted);
+  color: var(--muted);
+  font-size: 13px;
+}
+.pool-card {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.pool-icon {
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pool-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.pool-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
 }

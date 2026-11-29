@@ -433,6 +433,10 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(css).toContain(".composer");
     expect(css).toContain(".composer-wrap");
     expect(css).toContain("border-radius: 26px");
+    expect(css).toContain("max-width: 880px");
+    expect(css).toContain("list-style: disc");
+    expect(css).toContain("list-style: decimal");
+    expect(css).toContain("list-style: circle");
     expect(css).toContain("flex: 0 0 248px");
     expect(css).toContain("font-family: Inter");
     // 表の枠だけ横スクロールになる
@@ -600,19 +604,30 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).toContain("担当はまだいません");
     expect(page).toContain("成果物はまだありません");
   });
-  it("リソースに実行先ごとのつながり・lease・上限が出て、切れている Mac が「切断」と出る (CN-23)", () => {
+  it("リソースのカードと切断の赤いチップと pool のチップが出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
       ...snapshot,
       executors: snapshot.executors.map((e) => ({ ...e, agent_connected: false })),
+      pools: [
+        {
+          id: "claude-pool",
+          capacity: 4,
+          paused_until: null,
+          description: "Claude の契約枠",
+          active: 1,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
     };
-    const page = html(disconnected, { route: "#/resources" });
-    expect(page).toContain("切断");
-    expect(page).toContain("claude-local");
-    expect(page).toContain("上限: 2");
-    expect(page).toContain("有効");
-    expect(page).toContain("lse_0123456789abcdef");
-    expect(page).toContain("上限: 4");
-    expect(page).toContain("使用数: 1");
+    const { container } = render(<AppView snapshot={disconnected} now={now} route="#/resources" />);
+    const card = container.querySelector(".exec-card");
+    expect(card?.querySelector(".chip-red")?.textContent).toContain("切断");
+    expect(card?.textContent).toContain("1 / 2");
+    expect(card?.textContent).toContain("止まっている作業");
+    expect(container.textContent).toContain("Claude の契約枠");
+    expect(container.textContent).toContain("使用中 1 / 4");
+    expect(container.textContent).toContain("利用できます");
     const detail = html(disconnected, {
       route: "#/resources/mac01",
       executorDetail: {
@@ -621,8 +636,37 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         events: disconnected.events,
       },
     });
-    expect(detail).toContain("active な lease");
-    expect(detail).toContain("切断");
+    expect(detail).toContain("経過");
+    expect(detail).toContain("Mac1 が作業を始めました");
+    expect(detail).not.toContain('"status"');
+  });
+  it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
+    const idle: ConsoleSnapshot = {
+      ...snapshot,
+      executors: [
+        {
+          id: "cloud",
+          kind: "claude-cloud",
+          name: "クラウド",
+          pool_id: null,
+          capabilities: [],
+          max_concurrency: null,
+          config: {},
+          enabled: true,
+          active: 0,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          ssh_host: null,
+          agent_connected: null,
+        },
+      ],
+      leases: [],
+      pools: [],
+    };
+    const { container } = render(<AppView snapshot={idle} now={now} route="#/resources" />);
+    expect(container.textContent).toContain("作業はありません");
+    expect(container.textContent).toContain("上限なし");
+    expect(container.textContent).toContain("待機");
   });
   it("経過に relay.* と ssh.* と JSON が出ず、worker.status が日本語の文で出る (CN-22, 手本)", () => {
     const longPayload = { state: "working", note: "あ".repeat(200) };
