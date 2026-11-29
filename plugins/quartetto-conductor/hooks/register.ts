@@ -23,6 +23,7 @@ import {
 } from "./lib/console-sync.js";
 import { restorePending, startConsoleWaitLoop } from "./lib/console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
+import { smokeAfterDeploy } from "./lib/deploy-smoke.js";
 import {
   EXEC_TOOLS,
   execSendForLease,
@@ -491,6 +492,8 @@ export const register: Register = (on, _options) => {
       /Current Version ID/.test(JSON.stringify(result))
     ) {
       await recordDeployed(caps, reg.sessionRoot, targets).catch(() => undefined);
+      // デプロイ直後のスモーク: 本番の Console が読めるかをその場で確かめ、落ちたら起こす
+      await smokeAfterDeploy(caps, reg.hubUrl, reg.sessionRoot).catch(() => undefined);
     }
     // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに未読の伝言を pick し、
     // この呼び出しの結果の context に載せて、そのターンの中で届ける。拒否された結果には載せられないので pick しない

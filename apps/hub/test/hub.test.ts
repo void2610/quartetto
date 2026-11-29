@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
+import { wrapD1Database } from "./d1-limit.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -60,7 +61,7 @@ beforeAll(async () => {
     script: "export default { async fetch() { return new Response('ok'); } }",
     d1Databases: { DB: "quartetto-test" },
   });
-  const db = await mf.getD1Database("DB");
+  const db = wrapD1Database(await mf.getD1Database("DB"));
   const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
   // 本番と同じく、すべてのマイグレーションを番号の順に当てる
   const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();

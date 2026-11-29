@@ -9,6 +9,7 @@ import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
 import { nextPrState, summarizeBody } from "../src/routes/github.js";
+import { wrapD1Database } from "./d1-limit.js";
 
 const TOKEN = "test-token";
 const SECRET = "test-webhook-secret";
@@ -90,7 +91,7 @@ beforeAll(async () => {
     script: "export default { async fetch() { return new Response('ok'); } }",
     d1Databases: { DB: "quartetto-github-test" },
   });
-  db = await mf.getD1Database("DB");
+  db = wrapD1Database(await mf.getD1Database("DB"));
   const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
   const sql = [
     await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),

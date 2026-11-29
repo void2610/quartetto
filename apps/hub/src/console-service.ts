@@ -334,6 +334,9 @@ interface EventRow {
 }
 
 const taskOut = (r: TaskRow): ConsoleTaskItem => ({ ...r, data: parseJson(r.data, {}) });
+
+/** D1 は1つの文に100個までしか値を結べないため、IN (...) はこの件数ずつに分ける */
+const IN_CHUNK = 90;
 const eventOut = (r: EventRow): ConsoleEventItem => ({
   ...r,
   payload: parseJson(r.payload, {}),
@@ -467,19 +470,22 @@ export function createConsoleService(
   };
 
   // FIX-60: 最新の worker.status を lease ごとに1件ずつ引くと N+1 になるので、
-  // まとめて1回で引き、seq の新しい順に最初の1件を lease ごとに拾う
+  // まとめて1回で引き、seq の新しい順に最初の1件を lease ごとに拾う。
+  // D1 は1つの文に100個までしか値を結べないため、90件ずつに分ける (attachments と同じ)
   const latestStatusByLease = async (ids: string[]): Promise<Map<string, LeaseEvent>> => {
     const map = new Map<string, LeaseEvent>();
-    if (ids.length === 0) return map;
-    const marks = ids.map(() => "?").join(",");
-    const { results } = await db
-      .prepare(
-        `SELECT lease_id, payload, created_at FROM events WHERE lease_id IN (${marks}) AND type = 'worker.status' ORDER BY seq DESC`,
-      )
-      .bind(...ids)
-      .all<{ lease_id: string; payload: string; created_at: string }>();
-    for (const row of results) {
-      if (!map.has(row.lease_id)) map.set(row.lease_id, row);
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const chunk = ids.slice(i, i + IN_CHUNK);
+      const marks = chunk.map(() => "?").join(",");
+      const { results } = await db
+        .prepare(
+          `SELECT lease_id, payload, created_at FROM events WHERE lease_id IN (${marks}) AND type = 'worker.status' ORDER BY seq DESC`,
+        )
+        .bind(...chunk)
+        .all<{ lease_id: string; payload: string; created_at: string }>();
+      for (const row of results) {
+        if (!map.has(row.lease_id)) map.set(row.lease_id, row);
+      }
     }
     return map;
   };
@@ -665,14 +671,22 @@ export function createConsoleService(
     ]);
     let detailEvents: ConsoleEventItem[] = [];
     if (allLeaseRows.length > 0) {
-      const marks = allLeaseRows.map(() => "?").join(",");
-      const { results: eventRows } = await db
-        .prepare(
-          `SELECT * FROM events WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
-        )
-        .bind(...allLeaseRows.map((l) => l.id))
-        .all<EventRow>();
-      detailEvents = eventRows.map(eventOut);
+      // D1 の上限 (1文100個) に当たらないよう90件ずつ引き、seq の新しい順に30件へ絞る
+      const allEventRows: EventRow[] = [];
+      const leaseIds = allLeaseRows.map((l) => l.id);
+      for (let i = 0; i < leaseIds.length; i += IN_CHUNK) {
+        const chunk = leaseIds.slice(i, i + IN_CHUNK);
+        const marks = chunk.map(() => "?").join(",");
+        const { results: eventRows } = await db
+          .prepare(
+            `SELECT * FROM events WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
+          )
+          .bind(...chunk)
+          .all<EventRow>();
+        allEventRows.push(...eventRows);
+      }
+      allEventRows.sort((a, b) => b.seq - a.seq);
+      detailEvents = allEventRows.slice(0, 30).map(eventOut);
     }
     return { executor: await executorOut(row), leases: activeLeases, events: detailEvents };
   };
