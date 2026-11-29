@@ -1,6 +1,7 @@
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
+  type ConsoleAgendaItem,
   type ConsoleArtifactItem,
   type ConsoleConversationItem,
   type ConsoleEventItem,
@@ -2104,7 +2105,7 @@ function ProjectChip({
         className="proj-swatch"
         style={{ width: 8, height: 8, margin: 0, background: projectColor(project.id) }}
       />
-      {project.name}
+      <span className="chip-project-name">{project.name}</span>
     </span>
   );
 }
@@ -2173,12 +2174,25 @@ function WaitingTaskItem({
 }
 
 /**
- * FIX-56: 判断の進み具合 (並び・決めた記録・帯・選択) は AppView に1つだけ持つ。
+ * FIX-56 / FIX-59: 判断の進み具合 (並び・決めた記録・帯・選択) は AppView に1つだけ持つ。
  * DecisionStack はパネルとシートで作り直されるので、そこに持つとシートを
  * 閉じて開き直したときに決めた記録が消え、答えた判断がまた出てしまう。
+ *
+ * FIX-59 の並び: 表示は [決めたもの (resolved_at 順)…, open (created_at 順)…]。
+ * 番号は「決めた件数 + いま見ている open の位置 + 1」/「決めた件数 + open の件数」。
+ * 「あとで」は並びを回さず位置だけを進める (番号と区切りが前に進む)。
  */
 interface DecisionSession {
-  queue: string[];
+  /** open の並び (created_at 順) から決めたものを除いた id の並び */
+  openIds: string[];
+  /** 決めたものの件数 (スナップショットの束 + ここで決めて未反映のもの) */
+  decidedCount: number;
+  /** 決めたものの id (表示の順: スナップショットの束 → ここで決めた順) */
+  decidedIds: string[];
+  /** ここで決めたものの答え (id → 答え)。スナップショットの分は分からないので無い */
+  decidedAnswers: Record<string, string>;
+  /** いま見ている open の位置 (openIds の中で 0 始まり) */
+  index: number;
   selection: number | "free" | null;
   freeText: string;
   banner: { id: string; answer: string } | null;
@@ -2190,34 +2204,64 @@ interface DecisionSession {
   jumpTo: (id: string) => void;
 }
 
-function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSession {
-  const idsKey = questions.map((q) => q.id).join(",");
-  const [queue, setQueue] = React.useState<string[]>(() => questions.map((q) => q.id));
-  const [decidedIds, setDecidedIds] = React.useState<string[]>([]);
+function useDecisionSession(
+  questions: ConsoleSnapshot["agenda"],
+  decidedFromSnapshot: ConsoleSnapshot["agenda"],
+): DecisionSession {
+  const sortedOpen = questions
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  const snapshotDecidedIds = decidedFromSnapshot.map((q) => q.id);
+  const snapshotDecidedKey = snapshotDecidedIds.join(",");
+  // ここで決めて、まだスナップショットに反映されていないもの (決めた時刻と答えつき)
+  const [decidedLocal, setDecidedLocal] = React.useState<
+    { id: string; at: string; answer: string }[]
+  >([]);
+  const [indexRaw, setIndex] = React.useState(0);
+  const [pendingCursorId, setPendingCursorId] = React.useState<string | null>(null);
   const [selection, setSelection] = React.useState<number | "free" | null>(null);
   const [freeText, setFreeText] = React.useState("");
   const [banner, setBanner] = React.useState<{ id: string; answer: string } | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 届いた判断を並びに取り込む。決めたものは外し、新しいものは末尾に足す。
-  // スナップショットから消えた決めた記録は捨てる (Hub が done にした分)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 取り込みは判断の id の並びが変わったときだけ行う
+  // スナップショットの束に入ったものは、そちらが正なので手元の記録から外す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 束の id の並びが変わったときだけ行う
   React.useEffect(() => {
-    setQueue((prev) => {
-      const alive = prev.filter(
-        (id) => questions.some((q) => q.id === id) && !decidedIds.includes(id),
-      );
-      const fresh = questions
-        .map((q) => q.id)
-        .filter((id) => !alive.includes(id) && !decidedIds.includes(id));
-      const next = [...alive, ...fresh];
-      return next.join(",") === prev.join(",") ? prev : next;
-    });
-    setDecidedIds((prev) => {
-      const next = prev.filter((id) => questions.some((q) => q.id === id));
+    setDecidedLocal((prev) => {
+      const next = prev.filter((e) => !snapshotDecidedIds.includes(e.id));
       return next.length === prev.length ? prev : next;
     });
-  }, [idsKey]);
+  }, [snapshotDecidedKey]);
+
+  const oldestOpenCreatedAt = sortedOpen[0]?.created_at ?? null;
+  const decidedLocalIds = decidedLocal
+    .filter(
+      (e) =>
+        !snapshotDecidedIds.includes(e.id) &&
+        // Hub の束の定義と同じ: open がある間は、最古の open 以後に決めたものだけを数える
+        (oldestOpenCreatedAt === null || e.at >= oldestOpenCreatedAt),
+    )
+    .map((e) => e.id);
+  const decidedCount = snapshotDecidedIds.length + decidedLocalIds.length;
+  const decidedIds = [...snapshotDecidedIds, ...decidedLocalIds];
+  const decidedAnswers: Record<string, string> = {};
+  for (const e of decidedLocal) decidedAnswers[e.id] = e.answer;
+  const openIds = sortedOpen
+    .filter((q) => !decidedLocal.some((e) => e.id === q.id) && !snapshotDecidedIds.includes(q.id))
+    .map((q) => q.id);
+  const index = openIds.length === 0 ? 0 : Math.min(indexRaw, openIds.length - 1);
+  const openIdsKey = openIds.join(",");
+
+  // 取り消しで open に戻るものがスナップショットに現れたら、その位置へ合わせる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open の並びが変わったときだけ確かめる
+  React.useEffect(() => {
+    if (!pendingCursorId) return;
+    const at = openIds.indexOf(pendingCursorId);
+    if (at >= 0) {
+      setIndex(at);
+      setPendingCursorId(null);
+    }
+  }, [openIdsKey]);
 
   React.useEffect(
     () => () => {
@@ -2233,8 +2277,12 @@ function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSessi
 
   const decide = (id: string, answer: string) => {
     setBanner({ id, answer });
-    setDecidedIds((prev) => [...prev, id]);
-    setQueue((prev) => prev.filter((x) => x !== id));
+    setDecidedLocal((prev) => [
+      ...prev.filter((e) => e.id !== id),
+      { id, at: new Date().toISOString(), answer },
+    ]);
+    // 位置はそのまま (次のものを指す)。末尾のものを決めたら先頭に戻す
+    if (index >= openIds.length - 1) setIndex(0);
     resetChoice();
     if (timerRef.current) clearTimeout(timerRef.current);
     // 伝えた帯は5秒で消える。その間も次のカードは出たままにする
@@ -2246,23 +2294,43 @@ function useDecisionSession(questions: ConsoleSnapshot["agenda"]): DecisionSessi
     if (timerRef.current) clearTimeout(timerRef.current);
     const id = banner.id;
     setBanner(null);
-    setDecidedIds((prev) => prev.filter((x) => x !== id));
-    setQueue((prev) => [id, ...prev.filter((x) => x !== id)]);
+    setDecidedLocal((prev) => prev.filter((e) => e.id !== id));
+    // 元の created_at の位置に戻す。まだスナップショットに open として現れて
+    // いなければ、現れたときに位置を合わせる
+    const restored = sortedOpen
+      .filter(
+        (q) =>
+          q.id === id ||
+          (!decidedLocal.some((e) => e.id === q.id && e.id !== id) &&
+            !snapshotDecidedIds.includes(q.id)),
+      )
+      .map((q) => q.id);
+    const at = restored.indexOf(id);
+    if (at >= 0) {
+      setIndex(at);
+    } else {
+      setPendingCursorId(id);
+    }
     resetChoice();
   };
 
   const later = () => {
-    setQueue((prev) => (prev.length > 1 ? [...prev.slice(1), prev[0] as string] : prev));
+    if (openIds.length > 1) setIndex((index + 1) % openIds.length);
     resetChoice();
   };
 
   const jumpTo = (id: string) => {
-    setQueue((prev) => [id, ...prev.filter((x) => x !== id)]);
+    const at = openIds.indexOf(id);
+    if (at >= 0) setIndex(at);
     resetChoice();
   };
 
   return {
-    queue,
+    openIds,
+    decidedCount,
+    decidedIds,
+    decidedAnswers,
+    index,
     selection,
     freeText,
     banner,
@@ -2289,9 +2357,13 @@ function DecisionStack({
 }) {
   const vm = buildViewModel(snapshot, now);
   const questions = vm.questions;
-  const local = useDecisionSession(questions);
+  const local = useDecisionSession(questions, vm.decidedQuestions);
   const {
-    queue,
+    openIds,
+    decidedCount,
+    decidedIds,
+    decidedAnswers,
+    index,
     selection,
     freeText,
     banner,
@@ -2302,6 +2374,18 @@ function DecisionStack({
     later,
     jumpTo,
   } = session ?? local;
+  // 決めたものの表示 (スナップショットの束 + ここで決めたもの)。既定は閉じたまま
+  const [doneOpen, setDoneOpen] = React.useState(false);
+  const decidedItems = decidedIds
+    .map((id) => vm.decidedQuestions.find((q) => q.id === id) ?? questions.find((q) => q.id === id))
+    .filter((q) => q !== undefined);
+  const markColorFor = (q: ConsoleAgendaItem): string => {
+    const p = parseDecisionContent(q.content);
+    const proj =
+      (snapshot.projects ?? []).find((x) => x.name === p.projectName) ??
+      (snapshot.projects ?? []).find((x) => x.id === q.ref);
+    return projectColor(proj?.id ?? p.projectName ?? "判断");
+  };
 
   const bannerEl = banner ? (
     <output className="decision-banner">
@@ -2323,10 +2407,10 @@ function DecisionStack({
     </output>
   ) : null;
 
-  const current = questions.find((q) => q.id === queue[0]);
+  const current = questions.find((q) => q.id === openIds[index]);
   if (!current) {
     // FIX-56: 最後の1件を決めたら、帯と「判断待ちはありません」だけを出す
-    if (!banner) return null;
+    if (!banner && decidedCount === 0) return null;
     return (
       <div className={`decision-stack${variant === "sheet" ? " sheet" : ""}`}>
         {bannerEl}
@@ -2334,9 +2418,9 @@ function DecisionStack({
       </div>
     );
   }
-  // FIX-56: 数え方は開いたときの件数ではなく、いまの判断待ちの件数
-  const total = queue.length;
-  const position = 1;
+  // FIX-59: 番号は「決めた件数 + いま見ている open の位置 + 1」、全体は束の全部
+  const total = decidedCount + openIds.length;
+  const position = decidedCount + index + 1;
   const parsed = parseDecisionContent(current.content);
   const project =
     snapshot.projects.find((p) => p.name === parsed.projectName) ??
@@ -2350,8 +2434,8 @@ function DecisionStack({
         ? (options[selection]?.text ?? "")
         : "";
   const canDecide = selection === "free" ? freeText.trim() !== "" : selection !== null;
-  const rest = queue
-    .slice(1)
+  const rest = openIds
+    .filter((id) => id !== current.id)
     .map((id) => questions.find((q) => q.id === id))
     .filter((q) => q !== undefined);
 
@@ -2376,10 +2460,14 @@ function DecisionStack({
           </span>
         </div>
         <div className="decision-progress" aria-hidden="true">
-          {Array.from({ length: total }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: 進み具合の区切りに固有の id は無い
-            <span key={i} className={i < position ? "filled" : undefined} />
-          ))}
+          {Array.from({ length: total }, (_, i) => {
+            const cls =
+              i < decidedCount ? "filled" : i === position - 1 ? "filled current" : undefined;
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: 進み具合の区切りに固有の id は無い
+              <span key={i} className={cls} />
+            );
+          })}
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
         {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
@@ -2427,7 +2515,7 @@ function DecisionStack({
             type="button"
             className="decision-later"
             data-decision-later
-            disabled={queue.length <= 1}
+            disabled={openIds.length <= 1}
             onClick={later}
           >
             あとで
@@ -2445,19 +2533,75 @@ function DecisionStack({
           </button>
         </div>
       </article>
-      {rest.length > 0 ? (
-        <div className="decision-rest">
-          {rest.map((q) => (
-            <button
-              type="button"
-              key={q.id}
-              className="decision-rest-item"
-              data-decision-rest={q.id}
-              onClick={() => jumpTo(q.id)}
-            >
-              {parseDecisionContent(q.content).question}
-            </button>
-          ))}
+      {rest.length > 0 || decidedItems.length > 0 ? (
+        <div className="decision-lists">
+          {rest.length > 0 ? (
+            <>
+              <div className="decision-list-head">残り {rest.length} 件</div>
+              <div className="decision-rest">
+                {rest.map((q) => (
+                  <button
+                    type="button"
+                    key={q.id}
+                    className="decision-rest-item"
+                    data-decision-rest={q.id}
+                    onClick={() => jumpTo(q.id)}
+                  >
+                    <span className="decision-rest-mark">
+                      <span
+                        className="decision-rest-swatch"
+                        style={{ background: markColorFor(q) }}
+                      />
+                    </span>
+                    <span className="decision-rest-title">
+                      {parseDecisionContent(q.content).question}
+                    </span>
+                    <ChevronRight size={16} className="decision-rest-chevron" />
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {decidedItems.length > 0 ? (
+            <>
+              <button
+                type="button"
+                className="decision-done-toggle"
+                data-decision-done-toggle="true"
+                aria-expanded={doneOpen}
+                onClick={() => setDoneOpen((v) => !v)}
+              >
+                <span className="decision-done-check">
+                  <Check size={16} />
+                </span>
+                <span className="decision-done-label">決めた {decidedItems.length} 件</span>
+                <ChevronDown
+                  size={16}
+                  className={`decision-rest-chevron${doneOpen ? " open" : ""}`}
+                />
+              </button>
+              {doneOpen ? (
+                <div className="decision-rest">
+                  {decidedItems.map((q) => (
+                    <div key={q.id} className="decision-rest-item decided">
+                      <span className="decision-rest-mark">
+                        <span
+                          className="decision-rest-swatch"
+                          style={{ background: markColorFor(q) }}
+                        />
+                      </span>
+                      <span className="decision-rest-title decided">
+                        {parseDecisionContent(q.content).question}
+                      </span>
+                      {decidedAnswers[q.id] ? (
+                        <span className="decision-rest-answer">{decidedAnswers[q.id]}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -2801,49 +2945,51 @@ function SidebarContent({
       })}
       <div style={{ height: 12 }} />
       <a
-        className={`nav-item${route.kind === "resources" || route.kind === "resource" ? " is-active" : ""}`}
+        className={`nav-item nav-item-resources${route.kind === "resources" || route.kind === "resource" ? " is-active" : ""}`}
         data-nav="resources"
         href="#/resources"
         style={{ fontWeight: 500 }}
       >
-        <Server size={18} />
-        <span style={{ flex: 1 }}>リソース</span>
-        {activeLeaseCount > 0 ? (
-          <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
-            {activeLeaseCount} 件作業中
-          </span>
-        ) : null}
-      </a>
-      <output
-        className="exec-chips"
-        aria-label={(snapshot.executors ?? [])
-          .map((e) => `${e.name} ${executorStateOf(e, hasActiveLease(e.id)).label}`)
-          .join("、")}
-      >
-        {(snapshot.executors ?? []).map((executor) => {
-          const chipState = executorStateOf(executor, hasActiveLease(executor.id));
-          return (
-            <CtxTarget
-              key={executor.id}
-              label="実行先のメニュー"
-              excerpt={executor.name}
-              items={executorMenuItems(snapshot, executor)}
-            >
-              <span
-                className="exec-state-chip"
-                data-exec-chip={executor.id}
-                title={`${executor.name}：${chipState.label}`}
+        <span className="nav-item-row">
+          <Server size={18} />
+          <span style={{ flex: 1 }}>リソース</span>
+          {activeLeaseCount > 0 ? (
+            <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
+              {activeLeaseCount} 件作業中
+            </span>
+          ) : null}
+        </span>
+        <output
+          className="exec-chips"
+          aria-label={(snapshot.executors ?? [])
+            .map((e) => `${e.name} ${executorStateOf(e, hasActiveLease(e.id)).label}`)
+            .join("、")}
+        >
+          {(snapshot.executors ?? []).map((executor) => {
+            const chipState = executorStateOf(executor, hasActiveLease(executor.id));
+            return (
+              <CtxTarget
+                key={executor.id}
+                label="実行先のメニュー"
+                excerpt={executor.name}
+                items={executorMenuItems(snapshot, executor)}
               >
                 <span
-                  className="status-dot"
-                  style={{ width: 6, height: 6, background: chipState.color }}
-                />
-                {executor.name}
-              </span>
-            </CtxTarget>
-          );
-        })}
-      </output>
+                  className="exec-state-chip"
+                  data-exec-chip={executor.id}
+                  title={`${executor.name}：${chipState.label}`}
+                >
+                  <span
+                    className="status-dot"
+                    style={{ width: 6, height: 6, background: chipState.color }}
+                  />
+                  {executor.name}
+                </span>
+              </CtxTarget>
+            );
+          })}
+        </output>
+      </a>
       <div className="hub-card">
         <span className="status-dot" style={{ background: "var(--green)" }} />
         <span style={{ flex: 1 }}>Hub に接続中</span>
@@ -3189,7 +3335,7 @@ export function AppView(props: AppProps) {
   // CN-29: スマホでは判断を下から出る1枚で扱う
   const [decisionOpen, setDecisionOpen] = React.useState(false);
   // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
-  const decisionSession = useDecisionSession(vm.questions);
+  const decisionSession = useDecisionSession(vm.questions, vm.decidedQuestions);
   return (
     <CtxMenuHost>
       <div className="app-shell">

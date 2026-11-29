@@ -891,6 +891,8 @@ describe("サイドバーのリソース (Main.dc.html)", () => {
     const resources = nav?.querySelector("[data-nav='resources']");
     expect(resources?.textContent).toContain("リソース");
     expect(resources?.textContent).toContain("1 件作業中");
+    // FIX-59: 状態の行はリソースの項目の中 (地の色が2行をまとめて覆う)
+    expect(resources?.querySelectorAll("[data-exec-chip]")).toHaveLength(2);
     expect(nav?.querySelector(".exec-avatar")).toBeNull();
   });
 });
@@ -1588,10 +1590,15 @@ describe("判断のカード (CN-29, FIX-55)", () => {
       const banner = container.querySelector(".decision-banner");
       expect(banner?.textContent).toContain("まだしない");
       expect(banner?.textContent).toContain("と伝えました");
-      // FIX-56: 帯は次のカードの上に出て、カードはすぐ次へ進む。数え方は残りの件数
+      // FIX-56/FIX-59: 帯は次のカードの上に出て、カードはすぐ次へ進む。
+      // 番号と区切りは「決めたもの + open」の全体で数える (決めたら全体は減らない)
       expect(card().textContent).toContain("色を変えますか");
-      expect(card().textContent).toContain("1 / 2");
-      expect(container.querySelectorAll(".decision-progress span")).toHaveLength(2);
+      expect(card().textContent).toContain("2 / 3");
+      const segs = () => [...container.querySelectorAll(".decision-progress span")];
+      expect(segs()).toHaveLength(3);
+      expect(segs()[0]?.className).toBe("filled");
+      expect(segs()[1]?.className).toBe("filled current");
+      expect(segs()[2]?.className).toBe("");
       const stack = container.querySelector(".decision-stack") as HTMLElement;
       expect(stack.firstElementChild?.className).toContain("decision-banner");
       const undo = banner?.querySelector('[data-action="unanswer"]') as HTMLElement;
@@ -1600,13 +1607,15 @@ describe("判断のカード (CN-29, FIX-55)", () => {
       expect(container.querySelector(".decision-banner")).toBeNull();
       expect(card().textContent).toContain("1 / 3");
       expect(card().textContent).toContain("デプロイしてよいですか。");
+      expect(segs()[0]?.className).toBe("filled current");
+      expect(segs()[1]?.className).toBe("");
       fireEvent.click(card().querySelector('[data-decision-option="0"]') as HTMLElement);
       fireEvent.click(card().querySelector('[data-action="answer"]') as HTMLElement);
       act(() => {
         vi.advanceTimersByTime(5000);
       });
       expect(container.querySelector(".decision-banner")).toBeNull();
-      expect(card().textContent).toContain("1 / 2");
+      expect(card().textContent).toContain("2 / 3");
       expect(card().textContent).toContain("色を変えますか");
     } finally {
       vi.useRealTimers();
@@ -1644,14 +1653,19 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(sheet()).not.toBeNull();
     expect(sheet().querySelector(".decision-banner")?.textContent).toContain("と伝えました");
     expect(card().textContent).toContain("色を変えますか");
-    expect(card().textContent).toContain("1 / 2");
+    expect(card().textContent).toContain("2 / 3");
     fireEvent.click(container.querySelector('button[aria-label="判断を閉じる"]') as HTMLElement);
     expect(container.querySelector(".decision-sheet")).toBeNull();
     openSheet();
     expect(sheet()).not.toBeNull();
     expect(card().textContent).toContain("色を変えますか");
     expect(card().textContent).not.toContain("デプロイしてよいですか。");
-    expect(card().textContent).toContain("1 / 2");
+    // FIX-59: 開き直しても番号と区切りは同じ (全体は決めた分を含めて数える)
+    expect(card().textContent).toContain("2 / 3");
+    const segs = [...sheet().querySelectorAll(".decision-progress span")];
+    expect(segs).toHaveLength(3);
+    expect(segs[0]?.className).toBe("filled");
+    expect(segs[1]?.className).toBe("filled current");
   });
 
   it("最後の1件を決めたら「判断待ちはありません」と帯だけが出る (FIX-56)", () => {
@@ -1669,19 +1683,103 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(container.querySelector(".decision-empty")?.textContent).toBe("判断待ちはありません");
   });
 
-  it("「あとで」で末尾へ回り、残りの題名を押すと先頭に来る", () => {
+  it("「あとで」で番号だけ進み、残りの題名を押すとその位置に合う (FIX-59)", () => {
     const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
     const card = () => container.querySelector(".decision-card") as HTMLElement;
     fireEvent.click(card().querySelector("[data-decision-later]") as HTMLElement);
     expect(card().textContent).toContain("色を変えますか");
-    expect(card().textContent).toContain("1 / 3");
+    // FIX-59: 並びは回さない。番号は見ている位置で進む
+    expect(card().textContent).toContain("2 / 3");
+    const segs = [...container.querySelectorAll(".decision-progress span")];
+    expect(segs[0]?.className).toBe("");
+    expect(segs[1]?.className).toBe("filled current");
+    // 残りは表示の順 (いま見ているもの以外)
     const rest = [...container.querySelectorAll(".decision-rest-item")];
     expect(rest.map((el) => el.textContent)).toEqual([
-      "名前を決めてください",
       "デプロイしてよいですか。",
+      "名前を決めてください",
     ]);
-    fireEvent.click(rest[1] as HTMLElement);
+    fireEvent.click(rest[0] as HTMLElement);
     expect(card().textContent).toContain("デプロイしてよいですか。");
+    expect(card().textContent).toContain("1 / 3");
+  });
+
+  it("12件で決める→2/12、あとで→3/12、決めた一覧と開き直し (FIX-59)", () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      ...agendaItem(`agd_q${String(i + 1).padStart(2, "0")}`, `庭小人：質問${i + 1}ですか`, [
+        "はい",
+        "いいえ",
+      ]),
+      created_at: new Date(now.getTime() + i * 60_000).toISOString(),
+    }));
+    const snap12: ConsoleSnapshot = {
+      ...snap3,
+      summary: { ...snap3.summary, agenda: { open_questions: 12, due: [] } },
+      agenda: items,
+    };
+    const { container } = render(<AppView snapshot={snap12} now={now} route="#/conductor" />);
+    const card = () => container.querySelector(".decision-card") as HTMLElement;
+    const segs = () => [...container.querySelectorAll(".decision-progress span")];
+    expect(card().textContent).toContain("1 / 12");
+    expect(segs()).toHaveLength(12);
+    expect(segs()[0]?.className).toBe("filled current");
+    // 1件目を決める → 2 / 12、区切り1つ目が塗り、2つ目がいま
+    fireEvent.click(card().querySelector('[data-decision-option="0"]') as HTMLElement);
+    fireEvent.click(card().querySelector('[data-action="answer"]') as HTMLElement);
+    expect(card().textContent).toContain("質問2ですか");
+    expect(card().textContent).toContain("2 / 12");
+    expect(segs()[0]?.className).toBe("filled");
+    expect(segs()[1]?.className).toBe("filled current");
+    expect(segs()[2]?.className).toBe("");
+    // 残りの一覧: 見出しと件数 (open 11 − いま 1 = 10)
+    expect(container.querySelector(".decision-list-head")?.textContent).toBe("残り 10 件");
+    // 決めた一覧は既定で閉じている
+    const toggle = container.querySelector("[data-decision-done-toggle]") as HTMLElement;
+    expect(toggle?.textContent).toContain("決めた 1 件");
+    expect(container.querySelectorAll(".decision-rest-item.decided")).toHaveLength(0);
+    fireEvent.click(toggle);
+    const doneRows = [...container.querySelectorAll(".decision-rest-item.decided")];
+    expect(doneRows).toHaveLength(1);
+    expect(doneRows[0]?.textContent).toContain("質問1ですか");
+    expect(doneRows[0]?.textContent).toContain("はい");
+    // 「あとで」→ 3 / 12、2つ目は灰に戻り、3つ目がいま
+    fireEvent.click(card().querySelector("[data-decision-later]") as HTMLElement);
+    expect(card().textContent).toContain("質問3ですか");
+    expect(card().textContent).toContain("3 / 12");
+    expect(segs()[0]?.className).toBe("filled");
+    expect(segs()[1]?.className).toBe("");
+    expect(segs()[2]?.className).toBe("filled current");
+    // シートを開いても番号と区切りは同じ
+    fireEvent.click(container.querySelector("[data-decision-open]") as HTMLElement);
+    const sheet = container.querySelector(".decision-sheet") as HTMLElement;
+    const sheetCard = sheet.querySelector(".decision-card") as HTMLElement;
+    expect(sheetCard.textContent).toContain("3 / 12");
+    const sheetSegs = [...sheet.querySelectorAll(".decision-progress span")];
+    expect(sheetSegs[0]?.className).toBe("filled");
+    expect(sheetSegs[1]?.className).toBe("");
+    expect(sheetSegs[2]?.className).toBe("filled current");
+  });
+
+  it("スナップショットの決めた束で番号と区切りが決まる (FIX-59)", () => {
+    // Hub が返した決めた束 (decided_agenda) があれば、最初からその分だけ進んでいる
+    const decided = {
+      ...agendaItem("agd_q00", "庭小人：先に決めた質問ですか", ["はい"]),
+      status: "done" as const,
+      resolved_at: new Date(now.getTime() - 60_000).toISOString(),
+    };
+    const snap59: ConsoleSnapshot = {
+      ...snap3,
+      decided_agenda: [decided],
+    };
+    const { container } = render(<AppView snapshot={snap59} now={now} route="#/conductor" />);
+    const card = container.querySelector(".decision-card") as HTMLElement;
+    expect(card.textContent).toContain("2 / 4");
+    const segs = [...container.querySelectorAll(".decision-progress span")];
+    expect(segs).toHaveLength(4);
+    expect(segs[0]?.className).toBe("filled");
+    expect(segs[1]?.className).toBe("filled current");
+    const toggle = container.querySelector("[data-decision-done-toggle]") as HTMLElement;
+    expect(toggle?.textContent).toContain("決めた 1 件");
   });
 
   it("「自分で書く」で入力欄が開き、書いた文で答えられる", () => {
