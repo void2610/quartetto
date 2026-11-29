@@ -57,6 +57,8 @@ interface FakeOptions {
   dirty?: string;
   /** start のスクリプトの出力 (既定は起動できた場合) */
   startOut?: string;
+  /** 起動ログにセッションの URL が現れない場合の、起動ログの末尾 */
+  spawnFailure?: string;
   /** FIX-32 (5): Conductor が動いている Mac */
   selfHost?: { relayHost: string | null; hostname: string | null };
   toolImpl?: (tool: string, input: Record<string, unknown>) => unknown;
@@ -89,9 +91,14 @@ function fakeCaps(opts: FakeOptions = {}): {
       if (script.includes("grep -o"))
         return {
           exitCode: 0,
-          stdout: `https://claude.ai/code/${SESSION_ID}\n`,
+          stdout:
+            opts.spawnFailure !== undefined
+              ? "QT_NO_SESSION_URL\n"
+              : `https://claude.ai/code/${SESSION_ID}\n`,
           stderr: "",
         };
+      if (script.includes("tail -n 5"))
+        return { exitCode: 0, stdout: opts.spawnFailure ?? "", stderr: "" };
       if (script.includes("status --porcelain"))
         return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
       if (script.includes("echo QT_CLOSED"))
@@ -206,6 +213,24 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect((err as HubRequestError).code).toBe("needs_input");
     expect((err as HubRequestError).message).toContain("3 件");
     expect(scripts.some((s) => s.includes("grep -o"))).toBe(false);
+    expect(tools).not.toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("start は起動ログに URL が出なければ、作業フォルダと LaunchAgent を戻して起動ログの末尾を返す (R-38)", async () => {
+    const { caps, scripts, tools } = fakeCaps({
+      spawnFailure:
+        "Error: This folder is already served by a terminal `claude remote-control` on this device. Stop it first.",
+    });
+    const err = await createClaudeLocalAdapter(caps)
+      .start(ctx, "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("This folder is already served");
+    const rollback = scripts.find((s) => s.includes("tail -n 5")) ?? "";
+    expect(rollback).toContain('bootout "gui/$(id -u)/com.void2610.qt-host-lse_0123456789abcdef"');
+    expect(rollback).toContain("settings-lse_0123456789abcdef.json");
+    expect(rollback).toContain('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
+    expect(rollback).toContain('branch -d "work/x"');
     expect(tools).not.toContain("mcp__claude-code-remote__send_message");
   });
 

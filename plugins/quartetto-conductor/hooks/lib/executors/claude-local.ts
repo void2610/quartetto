@@ -277,8 +277,21 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const waited = await ssh(lease, waitScript, { timeoutMs: WAIT_SESSION_URL_TIMEOUT_MS });
       const found = waited.match(SESSION_URL_RE)?.[1] ?? null;
       if (!found) {
+        // 人間の普段のフォルダを作業ブランチのまま残さない (R-38)。理由は起動ログに出る (例: 同じフォルダを別の remote-control が使用中)
+        const rollback = [
+          `tail -n 5 "${paths.log}" "${paths.log}.err" 2>/dev/null || true`,
+          `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
+          `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist" "${paths.settings}"`,
+          ...(prMode === "draft"
+            ? [
+                baseShell(paths.repoDir, policy?.base),
+                `${git} switch "$base" >/dev/null 2>&1 && ${git} branch -d "${branch}" >/dev/null 2>&1 || true`,
+              ]
+            : []),
+        ].join("\n");
+        const tail = (await ssh(lease, rollback).catch((err: unknown) => String(err))).trim();
         throw new Error(
-          `セッションの URL が起動ログ (${paths.log}) に現れませんでした。Mac 側の claude のログインと信頼設定を確かめてください`,
+          `セッションの URL が起動ログ (${paths.log}) に現れなかったため、作業フォルダと LaunchAgent を起動前に戻しました。起動ログの末尾: ${tail || "(空)"}`,
         );
       }
       const startedSessionId = found;
