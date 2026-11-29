@@ -68,8 +68,12 @@ describe("待ち受け (CN-12)", () => {
     } as unknown as Caps;
     const result = await consoleWaitOnce(caps, "https://hub.example");
     expect(result).toEqual({ received: 1, woke: 1 });
-    expect(submitted).toEqual(["[qt-wake] 人間（Console）から：note 様子を見て"]);
-    expect(consoleWakeText(msg)).toBe("[qt-wake] 人間（Console）から：note 様子を見て");
+    expect(submitted).toEqual([
+      "[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て",
+    ]);
+    expect(consoleWakeText(msg)).toBe(
+      "[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て",
+    );
     // CM-02: curl は timeout_s + 10、process.run はそれより長い timeoutMs
     const waitCall = calls.find((c) => c.url.includes("/wait"));
     expect(waitCall?.url).toContain("timeout_s=55");
@@ -107,7 +111,7 @@ describe("待ち受け (CN-12)", () => {
     expect(result).toEqual({ received: 1, woke: 1 });
     const path = "/home/test/.local/share/quartetto/attachments/att_0123456789abcdef.webp";
     expect(submitted).toEqual([
-      `[qt-wake] 人間（Console）から：note 様子を見て\n添付画像:\n- ${path}`,
+      `[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て\n添付画像:\n- ${path}`,
     ]);
     expect(consoleWakeText(withImage, [path])).toContain(path);
     const decode = runs.find((r) => r.argv[0] === "python3");
