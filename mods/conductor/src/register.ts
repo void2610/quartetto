@@ -220,7 +220,7 @@ export const register: Register = (on, _options) => {
       void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
       // WK-01: 起床ループを始める
       ensureWake($);
-      // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/config)
+      // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
       void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
       // FIX-30 (4): 前のセッションで閉じ損ねた中継ストリームを片付ける
       void closeLeftoverRelayStreams(caps, hubUrl)

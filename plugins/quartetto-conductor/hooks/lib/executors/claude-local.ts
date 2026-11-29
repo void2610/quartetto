@@ -1,7 +1,7 @@
 // claude-local アダプター (9.3, FIX-10)。mac01 / mac02 の Mac の普段のフォルダ ~/Documents/GitHub/<repo> で
 // Remote Control 付きの Claude Code を起動する (R-38: worktree は作らない)。起動方法は 9.3 の SSH 方式
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
-// 経路は RL-07 が ~/.ssh/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
+// 経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
 // Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
 //
 // 起動の細部は V-06 の残りとして 2026-11-28 に mac02 で実測して決めた:
