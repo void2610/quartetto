@@ -552,6 +552,17 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(detail.events.map((e) => e.type)).toContain("worker.status");
     await expect(svc.task("tsk_0000000000000000")).rejects.toBeTruthy();
 
+    // 別のタスクの lease の続きで作った PR は、成果物の lease_id でそのタスクの担当にも出る
+    const other = await post("/v1/tasks", { project_id: "demo42", title: "続きで作った側" });
+    const otherId = (other.body as { id: string }).id;
+    await env.DB.prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, 'pr', 'void2610/demo42#8', 'open', '{}', ?, ?)",
+    )
+      .bind("art_4343434343434343", otherId, "lse_4242424242424242", ts, ts)
+      .run();
+    const otherDetail = await svc.task(otherId);
+    expect(otherDetail.leases.map((l) => l.id)).toEqual(["lse_4242424242424242"]);
+
     const exDetail = await svc.executor("m42");
     expect(exDetail.executor.id).toBe("m42");
     expect(exDetail.leases.map((l) => l.id)).toContain("lse_4242424242424242");

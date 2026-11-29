@@ -482,10 +482,10 @@ export function createConsoleService(
     return rows.map((r) => leaseOutWith(r, latest.get(r.id)));
   };
 
-  const leasesFor = async (where: string, bind: string): Promise<ConsoleLeaseItem[]> => {
+  const leasesFor = async (where: string, ...binds: string[]): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
       .prepare(`SELECT * FROM leases WHERE ${where} ORDER BY acquired_at`)
-      .bind(bind)
+      .bind(...binds)
       .all<LeaseRow>();
     return leasesOut(results);
   };
@@ -613,7 +613,12 @@ export function createConsoleService(
     if (!row) throw notFound("task");
     // FIX-60: 本体が引けたら、残り3つは並べて引く
     const [taskLeases, { results: artifactRows }, { results: eventRows }] = await Promise.all([
-      leasesFor("task_id = ?", id),
+      // 別のタスクの lease の続きで作った PR も、成果物の lease_id でこのタスクの担当に数える
+      leasesFor(
+        "task_id = ? OR id IN (SELECT lease_id FROM artifacts WHERE task_id = ? AND lease_id IS NOT NULL)",
+        id,
+        id,
+      ),
       db
         .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
         .bind(id)
