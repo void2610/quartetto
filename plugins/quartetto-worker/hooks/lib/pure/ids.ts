@@ -13,6 +13,7 @@ export const ID_PREFIXES = {
   console: "con_",
   reply: "cor_",
   utterance: "utt_",
+  attachment: "att_",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

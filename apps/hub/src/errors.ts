@@ -16,6 +16,7 @@ export type ErrorCode =
   | "rate_limited"
   | "agent_offline"
   | "ca_not_configured"
+  | "payload_too_large"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -35,6 +36,7 @@ const STATUS: Record<ErrorCode, number> = {
   rate_limited: 429,
   agent_offline: 503,
   ca_not_configured: 503,
+  payload_too_large: 413,
   internal: 500,
 };
 

@@ -60,6 +60,20 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && executorMatch) {
       return Response.json(await env.HUB.executor(decodeURIComponent(executorMatch[1] ?? "")));
     }
+    // CN-26: 添付の画像をバイナリで返す (会話のサムネイルと拡大表示)
+    const attachmentMatch = /^\/api\/attachments\/(.+)$/.exec(url.pathname);
+    if (request.method === "GET" && attachmentMatch) {
+      const found = await env.HUB.attachment(decodeURIComponent(attachmentMatch[1] ?? ""));
+      if (!found) {
+        return Response.json({ error: { message: "添付がありません" } }, { status: 404 });
+      }
+      const bin = atob(found.data_base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, {
+        headers: { "Content-Type": found.mime, "Cache-Control": "private, max-age=3600" },
+      });
+    }
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
     if (request.method === "GET" && url.pathname === "/api/search") {
       return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));

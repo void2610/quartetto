@@ -6,11 +6,21 @@ import type {
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
-import { parseRoute } from "@quartetto/core/pure/console";
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_ATTACHMENT_BYTES,
+  parseRoute,
+} from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { AppView } from "./ui.js";
-import { type LocalSendState, isSearchShortcut, optimisticMessage } from "./view.js";
+import {
+  type LocalSendState,
+  canAddAttachments,
+  fitLongSide,
+  isSearchShortcut,
+  optimisticMessage,
+} from "./view.js";
 import "./styles.css";
 
 let lastSnapshot: ConsoleSnapshot | null = null;
@@ -23,6 +33,13 @@ let panelOpen = false;
 let panelHidden = false;
 let composerKey = 0;
 const local: LocalSendState = { items: [], error: null };
+
+/** CN-26: 送信前の添付。送る前に WebP へ変換した Blob とプレビューの URL を持つ */
+interface PendingAttachment {
+  blob: Blob;
+  url: string;
+}
+let pendingAttachments: PendingAttachment[] = [];
 
 const rootEl = document.getElementById("app");
 const root = rootEl ? createRoot(rootEl) : null;
@@ -52,6 +69,7 @@ function renderApp(): void {
       panelOpen={panelOpen}
       panelHidden={panelHidden}
       composerKey={composerKey}
+      pendingAttachments={pendingAttachments.map((a) => ({ url: a.url }))}
       onSidebarOpenChange={(open) => {
         sidebarOpen = open;
         renderApp();
@@ -86,11 +104,21 @@ async function loadDetail(): Promise<void> {
   renderApp();
 }
 
-async function postMessage(action: string, ref?: string, text?: string): Promise<void> {
+async function postMessage(
+  action: string,
+  ref?: string,
+  text?: string,
+  attachments?: { mime: string; data_base64: string }[],
+): Promise<void> {
   const res = await fetch("/api/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, ref: ref ?? null, text: text ?? null }),
+    body: JSON.stringify({
+      action,
+      ref: ref ?? null,
+      text: text ?? null,
+      ...(attachments?.length ? { attachments } : {}),
+    }),
   });
   if (!res.ok) {
     let reason = `${res.status}`;
@@ -121,14 +149,81 @@ async function refresh(): Promise<void> {
   void loadDetail();
 }
 
+/** Blob を base64 へ (Hub への添付の形) */
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < buf.length; i += CHUNK) {
+    bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+/** CN-26: 画像を長い辺 2048px までに縮め、WebP (品質 0.85) にし、1.5MB を超えたら一段ずつ縮める */
+async function processImage(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  let { width, height } = fitLongSide(bitmap.width, bitmap.height, 2048);
+  try {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("画像を処理できませんでした");
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/webp", 0.85),
+      );
+      if (!blob) throw new Error("画像を変換できませんでした");
+      if (blob.size <= MAX_ATTACHMENT_BYTES) return blob;
+      width = Math.max(1, Math.round(width * 0.8));
+      height = Math.max(1, Math.round(height * 0.8));
+    }
+    throw new Error("画像が大きすぎます");
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** CN-26: 選んだ / 貼った画像を添付に足す。最大4枚までで、超えたら足さずに理由を出す */
+async function addImageFiles(files: File[]): Promise<void> {
+  const images = files.filter((f) => f.type.startsWith("image/"));
+  if (images.length === 0) return;
+  if (!canAddAttachments(pendingAttachments.length, images.length, MAX_ATTACHMENTS_PER_MESSAGE)) {
+    local.error = `画像は ${MAX_ATTACHMENTS_PER_MESSAGE} 枚までです`;
+    renderApp();
+    return;
+  }
+  local.error = null;
+  try {
+    for (const file of images) {
+      const blob = await processImage(file);
+      pendingAttachments = [...pendingAttachments, { blob, url: URL.createObjectURL(blob) }];
+    }
+  } catch (err) {
+    local.error = err instanceof Error ? err.message : String(err);
+  }
+  renderApp();
+}
+
 /** CN-14: 送信の直後に一覧へ足し、失敗したらその場で出す */
 async function sendNote(text: string): Promise<void> {
   local.error = null;
   local.items = [...local.items, optimisticMessage(text, new Date())];
+  const sending = pendingAttachments;
+  pendingAttachments = [];
   composerKey += 1;
   renderApp();
   try {
-    await postMessage("note", undefined, text);
+    const attachments = await Promise.all(
+      sending.map(async (a) => ({
+        mime: a.blob.type || "image/webp",
+        data_base64: await blobToBase64(a.blob),
+      })),
+    );
+    await postMessage("note", undefined, text, attachments.length ? attachments : undefined);
+    for (const a of sending) URL.revokeObjectURL(a.url);
     void refresh();
   } catch (err) {
     local.error = err instanceof Error ? err.message : String(err);
@@ -175,9 +270,20 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
+  const removeTarget = target.closest("[data-remove-attachment]") as HTMLElement | null;
+  if (removeTarget) {
+    const index = Number(removeTarget.dataset.removeAttachment ?? -1);
+    const removed = pendingAttachments[index];
+    if (removed) {
+      URL.revokeObjectURL(removed.url);
+      pendingAttachments = pendingAttachments.filter((_, i) => i !== index);
+      renderApp();
+    }
+    return;
+  }
   if (target.closest("[data-send-note]")) {
     const input = noteTextarea();
-    if (input?.value) {
+    if (input && (input.value || pendingAttachments.length > 0)) {
       void sendNote(input.value);
       input.value = "";
     }
@@ -222,10 +328,29 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     const input = target as HTMLTextAreaElement;
-    if (input.value) {
+    if (input.value || pendingAttachments.length > 0) {
       void sendNote(input.value);
       input.value = "";
     }
+  }
+});
+
+// CN-26: ファイルの選択と入力欄への貼り付けで画像を添付する
+document.addEventListener("change", (event) => {
+  const target = event.target as HTMLInputElement;
+  if (!target.matches?.("input[data-attach-input]")) return;
+  const files = Array.from(target.files ?? []);
+  target.value = "";
+  void addImageFiles(files);
+});
+
+document.addEventListener("paste", (event) => {
+  const target = event.target as HTMLElement;
+  if (!target.matches?.("textarea[data-note-text]")) return;
+  const files = Array.from(event.clipboardData?.files ?? []);
+  if (files.some((f) => f.type.startsWith("image/"))) {
+    event.preventDefault();
+    void addImageFiles(files);
   }
 });
 

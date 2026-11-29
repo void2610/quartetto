@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agendaCreateSchema,
+  base64ByteLength,
   buildConversation,
   conductorStateUpdateSchema,
   consoleChatMessageCreateSchema,
@@ -94,6 +95,41 @@ describe("Console の伝言の検証 (CN-06)", () => {
     );
     expect(consoleMessageCreateSchema.safeParse({ action: "note" }).success).toBe(false);
   });
+  it("CN-26: 添付は4枚までで、note は画像だけでも送れ、base64 の長さからバイト数を出す", () => {
+    const png = { mime: "image/webp", data_base64: "AAAA" };
+    expect(validateConsoleMessageCreate({ action: "note", attachments: [png] })).toEqual([]);
+    expect(
+      consoleMessageCreateSchema.safeParse({ action: "note", attachments: [png] }).success,
+    ).toBe(true);
+    const five = Array.from({ length: 5 }, () => png);
+    expect(
+      validateConsoleMessageCreate({ action: "note", text: "x", attachments: five }),
+    ).not.toEqual([]);
+    expect(
+      consoleMessageCreateSchema.safeParse({ action: "note", text: "x", attachments: five })
+        .success,
+    ).toBe(false);
+    expect(
+      validateConsoleMessageCreate({
+        action: "note",
+        text: "x",
+        attachments: [{ mime: "text/plain", data_base64: "AAAA" }],
+      }),
+    ).not.toEqual([]);
+    expect(base64ByteLength("")).toBe(0);
+    expect(base64ByteLength("AAAA")).toBe(3);
+    expect(base64ByteLength("AAA=")).toBe(2);
+    expect(base64ByteLength("AA==")).toBe(1);
+    // 1.5MB を超える base64 は弾く
+    const big = "A".repeat(Math.ceil(((1_572_864 + 3) * 4) / 3));
+    expect(
+      validateConsoleMessageCreate({
+        action: "note",
+        text: "x",
+        attachments: [{ mime: "image/webp", data_base64: big }],
+      }),
+    ).not.toEqual([]);
+  });
 });
 
 describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, CN-18)", () => {
@@ -147,6 +183,7 @@ describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, 
       created_at: at,
       picked_at: null,
       source: "console" as const,
+      attachments: [],
     });
     const reply = (id: string, at: string) => ({
       id,

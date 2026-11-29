@@ -40,6 +40,7 @@ import {
   Eye,
   GitCommitHorizontal,
   GitPullRequest,
+  ImagePlus,
   Inbox,
   Laptop,
   LoaderCircle,
@@ -107,6 +108,8 @@ export interface AppProps {
   executorDetail?: ConsoleExecutorDetail | null;
   /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */
   detailLoading?: boolean;
+  /** CN-26: 送信前の添付 (オブジェクト URL) */
+  pendingAttachments?: { url: string }[];
   /** 検索のパレット (Search.dc.html) */
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
@@ -215,10 +218,26 @@ function WaitingTaskActions({
 function MessageBubble({ item }: { item: ConsoleConversationItem }) {
   const state = item.picked_at ? "既読" : "未読";
   const from = item.source === "chat" ? " · アプリから" : "";
+  const attachments = item.attachments ?? [];
   return (
     <div className="bubble-row is-message">
       <div className="bubble bubble-message">
-        <p>{item.text ?? ""}</p>
+        {attachments.length > 0 ? (
+          <div className="bubble-attachments">
+            {attachments.map((a) => (
+              <a
+                key={a.id}
+                href={`/api/attachments/${a.id}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="添付画像を大きく見る"
+              >
+                <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+        {item.text ? <p>{item.text}</p> : null}
       </div>
       <p className="message-meta">
         {formatHm(item.created_at)} · {state}
@@ -405,7 +424,7 @@ function ReplyBubble({
 }
 
 /** 入力欄 (手本の形)。空のとき送信ボタンは押せない。最大8行まで伸びる */
-function Composer() {
+function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
   const [text, setText] = React.useState("");
   const areaRef = React.useRef<HTMLTextAreaElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 高さの調整は入力のたびに行う
@@ -417,24 +436,47 @@ function Composer() {
   }, [text]);
   return (
     <div className="composer">
-      <textarea
-        ref={areaRef}
-        data-note-text
-        rows={1}
-        placeholder="Conductor にメッセージ"
-        aria-label="Conductor へのメッセージ"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <button
-        type="button"
-        className="send-button"
-        data-send-note
-        aria-label="送信"
-        disabled={text.trim().length === 0}
-      >
-        <ArrowUp size={18} />
-      </button>
+      {attachments.length > 0 ? (
+        <div className="composer-attachments">
+          {attachments.map((a, i) => (
+            <span className="composer-thumb" key={a.url}>
+              <img src={a.url} alt="添付画像" />
+              <button
+                type="button"
+                className="thumb-remove"
+                data-remove-attachment={i}
+                aria-label="添付を外す"
+              >
+                <X size={14} />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="composer-row">
+        <label className="attach-button" aria-label="画像を添付">
+          <ImagePlus size={20} />
+          <input type="file" accept="image/*" multiple hidden data-attach-input />
+        </label>
+        <textarea
+          ref={areaRef}
+          data-note-text
+          rows={1}
+          placeholder="Conductor にメッセージ"
+          aria-label="Conductor へのメッセージ"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button
+          type="button"
+          className="send-button"
+          data-send-note
+          aria-label="送信"
+          disabled={text.trim().length === 0 && attachments.length === 0}
+        >
+          <ArrowUp size={18} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -480,11 +522,13 @@ function Conversation({
   now,
   local,
   composerKey,
+  pendingAttachments,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   local?: LocalSendState;
   composerKey?: number;
+  pendingAttachments?: { url: string }[];
 }) {
   const vm = buildViewModel(snapshot, now);
   const items = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
@@ -535,7 +579,7 @@ function Conversation({
         </div>
       </ScrollArea>
       <div className="composer-wrap">
-        <Composer key={composerKey ?? 0} />
+        <Composer key={composerKey ?? 0} attachments={pendingAttachments ?? []} />
       </div>
     </section>
   );
@@ -2271,6 +2315,7 @@ export function AppView(props: AppProps) {
               now={now}
               local={props.local}
               composerKey={props.composerKey}
+              pendingAttachments={props.pendingAttachments}
             />
           ) : route.kind === "project" ? (
             <ProjectView snapshot={snapshot} now={now} projectId={route.projectId} />

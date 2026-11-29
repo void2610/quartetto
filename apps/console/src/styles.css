@@ -809,10 +809,80 @@ body,
   border: 1px solid var(--line-3);
   border-radius: 26px;
   box-shadow: var(--shadow);
-  padding: 8px 8px 8px 20px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+}
+.composer-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  padding-left: 6px;
+}
+/* CN-26: 添付ボタンは送信ボタンと同じ36pxの丸。地は透明でアイコンは補足色 */
+.attach-button {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.attach-button:hover {
+  background: var(--surface);
+}
+/* CN-26: 送信前の添付のサムネイル */
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 4px 10px;
+}
+.composer-thumb {
+  position: relative;
+}
+.composer-thumb img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 12px;
+  display: block;
+}
+.thumb-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--surface-strong);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+/* CN-26: 会話の吹き出しの添付 (クリックで原寸) */
+.bubble-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.bubble-attachments:last-child {
+  margin-bottom: 0;
+}
+.bubble-attachments img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 12px;
+  display: block;
 }
 .composer textarea {
   flex: 1;
