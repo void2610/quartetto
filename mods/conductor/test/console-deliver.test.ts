@@ -21,8 +21,18 @@ const MSG: ConsoleWaitMessage = {
 function fakeHub(opts: { failPick?: boolean } = {}) {
   const picked = new Set<string>();
   const pickCalls: string[] = [];
+  const deliveredCalls: string[] = [];
   const fetch = async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
+    if (method === "POST" && url.includes(`/v1/console/messages/${MSG.id}/delivered`)) {
+      deliveredCalls.push(MSG.id);
+      return {
+        ok: true,
+        status: 200,
+        headers: {},
+        text: JSON.stringify({ delivered_at: "2026-11-29T12:00:00.000Z" }),
+      };
+    }
     if (method === "GET" && url.includes("/v1/console/messages")) {
       const items = picked.has(MSG.id) ? [] : [MSG];
       return { ok: true, status: 200, headers: {}, text: JSON.stringify({ items }) };
@@ -35,7 +45,7 @@ function fakeHub(opts: { failPick?: boolean } = {}) {
     }
     return { ok: true, status: 200, headers: {}, text: "{}" };
   };
-  return { fetch, pickCalls };
+  return { fetch, pickCalls, deliveredCalls };
 }
 
 function fakeCaps(fetch: Caps["fetch"]): Caps {
@@ -59,6 +69,8 @@ describe("ターン内配達 (FIX-57)", () => {
     ]);
     expect(state.pendingConsoleReplyTo).toBe(MSG.id);
     expect(hub.pickCalls).toEqual([MSG.id]);
+    // context に載せた時点で会話に入ったものとして Hub に delivered を記録する
+    expect(hub.deliveredCalls).toEqual([MSG.id]);
   });
 
   it("pick に失敗した伝言は届けない (wake や待ち受けが先に pick した分)", async () => {

@@ -61,7 +61,7 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
 
   it("会話に現れたら控えから消し、渡し直さない", async () => {
     let inSession = false;
-    const { caps, submitted } = fakeCaps({
+    const { caps, submitted, calls } = fakeCaps({
       recent: () =>
         inSession
           ? [{ role: "user", text: `[qt-wake] 人間（Console・${msg.id}）から：note 無視すんな` }]
@@ -76,6 +76,9 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
     expect(out).toEqual({ confirmed: 1, resent: 0, gaveUp: 0 });
     expect(state.pendingDeliveries[msg.id]).toBeUndefined();
     expect(submitted).toHaveLength(1);
+    expect(calls.some((c) => c.url.endsWith(`/v1/console/messages/${msg.id}/delivered`))).toBe(
+      true,
+    );
   });
 
   it("調べ物の出力に id が出ただけでは、届いたとみなさない", async () => {
@@ -118,6 +121,9 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
     expect(state.pendingDeliveries[msg.id]).toBeUndefined();
     const failed = calls.find((c) => c.url.endsWith("/v1/events"));
     expect(failed?.body.type).toBe("console.delivery_failed");
+    expect(
+      calls.some((c) => c.url.endsWith(`/v1/console/messages/${msg.id}/delivery-failed`)),
+    ).toBe(true);
     expect(logs.some((l) => l.includes("gave_up"))).toBe(true);
   });
 

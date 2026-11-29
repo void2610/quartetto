@@ -11,6 +11,7 @@ import {
   isConductorStale,
   isTaskStalled,
   isWaitingOnHuman,
+  messageDeliveryState,
   routeHash,
 } from "@quartetto/core/pure/console";
 
@@ -85,6 +86,32 @@ export function optimisticMessage(
     local_attachment_urls: attachmentUrls,
     send_state: "sending",
   };
+}
+
+/** 伝言の配達の段階の表示。3段階 (送信済み → 受け取り（Hub）→ Conductor に届いた) と、遅れ・失敗を出す */
+export function messageDeliveryLabel(
+  item: Pick<
+    ConsoleConversationItem,
+    "created_at" | "picked_at" | "delivered_at" | "delivery_failed_at"
+  >,
+  now: Date,
+): { text: string; kind: "delivered" | "failed" | "overdue" | "picked" | "sent" } {
+  const state = messageDeliveryState(item, now);
+  switch (state) {
+    case "delivered":
+      return {
+        text: `送信済み → 受け取り（Hub）→ Conductor に届いた ${formatHm(item.delivered_at as string)}`,
+        kind: "delivered",
+      };
+    case "failed":
+      return { text: "届けられませんでした", kind: "failed" };
+    case "overdue":
+      return { text: "まだ Conductor に届いていません", kind: "overdue" };
+    case "picked":
+      return { text: "送信済み → 受け取り（Hub）", kind: "picked" };
+    default:
+      return { text: "送信済み", kind: "sent" };
+  }
 }
 
 export interface LocalSendState {

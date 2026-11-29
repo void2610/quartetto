@@ -1785,6 +1785,11 @@ body,
   color: var(--red);
   font-weight: 700;
 }
+.delivery-state.failed,
+.delivery-state.overdue {
+  color: var(--red);
+  font-weight: 700;
+}
 .send-state {
   color: var(--muted);
 }

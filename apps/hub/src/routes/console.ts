@@ -10,6 +10,8 @@ import {
   getConsoleAttachment,
   getConversation,
   listConsoleMessages,
+  markConsoleMessageDelivered,
+  markConsoleMessageDeliveryFailed,
   pickConsoleMessage,
   putConductorState,
 } from "../console-service.js";
@@ -74,6 +76,28 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
 
   app.post("/console/messages/:id/pick", async (c) => {
     return c.json(await pickConsoleMessage(c.env.DB, c.req.param("id")));
+  });
+
+  // mod が「Conductor の会話に入った」と確かめた時刻を記録する。Console の待ち受けを解く
+  app.post("/console/messages/:id/delivered", async (c) => {
+    const message = await markConsoleMessageDelivered(c.env.DB, c.req.param("id"));
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .notify()
+        .catch(() => undefined);
+    }
+    return c.json(message);
+  });
+
+  // mod が渡し直しを諦めた伝言に失敗を記録する
+  app.post("/console/messages/:id/delivery-failed", async (c) => {
+    const message = await markConsoleMessageDeliveryFailed(c.env.DB, c.req.param("id"));
+    if (c.env.CONSOLE_INBOX) {
+      await consoleInboxClient(c.env)
+        .notify()
+        .catch(() => undefined);
+    }
+    return c.json(message);
   });
 
   // CN-26: 添付の実体を返す (mod が pick のあとに取りに来る)

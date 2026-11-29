@@ -58,6 +58,8 @@ Access は試験用の鍵で通し、撮り終えると一時の設定と鍵を�
 tools/console-shot/run.sh <画像を置くフォルダ>
 ```
 
+- Console の伝言の配達: mod が Conductor の会話に入ったと確かめた時刻を Hub の `console_messages.delivered_at`（migration 0011、POST `/v1/console/messages/:id/delivered`）に記録し、渡し直しを諦めたら `delivery_failed_at` に記録する。Console の吹き出しは「送信済み → 受け取り（Hub）→ Conductor に届いた 時刻」を出し、3分たっても届かなければ「まだ Conductor に届いていません」、失敗が記録されていれば「届けられませんでした」を赤で出す。
+
 ## Conductor を起動し直す
 
 起動し直しても、起動スクリプトが同じセッションにつなぎ直します (R-37)。

@@ -241,12 +241,12 @@ describe("会話の表示 (CN-14, CN-24)", () => {
       ],
       ...over,
     });
-  it("人間の伝言は右寄せ、返事は左寄せで、送信済みと既読とアプリからが付く (FIX-57)", () => {
+  it("人間の伝言は右寄せ、返事は左寄せで、送信済みと受け取りとアプリからが付く (FIX-57)", () => {
     const page = html(conv({}));
     expect(page).toContain("bubble-row is-message");
     expect(page).toContain("reply-row");
     expect(page).toContain("送信済み");
-    expect(page).toContain("既読");
+    expect(page).toContain("受け取り（Hub）");
     expect(page).toContain("アプリから");
     expect(page).toContain("Conductor の返事です");
     expect(page).toContain("data-note-text");
@@ -263,8 +263,56 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     expect(bubble?.textContent).not.toContain("送信済み");
     expect(bubble?.textContent).not.toContain("既読");
     const meta = container.querySelector(".message-meta");
-    // FIX-57: pick されるまでは「送信済み」、pick 後に「既読」
     expect(meta?.textContent).toContain("送信済み");
+  });
+  it("配達の3段階と、遅れと失敗が吹き出しに出る", () => {
+    const base = {
+      kind: "message" as const,
+      action: "note" as const,
+      ref: null,
+      source: "console" as const,
+    };
+    const deliveredAt = new Date(now.getTime() - 60_000);
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      conversation: [
+        {
+          ...base,
+          id: "con_1111111111111111",
+          text: "届いた伝言",
+          created_at: deliveredAt.toISOString(),
+          picked_at: deliveredAt.toISOString(),
+          delivered_at: deliveredAt.toISOString(),
+          delivery_failed_at: null,
+        },
+        {
+          ...base,
+          id: "con_2222222222222222",
+          text: "遅れている伝言",
+          created_at: new Date(now.getTime() - 10 * 60_000).toISOString(),
+          picked_at: null,
+          delivered_at: null,
+          delivery_failed_at: null,
+        },
+        {
+          ...base,
+          id: "con_3333333333333333",
+          text: "失敗した伝言",
+          created_at: now.toISOString(),
+          picked_at: now.toISOString(),
+          delivered_at: null,
+          delivery_failed_at: now.toISOString(),
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const metas = [...container.querySelectorAll(".message-meta")].map((m) => m.textContent ?? "");
+    expect(metas.some((t) => t.includes("Conductor に届いた"))).toBe(true);
+    expect(metas.some((t) => t.includes("まだ Conductor に届いていません"))).toBe(true);
+    expect(metas.some((t) => t.includes("届けられませんでした"))).toBe(true);
+    expect(container.querySelector('[data-delivery-state="overdue"]')).not.toBeNull();
+    expect(container.querySelector('[data-delivery-state="failed"]')).not.toBeNull();
+    expect(container.querySelector('[data-delivery-state="delivered"]')).not.toBeNull();
   });
   it("入力欄が空のとき送信ボタンが押せない (CN-24)", () => {
     render(<AppView snapshot={snapshot} now={now} />);

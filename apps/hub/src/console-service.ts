@@ -79,6 +79,8 @@ interface ConsoleMessageRow {
   text: string | null;
   created_at: string;
   picked_at: string | null;
+  delivered_at?: string | null;
+  delivery_failed_at?: string | null;
   source?: string | null;
 }
 
@@ -112,6 +114,8 @@ export const consoleMessageOut = (
   text: r.text,
   created_at: r.created_at,
   picked_at: r.picked_at,
+  delivered_at: r.delivered_at ?? null,
+  delivery_failed_at: r.delivery_failed_at ?? null,
   source: r.source === "chat" ? "chat" : "console",
   attachments,
 });
@@ -262,9 +266,9 @@ export async function addConsoleChatMessage(
   const ts = now();
   await db
     .prepare(
-      "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at, source) VALUES (?, ?, ?, ?, ?, ?, 'chat')",
+      "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at, delivered_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'chat')",
     )
-    .bind(id, parsed.action ?? "note", parsed.ref ?? null, parsed.text, ts, ts)
+    .bind(id, parsed.action ?? "note", parsed.ref ?? null, parsed.text, ts, ts, ts)
     .run();
   const row = await db
     .prepare("SELECT * FROM console_messages WHERE id = ?")
@@ -930,6 +934,54 @@ export async function pickConsoleMessage(db: D1Database, id: string): Promise<Co
   if (!res.meta?.changes) {
     throw new ApiError("already_exists", "console message is already picked", { id });
   }
+  const updated = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  const metas = await attachmentMetasFor(db, [id]);
+  return consoleMessageOut(updated as ConsoleMessageRow, metas.get(id) ?? []);
+}
+
+/** 伝言が Conductor の会話に入った時刻を記録する。冪等: 最初の時刻だけを残す */
+export async function markConsoleMessageDelivered(
+  db: D1Database,
+  id: string,
+): Promise<ConsoleMessage> {
+  const row = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  if (!row) throw notFound("console message");
+  await db
+    .prepare(
+      "UPDATE console_messages SET delivered_at = COALESCE(delivered_at, ?), delivery_failed_at = NULL WHERE id = ?",
+    )
+    .bind(now(), id)
+    .run();
+  const updated = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  const metas = await attachmentMetasFor(db, [id]);
+  return consoleMessageOut(updated as ConsoleMessageRow, metas.get(id) ?? []);
+}
+
+/** 渡し直しを諦めた伝言に失敗を記録する。届いた伝言には失敗を付けない */
+export async function markConsoleMessageDeliveryFailed(
+  db: D1Database,
+  id: string,
+): Promise<ConsoleMessage> {
+  const row = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  if (!row) throw notFound("console message");
+  await db
+    .prepare(
+      "UPDATE console_messages SET delivery_failed_at = COALESCE(delivery_failed_at, ?) WHERE id = ? AND delivered_at IS NULL",
+    )
+    .bind(now(), id)
+    .run();
   const updated = await db
     .prepare("SELECT * FROM console_messages WHERE id = ?")
     .bind(id)

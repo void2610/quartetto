@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DELIVERY_OVERDUE_MS,
   agendaCreateSchema,
   askAboutText,
   base64ByteLength,
@@ -19,6 +20,7 @@ import {
   isTaskStalled,
   isValidId,
   isWaitingOnHuman,
+  messageDeliveryState,
   parseAgendaOptions,
   parseRoute,
   pendingAskRefs,
@@ -237,6 +239,46 @@ describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, 
         1,
       ).map((i) => i.id),
     ).toEqual(["cor_0000000000000001"]);
+  });
+  it("配達の段階は delivered / failed / overdue / picked / sent で、会話にも delivered_at が載る", () => {
+    const now = new Date("2026-11-29T03:00:00.000Z");
+    const base = { created_at: "2026-11-29T02:59:00.000Z", picked_at: null };
+    expect(messageDeliveryState(base, now)).toBe("sent");
+    expect(messageDeliveryState({ ...base, picked_at: base.created_at }, now)).toBe("picked");
+    expect(
+      messageDeliveryState(
+        { ...base, picked_at: base.created_at, delivered_at: base.created_at },
+        now,
+      ),
+    ).toBe("delivered");
+    expect(messageDeliveryState({ ...base, delivery_failed_at: base.created_at }, now)).toBe(
+      "failed",
+    );
+    const old = {
+      created_at: new Date(now.getTime() - DELIVERY_OVERDUE_MS - 1).toISOString(),
+      picked_at: null,
+    };
+    expect(messageDeliveryState(old, now)).toBe("overdue");
+    // 届いたものは時間がたっても overdue にならない
+    expect(messageDeliveryState({ ...old, delivered_at: old.created_at }, now)).toBe("delivered");
+    const items = buildConversation(
+      [
+        {
+          id: "con_0000000000000001",
+          action: "note",
+          ref: null,
+          text: "x",
+          created_at: base.created_at,
+          picked_at: base.created_at,
+          delivered_at: "2026-11-29T02:59:30.000Z",
+          delivery_failed_at: null,
+          source: "console",
+          attachments: [],
+        },
+      ],
+      [],
+    );
+    expect(items[0]?.delivered_at).toBe("2026-11-29T02:59:30.000Z");
   });
   it("返事の添付は pure と zod で同じく受け付け、会話にも載る", () => {
     const png = { mime: "image/png", data_base64: "AQIDBAU=" };
