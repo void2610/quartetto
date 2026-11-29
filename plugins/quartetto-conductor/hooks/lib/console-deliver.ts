@@ -72,11 +72,12 @@ export async function deliverPendingConsoleMessages(
     if (caps.sessionSend) {
       sent = await caps.sessionSend(text).catch(() => false);
     }
-    // FIX-63: どちらの手段でも、会話に現れなければ見回りで渡し直す
-    trackDelivery(msg.id, consoleWakeText(msg, attachmentPaths));
     if (sent) {
+      // FIX-63: session.send は届いたかが分からないので、会話に現れなければ見回りで渡し直す
+      trackDelivery(msg.id, consoleWakeText(msg, attachmentPaths));
       result.sent.push(msg.id);
     } else {
+      // FIX-69: ツールの結果に添えた文は必ず会話に入るので、控えに残さない (渡し直すと二重になる)
       result.appended.push(text);
     }
   }

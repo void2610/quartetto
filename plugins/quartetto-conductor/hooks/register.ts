@@ -16,7 +16,7 @@ import {
   takeFirstTurnConsoleContext,
   updateConductorState,
 } from "./lib/console-sync.js";
-import { startConsoleWaitLoop } from "./lib/console-wait.js";
+import { restorePending, startConsoleWaitLoop } from "./lib/console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
 import {
   EXEC_TOOLS,
@@ -76,6 +76,7 @@ function makeCaps($: EngineInterface): Caps {
     fsRead: (path) => $.fs.read(path) as Promise<string>,
     fsExists: (path) => $.fs.exists(path),
     promptSubmit: (text) => $.prompt.submit({ text }),
+    promptSubmitAsUser: (text) => $.prompt.submit({ text, asUser: true }),
     sessionId: async () => $.session.id(),
     sessionRoot: () => reg.sessionRoot,
     // FIX-57 (手段 a): $.session.send で自分のセッション宛てに送る
@@ -187,6 +188,8 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
     // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
     void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
+    // FIX-69: 前の mod が渡し切れなかった Console の伝言の控えを読み戻す (見回りで渡し直す)
+    await restorePending(caps).catch(() => 0);
     // WK-01: 起床ループを始める
     ensureWake($);
     // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
