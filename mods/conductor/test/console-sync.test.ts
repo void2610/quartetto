@@ -113,6 +113,61 @@ describe("待ち受け (CN-12)", () => {
     expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
     expect(CONSOLE_WAIT_RETRY_MS).toBe(5_000);
   });
+  it("2回続けて失敗しても、sleep を挟んで3回目を試す", async () => {
+    let attempts = 0;
+    const { fetch } = fakeFetch(() => {
+      attempts += 1;
+      if (attempts <= 2) throw new Error("hub unreachable");
+      return { items: [] };
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const sleeps: number[] = [];
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 3,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    expect(attempts).toBe(3);
+    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS, CONSOLE_WAIT_RETRY_MS]);
+  });
+  it("sleep が例外を投げても、ループは止まらず次の待ち受けを試す", async () => {
+    let attempts = 0;
+    const { fetch } = fakeFetch(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("hub unreachable");
+      return { items: [] };
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    await expect(
+      consoleWaitLoop(caps, "https://hub.example", {
+        iterations: 2,
+        sleep: async () => {
+          throw new Error("clock unavailable");
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(attempts).toBe(2);
+  });
+  it("既定の待ちは Caps.clockSleep ($.clock.sleep) を使う", async () => {
+    let attempts = 0;
+    const { fetch } = fakeFetch(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("hub unreachable");
+      return { items: [] };
+    });
+    const sleeps: number[] = [];
+    const caps = {
+      fetch,
+      promptSubmit: async () => undefined,
+      clockSleep: async (ms: number) => {
+        sleeps.push(ms);
+      },
+    } as unknown as Caps;
+    await consoleWaitLoop(caps, "https://hub.example", { iterations: 2 });
+    expect(attempts).toBe(2);
+    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
+  });
 });
 
 describe("返事の記録 (CN-13) と様子 (CN-15)", () => {

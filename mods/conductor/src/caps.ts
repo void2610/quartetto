@@ -51,6 +51,8 @@ export type UiLog = EngineInterface["ui"]["log"];
 export type UiStatus = EngineInterface["ui"]["status"];
 export type UiToast = EngineInterface["ui"]["toast"];
 export type ClockEvery = EngineInterface["clock"]["every"];
+/** $.clock.sleep: 待ちは $ の時計で行う (F-39)。setTimeout は使わない */
+export type ClockSleep = EngineInterface["clock"]["sleep"];
 
 /** 機能ファイルが受け取る能力の束。register.ts が $ から組み立てる */
 export interface Caps {
@@ -71,4 +73,6 @@ export interface Caps {
   uiStatus: UiStatus;
   uiToast: UiToast;
   clockEvery: ClockEvery;
+  /** CN-12: 待ち受けの失敗時の待ち。register.ts が $.clock.sleep をつなぐ */
+  clockSleep?: ClockSleep;
 }
