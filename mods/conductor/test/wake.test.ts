@@ -18,6 +18,7 @@ function resetState(): void {
   state.summaryCache = null;
   state.prRework = {};
   state.reportRetries = {};
+  state.statusFailures = {};
   state.questionNotified = 0;
 }
 
@@ -173,6 +174,77 @@ describe("起床ループ (7.7)", () => {
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
+  });
+
+  describe("状態が取れない Worker (WK-08)", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "muse",
+      project_id: "demo",
+      task_id: null,
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const base = Date.parse("2026-11-29T00:00:00.000Z");
+    const min = 60_000;
+    const failing = (message = "ssh: ProxyCommand failed") => ({
+      getExecStatus: async () => {
+        throw new Error(message);
+      },
+    });
+    const tick = (caps: Caps, deps: object, atMin: number) =>
+      wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+
+    it("2回続けて失敗したら起こし、1回では起こさない", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      expect((await tick(caps, failing(), 0)).woke).toBe(false);
+      expect(state.statusFailures[lease.id]?.count).toBe(1);
+      expect((await tick(caps, failing(), 2)).woke).toBe(true);
+      expect(submitted[0]).toContain("[qt-wake]");
+      expect(submitted[0]).toContain(
+        `${lease.id}（muse）の状態を取れません：ssh: ProxyCommand failed`,
+      );
+    });
+
+    it("成功したら数を戻す", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      await tick(caps, failing(), 0);
+      await tick(caps, { getExecStatus: async () => ({ state: "working" }) }, 2);
+      expect(state.statusFailures[lease.id]).toBeUndefined();
+      await tick(caps, failing(), 4);
+      expect(submitted.filter((t) => t.includes("取れません")).length).toBe(0);
+    });
+
+    it("同じ失敗の文では 30 分あけ、別の文なら 5 分の間隔で起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      await tick(caps, failing(), 0);
+      await tick(caps, failing(), 2);
+      expect(submitted.length).toBe(1);
+      await tick(caps, failing(), 10);
+      await tick(caps, failing(), 31);
+      expect(submitted.length).toBe(1);
+      await tick(caps, failing(), 33);
+      expect(submitted.length).toBe(2);
+      await tick(caps, failing("別の失敗"), 34);
+      expect(submitted.length).toBe(2);
+      await tick(caps, failing("別の失敗"), 39);
+      expect(submitted.length).toBe(3);
+    });
+
+    it("最短 5 分の間隔を守り、先送りしたぶんは次の回に起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      state.wakeLog = [{ at: new Date(base).toISOString(), note: "wake:x" }];
+      await tick(caps, failing(), 1);
+      await tick(caps, failing(), 2);
+      expect(submitted.length).toBe(0);
+      await tick(caps, failing(), 6);
+      expect(submitted.length).toBe(1);
+    });
   });
 
   it("積んでいた発言を再送する (UT-02)", async () => {
