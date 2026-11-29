@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import {
+  detectMuseError,
+  museErrorInMessages,
+  permissionCardPresent,
+  toMuseStatus,
+} from "../src/state.js";
+
+const ERROR_TEXT = "回答中に問題が発生しました。もう一度お試しください。";
+const CARD_TEXT =
+  "Muse にこのファイルをアップロードして公開リンクを作成を許可しますか？\n許可する\n許可しない";
+
+describe("Muse 側の応答エラーの検出", () => {
+  it("実測の文を検出し、その行を返す", () => {
+    expect(detectMuseError(ERROR_TEXT)).toBe(ERROR_TEXT);
+    expect(detectMuseError(`作業の途中です\n${ERROR_TEXT}`)).toBe(ERROR_TEXT);
+  });
+
+  it("同種の英語のエラーも検出する", () => {
+    expect(detectMuseError("Something went wrong while generating a response.")).toContain(
+      "Something went wrong",
+    );
+    expect(detectMuseError("An error occurred while generating a response")).toContain(
+      "error occurred",
+    );
+  });
+
+  it("通常の発言や Conductor の発言の引用はエラーとみなさない", () => {
+    expect(detectMuseError("問題が発生したので直しました")).toBeNull();
+    expect(museErrorInMessages(["作業中です", "直しました"])).toBeNull();
+    expect(museErrorInMessages([`自分:\n${ERROR_TEXT} と出たら続きを頼むこと`])).toBeNull();
+    expect(museErrorInMessages(["古い発言", ERROR_TEXT])).toBe(ERROR_TEXT);
+  });
+
+  it("toMuseStatus は muse_error として failed と分けて返す", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      permissionText: null,
+      messages: ["途中まで進みました", ERROR_TEXT],
+      errorText: null,
+    });
+    expect(status.state).toBe("muse_error");
+    expect(status.muse_error).toBe(ERROR_TEXT);
+  });
+
+  it("errorText で渡されたエラーも muse_error になる", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      messages: ["a"],
+      errorText: ERROR_TEXT,
+    });
+    expect(status.state).toBe("muse_error");
+    expect(status.muse_error).toBe(ERROR_TEXT);
+  });
+});
+
+describe("許可のカードの検出", () => {
+  it("カードがあれば needs_approval で、求めている内容の文ごと返す", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      permissionText: CARD_TEXT,
+      messages: [ERROR_TEXT],
+      errorText: null,
+    });
+    // カードが出ている間は返信が入らないため、エラーよりカードが優先する
+    expect(status.state).toBe("needs_approval");
+    expect(status.permission_request).toBe(CARD_TEXT);
+    expect(status.approval_request).toBe(CARD_TEXT);
+  });
+
+  it("カードでない通常の承認は permission_request を付けない", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: "承認を求められています (承認する)",
+      messages: ["a"],
+      errorText: null,
+    });
+    expect(status.state).toBe("needs_approval");
+    expect(status.permission_request).toBeUndefined();
+  });
+
+  it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {
+    expect(permissionCardPresent(["許可する", "許可しない"])).toBe(true);
+    expect(permissionCardPresent(["許可しない"])).toBe(true);
+    expect(permissionCardPresent(["停止", "送信"])).toBe(false);
+    expect(permissionCardPresent([])).toBe(false);
+  });
+});

@@ -6,9 +6,48 @@ export type MuseTaskState =
   | "running"
   | "needs_approval"
   | "needs_input"
+  | "muse_error"
   | "done"
   | "failed"
   | "driver_error";
+
+/** Muse 側の応答エラーの文面のパターン (2026-11-30 実測の文と同種のもの)。
+ *  最後の Muse の発言の行がこれに当たれば、作業が途中で途切れたエラーとみなす */
+export const MUSE_ERROR_PATTERNS: readonly RegExp[] = [
+  /回答中に問題が発生しました/,
+  /問題が発生しました.*もう一度お試しください/,
+  /something went wrong (while|during|generating).*response/i,
+  /an error occurred (while|during) generating/i,
+  /error generating (a )?response/i,
+];
+
+/** 文の中から Muse 側のエラーの行を取り出す。無ければ null */
+export function detectMuseError(text: string): string | null {
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed && MUSE_ERROR_PATTERNS.some((re) => re.test(trimmed))) return trimmed;
+  }
+  return null;
+}
+
+/** 発言の並びの最後の発言から Muse 側のエラーを探す。
+ *  Conductor の発言 (指示書など) の中の引用はエラーとみなさない */
+export function museErrorInMessages(messages: readonly string[]): string | null {
+  const last = messages[messages.length - 1] ?? "";
+  if (!last || isConductorMessage(last)) return null;
+  return detectMuseError(last);
+}
+
+/** 許可のカードのボタンの文 (部分一致) */
+export const APPROVE_BUTTON_PARTS: readonly string[] = ["許可する", "承認する"];
+export const DENY_BUTTON_PARTS: readonly string[] = ["許可しない", "承認しない", "拒否する"];
+
+/** ボタンの文の並びに許可のカード (許可する/許可しない等) が残っているか */
+export function permissionCardPresent(buttonLabels: readonly string[]): boolean {
+  return buttonLabels.some((label) =>
+    [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS].some((part) => label.includes(part)),
+  );
+}
 
 /** 発言が Conductor (人間側) のものか。Muse の画面では自分の発言が「自分:」で始まる */
 export function isConductorMessage(message: string): boolean {
@@ -19,6 +58,10 @@ export interface MuseStatus {
   state: MuseTaskState;
   last_messages: string[];
   approval_request?: string;
+  /** 許可のカードが求めている内容の文 (カードの本文そのもの) */
+  permission_request?: string;
+  /** Muse 側の応答エラーの文 (state が muse_error のとき) */
+  muse_error?: string;
   report?: QtReport | null;
   diagnostics?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
@@ -37,6 +80,8 @@ export interface RawObservation {
   messages: string[];
   /** エラー表示の文面。無ければ null */
   errorText: string | null;
+  /** 許可のカードの本文。カードが無ければ null (未指定なら approvalText で代用) */
+  permissionText?: string | null;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
   /** FIX-44: このスレッドの完了していない項目の経過の行 */
@@ -47,8 +92,15 @@ export interface RawObservation {
 
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
-  if (obs.errorText) {
-    return { state: "failed", last_messages: obs.messages };
+  // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
+  // Conductor がカードを閉じてから、エラーの続きの催促ができる
+  if (obs.permissionText) {
+    return {
+      state: "needs_approval",
+      last_messages: obs.messages,
+      approval_request: obs.permissionText,
+      permission_request: obs.permissionText,
+    };
   }
   if (obs.approvalText) {
     return {
@@ -56,6 +108,11 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       last_messages: obs.messages,
       approval_request: obs.approvalText,
     };
+  }
+  // Muse 側の応答エラーは driver の失敗 (failed) と分ける。mod が自分で続きを頼める
+  const museError = obs.errorText ?? museErrorInMessages(obs.messages);
+  if (museError) {
+    return { state: "muse_error", last_messages: obs.messages, muse_error: museError };
   }
   const panel = {
     ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),

@@ -210,3 +210,67 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(out.lease?.id).toBe("lse_bbbbbbbbbbbbbbbb");
   });
 });
+
+describe("qt_exec_send の deny (許可のカード)", () => {
+  it("スキーマに deny があり、approve と deny の同時指定はエラー", async () => {
+    const def = EXEC_TOOLS.find((d) => d.name === "qt_exec_send");
+    expect(def?.inputSchema.properties).toHaveProperty("deny");
+    const { caps } = fakeCaps();
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      approve: true,
+      deny: true,
+    })) as { error?: { message?: string } };
+    expect(out.error?.message).toContain("同時に指定できません");
+  });
+
+  it("muse アダプターへ deny: true で qt-muse deny を呼ぶ", async () => {
+    const calls: string[][] = [];
+    const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes("/v1/leases/"))
+        return jsonResponse(200, {
+          id: "lse_bbbbbbbbbbbbbbbb",
+          executor_id: "ex1",
+          project_id: "demo",
+          task_id: "tsk_aaaaaaaaaaaaaaaa",
+          external_ref: { task_url: "https://muse.ai/task/9" },
+        });
+      if (url.includes("/v1/executors/"))
+        return jsonResponse(200, {
+          id: "ex1",
+          kind: "muse",
+          capabilities: [],
+          config: { ssh_host: "mac02" },
+        });
+      if (url.includes("/v1/projects/"))
+        return jsonResponse(200, { id: "demo", repo: null, config: {} });
+      if (url.includes("/v1/tasks/"))
+        return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(404, { error: { code: "not_found", message: url } });
+    };
+    const caps = {
+      fetch,
+      processRun: async (argv: readonly string[]) => {
+        calls.push([...argv]);
+        return { exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+      },
+      toolCall: async () => ({}),
+    } as unknown as Caps;
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      deny: true,
+    });
+    expect(out).toEqual({ ok: true });
+    expect(calls.flat().join(" ")).toContain("deny");
+  });
+
+  it("deny に対応しない kind ではエラーを返す", async () => {
+    const { caps } = fakeCapsWithPolicy({});
+    // claude-cloud アダプターには deny が無い
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      deny: true,
+    })) as { error?: { message?: string } };
+    expect(out.error?.message).toContain("許可を断る操作に対応していません");
+  });
+});

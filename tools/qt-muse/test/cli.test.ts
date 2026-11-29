@@ -39,7 +39,8 @@ describe("終了の前に出力を書き終える", () => {
     });
     expect(run.status).toBe(0);
     expect(run.stdout.length).toBe(300_001);
-  });
+    // tsx の子プロセスを起動する重いテスト。並行実行で 5 秒を超えることがあるため余裕を持たせる
+  }, 30_000);
 });
 
 const fakeDriver: DriverLike = {
@@ -78,6 +79,7 @@ const fakeDriver: DriverLike = {
   }),
   reply: async () => ({ ok: true }),
   approve: async () => ({ ok: true }),
+  deny: async () => ({ ok: true }),
   cancel: async () => ({ ok: true }),
 };
 
@@ -120,6 +122,9 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
       runCommand(fakeDriver, parseArgs(["history", "--task", "u", "--last", "0"])),
     ).rejects.toThrow(UsageError);
     expect(await runCommand(fakeDriver, parseArgs(["approve", "--task", "u"]))).toEqual({
+      ok: true,
+    });
+    expect(await runCommand(fakeDriver, parseArgs(["deny", "--task", "u"]))).toEqual({
       ok: true,
     });
   });
