@@ -400,14 +400,18 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const session = asRecord(await call("get_session", { session_id: sessionId(lease) }));
       const bucket = normalizeBucket(session.status_bucket ?? session.status);
       switch (bucket) {
-        case "working":
-          // FIX-68: ブリーフに「最後の動き」を出すため、セッションの最後の更新時刻を返す
-          return {
-            state: "working",
-            ...(typeof session.updated_at === "string"
-              ? { last_activity_at: session.updated_at }
-              : {}),
-          };
+        case "working": {
+          // FIX-68: セッションの updated_at は作業中でもほとんど変わらないので、最新の発言の時刻を「最後の動き」にする
+          const events = asRecord(
+            await call("list_events", { session_id: sessionId(lease), limit: 3 }).catch(() => null),
+          );
+          const times = ((events.data as unknown[] | undefined) ?? [])
+            .map((ev) => asRecord(ev).created_at)
+            .filter((t): t is string => typeof t === "string")
+            .sort();
+          const last = times.at(-1);
+          return { state: "working", ...(last ? { last_activity_at: last } : {}) };
+        }
         case "failed":
           return {
             state: "failed",

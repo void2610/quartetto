@@ -311,6 +311,21 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toMatch(/else\n\s*git -C "[^"]+" switch -c "work\/tsk_0123456789abcdef"\n/);
   });
 
+  it("FIX-68: 作業中は、最新の発言の時刻を最後の動きとして返す", async () => {
+    const { caps } = fakeCaps({
+      toolImpl: (t) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
+        if (t.endsWith("list_events"))
+          return {
+            data: [{ created_at: "2026-11-29T12:55:00Z" }, { created_at: "2026-11-29T12:57:23Z" }],
+          };
+        return {};
+      },
+    });
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(status).toEqual({ state: "working", last_activity_at: "2026-11-29T12:57:23Z" });
+  });
+
   it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
