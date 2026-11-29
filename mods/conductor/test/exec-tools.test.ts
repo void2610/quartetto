@@ -76,6 +76,10 @@ function fakeCapsWithPolicy(
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
+    if (method === "POST" && url.endsWith("/release")) {
+      patches.push({ url, body });
+      return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", status: "released", ...body });
+    }
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
@@ -186,7 +190,10 @@ describe("qt_exec_start (FIX-08)", () => {
     })) as { code?: string; error?: string };
     expect(out.code).toBe("needs_input");
     expect(out.error).toContain("未コミットの変更が 2 件");
-    expect(patches).toHaveLength(0);
+    // FIX-64: 起動しなかった lease は返却し、実行先を塞がない
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.url).toContain("/v1/leases/lse_bbbbbbbbbbbbbbbb/release");
+    expect(String(patches[0]?.body.reason)).toMatch(/^start_failed: /);
   });
 
   it("task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {

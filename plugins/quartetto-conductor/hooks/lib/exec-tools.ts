@@ -185,10 +185,14 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     })) as Obj;
     return { lease: updated, external_ref: refWithBranch };
   } catch (err) {
-    // 7.4: アダプターが失敗したら lease とエラーを返す (lease は返却しない)
+    // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
+    const message = err instanceof Error ? err.message : String(err);
+    const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
+      reason: `start_failed: ${message.slice(0, 200)}`,
+    }).catch(() => null)) as Obj | null;
     return {
-      lease,
-      error: err instanceof Error ? err.message : String(err),
+      lease: released ?? lease,
+      error: message,
       // 9.3: 作業フォルダが汚れていて起動しなかったときは needs_input と分かるようにする
       ...(err instanceof HubRequestError ? { code: err.code } : {}),
     };

@@ -11,6 +11,16 @@ function parseJsonText(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
+    // 他のセッションの記録は <other-session …> の包みと説明文の中に JSON が入って返る (2026-11-29 実セッションで確認)
+    const start = text.search(/[{[]/);
+    const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1)) as unknown;
+      } catch {
+        // 包みの中も JSON でなければ文字列のまま返す
+      }
+    }
     return text;
   }
 }
