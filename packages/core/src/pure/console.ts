@@ -151,6 +151,58 @@ export function buildConversation(
   return limit > 0 ? items.slice(-limit) : items;
 }
 
+/** 「詳しく聞く」の伝言の文の頭。ref はカードの id、続きにカードの問いを置く */
+export const ASK_ABOUT_PREFIX = "このカードについて詳しく教えてください：";
+
+/** 「詳しく聞く」で送る伝言 (action: note) の文。カードの問いをそのまま入れる */
+export function askAboutText(question: string): string {
+  return `${ASK_ABOUT_PREFIX}${question}`;
+}
+
+/** その文が「詳しく聞く」の伝言か */
+export function isAskAboutText(text: string | null | undefined): boolean {
+  return typeof text === "string" && text.startsWith(ASK_ABOUT_PREFIX);
+}
+
+/** 会話の中の「詳しく聞く」の伝言 (kind: message / action: note / ref がカードの id) */
+export function askAboutMessages(
+  conversation: ConsoleConversationItem[],
+): ConsoleConversationItem[] {
+  return conversation.filter(
+    (i) => i.kind === "message" && i.action === "note" && !!i.ref && isAskAboutText(i.text),
+  );
+}
+
+/**
+ * そのカードへの説明。返事の in_reply_to が、そのカードへの「詳しく聞く」の
+ * 伝言の id のものと、返事に ref が付いていれば ref がカードの id のもの
+ */
+export function explanationsFor(
+  conversation: ConsoleConversationItem[],
+  refId: string,
+): ConsoleConversationItem[] {
+  const askIds = new Set(
+    askAboutMessages(conversation)
+      .filter((m) => m.ref === refId)
+      .map((m) => m.id),
+  );
+  return conversation.filter(
+    (i) =>
+      i.kind === "reply" &&
+      ((i.in_reply_to != null && askIds.has(i.in_reply_to)) ||
+        (i as { ref?: string | null }).ref === refId),
+  );
+}
+
+/** 説明がまだ付いていない「詳しく聞く」のカードの id の集合 (「詳しく聞いています」の印の判定) */
+export function pendingAskRefs(conversation: ConsoleConversationItem[]): Set<string> {
+  const pending = new Set<string>();
+  for (const m of askAboutMessages(conversation)) {
+    if (m.ref && explanationsFor(conversation, m.ref).length === 0) pending.add(m.ref);
+  }
+  return pending;
+}
+
 /** 先頭 maxLines 行だけを返す。超えたら truncated が true (CN-14, CN-17) */
 export function truncateLines(text: string, maxLines = 20): { text: string; truncated: boolean } {
   const lines = text.split("\n");

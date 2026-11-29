@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agendaCreateSchema,
+  askAboutText,
   base64ByteLength,
   buildConversation,
   conductorStateUpdateSchema,
@@ -8,9 +9,11 @@ import {
   consoleCounts,
   consoleMessageCreateSchema,
   consoleReplyCreateSchema,
+  explanationsFor,
   filterConsoleEvents,
   formatEventPayload,
   generateId,
+  isAskAboutText,
   isConductorStale,
   isStalled,
   isTaskStalled,
@@ -18,6 +21,7 @@ import {
   isWaitingOnHuman,
   parseAgendaOptions,
   parseRoute,
+  pendingAskRefs,
   routeHash,
   taskStatusLabel,
   truncateLines,
@@ -487,5 +491,52 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     ]) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }
+  });
+});
+
+describe("「詳しく聞く」の伝言と説明の対応", () => {
+  const cardId = "agd_1111111111111111";
+  const askMsg = {
+    kind: "message" as const,
+    id: "con_0123456789abcdef",
+    text: askAboutText("色の日記の報告書の説明文ってなんだって"),
+    created_at: "2026-11-30T00:00:00.000Z",
+    action: "note" as const,
+    ref: cardId,
+  };
+  it("文はカードの問いを含み、note + ref で検証を通る", () => {
+    expect(askAboutText("問い")).toBe("このカードについて詳しく教えてください：問い");
+    expect(isAskAboutText(askMsg.text)).toBe(true);
+    expect(isAskAboutText("普通の伝言")).toBe(false);
+    expect(
+      validateConsoleMessageCreate({ action: "note", ref: cardId, text: askMsg.text }),
+    ).toEqual([]);
+  });
+  it("説明が付くまでは pending で、in_reply_to の返事が説明になる", () => {
+    expect([...pendingAskRefs([askMsg])]).toEqual([cardId]);
+    expect(explanationsFor([askMsg], cardId)).toEqual([]);
+    const reply = {
+      kind: "reply" as const,
+      id: "cor_0123456789abcdef",
+      text: "報告書は色の日記の月次報告のことです",
+      created_at: "2026-11-30T00:01:00.000Z",
+      in_reply_to: askMsg.id,
+    };
+    expect(explanationsFor([askMsg, reply], cardId)).toEqual([reply]);
+    expect(pendingAskRefs([askMsg, reply]).size).toBe(0);
+    // 別のカードへの返事は混ざらない
+    expect(explanationsFor([askMsg, reply], "agd_2222222222222222")).toEqual([]);
+  });
+  it("ref がカードの id の返事も説明になる", () => {
+    const reply = {
+      kind: "reply" as const,
+      id: "cor_2222222222222222",
+      text: "説明です",
+      created_at: "2026-11-30T00:01:00.000Z",
+      in_reply_to: null,
+      ref: cardId,
+    } as never;
+    expect(explanationsFor([askMsg, reply], cardId)).toHaveLength(1);
+    expect(pendingAskRefs([askMsg, reply]).size).toBe(0);
   });
 });
