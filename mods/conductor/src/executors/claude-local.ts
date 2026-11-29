@@ -423,8 +423,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
               return result.exitCode === 0;
             },
           );
-        default:
-          return { state: "working", note: `status_bucket: ${bucket}` };
+        default: {
+          // 状態が読めないときは、返り値の形を後で確かめられるよう先頭を残す
+          const raw = bucket
+            ? ""
+            : ` (get_session の返り値: ${JSON.stringify(session).slice(0, 200)})`;
+          return { state: "working", note: `status_bucket: ${bucket}${raw}` };
+        }
       }
     },
 
