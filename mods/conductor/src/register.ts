@@ -406,11 +406,16 @@ export const register: Register = (on, _options) => {
   on("turn.complete", ($, e, next) => {
     if (reg.active && reg.hubUrl) {
       const caps = makeCaps($);
-      void recordTurnComplete(caps.fetch, reg.hubUrl, {
-        answer: e.answer,
-        turnId: e.turnId,
-        agentId: e.agentId,
-      }).catch(() => undefined);
+      void recordTurnComplete(
+        caps.fetch,
+        reg.hubUrl,
+        {
+          answer: e.answer,
+          turnId: e.turnId,
+          agentId: e.agentId,
+        },
+        caps.processRun,
+      ).catch(() => undefined);
     }
     return next(e);
   });
@@ -421,11 +426,16 @@ export const register: Register = (on, _options) => {
     const result = yield* next(e);
     if (reg.active && reg.hubUrl && !e.agentId && result?.answer) {
       const caps = makeCaps($);
-      void recordTurnStepReply(caps.fetch, reg.hubUrl, {
-        text: result.answer,
-        turnId: e.turnId,
-        agentId: e.agentId,
-      }).catch(() => undefined);
+      void recordTurnStepReply(
+        caps.fetch,
+        reg.hubUrl,
+        {
+          text: result.answer,
+          turnId: e.turnId,
+          agentId: e.agentId,
+        },
+        caps.processRun,
+      ).catch(() => undefined);
     }
     return result;
   });
@@ -505,7 +515,9 @@ export const register: Register = (on, _options) => {
     const toolUseId = (e as { tool_use_id?: string }).tool_use_id;
     if (isHubToolName(name)) {
       return {
-        result: toToolResultText(await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId)),
+        result: toToolResultText(
+          await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId, caps.processRun),
+        ),
       };
     }
     if (isExecToolName(name)) {

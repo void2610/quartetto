@@ -38,10 +38,23 @@ import type {
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
 import { FINISHED_TASKS_PAGE_SIZE } from "@quartetto/core/pure/console";
-import { MAX_ATTACHMENT_BYTES } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import type { PoolUsage } from "@quartetto/core/pure/usage";
+import {
+  attachmentMetasFor,
+  decodeAttachments,
+  getConsoleAttachment,
+  insertAttachments,
+} from "./attachments.js";
 import { now, parseJson } from "./db/helpers.js";
+export {
+  attachmentMetasFor,
+  base64ToBytes,
+  bytesToBase64,
+  decodeAttachments,
+  getConsoleAttachment,
+  insertAttachments,
+} from "./attachments.js";
 import { ApiError, notFound } from "./errors.js";
 import { NEEDS_ATTENTION_STATES, agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
@@ -103,79 +116,16 @@ export const consoleMessageOut = (
   attachments,
 });
 
-interface ConsoleAttachmentRow {
-  id: string;
-  message_id: string;
-  mime: string;
-  size: number;
-  data?: ArrayBuffer;
-  created_at: string;
-}
-
-/** CN-26: 伝言の id の集合について、添付のメタを message_id ごとに引く */
-export async function attachmentMetasFor(
-  db: D1Database,
-  messageIds: string[],
-): Promise<Map<string, ConsoleAttachmentMeta[]>> {
-  const out = new Map<string, ConsoleAttachmentMeta[]>();
-  if (messageIds.length === 0) return out;
-  const placeholders = messageIds.map(() => "?").join(", ");
-  const { results } = await db
-    .prepare(
-      `SELECT id, message_id, mime, size FROM console_attachments WHERE message_id IN (${placeholders}) ORDER BY created_at ASC`,
-    )
-    .bind(...messageIds)
-    .all<ConsoleAttachmentRow>();
-  for (const r of results) {
-    const list = out.get(r.message_id) ?? [];
-    list.push({ id: r.id, mime: r.mime, size: r.size });
-    out.set(r.message_id, list);
-  }
-  return out;
-}
-
-/** base64 をバイト列へ (ssh-keys.ts と同じ運び) */
-export function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64.replace(/\s/g, ""));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-/** バイト列を base64 へ */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let bin = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(bin);
-}
-
-/** CN-26: 添付の実体を1件取る。無ければ null */
-export async function getConsoleAttachment(
-  db: D1Database,
-  id: string,
-): Promise<ConsoleAttachmentData | null> {
-  const row = await db
-    .prepare("SELECT * FROM console_attachments WHERE id = ?")
-    .bind(id)
-    .first<ConsoleAttachmentRow>();
-  if (!row?.data) return null;
-  return {
-    id: row.id,
-    mime: row.mime,
-    size: row.size,
-    data_base64: bytesToBase64(new Uint8Array(row.data)),
-  };
-}
-
-export const consoleReplyOut = (r: ConsoleReplyRow): ConsoleReply => ({
+export const consoleReplyOut = (
+  r: ConsoleReplyRow,
+  attachments: ConsoleAttachmentMeta[] = [],
+): ConsoleReply => ({
   id: r.id,
   text: r.text,
   in_reply_to: r.in_reply_to,
   turn_id: r.turn_id,
   created_at: r.created_at,
+  attachments,
 });
 
 export const conductorStateOut = (r: ConductorStateRow): ConductorState => ({
@@ -201,13 +151,13 @@ export async function getConversation(
     .prepare("SELECT * FROM console_replies ORDER BY created_at DESC LIMIT ?")
     .bind(limit)
     .all<ConsoleReplyRow>();
-  const metas = await attachmentMetasFor(
-    db,
-    messages.map((m) => m.id),
-  );
+  const metas = await attachmentMetasFor(db, [
+    ...messages.map((m) => m.id),
+    ...replies.map((r) => r.id),
+  ]);
   return buildConversation(
     messages.map((m) => consoleMessageOut(m, metas.get(m.id) ?? [])),
-    replies.map(consoleReplyOut),
+    replies.map((r) => consoleReplyOut(r, metas.get(r.id) ?? [])),
     limit,
   );
 }
@@ -234,6 +184,7 @@ export async function addConsoleReply(
 ): Promise<ConsoleReply> {
   const finalizeNow = input.finalized === true;
   const parsed = consoleReplyCreateSchema.parse(input);
+  const decoded = decodeAttachments(parsed.attachments);
   const ts = now();
   if (parsed.turn_id) {
     const existing = await db
@@ -251,11 +202,13 @@ export async function addConsoleReply(
         .prepare("UPDATE console_replies SET text = ?, finalized_at = ? WHERE id = ?")
         .bind(text, finalizeNow ? ts : null, existing.id)
         .run();
+      const added = await insertAttachments(db, "reply", existing.id, decoded, ts);
+      const metas = await attachmentMetasFor(db, [existing.id]);
       const updated = await db
         .prepare("SELECT * FROM console_replies WHERE id = ?")
         .bind(existing.id)
         .first<ConsoleReplyRow>();
-      return consoleReplyOut(updated as ConsoleReplyRow);
+      return consoleReplyOut(updated as ConsoleReplyRow, metas.get(existing.id) ?? added);
     }
   }
   const id = generateId("reply");
@@ -272,11 +225,12 @@ export async function addConsoleReply(
       finalizeNow ? ts : null,
     )
     .run();
+  const metas = await insertAttachments(db, "reply", id, decoded, ts);
   const row = await db
     .prepare("SELECT * FROM console_replies WHERE id = ?")
     .bind(id)
     .first<ConsoleReplyRow>();
-  return consoleReplyOut(row as ConsoleReplyRow);
+  return consoleReplyOut(row as ConsoleReplyRow, metas);
 }
 
 /** CN-25: turn.complete で返事を確定する。その turn の返事があれば true */
@@ -397,7 +351,14 @@ export function createConsoleService(
     const { results } = await db
       .prepare("SELECT * FROM agenda WHERE status = 'open' ORDER BY due_at, created_at")
       .all<AgendaRowFull>();
-    return results.map((r) => agendaOut(r) as ConsoleAgendaItem);
+    const metas = await attachmentMetasFor(
+      db,
+      results.map((r) => r.id),
+    );
+    return results.map((r) => ({
+      ...(agendaOut(r) as ConsoleAgendaItem),
+      attachments: metas.get(r.id) ?? [],
+    }));
   };
 
   // FIX-59: 今回の判断の束で決めたもの。open の question_to_human の最古の
@@ -416,7 +377,14 @@ export function createConsoleService(
       )
       .bind(oldest.min_created)
       .all<AgendaRowFull>();
-    return results.map((r) => agendaOut(r) as ConsoleAgendaItem);
+    const metas = await attachmentMetasFor(
+      db,
+      results.map((r) => r.id),
+    );
+    return results.map((r) => ({
+      ...(agendaOut(r) as ConsoleAgendaItem),
+      attachments: metas.get(r.id) ?? [],
+    }));
   };
 
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
@@ -737,17 +705,7 @@ export function createConsoleService(
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
     const parsed = consoleMessageCreateSchema.parse(input);
     // CN-26: 添付は実バイトで大きさを判定し、1.5MBを超えたら 413 で断る
-    const decoded = (parsed.attachments ?? []).map((a) => ({
-      mime: a.mime,
-      bytes: base64ToBytes(a.data_base64),
-    }));
-    for (const a of decoded) {
-      if (a.bytes.length > MAX_ATTACHMENT_BYTES) {
-        throw new ApiError("payload_too_large", "添付が 1.5MB を超えています", {
-          size: a.bytes.length,
-        });
-      }
-    }
+    const decoded = decodeAttachments(parsed.attachments);
     const id = generateId("console");
     const ts = now();
     await db
@@ -756,17 +714,7 @@ export function createConsoleService(
       )
       .bind(id, parsed.action, parsed.ref ?? null, parsed.text ?? null, ts)
       .run();
-    const metas: ConsoleAttachmentMeta[] = [];
-    for (const a of decoded) {
-      const attId = generateId("attachment");
-      await db
-        .prepare(
-          "INSERT INTO console_attachments (id, message_id, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(attId, id, a.mime, a.bytes.length, a.bytes, ts)
-        .run();
-      metas.push({ id: attId, mime: a.mime, size: a.bytes.length });
-    }
+    const metas: ConsoleAttachmentMeta[] = await insertAttachments(db, "message", id, decoded, ts);
     // FIX-56: answer を受けたら、その場で agenda を done にする。Conductor が
     // qt_agenda_update するまで open のままだと、読み直したスナップショットの
     // 判断待ちに残り、決めた判断がまた出てしまう。伝言自体は今までどおり残す

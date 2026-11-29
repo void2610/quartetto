@@ -126,6 +126,18 @@ export const toolInputSchemas = {
       ref: { type: "string" },
       due_at: { type: "string" },
       options: { type: "array", items: { type: "string", minLength: 1 } },
+      attachments: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            mime: { type: "string", minLength: 1 },
+            data_base64: { type: "string", minLength: 1 },
+          },
+          required: ["mime", "data_base64"],
+        },
+      },
+      image_paths: { type: "array", items: { type: "string", minLength: 1 } },
     },
     ["kind", "content"],
   ),

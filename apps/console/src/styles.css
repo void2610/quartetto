@@ -1420,6 +1420,44 @@ body,
   border-radius: 12px;
   display: block;
 }
+.decision-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.decision-attachments a {
+  display: block;
+  max-width: 100%;
+}
+.decision-attachments img {
+  max-width: min(320px, 100%);
+  width: auto;
+  max-height: 240px;
+  border-radius: 12px;
+  display: block;
+  object-fit: contain;
+}
+.decision-rest-thumb {
+  flex: none;
+  display: block;
+}
+.decision-rest-thumb img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+}
+@media (max-width: 480px) {
+  .decision-attachments img {
+    max-width: 100%;
+    max-height: 200px;
+  }
+  .bubble-attachments img {
+    max-width: min(220px, 100%);
+  }
+}
 .composer textarea {
   flex: 1;
   border: 0;

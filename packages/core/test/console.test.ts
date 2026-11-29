@@ -238,6 +238,43 @@ describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, 
       ).map((i) => i.id),
     ).toEqual(["cor_0000000000000001"]);
   });
+  it("返事の添付は pure と zod で同じく受け付け、会話にも載る", () => {
+    const png = { mime: "image/png", data_base64: "AQIDBAU=" };
+    expect(validateConsoleReplyCreate({ text: "x", attachments: [png] })).toEqual([]);
+    expect(consoleReplyCreateSchema.safeParse({ text: "x", attachments: [png] }).success).toBe(
+      true,
+    );
+    expect(
+      validateConsoleReplyCreate({
+        text: "x",
+        attachments: [{ mime: "text/plain", data_base64: "AA==" }],
+      }),
+    ).not.toEqual([]);
+    expect(
+      agendaCreateSchema.safeParse({
+        kind: "question_to_human",
+        content: "どちら",
+        options: ["A", "B"],
+        attachments: [png],
+      }).success,
+    ).toBe(true);
+    const items = buildConversation(
+      [],
+      [
+        {
+          id: "cor_0000000000000009",
+          text: "画像つき返事",
+          in_reply_to: null,
+          turn_id: null,
+          created_at: "2026-11-29T01:30:00.000Z",
+          attachments: [{ id: "att_0123456789abcdef", mime: "image/png", size: 5 }],
+        },
+      ],
+    );
+    expect(items[0]?.attachments).toEqual([
+      { id: "att_0123456789abcdef", mime: "image/png", size: 5 },
+    ]);
+  });
   it("truncateLines は20行を超えたら先頭20行だけにする", () => {
     const text = Array.from({ length: 25 }, (_, i) => `行${i + 1}`).join("\n");
     const cut = truncateLines(text, 20);

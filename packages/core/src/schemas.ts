@@ -191,6 +191,11 @@ export const memoryPatchSchema = z.object({
   status: z.literal("deleted"),
 });
 
+export const attachmentInputSchema = z.object({
+  mime: z.string().min(1),
+  data_base64: z.string().min(1),
+});
+
 // --- Agenda ---
 export const agendaCreateSchema = z
   .object({
@@ -200,6 +205,8 @@ export const agendaCreateSchema = z
     due_at: z.string().nullable().optional(),
     /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
     options: z.array(z.string().min(1)).optional(),
+    /** Conductor からの画像: 最大4枚まで (大きさは Hub が実バイトで判定する) */
+    attachments: z.array(attachmentInputSchema).max(4).optional(),
   })
   // CN-29: question_to_human は選択肢が2〜4個要る
   .superRefine((input, ctx) => {
@@ -228,10 +235,7 @@ export const consoleMessageCreateSchema = z
     ref: z.string().min(1).nullable().optional(),
     text: z.string().nullable().optional(),
     // CN-26: 画像の添付は最大4枚まで (大きさは Hub が実バイトで判定する)
-    attachments: z
-      .array(z.object({ mime: z.string().min(1), data_base64: z.string().min(1) }))
-      .max(4)
-      .optional(),
+    attachments: z.array(attachmentInputSchema).max(4).optional(),
   })
   .superRefine((input, ctx) => {
     if (
@@ -276,6 +280,7 @@ export const consoleReplyCreateSchema = z.object({
     .nullable()
     .optional(),
   turn_id: z.string().min(1).nullable().optional(),
+  attachments: z.array(attachmentInputSchema).max(4).optional(),
 });
 
 /** CN-16: chat からの発言 (source: "chat")。pure の validateConsoleChatMessageCreate と揃える */

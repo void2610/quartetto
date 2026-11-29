@@ -886,6 +886,70 @@ describe("画像の添付 (CN-26)", () => {
     const link = img?.closest("a");
     expect(link?.getAttribute("href")).toBe("/api/attachments/att_0123456789abcdef");
   });
+
+  it("Conductor の返事の画像が出て、クリックで大きく見られる", () => {
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      conversation: [
+        {
+          kind: "reply",
+          id: "cor_img1",
+          text: "画面はこれです",
+          created_at: now.toISOString(),
+          in_reply_to: null,
+          turn_id: "t-img",
+          attachments: [{ id: "att_fedcba9876543210", mime: "image/png", size: 5 }],
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const img = container.querySelector(".bubble-reply .bubble-attachments img");
+    expect(img?.getAttribute("src")).toBe("/api/attachments/att_fedcba9876543210");
+    expect(img?.closest("a")?.getAttribute("href")).toBe("/api/attachments/att_fedcba9876543210");
+  });
+
+  it("判断のカードと判断待ちの一覧に画像が出る", () => {
+    const att = { id: "att_aaaaaaaaaaaaaaaa", mime: "image/png", size: 5 };
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      agenda: [
+        {
+          id: "agd_img1",
+          kind: "question_to_human",
+          content: "この説明欄で合っていますか",
+          ref: null,
+          due_at: null,
+          status: "open",
+          options: ["合っている", "違う"],
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          resolved_at: null,
+          attachments: [att],
+        },
+        {
+          id: "agd_img2",
+          kind: "question_to_human",
+          content: "次の判断です",
+          ref: null,
+          due_at: null,
+          status: "open",
+          options: ["はい", "いいえ"],
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          resolved_at: null,
+          attachments: [{ ...att, id: "att_bbbbbbbbbbbbbbbb" }],
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
+    const cardImg = container.querySelector(".decision-card .decision-attachments img");
+    expect(cardImg?.getAttribute("src")).toBe("/api/attachments/att_aaaaaaaaaaaaaaaa");
+    expect(cardImg?.closest("a")?.getAttribute("href")).toBe(
+      "/api/attachments/att_aaaaaaaaaaaaaaaa",
+    );
+    const thumb = container.querySelector(".decision-rest-thumb img");
+    expect(thumb?.getAttribute("src")).toBe("/api/attachments/att_bbbbbbbbbbbbbbbb");
+  });
 });
 
 describe("サイドバーのリソース (Main.dc.html)", () => {
