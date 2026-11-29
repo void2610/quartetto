@@ -1,6 +1,7 @@
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
+  type ConsoleArtifactItem,
   type ConsoleConversationItem,
   type ConsoleEventItem,
   type ConsoleExecutorDetail,
@@ -30,9 +31,11 @@ import {
   CircleHelp,
   CircleX,
   Cloud,
+  CloudUpload,
   Copy,
   ExternalLink,
   Eye,
+  GitCommitHorizontal,
   GitPullRequest,
   Inbox,
   Laptop,
@@ -42,9 +45,13 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelRight,
+  Play,
   Reply,
   Search,
+  Send,
+  Square,
   TriangleAlert,
+  Undo2,
   X,
 } from "lucide-react";
 import * as React from "react";
@@ -88,10 +95,14 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
 }
 
 /** 「その他の操作」の中身。lease のあるタスクには CN-21 の操作を出す */
-function MoreMenu({ task, snapshot }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
+function MoreMenu({
+  task,
+  snapshot,
+  surface,
+}: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot; surface?: boolean }) {
   return (
     <details className="more-menu">
-      <summary className="btn-more" aria-label="その他の操作">
+      <summary className={`btn-more${surface ? " surface-bg" : ""}`} aria-label="その他の操作">
         <MoreHorizontal size={18} />
       </summary>
       <div className="more-pop">
@@ -533,30 +544,60 @@ function EventList({ events }: { events: ConsoleEventItem[] }) {
   );
 }
 
+function statusIcon(status: string): React.ReactNode {
+  switch (status) {
+    case "in_progress":
+      return <LoaderCircle size={16} />;
+    case "waiting":
+      return <CircleHelp size={16} />;
+    case "review":
+      return <Eye size={16} />;
+    case "done":
+      return <CircleCheck size={16} />;
+    case "cancelled":
+      return <CircleX size={16} />;
+    default:
+      return <CircleHelp size={16} />;
+  }
+}
+
+/** プロジェクトのタスクの一覧の項目 (左の一覧と同じ形) */
 function TaskRow({
   snapshot,
   task,
   now,
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
   const stalled = isTaskStalled(task, snapshot.leases, now);
-  const lease = snapshot.leases.find((l) => l.task_id === task.id);
-  const meta = lease
-    ? `実行先: ${lease.executor_id}${lease.latest_worker_status ? ` / Worker: ${workerStatusLabel(lease.latest_worker_status)}` : ""} ・ `
-    : "";
+  const tone = statusTone(task.status);
   return (
-    <div className={`list-row task${stalled ? " is-stalled" : ""}`}>
-      <div>
-        <p className="t-title">
-          <a href={routeHash({ kind: "task", taskId: task.id })}>{task.title}</a> (
-          {taskStatusLabel(task.status)})
-          {stalled ? <span className="stalled"> 止まっている</span> : null}
-        </p>
-        <p className="meta">
-          {meta}最終更新 {elapsedText(task.updated_at, now)} ({formatJst(task.updated_at)})
-        </p>
-      </div>
-      <MoreMenu task={task} snapshot={snapshot} />
-    </div>
+    <a
+      className="task-row"
+      href={routeHash({ kind: "task", taskId: task.id })}
+      data-task-row={task.id}
+    >
+      <span className={`status-circle tone-${tone}`}>{statusIcon(task.status)}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span
+          className="t-title"
+          style={{
+            display: "block",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {task.title}
+        </span>
+      </span>
+      {stalled ? (
+        <span className="chip chip-red">
+          <span className="dot" />
+          止まっている
+        </span>
+      ) : null}
+      <StatusChipLg status={task.status} />
+      <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+    </a>
   );
 }
 
@@ -572,59 +613,429 @@ function ProjectView({
     (t) => t.project_id === projectId && t.status !== "done" && t.status !== "cancelled",
   );
   return (
-    <section className="p-3">
-      <h2 className="t-heading">{name}</h2>
-      {tasks.length === 0 ? (
-        <div className="empty-state">
-          <Inbox size={24} />
-          <span>タスクはありません</span>
+    <div className="page-wrap">
+      <div className="page-inner">
+        <h1 className="task-title">{name}</h1>
+        <div>
+          {tasks.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>タスクはありません</span>
+            </div>
+          ) : null}
+          {tasks.map((task) => (
+            <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
+          ))}
         </div>
-      ) : null}
-      {tasks.map((task) => (
-        <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
-      ))}
-    </section>
+      </div>
+    </div>
   );
 }
 
-export function TaskDetailView({ detail }: { detail: ConsoleTaskDetail }) {
-  const { task } = detail;
+function taskLabel(task: ConsoleTaskItem): string {
+  const raw = task.data?.label ?? task.data?.tag ?? task.data?.ref;
+  return typeof raw === "string" && raw.length > 0 ? raw : task.id.slice(0, 8);
+}
+
+function statusTone(status: string): string {
+  switch (status) {
+    case "in_progress":
+      return "blue";
+    case "waiting":
+      return "amber";
+    case "review":
+      return "violet";
+    case "done":
+      return "green";
+    default:
+      return "gray";
+  }
+}
+
+function StatusChipLg({ status }: { status: string }) {
+  const tone = statusTone(status);
+  const chipClass =
+    tone === "blue"
+      ? "chip-blue"
+      : tone === "amber"
+        ? "chip-amber"
+        : tone === "violet"
+          ? ""
+          : tone === "green"
+            ? "chip-green"
+            : "chip-gray";
+  const style =
+    tone === "violet" ? { background: "var(--violet-bg)", color: "var(--violet)" } : undefined;
   return (
-    <section className="p-3">
-      <div className="detail-block">
-        <h2 className="t-heading">{task.title}</h2>
-        <p className="meta">
-          状態: {taskStatusLabel(task.status)} ・ 最終更新 {formatJst(task.updated_at)}
-        </p>
-        <p className="notes-full">{task.notes}</p>
+    <span className={`chip chip-lg ${chipClass}`} style={style}>
+      <span className="dot" />
+      {taskStatusLabel(status)}
+    </span>
+  );
+}
+
+function shortRef(artifact: ConsoleArtifactItem): string {
+  const ref = artifact.ref;
+  if (ref.includes("@")) return ref.split("@").at(-1) ?? ref;
+  if (artifact.kind === "commit" && ref.length > 7) return ref.slice(0, 7);
+  return ref;
+}
+
+function artifactTitle(artifact: ConsoleArtifactItem): string {
+  const title = artifact.data?.title ?? artifact.data?.message;
+  if (typeof title === "string" && title.length > 0) return title;
+  return artifact.kind === "pr" ? `PR ${artifact.ref}` : artifact.ref;
+}
+
+function ArtifactRow({
+  artifact,
+  snapshot,
+}: { artifact: ConsoleArtifactItem; snapshot: ConsoleSnapshot }) {
+  const branch = typeof artifact.data?.branch === "string" ? artifact.data.branch : null;
+  const sub = [shortRef(artifact), branch].filter((p) => p !== null).join(" · ");
+  const project = (snapshot.projects ?? []).find(
+    (p) => p.id === artifactProjectId(artifact, snapshot),
+  );
+  const url =
+    artifact.kind === "pr"
+      ? prUrl(artifact.ref)
+      : artifact.kind === "commit" && project?.repo
+        ? `https://github.com/${project.repo}/commit/${shortRef(artifact)}`
+        : null;
+  const body = (
+    <>
+      <span className="artifact-icon">
+        {artifact.kind === "pr" ? <GitPullRequest size={14} /> : <GitCommitHorizontal size={14} />}
+      </span>
+      <span className="artifact-main">
+        <span className="artifact-title">{artifactTitle(artifact)}</span>
+        <span className="artifact-sub">{sub}</span>
+      </span>
+    </>
+  );
+  return url ? (
+    <a className="artifact-row" href={url}>
+      {body}
+    </a>
+  ) : (
+    <div className="artifact-row">{body}</div>
+  );
+}
+
+function artifactProjectId(
+  artifact: ConsoleArtifactItem,
+  snapshot: ConsoleSnapshot,
+): string | null {
+  const task = snapshot.tasks.find((t) => t.id === artifact.task_id);
+  return task?.project_id ?? null;
+}
+
+interface TimelineRow {
+  icon: React.ReactNode;
+  tone: string;
+  title: string;
+  typeChip?: string;
+}
+
+/** 経過の1行 (Task.dc.html)。出来事をアイコンつきの文にし、payload は出さない */
+function timelineRow(
+  ev: ConsoleEventItem,
+  detail: ConsoleTaskDetail,
+  snapshot: ConsoleSnapshot,
+): TimelineRow {
+  const lease = detail.leases.find((l) => l.id === ev.lease_id) ?? detail.leases[0] ?? null;
+  const executor = (snapshot.executors ?? []).find((e) => e.id === lease?.executor_id);
+  const name = executor?.name ?? lease?.executor_id ?? "実行先";
+  const payload = ev.payload as { status?: unknown; state?: unknown };
+  const status =
+    typeof payload.status === "string"
+      ? payload.status
+      : typeof payload.state === "string"
+        ? payload.state
+        : "";
+  if (ev.type === "worker.status") {
+    if (status === "working" || status === "running")
+      return {
+        icon: <LoaderCircle size={16} />,
+        tone: "blue",
+        title: `${name} が作業を始めました`,
+      };
+    if (status === "needs_input")
+      return {
+        icon: <MessageCircle size={16} />,
+        tone: "amber",
+        title: `${name} が入力を待っています`,
+      };
+    if (status === "finished")
+      return {
+        icon: <CircleCheck size={16} />,
+        tone: "green",
+        title: `${name} が作業を終えました`,
+      };
+    if (status === "failed")
+      return { icon: <CircleX size={16} />, tone: "red", title: `${name} が失敗しました` };
+    return {
+      icon: <Activity size={16} />,
+      tone: "gray",
+      title: `${name} の状態: ${workerStatusLabel(status)}`,
+    };
+  }
+  if (ev.type === "lease.acquired")
+    return {
+      icon: <Send size={16} />,
+      tone: "violet",
+      title: `Conductor が ${name} に依頼しました`,
+    };
+  if (ev.type === "lease.released")
+    return { icon: <CircleCheck size={16} />, tone: "gray", title: "作業を閉じました" };
+  if (ev.type === "hub.deployed")
+    return { icon: <CloudUpload size={16} />, tone: "gray", title: "Conductor がデプロイしました" };
+  return { icon: <Activity size={16} />, tone: "gray", title: "", typeChip: ev.type };
+}
+
+/** タスクの詳細 (Task.dc.html の値) */
+export function TaskDetailView({
+  detail,
+  snapshot,
+  now,
+}: { detail: ConsoleTaskDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const { task } = detail;
+  const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
+  const label = taskLabel(task);
+  const activeLease = detail.leases.find((l) => l.status === "active") ?? null;
+  const primaryLease =
+    activeLease ??
+    [...detail.leases].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at))[0] ??
+    null;
+  const owner = primaryLease
+    ? ((snapshot.executors ?? []).find((e) => e.id === primaryLease.executor_id) ?? null)
+    : null;
+  const museUrl =
+    activeLease && owner?.kind === "muse" ? activeLease.external_ref?.task_url : undefined;
+  const events = filterConsoleEvents(detail.events).slice().reverse();
+  const finishedIdx = events.findIndex((ev) => {
+    const p = ev.payload as { status?: unknown; state?: unknown };
+    return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
+  });
+  const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
+  const jstDay = (iso: string) =>
+    new Intl.DateTimeFormat("ja-JP", {
+      timeZone: "Asia/Tokyo",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).format(new Date(iso));
+  const sameDay = jstDay(task.created_at) === jstDay(now.toISOString());
+  return (
+    <div className="page-wrap">
+      <div className="page-inner">
+        <nav className="breadcrumb" aria-label="パンくず">
+          {task.project_id ? (
+            <a href={routeHash({ kind: "project", projectId: task.project_id })}>
+              <span
+                className="proj-swatch"
+                style={{
+                  width: 8,
+                  height: 8,
+                  margin: 0,
+                  background: projectColor(task.project_id),
+                }}
+              />
+              {project?.name ?? task.project_id}
+            </a>
+          ) : (
+            <a href="#/projects/none">
+              <Inbox size={14} />
+              未分類
+            </a>
+          )}
+          <ChevronRight size={14} />
+          <span>{label}</span>
+        </nav>
+        <header className="task-head">
+          <div
+            style={{
+              flex: "1 1 480px",
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <h1 className="task-title">{task.title}</h1>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <StatusChipLg status={task.status} />
+              <span className="mono-chip">{label}</span>
+              <span className="head-meta">
+                更新 {relativeText(task.updated_at, now)} · 作成{" "}
+                {sameDay ? `今日 ${formatHm(task.created_at)}` : formatJst(task.created_at)}
+              </span>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {typeof museUrl === "string" && museUrl.length > 0 ? (
+              <a className="btn-pill-surface" href={museUrl}>
+                <ExternalLink size={16} />
+                Muse で開く
+              </a>
+            ) : null}
+            <MoreMenu task={task} snapshot={snapshot} surface />
+          </div>
+        </header>
+        <div className="detail-grid">
+          <div className="detail-left">
+            <section className="section-card surface" aria-label="メモ">
+              <h2 className="section-title">メモ</h2>
+              {task.notes ? (
+                <Markdown>{task.notes}</Markdown>
+              ) : (
+                <p className="activity-desc">メモはありません</p>
+              )}
+            </section>
+            <section className="section-card bordered" aria-label="経過">
+              <h2 className="section-title">経過</h2>
+              {events.length === 0 ? (
+                <div className="empty-state">
+                  <Inbox size={24} />
+                  <span>経過はまだありません</span>
+                </div>
+              ) : (
+                <ol className="timeline">
+                  {events.map((ev, i) => {
+                    const row = timelineRow(ev, detail, snapshot);
+                    return (
+                      <li key={ev.seq}>
+                        <div className="tl-rail">
+                          <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
+                          {i < events.length - 1 ? <span className="tl-line" /> : null}
+                        </div>
+                        <div className="tl-body">
+                          <div className="tl-head">
+                            {row.typeChip ? (
+                              <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
+                            ) : (
+                              <span className="tl-title">{row.title}</span>
+                            )}
+                            <span className="tl-time">{formatHm(ev.created_at)}</span>
+                          </div>
+                          {i === finishedIdx
+                            ? outputArtifacts.map((a) => (
+                                <div className="commit-row" key={a.id}>
+                                  <GitCommitHorizontal
+                                    size={16}
+                                    style={{ color: "var(--muted)" }}
+                                  />
+                                  <span className="ref">{shortRef(a)}</span>
+                                  <span
+                                    style={{
+                                      minWidth: 0,
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {artifactTitle(a)}
+                                  </span>
+                                </div>
+                              ))
+                            : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          </div>
+          <div className="detail-right">
+            <section className="section-card surface tight" aria-label="担当">
+              <h2 className="section-title">担当</h2>
+              {primaryLease && owner ? (
+                <>
+                  <div className="owner-row">
+                    <span
+                      className="owner-avatar"
+                      aria-hidden="true"
+                      style={{
+                        background: avatarTone(owner.id).bg,
+                        color: avatarTone(owner.id).color,
+                      }}
+                    >
+                      {owner.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="owner-name">{owner.name}</div>
+                      <div className="owner-sub">
+                        {owner.ssh_host ? `${owner.ssh_host} から操作 · ` : ""}
+                        {relativeText(primaryLease.acquired_at, now)}に開始
+                      </div>
+                    </div>
+                    {(() => {
+                      const chip = workerChip(primaryLease.latest_worker_status);
+                      return (
+                        <span className={`chip ${chip.tone}`}>
+                          {chip.icon}
+                          {chip.label}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  {activeLease ? (
+                    <fieldset className="owner-buttons" aria-label="作業の操作">
+                      <button
+                        type="button"
+                        className="owner-btn"
+                        data-action="go"
+                        data-ref={task.id}
+                      >
+                        <Play size={18} />
+                        続けさせる
+                      </button>
+                      <button
+                        type="button"
+                        className="owner-btn"
+                        data-action="retry"
+                        data-ref={task.id}
+                      >
+                        <Undo2 size={18} />
+                        やり直させる
+                      </button>
+                      <button
+                        type="button"
+                        className="owner-btn danger"
+                        data-action="stop"
+                        data-ref={task.id}
+                      >
+                        <Square size={18} />
+                        止める
+                      </button>
+                    </fieldset>
+                  ) : null}
+                </>
+              ) : (
+                <div className="empty-state">
+                  <Inbox size={24} />
+                  <span>担当はまだいません</span>
+                </div>
+              )}
+            </section>
+            <section className="section-card bordered tight" aria-label="成果物">
+              <h2 className="section-title">成果物</h2>
+              {detail.artifacts.length === 0 ? (
+                <div className="empty-state">
+                  <Inbox size={24} />
+                  <span>成果物はまだありません</span>
+                </div>
+              ) : (
+                detail.artifacts.map((a) => (
+                  <ArtifactRow key={a.id} artifact={a} snapshot={snapshot} />
+                ))
+              )}
+            </section>
+          </div>
+        </div>
       </div>
-      <div className="detail-block">
-        <h3 className="t-heading">lease と実行先</h3>
-        {detail.leases.length === 0 ? <p className="empty">lease はありません</p> : null}
-        {detail.leases.map((lease) => (
-          <p key={lease.id}>
-            {lease.id} ・ 実行先: {lease.executor_id}
-            {lease.latest_worker_status
-              ? ` ・ Worker: ${workerStatusLabel(lease.latest_worker_status)}`
-              : ""}
-          </p>
-        ))}
-      </div>
-      <div className="detail-block">
-        <h3 className="t-heading">artifact</h3>
-        {detail.artifacts.length === 0 ? <p className="empty">artifact はありません</p> : null}
-        {detail.artifacts.map((a) => (
-          <p key={a.id}>
-            {a.kind} {a.ref}
-            {a.state ? ` (${a.state})` : ""}
-          </p>
-        ))}
-      </div>
-      <div className="detail-block">
-        <h3 className="t-heading">直近のイベント</h3>
-        <EventList events={detail.events} />
-      </div>
-    </section>
+    </div>
   );
 }
 
@@ -777,7 +1188,7 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
       label: "止まっている",
       tone: "gray",
     },
-  ].filter((s) => s.num > 0);
+  ];
   const recent = filterConsoleEvents(snapshot.events).slice(-8).reverse();
   return (
     <>
@@ -824,7 +1235,7 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
           </div>
         )}
       </div>
-      {stats.length > 0 ? (
+      {
         <div className="stat-cards">
           {stats.map((s) => (
             <div key={s.key} className={`stat-card ${s.tone}`}>
@@ -834,7 +1245,7 @@ function RightPanelContent({ snapshot, now }: { snapshot: ConsoleSnapshot; now: 
             </div>
           ))}
         </div>
-      ) : null}
+      }
       <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
         {(
           [
@@ -1293,12 +1704,14 @@ export function AppView(props: AppProps) {
             <ProjectView snapshot={snapshot} now={now} projectId={null} />
           ) : route.kind === "task" ? (
             props.taskDetail ? (
-              <TaskDetailView detail={props.taskDetail} />
+              <TaskDetailView detail={props.taskDetail} snapshot={snapshot} now={now} />
             ) : (
               (() => {
                 const task = snapshot.tasks.find((t) => t.id === route.taskId);
                 return task ? (
                   <TaskDetailView
+                    snapshot={snapshot}
+                    now={now}
                     detail={{
                       task,
                       leases: snapshot.leases.filter((l) => l.task_id === task.id),
@@ -1340,11 +1753,11 @@ export function AppView(props: AppProps) {
             })()
           )}
         </main>
-        {props.panelHidden ? null : (
+        {route.kind === "conductor" && !props.panelHidden ? (
           <aside className="right-panel" data-panel>
             <RightPanelContent snapshot={snapshot} now={now} />
           </aside>
-        )}
+        ) : null}
         <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
           <SheetContent side="right" className="panel-sheet overflow-y-auto">
             <SheetTitle>作業パネル</SheetTitle>
