@@ -38,6 +38,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0006_console_reply_finalized.sql"), "utf8"),
     await readFile(join(dir, "0007_project_label.sql"), "utf8"),
     await readFile(join(dir, "0008_project_sort_order.sql"), "utf8"),
+    await readFile(join(dir, "0009_pool_usage.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";

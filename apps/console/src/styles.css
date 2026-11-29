@@ -2296,6 +2296,55 @@ body,
   line-height: 16px;
   color: var(--muted);
 }
+/* Claude の契約枠の 5時間・1週間の使用率。カードの下に全幅で出す */
+.pool-usage {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 10px;
+}
+.pool-usage-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.pool-usage-label {
+  color: var(--muted);
+}
+.pool-usage-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+.pool-usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.pool-usage-row[data-tone="save"] .pool-usage-bar > span {
+  background: var(--amber);
+}
+.pool-usage-row[data-tone="stop"] .pool-usage-bar > span {
+  background: var(--red);
+}
+.pool-usage-pct {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pool-usage-reset {
+  grid-column: 2 / 4;
+  color: var(--muted);
+}
+.pool-usage-at {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--muted);
+}
 
 /* 読み込み中のスケルトン (Loading.dc.html) */
 .sk {
