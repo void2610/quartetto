@@ -17,6 +17,11 @@ export interface GuardContext {
   projectPolicies?: Record<string, "pr" | "direct">;
   /** G-09・G-11: remote が sample-team/quartetto でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
   nonQuartettoDirs?: ReadonlySet<string>;
+  /** G-15: Claude の契約枠の使用量の水準と、その数字 */
+  usageLevel?: "ok" | "save" | "stop";
+  usageText?: string;
+  /** G-15: Claude の契約枠を使う executor の id */
+  claudeExecutorIds?: readonly string[];
 }
 
 export interface ToolCallLike {
@@ -297,6 +302,20 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
   return null;
 }
 
+// --- G-15: 使用量が節約の水準なら、新しい Claude の Worker を立てない ---
+export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
+  if (!/qt_exec_start$/.test(call.tool)) return null;
+  const level = ctx.usageLevel ?? "ok";
+  if (level === "ok") return null;
+  // executor を省くと候補順に Claude の Worker が選ばれうるので、それも止める
+  const executor = inputString(call.input, "executor_id");
+  if (executor && !(ctx.claudeExecutorIds ?? []).includes(executor)) return null;
+  const where = level === "stop" ? "上限の手前" : "節約の水準";
+  return deny(
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（executor_id: "muse"）に渡してください (G-15)`,
+  );
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -305,6 +324,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG10(call),
     checkG06(call, ctx),
     checkG09(call, ctx),
+    checkG15(call, ctx),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;

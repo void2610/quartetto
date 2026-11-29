@@ -2,6 +2,7 @@
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
 import { branchPolicyOf } from "./lib/pure/executor.js";
+import { usageWindowText } from "./lib/pure/usage.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
@@ -85,6 +86,7 @@ function makeCaps($: EngineInterface): Caps {
       const sent = await $.session.send({ to: { sessionId }, text });
       return sent.isDelivered === true;
     },
+    sessionRateLimits: async () => (await $.session.usage()).rateLimits,
     recentMessages: async (last) => {
       const rows = await $.session.messages({ last });
       if ("deny" in rows) return [];
@@ -453,6 +455,9 @@ export const register: Register = (on, _options) => {
     const ctx: GuardContext = {
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
+      usageLevel: state.usage?.level,
+      usageText: state.usage?.windows.map((w) => usageWindowText(w, new Date())).join("・"),
+      claudeExecutorIds: state.claudeExecutorIds,
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
         // verify は数分かかるので、$.process.run の既定の30秒ではなく上限の10分を渡す

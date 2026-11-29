@@ -14,6 +14,7 @@ import { hubGet, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
+import { usageTick } from "./usage.js";
 
 export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
@@ -387,6 +388,15 @@ export async function wakeTick(
     state.questionNotified = openQuestions;
   }
 
+  // Claude の契約枠の使用量。水準が変わったときだけ起こす
+  let usageWake = false;
+  const usage = await usageTick(caps, hubUrl, now).catch(() => null);
+  if (usage?.wake) {
+    reasons.push(usage.wake.reason);
+    wakeKeys.push(usage.wake.key);
+    usageWake = true;
+  }
+
   // CX-03: 差分だけを1行ずつ追加する。同じ内容を2回追加しない (cursor とポーリングの比較で担保)
   for (const line of appendLines) {
     caps.uiLog(line);
@@ -397,7 +407,7 @@ export async function wakeTick(
   // CN-12 (3): WK-05 の最短5分の間隔は Console の伝言には掛けない
   const freshKeys = wakeKeys.filter((key) => !wakeLogHas(key));
   if (reasons.length > 0 && freshKeys.length > 0) {
-    if (hasConsoleMessage || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
+    if (hasConsoleMessage || usageWake || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
       await caps.promptSubmit(
         await withBrief(
           caps,
