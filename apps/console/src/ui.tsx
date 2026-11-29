@@ -20,6 +20,7 @@ import {
   filterConsoleEvents,
   formatEventPayload,
   isConductorStale,
+  isLeaseActivityStale,
   isTaskStalled,
   parseRoute,
   pendingAskRefs,
@@ -1022,6 +1023,29 @@ function leaseChip(lease: ConsoleLeaseItem): {
 } {
   if (lease.status === "active") return workerChip(lease.latest_worker_status);
   return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
+}
+
+/** Worker の「いまの作業の1行・最後の動き n分前」。15分を超えたら止まっているかもしれないと目立たせる */
+export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Date }) {
+  if (!lease.activity_text && !lease.last_activity_at) return null;
+  const stale = isLeaseActivityStale(lease, now);
+  return (
+    <div
+      className={`lease-activity${stale ? " stale" : ""}`}
+      data-lease-activity={lease.id}
+      data-stale={stale ? "true" : undefined}
+    >
+      {lease.activity_text ? (
+        <span className="lease-activity-text">{lease.activity_text}</span>
+      ) : null}
+      {lease.last_activity_at ? (
+        <span className="lease-activity-time">
+          最後の動き {relativeText(lease.last_activity_at, now)}
+          {stale ? " · 止まっているかもしれません" : ""}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 /** lease の開始を Conductor の返事の下に出すカード。lease があるときだけ描く */
@@ -2206,6 +2230,7 @@ export function TaskDetailView({
                       );
                     })()}
                   </div>
+                  <LeaseActivity lease={primaryLease} now={now} />
                   {activeLease ? (
                     <fieldset className="owner-buttons" aria-label="作業の操作">
                       <button
@@ -2411,6 +2436,7 @@ function ExecutorCard({
                     {relativeText(lease.acquired_at, now)}
                     から
                   </span>
+                  <LeaseActivity lease={lease} now={now} />
                 </span>
                 <ChevronRight size={16} style={{ color: "var(--muted)" }} />
               </a>
@@ -3415,6 +3441,7 @@ function RightPanelContent({
                   <p className="activity-desc">
                     実行先: {lease.executor_id} · {chip.label}
                   </p>
+                  <LeaseActivity lease={lease} now={now} />
                   {task ? (
                     <div className="activity-actions">
                       <MoreMenu task={task} snapshot={snapshot} />

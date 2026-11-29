@@ -327,6 +327,8 @@ interface LeaseRow {
   external_ref: string;
   acquired_at: string;
   updated_at: string;
+  activity_text?: string | null;
+  last_activity_at?: string | null;
 }
 interface EventRow {
   seq: number;
@@ -470,6 +472,8 @@ export function createConsoleService(
       updated_at: r.updated_at,
       latest_worker_status: typeof payload.state === "string" ? payload.state : null,
       latest_worker_status_at: ev?.created_at ?? null,
+      activity_text: r.activity_text ?? null,
+      last_activity_at: r.last_activity_at ?? null,
     };
   };
 

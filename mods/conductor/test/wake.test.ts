@@ -39,16 +39,21 @@ function fakeCaps(routes: Route[]): {
   appended: string[];
   notified: string[];
   posted: { url: string; body: Record<string, unknown> }[];
+  patched: { url: string; body: Record<string, unknown> }[];
 } {
   const submitted: string[] = [];
   const appended: string[] = [];
   const notified: string[] = [];
   const posted: { url: string; body: Record<string, unknown> }[] = [];
+  const patched: { url: string; body: Record<string, unknown> }[] = [];
   const caps = {
     fetch: async (url: string, init?: { method?: string; body?: string }) => {
       const method = init?.method ?? "GET";
       if (method === "POST") {
         posted.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
+      }
+      if (method === "PATCH") {
+        patched.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
       }
       const route = routes.find((r) => r.match(url, method));
       const body = route ? route.respond(url, init) : {};
@@ -69,7 +74,7 @@ function fakeCaps(routes: Route[]): {
     modelComplete: async () => "{}",
     clockEvery: () => ({ cancel: () => undefined }),
   } as unknown as Caps;
-  return { caps, submitted, appended, notified, posted };
+  return { caps, submitted, appended, notified, posted, patched };
 }
 
 const emptyRoutes: Route[] = [
@@ -390,6 +395,75 @@ describe("起床ループ (7.7)", () => {
     );
     expect(second.woke).toBe(false);
     expect(submitted).toHaveLength(1);
+  });
+
+  it("見回り: 作業の1行と最後の動きは変わったときだけ lease へ PATCH する", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
+      },
+    ];
+    const { caps, patched } = fakeCaps(routes);
+    let note = "Muse のスレッド: テストを書いています";
+    let last = "2026-11-29T00:00:00.000Z";
+    const deps = {
+      getExecStatus: async () => ({ state: "working", note, last_activity_at: last }),
+    };
+    const base = Date.parse("2026-11-29T00:01:00.000Z");
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    const leasePatches = () => patched.filter((p) => p.url.includes("/v1/leases/"));
+    expect(leasePatches()).toHaveLength(1);
+    expect(leasePatches()[0]?.body).toEqual({
+      activity_text: "テストを書いています",
+      last_activity_at: last,
+    });
+    expect(state.execStatusCache[lease.id]?.activityText).toBe("テストを書いています");
+    // 同じ内容なら送り直さない
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 120_000));
+    expect(leasePatches()).toHaveLength(1);
+    // 変わったら送る
+    note = "画面を撮っています\n続き";
+    last = "2026-11-29T00:03:00.000Z";
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 240_000));
+    expect(leasePatches()).toHaveLength(2);
+    expect(leasePatches()[1]?.body).toEqual({
+      activity_text: "画面を撮っています",
+      last_activity_at: last,
+    });
+  });
+
+  it("leaseActivityFor: note が無い working では前回の1行を保ち、1行が変われば時刻を今にする", async () => {
+    const { leaseActivityFor } = await import("../src/wake.js");
+    const now = new Date("2026-11-29T00:10:00.000Z");
+    expect(
+      leaseActivityFor(
+        { state: "working" },
+        { activityText: "前回の作業", lastActivityAt: "2026-11-29T00:00:00.000Z" },
+        now,
+      ),
+    ).toEqual({
+      activity_text: "前回の作業",
+      last_activity_at: "2026-11-29T00:00:00.000Z",
+    });
+    expect(
+      leaseActivityFor({ state: "working", note: "x".repeat(200) }, undefined, now).activity_text,
+    ).toHaveLength(120);
+    expect(leaseActivityFor({ state: "working", note: "新しい作業" }, undefined, now)).toEqual({
+      activity_text: "新しい作業",
+      last_activity_at: now.toISOString(),
+    });
   });
 
   it("FIX-43: 同じ lease が working → needs_input を2回繰り返したら2回とも起こす", async () => {

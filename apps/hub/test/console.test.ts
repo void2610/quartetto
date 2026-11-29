@@ -43,6 +43,7 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0010_console_outbound_attachments.sql"), "utf8"),
     await readFile(join(dir, "0011_console_delivered.sql"), "utf8"),
     await readFile(join(dir, "0012_console_delivered_backfill.sql"), "utf8"),
+    await readFile(join(dir, "0013_lease_activity.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -585,6 +586,9 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     )
       .bind("lse_4242424242424242", "m42", "demo42", taskId, ts, ts)
       .run();
+    await env.DB.prepare("UPDATE leases SET activity_text = ?, last_activity_at = ? WHERE id = ?")
+      .bind("画面を撮っています", ts, "lse_4242424242424242")
+      .run();
     await env.DB.prepare(
       "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (?, ?, 'worker.status', ?, ?)",
     )
@@ -602,6 +606,13 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(detail.leases[0]?.executor_id).toBe("m42");
     expect(detail.leases[0]?.latest_worker_status).toBe("working");
     expect(detail.leases[0]?.latest_worker_status_at).toBe(ts);
+    expect(detail.leases[0]?.activity_text).toBe("画面を撮っています");
+    expect(detail.leases[0]?.last_activity_at).toBe(ts);
+    // snapshot (稼働中の一覧・実行先) にも同じ activity が出る
+    const snap = await svc.snapshot();
+    const snapLease = snap.leases.find((l) => l.id === "lse_4242424242424242");
+    expect(snapLease?.activity_text).toBe("画面を撮っています");
+    expect(snapLease?.last_activity_at).toBe(ts);
     expect(detail.artifacts.map((a) => a.ref)).toContain("sample-team/demo42#7");
     expect(detail.events.map((e) => e.type)).toContain("worker.status");
     await expect(svc.task("tsk_0000000000000000")).rejects.toBeTruthy();
