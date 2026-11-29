@@ -2136,7 +2136,14 @@ function WaitingTaskItem({
           </div>
           {task.notes ? (
             <>
-              {expanded ? <Markdown>{task.notes}</Markdown> : null}
+              {expanded ? (
+                // CN-28: 全文は高さ (grid-template-rows 0fr→1fr) で開く
+                <div className="notes-fold">
+                  <div className="notes-fold-inner">
+                    <Markdown>{task.notes}</Markdown>
+                  </div>
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="show-full-btn"
