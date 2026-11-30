@@ -842,6 +842,19 @@ describe("読み込み中 (Loading.dc.html)", () => {
     expect(indexHtml).toContain("@keyframes qt-shimmer");
     expect(indexHtml).toContain("prefers-reduced-motion");
   });
+  it("favicon はヘッダーの四角いアイコン (.logo-mark) と同じ図", async () => {
+    const indexHtml = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../index.html"),
+      "utf8",
+    );
+    expect(indexHtml).toContain('rel="icon"');
+    expect(indexHtml).toContain("image/svg+xml");
+    // 角丸四角 (rx=8) に 2x2 の点、右下だけ青 (#8ab8f0) — .logo-mark の geometry と色
+    expect(indexHtml).toContain("rx='8'");
+    expect(indexHtml).toContain("%238ab8f0");
+    expect(indexHtml).toContain("cx='9.5'");
+    expect(indexHtml).toContain("cx='18.5'");
+  });
   it("最初の snapshot の後にスケルトンは出ない", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     expect(container.querySelector(".sk")).toBeNull();
@@ -2700,5 +2713,61 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     );
     await act(async () => {});
     expect(container.querySelector("[data-finished-tasks]")).toBeNull();
+  });
+});
+
+describe("判断待ちカードの「…」と画面遷移のアニメーション", () => {
+  const ctxLabels = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
+
+  it("判断待ちカードの「…」は右クリックと同じメニューを開く", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+    const card = [...panelEl.querySelectorAll(".activity-item")].find((el) =>
+      el.textContent.includes("判断待ちの作業"),
+    ) as HTMLElement;
+    expect(card).not.toBeNull();
+    // 右クリックで開くメニュー
+    fireEvent.contextMenu(card);
+    const rightClickLabels = ctxLabels(container);
+    expect(rightClickLabels).toContain("開く");
+    expect(rightClickLabels).toContain("済んだ");
+    expect(rightClickLabels).toContain("返事を書く");
+    // 「…」ボタンで開くメニューも同じ項目・同じ並び
+    const moreBtn = card.querySelector('button[aria-label="その他の操作"]') as HTMLElement;
+    expect(moreBtn).not.toBeNull();
+    fireEvent.click(moreBtn);
+    expect(ctxLabels(container)).toEqual(rightClickLabels);
+    // 旧 MoreMenu の自前ポップと専用項目は出ない
+    expect(container.querySelector(".more-pop")).toBeNull();
+    expect(ctxLabels(container)).not.toContain("止めて");
+    expect(ctxLabels(container)).not.toContain("やり直して");
+    expect(ctxLabels(container)).not.toContain("進めて");
+  });
+
+  it("パネルのタブの中身は切り替え用のアニメーション付きで作り直される", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+    const waiting = panelEl.querySelector(".panel-tab-panel") as HTMLElement;
+    expect(waiting).not.toBeNull();
+    const runningTab = panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement;
+    fireEvent.click(runningTab);
+    const running = panelEl.querySelector(".panel-tab-panel") as HTMLElement;
+    expect(running).not.toBeNull();
+    expect(running).not.toBe(waiting);
+  });
+
+  it("画面遷移で中央カラムが作り直され、同じ画面の再描画では作り直されない", () => {
+    const { container, rerender } = render(
+      <AppView snapshot={snapshot} now={now} route="#/tasks/tsk_fedcba9876543210" />,
+    );
+    const main1 = container.querySelector("main.center") as HTMLElement;
+    expect(main1).not.toBeNull();
+    rerender(<AppView snapshot={snapshot} now={now} route="#/tasks/tsk_fedcba9876543210" />);
+    expect(container.querySelector("main.center")).toBe(main1);
+    rerender(<AppView snapshot={snapshot} now={now} route="#/resources" />);
+    const main2 = container.querySelector("main.center") as HTMLElement;
+    expect(main2).not.toBeNull();
+    expect(main2).not.toBe(main1);
   });
 });
