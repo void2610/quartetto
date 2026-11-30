@@ -253,7 +253,9 @@ function WaitingTaskActions({
           <Reply size={16} />
           返信
         </button>
-        <MoreMenu task={task} snapshot={snapshot} />
+        {/* 判断待ちカードの「…」は右クリックと同じメニューを開く (CN-27 (2) と同じ形)。
+            以前の MoreMenu (details の自前ポップ) は項目も動きも右クリックと違ったので廃止 */}
+        <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
       </div>
       {replyOpen ? (
         <span>
@@ -3355,7 +3357,7 @@ function RightPanelContent({
         ))}
       </div>
       {tab === "waiting" ? (
-        <div className="activity-list">
+        <div className="activity-list panel-tab-panel" key="waiting">
           {vm.questions.length === 0 &&
           vm.approvedPrs.length === 0 &&
           vm.waitingTasks.length === 0 ? (
@@ -3403,7 +3405,7 @@ function RightPanelContent({
           })}
         </div>
       ) : tab === "running" ? (
-        <div className="activity-list">
+        <div className="activity-list panel-tab-panel" key="running">
           {snapshot.leases.length === 0 ? (
             <div className="empty-state">
               <Inbox size={24} />
@@ -3453,7 +3455,7 @@ function RightPanelContent({
           })}
         </div>
       ) : (
-        <div className="activity-list">
+        <div className="activity-list panel-tab-panel" key="recent">
           {recent.length === 0 ? (
             <div className="empty-state">
               <Inbox size={24} />
@@ -4315,6 +4317,16 @@ export function AppView(props: AppProps) {
     : undefined;
   // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
   const decisionSession = useDecisionSession(vm.questions);
+  // 画面遷移のたびに中央カラムを作り直し、入場のアニメーション (CN-28 (5)) を
+  // 同じ画面のまま対象だけ変わる遷移 (タスク A → B など) でも必ず走らせる
+  const routeKey =
+    route.kind === "task"
+      ? `task:${route.taskId}`
+      : route.kind === "project"
+        ? `project:${route.projectId}`
+        : route.kind === "resource"
+          ? `resource:${route.executorId}`
+          : route.kind;
   return (
     <CtxMenuHost>
       <div className="app-shell">
@@ -4367,7 +4379,7 @@ export function AppView(props: AppProps) {
               <SidebarContent snapshot={snapshot} now={now} route={route} />
             </SheetContent>
           </Sheet>
-          <main className="center" data-drop-zone>
+          <main className="center" data-drop-zone key={routeKey}>
             {props.dropActive ? (
               <div className="drop-overlay" aria-hidden="true">
                 <ImagePlus size={28} />
