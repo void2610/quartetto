@@ -3233,6 +3233,21 @@ button.decision-rest-item:active {
     translate: 100% 0;
   }
 }
+@keyframes qt-sheet-left-out {
+  to {
+    translate: -100% 0;
+  }
+}
+@keyframes qt-sheet-right-out {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes qt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes qt-msg-reply {
   from {
     opacity: 0;
@@ -3307,6 +3322,16 @@ button.decision-rest-item:active {
 }
 .sheet-overlay[data-state="open"] {
   animation: qt-fade-in 200ms var(--ease-out);
+}
+/* 閉じる動き: 出は ease-in で7割 (CN-28)。これが無いと即座に消える */
+.sidebar-sheet[data-state="closed"] {
+  animation: qt-sheet-left-out 200ms var(--ease-in);
+}
+.panel-sheet[data-state="closed"] {
+  animation: qt-sheet-right-out 200ms var(--ease-in);
+}
+.sheet-overlay[data-state="closed"] {
+  animation: qt-fade-out 200ms var(--ease-in);
 }
 .decision-sheet {
   animation: qt-sheet-up 280ms var(--ease-out);
@@ -3482,6 +3507,8 @@ button.decision-rest-item:active {
   }
   .sidebar-sheet[data-state="open"],
   .panel-sheet[data-state="open"],
+  .sidebar-sheet[data-state="closed"],
+  .panel-sheet[data-state="closed"],
   .decision-sheet,
   .notes-fold {
     animation: none;
