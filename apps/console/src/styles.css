@@ -3494,8 +3494,8 @@ button.decision-rest-item:active {
 .exec-state-chip,
 .stat-card,
 .decision-progress span {
-  transition: background-color var(--dur-200) var(--ease-out), color var(--dur-200) var(--ease-out), border-color
-    var(--dur-200) var(--ease-out);
+  transition: background-color var(--dur-200) var(--ease-out), color var(--dur-200) var(--ease-out),
+    border-color var(--dur-200) var(--ease-out);
 }
 /* (10) 検索のパレット */
 .search-overlay {

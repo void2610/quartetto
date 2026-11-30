@@ -2142,6 +2142,64 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
   });
 });
 
+describe("デザインシステム (トークン)", () => {
+  const cssPath = join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css");
+  const noComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // トークン定義は :root { ... } の中だけ (ライト/ダーク/動きの3か所)
+  const outsideTokens = (css: string) => noComments(css).replace(/:root\s*\{[^}]*\}/g, "");
+
+  it("色リテラルはトークン定義の外に無い", async () => {
+    const rest = outsideTokens(await readFile(cssPath, "utf8"));
+    expect(rest.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    expect(rest.match(/rgba?\([^)]*\)/g) ?? []).toEqual([]);
+  });
+
+  it("尺度プロパティはトークン参照で書く (0 と相対値の例外を除く)", async () => {
+    const rest = outsideTokens(await readFile(cssPath, "utf8"));
+    const bad: string[] = [];
+    for (const m of rest.matchAll(
+      /(font-size|line-height|font-weight|border-radius|gap|z-index): ([^;]+);/g,
+    )) {
+      const [, prop, value] = m as unknown as [string, string, string];
+      if (value.includes("var(--")) continue;
+      if (prop === "z-index" && value === "0") continue;
+      if (prop === "line-height" && value === "1") continue;
+      if (prop === "border-radius" && value === "0") continue;
+      // 親に対する相対サイズ (markdown のコード) は段に当てない
+      if (prop === "font-size" && value.endsWith("em")) continue;
+      bad.push(`${prop}: ${value}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("プロジェクトの目印の色はライト側トークンと一致する", async () => {
+    const css = noComments(await readFile(cssPath, "utf8"));
+    const lightRoot = css.slice(
+      css.indexOf(":root {"),
+      css.indexOf("@media (prefers-color-scheme: dark)"),
+    );
+    const token = (name: string) =>
+      new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(lightRoot)?.[1]?.toLowerCase();
+    const view = await readFile(
+      join(dirname(fileURLToPath(import.meta.url)), "../src/view.ts"),
+      "utf8",
+    );
+    const palette = /PROJECT_COLORS = \[([^\]]+)\]/.exec(view)?.[1] ?? "";
+    const colors = [...palette.matchAll(/#[0-9a-fA-F]{6}/g)].map((m) => m[0].toLowerCase());
+    expect(colors).toEqual([
+      token("--accent"),
+      token("--green"),
+      token("--amber"),
+      token("--red"),
+      token("--violet"),
+    ]);
+    const fallback = /PROJECT_COLORS\[h % PROJECT_COLORS\.length\] \?\? "(#[0-9a-fA-F]{6})"/
+      .exec(view)?.[1]
+      ?.toLowerCase();
+    expect(fallback).toBe(token("--muted"));
+  });
+});
+
 describe("動き (CN-28, FIX-54)", () => {
   const cssPath = join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css");
 
