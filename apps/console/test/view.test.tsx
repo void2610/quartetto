@@ -633,11 +633,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(<AppView snapshot={withEvents} now={now} />);
     fireEvent.click(container.querySelector('[data-panel-tab="recent"]') as HTMLElement);
     const panel = container.querySelector("[data-panel]")?.textContent ?? "";
-    expect(panel).toContain(`「${task.title}」が完了しました`);
-    expect(panel).toContain("伝言の配信に失敗しました");
-    expect(panel).toContain("3回試しました");
-    expect(panel).toContain(`「${task.title}」の作業が始まりました`);
-    expect(panel).toContain("PR void2610/quartetto#42 がマージされました");
+    expect(panel).toContain(`「${task.title}」完了`);
+    expect(panel).toContain("配信失敗");
+    expect(panel).toContain("3回試行");
+    expect(panel).toContain(`「${task.title}」開始`);
+    expect(panel).toContain("PR quartetto#42 マージ");
     // 種類の文字列そのままは出さない
     expect(panel).not.toContain("worker.status");
     expect(panel).not.toContain("console.delivery_failed");
@@ -653,7 +653,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const prLink = container.querySelector(
       'a[href="https://github.com/void2610/quartetto/pull/42"]',
     ) as HTMLAnchorElement | null;
-    expect(prLink?.textContent).toContain("PR void2610/quartetto#42 がマージされました");
+    expect(prLink?.textContent).toContain("PR quartetto#42 マージ");
     // プロジェクトのチップもプロジェクト画面へのリンク
     const chipLink = container.querySelector("a.chip-project-link") as HTMLAnchorElement | null;
     expect(chipLink?.getAttribute("href")).toBe(`#/projects/${task.project_id}`);
