@@ -11,6 +11,7 @@ import {
   consoleCounts,
   consoleMessageCreateSchema,
   consoleReplyCreateSchema,
+  describeRecentEvent,
   explanationsFor,
   filterConsoleEvents,
   formatEventPayload,
@@ -565,6 +566,110 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       ev(1, "worker.status", { state: "failed" }),
     ]);
     expect(filtered.map((e) => e.seq)).toEqual([5, 1]);
+  });
+  it("「最近」の出来事は種類でなく人間の文になる (CN-22)", () => {
+    const s = snapshot({
+      tasks: [
+        {
+          id: "tsk_0123456789abcdef",
+          project_id: "demo",
+          parent_id: null,
+          title: "請求書の確認",
+          status: "in_progress",
+          notes: "",
+          data: {},
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      leases: [
+        {
+          id: "lse_0123456789abcdef",
+          executor_id: "mac01",
+          project_id: "demo",
+          task_id: "tsk_0123456789abcdef",
+          status: "active",
+          external_ref: {},
+          acquired_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          latest_worker_status: null,
+          latest_worker_status_at: null,
+          activity_text: null,
+          last_activity_at: null,
+        },
+      ],
+      executors: [
+        {
+          id: "mac01",
+          kind: "claude-local",
+          name: "mac01 の Claude",
+          pool_id: null,
+          capabilities: [],
+          max_concurrency: null,
+          config: {},
+          enabled: true,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          ssh_host: null,
+          agent_connected: true,
+          active: 1,
+        },
+      ],
+    });
+    const ev = (type: string, payload: Record<string, unknown> = {}, over = {}) => ({
+      seq: 1,
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+      type,
+      payload,
+      created_at: now.toISOString(),
+      ...over,
+    });
+    // worker.status は payload.state を読み、タスク名と実行先を付ける
+    expect(describeRecentEvent(ev("worker.status", { state: "finished" }), s)).toMatchObject({
+      tone: "green",
+      icon: "check",
+      title: "「請求書の確認」が完了しました",
+      desc: "実行先: mac01 の Claude",
+      taskId: "tsk_0123456789abcdef",
+      projectId: "demo",
+    });
+    expect(describeRecentEvent(ev("worker.status", { state: "failed" }), s).tone).toBe("red");
+    expect(describeRecentEvent(ev("worker.status", { state: "needs_input" }), s).title).toContain(
+      "入力待ちになりました",
+    );
+    expect(describeRecentEvent(ev("lease.acquired", { executor_id: "mac01" }), s).title).toBe(
+      "「請求書の確認」の作業が始まりました",
+    );
+    expect(describeRecentEvent(ev("lease.released", { reason: "終わったため" }), s).desc).toBe(
+      "理由: 終わったため",
+    );
+    expect(
+      describeRecentEvent(
+        ev(
+          "project.repo_changed",
+          { from: "a/old", to: "a/new", project_id: "demo" },
+          { task_id: null, lease_id: null },
+        ),
+        s,
+      ).title,
+    ).toBe("リポジトリが a/new に変わりました");
+    expect(
+      describeRecentEvent(
+        ev("console.delivery_failed", { attempts: 3 }, { task_id: null, lease_id: null }),
+        s,
+      ),
+    ).toMatchObject({ tone: "red", title: "伝言の配信に失敗しました", desc: "3回試しました" });
+    // 未知の種類は payload の文を優先し、無ければ種類をそのまま出す
+    expect(
+      describeRecentEvent(ev("hub.deployed", { text: "Hub をデプロイしました" }), s).title,
+    ).toBe("Hub をデプロイしました");
+    expect(describeRecentEvent(ev("something.new", {}), s).title).toBe("something.new");
+    // タスクが引けない場合は名前なしの文になる
+    expect(
+      describeRecentEvent(ev("worker.status", { state: "finished" }, { task_id: "tsk_missing" }), s)
+        .title,
+    ).toBe("タスクが完了しました");
   });
   it("長い payload は120字で切られる (CN-22)", () => {
     const text = formatEventPayload({ state: "x".repeat(200) });

@@ -16,6 +16,7 @@ import {
   type ConsoleTaskItem,
   activeLeaseForTask,
   askAboutText,
+  describeRecentEvent,
   explanationsFor,
   filterConsoleEvents,
   formatEventPayload,
@@ -3462,23 +3463,50 @@ function RightPanelContent({
               <span>最近の出来事はありません</span>
             </div>
           ) : null}
-          {recent.map((ev) => (
-            <article className="activity-item" key={ev.seq}>
-              <span className="activity-icon gray">
-                <Activity size={18} />
-              </span>
-              <div className="activity-main">
-                <div className="activity-title" style={{ fontWeight: 500 }}>
-                  {ev.type === "worker.status"
-                    ? `Worker: ${workerStatusLabel(String((ev.payload as { status?: unknown }).status ?? ""))}`
-                    : ev.type}
+          {recent.map((ev) => {
+            const view = describeRecentEvent(ev, snapshot);
+            const Icon =
+              view.icon === "check"
+                ? CircleCheck
+                : view.icon === "x"
+                  ? CircleX
+                  : view.icon === "input"
+                    ? MessageCircle
+                    : view.icon === "working"
+                      ? LoaderCircle
+                      : view.icon === "limit"
+                        ? TriangleAlert
+                        : view.icon === "start"
+                          ? Play
+                          : view.icon === "release"
+                            ? Square
+                            : view.icon === "repo"
+                              ? GitBranch
+                              : view.icon === "send"
+                                ? Send
+                                : Activity;
+            return (
+              <article className="activity-item" key={ev.seq}>
+                <span className={`activity-icon ${view.tone}`}>
+                  <Icon size={18} className={view.icon === "working" ? "spin" : undefined} />
+                </span>
+                <div className="activity-main">
+                  <div className="activity-title" style={{ fontWeight: 500 }}>
+                    {view.taskId ? (
+                      <a href={routeHash({ kind: "task", taskId: view.taskId })}>{view.title}</a>
+                    ) : (
+                      view.title
+                    )}
+                  </div>
+                  <div className="activity-meta">
+                    <ProjectChip snapshot={snapshot} projectId={view.projectId} />
+                    <span className="activity-time">{relativeText(ev.created_at, now)}</span>
+                  </div>
+                  {view.desc ? <p className="activity-desc">{view.desc}</p> : null}
                 </div>
-                <div className="activity-meta">
-                  <span className="activity-time">{relativeText(ev.created_at, now)}</span>
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </>

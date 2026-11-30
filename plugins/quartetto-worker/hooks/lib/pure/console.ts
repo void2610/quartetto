@@ -817,6 +817,147 @@ export function workerStatusLabel(status: string): string {
   return WORKER_STATUS_LABELS[status] ?? status;
 }
 
+/** 「最近」タブの1件の見た目。アイコンと色の組は ui 側の部品に対応する */
+export type RecentEventTone = "green" | "red" | "amber" | "blue" | "gray" | "violet";
+export type RecentEventIcon =
+  | "check"
+  | "x"
+  | "input"
+  | "working"
+  | "limit"
+  | "start"
+  | "release"
+  | "repo"
+  | "send"
+  | "info";
+export interface RecentEventView {
+  tone: RecentEventTone;
+  icon: RecentEventIcon;
+  title: string;
+  /** 実行先や理由などの補足。無ければ null */
+  desc: string | null;
+  taskId: string | null;
+  projectId: string | null;
+}
+
+const payloadString = (payload: Record<string, unknown>, key: string): string | null => {
+  const v = payload[key];
+  return typeof v === "string" && v !== "" ? v : null;
+};
+
+/**
+ * CN-22: 出来事は種類の文字列や JSON でなく、アイコンつきの人間の文で出す。
+ * 「最近」タブ用に、出来事を「何が・どうなった」+ 実行先/理由へ翻訳する。
+ * タスクと実行先はスナップショットから引く (リース解放後はリースが残らない
+ * ことがあるので、引けない場合は文だけにする)。
+ */
+export function describeRecentEvent(
+  ev: ConsoleEventItem,
+  snapshot: ConsoleSnapshot,
+): RecentEventView {
+  const task = ev.task_id ? (snapshot.tasks.find((t) => t.id === ev.task_id) ?? null) : null;
+  const lease = ev.lease_id ? (snapshot.leases.find((l) => l.id === ev.lease_id) ?? null) : null;
+  const executorId = lease?.executor_id ?? payloadString(ev.payload, "executor_id");
+  const executor = executorId
+    ? (snapshot.executors.find((e) => e.id === executorId) ?? null)
+    : null;
+  const projectId =
+    task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
+  const base = { taskId: task?.id ?? null, projectId };
+  const taskName = task ? `「${task.title}」` : "タスク";
+  const where = executor ? `実行先: ${executor.name}` : null;
+
+  if (ev.type === "worker.status") {
+    const state = payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "";
+    switch (state) {
+      case "finished":
+        return {
+          ...base,
+          tone: "green",
+          icon: "check",
+          title: `${taskName}が完了しました`,
+          desc: where,
+        };
+      case "failed":
+        return { ...base, tone: "red", icon: "x", title: `${taskName}が失敗しました`, desc: where };
+      case "needs_input":
+        return {
+          ...base,
+          tone: "amber",
+          icon: "input",
+          title: `${taskName}が入力待ちになりました`,
+          desc: where,
+        };
+      case "usage_limited":
+        return {
+          ...base,
+          tone: "amber",
+          icon: "limit",
+          title: `${taskName}が使用量の上限に達しました`,
+          desc: where,
+        };
+      case "working":
+        return {
+          ...base,
+          tone: "blue",
+          icon: "working",
+          title: `${taskName}が作業中です`,
+          desc: where,
+        };
+      default:
+        return {
+          ...base,
+          tone: "gray",
+          icon: "info",
+          title: `Worker: ${workerStatusLabel(state)}`,
+          desc: where,
+        };
+    }
+  }
+  if (ev.type === "lease.acquired") {
+    return {
+      ...base,
+      tone: "blue",
+      icon: "start",
+      title: `${taskName}の作業が始まりました`,
+      desc: where,
+    };
+  }
+  if (ev.type === "lease.released") {
+    const reason = payloadString(ev.payload, "reason");
+    return {
+      ...base,
+      tone: "gray",
+      icon: "release",
+      title: `${taskName}の作業枠が解放されました`,
+      desc: reason ? `理由: ${reason}` : where,
+    };
+  }
+  if (ev.type === "project.repo_changed") {
+    const to = payloadString(ev.payload, "to") ?? payloadString(ev.payload, "repo");
+    const from = payloadString(ev.payload, "from");
+    return {
+      ...base,
+      tone: "violet",
+      icon: "repo",
+      title: to ? `リポジトリが ${to} に変わりました` : "リポジトリが変わりました",
+      desc: from && to && from !== to ? `${from} から変更` : null,
+    };
+  }
+  if (ev.type === "console.delivery_failed") {
+    const attempts = ev.payload.attempts;
+    return {
+      ...base,
+      tone: "red",
+      icon: "send",
+      title: "伝言の配信に失敗しました",
+      desc: typeof attempts === "number" ? `${attempts}回試しました` : null,
+    };
+  }
+  const text = payloadString(ev.payload, "text") ?? payloadString(ev.payload, "message");
+  return { ...base, tone: "gray", icon: "info", title: text ?? ev.type, desc: where };
+}
+
 /** CN-22: 機械の出来事 (relay.* / ssh.*) か */
 export function isMachineEvent(event: ConsoleEventItem): boolean {
   return event.type.startsWith("relay.") || event.type.startsWith("ssh.");
