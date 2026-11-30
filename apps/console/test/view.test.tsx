@@ -649,6 +649,14 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(active.getAttribute("aria-selected")).toBe("true");
     // 滑るピルは選択中の位置 (最近 = 2) を指す
     expect(container.querySelector(".panel-tab-pill")?.getAttribute("data-index")).toBe("2");
+    // タスクの無い PR は GitHub の PR 自体へリンクする
+    const prLink = container.querySelector(
+      'a[href="https://github.com/sample-team/quartetto/pull/42"]',
+    ) as HTMLAnchorElement | null;
+    expect(prLink?.textContent).toContain("PR sample-team/quartetto#42 がマージされました");
+    // プロジェクトのチップもプロジェクト画面へのリンク
+    const chipLink = container.querySelector("a.chip-project-link") as HTMLAnchorElement | null;
+    expect(chipLink?.getAttribute("href")).toBe(`#/projects/${task.project_id}`);
   });
 
   it("重ねて開くパネルは Sheet で出る (CN-09, CN-24)", () => {
