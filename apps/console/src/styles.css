@@ -1510,6 +1510,7 @@ body,
 /* 右のパネル */
 .right-panel {
   flex: 0 0 360px;
+  min-width: 0;
   box-sizing: border-box;
   border-left: 1px solid var(--line);
   padding: 14px 20px 20px;
@@ -1518,13 +1519,18 @@ body,
   gap: 18px;
   overflow-y: auto;
   background: var(--bg);
-  /* 開閉は幅と透明度を遷移させる。入りは ease-out、出は ease-in で7割 (CN-28) */
+  /* 開閉は幅と透明度を遷移させる。入りは ease-out、出は ease-in で7割 (CN-28)。
+     中身は幅を固定して縮めず、透明度だけで消す (はみ出しは隠して切り取る) */
   transition:
     flex-basis 280ms var(--ease-out),
     padding 280ms var(--ease-out),
     opacity 200ms var(--ease-out),
     border-color 200ms var(--ease-out),
     visibility 0s;
+}
+.right-panel > * {
+  width: 320px;
+  flex: none;
 }
 .right-panel.is-closed {
   flex-basis: 0;
