@@ -1845,6 +1845,14 @@ a.chip-project-link:hover {
   flex-direction: column;
   gap: var(--space-6);
 }
+/* 「最近」のタイトルリンクは青くせず、本文の色のまま。ホバーで下線だけ出す */
+.activity-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.activity-title a:hover {
+  text-decoration: underline;
+}
 .activity-title {
   font-size: var(--fs-14);
   font-weight: var(--fw-semibold);

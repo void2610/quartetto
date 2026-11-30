@@ -868,7 +868,7 @@ export function describeRecentEvent(
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
   const base = { taskId: task?.id ?? null, projectId, href: null as string | null };
   const taskName = task ? `「${task.title}」` : "タスク";
-  const where = executor ? `実行先: ${executor.name}` : null;
+  const where = executor ? executor.name : null;
 
   if (ev.type === "worker.status") {
     const state = payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "";
@@ -878,17 +878,17 @@ export function describeRecentEvent(
           ...base,
           tone: "green",
           icon: "check",
-          title: `${taskName}が完了しました`,
+          title: `${taskName}完了`,
           desc: where,
         };
       case "failed":
-        return { ...base, tone: "red", icon: "x", title: `${taskName}が失敗しました`, desc: where };
+        return { ...base, tone: "red", icon: "x", title: `${taskName}失敗`, desc: where };
       case "needs_input":
         return {
           ...base,
           tone: "amber",
           icon: "input",
-          title: `${taskName}が入力待ちになりました`,
+          title: `${taskName}入力待ち`,
           desc: where,
         };
       case "usage_limited":
@@ -896,7 +896,7 @@ export function describeRecentEvent(
           ...base,
           tone: "amber",
           icon: "limit",
-          title: `${taskName}が使用量の上限に達しました`,
+          title: `${taskName}利用上限`,
           desc: where,
         };
       case "working":
@@ -904,7 +904,7 @@ export function describeRecentEvent(
           ...base,
           tone: "blue",
           icon: "working",
-          title: `${taskName}が作業中です`,
+          title: `${taskName}作業中`,
           desc: where,
         };
       default:
@@ -922,7 +922,7 @@ export function describeRecentEvent(
       ...base,
       tone: "blue",
       icon: "start",
-      title: `${taskName}の作業が始まりました`,
+      title: `${taskName}開始`,
       desc: where,
     };
   }
@@ -932,7 +932,7 @@ export function describeRecentEvent(
       ...base,
       tone: "gray",
       icon: "release",
-      title: `${taskName}の作業枠が解放されました`,
+      title: `${taskName}解放`,
       desc: reason ? `理由: ${reason}` : where,
     };
   }
@@ -943,8 +943,8 @@ export function describeRecentEvent(
       ...base,
       tone: "violet",
       icon: "repo",
-      title: to ? `リポジトリが ${to} に変わりました` : "リポジトリが変わりました",
-      desc: from && to && from !== to ? `${from} から変更` : null,
+      title: "リポジトリ変更",
+      desc: from && to && from !== to ? `${from} → ${to}` : (to ?? null),
     };
   }
   if (ev.type === "artifact") {
@@ -956,8 +956,16 @@ export function describeRecentEvent(
     const repo = ref?.split("#")[0] ?? null;
     const byRepo = repo ? (snapshot.projects.find((p) => p.repo === repo) ?? null) : null;
     const prMatch = ref?.match(/^(.+)#(\d+)$/) ?? null;
-    const href = prMatch ? `https://github.com/${prMatch[1]}/pull/${prMatch[2]}` : null;
+    const prRepo = prMatch?.[1] ?? null;
+    const prNum = prMatch?.[2] ?? null;
+    const href = prRepo && prNum ? `https://github.com/${prRepo}/pull/${prNum}` : null;
     const withProject = { ...base, projectId: base.projectId ?? byRepo?.id ?? null, href };
+    // プロジェクトが引ける PR は番号だけで十分 (チップに名前が出る)
+    const prLabel = prNum
+      ? withProject.projectId
+        ? `PR #${prNum}`
+        : `PR ${prRepo?.split("/").pop() ?? ""}#${prNum}`
+      : `PR ${ref ?? ""}`;
     if (kind === "pr" && ref) {
       switch (to) {
         case "merged":
@@ -965,7 +973,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "violet",
             icon: "pr",
-            title: `PR ${ref} がマージされました`,
+            title: `${prLabel} マージ`,
             desc: null,
           };
         case "approved":
@@ -973,7 +981,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "green",
             icon: "check",
-            title: `PR ${ref} が承認されました`,
+            title: `${prLabel} 承認`,
             desc: null,
           };
         case "changes_requested":
@@ -981,7 +989,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "amber",
             icon: "input",
-            title: `PR ${ref} に変更依頼が付きました`,
+            title: `${prLabel} 変更依頼`,
             desc: null,
           };
         case "closed":
@@ -989,7 +997,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "gray",
             icon: "x",
-            title: `PR ${ref} が閉じられました`,
+            title: `${prLabel} 終了`,
             desc: null,
           };
         case "draft":
@@ -997,7 +1005,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "gray",
             icon: "pr",
-            title: `PR ${ref} が下書きで作られました`,
+            title: `${prLabel} 下書き`,
             desc: null,
           };
         case "open":
@@ -1005,7 +1013,7 @@ export function describeRecentEvent(
             ...withProject,
             tone: "blue",
             icon: "pr",
-            title: from ? `PR ${ref} が開かれました` : `PR ${ref} が作られました`,
+            title: from ? `${prLabel} 再開` : `${prLabel} 作成`,
             desc: null,
           };
         default:
@@ -1013,8 +1021,8 @@ export function describeRecentEvent(
             ...withProject,
             tone: "gray",
             icon: "pr",
-            title: `PR ${ref} の状態が変わりました`,
-            desc: to ? `状態: ${to}` : null,
+            title: `${prLabel} 状態変更`,
+            desc: to ?? null,
           };
       }
     }
@@ -1022,8 +1030,8 @@ export function describeRecentEvent(
       ...withProject,
       tone: "gray",
       icon: "pr",
-      title: ref ? `成果物 ${ref} が更新されました` : "成果物が更新されました",
-      desc: kind ? `種類: ${kind}` : null,
+      title: ref ? `成果物 ${ref} 更新` : "成果物 更新",
+      desc: kind ?? null,
     };
   }
   if (ev.type === "console.delivery_failed") {
@@ -1032,8 +1040,8 @@ export function describeRecentEvent(
       ...base,
       tone: "red",
       icon: "send",
-      title: "伝言の配信に失敗しました",
-      desc: typeof attempts === "number" ? `${attempts}回試しました` : null,
+      title: "配信失敗",
+      desc: typeof attempts === "number" ? `${attempts}回試行` : null,
     };
   }
   const text = payloadString(ev.payload, "text") ?? payloadString(ev.payload, "message");

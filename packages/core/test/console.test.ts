@@ -629,17 +629,17 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(ev("worker.status", { state: "finished" }), s)).toMatchObject({
       tone: "green",
       icon: "check",
-      title: "「請求書の確認」が完了しました",
-      desc: "実行先: mac01 の Claude",
+      title: "「請求書の確認」完了",
+      desc: "mac01 の Claude",
       taskId: "tsk_0123456789abcdef",
       projectId: "demo",
     });
     expect(describeRecentEvent(ev("worker.status", { state: "failed" }), s).tone).toBe("red");
     expect(describeRecentEvent(ev("worker.status", { state: "needs_input" }), s).title).toContain(
-      "入力待ちになりました",
+      "入力待ち",
     );
     expect(describeRecentEvent(ev("lease.acquired", { executor_id: "mac01" }), s).title).toBe(
-      "「請求書の確認」の作業が始まりました",
+      "「請求書の確認」開始",
     );
     expect(describeRecentEvent(ev("lease.released", { reason: "終わったため" }), s).desc).toBe(
       "理由: 終わったため",
@@ -653,13 +653,13 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
         ),
         s,
       ).title,
-    ).toBe("リポジトリが a/new に変わりました");
+    ).toBe("リポジトリ変更");
     expect(
       describeRecentEvent(
         ev("console.delivery_failed", { attempts: 3 }, { task_id: null, lease_id: null }),
         s,
       ),
-    ).toMatchObject({ tone: "red", title: "伝言の配信に失敗しました", desc: "3回試しました" });
+    ).toMatchObject({ tone: "red", title: "配信失敗", desc: "3回試行" });
     // artifact (PR) は状態ごとの文になり、プロジェクトは ref の repo からも引く
     const withRepo = snapshot({
       projects: [
@@ -688,15 +688,15 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(prEv("merged"), withRepo)).toMatchObject({
       tone: "violet",
       icon: "pr",
-      title: "PR sample-team/demo#12 がマージされました",
+      title: "PR #12 マージ",
       projectId: "demo",
       href: "https://github.com/sample-team/demo/pull/12",
     });
     expect(describeRecentEvent(prEv("approved", "open"), withRepo).title).toBe(
-      "PR sample-team/demo#12 が承認されました",
+      "PR #12 承認",
     );
     expect(describeRecentEvent(prEv("open"), withRepo).title).toBe(
-      "PR sample-team/demo#12 が作られました",
+      "PR #12 作成",
     );
     expect(describeRecentEvent(prEv("changes_requested", "open"), withRepo).tone).toBe("amber");
     // 未知の種類は payload の文を優先し、無ければ種類をそのまま出す
@@ -708,7 +708,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(
       describeRecentEvent(ev("worker.status", { state: "finished" }, { task_id: "tsk_missing" }), s)
         .title,
-    ).toBe("タスクが完了しました");
+    ).toBe("タスク完了");
   });
   it("長い payload は120字で切られる (CN-22)", () => {
     const text = formatEventPayload({ state: "x".repeat(200) });
