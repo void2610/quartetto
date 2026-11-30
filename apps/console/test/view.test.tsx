@@ -590,6 +590,55 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(waitingPage).not.toContain("止めて");
     expect(waitingPage).not.toContain("やり直して");
   });
+  it("「最近」は出来事の種類でなく人間の文と実行先・プロジェクトで出る", () => {
+    const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
+    const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
+    const withEvents: ConsoleSnapshot = {
+      ...snapshot,
+      events: [
+        {
+          seq: 3,
+          task_id: task.id,
+          lease_id: lease.id,
+          type: "worker.status",
+          payload: { state: "finished" },
+          created_at: now.toISOString(),
+        },
+        {
+          seq: 2,
+          task_id: null,
+          lease_id: null,
+          type: "console.delivery_failed",
+          payload: { attempts: 3 },
+          created_at: now.toISOString(),
+        },
+        {
+          seq: 1,
+          task_id: task.id,
+          lease_id: null,
+          type: "lease.acquired",
+          payload: { executor_id: lease.executor_id, project_id: task.project_id },
+          created_at: now.toISOString(),
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={withEvents} now={now} />);
+    fireEvent.click(container.querySelector('[data-panel-tab="recent"]') as HTMLElement);
+    const panel = container.querySelector("[data-panel]")?.textContent ?? "";
+    expect(panel).toContain(`「${task.title}」が完了しました`);
+    expect(panel).toContain("伝言の配信に失敗しました");
+    expect(panel).toContain("3回試しました");
+    expect(panel).toContain(`「${task.title}」の作業が始まりました`);
+    // 種類の文字列そのままは出さない
+    expect(panel).not.toContain("worker.status");
+    expect(panel).not.toContain("console.delivery_failed");
+    expect(panel).not.toContain("lease.acquired");
+    // 選択中のタブは is-active で、帯とピルはトークンで分かれる
+    const active = container.querySelector('[data-panel-tab="recent"]') as HTMLElement;
+    expect(active.className).toContain("is-active");
+    expect(active.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("重ねて開くパネルは Sheet で出る (CN-09, CN-24)", () => {
     render(<AppView snapshot={snapshot} now={now} panelOpen />);
     // 右のパネル (aside) と Sheet の両方に判断待ちが出る
