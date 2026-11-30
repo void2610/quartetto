@@ -1518,6 +1518,7 @@ body,
   flex-direction: column;
   gap: 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg);
   /* 開閉は幅と透明度を遷移させる。入りは ease-out、出は ease-in で7割 (CN-28)。
      中身は幅を固定して縮めず、透明度だけで消す (はみ出しは隠して切り取る) */
@@ -1529,7 +1530,9 @@ body,
     visibility 0s;
 }
 .right-panel > * {
-  width: 320px;
+  /* 中身の幅はパネルの内容幅 (360 - 罫 1 - 余白 40 = 319) に固定する。
+     1px でもはみ出すと overflow-y: auto が横スクロールを生む */
+  width: 319px;
   flex: none;
 }
 .right-panel.is-closed {
