@@ -839,6 +839,8 @@ export interface RecentEventView {
   desc: string | null;
   taskId: string | null;
   projectId: string | null;
+  /** 外部リンク (PR など。タスクリンクが無いときの行き先) */
+  href: string | null;
 }
 
 const payloadString = (payload: Record<string, unknown>, key: string): string | null => {
@@ -864,7 +866,7 @@ export function describeRecentEvent(
     : null;
   const projectId =
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
-  const base = { taskId: task?.id ?? null, projectId };
+  const base = { taskId: task?.id ?? null, projectId, href: null as string | null };
   const taskName = task ? `「${task.title}」` : "タスク";
   const where = executor ? `実行先: ${executor.name}` : null;
 
@@ -953,7 +955,9 @@ export function describeRecentEvent(
     // プロジェクトは ref の repo からも引く (GitHub 由来は task_id が無い)
     const repo = ref?.split("#")[0] ?? null;
     const byRepo = repo ? (snapshot.projects.find((p) => p.repo === repo) ?? null) : null;
-    const withProject = { ...base, projectId: base.projectId ?? byRepo?.id ?? null };
+    const prMatch = ref?.match(/^(.+)#(\d+)$/) ?? null;
+    const href = prMatch ? `https://github.com/${prMatch[1]}/pull/${prMatch[2]}` : null;
+    const withProject = { ...base, projectId: base.projectId ?? byRepo?.id ?? null, href };
     if (kind === "pr" && ref) {
       switch (to) {
         case "merged":

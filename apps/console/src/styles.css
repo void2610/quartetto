@@ -655,6 +655,13 @@ body,
   max-width: 100%;
   min-width: 0;
 }
+a.chip-project-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+a.chip-project-link:hover {
+  background: var(--tint-hover);
+}
 .chip-project .proj-swatch {
   flex: none;
 }

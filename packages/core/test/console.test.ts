@@ -690,6 +690,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       icon: "pr",
       title: "PR void2610/demo#12 がマージされました",
       projectId: "demo",
+      href: "https://github.com/void2610/demo/pull/12",
     });
     expect(describeRecentEvent(prEv("approved", "open"), withRepo).title).toBe(
       "PR void2610/demo#12 が承認されました",
