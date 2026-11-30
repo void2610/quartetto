@@ -2258,6 +2258,11 @@ a.chip-project-link:hover {
   align-items: baseline;
   gap: var(--space-8);
 }
+.tl-desc {
+  margin: 2px 0 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
 .tl-title {
   font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
