@@ -1729,6 +1729,7 @@ body,
   color: var(--muted);
 }
 .panel-tabs {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-4);
@@ -1763,10 +1764,26 @@ body,
   background: var(--line-2);
 }
 .panel-tab.is-active {
-  background: var(--segment-active);
-  box-shadow: var(--shadow-chip);
   font-weight: var(--fw-semibold);
   color: var(--text);
+}
+/* 選択中のピル: 帯の中を滑って移動する。地と影はボタンでなくピルが持つ */
+.panel-tab-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 16px) / 3);
+  border-radius: var(--radius-full);
+  background: var(--segment-active);
+  box-shadow: var(--shadow-chip);
+  transition: transform var(--dur-280) var(--ease-out);
+}
+.panel-tab-pill[data-index="1"] {
+  transform: translateX(calc(100% + var(--space-4)));
+}
+.panel-tab-pill[data-index="2"] {
+  transform: translateX(calc(200% + var(--space-8)));
 }
 .activity-list {
   display: flex;
@@ -3628,6 +3645,9 @@ button.decision-rest-item:active {
   }
   .right-panel,
   .right-panel.is-closed {
+    transition: none;
+  }
+  .panel-tab-pill {
     transition: none;
   }
   .thinking span,

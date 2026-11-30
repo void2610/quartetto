@@ -828,6 +828,7 @@ export type RecentEventIcon =
   | "start"
   | "release"
   | "repo"
+  | "pr"
   | "send"
   | "info";
 export interface RecentEventView {
@@ -942,6 +943,83 @@ export function describeRecentEvent(
       icon: "repo",
       title: to ? `リポジトリが ${to} に変わりました` : "リポジトリが変わりました",
       desc: from && to && from !== to ? `${from} から変更` : null,
+    };
+  }
+  if (ev.type === "artifact") {
+    const kind = payloadString(ev.payload, "kind");
+    const ref = payloadString(ev.payload, "ref");
+    const to = payloadString(ev.payload, "to");
+    const from = payloadString(ev.payload, "from");
+    // プロジェクトは ref の repo からも引く (GitHub 由来は task_id が無い)
+    const repo = ref?.split("#")[0] ?? null;
+    const byRepo = repo ? (snapshot.projects.find((p) => p.repo === repo) ?? null) : null;
+    const withProject = { ...base, projectId: base.projectId ?? byRepo?.id ?? null };
+    if (kind === "pr" && ref) {
+      switch (to) {
+        case "merged":
+          return {
+            ...withProject,
+            tone: "violet",
+            icon: "pr",
+            title: `PR ${ref} がマージされました`,
+            desc: null,
+          };
+        case "approved":
+          return {
+            ...withProject,
+            tone: "green",
+            icon: "check",
+            title: `PR ${ref} が承認されました`,
+            desc: null,
+          };
+        case "changes_requested":
+          return {
+            ...withProject,
+            tone: "amber",
+            icon: "input",
+            title: `PR ${ref} に変更依頼が付きました`,
+            desc: null,
+          };
+        case "closed":
+          return {
+            ...withProject,
+            tone: "gray",
+            icon: "x",
+            title: `PR ${ref} が閉じられました`,
+            desc: null,
+          };
+        case "draft":
+          return {
+            ...withProject,
+            tone: "gray",
+            icon: "pr",
+            title: `PR ${ref} が下書きで作られました`,
+            desc: null,
+          };
+        case "open":
+          return {
+            ...withProject,
+            tone: "blue",
+            icon: "pr",
+            title: from ? `PR ${ref} が開かれました` : `PR ${ref} が作られました`,
+            desc: null,
+          };
+        default:
+          return {
+            ...withProject,
+            tone: "gray",
+            icon: "pr",
+            title: `PR ${ref} の状態が変わりました`,
+            desc: to ? `状態: ${to}` : null,
+          };
+      }
+    }
+    return {
+      ...withProject,
+      tone: "gray",
+      icon: "pr",
+      title: ref ? `成果物 ${ref} が更新されました` : "成果物が更新されました",
+      desc: kind ? `種類: ${kind}` : null,
     };
   }
   if (ev.type === "console.delivery_failed") {
