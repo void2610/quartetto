@@ -501,7 +501,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     // 入力欄は浮かせた入れ物で画面の下に出る
     expect(css).toContain(".composer");
     expect(css).toContain(".composer-wrap");
-    expect(css).toContain("border-radius: 26px");
+    expect(css).toContain("border-radius: var(--radius-26)");
     expect(css).toContain("max-width: 880px");
     expect(css).toContain("list-style: disc");
     expect(css).toContain("list-style: decimal");
@@ -2152,7 +2152,7 @@ describe("動き (CN-28, FIX-54)", () => {
     expect(start).toBeGreaterThan(0);
     const block = css.slice(start);
     // 位置と大きさの動きは透明度だけ (qt-fade-in) に置き換わる
-    expect(block).toContain("animation: qt-fade-in 100ms");
+    expect(block).toContain("animation: qt-fade-in var(--dur-100)");
     expect(block).not.toContain("qt-sheet-up");
     expect(block).not.toContain("qt-msg-reply");
     expect(block).not.toContain("qt-menu-in");
@@ -2170,8 +2170,8 @@ describe("動き (CN-28, FIX-54)", () => {
     expect(css).toContain('.sidebar-sheet[data-state="closed"]');
     expect(css).toContain('.panel-sheet[data-state="closed"]');
     expect(css).toContain('.sheet-overlay[data-state="closed"]');
-    expect(css).toContain("qt-sheet-left-out 200ms");
-    expect(css).toContain("qt-sheet-right-out 200ms");
+    expect(css).toContain("qt-sheet-left-out var(--dur-200)");
+    expect(css).toContain("qt-sheet-right-out var(--dur-200)");
     expect(css).toContain("@keyframes qt-sheet-left-out");
     expect(css).toContain("@keyframes qt-sheet-right-out");
   });
@@ -2191,7 +2191,7 @@ describe("動き (CN-28, FIX-54)", () => {
   it("右パネルは畳んでも外さず、幅 0 の is-closed で開閉を遷移させる", async () => {
     const css = await readFile(cssPath, "utf8");
     expect(css).toContain(".right-panel.is-closed");
-    expect(css).toContain("flex-basis 280ms");
+    expect(css).toContain("flex-basis var(--dur-280)");
     // 中身の固定幅はパネルの内容幅 319px (360 - 罫 1 - 余白 40)。
     // 1px はみ出すと overflow-y: auto のパネルが横スクロール可能になる
     expect(css).toContain("width: 319px");
