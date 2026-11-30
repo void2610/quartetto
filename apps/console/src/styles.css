@@ -1518,6 +1518,28 @@ body,
   gap: 18px;
   overflow-y: auto;
   background: var(--bg);
+  /* 開閉は幅と透明度を遷移させる。入りは ease-out、出は ease-in で7割 (CN-28) */
+  transition:
+    flex-basis 280ms var(--ease-out),
+    padding 280ms var(--ease-out),
+    opacity 200ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    visibility 0s;
+}
+.right-panel.is-closed {
+  flex-basis: 0;
+  padding-left: 0;
+  padding-right: 0;
+  opacity: 0;
+  border-left-color: transparent;
+  overflow: hidden;
+  visibility: hidden;
+  transition:
+    flex-basis 200ms var(--ease-in),
+    padding 200ms var(--ease-in),
+    opacity 140ms var(--ease-in),
+    border-color 140ms var(--ease-in),
+    visibility 0s 200ms;
 }
 .panel-close-row {
   display: flex;
@@ -3217,7 +3239,6 @@ button.decision-rest-item:active {
 @keyframes qt-screen-in {
   from {
     opacity: 0;
-    translate: 0 4px;
   }
 }
 @keyframes qt-palette-in {
@@ -3229,14 +3250,11 @@ button.decision-rest-item:active {
 @keyframes qt-card-in {
   from {
     opacity: 0;
-    translate: 0 10px;
-    scale: 0.98;
   }
 }
 @keyframes qt-item-in {
   from {
     opacity: 0;
-    translate: 0 6px;
   }
 }
 @keyframes qt-notes-open {
@@ -3304,7 +3322,7 @@ button.decision-rest-item:active {
 /* (5)(6) 画面の切り替えと、スケルトンから中身への入れ替え (どちらもマウント時の透明度) */
 .chat,
 .page-wrap {
-  animation: qt-screen-in 200ms var(--ease-out);
+  animation: qt-screen-in 280ms var(--ease-out);
 }
 /* (7) 判断待ちの「全文を見る」 */
 .notes-fold {
@@ -3366,18 +3384,18 @@ button.decision-rest-item:active {
 /* (11) 画面遷移: 中央カラムは遷移のたびに作り直される (AppView の routeKey) ので、
    同じ画面のまま対象だけ変わる遷移でも入場が走る。素の section の画面も同じ入場にする */
 .center > section {
-  animation: qt-screen-in 200ms var(--ease-out);
+  animation: qt-screen-in 280ms var(--ease-out);
 }
 /* (12) パネルのタブ切り替え: 中身の根に key を付け、切り替えのたびに入場を走らせる */
 .panel-tab-panel {
-  animation: qt-screen-in 200ms var(--ease-out);
+  animation: qt-screen-in 240ms var(--ease-out);
 }
 /* (13) 判断カードの切り替え (カードは判断ごとに作り直される) と決めた知らせの帯 */
 .decision-card {
-  animation: qt-card-in 240ms var(--ease-out);
+  animation: qt-card-in 260ms var(--ease-out);
 }
 .decision-banner {
-  animation: qt-msg-reply 200ms var(--ease-out);
+  animation: qt-fade-in 200ms var(--ease-out);
 }
 /* (14) 一覧の項目の入場。既存の項目は再描画では作り直されないので、
    ポーリングのたびに走ることはない。判断の続きの一覧は直下の子なので
@@ -3458,6 +3476,10 @@ button.decision-rest-item:active {
   .decision-sheet,
   .notes-fold {
     animation: none;
+  }
+  .right-panel,
+  .right-panel.is-closed {
+    transition: none;
   }
   .thinking span,
   .spin {

@@ -2164,6 +2164,33 @@ describe("動き (CN-28, FIX-54)", () => {
     expect(block).toContain("scale: none");
   });
 
+  it("画面と項目の入場は浮かせず透明度だけ (translate / scale を使わない)", async () => {
+    const css = await readFile(cssPath, "utf8");
+    for (const name of ["qt-screen-in", "qt-item-in", "qt-card-in"]) {
+      const start = css.indexOf(`@keyframes ${name}`);
+      expect(start, `${name} がある`).toBeGreaterThan(0);
+      const block = css.slice(start, css.indexOf("}", start));
+      expect(block).toContain("opacity: 0");
+      expect(block).not.toContain("translate");
+      expect(block).not.toContain("scale");
+    }
+  });
+
+  it("右パネルは畳んでも外さず、幅 0 の is-closed で開閉を遷移させる", async () => {
+    const css = await readFile(cssPath, "utf8");
+    expect(css).toContain(".right-panel.is-closed");
+    expect(css).toContain("flex-basis 280ms");
+    const { container, rerender } = render(<AppView snapshot={snapshot} now={now} />);
+    const open = container.querySelector("[data-panel]") as HTMLElement;
+    expect(open).not.toBeNull();
+    expect(open.className).not.toContain("is-closed");
+    rerender(<AppView snapshot={snapshot} now={now} panelHidden />);
+    const closed = container.querySelector("[data-panel]") as HTMLElement;
+    // 要素は残ったまま閉じる (開閉が遷移で動く)
+    expect(closed).toBe(open);
+    expect(closed.className).toContain("is-closed");
+  });
+
   it("動きの値が正典どおり入っている", async () => {
     const css = await readFile(cssPath, "utf8");
     expect(css).toContain("cubic-bezier(0.2, 0.8, 0.2, 1)");
