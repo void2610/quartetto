@@ -2164,6 +2164,18 @@ describe("動き (CN-28, FIX-54)", () => {
     expect(block).toContain("scale: none");
   });
 
+  it("シートは閉じる動き (data-state=closed) も持ち、開閉とも滑る", async () => {
+    const css = await readFile(cssPath, "utf8");
+    // 退場が無いと Radix が即座にアンマウントして消え方が瞬時になる
+    expect(css).toContain('.sidebar-sheet[data-state="closed"]');
+    expect(css).toContain('.panel-sheet[data-state="closed"]');
+    expect(css).toContain('.sheet-overlay[data-state="closed"]');
+    expect(css).toContain("qt-sheet-left-out 200ms");
+    expect(css).toContain("qt-sheet-right-out 200ms");
+    expect(css).toContain("@keyframes qt-sheet-left-out");
+    expect(css).toContain("@keyframes qt-sheet-right-out");
+  });
+
   it("画面と項目の入場は浮かせず透明度だけ (translate / scale を使わない)", async () => {
     const css = await readFile(cssPath, "utf8");
     for (const name of ["qt-screen-in", "qt-item-in", "qt-card-in"]) {
