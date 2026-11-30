@@ -597,6 +597,14 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ...snapshot,
       events: [
         {
+          seq: 4,
+          task_id: null,
+          lease_id: null,
+          type: "artifact",
+          payload: { kind: "pr", ref: "void2610/quartetto#42", from: "approved", to: "merged" },
+          created_at: now.toISOString(),
+        },
+        {
           seq: 3,
           task_id: task.id,
           lease_id: lease.id,
@@ -629,14 +637,18 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(panel).toContain("伝言の配信に失敗しました");
     expect(panel).toContain("3回試しました");
     expect(panel).toContain(`「${task.title}」の作業が始まりました`);
+    expect(panel).toContain("PR void2610/quartetto#42 がマージされました");
     // 種類の文字列そのままは出さない
     expect(panel).not.toContain("worker.status");
     expect(panel).not.toContain("console.delivery_failed");
     expect(panel).not.toContain("lease.acquired");
+    expect(panel).not.toContain("artifact");
     // 選択中のタブは is-active で、帯とピルはトークンで分かれる
     const active = container.querySelector('[data-panel-tab="recent"]') as HTMLElement;
     expect(active.className).toContain("is-active");
     expect(active.getAttribute("aria-selected")).toBe("true");
+    // 滑るピルは選択中の位置 (最近 = 2) を指す
+    expect(container.querySelector(".panel-tab-pill")?.getAttribute("data-index")).toBe("2");
   });
 
   it("重ねて開くパネルは Sheet で出る (CN-09, CN-24)", () => {
