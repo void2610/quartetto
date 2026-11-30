@@ -4483,8 +4483,13 @@ export function AppView(props: AppProps) {
               })()
             )}
           </main>
-          {route.kind === "conductor" && !props.panelHidden ? (
-            <aside className="right-panel" data-panel>
+          {/* 右パネルは畳むときも外さず、幅と透明度の遷移で開閉する (is-closed) */}
+          {route.kind === "conductor" ? (
+            <aside
+              className={`right-panel${props.panelHidden ? " is-closed" : ""}`}
+              data-panel
+              aria-hidden={props.panelHidden || undefined}
+            >
               <RightPanelContent snapshot={snapshot} now={now} decisionSession={decisionSession} />
             </aside>
           ) : null}
