@@ -690,6 +690,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       icon: "pr",
       title: "PR sample-team/demo#12 がマージされました",
       projectId: "demo",
+      href: "https://github.com/sample-team/demo/pull/12",
     });
     expect(describeRecentEvent(prEv("approved", "open"), withRepo).title).toBe(
       "PR sample-team/demo#12 が承認されました",

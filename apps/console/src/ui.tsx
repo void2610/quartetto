@@ -2621,15 +2621,24 @@ export function ExecutorDetailView({
 function ProjectChip({
   snapshot,
   projectId,
-}: { snapshot: ConsoleSnapshot; projectId: string | null }) {
+  link = false,
+}: { snapshot: ConsoleSnapshot; projectId: string | null; link?: boolean }) {
   const project = (snapshot.projects ?? []).find((p) => p.id === projectId);
   if (!project) return null;
-  return (
-    <span className="chip-project">
+  const inner = (
+    <>
       <ProjectMark project={project} />
       <span className="chip-project-name">{projectDisplayName(project)}</span>
-    </span>
+    </>
   );
+  if (link) {
+    return (
+      <a className="chip-project chip-project-link" href={`#/projects/${project.id}`}>
+        {inner}
+      </a>
+    );
+  }
+  return <span className="chip-project">{inner}</span>;
 }
 
 /** 判断待ちの項目 (CN-21, FIX-50)。要約だけを出し、notes の全文は「全文を見る」でその場に開く */
@@ -3502,12 +3511,16 @@ function RightPanelContent({
                   <div className="activity-title" style={{ fontWeight: 500 }}>
                     {view.taskId ? (
                       <a href={routeHash({ kind: "task", taskId: view.taskId })}>{view.title}</a>
+                    ) : view.href ? (
+                      <a href={view.href} target="_blank" rel="noreferrer">
+                        {view.title}
+                      </a>
                     ) : (
                       view.title
                     )}
                   </div>
                   <div className="activity-meta">
-                    <ProjectChip snapshot={snapshot} projectId={view.projectId} />
+                    <ProjectChip snapshot={snapshot} projectId={view.projectId} link />
                     <span className="activity-time">{relativeText(ev.created_at, now)}</span>
                   </div>
                   {view.desc ? <p className="activity-desc">{view.desc}</p> : null}
