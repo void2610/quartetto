@@ -660,6 +660,44 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
         s,
       ),
     ).toMatchObject({ tone: "red", title: "伝言の配信に失敗しました", desc: "3回試しました" });
+    // artifact (PR) は状態ごとの文になり、プロジェクトは ref の repo からも引く
+    const withRepo = snapshot({
+      projects: [
+        {
+          id: "demo",
+          name: "Demo",
+          repo: "sample-team/demo",
+          config: {},
+          status: "active",
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          emoji: null,
+          display_name: null,
+          sort_order: 0,
+        },
+      ],
+    });
+    const prEv = (to: string, from: string | null = null) => ({
+      seq: 1,
+      task_id: null,
+      lease_id: null,
+      type: "artifact",
+      payload: { kind: "pr", ref: "sample-team/demo#12", from, to },
+      created_at: now.toISOString(),
+    });
+    expect(describeRecentEvent(prEv("merged"), withRepo)).toMatchObject({
+      tone: "violet",
+      icon: "pr",
+      title: "PR sample-team/demo#12 がマージされました",
+      projectId: "demo",
+    });
+    expect(describeRecentEvent(prEv("approved", "open"), withRepo).title).toBe(
+      "PR sample-team/demo#12 が承認されました",
+    );
+    expect(describeRecentEvent(prEv("open"), withRepo).title).toBe(
+      "PR sample-team/demo#12 が作られました",
+    );
+    expect(describeRecentEvent(prEv("changes_requested", "open"), withRepo).tone).toBe("amber");
     // 未知の種類は payload の文を優先し、無ければ種類をそのまま出す
     expect(
       describeRecentEvent(ev("hub.deployed", { text: "Hub をデプロイしました" }), s).title,

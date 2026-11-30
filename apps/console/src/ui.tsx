@@ -3337,6 +3337,12 @@ function RightPanelContent({
         </div>
       }
       <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
+        {/* 選択中のピルは帯の中を滑って移動する (Muse の UI のセグメント方式) */}
+        <span
+          className="panel-tab-pill"
+          aria-hidden="true"
+          data-index={["waiting", "running", "recent"].indexOf(tab)}
+        />
         {(
           [
             ["waiting", "判断待ち"],
@@ -3484,7 +3490,9 @@ function RightPanelContent({
                               ? GitBranch
                               : view.icon === "send"
                                 ? Send
-                                : Activity;
+                                : view.icon === "pr"
+                                  ? GitPullRequest
+                                  : Activity;
             return (
               <article className="activity-item" key={ev.seq}>
                 <span className={`activity-icon ${view.tone}`}>
