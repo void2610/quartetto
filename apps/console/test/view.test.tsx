@@ -2180,6 +2180,10 @@ describe("動き (CN-28, FIX-54)", () => {
     const css = await readFile(cssPath, "utf8");
     expect(css).toContain(".right-panel.is-closed");
     expect(css).toContain("flex-basis 280ms");
+    // 中身の固定幅はパネルの内容幅 319px (360 - 罫 1 - 余白 40)。
+    // 1px はみ出すと overflow-y: auto のパネルが横スクロール可能になる
+    expect(css).toContain("width: 319px");
+    expect(css).toContain("overflow-x: hidden");
     const { container, rerender } = render(<AppView snapshot={snapshot} now={now} />);
     const open = container.querySelector("[data-panel]") as HTMLElement;
     expect(open).not.toBeNull();
