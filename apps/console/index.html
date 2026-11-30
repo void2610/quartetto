@@ -9,6 +9,13 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600&display=swap"
       rel="stylesheet"
     >
+<!-- favicon はヘッダーの四角いアイコン (.logo-mark: 28px の角丸四角に 2x2 の点、右下だけ青) と同じ図。
+     public/ はビルド出力で消えるため、ファイルに置かず data URI で埋め込む -->
+<link
+  rel="icon"
+  type="image/svg+xml"
+  href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cstyle%3E@media (prefers-color-scheme:dark){.bg{fill:%23f2f2f3}.d{fill:%231e1f21}}%3C/style%3E%3Crect class='bg' width='28' height='28' rx='8' fill='%23111112'/%3E%3Ccircle class='d' cx='9.5' cy='9.5' r='2.5' fill='%23ffffff'/%3E%3Ccircle class='d' cx='18.5' cy='9.5' r='2.5' fill='%23ffffff'/%3E%3Ccircle class='d' cx='9.5' cy='18.5' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='18.5' cy='18.5' r='2.5' fill='%238ab8f0'/%3E%3C/svg%3E"
+>
 <title>Quartetto Console</title>
 <style>
   /* 読み込み中のスケルトン (Loading.dc.html)。JS が来る前に出すため index.html に静的に置く */

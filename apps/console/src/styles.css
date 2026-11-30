@@ -3226,6 +3226,19 @@ button.decision-rest-item:active {
     scale: 0.98;
   }
 }
+@keyframes qt-card-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.98;
+  }
+}
+@keyframes qt-item-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
 @keyframes qt-notes-open {
   from {
     grid-template-rows: 0fr;
@@ -3350,6 +3363,70 @@ button.decision-rest-item:active {
 .search-content {
   animation: qt-palette-in 200ms var(--ease-out);
 }
+/* (11) 画面遷移: 中央カラムは遷移のたびに作り直される (AppView の routeKey) ので、
+   同じ画面のまま対象だけ変わる遷移でも入場が走る。素の section の画面も同じ入場にする */
+.center > section {
+  animation: qt-screen-in 200ms var(--ease-out);
+}
+/* (12) パネルのタブ切り替え: 中身の根に key を付け、切り替えのたびに入場を走らせる */
+.panel-tab-panel {
+  animation: qt-screen-in 200ms var(--ease-out);
+}
+/* (13) 判断カードの切り替え (カードは判断ごとに作り直される) と決めた知らせの帯 */
+.decision-card {
+  animation: qt-card-in 240ms var(--ease-out);
+}
+.decision-banner {
+  animation: qt-msg-reply 200ms var(--ease-out);
+}
+/* (14) 一覧の項目の入場。既存の項目は再描画では作り直されないので、
+   ポーリングのたびに走ることはない。判断の続きの一覧は直下の子なので
+   先頭の数件だけ少しずつずらす (activity-item は CtxTarget で包まれるためずらさない) */
+.activity-list .activity-item,
+.decision-rest > .decision-rest-item {
+  animation: qt-item-in 240ms var(--ease-out) both;
+}
+.decision-rest > .decision-rest-item:nth-child(2) {
+  animation-delay: 30ms;
+}
+.decision-rest > .decision-rest-item:nth-child(3) {
+  animation-delay: 60ms;
+}
+.decision-rest > .decision-rest-item:nth-child(4) {
+  animation-delay: 90ms;
+}
+.decision-rest > .decision-rest-item:nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+.task-row,
+.exec-card,
+.artifact-row {
+  animation: qt-item-in 240ms var(--ease-out) both;
+}
+/* (15) 残る自前ポップ (タスク詳細と稼働中の MoreMenu) と名前と目印のダイアログも、
+   右クリックのメニューと同じ入場にする */
+.more-pop {
+  transform-origin: top right;
+  animation: qt-menu-in 200ms var(--ease-out);
+}
+.project-label-dialog {
+  animation: qt-palette-in 200ms var(--ease-out);
+}
+.drop-overlay {
+  animation: qt-fade-in 120ms var(--ease-out);
+}
+/* (16) 判断待ちカードの「…」は NavMoreButton (右クリックと同じメニュー) なので、
+   サイドバー外でも常に見える大きさにする */
+.activity-actions .nav-more {
+  opacity: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+}
+.activity-actions .nav-more:hover {
+  background: var(--surface);
+  color: var(--text);
+}
 /* 動きを減らす設定では、位置と大きさの動きをやめ、透明度だけを 100ms 以内にする */
 @media (prefers-reduced-motion: reduce) {
   .ctx-menu,
@@ -3362,7 +3439,18 @@ button.decision-rest-item:active {
   .reply-row,
   .bubble-row.is-message,
   .chat,
-  .page-wrap {
+  .page-wrap,
+  .center > section,
+  .panel-tab-panel,
+  .decision-card,
+  .decision-banner,
+  .activity-list .activity-item,
+  .decision-rest > .decision-rest-item,
+  .task-row,
+  .exec-card,
+  .artifact-row,
+  .more-pop,
+  .project-label-dialog {
     animation: qt-fade-in 100ms linear;
   }
   .sidebar-sheet[data-state="open"],
