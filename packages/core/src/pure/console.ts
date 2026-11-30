@@ -1044,6 +1044,10 @@ export function describeRecentEvent(
       desc: typeof attempts === "number" ? `${attempts}回試行` : null,
     };
   }
+  if (ev.type === "hub.deployed") {
+    const text = payloadString(ev.payload, "text") ?? payloadString(ev.payload, "message");
+    return { ...base, tone: "gray", icon: "info", title: "デプロイ", desc: text };
+  }
   const text = payloadString(ev.payload, "text") ?? payloadString(ev.payload, "message");
   return { ...base, tone: "gray", icon: "info", title: text ?? ev.type, desc: where };
 }

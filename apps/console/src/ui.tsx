@@ -14,12 +14,12 @@ import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
+  type RecentEventIcon,
   activeLeaseForTask,
   askAboutText,
   describeRecentEvent,
   explanationsFor,
   filterConsoleEvents,
-  formatEventPayload,
   isConductorStale,
   isLeaseActivityStale,
   isTaskStalled,
@@ -52,7 +52,6 @@ import {
   CircleHelp,
   CircleX,
   Cloud,
-  CloudUpload,
   Code,
   Copy,
   CornerDownLeft,
@@ -1383,39 +1382,6 @@ function Conversation({
   );
 }
 
-function EventList({ events }: { events: ConsoleEventItem[] }) {
-  const filtered = filterConsoleEvents(events);
-  if (filtered.length === 0)
-    return (
-      <div className="empty-state">
-        <Inbox size={24} />
-        <span>出来事はありません</span>
-      </div>
-    );
-  return (
-    <div>
-      {filtered.map((ev) => {
-        const short = formatEventPayload(ev.payload);
-        const full = JSON.stringify(ev.payload);
-        return (
-          <div className="event" key={ev.seq}>
-            <p>
-              <span className="t-time">{formatJst(ev.created_at)}</span> {ev.type}{" "}
-              <span className="payload">{short}</span>
-            </p>
-            {full !== short ? (
-              <details>
-                <summary>全文を見る</summary>
-                <p className="payload">{full}</p>
-              </details>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function statusIcon(status: string): React.ReactNode {
   switch (status) {
     case "in_progress":
@@ -1779,63 +1745,57 @@ interface TimelineRow {
   icon: React.ReactNode;
   tone: string;
   title: string;
+  desc?: string | null;
   typeChip?: string;
 }
 
-/** 経過の1行 (Task.dc.html)。出来事をアイコンつきの文にし、payload は出さない */
+/** 出来事のアイコン (「最近」と経過で共通) */
+function recentEventIconNode(icon: RecentEventIcon, size = 18): React.ReactNode {
+  switch (icon) {
+    case "check":
+      return <CircleCheck size={size} />;
+    case "x":
+      return <CircleX size={size} />;
+    case "input":
+      return <MessageCircle size={size} />;
+    case "limit":
+      return <TriangleAlert size={size} />;
+    case "working":
+      return <LoaderCircle size={size} className="spin" />;
+    case "start":
+      return <Play size={size} />;
+    case "release":
+      return <Square size={size} />;
+    case "repo":
+      return <GitBranch size={size} />;
+    case "pr":
+      return <GitPullRequest size={size} />;
+    case "send":
+      return <Send size={size} />;
+    default:
+      return <Activity size={size} />;
+  }
+}
+
+/** 経過の1行 (Task.dc.html)。文・アイコン・色は「最近」と同じ describeRecentEvent で作る */
 function timelineRow(
   ev: ConsoleEventItem,
   leases: ConsoleLeaseItem[],
   snapshot: ConsoleSnapshot,
 ): TimelineRow {
-  const lease = leases.find((l) => l.id === ev.lease_id) ?? leases[0] ?? null;
-  const executor = (snapshot.executors ?? []).find((e) => e.id === lease?.executor_id);
-  const name = executor?.name ?? lease?.executor_id ?? "実行先";
-  const payload = ev.payload as { status?: unknown; state?: unknown };
-  const status =
-    typeof payload.status === "string"
-      ? payload.status
-      : typeof payload.state === "string"
-        ? payload.state
-        : "";
-  if (ev.type === "worker.status") {
-    if (status === "working" || status === "running")
-      return {
-        icon: <LoaderCircle size={16} className="spin" />,
-        tone: "blue",
-        title: `${name} が作業を始めました`,
-      };
-    if (status === "needs_input")
-      return {
-        icon: <MessageCircle size={16} />,
-        tone: "amber",
-        title: `${name} が入力を待っています`,
-      };
-    if (status === "finished")
-      return {
-        icon: <CircleCheck size={16} />,
-        tone: "green",
-        title: `${name} が作業を終えました`,
-      };
-    if (status === "failed")
-      return { icon: <CircleX size={16} />, tone: "red", title: `${name} が失敗しました` };
-    return {
-      icon: <Activity size={16} />,
-      tone: "gray",
-      title: `${name} の状態: ${workerStatusLabel(status)}`,
-    };
-  }
-  if (ev.type === "lease.acquired")
-    return {
-      icon: <Send size={16} />,
-      tone: "violet",
-      title: `Conductor が ${name} に依頼しました`,
-    };
-  if (ev.type === "lease.released")
-    return { icon: <CircleCheck size={16} />, tone: "gray", title: "作業を閉じました" };
-  if (ev.type === "hub.deployed")
-    return { icon: <CloudUpload size={16} />, tone: "gray", title: "Conductor がデプロイしました" };
-  return { icon: <Activity size={16} />, tone: "gray", title: "", typeChip: ev.type };
+  // 詳細側のリース (解放済みなど) も引けるよう、スナップショットへ足してから引く
+  const merged: ConsoleSnapshot = {
+    ...snapshot,
+    leases: [...leases, ...snapshot.leases.filter((l) => !leases.some((d) => d.id === l.id))],
+  };
+  const view = describeRecentEvent(ev, merged);
+  return {
+    icon: recentEventIconNode(view.icon, 16),
+    tone: view.tone,
+    title: view.title,
+    desc: view.desc,
+    typeChip: view.title === ev.type ? ev.type : undefined,
+  };
 }
 
 /** 経過の時系列 (2枚目と3枚目で共通)。artifacts を渡すと finished の行に commit 行を添える */
@@ -1875,6 +1835,7 @@ function TimelineList({
             )}
             <span className="tl-time">{formatHm(ev.created_at)}</span>
           </div>
+          {row.desc ? <p className="tl-desc">{row.desc}</p> : null}
           {artifacts && i === finishedIdx
             ? artifacts.map((a) => (
                 <div className="commit-row" key={a.id}>
@@ -3480,33 +3441,10 @@ function RightPanelContent({
           ) : null}
           {recent.map((ev) => {
             const view = describeRecentEvent(ev, snapshot);
-            const Icon =
-              view.icon === "check"
-                ? CircleCheck
-                : view.icon === "x"
-                  ? CircleX
-                  : view.icon === "input"
-                    ? MessageCircle
-                    : view.icon === "working"
-                      ? LoaderCircle
-                      : view.icon === "limit"
-                        ? TriangleAlert
-                        : view.icon === "start"
-                          ? Play
-                          : view.icon === "release"
-                            ? Square
-                            : view.icon === "repo"
-                              ? GitBranch
-                              : view.icon === "send"
-                                ? Send
-                                : view.icon === "pr"
-                                  ? GitPullRequest
-                                  : Activity;
+            const iconNode = recentEventIconNode(view.icon);
             return (
               <article className="activity-item" key={ev.seq}>
-                <span className={`activity-icon ${view.tone}`}>
-                  <Icon size={18} className={view.icon === "working" ? "spin" : undefined} />
-                </span>
+                <span className={`activity-icon ${view.tone}`}>{iconNode}</span>
                 <div className="activity-main">
                   <div className="activity-title" style={{ fontWeight: 500 }}>
                     {view.taskId ? (

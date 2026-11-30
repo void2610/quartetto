@@ -697,8 +697,11 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(prEv("changes_requested", "open"), withRepo).tone).toBe("amber");
     // 未知の種類は payload の文を優先し、無ければ種類をそのまま出す
     expect(
-      describeRecentEvent(ev("hub.deployed", { text: "Hub をデプロイしました" }), s).title,
-    ).toBe("Hub をデプロイしました");
+      describeRecentEvent(ev("hub.deployed", { text: "Hub をデプロイしました" }), s),
+    ).toMatchObject({
+      title: "デプロイ",
+      desc: "Hub をデプロイしました",
+    });
     expect(describeRecentEvent(ev("something.new", {}), s).title).toBe("something.new");
     // タスクが引けない場合は名前なしの文になる
     expect(

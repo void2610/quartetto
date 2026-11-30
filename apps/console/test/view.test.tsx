@@ -742,7 +742,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).toContain("経過");
     expect(page).toContain("担当");
     expect(page).toContain("Mac1");
-    expect(page).toContain("Mac1 が作業を始めました");
+    expect(page).toContain("作業中");
     expect(page).toContain("成果物");
     expect(page).toContain("sample-team/demo#12");
     expect(page).not.toContain('"status":');
@@ -822,7 +822,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       },
     });
     expect(detail).toContain("経過");
-    expect(detail).toContain("Mac1 が作業を始めました");
+    expect(detail).toContain("作業中");
     expect(detail).not.toContain('"status":');
   });
   it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
@@ -895,7 +895,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).not.toContain("worker.status");
     expect(page).not.toContain("あ".repeat(50));
     expect(page).not.toContain('"note"');
-    expect(page).toContain("Mac1 が作業を始めました");
+    expect(page).toContain("作業中");
   });
 });
 
@@ -1170,9 +1170,9 @@ describe("経過の並び (新しい順)", () => {
       />,
     );
     expect(timelineTitles(container)).toEqual([
-      "Mac1 が作業を終えました",
-      "Mac1 が作業を始めました",
-      "Conductor が Mac1 に依頼しました",
+      "「止まっている作業」完了",
+      "「止まっている作業」作業中",
+      "「止まっている作業」開始",
     ]);
   });
 
@@ -1190,9 +1190,9 @@ describe("経過の並び (新しい順)", () => {
       />,
     );
     expect(timelineTitles(container)).toEqual([
-      "Mac1 が作業を終えました",
-      "Mac1 が作業を始めました",
-      "Conductor が Mac1 に依頼しました",
+      "「止まっている作業」完了",
+      "「止まっている作業」作業中",
+      "「止まっている作業」開始",
     ]);
   });
 
