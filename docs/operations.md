@@ -16,7 +16,7 @@ pnpm run deploy:console
 pnpm smoke:console       # デプロイ後のスモーク (下記)
 ```
 
-終わったら `qt_event_add` で `hub.deployed` を記録します。
+`deploy:hub` と `deploy:console` は、通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が mac01 でデプロイしても記録が残ります。終わったら `qt_event_add` で `hub.deployed` を記録します。
 
 ### デプロイ後のスモーク
 
