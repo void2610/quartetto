@@ -9,11 +9,11 @@ node "$root/tools/console-shot/mkjwt.mjs" "$keys"
 cd "$root/apps/console"
 # Hub は本番のものに remote でつなぐ。名前を変えて本番の Console と混ざらないようにする
 sed -e 's/^name = .*/name = "quartetto-console-e2e"/' -e '/^service = "quartetto-hub"/a\
-remote = true' wrangler.toml > wrangler.e2e.toml
+remote = true' wrangler.toml > "wrangler.e2e.$$.toml"
 pid=""
-cleanup() { [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf wrangler.e2e.toml .wrangler "$keys"; }
+cleanup() { [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "wrangler.e2e.$$.toml" "$keys"; }
 trap cleanup EXIT
-pnpm exec wrangler dev -c wrangler.e2e.toml --port 8799 \
+pnpm exec wrangler dev -c "wrangler.e2e.$$.toml" --port 8799 --persist-to "$keys/state" \
   --var "ACCESS_JWKS_JSON:$(cat "$keys/jwks.json")" \
   --var ACCESS_AUD:e2e-aud --var ACCESS_TEAM_DOMAIN:https://e2e.cloudflareaccess.com \
   >"$keys/dev.log" 2>&1 &

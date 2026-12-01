@@ -4,3 +4,5 @@ dist/
 .dev.vars
 *.log
 .DS_Store
+# Console の撮影とスモークが実行ごとに作る設定 (強制終了で残っても作業ツリーを汚さない)
+apps/console/wrangler.e2e.*.toml
