@@ -184,6 +184,11 @@ export function projectsInOrder<T extends { sort_order?: number }>(projects: T[]
     .map(({ p }) => p);
 }
 
+function openTasks(snapshot: ConsoleSnapshot): ConsoleTaskItem[] {
+  // Hub の tasks() は done / cancelled を除くが、snapshot の形だけでも同じ数え方にする (CN-23)
+  return snapshot.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");
+}
+
 /** 終わったタスクか (done / cancelled) */
 export function isFinishedTask(task: ConsoleTaskItem): boolean {
   return task.status === "done" || task.status === "cancelled";
@@ -211,11 +216,6 @@ export function mergeFinishedTasks(
 ): ConsoleTaskItem[] {
   const seen = new Set(existing.map((t) => t.id));
   return [...existing, ...incoming.filter((t) => !seen.has(t.id))];
-}
-
-function openTasks(snapshot: ConsoleSnapshot): ConsoleTaskItem[] {
-  // Hub の tasks() は done / cancelled を除くが、snapshot の形だけでも同じ数え方にする (CN-23)
-  return snapshot.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");
 }
 
 export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleViewModel {
