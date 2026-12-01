@@ -901,25 +901,38 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("判断をお願いします");
     });
 
-    it("lease も期限の agenda も無ければ起こさない", async () => {
+    it("lease も期限の agenda も無くても起こし、残した「後でやること」を添えて消す", async () => {
       const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
         {
           match: (u, m) => u.includes("/v1/leases") && m === "GET",
           respond: () => ({ items: [] }),
         },
-        {
-          match: (u) => u.includes("/v1/summary"),
-          respond: () => ({
-            tasks_by_status: {},
-            active_leases: [],
-            prs_needing_attention: [],
-            agenda: { open_questions: 0, due: [] },
-            pools: [],
-          }),
-        },
       ]);
-      expect(await wakeOnSessionStart(caps, "https://hub.example")).toBe(false);
-      expect(submitted).toHaveLength(0);
+      const files: Record<string, string> = {
+        "/home/t/.local/share/quartetto/after-restart.md": "書類フォルダが読めるかを確かめる",
+      };
+      const removed: string[] = [];
+      const withFs = {
+        ...caps,
+        processRun: async (argv: string[]) => {
+          if (argv[0] === "printenv") return { exitCode: 0, stdout: "/home/t\n", stderr: "" };
+          if (argv[0] === "rm") removed.push(argv[argv.length - 1] ?? "");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        fsRead: async (path: string) => {
+          const v = files[path];
+          if (v === undefined) throw new Error("ENOENT");
+          return v;
+        },
+        sessionRoot: () => "/repo",
+      } as unknown as Caps;
+      expect(await wakeOnSessionStart(withFs, "https://hub.example")).toBe(true);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("[qt-wake] 起動し直しました");
+      expect(submitted[0]).toContain("書類フォルダが読めるかを確かめる");
+      expect(submitted[0]).toContain("作業コピー /repo を読めません");
+      expect(removed).toEqual(["/home/t/.local/share/quartetto/after-restart.md"]);
     });
   });
 

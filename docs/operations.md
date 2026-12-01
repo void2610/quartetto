@@ -71,6 +71,8 @@ launchctl kickstart -k gui/501/org.nixos.quartetto-conductor
 mod の版を上げるときは、nix-config を darwin-rebuild で当てます。
 起動スクリプトは、入っている版と marketplace の HEAD が違えば入れ直してから起動します。
 
+起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。起動し直した後に確かめること・続けることは、起動し直す前に `~/.local/share/quartetto/after-restart.md` に書いておきます。mod は起こす知らせにその中身を添え、渡したら消します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
+
 ## Claude の使用量
 
 - mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは m1 のキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
