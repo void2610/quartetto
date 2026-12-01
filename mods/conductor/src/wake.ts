@@ -618,7 +618,6 @@ export async function wakeOnSessionStart(
   )) as SummaryShape | null;
   const leases = leasesOut.items ?? [];
   const due = summary?.agenda?.due ?? [];
-  if (leases.length === 0 && due.length === 0) return false;
   const nameById = new Map<string, string>();
   if (leases.length > 0) {
     const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
@@ -626,7 +625,18 @@ export async function wakeOnSessionStart(
     }))) as { items?: { id: string; name?: string }[] };
     for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
   }
+  // 続きが無くても起こす。起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない
   const lines = ["[qt-wake] 起動し直しました。続きを進めてください"];
+  const afterRestart = await readAfterRestart(caps);
+  if (afterRestart) {
+    lines.push("起動し直す前に残した「起動し直した後にやること」：", afterRestart.text);
+  }
+  const unreadable = await unreadableRoot(caps);
+  if (unreadable) {
+    lines.push(
+      `- 作業コピー ${unreadable} を読めません（claude の本体が入れ替わって macOS の書類フォルダの許可が外れた恐れ）`,
+    );
+  }
   for (const lease of leases) {
     let title = "";
     if (lease.task_id) {
@@ -659,7 +669,38 @@ export async function wakeOnSessionStart(
     }
   }
   await caps.promptSubmit(await withBrief(caps, hubUrl, lines.join("\n")));
+  if (afterRestart) {
+    await caps.processRun(["rm", "-f", afterRestart.path]).catch(() => undefined);
+  }
   return true;
+}
+
+/** 起動し直す前に Conductor が残す「起動し直した後にやること」(ホームの下) */
+export const AFTER_RESTART_FILE = ".local/share/quartetto/after-restart.md";
+
+async function readAfterRestart(caps: Caps): Promise<{ path: string; text: string } | null> {
+  const h = await caps.processRun(["printenv", "HOME"]).catch(() => null);
+  const home = h && h.exitCode === 0 ? h.stdout.trim() : "";
+  if (!home) return null;
+  const path = `${home}/${AFTER_RESTART_FILE}`;
+  try {
+    const text = (await caps.fsRead(path)).trim();
+    return text ? { path, text } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 作業コピーの root が読めなければその root を返す */
+async function unreadableRoot(caps: Caps): Promise<string | null> {
+  const root = caps.sessionRoot?.() ?? null;
+  if (!root) return null;
+  try {
+    await caps.fsRead(`${root}/package.json`);
+    return null;
+  } catch {
+    return root;
+  }
 }
 
 /** WK-01: 起床ループを始める */
