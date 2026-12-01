@@ -72,7 +72,7 @@ function localShellPath(path: string): string {
 }
 
 /** local.path があればそれ、無ければ ~/Documents/GitHub/<repo>。Mac 側のシェルで使う形 */
-function workDirShell(lease: LeaseWithContext): string {
+export function workDirShell(lease: LeaseWithContext): string {
   const local = projectLocalOf(lease.project.config);
   return local
     ? localShellPath(local.path)
