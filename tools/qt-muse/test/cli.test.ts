@@ -81,6 +81,7 @@ const fakeDriver: DriverLike = {
   approve: async () => ({ ok: true }),
   deny: async () => ({ ok: true }),
   cancel: async () => ({ ok: true }),
+  usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
 };
 
 describe("qt-muse CLI (MU-03, MU-05)", () => {

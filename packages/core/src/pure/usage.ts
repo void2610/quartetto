@@ -7,6 +7,8 @@ export interface UsageWindow {
   percent_used: number;
   /** 窓が戻る時刻 (ISO 8601)。分からなければ null */
   resets_at: string | null;
+  /** 残量の文 (追加トークンのような、戻り時刻でなく残りで数える枠)。無ければ null */
+  remaining?: string | null;
 }
 
 /** ok: ふつう / save: 節約 (新しい作業は Muse へ) / stop: 上限の手前 (Claude の Worker を止める) */
@@ -24,6 +26,8 @@ export interface PoolUsage {
 export const USAGE_THRESHOLDS: Record<string, { save: number; stop: number }> = {
   five_hour: { save: 80, stop: 95 },
   seven_day: { save: 85, stop: 97 },
+  // 追加トークンは残量そのもの。ほぼ使い切ったときだけ止める水準にする
+  extra_tokens: { save: 90, stop: 100 },
 };
 const DEFAULT_THRESHOLD = { save: 85, stop: 97 };
 
@@ -60,6 +64,7 @@ export function usageWindowLabel(kind: string): string {
   if (kind === "five_hour") return "5時間";
   if (kind === "seven_day") return "1週間";
   if (kind === "spend_limit") return "利用額";
+  if (kind === "extra_tokens") return "追加トークン";
   return kind;
 }
 
@@ -76,8 +81,11 @@ export function resetsInLabel(resetsAt: string | null, now: Date): string | null
   return `${Math.floor(hours / 24)}日${hours % 24}時間後`;
 }
 
-/** 「5時間 42%（2時間10分後に戻る）」の形の1行 */
+/** 「5時間 42%（2時間10分後に戻る）」「追加トークン 19%（残り32億トークン）」の形の1行 */
 export function usageWindowText(w: UsageWindow, now: Date): string {
+  if (w.remaining) {
+    return `${usageWindowLabel(w.kind)} ${Math.round(w.percent_used)}%（${w.remaining}）`;
+  }
   const reset = resetsInLabel(w.resets_at, now);
   return `${usageWindowLabel(w.kind)} ${Math.round(w.percent_used)}%${reset ? `（${reset}に戻る）` : ""}`;
 }

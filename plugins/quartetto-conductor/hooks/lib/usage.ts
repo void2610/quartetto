@@ -8,6 +8,7 @@ import {
   usageWindowText,
 } from "./pure/usage.js";
 import type { Caps } from "./caps.js";
+import { runArgvOnHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -231,4 +232,109 @@ export function usageBriefLine(now: Date): string | null {
         ? "（節約中：新しい作業は Muse へ）"
         : "";
   return `- Claude の使用量：${windowsText(usage.windows, now)}${tag}`;
+}
+
+export const MUSE_POOL_ID = "muse-subscription";
+/** Muse の使用量は画面から読むため少し間隔を空ける (測るたびにブラウザが開く) */
+export const MUSE_USAGE_MEASURE_EVERY_MS = 15 * 60_000;
+const MUSE_USAGE_TIMEOUT_MS = 120_000;
+
+/** qt-muse usage の出力 (JSON 1行) から窓を取り出す */
+export function parseQtMuseUsage(stdout: string): UsageWindow[] {
+  const line = stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  try {
+    const out = JSON.parse(line) as { windows?: unknown };
+    if (!Array.isArray(out.windows)) return [];
+    const windows: UsageWindow[] = [];
+    for (const w of out.windows as Record<string, unknown>[]) {
+      if (typeof w?.kind !== "string" || typeof w?.percent_used !== "number") continue;
+      windows.push({
+        kind: w.kind,
+        percent_used: w.percent_used,
+        resets_at: typeof w.resets_at === "string" ? w.resets_at : null,
+        ...(typeof w.remaining === "string" ? { remaining: w.remaining } : {}),
+      });
+    }
+    return windows;
+  } catch {
+    return [];
+  }
+}
+
+/** qt-muse usage をホストで実行して窓を得る */
+async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow[]> {
+  const { result } = await runArgvOnHost(caps, host, ["qt-muse", "usage"], MUSE_USAGE_TIMEOUT_MS);
+  if (result.exitCode !== 0) return [];
+  return parseQtMuseUsage(result.stdout);
+}
+
+export interface MuseUsageTickResult {
+  reported: boolean;
+}
+
+/**
+ * Muse の使用量を測り、Hub の muse pool に書く。Claude と違い、止める・起こすはしない (報告のみ)。
+ * 測る場所は muse executor のホスト (qt-muse が居る Mac)。アカウント全体で共通の枠なので1台で足りる
+ */
+export async function museUsageTick(
+  caps: Caps,
+  hubUrl: string,
+  now: Date = new Date(),
+  measure: (caps: Caps, host: string) => Promise<UsageWindow[]> = measureMuseWindows,
+): Promise<MuseUsageTickResult> {
+  const result: MuseUsageTickResult = { reported: false };
+  if (
+    state.museUsageMeasuredAt &&
+    now.getTime() - state.museUsageMeasuredAt < MUSE_USAGE_MEASURE_EVERY_MS
+  ) {
+    return result;
+  }
+  state.museUsageMeasuredAt = now.getTime();
+  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
+    items?: { kind?: string; config?: { ssh_host?: unknown } }[];
+  } | null;
+  const muse = executors?.items?.find((e) => e.kind === "muse");
+  if (!muse) return result;
+  const host =
+    typeof muse.config?.ssh_host === "string" && muse.config.ssh_host ? muse.config.ssh_host : "mac01";
+  const windows = await measure(caps, host).catch(() => [] as UsageWindow[]);
+  if (windows.length === 0) return result;
+  if (!state.museUsageLoaded) {
+    const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
+      items?: { id: string; usage?: PoolUsage | null }[];
+    } | null;
+    if (!pools) return result;
+    state.museUsage = pools.items?.find((p) => p.id === MUSE_POOL_ID)?.usage ?? null;
+    state.museUsageLoaded = true;
+  }
+  const prev = state.museUsage;
+  const usage: PoolUsage = {
+    windows,
+    level: usageLevelOf(windows),
+    measured_at: now.toISOString(),
+  };
+  const changed =
+    !prev ||
+    usage.level !== prev.level ||
+    windowsMoved(prev.windows, windows) ||
+    now.getTime() - (state.museUsageReportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
+  if (changed) {
+    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${MUSE_POOL_ID}`, {
+      description: "Muse の契約枠",
+      usage,
+    }).catch(() => null);
+    if (!put) return result;
+    state.museUsageReportedAt = now.getTime();
+    result.reported = true;
+  }
+  state.museUsage = usage;
+  return result;
+}
+
+/** 通知のブリーフの Muse の使用量の1行 */
+export function museUsageBriefLine(now: Date): string | null {
+  const usage = state.museUsage;
+  if (!usage || usage.windows.length === 0) return null;
+  const tag = usage.level === "stop" ? "（週間の上限に到達）" : "";
+  return `- Muse の使用量：${windowsText(usage.windows, now)}${tag}`;
 }
