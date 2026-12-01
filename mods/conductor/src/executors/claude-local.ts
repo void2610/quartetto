@@ -489,8 +489,20 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     async cancel(lease) {
       // FIX-64: 起動に失敗した lease には止めるセッションが無い
       const id = lease.lease.external_ref?.session_id;
-      if (typeof id !== "string" || !id) return;
-      await call("interrupt_session", { session_id: id });
+      if (typeof id === "string" && id) {
+        await call("interrupt_session", { session_id: id }).catch(() => undefined);
+      }
+      // 取り消した lease の常駐 (remote-control) を残すと、閉じた後も何時間も動き続ける。作業フォルダは変更を残すため触らない
+      const paths = localPaths(lease);
+      await ssh(
+        lease,
+        [
+          `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
+          `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+          `rm -f "${paths.settings}"`,
+          "echo QT_CANCELLED",
+        ].join("\n"),
+      );
     },
 
     async close(lease) {
