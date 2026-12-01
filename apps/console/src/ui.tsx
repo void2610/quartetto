@@ -570,7 +570,9 @@ export function messageMenuItems(item: LocalConversationItem): CtxMenuItem[] {
     items.push({
       label: "画像を開く",
       icon: <ImageIcon size={18} />,
-      onSelect: () => window.open(`/api/attachments/${attachment.id}`, "_blank"),
+      onSelect: () => {
+        window.location.href = `/api/attachments/${attachment.id}`;
+      },
     });
   }
   items.push({
@@ -647,11 +649,6 @@ export function taskMenuItems(
       },
     },
     {
-      label: "新しいタブで開く",
-      icon: <ExternalLink size={18} />,
-      onSelect: () => window.open(href, "_blank"),
-    },
-    {
       label: "題名をコピー",
       icon: <Copy size={18} />,
       onSelect: () => copyWithToast(task.title),
@@ -664,7 +661,9 @@ export function taskMenuItems(
     items.push({
       label: "Muse で開く",
       icon: <Bot size={18} />,
-      onSelect: () => window.open(taskUrl, "_blank"),
+      onSelect: () => {
+        window.location.href = taskUrl;
+      },
     });
   }
   if (waiting) {
@@ -724,17 +723,13 @@ export function projectMenuItems(input: {
       onSelect: () => openProjectLabelEditor(input.id as string),
     });
   }
-  items.push({
-    label: "新しいタブで開く",
-    icon: <ExternalLink size={18} />,
-    separatorBefore: input.id ? true : undefined,
-    onSelect: () => window.open(input.href, "_blank"),
-  });
   if (input.repo) {
     items.push({
       label: "GitHub で開く",
       icon: <GitBranch size={18} />,
-      onSelect: () => window.open(`https://github.com/${input.repo}`, "_blank"),
+      onSelect: () => {
+        window.location.href = `https://github.com/${input.repo}`;
+      },
     });
   }
   items.push(
@@ -819,13 +814,7 @@ export function AttachmentImages({
   return (
     <div className={className}>
       {list.map((a) => (
-        <a
-          key={a.id}
-          href={`/api/attachments/${a.id}`}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="添付画像を大きく見る"
-        >
+        <a key={a.id} href={`/api/attachments/${a.id}`} aria-label="添付画像を大きく見る">
           <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
         </a>
       ))}
@@ -861,13 +850,7 @@ export function MessageBubble({
           ) : attachments.length > 0 ? (
             <div className="bubble-attachments">
               {attachments.map((a) => (
-                <a
-                  key={a.id}
-                  href={`/api/attachments/${a.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="添付画像を大きく見る"
-                >
+                <a key={a.id} href={`/api/attachments/${a.id}`} aria-label="添付画像を大きく見る">
                   <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
                 </a>
               ))}
@@ -1439,7 +1422,8 @@ function TaskRow({
   );
 }
 
-/** 終わったタスクの区切り。最初は閉じておき、見出しに件数を出す。開くと20件ずつ読み足せる */
+/** 終わったタスクの区切り。開閉はせず、見出しに件数を出して一覧をそのまま並べる。
+ * 20件ずつ読み足せる (利用者様ご指示 2026-12-01: クリックで大きさが変わるのは不要) */
 export function FinishedTasksSection({
   snapshot,
   now,
@@ -1463,7 +1447,6 @@ export function FinishedTasksSection({
     onLoadFinishedTasks !== undefined ||
     onLoadFinishedTasksCount !== undefined ||
     initialPage !== undefined;
-  const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<ConsoleTaskItem[]>(initialPage?.tasks ?? []);
   // 件数は null の間は未取得。見出しに 0 件と出すと「無い」と誤読されるため、
   // 読めるまでは件数を出さない (Conductor ご指摘 2026-11-30)
@@ -1497,11 +1480,11 @@ export function FinishedTasksSection({
     [onLoadFinishedTasks, projectId],
   );
 
-  // プロジェクト画面を開いたら、件数 (total) だけを先に読んで見出しへ出す。
-  // snapshot には入れない。一覧の行は開いたときに取る (件数だけの読み取りが
-  // 無い呼び出し元では、最初のページを読むことが件数の先読みを兼ねる)
+  // プロジェクト画面を開いたら、件数 (total) を先に読んで見出しへ出し、
+  // 一覧の最初のページも続けて取る (開閉が無いため、開く操作は存在しない)
   React.useEffect(() => {
     if (initialPage !== undefined) return;
+    if (onLoadFinishedTasks) void load(0);
     if (onLoadFinishedTasksCount) {
       if (countingRef.current) return;
       countingRef.current = true;
@@ -1518,7 +1501,6 @@ export function FinishedTasksSection({
         cancelled = true;
       };
     }
-    if (onLoadFinishedTasks) void load(0);
   }, [initialPage, onLoadFinishedTasksCount, onLoadFinishedTasks, load, projectId]);
 
   const shownItems = usingRemote ? items : fallback;
@@ -1532,50 +1514,37 @@ export function FinishedTasksSection({
 
   return (
     <section className="finished-tasks" data-finished-tasks>
-      <button
-        type="button"
-        className="decision-done-toggle finished-toggle"
-        data-finished-toggle
-        aria-expanded={open}
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next && onLoadFinishedTasks && !loadedRef.current) void load(0);
-        }}
-      >
+      <div className="decision-done-toggle finished-toggle" data-finished-toggle>
         <span className="decision-done-check">
           <CircleCheck size={16} />
         </span>
         <span className="decision-done-label">
           {shownTotal === null ? "終わったタスク" : `終わったタスク ${shownTotal} 件`}
         </span>
-        <ChevronDown size={16} className={`decision-rest-chevron${open ? " open" : ""}`} />
-      </button>
-      {open ? (
-        <div className="finished-list">
-          {shownItems.length === 0 && !loading ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>終わったタスクはありません</span>
-            </div>
-          ) : null}
-          {shownItems.map((task) => (
-            <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
-          ))}
-          {error ? <p className="send-error">{error}</p> : null}
-          {loading ? <p className="finished-status">読み込み中…</p> : null}
-          {hasMore && !loading ? (
-            <button
-              type="button"
-              className="btn-secondary finished-more"
-              data-finished-more
-              onClick={() => void load(shownItems.length)}
-            >
-              もっと見る（あと {remaining} 件）
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      </div>
+      <div className="finished-list">
+        {shownItems.length === 0 && !loading ? (
+          <div className="empty-state">
+            <Inbox size={24} />
+            <span>終わったタスクはありません</span>
+          </div>
+        ) : null}
+        {shownItems.map((task) => (
+          <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
+        ))}
+        {error ? <p className="send-error">{error}</p> : null}
+        {loading ? <p className="finished-status">読み込み中…</p> : null}
+        {hasMore && !loading ? (
+          <button
+            type="button"
+            className="btn-secondary finished-more"
+            data-finished-more
+            onClick={() => void load(shownItems.length)}
+          >
+            もっと見る（あと {remaining} 件）
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -3120,7 +3089,6 @@ function DecisionStack({
                       <a
                         className="decision-rest-thumb"
                         href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                        target="_blank"
                         rel="noreferrer"
                         aria-label="添付画像を大きく見る"
                         onClick={(e) => e.stopPropagation()}
@@ -3173,7 +3141,6 @@ function DecisionStack({
                         <a
                           className="decision-rest-thumb"
                           href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                          target="_blank"
                           rel="noreferrer"
                           aria-label="添付画像を大きく見る"
                         >
@@ -3454,9 +3421,7 @@ function RightPanelContent({
                     {view.taskId ? (
                       <a href={routeHash({ kind: "task", taskId: view.taskId })}>{view.title}</a>
                     ) : view.href ? (
-                      <a href={view.href} target="_blank" rel="noreferrer">
-                        {view.title}
-                      </a>
+                      <a href={view.href}>{view.title}</a>
                     ) : (
                       view.title
                     )}
