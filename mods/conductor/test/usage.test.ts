@@ -4,10 +4,16 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
 import { state } from "../src/state.js";
 import {
+  CLAUDE_POOL_ID,
+  MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
+  USAGE_SOURCES,
   parseAccountUsage,
-  usageBriefLine,
-  usageTick,
+  parseQtMuseUsage,
+  poolUsageEntry,
+  poolUsageTick,
+  usageBriefLines,
+  usageTicks,
 } from "../src/usage.js";
 
 interface Call {
@@ -47,14 +53,29 @@ const windows = (five: number, week: number): UsageWindow[] => [
 ];
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
 
+const sourceOf = (poolId: string) => {
+  const s = USAGE_SOURCES.find((x) => x.poolId === poolId);
+  if (!s) throw new Error(`source not found: ${poolId}`);
+  return s;
+};
+
 describe("Claude の契約枠の使用量", () => {
   beforeEach(() => {
-    state.usage = null;
-    state.usageLoaded = false;
-    state.usageMeasuredAt = null;
-    state.usageReportedAt = null;
+    state.poolUsage = {};
     state.claudeExecutorIds = [];
   });
+
+  const claudeSource = sourceOf(CLAUDE_POOL_ID);
+  const execs = [
+    { id: "m1", pool_id: "claude-subscription" },
+    { id: "muse", pool_id: null },
+  ];
+  const tick = (
+    caps: Caps,
+    now: Date,
+    measure: (caps: Caps) => Promise<UsageWindow[]>,
+    hubUsage?: unknown,
+  ) => poolUsageTick(claudeSource, caps, "https://hub", now, execs, measure);
 
   it("アカウント全体の使用量の応答から 5時間と1週間を取り出す", () => {
     expect(
@@ -72,17 +93,16 @@ describe("Claude の契約枠の使用量", () => {
   it("節約の水準に入ったら Hub に書いて一度だけ起こし、同じ水準では起こさない", async () => {
     const { caps, calls } = fakeCaps();
     let now = new Date("2026-11-30T01:00:00.000Z");
-    const first = await usageTick(caps, "https://hub", now, async () => windows(3, 88));
+    const first = await tick(caps, now, async () => windows(3, 88));
     expect(first.wake?.reason).toContain("節約の水準に入りました");
     expect(first.wake?.reason).toContain("1週間 88%");
     expect(puts(calls)[0]?.body.usage).toMatchObject({ level: "save" });
     expect(puts(calls)[0]?.body).not.toHaveProperty("paused_until");
-    expect(state.claudeExecutorIds).toEqual(["m1"]);
     // 間隔の内側では測らない
-    const skipped = await usageTick(caps, "https://hub", new Date(now.getTime() + 1000));
+    const skipped = await tick(caps, new Date(now.getTime() + 1000), async () => windows(3, 88));
     expect(skipped.reported).toBe(false);
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
-    const again = await usageTick(caps, "https://hub", now, async () => windows(4, 89));
+    const again = await tick(caps, now, async () => windows(4, 89));
     expect(again.wake).toBeNull();
   });
 
@@ -92,19 +112,14 @@ describe("Claude の契約枠の使用量", () => {
       level: "save",
       measured_at: "2026-11-30T00:55:00.000Z",
     });
-    const out = await usageTick(
-      caps,
-      "https://hub",
-      new Date("2026-11-30T01:00:00.000Z"),
-      async () => windows(3, 88),
-    );
+    const out = await tick(caps, new Date("2026-11-30T01:00:00.000Z"), async () => windows(3, 88));
     expect(out.wake).toBeNull();
   });
 
   it("上限の手前では契約枠を戻る時刻まで止め、抜けたら止めを外す", async () => {
     const { caps, calls } = fakeCaps({ windows: windows(3, 88), level: "save", measured_at: "x" });
     let now = new Date("2026-11-30T01:00:00.000Z");
-    const stop = await usageTick(caps, "https://hub", now, async () => windows(3, 97.5));
+    const stop = await tick(caps, now, async () => windows(3, 97.5));
     expect(stop.wake?.reason).toContain("上限の手前です");
     expect(stop.wake?.reason).toContain(WEEK);
     expect(puts(calls).at(-1)?.body).toMatchObject({
@@ -112,7 +127,7 @@ describe("Claude の契約枠の使用量", () => {
       usage: { level: "stop", paused_by_usage: true },
     });
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
-    const back = await usageTick(caps, "https://hub", now, async () => windows(3, 90));
+    const back = await tick(caps, now, async () => windows(3, 90));
     expect(back.wake?.reason).toContain("上限の手前を抜けました");
     expect(puts(calls).at(-1)?.body.paused_until).toBeNull();
     expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
@@ -120,16 +135,32 @@ describe("Claude の契約枠の使用量", () => {
 
   it("測れなければ何も書かず、水準も変えない", async () => {
     const { caps, calls } = fakeCaps();
-    const out = await usageTick(caps, "https://hub", new Date(), async () => []);
+    const out = await tick(caps, new Date(), async () => []);
     expect(out).toEqual({ wake: null, reported: false });
     expect(puts(calls)).toHaveLength(0);
   });
 
   it("ブリーフに使用量と節約中を出す", () => {
-    state.usage = { windows: windows(3, 88), level: "save", measured_at: "x" };
-    const line = usageBriefLine(new Date("2026-11-30T01:00:00.000Z"));
-    expect(line).toContain("- Claude の使用量：5時間 3%（4時間0分後に戻る）・1週間 88%");
-    expect(line).toContain("節約中：新しい作業は Muse へ");
+    poolUsageEntry(CLAUDE_POOL_ID).usage = {
+      windows: windows(3, 88),
+      level: "save",
+      measured_at: "x",
+    };
+    const lines = usageBriefLines(new Date("2026-11-30T01:00:00.000Z"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("- Claude の使用量：5時間 3%（4時間0分後に戻る）・1週間 88%");
+    expect(lines[0]).toContain("節約中：新しい作業は Muse へ");
+  });
+
+  it("usageTicks は executor 一覧から Claude の id を更新し、全 source を測る", async () => {
+    const { caps, calls } = fakeCaps();
+    const out = await usageTicks(caps, "https://hub", new Date("2026-11-30T01:00:00.000Z"), {
+      [CLAUDE_POOL_ID]: async () => windows(3, 88),
+      [MUSE_POOL_ID]: async () => [],
+    });
+    expect(state.claudeExecutorIds).toEqual(["m1"]);
+    expect(out.wakes).toHaveLength(1);
+    expect(puts(calls).some((c) => c.url.endsWith("/v1/pools/claude-subscription"))).toBe(true);
   });
 });
 
@@ -151,16 +182,15 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
 
 describe("Muse の契約枠の使用量", () => {
   beforeEach(() => {
-    state.museUsage = null;
-    state.museUsageLoaded = false;
-    state.museUsageMeasuredAt = null;
-    state.museUsageReportedAt = null;
+    state.poolUsage = {};
   });
 
   const museWindows: UsageWindow[] = [
     { kind: "seven_day", percent_used: 100, resets_at: "2026-12-03T15:00:00.000Z" },
     { kind: "extra_tokens", percent_used: 19, resets_at: null, remaining: "残り32億トークン" },
   ];
+  const museSource = sourceOf(MUSE_POOL_ID);
+  const museExecs = [{ id: "m5muse", kind: "muse", config: { ssh_host: "m5" } }];
 
   function museCaps() {
     const calls: Call[] = [];
@@ -170,55 +200,74 @@ describe("Muse の契約枠の使用量", () => {
         method: init?.method ?? "GET",
         body: init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {},
       });
-      const body = url.endsWith("/v1/pools")
-        ? { items: [] }
-        : url.endsWith("/v1/executors")
-          ? { items: [{ id: "m5muse", kind: "muse", config: { ssh_host: "m5" } }] }
-          : {};
+      const body = url.endsWith("/v1/pools") ? { items: [] } : {};
       return { ok: true, status: 200, text: JSON.stringify(body) };
     }) as unknown as HubFetch;
     return { caps: { fetch } as unknown as Caps, calls };
   }
 
-  it("qt-muse usage の出力から窓を取り出す", async () => {
-    const { parseQtMuseUsage } = await import("../src/usage.js");
+  it("qt-muse usage の出力から窓を取り出す", () => {
     const stdout = `${JSON.stringify({ windows: museWindows, measured_at: "x" })}\n`;
     expect(parseQtMuseUsage(stdout)).toEqual(museWindows);
     expect(parseQtMuseUsage("not json")).toEqual([]);
     expect(parseQtMuseUsage(JSON.stringify({ state: "driver_error" }))).toEqual([]);
   });
 
-  it("測って muse pool に書き、間隔内は測り直さない", async () => {
-    const { museUsageTick } = await import("../src/usage.js");
+  it("測って muse pool に書き、間隔内は測り直さない。止める・起こすはしない", async () => {
     const { caps, calls } = museCaps();
     const now = new Date("2026-12-01T02:00:00.000Z");
     let measured = 0;
-    const measure = async (_caps: Caps, host: string) => {
+    const measure = async () => {
       measured++;
-      expect(host).toBe("m5");
       return museWindows;
     };
-    const first = await museUsageTick(caps, "https://hub", now, measure);
+    const first = await poolUsageTick(museSource, caps, "https://hub", now, museExecs, measure);
     expect(first.reported).toBe(true);
+    expect(first.wake).toBeNull();
     expect(measured).toBe(1);
     const put = puts(calls).find((c) => c.url.endsWith("/v1/pools/muse-subscription"));
     expect(put).toBeTruthy();
+    expect(put?.body).not.toHaveProperty("paused_until");
     expect((put?.body.usage as PoolUsage).level).toBe("stop");
     expect((put?.body.usage as PoolUsage).windows).toEqual(museWindows);
-    const skipped = await museUsageTick(
+    const skipped = await poolUsageTick(
+      museSource,
       caps,
       "https://hub",
       new Date(now.getTime() + 1000),
+      museExecs,
       measure,
     );
     expect(skipped.reported).toBe(false);
     expect(measured).toBe(1);
   });
 
-  it("muse executor が居なければ何もしない", async () => {
-    const { museUsageTick } = await import("../src/usage.js");
-    const { caps } = fakeCaps();
-    const out = await museUsageTick(caps, "https://hub", new Date(), async () => museWindows);
-    expect(out.reported).toBe(false);
+  it("既定の測り方は muse executor のホスト (config.ssh_host) を使う", async () => {
+    // 既定の measure は qt-muse を実行するため、ここでは measure が executors を
+    // 受け取ることだけを確かめる (ホストの解決は source.measure の中)
+    const seen: readonly unknown[] = [];
+    const measure = async (_caps: Caps, executors: readonly unknown[]) => {
+      (seen as unknown[]).push(...executors);
+      return museWindows;
+    };
+    const { caps } = museCaps();
+    await poolUsageTick(
+      museSource,
+      caps,
+      "https://hub",
+      new Date("2026-12-01T02:00:00.000Z"),
+      museExecs,
+      measure as never,
+    );
+    expect(seen).toEqual(museExecs);
+  });
+
+  it("muse executor が居なければ既定の測り方は空を返し、何も書かない", async () => {
+    const { caps, calls } = fakeCaps();
+    const out = await usageTicks(caps, "https://hub", new Date("2026-12-01T02:00:00.000Z"), {
+      [CLAUDE_POOL_ID]: async () => [],
+    });
+    expect(out.wakes).toEqual([]);
+    expect(puts(calls).filter((c) => c.url.includes("muse-subscription"))).toHaveLength(0);
   });
 });

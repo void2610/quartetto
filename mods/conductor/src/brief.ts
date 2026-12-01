@@ -3,7 +3,7 @@ import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
 import type { SummaryShape } from "./ui.js";
-import { museUsageBriefLine, usageBriefLine } from "./usage.js";
+import { usageBriefLines } from "./usage.js";
 
 /** 最後にデプロイした版の記録 (ホームの下)。デプロイのコマンドが通ったときに mod が書く */
 export const DEPLOYED_FILE = ".local/share/quartetto/deployed.json";
@@ -213,10 +213,7 @@ export async function stateBrief(
     }
     if (prs.length > 0) lines.push(`- 対応の要る PR：${prs.join("、")}`);
   }
-  const usageLine = usageBriefLine(now);
-  if (usageLine) lines.push(usageLine);
-  const museUsageLine = museUsageBriefLine(now);
-  if (museUsageLine) lines.push(museUsageLine);
+  lines.push(...usageBriefLines(now));
   if (root) {
     await caps.processRun(["git", "-C", root, "fetch", "-q", "origin", "main"]).catch(() => null);
     const pending = await undeployed(caps, root).catch(() => []);
