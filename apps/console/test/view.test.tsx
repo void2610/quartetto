@@ -1745,7 +1745,6 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
     // FIX-58: 先頭に「名前と目印を変える」が来る
     expect(menuLabels(container)).toEqual([
       "名前と目印を変える",
-      "新しいタブで開く",
       "GitHub で開く",
       "名前をコピー",
       "リンクをコピー",
@@ -2784,18 +2783,15 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     expect(merged.map((t) => t.id)).toEqual(["tsk_cancel_1", "tsk_done_1", "tsk_done_2"]);
   });
 
-  it("最初は閉じていて見出しに件数が出て、開くと完了・取り消しのチップつきで並び、押すと詳細へのリンクになる", () => {
+  it("見出しに件数が出て、開閉なしで最初から完了・取り消しのチップつきで並び、押すと詳細へのリンクになる", () => {
     const { container } = render(
       <AppView snapshot={withFinished} now={now} route="#/projects/demo" />,
     );
     const toggle = container.querySelector("[data-finished-toggle]");
     expect(toggle?.textContent).toContain("終わったタスク 3 件");
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    // 閉じている間は終わったタスクの行は出ない。進行中の行は今までどおり出る
-    expect(container.querySelector('[data-task-row="tsk_done_1"]')).toBeNull();
+    // 見出しはボタンではない (開閉しない)
+    expect(toggle?.tagName).not.toBe("BUTTON");
     expect(container.querySelector('[data-task-row="tsk_0123456789abcdef"]')).not.toBeNull();
-    fireEvent.click(toggle as HTMLElement);
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
     const doneRow = container.querySelector('[data-task-row="tsk_done_1"]');
     expect(doneRow?.textContent).toContain("終わった作業その1");
     expect(doneRow?.textContent).toContain("完了");
@@ -2811,7 +2807,7 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     expect(rows.indexOf("tsk_done_1")).toBeLessThan(rows.indexOf("tsk_done_2"));
   });
 
-  it("Hub から引く場合は開いた画面で最初のページを取り、もっと見るで20件ずつ読み足す", async () => {
+  it("Hub から引く場合は画面を開いた時点で最初のページを取り、もっと見るで20件ずつ読み足す", async () => {
     const all = Array.from({ length: 25 }, (_, i) =>
       finishedTask(
         `tsk_page_${String(i).padStart(2, "0")}`,
@@ -2838,7 +2834,6 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     expect(calls).toEqual([0]);
     const toggle = container.querySelector("[data-finished-toggle]");
     expect(toggle?.textContent).toContain("終わったタスク 25 件");
-    fireEvent.click(toggle as HTMLElement);
     expect(container.querySelectorAll(".finished-list [data-task-row]")).toHaveLength(20);
     const more = container.querySelector("[data-finished-more]");
     expect(more?.textContent).toContain("あと 5 件");
@@ -2852,10 +2847,9 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
   it("終わったタスクが本当に0件のプロジェクトでは、区切り自体を出さない", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} route="#/projects/demo" />);
     expect(container.querySelector("[data-finished-tasks]")).toBeNull();
-    expect(container.querySelector("[data-finished-toggle]")).toBeNull();
   });
 
-  it("件数の先読み中は見出しに件数を出さず、読めたら開く前に正しい件数が出る", async () => {
+  it("件数の先読み中は見出しに件数を出さず、読めたら正しい件数が出る。一覧は開いた時点で読む", async () => {
     let resolveCount: (n: number) => void = () => {};
     const countPromise = new Promise<number>((resolve) => {
       resolveCount = resolve;
@@ -2886,9 +2880,9 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
         onLoadFinishedTasksCount={onLoadFinishedTasksCount}
       />,
     );
-    // 画面を開いた時点で件数だけを先に読む。一覧はまだ読まない
+    // 画面を開いた時点で件数の先読みと一覧の両方を始める
     expect(countCalls).toEqual(["demo"]);
-    expect(pageCalls).toEqual([]);
+    expect(pageCalls).toEqual([0]);
     const toggle = container.querySelector("[data-finished-toggle]");
     // 読み込み中は「0 件」のような誤読される件数を出さない
     expect(toggle?.textContent).toContain("終わったタスク");
@@ -2896,13 +2890,8 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     await act(async () => {
       resolveCount(1);
     });
-    // 開く前に見出しへ正しい件数が出る
+    // 見出しへ正しい件数が出て、一覧の行も出ている
     expect(toggle?.textContent).toContain("終わったタスク 1 件");
-    expect(pageCalls).toEqual([]);
-    // 開いたときに初めて一覧を読む
-    fireEvent.click(toggle as HTMLElement);
-    await act(async () => {});
-    expect(pageCalls).toEqual([0]);
     expect(container.querySelector('[data-task-row="tsk_done_1"]')).not.toBeNull();
   });
 

@@ -3313,6 +3313,14 @@ button.decision-rest-item:active {
 .finished-toggle {
   width: 100%;
   margin-top: 0;
+  /* 見出しはボタンではない (開閉しない) ので、押せる見た目にしない */
+  cursor: default;
+}
+.finished-toggle:hover {
+  background: transparent;
+}
+.finished-toggle:active {
+  transform: none;
 }
 .finished-list {
   display: flex;
