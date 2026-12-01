@@ -1422,8 +1422,7 @@ function TaskRow({
   );
 }
 
-/** 終わったタスクの区切り。開閉はせず、見出しに件数を出して一覧をそのまま並べる。
- * 20件ずつ読み足せる (Izumi様ご指示 2026-12-01: クリックで大きさが変わるのは不要) */
+/** 終わったタスクの区切り。最初は閉じておき、見出しに件数を出す。開くと20件ずつ読み足せる */
 export function FinishedTasksSection({
   snapshot,
   now,
@@ -1447,6 +1446,7 @@ export function FinishedTasksSection({
     onLoadFinishedTasks !== undefined ||
     onLoadFinishedTasksCount !== undefined ||
     initialPage !== undefined;
+  const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<ConsoleTaskItem[]>(initialPage?.tasks ?? []);
   // 件数は null の間は未取得。見出しに 0 件と出すと「無い」と誤読されるため、
   // 読めるまでは件数を出さない (Conductor ご指摘 2026-11-30)
@@ -1480,11 +1480,11 @@ export function FinishedTasksSection({
     [onLoadFinishedTasks, projectId],
   );
 
-  // プロジェクト画面を開いたら、件数 (total) を先に読んで見出しへ出し、
-  // 一覧の最初のページも続けて取る (開閉が無いため、開く操作は存在しない)
+  // プロジェクト画面を開いたら、件数 (total) だけを先に読んで見出しへ出す。
+  // snapshot には入れない。一覧の行は開いたときに取る (件数だけの読み取りが
+  // 無い呼び出し元では、最初のページを読むことが件数の先読みを兼ねる)
   React.useEffect(() => {
     if (initialPage !== undefined) return;
-    if (onLoadFinishedTasks) void load(0);
     if (onLoadFinishedTasksCount) {
       if (countingRef.current) return;
       countingRef.current = true;
@@ -1501,6 +1501,7 @@ export function FinishedTasksSection({
         cancelled = true;
       };
     }
+    if (onLoadFinishedTasks) void load(0);
   }, [initialPage, onLoadFinishedTasksCount, onLoadFinishedTasks, load, projectId]);
 
   const shownItems = usingRemote ? items : fallback;
@@ -1514,37 +1515,50 @@ export function FinishedTasksSection({
 
   return (
     <section className="finished-tasks" data-finished-tasks>
-      <div className="decision-done-toggle finished-toggle" data-finished-toggle>
+      <button
+        type="button"
+        className="decision-done-toggle finished-toggle"
+        data-finished-toggle
+        aria-expanded={open}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && onLoadFinishedTasks && !loadedRef.current) void load(0);
+        }}
+      >
         <span className="decision-done-check">
           <CircleCheck size={16} />
         </span>
         <span className="decision-done-label">
           {shownTotal === null ? "終わったタスク" : `終わったタスク ${shownTotal} 件`}
         </span>
-      </div>
-      <div className="finished-list">
-        {shownItems.length === 0 && !loading ? (
-          <div className="empty-state">
-            <Inbox size={24} />
-            <span>終わったタスクはありません</span>
-          </div>
-        ) : null}
-        {shownItems.map((task) => (
-          <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
-        ))}
-        {error ? <p className="send-error">{error}</p> : null}
-        {loading ? <p className="finished-status">読み込み中…</p> : null}
-        {hasMore && !loading ? (
-          <button
-            type="button"
-            className="btn-secondary finished-more"
-            data-finished-more
-            onClick={() => void load(shownItems.length)}
-          >
-            もっと見る（あと {remaining} 件）
-          </button>
-        ) : null}
-      </div>
+        <ChevronDown size={16} className={`decision-rest-chevron${open ? " open" : ""}`} />
+      </button>
+      {open ? (
+        <div className="finished-list">
+          {shownItems.length === 0 && !loading ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>終わったタスクはありません</span>
+            </div>
+          ) : null}
+          {shownItems.map((task) => (
+            <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
+          ))}
+          {error ? <p className="send-error">{error}</p> : null}
+          {loading ? <p className="finished-status">読み込み中…</p> : null}
+          {hasMore && !loading ? (
+            <button
+              type="button"
+              className="btn-secondary finished-more"
+              data-finished-more
+              onClick={() => void load(shownItems.length)}
+            >
+              もっと見る（あと {remaining} 件）
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -3735,10 +3749,6 @@ function SidebarContent({
           })}
         </output>
       </a>
-      <div className="hub-card">
-        <span className="status-dot" style={{ background: "var(--green)" }} />
-        <span style={{ flex: 1 }}>Hub に接続中</span>
-      </div>
     </nav>
   );
 }

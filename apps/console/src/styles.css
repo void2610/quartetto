@@ -1084,21 +1084,6 @@ a.chip-project-link:hover {
   text-align: center;
   flex: none;
 }
-.hub-card {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: 10px;
-  border-radius: var(--radius-12);
-  background: var(--surface);
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-  color: var(--muted);
-}
-.hub-card .spacer {
-  flex: 1;
-}
 
 /* 会話 */
 .chat {
@@ -3305,7 +3290,6 @@ button.decision-rest-item:active {
   font-weight: var(--fw-medium);
 }
 /* hover の薄い塗りは --tint-hover (ダーク値は :root のダーク定義側) */
-/* 終わったタスクの区切り (プロジェクト画面)。見出しは決めた判断の開閉と同じ形 */
 .finished-tasks {
   border-top: 1px solid var(--line);
   padding-top: 8px;
@@ -3313,14 +3297,6 @@ button.decision-rest-item:active {
 .finished-toggle {
   width: 100%;
   margin-top: 0;
-  /* 見出しはボタンではない (開閉しない) ので、押せる見た目にしない */
-  cursor: default;
-}
-.finished-toggle:hover {
-  background: transparent;
-}
-.finished-toggle:active {
-  transform: none;
 }
 .finished-list {
   display: flex;
@@ -3334,6 +3310,20 @@ button.decision-rest-item:active {
   padding: 8px 12px;
   color: var(--muted);
   font-size: var(--fs-13);
+}
+/* 終わったタスクの開閉にアニメーションは付けない (2026-12-01 Izumi様ご指示)。
+   トグルの縮み・シェブロンの回転・行の出現を止め、開閉は即座に切り替える */
+.finished-toggle {
+  transition: background var(--dur-120);
+}
+.finished-toggle:active {
+  transform: none;
+}
+.finished-toggle .decision-rest-chevron {
+  transition: none;
+}
+.finished-list * {
+  animation: none !important;
 }
 .decision-sheet-wrap {
   position: fixed;
