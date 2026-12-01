@@ -21,8 +21,8 @@
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:generated",
-    "deploy:hub": "pnpm --filter @quartetto/hub run deploy",
-    "deploy:console": "pnpm --filter @quartetto/console run deploy:console",
+    "deploy:hub": "pnpm --filter @quartetto/hub run deploy && node tools/record-deployed/record.mjs hub",
+    "deploy:console": "pnpm --filter @quartetto/console run deploy:console && node tools/record-deployed/record.mjs console",
     "smoke:console": "bash tools/console-smoke/run.sh"
   },
   "version": "0.1.0",
