@@ -12,6 +12,7 @@ import {
 } from "./console-wait.js";
 import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
+import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
@@ -553,6 +554,12 @@ export async function wakeTick(
       result.notified = true;
     }
     state.questionNotified = openQuestions;
+  }
+
+  // 閉じた lease の Worker の常駐が残っていれば片付ける (30分おき)
+  const swept = await sweepStaleHosts(caps, hubUrl, now.getTime()).catch(() => []);
+  for (const s of swept) {
+    appendLines.push(`${s.host} に残っていた Worker の常駐を片付けました：${s.removed.join("、")}`);
   }
 
   // 使用量は全 source を一括で測る (pool ごとに測り方・周期・止めるかが違う)。

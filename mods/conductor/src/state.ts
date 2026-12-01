@@ -79,6 +79,8 @@ export interface ConductorState {
   consoleContextInjected: boolean;
   /** pool ごとの使用量の記録 (usage.ts の PoolUsageEntry)。起動し直した後の最初は Hub から読む */
   poolUsage: Record<string, import("./usage.js").PoolUsageEntry>;
+  /** 閉じた lease の Worker の常駐を最後に掃除した時刻 (ms) */
+  hostSweptAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
 }
@@ -111,4 +113,5 @@ export const state: ConductorState = {
   consoleContextInjected: false,
   poolUsage: {},
   claudeExecutorIds: [],
+  hostSweptAt: null,
 };

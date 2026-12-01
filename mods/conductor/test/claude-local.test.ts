@@ -294,6 +294,19 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__interrupt_session");
   });
 
+  it("cancel は常駐 (qt-host の LaunchAgent) を止めて plist と設定を消し、作業フォルダは触らない", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).cancel(ctx);
+    const script = scripts.find((s) => s.includes("echo QT_CANCELLED")) ?? "";
+    expect(script).toContain(
+      `launchctl bootout "gui/$(id -u)/io.quartetto.qt-host-${ctx.lease.id}"`,
+    );
+    expect(script).toContain(`Library/LaunchAgents/io.quartetto.qt-host-${ctx.lease.id}.plist`);
+    expect(script).toContain(`settings-${ctx.lease.id}.json`);
+    expect(script).not.toContain("switch");
+    expect(script).not.toContain("reset");
+  });
+
   it("FIX-67: origin に同じ名前のブランチがあれば、新しく作らずその続きから始める", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).start(
