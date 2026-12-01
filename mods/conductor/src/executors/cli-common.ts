@@ -1,0 +1,268 @@
+// ヘッドレス CLI 実行先の共通基盤。codex exec / agy -p のような「1回走って
+// 終わる」CLI を、ホスト (Mac) 上で nohup 起動し、イベントログのファイルで
+// 状態を読む形に写す。CLI ごとの違いは HeadlessCliSpec (コマンドの組み立てと
+// イベントの解釈) だけに寄せる。
+// 公開ドキュメント準拠:
+// - Codex: https://learn.chatgpt.com/docs/non-interactive-mode (codex exec --json)
+// - Antigravity CLI: https://antigravity.google/docs/cli/headless/ (agy -p --output-format stream-json)
+import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { Caps } from "../caps.js";
+import { runShellOnHost, shellQuote } from "../host-shell.js";
+import { projectLocalOf, workDirShell } from "./claude-local.js";
+import { verifyFinished } from "./verify.js";
+
+/** CLI のイベントログから取り出した状態の材料 */
+export interface CliEvents {
+  sessionId: string | null;
+  /** 最後のエージェントの文 (完了の報告の元) */
+  finalText: string | null;
+  /** 終端の失敗の文 (CLI 自身のエラー) */
+  errorText: string | null;
+  /** 入力待ちで終わったか */
+  waiting: boolean;
+  /** 進み具合の短い注記 */
+  note: string | null;
+}
+
+export interface CliRunOptions {
+  binary: string;
+  model: string | null;
+  /** run.sh や出力ファイルの置き場所 (絶対パス) */
+  dir: string;
+  resumeSessionId: string | null;
+}
+
+export interface HeadlessCliSpec {
+  kind: string;
+  /** 文面に出す名前 */
+  label: string;
+  binary: string;
+  /** 前置きの節に足す CLI 固有の決まり */
+  extraRules: readonly string[];
+  /** 実行コマンドのシェル断片。作業フォルダへ cd 済みの場所で走る */
+  runCommand(lease: LeaseWithContext, opts: CliRunOptions): string;
+  parseEvents(text: string): CliEvents;
+}
+
+const USAGE_LIMIT_RE = /usage limit|rate.?limit|quota|429|too many requests/i;
+
+function str(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+function hostOf(lease: LeaseWithContext): string {
+  return projectLocalOf(lease.project.config)?.host ?? str(lease.executor.config?.ssh_host) ?? "mac01";
+}
+
+function binaryOf(spec: HeadlessCliSpec, lease: LeaseWithContext): string {
+  return str(lease.executor.config?.cli_path) ?? spec.binary;
+}
+
+function modelOf(lease: LeaseWithContext): string | null {
+  return str(lease.executor.config?.model);
+}
+
+/** 前置きの節 (対話できない CLI への決まり)。指示書の「# 報告」の前に差し込む */
+export function cliBriefSection(spec: HeadlessCliSpec): string {
+  return [
+    `# CLI 実行先への決まり (${spec.label})`,
+    "- 対話はできない。承認も質問も返ってこないので、質問せず自分の判断で最後まで進める。判断しかねた点は報告に書く",
+    "- 定期報告 (cron、watchdog、リマインド類) を作らない",
+    "- 詰まったら、試したコマンドとその生の出力を報告に残す",
+    "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",
+    ...spec.extraRules,
+  ].join("\n");
+}
+
+export function withCliSection(brief: string, spec: HeadlessCliSpec): string {
+  const section = cliBriefSection(spec);
+  const marker = "\n# 報告";
+  const at = brief.indexOf(marker);
+  if (at < 0) return `${brief}\n\n${section}\n`;
+  return `${brief.slice(0, at)}\n\n${section}${brief.slice(at)}`;
+}
+
+interface RunSnapshot {
+  alive: boolean;
+  exitCode: number | null;
+  mtimeMs: number | null;
+  eventsText: string;
+  lastText: string;
+  stderrTail: string;
+}
+
+function section(text: string, begin: string, end: string): string {
+  const a = text.indexOf(begin);
+  if (a < 0) return "";
+  const b = text.indexOf(end, a + begin.length);
+  return text
+    .slice(a + begin.length, b < 0 ? undefined : b)
+    .replace(/^\n|\n$/g, "")
+    .trim();
+}
+
+export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): ExecutorAdapter {
+  const refOf = (lease: LeaseWithContext) => {
+    const dir = str(lease.lease.external_ref?.run_dir);
+    if (!dir) throw new Error(`lease に run_dir がありません (${spec.kind})`);
+    return dir;
+  };
+
+  /** ファイルを base64 で渡してホストに書く (引用符の事故を避ける) */
+  const writeFileB64 = (path: string, content: string): string => {
+    const b64 = Buffer.from(content, "utf8").toString("base64");
+    return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
+  };
+
+  const runScript = (lease: LeaseWithContext, dir: string, resumeSessionId: string | null) => {
+    const command = spec.runCommand(lease, {
+      binary: binaryOf(spec, lease),
+      model: modelOf(lease),
+      dir,
+      resumeSessionId,
+    });
+    return [
+      "#!/bin/sh",
+      `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
+      `${command} > ${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
+      `echo $? > ${shellQuote(`${dir}/exit_code`)}`,
+      "",
+    ].join("\n");
+  };
+
+  const launch = async (
+    lease: LeaseWithContext,
+    dir: string,
+    promptFile: string,
+    prompt: string,
+    resumeSessionId: string | null,
+  ): Promise<void> => {
+    const host = hostOf(lease);
+    const script = [
+      `mkdir -p ${shellQuote(dir)}`,
+      writeFileB64(`${dir}/${promptFile}`, prompt),
+      writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId)),
+      `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
+      `rm -f ${shellQuote(`${dir}/exit_code`)}`,
+      `nohup sh ${shellQuote(`${dir}/run.sh`)} > ${shellQuote(`${dir}/console.log`)} 2>&1 &`,
+      `echo $! > ${shellQuote(`${dir}/pid`)}`,
+      `cat ${shellQuote(`${dir}/pid`)}`,
+    ].join("\n");
+    const { result } = await runShellOnHost(caps, host, script, { timeoutMs: 60_000 });
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `${spec.label} を起動できませんでした: ${result.stderr.trim().slice(0, 300)}`,
+      );
+    }
+  };
+
+  const readRun = async (lease: LeaseWithContext): Promise<RunSnapshot> => {
+    const dir = refOf(lease);
+    const script = [
+      `DIR=${shellQuote(dir)}`,
+      `PID=$(cat "$DIR/pid" 2>/dev/null || echo "")`,
+      `if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then echo QT_ALIVE; else echo QT_DEAD; fi`,
+      `if [ -f "$DIR/exit_code" ]; then echo "QT_EXIT:$(cat "$DIR/exit_code")"; fi`,
+      `MT=$(stat -f %m "$DIR/events.jsonl" 2>/dev/null || stat -c %Y "$DIR/events.jsonl" 2>/dev/null || echo 0)`,
+      `echo "QT_MTIME:$MT"`,
+      "echo QT_EVENTS_BEGIN",
+      `tail -c 262144 "$DIR/events.jsonl" 2>/dev/null`,
+      "echo QT_EVENTS_END",
+      "echo QT_LAST_BEGIN",
+      `cat "$DIR/last.txt" 2>/dev/null`,
+      "echo QT_LAST_END",
+      "echo QT_ERR_BEGIN",
+      `tail -c 4096 "$DIR/stderr.log" 2>/dev/null`,
+      "echo QT_ERR_END",
+    ].join("\n");
+    const { result } = await runShellOnHost(caps, hostOf(lease), script, { timeoutMs: 60_000 });
+    const out = result.stdout;
+    const exitMatch = out.match(/^QT_EXIT:(\d+)$/m);
+    const mtimeMatch = out.match(/^QT_MTIME:(\d+)$/m);
+    const mtimeSec = mtimeMatch ? Number(mtimeMatch[1]) : 0;
+    return {
+      alive: /^QT_ALIVE$/m.test(out),
+      exitCode: exitMatch ? Number(exitMatch[1]) : null,
+      mtimeMs: mtimeSec > 0 ? mtimeSec * 1000 : null,
+      eventsText: section(out, "QT_EVENTS_BEGIN", "QT_EVENTS_END"),
+      lastText: section(out, "QT_LAST_BEGIN", "QT_LAST_END"),
+      stderrTail: section(out, "QT_ERR_BEGIN", "QT_ERR_END"),
+    };
+  };
+
+  return {
+    kind: spec.kind,
+
+    async start(lease, brief) {
+      const host = hostOf(lease);
+      const { result } = await runShellOnHost(caps, host, 'printf %s "$HOME"', {
+        timeoutMs: 30_000,
+      });
+      const home = result.stdout.trim();
+      if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
+      const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
+      await launch(lease, dir, "brief.txt", withCliSection(brief, spec), null);
+      return { external_ref: { run_dir: dir } };
+    },
+
+    async status(lease) {
+      const run = await readRun(lease);
+      const events = spec.parseEvents(run.eventsText);
+      if (run.alive) {
+        return {
+          state: "working",
+          ...(events.note ? { note: events.note } : {}),
+          ...(run.mtimeMs ? { last_activity_at: new Date(run.mtimeMs).toISOString() } : {}),
+        };
+      }
+      if (events.errorText) {
+        if (USAGE_LIMIT_RE.test(events.errorText)) return { state: "usage_limited" };
+        return {
+          state: "failed",
+          reason: `${spec.label}: ${events.errorText.slice(0, 500)}`,
+        };
+      }
+      if (events.waiting) {
+        return {
+          state: "needs_input",
+          questions: [events.finalText ?? `${spec.label} が入力待ちで終わりました`],
+        };
+      }
+      const finalText = run.lastText || events.finalText;
+      if (finalText) {
+        return verifyFinished(caps.toolCall, lease, finalText, caps.processRun);
+      }
+      if (run.exitCode !== null && run.exitCode !== 0) {
+        return {
+          state: "failed",
+          reason: `${spec.label} が終了コード ${run.exitCode} で終わりました${run.stderrTail ? `: ${run.stderrTail.slice(0, 300)}` : ""}`,
+        };
+      }
+      return { state: "failed", reason: `${spec.label} の出力がありませんでした` };
+    },
+
+    async send(lease, text) {
+      const run = await readRun(lease);
+      if (run.alive) {
+        throw new Error(`${spec.label} の実行中は送れません (終わってから送ってください)`);
+      }
+      const events = spec.parseEvents(run.eventsText);
+      if (!events.sessionId) {
+        throw new Error(`${spec.label} のセッション ID が分からず、続きを送れません`);
+      }
+      await launch(lease, refOf(lease), "followup.txt", text, events.sessionId);
+    },
+
+    async cancel(lease) {
+      const dir = refOf(lease);
+      const script = [
+        `PID=$(cat ${shellQuote(`${dir}/pid`)} 2>/dev/null || echo "")`,
+        `if [ -n "$PID" ]; then pkill -TERM -P "$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; fi`,
+        "true",
+      ].join("\n");
+      await runShellOnHost(caps, hostOf(lease), script, { timeoutMs: 30_000 }).catch(() => null);
+    },
+
+    async close() {},
+  };
+}

@@ -1,0 +1,258 @@
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import { antigravitySpec, parseAntigravityEvents } from "../src/executors/antigravity.js";
+import { createAntigravityAdapter } from "../src/executors/antigravity.js";
+import { createHeadlessCliAdapter } from "../src/executors/cli-common.js";
+import { parseCodexEvents } from "../src/executors/codex.js";
+import { createCodexAdapter } from "../src/executors/codex.js";
+
+const report = {
+  lease_id: "lse_0123456789abcdef",
+  task_id: "tsk_0123456789abcdef",
+  status: "done",
+  summary: "できました",
+  pr: "sample-team/demo#7",
+  branch: "qt/tsk_0123456789abcdef-work",
+  questions: [],
+  artifacts: [],
+};
+const reportText = `終わりました。\n\`\`\`qt-report\n${JSON.stringify(report)}\n\`\`\`\n`;
+
+function ctx(kind: string): LeaseWithContext {
+  return {
+    lease: {
+      id: "lse_0123456789abcdef",
+      executor_id: `${kind}-mac02`,
+      task_id: "tsk_0123456789abcdef",
+      external_ref: { run_dir: `/Users/test/.local/share/quartetto/${kind}/lse_0123456789abcdef` },
+    },
+    executor: { id: `${kind}-mac02`, kind, capabilities: [], config: { ssh_host: "mac02" } },
+    project: { id: "demo", repo: "sample-team/demo", config: {} },
+    task: { id: "tsk_0123456789abcdef", title: "タスク" },
+  };
+}
+
+/** ホスト側の応答をスクリプトの中身で出し分ける fake */
+function fakeCaps(opts: { snapshot?: string } = {}) {
+  const scripts: string[] = [];
+  const caps = {
+    processRun: async (argv: readonly string[]) => {
+      const script = argv[0] === "ssh" ? (argv[2] ?? "") : (argv[2] ?? argv[1] ?? "");
+      scripts.push(script);
+      if (script.includes('printf %s "$HOME"'))
+        return { exitCode: 0, stdout: "/Users/test", stderr: "" };
+      if (script.includes("QT_EVENTS_BEGIN")) {
+        return { exitCode: 0, stdout: opts.snapshot ?? "", stderr: "" };
+      }
+      if (script.includes("nohup")) return { exitCode: 0, stdout: "4321\n", stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+    toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
+  } as unknown as Caps;
+  return { caps, scripts };
+}
+
+function snapshot(parts: {
+  alive: boolean;
+  exit?: number;
+  mtime?: number;
+  events?: string;
+  last?: string;
+  err?: string;
+}): string {
+  return [
+    parts.alive ? "QT_ALIVE" : "QT_DEAD",
+    ...(parts.exit !== undefined ? [`QT_EXIT:${parts.exit}`] : []),
+    `QT_MTIME:${parts.mtime ?? 0}`,
+    "QT_EVENTS_BEGIN",
+    parts.events ?? "",
+    "QT_EVENTS_END",
+    "QT_LAST_BEGIN",
+    parts.last ?? "",
+    "QT_LAST_END",
+    "QT_ERR_BEGIN",
+    parts.err ?? "",
+    "QT_ERR_END",
+  ].join("\n");
+}
+
+describe("codex のイベント解釈", () => {
+  it("thread.started からセッション、agent_message から最後の文を取る", () => {
+    const events = parseCodexEvents(
+      [
+        JSON.stringify({
+          type: "thread.started",
+          thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53",
+        }),
+        JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "途中" } }),
+        JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "最後" } }),
+        JSON.stringify({ type: "turn.completed", usage: {} }),
+      ].join("\n"),
+    );
+    expect(events.sessionId).toBe("0199a213-81c0-7800-8aa1-bbab2a035a53");
+    expect(events.finalText).toBe("最後");
+    expect(events.errorText).toBeNull();
+  });
+
+  it("turn.failed と error を失敗として取る", () => {
+    expect(parseCodexEvents(JSON.stringify({ type: "error", message: "boom" })).errorText).toBe(
+      "boom",
+    );
+    expect(
+      parseCodexEvents(
+        JSON.stringify({ type: "turn.failed", error: { message: "usage limit reached" } }),
+      ).errorText,
+    ).toBe("usage limit reached");
+  });
+});
+
+describe("antigravity のイベント解釈", () => {
+  it("init から会話 ID、result の SUCCESS から最後の文を取る", () => {
+    const events = parseAntigravityEvents(
+      [
+        JSON.stringify({ event: "init", conversation_id: "c3b66b04", init: { cwd: "/x" } }),
+        JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "答え" } }),
+      ].join("\n"),
+    );
+    expect(events.sessionId).toBe("c3b66b04");
+    expect(events.finalText).toBe("答え");
+  });
+
+  it("WAITING は入力待ち、ERROR は失敗として取る", () => {
+    const waiting = parseAntigravityEvents(
+      JSON.stringify({
+        event: "result",
+        result: { status: "WAITING", response: "どちらにしますか" },
+      }),
+    );
+    expect(waiting.waiting).toBe(true);
+    expect(waiting.finalText).toBe("どちらにしますか");
+    const error = parseAntigravityEvents(
+      JSON.stringify({
+        event: "result",
+        result: { status: "ERROR", error: "authentication required" },
+      }),
+    );
+    expect(error.errorText).toBe("authentication required");
+  });
+});
+
+describe("codex アダプター", () => {
+  it("start は前置き入りの指示書と run.sh を置き、nohup で起動する", async () => {
+    const { caps, scripts } = fakeCaps();
+    const adapter = createCodexAdapter(caps);
+    const lease = ctx("codex");
+    lease.lease.external_ref = {};
+    const out = await adapter.start(lease, "# 目的\nやる\n# 報告\n```qt-report\n{}\n```\n");
+    expect(out.external_ref.run_dir).toBe(
+      "/Users/test/.local/share/quartetto/codex/lse_0123456789abcdef",
+    );
+    const launch = scripts.find((s) => s.includes("nohup")) ?? "";
+    expect(launch).toContain("base64 -d");
+    // run.sh の中身 (base64) に codex exec の形が入っている
+    const b64 = [...launch.matchAll(/printf %s '([A-Za-z0-9+/=]+)'/g)].map((m) => m[1] ?? "");
+    const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
+    expect(decoded).toContain("# CLI 実行先への決まり (Codex)");
+    expect(decoded.indexOf("# CLI 実行先への決まり")).toBeLessThan(decoded.indexOf("# 報告"));
+    expect(decoded).toContain("codex");
+    expect(decoded).toContain("exec");
+    expect(decoded).toContain("--json");
+    expect(decoded).toContain("workspace-write");
+  });
+
+  it("実行中は working で、イベントの更新時刻を活動時刻として返す", async () => {
+    const events = [
+      JSON.stringify({ type: "thread.started", thread_id: "t1" }),
+      JSON.stringify({
+        type: "item.started",
+        item: { type: "command_execution", command: "bash -lc ls" },
+      }),
+    ].join("\n");
+    const { caps } = fakeCaps({ snapshot: snapshot({ alive: true, mtime: 1764554400, events }) });
+    const status = await createCodexAdapter(caps).status(ctx("codex"));
+    expect(status.state).toBe("working");
+    if (status.state === "working") {
+      expect(status.note).toBe("bash -lc ls");
+      expect(status.last_activity_at).toBe(new Date(1764554400_000).toISOString());
+    }
+  });
+
+  it("終わって最後のメッセージに qt-report があれば finished (EX-05 検証つき)", async () => {
+    const { caps } = fakeCaps({
+      snapshot: snapshot({ alive: false, exit: 0, events: "", last: reportText }),
+    });
+    const status = await createCodexAdapter(caps).status(ctx("codex"));
+    expect(status.state).toBe("finished");
+  });
+
+  it("使用量の上限のエラーは usage_limited", async () => {
+    const events = JSON.stringify({
+      type: "error",
+      message: "usage limit reached, try again later",
+    });
+    const { caps } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 1, events }) });
+    const status = await createCodexAdapter(caps).status(ctx("codex"));
+    expect(status).toEqual({ state: "usage_limited" });
+  });
+
+  it("実行中の send は断り、終わった後は resume で送る", async () => {
+    const alive = fakeCaps({ snapshot: snapshot({ alive: true, events: "" }) });
+    await expect(createCodexAdapter(alive.caps).send(ctx("codex"), "直して")).rejects.toThrow(
+      "実行中は送れません",
+    );
+    const events = JSON.stringify({ type: "thread.started", thread_id: "t-9" });
+    const done = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
+    await createCodexAdapter(done.caps).send(ctx("codex"), "直して");
+    const launch = done.scripts.find((s) => s.includes("nohup")) ?? "";
+    const b64 = [...launch.matchAll(/printf %s '([A-Za-z0-9+/=]+)'/g)].map((m) => m[1] ?? "");
+    const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
+    expect(decoded).toContain("resume");
+    expect(decoded).toContain("t-9");
+  });
+});
+
+describe("antigravity アダプター", () => {
+  it("start の run.sh は agy -p --output-format stream-json --dangerously-skip-permissions", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("antigravity");
+    lease.lease.external_ref = {};
+    await createAntigravityAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const launch = scripts.find((s) => s.includes("nohup")) ?? "";
+    const b64 = [...launch.matchAll(/printf %s '([A-Za-z0-9+/=]+)'/g)].map((m) => m[1] ?? "");
+    const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
+    expect(decoded).toContain("agy");
+    expect(decoded).toContain("--output-format");
+    expect(decoded).toContain("stream-json");
+    expect(decoded).toContain("--dangerously-skip-permissions");
+    expect(decoded).toContain("# CLI 実行先への決まり (Antigravity)");
+  });
+
+  it("WAITING で終わったら needs_input", async () => {
+    const events = JSON.stringify({
+      event: "result",
+      result: { status: "WAITING", response: "どちらにしますか" },
+    });
+    const { caps } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
+    const status = await createAntigravityAdapter(caps).status(ctx("antigravity"));
+    expect(status).toEqual({ state: "needs_input", questions: ["どちらにしますか"] });
+  });
+
+  it("SUCCESS の response に qt-report があれば finished", async () => {
+    const events = JSON.stringify({
+      event: "result",
+      result: { status: "SUCCESS", response: reportText },
+    });
+    const { caps } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
+    const status = await createAntigravityAdapter(caps).status(ctx("antigravity"));
+    expect(status.state).toBe("finished");
+  });
+
+  it("共通基盤は spec だけで作れる (antigravitySpec)", async () => {
+    const { caps } = fakeCaps({
+      snapshot: snapshot({ alive: true, mtime: 1764554400, events: "" }),
+    });
+    const status = await createHeadlessCliAdapter(caps, antigravitySpec).status(ctx("antigravity"));
+    expect(status.state).toBe("working");
+  });
+});
