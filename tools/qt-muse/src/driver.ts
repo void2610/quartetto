@@ -25,6 +25,7 @@ import {
   permissionCardPresent,
   toMuseStatus,
 } from "./state.js";
+import { parseUsageText } from "./usage-parse.js";
 
 export const PROFILE_DIR =
   process.env.QT_MUSE_PROFILE ?? join(homedir(), ".local", "share", "qt-muse", "profile");
@@ -393,6 +394,51 @@ export class MuseDriver {
         `要素が見つかりません: ${label} (${err instanceof Error ? err.message : String(err)})`,
         diagnostics,
       );
+    }
+  }
+
+  /** 設定ダイアログの「利用状況」から Muse の使用量 (週間・追加トークン) を読む */
+  async usage(): Promise<{
+    windows: import("@quartetto/core/pure/usage").UsageWindow[];
+    measured_at: string;
+  }> {
+    const page = await this.open();
+    try {
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(3_000);
+      const dock = page.locator(SELECTORS.dockMoreCss).first();
+      await this.required(page, "dock-more", async () => {
+        await dock.waitFor({ state: "visible", timeout: 15_000 });
+      });
+      await dock.click();
+      await page.waitForTimeout(1_000);
+      let opened = false;
+      for (const name of SELECTORS.settingsNames) {
+        const item = page.getByRole("menuitem", { name: new RegExp(name) }).first();
+        if ((await item.count()) > 0) {
+          await item.click();
+          opened = true;
+          break;
+        }
+      }
+      if (!opened) {
+        const diagnostics = await saveDiagnostics(page, "settings-menu");
+        throw new DriverError("設定のメニュー項目が見つかりません", diagnostics);
+      }
+      await page.waitForTimeout(2_000);
+      const dialog = page.locator(SELECTORS.dialogCss).first();
+      const text = await this.required(page, "settings-dialog", async () => {
+        await dialog.waitFor({ state: "visible", timeout: 10_000 });
+        return dialog.innerText();
+      });
+      const windows = parseUsageText(text, new Date());
+      if (windows.length === 0) {
+        const diagnostics = await saveDiagnostics(page, "usage-parse");
+        throw new DriverError("設定ダイアログから利用状況を読めませんでした", diagnostics);
+      }
+      return { windows, measured_at: new Date().toISOString() };
+    } finally {
+      await this.close();
     }
   }
 

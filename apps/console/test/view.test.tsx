@@ -825,6 +825,41 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(detail).toContain("作業中");
     expect(detail).not.toContain('"status":');
   });
+  it("Muse の pool は週間と追加トークン (残量) を Claude と同じメーターで出す", () => {
+    const withMusePool: ConsoleSnapshot = {
+      ...snapshot,
+      pools: [
+        {
+          id: "muse-subscription",
+          capacity: null,
+          paused_until: null,
+          description: "Muse の契約枠",
+          active: 0,
+          usage: {
+            windows: [
+              { kind: "seven_day", percent_used: 100, resets_at: "2026-12-03T15:00:00.000Z" },
+              {
+                kind: "extra_tokens",
+                percent_used: 19,
+                resets_at: null,
+                remaining: "残り32億トークン",
+              },
+            ],
+            level: "stop",
+            measured_at: now.toISOString(),
+          },
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+    };
+    const { container } = render(<AppView snapshot={withMusePool} now={now} route="#/resources" />);
+    expect(container.textContent).toContain("Muse の契約枠");
+    expect(container.textContent).toContain("1週間");
+    expect(container.textContent).toContain("追加トークン");
+    expect(container.textContent).toContain("残り32億トークン");
+    expect(container.textContent).toContain("上限の手前");
+  });
   it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
     const idle: ConsoleSnapshot = {
       ...snapshot,

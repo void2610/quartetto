@@ -41,6 +41,12 @@ export const SELECTORS = {
   panelUnknownStatusParts: ["接続中", "Connecting"],
   /** 項目を押すと開く詳細 */
   dialogCss: '[role="dialog"]',
+  /** 左下の「…」(設定などを開くボタン) */
+  dockMoreCss: '[data-testid="hatch-dock-more"]',
+  /** 設定メニューの項目名 */
+  settingsNames: ["設定", "Settings"],
+  /** 設定ダイアログの利用状況の見出し */
+  usageHeadings: ["利用状況", "Usage"],
   /** 詳細の読み込み中に出る文字 */
   loadingTextParts: ["読み込み中", "Loading"],
 } as const;
