@@ -85,6 +85,11 @@ export interface ConductorState {
   usageReportedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
+  /** Muse の契約枠の使用量 (最後に測った値)。Claude と同じく最初は Hub から読む */
+  museUsage: PoolUsage | null;
+  museUsageLoaded: boolean;
+  museUsageMeasuredAt: number | null;
+  museUsageReportedAt: number | null;
 }
 
 export const state: ConductorState = {
@@ -118,4 +123,8 @@ export const state: ConductorState = {
   usageMeasuredAt: null,
   usageReportedAt: null,
   claudeExecutorIds: [],
+  museUsage: null,
+  museUsageLoaded: false,
+  museUsageMeasuredAt: null,
+  museUsageReportedAt: null,
 };

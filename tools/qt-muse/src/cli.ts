@@ -27,6 +27,7 @@ export interface DriverLike {
   approve(taskUrl: string): Promise<{ ok: true }>;
   deny(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
+  usage(): Promise<{ windows: unknown[]; measured_at: string }>;
 }
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, driver: 3 } as const;
@@ -52,10 +53,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
       "approve",
       "deny",
       "cancel",
+      "usage",
     ].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|usage> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -127,6 +129,8 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.deny(taskUrl(parsed.options));
     case "cancel":
       return driver.cancel(taskUrl(parsed.options));
+    case "usage":
+      return driver.usage();
     default:
       throw new UsageError(`unknown command ${parsed.command}`);
   }

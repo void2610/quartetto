@@ -35,4 +35,20 @@ describe("Claude の契約枠の使用量", () => {
       "5時間 42%（2時間10分後に戻る）",
     );
   });
+
+  it("追加トークンは残量の文で出し、水準はほぼ使い切ったときだけ上がる", () => {
+    const now = new Date("2026-12-01T01:00:00.000Z");
+    const extra = {
+      kind: "extra_tokens",
+      percent_used: 19,
+      resets_at: null,
+      remaining: "残り32億トークン",
+    };
+    expect(usageWindowText(extra, now)).toBe("追加トークン 19%（残り32億トークン）");
+    expect(usageLevelOf([extra])).toBe("ok");
+    expect(usageLevelOf([{ ...extra, percent_used: 90 }])).toBe("save");
+    expect(usageLevelOf([{ ...extra, percent_used: 100 }])).toBe("stop");
+    // Muse の週間は seven_day の境目をそのまま使う
+    expect(usageLevelOf([w("seven_day", 100)])).toBe("stop");
+  });
 });

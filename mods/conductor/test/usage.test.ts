@@ -1,4 +1,4 @@
-import type { UsageWindow } from "@quartetto/core/pure/usage";
+import type { PoolUsage, UsageWindow } from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
@@ -146,5 +146,79 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     expect(checkG15(call({ executor_id: "muse" }), ctx)).toBeNull();
     expect(checkG15(call({ executor_id: "m1" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
+  });
+});
+
+describe("Muse の契約枠の使用量", () => {
+  beforeEach(() => {
+    state.museUsage = null;
+    state.museUsageLoaded = false;
+    state.museUsageMeasuredAt = null;
+    state.museUsageReportedAt = null;
+  });
+
+  const museWindows: UsageWindow[] = [
+    { kind: "seven_day", percent_used: 100, resets_at: "2026-12-03T15:00:00.000Z" },
+    { kind: "extra_tokens", percent_used: 19, resets_at: null, remaining: "残り32億トークン" },
+  ];
+
+  function museCaps() {
+    const calls: Call[] = [];
+    const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        body: init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+      });
+      const body = url.endsWith("/v1/pools")
+        ? { items: [] }
+        : url.endsWith("/v1/executors")
+          ? { items: [{ id: "m5muse", kind: "muse", config: { ssh_host: "m5" } }] }
+          : {};
+      return { ok: true, status: 200, text: JSON.stringify(body) };
+    }) as unknown as HubFetch;
+    return { caps: { fetch } as unknown as Caps, calls };
+  }
+
+  it("qt-muse usage の出力から窓を取り出す", async () => {
+    const { parseQtMuseUsage } = await import("../src/usage.js");
+    const stdout = `${JSON.stringify({ windows: museWindows, measured_at: "x" })}\n`;
+    expect(parseQtMuseUsage(stdout)).toEqual(museWindows);
+    expect(parseQtMuseUsage("not json")).toEqual([]);
+    expect(parseQtMuseUsage(JSON.stringify({ state: "driver_error" }))).toEqual([]);
+  });
+
+  it("測って muse pool に書き、間隔内は測り直さない", async () => {
+    const { museUsageTick } = await import("../src/usage.js");
+    const { caps, calls } = museCaps();
+    const now = new Date("2026-12-01T02:00:00.000Z");
+    let measured = 0;
+    const measure = async (_caps: Caps, host: string) => {
+      measured++;
+      expect(host).toBe("m5");
+      return museWindows;
+    };
+    const first = await museUsageTick(caps, "https://hub", now, measure);
+    expect(first.reported).toBe(true);
+    expect(measured).toBe(1);
+    const put = puts(calls).find((c) => c.url.endsWith("/v1/pools/muse-subscription"));
+    expect(put).toBeTruthy();
+    expect((put?.body.usage as PoolUsage).level).toBe("stop");
+    expect((put?.body.usage as PoolUsage).windows).toEqual(museWindows);
+    const skipped = await museUsageTick(
+      caps,
+      "https://hub",
+      new Date(now.getTime() + 1000),
+      measure,
+    );
+    expect(skipped.reported).toBe(false);
+    expect(measured).toBe(1);
+  });
+
+  it("muse executor が居なければ何もしない", async () => {
+    const { museUsageTick } = await import("../src/usage.js");
+    const { caps } = fakeCaps();
+    const out = await museUsageTick(caps, "https://hub", new Date(), async () => museWindows);
+    expect(out.reported).toBe(false);
   });
 });

@@ -2532,7 +2532,11 @@ function PoolUsageMeters({
               <span style={{ width: `${pct}%` }} />
             </div>
             <span className="pool-usage-pct">{Math.round(pct)}%</span>
-            {reset ? <span className="pool-usage-reset">{reset}に戻る</span> : null}
+            {w.remaining ? (
+              <span className="pool-usage-reset">{w.remaining}</span>
+            ) : reset ? (
+              <span className="pool-usage-reset">{reset}に戻る</span>
+            ) : null}
           </div>
         );
       })}
