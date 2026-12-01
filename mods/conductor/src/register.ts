@@ -50,6 +50,7 @@ import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
+import { CLAUDE_POOL_ID, currentUsage } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./wake.js";
 
@@ -464,8 +465,10 @@ export const register: Register = (on, _options) => {
     const ctx: GuardContext = {
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
-      usageLevel: state.usage?.level,
-      usageText: state.usage?.windows.map((w) => usageWindowText(w, new Date())).join("・"),
+      usageLevel: currentUsage(CLAUDE_POOL_ID)?.level,
+      usageText: currentUsage(CLAUDE_POOL_ID)
+        ?.windows.map((w) => usageWindowText(w, new Date()))
+        .join("・"),
       claudeExecutorIds: state.claudeExecutorIds,
       runVerify: async () => {
         // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)

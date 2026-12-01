@@ -132,108 +132,6 @@ function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boo
     );
   });
 }
-
-export interface UsageTickResult {
-  /** 水準が変わったときの、Conductor へ伝える文と起こす鍵 */
-  wake: { reason: string; key: string } | null;
-  reported: boolean;
-}
-
-/**
- * 使用量を測り、Hub の pool に書く。止める水準では pool を戻る時刻まで止め、抜けたら外す。
- * 前回の水準は Hub に残るので、起動し直しても同じ水準で二度起こさない
- */
-export async function usageTick(
-  caps: Caps,
-  hubUrl: string,
-  now: Date = new Date(),
-  measure: (caps: Caps) => Promise<UsageWindow[]> = measureWindows,
-): Promise<UsageTickResult> {
-  const result: UsageTickResult = { wake: null, reported: false };
-  if (state.usageMeasuredAt && now.getTime() - state.usageMeasuredAt < USAGE_MEASURE_EVERY_MS) {
-    return result;
-  }
-  state.usageMeasuredAt = now.getTime();
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
-    items?: { id: string; pool_id?: string | null }[];
-  } | null;
-  if (executors?.items) {
-    state.claudeExecutorIds = executors.items
-      .filter((e) => e.pool_id === CLAUDE_POOL_ID)
-      .map((e) => e.id);
-  }
-  const windows = await measure(caps);
-  if (windows.length === 0) return result;
-  if (!state.usageLoaded) {
-    const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
-      items?: { id: string; usage?: PoolUsage | null }[];
-    } | null;
-    if (!pools) return result;
-    state.usage = pools.items?.find((p) => p.id === CLAUDE_POOL_ID)?.usage ?? null;
-    state.usageLoaded = true;
-  }
-  const prev = state.usage;
-  const prevLevel = prev?.level ?? "ok";
-  const level = usageLevelOf(windows);
-  const body: Record<string, unknown> = {};
-  let pausedByUsage = prev?.paused_by_usage === true;
-  let pausedUntil: string | null = null;
-  if (level === "stop") {
-    pausedUntil = stopUntilOf(windows);
-    if (pausedUntil) {
-      body.paused_until = pausedUntil;
-      pausedByUsage = true;
-    }
-  } else if (pausedByUsage) {
-    body.paused_until = null;
-    pausedByUsage = false;
-  }
-  const usage: PoolUsage = {
-    windows,
-    level,
-    measured_at: now.toISOString(),
-    ...(pausedByUsage ? { paused_by_usage: true } : {}),
-  };
-  const changed =
-    !prev ||
-    level !== prevLevel ||
-    windowsMoved(prev.windows, windows) ||
-    "paused_until" in body ||
-    now.getTime() - (state.usageReportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
-  if (changed) {
-    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${CLAUDE_POOL_ID}`, {
-      ...body,
-      usage,
-    }).catch(() => null);
-    // Hub に書けなければ水準も前のままにし、次の回でやり直す
-    if (!put) return result;
-    state.usageReportedAt = now.getTime();
-    result.reported = true;
-  }
-  state.usage = usage;
-  if (level !== prevLevel) {
-    const driving = windows.map((w) => w.resets_at ?? "").join(",");
-    result.wake = {
-      reason: levelChangeText(prevLevel, level, windows, pausedUntil, now),
-      key: `usage:${level}:${driving}`,
-    };
-  }
-  return result;
-}
-
-/** 通知のブリーフの1行 */
-export function usageBriefLine(now: Date): string | null {
-  const usage = state.usage;
-  if (!usage || usage.windows.length === 0) return null;
-  const tag =
-    usage.level === "stop"
-      ? "（上限の手前：Claude の Worker は止める）"
-      : usage.level === "save"
-        ? "（節約中：新しい作業は Muse へ）"
-        : "";
-  return `- Claude の使用量：${windowsText(usage.windows, now)}${tag}`;
-}
-
 export const MUSE_POOL_ID = "muse-subscription";
 /** Muse の使用量は画面から読むため少し間隔を空ける (測るたびにブラウザが開く) */
 export const MUSE_USAGE_MEASURE_EVERY_MS = 15 * 60_000;
@@ -268,73 +166,218 @@ async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow
   return parseQtMuseUsage(result.stdout);
 }
 
-export interface MuseUsageTickResult {
+// --- 使用量の測り方の抽象 (UsageSource) ---
+// pool ごとに「何を・どうやって測るか」「止める水準で pool を止めるか」「水準変化で
+// Conductor を起こすか」だけが違う。測る周期・Hub への書き込み・変化の検知は
+// poolUsageTick が一本で担う。新しい実行先の枠は USAGE_SOURCES へ1件足せばよい。
+
+/** Hub の executor 一覧の、測る側が要る分だけの形 */
+export interface ExecutorSummary {
+  id: string;
+  kind?: string;
+  pool_id?: string | null;
+  config?: { ssh_host?: unknown };
+}
+
+export interface UsageSource {
+  poolId: string;
+  /** ブリーフや文に出す名前 */
+  label: string;
+  /** pool が Hub に無いときに作る説明 */
+  description: string;
+  measureEveryMs: number;
+  /** 止める水準で pool を戻る時刻まで止めるか */
+  pauseOnStop: boolean;
+  measure: (caps: Caps, executors: readonly ExecutorSummary[]) => Promise<UsageWindow[]>;
+  /** 水準が変わったときに Conductor へ伝える文。無い source は起こさない */
+  levelChangeText?: (
+    prev: UsageLevel,
+    next: UsageLevel,
+    windows: readonly UsageWindow[],
+    pausedUntil: string | null,
+    now: Date,
+  ) => string;
+  /** ブリーフの水準の注記。無い source は注記なし */
+  briefTag?: (level: UsageLevel) => string;
+}
+
+export const USAGE_SOURCES: readonly UsageSource[] = [
+  {
+    poolId: CLAUDE_POOL_ID,
+    label: "Claude",
+    description: "Claude の契約枠",
+    measureEveryMs: USAGE_MEASURE_EVERY_MS,
+    pauseOnStop: true,
+    measure: (caps) => measureWindows(caps),
+    levelChangeText,
+    briefTag: (level) =>
+      level === "stop"
+        ? "（上限の手前：Claude の Worker は止める）"
+        : level === "save"
+          ? "（節約中：新しい作業は Muse へ）"
+          : "",
+  },
+  {
+    poolId: MUSE_POOL_ID,
+    label: "Muse",
+    description: "Muse の契約枠",
+    measureEveryMs: MUSE_USAGE_MEASURE_EVERY_MS,
+    pauseOnStop: false,
+    measure: (caps, executors) => {
+      const muse = executors.find((e) => e.kind === "muse");
+      if (!muse) return Promise.resolve([]);
+      const host =
+        typeof muse.config?.ssh_host === "string" && muse.config.ssh_host
+          ? muse.config.ssh_host
+          : "mac01";
+      return measureMuseWindows(caps, host);
+    },
+    briefTag: (level) => (level === "stop" ? "（週間の上限に到達）" : ""),
+  },
+];
+
+/** pool ごとの測った記録 (state.poolUsage の値) */
+export interface PoolUsageEntry {
+  usage: PoolUsage | null;
+  loaded: boolean;
+  poolKnown: boolean;
+  measuredAt: number | null;
+  reportedAt: number | null;
+}
+
+export function poolUsageEntry(poolId: string): PoolUsageEntry {
+  let entry = state.poolUsage[poolId];
+  if (!entry) {
+    entry = { usage: null, loaded: false, poolKnown: false, measuredAt: null, reportedAt: null };
+    state.poolUsage[poolId] = entry;
+  }
+  return entry;
+}
+
+/** いま分かっている pool の使用量 (G-15 などが読む) */
+export function currentUsage(poolId: string): PoolUsage | null {
+  return state.poolUsage[poolId]?.usage ?? null;
+}
+
+export interface PoolUsageTickResult {
+  /** 水準が変わったときの、Conductor へ伝える文と起こす鍵 */
+  wake: { reason: string; key: string } | null;
   reported: boolean;
 }
 
 /**
- * Muse の使用量を測り、Hub の muse pool に書く。Claude と違い、止める・起こすはしない (報告のみ)。
- * 測る場所は muse executor のホスト (qt-muse が居る Mac)。アカウント全体で共通の枠なので1台で足りる
+ * 1つの source の使用量を測り、Hub の pool に書く。止める source は水準が止める側なら
+ * pool を戻る時刻まで止め、抜けたら外す。前回の水準は Hub に残るので、
+ * 起動し直しても同じ水準で二度起こさない
  */
-export async function museUsageTick(
+export async function poolUsageTick(
+  source: UsageSource,
   caps: Caps,
   hubUrl: string,
-  now: Date = new Date(),
-  measure: (caps: Caps, host: string) => Promise<UsageWindow[]> = measureMuseWindows,
-): Promise<MuseUsageTickResult> {
-  const result: MuseUsageTickResult = { reported: false };
-  if (
-    state.museUsageMeasuredAt &&
-    now.getTime() - state.museUsageMeasuredAt < MUSE_USAGE_MEASURE_EVERY_MS
-  ) {
+  now: Date,
+  executors: readonly ExecutorSummary[],
+  measure: UsageSource["measure"] = source.measure,
+): Promise<PoolUsageTickResult> {
+  const result: PoolUsageTickResult = { wake: null, reported: false };
+  const entry = poolUsageEntry(source.poolId);
+  if (entry.measuredAt && now.getTime() - entry.measuredAt < source.measureEveryMs) {
     return result;
   }
-  state.museUsageMeasuredAt = now.getTime();
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
-    items?: { kind?: string; config?: { ssh_host?: unknown } }[];
-  } | null;
-  const muse = executors?.items?.find((e) => e.kind === "muse");
-  if (!muse) return result;
-  const host =
-    typeof muse.config?.ssh_host === "string" && muse.config.ssh_host ? muse.config.ssh_host : "mac01";
-  const windows = await measure(caps, host).catch(() => [] as UsageWindow[]);
+  entry.measuredAt = now.getTime();
+  const windows = await measure(caps, executors).catch(() => [] as UsageWindow[]);
   if (windows.length === 0) return result;
-  if (!state.museUsageLoaded) {
+  if (!entry.loaded) {
     const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
       items?: { id: string; usage?: PoolUsage | null }[];
     } | null;
     if (!pools) return result;
-    state.museUsage = pools.items?.find((p) => p.id === MUSE_POOL_ID)?.usage ?? null;
-    state.museUsageLoaded = true;
+    entry.poolKnown = (pools.items ?? []).some((p) => p.id === source.poolId);
+    entry.usage = pools.items?.find((p) => p.id === source.poolId)?.usage ?? null;
+    entry.loaded = true;
   }
-  const prev = state.museUsage;
+  const prev = entry.usage;
+  const prevLevel = prev?.level ?? "ok";
+  const level = usageLevelOf(windows);
+  const body: Record<string, unknown> = {};
+  let pausedByUsage = prev?.paused_by_usage === true;
+  let pausedUntil: string | null = null;
+  if (source.pauseOnStop) {
+    if (level === "stop") {
+      pausedUntil = stopUntilOf(windows);
+      if (pausedUntil) {
+        body.paused_until = pausedUntil;
+        pausedByUsage = true;
+      }
+    } else if (pausedByUsage) {
+      body.paused_until = null;
+      pausedByUsage = false;
+    }
+  }
   const usage: PoolUsage = {
     windows,
-    level: usageLevelOf(windows),
+    level,
     measured_at: now.toISOString(),
+    ...(pausedByUsage && source.pauseOnStop ? { paused_by_usage: true } : {}),
   };
   const changed =
     !prev ||
-    usage.level !== prev.level ||
+    level !== prevLevel ||
     windowsMoved(prev.windows, windows) ||
-    now.getTime() - (state.museUsageReportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
+    "paused_until" in body ||
+    now.getTime() - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
   if (changed) {
-    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${MUSE_POOL_ID}`, {
-      description: "Muse の契約枠",
+    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
+      ...body,
+      ...(entry.poolKnown ? {} : { description: source.description }),
       usage,
     }).catch(() => null);
+    // Hub に書けなければ水準も前のままにし、次の回でやり直す
     if (!put) return result;
-    state.museUsageReportedAt = now.getTime();
+    entry.poolKnown = true;
+    entry.reportedAt = now.getTime();
     result.reported = true;
   }
-  state.museUsage = usage;
+  entry.usage = usage;
+  if (source.levelChangeText && level !== prevLevel) {
+    const driving = windows.map((w) => w.resets_at ?? "").join(",");
+    result.wake = {
+      reason: source.levelChangeText(prevLevel, level, windows, pausedUntil, now),
+      key: `usage:${source.poolId}:${level}:${driving}`,
+    };
+  }
   return result;
 }
 
-/** 通知のブリーフの Muse の使用量の1行 */
-export function museUsageBriefLine(now: Date): string | null {
-  const usage = state.museUsage;
-  if (!usage || usage.windows.length === 0) return null;
-  const tag = usage.level === "stop" ? "（週間の上限に到達）" : "";
-  return `- Muse の使用量：${windowsText(usage.windows, now)}${tag}`;
+/** 全 source の使用量を測る。executor 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
+export async function usageTicks(
+  caps: Caps,
+  hubUrl: string,
+  now: Date = new Date(),
+  measures: Partial<Record<string, UsageSource["measure"]>> = {},
+): Promise<{ wakes: { reason: string; key: string }[] }> {
+  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
+    items?: ExecutorSummary[];
+  } | null;
+  const items = executors?.items ?? [];
+  state.claudeExecutorIds = items.filter((e) => e.pool_id === CLAUDE_POOL_ID).map((e) => e.id);
+  const wakes: { reason: string; key: string }[] = [];
+  for (const source of USAGE_SOURCES) {
+    const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId]).catch(
+      () => null,
+    );
+    if (r?.wake) wakes.push(r.wake);
+  }
+  return { wakes };
+}
+
+/** 通知のブリーフの使用量の行 (source の並び順) */
+export function usageBriefLines(now: Date): string[] {
+  const lines: string[] = [];
+  for (const source of USAGE_SOURCES) {
+    const usage = currentUsage(source.poolId);
+    if (!usage || usage.windows.length === 0) continue;
+    const tag = source.briefTag?.(usage.level) ?? "";
+    lines.push(`- ${source.label} の使用量：${windowsText(usage.windows, now)}${tag}`);
+  }
+  return lines;
 }
