@@ -2,8 +2,10 @@
 // ここへの登録と、Hub への executor 登録だけで足りる。
 import type { ExecutorAdapter } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
+import { createAntigravityAdapter } from "./antigravity.js";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
 import { createClaudeLocalAdapter } from "./claude-local.js";
+import { createCodexAdapter } from "./codex.js";
 import { createMuseAdapter } from "./muse.js";
 
 export function createAdapter(caps: Caps, kind: string): ExecutorAdapter | null {
@@ -14,6 +16,10 @@ export function createAdapter(caps: Caps, kind: string): ExecutorAdapter | null 
       return createClaudeLocalAdapter(caps);
     case "muse":
       return createMuseAdapter(caps);
+    case "codex":
+      return createCodexAdapter(caps);
+    case "antigravity":
+      return createAntigravityAdapter(caps);
     default:
       return null;
   }
