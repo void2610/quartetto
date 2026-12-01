@@ -2,7 +2,6 @@
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
 // 状態はこのモジュールの値として持つ。セッションをまたぐ正は Hub 側にある (V-04)。
 import type { ConsoleConversationItem } from "./pure/console.js";
-import type { PoolUsage } from "./pure/usage.js";
 import type { UtteranceRef } from "./utterances.js";
 
 export interface ContextCache {
@@ -78,18 +77,10 @@ export interface ConductorState {
   } | null;
   /** CN-17: 会話の差し込みはセッションの最初のターンだけ */
   consoleContextInjected: boolean;
-  /** Claude の契約枠の使用量 (最後に測った値と水準)。起動し直した後の最初は Hub から読む */
-  usage: PoolUsage | null;
-  usageLoaded: boolean;
-  usageMeasuredAt: number | null;
-  usageReportedAt: number | null;
+  /** pool ごとの使用量の記録 (usage.ts の PoolUsageEntry)。起動し直した後の最初は Hub から読む */
+  poolUsage: Record<string, import("./usage.js").PoolUsageEntry>;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
-  /** Muse の契約枠の使用量 (最後に測った値)。Claude と同じく最初は Hub から読む */
-  museUsage: PoolUsage | null;
-  museUsageLoaded: boolean;
-  museUsageMeasuredAt: number | null;
-  museUsageReportedAt: number | null;
 }
 
 export const state: ConductorState = {
@@ -118,13 +109,6 @@ export const state: ConductorState = {
   briefTitles: {},
   consoleContextCache: null,
   consoleContextInjected: false,
-  usage: null,
-  usageLoaded: false,
-  usageMeasuredAt: null,
-  usageReportedAt: null,
+  poolUsage: {},
   claudeExecutorIds: [],
-  museUsage: null,
-  museUsageLoaded: false,
-  museUsageMeasuredAt: null,
-  museUsageReportedAt: null,
 };

@@ -16,7 +16,7 @@ import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
-import { museUsageTick, usageTick } from "./usage.js";
+import { usageTicks } from "./usage.js";
 
 export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
@@ -555,14 +555,13 @@ export async function wakeTick(
     state.questionNotified = openQuestions;
   }
 
-  // Claude の契約枠の使用量。水準が変わったときだけ起こす
+  // 使用量は全 source を一括で測る (pool ごとに測り方・周期・止めるかが違う)。
+  // 水準が変わった source だけが起こす
   let usageWake = false;
-  const usage = await usageTick(caps, hubUrl, now).catch(() => null);
-  // Muse の使用量も同じ周期で測って pool に書く (報告のみ。起こさない)
-  await museUsageTick(caps, hubUrl, now).catch(() => null);
-  if (usage?.wake) {
-    reasons.push(usage.wake.reason);
-    wakeKeys.push(usage.wake.key);
+  const usageResult = await usageTicks(caps, hubUrl, now).catch(() => null);
+  for (const wake of usageResult?.wakes ?? []) {
+    reasons.push(wake.reason);
+    wakeKeys.push(wake.key);
     usageWake = true;
   }
 
