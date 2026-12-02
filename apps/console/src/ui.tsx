@@ -590,7 +590,8 @@ export function messageMenuItems(item: LocalConversationItem): CtxMenuItem[] {
       label: "画像を開く",
       icon: <ImageIcon size={18} />,
       onSelect: () => {
-        window.location.href = `/api/attachments/${attachment.id}`;
+        // 同じタブで開くと会話と入力中の文が消えるため、新しいタブで開く
+        window.open(`/api/attachments/${attachment.id}`, "_blank", "noopener");
       },
     });
   }
@@ -833,7 +834,13 @@ export function AttachmentImages({
   return (
     <div className={className}>
       {list.map((a) => (
-        <a key={a.id} href={`/api/attachments/${a.id}`} aria-label="添付画像を大きく見る">
+        <a
+          key={a.id}
+          href={`/api/attachments/${a.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="添付画像を大きく見る"
+        >
           <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
         </a>
       ))}
@@ -869,7 +876,13 @@ export function MessageBubble({
           ) : attachments.length > 0 ? (
             <div className="bubble-attachments">
               {attachments.map((a) => (
-                <a key={a.id} href={`/api/attachments/${a.id}`} aria-label="添付画像を大きく見る">
+                <a
+                  key={a.id}
+                  href={`/api/attachments/${a.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="添付画像を大きく見る"
+                >
                   <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
                 </a>
               ))}
