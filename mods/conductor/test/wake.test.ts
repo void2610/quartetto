@@ -1116,7 +1116,23 @@ describe("resumeLines の conductor-memory の節", () => {
       },
       {
         match: (u, m) => u.includes("/v1/agenda") && m === "GET",
-        respond: () => ({ items: [{ kind: "followup", content: "依頼テスト" }] }),
+        respond: () => ({
+          items: [
+            {
+              id: "agd_0123456789abcdef",
+              kind: "followup",
+              content: "依頼テスト",
+              ref: "utt_0123456789abcdef",
+            },
+            // 同じ発言の followup が重なっていても1件として出す
+            {
+              id: "agd_0123456789abcde0",
+              kind: "followup",
+              content: "依頼テスト",
+              ref: "utt_0123456789abcdef",
+            },
+          ],
+        }),
       },
       {
         match: (u, m) => u.includes("/v1/artifacts") && m === "GET",
@@ -1129,7 +1145,7 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(text).toContain("記憶の索引");
     expect(text).toContain("mem_0123456789abcdef");
     expect(text).toContain("未処理の依頼 (1件)");
-    expect(text).toContain("依頼テスト");
+    expect(text).toContain("依頼テスト（agenda agd_0123456789abcdef）");
     expect(text).toContain("直近の成果物");
     expect(text).toContain("docs/design/x.md");
     void submitted;
@@ -1140,7 +1156,15 @@ describe("resumeLines の conductor-memory の節", () => {
       ...emptyRoutes,
       {
         match: (u, m) => u.includes("/v1/utterances") && m === "GET",
-        respond: () => ({ items: [{ id: "utt_0123456789abcdef" }] }),
+        respond: () => ({
+          items: [
+            {
+              id: "utt_0123456789abcdef",
+              text: "取りこぼした依頼の本文です",
+              created_at: new Date().toISOString(),
+            },
+          ],
+        }),
       },
       { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [] }) },
       { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
@@ -1150,5 +1174,73 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(agendaPost).toBeDefined();
     expect(agendaPost?.body.kind).toBe("followup");
     expect(agendaPost?.body.ref).toBe("utt_0123456789abcdef");
+    // followup の本文には発言の本文が入る
+    expect(agendaPost?.body.content).toContain("取りこぼした依頼の本文です");
+  });
+
+  it("見回りは古い instruction の発言を照合しない", async () => {
+    const { caps, posted, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              id: "utt_0123456789abcdef",
+              text: "昔の依頼の本文です",
+              created_at: "2026-11-28T10:00:00+09:00",
+            },
+          ],
+        }),
+      },
+      { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [] }) },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+    ]);
+    await wakeTick(caps, "https://hub.example", {}, new Date());
+    expect(posted.find((p) => p.url.includes("/v1/agenda"))).toBeUndefined();
+    expect(submitted.join("\n")).not.toContain("未処理の依頼");
+  });
+
+  it("起こしでは未処理の依頼が1件1行で本文の先頭と agenda の ID を持ち、二重に出ない", async () => {
+    const longText = `起こしテストの依頼です。${"詳".repeat(100)}`;
+    const { caps, posted, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              id: "utt_0123456789abcdef",
+              text: longText,
+              created_at: new Date().toISOString(),
+            },
+          ],
+        }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              id: "agd_0123456789abcdef",
+              kind: "followup",
+              status: "open",
+              ref: "utt_0123456789abcdef",
+              content: "要約だけの本文",
+            },
+          ],
+        }),
+      },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+    ]);
+    await wakeTick(caps, "https://hub.example", {}, new Date());
+    // agenda が既にあるので followup は作り直さない
+    expect(posted.find((p) => p.url.includes("/v1/agenda"))).toBeUndefined();
+    const wakeText = submitted.join("\n");
+    const requestLines = wakeText.split("\n").filter((l) => l.includes("未処理の依頼"));
+    expect(requestLines).toHaveLength(1);
+    expect(requestLines[0]).toContain(longText.slice(0, 80));
+    expect(requestLines[0]).toContain("agd_0123456789abcdef");
+    expect(requestLines[0]).not.toContain("要約だけの本文");
   });
 });
