@@ -232,7 +232,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
     const events = await call("list_events", {
       session_id: sessionId(lease),
-      kinds: ["assistant", "result"],
+      kinds: ["result"],
       limit: RESPONSE_EVENTS_LIMIT,
     });
     return lastResponseText(events);
@@ -413,6 +413,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           const rawEvents = await call("list_events", {
             session_id: sessionId(lease),
             limit: ACTIVITY_EVENTS_LIMIT,
+            kinds: ["assistant"],
           }).catch(() => null);
           const latest = latestEventActivity(rawEvents);
           return {

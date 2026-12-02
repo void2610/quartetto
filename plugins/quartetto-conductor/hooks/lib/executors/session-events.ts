@@ -51,7 +51,10 @@ function eventText(ev: Record<string, unknown>): string {
   return assistantLine(ev).text ?? "";
 }
 
-/** 最後の応答を読むために読む発言の数。ターンの後に system などの発言が続いても result に届く数にする */
+/**
+ * 最後の応答を読むために読む発言の数。ターンの後に system などの発言が続いても result に届く数にする。
+ * 種類は result だけに絞る (道具の呼び出しまで返すと道具の結果の上限を超え、読めずに捨てられる)
+ */
 export const RESPONSE_EVENTS_LIMIT = 100;
 
 /** list_events の最後の応答だけを読む (9.2 log)。並びは古い順 */
@@ -64,8 +67,8 @@ export function lastResponseText(events: unknown): string {
   return "";
 }
 
-/** いまの作業の1行を探すために読む発言の数。道具の呼び出しが続いても Worker の説明の文に届く数にする */
-export const ACTIVITY_EVENTS_LIMIT = 30;
+/** いまの作業の1行を探すために読む発言の数。種類は assistant に絞り、道具の結果の大きな本文を返させない */
+export const ACTIVITY_EVENTS_LIMIT = 20;
 
 /** 最新の発言の時刻と、いまの作業の1行の元 */
 export function latestEventActivity(events: unknown): { at?: string; text?: string } {
