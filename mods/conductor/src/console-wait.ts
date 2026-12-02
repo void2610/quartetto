@@ -265,6 +265,28 @@ export function deliveryMarkers(id: string): string[] {
   ];
 }
 
+/**
+ * 返事を書いたことを届いた証にする。ツールの結果に添えた文は会話の読み返しに出ないことがあるため、
+ * 返事のツールの呼び出しで、未返事として控えていた発言と in_reply_to の発言を delivered にする
+ */
+export async function confirmByReply(
+  caps: Caps,
+  hubUrl: string,
+  ids: readonly string[],
+): Promise<number> {
+  let confirmed = 0;
+  for (const id of new Set(ids)) {
+    if (!state.pendingDeliveries[id]) continue;
+    const { [id]: _done, ...rest } = state.pendingDeliveries;
+    state.pendingDeliveries = rest;
+    await recordDelivered(caps, hubUrl, id);
+    await logDelivery(caps, `${new Date().toISOString()} ${id} confirmed_by_reply`);
+    confirmed += 1;
+  }
+  if (confirmed > 0) await persistPending(caps);
+  return confirmed;
+}
+
 export async function confirmAndRedeliver(
   caps: Caps,
   hubUrl: string,

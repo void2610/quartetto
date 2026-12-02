@@ -11,7 +11,11 @@ import {
   deliverPendingConsoleMessages,
   withToolContext,
 } from "./console-deliver.js";
-import { checkUnansweredConsole, clearUnanswered } from "./console-reply-guard.js";
+import {
+  checkUnansweredConsole,
+  clearUnanswered,
+  isConsoleReplyTool,
+} from "./console-reply-guard.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -22,7 +26,7 @@ import {
   takeFirstTurnConsoleContext,
   updateConductorState,
 } from "./console-sync.js";
-import { restorePending, startConsoleWaitLoop } from "./console-wait.js";
+import { confirmByReply, restorePending, startConsoleWaitLoop } from "./console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./context.js";
 import { smokeAfterDeploy } from "./deploy-smoke.js";
 import {
@@ -490,6 +494,11 @@ export const register: Register = (on, _options) => {
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
     // サブエージェントの呼び出しは Conductor の返事と関係なく進むので止めない
     if (!e.agentId) {
+      if (isConsoleReplyTool(e.tool) && reg.hubUrl) {
+        const replyTo = typeof input.in_reply_to === "string" ? [input.in_reply_to] : [];
+        const shown = state.unansweredConsole.items.map((m) => m.id);
+        await confirmByReply(caps, reg.hubUrl, [...shown, ...replyTo]).catch(() => 0);
+      }
       const unanswered = checkUnansweredConsole(e.tool);
       if (unanswered) return unanswered;
       state.lastToolCallAt = Date.now();

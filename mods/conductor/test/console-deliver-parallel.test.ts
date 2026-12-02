@@ -131,3 +131,25 @@ describe("並べて呼んだ道具の結果の context が捨てられる場合"
     expect(denied?.deny).toContain("並べて呼んだ道具の結果が捨てられても");
   });
 });
+
+describe("返事を書いたら届いたとみなす", () => {
+  it("控えにある発言を delivered にして控えから消す。控えに無い id は何もしない", async () => {
+    const { confirmByReply } = await import("../src/console-wait.js");
+    const { state } = await import("../src/state.js");
+    state.pendingDeliveries = {
+      con_a: { text: "x", attempts: 1, lastAt: 0 },
+      con_b: { text: "y", attempts: 1, lastAt: 0 },
+    };
+    const posted: string[] = [];
+    const caps = {
+      fetch: async (url: string) => {
+        posted.push(url);
+        return { ok: true, status: 200, text: "{}" };
+      },
+    } as never;
+    const n = await confirmByReply(caps, "https://hub", ["con_a", "con_zzz", "con_a"]);
+    expect(n).toBe(1);
+    expect(Object.keys(state.pendingDeliveries)).toEqual(["con_b"]);
+    expect(posted.some((u) => u.includes("/v1/console/messages/con_a/delivered"))).toBe(true);
+  });
+});
