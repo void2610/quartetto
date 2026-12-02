@@ -168,7 +168,7 @@ export async function restorePending(caps: Caps): Promise<number> {
   try {
     const saved = JSON.parse(await caps.fsRead(`${home}/${PENDING_DELIVERIES_FILE}`)) as Record<
       string,
-      { text: string; attempts: number; lastAt: number }
+      { text: string; attempts: number; lastAt: number; via?: "tool_context" | "wake" }
     >;
     // 読み戻した控えはすぐ渡し直せるよう、最後に渡した時刻を古くする
     const restored = Object.fromEntries(
@@ -183,12 +183,18 @@ export async function restorePending(caps: Caps): Promise<number> {
 
 /**
  * FIX-63: 別の経路 (FIX-57 のターンの途中の配達) で渡した発言も控えに入れ、
- * 会話に現れなければ [qt-wake] の文で渡し直せるようにする
+ * 会話に現れなければ [qt-wake] の文で渡し直せるようにする。
+ * via が tool_context の控えは、console-deliver.ts が次のツールの結果にも載せ直す
  */
-export function trackDelivery(id: string, wakeText: string, now: number = Date.now()): void {
+export function trackDelivery(
+  id: string,
+  wakeText: string,
+  now: number = Date.now(),
+  via?: "tool_context" | "wake",
+): void {
   state.pendingDeliveries = {
     ...state.pendingDeliveries,
-    [id]: { text: wakeText, attempts: 1, lastAt: now },
+    [id]: { text: wakeText, attempts: 1, lastAt: now, ...(via ? { via } : {}) },
   };
 }
 
@@ -238,6 +244,7 @@ export async function deliverConsoleMessage(
       text: await withBrief(caps, hubUrl, consoleWakeText(msg, attachmentPaths)),
       attempts: 0,
       lastAt: now,
+      via: "wake",
     },
   };
   await submitDelivery(caps, msg.id, now);
@@ -289,7 +296,9 @@ export async function confirmAndRedeliver(
       continue;
     }
     if (now - cur.lastAt < REDELIVER_AFTER_MS) continue;
-    // FIX-69: ターンの途中は渡した文が会話に入るのを待っている (渡し直すと二重になる)
+    // FIX-69: ターンの途中は渡した文が会話に入るのを待っている (渡し直すと二重になる)。
+    // tool_context で渡した分は、ターンの途中は console-deliver.ts が次のツールの結果に載せ直し、
+    // ここではターンが終わってから [qt-wake] で渡し直す
     if (state.conductorWorking) continue;
     if (cur.attempts >= MAX_DELIVERY_ATTEMPTS) {
       const { [id]: _lost, ...rest } = state.pendingDeliveries;
