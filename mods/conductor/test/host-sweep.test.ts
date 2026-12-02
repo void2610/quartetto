@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
-import { HOST_SWEEP_EVERY_MS, staleLeaseIds, sweepStaleHosts } from "../src/host-sweep.js";
+import {
+  HOST_SWEEP_EVERY_MS,
+  ghRepairCommand,
+  planGhRepair,
+  staleLeaseIds,
+  sweepStaleHosts,
+} from "../src/host-sweep.js";
 import { state } from "../src/state.js";
 
 const A = "lse_aaaaaaaaaaaaaaaa";
@@ -49,12 +55,78 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       `com.void2610.qt-host-${A}.plist\ncom.void2610.qt-host-${B}.plist\n`,
     );
     const out = await sweepStaleHosts(caps, "https://hub", 1_000_000);
-    expect(out).toEqual([{ host: "m1", removed: [B] }]);
+    expect(out).toEqual({ swept: [{ host: "m1", removed: [B] }], ghRepaired: [], ghBroken: [] });
     const removal = scripts.map((s) => s.argv.join(" ")).find((s) => s.includes("bootout")) ?? "";
     expect(removal).toContain(`com.void2610.qt-host-${B}`);
     expect(removal).not.toContain(`com.void2610.qt-host-${A}`);
     expect(scripts.some((s) => s.argv.join(" ").includes("m5"))).toBe(false);
     const again = await sweepStaleHosts(caps, "https://hub", 1_000_000 + HOST_SWEEP_EVERY_MS - 1);
-    expect(again).toEqual([]);
+    expect(again).toEqual({ swept: [], ghRepaired: [], ghBroken: [] });
+  });
+});
+
+describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
+  beforeEach(() => {
+    state.hostSweptAt = null;
+  });
+
+  const m1 = { host: "m1", local: true, ok: true };
+  const m5 = { host: "m5", local: false, ok: false };
+
+  it("自ホストの生きている認証を、切れている Mac へ入れる組を作る", () => {
+    expect(planGhRepair([m1, m5])).toEqual({ src: m1, dst: [m5] });
+    expect(planGhRepair([m1, { ...m5, ok: true }])).toBeNull();
+    expect(planGhRepair([{ ...m1, ok: false }, m5])).toBeNull();
+    // 自ホストが切れていれば、生きている別の Mac から入れる
+    expect(
+      planGhRepair([
+        { ...m1, ok: false },
+        { ...m5, ok: true },
+      ]),
+    ).toEqual({
+      src: { ...m5, ok: true },
+      dst: [{ ...m1, ok: false }],
+    });
+  });
+
+  it("トークンはパイプの中だけを通し、受け側は hosts.yml に書く", () => {
+    const cmd = ghRepairCommand(m1, m5);
+    expect(cmd).toMatch(/^\(.*gh auth token -h github\.com\) \| ssh -o BatchMode=yes 'm5' /);
+    expect(cmd).toContain("--with-token --insecure-storage");
+  });
+
+  it("見回りで切れている Mac を見つけたら入れ直し、直ったかを確かめ直す", async () => {
+    let m5Fixed = false;
+    const runs: string[] = [];
+    const fetch = (async (url: string) => {
+      const body = url.includes("/v1/leases")
+        ? { items: [] }
+        : {
+            items: [
+              { id: "m1", kind: "claude-local", enabled: true, config: { ssh_host: "m1" } },
+              { id: "m5", kind: "claude-local", enabled: true, config: { ssh_host: "m5" } },
+            ],
+          };
+      return { ok: true, status: 200, text: JSON.stringify(body) };
+    }) as unknown as HubFetch;
+    const caps = {
+      fetch,
+      selfHost: async () => ({ relayHost: "m1", hostname: "m1server" }),
+      processRun: async (argv: string[]) => {
+        const line = argv.join(" ");
+        runs.push(line);
+        if (line.includes("--with-token")) m5Fixed = true;
+        const status = line.includes("gh auth status")
+          ? argv[0] === "ssh" && !m5Fixed
+            ? "GH_NG"
+            : "GH_OK"
+          : "";
+        return { exitCode: 0, stdout: status, stderr: "" };
+      },
+    } as unknown as Caps;
+    const out = await sweepStaleHosts(caps, "https://hub", 5_000_000);
+    expect(out.ghRepaired).toEqual(["m5"]);
+    expect(out.ghBroken).toEqual([]);
+    expect(runs.filter((r) => r.includes("--with-token"))).toHaveLength(1);
   });
 });
