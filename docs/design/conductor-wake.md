@@ -1,0 +1,148 @@
+# Conductor の起こし方
+
+Conductor は起こされるたびに約42万トークンの文脈を読み直す。起こす回数を減らしつつ、Console の人間の発言は秒で届ける。
+
+## 1. いまの起こし方
+
+コード (mods/conductor/src) を読んで洗い出した事実。
+
+| # | 経路 | 契機 | 文の形 | 間隔 | 重複の防ぎ方 |
+|---|---|---|---|---|---|
+| A | `wakeOnSessionStart` (wake.ts) | セッションの開始 (最初の prompt.submit か session.start) | `[qt-wake] 起動し直しました…` + 起動後にやること + lease 一覧 + 期限の agenda + ブリーフ | セッションに1回 | `reg.wakeStarted` |
+| B | `wakeTick` (wake.ts) | 120 秒ごとの見回り。理由は下の B1〜B12 | `[qt-wake] 確認してください:` + 理由の箇条書き + ブリーフ | 最短 5 分 (使用量の変化は例外) | `state.wakeLog` の鍵 (直近 200 件・メモリのみ) |
+| C | `consoleWaitLoop` (console-wait.ts) | Hub の長い待ち受け (55 秒) に発言が届いた | `[qt-wake] 人間（Console・id）から：…` + 添付 + ブリーフ | 発言1件ごとに1回。間隔なし | Hub の pick。ターンの途中は見送り |
+| D | `wakeTick` 内の未読 (CN-08) | 見回りで未読の発言を見つけた | C と同じ | 発言1件ごとに1回 | Hub の pick |
+| E | `confirmAndRedeliver` (console-wait.ts) | 渡した発言の目印が 60 秒たっても会話に無い | C と同じ文を再送 (止めたセッションは asUser) | 60 秒ごと、最大 5 回 | 会話の直近 40 件の目印 |
+| F | `deliverPendingConsoleMessages` (console-deliver.ts) | Conductor のツールの呼び出しが終わるたび | ツールの結果の context に `Console で人間が発言しました（id）：…` + ブリーフ | ツールの呼び出しごと。未確認の分は後続の結果ごとに載せ直す | Hub の pick + 目印 |
+| G | `checkUnansweredConsole` (console-reply-guard.ts) | 未返事の発言があるのにほかのツールを呼んだ | 拒否の理由に発言の本文 | ツールの呼び出しごと | 返事で消える |
+| H | `smokeAfterDeploy` (deploy-smoke.ts) | デプロイのコマンドが通った後のスモークが落ちた | `[qt-wake] デプロイ後のスモークが落ちました…` + ブリーフ | デプロイごと | なし |
+| I | `prompt.context` (register.ts) | 毎ターン | `quartetto-context` のブロック (最初のターンは Console の直近 20 件も) | 毎ターン | なし (起こしはしないが毎回載る) |
+
+B の理由 (wake.ts の `reasons`):
+
+| # | 理由 | 鍵 |
+|---|---|---|
+| B1 | Hub のイベント `worker.status` が needs_input / usage_limited / finished / failed | `worker:lease:state:seq` |
+| B2 | task の付いた PR が ci_failing / changes_requested / approved / merged / closed | `pr:ref:to:seq` |
+| B3 | `project.repo_changed` | `repo_changed:seq` |
+| B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認) | `worker:lease:state:poll:n` |
+| B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
+| B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |
+| B7 | 報告の無いまま、やり直しの上限 2 回に達した | `worker:lease:noreport` |
+| B8 | Muse が mod に急かされても 10 分動かない | `muse-stall:lease:since` |
+| B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
+| B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
+| B11 | gh の認証が切れて自動で直せない | `gh-auth:host:日付` |
+| B12 | 使用量の水準が変わった (最短間隔の例外) | `usage:pool:level:窓` |
+
+ブリーフ (brief.ts `stateBrief`) は、起こす文と F の文の1件ごとに作り直して全部を添える。中身は Worker ごとの状態と経過・最後の動き、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。作るたびに Hub の summary・task・`gh pr checks`・`git fetch` を呼ぶ。
+
+### コードから読める問題
+
+- **同じ変化で2回起こす**: B4 で状態の変化を見つけると mod が Hub へ `worker.status` を書き、次の見回りでそのイベントを B1 として読む。鍵が別 (`poll:n` と `seq`) なので、最短間隔が明ければもう一度起こす。
+- **間隔で落ちた理由が消える**: 最短 5 分の内に見つけた理由は起こさずに捨てる。イベントの cursor と status のキャッシュは先へ進むので、次の見回りでは出てこない。
+- **発言の連打がそのまま起こしの数になる**: C・D は1件ごとに起こす。3 件続けて書けば 3 回 (待機中なら 3 ターン) になる。
+- **起こしがたまる**: 待機中かどうかを見ずに `prompt.submit` を重ねる経路 (B・E・H) がある。ターンの途中に重ねた文はターンの後にまとめて届き、古い状態で動く。
+- **ブリーフの繰り返し**: 毎回すべての項目を添え、変わっていない Worker の行も出る。F では同じターンの中で何度も添える。
+- **数えていない**: `state.wakeLog` はメモリだけで、起こした回数を後から数えられない。
+
+## 2. 新しい設計
+
+### 2.1 全体
+
+```
+ 待ち受け(C) ─┐
+ 見回り(B)  ──┼─▶ 出来事の受け口 enqueue() ─▶ 控え (wake-queue.json)
+ ツール後(F) ─┤        ・鍵でまとめる              │
+ デプロイ(H) ─┘        ・種類を決める              ▼
+                                     送り出し flush()  ← 契機: 人間の発言 / 集め時間の終わり / turn.complete / 上限明け
+                                        │ Conductor の様子で経路を選ぶ
+                          ┌─────────────┼──────────────┐
+                    ターンの途中       待機中         使用量の上限
+                  人間だけツールの    prompt.submit    送らず控える
+                  結果の context      を1回
+```
+
+起こす文は `flush()` だけが作る。出来事を見つけた側は `enqueue()` するだけで、`prompt.submit` もブリーフも呼ばない。
+
+### 2.2 出来事の種類 (要件 1)
+
+| 種類 | 出来事 | 扱い |
+|---|---|---|
+| 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 2 秒) |
+| 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
+| お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した) | 起こさない。次の起こしに添える |
+
+repo_changed と pool の停止明けは、Conductor がその場ですることが無い (未デプロイはいまの状態に出る、止まった Worker は status で起こす) ので、お知らせにする。
+
+### 2.3 経路を一つにする (要件 2)
+
+- 出来事は鍵 `kind:ref:action` で控えに入れる。同じ鍵が既にあれば数と時刻だけ更新する。
+- Worker の状態の変化は status の見回り (B4) だけを出どころにし、Hub のイベント `worker.status` は mod が書いた分を読まない (イベントに `source: "mod"` を付けて除く)。
+- Console の発言は待ち受け・見回り・ツールの後のどれが先に見つけても Hub の pick で1回だけ控えに入る。控えから出すのは `flush()` だけ。
+- 鍵は控え (`~/.local/share/quartetto/wake-queue.json`) と一緒に残し、起動し直しても二度起こさない。
+
+### 2.4 まとめて1回で渡す (要件 3)
+
+- 人間の発言が来たら 2 秒待ってから送る。その間の発言と、控えにある要対応・お知らせをすべて同じ1回に入れる。
+- 要対応だけのときは、最初の出来事から 30 秒集めてから送る。前の起こしから 5 分たっていなければ、5 分になるまで集め続ける (捨てない)。
+- 同じ ref の同じ action は1件にし、`(3回)` のように数だけ出す。同じ ref で action が変わったら新しい方だけを残す (needs_input の後に finished なら finished だけ)。
+
+### 2.5 起こす文の形 (要件 4)
+
+```
+[qt-wake] 人間 2・Worker 1・PR 1
+■ 人間
+- (msg_a1) 〜の件、どうなってる？
+- (msg_a2) 決定 dec_9: B を選ぶ
+■ Worker
+- lse_12（muse・ログイン画面）needs_input：〜を許可してよいか
+■ PR
+- sample-team/quartetto#812 ci_failing（lse_12）
+■ お知らせ
+- lse_10 working に戻った / sample-team/foo#3 merged（task なし）
+■ いまの状態（変わった分）
+- 判断待ち 2 → 3
+```
+
+- 見出し、人間の発言、Worker・PR の変化、お知らせ、いまの状態の順。空の節は出さない。
+- 見出しの行に数だけを出し、Conductor が節を読まずに重さを分かるようにする。
+- 毎回同じ説明 (「確認してください」「意図と原因を考え…」など) は文に書かず、CLAUDE.md の判断指針に置く。
+- ターンの途中に context で渡す文も同じ形で、節は「人間」だけにする。
+
+### 2.6 いまの状態のまとめ (要件 5)
+
+- 前に送ったまとめを控えに残し、変わった項目だけを `前 → 後` で出す。何も変わらなければ節ごと出さない。
+- 項目: Worker ごとの状態 (経過時間は状態が変わったときだけ)、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。
+- 「最後の動き n 分前」は停滞の出来事 (B8) にだけ書き、まとめには載せない。
+- 全部を出すのは、起動し直しの起こしと、文脈の圧縮の後の最初の起こしだけ。
+- まとめは `flush()` で1回だけ作り、30 秒だけ使い回す (gh・git を毎回呼ばない)。
+
+### 2.7 Conductor が動けないとき (要件 6)
+
+| 様子 | 人間の発言 | 要対応・お知らせ |
+|---|---|---|
+| ターンの途中 (`conductorWorking` で最後のツールから 10 分以内) | 次のツールの結果の context に載せる (秒で届く)。目印が会話に出たら控えから消す | 控えに残す。`turn.complete` で `flush()` する |
+| 待機中 | 2 秒集めて `prompt.submit` を1回 | 集め時間と最短間隔を守って `prompt.submit` を1回 |
+| 使用量の上限 | 送らない (Console は上限の知らせを出し済み)。控えに残す | 控えに残す |
+| 上限が明けた | 控えの全部を1回で送る (見出しに「上限の間にたまった分」) | 同じ |
+| 人間がアプリで止めた | `asUser` で送る (FIX-69 と同じ) | 送らず、次の人間の発言に添える |
+
+### 2.8 古い起こしをためない (要件 7)
+
+- **送りかけは1つだけ**: 送った起こしの目印 (`[qt-wake] #連番`) が会話に出るまで、次の `prompt.submit` をしない。その間の出来事は控えに入り、次の1回にまとまる。目印が 60 秒出なければ同じ連番で送り直す (最大 5 回、超えたら Hub に失敗を記録)。
+- **送る前に確かめ直す**: `flush()` の直前に、要対応の出来事がまだ成り立つかを見る (Worker がまだ needs_input か、PR がまだ ci_failing か)。成り立たなければお知らせへ落とす。
+- **お知らせは古くなったら数だけ**: 2 時間より前のお知らせは本文を出さず `ほか n 件` にする。
+
+### 2.9 起こした回数を数える (要件 8)
+
+- `flush()` のたびに `~/.local/share/quartetto/wake.log` に1行 (JSON) 足す: 時刻・連番・契機 (人間 / 要対応 / 上限明け / 起動)・経路 (submit / context)・出来事の数 (種類ごと)・文の文字数。
+- 同じ内容を Hub のイベント `conductor.wake` にも書き、Console の統計に1日の起こした回数と、回数 × 42 万の推定トークンを出す。
+- 減ったかは、この記録を先に入れて今の起こし方で 3 日分の基準を取り、新しい送り出しへ替えた後の 3 日と比べる。比べるのは 1 日の起こした回数と、人間の発言から Conductor の返事までの秒数 (中央値)。
+
+## 3. 実装の分け方
+
+1. 数える記録だけを入れる (いまの経路の各 `prompt.submit` で `wake.log` と `conductor.wake` を書く)。基準を取る。
+2. 控えと `flush()` を入れ、B・H を `enqueue()` に替える。B1 と B4 の二重起こしと、間隔で捨てる問題はここで消える。
+3. Console の発言 (C・D・E・F) を控えへ移し、ターンの途中・上限・送りかけ1つの扱いを入れる。
+4. ブリーフを差分のまとめに替える。
