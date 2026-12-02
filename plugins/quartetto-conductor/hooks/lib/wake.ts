@@ -1,15 +1,10 @@
 import { activityLine } from "./pure/console.js";
-import { withBrief } from "./brief.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
 import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
-import {
-  type ConsoleWaitMessage,
-  confirmAndRedeliver,
-  deliverConsoleMessage,
-} from "./console-wait.js";
+import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
 import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
@@ -18,9 +13,17 @@ import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 import { usageTicks } from "./usage.js";
+import {
+  type EnqueueInput,
+  armFlush,
+  enqueue,
+  flushWake,
+  forgetSeen,
+  hasSeen,
+  persistWakeQueue,
+} from "./wake-queue.js";
 
 export const WAKE_INTERVAL_MS = 120_000;
-export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
 export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished", "failed"];
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
@@ -93,8 +96,6 @@ async function reportLeaseActivity(
   await hubPatch(caps.fetch, hubUrl, `/v1/leases/${leaseId}`, activity).catch(() => undefined);
 }
 
-/** 1回の通知に並べる訂正・苦情の数 (残りは数だけ伝える) */
-export const RULE_CANDIDATES_PER_WAKE = 10;
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
 export const MUSE_NUDGE_MS = 10 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
@@ -155,18 +156,30 @@ export interface WakeTickResult {
   resent: number;
 }
 
-function wakeLogHas(key: string): boolean {
-  return state.wakeLog.some((entry) => entry.note === `wake:${key}`);
-}
-
-function pushWakeLog(now: Date, note: string): void {
-  state.wakeLog = [...state.wakeLog, { at: now.toISOString(), note }].slice(-200);
-}
-
-function lastWakeAt(): number {
-  const wakes = state.wakeLog.filter((entry) => entry.note.startsWith("wake:"));
-  const last = wakes[wakes.length - 1];
-  return last ? Date.parse(last.at) : 0;
+/** Worker の状態の変化を控えに入れる。同じ状態を2度は起こさない (起動し直しをまたいでも) */
+function enqueueWorkerState(
+  lease: string,
+  label: string,
+  st: string,
+  detail: string,
+  now: number,
+): void {
+  const seen = `wstate:${lease}:${st}`;
+  if (hasSeen(seen)) return;
+  forgetSeen(`wstate:${lease}:`);
+  enqueue(
+    {
+      kind: "worker",
+      ref: lease,
+      action: st,
+      category: WAKE_ATTENTION_STATES.includes(st) ? "attention" : "info",
+      text: `${label} ${st}${detail}`,
+      dedupe: seen,
+      replaceRef: true,
+      recheck: { lease, state: st },
+    },
+    now,
+  );
 }
 
 /** WK-02: セッション開始時の cursor は Hub の最新の seq にする */
@@ -218,10 +231,15 @@ export async function wakeTick(
   // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
   await maybeSetupSsh(caps, hubUrl).catch(() => undefined);
 
-  const reasons: string[] = [];
-  const wakeKeys: string[] = [];
+  const t = now.getTime();
+  const add = (input: EnqueueInput): void => {
+    enqueue(input, t);
+  };
   const appendLines: string[] = [];
-  const statusWakes: { id: string; error: string }[] = [];
+  const info = (kind: string, ref: string, action: string, text: string): void => {
+    appendLines.push(text);
+    add({ kind, ref, action, category: "info", text });
+  };
 
   // WK-02: イベントを読む
   const cursor = Number(state.eventCursor ?? "0") || 0;
@@ -233,43 +251,45 @@ export async function wakeTick(
   for (const ev of eventsOut.items ?? []) {
     maxSeq = Math.max(maxSeq, ev.seq);
     if (ev.type === "worker.status") {
+      // mod が status の見回りから書いた分は、見回りの側で控えに入れ済み (同じ変化を2つの出どころから拾わない)
+      if (ev.payload.source === "mod") continue;
       const st = String(ev.payload.state ?? "");
-      appendLines.push(`Worker の状態が変わりました: ${ev.lease_id ?? ""} → ${st}`);
-      if (WAKE_ATTENTION_STATES.includes(st)) {
-        reasons.push(`Worker ${ev.lease_id ?? ""} が ${st} になりました`);
-        wakeKeys.push(`worker:${ev.lease_id}:${st}:${ev.seq}`);
-      }
+      const lease = ev.lease_id ?? "";
+      appendLines.push(`Worker の状態が変わりました: ${lease} → ${st}`);
+      enqueueWorkerState(lease, lease, st, "", t);
     } else if (ev.type === "artifact" && ev.payload.kind === "pr") {
       const to = String(ev.payload.to ?? "");
       const ref = String(ev.payload.ref ?? "");
-      if (PR_ATTENTION_STATES.includes(to) || to === "merged" || to === "closed") {
-        appendLines.push(`PR ${ref} が ${to} になりました`);
-      }
-      // PR-06: 起床は task_id のある PR が要対応か merged / closed に変わったときだけ。
-      // task_id のない PR (人間が作ったものなど) は記録だけで起こさない
-      if (ev.task_id && (PR_ATTENTION_STATES.includes(to) || to === "merged" || to === "closed")) {
-        reasons.push(`PR ${ref} が ${to} になりました`);
-        wakeKeys.push(`pr:${ref}:${to}:${ev.seq}`);
-        // PR-05: 差し戻しが3回を超えたら question_to_human を登録する
-        if (to === "ci_failing" || to === "changes_requested") {
-          const counts = { ...state.prRework };
-          counts[ref] = (counts[ref] ?? 0) + 1;
-          state.prRework = counts;
-          if (counts[ref] === REWORK_LIMIT + 1) {
-            await hubPost(fetch, hubUrl, "/v1/agenda", {
-              kind: "question_to_human",
-              content: `PR ${ref} の差し戻しが${REWORK_LIMIT}回を超えました。判断をお願いします`,
-              ref,
-            }).catch(() => undefined);
-          }
+      if (!(PR_ATTENTION_STATES.includes(to) || to === "merged" || to === "closed")) continue;
+      appendLines.push(`PR ${ref} が ${to} になりました`);
+      // PR-06: 起こすのは task_id のある PR だけ。task_id のない PR (人間が作ったものなど) はお知らせ
+      add({
+        kind: "pr",
+        ref,
+        action: to,
+        category: ev.task_id ? "attention" : "info",
+        text: `${ref} ${to}${ev.lease_id ? `（${ev.lease_id}）` : ""}${ev.task_id ? "" : "（task なし）"}`,
+        dedupe: `pr:${ref}:${to}:${ev.seq}`,
+        replaceRef: true,
+        ...(PR_ATTENTION_STATES.includes(to) ? { recheck: { pr: ref, state: to } } : {}),
+      });
+      // PR-05: 差し戻しが3回を超えたら question_to_human を登録する
+      if (ev.task_id && (to === "ci_failing" || to === "changes_requested")) {
+        const counts = { ...state.prRework };
+        counts[ref] = (counts[ref] ?? 0) + 1;
+        state.prRework = counts;
+        if (counts[ref] === REWORK_LIMIT + 1) {
+          await hubPost(fetch, hubUrl, "/v1/agenda", {
+            kind: "question_to_human",
+            content: `PR ${ref} の差し戻しが${REWORK_LIMIT}回を超えました。判断をお願いします`,
+            ref,
+          }).catch(() => undefined);
         }
       }
     } else if (ev.type === "project.repo_changed") {
-      // PR-06 / GH-08: リポジトリ側の変化が記録されたら起こす
+      // 未デプロイはいまの状態に出るので、Conductor がその場ですることは無い
       const repo = String(ev.payload.repo ?? "");
-      appendLines.push(`リポジトリに変化がありました: ${repo}`);
-      reasons.push(`リポジトリ ${repo} に変化がありました (project.repo_changed)`);
-      wakeKeys.push(`repo_changed:${ev.seq}`);
+      info("repo", repo, "changed", `リポジトリに変化がありました: ${repo}`);
     }
   }
   state.eventCursor = String(maxSeq);
@@ -290,6 +310,7 @@ export async function wakeTick(
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
     for (const lease of leasesOut.items ?? []) {
+      const label = `${lease.id}（${lease.executor_id}）`;
       let failure: string | null = null;
       const status = await deps.getExecStatus(lease).catch((e: unknown) => {
         failure = (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD);
@@ -304,12 +325,19 @@ export async function wakeTick(
         };
         const woke = prevFailure?.woke;
         const sameError = woke?.error === failure;
-        const quiet =
-          sameError && now.getTime() - Date.parse(woke?.at ?? "") < STATUS_FAILURE_REWAKE_MS;
+        const quiet = sameError && t - Date.parse(woke?.at ?? "") < STATUS_FAILURE_REWAKE_MS;
         if (count >= STATUS_FAILURE_LIMIT && !quiet) {
-          reasons.push(`${lease.id}（${lease.executor_id}）の状態を取れません：${failure}`);
-          wakeKeys.push(`status-fail:${lease.id}:${now.getTime()}`);
-          statusWakes.push({ id: lease.id, error: failure });
+          add({
+            kind: "worker",
+            ref: lease.id,
+            action: "status_failed",
+            category: "attention",
+            text: `${label}の状態を取れません：${failure}`,
+          });
+          state.statusFailures = {
+            ...state.statusFailures,
+            [lease.id]: { count, error: failure, woke: { at: now.toISOString(), error: failure } },
+          };
         }
         continue;
       }
@@ -328,23 +356,29 @@ export async function wakeTick(
         const retries = { ...state.museErrorRetries };
         delete retries[lease.id];
         state.museErrorRetries = retries;
+        forgetSeen(`worker:${lease.id}:museerror`);
       }
       if (isMuseError && deps.sendExec) {
         const count = (state.museErrorRetries[lease.id] ?? 0) + 1;
         state.museErrorRetries = { ...state.museErrorRetries, [lease.id]: count };
         if (count < MUSE_ERROR_WAKE_COUNT) {
           await deps.sendExec(lease, MUSE_ERROR_RETRY_TEXT).catch(() => undefined);
-          appendLines.push(
+          info(
+            "mod",
+            lease.id,
+            "muse_retry",
             `Worker ${lease.id} の応答がエラーで途切れたため、mod が続きを頼みました (${count}/${MUSE_ERROR_WAKE_COUNT})`,
           );
           continue;
         }
-        if (!wakeLogHas(`worker:${lease.id}:museerror`)) {
-          reasons.push(
-            `Worker ${lease.id} の Muse 側の応答エラーが ${count} 回続いています：${(status.questions ?? []).join(" / ")}`,
-          );
-          wakeKeys.push(`worker:${lease.id}:museerror`);
-        }
+        add({
+          kind: "worker",
+          ref: lease.id,
+          action: "muse_error",
+          category: "attention",
+          text: `${label}の Muse 側の応答エラーが ${count} 回続いています：${(status.questions ?? []).join(" / ")}`,
+          dedupe: `worker:${lease.id}:museerror`,
+        });
         continue;
       }
       // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
@@ -355,24 +389,29 @@ export async function wakeTick(
         const retries = { ...state.reportRetries };
         delete retries[lease.id];
         state.reportRetries = retries;
+        forgetSeen(`worker:${lease.id}:noreport`);
       }
       if (noReport && deps.sendExec) {
         const retries = state.reportRetries[lease.id] ?? 0;
         if (retries < REPORT_RETRY_LIMIT) {
           state.reportRetries = { ...state.reportRetries, [lease.id]: retries + 1 };
           await deps.sendExec(lease, REPORT_RETRY_TEXT).catch(() => undefined);
-          appendLines.push(
+          info(
+            "mod",
+            lease.id,
+            "report_retry",
             `Worker ${lease.id} へ報告のやり直しを求めました (${retries + 1}/${REPORT_RETRY_LIMIT})`,
           );
           continue;
         }
-        // 上限に達したら通常の注意喚起へ落とす (専用キーで一度だけ起こす)
-        if (!wakeLogHas(`worker:${lease.id}:noreport`)) {
-          reasons.push(
-            `Worker ${lease.id} が報告のないまま、やり直しの上限 (${REPORT_RETRY_LIMIT}回) に達しました`,
-          );
-          wakeKeys.push(`worker:${lease.id}:noreport`);
-        }
+        add({
+          kind: "worker",
+          ref: lease.id,
+          action: "no_report",
+          category: "attention",
+          text: `${label}が報告のないまま、やり直しの上限 (${REPORT_RETRY_LIMIT}回) に達しました`,
+          dedupe: `worker:${lease.id}:noreport`,
+        });
         continue;
       }
       // WK-10 改: muse の working の中身 (そのスレッド自身の発言) が変わらなければ停滞として
@@ -388,11 +427,16 @@ export async function wakeTick(
         } else if (
           deps.sendExec &&
           !stall.nudgedAt &&
-          now.getTime() - Date.parse(stall.since) >= MUSE_NUDGE_MS
+          t - Date.parse(stall.since) >= MUSE_NUDGE_MS
         ) {
           // 人間や Conductor が気づくのを待たず、まず mod が急かす (急かせば中身が変わり数え直しになる)
           await deps.sendExec(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
-          appendLines.push(`${lease.id}（muse）が10分動かないため、mod が急かしました`);
+          info(
+            "mod",
+            lease.id,
+            "nudge",
+            `${lease.id}（muse）が10分動かないため、mod が急かしました`,
+          );
           state.museStall = {
             ...state.museStall,
             [lease.id]: { ...stall, nudgedAt: now.toISOString() },
@@ -400,15 +444,19 @@ export async function wakeTick(
         } else if (
           !stall.woke &&
           (stall.nudgedAt
-            ? now.getTime() - Date.parse(stall.nudgedAt) >= MUSE_AFTER_NUDGE_MS
-            : now.getTime() - Date.parse(stall.since) >= MUSE_STALL_MS)
+            ? t - Date.parse(stall.nudgedAt) >= MUSE_AFTER_NUDGE_MS
+            : t - Date.parse(stall.since) >= MUSE_STALL_MS)
         ) {
-          const minutes = Math.floor((now.getTime() - Date.parse(stall.since)) / 60_000);
+          const minutes = Math.floor((t - Date.parse(stall.since)) / 60_000);
           const detail = content.replace(/^Muse のスレッド: /, "");
-          reasons.push(
-            `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}${detail ? `：${detail}` : ""}`,
-          );
-          wakeKeys.push(`muse-stall:${lease.id}:${stall.since}`);
+          add({
+            kind: "worker",
+            ref: lease.id,
+            action: "stalled",
+            category: "attention",
+            text: `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}${detail ? `：${detail}` : ""}`,
+            dedupe: `muse-stall:${lease.id}:${stall.since}`,
+          });
           state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };
         }
       } else if (state.museStall[lease.id]) {
@@ -441,8 +489,7 @@ export async function wakeTick(
         continue;
       }
       // FIX-62: needs_input と failed への変化は、2回続けて同じ状態を見てから記録・通知する。
-      // ステップの合間にパネルが一瞬 idle に見えるだけの揺れを、経過 (worker.status) と
-      // 起こしに残さない。finished など、それ以外の状態への変化は今まで通りすぐ記録する
+      // ステップの合間にパネルが一瞬 idle に見えるだけの揺れを、経過と起こしに残さない
       if (status.state === "needs_input" || status.state === "failed") {
         const pending = state.execStatusPending[lease.id];
         const count = pending?.state === status.state ? pending.count + 1 : 1;
@@ -467,7 +514,6 @@ export async function wakeTick(
         delete restPending[lease.id];
         state.execStatusPending = restPending;
       }
-      // FIX-43: 鍵は状態の変化ごとに一意にする (同じ lease の2回目の変化も起こす)
       const changes = (prev?.changes ?? 0) + 1;
       // 起動し直した後の最初の観測は、いつからその状態かが分からないので lease の取得時刻を使う
       const since = prev ? now.toISOString() : (lease.acquired_at ?? now.toISOString());
@@ -485,49 +531,44 @@ export async function wakeTick(
         type: "worker.status",
         lease_id: lease.id,
         task_id: lease.task_id,
-        payload: { state: status.state },
+        payload: { state: status.state, source: "mod" },
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
-      if (WAKE_ATTENTION_STATES.includes(status.state)) {
-        // 許可のカードなどの判断材料は、求めている内容の文ごと通知に入れる
-        const detail =
-          status.state === "needs_input" && (status.questions ?? []).length > 0
-            ? `：${(status.questions ?? []).join(" / ")}`
-            : "";
-        reasons.push(`Worker ${lease.id} が ${status.state} になりました${detail}`);
-        wakeKeys.push(`worker:${lease.id}:${status.state}:poll:${changes}`);
-      }
+      // 許可のカードなどの判断材料は、求めている内容の文ごと入れる
+      const detail =
+        status.state === "needs_input" && (status.questions ?? []).length > 0
+          ? `：${(status.questions ?? []).join(" / ")}`
+          : "";
+      enqueueWorkerState(lease.id, label, status.state, detail, t);
     }
   }
 
-  // CN-08: Console からの未読の発言を見つけたら、待ち受けと同じ関数で1件ずつ渡す (FIX-63)
+  // CN-08: 待ち受けが取りこぼした未読の発言も、同じ関数で控えに入れる
   const consoleOut = (await hubGet(fetch, hubUrl, "/v1/console/messages", {
     pending: "1",
   }).catch(() => ({ items: [] as ConsoleWaitMessage[] }))) as { items?: ConsoleWaitMessage[] };
-  for (const msg of consoleOut.items ?? []) {
-    if (!(await deliverConsoleMessage(caps, hubUrl, msg, now.getTime()))) continue;
-    result.woke = true;
-    appendLines.push(`Console で人間が発言しました: ${msg.action} ${msg.ref ?? ""}`);
+  const pickedMsgs = consoleOut.items ?? [];
+  const picked = new Set(await pickConsoleMessages(caps, hubUrl, pickedMsgs, t));
+  for (const msg of pickedMsgs) {
+    if (picked.has(msg.id)) {
+      appendLines.push(`Console で人間が発言しました: ${msg.action} ${msg.ref ?? ""}`);
+    }
   }
-  // FIX-63: 渡したのに会話に入っていない発言を渡し直す
-  await confirmAndRedeliver(caps, hubUrl, now.getTime()).catch(() => undefined);
-  const hasConsoleMessage = false;
 
-  // 人間の訂正・苦情 (rule_candidate) は拾うだけでは直らないので、意図と原因を考えさせる
+  // 人間の訂正・苦情 (rule_candidate)。どう扱うかは CLAUDE.md の判断指針にある
   const rules = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
     items: [] as { id: string; kind: string; content: string }[],
   }))) as { items?: { id: string; kind: string; content: string }[] };
-  const freshRules = (rules.items ?? []).filter(
-    (a) => a.kind === "rule_candidate" && !wakeLogHas(`rule:${a.id}`),
-  );
-  if (freshRules.length > 0) {
-    reasons.push(
-      `人間の訂正・苦情が ${freshRules.length} 件あります。それぞれ意図と原因を考え、原因が Quartetto の仕組みにあれば直すかタスクにして、済んだら agenda を done にしてください：\n${freshRules
-        .slice(0, RULE_CANDIDATES_PER_WAKE)
-        .map((a) => `  - ${a.id}：${a.content}`)
-        .join("\n")}`,
-    );
-    for (const a of freshRules) wakeKeys.push(`rule:${a.id}`);
+  for (const a of rules.items ?? []) {
+    if (a.kind !== "rule_candidate") continue;
+    add({
+      kind: "rule",
+      ref: a.id,
+      action: "open",
+      category: "attention",
+      text: `人間の訂正・苦情 ${a.id}：${a.content}`,
+      dedupe: `rule:${a.id}`,
+    });
   }
 
   // WK-04 (agenda の期限・pool の停止明け) と WK-06 (新しい質問の通知) は summary で見る
@@ -538,13 +579,26 @@ export async function wakeTick(
     state.summaryCache = summary as Record<string, unknown>;
     caps.uiStatus(statusLineText(summary));
     for (const due of summary.agenda?.due ?? []) {
-      reasons.push(`agenda の期限が来ました: ${due.content}`);
-      wakeKeys.push(`agenda:${due.id}`);
+      add({
+        kind: "agenda",
+        ref: due.id,
+        action: "due",
+        category: "attention",
+        text: `agenda の期限が来ました: ${due.content}`,
+        dedupe: `agenda:${due.id}`,
+      });
     }
     for (const pool of summary.pools ?? []) {
       if (pool.paused_until && pool.paused_until <= now.toISOString()) {
-        reasons.push(`pool ${pool.id} の停止が明けました`);
-        wakeKeys.push(`pool:${pool.id}:${pool.paused_until}`);
+        // 止まった Worker は status の変化で起こすので、停止明けそのものはお知らせ
+        add({
+          kind: "pool",
+          ref: pool.id,
+          action: "resumed",
+          category: "info",
+          text: `pool ${pool.id} の停止が明けました`,
+          dedupe: `pool:${pool.id}:${pool.paused_until}`,
+        });
       }
     }
     const openQuestions = summary.agenda?.open_questions ?? 0;
@@ -557,30 +611,46 @@ export async function wakeTick(
   }
 
   // 閉じた lease の Worker の常駐が残っていれば片付ける (30分おき)
-  const sweep = await sweepStaleHosts(caps, hubUrl, now.getTime()).catch(() => null);
+  const sweep = await sweepStaleHosts(caps, hubUrl, t).catch(() => null);
   for (const s of sweep?.swept ?? []) {
-    appendLines.push(`${s.host} に残っていた Worker の常駐を片付けました：${s.removed.join("、")}`);
+    info(
+      "mod",
+      s.host,
+      "sweep",
+      `${s.host} に残っていた Worker の常駐を片付けました：${s.removed.join("、")}`,
+    );
   }
   for (const host of sweep?.ghRepaired ?? []) {
-    appendLines.push(
+    info(
+      "mod",
+      host,
+      "gh_repaired",
       `${host} の GitHub の認証が切れていたので、ほかの Mac のトークンで入れ直しました`,
     );
   }
   for (const host of sweep?.ghBroken ?? []) {
-    reasons.push(
-      `${host} の GitHub の認証が切れていて、自動では入れ直せませんでした。認証の生きている Mac がありません（gh auth status）`,
-    );
-    wakeKeys.push(`gh-auth:${host}:${now.toISOString().slice(0, 10)}`);
+    add({
+      kind: "gh",
+      ref: host,
+      action: "auth_broken",
+      category: "attention",
+      text: `${host} の GitHub の認証が切れていて、自動では入れ直せませんでした。認証の生きている Mac がありません（gh auth status）`,
+      dedupe: `gh-auth:${host}:${now.toISOString().slice(0, 10)}`,
+    });
   }
 
-  // 使用量は全 source を一括で測る (pool ごとに測り方・周期・止めるかが違う)。
-  // 水準が変わった source だけが起こす
-  let usageWake = false;
+  // 使用量は全 source を一括で測る。上限に達した・明けたは要対応、それ以外の水準の変化はお知らせ
   const usageResult = await usageTicks(caps, hubUrl, now).catch(() => null);
   for (const wake of usageResult?.wakes ?? []) {
-    reasons.push(wake.reason);
-    wakeKeys.push(wake.key);
-    usageWake = true;
+    add({
+      kind: "usage",
+      ref: wake.poolId,
+      action: wake.level,
+      category: wake.attention ? "attention" : "info",
+      text: wake.reason,
+      dedupe: wake.key,
+      replaceRef: true,
+    });
   }
 
   // CX-03: 差分だけを1行ずつ追加する。同じ内容を2回追加しない (cursor とポーリングの比較で担保)
@@ -589,39 +659,14 @@ export async function wakeTick(
     result.appended += 1;
   }
 
-  // WK-05: 条件を満たしたら [qt-wake] で起こす。同じイベントで2回起こさず、最短5分間隔
-  // CN-12 (3): WK-05 の最短5分の間隔は Console の発言には掛けない
-  const freshKeys = wakeKeys.filter((key) => !wakeLogHas(key));
-  if (reasons.length > 0 && freshKeys.length > 0) {
-    if (hasConsoleMessage || usageWake || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
-      await caps.promptSubmit(
-        await withBrief(
-          caps,
-          hubUrl,
-          `[qt-wake] 確認してください:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
-        ),
-      );
-      for (const key of freshKeys) pushWakeLog(now, `wake:${key}`);
-      for (const { id, error } of statusWakes) {
-        const cur = state.statusFailures[id];
-        if (cur) {
-          state.statusFailures = {
-            ...state.statusFailures,
-            [id]: { ...cur, woke: { at: now.toISOString(), error } },
-          };
-        }
-      }
-      result.woke = true;
-    }
-  }
-
+  await persistWakeQueue(caps);
+  const flushed = await flushWake(caps, hubUrl, { now: t }).catch(() => null);
+  result.woke = flushed?.sent ?? false;
+  armFlush(caps, hubUrl, t);
   return result;
 }
 
-/**
- * WK-09: セッション開始時に、Hub に active な lease か期限の来た agenda があれば
- * 1回だけ [qt-wake] で知らせる。WK-05 の最短5分の間隔は掛けない
- */
+/** WK-09: 起動し直したら必ず1回起こす (起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない) */
 export async function wakeOnSessionStart(
   caps: Caps,
   hubUrl: string,
@@ -643,16 +688,18 @@ export async function wakeOnSessionStart(
     }))) as { items?: { id: string; name?: string }[] };
     for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
   }
-  // 続きが無くても起こす。起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない
-  const lines = ["[qt-wake] 起動し直しました。続きを進めてください"];
+  const lines = ["起動し直しました。続きを進めてください"];
   const afterRestart = await readAfterRestart(caps);
   if (afterRestart) {
-    lines.push("起動し直す前に残した「起動し直した後にやること」：", afterRestart.text);
+    lines.push(
+      "  起動し直す前に残した「起動し直した後にやること」：",
+      ...afterRestart.text.split("\n").map((l) => `  ${l}`),
+    );
   }
   const unreadable = await unreadableRoot(caps);
   if (unreadable) {
     lines.push(
-      `- 作業コピー ${unreadable} を読めません（claude の本体が入れ替わって macOS の書類フォルダの許可が外れた恐れ）`,
+      `  - 作業コピー ${unreadable} を読めません（claude の本体が入れ替わって macOS の書類フォルダの許可が外れた恐れ）`,
     );
   }
   for (const lease of leases) {
@@ -664,9 +711,9 @@ export async function wakeOnSessionStart(
       title = task?.title ?? "";
     }
     const executor = nameById.get(lease.executor_id) ?? lease.executor_id;
-    lines.push(`- lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
+    lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
-  for (const d of due) lines.push(`- agenda: ${d.content}`);
+  for (const d of due) lines.push(`  - agenda: ${d.content}`);
   // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
   if (deps.getExecStatus) {
     for (const lease of leases) {
@@ -686,7 +733,19 @@ export async function wakeOnSessionStart(
       }
     }
   }
-  await caps.promptSubmit(await withBrief(caps, hubUrl, lines.join("\n")));
+  const now = Date.now();
+  enqueue(
+    {
+      kind: "restart",
+      ref: "session",
+      action: "start",
+      category: "attention",
+      text: lines.join("\n"),
+    },
+    now,
+  );
+  state.wakeQueue.fullBriefNext = true;
+  await flushWake(caps, hubUrl, { now, trigger: "restart" });
   if (afterRestart) {
     await caps.processRun(["rm", "-f", afterRestart.path]).catch(() => undefined);
   }

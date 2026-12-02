@@ -26,7 +26,7 @@ import {
   takeFirstTurnConsoleContext,
   updateConductorState,
 } from "./console-sync.js";
-import { confirmByReply, restorePending, startConsoleWaitLoop } from "./console-wait.js";
+import { startConsoleWaitLoop } from "./console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./context.js";
 import { smokeAfterDeploy } from "./deploy-smoke.js";
 import {
@@ -57,6 +57,7 @@ import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
 import { CLAUDE_POOL_ID, currentUsage } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
+import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./wake-queue.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./wake.js";
 
 const PLUGIN_NAME = "quartetto-conductor";
@@ -195,8 +196,8 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
     // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
     void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
-    // FIX-69: 前の mod が渡し切れなかった Console の発言の控えを読み戻す (見回りで渡し直す)
-    await restorePending(caps).catch(() => 0);
+    // 前の mod が送り切れなかった出来事の控えと、二度起こさない鍵を読み戻す
+    await restoreWakeQueue(caps).catch(() => 0);
     // WK-01: 起床ループを始める
     ensureWake($);
     // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
@@ -402,6 +403,8 @@ export const register: Register = (on, _options) => {
 
   // CN-15: turn.start で様子を作業中にする (メインのループだけ)
   on("turn.start", ($, e, next) => {
+    // ターンが始まったなら、人間がアプリで止めた状態は解けている
+    if (!e.agentId) state.wakeQueue.stopped = false;
     if (reg.active && reg.hubUrl && !e.agentId) {
       const caps = makeCaps($);
       void recordTurnStart(caps.fetch, reg.hubUrl, { agentId: e.agentId }).catch(() => undefined);
@@ -413,19 +416,33 @@ export const register: Register = (on, _options) => {
   on("turn.complete", ($, e, next) => {
     // ターンの終わりの文は返事として記録されるので、次のターンへ未返事を持ち越さない
     if (!e.agentId) clearUnanswered();
+    // Hub への記録を待つ間に送り出しが「ターンの途中」と見誤らないよう、先に待機中にする
+    if (!e.agentId) state.conductorWorking = false;
     if (reg.active && reg.hubUrl) {
       const caps = makeCaps($);
+      const hubUrl = reg.hubUrl;
       void recordTurnComplete(
         caps.fetch,
-        reg.hubUrl,
+        hubUrl,
         {
           answer: e.answer,
           turnId: e.turnId,
           agentId: e.agentId,
         },
         caps.processRun,
-      ).catch(() => undefined);
+      )
+        .catch(() => undefined)
+        // ターンの途中で控えた要対応・お知らせは、ターンが終わったここで送る
+        .then(() => (e.agentId ? undefined : flushWake(caps, hubUrl)))
+        .then(() => armFlush(caps, hubUrl))
+        .catch(() => undefined);
     }
+    return next(e);
+  });
+
+  // 文脈の圧縮の後は、前に送ったいまの状態が会話から消えるので、次の起こしで全部を出す
+  on("session.compact", (_$, e, next) => {
+    state.wakeQueue.fullBriefNext = true;
     return next(e);
   });
 
