@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { resetsInLabel, stopUntilOf, usageLevelOf, usageWindowText } from "../src/pure/usage.js";
+import {
+  resetsInLabel,
+  stopUntilOf,
+  usageLevelOf,
+  usageLimitUntilOf,
+  usageWindowText,
+} from "../src/pure/usage.js";
 
 const w = (kind: string, percent_used: number, resets_at: string | null = null) => ({
   kind,
@@ -23,6 +29,17 @@ describe("Claude の契約枠の使用量", () => {
     expect(stopUntilOf([w("five_hour", 96, five), w("seven_day", 50, week)])).toBe(five);
     expect(stopUntilOf([w("five_hour", 96, five), w("seven_day", 98, week)])).toBe(week);
     expect(stopUntilOf([w("five_hour", 90, five)])).toBeNull();
+  });
+
+  it("上限の期限は、100% の窓が戻る時刻のうち遅いほう。100% 未満と戻り時刻なしは数えない", () => {
+    const five = "2026-11-30T03:00:00.000Z";
+    const week = "2026-12-03T00:00:00.000Z";
+    expect(usageLimitUntilOf([w("five_hour", 100, five), w("seven_day", 50, week)])).toBe(five);
+    expect(usageLimitUntilOf([w("five_hour", 100, five), w("seven_day", 100, week)])).toBe(week);
+    expect(usageLimitUntilOf([w("five_hour", 99.9, five)])).toBeNull();
+    expect(usageLimitUntilOf([w("five_hour", 100, null)])).toBeNull();
+    expect(usageLimitUntilOf([w("extra_tokens", 100, five)])).toBeNull();
+    expect(usageLimitUntilOf([])).toBeNull();
   });
 
   it("戻るまでの時間と1行の表示", () => {

@@ -17,6 +17,7 @@ import {
   type RecentEventIcon,
   activeLeaseForTask,
   askAboutText,
+  conductorUsageLimitUntil,
   describeRecentEvent,
   explanationsFor,
   filterConsoleEvents,
@@ -3315,7 +3316,12 @@ function RightPanelContent({
         </div>
         <div className="panel-name">Conductor</div>
         {conductor ? (
-          vm.conductorStale ? (
+          conductorUsageLimitUntil(conductor, now) ? (
+            <div className="panel-status is-stale conductor-usage-limit">
+              <span className="status-dot" style={{ background: "var(--amber)" }} />
+              {`上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
+            </div>
+          ) : vm.conductorStale ? (
             <div className="panel-status is-stale conductor-stale">
               <span className="status-dot" style={{ background: "var(--red)" }} />
               止まっている
@@ -3892,6 +3898,15 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
 function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const conductor = snapshot.conductor ?? null;
   if (!conductor) return null;
+  const limitUntil = conductorUsageLimitUntil(conductor, now);
+  if (limitUntil) {
+    return (
+      <span className="chip chip-amber">
+        <span className="dot" />
+        {`上限で止まっている（${formatHm(limitUntil)} まで）`}
+      </span>
+    );
+  }
   if (isConductorStale(conductor, now)) {
     return (
       <span className="chip chip-red">
@@ -4426,18 +4441,22 @@ export function AppView(props: AppProps) {
                   style={{
                     width: 6,
                     height: 6,
-                    background: vm.conductorStale
-                      ? "var(--red)"
-                      : conductor.state === "working"
-                        ? "var(--green)"
-                        : "var(--faint)",
+                    background: conductorUsageLimitUntil(conductor, now)
+                      ? "var(--amber)"
+                      : vm.conductorStale
+                        ? "var(--red)"
+                        : conductor.state === "working"
+                          ? "var(--green)"
+                          : "var(--faint)",
                   }}
                 />
-                {vm.conductorStale
-                  ? "止まっている"
-                  : conductor.state === "working"
-                    ? "作業中"
-                    : "待機中"}
+                {conductorUsageLimitUntil(conductor, now)
+                  ? `上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`
+                  : vm.conductorStale
+                    ? "止まっている"
+                    : conductor.state === "working"
+                      ? "作業中"
+                      : "待機中"}
               </span>
             ) : null}
           </div>

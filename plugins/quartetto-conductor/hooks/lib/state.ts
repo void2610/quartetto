@@ -86,6 +86,10 @@ export interface ConductorState {
   consoleContextInjected: boolean;
   /** pool ごとの使用量の記録 (usage.ts の PoolUsageEntry)。起動し直した後の最初は Hub から読む */
   poolUsage: Record<string, import("./usage.js").PoolUsageEntry>;
+  /** 使用量の上限の知らせを出した窓の戻る時刻 (ISO)。同じ上限で二度出さないため */
+  usageLimitNotifiedUntil: string | null;
+  /** Conductor の様子に出している使用量の上限の戻る時刻 (ISO)。止まっていなければ null */
+  conductorUsageLimitUntil: string | null;
   /** 閉じた lease の Worker の常駐を最後に掃除した時刻 (ms) */
   hostSweptAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
@@ -121,6 +125,8 @@ export const state: ConductorState = {
   consoleContextCache: null,
   consoleContextInjected: false,
   poolUsage: {},
+  usageLimitNotifiedUntil: null,
+  conductorUsageLimitUntil: null,
   claudeExecutorIds: [],
   hostSweptAt: null,
 };

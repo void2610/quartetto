@@ -93,6 +93,8 @@ export interface ConductorState {
   turn_completed_at: string | null;
   heartbeat_at: string | null;
   updated_at: string;
+  /** Claude の使用量が上限 (100%) で止まっている間、その窓が戻る時刻。止まっていなければ null */
+  usage_limit_until?: string | null;
 }
 
 /** CN-15 の様子の更新入力 */
@@ -102,6 +104,19 @@ export interface ConductorStateUpdate {
   turn_started_at?: string | null;
   turn_completed_at?: string | null;
   heartbeat_at?: string | null;
+  /** 省いたら Hub は今の値を保つ。null で消す */
+  usage_limit_until?: string | null;
+}
+
+/** 使用量の上限で止まっている間だけ、その戻る時刻を返す。戻る時刻を過ぎていたら null */
+export function conductorUsageLimitUntil(
+  conductor: ConductorState | null | undefined,
+  now: Date,
+): string | null {
+  const until = conductor?.usage_limit_until;
+  if (!until) return null;
+  const t = Date.parse(until);
+  return Number.isFinite(t) && t > now.getTime() ? until : null;
 }
 
 /** CN-14 の会話の1件。console_messages と console_replies を時刻順に混ぜたもの */
@@ -703,6 +718,7 @@ export function validateConductorStateUpdate(value: unknown): string[] {
     "turn_started_at",
     "turn_completed_at",
     "heartbeat_at",
+    "usage_limit_until",
   ] as const) {
     const v = input[key];
     if (v !== undefined && v !== null && (typeof v !== "string" || v.length === 0)) {
