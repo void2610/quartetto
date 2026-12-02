@@ -1,6 +1,7 @@
 // エラー形式 (6.8): {"error": {"code", "message", "details"}}
 export type ErrorCode =
   | "unauthorized"
+  | "forbidden"
   | "not_found"
   | "validation_failed"
   | "requirements_unmet"
@@ -21,6 +22,7 @@ export type ErrorCode =
 
 const STATUS: Record<ErrorCode, number> = {
   unauthorized: 401,
+  forbidden: 403,
   not_found: 404,
   validation_failed: 400,
   requirements_unmet: 409,

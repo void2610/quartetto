@@ -2,12 +2,14 @@
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { authenticate, createRelayAuthRecorder, d1RelayAuthStore } from "./auth.js";
-import type { Env } from "./env.js";
+import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import { consoleRoutes } from "./routes/console.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
+import { museKeyRoutes, museRoutes } from "./routes/muse.js";
 import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
 import { relayAgentRoutes, relayRoutes } from "./routes/relay.js";
@@ -17,8 +19,10 @@ import { taskRoutes } from "./routes/tasks.js";
 
 export const HUB_VERSION = "0.1.0";
 
-export function createApp(): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>();
+export type HubApp = Hono<{ Bindings: Env; Variables: HubVariables }>;
+
+export function createApp(): HubApp {
+  const app: HubApp = new Hono();
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json(err.toBody(), err.status as 400);
@@ -56,7 +60,19 @@ export function createApp(): Hono<{ Bindings: Env }> {
   const recordRelayAuth = createRelayAuthRecorder();
 
   app.use("/v1/*", async (c, next) => {
-    const principal = await authenticate(c.req.header("Authorization"), c.env);
+    const principal = await authenticate(
+      c.req.header("Authorization"),
+      c.env,
+      d1MuseKeyLookup(c.env.DB),
+    );
+    if (principal.kind === "muse_key") {
+      // Muse の鍵は証明書・中継・ホスト鍵・道具の取得だけに限る
+      const path = new URL(c.req.url).pathname;
+      if (!museKeyAllows(c.req.method, path, principal.hosts)) {
+        throw new ApiError("forbidden", "この鍵では使えない API です");
+      }
+    }
+    c.set("principal", principal);
     if (principal.kind === "relay_token") {
       await recordRelayAuth(d1RelayAuthStore(c.env.DB), principal.host, {
         method: c.req.method,
@@ -100,6 +116,8 @@ export function createApp(): Hono<{ Bindings: Env }> {
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
   v1.route("/", consoleRoutes());
+  v1.route("/", museKeyRoutes());
+  v1.route("/", museRoutes());
   app.route("/v1", v1);
 
   return app;
