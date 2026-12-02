@@ -22,6 +22,7 @@ import {
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
+  taskNoteSentLabel,
   titleNumber,
 } from "../src/view.js";
 
@@ -2973,5 +2974,19 @@ describe("判断待ちカードの「…」と画面遷移のアニメーショ�
     const main2 = container.querySelector("main.center") as HTMLElement;
     expect(main2).not.toBeNull();
     expect(main2).not.toBe(main1);
+  });
+});
+
+describe("判断待ちのカードの返信の結果", () => {
+  it("送っている・送った・送れなかったを、送った文つきで出す", () => {
+    expect(taskNoteSentLabel({ state: "sending", text: "探して" })).toBe(
+      "送っています：「探して」",
+    );
+    expect(taskNoteSentLabel({ state: "sent", text: "探して" })).toBe(
+      "送りました：「探して」。Conductor に届くと会話に出ます",
+    );
+    expect(taskNoteSentLabel({ state: "failed", text: "探して", error: "500" })).toBe(
+      "送れませんでした（500）。もう一度送ってください",
+    );
   });
 });

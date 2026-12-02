@@ -69,6 +69,21 @@ export interface LocalConversationItem extends ConsoleConversationItem {
   send_error?: string;
 }
 
+/** 判断待ちのカードから送った返信の結果 (client.tsx が送り、カードが表示する) */
+export interface TaskNoteSent {
+  state: "sending" | "sent" | "failed";
+  text: string;
+  error?: string;
+}
+
+/** カードに出す送信の結果の1行 */
+export function taskNoteSentLabel(sent: TaskNoteSent): string {
+  if (sent.state === "sending") return `送っています：「${sent.text}」`;
+  if (sent.state === "failed")
+    return `送れませんでした（${sent.error ?? "理由不明"}）。もう一度送ってください`;
+  return `送りました：「${sent.text}」。Conductor に届くと会話に出ます`;
+}
+
 export function optimisticMessage(
   text: string,
   now: Date,
