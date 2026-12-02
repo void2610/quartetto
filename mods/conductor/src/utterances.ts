@@ -62,12 +62,22 @@ export interface UtteranceRef {
 }
 
 /** conductor-memory 4節: 再送用の控えに積む */
-export function queuePendingHubWrite(method: "POST" | "PATCH", path: string, body: Record<string, unknown>): void {
+export function queuePendingHubWrite(
+  method: "POST" | "PATCH",
+  path: string,
+  body: Record<string, unknown>,
+): void {
   state.pendingHubWrites = [...state.pendingHubWrites, { method, path, body }];
 }
 
-export interface InstructionLike { id: string }
-export interface AgendaLike { kind: string; ref: string | null; status: string }
+export interface InstructionLike {
+  id: string;
+}
+export interface AgendaLike {
+  kind: string;
+  ref: string | null;
+  status: string;
+}
 /** 見回りの照合: instruction と分類された発言のうち、対応する agenda (ref 一致) もタスク (utterance_id 一致) も無いもの */
 export function findUnprocessedInstructions<T extends InstructionLike>(
   instructions: readonly T[],
