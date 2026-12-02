@@ -725,6 +725,35 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(container.querySelector('[data-task-note-input="tsk_fedcba9876543210"]')).not.toBeNull();
     expect(container.querySelector('[data-action="task-note"]')).not.toBeNull();
   });
+  it("判断待ちのタスクは題名でなく、人間にしてほしいこと (human_action) を主に出す", () => {
+    const withAction: ConsoleSnapshot = {
+      ...snapshot,
+      // 判断 (agenda) があるとカードの2行目は先頭の問いになるので外す
+      agenda: [],
+      tasks: snapshot.tasks.map((t) =>
+        t.id === "tsk_fedcba9876543210"
+          ? {
+              ...t,
+              title: "PlayMode の失敗を直す",
+              data: {
+                waiting_on: "human",
+                summary: "直し終えた。実機の確認だけ残る",
+                human_action: "実機で起動して音が出るか確かめてください",
+              },
+            }
+          : t,
+      ),
+    };
+    const { container } = render(<AppView snapshot={withAction} now={now} />);
+    const titles = [...container.querySelectorAll("[data-panel] .activity-title")].map(
+      (el) => el.textContent,
+    );
+    expect(titles).toContain("実機で起動して音が出るか確かめてください");
+    expect(titles).not.toContain("PlayMode の失敗を直す");
+    expect((container.querySelector(".waiting-card") as HTMLElement).textContent).toContain(
+      "実機で起動して音が出るか確かめてください",
+    );
+  });
   it("右のパネルの「稼働中」タブに lease の活動が出る (CN-24)", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);

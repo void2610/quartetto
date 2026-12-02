@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { askAboutText } from "@quartetto/core/pure/console";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -364,6 +365,40 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     const svc = createConsoleService(env.DB);
     await expect(svc.postMessage({ action: "note" } as never)).rejects.toBeTruthy();
     await expect(svc.postMessage({ action: "explode", ref: "x" } as never)).rejects.toBeTruthy();
+  });
+});
+
+describe("返信・完了にするでボールを Conductor へ移す", () => {
+  const waitingTask = async (title: string) => {
+    const res = await post("/v1/tasks", {
+      title,
+      status: "waiting",
+      data: { waiting_on: "human", summary: "要約", human_action: "実機で音を聞いてください" },
+    });
+    return (res.body as { id: string }).id;
+  };
+  const dataOf = async (svc: ReturnType<typeof createConsoleService>, id: string) =>
+    (await svc.snapshot()).tasks.find((t) => t.id === id)?.data;
+
+  it("タスクへの返信 (note) と完了にする (go) で waiting_on が conductor になり判断待ちから消える", async () => {
+    const svc = createConsoleService(env.DB);
+    const noted = await waitingTask("返信で移る");
+    const gone = await waitingTask("完了で移る");
+    await svc.postMessage({ action: "note", ref: noted, text: "聞きました。音は出ます" });
+    await svc.postMessage({ action: "go", ref: gone, text: "完了にする" });
+    for (const id of [noted, gone]) {
+      const data = await dataOf(svc, id);
+      expect(data?.waiting_on).toBe("conductor");
+      expect(data?.human_action).toBeUndefined();
+      expect(data?.summary).toBe("要約");
+    }
+  });
+
+  it("「詳しく聞く」の伝言ではボールを移さない", async () => {
+    const svc = createConsoleService(env.DB);
+    const id = await waitingTask("詳しく聞くだけ");
+    await svc.postMessage({ action: "note", ref: id, text: askAboutText("要約") });
+    expect((await dataOf(svc, id))?.waiting_on).toBe("human");
   });
 });
 

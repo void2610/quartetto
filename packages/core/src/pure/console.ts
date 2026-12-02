@@ -791,6 +791,33 @@ export function validateTaskWaitingSummary(task: {
   return [];
 }
 
+/** 判断待ちで人間にしてほしいことの1行 (data.human_action)。文字列でなければ null */
+export function taskHumanAction(data: Record<string, unknown> | null | undefined): string | null {
+  const action = data?.human_action;
+  return typeof action === "string" && action.trim().length > 0 ? action : null;
+}
+
+// マージは人間が行うが、それは PR の欄で知らせるので判断待ちにはしない
+const MERGE_ONLY_ACTION = /マージ|merge/i;
+
+/** waiting_on を human にするなら data.human_action が要り、マージを待つだけのものは認めない。問題があれば理由を返す */
+export function validateHumanAction(data: Record<string, unknown> | null | undefined): string[] {
+  if (data?.waiting_on !== "human") return [];
+  const action = taskHumanAction(data);
+  if (!action) {
+    return [
+      "data.human_action: waiting_on を human にするなら、人間にしてほしいことを1行で書く。人間の作業でなければ human にしない",
+    ];
+  }
+  if (action.includes("\n")) return ["data.human_action: してほしいことは1行で書く"];
+  if (MERGE_ONLY_ACTION.test(action)) {
+    return [
+      "data.human_action: マージを待つだけのものは判断待ちにしない (マージは PR の欄で人間に知らせる)",
+    ];
+  }
+  return [];
+}
+
 /** CN-19: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
 export function isTaskStalled(
   task: ConsoleTaskItem,
