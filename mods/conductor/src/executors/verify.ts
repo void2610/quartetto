@@ -69,6 +69,10 @@ export function parsePrRef(pr: string): PrRef | null {
 export const NO_REPORT_MESSAGE =
   "最後の応答に有効な qt-report がありません。形式を確かめて報告し直してください";
 
+/** 応答の本文そのものが読めないときの文面。Worker を催促しても直らないため、Conductor を起こす */
+export const UNREADABLE_RESPONSE_MESSAGE =
+  "Worker の最後の応答の本文を読み取れませんでした。list_events の返り値の形と mod の読み取り (executors/session-events.ts) が合っているかを確かめてください。Worker には催促していません";
+
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
   toolCall: ToolCall,
@@ -79,6 +83,9 @@ export async function verifyFinished(
   localCommitExists?: (sha: string) => Promise<boolean>,
 ): Promise<ExecStatus> {
   const github = createGithubReader(toolCall, processRun);
+  if (!lastResponse.trim()) {
+    return { state: "needs_input", questions: [UNREADABLE_RESPONSE_MESSAGE] };
+  }
   const report = parseQtReport(lastResponse);
   if (!report) {
     return {

@@ -1,0 +1,89 @@
+// list_events の返り値を読む (claude-cloud・claude-local で共通)。
+// 実物は { data: [{ created_at, assistant | result | user: { internal_anthropic_catchall: … } }] } の形で、
+// 本文は assistant なら message.content の text ブロック、result なら result の文字列にある。
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/** 発言の配列。配列そのもの・data・events のどれでも読む */
+export function eventList(events: unknown): Record<string, unknown>[] {
+  const record = asRecord(events);
+  const list: unknown[] = Array.isArray(events)
+    ? events
+    : Array.isArray(record.data)
+      ? record.data
+      : Array.isArray(record.events)
+        ? record.events
+        : [];
+  return list.map(asRecord);
+}
+
+function inner(ev: Record<string, unknown>, kind: string): Record<string, unknown> {
+  const outer = asRecord(ev[kind]);
+  return { ...outer, ...asRecord(outer.internal_anthropic_catchall) };
+}
+
+/** assistant の発言の本文。text ブロックを優先し、無ければ道具の呼び出しを「Bash: 説明」の形にする */
+export function assistantLine(ev: Record<string, unknown>): { text?: string; tool?: string } {
+  const message = asRecord(inner(ev, "assistant").message);
+  const blocks = Array.isArray(message.content) ? message.content.map(asRecord) : [];
+  const text = blocks
+    .filter((b) => b.type === "text" && typeof b.text === "string" && b.text.trim())
+    .map((b) => String(b.text))
+    .join("\n");
+  if (text) return { text };
+  const use = blocks.find((b) => b.type === "tool_use" && typeof b.name === "string");
+  if (!use) return {};
+  const input = asRecord(use.input);
+  const detail = [input.description, input.command, input.file_path, input.pattern].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  );
+  return { tool: detail ? `${String(use.name)}: ${detail}` : String(use.name) };
+}
+
+/** 1つの発言の本文 (古い形の最上位の text も読む)。道具の呼び出しだけの発言は空 */
+function eventText(ev: Record<string, unknown>): string {
+  const raw = ev.text ?? ev.content ?? ev.message;
+  if (typeof raw === "string" && raw.trim()) return raw;
+  const result = inner(ev, "result").result;
+  if (typeof result === "string" && result.trim()) return result;
+  return assistantLine(ev).text ?? "";
+}
+
+/** 最後の応答を読むために読む発言の数。ターンの後に system などの発言が続いても result に届く数にする */
+export const RESPONSE_EVENTS_LIMIT = 100;
+
+/** list_events の最後の応答だけを読む (9.2 log)。並びは古い順 */
+export function lastResponseText(events: unknown): string {
+  const list = eventList(events);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const text = eventText(list[i] ?? {});
+    if (text) return text;
+  }
+  return "";
+}
+
+/** いまの作業の1行を探すために読む発言の数。道具の呼び出しが続いても Worker の説明の文に届く数にする */
+export const ACTIVITY_EVENTS_LIMIT = 30;
+
+/** 最新の発言の時刻と、いまの作業の1行の元 */
+export function latestEventActivity(events: unknown): { at?: string; text?: string } {
+  const sorted = eventList(events)
+    .map((ev) => ({ ev, at: typeof ev.created_at === "string" ? ev.created_at : "" }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const at = sorted[0]?.at;
+  // 道具の呼び出しより、Worker が書いた説明の文のほうが「いま何をしているか」を表す
+  let text: string | undefined;
+  let tool: string | undefined;
+  for (const { ev } of sorted) {
+    const body = eventText(ev);
+    if (body) {
+      text = body;
+      break;
+    }
+    tool ??= assistantLine(ev).tool;
+  }
+  const body = text ?? tool;
+  return { ...(at ? { at } : {}), ...(body ? { text: body } : {}) };
+}
