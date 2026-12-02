@@ -49,6 +49,70 @@ curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_mac01
 cd tools/qt-muse && pnpm run build
 ```
 
+## Muse を Mac に入れる鍵
+
+Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書と Hub の中継で mac01・mac02 に入ります。
+使うのは Muse 専用の鍵 (範囲つきトークン) だけです。D1 にはハッシュだけを置き、平文は発行の応答に1度だけ出ます。
+
+この鍵で通るのは次だけで、ほかの `/v1` はすべて 403 です。
+
+- `POST /v1/ssh/cert` (host は鍵に許したものだけ)
+- 中継の `open`・`up`・`down`・`close`・`status` (同じ host だけ)
+- `GET /v1/muse/hosts` (許した host のユーザーとホスト鍵)
+- `GET /v1/muse/tool` (道具 `qt-muse-ssh` の1ファイル。Hub の URL を焼き込んで返す)
+
+### 発行と取り消し
+
+Hub のトークン (mac01 では中継のトークン) で呼びます。
+
+```sh
+TOKEN="$(cat /run/secrets/quartetto_relay_token_mac01)"
+HUB=https://quartetto-hub.example.workers.dev
+# 発行。応答の key が平文で、ここでしか見られない
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["mac01","mac02"]}'
+# 一覧 (平文とハッシュは出ない)
+curl -s -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys"
+# 取り消し。以後その鍵は 401
+curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke"
+```
+
+入れる host を変えるときは、新しい鍵を発行して貼り替え、古い鍵を取り消します。
+
+### 人間が Muse の秘密の設定に貼る
+
+鍵を Muse の会話の文に書かないため、人間が1回だけ Muse の秘密を入れる設定に貼ります。
+
+1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
+2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
+3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `mac01・mac02 に入って Unity を使う`) を書く。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+
+### Muse の VM での使い方
+
+```sh
+curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" \
+  https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs
+node ~/qt-muse-ssh.cjs ssh mac02 hostname
+```
+
+- 道具は `~/.ssh/quartetto/` に専用の鍵 (`muse_ed25519`)・host ごとの証明書・`config`・`muse_known_hosts` を書き、`ssh -F ~/.ssh/quartetto/config` で入ります。既存の `~/.ssh/config`・鍵・ssh-agent・known_hosts は使いません。
+- 証明書の期限まで10分を切ると取り直します。発行は Hub 全体で1分に5回までです。
+- ssh を直接使うときは `node ~/qt-muse-ssh.cjs setup mac02` の後に `ssh -F ~/.ssh/quartetto/config mac02` で入ります。
+- 頼るのは node (18 以上)・ssh・ssh-keygen だけです。道具は `tools/qt-relay/src/muse-cli.ts` から `pnpm build:mods` が `apps/hub/src/generated/muse-tool.ts` へ束ね、Hub のデプロイで配る版が変わります。
+
+### 道具が無いとき
+
+- node が無い: 管理者権限なしで、公式の配布物を展開して使います。
+
+  ```sh
+  curl -fsSL https://nodejs.org/dist/v24.11.1/node-v24.11.1-linux-x64.tar.xz | tar -xJ -C ~
+  ~/node-v24.11.1-linux-x64/bin/node ~/qt-muse-ssh.cjs ssh mac02 hostname
+  ```
+
+  arm の VM では `linux-arm64`、macOS では `darwin-arm64` の配布物に替えます。
+- ssh・ssh-keygen が無い: OpenSSH のクライアントを入れます (Debian 系は `apt-get install -y openssh-client`、Alpine は `apk add openssh-client`)。入れられなければ、Muse は試したコマンドと出力を貼って needs_input で止まります。
+- 中継は HTTPS だけで通るため、VM から Hub の URL に届けば Tailscale もポートの開放も要りません。
+
 ## Console をログイン後の画面で撮る
 
 本番の Hub のデータで、ログイン後の Console をスマホとデスクトップの幅で撮ります。
