@@ -8,11 +8,13 @@ import {
   MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
   USAGE_SOURCES,
+  formatHmJst,
   parseAccountUsage,
   parseQtMuseUsage,
   poolUsageEntry,
   poolUsageTick,
   usageBriefLines,
+  usageLimitMessage,
   usageTicks,
 } from "../src/usage.js";
 
@@ -63,6 +65,9 @@ describe("Claude の契約枠の使用量", () => {
   beforeEach(() => {
     state.poolUsage = {};
     state.claudeExecutorIds = [];
+    state.usageLimitNotifiedUntil = null;
+    state.conductorUsageLimitUntil = null;
+    state.conductorWorking = false;
   });
 
   const claudeSource = sourceOf(CLAUDE_POOL_ID);
@@ -131,6 +136,68 @@ describe("Claude の契約枠の使用量", () => {
     expect(back.wake?.reason).toContain("上限の手前を抜けました");
     expect(puts(calls).at(-1)?.body.paused_until).toBeNull();
     expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
+  });
+
+  it("上限の知らせの文は戻る時刻を日本時間の HH:MM で出す", () => {
+    expect(formatHmJst(FIVE)).toBe("14:00");
+    expect(usageLimitMessage(FIVE)).toBe(
+      "Conductor は Claude の使用量の上限で 14:00 まで返事ができません。発言は受け取っていて、14:00 に順に返事をします",
+    );
+  });
+
+  it("窓が 100% になったら会話に1回だけ知らせ、様子に上限と戻る時刻を載せ、戻ったら消す", async () => {
+    const { caps, calls } = fakeCaps();
+    let now = new Date("2026-11-30T01:00:00.000Z");
+    const first = await tick(caps, now, async () => windows(100, 88));
+    expect(first.limitNotified).toBe(true);
+    const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.body.text).toBe(usageLimitMessage(FIVE));
+    const conductorPuts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    expect(conductorPuts.at(-1)?.body.usage_limit_until).toBe(FIVE);
+    // 次の回も 100% のままなら出し直さず、様子も書き直さない
+    now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
+    const again = await tick(caps, now, async () => windows(100, 89));
+    expect(again.limitNotified).toBeFalsy();
+    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.includes("/v1/console/conductor"))).toHaveLength(
+      conductorPuts.length,
+    );
+    // 窓が戻ったら様子の上限を消し、次の上限ではまた知らせる
+    now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
+    await tick(caps, now, async () => windows(3, 88));
+    expect(
+      calls.filter((c) => c.url.includes("/v1/console/conductor")).at(-1)?.body.usage_limit_until,
+    ).toBeNull();
+    now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
+    const next = await tick(caps, now, async () => windows(100, 88));
+    expect(next.limitNotified).toBe(true);
+    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(2);
+  });
+
+  it("起動し直した後は Hub に残る 100% の窓を見て、同じ上限を知らせ直さない", async () => {
+    const { caps, calls } = fakeCaps({
+      windows: windows(100, 88),
+      level: "stop",
+      measured_at: "2026-11-30T00:55:00.000Z",
+      paused_by_usage: true,
+    });
+    const out = await tick(caps, new Date("2026-11-30T01:00:00.000Z"), async () =>
+      windows(100, 88),
+    );
+    expect(out.limitNotified).toBeFalsy();
+    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
+    // 様子には上限を載せる
+    expect(
+      calls.filter((c) => c.url.includes("/v1/console/conductor")).at(-1)?.body.usage_limit_until,
+    ).toBe(FIVE);
+  });
+
+  it("100% でなければ知らせず、様子にも載せない", async () => {
+    const { caps, calls } = fakeCaps();
+    await tick(caps, new Date("2026-11-30T01:00:00.000Z"), async () => windows(99, 99));
+    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
+    expect(calls.filter((c) => c.url.includes("/v1/console/conductor"))).toHaveLength(0);
   });
 
   it("測れなければ何も書かず、水準も変えない", async () => {

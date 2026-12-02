@@ -302,6 +302,7 @@ export const conductorStateUpdateSchema = z.object({
   turn_started_at: z.string().min(1).nullable().optional(),
   turn_completed_at: z.string().min(1).nullable().optional(),
   heartbeat_at: z.string().min(1).nullable().optional(),
+  usage_limit_until: z.string().min(1).nullable().optional(),
 });
 
 export const agendaPatchSchema = z.object({

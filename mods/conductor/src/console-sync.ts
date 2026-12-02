@@ -17,18 +17,22 @@ export async function updateConductorState(
     state: "working" | "idle";
     turnStartedAt?: string | null;
     turnCompletedAt?: string | null;
+    /** 省いたら今の上限表示を保つ。null で消す */
+    usageLimitUntil?: string | null;
     now?: Date;
   },
 ): Promise<void> {
   const now = input.now ?? new Date();
   state.conductorWorking = input.state === "working";
   if (input.turnCompletedAt) state.turnCompletedAt = input.turnCompletedAt;
+  if (input.usageLimitUntil !== undefined) state.conductorUsageLimitUntil = input.usageLimitUntil;
   await hubPut(fetch, hubUrl, "/v1/console/conductor", {
     state: input.state,
     session_id: state.sessionId,
     turn_started_at: input.turnStartedAt ?? state.turnStartedAt,
     turn_completed_at: input.turnCompletedAt ?? state.turnCompletedAt,
     heartbeat_at: now.toISOString(),
+    usage_limit_until: state.conductorUsageLimitUntil,
   });
 }
 

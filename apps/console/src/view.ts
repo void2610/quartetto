@@ -6,6 +6,7 @@ import {
   type ConsoleEventItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
+  conductorUsageLimitUntil,
   consoleCounts,
   filterConsoleEvents,
   isConductorStale,
@@ -53,6 +54,8 @@ export function formatHm(iso: string): string {
 /** CN-15: Conductor の様子。heartbeat が 5 分より古ければ「止まっている」を目立たせる */
 export function conductorStatusText(conductor: ConductorState | null, now: Date): string {
   if (!conductor) return "";
+  const limitUntil = conductorUsageLimitUntil(conductor, now);
+  if (limitUntil) return `Conductor：上限で止まっている（${formatHm(limitUntil)} まで）`;
   if (isConductorStale(conductor, now)) return "Conductor が止まっている";
   if (conductor.state === "working") {
     return conductor.turn_started_at
