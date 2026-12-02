@@ -65,6 +65,8 @@ export interface ConductorState {
   pendingConsoleReplyTo: string | null;
   /** CN-12: 待ち受けループを始めたかどうか */
   consoleWaitStarted: boolean;
+  /** メインのループで最後にツールを呼び始めた時刻 (ms)。ターンの途中かの判定に使う */
+  lastToolCallAt: number | null;
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
   /** FIX-63: pick したが会話に入ったと確かめられていない伝言 (id → 渡した文・回数・最後に渡した時刻) */
@@ -107,6 +109,7 @@ export const state: ConductorState = {
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,
   consoleWaitStarted: false,
+  lastToolCallAt: null,
   pendingDeliveries: {},
   briefTitles: {},
   consoleContextCache: null,

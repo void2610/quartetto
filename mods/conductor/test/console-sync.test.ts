@@ -9,9 +9,12 @@ import {
 } from "../src/console-sync.js";
 import {
   CONSOLE_WAIT_RETRY_MS,
+  MID_TURN_DEFER_MS,
+  MID_TURN_WINDOW_MS,
   consoleWaitLoop,
   consoleWaitOnce,
   consoleWakeText,
+  isMidTurn,
 } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 
@@ -47,6 +50,7 @@ function resetState(): void {
   state.consoleWaitStarted = false;
   state.consoleContextCache = null;
   state.consoleContextInjected = false;
+  state.lastToolCallAt = null;
 }
 
 beforeEach(resetState);
@@ -81,6 +85,41 @@ describe("待ち受け (CN-12)", () => {
     expect(waitCall?.init?.timeoutMs).toBeGreaterThan(65_000);
     // CN-13: in_reply_to の控えが残る
     expect(state.pendingConsoleReplyTo).toBe(msg.id);
+  });
+  it("ターンの途中は pick せず、ツールの結果に載せる経路に任せて少しあけてから回す", async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      return {};
+    });
+    const submitted: string[] = [];
+    const slept: number[] = [];
+    const caps = {
+      fetch,
+      promptSubmit: async (text: string) => {
+        submitted.push(text);
+      },
+      clockSleep: async (ms: number) => {
+        slept.push(ms);
+      },
+    } as unknown as Caps;
+    state.conductorWorking = true;
+    state.lastToolCallAt = Date.now() - 60_000;
+    expect(isMidTurn()).toBe(true);
+    const result = await consoleWaitOnce(caps, "https://hub.example");
+    expect(result).toEqual({ received: 1, woke: 0 });
+    expect(calls.some((c) => c.url.includes("/pick"))).toBe(false);
+    expect(submitted).toEqual([]);
+    expect(slept).toEqual([MID_TURN_DEFER_MS]);
+  });
+  it("作業中でもツールの呼び出しが途絶えて久しければ、ターンの途中とみなさない", () => {
+    state.conductorWorking = true;
+    state.lastToolCallAt = Date.now() - MID_TURN_WINDOW_MS - 1;
+    expect(isMidTurn()).toBe(false);
+    state.lastToolCallAt = null;
+    expect(isMidTurn()).toBe(false);
+    state.conductorWorking = false;
+    state.lastToolCallAt = Date.now();
+    expect(isMidTurn()).toBe(false);
   });
   it("「詳しく聞く」の note は [qt-wake] にカードの id と問いが入る", () => {
     const ask = {

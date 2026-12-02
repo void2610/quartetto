@@ -485,6 +485,7 @@ export const register: Register = (on, _options) => {
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
+    if (!e.agentId) state.lastToolCallAt = Date.now();
     const result = await next(e);
     // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
     const command = typeof input.command === "string" ? input.command : "";
