@@ -557,9 +557,20 @@ export async function wakeTick(
   }
 
   // 閉じた lease の Worker の常駐が残っていれば片付ける (30分おき)
-  const swept = await sweepStaleHosts(caps, hubUrl, now.getTime()).catch(() => []);
-  for (const s of swept) {
+  const sweep = await sweepStaleHosts(caps, hubUrl, now.getTime()).catch(() => null);
+  for (const s of sweep?.swept ?? []) {
     appendLines.push(`${s.host} に残っていた Worker の常駐を片付けました：${s.removed.join("、")}`);
+  }
+  for (const host of sweep?.ghRepaired ?? []) {
+    appendLines.push(
+      `${host} の GitHub の認証が切れていたので、ほかの Mac のトークンで入れ直しました`,
+    );
+  }
+  for (const host of sweep?.ghBroken ?? []) {
+    reasons.push(
+      `${host} の GitHub の認証が切れていて、自動では入れ直せませんでした。認証の生きている Mac がありません（gh auth status）`,
+    );
+    wakeKeys.push(`gh-auth:${host}:${now.toISOString().slice(0, 10)}`);
   }
 
   // 使用量は全 source を一括で測る (pool ごとに測り方・周期・止めるかが違う)。

@@ -79,6 +79,14 @@ mod の版を上げるときは、nix-config を darwin-rebuild で当てます�
 - 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude の executor への `qt_exec_start` を止め、新しい作業は Muse に渡す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 
+## Mac の見回り
+
+mod は 30 分おきに、使える claude-local の Mac (executor の `config.ssh_host`) を見回る。
+
+- 閉じた lease の Worker の常駐 (`io.quartetto.qt-host-<lease>`) が残っていれば、止めて plist と設定を消す。
+- `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (mac01 を優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
+- 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは mac01 で `gh auth login` をやり直す必要がある。
+
 ## Conductor から画像を送る
 
 Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断のカードに付けられます。画像は Hub の `console_attachments` に返事・判断の持ち主付きで保存され、Console ではサムネイルが出て、押すと大きく開きます。1件に4枚まで、1枚は Hub の上限 (1.5MB) までで、大きい画像は mod が大きさだけを縮めてから送ります (中身は加工しません)。
