@@ -131,6 +131,17 @@ describe("判断の選択肢 (CN-29)", () => {
     const followup = await post("/v1/agenda", { kind: "followup", content: "あとで" });
     expect(followup.status).toBe(201);
   });
+  it("snapshot に今日の Conductor の起こした回数 (submit だけ) が入り、イベントの一覧には出ない", async () => {
+    const svc = createConsoleService(env.DB);
+    const before = (await svc.snapshot()).conductor_wakes?.today ?? 0;
+    for (const route of ["submit", "submit", "context"]) {
+      const r = await post("/v1/events", { type: "conductor.wake", payload: { route } });
+      expect(r.status).toBe(201);
+    }
+    const snap = await svc.snapshot();
+    expect(snap.conductor_wakes?.today).toBe(before + 2);
+    expect(snap.events.some((e) => e.type === "conductor.wake")).toBe(false);
+  });
   it("unanswer で answer の伝言が消え、agenda が open に戻る", async () => {
     const svc = createConsoleService(env.DB);
     const created = await post("/v1/agenda", {

@@ -8,6 +8,7 @@ import {
   buildConversation,
   conductorStateUpdateSchema,
   conductorUsageLimitUntil,
+  conductorWakeText,
   consoleChatMessageCreateSchema,
   consoleCounts,
   consoleMessageCreateSchema,
@@ -24,6 +25,7 @@ import {
   isTaskStalled,
   isValidId,
   isWaitingOnHuman,
+  jstDayStart,
   messageDeliveryState,
   parseAgendaOptions,
   parseRoute,
@@ -808,5 +810,16 @@ describe("「詳しく聞く」の伝言と説明の対応", () => {
     } as never;
     expect(explanationsFor([askMsg, reply], cardId)).toHaveLength(1);
     expect(pendingAskRefs([askMsg, reply]).size).toBe(0);
+  });
+});
+
+describe("Conductor の起こした回数", () => {
+  it("日本時間の 0 時から数え、回数 × 42 万の推定トークンを出す", () => {
+    expect(jstDayStart(new Date("2026-12-02T14:59:00Z"))).toBe("2026-12-01T15:00:00.000Z");
+    expect(jstDayStart(new Date("2026-12-02T15:00:00Z"))).toBe("2026-12-02T15:00:00.000Z");
+    expect(conductorWakeText({ today: 12, since: "x" })).toBe(
+      "今日の起こし 12 回（推定 504 万トークン）",
+    );
+    expect(conductorWakeText(undefined)).toBe("");
   });
 });
