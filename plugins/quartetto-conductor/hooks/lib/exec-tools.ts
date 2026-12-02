@@ -123,6 +123,29 @@ export const EXEC_TOOLS: ExecToolDef[] = [
     },
   },
   {
+    name: "qt_exec_assign",
+    description:
+      "終わった Worker を閉じずに、同じプロジェクトの次のタスクを同じ Worker (同じセッション) に渡す。lease はタスクごとに取り直し、旧 lease は reassigned で返却する。担当と経過は新しい lease で Console に出る。閉じるか使い続けるかは Conductor の判断であり、この道具は新しいセッションも Unity も開かない",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from_lease_id: { type: "string" },
+        project_id: { type: "string" },
+        task_id: { type: "string" },
+        executor_id: { type: "string" },
+        requires: { type: "array", items: { type: "string" } },
+        goal: { type: "string" },
+        acceptance: { type: "array", items: { type: "string" } },
+        constraints: { type: "array", items: { type: "string" } },
+        extra: { type: "string" },
+        branch: { type: "string" },
+        work_kind: { type: "string", enum: WORK_KINDS },
+        model: { type: "string" },
+      },
+      required: ["from_lease_id", "goal", "acceptance"],
+    },
+  },
+  {
     name: "qt_exec_close",
     description: "Worker の後片付け (アーカイブ等) をして、lease を返却する",
     inputSchema: {
@@ -135,6 +158,23 @@ export const EXEC_TOOLS: ExecToolDef[] = [
 
 export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
+}
+
+/** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */
+function briefBranchFor(
+  project: LeaseWithContext["project"],
+  input: Obj,
+  taskId: string,
+): { branch: string; pr: "draft" | "none" } {
+  const policy = branchPolicyOf(project.config);
+  const isDirect = policy?.mode === "direct";
+  const branch = isDirect
+    ? (policy as BranchPolicy).base
+    : typeof input.branch === "string" && input.branch
+      ? input.branch
+      : `work/${taskId}`;
+  const pr: "draft" | "none" = isDirect ? "none" : "draft";
+  return { branch, pr };
 }
 
 async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
@@ -171,14 +211,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
-  const policy = branchPolicyOf(ctx.project.config);
-  const isDirect = policy?.mode === "direct";
-  const branch = isDirect
-    ? (policy as BranchPolicy).base
-    : typeof input.branch === "string" && input.branch
-      ? input.branch
-      : `work/${taskId}`;
-  const pr: "draft" | "none" = isDirect ? "none" : "draft";
+  const { branch, pr } = briefBranchFor(ctx.project, input, taskId);
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
@@ -214,6 +247,127 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       lease: released ?? lease,
       error: message,
       // 9.3: 作業フォルダが汚れていて起動しなかったときは needs_input と分かるようにする
+      ...(err instanceof HubRequestError ? { code: err.code } : {}),
+    };
+  }
+}
+
+/**
+ * worker-reuse (docs/design/worker-reuse.md の3節): 終わった Worker を閉じずに、
+ * 同じプロジェクトの次のタスクを同じセッションへ渡す。
+ * lease はタスクごとに取り直す (タスク1件に lease 1つ、の見え方を保つ)。
+ * Unity の枠は確認しない: 新しい Unity は開かず、その Worker の Unity はすでに枠の中で数えられている。
+ */
+async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
+  const fetch = caps.fetch;
+  const fromLeaseId = String(input.from_lease_id);
+  const oldCtx = await fetchLeaseContext(fetch, hubUrl, fromLeaseId);
+  // 使い回しは同じプロジェクト・同じ実行先の次のタスク専用。別の指定は仕組みとして弾く
+  if (
+    typeof input.project_id === "string" &&
+    input.project_id &&
+    input.project_id !== String(oldCtx.lease.project_id ?? oldCtx.project.id)
+  ) {
+    return {
+      error: {
+        code: "validation_failed",
+        message:
+          "qt_exec_assign は同じプロジェクトの次のタスク専用です (project_id が旧 lease と違います)",
+      },
+    };
+  }
+  if (
+    typeof input.executor_id === "string" &&
+    input.executor_id &&
+    input.executor_id !== String(oldCtx.lease.executor_id)
+  ) {
+    return {
+      error: {
+        code: "validation_failed",
+        message:
+          "qt_exec_assign は同じ実行先の Worker 専用です (executor_id が旧 lease と違います)",
+      },
+    };
+  }
+  const adapter = adapterFor(caps, oldCtx);
+  const projectId = String(oldCtx.project.id);
+  const executorId = String(oldCtx.lease.executor_id);
+  // task_id が無い場合は goal からタスクを作る (FIX-08 と同じ)
+  let taskId = typeof input.task_id === "string" && input.task_id ? input.task_id : null;
+  if (!taskId) {
+    const title =
+      String(input.goal ?? "")
+        .split("\n")[0]
+        ?.trim()
+        .slice(0, 80) || "タスク";
+    const task = (await hubPost(fetch, hubUrl, "/v1/tasks", {
+      project_id: projectId,
+      title,
+      data: { goal: input.goal, acceptance: input.acceptance ?? [] },
+    })) as Obj;
+    taskId = String(task.id);
+  }
+  const carriedRef: Obj = { ...(oldCtx.lease.external_ref ?? {}) };
+  // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
+  await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
+  const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
+    project_id: projectId,
+    task_id: taskId,
+    executor_id: executorId,
+    requires: input.requires,
+  })) as Obj;
+  const { branch, pr } = briefBranchFor(oldCtx.project, input, taskId);
+  const model = workerModelFor(
+    input.work_kind as string | undefined,
+    input.model as string | undefined,
+  );
+  const brief = buildBrief({
+    lease_id: String(lease.id),
+    task_id: taskId,
+    branch,
+    pr,
+    goal: String(input.goal),
+    acceptance: (input.acceptance as string[]) ?? [],
+    constraints: input.constraints as string[] | undefined,
+    extra: input.extra as string | undefined,
+  });
+  try {
+    // 旧セッションへの手がかりと、引き継ぎの出どころを新しい lease に残す
+    const refWithCarry: Obj = {
+      ...carriedRef,
+      brief_branch: branch,
+      brief_pr: pr,
+      model,
+      assigned_from_lease_id: fromLeaseId,
+    };
+    const patched = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
+      external_ref_patch: refWithCarry,
+    })) as Obj;
+    const newCtx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
+    // external_ref は Hub 側の浅いマージ済みのものを使う (fetch し直した文脈が正)
+    newCtx.lease.external_ref = (patched.external_ref as Obj | undefined) ??
+      newCtx.lease.external_ref ?? { ...refWithCarry };
+    let assignedRef: Obj = { ...refWithCarry };
+    if (adapter.assign) {
+      const { external_ref } = await adapter.assign(newCtx, brief, { model });
+      assignedRef = { ...refWithCarry, ...external_ref };
+    } else {
+      // assign の無いアダプターは send が続きの指示になる (cli 系の followup、muse の返信)
+      await adapter.send(newCtx, brief);
+    }
+    const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
+      external_ref_patch: assignedRef,
+    })) as Obj;
+    return { lease: updated, external_ref: assignedRef, assigned_from_lease_id: fromLeaseId };
+  } catch (err) {
+    // 渡せなかった lease を残すと実行先を塞ぐので返却する (start の起動失敗と同じ扱い)
+    const message = err instanceof Error ? err.message : String(err);
+    const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
+      reason: `assign_failed: ${message.slice(0, 200)}`,
+    }).catch(() => null)) as Obj | null;
+    return {
+      lease: released ?? lease,
+      error: message,
       ...(err instanceof HubRequestError ? { code: err.code } : {}),
     };
   }
@@ -269,6 +423,8 @@ export async function runExecTool(
     switch (def.name) {
       case "qt_exec_start":
         return await execStart(caps, hubUrl, input);
+      case "qt_exec_assign":
+        return await execAssign(caps, hubUrl, input);
       case "qt_exec_status": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const status = await adapterFor(caps, ctx).status(ctx);

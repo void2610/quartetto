@@ -101,6 +101,17 @@ export interface ExecutorAdapter {
     brief: string,
     options?: StartOptions,
   ): Promise<{ external_ref: Record<string, unknown> }>;
+  /**
+   * 終わった Worker を閉じずに、同じセッションへ次のタスクの指示書を渡す (worker-reuse)。
+   * lease は新しいタスクの lease の文脈で、external_ref には旧 lease から引き継いだ
+   * セッションの手がかり (session_id など) が入っている。新しいセッションは作らない。
+   * 実装しないアダプターでは、呼び出し側が send で代替する。
+   */
+  assign?(
+    lease: LeaseWithContext,
+    brief: string,
+    options?: StartOptions,
+  ): Promise<{ external_ref: Record<string, unknown> }>;
   status(lease: LeaseWithContext): Promise<ExecStatus>;
   send(lease: LeaseWithContext, text: string): Promise<void>;
   /** 承認カードのボタンを押すなど、画面側の承認操作ができるアダプターだけが持つ */
