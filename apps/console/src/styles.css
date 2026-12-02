@@ -574,34 +574,6 @@ body,
   justify-content: center;
   cursor: pointer;
 }
-.more-menu {
-  position: relative;
-  display: inline-flex;
-}
-.more-menu summary {
-  list-style: none;
-}
-.more-menu summary::-webkit-details-marker {
-  display: none;
-}
-.more-pop {
-  position: absolute;
-  right: 0;
-  top: 36px;
-  z-index: var(--z-pop);
-  background: var(--card);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-12);
-  box-shadow: var(--shadow);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  min-width: 140px;
-}
-.more-pop .btn-secondary {
-  justify-content: flex-start;
-  background: transparent;
-}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -1687,7 +1659,8 @@ a.chip-project-link:hover {
   color: var(--red);
 }
 .stat-cards {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-8);
 }
 .stat-card {
@@ -1703,17 +1676,10 @@ a.chip-project-link:hover {
 }
 .stat-card.is-selected {
   outline: var(--space-2) solid var(--accent);
-  outline-offset: var(--space-2);
+  outline-offset: calc(var(--space-2) * -1);
 }
-.stat-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-.stat-detail-title {
-  font-size: var(--fs-13);
-  line-height: var(--lh-18);
-  font-weight: var(--fw-semibold);
+.stat-card:focus-visible {
+  outline: var(--space-2) solid var(--accent);
 }
 .stat-card.amber {
   background: var(--amber-bg);
@@ -1742,63 +1708,6 @@ a.chip-project-link:hover {
 }
 .stat-card.gray .stat-label {
   color: var(--muted);
-}
-.panel-tabs {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  background: var(--segment-track);
-}
-.panel-tab {
-  position: relative;
-  height: 32px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-13);
-  font-weight: var(--fw-medium);
-  color: var(--muted);
-  cursor: pointer;
-  transition: background var(--dur-200) var(--ease-out), color var(--dur-200) var(--ease-out);
-}
-.panel-tab:hover:not(.is-active) {
-  color: var(--text);
-}
-/* 未選択同士の間にだけ薄い仕切りを置く (選択中のピルの隣には置かない) */
-.panel-tab:not(.is-active) + .panel-tab:not(.is-active)::before {
-  content: "";
-  position: absolute;
-  left: -3px;
-  top: 25%;
-  height: 50%;
-  width: 1px;
-  background: var(--line-2);
-}
-.panel-tab.is-active {
-  font-weight: var(--fw-semibold);
-  color: var(--text);
-}
-/* 選択中のピル: 帯の中を滑って移動する。地と影はボタンでなくピルが持つ */
-.panel-tab-pill {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 16px) / 3);
-  border-radius: var(--radius-full);
-  background: var(--segment-active);
-  box-shadow: var(--shadow-chip);
-  transition: transform var(--dur-280) var(--ease-out);
-}
-.panel-tab-pill[data-index="1"] {
-  transform: translateX(calc(100% + var(--space-4)));
-}
-.panel-tab-pill[data-index="2"] {
-  transform: translateX(calc(200% + var(--space-8)));
 }
 .activity-list {
   display: flex;
@@ -1914,9 +1823,41 @@ a.chip-project-link:hover {
   padding: 6px 8px;
   font-weight: var(--fw-semibold);
 }
+.lease-activity-warn {
+  font-size: var(--fs-12);
+}
 .lease-activity.stale .lease-activity-text,
 .lease-activity.stale .lease-activity-time {
   color: var(--red);
+}
+/* あなたにしてほしいことは1行で出す (docs/design/console-panel.md) */
+.human-action {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+  font-weight: var(--fw-medium);
+  color: var(--amber-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.activity-more {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+.panel-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--line);
+}
+.panel-section-title {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
 }
 /* 判断待ちの要約は 2 行で省略する (CN-21, FIX-50) */
 .activity-summary {
@@ -3156,6 +3097,11 @@ a.chip-project-link:hover {
   font-family: inherit;
   white-space: nowrap;
 }
+/* 右の列 (幅 320px) では3つが1行に収まらないので、主の操作を2行目の全幅に置く */
+.right-panel .decision-decide {
+  flex: 1 0 100%;
+  justify-content: center;
+}
 .decision-decide:disabled {
   background: var(--surface-strong);
   color: var(--faint);
@@ -3564,7 +3510,6 @@ button.decision-rest-item:active {
 .btn-secondary,
 .btn-pill-surface,
 .icon-button,
-.panel-tab,
 .ctx-item,
 .decision-option,
 .decision-decide,
@@ -3583,7 +3528,6 @@ button.decision-rest-item:active {
 .btn-secondary:active,
 .btn-pill-surface:active,
 .icon-button:active,
-.panel-tab:active,
 .ctx-item:active,
 .decision-option:active,
 .decision-decide:active,
@@ -3612,7 +3556,7 @@ button.decision-rest-item:active {
 .center > section {
   animation: qt-screen-in var(--dur-280) var(--ease-out);
 }
-/* (12) パネルのタブ切り替え: 中身の根に key を付け、切り替えのたびに入場を走らせる */
+/* (12) パネルのカードの切り替え: 一覧の根に key を付け、切り替えのたびに入場を走らせる */
 .panel-tab-panel {
   animation: qt-screen-in var(--dur-240) var(--ease-out);
 }
@@ -3647,27 +3591,26 @@ button.decision-rest-item:active {
 .artifact-row {
   animation: qt-item-in var(--dur-240) var(--ease-out) both;
 }
-/* (15) 残る自前ポップ (タスク詳細と稼働中の MoreMenu) と名前と目印のダイアログも、
-   右クリックのメニューと同じ入場にする */
-.more-pop {
-  transform-origin: top right;
-  animation: qt-menu-in var(--dur-200) var(--ease-out);
-}
+/* (15) 名前と目印のダイアログも、右クリックのメニューと同じ入場にする */
 .project-label-dialog {
   animation: qt-palette-in var(--dur-200) var(--ease-out);
 }
 .drop-overlay {
   animation: qt-fade-in var(--dur-120) var(--ease-out);
 }
-/* (16) 判断待ちカードの「…」は NavMoreButton (右クリックと同じメニュー) なので、
+/* (16) パネルの項目の「…」は NavMoreButton (右クリックと同じメニュー) なので、
    サイドバー外でも常に見える大きさにする */
-.activity-actions .nav-more {
+.activity-actions .nav-more,
+.activity-more .nav-more,
+.task-title-actions .nav-more {
   opacity: 1;
   width: 32px;
   height: 32px;
   border-radius: var(--radius-full);
 }
-.activity-actions .nav-more:hover {
+.activity-actions .nav-more:hover,
+.activity-more .nav-more:hover,
+.task-title-actions .nav-more:hover {
   background: var(--surface);
   color: var(--text);
 }
@@ -3693,7 +3636,6 @@ button.decision-rest-item:active {
   .task-row,
   .exec-card,
   .artifact-row,
-  .more-pop,
   .project-label-dialog {
     animation: qt-fade-in var(--dur-100) linear;
   }
@@ -3709,9 +3651,6 @@ button.decision-rest-item:active {
   .right-panel.is-closed {
     transition: none;
   }
-  .panel-tab-pill {
-    transition: none;
-  }
   .thinking span,
   .spin {
     animation: none;
@@ -3720,7 +3659,6 @@ button.decision-rest-item:active {
   .btn-secondary:active,
   .btn-pill-surface:active,
   .icon-button:active,
-  .panel-tab:active,
   .ctx-item:active,
   .decision-option:active,
   .decision-decide:active,
@@ -3732,7 +3670,6 @@ button.decision-rest-item:active {
   .btn-secondary,
   .btn-pill-surface,
   .icon-button,
-  .panel-tab,
   .ctx-item,
   .decision-option,
   .decision-decide,
@@ -3877,12 +3814,14 @@ button.decision-rest-item:active {
 .stat-label {
   white-space: nowrap;
 }
-/* 統計カードが4枚になり「止まっている」の全文はパネルの幅に収まらないので短い表記を出す */
-.stat-label-full {
-  display: none;
+/* シートの中も右の列と同じ間隔で積む (Sheet の gap は flex でないと効かない) */
+.panel-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
 }
-.stat-label-short {
-  display: inline;
+.panel-sheet > * {
+  flex-shrink: 0;
 }
 @media (max-width: 767px) {
   /* (4) 作業パネルは全幅。アバターの塊は1行に詰める */
@@ -3907,12 +3846,6 @@ button.decision-rest-item:active {
   .panel-sheet .panel-name {
     font-size: var(--fs-15);
     line-height: var(--lh-20);
-  }
-  .stat-label-full {
-    display: none;
-  }
-  .stat-label-short {
-    display: inline;
   }
   /* (6) メニューのシートは min(86vw, 320px)。× はブランド行の右端に合わせる */
   .sidebar-sheet {
