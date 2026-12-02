@@ -233,6 +233,30 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(String(patches[0]?.body.reason)).toMatch(/^start_failed: /);
   });
 
+  it("Unity の枠がいっぱいの Mac では、Unity のプロジェクトの Worker を始めず lease を返す", async () => {
+    const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
+    const stdout = [
+      `QT_MEM=${16 * 1024 ** 3}`,
+      "QT_UNITY_PROJECT=1",
+      "QT_PS",
+      `100 3145728 ${BIN} -batchMode -projectPath /ci/a -runTests`,
+      `101 2097152 ${BIN} -batchMode -projectPath /ci/b -runTests`,
+    ].join("\n");
+    const { caps, patches, prompts } = fakeCapsWithPolicy({}, { stdout });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { code?: string; error?: string };
+    expect(out.code).toBe("unity_slots_full");
+    expect(out.error).toContain("枠 (2) がいっぱい");
+    expect(prompts).toHaveLength(0);
+    expect(patches[0]?.url).toContain("/release");
+    expect(String(patches[0]?.body.reason)).toMatch(/^unity_slots_full: /);
+  });
+
   it("task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {
     const { caps, posts } = fakeCaps();
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
