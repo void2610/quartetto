@@ -151,6 +151,25 @@ export const HUB_TOOLS: ToolSpec[] = [
     run: (fetch, hub, input) => hubPut(fetch, hub, "/v1/artifacts", input),
   },
   {
+    name: "qt_artifact_list",
+    description: "成果物の一覧 (GET /v1/artifacts)。kind と task_id で絞れる",
+    schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string" },
+        task_id: { type: "string" },
+        limit: { type: "integer" },
+      },
+      additionalProperties: false,
+    },
+    run: (fetch, hub, input) =>
+      hubGet(fetch, hub, "/v1/artifacts", {
+        kind: input.kind as string | undefined,
+        task_id: input.task_id as string | undefined,
+        limit: input.limit !== undefined ? String(input.limit) : undefined,
+      }),
+  },
+  {
     name: "qt_prs",
     description: "PR の一覧 (GET /v1/prs)",
     schema: {
