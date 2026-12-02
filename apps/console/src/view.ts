@@ -4,18 +4,16 @@ import {
   type ConductorState,
   type ConsoleConversationItem,
   type ConsoleEventItem,
-  type ConsoleLeaseItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   conductorUsageLimitUntil,
+  consoleCounts,
   filterConsoleEvents,
   isConductorStale,
-  isStalled,
-  isTaskWaitingOnYou,
+  isTaskStalled,
   isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
-  taskSummary,
 } from "@quartetto/core/pure/console";
 
 export function escapeHtml(text: string): string {
@@ -208,113 +206,8 @@ export function projectEmoji(project: { emoji?: string | null }): string | null 
   return emoji ? emoji : null;
 }
 
-export type PanelTab = "you" | "running" | "stopped";
-
-/** あなた待ちの1件。判断のカードは DecisionStack が出すのでここには入れない */
-export type PanelYouItem =
-  | { kind: "pr"; pr: ConsoleSnapshot["prs"][number]; action: string }
-  | { kind: "task"; task: ConsoleTaskItem; action: string }
-  | { kind: "worker"; lease: ConsoleLeaseItem; task: ConsoleTaskItem | null; action: string };
-
-export interface PanelLeaseItem {
-  lease: ConsoleLeaseItem;
-  task: ConsoleTaskItem | null;
-  /** 作業中のまま最後の動きから30分変化が無い (止まっているかもの警告を出す) */
-  stale: boolean;
-}
-
-export interface PanelModel {
-  questions: ConsoleSnapshot["agenda"];
-  you: PanelYouItem[];
-  running: PanelLeaseItem[];
-  stopped: PanelLeaseItem[];
-  counts: Record<PanelTab, number>;
-}
-
-/** Worker が自分では先へ進めない状態 (止まっているに入れる) */
-const STOPPED_WORKER_STATUSES = ["failed", "usage_limited"];
-/** Worker が作業を終えたか人間を待っていて、動きが無くても止まっているとは言わない状態 */
-const NOT_WORKING_STATUSES = ["finished", "needs_input", "failed", "usage_limited"];
-
-function humanAction(task: ConsoleTaskItem | null, fallback: string): string {
-  const action = task?.data?.human_action;
-  if (typeof action === "string" && action.trim().length > 0) return action.trim();
-  return (task ? taskSummary(task.data) : null) ?? fallback;
-}
-
-/** 作業中の Worker が最後の動きから30分変化が無いか。終わった・人間待ちの Worker は対象外 */
-export function isWorkerStale(lease: ConsoleLeaseItem, now: Date): boolean {
-  if (lease.status !== "active") return false;
-  if (NOT_WORKING_STATUSES.includes(lease.latest_worker_status ?? "")) return false;
-  return lease.last_activity_at ? isStalled(lease.last_activity_at, now) : false;
-}
-
-/** Worker が止まっている (失敗・上限・作業中のまま30分動きなし)。人間待ちのタスクかどうかは呼ぶ側が見る */
-export function isLeaseStopped(lease: ConsoleLeaseItem, now: Date): boolean {
-  if (lease.status !== "active") return false;
-  return (
-    isWorkerStale(lease, now) || STOPPED_WORKER_STATUSES.includes(lease.latest_worker_status ?? "")
-  );
-}
-
-/** タスクがパネルの「止まっている」に入るか (プロジェクト画面のチップと左の一覧の目印もこれに合わせる) */
-export function isTaskStopped(
-  task: ConsoleTaskItem,
-  leases: ConsoleLeaseItem[],
-  now: Date,
-): boolean {
-  if (isWaitingOnHuman(task) || isTaskWaitingOnYou(task, leases)) return false;
-  return leases.some((l) => l.task_id === task.id && isLeaseStopped(l, now));
-}
-
-/** 作業パネルの中身 (docs/design/console-panel.md)。1つのものは1つのタブにだけ入れる */
-export function buildPanel(snapshot: ConsoleSnapshot, now: Date): PanelModel {
-  const questions = snapshot.agenda.filter(
-    (a) => a.status === "open" && a.kind === "question_to_human",
-  );
-  const taskOf = (id: string | null) => snapshot.tasks.find((t) => t.id === id) ?? null;
-  const you: PanelYouItem[] = snapshot.prs
-    .filter((p) => p.state === "approved")
-    .map((pr) => ({ kind: "pr", pr, action: "GitHub でマージする" }));
-  const youTaskIds = new Set<string>();
-  for (const task of snapshot.tasks) {
-    if (isWaitingOnHuman(task) || isTaskWaitingOnYou(task, snapshot.leases)) {
-      youTaskIds.add(task.id);
-      you.push({ kind: "task", task, action: humanAction(task, "見て、進めてよいか決める") });
-    }
-  }
-  const running: PanelLeaseItem[] = [];
-  const stopped: PanelLeaseItem[] = [];
-  for (const lease of snapshot.leases) {
-    if (lease.status !== "active") continue;
-    if (lease.task_id && youTaskIds.has(lease.task_id)) continue;
-    const task = taskOf(lease.task_id);
-    if (lease.latest_worker_status === "needs_input") {
-      you.push({ kind: "worker", lease, task, action: humanAction(task, "Worker の問いに答える") });
-      continue;
-    }
-    const item = { lease, task, stale: isWorkerStale(lease, now) };
-    if (isLeaseStopped(lease, now)) {
-      stopped.push(item);
-    } else {
-      running.push(item);
-    }
-  }
-  return {
-    questions,
-    you,
-    running,
-    stopped,
-    counts: {
-      you: questions.length + you.length,
-      running: running.length,
-      stopped: stopped.length,
-    },
-  };
-}
-
 export interface ConsoleViewModel {
-  counts: Record<PanelTab, number>;
+  counts: { waiting: number; running: number; stalled: number };
   questions: ConsoleSnapshot["agenda"];
   /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
   decidedQuestions: ConsoleSnapshot["agenda"];
@@ -387,8 +280,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     byProject.set(key, [...(byProject.get(key) ?? []), task]);
   }
   const tasks = openTasks(snapshot);
-  const panel = buildPanel(snapshot, now);
-  const isStopped = (t: ConsoleTaskItem) => isTaskStopped(t, snapshot.leases, now);
   const sidebarProjects: SidebarProject[] = projectsInOrder(snapshot.projects ?? []).map((p) => {
     const own = tasks.filter((t) => t.project_id === p.id);
     return {
@@ -397,7 +288,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
       emoji: projectEmoji(p),
       href: routeHash({ kind: "project", projectId: p.id }),
       taskCount: own.length,
-      stalledCount: own.filter(isStopped).length,
+      stalledCount: own.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
     };
   });
   const noneTasks = tasks.filter((t) => t.project_id === null);
@@ -407,10 +298,10 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     emoji: null,
     href: routeHash({ kind: "project-none" }),
     taskCount: noneTasks.length,
-    stalledCount: noneTasks.filter(isStopped).length,
+    stalledCount: noneTasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
   });
   return {
-    counts: panel.counts,
+    counts: consoleCounts(snapshot, now),
     questions,
     decidedQuestions,
     approvedPrs,
