@@ -5,7 +5,13 @@ import type { ConsoleExecutorItem, ConsoleSnapshot } from "@quartetto/core/pure/
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { AppView, ExecutorDetailView, TaskDetailView, scrollToLatest } from "../src/ui.js";
+import {
+  AppView,
+  ExecutorDetailView,
+  MessageBubble,
+  TaskDetailView,
+  scrollToLatest,
+} from "../src/ui.js";
 import {
   buildViewModel,
   canAddAttachments,
@@ -268,7 +274,13 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     expect(bubble?.textContent).not.toContain("送信済み");
     expect(bubble?.textContent).not.toContain("既読");
     const meta = container.querySelector(".message-meta");
-    expect(meta?.textContent).toContain("送信済み");
+    expect(meta?.textContent).toMatch(/\d{2}:\d{2}/);
+    expect(meta?.textContent).not.toContain("送信済み");
+    const icon = meta?.querySelector('[data-delivery-state="sent"]');
+    expect(icon).not.toBeNull();
+    expect(icon?.querySelector("svg")).not.toBeNull();
+    expect(icon?.getAttribute("aria-label")).toBe("送信済み");
+    expect(icon?.getAttribute("title")).toBe("送信済み");
   });
   it("配達の3段階と、遅れと失敗が吹き出しに出る", () => {
     const base = {
@@ -312,12 +324,80 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     };
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const metas = [...container.querySelectorAll(".message-meta")].map((m) => m.textContent ?? "");
-    expect(metas.some((t) => t.includes("Conductor に届いた"))).toBe(true);
-    expect(metas.some((t) => t.includes("まだ Conductor に届いていません"))).toBe(true);
-    expect(metas.some((t) => t.includes("届けられませんでした"))).toBe(true);
+    // 画面には状態の文字は出ず、時刻とアイコンだけが出る
+    expect(metas.every((t) => /\d{2}:\d{2}/.test(t))).toBe(true);
+    expect(metas.some((t) => t.includes("Conductor に届いた"))).toBe(false);
+    expect(metas.some((t) => t.includes("まだ Conductor に届いていません"))).toBe(false);
+    expect(metas.some((t) => t.includes("届けられませんでした"))).toBe(false);
+    const labels = [...container.querySelectorAll("[data-delivery-state]")].map(
+      (el) => el.getAttribute("aria-label") ?? "",
+    );
+    expect(labels.some((t) => t.includes("Conductor に届いた"))).toBe(true);
+    expect(labels.some((t) => t.includes("まだ Conductor に届いていません"))).toBe(true);
+    expect(labels.some((t) => t.includes("届けられませんでした"))).toBe(true);
+    for (const el of container.querySelectorAll("[data-delivery-state]")) {
+      expect(el.getAttribute("title")).toBe(el.getAttribute("aria-label"));
+      expect(el.querySelector("svg")).not.toBeNull();
+    }
     expect(container.querySelector('[data-delivery-state="overdue"]')).not.toBeNull();
     expect(container.querySelector('[data-delivery-state="failed"]')).not.toBeNull();
     expect(container.querySelector('[data-delivery-state="delivered"]')).not.toBeNull();
+    // 状態ごとにアイコンが分かれる
+    const svgs = ["delivered", "overdue", "failed"].map(
+      (s) => container.querySelector(`[data-delivery-state="${s}"] svg`)?.innerHTML ?? "",
+    );
+    expect(new Set(svgs).size).toBe(3);
+  });
+  it("送信中・送信済み・Hub受け取り・送信失敗でアイコンが分かれる", () => {
+    const base = {
+      kind: "message" as const,
+      action: "note" as const,
+      ref: null,
+      source: "console" as const,
+      created_at: now.toISOString(),
+      picked_at: null,
+      delivered_at: null,
+      delivery_failed_at: null,
+    };
+    const cases = [
+      {
+        item: { ...base, id: "local_1", text: "送信中", send_state: "sending" as const },
+        state: "sending",
+        label: "送信中",
+      },
+      { item: { ...base, id: "con_a", text: "送信済み" }, state: "sent", label: "送信済み" },
+      {
+        item: { ...base, id: "con_b", text: "Hub受け取り", picked_at: now.toISOString() },
+        state: "picked",
+        label: "送信済み → 受け取り（Hub）",
+      },
+      {
+        item: {
+          ...base,
+          id: "local_2",
+          text: "送信失敗",
+          send_state: "failed" as const,
+          send_error: "通信エラー",
+        },
+        state: "failed",
+        label: "送信に失敗しました：通信エラー",
+      },
+    ];
+    const seen = new Set<string>();
+    for (const c of cases) {
+      const { container, unmount } = render(<MessageBubble item={c.item} now={now} />);
+      const meta = container.querySelector(".message-meta");
+      expect(meta?.textContent).toMatch(/\d{2}:\d{2}/);
+      expect(meta?.textContent).not.toContain(c.label);
+      const icon = container.querySelector(`[data-delivery-state="${c.state}"]`);
+      expect(icon?.getAttribute("aria-label")).toBe(c.label);
+      expect(icon?.getAttribute("title")).toBe(c.label);
+      const svg = icon?.querySelector("svg")?.innerHTML ?? "";
+      expect(svg).not.toBe("");
+      seen.add(svg);
+      unmount();
+    }
+    expect(seen.size).toBe(cases.length);
   });
   it("入力欄が空のとき送信ボタンが押せない (CN-24)", () => {
     render(<AppView snapshot={snapshot} now={now} />);

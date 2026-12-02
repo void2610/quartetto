@@ -46,6 +46,7 @@ import {
   ArrowUp,
   Bot,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -53,6 +54,7 @@ import {
   CircleDollarSign,
   CircleHelp,
   CircleX,
+  Clock,
   Cloud,
   Code,
   Copy,
@@ -78,6 +80,7 @@ import {
   PencilLine,
   Play,
   Reply,
+  RotateCcw,
   Search,
   SearchX,
   Send,
@@ -871,6 +874,44 @@ export function AttachmentImages({
   );
 }
 
+/** 配達・送信の状態の種類。画面ではアイコンだけで示し、意味は title と aria-label で伝える */
+export type DeliveryIconKind = "delivered" | "failed" | "overdue" | "picked" | "sending" | "sent";
+
+/** 状態ごとのアイコン: 送信中=時計、送信済み=チェック、Hub受け取り=チェック2つ、Conductor到達=丸チェック、遅れ=警告、失敗=再送 */
+export function DeliveryStateIcon({ kind, label }: { kind: DeliveryIconKind; label: string }) {
+  const icon =
+    kind === "sending" ? (
+      <Clock size={14} aria-hidden="true" />
+    ) : kind === "picked" ? (
+      <CheckCheck size={14} aria-hidden="true" />
+    ) : kind === "delivered" ? (
+      <CircleCheck size={14} aria-hidden="true" />
+    ) : kind === "overdue" ? (
+      <TriangleAlert size={14} aria-hidden="true" />
+    ) : kind === "failed" ? (
+      <RotateCcw size={14} aria-hidden="true" />
+    ) : (
+      <Check size={14} aria-hidden="true" />
+    );
+  return (
+    <span
+      className={
+        kind === "failed"
+          ? "delivery-state failed"
+          : kind === "overdue"
+            ? "delivery-state overdue"
+            : "delivery-state"
+      }
+      data-delivery-state={kind}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {icon}
+    </span>
+  );
+}
+
 export function MessageBubble({
   item,
   now = new Date(),
@@ -882,6 +923,17 @@ export function MessageBubble({
   const from = item.source === "chat" ? " · アプリから" : "";
   const attachments = item.attachments ?? [];
   const localUrls = item.local_attachment_urls ?? [];
+  const stateIcon: { kind: DeliveryIconKind; label: string } =
+    item.send_state === "sending"
+      ? { kind: "sending", label: "送信中" }
+      : item.send_state === "failed"
+        ? {
+            kind: "failed",
+            label: item.send_error
+              ? `送信に失敗しました：${item.send_error}`
+              : "送信に失敗しました",
+          }
+        : { kind: delivery.kind, label: delivery.text };
   return (
     <CtxTarget
       label="発言のメニュー"
@@ -915,23 +967,8 @@ export function MessageBubble({
         </div>
         <p className="message-meta">
           {formatHm(item.created_at)} ·{" "}
-          <span
-            className={
-              delivery.kind === "failed"
-                ? "delivery-state failed"
-                : delivery.kind === "overdue"
-                  ? "delivery-state overdue"
-                  : "delivery-state"
-            }
-            data-delivery-state={delivery.kind}
-          >
-            {delivery.text}
-          </span>
+          <DeliveryStateIcon kind={stateIcon.kind} label={stateIcon.label} />
           {from}
-          {item.send_state === "sending" ? <span className="send-state"> · 送信中</span> : null}
-          {item.send_state === "failed" ? (
-            <span className="send-state failed"> · 送信に失敗しました：{item.send_error}</span>
-          ) : null}
         </p>
         <MessageActions item={item} />
       </div>
