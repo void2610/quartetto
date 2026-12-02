@@ -500,16 +500,16 @@ export async function wakeTick(
     }
   }
 
-  // CN-08: Console からの未読の伝言を見つけたら、待ち受けと同じ関数で1件ずつ渡す (FIX-63)
+  // CN-08: Console からの未読の発言を見つけたら、待ち受けと同じ関数で1件ずつ渡す (FIX-63)
   const consoleOut = (await hubGet(fetch, hubUrl, "/v1/console/messages", {
     pending: "1",
   }).catch(() => ({ items: [] as ConsoleWaitMessage[] }))) as { items?: ConsoleWaitMessage[] };
   for (const msg of consoleOut.items ?? []) {
     if (!(await deliverConsoleMessage(caps, hubUrl, msg, now.getTime()))) continue;
     result.woke = true;
-    appendLines.push(`Console から伝言が届きました: ${msg.action} ${msg.ref ?? ""}`);
+    appendLines.push(`Console で人間が発言しました: ${msg.action} ${msg.ref ?? ""}`);
   }
-  // FIX-63: 渡したのに会話に入っていない伝言を渡し直す
+  // FIX-63: 渡したのに会話に入っていない発言を渡し直す
   await confirmAndRedeliver(caps, hubUrl, now.getTime()).catch(() => undefined);
   const hasConsoleMessage = false;
 
@@ -590,7 +590,7 @@ export async function wakeTick(
   }
 
   // WK-05: 条件を満たしたら [qt-wake] で起こす。同じイベントで2回起こさず、最短5分間隔
-  // CN-12 (3): WK-05 の最短5分の間隔は Console の伝言には掛けない
+  // CN-12 (3): WK-05 の最短5分の間隔は Console の発言には掛けない
   const freshKeys = wakeKeys.filter((key) => !wakeLogHas(key));
   if (reasons.length > 0 && freshKeys.length > 0) {
     if (hasConsoleMessage || usageWake || now.getTime() - lastWakeAt() >= WAKE_MIN_INTERVAL_MS) {
