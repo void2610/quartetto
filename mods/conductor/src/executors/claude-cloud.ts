@@ -4,6 +4,7 @@
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
+import { RESPONSE_EVENTS_LIMIT, lastResponseText } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -29,19 +30,6 @@ export function normalizeBucket(raw: unknown): string {
     .toLowerCase();
 }
 
-/** list_events の最後の応答だけを読む (9.2 log)。全文は読まない */
-export function lastResponseText(events: unknown): string {
-  const list = Array.isArray(events)
-    ? events
-    : ((asRecord(events).events as unknown[] | undefined) ?? []);
-  for (let i = list.length - 1; i >= 0; i--) {
-    const ev = asRecord(list[i]);
-    const text = ev.text ?? ev.content ?? ev.message;
-    if (typeof text === "string" && text.length > 0) return text;
-  }
-  return "";
-}
-
 export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
   const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
     const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
@@ -56,6 +44,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
     const events = await call("list_events", {
       session_id: sessionId(lease),
       kinds: ["assistant", "result"],
+      limit: RESPONSE_EVENTS_LIMIT,
     });
     return lastResponseText(events);
   }
