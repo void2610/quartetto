@@ -7,6 +7,8 @@ export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-$(cat /run/secrets/cloudfla
 keys=$(mktemp -d)
 node "$root/tools/console-shot/mkjwt.mjs" "$keys"
 cd "$root/apps/console"
+# public は前回のビルドの残りなので、撮る前にいまのソースで組み立て直す
+pnpm build >/dev/null
 # Hub は本番のものに remote でつなぐ。名前を変えて本番の Console と混ざらないようにする
 sed -e 's/^name = .*/name = "quartetto-console-e2e"/' -e '/^service = "quartetto-hub"/a\
 remote = true' wrangler.toml > "wrangler.e2e.$$.toml"
