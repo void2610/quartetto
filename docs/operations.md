@@ -128,6 +128,18 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 
 - Console の伝言の配達: mod が Conductor の会話に入ったと確かめた時刻を Hub の `console_messages.delivered_at`（migration 0011、POST `/v1/console/messages/:id/delivered`）に記録し、渡し直しを諦めたら `delivery_failed_at` に記録する。Console の吹き出しは「送信済み → 受け取り（Hub）→ Conductor に届いた 時刻」を出し、3分たっても届かなければ「まだ Conductor に届いていません」、失敗が記録されていれば「届けられませんでした」を赤で出す。
 
+## Console のログインがすぐ切れるとき
+
+確かめた事実 (2026-12-02、curl):
+
+- Access のアプリ quartetto-console の session_duration は 730h (Cloudflare で設定できる最長)。アプリ側の期限は十分に長い。
+- 未ログインで `/` も `/api/snapshot` も、Worker ではなく Cloudflare の edge が `302` でログイン画面 (`void2610.cloudflareaccess.com/cdn-cgi/access/login/...`) へ飛ばす。Worker の 403 (`access.ts`) に届く前に応答される。
+- 画面の `fetch` はこの 302 を自動で追い、別オリジンのログイン画面で CORS により失敗する。`/api/wait` の待ち受けは 5 秒ごとに失敗を繰り返すだけで、画面は止まったまま。ブラウザがログインを取り直す機会が無く、人間にはログアウトされたように見えていた。
+
+直し: `apps/console/src/session.ts` の `apiFetch` が `redirect: "manual"` で API を呼び、`opaqueredirect` / 401 / 403 を期限切れとみなしてページを読み直す。IdP のセッションが生きていれば静かにログインが済み、切れていれば一度だけログイン画面になる。読み直しは 60 秒に 1 回まで (ログインが済まないときの無限ループ防止)。
+
+確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。m5 に Cloudflare のトークンが無く、m1 のトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
+
 ## Conductor を起動し直す
 
 起動し直しても、起動スクリプトが同じセッションにつなぎ直します (R-37)。
