@@ -47,8 +47,8 @@ const TRANSIENT_START_RE =
   /already served by a terminal `claude remote-control`|You must be logged in to use Remote Control/;
 const TRANSIENT_START_SHELL_RE =
   "already served by a terminal|You must be logged in to use Remote Control";
-/** 最初の起動のあとに、一時的な失敗なら立て直す回数の上限 */
-export const START_RETRIES = 3;
+// Worker を閉じた直後の「already served」は約2分続くので、30秒×5回で越える
+export const START_RETRIES = 5;
 export const RETRY_DELAY_SECONDS = 30;
 /** やり直しの前処理 (RETRY_DELAY_SECONDS の待ちと再起動) の制限時間 */
 export const RETRY_SCRIPT_TIMEOUT_MS = 90_000;

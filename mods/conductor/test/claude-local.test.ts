@@ -298,9 +298,9 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(tools.filter((t) => t.endsWith("send_message"))).toHaveLength(1);
     });
 
-    it("3回とも一時的な失敗なら、最後の起動ログの末尾を理由に、作業フォルダと LaunchAgent を戻す", async () => {
+    it("やり直しても毎回一時的な失敗なら、最後の起動ログの末尾を理由に、作業フォルダと LaunchAgent を戻す", async () => {
       const { caps, scripts, tools } = fakeCaps({
-        spawnFailures: [ALREADY, ALREADY, ALREADY, ALREADY],
+        spawnFailures: Array<string>(START_RETRIES + 1).fill(ALREADY),
         spawnFailure: ALREADY,
       });
       const err = await createClaudeLocalAdapter(caps)
