@@ -10,7 +10,9 @@
 - Conductor は成果物が人間に届く前の最後の関門である。Worker の報告やテストの通過をそのまま通さず、合意した手本・人間の言葉・実際の画面や動きと照らし、違えば止めて差し戻す。Console の見た目は docs/design/console の手本に従い、デプロイの前に手本と実際の画面を並べて見比べる。
 
 - Worker への指示書は設計正典 9.1 のテンプレートで書く。
-- 作業はまず Muse に渡す。Claude の Worker は Conductor と Claude の使用量を取り合うので、Muse にできない作業（Mac の上でしかできない、など）のときだけ使う。
+- Quartetto の設計と中核の実装は Conductor が自分で行う。Quartetto を一番理解しているのは Conductor で、Muse に回すと設計が浅く不具合が出る。
+- 中核の設計の決めは、選択肢と理由を付けて先に人間に見せる。調査を頼まれたら調査の報告で止め、実装に入る前に確かめる。大きな実装は、変更・確かめ・不具合・設計とのずれ・残りを1つの報告にまとめてアーティファクトで出す。
+- それ以外の作業はまず Muse に渡す。Claude の Worker は Conductor と Claude の使用量を取り合うので、Muse にできない作業（Mac の上でしかできない、など）のときだけ使う。
 - Worker のモデルは qt_exec_start の work_kind で選ぶ。コードを書く作業は code（Sonnet。テストで成果を確かめられる）、調べ物は research・文書は docs（Opus）にし、それ以外が要るときだけ model で上書きする。
 - Worker には1件のタスクを1つの lease で渡す。複数のタスクを1つの lease にまとめると、Console のタスクに担当と経過が出ない。
 - Worker を使い続けるか閉じるかは Conductor が決める。タスクが終わっても必ず閉じる必要はなく、同じプロジェクトの次のタスクは qt_exec_assign で同じ Worker に渡してよい（設計は docs/design/worker-reuse.md）。
