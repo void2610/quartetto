@@ -1,3 +1,5 @@
+import type { AuthPrincipal } from "./auth.js";
+
 export interface Env {
   DB: D1Database;
   HUB_TOKEN?: string;
@@ -16,4 +18,9 @@ export interface Env {
   RELAY_HUB?: DurableObjectNamespace;
   /** ConsoleInbox Durable Object (CN-12)。1インスタンスで伝言の待ち受けを解く */
   CONSOLE_INBOX?: DurableObjectNamespace;
+}
+
+/** 認証のミドルウェアが経路へ渡す値 */
+export interface HubVariables {
+  principal: AuthPrincipal;
 }

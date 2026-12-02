@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { addEvent, parseJson } from "../db/helpers.js";
-import type { Env } from "../env.js";
+import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import { loadCaKey, parseOpenSshPublicKey, signUserCert, sshFingerprint } from "../ssh-keys.js";
 
@@ -14,14 +14,18 @@ const certRequestSchema = z.object({
 const CERT_TTL_SECONDS = 3600; // 有効期限1時間 (6.8)
 const RATE_LIMIT_PER_MINUTE = 5; // 発行は1分に5回まで (H-08)
 
-export function sshRoutes(): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>();
+export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
+  const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
   app.post("/ssh/cert", async (c) => {
     if (!c.env.SSH_CA_PRIVATE_KEY) {
       throw new ApiError("ca_not_configured", "SSH_CA_PRIVATE_KEY が設定されていません");
     }
     const body = certRequestSchema.parse(await c.req.json().catch(() => null));
+    const principal = c.get("principal");
+    if (principal?.kind === "muse_key" && !principal.hosts.includes(body.host)) {
+      throw new ApiError("forbidden", `この鍵では host ${body.host} の証明書を出せません`);
+    }
 
     // host の executor の ssh_user を principal にする (6.8)。executor は config の ssh_host で引く
     const executors = await c.env.DB.prepare("SELECT config FROM executors WHERE enabled = 1").all<{
@@ -83,6 +87,7 @@ export function sshRoutes(): Hono<{ Bindings: Env }> {
       fingerprint,
       host: body.host,
       valid_before: validBeforeIso,
+      ...(principal?.kind === "muse_key" ? { muse_key_id: principal.id } : {}),
     });
     c.header("Cache-Control", "no-store");
     return c.json({ certificate, valid_before: validBeforeIso });

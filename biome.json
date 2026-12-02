@@ -9,7 +9,8 @@
       "pnpm-lock.yaml",
       "mods/types",
       "apps/console/public",
-      ".artifacts"
+      ".artifacts",
+      "apps/hub/src/generated"
     ]
   },
   "formatter": {

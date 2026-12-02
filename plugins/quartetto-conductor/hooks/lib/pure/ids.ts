@@ -14,6 +14,7 @@ export const ID_PREFIXES = {
   reply: "cor_",
   utterance: "utt_",
   attachment: "att_",
+  museKey: "mky_",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
