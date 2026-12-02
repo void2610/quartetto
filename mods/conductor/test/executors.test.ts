@@ -73,6 +73,17 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(seen[0]?.input.environment_id).toBe("env-1");
     expect(seen[0]?.input.title).toBe("[qt] タスク");
     expect(seen[0]?.input.tags).toEqual(["quartetto", "lease:lse_0123456789abcdef"]);
+    expect(seen[0]?.input).not.toHaveProperty("model");
+  });
+
+  it("start は選んだモデルを create_session の model で渡す", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const caps = fakeCaps((_tool, input) => {
+      seen.push(input);
+      return { session_id: "sess-9" };
+    });
+    await createClaudeCloudAdapter(caps).start(ctx, "指示書", { model: "sonnet" });
+    expect(seen[0]?.model).toBe("sonnet");
   });
 
   it("status: SESSION_STATUS_BUCKET_COMPLETED は qt-report を検証して finished (EX-05)", async () => {

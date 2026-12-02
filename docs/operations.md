@@ -172,6 +172,10 @@ Conductor がターンの途中にいるとき、mod は Console の人間の発
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 - 窓 (5時間・1週間) が 100% になったら、mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
+## Worker のモデル
+
+- `qt_exec_start` の `work_kind` が code（既定）なら Sonnet、research・docs なら Opus で Worker が動き、`model`（別名 sonnet / opus）を渡せばそれが優先される。claude-cloud は `create_session` の model、claude-local は lease ごとの settings の `model` で渡り、選んだモデルは lease の `external_ref.model` に残る。
+
 ## Mac の見回り
 
 mod は 30 分おきに、使える claude-local の Mac (executor の `config.ssh_host`) を見回る。

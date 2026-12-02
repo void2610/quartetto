@@ -214,6 +214,27 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(tools).toContain("mcp__claude-code-remote__send_message");
   });
 
+  it("start は選んだモデルを lease ごとの settings の model で渡す (remote-control に --model が無いため)", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書",
+      { model: "sonnet" },
+    );
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain('settings["model"] = model');
+    expect(startScript).toMatch(/qt_settings\.py" "[^"]+" "work\/x" "\$base" "sonnet"/);
+  });
+
+  it("start はシェルに埋め込めない文字のモデル名を拒む", async () => {
+    const { caps } = fakeCaps();
+    await expect(
+      createClaudeLocalAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書", {
+        model: 'sonnet"; rm -rf ~',
+      }),
+    ).rejects.toThrow("モデル名が不正です");
+  });
+
   it("start は作業フォルダに未コミットの変更があれば起動せず needs_input を返す (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps({ startOut: "QT_DIRTY changes=3\n" });
     const err = await createClaudeLocalAdapter(caps)
