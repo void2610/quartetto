@@ -3,6 +3,7 @@ import { briefLines } from "../src/brief.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { deliverPendingConsoleMessages, withToolContext } from "../src/console-deliver.js";
 import { checkUnansweredConsole, clearUnanswered } from "../src/console-reply-guard.js";
+import { STALE_NOTICE_MS, noticeStaleHumans } from "../src/console-stale.js";
 import { consoleWaitOnce } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import {
@@ -136,6 +137,7 @@ beforeEach(() => {
   state.lastToolCallAt = null;
   state.conductorUsageLimitUntil = null;
   state.pendingConsoleReplyTo = null;
+  state.staleNoticed = [];
   clearUnanswered();
   resetBriefCache();
   resetFlushTimer();
@@ -287,6 +289,45 @@ describe("ターンの途中に起こしをためない", () => {
     expect(await confirmByReply(w.caps, HUB, ["con_1"])).toBe(1);
     expect(state.wakeQueue.items).toEqual([]);
     expect(w.posted.some((p) => p.url.endsWith("/con_1/delivered"))).toBe(true);
+  });
+});
+
+describe("ターンが長引いても人間の発言を届ける", () => {
+  it("拒否の結果 (verify の失敗など) にも発言を載せ、載せた発言は二重に pick しない", async () => {
+    const w = world();
+    state.conductorWorking = true;
+    state.lastToolCallAt = Date.now();
+    w.pending.push({ id: "con_1", action: "note", ref: null, text: "止めて" });
+    const d = await deliverPendingConsoleMessages(w.caps, HUB);
+    const denied = withToolContext({ deny: "verify が落ちた" }, d.appended);
+    expect(denied.deny).toContain("verify が落ちた");
+    expect(denied.deny).toContain("(con_1) note 止めて");
+    const again = await deliverPendingConsoleMessages(w.caps, HUB);
+    expect(again.picked).toEqual([]);
+    expect(w.posted.filter((p) => p.url.endsWith("/con_1/pick"))).toHaveLength(1);
+  });
+
+  it("5分届かないままなら、作業中の間だけ Console に1回出す", async () => {
+    const w = world();
+    state.conductorWorking = true;
+    state.lastToolCallAt = T0;
+    w.pending.push({ id: "con_1", action: "note", ref: null, text: "x" });
+    await consoleWaitOnce(w.caps, HUB);
+    const replies = () => w.posted.filter((p) => p.url.endsWith("/v1/console/replies"));
+    expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS - 1000)).toBe(false);
+    expect(replies()).toHaveLength(0);
+    expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS + 1000)).toBe(true);
+    expect(String(replies()[0]?.body.text)).toContain("作業中");
+    expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS + 2000)).toBe(false);
+    expect(replies()).toHaveLength(1);
+  });
+
+  it("Conductor が待機中なら出さない", async () => {
+    const w = world();
+    w.pending.push({ id: "con_1", action: "note", ref: null, text: "x" });
+    await consoleWaitOnce(w.caps, HUB);
+    state.conductorWorking = false;
+    expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS + 1000)).toBe(false);
   });
 });
 

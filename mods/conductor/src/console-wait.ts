@@ -1,6 +1,7 @@
 // Console の人間の発言の待ち受け (CN-12)。ポーリングではなく、届いた時点で控えに入れて送り出しを予約する
 import type { ConsoleAttachmentMeta } from "@quartetto/core/pure/console";
 import type { Caps } from "./caps.js";
+import { noticeStaleHumans } from "./console-stale.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.js";
@@ -126,6 +127,7 @@ export async function consoleWaitOnce(
   const items = out.items ?? [];
   const picked = await pickConsoleMessages(caps, hubUrl, items);
   await confirmWake(caps, hubUrl).catch(() => undefined);
+  await noticeStaleHumans(caps, hubUrl).catch(() => undefined);
   armFlush(caps, hubUrl);
   return { received: items.length, picked: picked.length };
 }

@@ -27,16 +27,13 @@ export async function deliverPendingConsoleMessages(
   return { picked, appended: text ? [text] : [] };
 }
 
-/** 発言を載せられる結果か (拒否された呼び出しの結果には context が無い) */
-export function canCarryContext(result: unknown): boolean {
-  if (!result || typeof result !== "object") return false;
-  const deny = (result as { deny?: unknown }).deny;
-  return typeof deny !== "string";
-}
-
-/** ツールの呼び出しの結果の context の末尾に発言の文を足す */
+/** 発言を載せる。拒否の結果には context が無いので、拒否の理由の文に足す */
 export function withToolContext<T>(result: T, texts: string[]): T {
-  if (texts.length === 0 || !canCarryContext(result)) return result;
+  if (texts.length === 0 || !result || typeof result !== "object") return result;
+  const deny = (result as { deny?: unknown }).deny;
+  if (typeof deny === "string") {
+    return { ...(result as object), deny: `${deny}\n\n${texts.join("\n")}` } as T;
+  }
   const prev = (result as { context?: readonly string[] }).context ?? [];
   return { ...(result as object), context: [...prev, ...texts] } as T;
 }

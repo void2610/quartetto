@@ -129,6 +129,8 @@ export interface ConductorState {
   pendingConsoleReplyTo: string | null;
   /** CN-12: 待ち受けループを始めたかどうか */
   consoleWaitStarted: boolean;
+  /** 「まだ届いていない」を Console に出した発言の id */
+  staleNoticed: string[];
   /** メインのループで最後にツールを呼び始めた時刻 (ms)。ターンの途中かの判定に使う */
   lastToolCallAt: number | null;
   /** ターンの途中に渡してまだ返事をしていない人間の発言と、渡してからのツールの呼び出しの数 */
@@ -178,6 +180,7 @@ export const state: ConductorState = {
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,
   consoleWaitStarted: false,
+  staleNoticed: [],
   lastToolCallAt: null,
   unansweredConsole: { items: [], callsSince: 0 },
   briefTitles: {},

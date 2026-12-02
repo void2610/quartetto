@@ -7,11 +7,7 @@ import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
 import { maybeCompact } from "./compact.js";
-import {
-  canCarryContext,
-  deliverPendingConsoleMessages,
-  withToolContext,
-} from "./console-deliver.js";
+import { deliverPendingConsoleMessages, withToolContext } from "./console-deliver.js";
 import {
   checkUnansweredConsole,
   clearUnanswered,
@@ -515,10 +511,16 @@ export const register: Register = (on, _options) => {
         return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
       },
     };
+    // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ
+    const finish = async <T>(result: T): Promise<T> => {
+      if (e.agentId || !reg.hubUrl) return result;
+      const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
+      return delivery ? withToolContext(result, delivery.appended) : result;
+    };
     const syncDecision = checkToolCallSync(call, ctx);
-    if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
+    if (syncDecision.action !== "allow") return finish({ deny: syncDecision.reason });
     const g11 = await checkG11(call, ctx);
-    if (g11 && g11.action !== "allow") return { deny: g11.reason };
+    if (g11 && g11.action !== "allow") return finish({ deny: g11.reason });
     // サブエージェントの呼び出しは Conductor の返事と関係なく進むので止めない
     if (!e.agentId) {
       if (isConsoleReplyTool(e.tool) && reg.hubUrl) {
@@ -527,7 +529,7 @@ export const register: Register = (on, _options) => {
         await confirmByReply(caps, reg.hubUrl, [...shown, ...replyTo]).catch(() => 0);
       }
       const unanswered = checkUnansweredConsole(e.tool);
-      if (unanswered) return unanswered;
+      if (unanswered) return finish(unanswered);
       state.lastToolCallAt = Date.now();
     }
     const result = await next(e);
@@ -543,15 +545,8 @@ export const register: Register = (on, _options) => {
       // デプロイ直後のスモーク: 本番の Console が読めるかをその場で確かめ、落ちたら起こす
       await smokeAfterDeploy(caps, reg.hubUrl, reg.sessionRoot).catch(() => undefined);
     }
-    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに未読の発言を pick し、
-    // この呼び出しの結果の context に載せて、そのターンの中で届ける。拒否された結果には載せられないので pick しない
-    if (!e.agentId && reg.hubUrl && canCarryContext(result)) {
-      const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
-      if (delivery && delivery.appended.length > 0) {
-        return withToolContext(result, delivery.appended);
-      }
-    }
-    return result;
+    // FIX-57: メインのループでは、ツールの呼び出しが終わるたびに未読の発言を pick し、結果に載せて届ける
+    return finish(result);
   }).catch((_$, e, next) =>
     next.called ? next(e) : { deny: "ガードの判定でエラーが発生したため拒否します" },
   );
