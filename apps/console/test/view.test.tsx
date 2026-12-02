@@ -19,6 +19,7 @@ import {
   isOwnSendingItem,
   mergeFinishedTasks,
   optimisticMessage,
+  panelStatItems,
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
@@ -87,7 +88,7 @@ const snapshot: ConsoleSnapshot = {
       latest_worker_status: "running",
       latest_worker_status_at: new Date(now.getTime() - 45 * 60_000).toISOString(),
       activity_text: null,
-      last_activity_at: null,
+      last_activity_at: new Date(now.getTime() - 45 * 60_000).toISOString(),
     },
   ],
   projects: [
@@ -194,7 +195,7 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   it("view model の数が帯と一致する", () => {
     const vm = buildViewModel(snapshot, now);
     // CN-19: 稼働中は active な lease の数 (1)、止まっているは lease つきで30分以上変化なし (1)
-    expect(vm.counts).toEqual({ waiting: 3, running: 1, stalled: 1 });
+    expect(vm.counts).toEqual({ waiting: 3, running: 1, stalled: 1, waitingOnYou: 0 });
     expect(vm.questions).toHaveLength(1);
     expect(vm.approvedPrs).toHaveLength(1);
     expect(vm.waitingTasks).toHaveLength(1);
@@ -202,6 +203,73 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   it("PR の URL は ref から作る", () => {
     expect(prUrl("void2610/demo#12")).toBe("https://github.com/void2610/demo/pull/12");
     expect(prUrl("変なref")).toBeNull();
+  });
+  it("統計カードを押すと中身の一覧 (タスク名・実行先・理由・最後の動き) が出る", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const card = container.querySelector('[data-stat-card="stalled"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    fireEvent.click(card);
+    const detail = container.querySelector('[data-stat-detail="stalled"]');
+    expect(detail).not.toBeNull();
+    expect(detail?.textContent).toContain("止まっている作業");
+    expect(detail?.textContent).toContain("m1");
+    expect(detail?.textContent).toContain("最後の動きから30分以上変化なし");
+    expect(detail?.textContent).toContain("最後の動き");
+    expect(detail?.textContent).toContain("45分前");
+    // panelStatItems でも同じ中身が返る
+    expect(panelStatItems(snapshot, now, "stalled")).toEqual([
+      {
+        taskId: "tsk_0123456789abcdef",
+        title: "止まっている作業",
+        executorId: "m1",
+        reason: "最後の動きから30分以上変化なし",
+        lastActivityAt: new Date(now.getTime() - 45 * 60_000).toISOString(),
+      },
+    ]);
+  });
+  it("あなた待ちは止まっているに数えず、あなた待ちの一覧に出る", () => {
+    const humanSnap: ConsoleSnapshot = {
+      ...snapshot,
+      tasks: [
+        {
+          id: "tsk_humanwaiting0001",
+          project_id: "demo",
+          parent_id: null,
+          title: "あなた待ちの作業",
+          status: "in_progress",
+          notes: "",
+          data: { waiting_on: "human" },
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      leases: [
+        {
+          id: "lse_humanwaiting0001",
+          executor_id: "m1",
+          project_id: "demo",
+          task_id: "tsk_humanwaiting0001",
+          status: "active",
+          external_ref: {},
+          acquired_at: now.toISOString(),
+          updated_at: now.toISOString(),
+          latest_worker_status: "needs_input",
+          latest_worker_status_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+          activity_text: null,
+          last_activity_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+        },
+      ],
+    };
+    const vm = buildViewModel(humanSnap, now);
+    expect(vm.counts.stalled).toBe(0);
+    expect(vm.counts.waitingOnYou).toBe(1);
+    expect(panelStatItems(humanSnap, now, "stalled")).toEqual([]);
+    expect(panelStatItems(humanSnap, now, "waitingOnYou")[0]?.reason).toContain("あなた待ち");
+    const { container } = render(<AppView snapshot={humanSnap} now={now} />);
+    fireEvent.click(container.querySelector('[data-stat-card="waitingOnYou"]') as HTMLElement);
+    const detail = container.querySelector('[data-stat-detail="waitingOnYou"]');
+    expect(detail?.textContent).toContain("あなた待ちの作業");
+    expect(detail?.textContent).toContain("m1");
   });
 });
 
@@ -1341,16 +1409,21 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(card?.textContent).toContain("進めてよいですか");
     expect(card?.textContent).not.toContain("判断待ちの作業");
   });
-  it("統計カードは 0 でも3枚とも出る (左の一覧の件数だけ 0 を出さない)", () => {
+  it("統計カードは 0 でも4枚とも出る (左の一覧の件数だけ 0 を出さない)", () => {
     const calm: ConsoleSnapshot = {
       ...snapshot,
-      leases: snapshot.leases.map((l) => ({ ...l, latest_worker_status_at: now.toISOString() })),
+      leases: snapshot.leases.map((l) => ({
+        ...l,
+        latest_worker_status_at: now.toISOString(),
+        last_activity_at: now.toISOString(),
+      })),
     };
     const { container } = render(<AppView snapshot={calm} now={now} />);
     const panel = container.querySelector("[data-panel]");
     const cards = panel?.querySelectorAll(".stat-card");
-    expect(cards?.length).toBe(3);
+    expect(cards?.length).toBe(4);
     expect(panel?.querySelector(".stat-cards")?.textContent).toContain("止まっている");
+    expect(panel?.querySelector(".stat-cards")?.textContent).toContain("あなた待ち");
     expect(panel?.querySelector(".stat-cards")?.textContent).toContain("0");
   });
   it("lease の開始が Conductor の返事の下にカードで出る", () => {
@@ -2577,7 +2650,7 @@ describe("Worker のいまの作業と最後の動き", () => {
   it("activity が無い lease では何も出さない", () => {
     const detail = {
       task: snapshot.tasks[0],
-      leases: snapshot.leases,
+      leases: snapshot.leases.map((l) => ({ ...l, activity_text: null, last_activity_at: null })),
       artifacts: [],
       events: [],
     } as never;

@@ -48,6 +48,18 @@ async function phoneScreens(prefix, colorScheme) {
     await p.click('button[aria-label*="作業パネル"]', { timeout: 5000 }).catch(() => undefined);
     await p.waitForTimeout(600);
   });
+  await shot(ctx, "#/conductor", `${prefix}-panel-stalled`, async (p) => {
+    await p.click('button[aria-label*="作業パネル"]', { timeout: 5000 }).catch(() => undefined);
+    await p.waitForTimeout(600);
+    await p.click('[data-stat-card="stalled"]', { timeout: 5000 }).catch(() => undefined);
+    await p.waitForTimeout(600);
+  });
+  await shot(ctx, "#/conductor", `${prefix}-panel-waiting-on-you`, async (p) => {
+    await p.click('button[aria-label*="作業パネル"]', { timeout: 5000 }).catch(() => undefined);
+    await p.waitForTimeout(600);
+    await p.click('[data-stat-card="waitingOnYou"]', { timeout: 5000 }).catch(() => undefined);
+    await p.waitForTimeout(600);
+  });
   await shot(ctx, "#/conductor", `${prefix}-decision`, async (p) => {
     await p
       .getByText("判断待ちが")
@@ -106,7 +118,33 @@ const desk = await browser.newContext({
   extraHTTPHeaders: headers,
 });
 await shot(desk, "#/conductor", "desk-conductor");
+await shot(desk, "#/conductor", "desk-panel-stalled", async (p) => {
+  await p.click('[data-stat-card="stalled"]', { timeout: 5000 }).catch(() => undefined);
+  await p.waitForTimeout(600);
+});
+await shot(desk, "#/conductor", "desk-panel-waiting-on-you", async (p) => {
+  await p.click('[data-stat-card="waitingOnYou"]', { timeout: 5000 }).catch(() => undefined);
+  await p.waitForTimeout(600);
+});
 await shot(desk, "#/resources", "desk-resources");
 if (projectId) await shot(desk, `#/projects/${projectId}`, "desk-project");
 if (taskId) await shot(desk, `#/tasks/${taskId}`, "desk-task");
+await desk.close();
+
+const deskDark = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  deviceScaleFactor: 1,
+  colorScheme: "dark",
+  extraHTTPHeaders: headers,
+});
+await shot(deskDark, "#/conductor", "desk-dark-conductor");
+await shot(deskDark, "#/conductor", "desk-dark-panel-stalled", async (p) => {
+  await p.click('[data-stat-card="stalled"]', { timeout: 5000 }).catch(() => undefined);
+  await p.waitForTimeout(600);
+});
+await shot(deskDark, "#/conductor", "desk-dark-panel-waiting-on-you", async (p) => {
+  await p.click('[data-stat-card="waitingOnYou"]', { timeout: 5000 }).catch(() => undefined);
+  await p.waitForTimeout(600);
+});
+await deskDark.close();
 await browser.close();

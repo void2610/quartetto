@@ -10,9 +10,12 @@ import {
   filterConsoleEvents,
   isConductorStale,
   isTaskStalled,
+  isTaskWaitingOnYou,
   isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
+  taskSummary,
+  workerStatusLabel,
 } from "@quartetto/core/pure/console";
 
 export function escapeHtml(text: string): string {
@@ -175,13 +178,85 @@ export function projectEmoji(project: { emoji?: string | null }): string | null 
   return emoji ? emoji : null;
 }
 
+export type PanelStatKey = "waiting" | "running" | "stalled" | "waitingOnYou";
+
+export interface PanelStatItem {
+  taskId: string;
+  title: string;
+  /** 担当の実行先 (lease の executor_id)。lease が無ければ null */
+  executorId: string | null;
+  /** 何で止まっているか / 何を待っているか */
+  reason: string;
+  /** 最後の動き (lease の last_activity_at)。無ければ null */
+  lastActivityAt: string | null;
+}
+
+/** 統計カードの中身の一覧。カードの key ごとに、該当するタスクをタスク名・実行先・理由・最後の動きで出す */
+export function panelStatItems(
+  snapshot: ConsoleSnapshot,
+  now: Date,
+  key: PanelStatKey,
+): PanelStatItem[] {
+  const leaseFor = (task: ConsoleTaskItem) =>
+    snapshot.leases.find((l) => l.task_id === task.id && l.status === "active") ??
+    snapshot.leases.find((l) => l.task_id === task.id);
+  const toItem = (task: ConsoleTaskItem, reason: string): PanelStatItem => {
+    const lease = leaseFor(task);
+    return {
+      taskId: task.id,
+      title: task.title,
+      executorId: lease?.executor_id ?? null,
+      reason,
+      lastActivityAt: lease?.last_activity_at ?? null,
+    };
+  };
+  switch (key) {
+    case "waitingOnYou":
+      return snapshot.tasks
+        .filter((t) => isTaskWaitingOnYou(t, snapshot.leases))
+        .map((t) => {
+          const lease = leaseFor(t);
+          const status = lease?.latest_worker_status
+            ? workerStatusLabel(lease.latest_worker_status)
+            : "";
+          return toItem(t, status ? `Worker が${status}であなた待ち` : "あなた待ち");
+        });
+    case "stalled":
+      return snapshot.tasks
+        .filter((t) => isTaskStalled(t, snapshot.leases, now))
+        .map((t) => toItem(t, "最後の動きから30分以上変化なし"));
+    case "running":
+      return snapshot.tasks
+        .filter((t) => snapshot.leases.some((l) => l.task_id === t.id && l.status === "active"))
+        .map((t) => {
+          const lease = leaseFor(t);
+          if (lease && isTaskWaitingOnYou(t, snapshot.leases)) {
+            const status = lease.latest_worker_status
+              ? workerStatusLabel(lease.latest_worker_status)
+              : "";
+            return toItem(t, status ? `Worker が${status}であなた待ち` : "あなた待ち");
+          }
+          if (lease && isTaskStalled(t, snapshot.leases, now))
+            return toItem(t, "最後の動きから30分以上変化なし");
+          const label = lease?.activity_text ?? null;
+          return toItem(t, label ?? "稼働中");
+        });
+    case "waiting":
+      return snapshot.tasks
+        .filter(isWaitingOnHuman)
+        .map((t) => toItem(t, taskSummary(t.data) ?? "判断待ち"));
+  }
+}
+
 export interface ConsoleViewModel {
-  counts: { waiting: number; running: number; stalled: number };
+  counts: { waiting: number; running: number; stalled: number; waitingOnYou: number };
   questions: ConsoleSnapshot["agenda"];
   /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
   decidedQuestions: ConsoleSnapshot["agenda"];
   approvedPrs: ConsoleSnapshot["prs"];
   waitingTasks: ConsoleTaskItem[];
+  waitingOnYouTasks: ConsoleTaskItem[];
+  stalledTasks: ConsoleTaskItem[];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
   events: ConsoleSnapshot["events"];
   conversation: ConsoleConversationItem[];
@@ -275,6 +350,8 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     decidedQuestions,
     approvedPrs,
     waitingTasks,
+    waitingOnYouTasks: snapshot.tasks.filter((t) => isTaskWaitingOnYou(t, snapshot.leases)),
+    stalledTasks: snapshot.tasks.filter((t) => isTaskStalled(t, snapshot.leases, now)),
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
     events: filterConsoleEvents(snapshot.events),
     conversation: (snapshot.conversation ?? []).slice(-50),
