@@ -98,6 +98,36 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(JSON.parse(seenBody).options).toEqual(["A", "B"]);
   });
 
+  it("waiting_on を human にするのに human_action が無い・マージ待ちだけなら Hub を呼ばずに止める", async () => {
+    let called = 0;
+    const fetch = fakeFetch(async () => {
+      called++;
+      return jsonResponse(200, { id: "tsk_0123456789abcdef" });
+    });
+    const run = (name: string, input: Record<string, unknown>) =>
+      runHubTool(fetch, "https://hub.example", name, input, "tu_h") as Promise<{
+        error?: { code: string; message: string };
+      }>;
+    const noAction = await run("qt_task_update", {
+      id: "tsk_0123456789abcdef",
+      data: { waiting_on: "human", summary: "PlayMode の失敗を直す" },
+    });
+    expect(noAction.error?.code).toBe("validation_failed");
+    expect(noAction.error?.message).toContain("human_action");
+    const mergeOnly = await run("qt_task_create", {
+      title: "x",
+      data: { waiting_on: "human", summary: "s", human_action: "PR #377 をマージしてください" },
+    });
+    expect(mergeOnly.error?.code).toBe("validation_failed");
+    expect(called).toBe(0);
+    const ok = await run("qt_task_update", {
+      id: "tsk_0123456789abcdef",
+      data: { waiting_on: "human", summary: "s", human_action: "実機で音が出るか聞いてください" },
+    });
+    expect(ok.error).toBeUndefined();
+    expect(called).toBe(1);
+  });
+
   it("入力が壊れていれば Hub を呼ばずに validation_failed", async () => {
     let called = false;
     const fetch = fakeFetch(async () => {

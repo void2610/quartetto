@@ -31,6 +31,7 @@ import {
   parseRoute,
   pendingAskRefs,
   routeHash,
+  taskHumanAction,
   taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
@@ -39,6 +40,7 @@ import {
   validateConsoleMessageCreate,
   validateConsoleMessageSource,
   validateConsoleReplyCreate,
+  validateHumanAction,
   validateQuestionOptions,
   validateTaskWaitingSummary,
   workerStatusLabel,
@@ -466,6 +468,23 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
 });
 
 describe("判断待ちの要約 (CN-21, FIX-50)", () => {
+  it("waiting_on を human にするなら human_action が要り、マージを待つだけのものは通らない", () => {
+    expect(validateHumanAction({ waiting_on: "human", summary: "s" })).not.toEqual([]);
+    expect(validateHumanAction({ waiting_on: "human", human_action: "  " })).not.toEqual([]);
+    expect(validateHumanAction({ waiting_on: "human", human_action: "1行目\n2行目" })).not.toEqual(
+      [],
+    );
+    expect(
+      validateHumanAction({ waiting_on: "human", human_action: "PR #377 をマージしてください" }),
+    ).not.toEqual([]);
+    expect(
+      validateHumanAction({ waiting_on: "human", human_action: "実機で音が出るか聞いてください" }),
+    ).toEqual([]);
+    expect(validateHumanAction({ waiting_on: "conductor" })).toEqual([]);
+    expect(validateHumanAction(undefined)).toEqual([]);
+    expect(taskHumanAction({ human_action: "聞いてください" })).toBe("聞いてください");
+    expect(taskHumanAction({})).toBeNull();
+  });
   it("waiting_on が human のタスクは summary が無い・空・100 字超だと通らない", () => {
     expect(validateTaskWaitingSummary({ data: { waiting_on: "human" } })).not.toEqual([]);
     expect(validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "" } })).not.toEqual(

@@ -14,6 +14,7 @@ import {
   type ConsoleReply,
   type ConsoleReplyCreate,
   buildConversation,
+  isAskAboutText,
   jstDayStart,
 } from "@quartetto/core/pure/console";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
@@ -48,7 +49,7 @@ import {
   getConsoleAttachment,
   insertAttachments,
 } from "./attachments.js";
-import { now, parseJson } from "./db/helpers.js";
+import { now, parseJson, stringifyJson } from "./db/helpers.js";
 export {
   attachmentMetasFor,
   base64ToBytes,
@@ -279,6 +280,22 @@ export async function addConsoleChatMessage(
     .bind(id)
     .first<ConsoleMessageRow>();
   return consoleMessageOut(row as ConsoleMessageRow);
+}
+
+/** waiting_on が human のタスクを conductor 待ちにし、済んだ human_action を消す。タスクでなければ何もしない */
+async function passBallToConductor(db: D1Database, ref: string, ts: string): Promise<void> {
+  const task = await db
+    .prepare("SELECT data FROM tasks WHERE id = ?")
+    .bind(ref)
+    .first<{ data: string }>();
+  if (!task) return;
+  const data = parseJson<Record<string, unknown>>(task.data, {});
+  if (data.waiting_on !== "human") return;
+  const { human_action: _done, ...rest } = data;
+  await db
+    .prepare("UPDATE tasks SET data = ?, updated_at = ? WHERE id = ?")
+    .bind(stringifyJson({ ...rest, waiting_on: "conductor" }), ts, ref)
+    .run();
 }
 
 /** CN-15: Conductor の様子を上書きする (1行だけ) */
@@ -775,6 +792,12 @@ export function createConsoleService(
           .bind(ts, ts, parsed.ref)
           .run();
       }
+    }
+    // 人間がタスクに返信・完了にするを送ったらボールは Conductor に移る。「詳しく聞く」はまだ決めていないので移さない
+    const replied =
+      parsed.action === "go" || (parsed.action === "note" && !isAskAboutText(parsed.text));
+    if (replied && parsed.ref) {
+      await passBallToConductor(db, parsed.ref, ts);
     }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
