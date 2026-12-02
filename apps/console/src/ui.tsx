@@ -107,6 +107,7 @@ import {
 } from "./components/ui/dialog.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
+import { apiFetch } from "./session.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
@@ -3569,7 +3570,7 @@ function SidebarContent({
     setSaveError(false);
     void (async () => {
       try {
-        const res = await fetch("/api/projects/reorder", {
+        const res = await apiFetch("/api/projects/reorder", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ids: next }),

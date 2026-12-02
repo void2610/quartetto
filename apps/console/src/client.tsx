@@ -12,6 +12,7 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { DetailStore } from "./detail-store.js";
 import { processImageFile } from "./image.js";
+import { apiFetch } from "./session.js";
 import { AppView } from "./ui.js";
 import {
   type LocalSendState,
@@ -53,7 +54,7 @@ async function loadFinishedTasks(
   offset: number,
 ): Promise<ConsoleFinishedTasksPage> {
   const segment = projectId === null ? "none" : encodeURIComponent(projectId);
-  const res = await fetch(`/api/projects/${segment}/finished-tasks?limit=20&offset=${offset}`);
+  const res = await apiFetch(`/api/projects/${segment}/finished-tasks?limit=20&offset=${offset}`);
   if (!res.ok) throw new Error(`終わったタスクを読み込めませんでした (${res.status})`);
   return (await res.json()) as ConsoleFinishedTasksPage;
 }
@@ -61,7 +62,7 @@ async function loadFinishedTasks(
 /** 終わったタスクの件数だけを先に引く (見出し用)。limit=0 で行は返らない */
 async function loadFinishedTasksCount(projectId: string | null): Promise<number> {
   const segment = projectId === null ? "none" : encodeURIComponent(projectId);
-  const res = await fetch(`/api/projects/${segment}/finished-tasks?limit=0&offset=0`);
+  const res = await apiFetch(`/api/projects/${segment}/finished-tasks?limit=0&offset=0`);
   if (!res.ok) throw new Error(`終わったタスクの件数を読み込めませんでした (${res.status})`);
   const page = (await res.json()) as ConsoleFinishedTasksPage;
   return page.total;
@@ -95,7 +96,7 @@ function renderApp(): void {
         renderApp();
       }}
       onSearchTasks={async (q) => {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const res = await apiFetch(`/api/search?q=${encodeURIComponent(q)}`);
         if (!res.ok) throw new Error(`検索に失敗しました (${res.status})`);
         return (await res.json()) as ConsoleSnapshot["tasks"];
       }}
@@ -129,7 +130,7 @@ async function loadDetail(): Promise<void> {
   if (route.kind === "task") {
     const id = route.taskId;
     const pending = taskStore.load(id, async () => {
-      const res = await fetch(`/api/tasks/${encodeURIComponent(id)}`);
+      const res = await apiFetch(`/api/tasks/${encodeURIComponent(id)}`);
       return res.ok ? ((await res.json()) as ConsoleTaskDetail) : null;
     });
     renderApp();
@@ -138,7 +139,7 @@ async function loadDetail(): Promise<void> {
   } else if (route.kind === "resource") {
     const id = route.executorId;
     const pending = executorStore.load(id, async () => {
-      const res = await fetch(`/api/executors/${encodeURIComponent(id)}`);
+      const res = await apiFetch(`/api/executors/${encodeURIComponent(id)}`);
       return res.ok ? ((await res.json()) as ConsoleExecutorDetail) : null;
     });
     renderApp();
@@ -153,7 +154,7 @@ async function postMessage(
   text?: string,
   attachments?: { mime: string; data_base64: string }[],
 ): Promise<void> {
-  const res = await fetch("/api/messages", {
+  const res = await apiFetch("/api/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -177,7 +178,7 @@ async function postMessage(
 
 async function refresh(): Promise<void> {
   if (!rootEl) return;
-  const res = await fetch("/api/snapshot");
+  const res = await apiFetch("/api/snapshot");
   if (!res.ok) {
     rootEl.textContent = `読み込めませんでした (${res.status})`;
     return;
@@ -392,7 +393,7 @@ document.addEventListener("click", (event) => {
     // FIX-58: プロジェクトの目印と表示名を保存する。値は保存ボタン自身の data-* から読む
     // (React の onClick でダイアログが閉じたあとでは入力欄がもう無いため)
     const id = labelSave.dataset.projectLabelSave ?? "";
-    void fetch(`/api/projects/${encodeURIComponent(id)}/label`, {
+    void apiFetch(`/api/projects/${encodeURIComponent(id)}/label`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -414,7 +415,7 @@ document.addEventListener("click", (event) => {
       .catch(() => undefined);
   } else if (action === "unanswer") {
     // CN-29: 判断の取り消しは Hub の unanswer RPC で行う
-    void fetch("/api/unanswer", {
+    void apiFetch("/api/unanswer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ref }),
@@ -555,7 +556,7 @@ refreshAll();
 async function watchLoop(): Promise<void> {
   for (;;) {
     try {
-      const res = await fetch("/api/wait");
+      const res = await apiFetch("/api/wait");
       if (res.ok) {
         const body = (await res.json()) as { changed?: boolean };
         if (body.changed) scheduleRefreshAll();
