@@ -108,6 +108,7 @@ import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
+  type TaskNoteSent,
   buildViewModel,
   conversationTailKey,
   elapsedText,
@@ -129,6 +130,7 @@ import {
   projectEmoji,
   projectsInOrder,
   relativeText,
+  taskNoteSentLabel,
   titleNumber,
 } from "./view.js";
 
@@ -215,6 +217,18 @@ function WaitingTaskActions({
   snapshot,
 }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
   const [replyOpen, setReplyOpen] = React.useState(false);
+  const [sent, setSent] = React.useState<TaskNoteSent | null>(null);
+  // 送った直後に欄を閉じて結果を出す。何も変わらないと人間が同じ返信を何度も送ってしまう
+  React.useEffect(() => {
+    const onSent = (e: Event) => {
+      const detail = (e as CustomEvent<TaskNoteSent & { ref: string }>).detail;
+      if (detail?.ref !== task.id) return;
+      setSent(detail);
+      if (detail.state !== "failed") setReplyOpen(false);
+    };
+    window.addEventListener("qt-task-note-sent", onSent);
+    return () => window.removeEventListener("qt-task-note-sent", onSent);
+  }, [task.id]);
   // CN-27: タスクのメニューの「返事を書く」でその場の入力欄を開く
   React.useEffect(() => {
     const onReply = (e: Event) => {
@@ -275,6 +289,11 @@ function WaitingTaskActions({
             送る
           </button>
         </span>
+      ) : null}
+      {sent ? (
+        <output className={`task-note-sent${sent.state === "failed" ? " is-failed" : ""}`}>
+          {taskNoteSentLabel(sent)}
+        </output>
       ) : null}
     </div>
   );
