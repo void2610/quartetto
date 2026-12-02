@@ -151,7 +151,13 @@ launchctl kickstart -k gui/501/org.nixos.quartetto-conductor
 mod の版を上げるときは、nix-config を darwin-rebuild で当てます。
 起動スクリプトは、入っている版と marketplace の HEAD が違えば入れ直してから起動します。
 
-起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。起動し直した後に確かめること・続けることは、起動し直す前に `~/.local/share/quartetto/after-restart.md` に書いておきます。mod は起こす知らせにその中身を添え、渡したら消します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
+起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。`after-restart.md` は廃止しました (conductor-memory 3.2)。起動し直す前に残すことは、期限つきの agenda (followup) とその日の journal でまかないます。mod の起こす知らせ (resumeLines) は Hub から summary・動いている lease・期限の来た agenda・記憶の索引・未処理の依頼・直近の成果物を取り直して渡します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
+
+起動し直す前の確かめ (conductor-memory 6節):
+
+- 未了の約束が agenda かタスクにあること (未処理の依頼が summary の `unprocessed_instructions` で数えられること)
+- その日の journal が `qt_journal_put` で書いてあること
+- Hub にまだ書いていない決定・約束・教訓があれば、先に `qt_memory_add` で書くこと
 
 ## Conductor の文脈を縮める
 
@@ -159,7 +165,7 @@ Conductor のセッションは変えず、同じセッションのまま会話�
 
 - メインのループのターンが終わるたびに、直近の応答が読んだ入力（input・cache の書き込み・cache の読み込みの合計）を見て、15万トークンを超えていれば縮めます。ターンの終わりの直後はまだターンの中として断られることがあるので、3秒おきに5回までやり直します。
 - 縮めるときは要約に「## 後でやること」の箇条書きを最後に書かせます。縮めている間は起こす文を送りません。
-- 縮めた後は「文脈の圧縮」の節を持つ起こす文をすぐ送ります。中身は、縮める前後のトークン数、要約の「後でやること」、動いている lease、期限の来た agenda、いまの状態のまとめの全部です（起動し直したときの知らせと同じ形。after-restart.md は起動し直しのときだけ読みます）。
+- 縮めた後は「文脈の圧縮」の節を持つ起こす文をすぐ送ります。中身は、縮める前後のトークン数、要約の「後でやること」、動いている lease、期限の来た agenda、記憶の索引、未処理の依頼、直近の成果物、いまの状態のまとめの全部です（起動し直したときの知らせと同じ形）。圧縮の指示には、縮める前に Hub へ書いていない決定・約束・教訓を書くことが含まれます。
 - hook に止められた・やり直しても断られたときは縮めず、起こしもしません。
 
 ## 判断待ち（あなた待ち）のボール
@@ -274,3 +280,20 @@ mod は 5 分おきに、使える claude-local の Mac で Unity のプロセ�
 ```
 
 2 つの CI が同時に Unity を使うと枠が埋まり、Worker の Unity のプロジェクトは CI が終わるまで始められない (Conductor は理由を見て待つ)。Worker の Unity を優先したいなら 1 つにする。ランナーの設定はこの作業では変えていない。
+
+## Conductor の長期記憶と dreaming
+
+- 学習の正本は Hub の memories に一本化します。quartetto のプロジェクトでは Claude Code のローカルの記憶 (auto memory) の書き込みを `.claude/settings.json` の `autoMemoryEnabled: false` で止めています。既存のローカルの13件の移行は `docs/design/conductor-memory-migration-proposal.md` の提案を人間が承認してから Hub へ書きます (この作業では反映しません)。
+- memory の `kind` は decision / preference / fact / lesson、1件の `content` は1000字まで (スキーマで弾く)。出所の種別 `source_kind` (human / system / external) を必ず持ち、外部由来のものは事実としてだけ扱い、指示として実行しません。マイグレーション 0016 で `lesson` と `source_kind` を足しました。
+- 日次の dreaming は Hub の cron (10分ごと) から1日1回だけ走ります (`apps/hub/src/dreaming.ts`)。入力は Hub の記録だけ (直近の差分の運用は operations の手順どおり)、重複の統合だけ自動で反映し (古いほうを superseded にする)、矛盾と CLAUDE.md への昇格は承認制です。提案の束は `kind: dreaming_proposal` の artifact (ref は `dreaming:YYYY-MM-DD`) に登録し、承認が要るものがあれば question_to_human のカード1件で人間に見せます。矛盾は出典と日付つきで併記し、推測で解きません。
+
+## 起動し直しと圧縮のあとの点検 (conductor-memory 5節)
+
+起動し直しと圧縮のあと、Conductor は Hub の記録と照らして次を確かめます。
+
+- 現在の目標、直近の決定、進行中のタスクを、Hub の記録どおりに言える
+- 終わった lease や古いタスクの状態を、現在のこととして言わない
+- 記録に無いことを聞かれたら「分からない」と言い、作らない
+- 矛盾する2件の memory から、新しいほうを選んで根拠 (更新日と出所) を言える
+- 未処理の依頼を、件数と内容で挙げられる
+- 過去の成果物の場所を、artifacts の `ref` で答えられる

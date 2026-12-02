@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { HubFetch, ModelComplete } from "../src/caps.js";
 import { HUB_UNREACHABLE_TEXT, contextSectionText, refreshContextCache } from "../src/context.js";
 import { state } from "../src/state.js";
-import { classifyAndStore, parseClassification, recordUtterance } from "../src/utterances.js";
+import { classifyAndStore, findUnprocessedInstructions, parseClassification, recordUtterance } from "../src/utterances.js";
 
 interface Call {
   url: string;
@@ -12,6 +12,7 @@ interface Call {
 
 function resetState(): void {
   state.pendingUtterances = [];
+  state.pendingHubWrites = [];
   state.contextCache = null;
 }
 
@@ -114,5 +115,43 @@ describe("発言の記録と分類 (7.6)", () => {
     );
     expect(calls.some((c) => c.url.includes("/v1/agenda"))).toBe(true);
     expect(calls.some((c) => c.url.includes("/v1/memories"))).toBe(false);
+  });
+});
+
+describe("conductor-memory の依頼と失敗の控え", () => {
+  it("instruction は agenda の followup を自動で作る", async () => {
+    const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
+    const modelComplete = (async () =>
+      '{"classification":"instruction","summary":"調べてほしい"}') as unknown as ModelComplete;
+    await classifyAndStore(fetch, modelComplete, "test-model", "https://hub.example", "utt_0123456789abcdef", "調べて");
+    const agendaPost = calls.find((c) => c.url.includes("/v1/agenda"));
+    expect(agendaPost).toBeDefined();
+    const body = JSON.parse(agendaPost?.body ?? "{}") as Record<string, unknown>;
+    expect(body.kind).toBe("followup");
+    expect(body.ref).toBe("utt_0123456789abcdef");
+  });
+
+  it("登録に失敗したら再送用の控えに積む", async () => {
+    const { fetch } = fakeFetch({
+      fetchImpl: async (url: string) => {
+        if (url.includes("/v1/agenda")) throw new Error("down");
+        return okJson({});
+      },
+    });
+    const modelComplete = (async () =>
+      '{"classification":"instruction","summary":"調べてほしい"}') as unknown as ModelComplete;
+    await classifyAndStore(fetch, modelComplete, "test-model", "https://hub.example", "utt_0123456789abcdef", "調べて");
+    expect(state.pendingHubWrites).toHaveLength(1);
+    expect(state.pendingHubWrites[0]?.path).toBe("/v1/agenda");
+  });
+
+  it("findUnprocessedInstructions は agenda かタスクがある発言を除く", () => {
+    const instructions = [{ id: "utt_a" }, { id: "utt_b" }, { id: "utt_c" }];
+    const found = findUnprocessedInstructions(
+      instructions,
+      [{ kind: "followup", ref: "utt_a", status: "open" }],
+      ["utt_b"],
+    );
+    expect(found.map((f) => f.id)).toEqual(["utt_c"]);
   });
 });

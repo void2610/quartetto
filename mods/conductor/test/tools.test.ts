@@ -141,3 +141,18 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(called).toBe(false);
   });
 });
+
+describe("qt_artifact_list (conductor-memory)", () => {
+  it("ツール一覧に含まれ、GET /v1/artifacts を kind で絞って呼ぶ", async () => {
+    const { hubToolSpecs, runHubTool } = await import("../src/tools.js");
+    expect(hubToolSpecs().map((s) => s.name)).toContain("qt_artifact_list");
+    const urls: string[] = [];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, headers: {}, text: JSON.stringify({ items: [] }) };
+    }) as never;
+    await runHubTool(fetch, "https://hub.example", "qt_artifact_list", { kind: "doc" });
+    expect(urls[0]).toContain("/v1/artifacts");
+    expect(urls[0]).toContain("kind=doc");
+  });
+});
