@@ -7,7 +7,11 @@ import { handleScheduled } from "./routes/github.js";
 export { RelayHub } from "./relay.js";
 export { ConsoleInbox } from "./console-inbox.js";
 export { ConsoleApi } from "./console-api.js";
-const scheduled = async (event: unknown, env: never, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<void> => {
+const scheduled = async (
+  event: unknown,
+  env: never,
+  ctx: { waitUntil: (p: Promise<unknown>) => void },
+): Promise<void> => {
   await handleScheduled(event, env as never, ctx);
   ctx.waitUntil(handleDreamingScheduled(env as never));
 };

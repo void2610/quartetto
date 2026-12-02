@@ -5,17 +5,17 @@ import { activityLine } from "@quartetto/core/pure/console";
 import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
+import { refreshContextCache } from "./context.js";
 import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
-import { refreshContextCache } from "./context.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
-import { findUnprocessedInstructions } from "./utterances.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 import { scanUnityBloat, unityBloatText } from "./unity-budget.js";
 import { usageTicks } from "./usage.js";
+import { findUnprocessedInstructions } from "./utterances.js";
 import {
   type EnqueueInput,
   armFlush,
@@ -582,16 +582,28 @@ export async function wakeTick(
     const instrOut = (await hubGet(fetch, hubUrl, "/v1/utterances", {
       classification: "instruction",
     }).catch(() => ({ items: [] as { id: string }[] }))) as { items?: { id: string }[] };
-    const agendaAll = (await hubGet(fetch, hubUrl, "/v1/agenda", {}).catch(
-      () => ({ items: [] as { kind: string; ref: string | null; status: string; id: string; content: string }[] }),
-    )) as { items?: { kind: string; ref: string | null; status: string; id: string; content: string }[] };
-    const tasksOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {}).catch(
-      () => ({ items: [] as { data?: Record<string, unknown> }[] }),
-    )) as { items?: { data?: Record<string, unknown> }[] };
+    const agendaAll = (await hubGet(fetch, hubUrl, "/v1/agenda", {}).catch(() => ({
+      items: [] as {
+        kind: string;
+        ref: string | null;
+        status: string;
+        id: string;
+        content: string;
+      }[],
+    }))) as {
+      items?: { kind: string; ref: string | null; status: string; id: string; content: string }[];
+    };
+    const tasksOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {}).catch(() => ({
+      items: [] as { data?: Record<string, unknown> }[],
+    }))) as { items?: { data?: Record<string, unknown> }[] };
     const taskUttIds = (tasksOut.items ?? [])
       .map((task) => task.data?.utterance_id)
       .filter((v): v is string => typeof v === "string");
-    const missing = findUnprocessedInstructions(instrOut.items ?? [], agendaAll.items ?? [], taskUttIds);
+    const missing = findUnprocessedInstructions(
+      instrOut.items ?? [],
+      agendaAll.items ?? [],
+      taskUttIds,
+    );
     for (const u of missing) {
       await hubPost(fetch, hubUrl, "/v1/agenda", {
         kind: "followup",
@@ -792,9 +804,9 @@ export async function resumeLines(
   }
   for (const d of due) lines.push(`  - agenda: ${d.content}`);
   // 記憶の索引 (最大30件、1件1行)
-  const memOut = (await hubGet(fetch, hubUrl, "/v1/memories", { status: "active" }).catch(
-    () => ({ items: [] as { id: string; kind: string; scope: string; content: string }[] }),
-  )) as { items?: { id: string; kind: string; scope: string; content: string }[] };
+  const memOut = (await hubGet(fetch, hubUrl, "/v1/memories", { status: "active" }).catch(() => ({
+    items: [] as { id: string; kind: string; scope: string; content: string }[],
+  }))) as { items?: { id: string; kind: string; scope: string; content: string }[] };
   const mems = (memOut.items ?? []).slice(0, 30);
   if (mems.length) {
     lines.push("  記憶の索引：");
@@ -803,18 +815,18 @@ export async function resumeLines(
     if (extra > 0) lines.push(`  - (ほか ${extra} 件は索引の上限で省略)`);
   }
   // 未処理の依頼
-  const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(
-    () => ({ items: [] as { kind: string; content: string }[] }),
-  )) as { items?: { kind: string; content: string }[] };
+  const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
+    items: [] as { kind: string; content: string }[],
+  }))) as { items?: { kind: string; content: string }[] };
   const followups = (agendaOut.items ?? []).filter((a) => a.kind === "followup");
   if (followups.length) {
     lines.push(`  未処理の依頼 (${followups.length}件)：`);
     for (const a of followups) lines.push(`  - ${a.content}`);
   }
   // 直近の成果物 (最大10件)
-  const artOut = (await hubGet(fetch, hubUrl, "/v1/artifacts", { limit: "10" }).catch(
-    () => ({ items: [] as { kind: string; ref: string }[] }),
-  )) as { items?: { kind: string; ref: string }[] };
+  const artOut = (await hubGet(fetch, hubUrl, "/v1/artifacts", { limit: "10" }).catch(() => ({
+    items: [] as { kind: string; ref: string }[],
+  }))) as { items?: { kind: string; ref: string }[] };
   if ((artOut.items ?? []).length) {
     lines.push("  直近の成果物：");
     for (const a of artOut.items ?? []) lines.push(`  - [${a.kind}] ${a.ref}`);

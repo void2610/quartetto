@@ -197,7 +197,13 @@ describe("qt-report (8.1)", () => {
 
 import { buildDreamingProposals } from "../src/pure/dreaming.js";
 describe("dreaming の提案 (conductor-memory)", () => {
-  const base = { scope: "global", kind: "fact", source_kind: "human" as const, created_at: "2026-12-01T00:00:00Z", last_used_at: null };
+  const base = {
+    scope: "global",
+    kind: "fact",
+    source_kind: "human" as const,
+    created_at: "2026-12-01T00:00:00Z",
+    last_used_at: null,
+  };
   it("正規化して一致する重複は自動統合の提案になる", () => {
     const proposals = buildDreamingProposals([
       { ...base, id: "mem_a", content: "同じ事実です", updated_at: "2026-12-01T00:00:00Z" },
@@ -209,7 +215,13 @@ describe("dreaming の提案 (conductor-memory)", () => {
   });
   it("lesson は昇格候補として承認制で出る", () => {
     const proposals = buildDreamingProposals([
-      { ...base, id: "mem_l", kind: "lesson", content: "教訓です", updated_at: "2026-12-02T00:00:00Z" },
+      {
+        ...base,
+        id: "mem_l",
+        kind: "lesson",
+        content: "教訓です",
+        updated_at: "2026-12-02T00:00:00Z",
+      },
     ]);
     expect(proposals.some((p) => p.type === "promotion_candidate" && !p.auto)).toBe(true);
   });

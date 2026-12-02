@@ -158,12 +158,17 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const unclassified = url.searchParams.get("unclassified") === "1";
     const conditions: string[] = [];
     const binds: unknown[] = [];
-    if (classification) { conditions.push("classification = ?"); binds.push(classification); }
+    if (classification) {
+      conditions.push("classification = ?");
+      binds.push(classification);
+    }
     if (unclassified) conditions.push("classification IS NULL");
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
     const { results } = await c.env.DB.prepare(
       `SELECT * FROM utterances${where} ORDER BY created_at DESC LIMIT 500`,
-    ).bind(...binds).all<UtteranceRow>();
+    )
+      .bind(...binds)
+      .all<UtteranceRow>();
     return c.json({ items: results, next_cursor: null });
   });
 
@@ -563,14 +568,22 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const conditions: string[] = [];
     const binds: unknown[] = [];
     const kind = url.searchParams.get("kind");
-    if (kind) { conditions.push("kind = ?"); binds.push(kind); }
+    if (kind) {
+      conditions.push("kind = ?");
+      binds.push(kind);
+    }
     const taskId = url.searchParams.get("task_id");
-    if (taskId) { conditions.push("task_id = ?"); binds.push(taskId); }
+    if (taskId) {
+      conditions.push("task_id = ?");
+      binds.push(taskId);
+    }
     const limit = Math.min(Number(url.searchParams.get("limit") ?? "50") || 50, 200);
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
     const { results } = await c.env.DB.prepare(
       `SELECT * FROM artifacts${where} ORDER BY updated_at DESC LIMIT ?`,
-    ).bind(...binds, limit).all<ArtifactRow>();
+    )
+      .bind(...binds, limit)
+      .all<ArtifactRow>();
     return c.json({ items: results.map(artifactOut), next_cursor: null });
   });
 

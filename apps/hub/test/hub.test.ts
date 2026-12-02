@@ -789,7 +789,10 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
 describe("conductor-memory の記憶スキーマ (0016)", () => {
   it("lesson を登録でき、source_kind は user から human に決まる", async () => {
     const created = await post("/v1/memories", {
-      scope: "global", kind: "lesson", content: "訂正から学んだ教訓", source: "user",
+      scope: "global",
+      kind: "lesson",
+      content: "訂正から学んだ教訓",
+      source: "user",
     });
     expect(created.status).toBe(201);
     expect((created.body as { kind: string }).kind).toBe("lesson");
@@ -797,18 +800,28 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
   });
   it("source_kind を明示でき、content が1000字を超えると 400", async () => {
     const ext = await post("/v1/memories", {
-      scope: "global", kind: "fact", content: "外部の事実", source: "pr:comment", source_kind: "external",
+      scope: "global",
+      kind: "fact",
+      content: "外部の事実",
+      source: "pr:comment",
+      source_kind: "external",
     });
     expect(ext.status).toBe(201);
     expect((ext.body as { source_kind: string }).source_kind).toBe("external");
     const tooLong = await post("/v1/memories", {
-      scope: "global", kind: "fact", content: "あ".repeat(1001), source: "doc:test",
+      scope: "global",
+      kind: "fact",
+      content: "あ".repeat(1001),
+      source: "doc:test",
     });
     expect(tooLong.status).toBe(400);
   });
   it("ID 指定で取得できる", async () => {
     const created = await post("/v1/memories", {
-      scope: "global", kind: "fact", content: "ID指定の事実", source: "doc:test",
+      scope: "global",
+      kind: "fact",
+      content: "ID指定の事実",
+      source: "doc:test",
     });
     const id = (created.body as { id: string }).id;
     const res = await req(`/v1/memories?id=${id}`);
@@ -818,8 +831,18 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
 
 describe("conductor-memory の文脈と summary", () => {
   it("/v1/context の索引に fact と lesson が ID・scope・出所つきで出て、未処理の依頼と直近の成果物も出る", async () => {
-    await post("/v1/memories", { scope: "quartetto", kind: "fact", content: "索引に出る事実XYZ", source: "doc:test" });
-    await post("/v1/memories", { scope: "global", kind: "lesson", content: "索引に出る教訓XYZ", source: "user" });
+    await post("/v1/memories", {
+      scope: "quartetto",
+      kind: "fact",
+      content: "索引に出る事実XYZ",
+      source: "doc:test",
+    });
+    await post("/v1/memories", {
+      scope: "global",
+      kind: "lesson",
+      content: "索引に出る教訓XYZ",
+      source: "user",
+    });
     await post("/v1/agenda", { kind: "followup", content: "未処理の依頼XYZ" });
     await put("/v1/artifacts", { kind: "doc", ref: "docs/design/xyz.md" });
     const res = await req("/v1/context?max_chars=8000");
@@ -851,13 +874,25 @@ describe("conductor-memory の文脈と summary", () => {
 describe("dreaming (conductor-memory)", () => {
   it("重複は自動で統合され、提案が artifact に登録され、2回目は走らない", async () => {
     const { runDreaming } = await import("../src/dreaming.js");
-    await post("/v1/memories", { scope: "dream-scope", kind: "fact", content: "重複する事実です", source: "doc:test" });
-    await post("/v1/memories", { scope: "dream-scope", kind: "fact", content: "重複する事実です。", source: "doc:test" });
+    await post("/v1/memories", {
+      scope: "dream-scope",
+      kind: "fact",
+      content: "重複する事実です",
+      source: "doc:test",
+    });
+    await post("/v1/memories", {
+      scope: "dream-scope",
+      kind: "fact",
+      content: "重複する事実です。",
+      source: "doc:test",
+    });
     const first = await runDreaming(env, "2099-01-01");
     expect(first.already).toBe(false);
     expect(first.merged).toBeGreaterThanOrEqual(1);
     const list = await req("/v1/artifacts?kind=dreaming_proposal");
-    expect((list.body as { items: { ref: string }[] }).items.map((i) => i.ref)).toContain("dreaming:2099-01-01");
+    expect((list.body as { items: { ref: string }[] }).items.map((i) => i.ref)).toContain(
+      "dreaming:2099-01-01",
+    );
     const second = await runDreaming(env, "2099-01-01");
     expect(second.already).toBe(true);
   });
