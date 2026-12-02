@@ -6,6 +6,7 @@
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
+import { DEFAULT_HUB_URL } from "../hub-url.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
@@ -60,15 +61,23 @@ function taskUrl(lease: LeaseWithContext): string {
 /** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
 export function museBriefSection(repo: string | null, macAccess: string | null = null): string {
   // 人間が Mac の利用を許したときは executor の config.mac_access にその範囲を書く
-  const macRule = macAccess
-    ? `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`
-    : "- mac01・mac02・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる";
+  const macRules = macAccess
+    ? [
+        `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`,
+        "- Mac へは Tailscale の ssh を使わず、qt-muse-ssh で入る。鍵は環境変数 QT_MUSE_KEY にある。鍵の値を会話・出力・ファイルに書かない",
+        `- 道具は \`curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" ${DEFAULT_HUB_URL}/v1/muse/tool -o ~/qt-muse-ssh.cjs\` で取る。リポジトリの clone は要らない`,
+        "- 入るときは `node ~/qt-muse-ssh.cjs ssh <host> <コマンド>` (例: `node ~/qt-muse-ssh.cjs ssh mac02 hostname`)。1時間で切れる証明書は道具が期限前に取り直す。ssh を直接使うときは先に `node ~/qt-muse-ssh.cjs setup <host>` を実行し、`ssh -F ~/.ssh/quartetto/config <host>` で入る",
+        "- QT_MUSE_KEY や node が無いなどで入れないときは、試したコマンドと生の出力を貼って needs_input で止まる",
+      ]
+    : [
+        "- mac01・mac02・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
+      ];
   return [
     "# Muse への決まり",
     `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
     "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
     "- 裏で走らせたコマンドの結果が自動で届くのを待ち続けない。数分ごとに出力と終了状態を自分で見に行き、終わっていればすぐ次の手順へ進む",
-    macRule,
+    ...macRules,
     "- 止まるときは、試したコマンドと、その生の出力を貼る",
     "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",
     "",
