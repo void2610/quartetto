@@ -74,7 +74,7 @@ export interface Caps {
 
   /** FIX-68: Conductor の作業コピーの root。あるときだけ通知に状態のブリーフを添える */
   sessionRoot?: () => string | null;
-  /** FIX-63: このセッションの直近の発言。伝言が会話に入ったかを確かめる */
+  /** FIX-63: このセッションの直近の発言。人間の発言が会話に入ったかを確かめる */
   recentMessages?: (last: number) => Promise<{ role: string; text: string }[]>;
   /** このセッションの最後の応答が伝えた使用量の窓 (アカウント全体の値が読めないときの代わり) */
   sessionRateLimits?: () => Promise<{ kind: string; percentUsed: number; resetsAt?: string }[]>;

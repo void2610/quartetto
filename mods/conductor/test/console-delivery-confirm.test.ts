@@ -5,6 +5,7 @@ import {
   REDELIVER_AFTER_MS,
   confirmAndRedeliver,
   deliverConsoleMessage,
+  deliveryMarkers,
   restorePending,
 } from "../src/console-wait.js";
 import { state } from "../src/state.js";
@@ -209,5 +210,15 @@ describe("届いたかを確かめて渡し直す (FIX-63)", () => {
     state.pendingDeliveries = {};
     expect(await restorePending(withFs)).toBe(1);
     expect(state.pendingDeliveries[msg.id]?.lastAt).toBe(0);
+  });
+});
+
+describe("配達の目印", () => {
+  it("いまの文と、起動し直す前の会話に残る古い文の両方を照合できる", () => {
+    const id = "con_0123456789abcdef";
+    const markers = deliveryMarkers(id);
+    expect(markers).toContain(`Console で人間が発言しました（${id}）`);
+    expect(markers).toContain(`Console から新しい伝言（${id}）`);
+    expect(markers).toContain(`人間（Console・${id}）`);
   });
 });

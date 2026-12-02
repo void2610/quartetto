@@ -67,7 +67,7 @@ export async function prepareReplyText(
 /**
  * CN-25: turn.step のたびに、その step のアシスタントの文を返事として Hub に記録する。
  * 同じ turn_id の返事へ Hub 側で追記される。サブエージェント (agentId あり) の文は記録しない。
- * そのターンを起こしたのが Console の伝言なら in_reply_to を付ける (控えは complete まで残す)。
+ * そのターンを起こしたのが Console の発言なら in_reply_to を付ける (控えは complete まで残す)。
  */
 export async function recordTurnStepReply(
   fetch: HubFetch,
@@ -92,7 +92,7 @@ export async function recordTurnStepReply(
 /**
  * CN-13 / CN-25: turn.complete で返事を確定し、様子を待機中にする (CN-15)。
  * step で記録済みなら確定だけを行う。記録が無ければ従来どおり answer を原文のまま
- * 1件の返事として足して確定する。そのターンを起こしたのが Console の伝言なら
+ * 1件の返事として足して確定する。そのターンを起こしたのが Console の発言なら
  * in_reply_to にその con_ の id が付く。
  */
 export async function recordTurnComplete(
