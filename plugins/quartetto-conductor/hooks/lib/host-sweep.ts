@@ -1,7 +1,7 @@
 // 閉じた lease の Worker の常駐 (io.quartetto.qt-host-<lease>) が Mac に残っていれば片付ける。
 // 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
 import type { Caps } from "./caps.js";
-import { runShellOnHost } from "./host-shell.js";
+import { NO_SELF_HOST, isSelfHost, runShellOnHost, shellQuote } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -18,18 +18,84 @@ export function staleLeaseIds(listing: string, activeIds: ReadonlySet<string>): 
   return [...ids];
 }
 
+// launchd から動く mod や ssh の非対話のシェルでは gh が PATH に無いことがある
+const GH_PATH =
+  'PATH="$PATH:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin:/opt/homebrew/bin"';
+const GH_STATUS = `${GH_PATH}; gh auth status -h github.com >/dev/null 2>&1 && echo GH_OK || echo GH_NG`;
+
+export interface GhAuthState {
+  host: string;
+  local: boolean;
+  ok: boolean;
+}
+
+/** 認証の生きている Mac を1台選び、切れている Mac へそのトークンを入れ直す組を返す。自ホストを優先する */
+export function planGhRepair(
+  states: readonly GhAuthState[],
+): { src: GhAuthState; dst: GhAuthState[] } | null {
+  const broken = states.filter((s) => !s.ok);
+  if (broken.length === 0) return null;
+  const src = states.find((s) => s.ok && s.local) ?? states.find((s) => s.ok);
+  return src ? { src, dst: broken } : null;
+}
+
+/** src のトークンを dst の gh に入れるシェル。トークンはパイプの中だけを通り、出力に出ない */
+export function ghRepairCommand(src: GhAuthState, dst: GhAuthState): string {
+  const token = `${GH_PATH}; gh auth token -h github.com`;
+  // ssh のログインのシェルはキーチェーンを開けないことがあるため、hosts.yml に書く
+  const login = `${GH_PATH}; gh auth login -h github.com --with-token --insecure-storage`;
+  const side = (s: GhAuthState, cmd: string) =>
+    s.local ? `(${cmd})` : `ssh -o BatchMode=yes ${shellQuote(s.host)} ${shellQuote(cmd)}`;
+  return `${side(src, token)} | ${side(dst, login)}`;
+}
+
+/** 各 Mac の GitHub の認証を確かめ、切れていれば生きている Mac のトークンで入れ直す */
+async function checkGhAuth(
+  caps: Caps,
+  hosts: readonly string[],
+): Promise<{ repaired: string[]; broken: string[] }> {
+  const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
+  const read = async (host: string): Promise<GhAuthState | null> => {
+    const out = await runShellOnHost(caps, host, GH_STATUS).catch(() => null);
+    if (!out || out.result.exitCode !== 0) return null;
+    const ok = out.result.stdout.includes("GH_OK");
+    if (!ok && !out.result.stdout.includes("GH_NG")) return null;
+    return { host, local: isSelfHost(host, self), ok };
+  };
+  const states = (await Promise.all(hosts.map(read))).filter((s): s is GhAuthState => s !== null);
+  const plan = planGhRepair(states);
+  if (!plan) {
+    return { repaired: [], broken: states.filter((s) => !s.ok).map((s) => s.host) };
+  }
+  const repaired: string[] = [];
+  const broken: string[] = [];
+  for (const dst of plan.dst) {
+    await caps.processRun(["/bin/sh", "-c", ghRepairCommand(plan.src, dst)]).catch(() => null);
+    const after = await read(dst.host);
+    (after?.ok ? repaired : broken).push(dst.host);
+  }
+  return { repaired, broken };
+}
+
+export interface HostSweepResult {
+  swept: { host: string; removed: string[] }[];
+  ghRepaired: string[];
+  ghBroken: string[];
+}
+
 export async function sweepStaleHosts(
   caps: Caps,
   hubUrl: string,
   now: number = Date.now(),
-): Promise<{ host: string; removed: string[] }[]> {
-  if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return [];
+): Promise<HostSweepResult> {
+  const empty: HostSweepResult = { swept: [], ghRepaired: [], ghBroken: [] };
+  if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return empty;
   state.hostSweptAt = now;
   const [leasesOut, executorsOut] = await Promise.all([
     hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
     hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null),
   ]);
-  if (!leasesOut || !executorsOut) return [];
+  if (!leasesOut || !executorsOut) return empty;
   const activeIds = new Set(
     ((leasesOut as { items?: { id: string }[] }).items ?? []).map((l) => l.id),
   );
@@ -62,5 +128,7 @@ export async function sweepStaleHosts(
     await runShellOnHost(caps, host, script).catch(() => null);
     out.push({ host, removed: stale });
   }
-  return out;
+  // 切れた認証は Worker の起動 (git fetch) まで誰も気づかないため、見回りで先に直す
+  const gh = await checkGhAuth(caps, [...hosts]).catch(() => ({ repaired: [], broken: [] }));
+  return { swept: out, ghRepaired: gh.repaired, ghBroken: gh.broken };
 }
