@@ -192,6 +192,23 @@ export function trackDelivery(id: string, wakeText: string, now: number = Date.n
   };
 }
 
+/** 最後のツールの呼び出しからこの時間内なら、ターンの途中とみなす (1回の Bash の上限 10 分に合わせる) */
+export const MID_TURN_WINDOW_MS = 10 * 60_000;
+/** ターンの途中で伝言を見送ったとき、待ち受けを次に回すまでの間隔 */
+export const MID_TURN_DEFER_MS = 3_000;
+
+/**
+ * Conductor がターンの途中か。途中に $.prompt.submit で渡すと、ターンが終わるまで届かず
+ * 待ち受けもそこで止まるため、伝言はツールの結果の context (console-deliver.ts) に任せる
+ */
+export function isMidTurn(now: number = Date.now()): boolean {
+  return (
+    state.conductorWorking &&
+    state.lastToolCallAt !== null &&
+    now - state.lastToolCallAt < MID_TURN_WINDOW_MS
+  );
+}
+
 /**
  * 伝言を1件 pick して Conductor に渡す。pick できたものだけを渡し (二重に起こさない)、
  * 会話に入ったと確かめられるまで控えに残す (FIX-63)。見回り (wake.ts) からも同じ関数で渡す
@@ -202,6 +219,7 @@ export async function deliverConsoleMessage(
   msg: ConsoleWaitMessage,
   now: number = Date.now(),
 ): Promise<boolean> {
+  if (isMidTurn(now)) return false;
   const picked = await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${msg.id}/pick`, {}).catch(
     () => null,
   );
@@ -312,6 +330,10 @@ export async function consoleWaitOnce(
   let woke = 0;
   for (const msg of items) {
     if (await deliverConsoleMessage(caps, hubUrl, msg)) woke += 1;
+  }
+  // 未読があると待ち受けはすぐ返るので、ターンの途中で見送った分は少しあけてから回す
+  if (items.length > 0 && woke === 0 && isMidTurn()) {
+    await (caps.clockSleep?.(MID_TURN_DEFER_MS) ?? Promise.resolve()).catch(() => undefined);
   }
   return { received: items.length, woke };
 }
