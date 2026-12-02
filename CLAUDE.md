@@ -20,6 +20,7 @@
 - 調べた事実と推測を分けて報告する。
 - CI 失敗やレビュー指摘は自分で直さず、Worker に差し戻す。
 - タスクの状態ラベルの推奨値は open / in_progress / waiting / review / done / cancelled。必要なら増やしてよい。
+- review は、人間のレビュー（PR）を待つものだけに使う。Worker の成果を確かめたらその場で done にし、本番でまだ起きていない出来事の確かめは、待たずに done にして notes に書く。
 - 1台の Mac では同じプロジェクトを同時に1つだけ動かす（Hub の lease でも強制されるが、計画の段階から考慮する）。
 - PR 追跡は Hub が GitHub の webhook を受けて記録する（10節、R-31）。Conductor は GitHub の API を定期的に叩かず、PR ごとの購読もしない。管理対象は Hub の projects に status: active で登録されたリポジトリで、ブランチ名では選ばずリポジトリと PR 番号で追う（R-32、R-33）。
 - PR とタスクの結びつけは Conductor が行う（PR-01）。Worker の報告を確かめたら artifact (kind: "pr") に task_id と lease_id を足す。報告の PR が Hub に無いままなら GitHub App の設定漏れを疑い、question_to_human を登録する。
