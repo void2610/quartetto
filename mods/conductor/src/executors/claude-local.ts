@@ -283,9 +283,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "set -e",
         `mkdir -p "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
         `if [ ! -d "${paths.repoDir}/.git" ]; then echo "${paths.repoDir} に ${paths.repo} の clone がありません" >&2; exit 4; fi`,
-        // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない
+        baseShell(paths.repoDir, policy?.base),
+        // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない。
+        // ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ
         `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
-        `if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi`,
+        `cur=$(${git} rev-parse --abbrev-ref HEAD)`,
+        "resume=0",
+        `if [ "$changes" != 0 ]; then if [ "$cur" = "${branch}" ] && [ "${branch}" != "$base" ]; then resume=1; echo "QT_RESUME changes=$changes"; else echo "QT_DIRTY changes=$changes"; exit 0; fi; fi`,
         // FIX-64: 前の Worker の remote-control が終わりきる前に起動すると「already served」で失敗するので、空くまで待つ
         "busy=1",
         "for i in $(seq 1 45); do",
@@ -297,7 +301,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "  sleep 2",
         "done",
         'if [ "$busy" = 1 ]; then echo "QT_FOLDER_BUSY"; exit 0; fi',
-        baseShell(paths.repoDir, policy?.base),
+        'if [ "$resume" = 0 ]; then',
         ...(prMode === "draft"
           ? [
               `${git} switch "$base"`,
@@ -312,6 +316,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
               "fi",
             ]
           : [`${git} switch "${branch}"`, pullShell(git)]),
+        "fi",
         // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
