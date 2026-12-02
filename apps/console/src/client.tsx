@@ -15,6 +15,7 @@ import { processImageFile } from "./image.js";
 import { AppView } from "./ui.js";
 import {
   type LocalSendState,
+  type TaskNoteSent,
   canAddAttachments,
   enterKeyAction,
   isSearchShortcut,
@@ -272,6 +273,34 @@ async function sendNote(text: string): Promise<void> {
   }
 }
 
+/** 判断待ちのカードへ送った結果をカードに返す (WaitingTaskActions が受ける) */
+function notifyTaskNote(ref: string, detail: TaskNoteSent): void {
+  window.dispatchEvent(new CustomEvent("qt-task-note-sent", { detail: { ...detail, ref } }));
+}
+
+/** 判断待ちのカードの返信。送った直後に入力欄を空けて会話に出し、カードにも送れたかを出す (二重送信を防ぐ) */
+async function sendTaskNote(ref: string, input: HTMLInputElement): Promise<void> {
+  const text = input.value;
+  input.value = "";
+  local.error = null;
+  const item = { ...optimisticMessage(text, new Date()), ref };
+  local.items = [...local.items, item];
+  notifyTaskNote(ref, { state: "sending", text });
+  renderApp();
+  try {
+    await postMessage("note", ref, text);
+    notifyTaskNote(ref, { state: "sent", text });
+    refreshAll();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    item.send_state = "failed";
+    item.send_error = message;
+    local.error = message;
+    notifyTaskNote(ref, { state: "failed", text, error: message });
+    renderApp();
+  }
+}
+
 function noteTextarea(): HTMLTextAreaElement | null {
   return document.querySelector("textarea[data-note-text]");
 }
@@ -379,10 +408,7 @@ document.addEventListener("click", (event) => {
     const input = document.querySelector(
       `input[data-task-note-input="${CSS.escape(ref)}"]`,
     ) as HTMLInputElement | null;
-    if (input?.value)
-      void postMessage("note", ref, input.value)
-        .then(() => refreshAll())
-        .catch(() => undefined);
+    if (input?.value) void sendTaskNote(ref, input);
   } else if (action === "go" || action === "stop" || action === "retry") {
     void postMessage(action, ref, button.dataset.text)
       .then(() => refreshAll())
@@ -401,6 +427,17 @@ document.addEventListener("keydown", (event) => {
     void sendNote(input.value);
     input.value = "";
   }
+});
+
+// 判断待ちのカードの返信欄は Enter で送る (変換の確定では送らない)
+document.addEventListener("keydown", (event) => {
+  const target = event.target as HTMLElement;
+  if (!target.matches?.("input[data-task-note-input]")) return;
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  const input = target as HTMLInputElement;
+  const ref = input.dataset.taskNoteInput ?? "";
+  if (ref && input.value) void sendTaskNote(ref, input);
 });
 
 // CN-26: ファイルの選択と入力欄への貼り付けで画像を添付する

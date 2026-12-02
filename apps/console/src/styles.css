@@ -1936,6 +1936,17 @@ a.chip-project-link:hover {
   color: var(--muted);
   font-size: var(--fs-13);
 }
+.task-note-sent {
+  display: block;
+  margin: var(--space-6) 0 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.task-note-sent.is-failed {
+  color: var(--red);
+}
+
 .pill-input {
   display: block;
   width: 100%;
