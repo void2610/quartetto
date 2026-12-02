@@ -119,6 +119,8 @@ export interface ConductorState {
   sessionId: string | null;
   /** CN-15: Conductor の様子。turn.start で working、turn.complete で idle */
   conductorWorking: boolean;
+  /** 文脈を縮めている最中。そのあいだは起こす文を送らない */
+  compacting: boolean;
   /** CN-15: 今のターンが始まった時刻 (ISO) */
   turnStartedAt: string | null;
   /** CN-15: 最後に返事をした時刻 (ISO) */
@@ -171,6 +173,7 @@ export const state: ConductorState = {
   projectPolicies: {},
   sessionId: null,
   conductorWorking: false,
+  compacting: false,
   turnStartedAt: null,
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,

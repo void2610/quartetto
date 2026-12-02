@@ -54,6 +54,13 @@ export type ClockEvery = EngineInterface["clock"]["every"];
 /** $.clock.sleep: 待ちは $ の時計で行う (F-39)。setTimeout は使わない */
 export type ClockSleep = EngineInterface["clock"]["sleep"];
 
+/** 縮めた結果。skip は hook が止めた理由、texts は縮めた後の会話の発言 (要約を含む) */
+export interface SessionCompactOutcome {
+  skip?: string;
+  tokensAfter?: number;
+  texts: string[];
+}
+
 /** 機能ファイルが受け取る能力の束。register.ts が $ から組み立てる */
 export interface Caps {
   /** FIX-32 (5): この Conductor が動いている Mac。無ければ自ホストは無いものとして ssh を使う */
@@ -78,6 +85,10 @@ export interface Caps {
   recentMessages?: (last: number) => Promise<{ role: string; text: string }[]>;
   /** このセッションの最後の応答が伝えた使用量の窓 (アカウント全体の値が読めないときの代わり) */
   sessionRateLimits?: () => Promise<{ kind: string; percentUsed: number; resetsAt?: string }[]>;
+  /** 直近の応答が読んだ入力のトークン (cache の読み書きを含む)。読めなければ null */
+  sessionContextTokens?: () => Promise<number | null>;
+  /** $.session.compact: 同じセッションのまま会話を縮める。ターンの途中では reject する */
+  sessionCompact?: (instructions: string) => Promise<SessionCompactOutcome>;
   uiLog: UiLog;
   uiStatus: UiStatus;
   uiToast: UiToast;

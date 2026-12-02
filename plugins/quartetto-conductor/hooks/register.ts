@@ -6,6 +6,7 @@ import { usageWindowText } from "./lib/pure/usage.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
+import { maybeCompact } from "./lib/compact.js";
 import {
   canCarryContext,
   deliverPendingConsoleMessages,
@@ -93,6 +94,12 @@ function makeCaps($: EngineInterface): Caps {
     sessionId: async () => $.session.id(),
     sessionRoot: () => reg.sessionRoot,
     sessionRateLimits: async () => (await $.session.usage()).rateLimits,
+    sessionContextTokens: async () => (await $.session.usage()).context.tokens ?? null,
+    sessionCompact: async (instructions) => {
+      const r = await $.session.compact({ instructions });
+      if (r.skip !== undefined) return { skip: r.skip, texts: [] };
+      return { tokensAfter: r.tokensAfter, texts: r.messages.map((m) => m.text ?? "") };
+    },
     recentMessages: async (last) => {
       const rows = await $.session.messages({ last });
       if ("deny" in rows) return [];
@@ -431,6 +438,9 @@ export const register: Register = (on, _options) => {
         },
         caps.processRun,
       )
+        .catch(() => undefined)
+        // 文脈が大きければ、次の起こしより先にターンの切れ目で縮める
+        .then(() => (e.agentId ? undefined : maybeCompact(caps, hubUrl)))
         .catch(() => undefined)
         // ターンの途中で控えた要対応・お知らせは、ターンが終わったここで送る
         .then(() => (e.agentId ? undefined : flushWake(caps, hubUrl)))
