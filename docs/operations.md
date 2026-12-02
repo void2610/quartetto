@@ -207,3 +207,11 @@ Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断�
 - 返事に付ける: 返事の本文に1行で `[qt-image: /絶対パス/画像.png]` と書くか、Markdown の画像で絶対パスを指します。mod が印を読んで画像を Hub へ上げ、印は本文から除きます。直接送る場合は `qt_console_reply` に `text` と `image_paths` (絶対パスの配列) を渡します。
 - 判断のカードに付ける: `qt_agenda_add` に `image_paths` (絶対パスの配列) を一緒に渡します。カードの本文と「このあと」の一覧の両方に画像が出ます。
 - 読めないパスや対応外の形式は、その画像だけを落として返事・判断自体は送ります。道具の結果に `image_warnings` が付いたときは、その画像は届いていません。
+
+## verify の同時実行とメモリ (G-11)
+
+G-11 が push・デプロイの前に走らせる `pnpm verify` は、vitest が数GBずつ使うため、重なるとメモリを食い尽くす (12/2 に mac01 が vm-compressor-space-shortage で落ちた)。mod は `verify-run.ts` で次を強制する。
+
+- **メモリ**: 走らせる前に `vm_stat` で空き (free + inactive + speculative + purgeable) を見て、**4096MB 未満なら「メモリ不足で verify を走らせません」と理由つきで断る**。しきい値は `verify-run.ts` の `MIN_AVAILABLE_MB`。
+- **同時に1つ**: Mac ごとに `/tmp/qt-verify.lock` (mkdir のロック) を取る。走っている最中の push・デプロイは、待たずにその場で「別の pnpm verify が実行中です」と断る。持ち主が消えて残ったロックは、次に取る人が掃除する。
+- **止めるときはグループごと**: verify は新しいプロセスグループで走り、終了・570 秒の時間切れ・中断 (TERM/INT/HUP) のどれでも、グループの全員 (vitest の子プロセスを含む) を TERM → 5 秒後に KILL する。持ち主が SIGKILL で消えて残ったグループも、次にロックを取る人が止める。

@@ -54,6 +54,7 @@ import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
 import { CLAUDE_POOL_ID, currentUsage } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
+import { runGuardedVerify } from "./verify-run.js";
 import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./wake-queue.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./wake.js";
 
@@ -500,16 +501,8 @@ export const register: Register = (on, _options) => {
         ?.windows.map((w) => usageWindowText(w, new Date()))
         .join("・"),
       claudeExecutorIds: state.claudeExecutorIds,
-      runVerify: async () => {
-        // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
-        // verify は数分かかるので、$.process.run の既定の30秒ではなく上限の10分を渡す
-        const init = reg.sessionRoot
-          ? { cwd: reg.sessionRoot, timeoutMs: 600_000 }
-          : { timeoutMs: 600_000 };
-        const result = await caps.processRun(["pnpm", "verify"], init);
-        const tail = (result.stderr || result.stdout).split("\n").slice(-5).join("\n");
-        return { ok: result.exitCode === 0, stage: result.exitCode === 0 ? "" : "verify", tail };
-      },
+      // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
+      runVerify: () => runGuardedVerify(caps.processRun, reg.sessionRoot ?? undefined),
     };
     // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ
     const finish = async <T>(result: T): Promise<T> => {
