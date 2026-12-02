@@ -59,9 +59,11 @@ function fakeCapsWithPolicy(
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
   prompts: string[];
+  models: (string | undefined)[];
 } {
   const patches: { url: string; body: Record<string, unknown> }[] = [];
   const prompts: string[] = [];
+  const models: (string | undefined)[] = [];
   const fetch = async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
     const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
@@ -108,6 +110,7 @@ function fakeCapsWithPolicy(
   const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
     if (input.tool.endsWith("create_session")) {
       prompts.push(String(input.prompt ?? ""));
+      models.push(input.model as string | undefined);
       return {
         result: [{ type: "text", text: JSON.stringify({ ccr: { session_id: "sess-1" } }) }],
       };
@@ -120,7 +123,7 @@ function fakeCapsWithPolicy(
     stderr: "",
   });
   const caps = { fetch, toolCall, processRun } as unknown as Caps;
-  return { caps, patches, prompts };
+  return { caps, patches, prompts, models };
 }
 
 describe("qt_exec_start (FIX-08)", () => {
@@ -177,6 +180,40 @@ describe("qt_exec_start (FIX-08)", () => {
     })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
     expect(out.external_ref?.brief_pr).toBe("draft");
     expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
+  });
+
+  it.each([
+    [{}, "sonnet"],
+    [{ work_kind: "code" }, "sonnet"],
+    [{ work_kind: "research" }, "opus"],
+    [{ work_kind: "docs" }, "opus"],
+    [{ work_kind: "research", model: "sonnet" }, "sonnet"],
+  ])(
+    "Worker のモデルは work_kind (既定 code) と明示の model で決まる: %j → %s",
+    async (extra, want) => {
+      const { caps, models } = fakeCapsWithPolicy({});
+      const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+        project_id: "demo",
+        executor_id: "ex1",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        goal: "目的",
+        acceptance: ["条件"],
+        ...extra,
+      })) as { external_ref?: { model?: string } };
+      expect(models[0]).toBe(want);
+      expect(out.external_ref?.model).toBe(want);
+    },
+  );
+
+  it("未知の work_kind は検証で弾く", async () => {
+    const { caps } = fakeCapsWithPolicy({});
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      goal: "目的",
+      acceptance: ["条件"],
+      work_kind: "design",
+    })) as { error?: { code?: string } };
+    expect(out.error?.code).toBe("validation_failed");
   });
 
   it("9.3: claude-local が作業フォルダの汚れで起動しなかったときは code: needs_input を返す", async () => {

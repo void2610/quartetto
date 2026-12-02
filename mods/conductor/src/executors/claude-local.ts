@@ -162,6 +162,7 @@ function bridgePointer(absRepoDir: string): string {
 const SETTINGS_PY = [
   "import json, sys",
   "path, branch, base = sys.argv[1], sys.argv[2], sys.argv[3]",
+  'model = sys.argv[4] if len(sys.argv) > 4 else ""',
   "deny = [",
   // 無人の Worker が質問の画面を出すと誰も答えず止まる。迷ったら qt-report の needs_input で返させる
   '    "AskUserQuestion",',
@@ -181,7 +182,11 @@ const SETTINGS_PY = [
   '        f"Bash(git push origin HEAD:{base})",',
   "    ]",
   // 同期で入った古いプラグインの think ガード (G-04・G-05) に書き込みを拒まれないよう無効にする (FIX-48)
-  'json.dump({"permissions": {"deny": deny}, "enabledPlugins": {"quartetto-conductor@synced": False}}, open(path, "w"), ensure_ascii=False, indent=2)',
+  'settings = {"permissions": {"deny": deny}, "enabledPlugins": {"quartetto-conductor@synced": False}}',
+  // remote-control には --model が無いので、spawn するセッションのモデルは settings の model で渡す
+  "if model:",
+  '    settings["model"] = model',
+  'json.dump(settings, open(path, "w"), ensure_ascii=False, indent=2)',
   'print("SETTINGS_WRITTEN")',
 ].join("\n");
 
@@ -241,7 +246,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   return {
     kind: "claude-local",
 
-    async start(lease, brief) {
+    async start(lease, brief, options) {
       const local = projectLocalOf(lease.project.config);
       if (local && local.host !== sshHost(lease)) {
         throw new Error(
@@ -252,6 +257,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
       const headers = parseBriefHeaders(brief);
+      const model = options?.model ?? "";
+      // SSH のスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す
+      if (!/^[A-Za-z0-9._[\]-]*$/.test(model)) throw new Error(`モデル名が不正です: ${model}`);
       // FIX-22 (9.1/9.3): 作業ブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
       const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
       const policy = branchPolicyOf(lease.project.config);
@@ -322,7 +330,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
         SETTINGS_PY,
         "PYEOF",
-        `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base"`,
+        `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}"`,
         `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
         TRUST_PY,
         "PYEOF",

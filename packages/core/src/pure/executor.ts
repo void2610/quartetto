@@ -68,10 +68,39 @@ export interface LeaseWithContext {
   };
 }
 
+/** Worker の作業の種類。種類ごとに Worker のモデルを選ぶ (agd_eac3a0beb9444473) */
+export type WorkKind = "code" | "research" | "docs";
+
+export const WORK_KINDS: readonly WorkKind[] = ["code", "research", "docs"];
+
+// コードはテストで成果を決定論的に確かめられるので Sonnet、調べ物・文書・判断の材料は Opus
+const MODEL_BY_KIND: Record<WorkKind, string> = {
+  code: "sonnet",
+  research: "opus",
+  docs: "opus",
+};
+
+/** 明示の model を優先し、無ければ作業の種類 (既定は code) からモデルの別名を決める */
+export function workerModelFor(workKind?: string | null, model?: string | null): string {
+  if (typeof model === "string" && model.trim()) return model.trim();
+  const kind = WORK_KINDS.includes(workKind as WorkKind) ? (workKind as WorkKind) : "code";
+  return MODEL_BY_KIND[kind];
+}
+
+/** start に渡す起動の選択 */
+export interface StartOptions {
+  /** Claude Code が受け付けるモデルの別名 (sonnet / opus) か ID */
+  model?: string;
+}
+
 /** EX-03: すべての実行先が実装する操作 */
 export interface ExecutorAdapter {
   kind: string;
-  start(lease: LeaseWithContext, brief: string): Promise<{ external_ref: Record<string, unknown> }>;
+  start(
+    lease: LeaseWithContext,
+    brief: string,
+    options?: StartOptions,
+  ): Promise<{ external_ref: Record<string, unknown> }>;
   status(lease: LeaseWithContext): Promise<ExecStatus>;
   send(lease: LeaseWithContext, text: string): Promise<void>;
   /** 承認カードのボタンを押すなど、画面側の承認操作ができるアダプターだけが持つ */
