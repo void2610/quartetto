@@ -1,4 +1,4 @@
-// Console の伝言の待ち受け (CN-12)。ポーリングではなく、届いた時点で Conductor を起こす。
+// Console の人間の発言の待ち受け (CN-12)。ポーリングではなく、届いた時点で Conductor を起こす。
 // session.start から途切れなく続け、失敗したら 5 秒あけてやり直す。
 import type { ConsoleAttachmentMeta } from "@quartetto/core/pure/console";
 import { withBrief } from "./brief.js";
@@ -74,21 +74,21 @@ export async function saveConsoleAttachment(
   return path;
 }
 
-/** FIX-63: 渡したのに会話に現れない伝言を渡し直すまでの時間 */
+/** FIX-63: 渡したのに会話に現れない発言を渡し直すまでの時間 */
 export const REDELIVER_AFTER_MS = 60_000;
 /** FIX-63: 渡す回数の上限。超えたら諦めて Hub に記録する */
 export const MAX_DELIVERY_ATTEMPTS = 5;
 /** FIX-63: 確かめに読む直近の発言の数 */
 export const DELIVERY_CHECK_MESSAGES = 40;
 
-/** 伝言が Conductor の会話に入ったことを Hub に記録する (Console の吹き出しに出すため)。失敗しても配達は続ける */
+/** 発言が Conductor の会話に入ったことを Hub に記録する (Console の吹き出しに出すため)。失敗しても配達は続ける */
 export async function recordDelivered(caps: Caps, hubUrl: string, id: string): Promise<void> {
   await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivered`, {}).catch(
     () => undefined,
   );
 }
 
-/** 渡し直しを諦めた伝言の失敗を Hub に記録する */
+/** 渡し直しを諦めた発言の失敗を Hub に記録する */
 export async function recordDeliveryFailed(caps: Caps, hubUrl: string, id: string): Promise<void> {
   await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivery-failed`, {}).catch(
     () => undefined,
@@ -109,7 +109,7 @@ export async function logDelivery(caps: Caps, line: string): Promise<void> {
     .catch(() => undefined);
 }
 
-/** FIX-63: 控えの伝言を1回渡し、$.prompt.submit の結果 (drop・例外) を記録する */
+/** FIX-63: 控えの発言を1回渡し、$.prompt.submit の結果 (drop・例外) を記録する */
 async function submitDelivery(caps: Caps, id: string, now: number): Promise<void> {
   const cur = state.pendingDeliveries[id];
   if (!cur) return;
@@ -182,7 +182,7 @@ export async function restorePending(caps: Caps): Promise<number> {
 }
 
 /**
- * FIX-63: 別の経路 (FIX-57 のターンの途中の配達) で渡した伝言も控えに入れ、
+ * FIX-63: 別の経路 (FIX-57 のターンの途中の配達) で渡した発言も控えに入れ、
  * 会話に現れなければ [qt-wake] の文で渡し直せるようにする
  */
 export function trackDelivery(id: string, wakeText: string, now: number = Date.now()): void {
@@ -194,12 +194,12 @@ export function trackDelivery(id: string, wakeText: string, now: number = Date.n
 
 /** 最後のツールの呼び出しからこの時間内なら、ターンの途中とみなす (1回の Bash の上限 10 分に合わせる) */
 export const MID_TURN_WINDOW_MS = 10 * 60_000;
-/** ターンの途中で伝言を見送ったとき、待ち受けを次に回すまでの間隔 */
+/** ターンの途中で発言を見送ったとき、待ち受けを次に回すまでの間隔 */
 export const MID_TURN_DEFER_MS = 3_000;
 
 /**
  * Conductor がターンの途中か。途中に $.prompt.submit で渡すと、ターンが終わるまで届かず
- * 待ち受けもそこで止まるため、伝言はツールの結果の context (console-deliver.ts) に任せる
+ * 待ち受けもそこで止まるため、発言はツールの結果の context (console-deliver.ts) に任せる
  */
 export function isMidTurn(now: number = Date.now()): boolean {
   return (
@@ -210,7 +210,7 @@ export function isMidTurn(now: number = Date.now()): boolean {
 }
 
 /**
- * 伝言を1件 pick して Conductor に渡す。pick できたものだけを渡し (二重に起こさない)、
+ * 発言を1件 pick して Conductor に渡す。pick できたものだけを渡し (二重に起こさない)、
  * 会話に入ったと確かめられるまで控えに残す (FIX-63)。見回り (wake.ts) からも同じ関数で渡す
  */
 export async function deliverConsoleMessage(
@@ -224,7 +224,7 @@ export async function deliverConsoleMessage(
     () => null,
   );
   if (!picked) return false;
-  // CN-13: この伝言で起きたターンの返事には in_reply_to を付ける
+  // CN-13: この発言で起きたターンの返事には in_reply_to を付ける
   state.pendingConsoleReplyTo = msg.id;
   // CN-26: 添付は先に手元へ保存し、保存できたものの絶対パスを文に入れる
   const attachmentPaths: string[] = [];
@@ -245,13 +245,17 @@ export async function deliverConsoleMessage(
 }
 
 /**
- * FIX-63: 控えの伝言が会話に入ったかを直近の発言で確かめ、入っていれば控えから消す。
+ * FIX-63: 控えの発言が会話に入ったかを直近の発言で確かめ、入っていれば控えから消す。
  * 渡してから REDELIVER_AFTER_MS たっても入っていなければ渡し直し、上限で諦めて Hub に記録する。
  * 直近の発言が読めない環境では、二重に渡さないよう何もしない
  */
-/** 伝言が会話に入ったときの文の目印 (待ち受け・見回りの文と、ターンの途中の文) */
+/** 発言が会話に入ったときの文の目印 (待ち受け・見回りの文と、ターンの途中の文)。起動し直す前の会話にある古い文も照合する */
 export function deliveryMarkers(id: string): string[] {
-  return [`人間（Console・${id}）`, `Console から新しい伝言（${id}）`];
+  return [
+    `人間（Console・${id}）`,
+    `Console で人間が発言しました（${id}）`,
+    `Console から新しい伝言（${id}）`,
+  ];
 }
 
 export async function confirmAndRedeliver(
@@ -310,8 +314,8 @@ export async function confirmAndRedeliver(
 }
 
 /**
- * 待ち受けを1回行う。返った伝言は pick し、pick できたものだけを [qt-wake] で起こす。
- * WK-05 の最短 5 分の間隔は Console の伝言には掛けない (CN-12 (3))。
+ * 待ち受けを1回行う。返った発言は pick し、pick できたものだけを [qt-wake] で起こす。
+ * WK-05 の最短 5 分の間隔は Console の発言には掛けない (CN-12 (3))。
  */
 export async function consoleWaitOnce(
   caps: Caps,
