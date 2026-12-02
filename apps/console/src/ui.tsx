@@ -22,8 +22,7 @@ import {
   explanationsFor,
   filterConsoleEvents,
   isConductorStale,
-  isLeaseActivityStale,
-  isTaskStalled,
+  isWaitingOnHuman,
   parseRoute,
   pendingAskRefs,
   routeHash,
@@ -77,6 +76,7 @@ import {
   PencilLine,
   Play,
   Reply,
+  RotateCcw,
   Search,
   SearchX,
   Send,
@@ -109,9 +109,12 @@ import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
-  type PanelStatKey,
+  type PanelLeaseItem,
+  type PanelTab,
+  type PanelYouItem,
   type TaskGoSent,
   type TaskNoteSent,
+  buildPanel,
   buildViewModel,
   conversationTailKey,
   elapsedText,
@@ -122,10 +125,11 @@ import {
   includesQuery,
   isNearBottom,
   isOwnSendingItem,
+  isTaskStopped,
+  isWorkerStale,
   matchSegments,
   mergeFinishedTasks,
   messageDeliveryLabel,
-  panelStatItems,
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
@@ -181,39 +185,6 @@ export interface AppProps {
 
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
-}
-
-/** 「その他の操作」の中身。lease のあるタスクには CN-21 の操作を出す */
-function MoreMenu({
-  task,
-  snapshot,
-  surface,
-}: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot; surface?: boolean }) {
-  return (
-    <details className="more-menu">
-      <summary className={`btn-more${surface ? " surface-bg" : ""}`} aria-label="その他の操作">
-        <MoreHorizontal size={18} />
-      </summary>
-      <div className="more-pop">
-        <a className="btn-secondary" href={routeHash({ kind: "task", taskId: task.id })}>
-          タスクを開く
-        </a>
-        {activeLeaseForTask(task, snapshot.leases) ? (
-          <>
-            <button type="button" className="btn-secondary" data-action="go" data-ref={task.id}>
-              進めて
-            </button>
-            <button type="button" className="btn-secondary" data-action="stop" data-ref={task.id}>
-              止めて
-            </button>
-            <button type="button" className="btn-secondary" data-action="retry" data-ref={task.id}>
-              やり直して
-            </button>
-          </>
-        ) : null}
-      </div>
-    </details>
-  );
 }
 
 /** 判断待ちタスクの操作 (手本の形)。主は「完了にする」、副は「返信」、その他は「…」 */
@@ -283,8 +254,6 @@ function WaitingTaskActions({
           <Reply size={16} />
           返信
         </button>
-        {/* 判断待ちカードの「…」は右クリックと同じメニューを開く (CN-27 (2) と同じ形)。
-            以前の MoreMenu (details の自前ポップ) は項目も動きも右クリックと違ったので廃止 */}
         <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
       </div>
       {replyOpen ? (
@@ -707,6 +676,17 @@ export function taskMenuItems(
       },
     });
   }
+  // CN-21: Worker が動いているタスクには Worker への指示を出す
+  if (lease && !waiting) {
+    const send = (action: string) => () => {
+      window.dispatchEvent(new CustomEvent("qt-menu-action", { detail: { action, ref: task.id } }));
+    };
+    items.push(
+      { label: "進めて", icon: <Play size={18} />, separatorBefore: true, onSelect: send("go") },
+      { label: "止めて", icon: <Square size={18} />, onSelect: send("stop") },
+      { label: "やり直して", icon: <RotateCcw size={18} />, onSelect: send("retry") },
+    );
+  }
   if (waiting) {
     items.push(
       {
@@ -1063,10 +1043,13 @@ function leaseChip(lease: ConsoleLeaseItem): {
   return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
 }
 
-/** Worker の「いまの作業の1行・最後の動き n分前」。15分を超えたら止まっているかもしれないと目立たせる */
-export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Date }) {
+/** Worker の「いまの作業の1行・最後の動き n分前」。作業中のまま動かないときだけ止まっているかもと目立たせる */
+export function LeaseActivity({
+  lease,
+  now,
+  stale = isWorkerStale(lease, now),
+}: { lease: ConsoleLeaseItem; now: Date; stale?: boolean }) {
   if (!lease.activity_text && !lease.last_activity_at) return null;
-  const stale = isLeaseActivityStale(lease, now);
   return (
     <div
       className={`lease-activity${stale ? " stale" : ""}`}
@@ -1079,9 +1062,9 @@ export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Da
       {lease.last_activity_at ? (
         <span className="lease-activity-time">
           最後の動き {relativeText(lease.last_activity_at, now)}
-          {stale ? " · 止まっているかもしれません" : ""}
         </span>
       ) : null}
+      {stale ? <span className="lease-activity-warn">止まっているかもしれません</span> : null}
     </div>
   );
 }
@@ -1268,7 +1251,7 @@ function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
   );
 }
 
-/** スマホで会話の上に出る判断待ちのカード (手本の形) */
+/** スマホで会話の上に出るあなた待ちのカード (手本の形) */
 function WaitingCard({
   snapshot,
   now,
@@ -1279,7 +1262,7 @@ function WaitingCard({
   onOpenDecision?: () => void;
 }) {
   const vm = buildViewModel(snapshot, now);
-  if (vm.counts.waiting === 0) return null;
+  if (vm.counts.you === 0) return null;
   // CN-29: 判断があればカードから判断のシートを開く
   const hasDecisions = vm.questions.length > 0;
   // FIX-61 (8): 判断待ちがあれば2行目はタスクの要約ではなく先頭の問いを出す
@@ -1288,11 +1271,9 @@ function WaitingCard({
     : null;
   const names =
     firstQuestion ??
-    [
-      // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
-      ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
-      ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
-    ].join("、");
+    buildPanel(snapshot, now)
+      .you.map((i) => i.action)
+      .join("、");
   return (
     <button
       type="button"
@@ -1305,7 +1286,7 @@ function WaitingCard({
       </span>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
-          判断待ちが {vm.counts.waiting} 件
+          あなた待ちが {vm.counts.you} 件
         </span>
         <span
           style={{
@@ -1442,7 +1423,7 @@ function TaskRow({
   task,
   now,
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
-  const stalled = isTaskStalled(task, snapshot.leases, now);
+  const stalled = isTaskStopped(task, snapshot.leases, now);
   const tone = statusTone(task.status);
   return (
     <CtxTarget
@@ -2126,7 +2107,10 @@ export function TaskDetailView({
                     Muse で開く
                   </a>
                 ) : null}
-                <MoreMenu task={task} snapshot={snapshot} surface />
+                <NavMoreButton
+                  label="タスクのメニュー"
+                  items={taskMenuItems(snapshot, task, isWaitingOnHuman(task))}
+                />
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -2646,9 +2630,17 @@ function ProjectChip({
 function WaitingTaskItem({
   snapshot,
   task,
+  action,
   now,
   tinted,
-}: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date; tinted: boolean }) {
+}: {
+  snapshot: ConsoleSnapshot;
+  task: ConsoleTaskItem;
+  /** あなたにしてほしいこと (data.human_action) */
+  action: string;
+  now: Date;
+  tinted: boolean;
+}) {
   const [expanded, setExpanded] = React.useState(false);
   const summary = taskSummary(task.data);
   const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
@@ -2664,8 +2656,11 @@ function WaitingTaskItem({
           <Eye size={18} />
         </span>
         <div className="activity-main">
-          <div className="activity-title">{task.title}</div>
-          {summary ? <p className="activity-summary">{summary}</p> : null}
+          <div className="activity-title">
+            <a href={routeHash({ kind: "task", taskId: task.id })}>{task.title}</a>
+          </div>
+          <p className="human-action">{action}</p>
+          {summary && summary !== action ? <p className="activity-summary">{summary}</p> : null}
           {asking ? (
             <span className="ask-pending-chip" data-ask-pending={task.id}>
               <LoaderCircle size={12} className="spin" />
@@ -3240,6 +3235,176 @@ function DecisionStack({
   );
 }
 
+/** 作業パネルの Worker の1行 (稼働中・止まっている)。いまの作業の1行と最後の動きを出す */
+function PanelLeaseRow({
+  item,
+  snapshot,
+  now,
+  tinted,
+}: { item: PanelLeaseItem; snapshot: ConsoleSnapshot; now: Date; tinted: boolean }) {
+  const { lease, task, stale } = item;
+  const chip = leaseChip(lease);
+  const iconTone =
+    stale || lease.latest_worker_status === "failed"
+      ? "red"
+      : lease.latest_worker_status === "usage_limited"
+        ? "amber"
+        : lease.latest_worker_status === "finished"
+          ? "green"
+          : "blue";
+  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+  const row = (
+    <article className={`activity-item${tinted ? " tinted" : ""}`} data-panel-lease={lease.id}>
+      <span className={`activity-icon ${iconTone}`}>
+        {stale ? (
+          <TriangleAlert size={18} />
+        ) : lease.latest_worker_status === "finished" ? (
+          <CircleCheck size={18} />
+        ) : lease.latest_worker_status === "failed" ? (
+          <CircleX size={18} />
+        ) : lease.latest_worker_status === "usage_limited" ? (
+          <TriangleAlert size={18} />
+        ) : (
+          <LoaderCircle size={18} className="spin" />
+        )}
+      </span>
+      <div className="activity-main">
+        <div className="activity-title">
+          {task ? (
+            <a href={routeHash({ kind: "task", taskId: task.id })}>{task.title}</a>
+          ) : (
+            (lease.task_id ?? lease.id)
+          )}
+        </div>
+        <div className="activity-meta">
+          <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
+          {/* 動かない作業中の Worker は下の警告で伝えるので、状態のチップは重ねない */}
+          {stale ? null : (
+            <span className={`chip ${chip.tone}`}>
+              {chip.icon}
+              {chip.label}
+            </span>
+          )}
+          <span className="activity-time">{executor?.name ?? lease.executor_id}</span>
+        </div>
+        <LeaseActivity lease={lease} now={now} stale={stale} />
+      </div>
+      {task ? (
+        <div className="activity-more">
+          <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, false)} />
+        </div>
+      ) : null}
+    </article>
+  );
+  if (!task) return row;
+  return (
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, false)}
+    >
+      {row}
+    </CtxTarget>
+  );
+}
+
+/** あなた待ちの PR と Worker の1行。してほしいことを1行で出し、担当と最後の動きは出さない */
+function PanelYouRow({
+  item,
+  snapshot,
+  tinted,
+}: {
+  item: Exclude<PanelYouItem, { kind: "task" }>;
+  snapshot: ConsoleSnapshot;
+  tinted: boolean;
+}) {
+  if (item.kind === "pr") {
+    const url = prUrl(item.pr.ref);
+    return (
+      <article className={`activity-item${tinted ? " tinted" : ""}`} data-panel-you={item.pr.id}>
+        <span className="activity-icon green">
+          <GitPullRequest size={18} />
+        </span>
+        <div className="activity-main">
+          <div className="activity-title">
+            {url ? <a href={url}>PR {item.pr.ref}</a> : `PR ${item.pr.ref}`}
+          </div>
+          <p className="human-action">{item.action}</p>
+          <div className="activity-meta">
+            <ProjectChip snapshot={snapshot} projectId={item.pr.project_id} />
+          </div>
+        </div>
+      </article>
+    );
+  }
+  const { task, lease } = item;
+  const row = (
+    <article className={`activity-item${tinted ? " tinted" : ""}`} data-panel-you={lease.id}>
+      <span className="activity-icon amber">
+        <MessageCircle size={18} />
+      </span>
+      <div className="activity-main">
+        <div className="activity-title">
+          {task ? (
+            <a href={routeHash({ kind: "task", taskId: task.id })}>{task.title}</a>
+          ) : (
+            (lease.task_id ?? lease.id)
+          )}
+        </div>
+        <p className="human-action">{item.action}</p>
+        <div className="activity-meta">
+          <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
+        </div>
+      </div>
+      {task ? (
+        <div className="activity-more">
+          <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, false)} />
+        </div>
+      ) : null}
+    </article>
+  );
+  if (!task) return row;
+  return (
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, false)}
+    >
+      {row}
+    </CtxTarget>
+  );
+}
+
+const PANEL_TABS: {
+  key: PanelTab;
+  label: string;
+  tone: string;
+  icon: React.ReactNode;
+  empty: string;
+}[] = [
+  {
+    key: "you",
+    label: "あなた待ち",
+    tone: "amber",
+    icon: <MessageCircle size={16} style={{ color: "var(--amber)" }} />,
+    empty: "あなた待ちはありません",
+  },
+  {
+    key: "running",
+    label: "稼働中",
+    tone: "blue",
+    icon: <Activity size={16} style={{ color: "var(--accent-text)" }} />,
+    empty: "稼働中の Worker はいません",
+  },
+  {
+    key: "stopped",
+    label: "止まっている",
+    tone: "gray",
+    icon: <TriangleAlert size={16} style={{ color: "var(--muted)" }} />,
+    empty: "止まっている Worker はいません",
+  },
+];
+
 function RightPanelContent({
   snapshot,
   now,
@@ -3253,49 +3418,12 @@ function RightPanelContent({
   inSheet?: boolean;
 }) {
   const vm = buildViewModel(snapshot, now);
-  const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
-  const [selectedStat, setSelectedStat] = React.useState<PanelStatKey | null>(null);
+  const panel = buildPanel(snapshot, now);
+  const [tab, setTab] = React.useState<PanelTab>("you");
   const conductor = vm.conductor;
-  const stats: {
-    key: PanelStatKey;
-    icon: React.ReactNode;
-    num: number;
-    label: string;
-    tone: string;
-  }[] = [
-    {
-      key: "waiting",
-      icon: <CircleHelp size={16} style={{ color: "var(--amber)" }} />,
-      num: vm.counts.waiting,
-      label: "判断待ち",
-      tone: "amber",
-    },
-    {
-      key: "running",
-      icon: <Activity size={16} style={{ color: "var(--accent-text)" }} />,
-      num: vm.counts.running,
-      label: "稼働中",
-      tone: "blue",
-    },
-    {
-      key: "stalled",
-      icon: <TriangleAlert size={16} style={{ color: "var(--muted)" }} />,
-      num: vm.counts.stalled,
-      label: "止まっている",
-      tone: "gray",
-    },
-    {
-      key: "waitingOnYou",
-      icon: <MessageCircle size={16} style={{ color: "var(--amber)" }} />,
-      num: vm.counts.waitingOnYou,
-      label: "あなた待ち",
-      tone: "amber",
-    },
-  ];
-  const statItems = selectedStat ? panelStatItems(snapshot, now, selectedStat) : [];
-  const selectedStatLabel = stats.find((s) => s.key === selectedStat)?.label ?? "";
-  // 最近の出来事も新しい順の先頭から取る
-  const recent = filterConsoleEvents(snapshot.events).slice(0, 8);
+  const emptyText = PANEL_TABS.find((t) => t.key === tab)?.empty ?? "";
+  const recent = filterConsoleEvents(snapshot.events).slice(0, 5);
+  const leaseItems = tab === "running" ? panel.running : panel.stopped;
   return (
     <>
       {inSheet ? null : (
@@ -3348,199 +3476,79 @@ function RightPanelContent({
           </div>
         )}
       </div>
-      {
-        <div className="stat-cards">
-          {stats.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`stat-card ${s.tone}${selectedStat === s.key ? " is-selected" : ""}`}
-              data-stat-card={s.key}
-              aria-pressed={selectedStat === s.key}
-              aria-label={`${s.label} ${s.num} 件の一覧`}
-              onClick={() => setSelectedStat(selectedStat === s.key ? null : s.key)}
-            >
-              {s.icon}
-              <div className="stat-num">{s.num}</div>
-              <div className="stat-label">
-                {/* FIX-61 (4): スマホでは収まらないラベルを短く出す */}
-                {s.key === "stalled" ? (
-                  <>
-                    <span className="stat-label-full">{s.label}</span>
-                    <span className="stat-label-short">停止</span>
-                  </>
-                ) : (
-                  s.label
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-      }
-      {selectedStat ? (
-        <div className="stat-detail" data-stat-detail={selectedStat}>
-          <div className="stat-detail-title">{selectedStatLabel}の一覧</div>
-          {statItems.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>{selectedStatLabel}はありません</span>
-            </div>
-          ) : (
-            <div className="activity-list">
-              {statItems.map((item, i) => (
-                <article
-                  className={`activity-item${i % 2 === 1 ? " tinted" : ""}`}
-                  key={item.taskId}
-                  data-stat-item={item.taskId}
-                >
-                  <div className="activity-main">
-                    <div className="activity-title">
-                      <a href={routeHash({ kind: "task", taskId: item.taskId })}>{item.title}</a>
-                    </div>
-                    <p className="activity-desc">{item.reason}</p>
-                    <div className="activity-meta">
-                      <span>担当: {item.executorId ?? "未割当"}</span>
-                      <span className="activity-time">
-                        最後の動き{" "}
-                        {item.lastActivityAt
-                          ? relativeText(item.lastActivityAt, now)
-                          : "まだありません"}
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
-      <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
-        {/* 選択中のピルは帯の中を滑って移動する (Muse の UI のセグメント方式) */}
-        <span
-          className="panel-tab-pill"
-          aria-hidden="true"
-          data-index={["waiting", "running", "recent"].indexOf(tab)}
-        />
-        {(
-          [
-            ["waiting", "判断待ち"],
-            ["running", "稼働中"],
-            ["recent", "最近"],
-          ] as const
-        ).map(([key, label]) => (
+      <div className="stat-cards" role="tablist" aria-label="作業パネルの表示">
+        {PANEL_TABS.map((t) => (
           <button
-            key={key}
+            key={t.key}
             type="button"
             role="tab"
-            aria-selected={tab === key}
-            className={`panel-tab${tab === key ? " is-active" : ""}`}
-            data-panel-tab={key}
-            onClick={() => setTab(key)}
+            id={`panel-tab-${t.key}`}
+            aria-selected={tab === t.key}
+            aria-controls="panel-tab-list"
+            className={`stat-card ${t.tone}${tab === t.key ? " is-selected" : ""}`}
+            data-stat-card={t.key}
+            aria-label={`${t.label} ${panel.counts[t.key]} 件`}
+            onClick={() => setTab(t.key)}
           >
-            {label}
+            {t.icon}
+            <div className="stat-num">{panel.counts[t.key]}</div>
+            <div className="stat-label">{t.label}</div>
           </button>
         ))}
       </div>
-      {tab === "waiting" ? (
-        <div className="activity-list panel-tab-panel" key="waiting">
-          {vm.questions.length === 0 &&
-          vm.approvedPrs.length === 0 &&
-          vm.waitingTasks.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>判断待ちはありません</span>
-            </div>
-          ) : null}
-          {/* CN-29: 判断は1件ずつカードで出す */}
-          <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
-          {vm.approvedPrs.map((pr, i) => {
-            const url = prUrl(pr.ref);
-            return (
-              <article
-                className={`activity-item${(vm.questions.length + i) % 2 === 1 ? " tinted" : ""}`}
-                key={pr.id}
-              >
-                <span className="activity-icon green">
-                  <GitPullRequest size={18} />
-                </span>
-                <div className="activity-main">
-                  <div className="activity-title">PR {pr.ref}</div>
-                  <p className="activity-desc">
-                    マージ可です
-                    {url ? <a href={url}> GitHub</a> : null}
-                  </p>
-                  <div className="activity-meta">
-                    <span className="activity-time">{relativeText(pr.updated_at, now)}</span>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-          {vm.waitingTasks.map((task, i) => {
-            const idx = vm.questions.length + vm.approvedPrs.length + i;
-            return (
-              <WaitingTaskItem
-                key={task.id}
-                snapshot={snapshot}
-                task={task}
-                now={now}
-                tinted={idx % 2 === 1}
-              />
-            );
-          })}
-        </div>
-      ) : tab === "running" ? (
-        <div className="activity-list panel-tab-panel" key="running">
-          {snapshot.leases.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>稼働中はありません</span>
-            </div>
-          ) : null}
-          {snapshot.leases.map((lease, i) => {
-            const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-            const chip = leaseChip(lease);
-            return (
-              <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={lease.id}>
-                <span
-                  className={`activity-icon ${lease.latest_worker_status === "failed" ? "red" : lease.latest_worker_status === "needs_input" ? "amber" : lease.latest_worker_status === "finished" ? "green" : "blue"}`}
-                >
-                  {lease.latest_worker_status === "needs_input" ? (
-                    <MessageCircle size={18} />
-                  ) : lease.latest_worker_status === "finished" ? (
-                    <CircleCheck size={18} />
-                  ) : lease.latest_worker_status === "failed" ? (
-                    <CircleX size={18} />
-                  ) : (
-                    <LoaderCircle size={18} className="spin" />
-                  )}
-                </span>
-                <div className="activity-main">
-                  <div className="activity-title">
-                    {task ? task.title : (lease.task_id ?? lease.id)}
-                  </div>
-                  <div className="activity-meta">
-                    <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
-                    <span className="activity-time">
-                      {relativeText(lease.latest_worker_status_at ?? lease.acquired_at, now)}
-                    </span>
-                  </div>
-                  <p className="activity-desc">
-                    実行先: {lease.executor_id} · {chip.label}
-                  </p>
-                  <LeaseActivity lease={lease} now={now} />
-                  {task ? (
-                    <div className="activity-actions">
-                      <MoreMenu task={task} snapshot={snapshot} />
-                    </div>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="activity-list panel-tab-panel" key="recent">
+      <div
+        className="activity-list panel-tab-panel"
+        role="tabpanel"
+        id="panel-tab-list"
+        aria-labelledby={`panel-tab-${tab}`}
+        data-panel-list={tab}
+        key={tab}
+      >
+        {panel.counts[tab] === 0 ? (
+          <div className="empty-state">
+            <Inbox size={24} />
+            <span>{emptyText}</span>
+          </div>
+        ) : null}
+        {tab === "you" ? (
+          <>
+            {/* CN-29: 判断は1件ずつカードで出す */}
+            <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
+            {panel.you.map((item, i) =>
+              item.kind === "task" ? (
+                <WaitingTaskItem
+                  key={item.task.id}
+                  snapshot={snapshot}
+                  task={item.task}
+                  action={item.action}
+                  now={now}
+                  tinted={(panel.questions.length + i) % 2 === 1}
+                />
+              ) : (
+                <PanelYouRow
+                  key={item.kind === "pr" ? item.pr.id : item.lease.id}
+                  item={item}
+                  snapshot={snapshot}
+                  tinted={(panel.questions.length + i) % 2 === 1}
+                />
+              ),
+            )}
+          </>
+        ) : (
+          leaseItems.map((item, i) => (
+            <PanelLeaseRow
+              key={item.lease.id}
+              item={item}
+              snapshot={snapshot}
+              now={now}
+              tinted={i % 2 === 1}
+            />
+          ))
+        )}
+      </div>
+      <section className="panel-recent" aria-label="最近の出来事">
+        <h2 className="panel-section-title">最近の出来事</h2>
+        <div className="activity-list">
           {recent.length === 0 ? (
             <div className="empty-state">
               <Inbox size={24} />
@@ -3573,7 +3581,7 @@ function RightPanelContent({
             );
           })}
         </div>
-      )}
+      </section>
     </>
   );
 }
@@ -3716,9 +3724,9 @@ function SidebarContent({
       >
         <MessageSquare size={18} />
         <span style={{ flex: 1 }}>Conductor</span>
-        {vm.counts.waiting > 0 ? (
-          <span className="count-badge" aria-label={`判断待ち ${vm.counts.waiting} 件`}>
-            {vm.counts.waiting}
+        {vm.counts.you > 0 ? (
+          <span className="count-badge" aria-label={`あなた待ち ${vm.counts.you} 件`}>
+            {vm.counts.you}
           </span>
         ) : null}
       </a>
@@ -4467,7 +4475,7 @@ export function AppView(props: AppProps) {
             aria-label="作業パネルを開く"
           >
             <PanelRight size={20} />
-            {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
+            {vm.counts.you > 0 ? <span className="header-dot" /> : null}
           </button>
         </div>
         <div className="columns">
