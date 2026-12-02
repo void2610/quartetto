@@ -197,7 +197,28 @@ const TRUST_PY = [
   'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
 ].join("\n");
 
-/** 最新の発言 (created_at が最大のもの) の時刻と本文。list_events の返り値の形 (data / events / 配列) に依らない */
+/** assistant の発言の本文。text ブロックを優先し、無ければ道具の呼び出しを「Bash: 説明」の形にする */
+function assistantLine(ev: Record<string, unknown>): { text?: string; tool?: string } {
+  const assistant = asRecord(ev.assistant);
+  const message = asRecord(
+    assistant.message ?? asRecord(assistant.internal_anthropic_catchall).message,
+  );
+  const blocks = Array.isArray(message.content) ? message.content.map(asRecord) : [];
+  const text = blocks
+    .filter((b) => b.type === "text" && typeof b.text === "string" && b.text.trim())
+    .map((b) => String(b.text))
+    .join("\n");
+  if (text) return { text };
+  const use = blocks.find((b) => b.type === "tool_use" && typeof b.name === "string");
+  if (!use) return {};
+  const input = asRecord(use.input);
+  const detail = [input.description, input.command, input.file_path, input.pattern].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  );
+  return { tool: detail ? `${String(use.name)}: ${detail}` : String(use.name) };
+}
+
+/** 最新の発言の時刻と、いまの作業の1行の元。list_events の返り値の形 (data / events / 配列) に依らない */
 export function latestEventActivity(events: unknown): { at?: string; text?: string } {
   const record = asRecord(events);
   const list: unknown[] = Array.isArray(events)
@@ -207,21 +228,33 @@ export function latestEventActivity(events: unknown): { at?: string; text?: stri
       : Array.isArray(record.events)
         ? record.events
         : [];
-  let best: Record<string, unknown> | undefined;
-  let bestAt = "";
-  for (const item of list) {
-    const ev = asRecord(item);
-    const at = typeof ev.created_at === "string" ? ev.created_at : "";
-    if (!best || at >= bestAt) {
-      best = ev;
-      bestAt = at;
+  const sorted = list
+    .map(asRecord)
+    .map((ev) => ({ ev, at: typeof ev.created_at === "string" ? ev.created_at : "" }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const at = sorted[0]?.at;
+  // 道具の呼び出しより、Worker が書いた説明の文のほうが「いま何をしているか」を表す
+  let text: string | undefined;
+  let tool: string | undefined;
+  for (const { ev } of sorted) {
+    const raw = ev.text ?? ev.content ?? ev.message;
+    if (typeof raw === "string" && raw.trim()) {
+      text = raw;
+      break;
     }
+    const line = assistantLine(ev);
+    if (line.text) {
+      text = line.text;
+      break;
+    }
+    tool ??= line.tool;
   }
-  if (!best) return {};
-  const raw = best.text ?? best.content ?? best.message;
-  const text = typeof raw === "string" && raw.trim() ? raw : undefined;
-  return { ...(bestAt ? { at: bestAt } : {}), ...(text ? { text } : {}) };
+  const body = text ?? tool;
+  return { ...(at ? { at } : {}), ...(body ? { text: body } : {}) };
 }
+
+/** いまの作業の1行を探すために読む発言の数。道具の呼び出しが続いても Worker の説明の文に届く数にする */
+export const ACTIVITY_EVENTS_LIMIT = 30;
 
 export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
@@ -431,7 +464,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           // あわせて最新の発言の本文を note (いまの作業の1行の元) として返す
           const rawEvents = await call("list_events", {
             session_id: sessionId(lease),
-            limit: 3,
+            limit: ACTIVITY_EVENTS_LIMIT,
           }).catch(() => null);
           const latest = latestEventActivity(rawEvents);
           return {

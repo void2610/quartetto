@@ -6,6 +6,7 @@ import {
   branchSlug,
   claudeProjectKey,
   createClaudeLocalAdapter,
+  latestEventActivity,
   localPaths,
   repoDirName,
 } from "../src/executors/claude-local.js";
@@ -617,5 +618,53 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
   it("registry に claude-local が登録されている (EX-07)", () => {
     const { caps } = fakeCaps();
     expect(createAdapter(caps, "claude-local")?.kind).toBe("claude-local");
+  });
+});
+
+describe("いまの作業の1行 (list_events の実際の形)", () => {
+  const assistant = (at: string, content: unknown[]) => ({
+    created_at: at,
+    assistant: { internal_anthropic_catchall: { message: { role: "assistant", content } } },
+  });
+  const toolResult = (at: string) => ({
+    created_at: at,
+    user: { internal_anthropic_catchall: { message: { content: [{ type: "tool_result" }] } } },
+  });
+
+  it("道具の呼び出しが続いても、さかのぼって Worker が書いた説明の文を返す", () => {
+    const out = latestEventActivity({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          { type: "text", text: "幽霊までの秒数を短くします。" },
+        ]),
+        assistant("2026-12-02T00:02:00.000Z", [
+          { type: "tool_use", name: "Bash", input: { command: "grep -n opening x.cs" } },
+        ]),
+        toolResult("2026-12-02T00:02:30.000Z"),
+      ],
+    });
+    expect(out).toEqual({ at: "2026-12-02T00:02:30.000Z", text: "幽霊までの秒数を短くします。" });
+  });
+
+  it("説明の文が無ければ、最新の道具の呼び出しを「名前: 説明」で返す", () => {
+    const out = latestEventActivity({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          { type: "tool_use", name: "Read", input: { file_path: "/a.cs" } },
+        ]),
+        assistant("2026-12-02T00:02:00.000Z", [
+          {
+            type: "tool_use",
+            name: "Bash",
+            input: { command: "pnpm test", description: "テストを走らせる" },
+          },
+        ]),
+      ],
+    });
+    expect(out).toEqual({ at: "2026-12-02T00:02:00.000Z", text: "Bash: テストを走らせる" });
+  });
+
+  it("発言が無ければ空を返す", () => {
+    expect(latestEventActivity({ data: [] })).toEqual({});
   });
 });
