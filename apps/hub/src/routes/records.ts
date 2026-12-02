@@ -3,6 +3,7 @@ import {
   agendaCreateSchema,
   agendaPatchSchema,
   artifactPutSchema,
+  deriveSourceKind,
   eventCreateSchema,
   generateId,
   journalPutSchema,
@@ -40,6 +41,7 @@ interface MemoryRow {
   kind: string;
   content: string;
   source: string;
+  source_kind: string | null;
   utterance_id: string | null;
   quote: string | null;
   status: string;
@@ -67,6 +69,7 @@ const memoryOut = (r: MemoryRow) => ({
   kind: r.kind,
   content: r.content,
   source: r.source,
+  source_kind: r.source_kind ?? deriveSourceKind(r.source),
   utterance_id: r.utterance_id,
   quote: r.quote,
   status: r.status,
@@ -149,6 +152,21 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     return c.json({ id }, 201);
   });
 
+  app.get("/utterances", async (c) => {
+    const url = new URL(c.req.url);
+    const classification = url.searchParams.get("classification");
+    const unclassified = url.searchParams.get("unclassified") === "1";
+    const conditions: string[] = [];
+    const binds: unknown[] = [];
+    if (classification) { conditions.push("classification = ?"); binds.push(classification); }
+    if (unclassified) conditions.push("classification IS NULL");
+    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM utterances${where} ORDER BY created_at DESC LIMIT 500`,
+    ).bind(...binds).all<UtteranceRow>();
+    return c.json({ items: results, next_cursor: null });
+  });
+
   app.patch("/utterances/:id", async (c) => {
     const db = c.env.DB;
     const row = await db
@@ -174,8 +192,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const id = generateId("memory");
     const ts = now();
     await c.env.DB.prepare(
-      `INSERT INTO memories (id, scope, kind, content, source, utterance_id, quote, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
     )
       .bind(
         id,
@@ -183,6 +201,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         input.kind,
         input.content,
         input.source,
+        input.source_kind ?? deriveSourceKind(input.source),
         input.utterance_id ?? null,
         input.quote ?? null,
         ts,
@@ -202,8 +221,13 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const kind = url.searchParams.get("kind");
     const status = url.searchParams.get("status") ?? "active";
     const q = url.searchParams.get("q");
+    const idParam = url.searchParams.get("id");
     const conditions: string[] = ["m.status = ?"];
     const binds: unknown[] = [status];
+    if (idParam) {
+      conditions.push("m.id = ?");
+      binds.push(idParam);
+    }
     if (scope) {
       conditions.push("m.scope = ?");
       binds.push(scope);
@@ -257,8 +281,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO memories (id, scope, kind, content, source, utterance_id, quote, status, supersedes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+          `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, supersedes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
         )
         .bind(
           id,
@@ -266,6 +290,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           input.kind,
           input.content,
           input.source,
+          input.source_kind ?? deriveSourceKind(input.source),
           input.utterance_id ?? null,
           input.quote ?? null,
           old.id,
@@ -287,10 +312,10 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .bind(c.req.param("id"))
       .first<MemoryRow>();
     if (!row) throw notFound("memory");
-    memoryPatchSchema.parse(await c.req.json());
+    const patchInput = memoryPatchSchema.parse(await c.req.json());
     await db
-      .prepare("UPDATE memories SET status = 'deleted', updated_at = ? WHERE id = ?")
-      .bind(now(), row.id)
+      .prepare("UPDATE memories SET status = ?, updated_at = ? WHERE id = ?")
+      .bind(patchInput.status, now(), row.id)
       .run();
     const updated = await db
       .prepare("SELECT * FROM memories WHERE id = ?")
@@ -530,6 +555,23 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .bind(id)
       .first<ArtifactRow>();
     return c.json(artifactOut(row as ArtifactRow));
+  });
+
+  // --- artifacts 一覧 (conductor-memory 4節)。kind / task_id で絞れる ---
+  app.get("/artifacts", async (c) => {
+    const url = new URL(c.req.url);
+    const conditions: string[] = [];
+    const binds: unknown[] = [];
+    const kind = url.searchParams.get("kind");
+    if (kind) { conditions.push("kind = ?"); binds.push(kind); }
+    const taskId = url.searchParams.get("task_id");
+    if (taskId) { conditions.push("task_id = ?"); binds.push(taskId); }
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? "50") || 50, 200);
+    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM artifacts${where} ORDER BY updated_at DESC LIMIT ?`,
+    ).bind(...binds, limit).all<ArtifactRow>();
+    return c.json({ items: results.map(artifactOut), next_cursor: null });
   });
 
   // --- PR 一覧 (6.8)。kind=pr の artifact にタスクとプロジェクトを結合 ---

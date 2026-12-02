@@ -178,11 +178,18 @@ export const utterancePatchSchema = z.object({
 });
 
 // --- Memory ---
+export const memorySourceKindSchema = z.enum(["human", "system", "external"]);
+export type MemorySourceKind = z.infer<typeof memorySourceKindSchema>;
+/** source の文字列から出所の種別を決める (明示が無いときの既定) */
+export function deriveSourceKind(source: string): MemorySourceKind {
+  return source === "user" ? "human" : "system";
+}
 export const memoryCreateSchema = z.object({
   scope: z.string().min(1),
-  kind: z.enum(["decision", "preference", "fact"]),
-  content: z.string().min(1),
+  kind: z.enum(["decision", "preference", "fact", "lesson"]),
+  content: z.string().min(1).max(1000),
   source: z.string().min(1),
+  source_kind: memorySourceKindSchema.optional(),
   utterance_id: z
     .string()
     .regex(/^utt_[0-9a-f]{16}$/)
@@ -192,7 +199,7 @@ export const memoryCreateSchema = z.object({
 });
 
 export const memoryPatchSchema = z.object({
-  status: z.literal("deleted"),
+  status: z.enum(["deleted", "superseded"]),
 });
 
 export const attachmentInputSchema = z.object({
