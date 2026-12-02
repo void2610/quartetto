@@ -58,6 +58,9 @@ const reportText = [
 
 interface FakeOptions {
   dirty?: string;
+  /** close が読む ps の出力と、その失敗 */
+  psOut?: string;
+  psFails?: boolean;
   /** start のスクリプトの出力 (既定は起動できた場合) */
   startOut?: string;
   /** 起動ログにセッションの URL が現れない場合の、起動ログの末尾 */
@@ -109,6 +112,10 @@ function fakeCaps(opts: FakeOptions = {}): {
         return { exitCode: 0, stdout: opts.spawnFailure ?? "", stderr: "" };
       if (script.includes("status --porcelain"))
         return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
+      if (script === "/bin/ps -axo pid=,ppid=,command=")
+        return opts.psFails
+          ? { exitCode: 1, stdout: "", stderr: "ps failed" }
+          : { exitCode: 0, stdout: opts.psOut ?? "", stderr: "" };
       if (script.includes("echo QT_CLOSED"))
         return { exitCode: 0, stdout: "QT_CLOSED\n", stderr: "" };
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -542,6 +549,25 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).toContain("bootout");
     expect(closeScript).not.toContain("switch");
     expect(closeScript).not.toContain("branch -d");
+  });
+
+  it("close は uloop が開いた Unity を閉じてから base に戻す", async () => {
+    const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
+    const { caps, scripts } = fakeCaps({
+      psOut: `500 1 ${BIN} -projectPath /Users/user/Documents/GitHub/demo -launchedByUloop\n`,
+    });
+    await createClaudeLocalAdapter(caps).close(ctx);
+    const killAt = scripts.findIndex((s) => s.includes("kill -TERM"));
+    const closeAt = scripts.findIndex((s) => s.includes("echo QT_CLOSED"));
+    expect(killAt).toBeGreaterThan(-1);
+    expect(scripts[killAt]).toContain('pids="500"');
+    expect(killAt).toBeLessThan(closeAt);
+  });
+
+  it("close は Unity の確認に失敗しても後片付けを続ける", async () => {
+    const { caps, scripts } = fakeCaps({ psFails: true });
+    await createClaudeLocalAdapter(caps).close(ctx);
+    expect(scripts.some((s) => s.includes("echo QT_CLOSED"))).toBe(true);
   });
 
   it("close は未 push の変更があればフォルダをそのまま残し needs_input を返す (9.3)", async () => {
