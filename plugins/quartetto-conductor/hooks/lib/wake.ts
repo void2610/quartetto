@@ -12,6 +12,7 @@ import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
+import { scanUnityBloat, unityBloatText } from "./unity-budget.js";
 import { usageTicks } from "./usage.js";
 import {
   type EnqueueInput,
@@ -636,6 +637,18 @@ export async function wakeTick(
       category: "attention",
       text: `${host} の GitHub の認証が切れていて、自動では入れ直せませんでした。認証の生きている Mac がありません（gh auth status）`,
       dedupe: `gh-auth:${host}:${now.toISOString().slice(0, 10)}`,
+    });
+  }
+
+  // Unity の1つのプロセスがメモリを食い過ぎていれば、プロジェクトと量を添えてお知らせする
+  for (const b of await scanUnityBloat(caps, hubUrl, t).catch(() => [])) {
+    add({
+      kind: "unity",
+      ref: `${b.host}:${b.pid}`,
+      action: "memory",
+      category: "info",
+      text: unityBloatText(b),
+      dedupe: `unity-mem:${b.host}:${b.pid}`,
     });
   }
 

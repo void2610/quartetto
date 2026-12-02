@@ -153,6 +153,8 @@ export interface ConductorState {
   conductorUsageLimitUntil: string | null;
   /** 閉じた lease の Worker の常駐を最後に掃除した時刻 (ms) */
   hostSweptAt: number | null;
+  /** Unity のメモリを最後に見た時刻 (ms) */
+  unityCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
 }
@@ -191,4 +193,5 @@ export const state: ConductorState = {
   conductorUsageLimitUntil: null,
   claudeExecutorIds: [],
   hostSweptAt: null,
+  unityCheckedAt: null,
 };

@@ -14,6 +14,7 @@ import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { toToolResult } from "./tools.js";
+import { unitySlotCheck } from "./unity-budget.js";
 
 type Obj = Record<string, unknown>;
 
@@ -160,6 +161,14 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
+  // Unity の枠がいっぱいの Mac では Unity のプロジェクトの Worker を始めず、lease も返す
+  const unityRefusal = await unitySlotCheck(caps, ctx).catch(() => null);
+  if (unityRefusal) {
+    const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
+      reason: `unity_slots_full: ${unityRefusal.slice(0, 200)}`,
+    }).catch(() => null)) as Obj | null;
+    return { lease: released ?? lease, error: unityRefusal, code: "unity_slots_full" };
+  }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
   const policy = branchPolicyOf(ctx.project.config);
