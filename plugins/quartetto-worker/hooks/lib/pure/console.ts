@@ -482,6 +482,32 @@ export interface ConsoleSnapshot {
   projects: ConsoleProjectItem[];
   executors: ConsoleExecutorItem[];
   pools: ConsolePoolItem[];
+  /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
+  conductor_wakes?: ConductorWakeStats;
+}
+
+export interface ConductorWakeStats {
+  /** 日本時間の今日 0 時からの回数 */
+  today: number;
+  /** 数え始めの時刻 (ISO) */
+  since: string;
+}
+
+/** 起こされるたびに Conductor が読み直す文脈の推定 (トークン) */
+export const CONDUCTOR_TOKENS_PER_WAKE = 420_000;
+
+/** 日本時間の今日 0 時 (ISO) */
+export function jstDayStart(now: Date): string {
+  const offset = 9 * 60 * 60_000;
+  const day = Math.floor((now.getTime() + offset) / 86_400_000) * 86_400_000;
+  return new Date(day - offset).toISOString();
+}
+
+/** Conductor の欄に出す1日の起こした回数と推定トークン */
+export function conductorWakeText(stats: ConductorWakeStats | undefined | null): string {
+  if (!stats) return "";
+  const man = Math.round((stats.today * CONDUCTOR_TOKENS_PER_WAKE) / 10_000);
+  return `今日の起こし ${stats.today} 回（推定 ${man.toLocaleString("ja-JP")} 万トークン）`;
 }
 
 /** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */

@@ -7,6 +7,7 @@ import {
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   conductorUsageLimitUntil,
+  conductorWakeText,
   consoleCounts,
   filterConsoleEvents,
   isConductorStale,
@@ -219,6 +220,8 @@ export interface ConsoleViewModel {
   conductor: ConductorState | null;
   conductorText: string;
   conductorStale: boolean;
+  /** 今日の起こした回数と推定トークン。古い Hub では空 */
+  conductorWakeText: string;
   sidebarProjects: SidebarProject[];
 }
 
@@ -312,6 +315,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     conductor: snapshot.conductor ?? null,
     conductorText: conductorStatusText(snapshot.conductor ?? null, now),
     conductorStale: isConductorStale(snapshot.conductor ?? null, now),
+    conductorWakeText: conductorWakeText(snapshot.conductor_wakes),
     sidebarProjects,
   };
 }
