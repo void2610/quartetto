@@ -61,6 +61,24 @@ export interface UtteranceRef {
   text: string;
 }
 
+/** conductor-memory 4節: 再送用の控えに積む */
+export function queuePendingHubWrite(method: "POST" | "PATCH", path: string, body: Record<string, unknown>): void {
+  state.pendingHubWrites = [...state.pendingHubWrites, { method, path, body }];
+}
+
+export interface InstructionLike { id: string }
+export interface AgendaLike { kind: string; ref: string | null; status: string }
+/** 見回りの照合: instruction と分類された発言のうち、対応する agenda (ref 一致) もタスク (utterance_id 一致) も無いもの */
+export function findUnprocessedInstructions<T extends InstructionLike>(
+  instructions: readonly T[],
+  agenda: readonly AgendaLike[],
+  taskUtteranceIds: readonly string[],
+): T[] {
+  const agendaRefs = new Set(agenda.map((a) => a.ref).filter((r): r is string => !!r));
+  const taskRefs = new Set(taskUtteranceIds);
+  return instructions.filter((u) => !agendaRefs.has(u.id) && !taskRefs.has(u.id));
+}
+
 /** UT-01 / UT-02: 原文のまま送る。届かなければ状態に積む */
 export async function recordUtterance(
   fetch: HubFetch,
@@ -90,26 +108,36 @@ export async function classifyAndStore(
     prompt: classificationPrompt(text),
   });
   const result = parseClassification(raw);
-  await hubPatch(fetch, hubUrl, `/v1/utterances/${utteranceId}`, {
-    classification: result.classification,
-  }).catch(() => undefined);
+  const patchBody = { classification: result.classification };
+  await hubPatch(fetch, hubUrl, `/v1/utterances/${utteranceId}`, patchBody).catch(() => {
+    queuePendingHubWrite("PATCH", `/v1/utterances/${utteranceId}`, patchBody);
+  });
   if (result.classification === "decision" || result.classification === "preference") {
-    // UT-04: source は user、quote は原文、content は1文の要約
-    await hubPost(fetch, hubUrl, "/v1/memories", {
+    // UT-04: source は user、quote は原文、content は1文の要約。出所の種別は human
+    const body = {
       scope: "global",
       kind: result.classification,
       content: result.summary || text,
       source: "user",
+      source_kind: "human",
       quote: text,
       utterance_id: utteranceId,
-    }).catch(() => undefined);
+    };
+    await hubPost(fetch, hubUrl, "/v1/memories", body).catch(() => {
+      queuePendingHubWrite("POST", "/v1/memories", body);
+    });
   } else if (result.classification === "correction") {
     // UT-05: 記憶としては書かず、agenda に rule_candidate として登録する (R-12)
-    await hubPost(fetch, hubUrl, "/v1/agenda", {
-      kind: "rule_candidate",
-      content: result.summary || text,
-      ref: utteranceId,
-    }).catch(() => undefined);
+    const body = { kind: "rule_candidate", content: result.summary || text, ref: utteranceId };
+    await hubPost(fetch, hubUrl, "/v1/agenda", body).catch(() => {
+      queuePendingHubWrite("POST", "/v1/agenda", body);
+    });
+  } else if (result.classification === "instruction") {
+    // conductor-memory 4節: 依頼は agenda の followup を自動で作り、未処理として残す
+    const body = { kind: "followup", content: result.summary || text, ref: utteranceId };
+    await hubPost(fetch, hubUrl, "/v1/agenda", body).catch(() => {
+      queuePendingHubWrite("POST", "/v1/agenda", body);
+    });
   }
   return result;
 }
