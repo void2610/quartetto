@@ -4,13 +4,32 @@ import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
 import {
+  ATTENTION_GATHER_MS,
+  emptyWakeQueue,
+  flushWake,
+  resetBriefCache,
+  resetFlushTimer,
+} from "../src/wake-queue.js";
+import {
   MUSE_ERROR_RETRY_TEXT,
   MUSE_ERROR_WAKE_COUNT,
   REPORT_RETRY_LIMIT,
   initEventCursor,
+  wakeTick as rawWakeTick,
   wakeOnSessionStart,
-  wakeTick,
 } from "../src/wake.js";
+
+/** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
+async function wakeTick(
+  caps: Caps,
+  hubUrl: string,
+  deps: Parameters<typeof rawWakeTick>[2] = {},
+  now: Date = new Date(),
+): ReturnType<typeof rawWakeTick> {
+  const r = await rawWakeTick(caps, hubUrl, deps, now);
+  const flushed = await flushWake(caps, hubUrl, { now: now.getTime() + ATTENTION_GATHER_MS });
+  return { ...r, woke: r.woke || flushed.sent };
+}
 
 interface Route {
   match: (url: string, method: string) => boolean;
@@ -19,7 +38,13 @@ interface Route {
 
 function resetState(): void {
   state.eventCursor = "0";
-  state.wakeLog = [];
+  state.wakeQueue = emptyWakeQueue();
+  state.wakeQueue.fullBriefNext = false;
+  state.conductorWorking = false;
+  state.lastToolCallAt = null;
+  state.conductorUsageLimitUntil = null;
+  resetFlushTimer();
+  resetBriefCache();
   state.contextCache = null;
   state.execStatusCache = {};
   state.execStatusPending = {};
@@ -254,7 +279,7 @@ describe("起床ループ (7.7)", () => {
 
     it("最短 5 分の間隔を守り、先送りしたぶんは次の回に起こす", async () => {
       const { caps, submitted } = fakeCaps(routes);
-      state.wakeLog = [{ at: new Date(base).toISOString(), note: "wake:x" }];
+      state.wakeQueue.lastWakeAt = base;
       await tick(caps, failing(), 1);
       await tick(caps, failing(), 2);
       expect(submitted.length).toBe(0);
@@ -303,7 +328,7 @@ describe("起床ループ (7.7)", () => {
     expect(state.prRework["void2610/demo#7"]).toBe(4);
   });
 
-  it("PR-06: task_id のない PR は記録だけで起こさず、repo_changed では起こす", async () => {
+  it("PR-06: task_id のない PR と repo_changed はお知らせにして起こさず、次の起こしに添える", async () => {
     const { caps } = fakeCaps([
       {
         match: (u, m) => u.includes("/v1/events") && m === "GET",
@@ -349,7 +374,11 @@ describe("起床ループ (7.7)", () => {
       {},
       new Date(far.getTime() + 10 * 60_000),
     );
-    expect(woke.woke).toBe(true);
+    expect(woke.woke).toBe(false);
+    expect(state.wakeQueue.items.map((e) => [e.key, e.category])).toEqual([
+      ["pr:void2610/demo#11:ci_failing", "info"],
+      ["repo:void2610/demo:changed", "info"],
+    ]);
   });
 
   it("CN-08: Console の伝言を pick して [qt-wake] で起こし、pick 済みは起こさない", async () => {
@@ -381,7 +410,7 @@ describe("起床ループ (7.7)", () => {
     expect(first.woke).toBe(true);
     expect(submitted[0]).toContain("[qt-wake]");
     expect(submitted[0]).toContain(
-      "人間（Console・con_0123456789abcdef）から：answer agd_0123456789abcdef A案で",
+      "■ 人間\n- (con_0123456789abcdef) answer agd_0123456789abcdef A案で",
     );
     const picks = posted.filter(
       (p) => p.url.includes("/v1/console/messages/") && p.url.includes("/pick"),
@@ -534,7 +563,9 @@ describe("起床ループ (7.7)", () => {
       let current = "working";
       const deps = { getExecStatus: async () => ({ state: current }) };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
-      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([{ state: "working" }]);
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "working", source: "mod" },
+      ]);
       current = "needs_input";
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
       // 1回だけ: worker.status は積まれず、経過の行も出ず、起こさない
@@ -545,8 +576,8 @@ describe("起床ループ (7.7)", () => {
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
       // 2回連続: 記録して起こす
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
-        { state: "working" },
-        { state: "needs_input" },
+        { state: "working", source: "mod" },
+        { state: "needs_input", source: "mod" },
       ]);
       expect(appended.filter((l) => l.includes("needs_input"))).toHaveLength(1);
       expect(submitted).toHaveLength(1);
@@ -570,8 +601,8 @@ describe("起床ループ (7.7)", () => {
       expect(submitted).toHaveLength(0);
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 8 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
-        { state: "working" },
-        { state: "needs_input" },
+        { state: "working", source: "mod" },
+        { state: "needs_input", source: "mod" },
       ]);
       expect(submitted).toHaveLength(1);
     });
@@ -587,8 +618,8 @@ describe("起床ループ (7.7)", () => {
       expect(submitted).toHaveLength(0);
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
-        { state: "working" },
-        { state: "failed" },
+        { state: "working", source: "mod" },
+        { state: "failed", source: "mod" },
       ]);
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain("failed");
@@ -602,8 +633,8 @@ describe("起床ループ (7.7)", () => {
       current = "finished";
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
-        { state: "working" },
-        { state: "finished" },
+        { state: "working", source: "mod" },
+        { state: "finished", source: "mod" },
       ]);
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain("finished");
@@ -722,8 +753,9 @@ describe("起床ループ (7.7)", () => {
       const base = Date.parse("2026-11-30T00:00:00.000Z");
       await wakeTick(caps, "https://hub.example", {}, new Date(base));
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("人間の訂正・苦情が 1 件あります");
-      expect(submitted[0]).toContain("agd_1111111111111111：終わったタスクが見えない");
+      expect(submitted[0]).toContain(
+        "■ 要対応\n- 人間の訂正・苦情 agd_1111111111111111：終わったタスクが見えない",
+      );
       expect(submitted[0]).not.toContain("agd_2222222222222222");
       await wakeTick(caps, "https://hub.example", {}, new Date(base + 10 * 60_000));
       expect(submitted).toHaveLength(1);
@@ -889,12 +921,14 @@ describe("起床ループ (7.7)", () => {
           }),
         },
       ]);
-      // 直前に起きたばかりでも (WK-05 の間隔内でも) 起こす
-      state.wakeLog = [{ at: new Date().toISOString(), note: "wake:x" }];
+      // 直前に起きたばかりでも (最短 5 分の間隔の内でも) 起こす
+      state.wakeQueue.lastWakeAt = Date.now();
       const woke = await wakeOnSessionStart(caps, "https://hub.example");
       expect(woke).toBe(true);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("[qt-wake] 起動し直しました。続きを進めてください");
+      expect(submitted[0]).toMatch(
+        /^\[qt-wake\] #1 起動し直し\n■ 起動し直し\n- 起動し直しました。続きを進めてください/,
+      );
       expect(submitted[0]).toContain("lse_0123456789abcdef");
       expect(submitted[0]).toContain("Muse (Web)");
       expect(submitted[0]).toContain("Console を見やすくする");
@@ -929,10 +963,86 @@ describe("起床ループ (7.7)", () => {
       } as unknown as Caps;
       expect(await wakeOnSessionStart(withFs, "https://hub.example")).toBe(true);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("[qt-wake] 起動し直しました");
+      expect(submitted[0]).toContain("- 起動し直しました");
       expect(submitted[0]).toContain("書類フォルダが読めるかを確かめる");
       expect(submitted[0]).toContain("作業コピー /repo を読めません");
       expect(removed).toEqual(["/home/t/.local/share/quartetto/after-restart.md"]);
+    });
+  });
+
+  describe("同じ変化を2つの出どころから拾わない", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "m1",
+      project_id: "demo",
+      task_id: null,
+    };
+    it("mod が書いた worker.status (source: mod) は読み飛ばし、status の見回りの1件だけになる", async () => {
+      const written: Record<string, unknown>[] = [];
+      let seq = 0;
+      const { caps, submitted } = fakeCaps([
+        {
+          match: (u, m) => u.includes("/v1/events") && m === "GET",
+          respond: () => ({
+            items: written.splice(0).map((payload) => ({
+              seq: ++seq,
+              type: "worker.status",
+              task_id: null,
+              lease_id: lease.id,
+              payload,
+            })),
+          }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/events") && m === "POST",
+          respond: (_u, init) => {
+            const body = JSON.parse(init?.body ?? "{}") as {
+              type: string;
+              payload: Record<string, unknown>;
+            };
+            if (body.type === "worker.status") written.push(body.payload);
+            return {};
+          },
+        },
+        ...emptyRoutes.slice(1),
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+      ]);
+      const deps = { getExecStatus: async () => ({ state: "finished" }) };
+      const base = Date.parse("2026-12-01T00:00:00.000Z");
+      await rawWakeTick(caps, "https://hub.example", deps, new Date(base));
+      // 次の見回りで自分の書いたイベントを読んでも、控えは増えない
+      await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 10_000));
+      expect(state.wakeQueue.items.map((e) => e.key)).toEqual([`worker:${lease.id}:finished`]);
+      expect(state.wakeQueue.items[0]?.count).toBe(1);
+      await flushWake(caps, "https://hub.example", { now: base + 10 * 60_000 });
+      expect(submitted).toHaveLength(1);
+      // mod 以外が書いた worker.status は読む
+      written.push({ state: "needs_input" });
+      await rawWakeTick(caps, "https://hub.example", {}, new Date(base + 12 * 60_000));
+      expect(state.wakeQueue.items.map((e) => e.key)).toEqual([`worker:${lease.id}:needs_input`]);
+    });
+
+    it("起動し直した後の最初の観測で、知らせ済みの状態を二度起こさない", async () => {
+      const { caps } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+      ]);
+      const deps = { getExecStatus: async () => ({ state: "finished" }) };
+      const base = Date.parse("2026-12-01T00:00:00.000Z");
+      await rawWakeTick(caps, "https://hub.example", deps, new Date(base));
+      expect(state.wakeQueue.items).toHaveLength(1);
+      // 起動し直し: 見回りのキャッシュは消え、控えの鍵は (ファイルから) 残る
+      const seen = state.wakeQueue.seen;
+      state.execStatusCache = {};
+      state.wakeQueue = { ...emptyWakeQueue(), seen };
+      await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 60 * 60_000));
+      expect(state.wakeQueue.items).toEqual([]);
     });
   });
 

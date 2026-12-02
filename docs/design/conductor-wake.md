@@ -142,9 +142,23 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - 同じ内容を Hub のイベント `conductor.wake` にも書き、Console の統計に1日の起こした回数と、回数 × 42 万の推定トークンを出す。
 - 減ったかは、この記録を先に入れて今の起こし方で 3 日分の基準を取り、新しい送り出しへ替えた後の 3 日と比べる。比べるのは 1 日の起こした回数と、人間の発言から Conductor の返事までの秒数 (中央値)。
 
-## 3. 実装の分け方
+### 2.10 細部の決め
 
-1. 数える記録だけを入れる (いまの経路の各 `prompt.submit` で `wake.log` と `conductor.wake` を書く)。基準を取る。
-2. 控えと `flush()` を入れ、B・H を `enqueue()` に替える。間隔で捨てる問題と、同じ変化の2つの出どころはここで消える。
-3. Console の発言 (C・D・E・F) を控えへ移し、ターンの途中・上限・送りかけ1つの扱いを入れる。
-4. ブリーフを差分のまとめに替える。
+上の節で決めきれていなかった所と、書いた形から変えた所。
+
+- **節を2つ足す**: Worker・PR に入らない要対応 (訂正・苦情、agenda の期限、デプロイ後のスモーク、gh の認証、使用量の上限) は「要対応」の節に、起動し直しは先頭の「起動し直し」の節に出す。Muse の停滞・応答エラー・報告なし・status の取得失敗は lease の出来事なので「Worker」に入れる。見出しの数も同じ名前で出す (`[qt-wake] #12 人間 2・Worker 1・要対応 1`)。
+- **目印は文の連番**: 見出しの `[qt-wake] #連番` を目印にする。人間の発言の行は `(id) action ref 本文` で、添付は下に字下げして並べる。ターンの途中にツールの結果へ載せる文も同じ形で連番を振り、載せ直しのたびに新しい連番にする (どれが会話に残っても確かめられる)。返事 (qt_console_reply) を書いたら、その発言は目印を待たずに届いたとみなす (confirmByReply)。
+- **起動し直しは集めない**: 起動し直しの出来事は集め時間も最短間隔も掛けずにすぐ送る。起動前に約束した確かめを、起動直後に拾わせるため。
+- **二度起こさない鍵**: Worker の状態は `wstate:lease:状態` を鍵にし、別の状態へ変わったら同じ lease の鍵を忘れる (working → needs_input → working → needs_input は2回起こす)。起動し直した直後の最初の観測は、鍵が残っていれば起こさない。
+- **目印を読めない環境**: 会話を読めない (`$.session.messages` が無い) ときは送りかけを持たず、送った時点で人間の発言を delivered にする。持つと次の起こしが止まったままになるため。
+- **確かめ直し**: Worker は見回りのキャッシュの状態、PR はいまの状態のまとめの「対応の要る PR」で見る。まとめが作れない環境 (作業コピーが無い) では PR は確かめ直さない。
+- **数え方**: 載せ直しは数えない (Conductor が文脈を読み直すのはターンの初めの1回)。Console の「今日の起こし」は `conductor.wake` のうち `route: "submit"` だけを、日本時間の 0 時から数える。`conductor.wake` は Console のイベントの一覧には出さない。
+- **基準の取り方**: いまの起こし方には記録を先に入れず、会話の記録 (`~/.claude/projects` の Conductor のセッション) に入った `[qt-wake]` の数で前後を比べる。新旧どちらも Conductor の会話には `[qt-wake]` で始まる文として残るので、同じ数え方で比べられる (手順は docs/operations.md)。
+- **毎回同じ説明**: 「確認してください」や訂正・苦情の扱い方は文から外し、CLAUDE.md の判断指針に置いた。
+
+## 3. 実装の置き場所
+
+- `mods/conductor/src/wake-queue.ts`: 受け口 `enqueue`、送り出し `flushWake`、送りかけの確かめ `confirmWake`、ターンの途中の載せ `carryHumanForToolContext`、予約 `armFlush`。控えは `~/.local/share/quartetto/wake-queue.json`、記録は `wake.log` と Hub の `conductor.wake`。
+- 出来事を見つける側: `wake.ts` (見回りと起動し直し)、`console-wait.ts` (待ち受けと pick)、`console-deliver.ts` (ツールの後)、`deploy-smoke.ts`。
+- 送り出しの契機: 人間の発言の 2 秒後と要対応の集め時間の終わり (`armFlush`)、見回りの各回、`turn.complete`。文脈の圧縮 (`session.compact`) の後は、次の起こしでまとめを全部出す。
+- まとめ: `brief.ts` の `briefItems` (項目) と `briefLines` (差分)。

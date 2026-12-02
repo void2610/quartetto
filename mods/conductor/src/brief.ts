@@ -1,4 +1,4 @@
-// FIX-68: 人間が Console で一目でわかる状態を、Conductor も通知のたびに見落とさないよう通知に添える
+// FIX-68: 人間が Console で一目でわかる状態を、Conductor も起こす文で見落とさないよう添える (差分だけ)
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
@@ -162,29 +162,28 @@ export function elapsed(fromIso: string, now: Date): string {
   return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
 }
 
-function hhmm(now: Date): string {
-  return now.toLocaleTimeString("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** まとめの1項目。label が同じものを前回と比べる */
+export interface BriefItem {
+  label: string;
+  value: string;
 }
 
-/** Hub や git に届かない部分は省き、通知そのものは止めない */
-export async function stateBrief(
+/**
+ * いまの状態のまとめを項目の並びで作る (Worker ごとの状態、判断待ち、要対応の PR、未デプロイ、mod の古さ)。
+ * 「最後の動き」は停滞の出来事に任せてここには載せない。Hub や git に届かない部分は省く
+ */
+export async function briefItems(
   caps: Caps,
   hubUrl: string,
   root: string | null,
   now: Date = new Date(),
-): Promise<string> {
-  const lines: string[] = [`いまの状態（${hhmm(now)}）`];
+): Promise<BriefItem[]> {
+  const items: BriefItem[] = [];
   const summary = (await hubGet(caps.fetch, hubUrl, "/v1/summary").catch(() => null)) as
     | (SummaryShape & { active_leases?: ActiveLease[] })
     | null;
   if (summary) {
-    const leases = summary.active_leases ?? [];
-    const workers: string[] = [];
-    for (const lease of leases) {
+    for (const lease of summary.active_leases ?? []) {
       let title = state.briefTitles[lease.task_id ?? ""] ?? "";
       if (!title && lease.task_id) {
         const task = (await hubGet(caps.fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(
@@ -194,39 +193,65 @@ export async function stateBrief(
         if (title) state.briefTitles = { ...state.briefTitles, [lease.task_id]: title };
       }
       const cached = state.execStatusCache[lease.id];
-      const st = cached?.state ?? "不明";
-      const since = cached?.since ? ` ${elapsed(cached.since, now)}` : "";
-      // Muse はスレッドの中身が最後に変わった時刻、claude-local はセッションの最後の更新時刻
-      const last = state.museStall[lease.id]?.since ?? cached?.lastActivityAt;
-      const moved = last ? `・最後の動き ${elapsed(last, now)}前` : "";
-      workers.push(
-        `${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）${st}${since}${moved}`,
-      );
+      const since = cached?.since ? `（${elapsed(cached.since, now)}前から）` : "";
+      items.push({
+        label: `Worker ${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）`,
+        value: `${cached?.state ?? "不明"}${since}`,
+      });
     }
-    lines.push(`- Worker：${workers.length > 0 ? workers.join(" / ") : "なし"}`);
-    lines.push(`- 判断待ち：${summary.agenda?.open_questions ?? 0} 件`);
+    items.push({ label: "判断待ち", value: `${summary.agenda?.open_questions ?? 0} 件` });
     const prs: string[] = [];
     for (const p of summary.prs_needing_attention ?? []) {
       if (p.state === "ci_failing" && (await onlyIgnoredChecksFail(caps, hubUrl, p.ref))) continue;
       prs.push(`${p.ref} ${p.state}`);
     }
-    if (prs.length > 0) lines.push(`- 対応の要る PR：${prs.join("、")}`);
+    items.push({ label: "対応の要る PR", value: prs.length > 0 ? prs.join("、") : "なし" });
   }
   if (root) {
     await caps.processRun(["git", "-C", root, "fetch", "-q", "origin", "main"]).catch(() => null);
     const pending = await undeployed(caps, root).catch(() => []);
-    if (pending.length > 0) lines.push(`- 未デプロイ：${pending.join("、")}`);
+    items.push({ label: "未デプロイ", value: pending.length > 0 ? pending.join("、") : "なし" });
     const behind = await modBehind(caps, root).catch(() => 0);
-    if (behind > 0)
-      lines.push(`- mod：origin/main より ${behind} コミット古い（起動し直しで入る）`);
+    items.push({
+      label: "mod",
+      value: behind > 0 ? `origin/main より ${behind} コミット古い（起動し直しで入る）` : "最新",
+    });
   }
-  return lines.join("\n");
+  return items;
 }
 
-/** 通知の文の末尾にブリーフを添える。作業コピーの root が分からない環境 (テスト) では添えない */
-export async function withBrief(caps: Caps, hubUrl: string, text: string): Promise<string> {
-  const root = caps.sessionRoot?.() ?? null;
-  if (!root) return text;
-  const brief = await stateBrief(caps, hubUrl, root).catch(() => "");
-  return brief ? `${text}\n\n${brief}` : text;
+/** 経過の「（n分前から）」は状態が変わったかの比べに入れない */
+function briefValueKey(value: string): string {
+  return value.replace(/（[^）]*前から）$/, "");
+}
+
+/**
+ * まとめの節の行。full なら全部、そうでなければ前回から変わった項目だけを「前 → 後」で出す。
+ * 何も変わらなければ空の配列を返す (節ごと出さない)
+ */
+export function briefLines(
+  prev: Record<string, string> | null,
+  items: readonly BriefItem[],
+  full: boolean,
+): string[] {
+  if (full || !prev) return items.map((i) => `- ${i.label}：${i.value}`);
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  for (const i of items) {
+    seen.add(i.label);
+    const before = prev[i.label];
+    if (before === undefined) {
+      lines.push(`- ${i.label}：${i.value}`);
+    } else if (briefValueKey(before) !== briefValueKey(i.value)) {
+      lines.push(`- ${i.label}：${briefValueKey(before)} → ${i.value}`);
+    }
+  }
+  for (const label of Object.keys(prev)) {
+    if (!seen.has(label)) lines.push(`- ${label}：${briefValueKey(prev[label] ?? "")} → 終わった`);
+  }
+  return lines;
+}
+
+export function briefRecord(items: readonly BriefItem[]): Record<string, string> {
+  return Object.fromEntries(items.map((i) => [i.label, i.value]));
 }

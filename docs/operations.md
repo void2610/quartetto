@@ -31,6 +31,10 @@ pnpm smoke:console
 - 全部 200 なら `SMOKE RESULT: OK` で終わります。落ちたら失敗した URL と応答の先頭200字を `SMOKE FAIL` の行に出して exit 1 になります。
 - Conductor の mod は、デプロイのコマンドが通って `deployed.json` を書いた続きで自動でこのスモークを走らせます。落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こすので、その場合はまずその URL の応答を見てください。
 
+## Conductor を起こした回数
+
+- 作り直しの前後は、Conductor の会話に入った `[qt-wake]` の数を日ごとに数えて比べる（前後で同じ数え方になる。作り直し後は `~/.local/share/quartetto/wake.log` の `route: "submit"` の行と一致する）: `jq -r 'select(.type=="user") | select((.message.content | if type=="string" then . else (map(.text? // "") | join("")) end) | startswith("[qt-wake]")) | .timestamp[0:10]' ~/.claude/projects/*quartetto*/*.jsonl | sort | uniq -c`
+
 ## Hub を直接呼ぶ
 
 `qt_*` に無い読み取りは、m1 の中継のトークンで Hub を呼びます。

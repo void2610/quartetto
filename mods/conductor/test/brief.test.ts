@@ -1,7 +1,22 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { deployTargetsOf, recordDeployed, stateBrief, withBrief } from "../src/brief.js";
+import { briefItems, deployTargetsOf, recordDeployed } from "../src/brief.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { state } from "../src/state.js";
+import {
+  ATTENTION_GATHER_MS,
+  WAKE_MIN_INTERVAL_MS,
+  emptyWakeQueue,
+  enqueue,
+  flushWake,
+  resetBriefCache,
+  resetFlushTimer,
+} from "../src/wake-queue.js";
+
+/** 起こす文の「いまの状態」の節 */
+function briefSection(text: string): string {
+  const at = text.indexOf("■ いまの状態");
+  return at < 0 ? "" : text.slice(at);
+}
 
 const summary = {
   active_leases: [
@@ -47,7 +62,7 @@ function fakeCaps(files: Record<string, string>, revCounts: Record<string, strin
   return { caps, written };
 }
 
-describe("通知に添える状態のブリーフ (FIX-68)", () => {
+describe("起こす文に添えるいまの状態 (FIX-68)", () => {
   beforeEach(() => {
     state.briefTitles = {};
     state.museStall = {};
@@ -60,7 +75,7 @@ describe("通知に添える状態のブリーフ (FIX-68)", () => {
     };
   });
 
-  it("Worker と実際の状態、判断待ち、対応の要る PR、未デプロイ、mod の遅れを出す", async () => {
+  it("Worker の状態と経過、判断待ち、対応の要る PR、未デプロイ、mod の遅れを項目にする", async () => {
     const { caps } = fakeCaps(
       {
         "/home/t/.local/share/quartetto/deployed.json": JSON.stringify({
@@ -76,30 +91,63 @@ describe("通知に添える状態のブリーフ (FIX-68)", () => {
         "m1sha..origin/main plugins/quartetto-conductor": "1",
       },
     );
-    const text = await stateBrief(
+    const items = await briefItems(
       caps,
       "https://hub.example",
       "/repo",
       new Date("2026-11-29T12:45:00Z"),
     );
-    expect(text).toContain("いまの状態（21:45）");
-    expect(text).toContain(
-      "lse_aaaaaaaaaaaaaaaa（m1・カラリコ：台詞を差し替える）working 1時間45分・最後の動き 5分前",
-    );
-    expect(text).toContain("lse_bbbbbbbbbbbbbbbb（muse）不明");
-    expect(text).toContain("- 判断待ち：3 件");
-    expect(text).toContain("void2610-org/demo#7 ci_failing");
-    expect(text).toContain("- 未デプロイ：Console 2 コミット");
-    expect(text).not.toContain("Hub 0");
-    expect(text).toContain("mod：origin/main より 1 コミット古い");
+    expect(items).toEqual([
+      {
+        label: "Worker lse_aaaaaaaaaaaaaaaa（m1・カラリコ：台詞を差し替える）",
+        value: "working（1時間45分前から）",
+      },
+      { label: "Worker lse_bbbbbbbbbbbbbbbb（muse）", value: "不明" },
+      { label: "判断待ち", value: "3 件" },
+      { label: "対応の要る PR", value: "void2610-org/demo#7 ci_failing" },
+      { label: "未デプロイ", value: "Console 2 コミット" },
+      { label: "mod", value: "origin/main より 1 コミット古い（起動し直しで入る）" },
+    ]);
   });
 
-  it("作業コピーの root が分からなければ文に添えない", async () => {
+  it("全部を出すのは起動し直しの後の最初だけで、以後は変わった項目だけ。変わらなければ節を出さない", async () => {
     const { caps } = fakeCaps({}, {});
-    const noRoot = { ...caps, sessionRoot: undefined } as Caps;
-    expect(await withBrief(noRoot, "https://hub.example", "[qt-wake] x")).toBe("[qt-wake] x");
-    expect(await withBrief(caps, "https://hub.example", "[qt-wake] x")).toMatch(
-      /^\[qt-wake\] x\n\nいまの状態/,
+    const sent: string[] = [];
+    const withSubmit = {
+      ...caps,
+      promptSubmit: async (text: string) => {
+        sent.push(text);
+      },
+    } as unknown as Caps;
+    state.wakeQueue = emptyWakeQueue();
+    state.conductorWorking = false;
+    state.conductorUsageLimitUntil = null;
+    resetBriefCache();
+    resetFlushTimer();
+    const t0 = Date.parse("2026-11-29T12:00:00Z");
+    const attention = (ref: string, at: number) =>
+      enqueue({ kind: "rule", ref, action: "open", category: "attention", text: ref }, at);
+    attention("agd_1", t0);
+    await flushWake(withSubmit, "https://hub.example", { now: t0 + ATTENTION_GATHER_MS });
+    expect(briefSection(sent[0] ?? "")).toContain("■ いまの状態\n- Worker lse_aaaaaaaaaaaaaaaa");
+    expect(briefSection(sent[0] ?? "")).toContain("- 判断待ち：3 件");
+    // 何も変わらなければ節ごと出さない
+    const t1 = t0 + ATTENTION_GATHER_MS + WAKE_MIN_INTERVAL_MS;
+    attention("agd_2", t1 - ATTENTION_GATHER_MS);
+    resetBriefCache();
+    await flushWake(withSubmit, "https://hub.example", { now: t1 });
+    expect(sent).toHaveLength(2);
+    expect(briefSection(sent[1] ?? "")).toBe("");
+    // Worker の状態が変わったら、その項目だけを「前 → 後」で出す
+    state.execStatusCache = {
+      lse_aaaaaaaaaaaaaaaa: { state: "finished", since: new Date(t1).toISOString() },
+    };
+    const t2 = t1 + WAKE_MIN_INTERVAL_MS;
+    attention("agd_3", t2 - ATTENTION_GATHER_MS);
+    resetBriefCache();
+    await flushWake(withSubmit, "https://hub.example", { now: t2 });
+    expect(briefSection(sent[2] ?? "")).toBe(
+      "■ いまの状態（変わった分）\n- Worker lse_aaaaaaaaaaaaaaaa（m1・カラリコ：台詞を差し替える）：working → finished（5分前から）",
     );
   });
 
@@ -147,7 +195,7 @@ describe("通知に添える状態のブリーフ (FIX-68)", () => {
         return caps.processRun(argv);
       },
     } as unknown as Caps;
-    const text = await stateBrief(withProjects, "https://hub.example", null, new Date());
-    expect(text).not.toContain("void2610-org/demo#7");
+    const items = await briefItems(withProjects, "https://hub.example", null, new Date());
+    expect(items.find((i) => i.label === "対応の要る PR")?.value).toBe("なし");
   });
 });

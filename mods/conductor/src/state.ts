@@ -9,9 +9,70 @@ export interface ContextCache {
   fetched_at: string;
 }
 
-export interface WakeLogEntry {
-  at: string;
-  note: string;
+/** 人間: すぐ起こす。要対応: 集めてから起こす。お知らせ: 起こさず次の起こしに添える */
+export type WakeCategory = "human" | "attention" | "info";
+
+export interface WakeEvent {
+  /** kind:ref:action。同じ鍵は1件にまとめて数だけ増やす */
+  key: string;
+  kind: string;
+  ref: string;
+  action: string;
+  category: WakeCategory;
+  /** 節の中の1行 (複数行でもよい) */
+  text: string;
+  count: number;
+  firstAt: number;
+  lastAt: number;
+  /** 人間の発言の id (con_)。delivered の記録に使う */
+  messageId?: string;
+  /** 送る前に確かめ直す条件。成り立たなければお知らせへ落とす */
+  recheck?: { lease: string; state: string } | { pr: string; state: string };
+  /** ターンの途中にツールの結果の context で載せた連番 (会話に目印が出たら届いたとみなす) */
+  carriedSeqs?: number[];
+}
+
+export interface WakeInflight {
+  seq: number;
+  text: string;
+  events: WakeEvent[];
+  attempts: number;
+  lastAt: number;
+  asUser?: boolean;
+}
+
+export interface WakeQueueState {
+  items: WakeEvent[];
+  /** 起こす文の連番。目印 [qt-wake] #連番 に使う */
+  seq: number;
+  /** 最後に prompt.submit で起こした時刻 (ms) */
+  lastWakeAt: number;
+  /** 送りかけ。目印が会話に出るまで次の prompt.submit をしない */
+  inflight: WakeInflight | null;
+  /** 二度起こさないための鍵 (起動し直しをまたいで残す) */
+  seen: string[];
+  /** 前に送ったいまの状態のまとめ (label → 値) */
+  lastBrief: Record<string, string> | null;
+  /** 次の起こしでまとめを全部出す (起動し直しと文脈の圧縮の後) */
+  fullBriefNext: boolean;
+  /** 使用量の上限で送れなかった分がある */
+  heldByLimit: boolean;
+  /** 人間がアプリで止めたので、人間の発言が来るまで送らない */
+  stopped: boolean;
+}
+
+export function emptyWakeQueue(): WakeQueueState {
+  return {
+    items: [],
+    seq: 0,
+    lastWakeAt: 0,
+    inflight: null,
+    seen: [],
+    lastBrief: null,
+    fullBriefNext: true,
+    heldByLimit: false,
+    stopped: false,
+  };
 }
 
 export interface StatusFailure {
@@ -22,7 +83,8 @@ export interface StatusFailure {
 
 export interface ConductorState {
   eventCursor: string;
-  wakeLog: WakeLogEntry[];
+  /** 起こす出来事の控えと送りかけ (wake-queue.ts) */
+  wakeQueue: WakeQueueState;
   contextCache: ContextCache | null;
   summaryCache: Record<string, unknown> | null;
   /** since はこの状態になった時刻、lastActivityAt は Worker が最後に動いた時刻 (FIX-68 のブリーフ)、activityText はいまの作業の1行 */
@@ -71,11 +133,6 @@ export interface ConductorState {
   unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
-  /** FIX-63: pick したが会話に入ったと確かめられていない発言 (id → 渡した文・回数・最後に渡した時刻)。via は最初に渡した経路 (tool_context の分は次のツールの結果にも載せ直す) */
-  pendingDeliveries: Record<
-    string,
-    { text: string; attempts: number; lastAt: number; via?: "tool_context" | "wake" }
-  >;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
   consoleContextCache: {
     items: ConsoleConversationItem[];
@@ -98,7 +155,7 @@ export interface ConductorState {
 
 export const state: ConductorState = {
   eventCursor: "0",
-  wakeLog: [],
+  wakeQueue: emptyWakeQueue(),
   contextCache: null,
   summaryCache: null,
   execStatusCache: {},
@@ -119,7 +176,6 @@ export const state: ConductorState = {
   pendingConsoleReplyTo: null,
   consoleWaitStarted: false,
   lastToolCallAt: null,
-  pendingDeliveries: {},
   unansweredConsole: { items: [], callsSince: 0 },
   briefTitles: {},
   consoleContextCache: null,

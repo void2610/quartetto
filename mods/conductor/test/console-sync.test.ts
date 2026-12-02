@@ -9,14 +9,19 @@ import {
 } from "../src/console-sync.js";
 import {
   CONSOLE_WAIT_RETRY_MS,
-  MID_TURN_DEFER_MS,
-  MID_TURN_WINDOW_MS,
   consoleWaitLoop,
   consoleWaitOnce,
-  consoleWakeText,
-  isMidTurn,
+  humanEventText,
 } from "../src/console-wait.js";
 import { state } from "../src/state.js";
+import {
+  HUMAN_GATHER_MS,
+  MID_TURN_WINDOW_MS,
+  emptyWakeQueue,
+  flushWake,
+  isMidTurn,
+  resetFlushTimer,
+} from "../src/wake-queue.js";
 
 interface Call {
   url: string;
@@ -51,13 +56,17 @@ function resetState(): void {
   state.consoleContextCache = null;
   state.consoleContextInjected = false;
   state.lastToolCallAt = null;
+  state.conductorUsageLimitUntil = null;
+  state.wakeQueue = emptyWakeQueue();
+  state.wakeQueue.fullBriefNext = false;
+  resetFlushTimer();
 }
 
 beforeEach(resetState);
 
 describe("待ち受け (CN-12)", () => {
   const msg = { id: "con_0123456789abcdef", action: "note", ref: null, text: "様子を見て" };
-  it("伝言の投稿で待ちが解け、pick して [qt-wake] で起こす。WK-05 の間隔は掛けない", async () => {
+  it("伝言の投稿で待ちが解け、pick して控えに入れる。起こすのは 2 秒集めた後の送り出し", async () => {
     const { fetch, calls } = fakeFetch((call) => {
       if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
       if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
@@ -71,13 +80,16 @@ describe("待ち受け (CN-12)", () => {
       },
     } as unknown as Caps;
     const result = await consoleWaitOnce(caps, "https://hub.example");
-    expect(result).toEqual({ received: 1, woke: 1 });
-    expect(submitted).toEqual([
-      "[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て",
+    expect(result).toEqual({ received: 1, picked: 1 });
+    expect(submitted).toEqual([]);
+    expect(state.wakeQueue.items.map((e) => [e.category, e.text])).toEqual([
+      ["human", "(con_0123456789abcdef) note 様子を見て"],
     ]);
-    expect(consoleWakeText(msg)).toBe(
-      "[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て",
-    );
+    const now = (state.wakeQueue.items[0]?.firstAt ?? 0) + HUMAN_GATHER_MS;
+    await flushWake(caps, "https://hub.example", { now });
+    expect(submitted).toEqual([
+      "[qt-wake] #1 人間 1\n■ 人間\n- (con_0123456789abcdef) note 様子を見て",
+    ]);
     // CM-02: curl は timeout_s + 10、process.run はそれより長い timeoutMs
     const waitCall = calls.find((c) => c.url.includes("/wait"));
     expect(waitCall?.url).toContain("timeout_s=55");
@@ -86,30 +98,26 @@ describe("待ち受け (CN-12)", () => {
     // CN-13: in_reply_to の控えが残る
     expect(state.pendingConsoleReplyTo).toBe(msg.id);
   });
-  it("ターンの途中は pick せず、ツールの結果に載せる経路に任せて少しあけてから回す", async () => {
-    const { fetch, calls } = fakeFetch((call) => {
+  it("ターンの途中でも pick して控えに入れ、prompt.submit はしない (ツールの結果に載せる)", async () => {
+    const { fetch } = fakeFetch((call) => {
       if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      if (call.url.includes("/pick")) return { id: msg.id };
       return {};
     });
     const submitted: string[] = [];
-    const slept: number[] = [];
     const caps = {
       fetch,
       promptSubmit: async (text: string) => {
         submitted.push(text);
       },
-      clockSleep: async (ms: number) => {
-        slept.push(ms);
-      },
     } as unknown as Caps;
     state.conductorWorking = true;
     state.lastToolCallAt = Date.now() - 60_000;
     expect(isMidTurn()).toBe(true);
-    const result = await consoleWaitOnce(caps, "https://hub.example");
-    expect(result).toEqual({ received: 1, woke: 0 });
-    expect(calls.some((c) => c.url.includes("/pick"))).toBe(false);
+    expect(await consoleWaitOnce(caps, "https://hub.example")).toEqual({ received: 1, picked: 1 });
+    const r = await flushWake(caps, "https://hub.example", { now: Date.now() + HUMAN_GATHER_MS });
+    expect(r.reason).toBe("mid_turn");
     expect(submitted).toEqual([]);
-    expect(slept).toEqual([MID_TURN_DEFER_MS]);
   });
   it("作業中でもツールの呼び出しが途絶えて久しければ、ターンの途中とみなさない", () => {
     state.conductorWorking = true;
@@ -121,18 +129,18 @@ describe("待ち受け (CN-12)", () => {
     state.lastToolCallAt = Date.now();
     expect(isMidTurn()).toBe(false);
   });
-  it("「詳しく聞く」の note は [qt-wake] にカードの id と問いが入る", () => {
+  it("「詳しく聞く」の note はカードの id と問いが入る", () => {
     const ask = {
       id: "con_fedcba9876543210",
       action: "note",
       ref: "agd_1111111111111111",
       text: "このカードについて詳しく教えてください：デプロイしてよいですか。",
     };
-    expect(consoleWakeText(ask)).toBe(
-      "[qt-wake] 人間（Console・con_fedcba9876543210）から：note agd_1111111111111111 このカードについて詳しく教えてください：デプロイしてよいですか。",
+    expect(humanEventText(ask)).toBe(
+      "(con_fedcba9876543210) note agd_1111111111111111 このカードについて詳しく教えてください：デプロイしてよいですか。",
     );
   });
-  it("CN-26: 添付は pick のあとに保存し、絶対パスを [qt-wake] に入れる", async () => {
+  it("CN-26: 添付は pick のあとに保存し、絶対パスを文に入れる", async () => {
     const withImage = {
       ...msg,
       attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 5 }],
@@ -144,46 +152,34 @@ describe("待ち受け (CN-12)", () => {
         return { id: "att_0123456789abcdef", mime: "image/webp", size: 5, data_base64: "AQIDBAU=" };
       return {};
     });
-    const submitted: string[] = [];
     const runs: { argv: string[]; stdin?: string }[] = [];
     const caps = {
       fetch,
-      promptSubmit: async (text: string) => {
-        submitted.push(text);
-      },
+      promptSubmit: async () => undefined,
       processRun: async (argv: string[], init?: { stdin?: string }) => {
         runs.push({ argv, stdin: init?.stdin });
         if (argv[0] === "printenv") return { stdout: "/home/test\n", stderr: "", exitCode: 0 };
         return { stdout: "", stderr: "", exitCode: 0 };
       },
     } as unknown as Caps;
-    const result = await consoleWaitOnce(caps, "https://hub.example");
-    expect(result).toEqual({ received: 1, woke: 1 });
+    expect(await consoleWaitOnce(caps, "https://hub.example")).toEqual({ received: 1, picked: 1 });
     const path = "/home/test/.local/share/quartetto/attachments/att_0123456789abcdef.webp";
-    expect(submitted).toEqual([
-      `[qt-wake] 人間（Console・con_0123456789abcdef）から：note 様子を見て\n添付画像:\n- ${path}`,
-    ]);
-    expect(consoleWakeText(withImage, [path])).toContain(path);
+    expect(state.wakeQueue.items[0]?.text).toBe(
+      `(con_0123456789abcdef) note 様子を見て\n  添付画像:\n  - ${path}`,
+    );
     const decode = runs.find((r) => r.argv[0] === "python3");
     expect(decode?.argv[3]).toBe(path);
     expect(decode?.stdin).toBe("AQIDBAU=");
   });
-  it("pick に失敗した伝言では起こさない", async () => {
+  it("pick に失敗した伝言は控えに入れない", async () => {
     const { fetch } = fakeFetch((call) => {
       if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
       throw new Error("409 already picked");
     });
-    const submitted: string[] = [];
-    const caps = {
-      fetch,
-      promptSubmit: async (text: string) => {
-        submitted.push(text);
-      },
-    } as unknown as Caps;
-    // pick の hubPost は失敗を null にするので woke は 0
-    const result = await consoleWaitOnce(caps, "https://hub.example").catch(() => null);
-    expect(result === null || result.woke === 0).toBe(true);
-    expect(submitted).toEqual([]);
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const result = await consoleWaitOnce(caps, "https://hub.example");
+    expect(result).toEqual({ received: 1, picked: 0 });
+    expect(state.wakeQueue.items).toEqual([]);
   });
   it("失敗したら5秒あけてやり直す", async () => {
     let attempts = 0;
