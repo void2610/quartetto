@@ -11,6 +11,7 @@ import {
   canAddAttachments,
   conductorStatusText,
   conversationTailKey,
+  createGoGuard,
   enterKeyAction,
   finishedTasksOf,
   fitLongSide,
@@ -23,6 +24,7 @@ import {
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
+  taskGoSentLabel,
   taskNoteSentLabel,
   titleNumber,
 } from "../src/view.js";
@@ -3061,5 +3063,44 @@ describe("判断待ちのカードの返信の結果", () => {
     expect(taskNoteSentLabel({ state: "failed", text: "探して", error: "500" })).toBe(
       "送れませんでした（500）。もう一度送ってください",
     );
+  });
+});
+
+describe("判断待ちのカードの「完了にする」", () => {
+  it("押した直後から伝えたと出し、送れなければ理由を出す", () => {
+    expect(taskGoSentLabel({ state: "sending" })).toBe("Conductor に完了を伝えました");
+    expect(taskGoSentLabel({ state: "sent" })).toBe("Conductor に完了を伝えました");
+    expect(taskGoSentLabel({ state: "failed", error: "500" })).toBe(
+      "伝えられませんでした（500）。もう一度押してください",
+    );
+  });
+
+  it("同じタスクの go は送っている間と送った後は通さず、送れなかったら通す", () => {
+    const guard = createGoGuard();
+    expect(guard.begin("tsk_a")).toBe(true);
+    expect(guard.begin("tsk_a")).toBe(false);
+    expect(guard.begin("tsk_b")).toBe(true);
+    guard.fail("tsk_a");
+    expect(guard.begin("tsk_a")).toBe(true);
+  });
+
+  it("伝えた知らせでボタンを「伝えました」にして押せなくし、失敗で戻す", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+    const goBtn = () =>
+      panelEl.querySelector('button[data-action="go"][data-text]') as HTMLButtonElement;
+    const ref = goBtn().dataset.ref as string;
+    const notify = (detail: object) =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent("qt-task-go-sent", { detail: { ...detail, ref } }));
+      });
+    notify({ state: "sending" });
+    expect(goBtn().disabled).toBe(true);
+    expect(goBtn().textContent).toBe("伝えました");
+    expect(panelEl.textContent).toContain("Conductor に完了を伝えました");
+    notify({ state: "failed", error: "500" });
+    expect(goBtn().disabled).toBe(false);
+    expect(goBtn().textContent).toBe("完了にする");
+    expect(panelEl.textContent).toContain("伝えられませんでした（500）");
   });
 });
