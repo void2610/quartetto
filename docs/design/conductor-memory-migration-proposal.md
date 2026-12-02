@@ -1,0 +1,32 @@
+# ローカルの記憶13件の Hub 移行の提案
+
+Conductor の長期記憶の設計 (docs/design/conductor-memory.md 3.2/6節) に基づく移行の提案です。
+**この提案はまだ Hub へ反映していません。** Conductor が内容を確かめ、人間の承認を得てから
+`qt_memory_add` で1件ずつ書きます。Hub に同内容の memory が既にあるものは移しません (書き込み前に
+`qt_memory_search` で確かめること)。ローカルのファイルは移行後も読み取り専用の控えとして残し、
+通常の読み込みには載せません。CLAUDE.md の既存の行と既存の記憶の中身は書き換えません。
+
+出所は全件 `source: "local-memory:<ファイル名>"`、`source_kind: "human"` (人間の発言・訂正が元) とします。
+`scope` は全件 `global`、`content` は各ファイルの description を1事実1行に整えたものです (1000字以内)。
+
+| # | ローカルのファイル | kind の提案 | content の提案 |
+|---|---|---|---|
+| 1 | rules-exist-to-spare-the-human.md | lesson | ルールは人間の手を煩わせないためにある。人間の要望やスムーズな動作を損なうルールは不要で、外すか直し、ルールを理由に止まらない・選ばせない |
+| 2 | every-utterance-intent-and-cause.md | lesson | 人間の発言は意図と原因を考えて仕組みを直す。「〇〇は？」にも答えて終えず、言わせた原因を Quartetto で自分から直す |
+| 3 | m1-node24-for-verify.md | fact | m1 で verify には Node 24 を使う。m1 の既定 node は v22 で、nixpkgs#nodejs_24 を PATH に足してから pnpm verify を回す |
+| 4 | console-is-the-only-window.md | preference | 人間は Console だけを見る。ポーリングの一時しのぎを解決策にしない |
+| 5 | plugin-reload-drops-mcp-tools.md | fact | mod の登録ツールが本体から外れることがある。外からの plugin の入れ直しや Remote Control の最初の発言で qt_* だけ消え、FIX-33 で登録し直す |
+| 6 | restart-burdens-human.md | lesson | セッションを変えない。引き継ぎの Markdown は作らない。状態は Hub、方針は Hub の memory、手順は docs/operations.md に置く |
+| 7 | design-spec-from-measured-reference.md | lesson | 見た目は手本を測った値で指示する。「〇〇風」は実物を撮って測り、出来上がりは手本と並べて判断する |
+| 8 | decisions-as-option-cards.md | preference | 判断は選択肢つきのカードで1件ずつ出す。notes に質問を並べず、選択肢とおすすめを付けて question_to_human にする |
+| 9 | dotfiles-stash-breaks-live-settings.md | fact | dotfiles の stash で動いている設定が外れる。~/.claude は dotfiles そのもので、stash や pull で settings.json が書き換わる |
+| 10 | verify-ui-all-screens-scrolled.md | lesson | 画面は全画面をスクロールして撮る。スマホとデスクトップ、ライトとダーク、スケルトンが消えてから撮り、遅さは測って不具合にする |
+| 11 | conductor-touches-quartetto-not-games.md | lesson | Conductor は mods は直すがゲームは触らない。ゲームは Worker に任せ、穴は仕組みを直す。Mac の使用可否は人間の言葉を Hub の enabled に写す |
+| 12 | m1-verify-stacking-crash.md | lesson | m1 で verify を積み重ねない。push のやり直しで vitest が残り Unity と重なって m1 が落ちた。落ちたら1回で止めて片付ける |
+| 13 | no-assumed-human-ownership.md | lesson | 人間は m1 を触らない。m1 のプロセスを人間のものと決めつけない。Unity は本クローンで1つだけにする |
+
+## 移行の手順 (承認後)
+
+1. 1件ずつ `qt_memory_search` で同内容が Hub に無いことを確かめる
+2. 無ければ上の表の kind / scope / source / source_kind で `qt_memory_add` する
+3. 全件の移行が済んだら、この文書に移行済みの印 (memory の ID) を追記する
