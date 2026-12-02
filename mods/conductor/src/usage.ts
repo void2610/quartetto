@@ -280,7 +280,7 @@ export function currentUsage(poolId: string): PoolUsage | null {
 
 export interface PoolUsageTickResult {
   /** 水準が変わったときの、Conductor へ伝える文と起こす鍵 */
-  wake: { reason: string; key: string } | null;
+  wake: UsageWake | null;
   reported: boolean;
   /** 使用量の上限の知らせを Console の会話に出したら true */
   limitNotified?: boolean;
@@ -396,9 +396,21 @@ export async function poolUsageTick(
     result.wake = {
       reason: source.levelChangeText(prevLevel, level, windows, pausedUntil, now),
       key: `usage:${source.poolId}:${level}:${driving}`,
+      poolId: source.poolId,
+      level,
+      // 上限に達した・明けたは Conductor が動く必要がある。それ以外の水準の変化はお知らせ
+      attention: level === "stop" || prevLevel === "stop",
     };
   }
   return result;
+}
+
+export interface UsageWake {
+  reason: string;
+  key: string;
+  poolId: string;
+  level: UsageLevel;
+  attention: boolean;
 }
 
 /** 全 source の使用量を測る。executor 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
@@ -407,13 +419,13 @@ export async function usageTicks(
   hubUrl: string,
   now: Date = new Date(),
   measures: Partial<Record<string, UsageSource["measure"]>> = {},
-): Promise<{ wakes: { reason: string; key: string }[] }> {
+): Promise<{ wakes: UsageWake[] }> {
   const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
     items?: ExecutorSummary[];
   } | null;
   const items = executors?.items ?? [];
   state.claudeExecutorIds = items.filter((e) => e.pool_id === CLAUDE_POOL_ID).map((e) => e.id);
-  const wakes: { reason: string; key: string }[] = [];
+  const wakes: UsageWake[] = [];
   for (const source of USAGE_SOURCES) {
     const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId]).catch(
       () => null,

@@ -1,6 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { parseSmokeFailures, runDeploySmoke, smokeAfterDeploy } from "../src/deploy-smoke.js";
+import { state } from "../src/state.js";
+import {
+  ATTENTION_GATHER_MS,
+  emptyWakeQueue,
+  flushWake,
+  resetFlushTimer,
+} from "../src/wake-queue.js";
+
+beforeEach(() => {
+  state.wakeQueue = emptyWakeQueue();
+  state.wakeQueue.fullBriefNext = false;
+  state.conductorWorking = false;
+  state.conductorUsageLimitUntil = null;
+  resetFlushTimer();
+});
 
 function fakeCaps(smoke: { exitCode: number; stdout: string; stderr?: string }) {
   const prompted: string[] = [];
@@ -54,11 +69,15 @@ describe("デプロイ後のスモーク (mod)", () => {
     expect(prompted).toEqual([]);
   });
 
-  it("スモークが落ちたら失敗した URL と応答の先頭を載せて Conductor を起こす", async () => {
+  it("スモークが落ちたら失敗した URL と応答の先頭を要対応として控えに入れ、送り出しで起こす", async () => {
     const { caps, prompted } = fakeCaps({ exitCode: 1, stdout: FAIL_OUTPUT });
     expect(await smokeAfterDeploy(caps, "", "/repo")).toBe(false);
+    expect(prompted).toEqual([]);
+    const ev = state.wakeQueue.items[0];
+    expect(ev?.category).toBe("attention");
+    await flushWake(caps, "", { now: (ev?.firstAt ?? 0) + ATTENTION_GATHER_MS });
     expect(prompted).toHaveLength(1);
-    expect(prompted[0]).toContain("[qt-wake]");
+    expect(prompted[0]).toContain("■ 要対応\n- デプロイ後のスモークが落ちました");
     expect(prompted[0]).toContain("http://localhost:8801/api/snapshot");
     expect(prompted[0]).toContain("too many SQL variables");
   });
@@ -73,6 +92,6 @@ describe("デプロイ後のスモーク (mod)", () => {
     expect(result.ok).toBe(false);
     expect(result.failures[0]?.head).toContain("wrangler");
     expect(await smokeAfterDeploy(caps, "", "/repo")).toBe(false);
-    expect(prompted).toHaveLength(1);
+    expect(state.wakeQueue.items[0]?.text).toContain("wrangler dev が起動しませんでした");
   });
 });

@@ -1,8 +1,8 @@
 // デプロイ直後のスモークを Conductor の mod から走らせる (recordDeployed の続き)。
 // 2026-11-30 の事故 (デプロイ直後に Console の snapshot が 400) を、デプロイした
-// その場で拾うため。落ちたら [qt-wake] で Conductor を起こす。
-import { withBrief } from "./brief.js";
+// その場で拾うため。落ちたら要対応の出来事として控えに入れる。
 import type { Caps } from "./caps.js";
+import { armFlush, enqueue, persistWakeQueue } from "./wake-queue.js";
 
 export interface SmokeFailure {
   url: string;
@@ -56,7 +56,7 @@ export async function runDeploySmoke(caps: Caps, root: string): Promise<DeploySm
   return { ok, output, failures };
 }
 
-/** スモークを走らせ、落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こす */
+/** スモークを走らせ、落ちたら失敗した URL と応答の先頭200字を控えに入れる */
 export async function smokeAfterDeploy(caps: Caps, hubUrl: string, root: string): Promise<boolean> {
   const result = await runDeploySmoke(caps, root);
   if (result.ok) {
@@ -64,7 +64,18 @@ export async function smokeAfterDeploy(caps: Caps, hubUrl: string, root: string)
     return true;
   }
   const lines = result.failures.map((f) => `- ${f.url} -> ${f.status} ${f.head}`.trim());
-  const text = `[qt-wake] デプロイ後のスモークが落ちました。Console が読めない可能性があります:\n${lines.join("\n")}`;
-  await caps.promptSubmit(hubUrl ? await withBrief(caps, hubUrl, text) : text);
+  const now = Date.now();
+  enqueue(
+    {
+      kind: "deploy",
+      ref: "smoke",
+      action: "failed",
+      category: "attention",
+      text: `デプロイ後のスモークが落ちました。Console が読めない可能性があります:\n${lines.map((l) => `  ${l}`).join("\n")}`,
+    },
+    now,
+  );
+  await persistWakeQueue(caps);
+  armFlush(caps, hubUrl, now);
   return false;
 }
