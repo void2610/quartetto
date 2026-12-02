@@ -65,7 +65,7 @@ describe("ターン内配達 (FIX-57)", () => {
     const result = await deliverPendingConsoleMessages(fakeCaps(hub.fetch as Caps["fetch"]), HUB);
     expect(result.picked).toEqual([MSG.id]);
     expect(result.appended).toEqual([
-      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
+      "Console で人間が発言しました（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
     ]);
     expect(state.pendingConsoleReplyTo).toBe(MSG.id);
     expect(hub.pickCalls).toEqual([MSG.id]);
@@ -110,10 +110,10 @@ describe("ツールの結果の context に載せる (FIX-57)", () => {
   });
   it("伝言の文は action と ref と本文を並べる", () => {
     expect(consoleTurnMessageText(MSG)).toBe(
-      "Console から新しい伝言（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
+      "Console で人間が発言しました（con_0123456789abcdef）：answer agd_1111111111111111 デプロイする",
     );
     expect(consoleTurnMessageText({ id: "x", action: "note", ref: null, text: null })).toBe(
-      "Console から新しい伝言（x）：note",
+      "Console で人間が発言しました（x）：note",
     );
   });
 });

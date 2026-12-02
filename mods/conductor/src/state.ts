@@ -61,15 +61,17 @@ export interface ConductorState {
   turnStartedAt: string | null;
   /** CN-15: 最後に返事をした時刻 (ISO) */
   turnCompletedAt: string | null;
-  /** CN-13: 直近にこのセッションを起こした Console の伝言の id (con_)。返事の in_reply_to に使う */
+  /** CN-13: 直近にこのセッションを起こした Console の発言の id (con_)。返事の in_reply_to に使う */
   pendingConsoleReplyTo: string | null;
   /** CN-12: 待ち受けループを始めたかどうか */
   consoleWaitStarted: boolean;
   /** メインのループで最後にツールを呼び始めた時刻 (ms)。ターンの途中かの判定に使う */
   lastToolCallAt: number | null;
+  /** ターンの途中に渡してまだ返事をしていない人間の発言と、渡してからのツールの呼び出しの数 */
+  unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
-  /** FIX-63: pick したが会話に入ったと確かめられていない伝言 (id → 渡した文・回数・最後に渡した時刻) */
+  /** FIX-63: pick したが会話に入ったと確かめられていない発言 (id → 渡した文・回数・最後に渡した時刻) */
   pendingDeliveries: Record<string, { text: string; attempts: number; lastAt: number }>;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
   consoleContextCache: {
@@ -111,6 +113,7 @@ export const state: ConductorState = {
   consoleWaitStarted: false,
   lastToolCallAt: null,
   pendingDeliveries: {},
+  unansweredConsole: { items: [], callsSince: 0 },
   briefTitles: {},
   consoleContextCache: null,
   consoleContextInjected: false,

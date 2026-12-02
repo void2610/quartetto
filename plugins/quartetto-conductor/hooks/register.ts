@@ -11,6 +11,7 @@ import {
   deliverPendingConsoleMessages,
   withToolContext,
 } from "./lib/console-deliver.js";
+import { checkUnansweredConsole, clearUnanswered } from "./lib/console-reply-guard.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -90,7 +91,7 @@ function makeCaps($: EngineInterface): Caps {
     recentMessages: async (last) => {
       const rows = await $.session.messages({ last });
       if ("deny" in rows) return [];
-      // ツールの結果に添えた伝言 (FIX-57 の手段 b) も見つけられるよう、結果の文も含める
+      // ツールの結果に添えた発言 (FIX-57 の手段 b) も見つけられるよう、結果の文も含める
       return rows.map((r) => {
         const results = (r as { toolResults?: { text?: string }[] }).toolResults ?? [];
         return {
@@ -190,7 +191,7 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
     // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
     void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
-    // FIX-69: 前の mod が渡し切れなかった Console の伝言の控えを読み戻す (見回りで渡し直す)
+    // FIX-69: 前の mod が渡し切れなかった Console の発言の控えを読み戻す (見回りで渡し直す)
     await restorePending(caps).catch(() => 0);
     // WK-01: 起床ループを始める
     ensureWake($);
@@ -324,7 +325,7 @@ function ensureWake($: EngineInterface): void {
   };
   void wakeOnSessionStart(caps, reg.hubUrl, deps).catch(() => undefined);
   startWakeLoop(caps, reg.hubUrl, deps);
-  // CN-12: Console の伝言の待ち受けを session.start から途切れなく続ける
+  // CN-12: Console の発言の待ち受けを session.start から途切れなく続ける
   startConsoleWaitLoop(caps, reg.hubUrl);
 }
 
@@ -406,6 +407,8 @@ export const register: Register = (on, _options) => {
 
   // CN-13: turn.complete で返事を記録し、様子を待機中にする (メインのループだけ)
   on("turn.complete", ($, e, next) => {
+    // ターンの終わりの文は返事として記録されるので、次のターンへ未返事を持ち越さない
+    if (!e.agentId) clearUnanswered();
     if (reg.active && reg.hubUrl) {
       const caps = makeCaps($);
       void recordTurnComplete(
@@ -485,7 +488,12 @@ export const register: Register = (on, _options) => {
     if (syncDecision.action !== "allow") return { deny: syncDecision.reason };
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return { deny: g11.reason };
-    if (!e.agentId) state.lastToolCallAt = Date.now();
+    // サブエージェントの呼び出しは Conductor の返事と関係なく進むので止めない
+    if (!e.agentId) {
+      const unanswered = checkUnansweredConsole(e.tool);
+      if (unanswered) return unanswered;
+      state.lastToolCallAt = Date.now();
+    }
     const result = await next(e);
     // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
     const command = typeof input.command === "string" ? input.command : "";
@@ -499,7 +507,7 @@ export const register: Register = (on, _options) => {
       // デプロイ直後のスモーク: 本番の Console が読めるかをその場で確かめ、落ちたら起こす
       await smokeAfterDeploy(caps, reg.hubUrl, reg.sessionRoot).catch(() => undefined);
     }
-    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに未読の伝言を pick し、
+    // FIX-57: メインのループ (agentId 無し) では、ツールの呼び出しが終わるたびに未読の発言を pick し、
     // この呼び出しの結果の context に載せて、そのターンの中で届ける。拒否された結果には載せられないので pick しない
     if (!e.agentId && reg.hubUrl && canCarryContext(result)) {
       const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
