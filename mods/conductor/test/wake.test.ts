@@ -966,7 +966,7 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("判断をお願いします");
     });
 
-    it("lease も期限の agenda も無くても起こし、残した「後でやること」を添えて消す", async () => {
+    it("lease も期限の agenda も無くても起こし、after-restart.md は廃止したので読まない・消さない", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
         {
@@ -995,9 +995,9 @@ describe("起床ループ (7.7)", () => {
       expect(await wakeOnSessionStart(withFs, "https://hub.example")).toBe(true);
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain("- 起動し直しました");
-      expect(submitted[0]).toContain("書類フォルダが読めるかを確かめる");
+      expect(submitted[0]).not.toContain("書類フォルダが読めるかを確かめる");
       expect(submitted[0]).toContain("作業コピー /repo を読めません");
-      expect(removed).toEqual(["/home/t/.local/share/quartetto/after-restart.md"]);
+      expect(removed).toEqual([]);
     });
   });
 
@@ -1089,5 +1089,41 @@ describe("起床ループ (7.7)", () => {
     const result = await wakeTick(empty.caps, "https://hub.example", {}, new Date());
     expect(result.woke).toBe(false);
     expect(empty.submitted).toHaveLength(0);
+  });
+});
+
+describe("resumeLines の conductor-memory の節", () => {
+  it("記憶の索引・未処理の依頼・直近の成果物が渡る", async () => {
+    const { caps, submitted } = fakeCaps([
+      { match: (u, m) => u.includes("/v1/leases") && m === "GET", respond: () => ({ items: [] }) },
+      { match: (u) => u.includes("/v1/summary"), respond: () => ({ tasks_by_status: {}, active_leases: [], prs_needing_attention: [], agenda: { open_questions: 0, due: [] }, pools: [] }) },
+      { match: (u, m) => u.includes("/v1/memories") && m === "GET", respond: () => ({ items: [{ id: "mem_0123456789abcdef", kind: "lesson", scope: "global", content: "教訓テスト" }] }) },
+      { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [{ kind: "followup", content: "依頼テスト" }] }) },
+      { match: (u, m) => u.includes("/v1/artifacts") && m === "GET", respond: () => ({ items: [{ kind: "doc", ref: "docs/design/x.md" }] }) },
+    ]);
+    const { resumeLines } = await import("../src/wake.js");
+    const { lines } = await resumeLines(caps, "https://hub.example", "見出し");
+    const text = lines.join("\n");
+    expect(text).toContain("記憶の索引");
+    expect(text).toContain("mem_0123456789abcdef");
+    expect(text).toContain("未処理の依頼 (1件)");
+    expect(text).toContain("依頼テスト");
+    expect(text).toContain("直近の成果物");
+    expect(text).toContain("docs/design/x.md");
+    void submitted;
+  });
+
+  it("見回りが instruction の発言の取りこぼしを照合し followup を作る", async () => {
+    const { caps, posted } = fakeCaps([
+      ...emptyRoutes,
+      { match: (u, m) => u.includes("/v1/utterances") && m === "GET", respond: () => ({ items: [{ id: "utt_0123456789abcdef" }] }) },
+      { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [] }) },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+    ]);
+    await wakeTick(caps, "https://hub.example", {}, new Date());
+    const agendaPost = posted.find((p) => p.url.includes("/v1/agenda"));
+    expect(agendaPost).toBeDefined();
+    expect(agendaPost?.body.kind).toBe("followup");
+    expect(agendaPost?.body.ref).toBe("utt_0123456789abcdef");
   });
 });
