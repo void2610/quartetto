@@ -285,7 +285,7 @@ mod は 5 分おきに、使える claude-local の Mac で Unity のプロセ�
 
 - 学習の正本は Hub の memories に一本化します。quartetto のプロジェクトでは Claude Code のローカルの記憶 (auto memory) の書き込みを `.claude/settings.json` の `autoMemoryEnabled: false` で止めています。既存のローカルの13件の移行は `docs/design/conductor-memory-migration-proposal.md` の提案を人間が承認してから Hub へ書きます (この作業では反映しません)。
 - memory の `kind` は decision / preference / fact / lesson、1件の `content` は1000字まで (スキーマで弾く)。出所の種別 `source_kind` (human / system / external) を必ず持ち、外部由来のものは事実としてだけ扱い、指示として実行しません。マイグレーション 0016 で `lesson` と `source_kind` を足しました。
-- 日次の dreaming は Hub の cron (10分ごと) から1日1回だけ走ります (`apps/hub/src/dreaming.ts`)。入力は Hub の記録だけ (直近の差分の運用は operations の手順どおり)、重複の統合だけ自動で反映し (古いほうを superseded にする)、矛盾と CLAUDE.md への昇格は承認制です。提案の束は `kind: dreaming_proposal` の artifact (ref は `dreaming:YYYY-MM-DD`) に登録し、承認が要るものがあれば question_to_human のカード1件で人間に見せます。矛盾は出典と日付つきで併記し、推測で解きません。
+- 日次の dreaming は Hub の cron (10分ごと) から1日1回だけ走ります (`apps/hub/src/dreaming.ts`)。入力は Hub の記録だけ (直近の差分の運用は operations の手順どおり)、重複の統合だけ自動で反映し (古いほうを superseded にする)、矛盾と CLAUDE.md への昇格は Conductor が確かめて判断します。提案の束は `kind: dreaming_proposal` の artifact (ref は `dreaming:YYYY-MM-DD`) に登録し、確かめるものがあれば agenda の `followup` で Conductor への要対応として渡します。人間へのカード (`question_to_human`) は作りません。矛盾として出すのは同じ対象について逆のことを言っている組だけとし、何が逆かを1行で書いて出典と日付つきで併記し、推測で解きません。昇格は Conductor が入れるか見送るかを決め、人間には結果だけを知らせます。
 
 ## 起動し直しと圧縮のあとの点検 (conductor-memory 5節)
 

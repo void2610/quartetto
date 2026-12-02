@@ -213,6 +213,49 @@ describe("dreaming の提案 (conductor-memory)", () => {
     expect(merges).toHaveLength(1);
     expect(merges[0]).toMatchObject({ auto: true, keepId: "mem_b", dropId: "mem_a" });
   });
+  const conflictsOf = (contents: string[]) =>
+    buildDreamingProposals(
+      contents.map((content, i) => ({
+        ...base,
+        kind: "decision",
+        id: `mem_c${i}`,
+        content,
+        updated_at: "2026-12-02T00:00:00Z",
+      })),
+    ).filter((p) => p.type === "conflict");
+  it("関係の無い決定どうしは語が重なっても矛盾にならない (2026-12-02 の4組)", () => {
+    const pairs: [string, string][] = [
+      ["セッションを変えない", "成果物の最後の関門"],
+      ["Muse の催促", "Muse の作業の取り込み"],
+      ["使用量が尽きそうなら Muse に任せる", "上限の手前では返事と振り分けだけ"],
+      ["Console はリアルタイムのチャット", "Console の見た目は手本に従う"],
+    ];
+    for (const pair of pairs) {
+      expect(conflictsOf(pair), pair.join(" / ")).toHaveLength(0);
+    }
+    // 4組を全部並べても矛盾は出ない
+    expect(conflictsOf(pairs.flat())).toHaveLength(0);
+  });
+  it("同じ行為の担い手が逆の組は矛盾になり、理由と出典・日付が1行で付く", () => {
+    const conflicts = conflictsOf(["マージは人間が行う", "Conductor がマージする"]);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ auto: false, ids: ["mem_c0", "mem_c1"] });
+    if (conflicts[0]?.type === "conflict") {
+      expect(conflicts[0].reason).toContain("マージ");
+      expect(conflicts[0].reason).toContain("人間");
+      expect(conflicts[0].reason).toContain("Conductor");
+      expect(conflicts[0].detail).toContain(conflicts[0].reason);
+      expect(conflicts[0].detail).toContain("2026-12-02");
+      expect(conflicts[0].detail).toContain("human");
+    }
+  });
+  it("同じ対象への肯定と否定は矛盾になる", () => {
+    expect(conflictsOf(["セッションは変える", "セッションは変えない"])).toHaveLength(1);
+  });
+  it("同じ対象への反対語は矛盾になるが、対象が違えばならない", () => {
+    expect(conflictsOf(["マージは自動で行う", "マージは手動で行う"])).toHaveLength(1);
+    expect(conflictsOf(["マージは自動で行う", "デプロイは手動で行う"])).toHaveLength(0);
+  });
   it("lesson は昇格候補として承認制で出る", () => {
     const proposals = buildDreamingProposals([
       {

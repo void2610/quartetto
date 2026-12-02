@@ -896,4 +896,61 @@ describe("dreaming (conductor-memory)", () => {
     const second = await runDreaming(env, "2099-01-01");
     expect(second.already).toBe(true);
   });
+  it("提案は Conductor への要対応 (followup) で届き、人間へのカードは作らない。矛盾は逆の組だけ", async () => {
+    const { runDreaming } = await import("../src/dreaming.js");
+    const addMemory = async (kind: string, content: string): Promise<string> => {
+      const res = await post("/v1/memories", {
+        scope: "dream-scope2",
+        kind,
+        content,
+        source: "doc:test",
+      });
+      expect(res.status).toBe(201);
+      return (res.body as { id: string }).id;
+    };
+    // 2026-12-02 に矛盾と誤判定された4組は矛盾にならない
+    const falseIds: string[] = [];
+    for (const content of [
+      "セッションを変えない",
+      "成果物の最後の関門",
+      "Muse の催促",
+      "Muse の作業の取り込み",
+      "使用量が尽きそうなら Muse に任せる",
+      "上限の手前では返事と振り分けだけ",
+      "Console はリアルタイムのチャット",
+      "Console の見た目は手本に従う",
+    ]) {
+      falseIds.push(await addMemory("decision", content));
+    }
+    const trueA = await addMemory("decision", "マージは人間が行う");
+    const trueB = await addMemory("decision", "Conductor がマージする");
+    await addMemory("lesson", "昇格候補の教訓です");
+
+    const result = await runDreaming(env, "2099-01-02");
+    expect(result.already).toBe(false);
+
+    // 人間へのカードは作られず、Conductor への要対応 (followup) が1件ある
+    const agenda = await req("/v1/agenda?status=open");
+    const items = (
+      agenda.body as { items: { kind: string; ref: string | null; content: string }[] }
+    ).items.filter((i) => i.ref === "dreaming:2099-01-02");
+    expect(items.some((i) => i.kind === "question_to_human")).toBe(false);
+    expect(items.filter((i) => i.kind === "followup")).toHaveLength(1);
+    expect(items[0]?.content).toContain("Conductor");
+
+    // artifact は Conductor 待ちで、矛盾は逆の組 (マージの担い手) だけ
+    const list = await req("/v1/artifacts?kind=dreaming_proposal");
+    const artifact = (
+      list.body as { items: { ref: string; state: string; data: unknown }[] }
+    ).items.find((i) => i.ref === "dreaming:2099-01-02");
+    expect(artifact?.state).toBe("needs_conductor");
+    const data =
+      typeof artifact?.data === "string" ? JSON.parse(artifact.data) : (artifact?.data as never);
+    const proposals = (data as { proposals: { type: string; ids?: string[] }[] }).proposals;
+    const conflicts = proposals.filter((p) => p.type === "conflict");
+    expect(conflicts).toHaveLength(1);
+    expect([...(conflicts[0]?.ids ?? [])].sort()).toEqual([trueA, trueB].sort());
+    expect(conflicts.some((p) => (p.ids ?? []).some((id) => falseIds.includes(id)))).toBe(false);
+    expect(proposals.some((p) => p.type === "promotion_candidate")).toBe(true);
+  });
 });
