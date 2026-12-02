@@ -42,6 +42,16 @@ const REMOTE = "mcp__claude-code-remote__";
 export const WAIT_SESSION_URL_TIMEOUT_MS = 90_000;
 /** FIX-64: 起動の前処理 (同じフォルダの remote-control が空くのを最大 90 秒待つ) の制限時間 */
 export const START_SCRIPT_TIMEOUT_MS = 150_000;
+/** 一時的な起動の失敗 (Worker を閉じた直後の「already served」と、Conductor を起動し直した直後のログイン待ち) */
+const TRANSIENT_START_RE =
+  /already served by a terminal `claude remote-control`|You must be logged in to use Remote Control/;
+const TRANSIENT_START_SHELL_RE =
+  "already served by a terminal|You must be logged in to use Remote Control";
+/** 最初の起動のあとに、一時的な失敗なら立て直す回数の上限 */
+export const START_RETRIES = 3;
+export const RETRY_DELAY_SECONDS = 30;
+/** やり直しの前処理 (RETRY_DELAY_SECONDS の待ちと再起動) の制限時間 */
+export const RETRY_SCRIPT_TIMEOUT_MS = 90_000;
 const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sshHost(lease: LeaseWithContext): string {
@@ -359,18 +369,38 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
 
       // 起動ログにセッションの URL が出るまで待つ (V-06: ID はこの URL から得る)。
       // FIX-29: ssh を2秒ごとに張り直すと中継のストリームを消費するため、
-      // 1 回の ssh の中で Mac 側が最大 60 秒ループして待つ
+      // 1 回の ssh の中で Mac 側が最大 60 秒ループして待つ。一時的な失敗の文が出たら待たずに抜ける
       const waitScript = [
         "for i in $(seq 1 30); do",
         `  url=$(grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" "${paths.log}" 2>/dev/null | head -1)`,
         '  if [ -n "$url" ]; then echo "$url"; exit 0; fi',
+        `  if grep -qE "${TRANSIENT_START_SHELL_RE}" "${paths.log}" "${paths.log}.err" 2>/dev/null; then break; fi`,
         "  sleep 2",
         "done",
         "echo QT_NO_SESSION_URL",
+        `tail -n 5 "${paths.log}" "${paths.log}.err" 2>/dev/null || true`,
       ].join("\n");
-      // $.process.run の既定の制限時間 (30 秒) では、最大 60 秒の待ちの途中で打ち切られる
-      const waited = await ssh(lease, waitScript, { timeoutMs: WAIT_SESSION_URL_TIMEOUT_MS });
-      const found = waited.match(SESSION_URL_RE)?.[1] ?? null;
+      // 一時的な失敗 (TRANSIENT_START_RE) だけ、LaunchAgent を外して RETRY_DELAY_SECONDS 秒あけて立て直す
+      const retryScript = [
+        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
+        `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+        `: > "${absLog}"; : > "${absLog}.err"`,
+        `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
+        `sleep ${RETRY_DELAY_SECONDS}`,
+        guiRun,
+        "echo QT_STARTED",
+      ].join("\n");
+      let found: string | null = null;
+      let failureText = "";
+      for (let attempt = 1; attempt <= START_RETRIES + 1; attempt++) {
+        // $.process.run の既定の制限時間 (30 秒) では、最大 60 秒の待ちの途中で打ち切られる
+        const waited = await ssh(lease, waitScript, { timeoutMs: WAIT_SESSION_URL_TIMEOUT_MS });
+        found = waited.match(SESSION_URL_RE)?.[1] ?? null;
+        if (found) break;
+        failureText = waited;
+        if (attempt === START_RETRIES + 1 || !TRANSIENT_START_RE.test(waited)) break;
+        await ssh(lease, retryScript, { timeoutMs: RETRY_SCRIPT_TIMEOUT_MS });
+      }
       if (!found) {
         // 人間の普段のフォルダを作業ブランチのまま残さない (R-38)。理由は起動ログに出る (例: 同じフォルダを別の remote-control が使用中)
         const rollback = [
@@ -384,7 +414,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
               ]
             : []),
         ].join("\n");
-        const tail = (await ssh(lease, rollback).catch((err: unknown) => String(err))).trim();
+        const tail =
+          (await ssh(lease, rollback).catch((err: unknown) => String(err))).trim() ||
+          failureText.replace(/^.*QT_NO_SESSION_URL\n?/s, "").trim();
         throw new Error(
           `セッションの URL が起動ログ (${paths.log}) に現れなかったため、作業フォルダと LaunchAgent を起動前に戻しました。起動ログの末尾: ${tail || "(空)"}`,
         );

@@ -2,6 +2,8 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
+  RETRY_DELAY_SECONDS,
+  START_RETRIES,
   WAIT_SESSION_URL_TIMEOUT_MS,
   branchSlug,
   claudeProjectKey,
@@ -60,6 +62,8 @@ interface FakeOptions {
   startOut?: string;
   /** 起動ログにセッションの URL が現れない場合の、起動ログの末尾 */
   spawnFailure?: string;
+  /** 起動ログの待ちごとの失敗の文 (順に使い、尽きたら URL が出る)。spawnFailure より優先 */
+  spawnFailures?: string[];
   /** FIX-32 (5): Conductor が動いている Mac */
   selfHost?: { relayHost: string | null; hostname: string | null };
   toolImpl?: (tool: string, input: Record<string, unknown>) => unknown;
@@ -89,15 +93,18 @@ function fakeCaps(opts: FakeOptions = {}): {
           stdout: opts.startOut ?? "Switched to a new branch\nTRUST_CREATED\nQT_STARTED\n",
           stderr: "",
         };
-      if (script.includes("grep -o"))
+      if (script.includes("grep -o")) {
+        const queued = opts.spawnFailures?.shift();
+        const failure = queued ?? (opts.spawnFailures ? undefined : opts.spawnFailure);
         return {
           exitCode: 0,
           stdout:
-            opts.spawnFailure !== undefined
-              ? "QT_NO_SESSION_URL\n"
+            failure !== undefined
+              ? `QT_NO_SESSION_URL\n${failure}\n`
               : `https://claude.ai/code/${SESSION_ID}\n`,
           stderr: "",
         };
+      }
       if (script.includes("tail -n 5"))
         return { exitCode: 0, stdout: opts.spawnFailure ?? "", stderr: "" };
       if (script.includes("status --porcelain"))
@@ -257,12 +264,66 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain("This folder is already served");
-    const rollback = scripts.find((s) => s.includes("tail -n 5")) ?? "";
+    const rollback = scripts.find((s) => s.includes("tail -n 5") && s.includes("branch -d")) ?? "";
     expect(rollback).toContain('bootout "gui/$(id -u)/com.void2610.qt-host-lse_0123456789abcdef"');
     expect(rollback).toContain("settings-lse_0123456789abcdef.json");
     expect(rollback).toContain('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
     expect(rollback).toContain('branch -d "work/x"');
     expect(tools).not.toContain("mcp__claude-code-remote__send_message");
+  });
+
+  describe("一時的な起動の失敗のやり直し", () => {
+    const ALREADY =
+      "Error: This folder is already served by a terminal `claude remote-control` on this device. Stop it first.";
+    const LOGIN = "You must be logged in to use Remote Control.";
+    const brief = "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書";
+    const retries = (scripts: string[]) =>
+      scripts.filter((s) => s.includes(`sleep ${RETRY_DELAY_SECONDS}`));
+
+    it("一時的な失敗のあと立てば、1回で立ったときと同じ external_ref になり、LaunchAgent を外して30秒あけて立て直す", async () => {
+      const once = fakeCaps();
+      const expected = await createClaudeLocalAdapter(once.caps).start(ctx, brief);
+      const { caps, scripts, tools } = fakeCaps({ spawnFailures: [ALREADY, LOGIN] });
+      const out = await createClaudeLocalAdapter(caps).start(ctx, brief);
+      expect(out).toEqual(expected);
+      const r = retries(scripts);
+      expect(r).toHaveLength(2);
+      expect(r[0]).toContain('bootout "gui/$(id -u)/com.void2610.qt-host-lse_0123456789abcdef"');
+      expect(r[0]).toContain("qt-gui-run");
+      expect(
+        scripts.some(
+          (s) => s.includes("tail -n 5") && s.includes("bootout") && s.includes("switch"),
+        ),
+      ).toBe(false);
+      expect(tools.filter((t) => t.endsWith("send_message"))).toHaveLength(1);
+    });
+
+    it("3回とも一時的な失敗なら、最後の起動ログの末尾を理由に、作業フォルダと LaunchAgent を戻す", async () => {
+      const { caps, scripts, tools } = fakeCaps({
+        spawnFailures: [ALREADY, ALREADY, ALREADY, ALREADY],
+        spawnFailure: ALREADY,
+      });
+      const err = await createClaudeLocalAdapter(caps)
+        .start(ctx, brief)
+        .catch((e: unknown) => e);
+      expect((err as Error).message).toContain("This folder is already served");
+      expect(retries(scripts)).toHaveLength(START_RETRIES);
+      expect(scripts.filter((s) => s.includes("grep -o"))).toHaveLength(START_RETRIES + 1);
+      const rollback =
+        scripts.find((s) => s.includes("tail -n 5") && s.includes("branch -d")) ?? "";
+      expect(rollback).toContain('branch -d "work/x"');
+      expect(tools).not.toContain("mcp__claude-code-remote__send_message");
+    });
+
+    it("一時的でない失敗はやり直さずすぐ失敗にする", async () => {
+      const { caps, scripts } = fakeCaps({ spawnFailures: ["Error: something else broke"] });
+      const err = await createClaudeLocalAdapter(caps)
+        .start(ctx, brief)
+        .catch((e: unknown) => e);
+      expect((err as Error).message).toContain("something else broke");
+      expect(retries(scripts)).toHaveLength(0);
+      expect(scripts.filter((s) => s.includes("grep -o"))).toHaveLength(1);
+    });
   });
 
   it("start の起動ログの待ちには、Mac 側の最大 60 秒を超える制限時間を渡す", async () => {

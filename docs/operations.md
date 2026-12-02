@@ -176,6 +176,14 @@ Conductor がターンの途中にいるとき、mod は Console の人間の発
 
 - `qt_exec_start` の `work_kind` が code（既定）なら Sonnet、research・docs なら Opus で Worker が動き、`model`（別名 sonnet / opus）を渡せばそれが優先される。claude-cloud は `create_session` の model、claude-local は lease ごとの settings の `model` で渡り、選んだモデルは lease の `external_ref.model` に残る。
 
+## Worker の起動のやり直し
+
+- claude-local の `start` は、起動ログ（`spawn-<lease>.log` と `.err`）に次のどちらかが出たら、LaunchAgent を外して30秒あけ、最大3回まで起動し直す。やり直しの間も lease は返さず、作業フォルダと LaunchAgent の戻しは最後の失敗のときだけ行う。それ以外の失敗は今までどおりすぐ `start_failed` になる。
+  - `This folder is already served by a terminal \`claude remote-control\` on this device. Stop it first.` — Worker を閉じた直後に同じフォルダで次を立てると出る。ロックはローカルに無く（`~/.claude` にも `pgrep` にも出ない）、サーバー側の登録が切れるまで続く。
+  - `You must be logged in to use Remote Control.` — Conductor を起動し直した直後に出る。
+- 2026-12-02 に m5 で、Worker を閉じた直後に同じフォルダで次を立てて測った。ロックは閉じてから約2分続き、直後からの 30秒×3回（約97秒）では立たなかった。約110秒たってから立てると、30秒あけた1回目のやり直しで立った。閉じた直後の起動まで救うなら、`claude-local.ts` の `START_RETRIES` を増やすか `RETRY_DELAY_SECONDS` を延ばす。
+- 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。3回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
+
 ## Mac の見回り
 
 mod は 30 分おきに、使える claude-local の Mac (executor の `config.ssh_host`) を見回る。
