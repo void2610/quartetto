@@ -144,7 +144,7 @@ export function nextFlushAt(now: number): number | null {
   if (q.heldByLimit && q.items.length > 0) return now;
   const attention = pending.filter((e) => e.category === "attention");
   if (attention.length === 0) return null;
-  if (attention.some((e) => e.kind === "restart")) return now;
+  if (attention.some((e) => e.kind === "restart" || e.kind === "compact")) return now;
   const gathered = Math.min(...attention.map((e) => e.firstAt)) + ATTENTION_GATHER_MS;
   return Math.max(gathered, q.lastWakeAt + WAKE_MIN_INTERVAL_MS);
 }
@@ -240,17 +240,21 @@ async function recordDelivered(caps: Caps, hubUrl: string, id: string): Promise<
   );
 }
 
-function sectionOf(e: WakeEvent): "human" | "worker" | "pr" | "restart" | "other" | "info" {
+function sectionOf(
+  e: WakeEvent,
+): "human" | "worker" | "pr" | "restart" | "compact" | "other" | "info" {
   if (e.category === "info") return "info";
   if (e.kind === "human") return "human";
   if (e.kind === "worker") return "worker";
   if (e.kind === "pr") return "pr";
   if (e.kind === "restart") return "restart";
+  if (e.kind === "compact") return "compact";
   return "other";
 }
 
 const SECTION_TITLES = {
   restart: "起動し直し",
+  compact: "文脈の圧縮",
   human: "人間",
   worker: "Worker",
   pr: "PR",
@@ -263,7 +267,7 @@ function eventLine(e: WakeEvent): string {
   return `- ${e.text}${times}`;
 }
 
-/** 起こす文を作る (2.5 節の形)。見出しに数、節は 起動し直し・人間・Worker・PR・要対応・お知らせ・いまの状態 の順 */
+/** 起こす文を作る (2.5 節の形)。見出しに数、節は 起動し直し・文脈の圧縮・人間・Worker・PR・要対応・お知らせ・いまの状態 の順 */
 export function composeWakeText(
   seq: number,
   events: readonly WakeEvent[],
@@ -273,6 +277,7 @@ export function composeWakeText(
 ): string {
   const by = {
     restart: [] as WakeEvent[],
+    compact: [] as WakeEvent[],
     human: [] as WakeEvent[],
     worker: [] as WakeEvent[],
     pr: [] as WakeEvent[],
@@ -282,13 +287,14 @@ export function composeWakeText(
   for (const e of events) by[sectionOf(e)].push(e);
   const heads: string[] = [];
   if (by.restart.length > 0) heads.push("起動し直し");
+  if (by.compact.length > 0) heads.push("文脈の圧縮");
   for (const s of ["human", "worker", "pr", "other"] as const) {
     if (by[s].length > 0) heads.push(`${SECTION_TITLES[s]} ${by[s].length}`);
   }
   if (heads.length === 0 && by.info.length > 0) heads.push(`お知らせ ${by.info.length}`);
   const title = `${wakeMarker(seq)}${heads.join("・")}${options.limitLifted ? "（上限の間にたまった分）" : ""}`;
   const lines = [title.trimEnd()];
-  for (const s of ["restart", "human", "worker", "pr", "other"] as const) {
+  for (const s of ["restart", "compact", "human", "worker", "pr", "other"] as const) {
     if (by[s].length === 0) continue;
     lines.push(`■ ${SECTION_TITLES[s]}`);
     for (const e of by[s]) lines.push(eventLine(e));
@@ -381,6 +387,7 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
     return { sent: false, reason: "usage_limited" };
   }
   if (isMidTurn(now)) return { sent: false, reason: "mid_turn" };
+  if (state.compacting) return { sent: false, reason: "compacting" };
   const due = nextFlushAt(now);
   if (due === null || due > now) return { sent: false, reason: "not_due" };
 
@@ -410,9 +417,11 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
       ? "limit_lifted"
       : events.some((e) => e.kind === "restart")
         ? "restart"
-        : hasHuman
-          ? "human"
-          : "attention");
+        : events.some((e) => e.kind === "compact")
+          ? "compact"
+          : hasHuman
+            ? "human"
+            : "attention");
 
   const dropOf = (result: unknown): string | null =>
     result && typeof result === "object" && "drop" in result
