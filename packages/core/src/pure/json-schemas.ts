@@ -10,6 +10,7 @@ export interface JsonSchema {
   enum?: readonly string[];
   pattern?: string;
   minLength?: number;
+  maxLength?: number;
   minimum?: number;
   maximum?: number;
   additionalProperties?: boolean | JsonSchema;
@@ -108,9 +109,10 @@ export const toolInputSchemas = {
   memoryCreate: obj(
     {
       scope: { type: "string", minLength: 1 },
-      kind: { type: "string", enum: ["decision", "preference", "fact"] },
-      content: { type: "string", minLength: 1 },
+      kind: { type: "string", enum: ["decision", "preference", "fact", "lesson"] },
+      content: { type: "string", minLength: 1, maxLength: 1000 },
       source: { type: "string", minLength: 1 },
+      source_kind: { type: "string", enum: ["human", "system", "external"] },
       utterance_id: { type: "string", pattern: "^utt_[0-9a-f]{16}$" },
       quote: { type: "string" },
     },
@@ -184,6 +186,9 @@ export function validateJsonSchema(schema: JsonSchema, value: unknown, path = "$
       }
       if (schema.minLength !== undefined && value.length < schema.minLength) {
         errors.push(`${path}: ${schema.minLength} 文字以上でなければならない`);
+      }
+      if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+        errors.push(`${path}: ${schema.maxLength} 文字以内でなければならない`);
       }
       if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
         errors.push(`${path}: 形式が違う`);
