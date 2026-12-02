@@ -176,6 +176,13 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       'git -C "$HOME/Documents/GitHub/demo" switch -c "work/tsk_0123456789abcdef-fix"',
     );
     expect(switchBase).toBeGreaterThan(startScript.indexOf("QT_DIRTY"));
+    // 作業ブランチ (base 以外) のままの書きかけは止めた Worker の続きとして引き継ぎ、切り替えない
+    expect(startScript).toContain(
+      'if [ "$cur" = "work/tsk_0123456789abcdef-fix" ] && [ "work/tsk_0123456789abcdef-fix" != "$base" ]; then resume=1',
+    );
+    const resumeGate = startScript.indexOf('if [ "$resume" = 0 ]; then');
+    expect(resumeGate).toBeGreaterThan(startScript.indexOf("QT_RESUME"));
+    expect(switchBase).toBeGreaterThan(resumeGate);
     expect(pull).toBeGreaterThan(switchBase);
     expect(create).toBeGreaterThan(pull);
     // F-09: 前のセッションの記録を退避する
