@@ -1133,6 +1133,9 @@ a.chip-project-link:hover {
   font-size: var(--fs-12);
   line-height: var(--lh-16);
   color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
 }
 .reply-row {
   display: flex;
@@ -2000,10 +2003,13 @@ a.chip-project-link:hover {
   color: var(--red);
   font-weight: var(--fw-bold);
 }
+.delivery-state {
+  display: inline-flex;
+  align-items: center;
+}
 .delivery-state.failed,
 .delivery-state.overdue {
   color: var(--red);
-  font-weight: var(--fw-bold);
 }
 .send-state {
   color: var(--muted);

@@ -135,7 +135,11 @@ export function optimisticMessage(
   };
 }
 
-/** 伝言の配達の段階の表示。3段階 (送信済み → 受け取り（Hub）→ Conductor に届いた) と、遅れ・失敗を出す */
+/**
+ * 伝言の配達の段階の説明文。画面では文字ではなくアイコンで示し (ui.tsx の MessageBubble)、
+ * この文はアイコンの title と aria-label にだけ使う。
+ * 3段階 (送信済み → 受け取り（Hub）→ Conductor に届いた) と、遅れ・失敗を出す
+ */
 export function messageDeliveryLabel(
   item: Pick<
     ConsoleConversationItem,
