@@ -87,6 +87,34 @@ export function taskNoteSentLabel(sent: TaskNoteSent): string {
   return `送りました：「${sent.text}」。Conductor に届くと会話に出ます`;
 }
 
+/** 判断待ちのカードの「完了にする」を Conductor へ伝えた結果 (client.tsx が送り、カードが表示する) */
+export interface TaskGoSent {
+  state: "sending" | "sent" | "failed";
+  error?: string;
+}
+
+/** カードに出す「完了にする」の結果の1行。押した直後から伝えたと出し、二度押させない */
+export function taskGoSentLabel(sent: TaskGoSent): string {
+  if (sent.state === "failed")
+    return `伝えられませんでした（${sent.error ?? "理由不明"}）。もう一度押してください`;
+  return "Conductor に完了を伝えました";
+}
+
+/** 同じタスクの go を、送っている間と送った後は通さない。送れなかったときだけ戻す */
+export function createGoGuard(): { begin(ref: string): boolean; fail(ref: string): void } {
+  const started = new Set<string>();
+  return {
+    begin(ref) {
+      if (started.has(ref)) return false;
+      started.add(ref);
+      return true;
+    },
+    fail(ref) {
+      started.delete(ref);
+    },
+  };
+}
+
 export function optimisticMessage(
   text: string,
   now: Date,

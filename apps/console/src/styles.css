@@ -540,6 +540,10 @@ body,
   font-weight: var(--fw-medium);
   cursor: pointer;
 }
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .btn-secondary {
   display: inline-flex;
   align-items: center;

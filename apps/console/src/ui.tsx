@@ -109,6 +109,7 @@ import {
   type LocalConversationItem,
   type LocalSendState,
   type PanelStatKey,
+  type TaskGoSent,
   type TaskNoteSent,
   buildViewModel,
   conversationTailKey,
@@ -132,6 +133,7 @@ import {
   projectEmoji,
   projectsInOrder,
   relativeText,
+  taskGoSentLabel,
   taskNoteSentLabel,
   titleNumber,
 } from "./view.js";
@@ -231,6 +233,16 @@ function WaitingTaskActions({
     window.addEventListener("qt-task-note-sent", onSent);
     return () => window.removeEventListener("qt-task-note-sent", onSent);
   }, [task.id]);
+  const [goSent, setGoSent] = React.useState<TaskGoSent | null>(null);
+  React.useEffect(() => {
+    const onGo = (e: Event) => {
+      const detail = (e as CustomEvent<TaskGoSent & { ref: string }>).detail;
+      if (detail?.ref === task.id) setGoSent(detail);
+    };
+    window.addEventListener("qt-task-go-sent", onGo);
+    return () => window.removeEventListener("qt-task-go-sent", onGo);
+  }, [task.id]);
+  const goLocked = goSent !== null && goSent.state !== "failed";
   // CN-27: タスクのメニューの「返事を書く」でその場の入力欄を開く
   React.useEffect(() => {
     const onReply = (e: Event) => {
@@ -255,9 +267,10 @@ function WaitingTaskActions({
           data-action="go"
           data-ref={task.id}
           data-text={doneLabel}
+          disabled={goLocked}
         >
           <Check size={16} />
-          {doneLabel}
+          {goLocked ? "伝えました" : doneLabel}
         </button>
         <button
           type="button"
@@ -291,6 +304,11 @@ function WaitingTaskActions({
             送る
           </button>
         </span>
+      ) : null}
+      {goSent ? (
+        <output className={`task-note-sent${goSent.state === "failed" ? " is-failed" : ""}`}>
+          {taskGoSentLabel(goSent)}
+        </output>
       ) : null}
       {sent ? (
         <output className={`task-note-sent${sent.state === "failed" ? " is-failed" : ""}`}>
