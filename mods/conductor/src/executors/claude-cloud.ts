@@ -97,6 +97,12 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
       await call("send_message", { session_id: sessionId(lease), message: text });
     },
 
+    // worker-reuse: 新しいセッションは作らず、引き継いだセッションへ指示書を送る
+    async assign(lease, brief) {
+      await call("send_message", { session_id: sessionId(lease), message: brief });
+      return { external_ref: { ...(lease.lease.external_ref ?? {}) } };
+    },
+
     async cancel(lease) {
       await call("interrupt_session", { session_id: sessionId(lease) });
     },

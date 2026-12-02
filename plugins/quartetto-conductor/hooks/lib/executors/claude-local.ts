@@ -25,10 +25,10 @@ import {
   qtBranchName,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
+import { closeCompanionProcesses } from "../companion-processes.js";
 import { runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
-import { closeUloopUnity } from "../unity-close.js";
 import { normalizeBucket } from "./claude-cloud.js";
 import {
   ACTIVITY_EVENTS_LIMIT,
@@ -449,6 +449,70 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       };
     },
 
+    // worker-reuse (docs/design/worker-reuse.md の3.2): spawn せず、生きているセッションへ次の指示書を送る。
+    // 作業フォルダは前のタスクの書きかけを巻き込まないよう、汚れていれば needs_input で止める
+    async assign(lease, brief) {
+      const paths = localPaths(lease);
+      const taskId = lease.lease.task_id;
+      if (!taskId) throw new Error("lease に task_id がありません");
+      const headers = parseBriefHeaders(brief);
+      const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
+      const policy = branchPolicyOf(lease.project.config);
+      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "draft");
+      const git = `git -C "${paths.repoDir}"`;
+      const script = [
+        `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
+        'if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi',
+        baseShell(paths.repoDir, policy?.base),
+        ...(prMode === "draft"
+          ? [
+              `${git} switch "$base"`,
+              pullShell(git),
+              `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
+              `  ${git} fetch origin "${branch}"`,
+              `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
+              "else",
+              `  ${git} switch -c "${branch}"`,
+              "fi",
+            ]
+          : [`${git} switch "${branch}"`, pullShell(git)]),
+        "echo QT_ASSIGNED",
+      ].join("\n");
+      const out = await ssh(lease, script);
+      const dirty = out.match(/QT_DIRTY changes=(\d+)/);
+      if (dirty) {
+        throw new HubRequestError(
+          409,
+          "needs_input",
+          `${paths.repoDir} に未コミットの変更が ${dirty[1]} 件あるため、次のタスクを渡しませんでした。変更を片付けてから渡し直してください`,
+        );
+      }
+      if (!out.includes("QT_ASSIGNED")) {
+        throw new Error(
+          `次のタスク用のブランチ (${branch}) へ切り替えられませんでした: ${out.trim()}`,
+        );
+      }
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await call("send_message", { session_id: sessionId(lease), message: brief });
+          lastError = null;
+          break;
+        } catch (err) {
+          lastError = err;
+          await ssh(lease, "sleep 3");
+        }
+      }
+      if (lastError) throw lastError;
+      return {
+        external_ref: {
+          ...(lease.lease.external_ref ?? {}),
+          branch,
+          branch_created: prMode === "draft",
+        },
+      };
+    },
+
     async status(lease): Promise<ExecStatus> {
       const session = asRecord(await call("get_session", { session_id: sessionId(lease) }));
       const bucket = normalizeBucket(session.status_bucket ?? session.status);
@@ -563,8 +627,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const workdir =
         (lease.lease.external_ref?.workdir as string | undefined) ??
         absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
-      // uloop が開いたエディターを残すと、次の lease まで開いたまま膨らむ。閉じられなくても close は止めない
-      await closeUloopUnity((s, init) => ssh(lease, s, init), workdir).catch(() => []);
+      // Worker と一体のプロセス (uloop が開いた Unity、開発用サーバー、iOS シミュレーター) を残すと
+      // 次の lease まで開いたまま膨らむ。閉じられなくても close は止めない
+      await closeCompanionProcesses((s, init) => ssh(lease, s, init), workdir).catch(() => []);
       const pointer = bridgePointer(workdir);
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
