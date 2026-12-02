@@ -5,8 +5,10 @@ import { state } from "../src/state.js";
 import {
   classifyAndStore,
   findUnprocessedInstructions,
+  isInstructionExcluded,
   parseClassification,
   recordUtterance,
+  unprocessedRequestLines,
 } from "../src/utterances.js";
 
 interface Call {
@@ -141,6 +143,36 @@ describe("conductor-memory の依頼と失敗の控え", () => {
     const body = JSON.parse(agendaPost?.body ?? "{}") as Record<string, unknown>;
     expect(body.kind).toBe("followup");
     expect(body.ref).toBe("utt_0123456789abcdef");
+    // followup の本文には発言の本文が入る
+    expect(body.content).toContain("調べて");
+  });
+
+  it("叱責・URLだけ・artifact-view-context・承認の一言は instruction にならない", async () => {
+    const excluded = [
+      "答えろや。",
+      "https://example.com/foo",
+      '<artifact-view-context path="x"></artifact-view-context>',
+      "やれ",
+      "はい",
+    ];
+    for (const text of excluded) {
+      resetState();
+      expect(isInstructionExcluded(text)).toBe(true);
+      const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
+      const modelComplete = (async () =>
+        '{"classification":"instruction","summary":"やること"}') as unknown as ModelComplete;
+      const result = await classifyAndStore(
+        fetch,
+        modelComplete,
+        "test-model",
+        "https://hub.example",
+        "utt_0123456789abcdef",
+        text,
+      );
+      expect(result.classification).toBe("other");
+      expect(calls.some((c) => c.url.includes("/v1/agenda"))).toBe(false);
+    }
+    expect(isInstructionExcluded("これを調べてください")).toBe(false);
   });
 
   it("登録に失敗したら再送用の控えに積む", async () => {
@@ -165,12 +197,50 @@ describe("conductor-memory の依頼と失敗の控え", () => {
   });
 
   it("findUnprocessedInstructions は agenda かタスクがある発言を除く", () => {
-    const instructions = [{ id: "utt_a" }, { id: "utt_b" }, { id: "utt_c" }];
+    const now = new Date("2026-12-02T23:00:00+09:00");
+    const recent = "2026-12-02T22:30:00+09:00";
+    const instructions = [
+      { id: "utt_a", text: "aを調べて", created_at: recent },
+      { id: "utt_b", text: "bを調べて", created_at: recent },
+      { id: "utt_c", text: "cを調べて", created_at: recent },
+    ];
     const found = findUnprocessedInstructions(
       instructions,
       [{ kind: "followup", ref: "utt_a", status: "open" }],
       ["utt_b"],
+      { now },
     );
     expect(found.map((f) => f.id)).toEqual(["utt_c"]);
+  });
+
+  it("findUnprocessedInstructions は照合を入れる前と24時間より前の発言を照合しない", () => {
+    const now = new Date("2026-12-04T00:00:00+09:00");
+    const instructions = [
+      // 照合を入れる前 (05f595b は 2026-12-02 21:49 JST)
+      { id: "utt_before", text: "昔の依頼", created_at: "2026-11-28T10:00:00+09:00" },
+      { id: "utt_before2", text: "入れる直前の依頼", created_at: "2026-12-02T21:00:00+09:00" },
+      // 照合より後だが、now から24時間より前
+      { id: "utt_stale", text: "1日より前の依頼", created_at: "2026-12-02T23:00:00+09:00" },
+      // 照合より後 かつ 直近24時間
+      { id: "utt_fresh", text: "新しい依頼", created_at: "2026-12-03T12:00:00+09:00" },
+      // instruction にしない種類は新しいものでも照合しない
+      { id: "utt_excluded", text: "答えろや。", created_at: "2026-12-03T12:00:00+09:00" },
+    ];
+    const found = findUnprocessedInstructions(instructions, [], [], { now });
+    expect(found.map((f) => f.id)).toEqual(["utt_fresh"]);
+  });
+
+  it("unprocessedRequestLines は1件1行で本文の先頭80字と agenda の ID を出し、二重に出さない", () => {
+    const long = "あ".repeat(100);
+    const lines = unprocessedRequestLines([
+      { utteranceId: "utt_1", agendaId: "agd_1", text: long },
+      // 同じ発言は agenda 側から来ても二重に出さない
+      { utteranceId: "utt_1", agendaId: "agd_1", text: long },
+      { utteranceId: "utt_2", agendaId: "agd_2", text: "次の依頼です" },
+    ]);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`${"あ".repeat(80)}（agenda agd_1）`);
+    expect(lines[1]).toBe("次の依頼です（agenda agd_2）");
+    for (const line of lines) expect(line).not.toContain("\n");
   });
 });

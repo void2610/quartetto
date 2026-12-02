@@ -15,7 +15,12 @@ import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 import { scanUnityBloat, unityBloatText } from "./unity-budget.js";
 import { usageTicks } from "./usage.js";
-import { findUnprocessedInstructions } from "./utterances.js";
+import {
+  type UnprocessedRequest,
+  findUnprocessedInstructions,
+  followupContent,
+  unprocessedRequestLines,
+} from "./utterances.js";
 import {
   type EnqueueInput,
   armFlush,
@@ -577,11 +582,15 @@ export async function wakeTick(
   }
 
   // conductor-memory 4節: 未処理の依頼の照合。instruction の発言で agenda もタスクも無いものを数え、
-  // followup を自動で作り直し、open な followup を起こす
+  // followup を自動で作り直し、open な followup を起こす。
+  // 照合の対象は照合を入れた時刻より後 かつ 直近24時間の発言だけ (findUnprocessedInstructions 側で絞る)。
+  // 起こしは1件1行: 発言の本文の先頭80字と agenda の ID を並べ、発言と agenda で二重に出さない。
   {
     const instrOut = (await hubGet(fetch, hubUrl, "/v1/utterances", {
       classification: "instruction",
-    }).catch(() => ({ items: [] as { id: string }[] }))) as { items?: { id: string }[] };
+    }).catch(() => ({ items: [] as { id: string; text?: string; created_at?: string }[] }))) as {
+      items?: { id: string; text?: string; created_at?: string }[];
+    };
     const agendaAll = (await hubGet(fetch, hubUrl, "/v1/agenda", {}).catch(() => ({
       items: [] as {
         kind: string;
@@ -599,35 +608,50 @@ export async function wakeTick(
     const taskUttIds = (tasksOut.items ?? [])
       .map((task) => task.data?.utterance_id)
       .filter((v): v is string => typeof v === "string");
-    const missing = findUnprocessedInstructions(
-      instrOut.items ?? [],
-      agendaAll.items ?? [],
-      taskUttIds,
-    );
-    for (const u of missing) {
-      await hubPost(fetch, hubUrl, "/v1/agenda", {
-        kind: "followup",
-        content: `未処理の依頼 (発言 ${u.id})`,
-        ref: u.id,
-      }).catch(() => undefined);
-      add({
-        kind: "instruction",
-        ref: u.id,
-        action: "unprocessed",
-        category: "attention",
-        text: `未処理の依頼があります: ${u.id}`,
-        dedupe: `instruction:${u.id}`,
-      });
-    }
+    const instructions = instrOut.items ?? [];
+    const textById = new Map(instructions.map((u) => [u.id, u.text ?? ""]));
+    const missing = findUnprocessedInstructions(instructions, agendaAll.items ?? [], taskUttIds, {
+      now,
+    });
+    const requests: UnprocessedRequest[] = [];
+    // 先に open な followup を集める (agenda の ID と、ref 経由で発言の本文が分かる)
     for (const a of agendaAll.items ?? []) {
       if (a.kind !== "followup" || a.status !== "open") continue;
+      requests.push({
+        utteranceId: a.ref,
+        agendaId: a.id,
+        text: (a.ref ? textById.get(a.ref) : undefined) || a.content,
+      });
+    }
+    for (const u of missing) {
+      const created = (await hubPost(fetch, hubUrl, "/v1/agenda", {
+        kind: "followup",
+        content: followupContent(u.text ?? ""),
+        ref: u.id,
+      }).catch(() => null)) as { id?: string } | null;
+      requests.push({
+        utteranceId: u.id,
+        agendaId: typeof created?.id === "string" ? created.id : null,
+        text: u.text ?? "",
+      });
+    }
+    const lines = unprocessedRequestLines(requests);
+    // lines は requests を重複除きした順と対応する。dedupe は発言単位で1つにする
+    const seenKeys = new Set<string>();
+    let lineIndex = 0;
+    for (const r of requests) {
+      const key = r.utteranceId ?? (r.agendaId ? `agenda:${r.agendaId}` : `text:${r.text}`);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const line = lines[lineIndex++];
+      if (!line) continue;
       add({
         kind: "instruction",
-        ref: a.id,
+        ref: r.agendaId ?? r.utteranceId ?? key,
         action: "open",
         category: "attention",
-        text: `未処理の依頼 ${a.id}：${a.content}`,
-        dedupe: `followup:${a.id}`,
+        text: `未処理の依頼：${line}`,
+        dedupe: `instruction:${key}`,
       });
     }
   }
@@ -814,14 +838,17 @@ export async function resumeLines(
     const extra = (memOut.items ?? []).length - mems.length;
     if (extra > 0) lines.push(`  - (ほか ${extra} 件は索引の上限で省略)`);
   }
-  // 未処理の依頼
+  // 未処理の依頼: 1件1行で、本文の先頭80字と agenda の ID を並べ、同じ依頼は二重に出さない
   const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
-    items: [] as { kind: string; content: string }[],
-  }))) as { items?: { kind: string; content: string }[] };
+    items: [] as { id: string; kind: string; content: string; ref: string | null }[],
+  }))) as { items?: { id: string; kind: string; content: string; ref: string | null }[] };
   const followups = (agendaOut.items ?? []).filter((a) => a.kind === "followup");
-  if (followups.length) {
-    lines.push(`  未処理の依頼 (${followups.length}件)：`);
-    for (const a of followups) lines.push(`  - ${a.content}`);
+  const requestLines = unprocessedRequestLines(
+    followups.map((a) => ({ utteranceId: a.ref, agendaId: a.id, text: a.content })),
+  );
+  if (requestLines.length) {
+    lines.push(`  未処理の依頼 (${requestLines.length}件)：`);
+    for (const line of requestLines) lines.push(`  - ${line}`);
   }
   // 直近の成果物 (最大10件)
   const artOut = (await hubGet(fetch, hubUrl, "/v1/artifacts", { limit: "10" }).catch(() => ({
