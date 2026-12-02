@@ -137,9 +137,7 @@ async function buildContext(
 
   // 6.6 直近の成果物 (最大10件)
   const artifacts = await db
-    .prepare(
-      "SELECT kind, ref, task_id FROM artifacts ORDER BY updated_at DESC LIMIT 10",
-    )
+    .prepare("SELECT kind, ref, task_id FROM artifacts ORDER BY updated_at DESC LIMIT 10")
     .all<{ kind: string; ref: string; task_id: string | null }>();
   if (artifacts.results.length) {
     sections.push(
@@ -175,61 +173,64 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
   // FIX-60: 6つの問い合わせは互いに独立なので並べて引く
   const [taskCounts, leaseRows, poolRows, prs, agendaRow, due, followupRow, memoryRow] =
     await Promise.all([
-    db
-      .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
-      .all<{ status: string; n: number }>(),
-    db
-      .prepare(
-        `SELECT id, executor_id, project_id, task_id, acquired_at, external_ref FROM leases
+      db
+        .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
+        .all<{ status: string; n: number }>(),
+      db
+        .prepare(
+          `SELECT id, executor_id, project_id, task_id, acquired_at, external_ref FROM leases
          WHERE status = 'active' ORDER BY acquired_at`,
-      )
-      .all<{
-        id: string;
-        executor_id: string;
-        project_id: string;
-        task_id: string | null;
-        acquired_at: string;
-        external_ref: string;
-      }>(),
-    db
-      .prepare(
-        `SELECT p.id, p.capacity, p.paused_until,
+        )
+        .all<{
+          id: string;
+          executor_id: string;
+          project_id: string;
+          task_id: string | null;
+          acquired_at: string;
+          external_ref: string;
+        }>(),
+      db
+        .prepare(
+          `SELECT p.id, p.capacity, p.paused_until,
            (SELECT COUNT(*) FROM leases l JOIN executors e ON e.id = l.executor_id
             WHERE l.status = 'active' AND e.pool_id = p.id) AS active
          FROM pools p ORDER BY p.id`,
-      )
-      .all<{ id: string; capacity: number | null; paused_until: string | null; active: number }>(),
-    db
-      .prepare(
-        `SELECT a.ref, a.state, a.task_id, a.lease_id, a.updated_at FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
-      )
-      .bind(...NEEDS_ATTENTION_STATES)
-      .all<{
-        ref: string;
-        state: string;
-        task_id: string | null;
-        lease_id: string | null;
-        updated_at: string;
-      }>(),
-    db
-      .prepare(
-        "SELECT COUNT(*) AS open_questions FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
-      )
-      .first<{ open_questions: number }>(),
-    db
-      .prepare(
-        "SELECT id, kind, content, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
-      )
-      .bind(now())
-      .all<{ id: string; kind: string; content: string; due_at: string }>(),
-    db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind = 'followup'",
-      )
-      .first<{ n: number }>(),
-    db
-      .prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active'")
-      .first<{ n: number }>(),
+        )
+        .all<{
+          id: string;
+          capacity: number | null;
+          paused_until: string | null;
+          active: number;
+        }>(),
+      db
+        .prepare(
+          `SELECT a.ref, a.state, a.task_id, a.lease_id, a.updated_at FROM artifacts a WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})`,
+        )
+        .bind(...NEEDS_ATTENTION_STATES)
+        .all<{
+          ref: string;
+          state: string;
+          task_id: string | null;
+          lease_id: string | null;
+          updated_at: string;
+        }>(),
+      db
+        .prepare(
+          "SELECT COUNT(*) AS open_questions FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
+        )
+        .first<{ open_questions: number }>(),
+      db
+        .prepare(
+          "SELECT id, kind, content, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
+        )
+        .bind(now())
+        .all<{ id: string; kind: string; content: string; due_at: string }>(),
+      db
+        .prepare("SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind = 'followup'")
+        .first<{ n: number }>(),
+      db
+        .prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active'")
+        .first<{ n: number }>(),
     ]);
   const tasks_by_status: Record<string, number> = {};
   for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;

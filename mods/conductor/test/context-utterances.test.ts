@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { HubFetch, ModelComplete } from "../src/caps.js";
 import { HUB_UNREACHABLE_TEXT, contextSectionText, refreshContextCache } from "../src/context.js";
 import { state } from "../src/state.js";
-import { classifyAndStore, findUnprocessedInstructions, parseClassification, recordUtterance } from "../src/utterances.js";
+import {
+  classifyAndStore,
+  findUnprocessedInstructions,
+  parseClassification,
+  recordUtterance,
+} from "../src/utterances.js";
 
 interface Call {
   url: string;
@@ -123,7 +128,14 @@ describe("conductor-memory の依頼と失敗の控え", () => {
     const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
     const modelComplete = (async () =>
       '{"classification":"instruction","summary":"調べてほしい"}') as unknown as ModelComplete;
-    await classifyAndStore(fetch, modelComplete, "test-model", "https://hub.example", "utt_0123456789abcdef", "調べて");
+    await classifyAndStore(
+      fetch,
+      modelComplete,
+      "test-model",
+      "https://hub.example",
+      "utt_0123456789abcdef",
+      "調べて",
+    );
     const agendaPost = calls.find((c) => c.url.includes("/v1/agenda"));
     expect(agendaPost).toBeDefined();
     const body = JSON.parse(agendaPost?.body ?? "{}") as Record<string, unknown>;
@@ -140,7 +152,14 @@ describe("conductor-memory の依頼と失敗の控え", () => {
     });
     const modelComplete = (async () =>
       '{"classification":"instruction","summary":"調べてほしい"}') as unknown as ModelComplete;
-    await classifyAndStore(fetch, modelComplete, "test-model", "https://hub.example", "utt_0123456789abcdef", "調べて");
+    await classifyAndStore(
+      fetch,
+      modelComplete,
+      "test-model",
+      "https://hub.example",
+      "utt_0123456789abcdef",
+      "調べて",
+    );
     expect(state.pendingHubWrites).toHaveLength(1);
     expect(state.pendingHubWrites[0]?.path).toBe("/v1/agenda");
   });

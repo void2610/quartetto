@@ -1096,10 +1096,32 @@ describe("resumeLines の conductor-memory の節", () => {
   it("記憶の索引・未処理の依頼・直近の成果物が渡る", async () => {
     const { caps, submitted } = fakeCaps([
       { match: (u, m) => u.includes("/v1/leases") && m === "GET", respond: () => ({ items: [] }) },
-      { match: (u) => u.includes("/v1/summary"), respond: () => ({ tasks_by_status: {}, active_leases: [], prs_needing_attention: [], agenda: { open_questions: 0, due: [] }, pools: [] }) },
-      { match: (u, m) => u.includes("/v1/memories") && m === "GET", respond: () => ({ items: [{ id: "mem_0123456789abcdef", kind: "lesson", scope: "global", content: "教訓テスト" }] }) },
-      { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [{ kind: "followup", content: "依頼テスト" }] }) },
-      { match: (u, m) => u.includes("/v1/artifacts") && m === "GET", respond: () => ({ items: [{ kind: "doc", ref: "docs/design/x.md" }] }) },
+      {
+        match: (u) => u.includes("/v1/summary"),
+        respond: () => ({
+          tasks_by_status: {},
+          active_leases: [],
+          prs_needing_attention: [],
+          agenda: { open_questions: 0, due: [] },
+          pools: [],
+        }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/memories") && m === "GET",
+        respond: () => ({
+          items: [
+            { id: "mem_0123456789abcdef", kind: "lesson", scope: "global", content: "教訓テスト" },
+          ],
+        }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+        respond: () => ({ items: [{ kind: "followup", content: "依頼テスト" }] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/artifacts") && m === "GET",
+        respond: () => ({ items: [{ kind: "doc", ref: "docs/design/x.md" }] }),
+      },
     ]);
     const { resumeLines } = await import("../src/wake.js");
     const { lines } = await resumeLines(caps, "https://hub.example", "見出し");
@@ -1116,7 +1138,10 @@ describe("resumeLines の conductor-memory の節", () => {
   it("見回りが instruction の発言の取りこぼしを照合し followup を作る", async () => {
     const { caps, posted } = fakeCaps([
       ...emptyRoutes,
-      { match: (u, m) => u.includes("/v1/utterances") && m === "GET", respond: () => ({ items: [{ id: "utt_0123456789abcdef" }] }) },
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({ items: [{ id: "utt_0123456789abcdef" }] }),
+      },
       { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [] }) },
       { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
     ]);

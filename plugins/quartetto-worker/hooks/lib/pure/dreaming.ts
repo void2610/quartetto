@@ -13,7 +13,15 @@ export interface DreamingMemory {
 }
 
 export type DreamingProposal =
-  | { type: "merge_duplicate"; auto: true; keepId: string; dropId: string; scope: string; kind: string; content: string }
+  | {
+      type: "merge_duplicate";
+      auto: true;
+      keepId: string;
+      dropId: string;
+      scope: string;
+      kind: string;
+      content: string;
+    }
   | { type: "conflict"; auto: false; ids: string[]; scope: string; kind: string; detail: string }
   | { type: "promotion_candidate"; auto: false; memoryId: string; content: string }
   | { type: "stale"; auto: false; memoryId: string; content: string };
@@ -43,11 +51,21 @@ export function buildDreamingProposals(
   const dropped = new Set<string>();
   for (const group of byNorm.values()) {
     if (group.length < 2) continue;
-    const sorted = [...group].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
+    const sorted = [...group].sort((a, b) =>
+      (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
+    );
     const keep = sorted[0] as DreamingMemory;
     for (const drop of sorted.slice(1)) {
       dropped.add(drop.id);
-      proposals.push({ type: "merge_duplicate", auto: true, keepId: keep.id, dropId: drop.id, scope: drop.scope, kind: drop.kind, content: drop.content });
+      proposals.push({
+        type: "merge_duplicate",
+        auto: true,
+        keepId: keep.id,
+        dropId: drop.id,
+        scope: drop.scope,
+        kind: drop.kind,
+        content: drop.content,
+      });
     }
   }
   // 矛盾候補: 同じ scope+kind+主題で本文が違う組は、どちらも残して CONFLICT として併記する (承認制)
@@ -67,13 +85,21 @@ export function buildDreamingProposals(
         ids: group.map((m) => m.id),
         scope: (group[0] as DreamingMemory).scope,
         kind: (group[0] as DreamingMemory).kind,
-        detail: group.map((m) => `${m.id} (${m.updated_at?.slice(0, 10) ?? "?"}): ${m.content}`).join(" / "),
+        detail: group
+          .map((m) => `${m.id} (${m.updated_at?.slice(0, 10) ?? "?"}): ${m.content}`)
+          .join(" / "),
       });
     }
   }
   // 昇格候補: lesson は CLAUDE.md 昇格の候補として承認制で出す
   for (const m of active) {
-    if (m.kind === "lesson") proposals.push({ type: "promotion_candidate", auto: false, memoryId: m.id, content: m.content });
+    if (m.kind === "lesson")
+      proposals.push({
+        type: "promotion_candidate",
+        auto: false,
+        memoryId: m.id,
+        content: m.content,
+      });
   }
   // 棚卸し: 長く引かれていないもの
   const now = opts.now ?? new Date();
