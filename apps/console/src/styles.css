@@ -2932,6 +2932,16 @@ a.chip-project-link:hover {
   color: var(--muted);
   margin: 0;
 }
+/* カードの本文はチャットと同じ Markdown で描き、大きさと色はカードの小さな字に合わせる */
+.decision-sup .markdown {
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+}
+.decision-sup .markdown p,
+.decision-sup .markdown ul,
+.decision-sup .markdown ol {
+  margin-bottom: var(--space-8);
+}
 .decision-options {
   display: flex;
   flex-direction: column;
