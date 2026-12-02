@@ -8,7 +8,9 @@ import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js"
 import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
+import { refreshContextCache } from "./context.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
+import { findUnprocessedInstructions } from "./utterances.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -228,6 +230,24 @@ export async function wakeTick(
     }
     state.pendingUtterances = remaining;
   }
+
+  // conductor-memory: 分類と登録の失敗の再送用の控えを再送する
+  if (state.pendingHubWrites.length > 0) {
+    const remainingWrites: typeof state.pendingHubWrites = [];
+    for (const w of state.pendingHubWrites) {
+      try {
+        if (w.method === "PATCH") await hubPatch(fetch, hubUrl, w.path, w.body);
+        else await hubPost(fetch, hubUrl, w.path, w.body);
+        result.resent += 1;
+      } catch {
+        remainingWrites.push(w);
+      }
+    }
+    state.pendingHubWrites = remainingWrites;
+  }
+
+  // conductor-memory: 起こしのついでに文脈のキャッシュを取り直す (セッション途中で増えた memory を反映する)
+  await refreshContextCache(fetch, hubUrl).catch(() => undefined);
 
   // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
   await maybeSetupSsh(caps, hubUrl).catch(() => undefined);
@@ -556,6 +576,50 @@ export async function wakeTick(
     }
   }
 
+  // conductor-memory 4節: 未処理の依頼の照合。instruction の発言で agenda もタスクも無いものを数え、
+  // followup を自動で作り直し、open な followup を起こす
+  {
+    const instrOut = (await hubGet(fetch, hubUrl, "/v1/utterances", {
+      classification: "instruction",
+    }).catch(() => ({ items: [] as { id: string }[] }))) as { items?: { id: string }[] };
+    const agendaAll = (await hubGet(fetch, hubUrl, "/v1/agenda", {}).catch(
+      () => ({ items: [] as { kind: string; ref: string | null; status: string; id: string; content: string }[] }),
+    )) as { items?: { kind: string; ref: string | null; status: string; id: string; content: string }[] };
+    const tasksOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {}).catch(
+      () => ({ items: [] as { data?: Record<string, unknown> }[] }),
+    )) as { items?: { data?: Record<string, unknown> }[] };
+    const taskUttIds = (tasksOut.items ?? [])
+      .map((task) => task.data?.utterance_id)
+      .filter((v): v is string => typeof v === "string");
+    const missing = findUnprocessedInstructions(instrOut.items ?? [], agendaAll.items ?? [], taskUttIds);
+    for (const u of missing) {
+      await hubPost(fetch, hubUrl, "/v1/agenda", {
+        kind: "followup",
+        content: `未処理の依頼 (発言 ${u.id})`,
+        ref: u.id,
+      }).catch(() => undefined);
+      add({
+        kind: "instruction",
+        ref: u.id,
+        action: "unprocessed",
+        category: "attention",
+        text: `未処理の依頼があります: ${u.id}`,
+        dedupe: `instruction:${u.id}`,
+      });
+    }
+    for (const a of agendaAll.items ?? []) {
+      if (a.kind !== "followup" || a.status !== "open") continue;
+      add({
+        kind: "instruction",
+        ref: a.id,
+        action: "open",
+        category: "attention",
+        text: `未処理の依頼 ${a.id}：${a.content}`,
+        dedupe: `followup:${a.id}`,
+      });
+    }
+  }
+
   // 人間の訂正・苦情 (rule_candidate)。どう扱うかは CLAUDE.md の判断指針にある
   const rules = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
     items: [] as { id: string; kind: string; content: string }[],
@@ -679,7 +743,8 @@ export async function wakeTick(
   return result;
 }
 
-/** 続きを進めるための知らせ: 見出し・after-restart.md (起動し直しのときだけ)・作業コピー・動いている lease・期限の来た agenda */
+/** 続きを進めるための知らせ: 見出し・作業コピー・動いている lease・期限の来た agenda・記憶の索引・未処理の依頼・直近の成果物。
+ * after-restart.md は廃止した (conductor-memory 3.2)。起動し直しの前に残すことは agenda と journal でまかなう */
 export async function resumeLines(
   caps: Caps,
   hubUrl: string,
@@ -690,6 +755,7 @@ export async function resumeLines(
   leases: ActiveLease[];
   afterRestart: { path: string; text: string } | null;
 }> {
+  void options;
   const fetch = caps.fetch;
   const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => ({
     items: [] as ActiveLease[],
@@ -707,13 +773,6 @@ export async function resumeLines(
     for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
   }
   const lines = [header];
-  const afterRestart = options.afterRestart ? await readAfterRestart(caps) : null;
-  if (afterRestart) {
-    lines.push(
-      "  起動し直す前に残した「起動し直した後にやること」：",
-      ...afterRestart.text.split("\n").map((l) => `  ${l}`),
-    );
-  }
   const unreadable = await unreadableRoot(caps);
   if (unreadable) {
     lines.push(
@@ -732,7 +791,35 @@ export async function resumeLines(
     lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`  - agenda: ${d.content}`);
-  return { lines, leases, afterRestart };
+  // 記憶の索引 (最大30件、1件1行)
+  const memOut = (await hubGet(fetch, hubUrl, "/v1/memories", { status: "active" }).catch(
+    () => ({ items: [] as { id: string; kind: string; scope: string; content: string }[] }),
+  )) as { items?: { id: string; kind: string; scope: string; content: string }[] };
+  const mems = (memOut.items ?? []).slice(0, 30);
+  if (mems.length) {
+    lines.push("  記憶の索引：");
+    for (const m of mems) lines.push(`  - [${m.kind}] ${m.id} (${m.scope}) ${m.content}`);
+    const extra = (memOut.items ?? []).length - mems.length;
+    if (extra > 0) lines.push(`  - (ほか ${extra} 件は索引の上限で省略)`);
+  }
+  // 未処理の依頼
+  const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(
+    () => ({ items: [] as { kind: string; content: string }[] }),
+  )) as { items?: { kind: string; content: string }[] };
+  const followups = (agendaOut.items ?? []).filter((a) => a.kind === "followup");
+  if (followups.length) {
+    lines.push(`  未処理の依頼 (${followups.length}件)：`);
+    for (const a of followups) lines.push(`  - ${a.content}`);
+  }
+  // 直近の成果物 (最大10件)
+  const artOut = (await hubGet(fetch, hubUrl, "/v1/artifacts", { limit: "10" }).catch(
+    () => ({ items: [] as { kind: string; ref: string }[] }),
+  )) as { items?: { kind: string; ref: string }[] };
+  if ((artOut.items ?? []).length) {
+    lines.push("  直近の成果物：");
+    for (const a of artOut.items ?? []) lines.push(`  - [${a.kind}] ${a.ref}`);
+  }
+  return { lines, leases, afterRestart: null };
 }
 
 /** WK-09: 起動し直したら必ず1回起こす (起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない) */
@@ -741,11 +828,10 @@ export async function wakeOnSessionStart(
   hubUrl: string,
   deps: WakeDeps = {},
 ): Promise<boolean> {
-  const { lines, leases, afterRestart } = await resumeLines(
+  const { lines, leases } = await resumeLines(
     caps,
     hubUrl,
     "起動し直しました。続きを進めてください",
-    { afterRestart: true },
   );
   // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
   if (deps.getExecStatus) {
@@ -779,26 +865,7 @@ export async function wakeOnSessionStart(
   );
   state.wakeQueue.fullBriefNext = true;
   await flushWake(caps, hubUrl, { now, trigger: "restart" });
-  if (afterRestart) {
-    await caps.processRun(["rm", "-f", afterRestart.path]).catch(() => undefined);
-  }
   return true;
-}
-
-/** 起動し直す前に Conductor が残す「起動し直した後にやること」(ホームの下) */
-export const AFTER_RESTART_FILE = ".local/share/quartetto/after-restart.md";
-
-async function readAfterRestart(caps: Caps): Promise<{ path: string; text: string } | null> {
-  const h = await caps.processRun(["printenv", "HOME"]).catch(() => null);
-  const home = h && h.exitCode === 0 ? h.stdout.trim() : "";
-  if (!home) return null;
-  const path = `${home}/${AFTER_RESTART_FILE}`;
-  try {
-    const text = (await caps.fsRead(path)).trim();
-    return text ? { path, text } : null;
-  } catch {
-    return null;
-  }
 }
 
 /** 作業コピーの root が読めなければその root を返す */
