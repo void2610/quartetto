@@ -6,11 +6,11 @@ import {
   branchSlug,
   claudeProjectKey,
   createClaudeLocalAdapter,
-  latestEventActivity,
   localPaths,
   repoDirName,
 } from "../src/executors/claude-local.js";
 import { createAdapter } from "../src/executors/registry.js";
+import { latestEventActivity } from "../src/executors/session-events.js";
 import { HubRequestError } from "../src/hub-client.js";
 
 const SESSION_ID = "session_example";

@@ -1,12 +1,14 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { createClaudeCloudAdapter, normalizeBucket } from "../src/executors/claude-cloud.js";
+import { lastResponseText } from "../src/executors/session-events.js";
 import {
-  createClaudeCloudAdapter,
-  lastResponseText,
-  normalizeBucket,
-} from "../src/executors/claude-cloud.js";
-import { parsePrRef, verifyFinished } from "../src/executors/verify.js";
+  NO_REPORT_MESSAGE,
+  UNREADABLE_RESPONSE_MESSAGE,
+  parsePrRef,
+  verifyFinished,
+} from "../src/executors/verify.js";
 import { unwrapToolResult } from "../src/tool-result.js";
 
 const ctx: LeaseWithContext = {
@@ -99,6 +101,35 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(lastResponseText([{ text: "a" }, { kind: "x" }, { text: "b" }])).toBe("b");
     expect(lastResponseText({ events: [{ message: "m" }] })).toBe("m");
     expect(lastResponseText([])).toBe("");
+  });
+
+  it("lastResponseText は実物の形 (data の下の result・assistant) から最後の応答を取る", () => {
+    const report = "済みました。\n\n```qt-report\n{}\n```";
+    const events = {
+      data: [
+        {
+          created_at: "2026-12-02T00:14:00Z",
+          assistant: {
+            internal_anthropic_catchall: {
+              message: { content: [{ type: "text", text: "途中の説明" }] },
+            },
+          },
+        },
+        {
+          created_at: "2026-12-02T00:15:01Z",
+          result: { internal_anthropic_catchall: { result: report, subtype: "success" } },
+        },
+        {
+          created_at: "2026-12-02T00:15:02Z",
+          assistant: {
+            internal_anthropic_catchall: {
+              message: { content: [{ type: "tool_use", name: "Bash", input: {} }] },
+            },
+          },
+        },
+      ],
+    };
+    expect(lastResponseText(events)).toBe(report);
   });
 
   it("status: SESSION_STATUS_BUCKET_WORKING は working のまま", async () => {
@@ -258,5 +289,13 @@ describe("EX-05 検証", () => {
     expect((await verifyFinished(fakeCaps(git).toolCall, noneCtx, withPr)).state).toBe(
       "needs_input",
     );
+  });
+});
+
+describe("応答の本文が読めないとき", () => {
+  it("Worker への催促の文ではなく、Conductor が直す文を返す", async () => {
+    const out = await verifyFinished(async () => ({}), ctx, "   ");
+    expect(out).toEqual({ state: "needs_input", questions: [UNREADABLE_RESPONSE_MESSAGE] });
+    expect(JSON.stringify(out)).not.toContain(NO_REPORT_MESSAGE);
   });
 });
