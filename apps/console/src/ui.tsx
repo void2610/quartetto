@@ -3007,7 +3007,11 @@ function DecisionStack({
           })}
         </div>
         <h3 className="decision-q">{parsed.question}</h3>
-        {parsed.supplement ? <p className="decision-sup">{parsed.supplement}</p> : null}
+        {parsed.supplement ? (
+          <div className="decision-sup">
+            <Markdown>{parsed.supplement}</Markdown>
+          </div>
+        ) : null}
         <AttachmentImages attachments={current.attachments} className="decision-attachments" />
         {asking ? (
           <span className="ask-pending-chip" data-ask-pending={current.id}>
