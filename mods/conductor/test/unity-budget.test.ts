@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Caps, HubFetch } from "../src/caps.js";
+import { state } from "../src/state.js";
+import {
+  UNITY_BIG_MB,
+  UNITY_CHECK_EVERY_MS,
+  parseUnityProcs,
+  parseUnityScan,
+  scanUnityBloat,
+  unityBloatText,
+  unityScanScript,
+  unitySlotRefusal,
+  unitySlotsFor,
+} from "../src/unity-budget.js";
+
+const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
+const ps = (pid: number, rssKb: number, args: string) => `${pid} ${rssKb} ${BIN} ${args}`;
+const MB = 1024;
+const GB = 1024 * MB;
+
+const CI = ps(
+  100,
+  3 * GB,
+  "-batchMode -projectPath /Users/user/ActionsRunner/buildhost/_work/color-journal -runTests",
+);
+const WORKER = ps(
+  101,
+  170 * MB,
+  "-adb2 -batchMode -noUpm -name AssetImportWorker2 -projectPath /Users/user/ActionsRunner/buildhost/_work/color-journal -logFile x",
+);
+const HUB = "200 99999 /Applications/Unity Hub.app/Contents/MacOS/Unity Hub";
+const OTHER = "300 1000 /usr/bin/ssh mac01";
+
+function scanOut(opts: { memGb?: number; unity?: boolean; lines: string[] }): string {
+  return [
+    `QT_MEM=${(opts.memGb ?? 16) * 1024 * 1024 * 1024}`,
+    ...(opts.unity === undefined ? [] : [`QT_UNITY_PROJECT=${opts.unity ? 1 : 0}`]),
+    "QT_PS",
+    ...opts.lines,
+    "",
+  ].join("\n");
+}
+
+describe("Unity のプロセスの読み取り", () => {
+  it("エディターと AssetImportWorker だけを拾い、Unity Hub や別のコマンドは拾わない", () => {
+    const procs = parseUnityProcs([CI, WORKER, HUB, OTHER].join("\n"));
+    expect(procs.map((p) => p.pid)).toEqual([100, 101]);
+    expect(procs[0]).toMatchObject({
+      rssMb: 3072,
+      projectPath: "/Users/user/ActionsRunner/buildhost/_work/color-journal",
+      worker: false,
+    });
+    expect(procs[1]?.worker).toBe(true);
+  });
+
+  it("-projectPath が無ければ null", () => {
+    expect(parseUnityProcs(ps(1, 1024, "-batchMode"))[0]?.projectPath).toBeNull();
+  });
+
+  it("メモリと Unity のプロジェクトかどうかも読む", () => {
+    const scan = parseUnityScan(scanOut({ memGb: 16, unity: true, lines: [CI] }));
+    expect(scan.memMb).toBe(16384);
+    expect(scan.isUnityProject).toBe(true);
+    expect(parseUnityScan(scanOut({ lines: [] })).isUnityProject).toBeNull();
+  });
+
+  it("確かめる作業フォルダの危ない文字は無視する", () => {
+    expect(unityScanScript({ workDir: '$HOME/a"; rm -rf /' })).not.toContain("QT_UNITY_PROJECT");
+    expect(unityScanScript({ workDir: "$HOME/Documents/GitHub/game" })).toContain(
+      "ProjectVersion.txt",
+    );
+  });
+});
+
+describe("Unity の同時に動かせる数", () => {
+  it.each([
+    [16 * 1024, 2],
+    [32 * 1024, 6],
+    [8 * 1024, 1],
+    [null, 2],
+  ])("メモリ %s MB → 枠 %s", (mem, want) => {
+    expect(unitySlotsFor(mem)).toBe(want);
+  });
+});
+
+describe("Worker を始める前の枠の確認", () => {
+  const second = ps(110, 2 * GB, "-projectPath /Users/user/Documents/GitHub/other");
+
+  it("枠がいっぱいなら、数とプロジェクトを添えて断る", () => {
+    const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, second] }));
+    const refusal = unitySlotRefusal("mac01", scan);
+    expect(refusal).toContain("mac01 で Unity が 2 個動いていて、枠 (2) がいっぱい");
+    expect(refusal).toContain("color-journal");
+    expect(refusal).toContain("/Users/user/Documents/GitHub/other");
+  });
+
+  it("AssetImportWorker は数に入れない", () => {
+    const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, WORKER] }));
+    expect(unitySlotRefusal("mac01", scan)).toBeNull();
+  });
+
+  it("Unity のプロジェクトでなければ、動いていても断らない", () => {
+    const scan = parseUnityScan(scanOut({ unity: false, lines: [CI, second] }));
+    expect(unitySlotRefusal("mac01", scan)).toBeNull();
+  });
+});
+
+function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs: string[] } {
+  const runs: string[] = [];
+  const fetch = (async () => ({
+    ok: true,
+    status: 200,
+    text: JSON.stringify({
+      items: [{ id: "mac01", kind: "claude-local", enabled: true, config: { ssh_host: "mac01" } }],
+    }),
+  })) as unknown as HubFetch;
+  const caps = {
+    fetch,
+    selfHost: async () => ({ relayHost: null, hostname: null }),
+    processRun: async (argv: string[]) => {
+      runs.push(argv.join(" "));
+      return {
+        exitCode: 0,
+        stdout: `${scanOut({ lines: psLines })}${extra.join("\n")}\n`,
+        stderr: "",
+      };
+    },
+  } as unknown as Caps;
+  return { caps, runs };
+}
+
+describe("Unity のプロセスの膨張の検知", () => {
+  beforeEach(() => {
+    state.unityCheckedAt = null;
+  });
+  const big = ps(
+    500,
+    (UNITY_BIG_MB + 1024) * MB,
+    "-projectPath /Users/user/Documents/GitHub/color-journal",
+  );
+
+  it("しきい値を超えたプロセスを、プロジェクトと量を含む文で返し、5分は繰り返さない", async () => {
+    const { caps } = bloatCaps([CI, big]);
+    const found = await scanUnityBloat(caps, "https://hub", 1_000_000);
+    expect(found).toEqual([
+      {
+        host: "mac01",
+        pid: 500,
+        usedMb: UNITY_BIG_MB + 1024,
+        projectPath: "/Users/user/Documents/GitHub/color-journal",
+      },
+    ]);
+    const text = unityBloatText(found[0] as (typeof found)[number]);
+    expect(text).toContain("/Users/user/Documents/GitHub/color-journal");
+    expect(text).toContain("9.0GB");
+    expect(await scanUnityBloat(caps, "https://hub", 1_000_000 + UNITY_CHECK_EVERY_MS - 1)).toEqual(
+      [],
+    );
+  });
+
+  it("ps の rss が小さくても、footprint (圧縮・スワップ分を含む) がしきい値を超えていれば返す", async () => {
+    const small = ps(600, 1 * GB, "-projectPath /Users/user/Documents/GitHub/color-journal");
+    const { caps } = bloatCaps(
+      [small],
+      ["QT_FP Unity [600]: 64-bit    Footprint: 89 GB (16384 bytes per page)"],
+    );
+    const found = await scanUnityBloat(caps, "https://hub", 1_000_000);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ pid: 600, usedMb: 89 * 1024 });
+  });
+
+  it("しきい値以下なら何も返さない", async () => {
+    const { caps } = bloatCaps([CI, WORKER]);
+    expect(await scanUnityBloat(caps, "https://hub", 1_000_000)).toEqual([]);
+  });
+});

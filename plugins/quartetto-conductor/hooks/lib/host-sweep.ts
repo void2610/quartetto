@@ -77,6 +77,20 @@ async function checkGhAuth(
   return { repaired, broken };
 }
 
+/** 使える claude-local の executor の ssh_host (重複なし) */
+export function claudeLocalHosts(executorsOut: unknown): string[] {
+  const hosts = new Set<string>();
+  for (const e of (
+    executorsOut as {
+      items?: { kind?: string; enabled?: boolean; config?: { ssh_host?: unknown } }[];
+    }
+  ).items ?? []) {
+    if (e.kind === "claude-local" && e.enabled !== false && typeof e.config?.ssh_host === "string")
+      hosts.add(e.config.ssh_host);
+  }
+  return [...hosts];
+}
+
 export interface HostSweepResult {
   swept: { host: string; removed: string[] }[];
   ghRepaired: string[];
@@ -99,15 +113,7 @@ export async function sweepStaleHosts(
   const activeIds = new Set(
     ((leasesOut as { items?: { id: string }[] }).items ?? []).map((l) => l.id),
   );
-  const hosts = new Set<string>();
-  for (const e of (
-    executorsOut as {
-      items?: { kind?: string; enabled?: boolean; config?: { ssh_host?: unknown } }[];
-    }
-  ).items ?? []) {
-    if (e.kind === "claude-local" && e.enabled !== false && typeof e.config?.ssh_host === "string")
-      hosts.add(e.config.ssh_host);
-  }
+  const hosts = new Set(claudeLocalHosts(executorsOut));
   const out: { host: string; removed: string[] }[] = [];
   for (const host of hosts) {
     const listing = await runShellOnHost(

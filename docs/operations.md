@@ -215,3 +215,46 @@ G-11 が push・デプロイの前に走らせる `pnpm verify` は、vitest が
 - **メモリ**: 走らせる前に `vm_stat` で空き (free + inactive + speculative + purgeable) を見て、**4096MB 未満なら「メモリ不足で verify を走らせません」と理由つきで断る**。しきい値は `verify-run.ts` の `MIN_AVAILABLE_MB`。
 - **同時に1つ**: Mac ごとに `/tmp/qt-verify.lock` (mkdir のロック) を取る。走っている最中の push・デプロイは、待たずにその場で「別の pnpm verify が実行中です」と断る。持ち主が消えて残ったロックは、次に取る人が掃除する。
 - **止めるときはグループごと**: verify は新しいプロセスグループで走り、終了・570 秒の時間切れ・中断 (TERM/INT/HUP) のどれでも、グループの全員 (vitest の子プロセスを含む) を TERM → 5 秒後に KILL する。持ち主が SIGKILL で消えて残ったグループも、次にロックを取る人が止める。
+
+## Unity の同時実行とメモリ
+
+Unity のエディターは 1 つで数GB を使い、膨らむと数十GB になる。mac01 (メモリ 16GB) で Unity が重なると、メモリが尽きて Mac ごと落ちる。
+
+### 根拠
+
+- mac01 の JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは mac01 にあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは mac01 の Actions ランナー (`buildhost`〜`buildhost-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
+- 同じ 12/2 の 17:19 に、mac02 (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-journal を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
+- つまり落ちる原因は「エディターの数」より「1 つが際限なく膨らむこと」と「膨らんだ分が ps に出ないこと」にある。数の枠は、膨らむ前の通常の使い方を守る上限、膨張の検知は、膨らんだ後の見張りとして別に持つ。
+
+### 枠
+
+`unitySlotsFor` (`unity-budget.ts`) が Mac のメモリ (`sysctl hw.memsize`) から決める。
+
+- 枠 = floor((メモリ − 6GB) ÷ 4GB)、最低 1。6GB は OS・常駐・Worker の claude などの分、4GB は PlayMode のテストを回すエディター 1 つの見積り。
+- **mac01 (16GB) は 2**。mac02 (32GB) は 6。メモリが読めなければ 2。
+- 数えるのはエディター本体だけで、子の AssetImportWorker (`-adb2`) は数えない。Actions ランナーの Unity も `ps` から同じように数える。
+
+### 始める前の確認 (`qt_exec_start`)
+
+claude-local の executor で、作業フォルダに `ProjectSettings/ProjectVersion.txt` がある (Unity のプロジェクト) とき、lease を取った直後に ssh でその Mac の `ps` と `hw.memsize` を読み、動いているエディターが枠以上なら Worker を始めず lease を返す。結果は `code: "unity_slots_full"` と、動いている Unity の pid・量・プロジェクトを並べた理由。Unity のプロジェクトでなければ、また ssh で読めなければ、確認せずに通す。
+
+### 膨張の知らせ
+
+mod は 5 分おきに、使える claude-local の Mac で Unity のプロセスごとに `footprint` を測る。**1 つのプロセスが 8GB を超えたら**、その `pid` 1 つにつき 1 回、お知らせ (`unity:<host>:<pid>:memory`、起こさず次の起こしに添える) を立てる。文には Mac・pid・量・`-projectPath` が入る。しきい値は `UNITY_BIG_MB`。
+
+知らせを受けたら、そのプロジェクトのエディターが誰のものかを確かめ、人間のものでなければ閉じるか、人間に聞く。
+
+### Actions ランナーの数
+
+設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`buildhost`、`buildhost-2`、`buildhost-3`、`buildhost-4` の 4 つ)。mac01 の枠 2 に合わせるなら 2 つにする。
+
+```diff
+   runnerNames = [
+     "buildhost"
+     "buildhost-2"
+-    "buildhost-3"
+-    "buildhost-4"
+   ];
+```
+
+2 つの CI が同時に Unity を使うと枠が埋まり、Worker の Unity のプロジェクトは CI が終わるまで始められない (Conductor は理由を見て待つ)。Worker の Unity を優先したいなら 1 つにする。ランナーの設定はこの作業では変えていない。

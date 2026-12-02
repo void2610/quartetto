@@ -381,6 +381,37 @@ describe("起床ループ (7.7)", () => {
     ]);
   });
 
+  it("Unity のプロセスが8GBを超えたら、プロジェクトと量を含むお知らせにして起こさない", async () => {
+    state.unityCheckedAt = null;
+    state.wakeQueue = emptyWakeQueue();
+    const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
+    const { caps } = fakeCaps([
+      {
+        match: (u) => u.includes("/v1/executors"),
+        respond: () => ({
+          items: [{ id: "mac01", kind: "claude-local", enabled: true, config: { ssh_host: "mac01" } }],
+        }),
+      },
+      ...emptyRoutes,
+    ]);
+    const withPs = {
+      ...caps,
+      processRun: async (argv: string[]) => ({
+        exitCode: 0,
+        stdout: argv.join(" ").includes("QT_PS")
+          ? `QT_MEM=${16 * 1024 ** 3}\nQT_PS\n500 ${9 * 1024 * 1024} ${BIN} -projectPath /Users/user/Documents/GitHub/color-journal\n`
+          : "",
+        stderr: "",
+      }),
+    } as unknown as Caps;
+    const out = await wakeTick(withPs, "https://hub.example");
+    expect(out.woke).toBe(false);
+    const item = state.wakeQueue.items.find((e) => e.key === "unity:mac01:500:memory");
+    expect(item?.category).toBe("info");
+    expect(item?.text).toContain("/Users/user/Documents/GitHub/color-journal");
+    expect(item?.text).toContain("9.0GB");
+  });
+
   it("CN-08: Console の伝言を pick して [qt-wake] で起こし、pick 済みは起こさない", async () => {
     const msg = {
       id: "con_0123456789abcdef",
