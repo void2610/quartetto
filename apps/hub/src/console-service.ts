@@ -102,6 +102,7 @@ interface ConductorStateRow {
   turn_completed_at: string | null;
   heartbeat_at: string | null;
   updated_at: string;
+  usage_limit_until?: string | null;
 }
 
 export const consoleMessageOut = (
@@ -140,6 +141,7 @@ export const conductorStateOut = (r: ConductorStateRow): ConductorState => ({
   turn_completed_at: r.turn_completed_at,
   heartbeat_at: r.heartbeat_at,
   updated_at: r.updated_at,
+  usage_limit_until: r.usage_limit_until ?? null,
 });
 
 /** CN-14 の会話。messages と replies の直近を時刻順 (古い順) に混ぜる */
@@ -284,13 +286,19 @@ export async function putConductorState(
 ): Promise<ConductorState> {
   const parsed = conductorStateUpdateSchema.parse(input);
   const ts = now();
+  // usage_limit_until を省いた更新は今の値を保つ (turn の開始・完了の更新で上限表示を消さない)
+  const usageLimitUntil =
+    parsed.usage_limit_until !== undefined
+      ? parsed.usage_limit_until
+      : ((await getConductorState(db))?.usage_limit_until ?? null);
   await db
     .prepare(
-      `INSERT INTO conductor_state (id, state, session_id, turn_started_at, turn_completed_at, heartbeat_at, updated_at)
-       VALUES ('conductor', ?, ?, ?, ?, ?, ?)
+      `INSERT INTO conductor_state (id, state, session_id, turn_started_at, turn_completed_at, heartbeat_at, updated_at, usage_limit_until)
+       VALUES ('conductor', ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET state = excluded.state, session_id = excluded.session_id,
          turn_started_at = excluded.turn_started_at, turn_completed_at = excluded.turn_completed_at,
-         heartbeat_at = excluded.heartbeat_at, updated_at = excluded.updated_at`,
+         heartbeat_at = excluded.heartbeat_at, updated_at = excluded.updated_at,
+         usage_limit_until = excluded.usage_limit_until`,
     )
     .bind(
       parsed.state,
@@ -299,6 +307,7 @@ export async function putConductorState(
       parsed.turn_completed_at ?? null,
       parsed.heartbeat_at ?? null,
       ts,
+      usageLimitUntil,
     )
     .run();
   return (await getConductorState(db)) as ConductorState;

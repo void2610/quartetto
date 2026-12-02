@@ -44,6 +44,8 @@ async function applyMigrations(db: D1Database): Promise<void> {
     await readFile(join(dir, "0011_console_delivered.sql"), "utf8"),
     await readFile(join(dir, "0012_console_delivered_backfill.sql"), "utf8"),
     await readFile(join(dir, "0013_lease_activity.sql"), "utf8"),
+    await readFile(join(dir, "0014_muse_keys.sql"), "utf8"),
+    await readFile(join(dir, "0015_conductor_usage_limit.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -668,6 +670,45 @@ describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
     expect(kinds).toContain(`reply:${replyBody.id}`);
     // 会話は古いものが上、新しいものが下 (CN-14)
     expect(kinds.indexOf(`message:${msg.id}`)).toBeLessThan(kinds.indexOf(`reply:${replyBody.id}`));
+  });
+  it("様子の usage_limit_until が snapshot に出て、省いた更新では保たれ、null で消える", async () => {
+    const put = await req("/v1/console/conductor", {
+      method: "PUT",
+      body: JSON.stringify({
+        state: "idle",
+        session_id: "session-1",
+        heartbeat_at: "2026-12-02T02:00:00.000Z",
+        usage_limit_until: "2026-12-02T03:00:00.000Z",
+      }),
+    });
+    expect(put.status).toBe(200);
+    expect((put.body as { usage_limit_until: string | null }).usage_limit_until).toBe(
+      "2026-12-02T03:00:00.000Z",
+    );
+    const svc = createConsoleService(env.DB);
+    expect((await svc.snapshot()).conductor?.usage_limit_until).toBe("2026-12-02T03:00:00.000Z");
+    const kept = await req("/v1/console/conductor", {
+      method: "PUT",
+      body: JSON.stringify({
+        state: "working",
+        session_id: "session-1",
+        heartbeat_at: "2026-12-02T02:01:00.000Z",
+      }),
+    });
+    expect((kept.body as { usage_limit_until: string | null }).usage_limit_until).toBe(
+      "2026-12-02T03:00:00.000Z",
+    );
+    const cleared = await req("/v1/console/conductor", {
+      method: "PUT",
+      body: JSON.stringify({
+        state: "idle",
+        session_id: "session-1",
+        heartbeat_at: "2026-12-02T03:01:00.000Z",
+        usage_limit_until: null,
+      }),
+    });
+    expect((cleared.body as { usage_limit_until: string | null }).usage_limit_until).toBeNull();
+    expect((await svc.snapshot()).conductor?.usage_limit_until).toBeNull();
   });
   it("不正な返事と様子は 400", async () => {
     const badReply = await req("/v1/console/replies", {

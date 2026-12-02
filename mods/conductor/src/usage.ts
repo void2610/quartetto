@@ -5,11 +5,13 @@ import {
   type UsageWindow,
   stopUntilOf,
   usageLevelOf,
+  usageLimitUntilOf,
   usageWindowText,
 } from "@quartetto/core/pure/usage";
 import type { Caps } from "./caps.js";
+import { updateConductorState } from "./console-sync.js";
 import { runArgvOnHost } from "./host-shell.js";
-import { createCurlHubFetch, hubGet, hubPut } from "./hub-client.js";
+import { createCurlHubFetch, hubGet, hubPost, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
 
 export const CLAUDE_POOL_ID = "claude-subscription";
@@ -86,6 +88,23 @@ export async function measureWindows(caps: Caps): Promise<UsageWindow[]> {
   }
   const raw = caps.sessionRateLimits ? await caps.sessionRateLimits().catch(() => []) : [];
   return fromSessionRateLimits(raw);
+}
+
+/** 時刻を HH:MM (日本時間) で出す */
+export function formatHmJst(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+/** 使用量が上限 (100%) の間、Console の会話に出す知らせ */
+export function usageLimitMessage(limitUntil: string): string {
+  const hm = formatHmJst(limitUntil);
+  return `Conductor は Claude の使用量の上限で ${hm} まで返事ができません。発言は受け取っていて、${hm} に順に返事をします`;
 }
 
 function windowsText(windows: readonly UsageWindow[], now: Date): string {
@@ -263,6 +282,8 @@ export interface PoolUsageTickResult {
   /** 水準が変わったときの、Conductor へ伝える文と起こす鍵 */
   wake: { reason: string; key: string } | null;
   reported: boolean;
+  /** 使用量の上限の知らせを Console の会話に出したら true */
+  limitNotified?: boolean;
 }
 
 /**
@@ -319,6 +340,21 @@ export async function poolUsageTick(
     measured_at: now.toISOString(),
     ...(pausedByUsage && source.pauseOnStop ? { paused_by_usage: true } : {}),
   };
+  // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
+  // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
+  // pool も前のままにして、次の回でやり直す
+  const isClaude = source.poolId === CLAUDE_POOL_ID;
+  const limitUntil = isClaude ? usageLimitUntilOf(windows) : null;
+  const prevLimitUntil = isClaude && prev ? usageLimitUntilOf(prev.windows) : null;
+  if (limitUntil && prevLimitUntil !== limitUntil && state.usageLimitNotifiedUntil !== limitUntil) {
+    const posted = await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
+      text: usageLimitMessage(limitUntil),
+      finalized: true,
+    }).catch(() => null);
+    if (!posted) return result;
+    state.usageLimitNotifiedUntil = limitUntil;
+    result.limitNotified = true;
+  }
   const changed =
     !prev ||
     level !== prevLevel ||
@@ -338,6 +374,23 @@ export async function poolUsageTick(
     result.reported = true;
   }
   entry.usage = usage;
+  // Conductor の様子に上限で止まっていることと戻る時刻を載せ、窓が戻ったら消す
+  if (isClaude) {
+    if (limitUntil && state.conductorUsageLimitUntil !== limitUntil) {
+      await updateConductorState(caps.fetch, hubUrl, {
+        state: state.conductorWorking ? "working" : "idle",
+        usageLimitUntil: limitUntil,
+        now,
+      }).catch(() => undefined);
+    } else if (!limitUntil && (prevLimitUntil || state.conductorUsageLimitUntil)) {
+      state.usageLimitNotifiedUntil = null;
+      await updateConductorState(caps.fetch, hubUrl, {
+        state: state.conductorWorking ? "working" : "idle",
+        usageLimitUntil: null,
+        now,
+      }).catch(() => undefined);
+    }
+  }
   if (source.levelChangeText && level !== prevLevel) {
     const driving = windows.map((w) => w.resets_at ?? "").join(",");
     result.wake = {

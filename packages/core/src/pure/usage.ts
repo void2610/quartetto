@@ -50,6 +50,17 @@ export function usageLevelOf(windows: readonly UsageWindow[]): UsageLevel {
   return levels.includes("save") ? "save" : "ok";
 }
 
+/** 100% に達した窓 (5時間・1週間) が戻る時刻のうち最も遅いもの。無ければ null */
+export function usageLimitUntilOf(windows: readonly UsageWindow[]): string | null {
+  let until: string | null = null;
+  for (const w of windows) {
+    if (w.kind !== "five_hour" && w.kind !== "seven_day") continue;
+    if (w.percent_used < 100 || !w.resets_at) continue;
+    if (until === null || Date.parse(w.resets_at) > Date.parse(until)) until = w.resets_at;
+  }
+  return until;
+}
+
 /** 止める水準に達した窓が戻る時刻のうち最も遅いもの (pool をそこまで止める) */
 export function stopUntilOf(windows: readonly UsageWindow[]): string | null {
   let until: string | null = null;

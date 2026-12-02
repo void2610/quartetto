@@ -523,6 +523,20 @@ describe("Conductor の様子 (CN-15)", () => {
     });
     expect(panelOf(page)).toContain("作業中 · 12:00 から");
   });
+  it("使用量の上限の間は「上限で止まっている（HH:MM まで）」を出し、過ぎたら通常に戻る", () => {
+    const limited = conductor({
+      usage_limit_until: new Date(now.getTime() + 60 * 60_000).toISOString(),
+    });
+    expect(conductorStatusText(limited, now)).toBe("Conductor：上限で止まっている（13:00 まで）");
+    const page = html({ ...snapshot, conductor: limited });
+    expect(panelOf(page)).toContain("上限で止まっている（13:00 まで）");
+    expect(page).toContain("上限で止まっている（13:00 まで）");
+    const passed = conductor({
+      usage_limit_until: new Date(now.getTime() - 60_000).toISOString(),
+      turn_completed_at: now.toISOString(),
+    });
+    expect(conductorStatusText(passed, now)).toBe("Conductor：待機中（最後の返事 12:00）");
+  });
   it("heartbeat_at が5分より古いと「Conductor が止まっている」と目立たせる", () => {
     const stale = conductor({
       heartbeat_at: new Date(now.getTime() - 6 * 60_000).toISOString(),

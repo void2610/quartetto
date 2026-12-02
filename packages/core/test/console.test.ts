@@ -7,6 +7,7 @@ import {
   base64ByteLength,
   buildConversation,
   conductorStateUpdateSchema,
+  conductorUsageLimitUntil,
   consoleChatMessageCreateSchema,
   consoleCounts,
   consoleMessageCreateSchema,
@@ -204,6 +205,31 @@ describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, 
     expect(conductorStateUpdateSchema.safeParse(ok).success).toBe(true);
     expect(validateConductorStateUpdate({ state: "sleeping" })).not.toEqual([]);
     expect(conductorStateUpdateSchema.safeParse({ state: "sleeping" }).success).toBe(false);
+  });
+  it("様子の usage_limit_until は文字列か null だけを受け付け、上限の判定は戻る時刻まで", () => {
+    const withLimit = { state: "idle", usage_limit_until: "2026-12-02T03:00:00.000Z" };
+    expect(validateConductorStateUpdate(withLimit)).toEqual([]);
+    expect(conductorStateUpdateSchema.safeParse(withLimit).success).toBe(true);
+    expect(validateConductorStateUpdate({ state: "idle", usage_limit_until: "" })).not.toEqual([]);
+    expect(
+      conductorStateUpdateSchema.safeParse({ state: "idle", usage_limit_until: "" }).success,
+    ).toBe(false);
+    expect(validateConductorStateUpdate({ state: "idle", usage_limit_until: null })).toEqual([]);
+    const conductor = {
+      id: "conductor" as const,
+      state: "idle" as const,
+      session_id: null,
+      turn_started_at: null,
+      turn_completed_at: null,
+      heartbeat_at: null,
+      updated_at: "2026-12-02T00:00:00.000Z",
+      usage_limit_until: "2026-12-02T03:00:00.000Z",
+    };
+    expect(conductorUsageLimitUntil(conductor, new Date("2026-12-02T00:00:00.000Z"))).toBe(
+      "2026-12-02T03:00:00.000Z",
+    );
+    expect(conductorUsageLimitUntil(conductor, new Date("2026-12-02T03:00:00.000Z"))).toBeNull();
+    expect(conductorUsageLimitUntil(null, new Date())).toBeNull();
   });
   it("会話は messages と replies を時刻順に混ぜ、直近の件数だけ残す (CN-14)", () => {
     const msg = (id: string, at: string) => ({
