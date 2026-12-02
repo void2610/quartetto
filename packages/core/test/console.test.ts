@@ -21,6 +21,7 @@ import {
   isLeaseActivityStale,
   isStalled,
   isTaskStalled,
+  isTaskWaitingOnYou,
   isValidId,
   isWaitingOnHuman,
   messageDeliveryState,
@@ -427,7 +428,7 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
       ],
     });
     // CN-19: lease の無い waiting タスクは止まっておらず、稼働中は active な lease の数 (0)
-    expect(consoleCounts(s, now)).toEqual({ waiting: 3, running: 0, stalled: 0 });
+    expect(consoleCounts(s, now)).toEqual({ waiting: 3, running: 0, stalled: 0, waitingOnYou: 0 });
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
@@ -504,17 +505,61 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     ).toBe(false);
     expect(isTaskStalled(task({ status: "waiting" }), [], now)).toBe(false);
   });
-  it("lease があって最新の worker.status から30分以上変化が無ければ付く (CN-19)", () => {
+  it("lease があって最後の動き (last_activity_at) から30分以上変化が無ければ付く (CN-19 改)", () => {
     const old = lease({
-      latest_worker_status_at: new Date(now.getTime() - 30 * 60_000).toISOString(),
+      last_activity_at: new Date(now.getTime() - 30 * 60_000).toISOString(),
+      // worker.status が新しくても、最後の動きが古ければ止まっている
+      latest_worker_status_at: now.toISOString(),
     });
     expect(isTaskStalled(task(), [old], now)).toBe(true);
     const fresh = lease({
-      latest_worker_status_at: new Date(now.getTime() - 29 * 60_000).toISOString(),
+      last_activity_at: new Date(now.getTime() - 29 * 60_000).toISOString(),
+      // worker.status が古くても、最後の動きが新しければ止まっていない
+      latest_worker_status_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
     });
     expect(isTaskStalled(task(), [fresh], now)).toBe(false);
+    // 最後の動きが無ければ止まっているとは扱わない
+    const noActivity = lease({
+      last_activity_at: null,
+      latest_worker_status_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+      acquired_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+    });
+    expect(isTaskStalled(task(), [noActivity], now)).toBe(false);
     const s = snapshot({ tasks: [task()], leases: [old] });
-    expect(consoleCounts(s, now)).toEqual({ waiting: 0, running: 1, stalled: 1 });
+    expect(consoleCounts(s, now)).toEqual({ waiting: 0, running: 1, stalled: 1, waitingOnYou: 0 });
+  });
+  it("Worker が finished / needs_input で waiting_on が human なら止まっているに数えずあなた待ちに分ける", () => {
+    for (const status of ["finished", "needs_input"] as const) {
+      const leaseFor = lease({
+        latest_worker_status: status,
+        last_activity_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+      });
+      const t = task({ data: { waiting_on: "human" } });
+      expect(isTaskWaitingOnYou(t, [leaseFor])).toBe(true);
+      expect(isTaskStalled(t, [leaseFor], now)).toBe(false);
+      const s = snapshot({ tasks: [t], leases: [leaseFor] });
+      expect(consoleCounts(s, now)).toEqual({
+        waiting: 0,
+        running: 1,
+        stalled: 0,
+        waitingOnYou: 1,
+      });
+    }
+    // working のまま waiting_on が human でもあなた待ちではない
+    const working = lease({
+      latest_worker_status: "working",
+      last_activity_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+    });
+    const t = task({ data: { waiting_on: "human" } });
+    expect(isTaskWaitingOnYou(t, [working])).toBe(false);
+    expect(isTaskStalled(t, [working], now)).toBe(true);
+    // waiting_on が human でなければあなた待ちではない
+    const finished = lease({
+      latest_worker_status: "finished",
+      last_activity_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+    });
+    expect(isTaskWaitingOnYou(task(), [finished])).toBe(false);
+    expect(isTaskStalled(task(), [finished], now)).toBe(true);
   });
   it("activityLine は先頭の行を1行に寄せ、Muse の接頭辞を外し、120字で切る", () => {
     expect(activityLine("Muse のスレッド: テストを  書いています\n次の行")).toBe(
