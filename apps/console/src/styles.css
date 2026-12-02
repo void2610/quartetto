@@ -907,7 +907,8 @@ a.chip-project-link:hover {
     max-width: none;
     border-radius: var(--radius-24) var(--radius-24) 0 0;
     padding: 10px 16px 24px;
-    gap: var(--space-14);
+    /* 塊どうしの間は PC のダイアログと同じ 16px にする */
+    gap: var(--space-16);
   }
   .pl-grab {
     display: block;
@@ -1292,7 +1293,8 @@ a.chip-project-link:hover {
     gap: var(--space-4);
   }
   .reply-row {
-    gap: var(--space-8);
+    /* アバターと吹き出しの間は PC と同じ 12px にする */
+    gap: var(--space-12);
   }
   .reply-avatar {
     flex-basis: 24px;
@@ -2088,8 +2090,9 @@ a.chip-project-link:hover {
   gap: var(--space-20);
 }
 @media (max-width: 767px) {
+  /* 横はスマホの標準の 16px、縦は PC と同じ (上 20px / 下 32px) にする */
   .page-wrap {
-    padding: 16px;
+    padding: 20px 16px 32px;
   }
 }
 .breadcrumb {
@@ -3860,6 +3863,17 @@ button.decision-rest-item:active {
 }
 .stat-label-short {
   display: none;
+}
+/* スマホ・タブレットの作業パネル (シート) の間隔は PC の右パネル (.right-panel) と同じにする。
+   Sheet の土台は display: block で gap が効かず、塊どうしが 0px でくっついていた。
+   右パネルが畳まれる幅 (1023px 以下) だけに効かせ、PC 幅の見た目は変えない */
+@media (max-width: 1023px) {
+  .panel-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-18);
+    padding: 14px 20px 20px;
+  }
 }
 @media (max-width: 767px) {
   /* (4) 作業パネルは全幅。アバターの塊は1行に詰める */
