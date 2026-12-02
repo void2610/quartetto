@@ -749,17 +749,36 @@ export function validateTaskWaitingSummary(task: {
   return [];
 }
 
-/** CN-19: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
+/** Worker が人間を待っている状態 (最後の worker.status) */
+export const HUMAN_WAITING_WORKER_STATUSES = ["finished", "needs_input"] as const;
+
+/**
+ * あなた待ち: active な lease の Worker が finished / needs_input で止まり、
+ * タスクの data.waiting_on が human のもの。Worker は仕事を終えるか入力を
+ * 待って止まっており、止まっているのは人間側なので「止まっている」には数えない
+ */
+export function isTaskWaitingOnYou(task: ConsoleTaskItem, leases: ConsoleLeaseItem[]): boolean {
+  if (task.data?.waiting_on !== "human") return false;
+  const lease = leases.find((l) => l.task_id === task.id && l.status === "active");
+  if (!lease) return false;
+  return (
+    lease.latest_worker_status !== null &&
+    (HUMAN_WAITING_WORKER_STATUSES as readonly string[]).includes(lease.latest_worker_status)
+  );
+}
+
+/** CN-19 改: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最後の動き (last_activity_at) から30分以上変化が無いものとする。あなた待ちは除く */
 export function isTaskStalled(
   task: ConsoleTaskItem,
   leases: ConsoleLeaseItem[],
   now: Date,
 ): boolean {
+  if (isTaskWaitingOnYou(task, leases)) return false;
   const lease = leases.find((l) => l.task_id === task.id && l.status === "active");
   if (!lease) return false;
-  // worker.status がまだ無い lease は、lease の取得時刻を最後の変化として扱う
-  const base = lease.latest_worker_status_at ?? lease.acquired_at;
-  return isStalled(base, now);
+  // 最後の動きがまだ無い lease は、動きが無いこと自体を止まっているとは扱わない
+  if (!lease.last_activity_at) return false;
+  return isStalled(lease.last_activity_at, now);
 }
 
 /** そのタスクの active な lease (CN-21 のボタンの有無に使う) */
@@ -774,6 +793,8 @@ export interface ConsoleCounts {
   waiting: number;
   running: number;
   stalled: number;
+  /** あなた待ち: Worker が finished / needs_input で data.waiting_on が human のタスクの数 (止まっているには数えない) */
+  waitingOnYou: number;
 }
 
 /** 帯の数 (CN-19)。判断待ち = open の question_to_human + approved の PR + human 待ちのタスク、稼働中 = active な lease の数 */
@@ -787,6 +808,7 @@ export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCoun
     waiting: questions + approvedPrs + waitingTasks,
     running: snapshot.leases.filter((l) => l.status === "active").length,
     stalled: snapshot.tasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
+    waitingOnYou: snapshot.tasks.filter((t) => isTaskWaitingOnYou(t, snapshot.leases)).length,
   };
 }
 

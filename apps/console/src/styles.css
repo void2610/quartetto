@@ -1689,8 +1689,27 @@ a.chip-project-link:hover {
 .stat-card {
   flex: 1 1 0;
   min-width: 0;
+  border: 0;
   border-radius: var(--radius-16);
-  padding: 12px;
+  padding: var(--space-12);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+}
+.stat-card.is-selected {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+.stat-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.stat-detail-title {
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  font-weight: var(--fw-semibold);
 }
 .stat-card.amber {
   background: var(--amber-bg);
@@ -3854,8 +3873,12 @@ button.decision-rest-item:active {
 .stat-label {
   white-space: nowrap;
 }
-.stat-label-short {
+/* 統計カードが4枚になり「止まっている」の全文はパネルの幅に収まらないので短い表記を出す */
+.stat-label-full {
   display: none;
+}
+.stat-label-short {
+  display: inline;
 }
 @media (max-width: 767px) {
   /* (4) 作業パネルは全幅。アバターの塊は1行に詰める */

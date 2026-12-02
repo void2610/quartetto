@@ -108,6 +108,7 @@ import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
+  type PanelStatKey,
   type TaskNoteSent,
   buildViewModel,
   conversationTailKey,
@@ -122,6 +123,7 @@ import {
   matchSegments,
   mergeFinishedTasks,
   messageDeliveryLabel,
+  panelStatItems,
   parseDecisionContent,
   parseDecisionOption,
   prUrl,
@@ -3233,8 +3235,15 @@ function RightPanelContent({
 }) {
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
+  const [selectedStat, setSelectedStat] = React.useState<PanelStatKey | null>(null);
   const conductor = vm.conductor;
-  const stats = [
+  const stats: {
+    key: PanelStatKey;
+    icon: React.ReactNode;
+    num: number;
+    label: string;
+    tone: string;
+  }[] = [
     {
       key: "waiting",
       icon: <CircleHelp size={16} style={{ color: "var(--amber)" }} />,
@@ -3256,7 +3265,16 @@ function RightPanelContent({
       label: "止まっている",
       tone: "gray",
     },
+    {
+      key: "waitingOnYou",
+      icon: <MessageCircle size={16} style={{ color: "var(--amber)" }} />,
+      num: vm.counts.waitingOnYou,
+      label: "あなた待ち",
+      tone: "amber",
+    },
   ];
+  const statItems = selectedStat ? panelStatItems(snapshot, now, selectedStat) : [];
+  const selectedStatLabel = stats.find((s) => s.key === selectedStat)?.label ?? "";
   // 最近の出来事も新しい順の先頭から取る
   const recent = filterConsoleEvents(snapshot.events).slice(0, 8);
   return (
@@ -3309,7 +3327,15 @@ function RightPanelContent({
       {
         <div className="stat-cards">
           {stats.map((s) => (
-            <div key={s.key} className={`stat-card ${s.tone}`}>
+            <button
+              key={s.key}
+              type="button"
+              className={`stat-card ${s.tone}${selectedStat === s.key ? " is-selected" : ""}`}
+              data-stat-card={s.key}
+              aria-pressed={selectedStat === s.key}
+              aria-label={`${s.label} ${s.num} 件の一覧`}
+              onClick={() => setSelectedStat(selectedStat === s.key ? null : s.key)}
+            >
               {s.icon}
               <div className="stat-num">{s.num}</div>
               <div className="stat-label">
@@ -3323,10 +3349,47 @@ function RightPanelContent({
                   s.label
                 )}
               </div>
-            </div>
+            </button>
           ))}
         </div>
       }
+      {selectedStat ? (
+        <div className="stat-detail" data-stat-detail={selectedStat}>
+          <div className="stat-detail-title">{selectedStatLabel}の一覧</div>
+          {statItems.length === 0 ? (
+            <div className="empty-state">
+              <Inbox size={24} />
+              <span>{selectedStatLabel}はありません</span>
+            </div>
+          ) : (
+            <div className="activity-list">
+              {statItems.map((item, i) => (
+                <article
+                  className={`activity-item${i % 2 === 1 ? " tinted" : ""}`}
+                  key={item.taskId}
+                  data-stat-item={item.taskId}
+                >
+                  <div className="activity-main">
+                    <div className="activity-title">
+                      <a href={routeHash({ kind: "task", taskId: item.taskId })}>{item.title}</a>
+                    </div>
+                    <p className="activity-desc">{item.reason}</p>
+                    <div className="activity-meta">
+                      <span>担当: {item.executorId ?? "未割当"}</span>
+                      <span className="activity-time">
+                        最後の動き{" "}
+                        {item.lastActivityAt
+                          ? relativeText(item.lastActivityAt, now)
+                          : "まだありません"}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
       <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
         {/* 選択中のピルは帯の中を滑って移動する (Muse の UI のセグメント方式) */}
         <span
