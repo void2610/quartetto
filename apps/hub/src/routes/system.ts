@@ -18,24 +18,38 @@ async function buildContext(
 ): Promise<{ text: string; truncated: boolean }> {
   const sections: string[] = [];
 
-  // 1. 有効な global の decision と preference (新しい順、最大30件)
+  // 1. 記憶の索引 (conductor-memory 3.4/3.5): active な decision/preference/lesson と全 scope の fact を
+  // 1件1行 (ID・kind・scope・更新日・出所の種別) で、新しい順に最大30件かつ1600字まで。落とした件数は明記する
   const memories = await db
     .prepare(
-      "SELECT kind, content, quote, source, created_at FROM memories WHERE scope = 'global' AND status = 'active' AND kind IN ('decision','preference') ORDER BY created_at DESC LIMIT 30",
+      "SELECT id, kind, scope, content, quote, source, source_kind, updated_at FROM memories WHERE status = 'active' AND kind IN ('decision','preference','lesson','fact') ORDER BY updated_at DESC LIMIT 50",
     )
     .all<{
+      id: string;
       kind: string;
+      scope: string;
       content: string;
       quote: string | null;
       source: string;
-      created_at: string;
+      source_kind: string | null;
+      updated_at: string;
     }>();
   if (memories.results.length) {
-    const lines = memories.results.map((m) => {
+    const allLines = memories.results.map((m) => {
       const quote = m.source === "user" && m.quote ? ` — "${m.quote}"` : "";
-      return `- [${m.kind}] ${m.content} (${m.created_at.slice(0, 10)})${quote}`;
+      const sk = m.source_kind ?? (m.source === "user" ? "human" : "system");
+      return `- [${m.kind}] ${m.id} (${m.scope}) ${m.content} (${m.updated_at.slice(0, 10)}, ${sk})${quote}`;
     });
-    sections.push(`## 決定と好み\n${lines.join("\n")}`);
+    const lines: string[] = [];
+    let used = 0;
+    for (const line of allLines) {
+      if (lines.length >= 30 || used + line.length + 1 > 1600) break;
+      lines.push(line);
+      used += line.length + 1;
+    }
+    const dropped = allLines.length - lines.length;
+    if (dropped > 0) lines.push(`- (ほか ${dropped} 件は索引の上限で省略)`);
+    sections.push(`## 記憶の索引\n${lines.join("\n")}`);
   }
 
   // 2. 有効な lease (実行先、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
@@ -109,6 +123,30 @@ async function buildContext(
     sections.push(`## 進行中のタスク\n${lines.join("\n")}`);
   }
 
+  // 6.5 未処理の依頼 (open な followup) の件数と本文
+  const followups = await db
+    .prepare(
+      "SELECT content FROM agenda WHERE kind = 'followup' AND status = 'open' ORDER BY created_at LIMIT 30",
+    )
+    .all<{ content: string }>();
+  if (followups.results.length) {
+    sections.push(
+      `## 未処理の依頼 (${followups.results.length}件)\n${followups.results.map((a) => `- ${a.content}`).join("\n")}`,
+    );
+  }
+
+  // 6.6 直近の成果物 (最大10件)
+  const artifacts = await db
+    .prepare(
+      "SELECT kind, ref, task_id FROM artifacts ORDER BY updated_at DESC LIMIT 10",
+    )
+    .all<{ kind: string; ref: string; task_id: string | null }>();
+  if (artifacts.results.length) {
+    sections.push(
+      `## 直近の成果物\n${artifacts.results.map((a) => `- [${a.kind}] ${a.ref}${a.task_id ? ` (${a.task_id})` : ""}`).join("\n")}`,
+    );
+  }
+
   // 7. 前日の journal
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const jst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(yesterday);
@@ -135,7 +173,8 @@ async function buildContext(
 /** GET /v1/summary の本体。Console の RPC (CN-05) からも同じ形を返す */
 export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
   // FIX-60: 6つの問い合わせは互いに独立なので並べて引く
-  const [taskCounts, leaseRows, poolRows, prs, agendaRow, due] = await Promise.all([
+  const [taskCounts, leaseRows, poolRows, prs, agendaRow, due, followupRow, memoryRow] =
+    await Promise.all([
     db
       .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
       .all<{ status: string; n: number }>(),
@@ -183,7 +222,15 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
       )
       .bind(now())
       .all<{ id: string; kind: string; content: string; due_at: string }>(),
-  ]);
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind = 'followup'",
+      )
+      .first<{ n: number }>(),
+    db
+      .prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active'")
+      .first<{ n: number }>(),
+    ]);
   const tasks_by_status: Record<string, number> = {};
   for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
   const active_leases: SummaryResponse["active_leases"] = leaseRows.results.map((row) => ({
@@ -200,6 +247,8 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
     pools: poolRows.results,
     prs_needing_attention: prs.results,
     agenda: { open_questions: agendaRow?.open_questions ?? 0, due: due.results },
+    unprocessed_instructions: followupRow?.n ?? 0,
+    active_memories: memoryRow?.n ?? 0,
   };
 }
 
