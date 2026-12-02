@@ -15,8 +15,10 @@ import { processImageFile } from "./image.js";
 import { AppView } from "./ui.js";
 import {
   type LocalSendState,
+  type TaskGoSent,
   type TaskNoteSent,
   canAddAttachments,
+  createGoGuard,
   enterKeyAction,
   isSearchShortcut,
   optimisticMessage,
@@ -301,6 +303,30 @@ async function sendTaskNote(ref: string, input: HTMLInputElement): Promise<void>
   }
 }
 
+const goGuard = createGoGuard();
+
+/** 判断待ちのカードへ「完了にする」の結果を返す (WaitingTaskActions が受ける) */
+function notifyTaskGo(ref: string, detail: TaskGoSent): void {
+  window.dispatchEvent(new CustomEvent("qt-task-go-sent", { detail: { ...detail, ref } }));
+}
+
+/** go は同じタスクへ一度だけ送る。押しても変わらないと人間が何度も押してしまう */
+async function sendGo(ref: string, text: string | undefined): Promise<void> {
+  if (!goGuard.begin(ref)) return;
+  notifyTaskGo(ref, { state: "sending" });
+  try {
+    await postMessage("go", ref, text);
+    notifyTaskGo(ref, { state: "sent" });
+    refreshAll();
+  } catch (err) {
+    goGuard.fail(ref);
+    notifyTaskGo(ref, {
+      state: "failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 function noteTextarea(): HTMLTextAreaElement | null {
   return document.querySelector("textarea[data-note-text]");
 }
@@ -409,7 +435,9 @@ document.addEventListener("click", (event) => {
       `input[data-task-note-input="${CSS.escape(ref)}"]`,
     ) as HTMLInputElement | null;
     if (input?.value) void sendTaskNote(ref, input);
-  } else if (action === "go" || action === "stop" || action === "retry") {
+  } else if (action === "go") {
+    void sendGo(ref, button.dataset.text);
+  } else if (action === "stop" || action === "retry") {
     void postMessage(action, ref, button.dataset.text)
       .then(() => refreshAll())
       .catch(() => undefined);
