@@ -1,6 +1,7 @@
 // Hub ツールの定義と実行 (7.4)。登録と呼び出しの受け付けは register.ts が行い、
 // ここは定義表と、名前を受けて Hub を叩く実行だけを持つ。
 // 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
+import { validateHumanAction } from "./pure/console.js";
 import {
   type JsonSchema,
   toolInputSchemas,
@@ -41,6 +42,14 @@ function withoutId(schema: JsonSchema, input: ToolInput): ToolInput {
 
 const idOf = (input: ToolInput): string => String(input.id ?? "");
 
+class HumanActionError extends Error {}
+
+/** 人間の作業でないものを「あなた待ち」に出さないため、waiting_on: human には human_action を求める */
+function assertHumanAction(input: ToolInput): void {
+  const errors = validateHumanAction(input.data as Record<string, unknown> | undefined);
+  if (errors.length > 0) throw new HumanActionError(errors.join("; "));
+}
+
 export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_summary",
@@ -50,21 +59,28 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_task_create",
-    description: "タスクを作る (POST /v1/tasks)",
+    description:
+      "タスクを作る (POST /v1/tasks)。data.waiting_on を human にするなら data.human_action に人間にしてほしいことを1行で書く (マージ待ちだけのものは human にしない)",
     schema: toolInputSchemas.taskCreate,
-    run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/tasks", input, toolUseId),
+    run: (fetch, hub, input, toolUseId) => {
+      assertHumanAction(input);
+      return hubPost(fetch, hub, "/v1/tasks", input, toolUseId);
+    },
   },
   {
     name: "qt_task_update",
-    description: "タスクを更新する (PATCH /v1/tasks/:id)",
+    description:
+      "タスクを更新する (PATCH /v1/tasks/:id)。data.waiting_on を human にするなら data.human_action に人間にしてほしいことを1行で書く (マージ待ちだけのものは human にしない)",
     schema: withId(toolInputSchemas.taskPatch),
-    run: (fetch, hub, input) =>
-      hubPatch(
+    run: (fetch, hub, input) => {
+      assertHumanAction(input);
+      return hubPatch(
         fetch,
         hub,
         `/v1/tasks/${idOf(input)}`,
         withoutId(toolInputSchemas.taskPatch, input),
-      ),
+      );
+    },
   },
   {
     name: "qt_task_list",
@@ -370,6 +386,9 @@ export async function runHubTool(
     // TL-02: POST には毎回 Idempotency-Key を付ける (tool_use の ID から作る)
     return await spec.run(fetch, hubUrl, input, toolUseId, processRun);
   } catch (err) {
+    if (err instanceof HumanActionError) {
+      return { error: { code: "validation_failed", message: err.message } };
+    }
     return toToolResult(err);
   }
 }

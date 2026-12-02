@@ -141,6 +141,12 @@ mod の版を上げるときは、nix-config を darwin-rebuild で当てます�
 
 起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。起動し直した後に確かめること・続けることは、起動し直す前に `~/.local/share/quartetto/after-restart.md` に書いておきます。mod は起こす知らせにその中身を添え、渡したら消します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
 
+## 判断待ち（あなた待ち）のボール
+
+- タスクを人間待ちにする（`data.waiting_on: "human"`）ときは、人間にしてほしいことを `data.human_action` に1行で書く。無ければ mod の `qt_task_create` / `qt_task_update` が止める。Console の判断待ちは題名でなく `human_action` を主に出す。
+- マージを待つだけのタスク（PR が開いているだけ）は人間待ちにしない。マージは人間が行うが、それは Console の PR の欄で知らせる。
+- 人間が Console でそのタスクに返信（note、ref がタスク）するか「完了にする」（go）を送ると、Hub がその場で `waiting_on` を `conductor` にして `human_action` を消し、判断待ちから外す。「詳しく聞く」の伝言では外さない。
+
 ## 人間の発言への返事を先にさせるガード
 
 Conductor がターンの途中にいるとき、mod は Console の人間の発言をツールの結果の context に載せて渡し、その発言を未返事として控えます。

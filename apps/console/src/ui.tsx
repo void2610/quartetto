@@ -27,6 +27,7 @@ import {
   parseRoute,
   pendingAskRefs,
   routeHash,
+  taskHumanAction,
   taskStatusLabel,
   taskSummary,
   truncateLines,
@@ -717,7 +718,9 @@ export function taskMenuItems(
               detail: {
                 action: "note",
                 ref: task.id,
-                text: askAboutText(taskSummary(task.data) ?? task.title),
+                text: askAboutText(
+                  taskHumanAction(task.data) ?? taskSummary(task.data) ?? task.title,
+                ),
               },
             }),
           );
@@ -1287,8 +1290,8 @@ function WaitingCard({
   const names =
     firstQuestion ??
     [
-      // CN-21 (FIX-50): 判断待ちは題名ではなく要約を優先して出す
-      ...vm.waitingTasks.map((t) => taskSummary(t.data) ?? t.title),
+      // 判断待ちは題名ではなく、人間にしてほしいことを主に出す
+      ...vm.waitingTasks.map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title),
       ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
     ].join("、");
   return (
@@ -2640,7 +2643,7 @@ function ProjectChip({
   return <span className="chip-project">{inner}</span>;
 }
 
-/** 判断待ちの項目 (CN-21, FIX-50)。要約だけを出し、notes の全文は「全文を見る」でその場に開く */
+/** 判断待ちの項目 (CN-21, FIX-50)。人間にしてほしいことと要約を出し、notes の全文は「全文を見る」でその場に開く */
 function WaitingTaskItem({
   snapshot,
   task,
@@ -2649,6 +2652,7 @@ function WaitingTaskItem({
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date; tinted: boolean }) {
   const [expanded, setExpanded] = React.useState(false);
   const summary = taskSummary(task.data);
+  const humanAction = taskHumanAction(task.data);
   const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
   const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
@@ -2662,7 +2666,7 @@ function WaitingTaskItem({
           <Eye size={18} />
         </span>
         <div className="activity-main">
-          <div className="activity-title">{task.title}</div>
+          <div className="activity-title">{humanAction ?? task.title}</div>
           {summary ? <p className="activity-summary">{summary}</p> : null}
           {asking ? (
             <span className="ask-pending-chip" data-ask-pending={task.id}>
