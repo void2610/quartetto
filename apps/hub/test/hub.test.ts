@@ -635,4 +635,153 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     expect(statuses).toContain(429);
     expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(5);
   });
+
+  describe("Muse 専用の鍵", () => {
+    async function museReq(key: string, path: string, init: RequestInit = {}) {
+      const headers = new Headers(init.headers);
+      headers.set("Authorization", `Bearer ${key}`);
+      if (init.body) headers.set("Content-Type", "application/json");
+      const res = await app.request(path, { ...init, headers }, env);
+      return { status: res.status, text: await res.text() };
+    }
+
+    async function issue(hosts: string[]): Promise<{ id: string; key: string }> {
+      const res = await post("/v1/muse-keys", { name: "muse", hosts });
+      expect(res.status).toBe(201);
+      return res.body as { id: string; key: string };
+    }
+
+    it("発行は平文を1度だけ返し、D1 にはハッシュだけを置く。一覧に平文は出ない", async () => {
+      const issued = await issue(["m1", "m5"]);
+      expect(issued.key).toMatch(/^qtm_[A-Za-z0-9_-]{43}$/);
+      const row = await env.DB.prepare("SELECT * FROM muse_keys WHERE id = ?")
+        .bind(issued.id)
+        .first<Record<string, string>>();
+      expect(JSON.stringify(row)).not.toContain(issued.key);
+      expect(row?.token_hash).toMatch(/^[0-9a-f]{64}$/);
+      const list = await req("/v1/muse-keys");
+      expect(JSON.stringify(list.body)).not.toContain(issued.key);
+      expect(JSON.stringify(list.body)).not.toContain("token_hash");
+    });
+
+    it("鍵に許した host の証明書は出せ、それ以外の host は 403", async () => {
+      const ca = await makeEd25519();
+      (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+      await makeExecutor("local-m5", {
+        kind: "claude-local",
+        config: { ssh_host: "m5", ssh_user: "shuya" },
+      });
+      await makeExecutor("local-m9", {
+        kind: "claude-local",
+        config: { ssh_host: "m9", ssh_user: "shuya" },
+      });
+      await env.DB.prepare("DELETE FROM events WHERE type = 'ssh.cert_issued'").run();
+      const { id, key } = await issue(["m5"]);
+      const user = await makeEd25519();
+      const ok = await museReq(key, "/v1/ssh/cert", {
+        method: "POST",
+        body: JSON.stringify({ public_key: user.publicLine, host: "m5" }),
+      });
+      expect(ok.status).toBe(200);
+      expect(certPrincipals((JSON.parse(ok.text) as { certificate: string }).certificate)).toEqual([
+        "shuya",
+      ]);
+      const issuedEvent = await env.DB.prepare(
+        "SELECT payload FROM events WHERE type = 'ssh.cert_issued' ORDER BY seq DESC LIMIT 1",
+      ).first<{ payload: string }>();
+      expect(JSON.parse(issuedEvent?.payload ?? "{}").muse_key_id).toBe(id);
+      const ng = await museReq(key, "/v1/ssh/cert", {
+        method: "POST",
+        body: JSON.stringify({ public_key: user.publicLine, host: "m9" }),
+      });
+      expect(ng.status).toBe(403);
+    });
+
+    it("中継は鍵に許した host の open/up/down/close/status だけを通す", async () => {
+      const { key } = await issue(["m5"]);
+      const allowed: [string, string][] = [
+        ["GET", "/v1/relay/m5/status"],
+        ["POST", "/v1/relay/m5/open"],
+        ["POST", "/v1/relay/m5/s1/up?seq=0"],
+        ["GET", "/v1/relay/m5/s1/down?from=0"],
+        ["POST", "/v1/relay/m5/s1/close"],
+      ];
+      for (const [method, path] of allowed) {
+        // テストの env には RELAY_HUB が無いので 500 になるが、認証と範囲の検査は越えている
+        const res = await museReq(key, path, { method });
+        expect([method, path, res.status]).toEqual([method, path, 500]);
+      }
+      const denied: [string, string][] = [
+        ["GET", "/v1/relay/m1/status"],
+        ["POST", "/v1/relay/m1/open"],
+        ["GET", "/v1/relay/m5/open"],
+        ["POST", "/v1/relay/m5/s1/down"],
+      ];
+      for (const [method, path] of denied) {
+        const res = await museReq(key, path, { method });
+        expect([method, path, res.status]).toEqual([method, path, 403]);
+      }
+    });
+
+    it("それ以外の /v1 はすべて 403。鍵の発行・取り消しも鍵自身ではできない", async () => {
+      const { id, key } = await issue(["m5"]);
+      const denied: [string, string, unknown?][] = [
+        ["GET", "/v1/tasks"],
+        ["GET", "/v1/executors"],
+        ["GET", "/v1/projects"],
+        ["POST", "/v1/tasks", { title: "x" }],
+        ["GET", "/v1/console/conversation"],
+        ["GET", "/v1/muse-keys"],
+        ["POST", "/v1/muse-keys", { hosts: ["m1"] }],
+        ["POST", `/v1/muse-keys/${id}/revoke`],
+        ["GET", "/v1/ssh/cert"],
+      ];
+      for (const [method, path, body] of denied) {
+        const res = await museReq(key, path, {
+          method,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        expect([method, path, res.status]).toEqual([method, path, 403]);
+      }
+    });
+
+    it("ホスト鍵は鍵に許した host の分だけ返る", async () => {
+      await makeExecutor("local-m5", {
+        kind: "claude-local",
+        config: { ssh_host: "m5", ssh_user: "shuya", ssh_host_key: "ssh-ed25519 AAAAm5" },
+      });
+      await makeExecutor("local-m9", {
+        kind: "claude-local",
+        config: { ssh_host: "m9", ssh_user: "shuya", ssh_host_key: "ssh-ed25519 AAAAm9" },
+      });
+      const { key } = await issue(["m5"]);
+      const res = await museReq(key, "/v1/muse/hosts");
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.text)).toEqual({
+        items: [{ host: "m5", user: "shuya", host_key: "ssh-ed25519 AAAAm5" }],
+      });
+    });
+
+    it("道具は鍵で取れ、Hub の URL が焼き込まれている", async () => {
+      const { key } = await issue(["m5"]);
+      const headers = new Headers({ Authorization: `Bearer ${key}` });
+      const res = await app.request("https://hub.example/v1/muse/tool", { headers }, env);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text.startsWith("#!/usr/bin/env node")).toBe(true);
+      expect(text).toContain('"https://hub.example"');
+      expect(text).not.toContain("__QUARTETTO_HUB_URL__");
+      const anonymous = await app.request("https://hub.example/v1/muse/tool", {}, env);
+      expect(anonymous.status).toBe(401);
+    });
+
+    it("取り消した鍵は 401", async () => {
+      const { id, key } = await issue(["m5"]);
+      expect((await museReq(key, "/v1/muse/hosts")).status).toBe(200);
+      const revoked = await post(`/v1/muse-keys/${id}/revoke`, {});
+      expect(revoked.status).toBe(200);
+      expect((revoked.body as { revoked_at: string | null }).revoked_at).not.toBeNull();
+      expect((await museReq(key, "/v1/muse/hosts")).status).toBe(401);
+    });
+  });
 });

@@ -1,8 +1,9 @@
 // Bearer トークン認証 (H-03)。比較は定数時間 (両者の SHA-256 を比較)。
 import { addEvent, parseJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
+import type { MuseKeyPrincipal } from "./muse-keys.js";
 
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -37,7 +38,10 @@ export function parseRelayAgentTokens(raw: string | undefined): Record<string, s
   return tokens;
 }
 
-export type AuthPrincipal = { kind: "hub_token" } | { kind: "relay_token"; host: string };
+export type AuthPrincipal =
+  | { kind: "hub_token" }
+  | { kind: "relay_token"; host: string }
+  | MuseKeyPrincipal;
 
 export interface AuthSecrets {
   HUB_TOKEN?: string;
@@ -48,6 +52,7 @@ export interface AuthSecrets {
 export async function authenticate(
   header: string | undefined,
   secrets: AuthSecrets,
+  lookupMuseKey?: (tokenHash: string) => Promise<MuseKeyPrincipal | null>,
 ): Promise<AuthPrincipal> {
   const relayTokens = Object.entries(parseRelayAgentTokens(secrets.RELAY_AGENT_TOKENS));
   if (!secrets.HUB_TOKEN && relayTokens.length === 0) {
@@ -67,6 +72,7 @@ export async function authenticate(
     const matched = equalHex(presentedHash, await sha256Hex(token));
     if (matched && principal === null) principal = { kind: "relay_token", host };
   }
+  if (principal === null && lookupMuseKey) principal = await lookupMuseKey(presentedHash);
   if (principal === null) {
     throw new ApiError("unauthorized", "invalid or missing bearer token");
   }

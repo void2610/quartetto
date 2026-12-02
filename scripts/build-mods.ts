@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import { MUSE_TOOL_OUT_REL, buildMuseTool } from "./build-muse-tool.js";
 
 // mods/* のソースを生成物へコピーする (MR-01, MR-02)。
 // - mods/conductor -> plugins/quartetto-conductor/
@@ -155,10 +156,12 @@ export async function buildAllMods(outRoot: string = ROOT): Promise<string[]> {
   for (const target of TARGETS) {
     if (await buildMod(target, outRoot)) built.push(target.pluginName);
   }
+  await buildMuseTool(outRoot);
+  built.push("qt-muse-ssh");
   return built;
 }
 
-export const GENERATED_DIRS = TARGETS.map((t) => t.outRel);
+export const GENERATED_DIRS = [...TARGETS.map((t) => t.outRel), MUSE_TOOL_OUT_REL];
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const built = await buildAllMods();

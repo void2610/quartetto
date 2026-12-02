@@ -168,6 +168,7 @@ describe("Hub の認証ミドルウェア (H-03, FIX-32)", () => {
     const sql = [
       await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
       await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
+      await readFile(join(migrationsDir, "0014_muse_keys.sql"), "utf8"),
     ].join("\n");
     const statements: string[] = [];
     let current = "";
