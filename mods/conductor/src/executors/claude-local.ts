@@ -28,6 +28,7 @@ import type { Caps } from "../caps.js";
 import { runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
+import { closeUloopUnity } from "../unity-close.js";
 import { normalizeBucket } from "./claude-cloud.js";
 import {
   ACTIVITY_EVENTS_LIMIT,
@@ -562,6 +563,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const workdir =
         (lease.lease.external_ref?.workdir as string | undefined) ??
         absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
+      // uloop が開いたエディターを残すと、次の lease まで開いたまま膨らむ。閉じられなくても close は止めない
+      await closeUloopUnity((s, init) => ssh(lease, s, init), workdir).catch(() => []);
       const pointer = bridgePointer(workdir);
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
