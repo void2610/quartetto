@@ -244,6 +244,10 @@ mod は 5 分おきに、使える claude-local の Mac で Unity のプロセ�
 
 知らせを受けたら、そのプロジェクトのエディターが誰のものかを確かめ、人間のものでなければ閉じるか、人間に聞く。
 
+### lease を閉じるときの Unity
+
+`qt_exec_close` (claude-local) は、その lease の作業フォルダを `-projectPath` に持ち `-launchedByUloop` で開いた Unity を TERM で閉じ、`UNITY_CLOSE_GRACE_SECONDS` (30 秒) で閉じなければ KILL する (子の AssetImportWorker も同じ)。`-launchedByUloop` の無い (人間が開いた) Unity とほかのフォルダの Unity は閉じない。確認や閉じるのに失敗しても close は続ける (`unity-close.ts`)。
+
 ### Actions ランナーの数
 
 設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`buildhost`、`buildhost-2`、`buildhost-3`、`buildhost-4` の 4 つ)。mac01 の枠 2 に合わせるなら 2 つにする。
