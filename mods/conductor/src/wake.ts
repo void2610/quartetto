@@ -666,12 +666,17 @@ export async function wakeTick(
   return result;
 }
 
-/** WK-09: 起動し直したら必ず1回起こす (起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない) */
-export async function wakeOnSessionStart(
+/** 続きを進めるための知らせ: 見出し・after-restart.md (起動し直しのときだけ)・作業コピー・動いている lease・期限の来た agenda */
+export async function resumeLines(
   caps: Caps,
   hubUrl: string,
-  deps: WakeDeps = {},
-): Promise<boolean> {
+  header: string,
+  options: { afterRestart?: boolean } = {},
+): Promise<{
+  lines: string[];
+  leases: ActiveLease[];
+  afterRestart: { path: string; text: string } | null;
+}> {
   const fetch = caps.fetch;
   const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => ({
     items: [] as ActiveLease[],
@@ -688,8 +693,8 @@ export async function wakeOnSessionStart(
     }))) as { items?: { id: string; name?: string }[] };
     for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
   }
-  const lines = ["起動し直しました。続きを進めてください"];
-  const afterRestart = await readAfterRestart(caps);
+  const lines = [header];
+  const afterRestart = options.afterRestart ? await readAfterRestart(caps) : null;
   if (afterRestart) {
     lines.push(
       "  起動し直す前に残した「起動し直した後にやること」：",
@@ -714,6 +719,21 @@ export async function wakeOnSessionStart(
     lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`  - agenda: ${d.content}`);
+  return { lines, leases, afterRestart };
+}
+
+/** WK-09: 起動し直したら必ず1回起こす (起こさないと、起動し直す前に約束した確かめ等が誰にも拾われない) */
+export async function wakeOnSessionStart(
+  caps: Caps,
+  hubUrl: string,
+  deps: WakeDeps = {},
+): Promise<boolean> {
+  const { lines, leases, afterRestart } = await resumeLines(
+    caps,
+    hubUrl,
+    "起動し直しました。続きを進めてください",
+    { afterRestart: true },
+  );
   // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
   if (deps.getExecStatus) {
     for (const lease of leases) {
