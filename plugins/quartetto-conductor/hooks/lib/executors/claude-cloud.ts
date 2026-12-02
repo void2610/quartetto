@@ -43,7 +43,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
     const events = await call("list_events", {
       session_id: sessionId(lease),
-      kinds: ["assistant", "result"],
+      kinds: ["result"],
       limit: RESPONSE_EVENTS_LIMIT,
     });
     return lastResponseText(events);
