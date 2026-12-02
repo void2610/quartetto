@@ -8,11 +8,13 @@ import {
 import {
   type ConductorState,
   type ConductorStateUpdate,
+  type ConductorWakeStats,
   type ConsoleChatMessageCreate,
   type ConsoleConversationItem,
   type ConsoleReply,
   type ConsoleReplyCreate,
   buildConversation,
+  jstDayStart,
 } from "@quartetto/core/pure/console";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
@@ -728,9 +730,20 @@ export function createConsoleService(
 
   const events = async (): Promise<ConsoleEventItem[]> => {
     const { results } = await db
-      .prepare("SELECT * FROM events ORDER BY seq DESC LIMIT 30")
+      .prepare("SELECT * FROM events WHERE type != 'conductor.wake' ORDER BY seq DESC LIMIT 30")
       .all<EventRow>();
     return results.map(eventOut);
+  };
+
+  const conductorWakes = async (): Promise<ConductorWakeStats> => {
+    const since = jstDayStart(new Date());
+    const row = await db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM events WHERE type = 'conductor.wake' AND created_at >= ? AND json_extract(payload, '$.route') = 'submit'",
+      )
+      .bind(since)
+      .first<{ n: number }>();
+    return { today: row?.n ?? 0, since };
   };
 
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
@@ -860,6 +873,7 @@ export function createConsoleService(
       projectsR,
       executorsR,
       poolsR,
+      wakesR,
     ] = await Promise.all([
       summary(),
       agenda(),
@@ -873,6 +887,7 @@ export function createConsoleService(
       projects(),
       executors(),
       pools(),
+      conductorWakes(),
     ]);
     return {
       summary: summaryR,
@@ -887,6 +902,7 @@ export function createConsoleService(
       projects: projectsR,
       executors: executorsR,
       pools: poolsR,
+      conductor_wakes: wakesR,
     };
   };
 
