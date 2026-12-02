@@ -186,11 +186,11 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Worker の起動のやり直し
 
-- claude-local の `start` は、起動ログ（`spawn-<lease>.log` と `.err`）に次のどちらかが出たら、LaunchAgent を外して30秒あけ、最大3回まで起動し直す。やり直しの間も lease は返さず、作業フォルダと LaunchAgent の戻しは最後の失敗のときだけ行う。それ以外の失敗は今までどおりすぐ `start_failed` になる。
+- claude-local の `start` は、起動ログ（`spawn-<lease>.log` と `.err`）に次のどちらかが出たら、LaunchAgent を外して30秒あけ、最大5回まで起動し直す。やり直しの間も lease は返さず、作業フォルダと LaunchAgent の戻しは最後の失敗のときだけ行う。それ以外の失敗は今までどおりすぐ `start_failed` になる。
   - `This folder is already served by a terminal \`claude remote-control\` on this device. Stop it first.` — Worker を閉じた直後に同じフォルダで次を立てると出る。ロックはローカルに無く（`~/.claude` にも `pgrep` にも出ない）、サーバー側の登録が切れるまで続く。
   - `You must be logged in to use Remote Control.` — Conductor を起動し直した直後に出る。
-- 2026-12-02 に mac02 で、Worker を閉じた直後に同じフォルダで次を立てて測った。ロックは閉じてから約2分続き、直後からの 30秒×3回（約97秒）では立たなかった。約110秒たってから立てると、30秒あけた1回目のやり直しで立った。閉じた直後の起動まで救うなら、`claude-local.ts` の `START_RETRIES` を増やすか `RETRY_DELAY_SECONDS` を延ばす。
-- 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。3回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
+- 「already served」のロックは、閉じてから約2分続く（mac02 で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
+- 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。5回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
 
 ## Mac の見回り
 
