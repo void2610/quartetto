@@ -30,3 +30,17 @@ Conductor の長期記憶の設計 (docs/design/conductor-memory.md 3.2/6節) �
 1. 1件ずつ `qt_memory_search` で同内容が Hub に無いことを確かめる
 2. 無ければ上の表の kind / scope / source / source_kind で `qt_memory_add` する
 3. 全件の移行が済んだら、この文書に移行済みの印 (memory の ID) を追記する
+
+## 移行の状態
+
+Hub へ移したもの（同内容が Hub に無かった5件）:
+
+| # | ローカルのファイル | Hub の memory |
+|---|---|---|
+| 3 | mac01-node24-for-verify.md | mem_5310252bc41242a0 |
+| 7 | design-spec-from-measured-reference.md | mem_365a2aee04834a29 |
+| 9 | dotfiles-stash-breaks-live-settings.md | mem_a05bc74f92104a72 |
+| 10 | verify-ui-all-screens-scrolled.md | mem_fa2181b8652f49c3 |
+| 12 | mac01-verify-stacking-crash.md | mem_bf272dc2797643ef |
+
+Hub に同内容があり移さなかったもの: 1（mem_afd03c1e1c934668）、2（mem_a69a1f844a364248）、4（mem_148898f63bf54953）、5（mac01 で mod のツールが外れる件の fact）、6（mem_4aecd9603c0448ed）、8（mem_99d4d3d1c77f4aff）、11（mem_652eb7b095fe4d14）、13（mem_62556d917f13456f）。
