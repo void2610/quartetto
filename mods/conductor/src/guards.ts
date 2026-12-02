@@ -10,7 +10,7 @@ const deny = (reason: string): GuardDecision => ({ action: "deny", reason });
 
 export interface GuardContext {
   /** G-11 で pnpm verify を実行する関数 */
-  runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string }>;
+  runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string; refusal?: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
@@ -264,6 +264,7 @@ export async function checkG11(
   }
   const result = await ctx.runVerify();
   if (!result.ok) {
+    if (result.refusal) return deny(`${result.refusal} (G-11)`);
     return deny(
       `pnpm verify が ${result.stage} で失敗したため拒否します。出力の末尾: ${result.tail} (G-11)`,
     );
