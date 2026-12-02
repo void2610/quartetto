@@ -1683,10 +1683,6 @@ a.chip-project-link:hover {
   font-size: var(--fs-13);
   color: var(--muted);
 }
-.panel-wakes {
-  font-size: var(--fs-12);
-  color: var(--faint);
-}
 .panel-status.is-stale {
   color: var(--red);
 }

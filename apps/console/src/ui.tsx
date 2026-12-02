@@ -3333,7 +3333,6 @@ function RightPanelContent({
             様子はまだありません
           </div>
         )}
-        {vm.conductorWakeText ? <div className="panel-wakes">{vm.conductorWakeText}</div> : null}
       </div>
       {
         <div className="stat-cards">
