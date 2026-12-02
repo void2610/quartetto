@@ -73,6 +73,15 @@ mod の版を上げるときは、nix-config を darwin-rebuild で当てます�
 
 起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。起動し直した後に確かめること・続けることは、起動し直す前に `~/.local/share/quartetto/after-restart.md` に書いておきます。mod は起こす知らせにその中身を添え、渡したら消します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
 
+## 人間の発言への返事を先にさせるガード
+
+Conductor がターンの途中にいるとき、mod は Console の人間の発言をツールの結果の context に載せて渡し、その発言を未返事として控えます。
+
+- 未返事の発言があるあいだ、Conductor のメインのループの `qt_console_reply` 以外のツールの呼び出しは、渡してから1回目は通し、2回目から止めます。渡した時点で並べて出していた呼び出しまで止めないためです。止めた理由の文には「人間の発言に先に返事をすること」と、未返事の発言の id と本文の頭を出します。
+- `qt_console_reply` を呼ぶと控えは消えます。ターンが終わったときも、終わりの文が返事として記録されるので控えを消します。
+- サブエージェント (`agentId` のある呼び出し) は止めません。
+- 新しい発言を渡すと、そこから数え直します。
+
 ## Claude の使用量
 
 - mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは mac01 のキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
