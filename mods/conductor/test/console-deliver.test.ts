@@ -57,6 +57,9 @@ function fakeCaps(fetch: Caps["fetch"]): Caps {
 
 beforeEach(() => {
   state.pendingConsoleReplyTo = null;
+  state.pendingDeliveries = {};
+  state.unansweredConsole = { items: [], callsSince: 0 };
+  state.conductorWorking = false;
 });
 
 describe("ターン内配達 (FIX-57)", () => {
@@ -69,8 +72,14 @@ describe("ターン内配達 (FIX-57)", () => {
     ]);
     expect(state.pendingConsoleReplyTo).toBe(MSG.id);
     expect(hub.pickCalls).toEqual([MSG.id]);
-    // context に載せた時点で会話に入ったものとして Hub に delivered を記録する
-    expect(hub.deliveredCalls).toEqual([MSG.id]);
+    // context に載せただけでは会話に入ったとは限らないので、delivered はまだ記録しない。
+    // 代わりに [qt-wake] で渡し直せる文で控えに入れる
+    expect(hub.deliveredCalls).toEqual([]);
+    expect(state.pendingDeliveries[MSG.id]?.via).toBe("tool_context");
+    expect(state.pendingDeliveries[MSG.id]?.attempts).toBe(1);
+    expect(state.pendingDeliveries[MSG.id]?.text).toContain(`人間（Console・${MSG.id}）`);
+    // pick した時点で未返事として控える
+    expect(state.unansweredConsole.items.map((m) => m.id)).toEqual([MSG.id]);
   });
 
   it("pick に失敗した伝言は届けない (wake や待ち受けが先に pick した分)", async () => {
@@ -80,12 +89,18 @@ describe("ターン内配達 (FIX-57)", () => {
     expect(state.pendingConsoleReplyTo).toBeNull();
   });
 
-  it("pick は1回だけ: 届けたあとは pending に残らず、wake で二重に届かない", async () => {
+  it("pick は1回だけ: 次の呼び出しでは pick せず、未確認の控えを次のツールの結果に載せ直す", async () => {
     const hub = fakeHub();
     const caps = fakeCaps(hub.fetch as Caps["fetch"]);
     expect((await deliverPendingConsoleMessages(caps, HUB)).picked).toEqual([MSG.id]);
-    expect(await deliverPendingConsoleMessages(caps, HUB)).toEqual({ picked: [], appended: [] });
+    const second = await deliverPendingConsoleMessages(caps, HUB);
+    expect(second.picked).toEqual([]);
+    // 会話に入ったと確かめられていないので、[qt-wake] の文で載せ直す (delivered はまだ記録しない)
+    expect(second.appended).toHaveLength(1);
+    expect(second.appended[0]).toContain(`人間（Console・${MSG.id}）`);
+    expect(second.appended[0]).toContain("デプロイする");
     expect(hub.pickCalls).toEqual([MSG.id]);
+    expect(hub.deliveredCalls).toEqual([]);
   });
 });
 

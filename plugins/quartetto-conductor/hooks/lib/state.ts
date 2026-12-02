@@ -71,8 +71,11 @@ export interface ConductorState {
   unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
-  /** FIX-63: pick したが会話に入ったと確かめられていない発言 (id → 渡した文・回数・最後に渡した時刻) */
-  pendingDeliveries: Record<string, { text: string; attempts: number; lastAt: number }>;
+  /** FIX-63: pick したが会話に入ったと確かめられていない発言 (id → 渡した文・回数・最後に渡した時刻)。via は最初に渡した経路 (tool_context の分は次のツールの結果にも載せ直す) */
+  pendingDeliveries: Record<
+    string,
+    { text: string; attempts: number; lastAt: number; via?: "tool_context" | "wake" }
+  >;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
   consoleContextCache: {
     items: ConsoleConversationItem[];
