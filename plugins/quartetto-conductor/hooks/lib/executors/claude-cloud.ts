@@ -52,9 +52,10 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
   return {
     kind: "claude-cloud",
 
-    async start(lease, brief) {
+    async start(lease, brief, options) {
       const result = asRecord(
         await call("create_session", {
+          ...(options?.model ? { model: options.model } : {}),
           environment_id: lease.executor.config.environment_id,
           source_url: lease.project.repo,
           prompt: brief,

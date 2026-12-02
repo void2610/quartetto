@@ -5,7 +5,9 @@ import {
   type BranchPolicy,
   type ExecutorAdapter,
   type LeaseWithContext,
+  WORK_KINDS,
   branchPolicyOf,
+  workerModelFor,
 } from "./pure/executor.js";
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps, HubFetch } from "./caps.js";
@@ -63,7 +65,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。アダプターが失敗したら lease とエラーを返す",
+      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Worker のモデルは work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で決まる。アダプターが失敗したら lease とエラーを返す",
     inputSchema: {
       type: "object",
       properties: {
@@ -76,6 +78,10 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         constraints: { type: "array", items: { type: "string" } },
         extra: { type: "string" },
         branch: { type: "string" },
+        // 種類で Worker のモデルを選ぶ (code: sonnet / research・docs: opus)。既定は code
+        work_kind: { type: "string", enum: WORK_KINDS },
+        // 指定すれば work_kind より優先する。別名 (sonnet / opus) で渡す
+        model: { type: "string" },
       },
       // task_id は任意 (FIX-08)。無い場合は goal からタスクを自動で作る
       required: ["project_id", "goal", "acceptance"],
@@ -178,9 +184,13 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   if (!adapter)
     return { lease, error: `executor kind ${ctx.executor.kind} のアダプターがありません` };
   try {
-    const { external_ref } = await adapter.start(ctx, brief);
+    const model = workerModelFor(
+      input.work_kind as string | undefined,
+      input.model as string | undefined,
+    );
+    const { external_ref } = await adapter.start(ctx, brief, { model });
     // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
-    const refWithBranch = { ...external_ref, brief_branch: branch, brief_pr: pr };
+    const refWithBranch = { ...external_ref, brief_branch: branch, brief_pr: pr, model };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: refWithBranch,
     })) as Obj;
