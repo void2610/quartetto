@@ -5,8 +5,8 @@ Console の画面の手本。値（色・文字・余白・角丸・部品の形
 | ファイル | 画面 |
 |---|---|
 | `Main.dc.html` | Conductor（デスクトップ 1440px）：左の一覧、中央の会話、右の作業パネル |
-| `WorkPanel.dc.html` | 作業パネル：カード3つ（あなた待ち・稼働中・最近）がそのままタブ。下に止まっている・レビュー待ちを1行ずつ（状態は左のアイコン1つ、右に「…」）。props の `tab`・`reply`（返信の欄を開いた／送った後）・`menu`（止まっている行のメニュー）・`dark`・`phone`（スマホのシートの中）で状態を切り替える。キャンバス: https://claude.ai/artifact/TkrcfE3RWw6ZDfe6U5Js6o |
-| `PanelStatusIcons.dc.html` | 作業パネルの下の行の状態のアイコン（止まっている：動きなし・中断、レビュー待ち：マージ可・CI 実行中・変更依頼・CI 失敗・下書き・CI なし）と並び順 |
+| `WorkPanel.dc.html` | 作業パネル：カード3つ（あなた待ち・稼働中・最近）がそのままタブ。下にレビュー待ちを1行ずつ（状態は左のアイコン1つ、右に「…」）。props の `tab`・`reply`（返信の欄を開いた／送った後）・`dark`・`phone`（スマホのシートの中）で状態を切り替える。キャンバス: https://claude.ai/artifact/TkrcfE3RWw6ZDfe6U5Js6o |
+| `PanelStatusIcons.dc.html` | 作業パネルの下の行の状態のアイコン（レビュー待ち：マージ可・CI 実行中・変更依頼・CI 失敗・下書き・CI なし）と並び順 |
 | `Memory.dc.html` | 記憶の画面（左の一覧の「記憶」）：見直し（食い違い・重なり・中身の分からない記録を判断のカードで1件ずつ。選ぶか「自分で書く」で整理役に指示する。整理役の案は読むだけ）、すべて、置き換え済み。行を押すと右から開き、元の発言・置き換えた記憶と、整理役への指示の欄。props の `tab`・`card`・`free`・`detail`・`dark`・`phone` で状態を切り替える。キャンバス: https://claude.ai/artifact/UAaS8CUpq1wzSCE6QrUHrk |
 | `Phone.dc.html` | Conductor（スマホ 390px）：見出し行、判断待ちのカード、会話、入力欄 |
 | `Task.dc.html` | タスクの詳細：メモ、経過、担当と操作、成果物 |

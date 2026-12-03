@@ -353,7 +353,7 @@ export interface ConsoleLeaseItem {
 /** Worker の「いまの作業の1行」の上限 */
 export const ACTIVITY_TEXT_MAX_LENGTH = 120;
 
-/** 最後の動きからこの時間を超えたら「止まっているかもしれない」と目立たせる */
+/** 最後の動きからこの時間を超えたら、動きが止まったとみなす */
 export const ACTIVITY_STALE_MS = 15 * 60_000;
 
 /**
@@ -375,7 +375,7 @@ export function activityLine(text: string | null | undefined): string | null {
     : cleaned;
 }
 
-/** 最後の動きから15分を超えているか。時刻が無いときと、閉じた lease では目立たせない */
+/** 最後の動きから15分を超えているか。時刻が無いときと、閉じた lease では false */
 export function isLeaseActivityStale(
   lease: Pick<ConsoleLeaseItem, "last_activity_at"> & { status?: string },
   now: Date,
@@ -998,11 +998,10 @@ export function activeLeaseForTask(
 export interface ConsoleCounts {
   waiting: number;
   running: number;
-  stalled: number;
 }
 
 /** 帯の数 (CN-19)。判断待ち = open の question_to_human + human 待ちのタスク、稼働中 = active な lease の数 */
-export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCounts {
+export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
   ).length;
@@ -1011,7 +1010,6 @@ export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCoun
     // マージ可の PR は作業パネルのレビュー待ちに出すので、あなた待ちには数えない
     waiting: questions + waitingTasks,
     running: snapshot.leases.filter((l) => l.status === "active").length,
-    stalled: snapshot.tasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
   };
 }
 

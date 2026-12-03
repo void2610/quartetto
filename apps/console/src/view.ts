@@ -13,8 +13,6 @@ import {
   consoleCounts,
   filterConsoleEvents,
   isConductorStale,
-  isLeaseActivityStale,
-  isTaskStalled,
   isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
@@ -197,7 +195,6 @@ export interface SidebarProject {
   emoji: string | null;
   href: string;
   taskCount: number;
-  stalledCount: number;
 }
 
 /** FIX-58: プロジェクトの表示名。display_name があればそれ、無ければ name */
@@ -216,7 +213,7 @@ export function projectEmoji(project: { emoji?: string | null }): string | null 
 }
 
 export interface ConsoleViewModel {
-  counts: { waiting: number; running: number; stalled: number };
+  counts: { waiting: number; running: number };
   questions: ConsoleSnapshot["agenda"];
   /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
   decidedQuestions: ConsoleSnapshot["agenda"];
@@ -297,7 +294,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
       emoji: projectEmoji(p),
       href: routeHash({ kind: "project", projectId: p.id }),
       taskCount: own.length,
-      stalledCount: own.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
     };
   });
   const noneTasks = tasks.filter((t) => t.project_id === null);
@@ -307,10 +303,9 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     emoji: null,
     href: routeHash({ kind: "project-none" }),
     taskCount: noneTasks.length,
-    stalledCount: noneTasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
   });
   return {
-    counts: consoleCounts(snapshot, now),
+    counts: consoleCounts(snapshot),
     questions,
     decidedQuestions,
     waitingTasks,
@@ -325,36 +320,9 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
   };
 }
 
-/** 作業パネルの「止まっている」の1行 (WorkPanel.dc.html) */
-export type PanelStalledRow =
-  | { kind: "stalled"; task: ConsoleTaskItem; lease: ConsoleLeaseItem }
-  | { kind: "interrupted"; task: ConsoleTaskItem };
-
-function isLeaseStopped(lease: ConsoleLeaseItem, snapshot: ConsoleSnapshot, now: Date): boolean {
-  if (lease.status !== "active") return false;
-  const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-  // 題とメニューはタスクから作るので、タスクの見えない lease は稼働中に残す
-  if (!task) return false;
-  return isLeaseActivityStale(lease, now) || isTaskStalled(task, snapshot.leases, now);
-}
-
-/** 止まっている: 動きの無い active な lease と、中断したタスク */
-export function panelStalledRows(snapshot: ConsoleSnapshot, now: Date): PanelStalledRow[] {
-  const rows: PanelStalledRow[] = [];
-  for (const lease of snapshot.leases) {
-    if (!isLeaseStopped(lease, snapshot, now)) continue;
-    const task = snapshot.tasks.find((t) => t.id === lease.task_id) as ConsoleTaskItem;
-    rows.push({ kind: "stalled", task, lease });
-  }
-  for (const task of snapshot.tasks) {
-    if (task.status === "interrupted") rows.push({ kind: "interrupted", task });
-  }
-  return rows;
-}
-
-/** 稼働中のタブに並べる lease。止まっているものは下の欄へ回す */
-export function panelRunningLeases(snapshot: ConsoleSnapshot, now: Date): ConsoleLeaseItem[] {
-  return snapshot.leases.filter((l) => l.status === "active" && !isLeaseStopped(l, snapshot, now));
+/** 稼働中のタブに並べる lease。動きが止まっていても active なものはすべて出す */
+export function panelRunningLeases(snapshot: ConsoleSnapshot): ConsoleLeaseItem[] {
+  return snapshot.leases.filter((l) => l.status === "active");
 }
 
 /** レビュー待ち: 開いている PR を状態の順に並べる */
