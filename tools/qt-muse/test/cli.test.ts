@@ -81,6 +81,7 @@ const fakeDriver: DriverLike = {
   approve: async () => ({ ok: true }),
   deny: async () => ({ ok: true }),
   cancel: async () => ({ ok: true }),
+  archive: async () => ({ ok: true, archived: true }),
   usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
 };
 
@@ -128,6 +129,14 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(await runCommand(fakeDriver, parseArgs(["deny", "--task", "u"]))).toEqual({
       ok: true,
     });
+  });
+
+  it("archive は --task のスレッドをドライバへ渡す", async () => {
+    expect(await runCommand(fakeDriver, parseArgs(["archive", "--task", "u"]))).toEqual({
+      ok: true,
+      archived: true,
+    });
+    await expect(runCommand(fakeDriver, parseArgs(["archive"]))).rejects.toThrow(UsageError);
   });
 
   it("status / reply / cancel が通る", async () => {
