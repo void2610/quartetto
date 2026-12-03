@@ -21,6 +21,16 @@ export function memoryKindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind;
 }
 
+/** 人間が足せる種類と並び (Hub の memoryCreateSchema の kind) */
+export const MEMORY_ADD_KINDS = ["decision", "fact", "lesson", "preference"] as const;
+
+/** 整理役を待つ項目の種類。記憶を開いて送った指示は instruction */
+export function waitingKindLabel(kind: string): string {
+  return kind === "instruction"
+    ? "記憶への指示"
+    : (REVIEW_KIND_LABELS[kind as ConsoleMemoryReviewItem["kind"]] ?? kind);
+}
+
 export const REVIEW_KIND_LABELS: Record<ConsoleMemoryReviewItem["kind"], string> = {
   conflict: "食い違い",
   overlap: "重なり",

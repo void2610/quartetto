@@ -2,6 +2,7 @@
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type {
+  ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
   ConsoleMessage,
   ConsoleMessageCreate,
@@ -120,5 +121,15 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   /** 記憶への指示 (POST /v1/memories/:id/instruction と同じ直し) */
   async memoryInstruction(memoryId: string, text: string) {
     return this.service().memoryInstruction(memoryId, text);
+  }
+
+  /** 記憶を足す (POST /v1/memories と同じ。人間が Console で足したもの) */
+  async addMemory(input: ConsoleMemoryCreate) {
+    return this.service().addMemory(input);
+  }
+
+  /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
+  async deleteMemory(id: string) {
+    return this.service().deleteMemory(id);
   }
 }
