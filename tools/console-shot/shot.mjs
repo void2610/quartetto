@@ -127,6 +127,7 @@ async function phoneScreens(prefix, colorScheme) {
   }
   if (taskId) await shot(ctx, `#/tasks/${taskId}`, `${prefix}-task`);
   await shot(ctx, "#/resources", `${prefix}-resources`);
+  await shot(ctx, "#/memory", `${prefix}-memory`);
   if (executorId) await shot(ctx, `#/resources/${executorId}`, `${prefix}-executor`);
   await shot(ctx, "#/conductor", `${prefix}-reply-open`, openReply);
   await shot(ctx, "#/conductor", `${prefix}-image-viewer`, openImage);
@@ -150,6 +151,7 @@ await shot(desk, "#/conductor", "desk-panel-go-sent", showGoSent);
 await shot(desk, "#/conductor", "desk-reply-open", openReply);
 await shot(desk, "#/conductor", "desk-image-viewer", openImage);
 await shot(desk, "#/resources", "desk-resources");
+await shot(desk, "#/memory", "desk-memory");
 if (projectId) await shot(desk, `#/projects/${projectId}`, "desk-project");
 if (taskId) await shot(desk, `#/tasks/${taskId}`, "desk-task");
 await desk.close();
