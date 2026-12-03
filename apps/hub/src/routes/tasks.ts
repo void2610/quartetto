@@ -3,6 +3,7 @@ import {
   generateId,
   taskCreateSchema,
   taskPatchSchema,
+  validateHumanAction,
   validateTaskWaitingSummary,
 } from "@quartetto/core";
 import { Hono } from "hono";
@@ -13,6 +14,15 @@ import { ApiError, notFound } from "../errors.js";
 /** CN-21: 判断待ち (waiting_on が human) のタスクは要約が無ければ 400 で拒む */
 function assertWaitingSummary(data: Record<string, unknown>): void {
   const errors = validateTaskWaitingSummary({ data });
+  if (errors.length > 0) {
+    throw new ApiError("validation_failed", errors.join("; "), { issues: errors });
+  }
+}
+
+/** あなた待ちに上げるときだけ、人間にしかできない理由を求め、おすすめのあるものを拒む (data を書き換える要求に限る) */
+function assertHumanAction(data: Record<string, unknown> | undefined): void {
+  if (data === undefined) return;
+  const errors = validateHumanAction(data);
   if (errors.length > 0) {
     throw new ApiError("validation_failed", errors.join("; "), { issues: errors });
   }
@@ -65,6 +75,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
   app.post("/tasks", async (c) => {
     const input = taskCreateSchema.parse(await c.req.json());
     assertWaitingSummary(input.data ?? {});
+    assertHumanAction(input.data);
     const db = c.env.DB;
     await assertRefExists(db, "projects", input.project_id, "project");
     await assertRefExists(db, "tasks", input.parent_id, "parent task");
@@ -160,6 +171,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     const db = c.env.DB;
     const task = await getTask(db, c.req.param("id"));
     const input = taskPatchSchema.parse(await c.req.json());
+    assertHumanAction(input.data);
     // CN-21: 部分更新でも更新後の data で判定する
     assertWaitingSummary(
       input.data !== undefined ? input.data : parseJson<Record<string, unknown>>(task.data, {}),

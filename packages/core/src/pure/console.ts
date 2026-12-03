@@ -839,8 +839,15 @@ export function taskNowLine(
 
 // マージは人間が行うが、それは PR の欄で知らせるので判断待ちにはしない
 const MERGE_ONLY_ACTION = /マージ|merge/i;
+// Conductor におすすめがあるなら、人間に選ばせず自分で決めて進める
+const RECOMMENDATION = /おすすめ|オススメ|推奨|recommend/i;
+const RECOMMENDED_ERROR =
+  "おすすめがあるものは判断待ちにしない。Conductor が決めて進め、報告に「こう決めた」と書く";
 
-/** waiting_on を human にするなら data.human_action が要り、マージを待つだけのものは認めない。問題があれば理由を返す */
+/**
+ * あなた待ちは人間の時間と判断を奪う一番重い行為なので、人間にしかできない理由 (data.why_human) を求め、
+ * マージ待ちとおすすめのあるものは認めない。問題があれば理由を返す
+ */
 export function validateHumanAction(data: Record<string, unknown> | null | undefined): string[] {
   if (data?.waiting_on !== "human") return [];
   const action = taskHumanAction(data);
@@ -855,6 +862,26 @@ export function validateHumanAction(data: Record<string, unknown> | null | undef
       "data.human_action: マージを待つだけのものは判断待ちにしない (マージは PR の欄で人間に知らせる)",
     ];
   }
+  const why = data.why_human;
+  if (typeof why !== "string" || why.trim().length === 0) {
+    return [
+      "data.why_human: 判断待ちにするなら、人間にしかできない理由を1行で書く (人がその場で通す認証、人の手でしかできない操作、一次情報では決まらない好みや方針など)。書けないなら Conductor が決めて進める",
+    ];
+  }
+  const texts = [action, why, data.summary].filter((t): t is string => typeof t === "string");
+  if (texts.some((t) => RECOMMENDATION.test(t))) return [`data: ${RECOMMENDED_ERROR}`];
+  return [];
+}
+
+/** 判断のカード (question_to_human) も、おすすめのある問いは出させない */
+export function validateHumanQuestion(input: {
+  kind: string;
+  content: string;
+  options?: readonly string[] | null;
+}): string[] {
+  if (input.kind !== "question_to_human") return [];
+  const texts = [input.content, ...(input.options ?? [])];
+  if (texts.some((t) => RECOMMENDATION.test(t))) return [`question_to_human: ${RECOMMENDED_ERROR}`];
   return [];
 }
 

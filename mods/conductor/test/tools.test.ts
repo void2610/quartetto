@@ -122,7 +122,12 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(called).toBe(0);
     const ok = await run("qt_task_update", {
       id: "tsk_0123456789abcdef",
-      data: { waiting_on: "human", summary: "s", human_action: "実機で音が出るか聞いてください" },
+      data: {
+        waiting_on: "human",
+        summary: "s",
+        human_action: "実機で音が出るか聞いてください",
+        why_human: "実機の音は人が耳で聞くしかない",
+      },
     });
     expect(ok.error).toBeUndefined();
     expect(called).toBe(1);
