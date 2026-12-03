@@ -204,9 +204,17 @@ function gitDirOf(segment: string): string | null {
 }
 
 /** 節ごとの対象フォルダ (コマンドに書かれた綴り)。決められない節は null */
+/** ssh で別の機械に渡すコマンド (ssh の後のクォートの中) を空にする。手元の作業フォルダの push・デプロイではないため */
+export function withoutRemoteCommands(command: string): string {
+  return command.replace(
+    /\bssh\b[^'"\n;&|]*?(['"])(?:\\.|(?!\1)[\s\S])*\1/g,
+    (m: string, q: string) => `${m.slice(0, m.indexOf(q))}''`,
+  );
+}
+
 export function segmentsWithDir(command: string): { segment: string; dir: string | null }[] {
   let cwd: Cwd = null;
-  return splitCommandSegments(command).map((segment) => {
+  return splitCommandSegments(withoutRemoteCommands(command)).map((segment) => {
     const moved = cdTarget(segment, cwd);
     if (moved !== undefined) cwd = moved;
     let dir: Cwd = cwd;
