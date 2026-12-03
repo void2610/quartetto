@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>状態のアイコン</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 360px; height: 520px; box-sizing: border-box; padding: 20px; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; display: flex; flex-direction: column; gap: 12px">
+  <div style="font-size: 15px; font-weight: 600; line-height: 20px">行の左に出す状態のアイコン</div>
+  <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5E6166">文字は出さず、アイコンに載せたときの説明と読み上げにだけ使います。レビュー待ちは上から順に並べます。</p>
+  <sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div style="padding: 4px 0; font-size: 12px; font-weight: 600; color: #5E6166">{{g.name}}</div>
+      <sc-for list="{{ g.items }}" as="c" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; gap: 10px; min-height: 30px">
+          <span aria-hidden="true" style="flex: 0 0 16px; display: flex; color: {{c.fg}}">
+            <sc-if value="{{ c.i.ok }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></sc-if>
+            <sc-if value="{{ c.i.running }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></sc-if>
+            <sc-if value="{{ c.i.changes }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg></sc-if>
+            <sc-if value="{{ c.i.fail }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg></sc-if>
+            <sc-if value="{{ c.i.draft }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"></path><path d="M13.9 21.818a10 10 0 0 1-3.8 0"></path><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"></path><path d="M2.182 13.9a10 10 0 0 1 0-3.8"></path><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"></path><path d="M21.818 10.1a10 10 0 0 1 0 3.8"></path><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"></path><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"></path></svg></sc-if>
+            <sc-if value="{{ c.i.none }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path></svg></sc-if>
+            <sc-if value="{{ c.i.stalled }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="MAC02 22h14"></path><path d="MAC02 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg></sc-if>
+            <sc-if value="{{ c.i.interrupted }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M10 15V9"></path><path d="M14 15V9"></path></svg></sc-if>
+          </span>
+          <span style="flex: 0 0 72px; font-size: 13px; font-weight: 500">{{c.label}}</span>
+          <span style="flex: 1; min-width: 0; font-size: 12px; line-height: 18px; color: #5E6166">{{c.when}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":520}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var it = function (key, label, fg, when) { var i = {}; i[key] = true; return { i: i, label: label, fg: fg, when: when }; };
+    return {
+      groups: [
+        { name: '止まっている', items: [
+          it('stalled', '動きなし', '#D93A3F', 'Worker は付いているが、しばらく動きが無い'),
+          it('interrupted', '中断', '#D93A3F', 'Worker が済まないまま外れた')
+        ] },
+        { name: 'レビュー待ち', items: [
+          it('ok', 'マージ可', '#1A7F45', 'CI が通り、下書きでも変更依頼でもない'),
+          it('running', 'CI 実行中', '#0B5CBF', 'CI が走っている'),
+          it('changes', '変更依頼', '#B45309', 'レビューで変更を頼まれ、Worker が直している'),
+          it('fail', 'CI 失敗', '#D93A3F', 'CI が落ち、Worker に差し戻して直している'),
+          it('draft', '下書き', '#80838A', 'まだ下書きのまま'),
+          it('none', 'CI なし', '#80838A', 'CI が一度も走っていない')
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
