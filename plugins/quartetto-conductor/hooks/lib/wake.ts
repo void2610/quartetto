@@ -19,6 +19,7 @@ import {
   type UnprocessedRequest,
   findUnprocessedInstructions,
   followupContent,
+  followupIsDue,
   unprocessedRequestLines,
 } from "./utterances.js";
 import {
@@ -623,9 +624,17 @@ export async function wakeTick(
         status: string;
         id: string;
         content: string;
+        due_at?: string | null;
       }[],
     }))) as {
-      items?: { kind: string; ref: string | null; status: string; id: string; content: string }[];
+      items?: {
+        kind: string;
+        ref: string | null;
+        status: string;
+        id: string;
+        content: string;
+        due_at?: string | null;
+      }[];
     };
     const tasksOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {}).catch(() => ({
       items: [] as { data?: Record<string, unknown> }[],
@@ -641,7 +650,7 @@ export async function wakeTick(
     const requests: UnprocessedRequest[] = [];
     // 先に open な followup を集める (agenda の ID と、ref 経由で発言の本文が分かる)
     for (const a of agendaAll.items ?? []) {
-      if (a.kind !== "followup" || a.status !== "open") continue;
+      if (a.kind !== "followup" || a.status !== "open" || !followupIsDue(a, now)) continue;
       requests.push({
         utteranceId: a.ref,
         agendaId: a.id,
