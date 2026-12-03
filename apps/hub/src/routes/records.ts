@@ -521,7 +521,13 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         )
         .bind(
           nextState,
-          input.data !== undefined ? stringifyJson(input.data) : existing.data,
+          // data は渡した鍵だけを上書きする。一部の鍵だけを渡して、webhook が書いた repo や title を消さないため
+          input.data !== undefined
+            ? stringifyJson({
+                ...parseJson<Record<string, unknown>>(existing.data, {}),
+                ...input.data,
+              })
+            : existing.data,
           input.task_id !== undefined ? input.task_id : existing.task_id,
           input.lease_id !== undefined ? input.lease_id : existing.lease_id,
           ts,

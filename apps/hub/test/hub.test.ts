@@ -444,6 +444,28 @@ describe("Artifact と PR (6.8)", () => {
   });
 });
 
+describe("Artifact の data の上書き", () => {
+  it("data は渡した鍵だけを上書きし、ほかの鍵は残す", async () => {
+    await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "sample-team/demo#8",
+      state: "open",
+      data: { repo: "sample-team/demo", title: "題", head_sha: "a1", ci: null },
+    });
+    const updated = await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "sample-team/demo#8",
+      data: { head_sha: "b2", ci: "pending" },
+    });
+    expect((updated.body as { data: Record<string, unknown> }).data).toEqual({
+      repo: "sample-team/demo",
+      title: "題",
+      head_sha: "b2",
+      ci: "pending",
+    });
+  });
+});
+
 describe("冪等キー (H-06)", () => {
   it("同じキーの再送は最初の応答を返し、Task は増えない", async () => {
     const before = await req("/v1/tasks");
