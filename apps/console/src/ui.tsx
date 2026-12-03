@@ -9,6 +9,8 @@ import {
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
   type ConsoleLeaseItem,
+  type ConsoleMemoryData,
+  type ConsoleMemoryReviewAnswer,
   type ConsolePrItem,
   type ConsoleProjectItem,
   type ConsoleRoute,
@@ -48,6 +50,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  BookOpen,
   Bot,
   Check,
   CheckCheck,
@@ -122,6 +125,7 @@ import {
 } from "./components/ui/dialog.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
+import { MemoryView } from "./memory.js";
 import { apiFetch } from "./session.js";
 import {
   type LocalConversationItem,
@@ -189,6 +193,10 @@ export interface AppProps {
   ) => Promise<ConsoleFinishedTasksPage>;
   /** 終わったタスクの件数だけを先に引く (見出し用) */
   onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
+  /** 記憶の画面の中身を Hub から引く */
+  onLoadMemory?: () => Promise<ConsoleMemoryData>;
+  onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
+  onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
   finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
@@ -357,7 +365,7 @@ const CtxMenuApi = React.createContext<{ open: (state: CtxMenuState) => void }>(
   open: () => undefined,
 });
 
-function useCtxMenu(): { open: (state: CtxMenuState) => void } {
+export function useCtxMenu(): { open: (state: CtxMenuState) => void } {
   return React.useContext(CtxMenuApi);
 }
 
@@ -4138,6 +4146,18 @@ function SidebarContent({
           })}
         </output>
       </a>
+      <a
+        className={`nav-item${route.kind === "memory" ? " is-active" : ""}`}
+        data-nav="memory"
+        href="#/memory"
+        aria-current={route.kind === "memory" ? "page" : undefined}
+      >
+        <BookOpen size={18} strokeWidth={1.8} />
+        <span style={{ flex: 1 }}>記憶</span>
+        {(snapshot.memory_review_count ?? 0) > 0 ? (
+          <span className="nav-memory-count">{snapshot.memory_review_count}</span>
+        ) : null}
+      </a>
     </nav>
   );
 }
@@ -4158,6 +4178,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
       return "リソース";
     case "resource":
       return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
+    case "memory":
+      return "記憶";
   }
 }
 
@@ -4697,7 +4719,7 @@ export function AppView(props: AppProps) {
     <CtxMenuHost>
       <ImageViewerHost />
       <div className="app-shell">
-        <div className="mobile-header">
+        <div className={`mobile-header${route.kind === "memory" ? " is-hidden" : ""}`}>
           <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
             <Menu size={20} />
           </button>
@@ -4757,20 +4779,32 @@ export function AppView(props: AppProps) {
                 <span>ここに落として画像を添付</span>
               </div>
             ) : null}
-            <header className="center-header">
-              <h1 className="screen-title">{screenName(snapshot, route)}</h1>
-              {route.kind === "conductor" ? <ConductorChip snapshot={snapshot} now={now} /> : null}
-              <span className="spacer" />
-              <button
-                type="button"
-                className="icon-button surface"
-                data-panel-toggle
-                aria-label="作業パネルを閉じる"
-              >
-                <PanelRight size={18} />
-              </button>
-            </header>
-            {route.kind === "conductor" ? (
+            {route.kind === "memory" ? null : (
+              <header className="center-header">
+                <h1 className="screen-title">{screenName(snapshot, route)}</h1>
+                {route.kind === "conductor" ? (
+                  <ConductorChip snapshot={snapshot} now={now} />
+                ) : null}
+                <span className="spacer" />
+                <button
+                  type="button"
+                  className="icon-button surface"
+                  data-panel-toggle
+                  aria-label="作業パネルを閉じる"
+                >
+                  <PanelRight size={18} />
+                </button>
+              </header>
+            )}
+            {route.kind === "memory" ? (
+              <MemoryView
+                projects={snapshot.projects ?? []}
+                reviewCount={snapshot.memory_review_count ?? 0}
+                onLoad={props.onLoadMemory ?? (async () => ({ memories: [], reviews: [] }))}
+                onAnswer={props.onAnswerMemoryReview ?? (async () => undefined)}
+                onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
+              />
+            ) : route.kind === "conductor" ? (
               <Conversation
                 snapshot={snapshot}
                 now={now}

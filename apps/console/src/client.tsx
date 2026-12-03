@@ -4,6 +4,8 @@
 import type {
   ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
+  ConsoleMemoryData,
+  ConsoleMemoryReviewAnswer,
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
@@ -68,6 +70,35 @@ async function loadFinishedTasksCount(projectId: string | null): Promise<number>
   return page.total;
 }
 
+/** 失敗したら Hub の理由を読んで投げる (記憶の画面がトーストに出す) */
+async function postJson(path: string, body: unknown): Promise<void> {
+  const res = await apiFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(parsed?.error?.message ?? `${res.status}`);
+  }
+}
+
+async function loadMemory(): Promise<ConsoleMemoryData> {
+  const res = await apiFetch("/api/memory");
+  if (!res.ok) throw new Error(`${res.status}`);
+  return (await res.json()) as ConsoleMemoryData;
+}
+
+async function answerMemoryReview(id: string, answer: ConsoleMemoryReviewAnswer): Promise<void> {
+  await postJson(`/api/memory-reviews/${encodeURIComponent(id)}/answer`, answer);
+  // 左の一覧の見直しの件数を読み直す
+  refreshAll();
+}
+
+async function sendMemoryInstruction(memoryId: string, text: string): Promise<void> {
+  await postJson(`/api/memories/${encodeURIComponent(memoryId)}/instruction`, { text });
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
@@ -102,6 +133,9 @@ function renderApp(): void {
       }}
       onLoadFinishedTasks={loadFinishedTasks}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
+      onLoadMemory={loadMemory}
+      onAnswerMemoryReview={answerMemoryReview}
+      onMemoryInstruction={sendMemoryInstruction}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}

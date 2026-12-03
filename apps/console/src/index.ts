@@ -1,7 +1,11 @@
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
-import type { ConsoleApiShape, ConsoleMessageCreate } from "@quartetto/core/pure/console";
+import type {
+  ConsoleApiShape,
+  ConsoleMemoryReviewAnswer,
+  ConsoleMessageCreate,
+} from "@quartetto/core/pure/console";
 import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
 
 export interface ConsoleEnv {
@@ -135,6 +139,31 @@ export async function handleConsoleRequest(
         );
       }
       return Response.json(await env.HUB.unanswer(input.ref));
+    }
+    // 記憶の画面 (docs/design/memory-review.md): 開いたときだけ引く
+    if (request.method === "GET" && url.pathname === "/api/memory") {
+      return Response.json(await env.HUB.memoryData());
+    }
+    const reviewAnswerMatch = /^\/api\/memory-reviews\/(.+)\/answer$/.exec(url.pathname);
+    if (request.method === "POST" && reviewAnswerMatch) {
+      const input = (await request.json()) as ConsoleMemoryReviewAnswer;
+      return Response.json(
+        await env.HUB.answerMemoryReview(decodeURIComponent(reviewAnswerMatch[1] ?? ""), input),
+      );
+    }
+    const instructionMatch = /^\/api\/memories\/(.+)\/instruction$/.exec(url.pathname);
+    if (request.method === "POST" && instructionMatch) {
+      const input = (await request.json()) as { text?: unknown };
+      if (typeof input.text !== "string" || input.text.trim() === "") {
+        return Response.json(
+          { error: { code: "validation_failed", message: "text が要ります" } },
+          { status: 400 },
+        );
+      }
+      return Response.json(
+        await env.HUB.memoryInstruction(decodeURIComponent(instructionMatch[1] ?? ""), input.text),
+        { status: 201 },
+      );
     }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {

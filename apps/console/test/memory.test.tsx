@@ -1,0 +1,278 @@
+import type {
+  ConsoleMemoryData,
+  ConsoleMemoryItem,
+  ConsoleProjectItem,
+} from "@quartetto/core/pure/console";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildReviewAnswer,
+  groupMemories,
+  memoryScopeLabel,
+  nextReviewId,
+  reviewOptions,
+} from "../src/memory-view.js";
+import { MemoryView } from "../src/memory.js";
+import { CtxMenuHost } from "../src/ui.js";
+
+const mem = (id: string, content: string, extra: Partial<ConsoleMemoryItem> = {}) =>
+  ({
+    id,
+    scope: "global",
+    kind: "lesson",
+    content,
+    source_kind: "human",
+    quote: null,
+    status: "active",
+    supersedes: null,
+    created_at: "2026-12-03T07:54:00.000Z",
+    ...extra,
+  }) as ConsoleMemoryItem;
+
+const projects = [
+  {
+    id: "color",
+    name: "color",
+    repo: "sample-team-org/color-journal",
+    display_name: "色の日記",
+    config: {},
+    status: "active",
+    created_at: "",
+    updated_at: "",
+  },
+] as ConsoleProjectItem[];
+
+const data: ConsoleMemoryData = {
+  memories: [
+    mem("mem_old", "判断待ちにしてよいのは好みや方針", {
+      created_at: "2026-12-03T04:09:00.000Z",
+      quote: "作業待ちに上げるのをもっと難しくしろ",
+    }),
+    mem("mem_new", "判断は判断のカードだけで出す", { quote: "「判断」と「作業」を区別しろ" }),
+    mem("mem_o1", "重なり1"),
+    mem("mem_o2", "重なり2"),
+    mem("mem_e1", "肯定した", { quote: "はい" }),
+    mem("mem_c", "色の日記の CI は決まったフォルダでしか走らない", {
+      scope: "color",
+      kind: "fact",
+      source_kind: "system",
+    }),
+    mem("mem_rep", "古いプロセスの決まり", {
+      status: "superseded",
+      created_at: "2026-12-03T00:25:00.000Z",
+    }),
+    mem("mem_now", "いま作業に使われているかで決める", {
+      supersedes: "mem_rep",
+      created_at: "2026-12-03T00:27:00.000Z",
+      quote: "開いたかどうかは関係ない",
+    }),
+  ],
+  reviews: [
+    {
+      id: "mrv_conflict",
+      kind: "conflict",
+      scope: "global",
+      title: "判断を作業待ちに出してよいか",
+      why: "何が逆か: 判断を作業待ちに出してよいか",
+      memory_ids: ["mem_old", "mem_new"],
+      proposal: "判断はカード、作業だけを作業待ちで出す",
+      created_at: "2026-12-03T08:00:00.000Z",
+    },
+    {
+      id: "mrv_overlap",
+      kind: "overlap",
+      scope: "global",
+      title: "判断のカードについての教訓 2 件",
+      why: "同じ話",
+      memory_ids: ["mem_o1", "mem_o2"],
+      proposal: "まとめた文",
+      created_at: "2026-12-03T08:01:00.000Z",
+    },
+    {
+      id: "mrv_empty",
+      kind: "empty",
+      scope: "global",
+      title: "自動の記録 1 件",
+      why: "元の話が無い",
+      memory_ids: ["mem_e1"],
+      proposal: null,
+      created_at: "2026-12-03T08:02:00.000Z",
+    },
+  ],
+};
+
+async function renderMemory() {
+  const onLoad = vi.fn(async () => data);
+  const onAnswer = vi.fn(async () => undefined);
+  const onInstruction = vi.fn(async () => undefined);
+  render(
+    <CtxMenuHost>
+      <MemoryView
+        projects={projects}
+        reviewCount={3}
+        onLoad={onLoad}
+        onAnswer={onAnswer}
+        onInstruction={onInstruction}
+      />
+    </CtxMenuHost>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return { onLoad, onAnswer, onInstruction };
+}
+
+describe("記憶の画面の判定 (memory-view.ts)", () => {
+  it("scope は全体とプロジェクトの表示名にする", () => {
+    expect(memoryScopeLabel("global", projects)).toBe("全体");
+    expect(memoryScopeLabel("color", projects)).toBe("色の日記");
+    expect(memoryScopeLabel("color-journal", projects)).toBe("色の日記");
+    expect(memoryScopeLabel("tsk_x", projects)).toBe("tsk_x");
+  });
+  it("まとめる文が無い食い違いには「1つにまとめ直す」を出さない", () => {
+    const review = { ...data.reviews[0], proposal: null } as ConsoleMemoryData["reviews"][number];
+    expect(reviewOptions(review).map((o) => o.key)).toEqual(["newer", "older", "keep"]);
+  });
+  it("答えの形: 自由記述は空なら送らず、チェックは対象の記憶だけを送る", () => {
+    const [conflict, overlap] = data.reviews as [
+      ConsoleMemoryData["reviews"][number],
+      ConsoleMemoryData["reviews"][number],
+    ];
+    expect(buildReviewAnswer(conflict, "free", "  ", [])).toBeNull();
+    expect(buildReviewAnswer(conflict, "free", " 外して ", [])).toEqual({
+      choice: "free",
+      instruction: "外して",
+    });
+    expect(buildReviewAnswer(overlap, "merge", "", ["mem_o2", "mem_x"])).toEqual({
+      choice: "merge",
+      selected_ids: ["mem_o2"],
+    });
+    expect(buildReviewAnswer(overlap, "merge", "", [])).toBeNull();
+    expect(buildReviewAnswer(overlap, "keep", "", [])).toEqual({ choice: "keep" });
+  });
+  it("次の項目は並びの次で、末尾なら先頭へ回る", () => {
+    expect(nextReviewId(data.reviews, "mrv_conflict")).toBe("mrv_overlap");
+    expect(nextReviewId(data.reviews, "mrv_empty")).toBe("mrv_conflict");
+    expect(nextReviewId(data.reviews.slice(0, 1), "mrv_conflict")).toBeNull();
+  });
+  it("一覧は場所ごとに全体を先に並べ、置き換え済みには置き換えた先の日付が付く", () => {
+    const groups = groupMemories(data.memories, data.memories, projects, {
+      query: "",
+      place: null,
+      kind: null,
+    });
+    expect(groups.map((g) => g.name)).toEqual(["全体", "色の日記"]);
+    const replaced = groupMemories(
+      data.memories.filter((m) => m.status === "superseded"),
+      data.memories,
+      projects,
+      { query: "", place: null, kind: null },
+    );
+    expect(replaced[0]?.rows[0]?.replacedByDate).toBe("12/3 09:27");
+    const searched = groupMemories(data.memories, data.memories, projects, {
+      query: "CI",
+      place: null,
+      kind: null,
+    });
+    expect(searched.flatMap((g) => g.rows.map((r) => r.memory.id))).toEqual(["mem_c"]);
+  });
+});
+
+describe("記憶の画面 (Memory.dc.html)", () => {
+  it("見直しのタブ: 食い違いを2件並べ、決めると選んだ鍵で答えて次の項目へ進む", async () => {
+    const { onAnswer, onLoad } = await renderMemory();
+    expect(screen.getByRole("tab", { name: "見直し 3" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "すべて 7" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "置き換え済み 1" })).toBeTruthy();
+    expect(screen.getByText("この2つの記憶は食い違っています。どちらに合わせますか")).toBeTruthy();
+    expect(screen.getByLabelText("古いの記憶").textContent).toContain("判断待ちにしてよいのは");
+    expect(screen.getByLabelText("新しいの記憶").textContent).toContain("あなたの発言");
+    expect(screen.getByText("残り 2 件")).toBeTruthy();
+    // 「1つにまとめ直す」を選ぶと、整理役のまとめ直した文を読むだけで出す
+    fireEvent.click(screen.getByRole("radio", { name: /1つにまとめ直す/ }));
+    expect(screen.getByText("整理役がまとめ直した文")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /古い方に合わせる/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).toHaveBeenCalledWith("mrv_conflict", { choice: "older" });
+    expect(onLoad).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/同じことを言っている記憶が2件あります/)).toBeTruthy();
+  });
+
+  it("自分で書くを選ぶと指示の欄が開き、書いた指示を free で送る", async () => {
+    const { onAnswer } = await renderMemory();
+    fireEvent.click(screen.getByRole("radio", { name: "自分で書く" }));
+    const box = screen.getByPlaceholderText(/整理役への指示を書いてください/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: "両方とももう古いので外して" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).toHaveBeenCalledWith("mrv_conflict", {
+      choice: "free",
+      instruction: "両方とももう古いので外して",
+    });
+  });
+
+  it("重なり: チェックを外した記憶は selected_ids に入らない。中身が分からないは delete で送る", async () => {
+    const { onAnswer } = await renderMemory();
+    fireEvent.click(screen.getByText("判断のカードについての教訓 2 件"));
+    expect(screen.getByText("整理役のまとめた文")).toBeTruthy();
+    const check = screen.getByRole("checkbox", { name: /重なり1/ });
+    expect(check.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(check);
+    expect(check.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).toHaveBeenLastCalledWith("mrv_overlap", {
+      choice: "merge",
+      selected_ids: ["mem_o2"],
+    });
+    // 答えると次の項目 (中身が分からない) へ進む
+    expect(screen.getByText(/元の話が分からない自動の記録が1件あります/)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /あなたの発言「はい」/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).toHaveBeenLastCalledWith("mrv_empty", {
+      choice: "delete",
+      selected_ids: ["mem_e1"],
+    });
+  });
+
+  it("すべてのタブ: 場所ごとに並び、絞り込める。開くと元の発言と置き換えた記憶と指示の欄が出る", async () => {
+    const { onInstruction } = await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+    expect(screen.getByLabelText("全体")).toBeTruthy();
+    expect(screen.getByLabelText("色の日記").textContent).toContain("Conductor");
+    fireEvent.click(screen.getByRole("button", { name: "事実" }));
+    expect(screen.queryByLabelText("全体")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "すべての種類" }));
+    fireEvent.click(screen.getByText("いま作業に使われているかで決める"));
+    const dialog = screen.getByRole("dialog", { name: "記憶を開いたところ" });
+    expect(dialog.textContent).toContain("「開いたかどうかは関係ない」");
+    expect(dialog.textContent).toContain("古いプロセスの決まり");
+    expect(dialog.textContent).not.toContain("書き直す");
+    fireEvent.change(screen.getByLabelText("この記憶について整理役に指示する"), {
+      target: { value: "〇〇の記憶とまとめて" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "整理役に送る" }));
+    });
+    expect(onInstruction).toHaveBeenCalledWith("mem_now", "〇〇の記憶とまとめて");
+    expect(
+      (screen.getByLabelText("この記憶について整理役に指示する") as HTMLTextAreaElement).value,
+    ).toBe("");
+  });
+
+  it("置き換え済みのタブ: 置き換えた先の日付を出す", async () => {
+    await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
+    expect(screen.getByText("· 12/3 09:27 の記憶に置き換え")).toBeTruthy();
+  });
+});

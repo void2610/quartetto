@@ -113,6 +113,15 @@ describe("Console Worker の 403 (CN-02)", () => {
             } as never)
           : null,
       waitForChange: async () => true,
+      memoryData: async () => ({ memories: [], reviews: [] }) as never,
+      answerMemoryReview: async (id: string, input: unknown) => {
+        rpcCalls.push({ answer: id, input });
+        return { ok: true } as never;
+      },
+      memoryInstruction: async (id: string, text: string) => {
+        rpcCalls.push({ instruction: id, text });
+        return { ok: true } as never;
+      },
       finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
         rpcCalls.push({ finished: projectId, limit, offset });
         return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
@@ -269,5 +278,47 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(executor.status).toBe(200);
     expect(await executor.json()).toEqual({ executor: { id: "mac01" } });
+  });
+  it("記憶の画面: 中身は memoryData、答えと指示はそれぞれの RPC へ届く", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const data = await handleConsoleRequest(
+      new Request("https://console.example/api/memory", { headers }),
+      e,
+    );
+    expect(await data.json()).toEqual({ memories: [], reviews: [] });
+    const before = rpcCalls.length;
+    const answered = await handleConsoleRequest(
+      new Request("https://console.example/api/memory-reviews/mrv_0123456789abcdef/answer", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ choice: "merge", selected_ids: ["mem_a"] }),
+      }),
+      e,
+    );
+    expect(answered.status).toBe(200);
+    const sent = await handleConsoleRequest(
+      new Request("https://console.example/api/memories/mem_a/instruction", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ text: "もう古いので外して" }),
+      }),
+      e,
+    );
+    expect(sent.status).toBe(201);
+    const blank = await handleConsoleRequest(
+      new Request("https://console.example/api/memories/mem_a/instruction", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ text: "  " }),
+      }),
+      e,
+    );
+    expect(blank.status).toBe(400);
+    expect(rpcCalls.slice(before)).toEqual([
+      { answer: "mrv_0123456789abcdef", input: { choice: "merge", selected_ids: ["mem_a"] } },
+      { instruction: "mem_a", text: "もう古いので外して" },
+    ]);
   });
 });
