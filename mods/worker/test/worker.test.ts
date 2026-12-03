@@ -68,7 +68,7 @@ describe("Worker mod (8節)", () => {
 
   it("W-08 (FIX-26): QT-PR: none では PR 作成を拒否、draft では許可", () => {
     const direct = { ...active, branch: "main", pr: "none" as const };
-    const draft = { ...active, pr: "draft" as const };
+    const draft = { ...active, pr: "open" as const };
     expect(
       checkWorkerToolCall(
         {

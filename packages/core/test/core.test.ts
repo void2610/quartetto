@@ -34,7 +34,7 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(brief).not.toContain("qt/<task_id>-<slug>");
   });
 
-  it("FIX-26: QT-PR の見出し (既定は draft、direct は none) と parse の往復", () => {
+  it("FIX-26: QT-PR の見出し (既定は open、direct は none) と parse の往復", () => {
     const base = {
       lease_id: "lse_0123456789abcdef",
       task_id: "tsk_0123456789abcdef",
@@ -42,13 +42,15 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
       goal: "目的",
       acceptance: ["条件"],
     };
-    expect(buildBrief(base)).toContain("QT-PR: draft");
+    expect(buildBrief(base)).toContain("QT-PR: open");
     const none = buildBrief({ ...base, pr: "none" });
     expect(none).toContain("QT-BRANCH: main");
     expect(none).toContain("QT-PR: none");
     expect(none).toContain("none なら PR を作らず、push の前に git pull --rebase する");
     expect(parseBriefHeaders(none).pr).toBe("none");
-    expect(parseBriefHeaders(buildBrief(base)).pr).toBe("draft");
+    expect(parseBriefHeaders(buildBrief(base)).pr).toBe("open");
+    // 下書きで PR を出していた頃の指示書も、PR を作る指示として読む
+    expect(parseBriefHeaders("QT-PR: draft\n本文").pr).toBe("open");
     expect(parseBriefHeaders("QT-LEASE: lse_x\n本文").pr).toBeNull();
   });
 });

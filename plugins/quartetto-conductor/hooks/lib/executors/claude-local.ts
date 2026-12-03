@@ -318,7 +318,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
       const policy = branchPolicyOf(lease.project.config);
       // FIX-26: QT-PR が none (direct) なら QT-BRANCH は base そのものなので、ブランチは作らない
-      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "draft");
+      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "open");
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
       const absRepoDir = absWorkDir(lease, home);
@@ -365,7 +365,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "done",
         'if [ "$busy" = 1 ]; then echo "QT_FOLDER_BUSY"; exit 0; fi',
         'if [ "$resume" = 0 ]; then',
-        ...(prMode === "draft"
+        ...(prMode === "open"
           ? [
               `${git} switch "$base"`,
               pullShell(git),
@@ -451,7 +451,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           `tail -n 5 "${paths.log}" "${paths.log}.err" 2>/dev/null || true`,
           ...residentStopShell(platform, paths.label),
           `rm -f "${paths.settings}"`,
-          ...(prMode === "draft"
+          ...(prMode === "open"
             ? [
                 baseShell(paths.repoDir, policy?.base),
                 `${git} switch "$base" >/dev/null 2>&1 && ${git} branch -d "${branch}" >/dev/null 2>&1 || true`,
@@ -486,7 +486,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           session_id: startedSessionId,
           workdir: absRepoDir,
           branch,
-          branch_created: prMode === "draft",
+          branch_created: prMode === "open",
           host_label: paths.label,
         },
       };
@@ -501,13 +501,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const headers = parseBriefHeaders(brief);
       const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
       const policy = branchPolicyOf(lease.project.config);
-      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "draft");
+      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "open");
       const git = `git -C "${paths.repoDir}"`;
       const script = [
         `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
         'if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi',
         baseShell(paths.repoDir, policy?.base),
-        ...(prMode === "draft"
+        ...(prMode === "open"
           ? [
               `${git} switch "$base"`,
               pullShell(git),
@@ -551,7 +551,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         external_ref: {
           ...(lease.lease.external_ref ?? {}),
           branch,
-          branch_created: prMode === "draft",
+          branch_created: prMode === "open",
         },
       };
     },

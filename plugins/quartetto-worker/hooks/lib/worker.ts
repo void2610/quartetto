@@ -75,7 +75,7 @@ export interface WorkerCheckState {
   taskId: string | null;
   branch?: string | null;
   /** QT-PR (FIX-26, W-03) */
-  pr?: "draft" | "none" | null;
+  pr?: "open" | "none" | null;
   /** git pull --rebase をこのセッションで実行したか (W-05)。判定の中で更新される */
   pulledRebase?: boolean;
 }
