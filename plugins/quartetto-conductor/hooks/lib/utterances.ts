@@ -172,6 +172,13 @@ export interface UnprocessedRequest {
   text: string;
 }
 
+/** 期日が先の followup はまだ起こさない。人間の都合で時刻を決めた頼み (夜に win01 で、など) を早く出さないため */
+export function followupIsDue(a: { due_at?: string | null }, now: Date | number): boolean {
+  if (!a.due_at) return true;
+  const t = Date.parse(a.due_at);
+  return !Number.isFinite(t) || t <= (typeof now === "number" ? now : now.getTime());
+}
+
 /**
  * 起こし用: 未処理の依頼を1件1行にする。
  * 行は発言の本文の先頭80字と agenda の ID を並べ、同じ依頼 (発言 ID が同じ) は二重に出さない。
