@@ -56,6 +56,7 @@ import {
   CircleCheck,
   CircleDollarSign,
   CircleHelp,
+  CirclePause,
   CircleX,
   Clock,
   Cloud,
@@ -1494,6 +1495,8 @@ function statusIcon(status: string): React.ReactNode {
       return <CircleCheck size={16} />;
     case "cancelled":
       return <CircleX size={16} />;
+    case "interrupted":
+      return <CirclePause size={16} />;
     default:
       return <CircleHelp size={16} />;
   }
@@ -1757,6 +1760,8 @@ function statusTone(status: string): string {
       return "violet";
     case "done":
       return "green";
+    case "interrupted":
+      return "red";
     default:
       return "gray";
   }
@@ -1773,7 +1778,9 @@ function StatusChipLg({ status }: { status: string }) {
           ? ""
           : tone === "green"
             ? "chip-green"
-            : "chip-gray";
+            : tone === "red"
+              ? "chip-red"
+              : "chip-gray";
   const style =
     tone === "violet" ? { background: "var(--violet-bg)", color: "var(--violet)" } : undefined;
   return (
@@ -3982,7 +3989,9 @@ function SearchStatusChip({ status }: { status: string }) {
           ? ""
           : tone === "green"
             ? "chip-green"
-            : "chip-gray";
+            : tone === "red"
+              ? "chip-red"
+              : "chip-gray";
   const style =
     tone === "violet" ? { background: "var(--violet-bg)", color: "var(--violet)" } : undefined;
   return (

@@ -9,4 +9,5 @@ export * from "./labels.js";
 export * from "./relay.js";
 export * from "./report.js";
 export * from "./summary.js";
+export * from "./task-state.js";
 export * from "./usage.js";

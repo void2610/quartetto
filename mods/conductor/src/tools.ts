@@ -52,6 +52,54 @@ function assertHumanAction(input: ToolInput): void {
 
 export const HUB_TOOLS: ToolSpec[] = [
   {
+    name: "qt_work_begin",
+    description:
+      "Conductor が自分でタスクの作業を始める。実行先「Conductor」の lease を取り、タスクは進行中になる。終わったら qt_work_end で外す",
+    schema: {
+      type: "object",
+      properties: { task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" } },
+      required: ["task_id"],
+      additionalProperties: false,
+    },
+    run: async (fetch, hub, input) => {
+      const task = (await hubGet(fetch, hub, `/v1/tasks/${String(input.task_id)}`)) as {
+        project_id?: string | null;
+      };
+      if (!task.project_id) {
+        throw new HubRequestError(
+          400,
+          "validation_failed",
+          "プロジェクトの無いタスクには lease を取れない。先に project_id を付ける",
+        );
+      }
+      // Conductor の作業はプロジェクトの既定の能力ラベル (unity など) を問わない
+      return hubPost(fetch, hub, "/v1/leases", {
+        project_id: task.project_id,
+        task_id: input.task_id,
+        executor_id: "conductor",
+        requires: [],
+      });
+    },
+  },
+  {
+    name: "qt_work_end",
+    description:
+      "qt_work_begin で始めた Conductor の作業を終える。finished: true なら済み (開いた PR があればレビュー、無ければ完了)、false なら中断になる",
+    schema: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", pattern: "^lse_[0-9a-f]{16}$" },
+        finished: { type: "boolean" },
+      },
+      required: ["lease_id", "finished"],
+      additionalProperties: false,
+    },
+    run: (fetch, hub, input) =>
+      hubPost(fetch, hub, `/v1/leases/${String(input.lease_id)}/release`, {
+        reason: input.finished === true ? "closed" : "cancelled",
+      }),
+  },
+  {
     name: "qt_summary",
     description: "Hub の要約 (GET /v1/summary)",
     schema: { type: "object", properties: {}, additionalProperties: false },
@@ -60,7 +108,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_create",
     description:
-      "タスクを作る (POST /v1/tasks)。data.waiting_on を human にするなら data.human_action に人間にしてほしいことを1行で書く (マージ待ちだけのものは human にしない)",
+      "タスクを作る (POST /v1/tasks)。状態は出来事から Hub が決めるので status は付けない (未着手で作られる)。data.waiting_on を human にするなら data.human_action に人間にしてほしいこと、data.why_human に人間にしかできない理由を1行で書く (マージ待ちだけのもの・おすすめのあるものは human にしない)",
     schema: toolInputSchemas.taskCreate,
     run: (fetch, hub, input, toolUseId) => {
       assertHumanAction(input);
@@ -70,7 +118,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_update",
     description:
-      "タスクを更新する (PATCH /v1/tasks/:id)。data.waiting_on を human にするなら data.human_action に人間にしてほしいことを1行で書く (マージ待ちだけのものは human にしない)",
+      "タスクを更新する (PATCH /v1/tasks/:id)。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書く",
     schema: withId(toolInputSchemas.taskPatch),
     run: (fetch, hub, input) => {
       assertHumanAction(input);

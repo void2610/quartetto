@@ -10,6 +10,19 @@ import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { recomputeTaskState, seedTaskStates } from "../task-state.js";
+
+/** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
+const DIRECT_STATUS_ERROR =
+  "status: タスクの状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ";
+
+function assertDirectStatus(status: string | undefined, allowed: readonly string[]): void {
+  if (status === undefined || allowed.includes(status)) return;
+  throw new ApiError("validation_failed", DIRECT_STATUS_ERROR, { issues: [DIRECT_STATUS_ERROR] });
+}
+
+const waitingOnHuman = (data: Record<string, unknown> | null | undefined): boolean =>
+  data?.waiting_on === "human";
 
 /** CN-21: 判断待ち (waiting_on が human) のタスクは要約が無ければ 400 で拒む */
 function assertWaitingSummary(data: Record<string, unknown>): void {
@@ -77,6 +90,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     assertWaitingSummary(input.data ?? {});
     assertHumanAction(input.data);
     const db = c.env.DB;
+    assertDirectStatus(input.status, ["open"]);
     await assertRefExists(db, "projects", input.project_id, "project");
     await assertRefExists(db, "tasks", input.parent_id, "parent task");
     const ts = now();
@@ -90,15 +104,22 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         input.project_id ?? null,
         input.parent_id ?? null,
         input.title,
-        input.status ?? "open",
+        "open",
         input.notes ?? "",
         stringifyJson(input.data ?? {}),
         ts,
         ts,
       )
       .run();
+    if (waitingOnHuman(input.data)) {
+      await addEvent(db, { taskId: id }, "task.human_request", {});
+      await recomputeTaskState(db, id);
+    }
     return c.json(taskOut(await getTask(db, id)), 201);
   });
+
+  // 状態機械を入れたときに一度だけ流す。今の状態を出来事の続きとして残す
+  app.post("/tasks/state-seed", async (c) => c.json(await seedTaskStates(c.env.DB)));
 
   app.get("/tasks", async (c) => {
     const url = new URL(c.req.url);
@@ -171,6 +192,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     const db = c.env.DB;
     const task = await getTask(db, c.req.param("id"));
     const input = taskPatchSchema.parse(await c.req.json());
+    if (input.status !== task.status) assertDirectStatus(input.status, ["cancelled", "open"]);
     assertHumanAction(input.data);
     // CN-21: 部分更新でも更新後の data で判定する
     assertWaitingSummary(
@@ -184,7 +206,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       )
       .bind(
         input.title ?? task.title,
-        input.status ?? task.status,
+        task.status,
         input.notes ?? task.notes,
         input.data !== undefined ? stringifyJson(input.data) : task.data,
         input.parent_id !== undefined ? input.parent_id : task.parent_id,
@@ -193,13 +215,22 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         task.id,
       )
       .run();
-    // Console の経過のいちばん上が全体の状態と食い違わないよう、状態の変化も経過に残す
+    // 取り消し・開き直しと、あなたへの頼みの出し入れを出来事にして、状態機械で状態を決め直す
     if (input.status !== undefined && input.status !== task.status) {
-      await addEvent(db, { taskId: task.id }, "task.status", {
-        from: task.status,
-        to: input.status,
-      });
+      await addEvent(
+        db,
+        { taskId: task.id },
+        input.status === "cancelled" ? "task.cancelled" : "task.reopened",
+        {},
+      );
     }
+    if (input.data !== undefined) {
+      const was = waitingOnHuman(parseJson<Record<string, unknown>>(task.data, {}));
+      const now_ = waitingOnHuman(input.data);
+      if (!was && now_) await addEvent(db, { taskId: task.id }, "task.human_request", {});
+      if (was && !now_) await addEvent(db, { taskId: task.id }, "task.human_answered", {});
+    }
+    await recomputeTaskState(db, task.id);
     return c.json(taskOut(await getTask(db, task.id)));
   });
 

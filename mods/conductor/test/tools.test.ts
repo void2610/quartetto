@@ -11,7 +11,10 @@ const jsonResponse = (status: number, body: unknown) => ({
 });
 
 function fakeFetch(
-  impl: (url: string, init?: { headers?: Record<string, string> }) => Promise<unknown>,
+  impl: (
+    url: string,
+    init?: { headers?: Record<string, string>; method?: string; body?: string },
+  ) => Promise<unknown>,
 ): HubFetch {
   return impl as unknown as HubFetch;
 }
@@ -96,6 +99,42 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     );
     expect(out).toEqual({ id: "agd_0123456789abcdef", options: ["A", "B"] });
     expect(JSON.parse(seenBody).options).toEqual(["A", "B"]);
+  });
+
+  it("Conductor の作業は実行先 conductor の lease で始め、済みかどうかで外す", async () => {
+    const seen: { url: string; method: string; body: Record<string, unknown> }[] = [];
+    const fetch = fakeFetch(async (url, init) => {
+      const method = init?.method ?? "GET";
+      seen.push({ url, method, body: init?.body ? JSON.parse(init.body) : {} });
+      if (method === "GET")
+        return jsonResponse(200, { id: "tsk_0123456789abcdef", project_id: "quartetto" });
+      return jsonResponse(200, { id: "lse_0123456789abcdef" });
+    });
+    await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_work_begin",
+      { task_id: "tsk_0123456789abcdef" },
+      "tu_w",
+    );
+    expect(seen[1]).toMatchObject({
+      method: "POST",
+      body: {
+        project_id: "quartetto",
+        task_id: "tsk_0123456789abcdef",
+        executor_id: "conductor",
+        requires: [],
+      },
+    });
+    await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_work_end",
+      { lease_id: "lse_0123456789abcdef", finished: true },
+      "tu_w2",
+    );
+    expect(seen[2]).toMatchObject({ body: { reason: "closed" } });
+    expect(seen[2]?.url).toContain("/v1/leases/lse_0123456789abcdef/release");
   });
 
   it("waiting_on を human にするのに human_action が無い・マージ待ちだけなら Hub を呼ばずに止める", async () => {
