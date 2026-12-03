@@ -13,6 +13,7 @@ export type TaskState =
 export const TASK_STATE_EVENT_TYPES = [
   "lease.acquired",
   "lease.released",
+  "worker.status",
   "artifact",
   "task.human_request",
   "task.human_answered",
@@ -39,6 +40,8 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
   let state: TaskState = "open";
   let beforeHuman: TaskState | null = null;
   const active = new Set<string>();
+  // 報告して終えたが、使い回しのため lease は開いたままの Worker
+  const finishedOpen = new Set<string>();
   const prs = new Map<string, string>();
   const prValues = () => [...prs.values()];
   const hasOpenPr = () => prValues().some((s) => s !== "merged" && s !== "closed");
@@ -58,8 +61,32 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         beforeHuman = null;
         break;
       }
+      case "worker.status": {
+        const lease = ev.lease_id;
+        if (!lease || state === "cancelled") break;
+        if (str(ev.payload.state) === "finished") {
+          if (!active.has(lease)) break;
+          active.delete(lease);
+          finishedOpen.add(lease);
+          if (active.size > 0) break;
+          const after: TaskState = hasOpenPr() ? "review" : "done";
+          if (state === "waiting") {
+            beforeHuman = after;
+            break;
+          }
+          state = after;
+        } else if (str(ev.payload.state) === "working" && finishedOpen.has(lease)) {
+          // 終えた Worker にまた作業を渡すと、ふたたび作業中に戻る
+          finishedOpen.delete(lease);
+          active.add(lease);
+          if (state !== "waiting") state = "in_progress";
+        }
+        break;
+      }
       case "lease.released": {
         if (ev.lease_id) active.delete(ev.lease_id);
+        // 報告で済みにした lease を後で閉じても、状態はもう決まっている
+        if (ev.lease_id && finishedOpen.delete(ev.lease_id)) break;
         if (active.size > 0 || state === "cancelled") break;
         const reason = str(ev.payload.reason) ?? "";
         const finished = FINISHED_RELEASE.has(reason);
