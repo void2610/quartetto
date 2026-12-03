@@ -32,6 +32,7 @@ import {
   pendingAskRefs,
   routeHash,
   taskHumanAction,
+  taskNowLine,
   taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
@@ -578,6 +579,9 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     });
     expect(isLeaseActivityStale(at(14), now)).toBe(false);
     expect(isLeaseActivityStale(at(15), now)).toBe(false);
+    // 閉じた lease は止まっていても目立たせない
+    expect(isLeaseActivityStale({ ...at(60), status: "released" }, now)).toBe(false);
+    expect(isLeaseActivityStale({ ...at(60), status: "active" }, now)).toBe(true);
     expect(isLeaseActivityStale(at(16), now)).toBe(true);
     expect(isLeaseActivityStale({ last_activity_at: null }, now)).toBe(false);
   });
@@ -691,6 +695,18 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(ev("lease.released", { reason: "終わったため" }), s).desc).toBe(
       "理由: 終わったため",
     );
+    expect(describeRecentEvent(ev("lease.released", { reason: "closed" }), s)).toMatchObject({
+      title: "「請求書の確認」閉じた",
+      desc: "作業を終えて閉じました",
+    });
+    // タスクの画面の経過ではタスク名を繰り返さず、担当の名前で始める
+    expect(
+      describeRecentEvent(ev("worker.status", { state: "finished" }), s, { withinTask: true }),
+    ).toMatchObject({ title: "mac01 の Claude が完了", desc: null });
+    expect(
+      describeRecentEvent(ev("lease.released", { reason: "closed" }), s, { withinTask: true })
+        .title,
+    ).toBe("mac01 の Claude を閉じた");
     expect(
       describeRecentEvent(
         ev(
@@ -840,5 +856,41 @@ describe("Conductor の起こした回数", () => {
       "今日の起こし 12 回（推定 504 万トークン）",
     );
     expect(conductorWakeText(undefined)).toBe("");
+  });
+});
+
+describe("タスクがいま何を待っているか", () => {
+  const pr = (ref: string, state: string | null = "open") => ({ kind: "pr", ref, state });
+  it("レビューは PR の番号と、Worker の作業が済んだかを言葉にする", () => {
+    expect(
+      taskNowLine(
+        { status: "review", data: {} },
+        [{ status: "released" }],
+        [
+          pr("sample-team-org/color-journal#419"),
+          pr("sample-team-org/color-journal#402", "merged"),
+        ],
+        null,
+      ),
+    ).toBe("PR #419 のマージ待ちです（Worker の作業は済み）");
+    expect(taskNowLine({ status: "review", data: {} }, [], [], null)).toBe(
+      "あなたのレビュー待ちです",
+    );
+  });
+  it("待ちは人間にしてほしいことを出し、動いている Worker は名前で出す", () => {
+    expect(
+      taskNowLine(
+        { status: "waiting", data: { human_action: "win01 で claude にログインする" } },
+        [],
+        [],
+        null,
+      ),
+    ).toBe("あなた待ち: win01 で claude にログインする");
+    expect(
+      taskNowLine({ status: "in_progress", data: {} }, [{ status: "active" }], [], "Muse"),
+    ).toBe("Muse が作業しています");
+    expect(
+      taskNowLine({ status: "in_progress", data: {} }, [{ status: "released" }], [], null),
+    ).toBe("担当の Worker はいません（閉じています）");
   });
 });

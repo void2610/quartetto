@@ -28,6 +28,7 @@ import {
   pendingAskRefs,
   routeHash,
   taskHumanAction,
+  taskNowLine,
   taskStatusLabel,
   taskSummary,
   truncateLines,
@@ -1075,8 +1076,10 @@ function leaseChip(lease: ConsoleLeaseItem): {
   return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
 }
 
-/** Worker の「いまの作業の1行・最後の動き n分前」。15分を超えたら止まっているかもしれないと目立たせる */
+/** 動いている Worker の「いまの作業の1行・最後の動き n分前」。15分を超えたら止まっているかもしれないと目立たせる */
 export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Date }) {
+  // 閉じた lease の「いまの作業」は過去の1行なので出さない (担当のチップが「閉じた」と示す)
+  if (lease.status !== "active") return null;
   if (!lease.activity_text && !lease.last_activity_at) return null;
   const stale = isLeaseActivityStale(lease, now);
   return (
@@ -1809,7 +1812,8 @@ function recentEventIconNode(icon: RecentEventIcon, size = 18): React.ReactNode 
     case "limit":
       return <TriangleAlert size={size} />;
     case "working":
-      return <LoaderCircle size={size} className="spin" />;
+      // 経過と最近の出来事は過去の記録なので、作業中の出来事も回さない
+      return <Activity size={size} />;
     case "start":
       return <Play size={size} />;
     case "release":
@@ -1830,13 +1834,14 @@ function timelineRow(
   ev: ConsoleEventItem,
   leases: ConsoleLeaseItem[],
   snapshot: ConsoleSnapshot,
+  withinTask: boolean,
 ): TimelineRow {
   // 詳細側のリース (解放済みなど) も引けるよう、スナップショットへ足してから引く
   const merged: ConsoleSnapshot = {
     ...snapshot,
     leases: [...leases, ...snapshot.leases.filter((l) => !leases.some((d) => d.id === l.id))],
   };
-  const view = describeRecentEvent(ev, merged);
+  const view = describeRecentEvent(ev, merged, { withinTask });
   return {
     icon: recentEventIconNode(view.icon, 16),
     tone: view.tone,
@@ -1852,7 +1857,9 @@ function TimelineList({
   leases,
   snapshot,
   artifacts,
+  withinTask = false,
 }: {
+  withinTask?: boolean;
   events: ConsoleEventItem[];
   leases: ConsoleLeaseItem[];
   snapshot: ConsoleSnapshot;
@@ -1867,7 +1874,7 @@ function TimelineList({
   const groups = groupTimelineEvents(events);
   let cursor = 0;
   const renderRow = (ev: ConsoleEventItem, i: number) => {
-    const row = timelineRow(ev, leases, snapshot);
+    const row = timelineRow(ev, leases, snapshot, withinTask);
     return (
       <li key={ev.seq}>
         <div className="tl-rail">
@@ -1921,7 +1928,7 @@ function TimelineList({
         const start = cursor;
         cursor += runEvents.length;
         const open = openRuns.has(first.seq);
-        const headRow = timelineRow(first, leases, snapshot);
+        const headRow = timelineRow(first, leases, snapshot, withinTask);
         return (
           <li key={`run-${first.seq}`}>
             <div className="tl-rail">
@@ -1953,7 +1960,7 @@ function TimelineList({
               </div>
               {open
                 ? runEvents.map((ev) => {
-                    const row = timelineRow(ev, leases, snapshot);
+                    const row = timelineRow(ev, leases, snapshot, withinTask);
                     return (
                       <div className="tl-subrow" key={ev.seq}>
                         <span>{row.typeChip ?? row.title}</span>
@@ -2152,6 +2159,15 @@ export function TaskDetailView({
                 {sameDay ? `今日 ${formatHm(task.created_at)}` : formatJst(task.created_at)}
               </span>
             </div>
+            <p className="task-now" data-task-now={task.id}>
+              <span className="task-now-label">いま</span>
+              {taskNowLine(
+                task,
+                detail.leases,
+                detail.artifacts,
+                activeLease ? (owner?.name ?? null) : null,
+              )}
+            </p>
           </div>
         </header>
         <div className="detail-grid">
@@ -2208,6 +2224,7 @@ export function TaskDetailView({
                   leases={detail.leases}
                   snapshot={snapshot}
                   artifacts={outputArtifacts}
+                  withinTask
                 />
               )}
             </section>
