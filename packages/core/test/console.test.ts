@@ -465,7 +465,7 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
       ],
     });
     // CN-19: lease の無い waiting タスクは止まっておらず、稼働中は active な lease の数 (0)
-    expect(consoleCounts(s, now)).toEqual({ waiting: 2, running: 0, stalled: 0 });
+    expect(consoleCounts(s)).toEqual({ waiting: 2, running: 0 });
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
@@ -609,7 +609,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     });
     expect(isTaskStalled(task(), [fresh], now)).toBe(false);
     const s = snapshot({ tasks: [task()], leases: [old] });
-    expect(consoleCounts(s, now)).toEqual({ waiting: 0, running: 1, stalled: 1 });
+    expect(consoleCounts(s)).toEqual({ waiting: 0, running: 1 });
   });
   it("状態が変わらなくても、いまの作業の1行が30分以内に動いていれば止まっていない", () => {
     const waitingCi = lease({

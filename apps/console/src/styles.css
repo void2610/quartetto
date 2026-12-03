@@ -2042,7 +2042,7 @@ a.panel-item-title:hover {
   color: var(--text);
   cursor: pointer;
 }
-/* パネルの下の欄 (止まっている・レビュー待ち)。どのタブでも下に寄せる */
+/* パネルの下の欄 (レビュー待ち)。どのタブでも下に寄せる */
 .panel-bottom {
   margin-top: auto;
   display: flex;
@@ -2067,9 +2067,6 @@ a.panel-item-title:hover {
   font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
   color: var(--muted);
-}
-.panel-section-title.is-red {
-  color: var(--red-text);
 }
 .panel-section-count {
   font-size: var(--fs-12);
@@ -2098,7 +2095,6 @@ a.panel-item-title:hover {
   flex: 0 0 16px;
   display: flex;
 }
-.panel-row-icon.is-red,
 .panel-row-icon.pr-fail {
   color: var(--red);
 }
@@ -2251,17 +2247,6 @@ a.panel-item-title:hover {
 }
 .lease-activity-time {
   font-size: var(--fs-12);
-}
-.lease-activity.stale {
-  background: var(--red-bg);
-  color: var(--red);
-  border-radius: var(--radius-8);
-  padding: 6px 8px;
-  font-weight: var(--fw-semibold);
-}
-.lease-activity.stale .lease-activity-text,
-.lease-activity.stale .lease-activity-time {
-  color: var(--red);
 }
 /* 判断待ちの要約は 2 行で省略する (CN-21, FIX-50) */
 .activity-summary {

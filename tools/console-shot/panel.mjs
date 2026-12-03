@@ -399,9 +399,6 @@ const sendReply = async (page, panel) => {
   await panel.locator('[data-action="task-note"]').click();
   await page.waitForTimeout(600);
 };
-const openStalledMenu = async (page, panel) => {
-  await panel.locator('[data-stalled-row="stalled"] button[aria-label="その他の操作"]').click();
-};
 
 const cases = [
   { name: "waiting", props: { tab: "waiting" } },
@@ -409,7 +406,6 @@ const cases = [
   { name: "recent", props: { tab: "recent" }, after: pickTab("recent") },
   { name: "reply-open", props: { reply: "open" }, after: openReply },
   { name: "reply-sent", props: { reply: "sent" }, after: sendReply },
-  { name: "stalled-menu", props: { menu: "stalled" }, after: openStalledMenu },
   { name: "dark", props: { dark: true }, dark: true },
   { name: "phone", props: {}, phone: true },
 ];

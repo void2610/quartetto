@@ -109,7 +109,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
     </sc-if>
 
     <sc-if value="{{ show.running }}" hint-placeholder-val="{{ false }}">
-      <sc-for list="{{ running }}" as="u" hint-placeholder-count="2">
+      <sc-for list="{{ running }}" as="u" hint-placeholder-count="3">
         <article style="display: flex; gap: 12px; padding: 12px; border-radius: 16px; background: {{u.bg}}">
           <span aria-hidden="true" style="flex: 0 0 36px; height: 36px; border-radius: 999px; background: {{t.blueBg}}; color: {{t.blue}}; display: flex; align-items: center; justify-content: center">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
@@ -162,56 +162,6 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
   </div>
 
   <div style="margin-top: auto; display: flex; flex-direction: column; gap: 16px">
-    <sc-if value="{{ hasStalled }}" hint-placeholder-val="{{ true }}">
-      <section aria-label="止まっている" style="border-top: 1px solid {{t.line}}; padding-top: 12px; display: flex; flex-direction: column; gap: 2px">
-        <div style="display: flex; align-items: center; gap: 6px; padding: 0 8px 6px">
-          <span style="font-size: 13px; font-weight: 600; color: {{t.redText}}">止まっている</span>
-          <span style="font-size: 12px; color: {{t.faint}}">{{stalledCount}}</span>
-        </div>
-        <sc-for list="{{ stalled }}" as="s" hint-placeholder-count="2">
-          <div style="position: relative; display: flex; align-items: center; border-radius: 10px; background: {{s.rowBg}}">
-            <a href="#task" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; color: {{t.text}}; text-decoration: none">
-              <span role="img" aria-label="{{s.why}}" title="{{s.why}}" style="flex: 0 0 16px; display: flex; color: {{t.red}}">
-                <sc-if value="{{ s.isStalled }}" hint-placeholder-val="{{ true }}">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>
-                </sc-if>
-                <sc-if value="{{ s.isInterrupted }}" hint-placeholder-val="{{ false }}">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M10 15V9"></path><path d="M14 15V9"></path></svg>
-                </sc-if>
-              </span>
-              <span style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{s.title}}</span>
-            </a>
-            <sc-if value="{{ s.showMore }}" hint-placeholder-val="{{ false }}">
-              <button type="button" aria-label="タスクのメニュー" aria-haspopup="menu" aria-expanded="{{s.expanded}}" onClick="{{s.toggle}}" style="flex: 0 0 28px; width: 28px; height: 28px; margin-right: 4px; border: 0; border-radius: 999px; background: {{s.moreBg}}; color: {{t.muted}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>
-              </button>
-            </sc-if>
-            <sc-if value="{{ s.menuOpen }}" hint-placeholder-val="{{ false }}">
-              <div role="menu" aria-label="タスクのメニュー" style="position: absolute; right: 0; bottom: 40px; z-index: 10; width: 224px; box-sizing: border-box; padding: 6px; border-radius: 16px; background: {{t.menuBg}}; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12); font-size: 14px">
-                <sc-for list="{{ s.menu }}" as="m" hint-placeholder-count="5">
-                  <sc-if value="{{ m.sep }}" hint-placeholder-val="{{ false }}">
-                    <div aria-hidden="true" style="height: 1px; margin: 4px 8px; background: {{t.line}}"></div>
-                  </sc-if>
-                  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px; color: {{m.color}}">
-                    <span aria-hidden="true" style="flex: 0 0 18px; display: flex">
-                      <sc-if value="{{ m.i.open }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></sc-if>
-                      <sc-if value="{{ m.i.copy }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg></sc-if>
-                      <sc-if value="{{ m.i.muse }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></sc-if>
-                      <sc-if value="{{ m.i.go }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></sc-if>
-                      <sc-if value="{{ m.i.stop }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="5" y="5" rx="2"></rect></svg></sc-if>
-                      <sc-if value="{{ m.i.retry }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg></sc-if>
-                      <sc-if value="{{ m.i.cancel }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg></sc-if>
-                    </span>
-                    <span>{{m.label}}</span>
-                  </div>
-                </sc-for>
-              </div>
-            </sc-if>
-          </div>
-        </sc-for>
-      </section>
-    </sc-if>
-
     <section aria-label="レビュー待ち" style="border-top: 1px solid {{t.line}}; padding-top: 12px; display: flex; flex-direction: column; gap: 2px">
       <div style="display: flex; align-items: center; gap: 6px; padding: 0 8px 6px">
         <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}">レビュー待ち</span>
@@ -240,7 +190,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
   </div>
 </aside>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["waiting","running","recent"],"default":"waiting"},"reply":{"editor":"enum","options":["none","open","sent"],"default":"none"},"menu":{"editor":"enum","options":["none","stalled","interrupted"],"default":"none"},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":360,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["waiting","running","recent"],"default":"waiting"},"reply":{"editor":"enum","options":["none","open","sent"],"default":"none"},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":360,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     var dark = this.props.dark ?? false;
@@ -316,6 +266,12 @@ class Component extends DCLogic {
         project: 'つぶにわ', projectColor: colors.particle, executor: 'Muse',
         now: '撮った画像で、4件とも読めるかを確かめています',
         last: '最後の動き 4分前'
+      },
+      {
+        title: 'カラリコのエム一日目のシナリオの9件の直し',
+        project: 'カラリコ', projectColor: colors.color, executor: 'Muse',
+        now: 'シナリオを直しています',
+        last: '最後の動き 40分前'
       }
     ].map(function (u, i) {
       u.bg = i % 2 === 1 ? t.tinted : 'transparent';
@@ -336,39 +292,6 @@ class Component extends DCLogic {
       e.iconBg = e.merge ? t.violetBg : e.done ? t.greenBg : t.surface;
       e.iconFg = e.merge ? t.violet : e.done ? t.green : t.muted;
       return e;
-    });
-    var menuFor = (this.state && this.state.menu) || this.props.menu || 'none';
-    var item = function (label, icon, opts) {
-      var i = {};
-      i[icon] = true;
-      return { label: label, i: i, sep: !!(opts && opts.sep), color: opts && opts.danger ? t.redText : t.text };
-    };
-    var stalled = [
-      {
-        kind: 'stalled', title: 'カラリコのエム一日目のシナリオの9件の直し', why: '動きが止まっている',
-        menu: [
-          item('開く', 'open'), item('題名をコピー', 'copy'), item('Muse で開く', 'muse'),
-          item('進めて', 'go', { sep: true }), item('止めて', 'stop'), item('やり直して', 'retry')
-        ]
-      },
-      {
-        kind: 'interrupted', title: 'Console の作業パネルを1から設計し直す', why: '中断',
-        menu: [
-          item('開く', 'open'), item('題名をコピー', 'copy'),
-          item('やり直して', 'retry', { sep: true }), item('取り消す', 'cancel', { danger: true })
-        ]
-      }
-    ].map(function (s) {
-      var open = menuFor === s.kind;
-      s.isStalled = s.kind === 'stalled';
-      s.isInterrupted = s.kind === 'interrupted';
-      s.menuOpen = open;
-      s.showMore = true;
-      s.expanded = open ? 'true' : 'false';
-      s.rowBg = open ? t.surface : 'transparent';
-      s.moreBg = open ? t.pressed : 'transparent';
-      s.toggle = function () { self.setState({ menu: open ? 'none' : s.kind }); };
-      return s;
     });
     var cards = {
       waiting: card('waiting', waits.length, t.amberBg, t.amber, t.amberLabel),
@@ -411,9 +334,6 @@ class Component extends DCLogic {
       waits: waits,
       running: running,
       recent: recent,
-      stalled: stalled,
-      hasStalled: stalled.length > 0,
-      stalledCount: stalled.length,
       reviews: reviews,
       reviewCount: reviews.length
     };
