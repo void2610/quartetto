@@ -38,6 +38,9 @@ export function museThreadContent(out: QtMuseOutput): string {
   return last.replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
+/** 見回りの急かしの書き出し。急かしへの1行の返事 (何を待っているか) を報告の抜けと区別するのに使う */
+export const MUSE_NUDGE_HEAD = "Conductor の見回りです。";
+
 /** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
 export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れました";
 
@@ -182,6 +185,11 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
           // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる
           return { state: "working", note: "Muse の返事待ち (最後の発言は Conductor)" };
         case "done": {
+          const msgs = out.last_messages ?? [];
+          if (!out.report && (msgs[msgs.length - 2] ?? "").includes(MUSE_NUDGE_HEAD)) {
+            // 急かしに「何を待っているか」を返して止まったもの。CI などを待つ途中なので Conductor を起こさない
+            return { state: "working", note: `Muse は待っています: ${museThreadContent(out)}` };
+          }
           if (!out.report) {
             return {
               state: "needs_input",
