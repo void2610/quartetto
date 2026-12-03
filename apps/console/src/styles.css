@@ -201,6 +201,7 @@
     --segment-track: var(--surface);
     --segment-active: var(--sel);
     --sk-2: #34363a;
+    --table-head: var(--surface-strong);
   }
 }
 
