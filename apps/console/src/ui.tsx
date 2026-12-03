@@ -3471,31 +3471,6 @@ function PanelLeaseItem({
   );
 }
 
-/** 最近の出来事の行のアイコン。マージは合流の形で区別する */
-function panelEventIcon(icon: RecentEventIcon, title: string): React.ReactNode {
-  if (icon === "pr" && title.endsWith("マージ")) return <GitMerge size={16} />;
-  if (icon === "check") return <Check size={16} />;
-  if (icon === "x") return <X size={16} />;
-  return recentEventIconNode(icon, 16);
-}
-
-function PanelEventRow({
-  href,
-  className,
-  title,
-  children,
-}: { href: string | null; className: string; title: string; children: React.ReactNode }) {
-  return href ? (
-    <a className={className} href={href} title={title}>
-      {children}
-    </a>
-  ) : (
-    <div className={className} title={title}>
-      {children}
-    </div>
-  );
-}
-
 function PanelRecentList({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const [limit, setLimit] = React.useState(8);
   const events = filterConsoleEvents(snapshot.events);
@@ -3509,25 +3484,27 @@ function PanelRecentList({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Da
   }
   return (
     <>
+      {/* 人間が1行の形より読みやすいと言った、前の出来事の項目の形 (アイコンの丸・題・プロジェクトと時刻・説明) */}
       {events.slice(0, limit).map((ev, i) => {
         const view = describeRecentEvent(ev, snapshot);
-        const task = view.taskId ? snapshot.tasks.find((t) => t.id === view.taskId) : null;
-        const extra = view.desc ?? (task && !view.title.includes(task.title) ? task.title : null);
-        const text = extra ? `${view.title} · ${extra}` : view.title;
         const href = view.taskId ? routeHash({ kind: "task", taskId: view.taskId }) : view.href;
         return (
-          <PanelEventRow
+          <article
+            className={`activity-item panel-event-item${i % 2 === 1 ? " tinted" : ""}`}
             key={ev.seq}
-            href={href}
-            className={`panel-event${i % 2 === 1 ? " tinted" : ""}`}
-            title={text}
           >
-            <span className="panel-event-icon" aria-hidden="true">
-              {panelEventIcon(view.icon, view.title)}
-            </span>
-            <span className="panel-event-text">{text}</span>
-            <span className="panel-event-time">{relativeText(ev.created_at, now)}</span>
-          </PanelEventRow>
+            <span className={`activity-icon ${view.tone}`}>{recentEventIconNode(view.icon)}</span>
+            <div className="activity-main">
+              <div className="activity-title" style={{ fontWeight: 500 }}>
+                {href ? <a href={href}>{view.title}</a> : view.title}
+              </div>
+              <div className="activity-meta">
+                <ProjectChip snapshot={snapshot} projectId={view.projectId} link />
+                <span className="activity-time">{relativeText(ev.created_at, now)}</span>
+              </div>
+              {view.desc ? <p className="activity-desc">{view.desc}</p> : null}
+            </div>
+          </article>
         );
       })}
       {events.length > limit && limit < 20 ? (
