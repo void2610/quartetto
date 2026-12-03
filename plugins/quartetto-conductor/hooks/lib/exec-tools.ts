@@ -180,7 +180,7 @@ function briefBranchFor(
   project: LeaseWithContext["project"],
   input: Obj,
   taskId: string,
-): { branch: string; pr: "draft" | "none" } {
+): { branch: string; pr: "open" | "none" } {
   const policy = branchPolicyOf(project.config);
   const isDirect = policy?.mode === "direct";
   const branch = isDirect
@@ -188,7 +188,7 @@ function briefBranchFor(
     : typeof input.branch === "string" && input.branch
       ? input.branch
       : `work/${taskId}`;
-  const pr: "draft" | "none" = isDirect ? "none" : "draft";
+  const pr: "open" | "none" = isDirect ? "none" : "open";
   return { branch, pr };
 }
 

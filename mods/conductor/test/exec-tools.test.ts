@@ -152,7 +152,7 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(patches).toHaveLength(1);
   });
 
-  it("FIX-26 (PJ-05): pr では QT-BRANCH は作業ブランチ、QT-PR は draft", async () => {
+  it("FIX-26 (PJ-05): pr では QT-BRANCH は作業ブランチ、QT-PR は open (下書きにしない)", async () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "pr", base: "main" },
     });
@@ -165,12 +165,12 @@ describe("qt_exec_start (FIX-08)", () => {
       branch: "work/feature",
     })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
     expect(out.external_ref?.brief_branch).toBe("work/feature");
-    expect(out.external_ref?.brief_pr).toBe("draft");
+    expect(out.external_ref?.brief_pr).toBe("open");
     expect(prompts[0]).toContain("QT-BRANCH: work/feature");
-    expect(prompts[0]).toContain("QT-PR: draft");
+    expect(prompts[0]).toContain("QT-PR: open");
   });
 
-  it("FIX-26: branch_policy が無ければ従来どおり draft", async () => {
+  it("FIX-26: branch_policy が無ければ PR を作る (open)", async () => {
     const { caps } = fakeCapsWithPolicy({});
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
@@ -179,7 +179,7 @@ describe("qt_exec_start (FIX-08)", () => {
       goal: "目的",
       acceptance: ["条件"],
     })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
-    expect(out.external_ref?.brief_pr).toBe("draft");
+    expect(out.external_ref?.brief_pr).toBe("open");
     expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
   });
 

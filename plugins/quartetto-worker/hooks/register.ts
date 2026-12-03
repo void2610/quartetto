@@ -15,7 +15,7 @@ interface WorkerState {
   taskId: string | null;
   branch: string | null;
   /** QT-PR (FIX-26, W-03) */
-  pr: "draft" | "none" | null;
+  pr: "open" | "none" | null;
   /** git pull --rebase を実行したか (W-05) */
   pulledRebase: boolean;
 }
