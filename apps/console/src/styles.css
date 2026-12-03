@@ -1727,6 +1727,57 @@ a.chip-project-link:hover {
   color: var(--muted);
 }
 /* 3つのカードがそのままタブ。選んだものだけ色の面にし、ほかは surface の面でアイコンだけ色 */
+/* カードの下のピルの帯。カードと同じタブを指す (WorkPanel.dc.html) */
+.panel-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--segment-track);
+}
+.panel-tab {
+  position: relative;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color var(--dur-120) var(--ease-out), scale var(--dur-120) var(--ease-out);
+}
+.panel-tab:hover:not(.is-active) {
+  color: var(--text);
+}
+.panel-tab:active {
+  scale: 0.97;
+}
+.panel-tab.is-active {
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+/* 選んだピル: 帯の中を滑って移る。地と影はボタンでなくピルが持つ */
+.panel-tab-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 16px) / 3);
+  border-radius: var(--radius-full);
+  background: var(--segment-active);
+  box-shadow: var(--shadow-chip);
+  transition: transform var(--dur-280) var(--ease-out);
+}
+.panel-tab-pill[data-index="1"] {
+  transform: translateX(calc(100% + var(--space-4)));
+}
+.panel-tab-pill[data-index="2"] {
+  transform: translateX(calc(200% + var(--space-8)));
+}
 .panel-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

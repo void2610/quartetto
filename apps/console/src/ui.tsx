@@ -3781,13 +3781,12 @@ function RightPanelContent({
           </button>
         )}
       </div>
-      <div className="panel-cards" role="tablist" aria-label="作業パネルの表示">
+      <div className="panel-cards">
         {cards.map((c) => (
           <button
             key={c.key}
             type="button"
-            role="tab"
-            aria-selected={tab === c.key}
+            aria-pressed={tab === c.key}
             className={`panel-card is-${c.key}${tab === c.key ? " is-active" : ""}${c.num > 0 ? " has-items" : ""}`}
             data-panel-tab={c.key}
             onClick={() => setTab(c.key)}
@@ -3797,6 +3796,27 @@ function RightPanelContent({
             </span>
             <span className="panel-card-num">{c.num}</span>
             <span className="panel-card-label">{c.label}</span>
+          </button>
+        ))}
+      </div>
+      {/* カードと同じタブを指すピルの帯 (Muse の UI のセグメント)。選んだピルは帯の中を滑る */}
+      <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
+        <span
+          className="panel-tab-pill"
+          aria-hidden="true"
+          data-index={cards.findIndex((c) => c.key === tab)}
+        />
+        {cards.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === c.key}
+            className={`panel-tab${tab === c.key ? " is-active" : ""}`}
+            data-panel-pill={c.key}
+            onClick={() => setTab(c.key)}
+          >
+            {c.label}
           </button>
         ))}
       </div>
