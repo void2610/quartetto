@@ -122,6 +122,14 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push({ instruction: id, text });
         return { ok: true } as never;
       },
+      addMemory: async (input: unknown) => {
+        rpcCalls.push({ add: input });
+        return { id: "mem_new" } as never;
+      },
+      deleteMemory: async (id: string) => {
+        rpcCalls.push({ delete: id });
+        return { ok: true } as never;
+      },
       finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
         rpcCalls.push({ finished: projectId, limit, offset });
         return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
@@ -319,6 +327,44 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(rpcCalls.slice(before)).toEqual([
       { answer: "mrv_0123456789abcdef", input: { choice: "merge", selected_ids: ["mem_a"] } },
       { instruction: "mem_a", text: "もう古いので外して" },
+    ]);
+  });
+  it("記憶を足す・消すはそれぞれ addMemory・deleteMemory の RPC へ届く", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const before = rpcCalls.length;
+    const added = await handleConsoleRequest(
+      new Request("https://console.example/api/memories", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ content: " 足した決まり ", kind: "decision", scope: "color" }),
+      }),
+      e,
+    );
+    expect(added.status).toBe(201);
+    expect(await added.json()).toEqual({ id: "mem_new" });
+    const blank = await handleConsoleRequest(
+      new Request("https://console.example/api/memories", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ content: " ", kind: "decision", scope: "global" }),
+      }),
+      e,
+    );
+    expect(blank.status).toBe(400);
+    const deleted = await handleConsoleRequest(
+      new Request("https://console.example/api/memories/mem_a/delete", {
+        method: "POST",
+        headers,
+        body: "{}",
+      }),
+      e,
+    );
+    expect(deleted.status).toBe(200);
+    expect(rpcCalls.slice(before)).toEqual([
+      { add: { content: "足した決まり", kind: "decision", scope: "color" } },
+      { delete: "mem_a" },
     ]);
   });
 });

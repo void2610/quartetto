@@ -57,7 +57,34 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
       <header style="display: flex; flex-direction: column; gap: 4px">
         <h1 style="margin: 0; font-size: 22px; font-weight: 600; line-height: 30px">記憶</h1>
         <p style="margin: 0; font-size: 13px; line-height: 20px; color: {{t.muted}}">Conductor が覚えている決まりと事実です。食い違いや重なりは整理役が洗い出して「見直し」に出し、あなたの指示を受けて整理役が直します。</p>
+        <button type="button" aria-expanded="{{add.expanded}}" onClick="{{add.toggle}}" style="{{add.style}}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>記憶を足す
+        </button>
       </header>
+
+      <sc-if value="{{ add.open }}" hint-placeholder-val="{{ false }}">
+        <form aria-label="記憶を足す" style="display: flex; flex-direction: column; gap: 6px; margin-top: -6px">
+          <span style="font-size: 12px; font-weight: 600; line-height: 18px; color: {{t.muted}}">種類</span>
+          <fieldset aria-label="種類" style="margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px">
+            <sc-for list="{{ add.kinds }}" as="k" hint-placeholder-count="4">
+              <button type="button" aria-pressed="{{k.on}}" style="{{k.style}}">{{k.label}}</button>
+            </sc-for>
+          </fieldset>
+          <span style="font-size: 12px; font-weight: 600; line-height: 18px; color: {{t.muted}}">範囲</span>
+          <fieldset aria-label="範囲" style="margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px">
+            <sc-for list="{{ add.places }}" as="k" hint-placeholder-count="6">
+              <button type="button" aria-pressed="{{k.on}}" style="{{k.style}}">{{k.label}}</button>
+            </sc-for>
+          </fieldset>
+          <label for="memory-add-text" style="font-size: 12px; font-weight: 600; line-height: 18px; color: {{t.muted}}">本文</label>
+          <div style="display: flex; align-items: flex-end; gap: 8px; box-sizing: border-box; background: {{t.card}}; border: 1px solid {{t.field}}; border-radius: 20px; padding: 4px 4px 4px 14px">
+            <textarea id="memory-add-text" rows="2" placeholder="例: PR のマージは人間が行う" style="flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: transparent; color: {{t.text}}; font-family: inherit; font-size: 14px; line-height: 20px; padding: 6px 0"></textarea>
+            <button type="button" aria-label="記憶を足す" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; border: 0; background: {{t.accent}}; color: {{t.onAccent}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg>
+            </button>
+          </div>
+        </form>
+      </sc-if>
 
       <div role="tablist" aria-label="記憶の表示" style="align-self: flex-start; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: {{t.segTrack}}; width: {{root.tabsW}}">
         <button type="button" role="tab" aria-selected="{{tabs.review.selected}}" onClick="{{tabs.review.pick}}" style="{{tabs.review.style}}">見直し {{counts.review}}</button>
@@ -170,6 +197,23 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
             </button>
           </sc-for>
         </div>
+
+        <section aria-label="整理役が直すのを待っている" style="display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; align-items: center; gap: 6px; padding: 8px 4px 2px">
+            <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}">整理役が直すのを待っている</span>
+            <span style="font-size: 12px; color: {{t.faint}}">{{waiting.length}}</span>
+          </div>
+          <sc-for list="{{ waiting }}" as="w" hint-placeholder-count="2">
+            <a href="#memory-open" style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: {{w.bg}}; color: {{t.text}}; text-decoration: none">
+              <span style="font-size: 14px; line-height: 21px">{{w.text}}</span>
+              <span style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: {{t.muted}}">
+                <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: {{w.chipBg}}; font-weight: 500">{{w.kind}}</span>
+                <span>{{w.date}}</span>
+                <span>· 対象「{{w.target}}」{{w.more}}</span>
+              </span>
+            </a>
+          </sc-for>
+        </section>
       </sc-if>
 
       <sc-if value="{{ show.list }}" hint-placeholder-val="{{ false }}">
@@ -211,6 +255,15 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
     </div>
   </main>
 
+  <sc-if value="{{ show.menu }}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="記憶のメニュー" style="position: absolute; left: {{menu.left}}; top: {{menu.top}}; width: 224px; box-sizing: border-box; padding: 6px; border-radius: 16px; background: {{t.menuBg}}; color: {{t.text}}; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12); font-size: 15px">
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>開く</div>
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>本文をコピー</div>
+      <div aria-hidden="true" style="height: 1px; margin: 4px 8px; background: {{t.line}}"></div>
+      <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px; color: {{t.redText}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>削除</div>
+    </div>
+  </sc-if>
+
   <sc-if value="{{ show.detail }}" hint-placeholder-val="{{ false }}">
     <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(17, 17, 18, 0.24)"></div>
     <aside role="dialog" aria-label="記憶を開いたところ" style="position: absolute; top: 0; right: 0; bottom: 0; width: 480px; box-sizing: border-box; padding: 20px 24px; background: {{t.bg}}; border-left: 1px solid {{t.line}}; box-shadow: -8px 0 24px rgba(17, 17, 18, 0.12); display: flex; flex-direction: column; gap: 16px; overflow: auto">
@@ -251,7 +304,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["review","all","replaced"],"default":"review"},"card":{"editor":"enum","options":["conflict","overlap","empty"],"default":"conflict"},"detail":{"editor":"boolean","default":false},"free":{"editor":"boolean","default":false},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["review","all","replaced"],"default":"review"},"card":{"editor":"enum","options":["conflict","overlap","empty"],"default":"conflict"},"detail":{"editor":"boolean","default":false},"add":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"free":{"editor":"boolean","default":false},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     var self = this;
@@ -261,17 +314,19 @@ class Component extends DCLogic {
     var tab = st.tab || this.props.tab || 'review';
     var cardKey = st.card || this.props.card || 'conflict';
     var detailOn = st.detail ?? this.props.detail ?? false;
+    var addOn = st.add ?? this.props.add ?? false;
+    var menuOn = (st.menu ?? this.props.menu ?? false) && tab !== 'review';
     var light = {
       bg: '#FCFCFC', sidebar: '#F7F8F9', surface: '#F3F4F5', sel: '#EDEEF0', card: '#FFFFFF', tinted: '#F7F8F9', track: '#E9EAEB',
       text: '#111112', muted: '#5E6166', faint: '#80838A', line: '#ECEDEE', field: '#E3E4E6',
       accent: '#0064D4', accentText: '#0B5CBF', onAccent: '#FFFFFF', accentBg: '#E6F0FB',
-      redText: '#B42318', segTrack: '#EDEEF0', segActive: '#FFFFFF', avatarBg: '#111112', radioOff: '#B8BBBF', dashed: '#D0D2D5'
+      redText: '#B42318', menuBg: 'rgba(255, 255, 255, 0.92)', segTrack: '#EDEEF0', segActive: '#FFFFFF', avatarBg: '#111112', radioOff: '#B8BBBF', dashed: '#D0D2D5'
     };
     var night = {
       bg: '#111112', sidebar: '#161718', surface: '#1E1F21', sel: '#2A2B2E', card: '#1E1F21', tinted: '#18191B', track: '#2A2B2E',
       text: '#F2F2F3', muted: 'rgba(255,255,255,0.6)', faint: 'rgba(255,255,255,0.45)', line: 'rgba(255,255,255,0.08)', field: 'rgba(255,255,255,0.12)',
       accent: '#4D9BFF', accentText: '#4D9BFF', onAccent: '#0B1220', accentBg: '#1D3A5F',
-      redText: '#FF9A9D', segTrack: '#1E1F21', segActive: '#2A2B2E', avatarBg: '#F2F2F3', radioOff: 'rgba(255,255,255,0.4)', dashed: 'rgba(255,255,255,0.24)'
+      redText: '#FF9A9D', menuBg: 'rgba(42, 43, 46, 0.92)', segTrack: '#1E1F21', segActive: '#2A2B2E', avatarBg: '#F2F2F3', radioOff: 'rgba(255,255,255,0.4)', dashed: 'rgba(255,255,255,0.24)'
     };
     var t = dark ? night : light;
 
@@ -388,6 +443,27 @@ class Component extends DCLogic {
       { label: 'すべての種類', on: true }, { label: '教訓', on: false }, { label: '決定', on: false }, { label: '事実', on: false }
     ].map(function (f) { f.style = chip(f.on); f.on = f.on ? 'true' : 'false'; return f; });
     var open = function () { self.setState({ detail: true }); };
+    var pickChips = function (labels) {
+      return labels.map(function (l, i) { return { label: l, on: i === 0 ? 'true' : 'false', style: chip(i === 0) }; });
+    };
+    var add = {
+      open: addOn, expanded: addOn ? 'true' : 'false',
+      toggle: function () { self.setState({ add: !addOn }); },
+      style: chip(addOn) + '; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-top: 8px',
+      kinds: pickChips(['決定', '事実', '教訓', '好み']),
+      places: pickChips(['全体', 'カラリコ', 'つぶにわ', 'PadBridge', 'quartetto', '庭小人'])
+    };
+    // 「自分で書く」で送った答えと、記憶を開いて送った指示。整理役が applied にすると消える
+    var waiting = [
+      { kind: '記憶への指示', date: '12/3 17:20', text: 'w1 の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて',
+        target: '人間は日中、w1（家の Windows）の前にいないので触れない。w1 での人の手が要る作業は夜にまとめて頼む。', more: '' },
+      { kind: '食い違い', date: '12/3 17:05', text: 'マージは人間がする方に合わせて、古い方は外して',
+        target: 'Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。', more: ' ほか 1 件' }
+    ].map(function (w, i) {
+      w.bg = i % 2 === 1 ? t.tinted : 'transparent';
+      w.chipBg = i % 2 === 1 ? t.card : t.surface;
+      return w;
+    });
     var row = function (r, i) {
       r.bg = i % 2 === 1 ? t.tinted : 'transparent';
       r.chipBg = i % 2 === 1 ? t.card : t.surface;
@@ -435,7 +511,10 @@ class Component extends DCLogic {
       ],
       counts: { review: groupsDef.length, active: 60, replaced: 12 },
       tabs: { review: tabOf('review'), all: tabOf('all'), replaced: tabOf('replaced') },
-      show: { review: tab === 'review', list: tab !== 'review', detail: detailOn },
+      show: { review: tab === 'review', list: tab !== 'review', detail: detailOn, menu: menuOn },
+      add: add,
+      waiting: waiting,
+      menu: { left: phone ? '120px' : '820px', top: phone ? '340px' : '600px' },
       card: {
         pos: pos, rest: groupsDef.length - pos, restCount: groupsDef.length - 1,
         // 判断のカードと同じく、束の1件ごとに区切る。答えたものといま見ているものを塗り、いま見ているものは少し太く

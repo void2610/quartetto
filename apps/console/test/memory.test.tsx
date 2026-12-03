@@ -103,26 +103,54 @@ const data: ConsoleMemoryData = {
   ],
 };
 
-async function renderMemory() {
-  const onLoad = vi.fn(async () => data);
+async function renderMemory(load: () => Promise<ConsoleMemoryData> = async () => data) {
+  const onLoad = vi.fn(load);
   const onAnswer = vi.fn(async () => undefined);
   const onInstruction = vi.fn(async () => undefined);
-  render(
+  const onAdd = vi.fn(async () => undefined);
+  const onDelete = vi.fn(async () => undefined);
+  const view = (reviewCount: number) => (
     <CtxMenuHost>
       <MemoryView
         projects={projects}
-        reviewCount={3}
+        reviewCount={reviewCount}
         onLoad={onLoad}
         onAnswer={onAnswer}
         onInstruction={onInstruction}
+        onAdd={onAdd}
+        onDelete={onDelete}
       />
-    </CtxMenuHost>,
+    </CtxMenuHost>
   );
+  const { rerender } = render(view(3));
   await act(async () => {
     await Promise.resolve();
   });
-  return { onLoad, onAnswer, onInstruction };
+  return {
+    onLoad,
+    onAnswer,
+    onInstruction,
+    onAdd,
+    onDelete,
+    rerender: async (reviewCount: number) => {
+      rerender(view(reviewCount));
+      await act(async () => {
+        await Promise.resolve();
+      });
+    },
+  };
 }
+
+const menuLabels = () =>
+  [...document.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent?.trim());
+const pickMenu = async (label: string) => {
+  const item = [...document.querySelectorAll("[data-ctx-item]")].find(
+    (el) => el.textContent?.trim() === label,
+  ) as HTMLElement;
+  await act(async () => {
+    fireEvent.click(item);
+  });
+};
 
 describe("記憶の画面の判定 (memory-view.ts)", () => {
   it("scope は全体とプロジェクトの表示名にする", () => {
@@ -209,6 +237,8 @@ describe("見直しの進み (判断のカードと同じ数え方)", () => {
           onLoad={onLoad}
           onAnswer={vi.fn(async () => undefined)}
           onInstruction={vi.fn(async () => undefined)}
+          onAdd={vi.fn(async () => undefined)}
+          onDelete={vi.fn(async () => undefined)}
         />
       </CtxMenuHost>,
     );
@@ -320,5 +350,137 @@ describe("記憶の画面 (Memory.dc.html)", () => {
     await renderMemory();
     fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
     expect(screen.getByText("· 12/3 09:27 の記憶に置き換え")).toBeTruthy();
+  });
+});
+
+describe("記憶の削除・足す・整理役を待つ指示", () => {
+  it("すべての行の右クリックと「…」に削除があり、選ぶと確かめずにその場で消える", async () => {
+    const { onDelete } = await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+    const row = screen.getByText("カラリコの CI は決まったフォルダでしか走らない");
+    fireEvent.contextMenu(row);
+    expect(menuLabels()).toEqual(["開く", "本文をコピー", "削除"]);
+    const del = [...document.querySelectorAll("[data-ctx-item]")].find(
+      (el) => el.textContent?.trim() === "削除",
+    );
+    expect(del?.className).toContain("danger");
+    await pickMenu("削除");
+    expect(onDelete).toHaveBeenCalledWith("mem_c");
+    expect(screen.queryByText("カラリコの CI は決まったフォルダでしか走らない")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("tab", { name: "すべて 6" })).toBeTruthy();
+    // 「…」からも同じメニューで消せる
+    const other = screen
+      .getByText("いま作業に使われているかで決める")
+      .closest(".mem-row") as HTMLElement;
+    fireEvent.click(other.querySelector('button[aria-label="記憶のメニュー"]') as HTMLElement);
+    expect(menuLabels()).toContain("削除");
+    await pickMenu("削除");
+    expect(onDelete).toHaveBeenLastCalledWith("mem_now");
+    expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
+  });
+
+  it("置き換え済みの行も削除できる", async () => {
+    const { onDelete } = await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
+    fireEvent.contextMenu(screen.getByText("古いプロセスの決まり"));
+    await pickMenu("削除");
+    expect(onDelete).toHaveBeenCalledWith("mem_rep");
+    expect(screen.getByRole("tab", { name: "置き換え済み 0" })).toBeTruthy();
+  });
+
+  it("記憶を足すで種類・範囲・本文を選んで足すと、すべてのタブに出る", async () => {
+    let added = false;
+    const { onAdd } = await renderMemory(async () =>
+      added
+        ? {
+            ...data,
+            memories: [
+              ...data.memories,
+              mem("mem_added", "PR のマージは人間が行う", { kind: "fact", scope: "color" }),
+            ],
+          }
+        : data,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "記憶を足す" }));
+    const form = screen.getByRole("form", { name: "記憶を足す" });
+    expect(
+      [...form.querySelectorAll('[aria-label="種類"] button')].map((b) => b.textContent),
+    ).toEqual(["決定", "事実", "教訓", "好み"]);
+    expect(
+      [...form.querySelectorAll('[aria-label="範囲"] button')].map((b) => b.textContent),
+    ).toEqual(["全体", "カラリコ"]);
+    // 本文が空なら送らない
+    await act(async () => {
+      fireEvent.click(form.querySelector("[data-memory-add-send]") as HTMLElement);
+    });
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "事実" }));
+    fireEvent.click(screen.getByRole("button", { name: "カラリコ" }));
+    fireEvent.change(screen.getByLabelText("本文"), {
+      target: { value: "  PR のマージは人間が行う  " },
+    });
+    added = true;
+    await act(async () => {
+      fireEvent.click(form.querySelector("[data-memory-add-send]") as HTMLElement);
+    });
+    expect(onAdd).toHaveBeenCalledWith({
+      content: "PR のマージは人間が行う",
+      kind: "fact",
+      scope: "color",
+    });
+    expect(screen.queryByRole("form", { name: "記憶を足す" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "すべて 8" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("カラリコ").textContent).toContain("PR のマージは人間が行う");
+  });
+
+  it("答え済みの指示は見直しのタブに送った文と対象の記憶つきで出て、applied になると消える", async () => {
+    let applied = false;
+    const withWaiting: ConsoleMemoryData = {
+      ...data,
+      waiting: [
+        {
+          id: "mrv_inst",
+          kind: "instruction",
+          title: "記憶への指示: いま作業に",
+          instruction: "〇〇の記憶とまとめて",
+          memory_ids: ["mem_now"],
+          answered_at: "2026-12-03T08:10:00.000Z",
+        },
+        {
+          id: "mrv_free",
+          kind: "conflict",
+          title: "判断を作業待ちに出してよいか",
+          instruction: "両方とももう古いので外して",
+          memory_ids: ["mem_old", "mem_new"],
+          answered_at: "2026-12-03T08:05:00.000Z",
+        },
+      ],
+    };
+    const { rerender } = await renderMemory(async () =>
+      applied ? { ...data, waiting: [] } : withWaiting,
+    );
+    const section = screen.getByLabelText("整理役が直すのを待っている");
+    // 答えるカードにはしない (選択肢も決めるボタンも無い)
+    expect(section.querySelector('[role="radio"]')).toBeNull();
+    const inst = section.querySelector('[data-memory-waiting-row="mrv_inst"]') as HTMLElement;
+    expect(inst.textContent).toContain("〇〇の記憶とまとめて");
+    expect(inst.textContent).toContain("記憶への指示");
+    expect(inst.textContent).toContain("対象「いま作業に使われているかで決める」");
+    const free = section.querySelector('[data-memory-waiting-row="mrv_free"]') as HTMLElement;
+    expect(free.textContent).toContain("両方とももう古いので外して");
+    expect(free.textContent).toContain("食い違い");
+    expect(free.textContent).toContain("対象「判断待ちにしてよいのは好みや方針」 ほか 1 件");
+    // 行を押すと対象の記憶を開く
+    fireEvent.click(inst.querySelector("button") as HTMLElement);
+    expect(screen.getByRole("dialog", { name: "記憶を開いたところ" }).textContent).toContain(
+      "いま作業に使われているかで決める",
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0] as HTMLElement);
+    applied = true;
+    await rerender(2);
+    expect(screen.queryByLabelText("整理役が直すのを待っている")).toBeNull();
   });
 });

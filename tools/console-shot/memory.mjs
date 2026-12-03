@@ -213,6 +213,24 @@ const memoryData = {
       13,
     ),
   ],
+  waiting: [
+    {
+      id: "mrv_wait_inst",
+      kind: "instruction",
+      title: "記憶への指示",
+      instruction: "w1 の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて",
+      memory_ids: ["mem_w1"],
+      answered_at: jst("12/3 17:20"),
+    },
+    {
+      id: "mrv_wait_free",
+      kind: "conflict",
+      title: "PR のマージを誰がするか",
+      instruction: "マージは人間がする方に合わせて、古い方は外して",
+      memory_ids: ["mem_merge_old", "mem_merge"],
+      answered_at: jst("12/3 17:05"),
+    },
+  ],
 };
 const snapshot = {
   summary: {},
@@ -361,10 +379,11 @@ async function consoleShot({ name, dark = false, phone = false, after }) {
   return shotPath;
 }
 
-async function design({ name, props, state, phone = false }) {
+async function design({ name, props, state, phone = false, after }) {
   const ctx = await browser.newContext(phone ? { ...devices["iPhone 13"] } : desktop);
   const page = await ctx.newPage();
   await renderDesign(page, { ...props, phone }, state);
+  if (after) await after(page);
   const shotPath = join(outDir, `${name}-design.png`);
   await page.screenshot({ path: shotPath });
   await ctx.close();
@@ -398,6 +417,22 @@ const pickChoice = (key) => async (page) => {
 const pickTab = (key) => async (page) => {
   await page.locator(`[data-memory-tab="${key}"]`).click();
 };
+// 見直しのタブの下にある「整理役が直すのを待っている」まで送る
+const scrollToWaiting = async (page) => {
+  await page.evaluate(() => {
+    const el =
+      document.querySelector("[data-memory-waiting]") ??
+      document.querySelector('[aria-label="整理役が直すのを待っている"]');
+    el?.scrollIntoView({ block: "end" });
+  });
+};
+const openAdd = async (page) => {
+  await page.locator("[data-memory-add-open]").click();
+};
+const openRowMenu = async (page) => {
+  await pickTab("all")(page);
+  await page.locator('[data-memory-row="mem_symptom"]').click({ button: "right" });
+};
 const openDetail = async (page) => {
   await pickTab("all")(page);
   await page.locator('[data-memory-row="mem_unity"]').click();
@@ -421,13 +456,22 @@ const cases = [
   { name: "all", props: { tab: "all" }, after: pickTab("all") },
   { name: "replaced", props: { tab: "replaced" }, after: pickTab("replaced") },
   { name: "detail", props: { tab: "all", detail: true }, after: openDetail },
+  { name: "add", props: { add: true }, after: openAdd },
+  { name: "menu", props: { tab: "all", menu: true }, after: openRowMenu },
+  { name: "waiting", props: {}, after: scrollToWaiting, designAfter: scrollToWaiting },
   { name: "dark", props: { dark: true }, dark: true },
   { name: "dark-all", props: { tab: "all", dark: true }, dark: true, after: pickTab("all") },
   { name: "phone", props: {}, phone: true },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
 ];
 for (const c of cases) {
-  const d = await design({ name: c.name, props: c.props, state: c.state, phone: c.phone });
+  const d = await design({
+    name: c.name,
+    props: c.props,
+    state: c.state,
+    phone: c.phone,
+    after: c.designAfter,
+  });
   const k = await consoleShot({ name: c.name, dark: c.dark, phone: c.phone, after: c.after });
   await sideBySide(c.name, d, k, c.phone);
   console.log("撮った:", c.name);

@@ -4457,6 +4457,23 @@ button.decision-rest-item:active {
   line-height: var(--lh-20);
   color: var(--muted);
 }
+/* 記憶を足すの開閉は絞り込みのボタンの形をそのまま使う */
+.mem-add-open {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+}
+.mem-add {
+  margin-top: 0;
+}
+.mem-add fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
 .mem-tabs {
   align-self: flex-start;
   width: 420px;

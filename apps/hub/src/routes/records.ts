@@ -65,6 +65,49 @@ interface AgendaRow {
   resolved_at: string | null;
 }
 
+/** 記憶を足す (POST /v1/memories。Console の RPC からも呼ぶ) */
+export async function createMemory(db: D1Database, body: unknown) {
+  const input = memoryCreateSchema.parse(body);
+  const id = generateId("memory");
+  const ts = now();
+  await db
+    .prepare(
+      `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+    )
+    .bind(
+      id,
+      input.scope,
+      input.kind,
+      input.content,
+      input.source,
+      input.source_kind ?? deriveSourceKind(input.source),
+      input.utterance_id ?? null,
+      input.quote ?? null,
+      ts,
+      ts,
+    )
+    .run();
+  const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
+  return memoryOut(row as MemoryRow);
+}
+
+/** 記憶の状態を変える (PATCH /v1/memories/:id。Console の RPC からも呼ぶ) */
+export async function patchMemory(db: D1Database, id: string, body: unknown) {
+  const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
+  if (!row) throw notFound("memory");
+  const input = memoryPatchSchema.parse(body);
+  await db
+    .prepare("UPDATE memories SET status = ?, updated_at = ? WHERE id = ?")
+    .bind(input.status, now(), row.id)
+    .run();
+  const updated = await db
+    .prepare("SELECT * FROM memories WHERE id = ?")
+    .bind(row.id)
+    .first<MemoryRow>();
+  return memoryOut(updated as MemoryRow);
+}
+
 const memoryOut = (r: MemoryRow) => ({
   id: r.id,
   scope: r.scope,
@@ -194,32 +237,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // --- memories ---
-  app.post("/memories", async (c) => {
-    const input = memoryCreateSchema.parse(await c.req.json());
-    const id = generateId("memory");
-    const ts = now();
-    await c.env.DB.prepare(
-      `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-    )
-      .bind(
-        id,
-        input.scope,
-        input.kind,
-        input.content,
-        input.source,
-        input.source_kind ?? deriveSourceKind(input.source),
-        input.utterance_id ?? null,
-        input.quote ?? null,
-        ts,
-        ts,
-      )
-      .run();
-    const row = await c.env.DB.prepare("SELECT * FROM memories WHERE id = ?")
-      .bind(id)
-      .first<MemoryRow>();
-    return c.json(memoryOut(row as MemoryRow), 201);
-  });
+  app.post("/memories", async (c) => c.json(await createMemory(c.env.DB, await c.req.json()), 201));
 
   app.get("/memories", async (c) => {
     const db = c.env.DB;
@@ -312,24 +330,9 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     return c.json(memoryOut(row as MemoryRow), 201);
   });
 
-  app.patch("/memories/:id", async (c) => {
-    const db = c.env.DB;
-    const row = await db
-      .prepare("SELECT * FROM memories WHERE id = ?")
-      .bind(c.req.param("id"))
-      .first<MemoryRow>();
-    if (!row) throw notFound("memory");
-    const patchInput = memoryPatchSchema.parse(await c.req.json());
-    await db
-      .prepare("UPDATE memories SET status = ?, updated_at = ? WHERE id = ?")
-      .bind(patchInput.status, now(), row.id)
-      .run();
-    const updated = await db
-      .prepare("SELECT * FROM memories WHERE id = ?")
-      .bind(row.id)
-      .first<MemoryRow>();
-    return c.json(memoryOut(updated as MemoryRow));
-  });
+  app.patch("/memories/:id", async (c) =>
+    c.json(await patchMemory(c.env.DB, c.req.param("id"), await c.req.json())),
+  );
 
   // --- agenda ---
   app.post("/agenda", async (c) => {

@@ -9,6 +9,7 @@ import {
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
   type ConsoleLeaseItem,
+  type ConsoleMemoryCreate,
   type ConsoleMemoryData,
   type ConsoleMemoryReviewAnswer,
   type ConsolePrItem,
@@ -194,6 +195,8 @@ export interface AppProps {
   onLoadMemory?: () => Promise<ConsoleMemoryData>;
   onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
+  onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
+  onDeleteMemory?: (id: string) => Promise<void>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
   finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
@@ -4742,6 +4745,8 @@ export function AppView(props: AppProps) {
                 onLoad={props.onLoadMemory ?? (async () => ({ memories: [], reviews: [] }))}
                 onAnswer={props.onAnswerMemoryReview ?? (async () => undefined)}
                 onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
+                onAdd={props.onAddMemory ?? (async () => undefined)}
+                onDelete={props.onDeleteMemory ?? (async () => undefined)}
               />
             ) : route.kind === "conductor" ? (
               <Conversation

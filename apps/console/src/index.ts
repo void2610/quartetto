@@ -3,6 +3,7 @@
 // Console は HUB_TOKEN を持たない。
 import type {
   ConsoleApiShape,
+  ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
   ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
@@ -164,6 +165,32 @@ export async function handleConsoleRequest(
         await env.HUB.memoryInstruction(decodeURIComponent(instructionMatch[1] ?? ""), input.text),
         { status: 201 },
       );
+    }
+    // 人間が記憶を足す。種類と範囲の検証は Hub の memoryCreateSchema に任せる
+    if (request.method === "POST" && url.pathname === "/api/memories") {
+      const input = (await request.json()) as {
+        content?: unknown;
+        kind?: unknown;
+        scope?: unknown;
+      };
+      if (typeof input.content !== "string" || input.content.trim() === "") {
+        return Response.json(
+          { error: { code: "validation_failed", message: "content が要ります" } },
+          { status: 400 },
+        );
+      }
+      return Response.json(
+        await env.HUB.addMemory({
+          content: input.content.trim(),
+          kind: input.kind as ConsoleMemoryCreate["kind"],
+          scope: typeof input.scope === "string" ? input.scope : "",
+        }),
+        { status: 201 },
+      );
+    }
+    const deleteMatch = /^\/api\/memories\/(.+)\/delete$/.exec(url.pathname);
+    if (request.method === "POST" && deleteMatch) {
+      return Response.json(await env.HUB.deleteMemory(decodeURIComponent(deleteMatch[1] ?? "")));
     }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {
