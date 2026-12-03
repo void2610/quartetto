@@ -38,12 +38,14 @@ import {
   applyG01,
   checkG11,
   checkToolCallSync,
+  isMergeCall,
   pushDeployDirs,
 } from "./guards.js";
 import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
+import { fetchMergeGrant } from "./merge-grant.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote, isWorkerBrief } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -501,6 +503,8 @@ export const register: Register = (on, _options) => {
         ?.windows.map((w) => usageWindowText(w, new Date()))
         .join("・"),
       claudeExecutorIds: state.claudeExecutorIds,
+      // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
+      mergeGrantedUntil: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
       runVerify: () => runGuardedVerify(caps.processRun, reg.sessionRoot ?? undefined),
     };

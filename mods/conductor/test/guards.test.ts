@@ -11,6 +11,7 @@ import {
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
+import { mergeGrantedUntil } from "../src/merge-grant.js";
 
 function ctx(overrides: Partial<GuardContext> = {}): GuardContext {
   return { ...overrides };
@@ -79,6 +80,34 @@ describe("G-06 (FIX-26)", () => {
 });
 
 describe("G-08", () => {
+  it("人間が「マージしろ」と言った後の1時間だけ通し、過ぎたら拒否する", () => {
+    const now = Date.parse("2026-12-04T00:30:00Z");
+    const said = mergeGrantedUntil([
+      { action: "note", text: "マージしろ", created_at: "2026-12-04T00:17:00Z" },
+    ]);
+    expect(
+      checkG08(bash("gh pr merge 15 --squash"), { mergeGrantedUntil: said, nowMs: now }),
+    ).toBeNull();
+    expect(
+      checkG08(bash("gh pr merge 15 --squash"), {
+        mergeGrantedUntil: said,
+        nowMs: Date.parse("2026-12-04T01:18:00Z"),
+      })?.action,
+    ).toBe("deny");
+  });
+  it("カードの答えの文や「マージしないで」は、マージの言いつけに数えない", () => {
+    expect(
+      mergeGrantedUntil([
+        {
+          action: "answer",
+          text: "言われたときだけ：「マージしろ」と言われた PR だけ",
+          created_at: "2026-12-04T00:19:00Z",
+        },
+        { action: "note", text: "まだマージしないで", created_at: "2026-12-04T00:20:00Z" },
+        { action: "note", text: "ソガのシナリオ実装", created_at: "2026-12-04T00:21:00Z" },
+      ]),
+    ).toBeNull();
+  });
   it("マージ系は常に拒否", () => {
     expect(checkG08({ tool: "mcp__github__merge_pull_request", input: {} })?.action).toBe("deny");
     expect(checkG08(bash("gh pr merge 1"))?.action).toBe("deny");
