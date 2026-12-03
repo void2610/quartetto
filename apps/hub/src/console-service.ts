@@ -31,10 +31,12 @@ import type {
   ConsoleExecutorItem,
   ConsoleFinishedTasksPage,
   ConsoleLeaseItem,
+  ConsoleMemoryCreate,
   ConsoleMemoryData,
   ConsoleMemoryItem,
   ConsoleMemoryReviewAnswer,
   ConsoleMemoryReviewItem,
+  ConsoleMemoryWaitingItem,
   ConsoleMessage,
   ConsoleMessageCreate,
   ConsolePoolItem,
@@ -55,6 +57,7 @@ import {
 } from "./attachments.js";
 import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
 import { addMemoryInstruction, answerMemoryReview } from "./routes/memory-reviews.js";
+import { createMemory, patchMemory } from "./routes/records.js";
 export {
   attachmentMetasFor,
   base64ToBytes,
@@ -907,7 +910,7 @@ export function createConsoleService(
 
   // 記憶の画面を開いたときだけ引く (snapshot には入れない)
   const memoryData = async (): Promise<ConsoleMemoryData> => {
-    const [{ results: memories }, { results: reviews }] = await Promise.all([
+    const [{ results: memories }, { results: reviews }, { results: waiting }] = await Promise.all([
       db
         .prepare(
           "SELECT id, scope, kind, content, source_kind, quote, status, supersedes, created_at FROM memories WHERE status IN ('active', 'superseded') ORDER BY created_at DESC LIMIT 2000",
@@ -918,10 +921,16 @@ export function createConsoleService(
           "SELECT id, kind, scope, title, why, memory_ids, proposal, created_at FROM memory_reviews WHERE status = 'open' AND kind != 'instruction' ORDER BY created_at LIMIT 100",
         )
         .all<Omit<ConsoleMemoryReviewItem, "memory_ids"> & { memory_ids: string }>(),
+      db
+        .prepare(
+          "SELECT id, kind, title, instruction, memory_ids, answered_at FROM memory_reviews WHERE status = 'answered' ORDER BY answered_at DESC LIMIT 100",
+        )
+        .all<Omit<ConsoleMemoryWaitingItem, "memory_ids"> & { memory_ids: string }>(),
     ]);
     return {
       memories,
       reviews: reviews.map((r) => ({ ...r, memory_ids: parseJson<string[]>(r.memory_ids, []) })),
+      waiting: waiting.map((r) => ({ ...r, memory_ids: parseJson<string[]>(r.memory_ids, []) })),
     };
   };
 
@@ -937,6 +946,22 @@ export function createConsoleService(
   const memoryInstruction = async (memoryId: string, text: string): Promise<{ ok: boolean }> => {
     await addMemoryInstruction(db, memoryId, { text });
     if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
+  const addMemory = async (input: ConsoleMemoryCreate): Promise<{ id: string }> => {
+    const created = await createMemory(db, {
+      content: input.content,
+      kind: input.kind,
+      scope: input.scope,
+      source: "console",
+      source_kind: "human",
+    });
+    return { id: created.id };
+  };
+
+  const deleteMemory = async (id: string): Promise<{ ok: boolean }> => {
+    await patchMemory(db, id, { status: "deleted" });
     return { ok: true };
   };
 
@@ -1015,6 +1040,8 @@ export function createConsoleService(
     memoryData,
     answerMemoryReview: answerReview,
     memoryInstruction,
+    addMemory,
+    deleteMemory,
   };
 }
 

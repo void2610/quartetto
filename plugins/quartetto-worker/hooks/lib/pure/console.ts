@@ -540,10 +540,31 @@ export interface ConsoleMemoryReviewItem {
   created_at: string;
 }
 
+/** 整理役が直すのを待っている見直し (status: answered)。自分で書いた指示と、記憶を開いて送った指示 */
+export interface ConsoleMemoryWaitingItem {
+  id: string;
+  /** instruction は記憶を開いて送った指示 */
+  kind: ConsoleMemoryReviewItem["kind"] | "instruction";
+  title: string;
+  instruction: string | null;
+  memory_ids: string[];
+  answered_at: string;
+}
+
 /** 記憶の画面を開いたときに引く中身 */
 export interface ConsoleMemoryData {
   memories: ConsoleMemoryItem[];
   reviews: ConsoleMemoryReviewItem[];
+  /** 古い Hub では届かない */
+  waiting?: ConsoleMemoryWaitingItem[];
+}
+
+/** 人間が Console で足す記憶 */
+export interface ConsoleMemoryCreate {
+  content: string;
+  kind: "decision" | "fact" | "lesson" | "preference";
+  /** global かプロジェクトの id */
+  scope: string;
 }
 
 /** 見直しへの答え (POST /v1/memory-reviews/:id/answer と同じ形) */
@@ -631,6 +652,10 @@ export interface ConsoleApiShape {
   answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
   /** 記憶を開いて整理役に指示を出す */
   memoryInstruction(memoryId: string, text: string): Promise<{ ok: boolean }>;
+  /** 人間が記憶を足す (POST /v1/memories と同じ。source は console、source_kind は human) */
+  addMemory(input: ConsoleMemoryCreate): Promise<{ id: string }>;
+  /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
+  deleteMemory(id: string): Promise<{ ok: boolean }>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */

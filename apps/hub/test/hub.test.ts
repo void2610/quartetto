@@ -1199,4 +1199,39 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     ).items.find((r) => r.kind === "instruction" && r.memory_ids[0] === older);
     expect(inst?.instruction).toBe("もう古いので外して");
   });
+
+  it("Console の RPC で記憶を足して消し、整理役を待つ指示は answered の間だけ waiting に出る", async () => {
+    const svc = createConsoleService(env.DB);
+    const { id } = await svc.addMemory({
+      content: "Console で足した決まり",
+      kind: "decision",
+      scope: "global",
+    });
+    const added = await req(`/v1/memories?id=${id}&status=active`);
+    expect((added.body as { items: unknown[] }).items[0]).toMatchObject({
+      id,
+      kind: "decision",
+      scope: "global",
+      source: "console",
+      source_kind: "human",
+    });
+    expect((await svc.memoryData()).memories.some((m) => m.id === id)).toBe(true);
+    await expect(
+      svc.addMemory({ content: "種類が違う", kind: "rule" as never, scope: "global" }),
+    ).rejects.toThrow();
+
+    await svc.memoryInstruction(id, "ほかの決まりとまとめて");
+    const waiting = (await svc.memoryData()).waiting ?? [];
+    const item = waiting.find((w) => w.memory_ids[0] === id);
+    expect(item).toMatchObject({ kind: "instruction", instruction: "ほかの決まりとまとめて" });
+    expect(await post(`/v1/memory-reviews/${item?.id}/applied`, {})).toMatchObject({
+      status: 200,
+    });
+    expect(((await svc.memoryData()).waiting ?? []).some((w) => w.id === item?.id)).toBe(false);
+
+    expect(await svc.deleteMemory(id)).toEqual({ ok: true });
+    expect((await memStatus(id))?.status).toBe("deleted");
+    expect((await svc.memoryData()).memories.some((m) => m.id === id)).toBe(false);
+    await expect(svc.deleteMemory("mem_0000000000000000")).rejects.toThrow();
+  });
 });

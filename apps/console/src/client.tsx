@@ -4,6 +4,7 @@
 import type {
   ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
+  ConsoleMemoryCreate,
   ConsoleMemoryData,
   ConsoleMemoryReviewAnswer,
   ConsoleSnapshot,
@@ -99,6 +100,14 @@ async function sendMemoryInstruction(memoryId: string, text: string): Promise<vo
   await postJson(`/api/memories/${encodeURIComponent(memoryId)}/instruction`, { text });
 }
 
+async function addMemory(input: ConsoleMemoryCreate): Promise<void> {
+  await postJson("/api/memories", input);
+}
+
+async function deleteMemory(id: string): Promise<void> {
+  await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {});
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
@@ -136,6 +145,8 @@ function renderApp(): void {
       onLoadMemory={loadMemory}
       onAnswerMemoryReview={answerMemoryReview}
       onMemoryInstruction={sendMemoryInstruction}
+      onAddMemory={addMemory}
+      onDeleteMemory={deleteMemory}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}
