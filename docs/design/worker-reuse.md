@@ -79,7 +79,7 @@
 
 `closeCompanionProcesses(run, workdir)` が ps を1回読み、種類ごとに該当を集め、種類ごとの猶予で TERM → 猶予 → KILL のスクリプトを流す。止めた `{kind, pids}` を返す。
 
-従来の `unity-close.ts` は、この仕組みの Unity 専用の薄い入口として残す（`uloopUnityPids` / `unityCloseScript` / `closeUloopUnity` は companion 側の実装へ委譲）。claude-local の `close` は `closeUloopUnity` ではなく `closeCompanionProcesses` を呼ぶので、Worker を閉じれば Unity 以外の一体プロセスも止まる。一体プロセスを止められなくても close 全体は止めない（従来どおり失敗は握る）。
+従来の `unity-close.ts` は、この仕組みの Unity 専用の薄い入口として残す（`uloopUnityPids` / `unityCloseScript` / `closeUloopUnity` は companion 側の実装へ委譲）。`closeCompanionProcesses` は後片付けの段 `companion-processes` が呼ぶ（docs/design/worker-lifecycle.md）。claude-local の lease を閉じても止めても Unity 以外の一体プロセスも止まり、止められなくても close 全体は止めない（失敗は結果の `cleanup` に残る）。
 
 ## 5. Conductor の判断指針
 

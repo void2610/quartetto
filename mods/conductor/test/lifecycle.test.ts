@@ -1,0 +1,136 @@
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
+import { type LifecycleStep, runCleanup, runCloseChecks, runPrepare } from "../src/lifecycle.js";
+
+const caps = {} as Caps;
+
+function lease(kind: string): LeaseWithContext {
+  return {
+    lease: { id: "lse_0123456789abcdef", external_ref: {} },
+    executor: { id: "ex1", kind, config: {} },
+    project: { id: "demo", repo: null, config: {} },
+  } as unknown as LeaseWithContext;
+}
+
+/** 呼ばれた順を log に残す段を作る */
+function step(
+  name: string,
+  log: string[],
+  opts: {
+    kind?: string;
+    prepare?: string | null | Error;
+    check?: string | null | Error;
+    cleanup?: string | null | Error;
+  } = {},
+): LifecycleStep {
+  const answer = async (phase: string, v: string | null | Error | undefined) => {
+    log.push(`${phase}:${name}`);
+    if (v instanceof Error) throw v;
+    return v ?? null;
+  };
+  return {
+    name,
+    appliesTo: (l) => !opts.kind || l.executor.kind === opts.kind,
+    ...("prepare" in opts ? { prepare: () => answer("prepare", opts.prepare) } : {}),
+    ...("check" in opts ? { closeCheck: () => answer("check", opts.check) } : {}),
+    ...("cleanup" in opts ? { cleanup: () => answer("cleanup", opts.cleanup) } : {}),
+  };
+}
+
+describe("準備 (runPrepare)", () => {
+  it("登録順に準備し、対象外の段は飛ばす", async () => {
+    const log: string[] = [];
+    const steps = [
+      step("a", log, { prepare: null }),
+      step("muse-only", log, { kind: "muse", prepare: null }),
+      step("b", log, { prepare: null }),
+    ];
+    expect(await runPrepare(steps, caps, lease("claude-local"))).toBeNull();
+    expect(log).toEqual(["prepare:a", "prepare:b"]);
+  });
+
+  it("断った段で止め、それまでに準備した段だけを逆順に片付ける", async () => {
+    const log: string[] = [];
+    const steps = [
+      step("a", log, { prepare: null, cleanup: null }),
+      step("b", log, { prepare: null, cleanup: null }),
+      { ...step("full", log, { prepare: "枠がいっぱい", cleanup: null }), refuseCode: "slots" },
+      step("after", log, { prepare: null, cleanup: null }),
+      step("cleanup-only", log, { cleanup: null }),
+    ];
+    expect(await runPrepare(steps, caps, lease("claude-local"))).toEqual({
+      step: "full",
+      code: "slots",
+      reason: "枠がいっぱい",
+    });
+    expect(log).toEqual(["prepare:a", "prepare:b", "prepare:full", "cleanup:b", "cleanup:a"]);
+  });
+
+  it("準備が投げたら、断ったものとして扱う", async () => {
+    const log: string[] = [];
+    const out = await runPrepare(
+      [step("a", log, { prepare: new Error("ssh が切れた") })],
+      caps,
+      lease("claude-local"),
+    );
+    expect(out?.code).toBe("prepare_refused");
+    expect(out?.reason).toContain("ssh が切れた");
+  });
+});
+
+describe("閉じる前の確かめ (runCloseChecks)", () => {
+  it("最初に断った段の理由を返し、後ろの段は確かめない", async () => {
+    const log: string[] = [];
+    const steps = [
+      step("a", log, { check: null }),
+      { ...step("unpushed", log, { check: "未 push" }), refuseCode: "needs_input" },
+      step("c", log, { check: null }),
+    ];
+    expect(await runCloseChecks(steps, caps, lease("claude-local"))).toEqual({
+      step: "unpushed",
+      code: "needs_input",
+      reason: "未 push",
+    });
+    expect(log).toEqual(["check:a", "check:unpushed"]);
+  });
+
+  it("確かめられなかったときも閉じない", async () => {
+    const out = await runCloseChecks(
+      [step("a", [], { check: new Error("読めない") })],
+      caps,
+      lease("claude-local"),
+    );
+    expect(out?.code).toBe("close_refused");
+    expect(out?.reason).toContain("読めない");
+  });
+});
+
+describe("後片付け (runCleanup)", () => {
+  it("逆順に片付け、1つが失敗しても残りを続けて結果を全部返す", async () => {
+    const log: string[] = [];
+    const steps = [
+      step("a", log, { cleanup: "a を片付けた" }),
+      step("b", log, { cleanup: new Error("b は失敗") }),
+      step("c", log, { cleanup: null }),
+      step("muse-only", log, { kind: "muse", cleanup: null }),
+    ];
+    expect(await runCleanup(steps, caps, lease("claude-local"), "closed")).toEqual([
+      { step: "c", ok: true, note: null },
+      { step: "b", ok: false, note: "b は失敗" },
+      { step: "a", ok: true, note: "a を片付けた" },
+    ]);
+    expect(log).toEqual(["cleanup:c", "cleanup:b", "cleanup:a"]);
+  });
+});
+
+describe("組み込みの段", () => {
+  it("Mac のフォルダで動く Worker と Muse に、それぞれの段が当たる", () => {
+    const names = (kind: string) =>
+      LIFECYCLE_STEPS.filter((s) => s.appliesTo(lease(kind))).map((s) => s.name);
+    expect(names("claude-local")).toEqual(["unity-slots", "unpushed-work", "companion-processes"]);
+    expect(names("muse")).toEqual(["muse-thread"]);
+    expect(names("claude-cloud")).toEqual([]);
+  });
+});

@@ -260,11 +260,14 @@ claude-local の executor で、作業フォルダに `ProjectSettings/ProjectVe
 
 mod は 5 分おきに、使える claude-local の Mac で Unity のプロセスごとに `footprint` を測る。**1 つのプロセスが 8GB を超えたら**、その `pid` 1 つにつき 1 回、お知らせ (`unity:<host>:<pid>:memory`、起こさず次の起こしに添える) を立てる。文には Mac・pid・量・`-projectPath` が入る。しきい値は `UNITY_BIG_MB`。
 
-知らせを受けたら、そのプロジェクトのエディターが誰のものかを確かめ、人間のものでなければ閉じるか、人間に聞く。
+知らせを受けたら、そのエディターがいま作業に使われているかで決める (誰が開いたかでは決めない)。知らせの文が「作業中」(人間の最後の操作が30分以内、または Worker の lease がそのフォルダで動いている) なら閉じない・閉じさせない。
 
-### lease を閉じるときの Unity
+### lease を閉じる・止めるときの後片付け
 
-`qt_exec_close` (claude-local) は、その lease の作業フォルダを `-projectPath` に持ち `-launchedByUloop` で開いた Unity を TERM で閉じ、`UNITY_CLOSE_GRACE_SECONDS` (30 秒) で閉じなければ KILL する (子の AssetImportWorker も同じ)。`-launchedByUloop` の無い (人間が開いた) Unity とほかのフォルダの Unity は閉じない。確認や閉じるのに失敗しても close は続ける (`unity-close.ts`)。
+`qt_exec_close` と `qt_exec_cancel` は、準備と後片付けの段 (docs/design/worker-lifecycle.md) を走らせ、したことを結果の `cleanup` に `{step, ok, note}` で返す。
+
+- **claude-local:** close の前に未 push の変更を確かめ、あれば何もせず `needs_input` を返す。続けて、その lease の作業フォルダを `-projectPath` に持ち `-launchedByUloop` で開いた Unity と、開発用サーバー・iOS シミュレーターを TERM で閉じ、猶予 (Unity は 30 秒) で閉じなければ KILL する (子の AssetImportWorker も同じ)。`-launchedByUloop` の無い (人間が開いた) Unity とほかのフォルダの Unity は閉じない。確認や閉じるのに失敗しても close は続け、失敗は `cleanup` に `ok: false` で残る。cancel でも同じものを閉じる。
+- **muse:** close でも cancel でも、lease のサブチャットを `qt-muse archive` でアーカイブして一覧から外す。消しはしないので、URL からは開ける。
 
 ### Actions ランナーの数
 

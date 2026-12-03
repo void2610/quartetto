@@ -10,6 +10,7 @@ import {
   createClaudeLocalAdapter,
   localPaths,
   repoDirName,
+  unpushedWorkRefusal,
 } from "../src/executors/claude-local.js";
 import { createAdapter } from "../src/executors/registry.js";
 import { latestEventActivity } from "../src/executors/session-events.js";
@@ -58,9 +59,6 @@ const reportText = [
 
 interface FakeOptions {
   dirty?: string;
-  /** close が読む ps の出力と、その失敗 */
-  psOut?: string;
-  psFails?: boolean;
   /** start のスクリプトの出力 (既定は起動できた場合) */
   startOut?: string;
   /** 起動ログにセッションの URL が現れない場合の、起動ログの末尾 */
@@ -112,10 +110,6 @@ function fakeCaps(opts: FakeOptions = {}): {
         return { exitCode: 0, stdout: opts.spawnFailure ?? "", stderr: "" };
       if (script.includes("status --porcelain"))
         return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
-      if (script === "/bin/ps -axo pid=,ppid=,command=")
-        return opts.psFails
-          ? { exitCode: 1, stdout: "", stderr: "ps failed" }
-          : { exitCode: 0, stdout: opts.psOut ?? "", stderr: "" };
       if (script.includes("echo QT_CLOSED"))
         return { exitCode: 0, stdout: "QT_CLOSED\n", stderr: "" };
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -551,34 +545,19 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).not.toContain("branch -d");
   });
 
-  it("close は uloop が開いた Unity を閉じてから base に戻す", async () => {
-    const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
-    const { caps, scripts } = fakeCaps({
-      psOut: `500 1 ${BIN} -projectPath /Users/shuya/Documents/GitHub/demo -launchedByUloop\n`,
-    });
+  it("一体のプロセスの片付けは後片付けの段に任せ、close 自身は ps を読まない", async () => {
+    const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
-    const killAt = scripts.findIndex((s) => s.includes("kill -TERM"));
-    const closeAt = scripts.findIndex((s) => s.includes("echo QT_CLOSED"));
-    expect(killAt).toBeGreaterThan(-1);
-    expect(scripts[killAt]).toContain('pids="500"');
-    expect(killAt).toBeLessThan(closeAt);
-  });
-
-  it("close は Unity の確認に失敗しても後片付けを続ける", async () => {
-    const { caps, scripts } = fakeCaps({ psFails: true });
-    await createClaudeLocalAdapter(caps).close(ctx);
+    expect(scripts).not.toContain("/bin/ps -axo pid=,ppid=,command=");
     expect(scripts.some((s) => s.includes("echo QT_CLOSED"))).toBe(true);
   });
 
-  it("close は未 push の変更があればフォルダをそのまま残し needs_input を返す (9.3)", async () => {
-    const { caps, scripts, tools } = fakeCaps({ dirty: "dirty=2 unpushed=1\n" });
-    const err = await createClaudeLocalAdapter(caps)
-      .close(ctx)
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(HubRequestError);
-    expect((err as HubRequestError).code).toBe("needs_input");
-    expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
-    expect(scripts.some((s) => s.includes("echo QT_CLOSED"))).toBe(false);
+  it("未 push の変更があれば、閉じない理由を件数つきで返す (9.3)", async () => {
+    const { caps } = fakeCaps({ dirty: "dirty=2 unpushed=1\n" });
+    expect(await unpushedWorkRefusal(caps, ctx)).toContain(
+      "未コミットの変更 2 件、未 push のコミット 1 件",
+    );
+    expect(await unpushedWorkRefusal(fakeCaps().caps, ctx)).toBeNull();
   });
 
   it("FIX-32 (5): Conductor 自身の Mac (QT_RELAY_HOST=m1) では start も close も ssh を使わない", async () => {
@@ -663,9 +642,9 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(scripts).toHaveLength(0);
     });
 
-    it("close の未 push の判定は remote が無ければ 0 として数える", async () => {
+    it("未 push の判定は remote が無ければ 0 として数える", async () => {
       const { caps, scripts } = fakeCaps();
-      await createClaudeLocalAdapter(caps).close(localCtx);
+      await unpushedWorkRefusal(caps, localCtx);
       const check = scripts.find((s) => s.includes("status --porcelain")) ?? "";
       expect(check).toContain('if [ -n "$(git -C "/Users/shuya/Projects/UltraRealFPS" remote)" ]');
       expect(check).toContain("else unpushed=0; fi");
