@@ -330,6 +330,29 @@ describe("GH-04 の state 遷移", () => {
     });
     expect((await prData(ref))?.ci).toBe("failed");
   });
+
+  it("CI が通ったときだけ pr.ci を出す (同じ結果が重なっても1回)", async () => {
+    const ref = "void2610/demo#22";
+    const repository = { id: 42, full_name: "void2610/demo" };
+    const opened = prPayload();
+    Object.assign(opened.pull_request as Record<string, unknown>, {
+      number: 22,
+      head: { ref: "work/ci-pass", sha: "cp001" },
+    });
+    await webhook("pull_request", opened);
+    const passed = {
+      action: "completed",
+      repository,
+      check_suite: { conclusion: "success", head_sha: "cp001", pull_requests: [{ number: 22 }] },
+    };
+    await webhook("check_suite", passed);
+    await webhook("check_suite", { ...passed, check_suite: { ...passed.check_suite } });
+    const events = await req("/v1/events?limit=500");
+    const ciEvents = (
+      events.body as { items: { type: string; payload: Record<string, unknown> }[] }
+    ).items.filter((e) => e.type === "pr.ci" && e.payload.ref === ref);
+    expect(ciEvents.map((e) => e.payload)).toEqual([{ ref, ci: "passed", state: "open" }]);
+  });
 });
 
 describe("GH-05 の要約", () => {

@@ -239,11 +239,20 @@ async function upsertPrArtifact(
     .first<ArtifactRow>();
   const ts = now();
   if (existing) {
-    const merged = { ...parseJson<PrData>(existing.data, {} as PrData), ...data };
+    const prev = parseJson<PrData>(existing.data, {} as PrData);
+    const merged = { ...prev, ...data };
     await db
       .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
       .bind(state, stringifyJson(merged), ts, existing.id)
       .run();
+    // レビューの無いリポジトリではマージ可の合図は CI の通過だけで、状態 (open) は変わらないので別に出す
+    if (data.ci === "passed" && prev.ci !== "passed") {
+      await addEvent(db, { taskId: existing.task_id, leaseId: existing.lease_id }, "pr.ci", {
+        ref,
+        ci: "passed",
+        state,
+      });
+    }
     if (existing.state !== state) {
       await addEvent(db, { taskId: existing.task_id, leaseId: existing.lease_id }, "artifact", {
         kind: "pr",
