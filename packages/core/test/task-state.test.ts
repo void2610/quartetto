@@ -77,6 +77,17 @@ describe("タスクの状態機械", () => {
     expect(foldTaskState([ev("task.human_request"), ev("task.human_answered")])).toBe("open");
   });
 
+  it("あなた待ちの間に最後の Worker が外れても、答えが来るまで待ちのまま", () => {
+    const asked = [acquired("l1"), ev("task.human_request")];
+    expect(foldTaskState([...asked, released("l1", "closed")])).toBe("waiting");
+    expect(foldTaskState([...asked, released("l1", "closed"), ev("task.human_answered")])).toBe(
+      "done",
+    );
+    expect(foldTaskState([...asked, released("l1", "cancelled"), ev("task.human_answered")])).toBe(
+      "interrupted",
+    );
+  });
+
   it("いちばん新しい移り変わりが取り消しなら取り消し、開き直せば未着手", () => {
     expect(foldTaskState([acquired("l1"), released("l1", "closed"), ev("task.cancelled")])).toBe(
       "cancelled",
