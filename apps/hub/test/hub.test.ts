@@ -174,6 +174,19 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     // summary を消す更新は拒む
     expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
   });
+  it("PATCH で状態が変わったときだけ task.status の出来事を残す", async () => {
+    const id = await makeTask({ title: "状態の変化", status: "in_progress" });
+    expect((await patch(`/v1/tasks/${id}`, { status: "review" })).status).toBe(200);
+    expect((await patch(`/v1/tasks/${id}`, { status: "review", notes: "同じ状態" })).status).toBe(
+      200,
+    );
+    const detail = await req(`/v1/tasks/${id}`);
+    const body = detail.body as { recent_events: { type: string; payload: unknown }[] };
+    const changes = body.recent_events.filter((e) => e.type === "task.status");
+    expect(changes).toEqual([
+      expect.objectContaining({ payload: { from: "in_progress", to: "review" } }),
+    ]);
+  });
 });
 
 describe("Lease の取得 (6.5, 6.6)", () => {
