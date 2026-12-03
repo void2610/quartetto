@@ -22,7 +22,36 @@ const ev = (type: string, payload: Record<string, unknown> = {}): TaskStateEvent
   payload,
 });
 
+const worker = (lease: string, state: string): TaskStateEvent => ({
+  type: "worker.status",
+  lease_id: lease,
+  payload: { state },
+});
+
 describe("タスクの状態機械", () => {
+  it("Worker が報告して終えたら、lease が開いたままでも PR で済みかレビュー待ちに決まり、また動けば進行中に戻る", () => {
+    // #428: Worker が終え PR がマージされたのに、lease が開いたままで進行中に見えていた
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        worker("l1", "working"),
+        pr("r#1", "open"),
+        worker("l1", "finished"),
+        pr("r#1", "merged"),
+      ]),
+    ).toBe("done");
+    expect(foldTaskState([acquired("l1"), pr("r#1", "open"), worker("l1", "finished")])).toBe(
+      "review",
+    );
+    expect(foldTaskState([acquired("l1"), worker("l1", "finished"), worker("l1", "working")])).toBe(
+      "in_progress",
+    );
+    // 終えた後で lease を閉じても、状態は変わらない
+    expect(
+      foldTaskState([acquired("l1"), worker("l1", "finished"), released("l1", "closed")]),
+    ).toBe("done");
+  });
+
   it("出来事が無ければ未着手、Worker が付けば進行中", () => {
     expect(foldTaskState([])).toBe("open");
     expect(foldTaskState([acquired("l1")])).toBe("in_progress");
