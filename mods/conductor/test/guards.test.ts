@@ -186,6 +186,15 @@ describe("G-09 / G-11", () => {
     const mixed = "cd ~/nix-config && git push && cd ~/quartetto && git push";
     expect((await checkG11(bash(mixed), c))?.action).toBe("deny");
   });
+  it("ssh で別の機械に渡すコマンドの中の push は、手元の push と見なさない", async () => {
+    const failing = async () => ({ ok: false, stage: "verify", tail: "NG" });
+    const remote =
+      "ssh -p 2222 user@win01 'cd /mnt/c/x/nix-config && git add a && git push -q origin feat/windows'";
+    expect(checkG09(bash(remote))).toBeNull();
+    expect(await checkG11(bash(remote), ctx({ runVerify: failing }))).toBeNull();
+    // ssh の後に続く手元の push は今までどおり見る
+    expect(checkG09(bash(`${remote} && git push origin feature`))?.action).toBe("deny");
+  });
   it("pushDeployDirs は cd と git -C の対象を返す", () => {
     expect(pushDeployDirs("cd ~/a && git push")).toEqual(["~/a"]);
     expect(pushDeployDirs("cd /r && git -C sub push")).toEqual(["/r/sub"]);
