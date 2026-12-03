@@ -697,6 +697,39 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
   });
 });
 
+describe("作業パネルのレビュー待ちに渡す PR", () => {
+  it("開いている PR をすべて、題・URL・下書き・CI 付きで渡し、マージ済み・閉じたものは渡さない", async () => {
+    const ts = new Date().toISOString();
+    const insert = (id: string, ref: string, state: string, data: Record<string, unknown>) =>
+      env.DB.prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'pr', ?, ?, ?, ?, ?)",
+      )
+        .bind(id, ref, state, JSON.stringify(data), ts, ts)
+        .run();
+    await insert("art_7070707070707001", "sample-team/review#1", "open", {
+      title: "下書きの PR",
+      url: "https://github.com/sample-team/review/pull/1",
+      body: "本文は渡さない",
+      draft: true,
+      ci: "pending",
+    });
+    await insert("art_7070707070707002", "sample-team/review#2", "merged", { title: "済んだ PR" });
+    await insert("art_7070707070707003", "sample-team/review#3", "closed", { title: "閉じた PR" });
+    const prs = await createConsoleService(env.DB).prs();
+    const open = prs.find((p) => p.ref === "sample-team/review#1");
+    expect(open).toMatchObject({
+      title: "下書きの PR",
+      url: "https://github.com/sample-team/review/pull/1",
+      draft: true,
+      ci: "pending",
+    });
+    expect(open && "body" in open).toBe(false);
+    expect(prs.some((p) => p.ref === "sample-team/review#2" || p.ref === "sample-team/review#3")).toBe(
+      false,
+    );
+  });
+});
+
 describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
   it("POST /v1/console/replies で返事が足され、snapshot の conversation と conductor に出る", async () => {
     const svc = createConsoleService(env.DB);

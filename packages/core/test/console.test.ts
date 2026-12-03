@@ -416,7 +416,7 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
 
 describe("画面の数と止まっている判定 (CN-04)", () => {
   const now = new Date("2026-11-29T03:00:00.000Z");
-  it("判断待ちは質問 + approved の PR + human 待ちタスク", () => {
+  it("判断待ちは質問 + human 待ちタスクで、マージ可の PR は数えない", () => {
     const s = snapshot({
       agenda: [
         {
@@ -443,6 +443,10 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
           project_id: "demo",
           project_repo: "sample-team/demo",
           updated_at: now.toISOString(),
+          title: "PR の題",
+          url: "https://github.com/sample-team/demo/pull/1",
+          draft: false,
+          ci: "passed",
         },
       ],
       tasks: [
@@ -460,7 +464,7 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
       ],
     });
     // CN-19: lease の無い waiting タスクは止まっておらず、稼働中は active な lease の数 (0)
-    expect(consoleCounts(s, now)).toEqual({ waiting: 3, running: 0, stalled: 0 });
+    expect(consoleCounts(s, now)).toEqual({ waiting: 2, running: 0, stalled: 0 });
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
