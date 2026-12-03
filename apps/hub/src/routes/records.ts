@@ -473,6 +473,10 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       input.type,
       input.payload ?? {},
     );
+    // Worker が報告して終えたら、lease を閉じる前でもタスクを済み (かレビュー待ち) にする
+    if (input.type === "worker.status" && input.task_id) {
+      await recomputeTaskState(c.env.DB, input.task_id);
+    }
     return c.json({ seq }, 201);
   });
 

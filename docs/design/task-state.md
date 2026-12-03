@@ -29,6 +29,8 @@
 | `lease.acquired` | 進行中 |
 | `lease.released`（最後の Worker、理由が `closed` か `reassigned`） | 開いた PR があればレビュー、無ければ完了 |
 | `lease.released`（最後の Worker、それ以外の理由） | 中断 |
+| `worker.status` の `finished`（最後の Worker。使い回しのため lease は開いたまま） | 開いた PR があればレビュー、無ければ完了。その lease を後で閉じても変えない |
+| 終えた Worker の `worker.status` の `working` | 進行中に戻る |
 | `artifact`（kind が pr。Worker がいないとき） | 開いた PR があればレビュー、すべて閉じてマージがあれば完了、マージが無ければ中断 |
 | `task.human_request` | 待ち（頼む前の状態を覚える） |
 | `task.human_answered` | 頼む前の状態（その間に Worker が付いていれば進行中） |
