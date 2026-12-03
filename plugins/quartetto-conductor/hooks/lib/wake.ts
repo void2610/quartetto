@@ -62,6 +62,20 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
 export const MUSE_STALL_MS = 15 * 60_000;
+/** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
+export const WORKER_STALL_MS = 30 * 60_000;
+
+/** 止まった Worker なら止まっている分数を返す。needs_input・finished・failed は別の起こしで拾うので数えない */
+export function workerStallMinutes(
+  state: string,
+  lastActivityAt: string,
+  now: Date,
+): number | null {
+  if (state !== "working" && state !== "idle") return null;
+  const elapsed = now.getTime() - Date.parse(lastActivityAt);
+  if (!Number.isFinite(elapsed) || elapsed < WORKER_STALL_MS) return null;
+  return Math.floor(elapsed / 60_000);
+}
 
 /**
  * WK-10 改: 停滞の検知で比べる中身は、そのスレッド自身の中身だけにする。
@@ -358,6 +372,23 @@ export async function wakeTick(
   }
   state.eventCursor = String(maxSeq);
 
+  // 中断のまま残ったタスクは、続けるか取り消すかを Conductor が決める (人間に「止まっている」と見せない)
+  const interruptedOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {
+    status: "interrupted",
+  }).catch(() => ({ items: [] }))) as {
+    items?: { id: string; title?: string; updated_at?: string }[];
+  };
+  for (const task of interruptedOut.items ?? []) {
+    add({
+      kind: "task",
+      ref: task.id,
+      action: "interrupted",
+      category: "attention",
+      text: `タスクが中断のまま：${task.title ?? task.id}（${task.id}）。続けるか取り消す`,
+      dedupe: `task-interrupted:${task.id}:${task.updated_at ?? ""}`,
+    });
+  }
+
   // WK-03: 有効な lease ごとにアダプターの status を呼び、前回と変わっていれば記録する
   if (deps.getExecStatus) {
     const leasesOut = (await hubGet(fetch, hubUrl, "/v1/leases", { status: "active" }).catch(
@@ -527,6 +558,25 @@ export async function wakeTick(
         const rest = { ...state.museStall };
         delete rest[lease.id];
         state.museStall = rest;
+      }
+      // 止まった作業は人間に見せず Conductor が拾って動かす (Muse は上の停滞の見張りが受け持つ)
+      if (kindById.get(lease.executor_id) !== "muse") {
+        const last =
+          status.last_activity_at ??
+          state.execStatusCache[lease.id]?.lastActivityAt ??
+          lease.acquired_at;
+        const minutes = last ? workerStallMinutes(status.state, last, now) : null;
+        if (last && minutes !== null) {
+          add({
+            kind: "worker",
+            // 状態の変化の知らせ (同じ kind・ref を置き換える) に消されないよう ref を分ける
+            ref: `${lease.id}#stall`,
+            action: "stalled",
+            category: "attention",
+            text: `${label}が ${minutes} 分動いていません（${status.state}${status.note ? `：${status.note.slice(0, 80)}` : ""}）。様子を見て、急かすか閉じる`,
+            dedupe: `worker-stall:${lease.id}:${last}`,
+          });
+        }
       }
       // いまの作業の1行と最後の動きを、変わったときだけ Hub へ送る (Console が出す)
       await reportLeaseActivity(
