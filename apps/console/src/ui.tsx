@@ -261,7 +261,7 @@ function WaitingTaskActions({
         <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
       </div>
       {replyOpen ? (
-        <span>
+        <div className="task-note-row">
           <input
             type="text"
             className="pill-input"
@@ -277,7 +277,7 @@ function WaitingTaskActions({
           >
             送る
           </button>
-        </span>
+        </div>
       ) : null}
       {goSent ? (
         <output className={`task-note-sent${goSent.state === "failed" ? " is-failed" : ""}`}>
@@ -833,6 +833,70 @@ export function executorMenuItems(
   return items;
 }
 
+/** 画像をページの中の画像ビューアーで開く (ImageViewerHost が受ける) */
+export function openImageViewer(src: string): void {
+  window.dispatchEvent(new CustomEvent("qt-image-open", { detail: src }));
+}
+
+/** 添付画像の小さい見本。押すと別のタブではなく、ページの中で大きく開く */
+export function AttachmentThumb({ id, className }: { id: string; className?: string }) {
+  const src = `/api/attachments/${id}`;
+  return (
+    <button
+      type="button"
+      className={className ? `attachment-thumb ${className}` : "attachment-thumb"}
+      aria-label="添付画像を大きく見る"
+      data-attachment-thumb={id}
+      onClick={(e) => {
+        // 判断のカードの行などの、外側の押下で開く操作を起こさない
+        e.stopPropagation();
+        openImageViewer(src);
+      }}
+    >
+      <img src={src} alt="添付画像" loading="lazy" />
+    </button>
+  );
+}
+
+/** 画像ビューアー。背景・閉じるボタン・Esc で閉じる */
+export function ImageViewerHost() {
+  const [src, setSrc] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onOpen = (e: Event) => setSrc((e as CustomEvent<string>).detail);
+    window.addEventListener("qt-image-open", onOpen);
+    return () => window.removeEventListener("qt-image-open", onOpen);
+  }, []);
+  React.useEffect(() => {
+    if (!src) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSrc(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [src]);
+  if (!src) return null;
+  return (
+    <div
+      className="image-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="画像"
+      data-image-viewer
+      onClick={() => setSrc(null)}
+    >
+      <img src={src} alt="添付画像" onClick={(e) => e.stopPropagation()} />
+      <button
+        type="button"
+        className="image-viewer-close"
+        aria-label="画像を閉じる"
+        onClick={() => setSrc(null)}
+      >
+        <X size={20} />
+      </button>
+    </div>
+  );
+}
+
 export function AttachmentImages({
   attachments,
   className = "bubble-attachments",
@@ -845,15 +909,7 @@ export function AttachmentImages({
   return (
     <div className={className}>
       {list.map((a) => (
-        <a
-          key={a.id}
-          href={`/api/attachments/${a.id}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="添付画像を大きく見る"
-        >
-          <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
-        </a>
+        <AttachmentThumb key={a.id} id={a.id} />
       ))}
     </div>
   );
@@ -926,15 +982,7 @@ export function MessageBubble({
           ) : attachments.length > 0 ? (
             <div className="bubble-attachments">
               {attachments.map((a) => (
-                <a
-                  key={a.id}
-                  href={`/api/attachments/${a.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="添付画像を大きく見る"
-                >
-                  <img src={`/api/attachments/${a.id}`} alt="添付画像" loading="lazy" />
-                </a>
+                <AttachmentThumb key={a.id} id={a.id} />
               ))}
             </div>
           ) : null}
@@ -3191,19 +3239,10 @@ function DecisionStack({
                       />
                     </span>
                     {(q.attachments ?? []).length > 0 ? (
-                      <a
+                      <AttachmentThumb
                         className="decision-rest-thumb"
-                        href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                        rel="noreferrer"
-                        aria-label="添付画像を大きく見る"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <img
-                          src={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                          alt="添付画像"
-                          loading="lazy"
-                        />
-                      </a>
+                        id={(q.attachments ?? [])[0]?.id ?? ""}
+                      />
                     ) : null}
                     <span className="decision-rest-title">
                       {parseDecisionContent(q.content).question}
@@ -3243,18 +3282,10 @@ function DecisionStack({
                         />
                       </span>
                       {(q.attachments ?? []).length > 0 ? (
-                        <a
+                        <AttachmentThumb
                           className="decision-rest-thumb"
-                          href={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                          rel="noreferrer"
-                          aria-label="添付画像を大きく見る"
-                        >
-                          <img
-                            src={`/api/attachments/${(q.attachments ?? [])[0]?.id}`}
-                            alt="添付画像"
-                            loading="lazy"
-                          />
-                        </a>
+                          id={(q.attachments ?? [])[0]?.id ?? ""}
+                        />
                       ) : null}
                       <span className="decision-rest-title decided">
                         {parseDecisionContent(q.content).question}
@@ -4416,6 +4447,7 @@ export function AppView(props: AppProps) {
           : route.kind;
   return (
     <CtxMenuHost>
+      <ImageViewerHost />
       <div className="app-shell">
         <div className="mobile-header">
           <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
