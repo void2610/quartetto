@@ -11,10 +11,13 @@ import {
   resetFlushTimer,
 } from "../src/wake-queue.js";
 import {
+  MEMORY_INDEX_LINE_CHARS,
+  MEMORY_INDEX_MAX_CHARS,
   MUSE_ERROR_RETRY_TEXT,
   MUSE_ERROR_WAKE_COUNT,
   REPORT_RETRY_LIMIT,
   initEventCursor,
+  memoryIndexLines,
   wakeTick as rawWakeTick,
   wakeOnSessionStart,
 } from "../src/wake.js";
@@ -1242,5 +1245,29 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(requestLines[0]).toContain(longText.slice(0, 80));
     expect(requestLines[0]).toContain("agd_0123456789abcdef");
     expect(requestLines[0]).not.toContain("要約だけの本文");
+  });
+});
+
+describe("起動し直しの記憶の索引", () => {
+  const mem = (i: number, content: string) => ({
+    id: `mem_${String(i).padStart(16, "0")}`,
+    kind: "lesson",
+    scope: "global",
+    content,
+  });
+
+  it("1件の本文を切り、全体を上限の文字数に収め、落とした件数を書く", () => {
+    const items = Array.from({ length: 40 }, (_, i) => mem(i, "あ".repeat(300)));
+    const lines = memoryIndexLines(items);
+    const body = lines.slice(0, -1);
+    expect(body.every((l) => l.endsWith("…"))).toBe(true);
+    expect(body.every((l) => l.length < MEMORY_INDEX_LINE_CHARS + 60)).toBe(true);
+    expect(body.reduce((n, l) => n + l.length, 0)).toBeLessThanOrEqual(MEMORY_INDEX_MAX_CHARS);
+    expect(lines.at(-1)).toBe(`  - (ほか ${40 - body.length} 件は索引の上限で省略)`);
+  });
+
+  it("短い本文は切らず、全部入れば省略の行を出さない", () => {
+    const lines = memoryIndexLines([mem(1, "短い教訓")]);
+    expect(lines).toEqual(["  - [lesson] mem_0000000000000001 (global) 短い教訓"]);
   });
 });
