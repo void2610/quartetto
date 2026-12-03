@@ -280,6 +280,21 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         executor_id: executorId,
         project_id: input.project_id,
       });
+      // Worker が付いたのに未着手と出ないよう、未着手のタスクは進行中にする (人間の指示、12/3)
+      if (input.task_id) {
+        const started = await db
+          .prepare(
+            "UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'open'",
+          )
+          .bind(now(), input.task_id)
+          .run();
+        if ((started.meta?.changes ?? 0) > 0) {
+          await addEvent(db, { taskId: input.task_id }, "task.status", {
+            from: "open",
+            to: "in_progress",
+          });
+        }
+      }
       return getLease(db, leaseId);
     };
 
