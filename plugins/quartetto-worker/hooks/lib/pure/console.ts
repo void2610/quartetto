@@ -893,9 +893,14 @@ export function isTaskStalled(
 ): boolean {
   const lease = leases.find((l) => l.task_id === task.id && l.status === "active");
   if (!lease) return false;
+  // 状態が working のまま変わらなくても、いまの作業の1行が動いていれば止まっていない (CI 待ちなど)
   // worker.status がまだ無い lease は、lease の取得時刻を最後の変化として扱う
-  const base = lease.latest_worker_status_at ?? lease.acquired_at;
-  return isStalled(base, now);
+  const times = [lease.latest_worker_status_at ?? lease.acquired_at, lease.last_activity_at]
+    .filter((t): t is string => typeof t === "string")
+    .map((t) => Date.parse(t))
+    .filter((t) => Number.isFinite(t));
+  if (times.length === 0) return false;
+  return isStalled(new Date(Math.max(...times)).toISOString(), now);
 }
 
 /** そのタスクの active な lease (CN-21 のボタンの有無に使う) */

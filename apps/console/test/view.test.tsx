@@ -1188,8 +1188,11 @@ describe("画像の添付 (CN-26)", () => {
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const img = container.querySelector(".bubble-attachments img");
     expect(img?.getAttribute("src")).toBe("/api/attachments/att_0123456789abcdef");
-    const link = img?.closest("a");
-    expect(link?.getAttribute("href")).toBe("/api/attachments/att_0123456789abcdef");
+    // 別のタブへのリンクではなく、ページの中の画像ビューアーで開くボタン
+    expect(img?.closest("a")).toBeNull();
+    expect(img?.closest("button")?.getAttribute("data-attachment-thumb")).toBe(
+      "att_0123456789abcdef",
+    );
   });
 
   it("Conductor の返事の画像が出て、クリックで大きく見られる", () => {
@@ -1210,7 +1213,19 @@ describe("画像の添付 (CN-26)", () => {
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const img = container.querySelector(".bubble-reply .bubble-attachments img");
     expect(img?.getAttribute("src")).toBe("/api/attachments/att_fedcba9876543210");
-    expect(img?.closest("a")?.getAttribute("href")).toBe("/api/attachments/att_fedcba9876543210");
+    expect(container.querySelector("[data-image-viewer]")).toBeNull();
+    fireEvent.click(img?.closest("button") as HTMLButtonElement);
+    const viewer = container.querySelector("[data-image-viewer]");
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/attachments/att_fedcba9876543210",
+    );
+    // Esc で閉じる
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(container.querySelector("[data-image-viewer]")).toBeNull();
+    // 背景を押しても閉じる
+    fireEvent.click(img?.closest("button") as HTMLButtonElement);
+    fireEvent.click(container.querySelector("[data-image-viewer]") as HTMLElement);
+    expect(container.querySelector("[data-image-viewer]")).toBeNull();
   });
 
   it("判断のカードと判断待ちの一覧に画像が出る", () => {
@@ -1249,8 +1264,9 @@ describe("画像の添付 (CN-26)", () => {
     const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
     const cardImg = container.querySelector(".decision-card .decision-attachments img");
     expect(cardImg?.getAttribute("src")).toBe("/api/attachments/att_aaaaaaaaaaaaaaaa");
-    expect(cardImg?.closest("a")?.getAttribute("href")).toBe(
-      "/api/attachments/att_aaaaaaaaaaaaaaaa",
+    expect(cardImg?.closest("a")).toBeNull();
+    expect(cardImg?.closest("button")?.getAttribute("data-attachment-thumb")).toBe(
+      "att_aaaaaaaaaaaaaaaa",
     );
     const thumb = container.querySelector(".decision-rest-thumb img");
     expect(thumb?.getAttribute("src")).toBe("/api/attachments/att_bbbbbbbbbbbbbbbb");
