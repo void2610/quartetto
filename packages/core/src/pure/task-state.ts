@@ -63,7 +63,13 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         if (active.size > 0 || state === "cancelled") break;
         const reason = str(ev.payload.reason) ?? "";
         const finished = FINISHED_RELEASE.has(reason);
-        state = finished ? (hasOpenPr() ? "review" : "done") : "interrupted";
+        const after: TaskState = finished ? (hasOpenPr() ? "review" : "done") : "interrupted";
+        // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
+        if (state === "waiting") {
+          beforeHuman = after;
+          break;
+        }
+        state = after;
         break;
       }
       case "artifact": {
