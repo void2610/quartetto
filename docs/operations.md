@@ -214,7 +214,7 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。書いていなければ Mac として launchd (qt-gui-run) を使う。`config.repo_root` を書くと、作業フォルダは `<repo_root>/<repo>` になる (既定は `~/Documents/GitHub`)。
 
-w1 の executor の config は `{"ssh_host": "w1", "platform": "linux", "repo_root": "/mnt/c/Users/izumi/Documents/GitHub"}`。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。w1 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
+w1 の executor の config は `{"ssh_host": "ssh://shuya@w1:2222", "platform": "linux", "repo_root": "/mnt/c/Users/izumi/Documents/GitHub"}`。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (m1 の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。w1 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
 
 w1 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
