@@ -1195,7 +1195,7 @@ export function describeRecentEvent(
       desc: from && to && from !== to ? `${from} → ${to}` : (to ?? null),
     };
   }
-  if (ev.type === "artifact") {
+  if (ev.type === "artifact" || ev.type === "pr.ci") {
     const kind = payloadString(ev.payload, "kind");
     const ref = payloadString(ev.payload, "ref");
     const to = payloadString(ev.payload, "to");
@@ -1214,6 +1214,15 @@ export function describeRecentEvent(
         ? `PR #${prNum}`
         : `PR ${prRepo?.split("/").pop() ?? ""}#${prNum}`
       : `PR ${ref ?? ""}`;
+    if (ev.type === "pr.ci") {
+      return {
+        ...withProject,
+        tone: "green",
+        icon: "check",
+        title: `${prLabel} CI 通過`,
+        desc: null,
+      };
+    }
     if (kind === "pr" && ref) {
       switch (to) {
         case "merged":
