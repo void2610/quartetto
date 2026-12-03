@@ -9,6 +9,7 @@ import {
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
   type ConsoleLeaseItem,
+  type ConsolePrItem,
   type ConsoleProjectItem,
   type ConsoleRoute,
   type ConsoleSnapshot,
@@ -35,6 +36,7 @@ import {
   withCurrentStatusRow,
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
+import { PR_REVIEW_LABELS, type PrReviewStatus } from "@quartetto/core/pure/pr-review";
 import {
   type PoolUsage,
   resetsInLabel,
@@ -54,8 +56,10 @@ import {
   ChevronUp,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
   CircleDollarSign,
   CircleHelp,
+  CircleMinus,
   CirclePause,
   CircleX,
   Clock,
@@ -67,7 +71,9 @@ import {
   Eye,
   GitBranch,
   GitCommitHorizontal,
+  GitMerge,
   GitPullRequest,
+  Hourglass,
   Image as ImageIcon,
   ImagePlus,
   Inbox,
@@ -76,6 +82,7 @@ import {
   LoaderCircle,
   Menu,
   MessageCircle,
+  MessageCircleWarning,
   MessageSquare,
   Moon,
   MoreHorizontal,
@@ -92,6 +99,7 @@ import {
   Square,
   TriangleAlert,
   Undo2,
+  UserRound,
   X,
 } from "lucide-react";
 import * as React from "react";
@@ -133,13 +141,18 @@ import {
   matchSegments,
   mergeFinishedTasks,
   messageDeliveryLabel,
+  panelReviewRows,
+  panelRunningLeases,
+  panelStalledRows,
   parseDecisionContent,
   parseDecisionOption,
+  prNumber,
   prUrl,
   projectColor,
   projectDisplayName,
   projectEmoji,
   projectsInOrder,
+  recentEventCount,
   relativeText,
   taskGoSentLabel,
   taskNoteSentLabel,
@@ -190,19 +203,19 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
 }
 
-/** 判断待ちタスクの操作 (手本の形)。主は「完了にする」、副は「返信」、その他は「…」 */
+/** 判断待ちタスクの操作 (WorkPanel.dc.html)。主は「済んだ」、副は「返信」、その他は「…」 */
 function WaitingTaskActions({
   task,
   snapshot,
 }: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
   const [replyOpen, setReplyOpen] = React.useState(false);
-  const [sent, setSent] = React.useState<TaskNoteSent | null>(null);
+  const [sent, setSent] = React.useState<(TaskNoteSent & { at: Date }) | null>(null);
   // 送った直後に欄を閉じて結果を出す。何も変わらないと人間が同じ返信を何度も送ってしまう
   React.useEffect(() => {
     const onSent = (e: Event) => {
       const detail = (e as CustomEvent<TaskNoteSent & { ref: string }>).detail;
       if (detail?.ref !== task.id) return;
-      setSent(detail);
+      setSent({ ...detail, at: new Date() });
       if (detail.state !== "failed") setReplyOpen(false);
     };
     window.addEventListener("qt-task-note-sent", onSent);
@@ -218,6 +231,13 @@ function WaitingTaskActions({
     return () => window.removeEventListener("qt-task-go-sent", onGo);
   }, [task.id]);
   const goLocked = goSent !== null && goSent.state !== "failed";
+  const focusInput = () => {
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLTextAreaElement>(`textarea[data-task-note-input="${task.id}"]`)
+        ?.focus();
+    }, 50);
+  };
   // CN-27: タスクのメニューの「返事を書く」でその場の入力欄を開く
   React.useEffect(() => {
     const onReply = (e: Event) => {
@@ -225,17 +245,17 @@ function WaitingTaskActions({
       setReplyOpen(true);
       window.setTimeout(() => {
         document
-          .querySelector<HTMLInputElement>(`input[data-task-note-input="${task.id}"]`)
+          .querySelector<HTMLTextAreaElement>(`textarea[data-task-note-input="${task.id}"]`)
           ?.focus();
       }, 50);
     };
     window.addEventListener("qt-task-reply", onReply);
     return () => window.removeEventListener("qt-task-reply", onReply);
   }, [task.id]);
-  const doneLabel = typeof task.data?.done_label === "string" ? task.data.done_label : "完了にする";
+  const doneLabel = typeof task.data?.done_label === "string" ? task.data.done_label : "済んだ";
   return (
-    <div>
-      <div className="activity-actions">
+    <>
+      <div className="panel-actions">
         <button
           type="button"
           className="btn-primary"
@@ -249,48 +269,65 @@ function WaitingTaskActions({
         </button>
         <button
           type="button"
-          className="btn-secondary"
+          className={`btn-secondary${replyOpen ? " is-pressed" : ""}`}
+          aria-pressed={replyOpen}
           data-action="task-note-open"
           data-ref={task.id}
-          onClick={() => setReplyOpen(true)}
+          onClick={() => {
+            if (!replyOpen) focusInput();
+            setReplyOpen(!replyOpen);
+          }}
         >
           <Reply size={16} />
           返信
         </button>
-        {/* 判断待ちカードの「…」は右クリックと同じメニューを開く (CN-27 (2) と同じ形)。
-            以前の MoreMenu (details の自前ポップ) は項目も動きも右クリックと違ったので廃止 */}
         <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
       </div>
       {replyOpen ? (
-        <div className="task-note-row">
-          <input
-            type="text"
-            className="pill-input"
+        <form className="panel-reply" onSubmit={(e) => e.preventDefault()}>
+          <textarea
+            rows={1}
             data-task-note-input={task.id}
             placeholder="返信を書く"
             aria-label="返信を書く"
           />
           <button
             type="button"
-            className="btn-secondary"
+            className="panel-reply-send"
+            aria-label="返信を送る"
             data-action="task-note"
             data-ref={task.id}
           >
-            送る
+            <ArrowUp size={16} strokeWidth={2.2} />
           </button>
-        </div>
+        </form>
       ) : null}
       {goSent ? (
         <output className={`task-note-sent${goSent.state === "failed" ? " is-failed" : ""}`}>
           {taskGoSentLabel(goSent)}
         </output>
       ) : null}
-      {sent ? (
-        <output className={`task-note-sent${sent.state === "failed" ? " is-failed" : ""}`}>
-          {taskNoteSentLabel(sent)}
-        </output>
+      {sent && sent.state !== "failed" ? (
+        <div className="panel-ask panel-reply-sent" data-task-note-sent={task.id}>
+          <span className="panel-ask-label">あなたの返信</span>
+          <span className="panel-ask-text">{sent.text}</span>
+          {sent.state === "sent" ? (
+            <span className="panel-reply-state is-delivered">
+              <DeliveryStateIcon kind="delivered" label="Conductor に届きました" />
+              {`Conductor に届きました · ${formatHm(sent.at.toISOString())}`}
+            </span>
+          ) : (
+            <span className="panel-reply-state">
+              <DeliveryStateIcon kind="sending" label="送っています" />
+              送っています
+            </span>
+          )}
+        </div>
       ) : null}
-    </div>
+      {sent?.state === "failed" ? (
+        <output className="task-note-sent is-failed">{taskNoteSentLabel(sent)}</output>
+      ) : null}
+    </>
   );
 }
 
@@ -310,6 +347,10 @@ export interface CtxMenuState {
   x: number;
   y: number;
   sheet: boolean;
+  /** 開いた「…」のボタン。開いている間だけ aria-expanded を立てる */
+  anchor?: HTMLElement | null;
+  /** true なら y を下端として上に開く (パネルの下の行) */
+  above?: boolean;
 }
 
 const CtxMenuApi = React.createContext<{ open: (state: CtxMenuState) => void }>({
@@ -448,6 +489,14 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(t);
   }, [toast]);
   React.useEffect(() => {
+    const anchor = menu?.anchor;
+    if (!anchor) return;
+    anchor.setAttribute("aria-expanded", "true");
+    return () => {
+      anchor.setAttribute("aria-expanded", "false");
+    };
+  }, [menu]);
+  React.useEffect(() => {
     if (!menu) return;
     const items = menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]");
     items?.[0]?.focus();
@@ -536,10 +585,20 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
             aria-label={menu.label}
             ref={menuRef}
             onKeyDown={onMenuKeyDown}
-            style={{
-              left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
-              top: Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 38 - 24)),
-            }}
+            style={
+              menu.above
+                ? {
+                    left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
+                    bottom: Math.max(8, window.innerHeight - menu.y),
+                  }
+                : {
+                    left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
+                    top: Math.max(
+                      8,
+                      Math.min(menu.y, window.innerHeight - menu.items.length * 38 - 24),
+                    ),
+                  }
+            }
           >
             {renderItems()}
           </div>
@@ -696,6 +755,28 @@ export function taskMenuItems(
       { label: "やり直して", icon: <RotateCcw size={18} />, onSelect: leaseAction("retry") },
     );
   }
+  if (!lease && task.status === "interrupted") {
+    const send = (action: "retry" | "note", text?: string) => () => {
+      window.dispatchEvent(
+        new CustomEvent("qt-menu-action", { detail: { action, ref: task.id, text } }),
+      );
+    };
+    items.push(
+      {
+        label: "やり直して",
+        icon: <RotateCcw size={18} />,
+        separatorBefore: true,
+        onSelect: send("retry"),
+      },
+      // 取り消しは Conductor が行うので、頼む言葉として届ける
+      {
+        label: "取り消す",
+        icon: <CircleX size={18} />,
+        danger: true,
+        onSelect: send("note", "取り消して"),
+      },
+    );
+  }
   if (waiting) {
     items.push(
       {
@@ -781,18 +862,38 @@ export function projectMenuItems(input: {
 }
 
 /** 一覧の項目の右端に出る「…」ボタン。押すと右クリックと同じメニューを開く (CN-27 (2)) */
-export function NavMoreButton({ items, label }: { items: CtxMenuItem[]; label: string }) {
+export function NavMoreButton({
+  items,
+  label,
+  above = false,
+}: {
+  items: CtxMenuItem[];
+  label: string;
+  /** 下端に近い行では、行の上に「…」の右端へそろえて開く (WorkPanel.dc.html) */
+  above?: boolean;
+}) {
   const api = useCtxMenu();
   return (
     <button
       type="button"
       className="nav-more"
       aria-label="その他の操作"
+      aria-haspopup="menu"
+      aria-expanded={false}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        api.open({ items, label, x: rect.left, y: rect.bottom, sheet: isCoarsePointer() });
+        const anchor = e.currentTarget as HTMLElement;
+        const rect = anchor.getBoundingClientRect();
+        api.open({
+          items,
+          label,
+          x: above ? rect.right + 4 - 224 : rect.left,
+          y: above ? rect.top - 6 : rect.bottom,
+          sheet: isCoarsePointer(),
+          anchor,
+          above,
+        });
       }}
     >
       <MoreHorizontal size={16} />
@@ -1352,11 +1453,10 @@ function WaitingCard({
     : null;
   const names =
     firstQuestion ??
-    [
-      // 判断待ちは題名ではなく、人間にしてほしいことを主に出す
-      ...vm.waitingTasks.map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title),
-      ...vm.approvedPrs.map((p) => `PR ${p.ref}`),
-    ].join("、");
+    // 判断待ちは題名ではなく、人間にしてほしいことを主に出す
+    vm.waitingTasks
+      .map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title)
+      .join("、");
   return (
     <button
       type="button"
@@ -2729,16 +2829,14 @@ function ProjectChip({
   return <span className="chip-project">{inner}</span>;
 }
 
-/** 判断待ちの項目 (CN-21, FIX-50)。人間にしてほしいことと要約を出し、notes の全文は「全文を見る」でその場に開く */
+/** 判断待ちの項目 (WorkPanel.dc.html, CN-21)。題とプロジェクト、人間にしてほしいことを出し、notes の全文は「全文を見る」でその場に開く */
 function WaitingTaskItem({
   snapshot,
   task,
   now,
-  tinted,
-}: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date; tinted: boolean }) {
+}: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
   const [expanded, setExpanded] = React.useState(false);
-  const summary = taskSummary(task.data);
-  const humanAction = taskHumanAction(task.data);
+  const ask = taskHumanAction(task.data) ?? taskSummary(task.data);
   const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
   const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
@@ -2747,13 +2845,24 @@ function WaitingTaskItem({
       excerpt={task.title}
       items={taskMenuItems(snapshot, task, true)}
     >
-      <article className={`activity-item${tinted ? " tinted" : ""}`}>
-        <span className="activity-icon amber">
-          <Eye size={18} />
+      <article className="panel-item" data-waiting-task={task.id}>
+        <span className="activity-icon amber" aria-hidden="true">
+          <UserRound size={18} />
         </span>
-        <div className="activity-main">
-          <div className="activity-title">{humanAction ?? task.title}</div>
-          {summary ? <p className="activity-summary">{summary}</p> : null}
+        <div className="panel-item-main">
+          <a className="panel-item-title" href={routeHash({ kind: "task", taskId: task.id })}>
+            {task.title}
+          </a>
+          <div className="panel-chips">
+            <ProjectChip snapshot={snapshot} projectId={task.project_id} />
+            <span className="activity-time">{relativeText(task.updated_at, now)}</span>
+          </div>
+          {ask ? (
+            <div className="panel-ask">
+              <span className="panel-ask-label">あなたにしてほしいこと</span>
+              <span className="panel-ask-text">{ask}</span>
+            </div>
+          ) : null}
           {asking ? (
             <span className="ask-pending-chip" data-ask-pending={task.id}>
               <LoaderCircle size={12} className="spin" />
@@ -2766,10 +2875,6 @@ function WaitingTaskItem({
               <Markdown>{ex.text ?? ""}</Markdown>
             </div>
           ))}
-          <div className="activity-meta">
-            <ProjectChip snapshot={snapshot} projectId={task.project_id} />
-            <span className="activity-time">{relativeText(task.updated_at, now)}</span>
-          </div>
           {task.notes ? (
             <>
               {expanded ? (
@@ -3311,6 +3416,272 @@ function DecisionStack({
   );
 }
 
+type PanelTab = "waiting" | "running" | "recent";
+
+/** 作業パネルの「稼働中」の1件 (WorkPanel.dc.html) */
+function PanelLeaseItem({
+  lease,
+  snapshot,
+  now,
+  tinted,
+}: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date; tinted: boolean }) {
+  const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+  const last = lease.last_activity_at ?? lease.latest_worker_status_at ?? lease.acquired_at;
+  const card = (
+    <article className={`panel-item${tinted ? " tinted" : ""}`} data-panel-lease={lease.id}>
+      <span className="activity-icon blue" aria-hidden="true">
+        <Activity size={18} />
+      </span>
+      <div className="panel-item-main">
+        <div className="panel-item-head">
+          {task ? (
+            <a className="panel-item-title" href={routeHash({ kind: "task", taskId: task.id })}>
+              {task.title}
+            </a>
+          ) : (
+            <span className="panel-item-title">{lease.task_id ?? lease.id}</span>
+          )}
+          {task ? (
+            <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, false)} />
+          ) : null}
+        </div>
+        <div className="panel-chips">
+          <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
+          <span className="chip-project panel-chip-muted">
+            {executor?.name ?? lease.executor_id}
+          </span>
+        </div>
+        {lease.activity_text ? <p className="panel-item-now">{lease.activity_text}</p> : null}
+        <div className="panel-item-last">最後の動き {relativeText(last, now)}</div>
+      </div>
+    </article>
+  );
+  // 「…」と右クリックは同じメニュー。画面の最前面に出るので会話の欄の後ろに隠れない
+  return task ? (
+    <CtxTarget
+      label="タスクのメニュー"
+      excerpt={task.title}
+      items={taskMenuItems(snapshot, task, false)}
+    >
+      {card}
+    </CtxTarget>
+  ) : (
+    card
+  );
+}
+
+/** 最近の出来事の行のアイコン。マージは合流の形で区別する */
+function panelEventIcon(icon: RecentEventIcon, title: string): React.ReactNode {
+  if (icon === "pr" && title.endsWith("マージ")) return <GitMerge size={16} />;
+  if (icon === "check") return <Check size={16} />;
+  if (icon === "x") return <X size={16} />;
+  return recentEventIconNode(icon, 16);
+}
+
+function PanelEventRow({
+  href,
+  className,
+  title,
+  children,
+}: { href: string | null; className: string; title: string; children: React.ReactNode }) {
+  return href ? (
+    <a className={className} href={href} title={title}>
+      {children}
+    </a>
+  ) : (
+    <div className={className} title={title}>
+      {children}
+    </div>
+  );
+}
+
+function PanelRecentList({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const [limit, setLimit] = React.useState(8);
+  const events = filterConsoleEvents(snapshot.events);
+  if (events.length === 0) {
+    return (
+      <div className="empty-state">
+        <Inbox size={24} />
+        <span>最近の出来事はありません</span>
+      </div>
+    );
+  }
+  return (
+    <>
+      {events.slice(0, limit).map((ev, i) => {
+        const view = describeRecentEvent(ev, snapshot);
+        const task = view.taskId ? snapshot.tasks.find((t) => t.id === view.taskId) : null;
+        const extra = view.desc ?? (task && !view.title.includes(task.title) ? task.title : null);
+        const text = extra ? `${view.title} · ${extra}` : view.title;
+        const href = view.taskId ? routeHash({ kind: "task", taskId: view.taskId }) : view.href;
+        return (
+          <PanelEventRow
+            key={ev.seq}
+            href={href}
+            className={`panel-event${i % 2 === 1 ? " tinted" : ""}`}
+            title={text}
+          >
+            <span className="panel-event-icon" aria-hidden="true">
+              {panelEventIcon(view.icon, view.title)}
+            </span>
+            <span className="panel-event-text">{text}</span>
+            <span className="panel-event-time">{relativeText(ev.created_at, now)}</span>
+          </PanelEventRow>
+        );
+      })}
+      {events.length > limit && limit < 20 ? (
+        <button type="button" className="panel-more-btn" onClick={() => setLimit(20)}>
+          もっと見る
+          <ChevronDown size={14} strokeWidth={2} />
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+const PR_REVIEW_ICONS: Record<PrReviewStatus, React.ReactNode> = {
+  ok: <CircleCheck size={16} strokeWidth={2} />,
+  running: <Clock size={16} strokeWidth={2} />,
+  changes: <MessageCircleWarning size={16} strokeWidth={2} />,
+  fail: <CircleX size={16} strokeWidth={2} />,
+  draft: <CircleDashed size={16} strokeWidth={2} />,
+  none: <CircleMinus size={16} strokeWidth={2} />,
+};
+
+/** レビュー待ちの行のメニューの項目 */
+function prMenuItems(pr: ConsolePrItem, url: string | null): CtxMenuItem[] {
+  const items: CtxMenuItem[] = [];
+  if (url) {
+    items.push({
+      label: "PR を開く",
+      icon: <GitPullRequest size={18} />,
+      onSelect: () => {
+        window.open(url, "_blank", "noopener");
+      },
+    });
+  }
+  if (pr.task_id) {
+    const href = routeHash({ kind: "task", taskId: pr.task_id });
+    items.push({
+      label: "タスクを開く",
+      icon: <ArrowRight size={18} />,
+      onSelect: () => {
+        window.location.hash = href;
+      },
+    });
+  }
+  if (url) {
+    items.push({
+      label: "URL をコピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(url),
+    });
+  }
+  return items;
+}
+
+/** パネルの下の欄 (止まっている・レビュー待ち)。どのタブでも出す */
+function PanelBottom({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const stalled = panelStalledRows(snapshot, now);
+  const reviews = panelReviewRows(snapshot);
+  if (stalled.length === 0 && reviews.length === 0) return null;
+  return (
+    <div className="panel-bottom">
+      {stalled.length > 0 ? (
+        <section className="panel-section" aria-label="止まっている" data-panel-stalled>
+          <div className="panel-section-head">
+            <span className="panel-section-title is-red">止まっている</span>
+            <span className="panel-section-count">{stalled.length}</span>
+          </div>
+          {stalled.map((row) => {
+            const why = row.kind === "stalled" ? "動きなし" : "中断";
+            const items = taskMenuItems(snapshot, row.task, false);
+            return (
+              <CtxTarget
+                key={`${row.kind}-${row.task.id}`}
+                label="タスクのメニュー"
+                excerpt={row.task.title}
+                items={items}
+              >
+                <div className="panel-row" data-stalled-row={row.kind}>
+                  <a
+                    className="panel-row-link"
+                    href={routeHash({ kind: "task", taskId: row.task.id })}
+                  >
+                    <span className="panel-row-icon is-red" role="img" aria-label={why} title={why}>
+                      {row.kind === "stalled" ? (
+                        <Hourglass size={16} strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <CirclePause size={16} strokeWidth={2} aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="panel-row-title">{row.task.title}</span>
+                  </a>
+                  <NavMoreButton label="タスクのメニュー" items={items} above />
+                </div>
+              </CtxTarget>
+            );
+          })}
+        </section>
+      ) : null}
+      {reviews.length > 0 ? (
+        <section className="panel-section" aria-label="レビュー待ち" data-panel-review>
+          <div className="panel-section-head">
+            <span className="panel-section-title">レビュー待ち</span>
+            <span className="panel-section-count">{reviews.length}</span>
+          </div>
+          {reviews.map(({ pr, status }) => {
+            const url = pr.url ?? prUrl(pr.ref);
+            const num = prNumber(pr.ref);
+            const label = PR_REVIEW_LABELS[status];
+            const items = prMenuItems(pr, url);
+            const inner = (
+              <>
+                <span
+                  className={`panel-row-icon pr-${status}`}
+                  role="img"
+                  aria-label={label}
+                  title={label}
+                >
+                  {PR_REVIEW_ICONS[status]}
+                </span>
+                {num ? <span className="panel-row-num">#{num}</span> : null}
+                <span className="panel-row-title">{pr.title ?? pr.task_title ?? pr.ref}</span>
+              </>
+            );
+            return (
+              <CtxTarget
+                key={pr.id}
+                label="PR のメニュー"
+                excerpt={pr.title ?? pr.ref}
+                items={items}
+              >
+                <div className="panel-row" data-review-row={status}>
+                  {url ? (
+                    <a
+                      className="panel-row-link"
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`PR #${num ?? pr.ref} を GitHub で開く`}
+                    >
+                      {inner}
+                    </a>
+                  ) : (
+                    <span className="panel-row-link">{inner}</span>
+                  )}
+                  <NavMoreButton label="PR のメニュー" items={items} above />
+                </div>
+              </CtxTarget>
+            );
+          })}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 function RightPanelContent({
   snapshot,
   now,
@@ -3324,282 +3695,154 @@ function RightPanelContent({
   inSheet?: boolean;
 }) {
   const vm = buildViewModel(snapshot, now);
-  const [tab, setTab] = React.useState<"waiting" | "running" | "recent">("waiting");
+  const [tab, setTab] = React.useState<PanelTab>("waiting");
   const conductor = vm.conductor;
-  const stats = [
+  const running = panelRunningLeases(snapshot, now);
+  const cards: {
+    key: PanelTab;
+    icon: React.ReactNode;
+    num: number;
+    label: string;
+    panel: string;
+  }[] = [
     {
       key: "waiting",
-      icon: <CircleHelp size={16} style={{ color: "var(--amber)" }} />,
-      num: vm.counts.waiting,
-      label: "判断待ち",
-      tone: "amber",
+      icon: <UserRound size={16} strokeWidth={2} />,
+      num: vm.questions.length + vm.waitingTasks.length,
+      label: "あなた待ち",
+      panel: "あなた待ちの一覧",
     },
     {
       key: "running",
-      icon: <Activity size={16} style={{ color: "var(--accent-text)" }} />,
-      num: vm.counts.running,
+      icon: <Activity size={16} strokeWidth={2} />,
+      num: running.length,
       label: "稼働中",
-      tone: "blue",
+      panel: "稼働中の一覧",
     },
     {
-      key: "stalled",
-      icon: <TriangleAlert size={16} style={{ color: "var(--muted)" }} />,
-      num: vm.counts.stalled,
-      label: "止まっている",
-      tone: "gray",
+      key: "recent",
+      icon: <Clock size={16} strokeWidth={2} />,
+      num: recentEventCount(snapshot.events, now),
+      label: "最近",
+      panel: "最近の出来事",
     },
   ];
-  // 最近の出来事も新しい順の先頭から取る
-  const recent = filterConsoleEvents(snapshot.events).slice(0, 8);
+  const status = conductor ? (
+    conductorUsageLimitUntil(conductor, now) ? (
+      <div className="panel-status is-stale conductor-usage-limit">
+        <span className="status-dot" style={{ background: "var(--amber)" }} />
+        {`上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
+      </div>
+    ) : vm.conductorStale ? (
+      <div className="panel-status is-stale conductor-stale">
+        <span className="status-dot" style={{ background: "var(--red)" }} />
+        止まっている
+      </div>
+    ) : conductor.state === "working" ? (
+      <div className="panel-status">
+        <span className="status-dot" style={{ background: "var(--green)" }} />
+        作業中
+        {conductor.turn_started_at ? ` · ${formatHm(conductor.turn_started_at)} から` : ""}
+      </div>
+    ) : (
+      <div className="panel-status">
+        <span className="status-dot" style={{ background: "var(--faint)" }} />
+        待機中
+        {conductor.turn_completed_at
+          ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}`
+          : ""}
+      </div>
+    )
+  ) : (
+    <div className="panel-status">
+      <span className="status-dot" style={{ background: "var(--faint)" }} />
+      様子はまだありません
+    </div>
+  );
+  const current = cards.find((c) => c.key === tab) as (typeof cards)[number];
   return (
     <>
-      {inSheet ? null : (
-        <div className="panel-close-row">
+      <div className="panel-identity">
+        <div className="panel-avatar" aria-hidden="true">
+          <Bot size={20} />
+        </div>
+        <div className="panel-who">
+          <div className="panel-name">Conductor</div>
+          {status}
+        </div>
+        {inSheet ? null : (
           <button
             type="button"
-            className="icon-button"
+            className="icon-button panel-close"
             data-panel-close
             aria-label="作業パネルを閉じる"
           >
             <X size={18} />
           </button>
-        </div>
-      )}
-      <div className="panel-identity">
-        <div className="panel-avatar" aria-hidden="true">
-          <Bot size={36} />
-        </div>
-        <div className="panel-name">Conductor</div>
-        {conductor ? (
-          conductorUsageLimitUntil(conductor, now) ? (
-            <div className="panel-status is-stale conductor-usage-limit">
-              <span className="status-dot" style={{ background: "var(--amber)" }} />
-              {`上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
-            </div>
-          ) : vm.conductorStale ? (
-            <div className="panel-status is-stale conductor-stale">
-              <span className="status-dot" style={{ background: "var(--red)" }} />
-              止まっている
-            </div>
-          ) : conductor.state === "working" ? (
-            <div className="panel-status">
-              <span className="status-dot" style={{ background: "var(--green)" }} />
-              作業中
-              {conductor.turn_started_at ? ` · ${formatHm(conductor.turn_started_at)} から` : ""}
-            </div>
-          ) : (
-            <div className="panel-status">
-              <span className="status-dot" style={{ background: "var(--faint)" }} />
-              待機中
-              {conductor.turn_completed_at
-                ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}`
-                : ""}
-            </div>
-          )
-        ) : (
-          <div className="panel-status">
-            <span className="status-dot" style={{ background: "var(--faint)" }} />
-            様子はまだありません
-          </div>
         )}
       </div>
-      {
-        <div className="stat-cards">
-          {stats.map((s) => (
-            <div key={s.key} className={`stat-card ${s.tone}`}>
-              {s.icon}
-              <div className="stat-num">{s.num}</div>
-              <div className="stat-label">
-                {/* FIX-61 (4): スマホでは収まらないラベルを短く出す */}
-                {s.key === "stalled" ? (
-                  <>
-                    <span className="stat-label-full">{s.label}</span>
-                    <span className="stat-label-short">停止</span>
-                  </>
-                ) : (
-                  s.label
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      }
-      <div className="panel-tabs" role="tablist" aria-label="作業パネルの表示">
-        {/* 選択中のピルは帯の中を滑って移動する (Muse の UI のセグメント方式) */}
-        <span
-          className="panel-tab-pill"
-          aria-hidden="true"
-          data-index={["waiting", "running", "recent"].indexOf(tab)}
-        />
-        {(
-          [
-            ["waiting", "判断待ち"],
-            ["running", "稼働中"],
-            ["recent", "最近"],
-          ] as const
-        ).map(([key, label]) => (
+      <div className="panel-cards" role="tablist" aria-label="作業パネルの表示">
+        {cards.map((c) => (
           <button
-            key={key}
+            key={c.key}
             type="button"
             role="tab"
-            aria-selected={tab === key}
-            className={`panel-tab${tab === key ? " is-active" : ""}`}
-            data-panel-tab={key}
-            onClick={() => setTab(key)}
+            aria-selected={tab === c.key}
+            className={`panel-card is-${c.key}${tab === c.key ? " is-active" : ""}${c.num > 0 ? " has-items" : ""}`}
+            data-panel-tab={c.key}
+            onClick={() => setTab(c.key)}
           >
-            {label}
+            <span className="panel-card-icon" aria-hidden="true">
+              {c.icon}
+            </span>
+            <span className="panel-card-num">{c.num}</span>
+            <span className="panel-card-label">{c.label}</span>
           </button>
         ))}
       </div>
-      {tab === "waiting" ? (
-        <div className="activity-list panel-tab-panel" key="waiting">
-          {vm.questions.length === 0 &&
-          vm.approvedPrs.length === 0 &&
-          vm.waitingTasks.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>判断待ちはありません</span>
-            </div>
-          ) : null}
-          {/* CN-29: 判断は1件ずつカードで出す */}
-          <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
-          {vm.approvedPrs.map((pr, i) => {
-            const url = prUrl(pr.ref);
-            return (
-              <article
-                className={`activity-item${(vm.questions.length + i) % 2 === 1 ? " tinted" : ""}`}
-                key={pr.id}
-              >
-                <span className="activity-icon green">
-                  <GitPullRequest size={18} />
-                </span>
-                <div className="activity-main">
-                  <div className="activity-title">PR {pr.ref}</div>
-                  <p className="activity-desc">
-                    マージ可です
-                    {url ? <a href={url}> GitHub</a> : null}
-                  </p>
-                  <div className="activity-meta">
-                    <span className="activity-time">{relativeText(pr.updated_at, now)}</span>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-          {vm.waitingTasks.map((task, i) => {
-            const idx = vm.questions.length + vm.approvedPrs.length + i;
-            return (
-              <WaitingTaskItem
-                key={task.id}
-                snapshot={snapshot}
-                task={task}
-                now={now}
-                tinted={idx % 2 === 1}
-              />
-            );
-          })}
-        </div>
-      ) : tab === "running" ? (
-        <div className="activity-list panel-tab-panel" key="running">
-          {snapshot.leases.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>稼働中はありません</span>
-            </div>
-          ) : null}
-          {snapshot.leases.map((lease, i) => {
-            const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-            const chip = leaseChip(lease);
-            const card = (
-              <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={lease.id}>
-                <span
-                  className={`activity-icon ${lease.latest_worker_status === "failed" ? "red" : lease.latest_worker_status === "needs_input" ? "amber" : lease.latest_worker_status === "finished" ? "green" : "blue"}`}
-                >
-                  {lease.latest_worker_status === "needs_input" ? (
-                    <MessageCircle size={18} />
-                  ) : lease.latest_worker_status === "finished" ? (
-                    <CircleCheck size={18} />
-                  ) : lease.latest_worker_status === "failed" ? (
-                    <CircleX size={18} />
-                  ) : (
-                    <LoaderCircle size={18} className="spin" />
-                  )}
-                </span>
-                <div className="activity-main">
-                  <div className="activity-title">
-                    {task ? task.title : (lease.task_id ?? lease.id)}
-                  </div>
-                  <div className="activity-meta">
-                    <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
-                    <span className="activity-time">
-                      {relativeText(lease.latest_worker_status_at ?? lease.acquired_at, now)}
-                    </span>
-                  </div>
-                  <p className="activity-desc">
-                    実行先: {lease.executor_id} · {chip.label}
-                  </p>
-                  <LeaseActivity lease={lease} now={now} />
-                  {task ? (
-                    <div className="activity-actions">
-                      <NavMoreButton
-                        label="タスクのメニュー"
-                        items={taskMenuItems(snapshot, task, false)}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </article>
-            );
-            // 「…」と右クリックは同じメニュー。画面の最前面に出るので会話の欄の後ろに隠れない
-            return task ? (
-              <CtxTarget
+      <div
+        className="activity-list panel-tab-panel"
+        role="tabpanel"
+        aria-label={current.panel}
+        key={tab}
+      >
+        {tab === "waiting" ? (
+          <>
+            {vm.questions.length === 0 && vm.waitingTasks.length === 0 ? (
+              <div className="empty-state">
+                <Inbox size={24} />
+                <span>あなた待ちはありません</span>
+              </div>
+            ) : null}
+            {/* CN-29: 判断は1件ずつカードで出す */}
+            <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
+            {vm.waitingTasks.map((task) => (
+              <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
+            ))}
+          </>
+        ) : tab === "running" ? (
+          <>
+            {running.length === 0 ? (
+              <div className="empty-state">
+                <Inbox size={24} />
+                <span>稼働中はありません</span>
+              </div>
+            ) : null}
+            {running.map((lease, i) => (
+              <PanelLeaseItem
                 key={lease.id}
-                label="タスクのメニュー"
-                excerpt={task.title}
-                items={taskMenuItems(snapshot, task, false)}
-              >
-                {card}
-              </CtxTarget>
-            ) : (
-              card
-            );
-          })}
-        </div>
-      ) : (
-        <div className="activity-list panel-tab-panel" key="recent">
-          {recent.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>最近の出来事はありません</span>
-            </div>
-          ) : null}
-          {recent.map((ev) => {
-            const view = describeRecentEvent(ev, snapshot);
-            const iconNode = recentEventIconNode(view.icon);
-            return (
-              <article className="activity-item" key={ev.seq}>
-                <span className={`activity-icon ${view.tone}`}>{iconNode}</span>
-                <div className="activity-main">
-                  <div className="activity-title" style={{ fontWeight: 500 }}>
-                    {view.taskId ? (
-                      <a href={routeHash({ kind: "task", taskId: view.taskId })}>{view.title}</a>
-                    ) : view.href ? (
-                      <a href={view.href}>{view.title}</a>
-                    ) : (
-                      view.title
-                    )}
-                  </div>
-                  <div className="activity-meta">
-                    <ProjectChip snapshot={snapshot} projectId={view.projectId} link />
-                    <span className="activity-time">{relativeText(ev.created_at, now)}</span>
-                  </div>
-                  {view.desc ? <p className="activity-desc">{view.desc}</p> : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                lease={lease}
+                snapshot={snapshot}
+                now={now}
+                tinted={i % 2 === 1}
+              />
+            ))}
+          </>
+        ) : (
+          <PanelRecentList snapshot={snapshot} now={now} />
+        )}
+      </div>
+      <PanelBottom snapshot={snapshot} now={now} />
     </>
   );
 }

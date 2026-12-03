@@ -453,6 +453,12 @@ export interface ConsolePrItem {
   project_id: string | null;
   project_repo: string | null;
   updated_at: string;
+  /** PR の題と URL (artifact の data)。本文は渡さない */
+  title: string | null;
+  url: string | null;
+  draft: boolean;
+  /** いまの head の CI (pending / passed / failed)。CI の無いリポジトリでは null */
+  ci: string | null;
 }
 
 export interface ConsoleEventItem {
@@ -919,15 +925,15 @@ export interface ConsoleCounts {
   stalled: number;
 }
 
-/** 帯の数 (CN-19)。判断待ち = open の question_to_human + approved の PR + human 待ちのタスク、稼働中 = active な lease の数 */
+/** 帯の数 (CN-19)。判断待ち = open の question_to_human + human 待ちのタスク、稼働中 = active な lease の数 */
 export function consoleCounts(snapshot: ConsoleSnapshot, now: Date): ConsoleCounts {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
   ).length;
-  const approvedPrs = snapshot.prs.filter((p) => p.state === "approved").length;
   const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman).length;
   return {
-    waiting: questions + approvedPrs + waitingTasks,
+    // マージ可の PR は作業パネルのレビュー待ちに出すので、あなた待ちには数えない
+    waiting: questions + waitingTasks,
     running: snapshot.leases.filter((l) => l.status === "active").length,
     stalled: snapshot.tasks.filter((t) => isTaskStalled(t, snapshot.leases, now)).length,
   };

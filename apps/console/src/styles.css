@@ -24,8 +24,17 @@
   --amber: #b45309;
   --amber-bg: #fdf1e3;
   --amber-label: #7a4a12;
+  --blue-label: #0b4a99;
+  --gray: #5e6166;
+  --gray-label: #3f4247;
+  --pressed: #e3e4e6;
+  --avatar-fg: #ffffff;
+  --panel-faint: #80838a;
+  --panel-tinted: #f7f8f9;
+  --panel-on-accent: #ffffff;
   --red: #d93a3f;
   --red-bg: #fdecec;
+  --red-text: #b42318;
   --violet: #5b3fd1;
   --violet-bg: #eeeafd;
   --card: #ffffff;
@@ -158,8 +167,17 @@
     --amber: #e8a04c;
     --amber-bg: #3a2a12;
     --amber-label: #e8c48a;
+    --blue-label: #a9cbff;
+    --gray: rgba(255, 255, 255, 0.7);
+    --gray-label: #f2f2f3;
+    --pressed: #2a2b2e;
+    --avatar-fg: #111112;
+    --panel-faint: rgba(255, 255, 255, 0.45);
+    --panel-tinted: #18191b;
+    --panel-on-accent: #0b1220;
     --red: #e5484d;
     --red-bg: #3d1a1c;
+    --red-text: #ff9a9d;
     --violet: #a48ff2;
     --violet-bg: #2c2350;
     --card: #1e1f21;
@@ -175,6 +193,14 @@
     --segment-active: var(--sel);
     --sk-2: #34363a;
   }
+}
+
+/* 作業パネルの手本 (WorkPanel.dc.html) は faint と tinted、ダークの強調色の上の文字が他の画面と違う */
+.right-panel,
+.panel-sheet {
+  --faint: var(--panel-faint);
+  --tinted: var(--panel-tinted);
+  --on-accent: var(--panel-on-accent);
 }
 
 @layer base {
@@ -1617,10 +1643,10 @@ a.chip-project-link:hover {
   min-width: 0;
   box-sizing: border-box;
   border-left: 1px solid var(--line);
-  padding: 14px 20px 20px;
+  padding: 16px 20px 20px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-18);
+  gap: var(--space-16);
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg);
@@ -1654,141 +1680,443 @@ a.chip-project-link:hover {
     border-color var(--dur-140) var(--ease-in),
     visibility 0s var(--dur-200);
 }
-.panel-close-row {
-  display: flex;
-  justify-content: flex-end;
-}
-.panel-close-row .icon-button {
-  width: 32px;
-  height: 32px;
-  color: var(--muted);
-}
 .panel-identity {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-12);
 }
 .panel-avatar {
-  width: 80px;
-  height: 80px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--radius-full);
   background: var(--text);
-  color: var(--bg);
+  color: var(--avatar-fg);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 8px;
+}
+.panel-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .panel-name {
-  font-size: var(--fs-20);
+  font-size: var(--fs-15);
   font-weight: var(--fw-semibold);
-  line-height: var(--lh-28);
+  line-height: var(--lh-20);
 }
 .panel-status {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
   color: var(--muted);
 }
 .panel-status.is-stale {
   color: var(--red);
 }
-.stat-cards {
-  display: flex;
+.panel-close {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  color: var(--muted);
+}
+/* 3つのカードがそのままタブ。選んだものだけ色の面にし、ほかは surface の面でアイコンだけ色 */
+.panel-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-8);
 }
-.stat-card {
-  flex: 1 1 0;
+.panel-card {
+  display: block;
   min-width: 0;
-  border-radius: var(--radius-16);
+  text-align: left;
   padding: 12px;
-}
-.stat-card.amber {
-  background: var(--amber-bg);
-}
-.stat-card.blue {
-  background: var(--blue-bg);
-}
-.stat-card.gray {
+  border: 0;
+  border-radius: var(--radius-16);
   background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
 }
-.stat-num {
+.panel-card-icon {
+  display: flex;
+  color: var(--faint);
+}
+.panel-card.is-waiting.has-items .panel-card-icon {
+  color: var(--amber);
+}
+.panel-card.is-running.has-items .panel-card-icon {
+  color: var(--accent-text);
+}
+.panel-card.is-recent.has-items .panel-card-icon {
+  color: var(--gray);
+}
+.panel-card-num {
+  display: block;
+  margin-top: 6px;
   font-size: var(--fs-22);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-28);
-  margin-top: 6px;
 }
-.stat-label {
+.panel-card-label {
+  display: block;
   font-size: var(--fs-12);
   line-height: var(--lh-16);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.stat-card.amber .stat-label {
+.panel-card.is-active .panel-card-label {
+  font-weight: var(--fw-semibold);
+}
+.panel-card.is-waiting.is-active {
+  background: var(--amber-bg);
+}
+.panel-card.is-waiting.is-active .panel-card-label {
   color: var(--amber-label);
 }
-.stat-card.blue .stat-label {
-  color: var(--accent-dark-text);
+.panel-card.is-running.is-active {
+  background: var(--blue-bg);
 }
-.stat-card.gray .stat-label {
+.panel-card.is-running.is-active .panel-card-label {
+  color: var(--blue-label);
+}
+.panel-card.is-recent.is-active {
+  background: var(--surface-strong);
+}
+.panel-card.is-recent.is-active .panel-card-label {
+  color: var(--gray-label);
+}
+/* あなた待ち・稼働中の1件 (WorkPanel.dc.html) */
+.panel-item {
+  display: flex;
+  gap: var(--space-12);
+  padding: 12px;
+  border-radius: var(--radius-16);
+}
+.panel-item.tinted {
+  background: var(--tinted);
+}
+.panel-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.panel-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.panel-item-head .panel-item-title {
+  flex: 1;
+  min-width: 0;
+}
+.panel-item-head .nav-more {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  margin: -4px -4px 0 0;
+}
+.panel-item-title {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-20);
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.panel-item-title:hover {
+  text-decoration: underline;
+}
+.panel-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.panel-chip-muted {
   color: var(--muted);
 }
-.panel-tabs {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  background: var(--segment-track);
+/* 手本のチップの印は 8px の角丸の四角 */
+.panel-chips .proj-mark:has(.proj-swatch) {
+  width: 8px;
 }
-.panel-tab {
+.panel-chips .proj-swatch {
+  width: 8px;
+  height: 8px;
+}
+.panel-item-now {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-item-last {
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  color: var(--muted);
+}
+.panel-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--radius-12);
+  background: var(--surface);
+}
+.panel-ask-label {
+  font-size: var(--fs-11);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-16);
+  color: var(--muted);
+}
+.panel-ask-text {
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin-top: 2px;
+}
+.panel-actions .btn-primary,
+.panel-actions .btn-secondary {
+  flex: none;
+  white-space: nowrap;
+}
+.panel-actions .btn-secondary.is-pressed {
+  background: var(--pressed);
+}
+.panel-actions .nav-more {
+  width: 32px;
+  height: 32px;
+}
+/* 返信の欄は会話の入力欄の小さい版 */
+.panel-reply {
   position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-8);
+  margin-top: 2px;
+  box-sizing: border-box;
+  background: var(--card);
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-20);
+  padding: 4px 4px 4px 14px;
+}
+.panel-reply textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-14);
+  line-height: var(--lh-20);
+  padding: 6px 0;
+  color: var(--text);
+  field-sizing: content;
+  max-height: 120px;
+}
+.panel-reply-send {
+  flex: 0 0 32px;
+  width: 32px;
   height: 32px;
   border: 0;
   border-radius: var(--radius-full);
-  background: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.panel-reply-sent {
+  gap: var(--space-4);
+  margin-top: 2px;
+}
+.panel-reply-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  color: var(--muted);
+}
+.panel-reply-state.is-delivered {
+  color: var(--accent-text);
+}
+/* 最近の出来事は1行ずつ */
+.panel-event {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-12);
+  color: var(--text);
+  text-decoration: none;
+}
+.panel-event.tinted {
+  background: var(--tinted);
+}
+.panel-event-icon {
+  flex: 0 0 16px;
+  display: flex;
+  color: var(--muted);
+}
+.panel-event-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-event-time {
+  flex: 0 0 auto;
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+.panel-more-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface);
   font: inherit;
   font-size: var(--fs-13);
   font-weight: var(--fw-medium);
-  color: var(--muted);
+  color: var(--text);
   cursor: pointer;
-  transition: background var(--dur-200) var(--ease-out), color var(--dur-200) var(--ease-out);
 }
-.panel-tab:hover:not(.is-active) {
-  color: var(--text);
+/* パネルの下の欄 (止まっている・レビュー待ち)。どのタブでも下に寄せる */
+.panel-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
 }
-/* 未選択同士の間にだけ薄い仕切りを置く (選択中のピルの隣には置かない) */
-.panel-tab:not(.is-active) + .panel-tab:not(.is-active)::before {
-  content: "";
-  position: absolute;
-  left: -3px;
-  top: 25%;
-  height: 50%;
-  width: 1px;
-  background: var(--line-2);
+.panel-section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
-.panel-tab.is-active {
+.panel-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: 0 8px 6px;
+  line-height: var(--lh-16);
+}
+.panel-section-title {
+  font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
+  color: var(--muted);
+}
+.panel-section-title.is-red {
+  color: var(--red-text);
+}
+.panel-section-count {
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+.panel-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-10);
+}
+.panel-row:has(.nav-more[aria-expanded="true"]) {
+  background: var(--surface);
+}
+.panel-row-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 36px;
+  padding: 0 8px;
   color: var(--text);
+  text-decoration: none;
 }
-/* 選択中のピル: 帯の中を滑って移動する。地と影はボタンでなくピルが持つ */
-.panel-tab-pill {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 16px) / 3);
+.panel-row-icon {
+  flex: 0 0 16px;
+  display: flex;
+}
+.panel-row-icon.is-red,
+.panel-row-icon.pr-fail {
+  color: var(--red);
+}
+.panel-row-icon.pr-ok {
+  color: var(--green);
+}
+.panel-row-icon.pr-running {
+  color: var(--accent-text);
+}
+.panel-row-icon.pr-changes {
+  color: var(--amber);
+}
+.panel-row-icon.pr-draft,
+.panel-row-icon.pr-none {
+  color: var(--faint);
+}
+.panel-row-num {
+  flex: 0 0 auto;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.panel-row-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-row .nav-more {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+}
+/* パネルのメニューのある行は、どれも「…」を常に出す */
+.right-panel .nav-more,
+.panel-sheet .nav-more {
+  opacity: 1;
   border-radius: var(--radius-full);
-  background: var(--segment-active);
-  box-shadow: var(--shadow-chip);
-  transition: transform var(--dur-280) var(--ease-out);
 }
-.panel-tab-pill[data-index="1"] {
-  transform: translateX(calc(100% + var(--space-4)));
-}
-.panel-tab-pill[data-index="2"] {
-  transform: translateX(calc(200% + var(--space-8)));
+.right-panel .nav-more[aria-expanded="true"],
+.panel-sheet .nav-more[aria-expanded="true"] {
+  background: var(--pressed);
 }
 .activity-list {
   display: flex;
@@ -3592,7 +3920,7 @@ button.decision-rest-item:active {
 .btn-secondary,
 .btn-pill-surface,
 .icon-button,
-.panel-tab,
+.panel-card,
 .ctx-item,
 .decision-option,
 .decision-decide,
@@ -3611,7 +3939,7 @@ button.decision-rest-item:active {
 .btn-secondary:active,
 .btn-pill-surface:active,
 .icon-button:active,
-.panel-tab:active,
+.panel-card:active,
 .ctx-item:active,
 .decision-option:active,
 .decision-decide:active,
@@ -3623,7 +3951,6 @@ button.decision-rest-item:active {
 .chip,
 .status-dot,
 .exec-state-chip,
-.stat-card,
 .decision-progress span {
   transition: background-color var(--dur-200) var(--ease-out), color var(--dur-200) var(--ease-out),
     border-color var(--dur-200) var(--ease-out);
@@ -3737,9 +4064,6 @@ button.decision-rest-item:active {
   .right-panel.is-closed {
     transition: none;
   }
-  .panel-tab-pill {
-    transition: none;
-  }
   .thinking span,
   .spin {
     animation: none;
@@ -3748,7 +4072,7 @@ button.decision-rest-item:active {
   .btn-secondary:active,
   .btn-pill-surface:active,
   .icon-button:active,
-  .panel-tab:active,
+  .panel-card:active,
   .ctx-item:active,
   .decision-option:active,
   .decision-decide:active,
@@ -3760,7 +4084,7 @@ button.decision-rest-item:active {
   .btn-secondary,
   .btn-pill-surface,
   .icon-button,
-  .panel-tab,
+  .panel-card,
   .ctx-item,
   .decision-option,
   .decision-decide,
@@ -3771,7 +4095,6 @@ button.decision-rest-item:active {
   .chip,
   .status-dot,
   .exec-state-chip,
-  .stat-card,
   .decision-progress span {
     transition-duration: var(--dur-100);
     transition-property: opacity, background-color, color, border-color;
@@ -3902,12 +4225,6 @@ button.decision-rest-item:active {
 .exec-task {
   min-width: 0;
 }
-.stat-label {
-  white-space: nowrap;
-}
-.stat-label-short {
-  display: none;
-}
 /* スマホ・タブレットの作業パネル (シート) の間隔は PC の右パネル (.right-panel) と同じにする。
    Sheet の土台は display: block で gap が効かず、塊どうしが 0px でくっついていた。
    右パネルが畳まれる幅 (1023px 以下) だけに効かせ、PC 幅の見た目は変えない */
@@ -3915,8 +4232,8 @@ button.decision-rest-item:active {
   .panel-sheet {
     display: flex;
     flex-direction: column;
-    gap: var(--space-18);
-    padding: 14px 20px 20px;
+    gap: var(--space-16);
+    padding: 16px 20px 20px;
   }
 }
 @media (max-width: 767px) {
@@ -3924,30 +4241,11 @@ button.decision-rest-item:active {
   .panel-sheet {
     width: 100vw;
     max-width: 100vw;
+    padding: 4px 16px 24px;
   }
+  /* シートの × は右上に重なるので、見出しの行の右を空ける */
   .panel-sheet .panel-identity {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-10);
-  }
-  .panel-sheet .panel-avatar {
-    width: 32px;
-    height: 32px;
-    margin-bottom: 0;
-  }
-  .panel-sheet .panel-avatar svg {
-    width: 18px;
-    height: 18px;
-  }
-  .panel-sheet .panel-name {
-    font-size: var(--fs-15);
-    line-height: var(--lh-20);
-  }
-  .stat-label-full {
-    display: none;
-  }
-  .stat-label-short {
-    display: inline;
+    padding-right: 28px;
   }
   /* (6) メニューのシートは min(86vw, 320px)。× はブランド行の右端に合わせる */
   .sidebar-sheet {

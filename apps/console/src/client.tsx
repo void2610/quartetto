@@ -282,7 +282,7 @@ function notifyTaskNote(ref: string, detail: TaskNoteSent): void {
 }
 
 /** 判断待ちのカードの返信。送った直後に入力欄を空けて会話に出し、カードにも送れたかを出す (二重送信を防ぐ) */
-async function sendTaskNote(ref: string, input: HTMLInputElement): Promise<void> {
+async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<void> {
   const text = input.value;
   input.value = "";
   local.error = null;
@@ -433,9 +433,9 @@ document.addEventListener("click", (event) => {
   } else if (action === "task-note") {
     // CN-21: 「返事を書く」はその場の入力欄から note を送る (ref はタスクの id)
     const input = document.querySelector(
-      `input[data-task-note-input="${CSS.escape(ref)}"]`,
-    ) as HTMLInputElement | null;
-    if (input?.value) void sendTaskNote(ref, input);
+      `textarea[data-task-note-input="${CSS.escape(ref)}"]`,
+    ) as HTMLTextAreaElement | null;
+    if (input?.value.trim()) void sendTaskNote(ref, input);
   } else if (action === "go") {
     void sendGo(ref, button.dataset.text);
   } else if (action === "stop" || action === "retry") {
@@ -458,15 +458,15 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// 判断待ちのカードの返信欄は Enter で送る (変換の確定では送らない)
+// 判断待ちのカードの返信欄も会話の入力欄と同じく、細かいポインタの端末は Enter で送る
 document.addEventListener("keydown", (event) => {
   const target = event.target as HTMLElement;
-  if (!target.matches?.("input[data-task-note-input]")) return;
-  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+  if (!target.matches?.("textarea[data-task-note-input]")) return;
+  if (enterKeyAction(event, window.matchMedia("(pointer: fine)").matches) !== "send") return;
   event.preventDefault();
-  const input = target as HTMLInputElement;
+  const input = target as HTMLTextAreaElement;
   const ref = input.dataset.taskNoteInput ?? "";
-  if (ref && input.value) void sendTaskNote(ref, input);
+  if (ref && input.value.trim()) void sendTaskNote(ref, input);
 });
 
 // CN-26: ファイルの選択と入力欄への貼り付けで画像を添付する
