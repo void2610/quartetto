@@ -3,6 +3,7 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import {
   HOST_SWEEP_EVERY_MS,
   ghRepairCommand,
+  inUseLeaseIds,
   planGhRepair,
   staleLeaseIds,
   sweepStaleHosts,
@@ -43,6 +44,18 @@ function fakeCaps(listing: string) {
 describe("閉じた lease の Worker の常駐を片付ける", () => {
   beforeEach(() => {
     state.hostSweptAt = null;
+  });
+
+  it("使い回した Worker の常駐 (最初の lease の名前) も使っているものに数える", () => {
+    const ids = inUseLeaseIds([
+      {
+        id: B,
+        external_ref: { host_label: `com.void2610.qt-host-${A}`, assigned_from_lease_id: A },
+      },
+    ]);
+    expect([...ids].sort()).toEqual([A, B]);
+    const listing = `com.void2610.qt-host-${A}.plist\n`;
+    expect(staleLeaseIds(listing, ids)).toEqual([]);
   });
 
   it("plist の一覧から、動いている lease に無いものだけを拾う", () => {

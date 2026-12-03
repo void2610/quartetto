@@ -109,6 +109,23 @@ export interface HostSweepResult {
   ghBroken: string[];
 }
 
+/** 常駐を使っている lease の ID。使い回した Worker (qt_exec_assign) の常駐は、最初の lease の名前のまま動き続ける */
+export function inUseLeaseIds(
+  leases: readonly { id: string; external_ref?: Record<string, unknown> | null }[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const lease of leases) {
+    ids.add(lease.id);
+    const label = lease.external_ref?.host_label;
+    if (typeof label === "string" && label.startsWith(LABEL_PREFIX)) {
+      ids.add(label.slice(LABEL_PREFIX.length));
+    }
+    const from = lease.external_ref?.assigned_from_lease_id;
+    if (typeof from === "string") ids.add(from);
+  }
+  return ids;
+}
+
 export async function sweepStaleHosts(
   caps: Caps,
   hubUrl: string,
@@ -122,8 +139,9 @@ export async function sweepStaleHosts(
     hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null),
   ]);
   if (!leasesOut || !executorsOut) return empty;
-  const activeIds = new Set(
-    ((leasesOut as { items?: { id: string }[] }).items ?? []).map((l) => l.id),
+  const activeIds = inUseLeaseIds(
+    (leasesOut as { items?: { id: string; external_ref?: Record<string, unknown> | null }[] })
+      .items ?? [],
   );
   const hosts = claudeLocalHostPlatforms(executorsOut);
   const out: { host: string; removed: string[] }[] = [];
