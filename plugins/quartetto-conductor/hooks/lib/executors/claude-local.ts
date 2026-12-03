@@ -25,7 +25,6 @@ import {
   qtBranchName,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
-import { closeCompanionProcesses } from "../companion-processes.js";
 import { runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
@@ -219,6 +218,53 @@ const TRUST_PY = [
   'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
 ].join("\n");
 
+/** lease の Mac でスクリプトを走らせ、標準出力を返す。終了コードが 0 でなければ投げる */
+export async function runOnLeaseHost(
+  caps: Caps,
+  lease: LeaseWithContext,
+  script: string,
+  init?: { timeoutMs?: number },
+): Promise<string> {
+  const host = sshHost(lease);
+  const { result, local } = await runShellOnHost(caps, host, script, init);
+  if (result.exitCode !== 0) {
+    const where = local ? `ローカル (${host})` : `ssh ${host}`;
+    throw new Error(
+      `${where} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
+    );
+  }
+  return result.stdout;
+}
+
+/** 作業フォルダの絶対パス。start が記録していなければ Mac の $HOME から求める */
+export async function leaseWorkdir(caps: Caps, lease: LeaseWithContext): Promise<string> {
+  const recorded = lease.lease.external_ref?.workdir;
+  if (typeof recorded === "string" && recorded) return recorded;
+  return absWorkDir(lease, (await runOnLeaseHost(caps, lease, "printenv HOME")).trim());
+}
+
+/** 未 push の変更があれば、閉じずに作業フォルダをそのまま残す理由を返す (9.3) */
+export async function unpushedWorkRefusal(
+  caps: Caps,
+  lease: LeaseWithContext,
+): Promise<string | null> {
+  const git = `git -C "${localPaths(lease).repoDir}"`;
+  const check = await runOnLeaseHost(
+    caps,
+    lease,
+    [
+      `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
+      // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない (FIX-36)
+      `if [ -n "$(${git} remote)" ]; then unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0); else unpushed=0; fi`,
+      `echo "dirty=$dirty unpushed=$unpushed"`,
+    ].join("\n"),
+  );
+  const dirty = Number(check.match(/dirty=(\d+)/)?.[1] ?? 0);
+  const unpushed = Number(check.match(/unpushed=(\d+)/)?.[1] ?? 0);
+  if (dirty === 0 && unpushed === 0) return null;
+  return `未 push の変更があるため、作業フォルダをそのまま残しました (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`;
+}
+
 export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
     const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
@@ -229,21 +275,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     return unwrapToolResult(res);
   };
 
-  async function ssh(
-    lease: LeaseWithContext,
-    script: string,
-    init?: { timeoutMs?: number },
-  ): Promise<string> {
-    const host = sshHost(lease);
-    const { result, local } = await runShellOnHost(caps, host, script, init);
-    if (result.exitCode !== 0) {
-      const where = local ? `ローカル (${host})` : `ssh ${host}`;
-      throw new Error(
-        `${where} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
-      );
-    }
-    return result.stdout;
-  }
+  const ssh = (lease: LeaseWithContext, script: string, init?: { timeoutMs?: number }) =>
+    runOnLeaseHost(caps, lease, script, init);
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
     const events = await call("list_events", {
@@ -597,40 +630,15 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       );
     },
 
+    // 未 push の確かめと一体のプロセスの片付けは、後片付けの段 (lifecycle-steps.ts) が close の前に行う
     async close(lease) {
       const paths = localPaths(lease);
       const git = `git -C "${paths.repoDir}"`;
-      // 未 push の変更があればフォルダをそのまま残し、needs_input で知らせる (9.3)。
-      // close は ExecStatus を返せないため、理由つきの needs_input エラーとして返す
-      const check = await ssh(
-        lease,
-        [
-          `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
-          // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない (FIX-36)
-          `if [ -n "$(${git} remote)" ]; then unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0); else unpushed=0; fi`,
-          `echo "dirty=$dirty unpushed=$unpushed"`,
-        ].join("\n"),
-      );
-      const dirty = Number(check.match(/dirty=(\d+)/)?.[1] ?? 0);
-      const unpushed = Number(check.match(/unpushed=(\d+)/)?.[1] ?? 0);
-      if (dirty > 0 || unpushed > 0) {
-        throw new HubRequestError(
-          409,
-          "needs_input",
-          `未 push の変更があるため、作業フォルダをそのまま残しました (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`,
-        );
-      }
       // FIX-64: 起動に失敗した lease にはセッションが無いので、片付けだけを行う
       const rawSession = lease.lease.external_ref?.session_id;
       const session = typeof rawSession === "string" ? rawSession : "";
       if (session) await call("archive_session", { session_id: session });
-      const workdir =
-        (lease.lease.external_ref?.workdir as string | undefined) ??
-        absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
-      // Worker と一体のプロセス (uloop が開いた Unity、開発用サーバー、iOS シミュレーター) を残すと
-      // 次の lease まで開いたまま膨らむ。閉じられなくても close は止めない
-      await closeCompanionProcesses((s, init) => ssh(lease, s, init), workdir).catch(() => []);
-      const pointer = bridgePointer(workdir);
+      const pointer = bridgePointer(await leaseWorkdir(caps, lease));
       const script = [
         `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
         `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,

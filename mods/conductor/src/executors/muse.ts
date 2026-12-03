@@ -23,6 +23,9 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** archive の結果。archived が false なら reason に理由 (not_in_list / main_chat) */
+  archived?: boolean;
+  reason?: string;
   /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過。
    *  停滞の検知には使わない (検知はスレッドの中身で数える) */
   panel_active_last?: string | null;
@@ -96,22 +99,44 @@ export function withMuseSection(
   return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
 }
 
-export function createMuseAdapter(caps: Caps): ExecutorAdapter {
-  async function qtMuse(lease: LeaseWithContext, args: string[]): Promise<QtMuseOutput> {
-    // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
-    const { result } = await runArgvOnHost(
-      caps,
-      sshHost(lease),
-      ["qt-muse", ...args],
-      QT_MUSE_TIMEOUT_MS,
-    );
-    const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
-    try {
-      return JSON.parse(line) as QtMuseOutput;
-    } catch {
-      throw new Error(`qt-muse の出力を解釈できません: ${result.stderr || line}`);
-    }
+export async function runQtMuse(
+  caps: Caps,
+  lease: LeaseWithContext,
+  args: string[],
+): Promise<QtMuseOutput> {
+  // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
+  const { result } = await runArgvOnHost(
+    caps,
+    sshHost(lease),
+    ["qt-muse", ...args],
+    QT_MUSE_TIMEOUT_MS,
+  );
+  const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  try {
+    return JSON.parse(line) as QtMuseOutput;
+  } catch {
+    throw new Error(`qt-muse の出力を解釈できません: ${result.stderr || line}`);
   }
+}
+
+/** lease のサブチャットをアーカイブして Muse の一覧から外す。したことを1行で返す */
+export async function archiveMuseThread(
+  caps: Caps,
+  lease: LeaseWithContext,
+): Promise<string | null> {
+  const url = lease.lease.external_ref?.task_url;
+  if (typeof url !== "string" || !url) return null;
+  const out = await runQtMuse(caps, lease, ["archive", "--task", url]);
+  if (out.archived === true) return `Muse のサブチャットをアーカイブしました (${url})`;
+  if (out.archived === false)
+    return `Muse のサブチャットはアーカイブしませんでした (${out.reason ?? "理由不明"})`;
+  throw new Error(
+    `qt-muse archive に失敗しました: ${out.error ?? out.state ?? "不明"}${out.diagnostics ? ` (診断: ${out.diagnostics})` : ""}`,
+  );
+}
+
+export function createMuseAdapter(caps: Caps): ExecutorAdapter {
+  const qtMuse = (lease: LeaseWithContext, args: string[]) => runQtMuse(caps, lease, args);
 
   return {
     kind: "muse",
@@ -208,7 +233,7 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
     },
 
     async close() {
-      // Muse 側の後片付けは無い (タスクは Muse に残る)
+      // サブチャットのアーカイブは後片付けの段 (lifecycle-steps.ts の muse-thread) が行う
     },
   };
 }

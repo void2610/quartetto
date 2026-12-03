@@ -1,0 +1,73 @@
+# Worker の準備と後片付け
+
+Worker を始める前の準備と、閉じる・止める・起動に失敗したときの後片付けを、段（LifecycleStep）の単位で足せるようにする。実行先や対象に固有の処理（Unity の枠、Unity などの一体プロセス、Muse のサブチャット）は段を1件書いて並べるだけで効き、`exec-tools.ts` とアダプターは中身の種類を知らない。
+
+人間の言葉:
+
+- 「準備と後片付けという単位で処理をつけれるようにして、サブチャットを片付けるのはmuseだけの具体だ」
+- 「何かのタスクに関連するプロセスユニティーとかの起動と停止をちゃんと抽象化して、いろんなタスクに対応できるようにしろ」
+
+## 1. 段の形
+
+`mods/conductor/src/lifecycle.ts`:
+
+```ts
+interface LifecycleStep {
+  name: string;
+  appliesTo(lease): boolean;                        // どの lease に当てるか (実行先の種類など)
+  refuseCode?: string;                              // 断ったときの code
+  prepare?(caps, lease): Promise<string | null>;    // 始める前。理由を返すと始めない
+  closeCheck?(caps, lease): Promise<string | null>; // 閉じる前。理由を返すと閉じない
+  cleanup?(caps, lease, reason): Promise<string | null>; // 後片付け。したことを1行で返す
+}
+```
+
+`reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
+
+## 2. 走らせ方
+
+| 場面 | 順序 |
+|---|---|
+| `qt_exec_start` | 段の `prepare` を登録順に走らせる → アダプターの `start` |
+| 準備で断られた | そこまでに準備した段だけを逆順に `cleanup` → lease を返す（code は段の `refuseCode`） |
+| `start` が失敗した | 当てはまる段をすべて逆順に `cleanup`（`start_failed`）→ lease を返す |
+| `qt_exec_close` | 段の `closeCheck` → 段の `cleanup` を逆順に → アダプターの `close` → lease を返す |
+| `qt_exec_cancel` | アダプターの `cancel` → 段の `cleanup` を逆順に → lease を返す |
+
+決めたことと理由:
+
+- **片付けは逆順。** 後から準備したものほど、先に準備したものに頼っている。
+- **1つの段の失敗で残りを止めない。** 結果は段ごとに `{step, ok, note}` で exec の結果の `cleanup` に入れ、Conductor が読む。失敗を握りつぶさず、閉じること自体は止めない。
+- **準備が投げたら断ったものとする。** 確かめられないまま始めない。読めないだけで通したい段（Unity の枠）は、段の中で握って `null` を返す。
+- **閉じる前の確かめが投げたら閉じない。** 片付けは戻せない。
+- **close は確かめ → 周りの片付け → アダプター。** claude-local のアダプターの `close` は作業フォルダを base に戻す。その前に Unity を閉じ、開いたままのエディターにブランチの切り替えを読ませない。close は終わった Worker に使うので、周りを先に片付けても Worker は動かない。
+- **cancel はアダプター → 周りの片付け。** 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity を開き直しうる。
+- **使い回し（`qt_exec_assign`）では片付けない。** Worker と一体のもの（Unity、サブチャット）は Worker を使い続ける間は残す（docs/design/worker-reuse.md）。
+
+## 3. 組み込みの段
+
+`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録）:
+
+| 段 | 当てる lease | 口 | 中身 |
+|---|---|---|---|
+| `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
+| `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
+| `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
+| `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
+
+段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。
+
+## 4. Muse のサブチャットのアーカイブ
+
+人間の判断: Muse はサブチャットを分けても大部分の文脈を共有するので、タスクごとに新しいサブチャットを使う。そのため閉じたサブチャットは毎回片付ける。
+
+- **アーカイブで、削除ではない。** 一覧から外れるが、URL からは開け、後から経緯を読める。
+- **画面の操作。** 行のメニュー（ピン留め・名前を変更・アーカイブ・削除）を `contextmenu` の出来事だけで開き、「アーカイブ」を名前で押す。本物の右クリックは、画面の下端の行ではメニューが上へ開き、指を離した位置の「削除」を選んで削除の確認を出す（2026-12-03 に実測）。押したあとに削除の確認が出たら押さずに止める。
+- **消えたかの確かめ。** 同じ題名の行が1つ減ったかで見る（同じ題名のサブチャットが複数ありうる）。
+- **すでに一覧に無い・メインのスレッド**は `archived: false` を返し、段は失敗にしない。
+
+## 5. テスト
+
+- `mods/conductor/test/lifecycle.test.ts`: 登録順の準備、断ったときの逆順の片付け、投げた準備と確かめの扱い、片付けの逆順と失敗の切り離し、組み込みの段の当て先。
+- `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること。
+- `tools/qt-muse/test/cli.test.ts`: `archive` の引数。

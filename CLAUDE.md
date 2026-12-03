@@ -15,6 +15,7 @@
 - それ以外の作業はまず Muse に渡す。Claude の Worker は Conductor と Claude の使用量を取り合うので、Muse にできない作業（Mac の上でしかできない、など）のときだけ使う。
 - Worker のモデルは qt_exec_start の work_kind で選ぶ。コードを書く作業は code（Sonnet。テストで成果を確かめられる）、調べ物は research・文書は docs（Opus）にし、それ以外が要るときだけ model で上書きする。
 - Worker には1件のタスクを1つの lease で渡す。複数のタスクを1つの lease にまとめると、Console のタスクに担当と経過が出ない。
+- Worker の準備と後片付けに足す処理は、段（docs/design/worker-lifecycle.md）を1件書いて並べる。アダプターや exec-tools に具体の処理を直接書かない。
 - Worker を使い続けるか閉じるかは Conductor が決める。タスクが終わっても必ず閉じる必要はなく、同じプロジェクトの次のタスクは qt_exec_assign で同じ Worker に渡してよい（設計は docs/design/worker-reuse.md）。
 - 判断のカードでゲームの画面の一部を指すときは、画面のどこにあるかを書き、その画面の画像を付ける。
 - 判断のカードは短くする。短い問いと、選択肢ごとに選ぶと何が変わるかが分かる1行だけにする。経緯や比較の中身はカードに写さず、Knowledge・issue のリンクと「詳しく聞く」に回す。
