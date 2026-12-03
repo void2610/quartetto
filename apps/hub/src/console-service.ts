@@ -59,7 +59,7 @@ export {
   insertAttachments,
 } from "./attachments.js";
 import { ApiError, notFound } from "./errors.js";
-import { NEEDS_ATTENTION_STATES, agendaOut } from "./routes/records.js";
+import { agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
 import { recomputeTaskState } from "./task-state.js";
 
@@ -735,17 +735,25 @@ export function createConsoleService(
       .prepare(
         `SELECT a.id, a.ref, a.state, a.task_id, a.lease_id, a.updated_at, t.title AS task_title,
                 COALESCE(json_extract(a.data, '$.project_id'), t.project_id) AS project_id,
-                COALESCE(pa.repo, p.repo) AS project_repo
+                COALESCE(pa.repo, p.repo) AS project_repo,
+                json_extract(a.data, '$.title') AS title, json_extract(a.data, '$.url') AS url,
+                json_extract(a.data, '$.draft') AS draft, json_extract(a.data, '$.ci') AS ci
          FROM artifacts a
          LEFT JOIN tasks t ON t.id = a.task_id
          LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN projects pa ON pa.id = json_extract(a.data, '$.project_id')
-         WHERE a.kind = 'pr' AND a.state IN (${NEEDS_ATTENTION_STATES.map(() => "?").join(",")})
+         WHERE a.kind = 'pr' AND COALESCE(a.state, 'open') NOT IN ('merged', 'closed')
          ORDER BY a.updated_at DESC`,
       )
-      .bind(...NEEDS_ATTENTION_STATES)
-      .all<ConsolePrItem>();
-    return results;
+      .all<Omit<ConsolePrItem, "draft"> & { draft: number | null }>();
+    // 作業パネルのレビュー待ちは開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
+    return results.map((r) => ({
+      ...r,
+      title: r.title || null,
+      url: r.url || null,
+      draft: r.draft === 1,
+      ci: r.ci ?? null,
+    }));
   };
 
   const events = async (): Promise<ConsoleEventItem[]> => {

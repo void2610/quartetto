@@ -4,6 +4,8 @@ import {
   type ConductorState,
   type ConsoleConversationItem,
   type ConsoleEventItem,
+  type ConsoleLeaseItem,
+  type ConsolePrItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   conductorUsageLimitUntil,
@@ -11,11 +13,13 @@ import {
   consoleCounts,
   filterConsoleEvents,
   isConductorStale,
+  isLeaseActivityStale,
   isTaskStalled,
   isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
 } from "@quartetto/core/pure/console";
+import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
 
 export function escapeHtml(text: string): string {
   return text
@@ -216,7 +220,6 @@ export interface ConsoleViewModel {
   questions: ConsoleSnapshot["agenda"];
   /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
   decidedQuestions: ConsoleSnapshot["agenda"];
-  approvedPrs: ConsoleSnapshot["prs"];
   waitingTasks: ConsoleTaskItem[];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
   events: ConsoleSnapshot["events"];
@@ -279,7 +282,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     .filter((a) => a.status === "done" && a.kind === "question_to_human")
     .slice()
     .sort((a, b) => (a.resolved_at ?? "").localeCompare(b.resolved_at ?? ""));
-  const approvedPrs = snapshot.prs.filter((p) => p.state === "approved");
   const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman);
   const byProject = new Map<string, ConsoleTaskItem[]>();
   for (const task of snapshot.tasks) {
@@ -311,7 +313,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     counts: consoleCounts(snapshot, now),
     questions,
     decidedQuestions,
-    approvedPrs,
     waitingTasks,
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
     events: filterConsoleEvents(snapshot.events),
@@ -322,6 +323,59 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     conductorWakeText: conductorWakeText(snapshot.conductor_wakes),
     sidebarProjects,
   };
+}
+
+/** 作業パネルの「止まっている」の1行 (WorkPanel.dc.html) */
+export type PanelStalledRow =
+  | { kind: "stalled"; task: ConsoleTaskItem; lease: ConsoleLeaseItem }
+  | { kind: "interrupted"; task: ConsoleTaskItem };
+
+function isLeaseStopped(lease: ConsoleLeaseItem, snapshot: ConsoleSnapshot, now: Date): boolean {
+  if (lease.status !== "active") return false;
+  const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+  // 題とメニューはタスクから作るので、タスクの見えない lease は稼働中に残す
+  if (!task) return false;
+  return isLeaseActivityStale(lease, now) || isTaskStalled(task, snapshot.leases, now);
+}
+
+/** 止まっている: 動きの無い active な lease と、中断したタスク */
+export function panelStalledRows(snapshot: ConsoleSnapshot, now: Date): PanelStalledRow[] {
+  const rows: PanelStalledRow[] = [];
+  for (const lease of snapshot.leases) {
+    if (!isLeaseStopped(lease, snapshot, now)) continue;
+    const task = snapshot.tasks.find((t) => t.id === lease.task_id) as ConsoleTaskItem;
+    rows.push({ kind: "stalled", task, lease });
+  }
+  for (const task of snapshot.tasks) {
+    if (task.status === "interrupted") rows.push({ kind: "interrupted", task });
+  }
+  return rows;
+}
+
+/** 稼働中のタブに並べる lease。止まっているものは下の欄へ回す */
+export function panelRunningLeases(snapshot: ConsoleSnapshot, now: Date): ConsoleLeaseItem[] {
+  return snapshot.leases.filter((l) => l.status === "active" && !isLeaseStopped(l, snapshot, now));
+}
+
+/** レビュー待ち: 開いている PR を状態の順に並べる */
+export function panelReviewRows(
+  snapshot: ConsoleSnapshot,
+): { pr: ConsolePrItem; status: PrReviewStatus }[] {
+  return sortForReview(
+    snapshot.prs.map((pr) => ({ ...pr, data: { draft: pr.draft, ci: pr.ci } })),
+  ).map(({ pr, status }) => ({ pr, status }));
+}
+
+/** 最近のタブの数: 直近24時間の出来事の数 */
+export function recentEventCount(events: ConsoleEventItem[], now: Date): number {
+  const since = now.getTime() - 24 * 60 * 60 * 1000;
+  return filterConsoleEvents(events).filter((e) => Date.parse(e.created_at) >= since).length;
+}
+
+/** PR の番号 (owner/repo#123 の 123) */
+export function prNumber(ref: string): string | null {
+  const m = /#(\d+)$/.exec(ref);
+  return m ? (m[1] as string) : null;
 }
 
 /** 手本の相対表記 (2時間前) */
