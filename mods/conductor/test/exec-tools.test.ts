@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
-import { EXEC_TOOLS, runExecTool } from "../src/exec-tools.js";
+import { EXEC_TOOLS, briefConstraintsFor, runExecTool } from "../src/exec-tools.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -487,5 +487,24 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     });
     expect(cancelled.log).toEqual(["qt-muse cancel", "qt-muse archive", "release"]);
+  });
+});
+
+describe("briefConstraintsFor", () => {
+  const project = (config: Record<string, unknown>) =>
+    ({ id: "game", repo: "o/game", config }) as unknown as Parameters<
+      typeof briefConstraintsFor
+    >[0];
+
+  it("プロジェクトの brief_rules を、呼んだ側の制約の前に載せる", () => {
+    expect(
+      briefConstraintsFor(project({ brief_rules: ["共通の作りは共通の仕組みへ", ""] }), {
+        constraints: ["シナリオは変えない"],
+      }),
+    ).toEqual(["共通の作りは共通の仕組みへ", "シナリオは変えない"]);
+  });
+
+  it("どちらも無ければ undefined", () => {
+    expect(briefConstraintsFor(project({}), {})).toBeUndefined();
   });
 });
