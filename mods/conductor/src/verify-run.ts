@@ -9,8 +9,8 @@ export interface VerifyResult {
   refusal?: string;
 }
 
-/** 空きメモリがこれ未満なら verify を走らせない (vitest が数GB使うため) */
-export const MIN_AVAILABLE_MB = 4096;
+/** 空きメモリがこれ未満なら verify を走らせない。テストは1パッケージずつ・並列2で走り、最大で約1.8GB (12/3 に mac01 で測った) */
+export const MIN_AVAILABLE_MB = 2048;
 export const VERIFY_LOCK_DIR = "/tmp/qt-verify.lock";
 /** processRun の上限 (600秒) より手前で自分で止め、後始末を済ませる */
 export const VERIFY_TIMEOUT_SEC = 570;
