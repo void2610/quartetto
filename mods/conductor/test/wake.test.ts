@@ -20,6 +20,7 @@ import {
   memoryIndexLines,
   wakeTick as rawWakeTick,
   wakeOnSessionStart,
+  workerStallMinutes,
 } from "../src/wake.js";
 
 /** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
@@ -218,6 +219,66 @@ describe("起床ループ (7.7)", () => {
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
+  });
+
+  describe("止まった作業を Conductor が拾う", () => {
+    const base = Date.parse("2026-12-03T00:00:00.000Z");
+    const min = 60_000;
+
+    it("workerStallMinutes は working・idle のまま30分動きが無いときだけ分数を返す", () => {
+      const at = new Date(base + 40 * min);
+      const since = new Date(base).toISOString();
+      expect(workerStallMinutes("working", since, at)).toBe(40);
+      expect(workerStallMinutes("idle", since, at)).toBe(40);
+      expect(workerStallMinutes("working", since, new Date(base + 29 * min))).toBeNull();
+      expect(workerStallMinutes("needs_input", since, at)).toBeNull();
+      expect(workerStallMinutes("finished", since, at)).toBeNull();
+    });
+
+    it("動かない Worker と中断のタスクを要対応で起こし、同じものでは2度起こさない", async () => {
+      const lease = {
+        id: "lse_00000000000000aa",
+        executor_id: "m1",
+        project_id: "demo",
+        task_id: "tsk_00000000000000aa",
+        acquired_at: new Date(base).toISOString(),
+      };
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          respond: () => ({ items: [{ id: "m1", kind: "claude-local" }] }),
+        },
+        {
+          match: (u, m) => u.includes("/v1/tasks") && u.includes("interrupted") && m === "GET",
+          respond: () => ({
+            items: [
+              {
+                id: "tsk_00000000000000bb",
+                title: "途中で止めたタスク",
+                updated_at: new Date(base).toISOString(),
+              },
+            ],
+          }),
+        },
+      ]);
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          last_activity_at: new Date(base).toISOString(),
+        }),
+      };
+      const first = await wakeTick(caps, "https://hub.example", deps, new Date(base + 40 * min));
+      expect(first.woke).toBe(true);
+      expect(submitted[0]).toContain(`${lease.id}（m1）が 40 分動いていません`);
+      expect(submitted[0]).toContain("タスクが中断のまま：途中で止めたタスク");
+      const again = await wakeTick(caps, "https://hub.example", deps, new Date(base + 50 * min));
+      expect(again.woke).toBe(false);
+    });
   });
 
   describe("状態が取れない Worker (WK-08)", () => {
