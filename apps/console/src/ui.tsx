@@ -876,15 +876,14 @@ export function ImageViewerHost() {
   }, [src]);
   if (!src) return null;
   return (
-    <div
-      className="image-viewer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="画像"
-      data-image-viewer
-      onClick={() => setSrc(null)}
-    >
-      <img src={src} alt="添付画像" onClick={(e) => e.stopPropagation()} />
+    <dialog open className="image-viewer" aria-label="画像" data-image-viewer>
+      <button
+        type="button"
+        className="image-viewer-backdrop"
+        aria-label="背景を押して画像を閉じる"
+        onClick={() => setSrc(null)}
+      />
+      <img src={src} alt="添付画像" />
       <button
         type="button"
         className="image-viewer-close"
@@ -893,7 +892,7 @@ export function ImageViewerHost() {
       >
         <X size={20} />
       </button>
-    </div>
+    </dialog>
   );
 }
 
