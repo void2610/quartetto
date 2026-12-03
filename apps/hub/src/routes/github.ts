@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { addEvent, now, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { redeliverFailedDeliveries } from "../github-app.js";
+import { recomputeTaskState } from "../task-state.js";
 
 export const PR_STATES = [
   "open",
@@ -228,6 +229,7 @@ async function upsertPrArtifact(
         from: existing.state,
         to: state,
       });
+      await recomputeTaskState(db, existing.task_id);
     }
     return;
   }

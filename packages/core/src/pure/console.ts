@@ -831,6 +831,8 @@ export function taskNowLine(
       const action = taskHumanAction(task.data);
       return action ? `あなた待ち: ${action}` : "人の返事か、外の出来事を待っています";
     }
+    case "interrupted":
+      return "Worker が済まずに外れました（Conductor が次を決めます）";
   }
   if (working) return `${workerName ?? "Worker"} が作業しています`;
   if (task.status === "in_progress") return "担当の Worker はいません（閉じています）";
@@ -938,6 +940,7 @@ export const TASK_STATUS_LABELS: Record<string, string> = {
   waiting: "待ち",
   review: "レビュー",
   done: "完了",
+  interrupted: "中断",
   cancelled: "取り消し",
 };
 
@@ -1244,7 +1247,7 @@ function workerStatusValue(event: ConsoleEventItem): string {
   return typeof state === "string" ? state : JSON.stringify(event.payload ?? {});
 }
 
-const STATUS_ROW_STATES = new Set(["review", "waiting", "done", "cancelled"]);
+const STATUS_ROW_STATES = new Set(["review", "waiting", "done", "cancelled", "interrupted"]);
 
 /**
  * タスクの経過 (新しい順) のいちばん上を全体の状態に揃える。状態の変化の出来事が無い (古いタスク)、
