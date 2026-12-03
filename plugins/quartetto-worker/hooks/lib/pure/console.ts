@@ -356,12 +356,13 @@ export function activityLine(text: string | null | undefined): string | null {
     : cleaned;
 }
 
-/** 最後の動きから15分を超えているか。時刻が無ければ目立たせない */
+/** 最後の動きから15分を超えているか。時刻が無いときと、閉じた lease では目立たせない */
 export function isLeaseActivityStale(
-  lease: Pick<ConsoleLeaseItem, "last_activity_at">,
+  lease: Pick<ConsoleLeaseItem, "last_activity_at"> & { status?: string },
   now: Date,
 ): boolean {
   if (!lease.last_activity_at) return false;
+  if (lease.status !== undefined && lease.status !== "active") return false;
   const t = Date.parse(lease.last_activity_at);
   return Number.isFinite(t) && now.getTime() - t > ACTIVITY_STALE_MS;
 }
@@ -797,6 +798,45 @@ export function taskHumanAction(data: Record<string, unknown> | null | undefined
   return typeof action === "string" && action.trim().length > 0 ? action : null;
 }
 
+/** PR の artifact の ref (owner/repo#123) から番号を取る */
+function prNumberOf(ref: string): string | null {
+  return ref.match(/#(\d+)$/)?.[1] ?? null;
+}
+
+/**
+ * タスクがいま何を待っているかの1行。状態のラベル (レビュー・待ち) だけでは誰の何を待つのか分からないため、
+ * 担当の Worker と PR から言葉にする。workerName は動いている lease の実行先の名前
+ */
+export function taskNowLine(
+  task: Pick<ConsoleTaskItem, "status" | "data">,
+  leases: readonly Pick<ConsoleLeaseItem, "status">[],
+  artifacts: readonly Pick<ConsoleArtifactItem, "kind" | "ref" | "state">[],
+  workerName: string | null,
+): string {
+  const working = leases.some((l) => l.status === "active");
+  const openPrs = artifacts
+    .filter((a) => a.kind === "pr" && a.state !== "merged" && a.state !== "closed")
+    .map((a) => prNumberOf(a.ref))
+    .filter((n): n is string => n !== null);
+  const prs = openPrs.map((n) => `#${n}`).join("・");
+  switch (task.status) {
+    case "done":
+      return "完了しています";
+    case "cancelled":
+      return "取りやめました";
+    case "review":
+      if (prs) return `PR ${prs} のマージ待ちです${working ? "" : "（Worker の作業は済み）"}`;
+      return "あなたのレビュー待ちです";
+    case "waiting": {
+      const action = taskHumanAction(task.data);
+      return action ? `あなた待ち: ${action}` : "人の返事か、外の出来事を待っています";
+    }
+  }
+  if (working) return `${workerName ?? "Worker"} が作業しています`;
+  if (task.status === "in_progress") return "担当の Worker はいません（閉じています）";
+  return "まだ誰も手を付けていません";
+}
+
 // マージは人間が行うが、それは PR の欄で知らせるので判断待ちにはしない
 const MERGE_ONLY_ACTION = /マージ|merge/i;
 
@@ -923,9 +963,25 @@ const payloadString = (payload: Record<string, unknown>, key: string): string | 
  * タスクと実行先はスナップショットから引く (リース解放後はリースが残らない
  * ことがあるので、引けない場合は文だけにする)。
  */
+/** lease を返した理由 (exec-tools が書く) を人の言葉にする */
+export function leaseReleaseReasonText(reason: string): string {
+  if (reason === "closed") return "作業を終えて閉じました";
+  if (reason === "cancelled") return "取り消しました";
+  if (reason === "reassigned") return "同じ Worker に次のタスクを渡しました";
+  const [code, ...rest] = reason.split(": ");
+  const detail = rest.join(": ");
+  if (code === "start_failed") return `起動に失敗しました: ${detail}`;
+  if (code === "assign_failed") return `次のタスクを渡せませんでした: ${detail}`;
+  if (code === "unity_slots_full") return "Unity の枠がいっぱいで始めませんでした";
+  if (code === "needs_input" && detail) return detail;
+  return `理由: ${reason}`;
+}
+
+/** withinTask はタスクの画面の経過用。タスク名を繰り返さず、担当の名前で始める */
 export function describeRecentEvent(
   ev: ConsoleEventItem,
   snapshot: ConsoleSnapshot,
+  opts: { withinTask?: boolean } = {},
 ): RecentEventView {
   const task = ev.task_id ? (snapshot.tasks.find((t) => t.id === ev.task_id) ?? null) : null;
   const lease = ev.lease_id ? (snapshot.leases.find((l) => l.id === ev.lease_id) ?? null) : null;
@@ -936,8 +992,13 @@ export function describeRecentEvent(
   const projectId =
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
   const base = { taskId: task?.id ?? null, projectId, href: null as string | null };
-  const taskName = task ? `「${task.title}」` : "タスク";
-  const where = executor ? executor.name : null;
+  const executorName = executor ? executor.name : null;
+  const taskName = opts.withinTask
+    ? `${executorName ?? "Worker"} が`
+    : task
+      ? `「${task.title}」`
+      : "タスク";
+  const where = opts.withinTask ? null : executorName;
 
   if (ev.type === "worker.status") {
     const state = payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "";
@@ -1001,8 +1062,8 @@ export function describeRecentEvent(
       ...base,
       tone: "gray",
       icon: "release",
-      title: `${taskName}解放`,
-      desc: reason ? `理由: ${reason}` : where,
+      title: opts.withinTask ? `${executorName ?? "Worker"} を閉じた` : `${taskName}閉じた`,
+      desc: reason ? leaseReleaseReasonText(reason) : where,
     };
   }
   if (ev.type === "project.repo_changed") {
