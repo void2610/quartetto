@@ -44,6 +44,7 @@ import {
   validateHumanAction,
   validateQuestionOptions,
   validateTaskWaitingSummary,
+  withCurrentStatusRow,
   workerStatusLabel,
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
@@ -892,5 +893,56 @@ describe("タスクがいま何を待っているか", () => {
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "released" }], [], null),
     ).toBe("担当の Worker はいません（閉じています）");
+  });
+});
+
+describe("経過のいちばん上を全体の状態に揃える", () => {
+  const evAt = (type: string, payload: Record<string, unknown>, at: string) => ({
+    seq: 1,
+    task_id: "tsk_1",
+    lease_id: null,
+    type,
+    payload,
+    created_at: at,
+  });
+  const task = (status: string) => ({
+    id: "tsk_1",
+    status,
+    updated_at: "2026-12-03T01:00:00.000Z",
+  });
+  it("最新が閉じた出来事のレビューのタスクには、いまの状態の行を上に足す", () => {
+    const events = [evAt("lease.released", { reason: "closed" }, "2026-12-03T01:39:00.000Z")];
+    const out = withCurrentStatusRow(task("review"), events);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({
+      type: "task.status",
+      payload: { to: "review" },
+      created_at: "2026-12-03T01:39:00.000Z",
+    });
+  });
+  it("最新がすでに同じ状態への変化なら足さず、進行中は足さない", () => {
+    const changed = [
+      evAt("task.status", { from: "in_progress", to: "review" }, "2026-12-03T01:00:00.000Z"),
+    ];
+    expect(withCurrentStatusRow(task("review"), changed)).toBe(changed);
+    const working = [evAt("worker.status", { state: "working" }, "2026-12-03T01:00:00.000Z")];
+    expect(withCurrentStatusRow(task("in_progress"), working)).toBe(working);
+  });
+});
+
+describe("状態の変化の出来事", () => {
+  const snap = { tasks: [], leases: [], executors: [], projects: [] } as unknown as ConsoleSnapshot;
+  const ev = (payload: Record<string, unknown>) => ({
+    seq: 1,
+    task_id: null,
+    lease_id: null,
+    type: "task.status",
+    payload,
+    created_at: "2026-12-03T00:00:00.000Z",
+  });
+  it("タスクの画面では「〇〇」になった、と前の状態からの変化を出す", () => {
+    expect(
+      describeRecentEvent(ev({ from: "in_progress", to: "review" }), snap, { withinTask: true }),
+    ).toMatchObject({ title: "「レビュー」になった", desc: "進行中 → レビュー", tone: "violet" });
   });
 });

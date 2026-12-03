@@ -6,7 +6,7 @@ import {
   validateTaskWaitingSummary,
 } from "@quartetto/core";
 import { Hono } from "hono";
-import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
+import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 
@@ -181,6 +181,13 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         task.id,
       )
       .run();
+    // Console の経過のいちばん上が全体の状態と食い違わないよう、状態の変化も経過に残す
+    if (input.status !== undefined && input.status !== task.status) {
+      await addEvent(db, { taskId: task.id }, "task.status", {
+        from: task.status,
+        to: input.status,
+      });
+    }
     return c.json(taskOut(await getTask(db, task.id)));
   });
 
