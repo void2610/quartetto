@@ -31,6 +31,10 @@ import type {
   ConsoleExecutorItem,
   ConsoleFinishedTasksPage,
   ConsoleLeaseItem,
+  ConsoleMemoryData,
+  ConsoleMemoryItem,
+  ConsoleMemoryReviewAnswer,
+  ConsoleMemoryReviewItem,
   ConsoleMessage,
   ConsoleMessageCreate,
   ConsolePoolItem,
@@ -50,6 +54,7 @@ import {
   insertAttachments,
 } from "./attachments.js";
 import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
+import { addMemoryInstruction, answerMemoryReview } from "./routes/memory-reviews.js";
 export {
   attachmentMetasFor,
   base64ToBytes,
@@ -892,6 +897,49 @@ export function createConsoleService(
     return waitInbox(clamped);
   };
 
+  // 左の一覧の件数は snapshot ごとに引くので、memory_reviews_status の索引だけで数える
+  const memoryReviewCount = async (): Promise<number> => {
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM memory_reviews WHERE status = 'open'")
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  };
+
+  // 記憶の画面を開いたときだけ引く (snapshot には入れない)
+  const memoryData = async (): Promise<ConsoleMemoryData> => {
+    const [{ results: memories }, { results: reviews }] = await Promise.all([
+      db
+        .prepare(
+          "SELECT id, scope, kind, content, source_kind, quote, status, supersedes, created_at FROM memories WHERE status IN ('active', 'superseded') ORDER BY created_at DESC LIMIT 2000",
+        )
+        .all<ConsoleMemoryItem>(),
+      db
+        .prepare(
+          "SELECT id, kind, scope, title, why, memory_ids, proposal, created_at FROM memory_reviews WHERE status = 'open' AND kind != 'instruction' ORDER BY created_at LIMIT 100",
+        )
+        .all<Omit<ConsoleMemoryReviewItem, "memory_ids"> & { memory_ids: string }>(),
+    ]);
+    return {
+      memories,
+      reviews: reviews.map((r) => ({ ...r, memory_ids: parseJson<string[]>(r.memory_ids, []) })),
+    };
+  };
+
+  const answerReview = async (
+    id: string,
+    input: ConsoleMemoryReviewAnswer,
+  ): Promise<{ ok: boolean }> => {
+    await answerMemoryReview(db, id, input);
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
+  const memoryInstruction = async (memoryId: string, text: string): Promise<{ ok: boolean }> => {
+    await addMemoryInstruction(db, memoryId, { text });
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   // FIX-60: 12個の問い合わせを1つずつ順に待つと本番で数秒かかる。全て並べて引く
   const snapshot = async (): Promise<ConsoleSnapshot> => {
     const [
@@ -908,6 +956,7 @@ export function createConsoleService(
       executorsR,
       poolsR,
       wakesR,
+      memoryReviewR,
     ] = await Promise.all([
       summary(),
       agenda(),
@@ -922,6 +971,7 @@ export function createConsoleService(
       executors(),
       pools(),
       conductorWakes(),
+      memoryReviewCount(),
     ]);
     return {
       summary: summaryR,
@@ -937,6 +987,7 @@ export function createConsoleService(
       executors: executorsR,
       pools: poolsR,
       conductor_wakes: wakesR,
+      memory_review_count: memoryReviewR,
     };
   };
 
@@ -961,6 +1012,9 @@ export function createConsoleService(
     reorderProjects,
     attachment,
     waitForChange,
+    memoryData,
+    answerMemoryReview: answerReview,
+    memoryInstruction,
   };
 }
 

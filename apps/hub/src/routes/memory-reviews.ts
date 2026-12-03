@@ -66,6 +66,145 @@ async function addOrganizerFollowup(
   return agendaId;
 }
 
+/** 見直しに答える。選択肢で決まる直しはその場で行う (Console の RPC からも呼ぶ) */
+export async function answerMemoryReview(db: D1Database, id: string, body: unknown) {
+  const review = await getReview(db, id);
+  if (review.status !== "open") {
+    throw new ApiError("validation_failed", `この見直しは答え済み (${review.status})`);
+  }
+  const answer = memoryReviewAnswerSchema.parse(body);
+  let plan: ReturnType<typeof planMemoryReviewAnswer>;
+  try {
+    plan = planMemoryReviewAnswer(
+      {
+        kind: review.kind,
+        memory_ids: parseJson<string[]>(review.memory_ids, []),
+        proposal: review.proposal,
+      },
+      answer,
+    );
+  } catch (err) {
+    if (err instanceof MemoryReviewAnswerError) {
+      throw new ApiError("validation_failed", err.message);
+    }
+    throw err;
+  }
+  const ts = now();
+  const statements: D1PreparedStatement[] = [];
+  let createdId: string | null = null;
+  if (plan.create) {
+    const from = await db
+      .prepare("SELECT scope, kind FROM memories WHERE id = ?")
+      .bind(plan.create.from)
+      .first<{ scope: string; kind: string }>();
+    if (!from) throw new ApiError("validation_failed", "まとめる元の記憶が無い");
+    createdId = generateId("memory");
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO memories (id, scope, kind, content, source, source_kind, status, supersedes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'human', 'active', ?, ?, ?)",
+        )
+        .bind(
+          createdId,
+          from.scope,
+          from.kind,
+          plan.create.content,
+          `memory-review:${review.id}`,
+          plan.create.supersedes,
+          ts,
+          ts,
+        ),
+    );
+  }
+  for (const id of plan.supersede) {
+    statements.push(
+      db
+        .prepare(
+          "UPDATE memories SET status = 'superseded', updated_at = ? WHERE id = ? AND status = 'active'",
+        )
+        .bind(ts, id),
+    );
+  }
+  for (const id of plan.remove) {
+    statements.push(
+      db
+        .prepare(
+          "UPDATE memories SET status = 'deleted', updated_at = ? WHERE id = ? AND status = 'active'",
+        )
+        .bind(ts, id),
+    );
+  }
+  for (const l of plan.link) {
+    statements.push(
+      db
+        .prepare(
+          "UPDATE memories SET supersedes = ?, updated_at = ? WHERE id = ? AND supersedes IS NULL",
+        )
+        .bind(l.supersedes, ts, l.id),
+    );
+  }
+  const agendaId =
+    plan.status === "answered"
+      ? await addOrganizerFollowup(db, review.id, review.title, answer.instruction ?? "", ts)
+      : null;
+  statements.push(
+    db
+      .prepare(
+        "UPDATE memory_reviews SET status = ?, choice = ?, instruction = ?, selected_ids = ?, agenda_id = ?, answered_at = ?, applied_at = ? WHERE id = ?",
+      )
+      .bind(
+        plan.status,
+        answer.choice,
+        answer.instruction ?? null,
+        answer.selected_ids ? JSON.stringify(answer.selected_ids) : null,
+        agendaId,
+        ts,
+        plan.status === "applied" ? ts : null,
+        review.id,
+      ),
+  );
+  await db.batch(statements);
+  await addEvent(db, {}, "memory_review.answered", {
+    id: review.id,
+    kind: review.kind,
+    choice: answer.choice,
+    created: createdId,
+  });
+  return reviewOut(await getReview(db, review.id));
+}
+
+/** 記憶を開いて出した指示を、整理役を待つ見直しの項目にする (Console の RPC からも呼ぶ) */
+export async function addMemoryInstruction(db: D1Database, memoryId: string, body: unknown) {
+  const memory = await db
+    .prepare("SELECT id, scope, content FROM memories WHERE id = ?")
+    .bind(memoryId)
+    .first<{ id: string; scope: string; content: string }>();
+  if (!memory) throw notFound(`memory ${memoryId} が無い`);
+  const input = memoryInstructionSchema.parse(body);
+  const id = generateId("memoryReview");
+  const ts = now();
+  const title = `記憶への指示: ${memory.content.slice(0, 40)}`;
+  const agendaId = await addOrganizerFollowup(db, id, title, input.text, ts);
+  await db
+    .prepare(
+      "INSERT INTO memory_reviews (id, kind, scope, title, why, memory_ids, status, choice, instruction, agenda_id, created_at, answered_at) VALUES (?, 'instruction', ?, ?, ?, ?, 'answered', 'free', ?, ?, ?, ?)",
+    )
+    .bind(
+      id,
+      memory.scope,
+      title,
+      "人間が記憶を開いて出した指示",
+      JSON.stringify([memoryId]),
+      input.text,
+      agendaId,
+      ts,
+      ts,
+    )
+    .run();
+  await addEvent(db, {}, "memory_review.instruction", { id, memory_id: memoryId });
+  return reviewOut(await getReview(db, id));
+}
+
 export function memoryReviewRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
@@ -116,112 +255,9 @@ export function memoryReviewRoutes(): Hono<{ Bindings: Env }> {
     return c.json(reviewOut(await getReview(c.env.DB, id)), 201);
   });
 
-  app.post("/memory-reviews/:id/answer", async (c) => {
-    const db = c.env.DB;
-    const review = await getReview(db, c.req.param("id"));
-    if (review.status !== "open") {
-      throw new ApiError("validation_failed", `この見直しは答え済み (${review.status})`);
-    }
-    const answer = memoryReviewAnswerSchema.parse(await c.req.json());
-    let plan: ReturnType<typeof planMemoryReviewAnswer>;
-    try {
-      plan = planMemoryReviewAnswer(
-        {
-          kind: review.kind,
-          memory_ids: parseJson<string[]>(review.memory_ids, []),
-          proposal: review.proposal,
-        },
-        answer,
-      );
-    } catch (err) {
-      if (err instanceof MemoryReviewAnswerError) {
-        throw new ApiError("validation_failed", err.message);
-      }
-      throw err;
-    }
-    const ts = now();
-    const statements: D1PreparedStatement[] = [];
-    let createdId: string | null = null;
-    if (plan.create) {
-      const from = await db
-        .prepare("SELECT scope, kind FROM memories WHERE id = ?")
-        .bind(plan.create.from)
-        .first<{ scope: string; kind: string }>();
-      if (!from) throw new ApiError("validation_failed", "まとめる元の記憶が無い");
-      createdId = generateId("memory");
-      statements.push(
-        db
-          .prepare(
-            "INSERT INTO memories (id, scope, kind, content, source, source_kind, status, supersedes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'human', 'active', ?, ?, ?)",
-          )
-          .bind(
-            createdId,
-            from.scope,
-            from.kind,
-            plan.create.content,
-            `memory-review:${review.id}`,
-            plan.create.supersedes,
-            ts,
-            ts,
-          ),
-      );
-    }
-    for (const id of plan.supersede) {
-      statements.push(
-        db
-          .prepare(
-            "UPDATE memories SET status = 'superseded', updated_at = ? WHERE id = ? AND status = 'active'",
-          )
-          .bind(ts, id),
-      );
-    }
-    for (const id of plan.remove) {
-      statements.push(
-        db
-          .prepare(
-            "UPDATE memories SET status = 'deleted', updated_at = ? WHERE id = ? AND status = 'active'",
-          )
-          .bind(ts, id),
-      );
-    }
-    for (const l of plan.link) {
-      statements.push(
-        db
-          .prepare(
-            "UPDATE memories SET supersedes = ?, updated_at = ? WHERE id = ? AND supersedes IS NULL",
-          )
-          .bind(l.supersedes, ts, l.id),
-      );
-    }
-    const agendaId =
-      plan.status === "answered"
-        ? await addOrganizerFollowup(db, review.id, review.title, answer.instruction ?? "", ts)
-        : null;
-    statements.push(
-      db
-        .prepare(
-          "UPDATE memory_reviews SET status = ?, choice = ?, instruction = ?, selected_ids = ?, agenda_id = ?, answered_at = ?, applied_at = ? WHERE id = ?",
-        )
-        .bind(
-          plan.status,
-          answer.choice,
-          answer.instruction ?? null,
-          answer.selected_ids ? JSON.stringify(answer.selected_ids) : null,
-          agendaId,
-          ts,
-          plan.status === "applied" ? ts : null,
-          review.id,
-        ),
-    );
-    await db.batch(statements);
-    await addEvent(db, {}, "memory_review.answered", {
-      id: review.id,
-      kind: review.kind,
-      choice: answer.choice,
-      created: createdId,
-    });
-    return c.json(reviewOut(await getReview(db, review.id)));
-  });
+  app.post("/memory-reviews/:id/answer", async (c) =>
+    c.json(await answerMemoryReview(c.env.DB, c.req.param("id"), await c.req.json())),
+  );
 
   app.post("/memory-reviews/:id/applied", async (c) => {
     const db = c.env.DB;
@@ -249,38 +285,9 @@ export function memoryReviewRoutes(): Hono<{ Bindings: Env }> {
     return c.json(reviewOut(await getReview(db, review.id)));
   });
 
-  app.post("/memories/:id/instruction", async (c) => {
-    const db = c.env.DB;
-    const memoryId = c.req.param("id");
-    const memory = await db
-      .prepare("SELECT id, scope, content FROM memories WHERE id = ?")
-      .bind(memoryId)
-      .first<{ id: string; scope: string; content: string }>();
-    if (!memory) throw notFound(`memory ${memoryId} が無い`);
-    const input = memoryInstructionSchema.parse(await c.req.json());
-    const id = generateId("memoryReview");
-    const ts = now();
-    const title = `記憶への指示: ${memory.content.slice(0, 40)}`;
-    const agendaId = await addOrganizerFollowup(db, id, title, input.text, ts);
-    await db
-      .prepare(
-        "INSERT INTO memory_reviews (id, kind, scope, title, why, memory_ids, status, choice, instruction, agenda_id, created_at, answered_at) VALUES (?, 'instruction', ?, ?, ?, ?, 'answered', 'free', ?, ?, ?, ?)",
-      )
-      .bind(
-        id,
-        memory.scope,
-        title,
-        "人間が記憶を開いて出した指示",
-        JSON.stringify([memoryId]),
-        input.text,
-        agendaId,
-        ts,
-        ts,
-      )
-      .run();
-    await addEvent(db, {}, "memory_review.instruction", { id, memory_id: memoryId });
-    return c.json(reviewOut(await getReview(db, id)), 201);
-  });
+  app.post("/memories/:id/instruction", async (c) =>
+    c.json(await addMemoryInstruction(c.env.DB, c.req.param("id"), await c.req.json()), 201),
+  );
 
   return app;
 }

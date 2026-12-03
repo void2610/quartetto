@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
 
@@ -1155,5 +1156,47 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect(inst.body).toMatchObject({ kind: "instruction", status: "answered", memory_ids: [m2] });
     const open = await req("/v1/memory-reviews?status=answered");
     expect((open.body as { items: { id: string }[] }).items.length).toBeGreaterThan(0);
+  });
+
+  it("Console の RPC で記憶と見直しを引き、答えと指示は /v1 と同じ直しになる", async () => {
+    const svc = createConsoleService(env.DB);
+    const older = await mem("Console から見る古い決まり");
+    const newer = await mem("Console から見る新しい決まり");
+    const created = await post("/v1/memory-reviews", {
+      kind: "conflict",
+      scope: "global",
+      title: "Console の食い違い",
+      why: "逆のこと",
+      memory_ids: [older, newer],
+    });
+    const id = (created.body as { id: string }).id;
+    const before = await svc.snapshot();
+    const data = await svc.memoryData();
+    const review = data.reviews.find((r) => r.id === id);
+    expect(review).toMatchObject({ kind: "conflict", memory_ids: [older, newer] });
+    expect(data.memories.some((m) => m.id === older && m.status === "active")).toBe(true);
+    // 指示の項目は答え済みで作られるので、見直しの一覧には出ない
+    expect(
+      data.reviews.some((r) => r.kind !== "conflict" && r.kind !== "overlap" && r.kind !== "empty"),
+    ).toBe(false);
+    expect(before.memory_review_count).toBe(
+      ((await req("/v1/memory-reviews?status=open")).body as { items: unknown[] }).items.length,
+    );
+
+    expect(await svc.answerMemoryReview(id, { choice: "older" })).toEqual({ ok: true });
+    expect((await memStatus(newer))?.status).toBe("superseded");
+    expect((await memStatus(older))?.supersedes).toBe(newer);
+    expect((await svc.snapshot()).memory_review_count).toBe((before.memory_review_count ?? 0) - 1);
+    const after = await svc.memoryData();
+    expect(after.reviews.some((r) => r.id === id)).toBe(false);
+    expect(after.memories.find((m) => m.id === newer)?.status).toBe("superseded");
+    await expect(svc.answerMemoryReview(id, { choice: "keep" })).rejects.toThrow();
+
+    expect(await svc.memoryInstruction(older, "もう古いので外して")).toEqual({ ok: true });
+    const answered = await req("/v1/memory-reviews?status=answered");
+    const inst = (
+      answered.body as { items: { kind: string; memory_ids: string[]; instruction: string }[] }
+    ).items.find((r) => r.kind === "instruction" && r.memory_ids[0] === older);
+    expect(inst?.instruction).toBe("もう古いので外して");
   });
 });
