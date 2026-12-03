@@ -1891,7 +1891,6 @@ a.chip-project-link:hover {
 }
 .lease-activity-time {
   font-size: var(--fs-12);
-  white-space: nowrap;
 }
 .lease-activity.stale {
   background: var(--red-bg);
@@ -2160,6 +2159,22 @@ a.chip-project-link:hover {
 }
 .head-meta {
   font-size: var(--fs-13);
+  color: var(--muted);
+}
+.task-now {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  font-size: var(--fs-14);
+  line-height: var(--lh-20);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.task-now-label {
+  flex: none;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .btn-pill-surface {

@@ -1342,11 +1342,8 @@ describe("経過の並び (新しい順)", () => {
         }}
       />,
     );
-    expect(timelineTitles(container)).toEqual([
-      "「止まっている作業」完了",
-      "「止まっている作業」作業中",
-      "「止まっている作業」開始",
-    ]);
+    // タスクの画面ではタスク名を繰り返さず、担当の名前で始める
+    expect(timelineTitles(container)).toEqual(["Mac1 が完了", "Mac1 が作業中", "Mac1 が開始"]);
   });
 
   it("実行先の詳細の経過はいちばん上が最も新しい", async () => {
@@ -2711,6 +2708,18 @@ describe("Worker のいまの作業と最後の動き", () => {
     const items = Array.from(container.querySelectorAll("[data-lease-activity]"));
     expect(items.some((el) => el.textContent?.includes("止まっているかもしれません"))).toBe(true);
   });
+  it("閉じた lease には作業の1行も止まっている警告も出さない", () => {
+    const closed = { ...leaseWith(60), status: "released" };
+    const detail = {
+      task: snapshot.tasks[0],
+      leases: [closed],
+      artifacts: [],
+      events: [],
+    } as never;
+    const { container } = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(container.querySelector("[data-lease-activity]")).toBeNull();
+    expect(container.textContent).not.toContain("止まっているかもしれません");
+  });
   it("activity が無い lease では何も出さない", () => {
     const detail = {
       task: snapshot.tasks[0],
@@ -3164,5 +3173,35 @@ describe("判断待ちのカードの「完了にする」", () => {
     expect(goBtn().disabled).toBe(false);
     expect(goBtn().textContent).toBe("完了にする");
     expect(panelEl.textContent).toContain("伝えられませんでした（500）");
+  });
+});
+
+describe("タスクがいま何を待っているか", () => {
+  it("レビューのタスクは、PR の番号と Worker の作業が済んだことを見出しの下に出す", () => {
+    const task = { ...(snapshot.tasks[0] as ConsoleSnapshot["tasks"][number]), status: "review" };
+    const detail = {
+      task,
+      leases: [
+        { ...(snapshot.leases[0] as ConsoleSnapshot["leases"][number]), status: "released" },
+      ],
+      artifacts: [
+        {
+          id: "art_1",
+          task_id: task.id,
+          lease_id: null,
+          kind: "pr",
+          ref: "sample-team-org/color-journal#419",
+          state: "open",
+          data: {},
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      events: [],
+    } as never;
+    const { container } = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(container.querySelector("[data-task-now]")?.textContent).toBe(
+      "いまPR #419 のマージ待ちです（Worker の作業は済み）",
+    );
   });
 });
