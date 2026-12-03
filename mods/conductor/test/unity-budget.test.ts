@@ -148,11 +148,13 @@ describe("Unity のプロセスの膨張の検知", () => {
         pid: 500,
         usedMb: UNITY_BIG_MB + 1024,
         projectPath: "/Users/shuya/Documents/GitHub/color-recollection",
+        launchedByUloop: false,
       },
     ]);
     const text = unityBloatText(found[0] as (typeof found)[number]);
     expect(text).toContain("/Users/shuya/Documents/GitHub/color-recollection");
     expect(text).toContain("9.0GB");
+    expect(text).toContain("人間が開いたもの。閉じない");
     expect(await scanUnityBloat(caps, "https://hub", 1_000_000 + UNITY_CHECK_EVERY_MS - 1)).toEqual(
       [],
     );
