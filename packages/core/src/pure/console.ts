@@ -491,6 +491,47 @@ export interface ConsoleSnapshot {
   pools: ConsolePoolItem[];
   /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
   conductor_wakes?: ConductorWakeStats;
+  /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
+  memory_review_count?: number;
+}
+
+/** 記憶の画面の1件 (docs/design/memory-review.md)。deleted は出さない */
+export interface ConsoleMemoryItem {
+  id: string;
+  scope: string;
+  kind: string;
+  content: string;
+  source_kind: string;
+  quote: string | null;
+  status: "active" | "superseded";
+  supersedes: string | null;
+  created_at: string;
+}
+
+/** 答え待ちの見直しの項目 */
+export interface ConsoleMemoryReviewItem {
+  id: string;
+  kind: "conflict" | "overlap" | "empty";
+  scope: string;
+  title: string;
+  why: string;
+  /** conflict は古い・新しいの順の2件 */
+  memory_ids: string[];
+  proposal: string | null;
+  created_at: string;
+}
+
+/** 記憶の画面を開いたときに引く中身 */
+export interface ConsoleMemoryData {
+  memories: ConsoleMemoryItem[];
+  reviews: ConsoleMemoryReviewItem[];
+}
+
+/** 見直しへの答え (POST /v1/memory-reviews/:id/answer と同じ形) */
+export interface ConsoleMemoryReviewAnswer {
+  choice: string;
+  instruction?: string | null;
+  selected_ids?: string[] | null;
 }
 
 export interface ConductorWakeStats {
@@ -565,6 +606,12 @@ export interface ConsoleApiShape {
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
   waitForChange(timeoutMs: number): Promise<boolean>;
+  /** 記憶の画面: active と置き換え済みの記憶と、答え待ちの見直し */
+  memoryData(): Promise<ConsoleMemoryData>;
+  /** 見直しに答える。選択肢で決まる直しは Hub がその場で行う */
+  answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
+  /** 記憶を開いて整理役に指示を出す */
+  memoryInstruction(memoryId: string, text: string): Promise<{ ok: boolean }>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */
@@ -1317,7 +1364,8 @@ export type ConsoleRoute =
   | { kind: "project-none" }
   | { kind: "task"; taskId: string }
   | { kind: "resources" }
-  | { kind: "resource"; executorId: string };
+  | { kind: "resource"; executorId: string }
+  | { kind: "memory" };
 
 /** CN-23: # を読む。空と未知のものは最初に開く Conductor にする */
 export function parseRoute(hash: string): ConsoleRoute {
@@ -1330,6 +1378,7 @@ export function parseRoute(hash: string): ConsoleRoute {
   if (h === "/resources") return { kind: "resources" };
   const resource = /^\/resources\/(.+)$/.exec(h);
   if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
+  if (h === "/memory") return { kind: "memory" };
   return { kind: "conductor" };
 }
 
@@ -1348,5 +1397,7 @@ export function routeHash(route: ConsoleRoute): string {
       return "#/resources";
     case "resource":
       return `#/resources/${encodeURIComponent(route.executorId)}`;
+    case "memory":
+      return "#/memory";
   }
 }
