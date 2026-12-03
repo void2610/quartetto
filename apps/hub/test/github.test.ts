@@ -321,6 +321,7 @@ describe("GH-04 の state 遷移", () => {
       check_suite: { conclusion: "failure", head_sha: "ci001", pull_requests: [{ number: 21 }] },
     });
     expect((await prData(ref))?.ci).toBe("pending");
+    expect(await prState(ref)).toBe("open");
 
     await webhook("check_suite", {
       action: "completed",
