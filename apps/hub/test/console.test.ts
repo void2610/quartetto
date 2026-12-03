@@ -126,9 +126,16 @@ describe("判断の選択肢 (CN-29)", () => {
     const question = await post("/v1/agenda", {
       kind: "question_to_human",
       content: "森の庭：決めてください",
-      options: ["やる（おすすめ）", "やらない"],
+      options: ["やる", "やらない"],
     });
     expect(question.status).toBe(201);
+    // おすすめがある問いは Conductor が決めて進めるので、判断のカードにできない
+    const recommended = await post("/v1/agenda", {
+      kind: "question_to_human",
+      content: "森の庭：決めてください",
+      options: ["やる（おすすめ）", "やらない"],
+    });
+    expect(recommended.status).toBe(400);
     const followup = await post("/v1/agenda", { kind: "followup", content: "あとで" });
     expect(followup.status).toBe(201);
   });
@@ -148,7 +155,7 @@ describe("判断の選択肢 (CN-29)", () => {
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
       content: "森の庭：どちらにしますか。理由は一つだけです",
-      options: ["A案（おすすめ）", "B案"],
+      options: ["A案", "B案"],
     });
     const agendaId = (created.body as { id: string }).id;
     await svc.postMessage({ action: "answer", ref: agendaId, text: "A案" });
@@ -165,7 +172,7 @@ describe("判断の選択肢 (CN-29)", () => {
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
       content: "森の庭：進めてよいですか",
-      options: ["進める（おすすめ）", "止める"],
+      options: ["進める", "止める"],
     });
     const agendaId = (created.body as { id: string }).id;
     const msg = await svc.postMessage({ action: "answer", ref: agendaId, text: "進める" });
@@ -316,7 +323,12 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
       project_id: null,
       title: "Console確認用",
       status: "waiting",
-      data: { waiting_on: "human", summary: "様子を見るか決めてください" },
+      data: {
+        waiting_on: "human",
+        summary: "様子を見るか決めてください",
+        human_action: "実機で様子を見る",
+        why_human: "実機の音は人が耳で聞くしかない",
+      },
     });
     expect(task.status).toBe(201);
     const msg = await svc.postMessage({ action: "note", text: "様子を見ています" });
@@ -373,7 +385,12 @@ describe("返信・完了にするでボールを Conductor へ移す", () => {
     const res = await post("/v1/tasks", {
       title,
       status: "waiting",
-      data: { waiting_on: "human", summary: "要約", human_action: "実機で音を聞いてください" },
+      data: {
+        waiting_on: "human",
+        summary: "要約",
+        human_action: "実機で音を聞いてください",
+        why_human: "実機の音は人が耳で聞くしかない",
+      },
     });
     return (res.body as { id: string }).id;
   };

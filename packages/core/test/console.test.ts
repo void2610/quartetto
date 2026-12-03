@@ -42,6 +42,7 @@ import {
   validateConsoleMessageSource,
   validateConsoleReplyCreate,
   validateHumanAction,
+  validateHumanQuestion,
   validateQuestionOptions,
   validateTaskWaitingSummary,
   withCurrentStatusRow,
@@ -481,6 +482,36 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     ).not.toEqual([]);
     expect(
       validateHumanAction({ waiting_on: "human", human_action: "実機で音が出るか聞いてください" }),
+    ).not.toEqual([]);
+    expect(
+      validateHumanAction({
+        waiting_on: "human",
+        human_action: "実機で音が出るか聞いてください",
+        why_human: "実機の音は人が耳で聞くしかない",
+      }),
+    ).toEqual([]);
+    // おすすめがあるものは Conductor が決めて進める
+    expect(
+      validateHumanAction({
+        waiting_on: "human",
+        human_action: "直し方を A・B・C から選ぶ",
+        why_human: "方針の選択なので",
+        summary: "A がおすすめ",
+      }),
+    ).not.toEqual([]);
+    expect(
+      validateHumanQuestion({
+        kind: "question_to_human",
+        content: "どれにしますか",
+        options: ["A（おすすめ）", "B"],
+      }),
+    ).not.toEqual([]);
+    expect(
+      validateHumanQuestion({
+        kind: "question_to_human",
+        content: "どれにしますか",
+        options: ["A", "B"],
+      }),
     ).toEqual([]);
     expect(validateHumanAction({ waiting_on: "conductor" })).toEqual([]);
     expect(validateHumanAction(undefined)).toEqual([]);
