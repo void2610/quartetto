@@ -161,6 +161,20 @@ export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
 }
 
+/** プロジェクトの config.brief_rules を、そのプロジェクトのどの指示書にも制約として載せる (呼ぶたびに書き忘れないため) */
+export function briefConstraintsFor(
+  project: LeaseWithContext["project"],
+  input: Obj,
+): string[] | undefined {
+  const rules = (project.config as { brief_rules?: unknown } | null)?.brief_rules;
+  const fromProject = Array.isArray(rules)
+    ? rules.filter((r): r is string => typeof r === "string" && r.trim() !== "")
+    : [];
+  const fromInput = (input.constraints as string[] | undefined) ?? [];
+  const all = [...fromProject, ...fromInput];
+  return all.length > 0 ? all : undefined;
+}
+
 /** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */
 function briefBranchFor(
   project: LeaseWithContext["project"],
@@ -219,7 +233,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: input.constraints as string[] | undefined,
+    constraints: briefConstraintsFor(ctx.project, input),
     extra: input.extra as string | undefined,
   });
   const adapter = createAdapter(caps, ctx.executor.kind);
@@ -330,7 +344,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: input.constraints as string[] | undefined,
+    constraints: briefConstraintsFor(oldCtx.project, input),
     extra: input.extra as string | undefined,
   });
   try {
