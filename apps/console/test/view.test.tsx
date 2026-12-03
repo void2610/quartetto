@@ -1224,7 +1224,7 @@ describe("画像の添付 (CN-26)", () => {
     expect(container.querySelector("[data-image-viewer]")).toBeNull();
     // 背景を押しても閉じる
     fireEvent.click(img?.closest("button") as HTMLButtonElement);
-    fireEvent.click(container.querySelector("[data-image-viewer]") as HTMLElement);
+    fireEvent.click(container.querySelector(".image-viewer-backdrop") as HTMLElement);
     expect(container.querySelector("[data-image-viewer]")).toBeNull();
   });
 
