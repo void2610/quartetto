@@ -13,7 +13,13 @@ qt-muse status --task <url>         # → {state, last_messages, approval_reques
 qt-muse panel [--task <url>] [--limit <n>]  # 右のパネル → {status, busy, items, active}
 qt-muse reply --task <url> --text <text>
 qt-muse cancel --task <url>
+qt-muse archive --task <url>        # サイドチャットを一覧から外す → {ok, archived, reason?}
 ```
+
+`archive` は行のメニューを contextmenu の出来事だけで開き、「アーカイブ」を名前で押す。
+本物の右クリックを使うと、行が画面の下にあるときメニューが上へ開き、指を離した位置の
+「削除」が選ばれて削除の確認が出る (2026-12-03 実測)。削除の確認が出たら押さずに止まる。
+一覧に無いスレッド (アーカイブ済み) とメインのスレッドは `archived: false` を返す。
 
 `panel` (MU-20) の `status` は開いたスレッドのアバターの下の表示 (作業が無ければ「リンク済み」)。
 `items` は全サイドチャットの活動の一覧で、どのスレッドの項目かは画面に出ない。完了していない

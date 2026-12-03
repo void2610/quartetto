@@ -4,6 +4,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type ArchiveResult,
   type ChatMessage,
   DriverError,
   MuseDriver,
@@ -15,7 +16,7 @@ import type { PanelSnapshot } from "./panel.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
-export type { ChatMessage, MuseTaskSummary };
+export type { ArchiveResult, ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
@@ -27,6 +28,7 @@ export interface DriverLike {
   approve(taskUrl: string): Promise<{ ok: true }>;
   deny(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
+  archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
 }
 
@@ -53,11 +55,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
       "approve",
       "deny",
       "cancel",
+      "archive",
       "usage",
     ].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|usage> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
     );
   }
   const options: Record<string, string> = {};
@@ -129,6 +132,8 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.deny(taskUrl(parsed.options));
     case "cancel":
       return driver.cancel(taskUrl(parsed.options));
+    case "archive":
+      return driver.archive(taskUrl(parsed.options));
     case "usage":
       return driver.usage();
     default:
