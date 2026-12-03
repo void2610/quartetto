@@ -134,21 +134,26 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
 
     <sc-if value="{{ show.recent }}" hint-placeholder-val="{{ false }}">
       <sc-for list="{{ recent }}" as="e" hint-placeholder-count="6">
-        <div style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 12px; background: {{e.bg}}">
-          <span aria-hidden="true" style="flex: 0 0 16px; display: flex; color: {{t.muted}}">
+        <article style="display: flex; gap: 12px; padding: 12px; border-radius: 16px; background: {{e.bg}}">
+          <span aria-hidden="true" style="flex: 0 0 36px; height: 36px; border-radius: 999px; background: {{e.iconBg}}; color: {{e.iconFg}}; display: flex; align-items: center; justify-content: center">
             <sc-if value="{{ e.merge }}" hint-placeholder-val="{{ true }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
             </sc-if>
             <sc-if value="{{ e.done }}" hint-placeholder-val="{{ false }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
             </sc-if>
             <sc-if value="{{ e.close }}" hint-placeholder-val="{{ false }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg>
             </sc-if>
           </span>
-          <span style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{e.text}}</span>
-          <span style="flex: 0 0 auto; font-size: 12px; color: {{t.faint}}">{{e.time}}</span>
-        </div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <a href="#task" style="font-size: 14px; font-weight: 500; line-height: 20px; color: {{t.text}}; text-decoration: none">{{e.title}}</a>
+            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px">
+              <span style="display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: {{e.chipBg}}; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: {{e.projectColor}}"></span>{{e.project}}</span>
+              <span style="font-size: 12px; color: {{t.muted}}">{{e.time}}</span>
+            </div>
+          </div>
+        </article>
       </sc-for>
       <button type="button" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; height: 32px; margin-top: 4px; padding: 0 12px; border: 0; border-radius: 999px; background: {{t.surface}}; font-family: inherit; font-size: 13px; font-weight: 500; color: {{t.text}}; cursor: pointer">もっと見る
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
@@ -247,7 +252,7 @@ class Component extends DCLogic {
       text: '#111112', muted: '#5E6166', faint: '#80838A', line: '#ECEDEE',
       accent: '#0064D4', accentText: '#0B5CBF', onAccent: '#FFFFFF',
       blue: '#0B5CBF', blueBg: '#E6F0FB', blueLabel: '#0B4A99',
-      green: '#1A7F45',
+      green: '#1A7F45', greenBg: '#E5F4EA', violet: '#5B3FD1', violetBg: '#EEEAFD',
       amber: '#B45309', amberBg: '#FDF1E3', amberLabel: '#7A4A12',
       red: '#D93A3F', redText: '#B42318',
       gray: '#5E6166', grayBg: '#E9EAEB', grayLabel: '#3F4247',
@@ -259,7 +264,7 @@ class Component extends DCLogic {
       text: '#F2F2F3', muted: 'rgba(255,255,255,0.6)', faint: 'rgba(255,255,255,0.45)', line: 'rgba(255,255,255,0.08)',
       accent: '#4D9BFF', accentText: '#4D9BFF', onAccent: '#0B1220',
       blue: '#4D9BFF', blueBg: '#1D3A5F', blueLabel: '#A9CBFF',
-      green: '#4CAF7D',
+      green: '#4CAF7D', greenBg: '#173325', violet: '#A48FF2', violetBg: '#2C2350',
       amber: '#E8A04C', amberBg: '#3A2A12', amberLabel: '#E8C48A',
       red: '#E5484D', redText: '#FF9A9D',
       gray: 'rgba(255,255,255,0.7)', grayBg: '#2A2B2E', grayLabel: '#F2F2F3',
@@ -318,13 +323,20 @@ class Component extends DCLogic {
       return u;
     });
     var recent = [
-      { merge: true, done: false, close: false, text: 'PR #422 マージ · エム一日目の9件の直し', time: '45分前' },
-      { merge: false, done: true, close: false, text: '「完了」になった · エム一日目の9件の直し', time: '45分前' },
-      { merge: false, done: false, close: true, text: 'Muse を閉じた · 森の庭の発見の記録の一覧', time: '1時間前' },
-      { merge: true, done: false, close: false, text: 'PR #421 マージ · スマホで音が鳴り始めるようにする', time: '1時間前' },
-      { merge: false, done: true, close: false, text: '「完了」になった · スマホで音が鳴り始めるようにする', time: '1時間前' },
-      { merge: true, done: false, close: false, text: 'PR #420 マージ · CI を win01 のランナーに移す', time: '1時間前' }
-    ].map(function (e, i) { e.bg = i % 2 === 1 ? t.tinted : 'transparent'; return e; });
+      { merge: true, title: 'PR #422 マージ', project: '色の日記', projectColor: colors.color, time: '45分前' },
+      { done: true, title: '「エム一日目の9件の直し」完了', project: '色の日記', projectColor: colors.color, time: '45分前' },
+      { close: true, title: '「森の庭の発見の記録の一覧」の Muse を閉じた', project: '森の庭', projectColor: colors.particle, time: '1時間前' },
+      { merge: true, title: 'PR #421 マージ', project: '色の日記', projectColor: colors.color, time: '1時間前' },
+      { done: true, title: '「スマホで音が鳴り始めるようにする」完了', project: '色の日記', projectColor: colors.color, time: '1時間前' },
+      { merge: true, title: 'PR #420 マージ', project: '色の日記', projectColor: colors.color, time: '1時間前' }
+    ].map(function (e, i) {
+      e.merge = !!e.merge; e.done = !!e.done; e.close = !!e.close;
+      e.bg = i % 2 === 1 ? t.tinted : 'transparent';
+      e.chipBg = i % 2 === 1 ? t.card : t.surface;
+      e.iconBg = e.merge ? t.violetBg : e.done ? t.greenBg : t.surface;
+      e.iconFg = e.merge ? t.violet : e.done ? t.green : t.muted;
+      return e;
+    });
     var menuFor = (this.state && this.state.menu) || this.props.menu || 'none';
     var item = function (label, icon, opts) {
       var i = {};
