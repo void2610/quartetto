@@ -1024,3 +1024,136 @@ describe("dreaming (conductor-memory)", () => {
     expect(proposals.some((p) => p.type === "promotion_candidate")).toBe(true);
   });
 });
+
+describe("記憶の見直し (docs/design/memory-review.md)", () => {
+  const mem = async (content: string): Promise<string> => {
+    const res = await post("/v1/memories", {
+      scope: "global",
+      kind: "lesson",
+      content,
+      source: "human",
+    });
+    expect(res.status).toBe(201);
+    return (res.body as { id: string }).id;
+  };
+  const memStatus = async (id: string) => {
+    for (const status of ["active", "superseded", "deleted"]) {
+      const res = await req(`/v1/memories?id=${id}&status=${status}`);
+      const items = (
+        res.body as { items: { id: string; status: string; supersedes: string | null }[] }
+      ).items;
+      if (items[0]) return items[0];
+    }
+    return undefined;
+  };
+
+  it("食い違いに「新しい方に合わせる」と答えると、Hub がその場で古い方を置き換える", async () => {
+    const older = await mem("判断待ちにしてよいのは好みや方針の判断");
+    const newer = await mem("判断は判断のカードだけで出す");
+    const created = await post("/v1/memory-reviews", {
+      kind: "conflict",
+      scope: "global",
+      title: "判断を作業待ちに出してよいか",
+      why: "古い方はよい、新しい方はカードだけ",
+      memory_ids: [older, newer],
+      proposal: "判断はカード、作業だけを作業待ちで出す",
+    });
+    expect(created.status).toBe(201);
+    const id = (created.body as { id: string }).id;
+    const answered = await post(`/v1/memory-reviews/${id}/answer`, { choice: "newer" });
+    expect(answered.status).toBe(200);
+    expect((answered.body as { status: string }).status).toBe("applied");
+    expect((await memStatus(older))?.status).toBe("superseded");
+    expect((await memStatus(newer))?.supersedes).toBe(older);
+    // 答え済みには二度答えられない
+    expect((await post(`/v1/memory-reviews/${id}/answer`, { choice: "keep" })).status).toBe(400);
+  });
+
+  it("重なりは選んだ記憶をまとめた文に置き換え、中身の分からない記録は消す", async () => {
+    const a = await mem("重なりA");
+    const b = await mem("重なりB");
+    const c = await mem("重なりC");
+    const overlap = await post("/v1/memory-reviews", {
+      kind: "overlap",
+      scope: "global",
+      title: "重なり",
+      why: "同じこと",
+      memory_ids: [a, b, c],
+      proposal: "まとめた文",
+    });
+    const oid = (overlap.body as { id: string }).id;
+    const res = await post(`/v1/memory-reviews/${oid}/answer`, {
+      choice: "merge",
+      selected_ids: [a, b],
+    });
+    expect(res.status).toBe(200);
+    expect((await memStatus(a))?.status).toBe("superseded");
+    expect((await memStatus(c))?.status).toBe("active");
+    const search = await req(
+      "/v1/memories?scope=global&q=%E3%81%BE%E3%81%A8%E3%82%81%E3%81%9F%E6%96%87",
+    );
+    expect((search.body as { items: { content: string }[] }).items[0]?.content).toBe("まとめた文");
+
+    const x = await mem("はい");
+    const empty = await post("/v1/memory-reviews", {
+      kind: "empty",
+      scope: "global",
+      title: "中身が分からない",
+      why: "元の話が無い",
+      memory_ids: [x],
+    });
+    const eid = (empty.body as { id: string }).id;
+    expect((await post(`/v1/memory-reviews/${eid}/answer`, { choice: "delete" })).status).toBe(200);
+    expect((await memStatus(x))?.status).toBe("deleted");
+    // 種類に無い選択肢は断る
+    const y = await mem("それが最優先");
+    const empty2 = await post("/v1/memory-reviews", {
+      kind: "empty",
+      scope: "global",
+      title: "中身が分からない",
+      why: "元の話が無い",
+      memory_ids: [y],
+    });
+    const e2 = (empty2.body as { id: string }).id;
+    expect((await post(`/v1/memory-reviews/${e2}/answer`, { choice: "newer" })).status).toBe(400);
+  });
+
+  it("自分で書くと記憶への指示は、整理役を待ち、済んだら要対応も閉じる", async () => {
+    const mac01 = await mem("古い決まり");
+    const m2 = await mem("新しい決まり");
+    const created = await post("/v1/memory-reviews", {
+      kind: "conflict",
+      scope: "global",
+      title: "決まりの食い違い",
+      why: "逆のこと",
+      memory_ids: [mac01, m2],
+    });
+    const id = (created.body as { id: string }).id;
+    expect((await post(`/v1/memory-reviews/${id}/answer`, { choice: "free" })).status).toBe(400);
+    const res = await post(`/v1/memory-reviews/${id}/answer`, {
+      choice: "free",
+      instruction: "両方とももう古いので外して",
+    });
+    const review = res.body as { status: string; agenda_id: string };
+    expect(review.status).toBe("answered");
+    expect((await memStatus(mac01))?.status).toBe("active");
+    const agenda = await req("/v1/agenda?status=open");
+    const followup = (
+      agenda.body as { items: { id: string; kind: string; content: string }[] }
+    ).items.find((a) => a.id === review.agenda_id);
+    expect(followup?.kind).toBe("followup");
+    expect(followup?.content).toContain("両方とももう古いので外して");
+    const applied = await post(`/v1/memory-reviews/${id}/applied`, {});
+    expect((applied.body as { status: string }).status).toBe("applied");
+    const after = await req("/v1/agenda?status=open");
+    expect(
+      (after.body as { items: { id: string }[] }).items.some((a) => a.id === review.agenda_id),
+    ).toBe(false);
+
+    const inst = await post(`/v1/memories/${m2}/instruction`, { text: "〇〇の記憶とまとめて" });
+    expect(inst.status).toBe(201);
+    expect(inst.body).toMatchObject({ kind: "instruction", status: "answered", memory_ids: [m2] });
+    const open = await req("/v1/memory-reviews?status=answered");
+    expect((open.body as { items: { id: string }[] }).items.length).toBeGreaterThan(0);
+  });
+});

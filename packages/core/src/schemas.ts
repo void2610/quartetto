@@ -202,6 +202,28 @@ export const memoryPatchSchema = z.object({
   status: z.enum(["deleted", "superseded"]),
 });
 
+// --- 記憶の見直し (docs/design/memory-review.md) ---
+const memoryIdSchema = z.string().regex(/^mem_[0-9a-f]{16}$/);
+
+export const memoryReviewCreateSchema = z.object({
+  kind: z.enum(["conflict", "overlap", "empty"]),
+  scope: z.string().min(1),
+  title: z.string().min(1).max(200),
+  why: z.string().min(1).max(500),
+  memory_ids: z.array(memoryIdSchema).min(1).max(20),
+  proposal: z.string().min(1).max(1000).nullable().optional(),
+});
+
+export const memoryReviewAnswerSchema = z.object({
+  choice: z.string().min(1),
+  instruction: z.string().max(2000).nullable().optional(),
+  selected_ids: z.array(memoryIdSchema).max(20).nullable().optional(),
+});
+
+export const memoryInstructionSchema = z.object({
+  text: z.string().min(1).max(2000),
+});
+
 export const attachmentInputSchema = z.object({
   mime: z.string().min(1),
   data_base64: z.string().min(1),
