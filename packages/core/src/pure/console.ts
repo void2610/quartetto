@@ -1047,6 +1047,26 @@ export function describeRecentEvent(
         };
     }
   }
+  if (ev.type === "task.status") {
+    const to = payloadString(ev.payload, "to") ?? "";
+    const from = payloadString(ev.payload, "from");
+    const label = taskStatusLabel(to);
+    const look: Record<string, [RecentEventTone, RecentEventIcon]> = {
+      done: ["green", "check"],
+      cancelled: ["gray", "x"],
+      review: ["violet", "pr"],
+      waiting: ["amber", "input"],
+      in_progress: ["blue", "start"],
+    };
+    const [tone, icon] = look[to] ?? ["gray", "info"];
+    return {
+      ...base,
+      tone,
+      icon,
+      title: opts.withinTask ? `「${label}」になった` : `${taskName}「${label}」に`,
+      desc: from ? `${taskStatusLabel(from)} → ${label}` : null,
+    };
+  }
   if (ev.type === "lease.acquired") {
     return {
       ...base,
@@ -1190,6 +1210,31 @@ export function isMachineEvent(event: ConsoleEventItem): boolean {
 function workerStatusValue(event: ConsoleEventItem): string {
   const state = event.payload?.state;
   return typeof state === "string" ? state : JSON.stringify(event.payload ?? {});
+}
+
+const STATUS_ROW_STATES = new Set(["review", "waiting", "done", "cancelled"]);
+
+/**
+ * タスクの経過 (新しい順) のいちばん上を全体の状態に揃える。状態の変化の出来事が無い (古いタスク)、
+ * または最新でないときは、いまの状態の行を上に足す。進行中と未着手は Worker の経過がそのまま状態を示す
+ */
+export function withCurrentStatusRow(
+  task: Pick<ConsoleTaskItem, "id" | "status" | "updated_at">,
+  events: ConsoleEventItem[],
+): ConsoleEventItem[] {
+  if (!STATUS_ROW_STATES.has(task.status)) return events;
+  const top = events[0];
+  if (top?.type === "task.status" && top.payload?.to === task.status) return events;
+  const at = top && top.created_at > task.updated_at ? top.created_at : task.updated_at;
+  const row: ConsoleEventItem = {
+    seq: -1,
+    task_id: task.id,
+    lease_id: null,
+    type: "task.status",
+    payload: { to: task.status },
+    created_at: at,
+  };
+  return [row, ...events];
 }
 
 /** CN-22: 機械の出来事と、直前と同じ値の worker.status を除く */

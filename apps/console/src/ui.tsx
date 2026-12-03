@@ -32,6 +32,7 @@ import {
   taskStatusLabel,
   taskSummary,
   truncateLines,
+  withCurrentStatusRow,
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
 import {
@@ -2095,7 +2096,7 @@ export function TaskDetailView({
   const museUrl =
     activeLease && owner?.kind === "muse" ? activeLease.external_ref?.task_url : undefined;
   // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
-  const events = filterConsoleEvents(detail.events);
+  const events = withCurrentStatusRow(task, filterConsoleEvents(detail.events));
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
   const jstDay = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
