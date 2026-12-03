@@ -811,6 +811,16 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(prEv("approved", "open"), withRepo).title).toBe("PR #12 承認");
     expect(describeRecentEvent(prEv("open"), withRepo).title).toBe("PR #12 作成");
     expect(describeRecentEvent(prEv("changes_requested", "open"), withRepo).tone).toBe("amber");
+    expect(
+      describeRecentEvent(
+        {
+          ...prEv("open"),
+          type: "pr.ci",
+          payload: { ref: "sample-team/demo#12", ci: "passed", state: "open" },
+        },
+        withRepo,
+      ),
+    ).toMatchObject({ tone: "green", icon: "check", title: "PR #12 CI 通過", projectId: "demo" });
     // 未知の種類は payload の文を優先し、無ければ種類をそのまま出す
     expect(
       describeRecentEvent(ev("hub.deployed", { text: "Hub をデプロイしました" }), s),
