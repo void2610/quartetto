@@ -6,7 +6,7 @@ import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
 import { refreshContextCache } from "./context.js";
-import { MUSE_ERROR_MESSAGE } from "./executors/muse.js";
+import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
@@ -138,8 +138,7 @@ export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
 export const MUSE_ERROR_WAKE_COUNT = 3;
 /** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
 export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
-export const MUSE_NUDGE_TEXT =
-  "Conductor の見回りです。10分ほど動きが見えません。裏で走らせたコマンドの結果が自動で届くのを待たず、いまその出力と終了状態を直接見て、次の手順へ進んでください。止まる必要があるなら、何を待っているかを1行で返してください。";
+export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}10分ほど動きが見えません。裏で走らせたコマンドの結果が自動で届くのを待たず、いまその出力と終了状態を直接見て、次の手順へ進んでください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */

@@ -267,6 +267,24 @@ describe("muse アダプター (9.4, MU-04)", () => {
     });
   });
 
+  it("急かしに何を待っているかを返して止まったものは、報告の抜けにせず working にする", async () => {
+    const waiting = fakeCaps(
+      JSON.stringify({
+        state: "done",
+        report: null,
+        last_messages: [
+          "自分:\n\nConductor の見回りです。10分ほど動きが見えません。",
+          "待っているのは PlayMode の再実行と WebGL のビルドです",
+        ],
+        panel_status: "リンク済み",
+      }),
+    );
+    expect(await createMuseAdapter(waiting).status(ctx)).toEqual({
+      state: "working",
+      note: "Muse は待っています: 待っているのは PlayMode の再実行と WebGL のビルドです",
+    });
+  });
+
   it("返事待ち (最後の発言が Conductor) は Conductor を起こさない working にする", async () => {
     const waiting = fakeCaps(
       JSON.stringify({ state: "needs_input", last_messages: ["自分:\n\n指示書"] }),
