@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>記憶</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0B5CBF}a:hover{color:#0064D4}
+</style>
+</helmet>
+<div style="position: relative; width: {{root.w}}; height: {{root.h}}; display: flex; overflow: hidden; background: {{t.bg}}; color: {{t.text}}; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif">
+
+  <sc-if value="{{ root.sidebar }}" hint-placeholder-val="{{ true }}">
+    <nav aria-label="メイン" style="flex: 0 0 248px; box-sizing: border-box; padding: 16px 12px; border-right: 1px solid {{t.line}}; background: {{t.sidebar}}; display: flex; flex-direction: column; gap: 2px">
+      <div style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; margin-bottom: 8px">
+        <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: {{t.avatarBg}}"></span>
+        <span style="font-size: 15px; font-weight: 600">Quartetto</span>
+      </div>
+      <a href="#conductor" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 12px; color: {{t.text}}; text-decoration: none; font-size: 14px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg>Conductor
+      </a>
+      <div style="padding: 16px 10px 6px; font-size: 12px; font-weight: 600; color: {{t.muted}}">プロジェクト</div>
+      <sc-for list="{{ projects }}" as="p" hint-placeholder-count="5">
+        <a href="#project" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 12px; color: {{t.text}}; text-decoration: none; font-size: 14px">
+          <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: {{p.color}}"></span>
+          <span style="flex: 1">{{p.name}}</span>
+          <span style="font-size: 12px; color: {{t.muted}}">{{p.count}}</span>
+        </a>
+      </sc-for>
+      <div aria-hidden="true" style="height: 1px; margin: 10px 10px; background: {{t.line}}"></div>
+      <a href="#resources" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 12px; color: {{t.text}}; text-decoration: none; font-size: 14px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"></rect><rect width="20" height="8" x="2" y="14" rx="2"></rect></svg>リソース
+      </a>
+      <a href="#memory" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 12px; background: {{t.sel}}; color: {{t.text}}; text-decoration: none; font-size: 14px; font-weight: 600">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>
+        <span style="flex: 1">記憶</span>
+        <span style="font-size: 12px; font-weight: 500; color: {{t.muted}}">{{counts.review}}</span>
+      </a>
+    </nav>
+  </sc-if>
+
+  <main style="flex: 1; min-width: 0; overflow: auto; box-sizing: border-box; padding: {{root.pad}}">
+    <div style="max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px">
+      <sc-if value="{{ root.phone }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; height: 44px; margin: -8px -4px 0">
+          <button type="button" aria-label="メニューを開く" style="width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: {{t.text}}; display: flex; align-items: center; justify-content: center">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"></path><path d="M4 12h16"></path><path d="M4 18h16"></path></svg>
+          </button>
+        </div>
+      </sc-if>
+      <header style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-size: 22px; font-weight: 600; line-height: 30px">記憶</h1>
+        <p style="margin: 0; font-size: 13px; line-height: 20px; color: {{t.muted}}">Conductor が覚えている決まりと事実です。食い違いや重なりは整理役が洗い出して「見直し」に出し、あなたの指示を受けて整理役が直します。</p>
+      </header>
+
+      <div role="tablist" aria-label="記憶の表示" style="align-self: flex-start; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: {{t.segTrack}}; width: {{root.tabsW}}">
+        <button type="button" role="tab" aria-selected="{{tabs.review.selected}}" onClick="{{tabs.review.pick}}" style="{{tabs.review.style}}">見直し {{counts.review}}</button>
+        <button type="button" role="tab" aria-selected="{{tabs.all.selected}}" onClick="{{tabs.all.pick}}" style="{{tabs.all.style}}">すべて {{counts.active}}</button>
+        <button type="button" role="tab" aria-selected="{{tabs.replaced.selected}}" onClick="{{tabs.replaced.pick}}" style="{{tabs.replaced.style}}">置き換え済み {{counts.replaced}}</button>
+      </div>
+
+      <sc-if value="{{ show.review }}" hint-placeholder-val="{{ true }}">
+        <article aria-label="見直し {{card.pos}} / {{counts.review}}" style="background: {{t.card}}; border: 1px solid {{t.line}}; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 2px 8px rgba(17, 17, 18, 0.04)">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span style="display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: {{t.surface}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{card.kindLabel}}</span>
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: {{t.surface}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{card.scope}}</span>
+            <span style="flex: 1"></span>
+            <span style="font-size: 12px; color: {{t.muted}}; font-variant-numeric: tabular-nums">{{card.pos}} / {{counts.review}}</span>
+          </div>
+          <div aria-hidden="true" style="display: flex; gap: 4px"><span style="flex: {{card.pos}}; height: 3px; border-radius: 999px; background: {{t.accent}}"></span><span style="flex: {{card.rest}}; height: 3px; border-radius: 999px; background: {{t.track}}"></span></div>
+          <h3 style="margin: 0; font-size: 16px; font-weight: 600; line-height: 24px">{{card.question}}</h3>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: {{t.muted}}">{{card.why}}</p>
+
+          <sc-if value="{{ card.isConflict }}" hint-placeholder-val="{{ true }}">
+            <div style="display: grid; grid-template-columns: {{root.pairCols}}; gap: 10px">
+              <sc-for list="{{ conflict.pair }}" as="m" hint-placeholder-count="2">
+                <section aria-label="{{m.label}}の記憶" style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: {{t.surface}}">
+                  <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: {{t.muted}}">
+                    <span style="font-weight: 600; color: {{t.text}}">{{m.label}}</span>
+                    <span>· {{m.kind}} · {{m.date}}</span>
+                  </div>
+                  <p style="margin: 0; font-size: 13px; line-height: 20px">{{m.text}}</p>
+                  <div style="display: flex; gap: 6px; font-size: 12px; line-height: 18px; color: {{t.muted}}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 14px; margin-top: 2px"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"></path><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"></path></svg>
+                    <span>あなたの発言「{{m.quote}}」</span>
+                  </div>
+                </section>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ card.isOverlap }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: {{t.surface}}">
+              <sc-for list="{{ overlap.items }}" as="o" hint-placeholder-count="5">
+                <button type="button" role="checkbox" aria-checked="{{o.checked}}" onClick="{{o.toggle}}" style="display: flex; align-items: flex-start; gap: 10px; min-height: 40px; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: {{t.text}}; font-family: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer">
+                  <span aria-hidden="true" style="{{o.box}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="{{o.tick}}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span style="flex: 1; min-width: 0">{{o.text}}</span>
+                  <span style="flex: 0 0 auto; font-size: 12px; color: {{t.muted}}">{{o.date}}</span>
+                </button>
+              </sc-for>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid {{t.line}}">
+              <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">整理役のまとめた文</span>
+              <p style="margin: 0; font-size: 13px; line-height: 20px">{{overlap.merged}}</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ card.isEmpty }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: {{t.surface}}">
+              <sc-for list="{{ empty.items }}" as="e" hint-placeholder-count="3">
+                <button type="button" role="checkbox" aria-checked="{{e.checked}}" onClick="{{e.toggle}}" style="display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: {{t.text}}; font-family: inherit; text-align: left; cursor: pointer">
+                  <span aria-hidden="true" style="{{e.box}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="{{e.tick}}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-size: 13px; line-height: 20px">{{e.text}}</span>
+                    <span style="font-size: 12px; line-height: 18px; color: {{t.muted}}">あなたの発言「{{e.quote}}」 · {{e.date}}</span>
+                  </span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <div role="radiogroup" aria-label="選択肢" style="display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{ card.options }}" as="op" hint-placeholder-count="3">
+              <button type="button" role="radio" aria-checked="{{op.checked}}" onClick="{{op.pick}}" style="{{op.style}}">
+                <span aria-hidden="true" style="{{op.dot}}"><span style="{{op.dotInner}}"></span></span>
+                <span style="flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left">
+                  <span style="font-size: 14px; font-weight: 500; line-height: 22px">{{op.label}}</span>
+                  <span style="font-size: 12px; line-height: 18px; color: {{t.muted}}">{{op.sub}}</span>
+                </span>
+              </button>
+            </sc-for>
+            <button type="button" role="radio" aria-checked="{{free.checked}}" onClick="{{free.pick}}" style="{{free.style}}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px; margin-top: 2px"><path d="M12 20h9"></path><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"></path></svg>
+              <span style="flex: 1; font-size: 14px; line-height: 22px; text-align: left">自分で書く</span>
+            </button>
+            <sc-if value="{{ free.open }}" hint-placeholder-val="{{ false }}">
+              <label for="free-{{card.pos}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">自分で書く</label>
+              <textarea id="free-{{card.pos}}" rows="3" placeholder="整理役への指示を書いてください（整理役が読んで記憶を直します）" style="box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid {{t.field}}; border-radius: 14px; padding: 10px 12px; background: {{t.card}}; color: {{t.text}}; font-family: inherit; font-size: 13px; line-height: 20px"></textarea>
+            </sc-if>
+          </div>
+
+          <sc-if value="{{ card.rewriteOpen }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid {{t.line}}">
+              <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">整理役がまとめ直した文</span>
+              <p style="margin: 0; font-size: 13px; line-height: 20px">{{conflict.rewrite}}</p>
+            </div>
+          </sc-if>
+
+          <div style="display: flex; align-items: center; gap: 8px">
+            <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: {{t.muted}}; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer">あとで</button>
+            <span style="flex: 1"></span>
+            <button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 18px; border: 0; border-radius: 999px; background: {{t.accent}}; color: {{t.onAccent}}; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">決める
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+            </button>
+          </div>
+        </article>
+
+        <div style="font-size: 12px; font-weight: 600; color: {{t.muted}}; padding: 0 4px">残り {{card.restCount}} 件</div>
+        <div style="background: {{t.surface}}; border-radius: 16px; padding: 4px; display: flex; flex-direction: column">
+          <sc-for list="{{ rest }}" as="r" hint-placeholder-count="3">
+            <button type="button" onClick="{{r.pick}}" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: {{t.text}}; font-family: inherit; text-align: left; cursor: pointer">
+              <span style="flex: 0 0 auto; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{r.kindLabel}}</span>
+              <span style="flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.title}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ show.list }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+          <label for="memory-search" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">記憶を探す</label>
+          <div style="flex: 1 1 100%; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 1px solid {{t.field}}; border-radius: 999px; background: {{t.card}}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+            <input id="memory-search" type="search" placeholder="言葉で探す" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: {{t.text}}; font-family: inherit; font-size: 14px">
+          </div>
+          <sc-for list="{{ filters }}" as="f" hint-placeholder-count="4">
+            <button type="button" aria-pressed="{{f.on}}" style="{{f.style}}">{{f.label}}</button>
+          </sc-for>
+        </div>
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+          <section aria-label="{{g.name}}" style="display: flex; flex-direction: column; gap: 4px">
+            <div style="display: flex; align-items: center; gap: 6px; padding: 8px 4px 2px">
+              <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}">{{g.name}}</span>
+              <span style="font-size: 12px; color: {{t.faint}}">{{g.count}}</span>
+            </div>
+            <sc-for list="{{ g.rows }}" as="m" hint-placeholder-count="3">
+              <div style="display: flex; align-items: flex-start; gap: 4px; border-radius: 14px; background: {{m.bg}}">
+                <a href="#memory-open" onClick="{{m.open}}" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; color: {{t.text}}; text-decoration: none">
+                  <span style="font-size: 14px; line-height: 21px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; opacity: {{m.opacity}}">{{m.text}}</span>
+                  <span style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: {{t.muted}}">
+                    <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: {{m.chipBg}}; font-weight: 500">{{m.kind}}</span>
+                    <span>{{m.date}}</span>
+                    <span>· {{m.source}}</span>
+                    <sc-if value="{{ m.replaced }}" hint-placeholder-val="{{ false }}"><span>· {{m.replacedBy}}</span></sc-if>
+                  </span>
+                </a>
+                <button type="button" aria-label="記憶のメニュー" style="flex: 0 0 32px; width: 32px; height: 32px; margin: 8px 6px 0 0; border: 0; border-radius: 999px; background: transparent; color: {{t.muted}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>
+                </button>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </sc-if>
+    </div>
+  </main>
+
+  <sc-if value="{{ show.detail }}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(17, 17, 18, 0.24)"></div>
+    <aside role="dialog" aria-label="記憶を開いたところ" style="position: absolute; top: 0; right: 0; bottom: 0; width: 480px; box-sizing: border-box; padding: 20px 24px; background: {{t.bg}}; border-left: 1px solid {{t.line}}; box-shadow: -8px 0 24px rgba(17, 17, 18, 0.12); display: flex; flex-direction: column; gap: 16px; overflow: auto">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: {{t.surface}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{detail.kind}}</span>
+        <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: {{t.surface}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{detail.scope}}</span>
+        <span style="flex: 1"></span>
+        <button type="button" aria-label="閉じる" style="width: 32px; height: 32px; border: 0; border-radius: 999px; background: transparent; color: {{t.muted}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </div>
+      <p style="margin: 0; font-size: 15px; line-height: 24px">{{detail.text}}</p>
+      <section aria-label="元の発言" style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: {{t.surface}}">
+        <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">元の発言 · {{detail.quoteDate}}</span>
+        <span style="font-size: 14px; line-height: 22px">「{{detail.quote}}」</span>
+        <a href="#conversation" style="align-self: flex-start; font-size: 12px; font-weight: 500; color: {{t.accentText}}; text-decoration: none">会話で開く</a>
+      </section>
+      <section aria-label="置き換えの流れ" style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">置き換えた記憶</span>
+        <div style="display: flex; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid {{t.line}}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.faint}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 16px; margin-top: 2px"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+          <span style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 13px; line-height: 20px; color: {{t.muted}}">{{detail.oldText}}</span>
+            <span style="font-size: 12px; color: {{t.faint}}">{{detail.oldDate}}</span>
+          </span>
+        </div>
+      </section>
+      <form style="margin-top: auto; display: flex; flex-direction: column; gap: 6px">
+        <label for="memory-instruction" style="font-size: 12px; font-weight: 600; color: {{t.muted}}">この記憶について整理役に指示する</label>
+        <div style="display: flex; align-items: flex-end; gap: 8px; box-sizing: border-box; background: {{t.card}}; border: 1px solid {{t.field}}; border-radius: 20px; padding: 4px 4px 4px 14px">
+          <textarea id="memory-instruction" rows="2" placeholder="例: もう古いので外して / 〇〇の記憶とまとめて" style="flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: transparent; color: {{t.text}}; font-family: inherit; font-size: 14px; line-height: 20px; padding: 6px 0"></textarea>
+          <button type="button" aria-label="整理役に送る" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; border: 0; background: {{t.accent}}; color: {{t.onAccent}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg>
+          </button>
+        </div>
+      </form>
+    </aside>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["review","all","replaced"],"default":"review"},"card":{"editor":"enum","options":["conflict","overlap","empty"],"default":"conflict"},"detail":{"editor":"boolean","default":false},"free":{"editor":"boolean","default":false},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var self = this;
+    var st = this.state || {};
+    var dark = this.props.dark ?? false;
+    var phone = this.props.phone ?? false;
+    var tab = st.tab || this.props.tab || 'review';
+    var cardKey = st.card || this.props.card || 'conflict';
+    var detailOn = st.detail ?? this.props.detail ?? false;
+    var light = {
+      bg: '#FCFCFC', sidebar: '#F7F8F9', surface: '#F3F4F5', sel: '#EDEEF0', card: '#FFFFFF', tinted: '#F7F8F9', track: '#E9EAEB',
+      text: '#111112', muted: '#5E6166', faint: '#80838A', line: '#ECEDEE', field: '#E3E4E6',
+      accent: '#0064D4', accentText: '#0B5CBF', onAccent: '#FFFFFF', accentBg: '#E6F0FB',
+      redText: '#B42318', segTrack: '#EDEEF0', segActive: '#FFFFFF', avatarBg: '#111112', radioOff: '#B8BBBF', dashed: '#D0D2D5'
+    };
+    var night = {
+      bg: '#111112', sidebar: '#161718', surface: '#1E1F21', sel: '#2A2B2E', card: '#1E1F21', tinted: '#18191B', track: '#2A2B2E',
+      text: '#F2F2F3', muted: 'rgba(255,255,255,0.6)', faint: 'rgba(255,255,255,0.45)', line: 'rgba(255,255,255,0.08)', field: 'rgba(255,255,255,0.12)',
+      accent: '#4D9BFF', accentText: '#4D9BFF', onAccent: '#0B1220', accentBg: '#1D3A5F',
+      redText: '#FF9A9D', segTrack: '#1E1F21', segActive: '#2A2B2E', avatarBg: '#F2F2F3', radioOff: 'rgba(255,255,255,0.4)', dashed: 'rgba(255,255,255,0.24)'
+    };
+    var t = dark ? night : light;
+
+    var tabStyle = function (on) {
+      return 'height: 32px; padding: ' + (phone ? '0 4px' : '0 14px') + '; border: 0; border-radius: 999px; font-family: inherit; font-size: ' + (phone ? '12px' : '13px') + '; white-space: nowrap; cursor: pointer; '
+        + (on ? 'background: ' + t.segActive + '; color: ' + t.text + '; font-weight: 600; box-shadow: 0 1px 2px rgba(17, 17, 18, 0.1)'
+              : 'background: transparent; color: ' + t.muted + '; font-weight: 500');
+    };
+    var tabOf = function (k) {
+      return { selected: tab === k ? 'true' : 'false', pick: function () { self.setState({ tab: k, detail: false }); }, style: tabStyle(tab === k) };
+    };
+
+    var groupsDef = [
+      { key: 'conflict', kindLabel: '食い違い', scope: '全体', title: '判断を作業待ちに出してよいか（判断と作業を分ける）',
+        question: 'この2つの記憶は食い違っています。どちらに合わせますか',
+        why: '何が逆か: 好みや方針の判断を、作業待ちに出してよいか。古い方は「よい」、新しい方は「判断はカードだけで出す」。',
+        options: [
+          { label: '新しい方に合わせる', sub: '整理役が古い方を置き換え済みにする' },
+          { label: '古い方に合わせる', sub: '整理役が新しい方を置き換え済みにする' },
+          { label: '1つにまとめ直す', sub: '整理役が2つとも、下の文の1件に置き換える' },
+          { label: '食い違っていない', sub: '両方そのまま残す' }
+        ] },
+      { key: 'conflict2', kindLabel: '食い違い', scope: '全体', title: '判断のカードに、おすすめの選択肢を付けるか' },
+      { key: 'overlap', kindLabel: '重なり', scope: '全体', title: '判断のカードについての教訓 5 件',
+        question: '同じことを言っている記憶が5件あります。1つにまとめますか',
+        why: 'どれも「人間に判断を求めるときの出し方」の話です。まとめた文は整理役の案で、違うときは「自分で書く」で指示します。',
+        options: [
+          { label: 'この文で1つにまとめる', sub: '整理役が選んだ記憶を置き換え済みにする' },
+          { label: 'まとめない', sub: 'そのまま残す' }
+        ] },
+      { key: 'empty', kindLabel: '中身が分からない', scope: '全体', title: '自動の記録 3 件（「はい」など）',
+        question: '元の話が分からない自動の記録が3件あります。消しますか',
+        why: '会話から自動で拾った記録で、何に「はい」と言ったのかが残っていません。Conductor が読んでも使えません。',
+        options: [
+          { label: '選んだものを消す', sub: '整理役が消す。置き換え済みにも残らない' },
+          { label: '残す', sub: 'そのまま残す' }
+        ] }
+    ];
+    var shown = groupsDef.filter(function (g) { return g.options; });
+    var cur = shown.filter(function (g) { return g.key === cardKey; })[0] || shown[0];
+    var pos = groupsDef.indexOf(cur) + 1;
+    var pickIdx = (st.pick && st.pick[cur.key] !== undefined) ? st.pick[cur.key] : ((this.props.free ?? false) ? cur.options.length : 0);
+    var options = cur.options.map(function (o, i) {
+      var on = i === pickIdx;
+      return {
+        label: o.label, sub: o.sub, checked: on ? 'true' : 'false',
+        pick: function () { var p = Object.assign({}, st.pick || {}); p[cur.key] = i; self.setState({ pick: p }); },
+        style: 'display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; font-family: inherit; color: ' + t.text + '; cursor: pointer; '
+          + (on ? 'border: 2px solid ' + t.accent + '; background: ' + t.accentBg : 'border: 1px solid ' + t.field + '; background: ' + t.card),
+        dot: on ? 'flex: 0 0 18px; height: 18px; margin-top: 2px; border-radius: 999px; background: ' + t.accent + '; display: flex; align-items: center; justify-content: center'
+                : 'flex: 0 0 18px; height: 18px; margin-top: 2px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid ' + t.radioOff,
+        dotInner: on ? 'width: 6px; height: 6px; border-radius: 999px; background: ' + t.onAccent : 'display: none'
+      };
+    });
+    var freeOn = pickIdx === cur.options.length;
+    var free = {
+      checked: freeOn ? 'true' : 'false', open: freeOn,
+      pick: function () { var p = Object.assign({}, st.pick || {}); p[cur.key] = cur.options.length; self.setState({ pick: p }); },
+      style: 'display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; font-family: inherit; cursor: pointer; '
+        + (freeOn ? 'border: 2px solid ' + t.accent + '; background: ' + t.accentBg + '; color: ' + t.text : 'border: 1px dashed ' + t.dashed + '; background: ' + t.card + '; color: ' + t.muted)
+    };
+    var checks = st.checks || {};
+    var boxOf = function (key, i, def) {
+      var id = key + i;
+      var on = checks[id] === undefined ? def : checks[id];
+      return {
+        checked: on ? 'true' : 'false',
+        toggle: function () { var c = Object.assign({}, st.checks || {}); c[id] = !on; self.setState({ checks: c }); },
+        box: 'flex: 0 0 20px; width: 20px; height: 20px; margin-top: 0; box-sizing: border-box; border-radius: 6px; display: flex; align-items: center; justify-content: center; '
+          + (on ? 'background: ' + t.accent + '; border: 0' : 'background: ' + t.card + '; border: 1.5px solid ' + t.radioOff),
+        tick: on ? t.onAccent : 'transparent'
+      };
+    };
+    var rest = groupsDef.filter(function (g) { return g !== cur; }).map(function (g) {
+      return { kindLabel: g.kindLabel, title: g.title, pick: function () { if (g.options) self.setState({ card: g.key }); } };
+    });
+
+    var conflict = {
+      pair: [
+        { label: '古い', kind: '教訓', date: '12/3 13:09',
+          text: 'あなた待ち（判断待ち）は人間の時間と判断を奪う一番重い行為。…判断待ちにしてよいのは、人間にしかできない理由（人がその場で通す認証、人の手の操作、一次情報で決まらない好みや方針）があるものだけ。',
+          quote: '作業待ちに上げるのをもっと難しくしろ。作業待ちは俺の時間と判断を奪う最も重い行為だ' },
+        { label: '新しい', kind: '教訓', date: '12/3 16:54',
+          text: '「判断」と「作業」を分ける。判断（選ぶ・決める・可否を返す）は判断のカードだけで出す。作業（人の手でしかできないこと）だけを、タスクの作業待ちで出す。',
+          quote: '「判断」と「作業」を区別しろ' }
+      ],
+      rewrite: '人間に回すものは「判断」と「作業」に分ける。判断（選ぶ・決める・可否を返す）は判断のカードだけで出し、作業（人の手でしかできないこと）だけを作業待ちで出す。どちらも人間の時間を奪う一番重い行為なので、おすすめがあるなら自分で決めて進める。'
+    };
+    var overlap = {
+      items: [
+        { date: '12/3 16:54', text: '「判断」と「作業」を分ける。判断は判断のカードだけで出す。' },
+        { date: '12/3 16:54', text: '人間に可否や選択を求めるときは、必ず判断のカードで出す。' },
+        { date: '12/3 13:09', text: 'あなた待ち（判断待ち）は人間の時間と判断を奪う一番重い行為。' },
+        { date: '12/2 10:16', text: '判断のカードは短くする。短い問いと、選ぶと何が変わるかの1行だけ。' },
+        { date: '11/29 19:05', text: '判断は1件ずつ、選択肢つきのカードで聞き、自由記述もできるようにする。' }
+      ].map(function (o, i) { return Object.assign(o, boxOf('overlap', i, true)); }),
+      merged: '人間に回すものは「判断」と「作業」に分ける。判断（選ぶ・決める・可否を返す）は、1件ずつ短い判断のカード（短い問いと、選ぶと何が変わるかの1行の選択肢。自由記述も可）で出し、おすすめは付けない。作業（人の手でしかできないこと）だけを作業待ちで出す。どちらも人間の時間を奪う一番重い行為なので、おすすめがあるなら自分で決めて進める。'
+    };
+    var empty = {
+      items: [
+        { text: '直前の提案や質問に対して肯定・承認の意思を示した。', quote: 'はい', date: '11/29 15:05' },
+        { text: '話者が指している事項を最優先にすると決めた発言。', quote: 'それが最優先', date: '11/29 14:27' },
+        { text: '提示された案で確定することを決定した。', quote: 'それで確定', date: '12/3 16:02' }
+      ].map(function (e, i) { return Object.assign(e, boxOf('empty', i, true)); })
+    };
+
+    var chip = function (on) {
+      return 'height: 32px; padding: 0 12px; border-radius: 999px; font-family: inherit; font-size: 13px; cursor: pointer; '
+        + (on ? 'border: 1px solid ' + t.text + '; background: ' + t.card + '; color: ' + t.text + '; font-weight: 600'
+              : 'border: 1px solid ' + t.field + '; background: transparent; color: ' + t.muted + '; font-weight: 500');
+    };
+    var filters = [
+      { label: 'すべての場所', on: true }, { label: '全体', on: false }, { label: 'カラリコ', on: false }, { label: 'Quartetto', on: false },
+      { label: 'すべての種類', on: true }, { label: '教訓', on: false }, { label: '決定', on: false }, { label: '事実', on: false }
+    ].map(function (f) { f.style = chip(f.on); f.on = f.on ? 'true' : 'false'; return f; });
+    var open = function () { self.setState({ detail: true }); };
+    var row = function (r, i) {
+      r.bg = i % 2 === 1 ? t.tinted : 'transparent';
+      r.chipBg = i % 2 === 1 ? t.card : t.surface;
+      r.open = open;
+      r.replaced = !!r.replacedBy;
+      r.opacity = r.replaced ? '0.7' : '1';
+      return r;
+    };
+    var activeGroups = [
+      { name: '全体', count: 54, rows: [
+        { kind: '教訓', date: '12/3 16:54', source: 'あなたの発言', text: '「判断」と「作業」を分ける。判断（選ぶ・決める・可否を返す）は判断のカードだけで出す。作業（人の手でしかできないこと）だけを、タスクの作業待ちで出す。' },
+        { kind: '教訓', date: '12/3 16:35', source: 'あなたの発言', text: '人間の言った症状は、そのままの言葉でタスクと指示書に書く。原因の見当から症状を狭めたり言い換えたりしない。' },
+        { kind: '教訓', date: '12/3 09:27', source: 'あなたの発言', text: 'Unity などのプロセスを閉じてよいかは、誰が開いたかではなく、いま作業に使われているかで決める。' },
+        { kind: '事実', date: '12/3 12:32', source: 'あなたの発言', text: '人間は日中、w1（家の Windows）の前にいないので触れない。w1 での人の手が要る作業は夜にまとめて頼む。' },
+        { kind: '決定', date: '12/2 13:52', source: 'あなたの発言', text: 'PR のマージは人間が行う。Conductor はマージしない。' }
+      ].map(row) },
+      { name: 'カラリコ', count: 2, rows: [
+        { kind: '事実', date: '12/3 17:09', source: 'Conductor', text: 'カラリコの CI は、PR でも決まったフォルダの変更でしか自動で走らない。シナリオだけの PR は手で走らせる。' },
+        { kind: '決定', date: '11/30 03:21', source: 'あなたの発言', text: 'Format の CI が落ちるのは正常で、特別扱いしない。PR の CI は EditMode と PlayMode のテストで判断する。' }
+      ].map(row) }
+    ];
+    var replacedGroups = [
+      { name: '全体', count: 9, rows: [
+        { kind: '教訓', date: '12/3 09:25', source: 'あなたの発言', replacedBy: '12/3 09:27 の記憶に置き換え', text: '人間が開いたプロセスは、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。' },
+        { kind: '決定', date: '12/2 13:45', source: 'あなたの発言', replacedBy: '12/2 13:52 の記憶に置き換え', text: 'Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。' }
+      ].map(row) },
+      { name: 'カラリコ', count: 2, rows: [
+        { kind: '決定', date: '11/30 03:19', source: 'あなたの発言', replacedBy: '11/30 03:21 の記憶に置き換え', text: 'カラリコの Format の CI が落ちるのは正常。直さず、人間に聞かない。' }
+      ].map(row) }
+    ];
+
+    return {
+      t: t,
+      root: {
+        w: phone ? '390px' : '1440px', h: phone ? '844px' : '900px', sidebar: !phone, phone: phone,
+        pad: phone ? '16px 16px 24px' : '32px 40px', tabsW: phone ? '100%' : '420px',
+        pairCols: phone ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))'
+      },
+      projects: [
+        { name: 'カラリコ', color: '#C2410C', count: 3 },
+        { name: 'つぶにわ', color: '#1A7F45', count: 3 },
+        { name: 'PadBridge', color: '#0F766E', count: 4 },
+        { name: 'quartetto', color: '#0064D4', count: 12 },
+        { name: '庭小人', color: '#7C3AED', count: 1 }
+      ],
+      counts: { review: groupsDef.length, active: 60, replaced: 12 },
+      tabs: { review: tabOf('review'), all: tabOf('all'), replaced: tabOf('replaced') },
+      show: { review: tab === 'review', list: tab !== 'review', detail: detailOn },
+      card: {
+        pos: pos, rest: groupsDef.length - pos, restCount: groupsDef.length - 1,
+        kindLabel: cur.kindLabel, scope: cur.scope, question: cur.question, why: cur.why,
+        isConflict: cur.key === 'conflict', isOverlap: cur.key === 'overlap', isEmpty: cur.key === 'empty',
+        options: options, rewriteOpen: cur.key === 'conflict' && pickIdx === 2
+      },
+      rest: rest,
+      free: free,
+      conflict: conflict, overlap: overlap, empty: empty,
+      filters: filters,
+      groups: tab === 'replaced' ? replacedGroups : activeGroups,
+      detail: {
+        kind: '教訓', scope: '全体',
+        text: 'Unity などのプロセスを閉じてよいかは、誰が開いたかではなく、いま作業に使われているかで決める。人間が操作中（その Mac の最後の操作が数分以内でそのアプリが前面）か、Worker の lease がそのフォルダで動いているなら閉じない。膨らんでも知らせるだけにする。',
+        quote: '開いたかどうかは関係ない。今作業しているかいなかだ', quoteDate: '12/3 09:27',
+        oldText: '人間が開いたプロセス（起動の引数に Quartetto の印が無い Unity など）は、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。',
+        oldDate: '12/3 09:25 · 置き換え済み'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>
