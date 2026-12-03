@@ -16,7 +16,13 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 | 整理役 | 記憶を洗い出して見直しの項目を作る。「自分で書く」や記憶への指示を読んで、記憶を直す |
 | Hub | 見直しの項目を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
 
-整理役は Conductor 本人ではなく Worker（`work_kind: research`、Opus）として Conductor が立てる。Conductor の文脈と時間を記憶の整理に使わないためである（`conductor-memory.md` の dreaming の方針）。Muse にはしない。記憶は Conductor の判断の土台で、誤った統合の害が大きい。
+整理役は Conductor が務める。洗い出しのふるいは Hub の日次の dreaming（決まった規則で、完全な重なりは自動でまとめ、食い違いの候補を Conductor の要対応に出す）で、Conductor がその候補と記憶を読んで、見直しの項目を作る。理由は3つある。
+
+- Worker には Hub の記憶の道具が無く、記憶を読み書きできない。
+- dreaming は、すでに候補を Conductor の要対応として渡している。
+- まとめた文や「何が逆か」の1行は、決まった規則では書けず、記憶の誤った統合の害が大きい。
+
+Conductor の時間を使うが、見直しの件数は少なく、要対応に出たときだけ動く。`conductor-memory.md` の「Conductor 本人には整理させない」は、決まった規則のふるいを Hub に置くことで半分だけ守る形になる。
 
 ## 2. 見直しの項目（`memory_reviews`）
 
@@ -58,8 +64,10 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 ## 4. 整理役の動き
 
-- **洗い出し**: 1日1回、Conductor が整理役を立てる。入力は `active` な記憶と、これまでの見直しの答え（`keep` の組は出し直さない）。整理役は `POST /v1/memory-reviews` で項目を作る。元の記憶は変えない。
-- **指示の直し**: `answered` の項目ができたら、Conductor の起こしの「要対応」に出す。Conductor が整理役を立て、整理役は指示を読んで記憶の API（追加・置き換え・状態の変更）で直し、`POST /v1/memory-reviews/:id/applied` で項目を `applied` にする。
+Conductor の道具は `qt_memory_review_list`・`qt_memory_review_create`・`qt_memory_review_applied` と、既存の記憶の道具（`qt_memory_search`・`qt_memory_add`・`qt_memory_supersede`）。
+
+- **洗い出し**: dreaming の要対応（`dreaming:<日付>` の followup）を受けたら、候補と `active` な記憶を読み、`qt_memory_review_create` で項目を作る。これまでの見直しで `keep` と答えた組は出し直さない。元の記憶は変えない。
+- **指示の直し**: 自由記述の答えと記憶への指示は、`整理役への指示（…）` の followup として要対応に出る。指示を読んで記憶の道具で直し、`qt_memory_review_applied` で項目を済みにする（followup も閉じる）。
 
 ## 5. API
 
