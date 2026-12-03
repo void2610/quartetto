@@ -20,6 +20,7 @@ import {
   type RecentEventIcon,
   activeLeaseForTask,
   askAboutText,
+  closeBareUrls,
   conductorUsageLimitUntil,
   describeRecentEvent,
   explanationsFor,
@@ -1152,7 +1153,7 @@ function Markdown({ children }: { children: string }) {
         remarkPlugins={[remarkGfm]}
         components={{ table: MarkdownTable, pre: MarkdownPre }}
       >
-        {children}
+        {closeBareUrls(children)}
       </ReactMarkdown>
     </div>
   );
