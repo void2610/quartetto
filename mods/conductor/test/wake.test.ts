@@ -18,6 +18,7 @@ import {
   REPORT_RETRY_LIMIT,
   initEventCursor,
   memoryIndexLines,
+  prsMissingCi,
   wakeTick as rawWakeTick,
   wakeOnSessionStart,
   workerStallMinutes,
@@ -219,6 +220,24 @@ describe("起床ループ (7.7)", () => {
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
+  });
+
+  it("prsMissingCi は Hub が追う PR のうち、CI の結果が無いまま1時間を過ぎたものだけを返す", () => {
+    const now = Date.parse("2026-12-04T02:00:00Z");
+    const old = "2026-12-04T00:30:00Z";
+    const prs = [
+      { ref: "o/g#1", project_id: "g", updated_at: old, data: { ci: null } },
+      { ref: "o/g#2", project_id: "g", updated_at: old, data: { ci: "passed" } },
+      {
+        ref: "o/g#3",
+        project_id: "g",
+        updated_at: "2026-12-04T01:30:00Z",
+        data: { ci: "pending" },
+      },
+      { ref: "o/u#4", project_id: null, updated_at: old, data: {} },
+      { ref: "o/g#5", project_id: "g", updated_at: old, data: { ci: "pending" } },
+    ];
+    expect(prsMissingCi(prs, now).map((p) => p.ref)).toEqual(["o/g#1", "o/g#5"]);
   });
 
   describe("止まった作業を Conductor が拾う", () => {
