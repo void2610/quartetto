@@ -342,11 +342,14 @@ describe("会話の表示 (CN-14, CN-24)", () => {
     expect(container.querySelector('[data-delivery-state="overdue"]')).not.toBeNull();
     expect(container.querySelector('[data-delivery-state="failed"]')).not.toBeNull();
     expect(container.querySelector('[data-delivery-state="delivered"]')).not.toBeNull();
-    // 状態ごとにアイコンが分かれる
+    // 状態ごとにアイコンが分かれる。届いた (既読) は Hub の受け取りと同じ✓✓を色で分ける
     const svgs = ["delivered", "overdue", "failed"].map(
       (s) => container.querySelector(`[data-delivery-state="${s}"] svg`)?.innerHTML ?? "",
     );
     expect(new Set(svgs).size).toBe(3);
+    expect(container.querySelector('[data-delivery-state="delivered"]')?.className).toContain(
+      "delivered",
+    );
   });
   it("送信中・送信済み・Hub受け取り・送信失敗でアイコンが分かれる", () => {
     const base = {
