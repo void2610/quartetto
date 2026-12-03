@@ -48,6 +48,23 @@ async function showGoSent(page) {
   await page.waitForTimeout(400);
 }
 
+// 操作して開く状態も撮る: 判断待ちのタスクの返信の欄と、添付画像のビューアー
+async function openReply(page) {
+  await page.click('button[aria-label*="作業パネル"]', { timeout: 3000 }).catch(() => undefined);
+  await page.waitForTimeout(600);
+  const btn = page.locator('[data-action="task-note-open"]').first();
+  await btn.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => undefined);
+  await btn.click({ timeout: 3000 }).catch(() => console.log("返信のボタンが見つかりません"));
+  await page.waitForTimeout(500);
+}
+
+async function openImage(page) {
+  const thumb = page.locator("[data-attachment-thumb]").last();
+  await thumb.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => undefined);
+  await thumb.click({ timeout: 3000 }).catch(() => console.log("添付画像が見つかりません"));
+  await page.waitForTimeout(800);
+}
+
 async function phoneScreens(prefix, colorScheme) {
   const ctx = await browser.newContext({
     ...devices["iPhone 13"],
@@ -111,6 +128,8 @@ async function phoneScreens(prefix, colorScheme) {
   if (taskId) await shot(ctx, `#/tasks/${taskId}`, `${prefix}-task`);
   await shot(ctx, "#/resources", `${prefix}-resources`);
   if (executorId) await shot(ctx, `#/resources/${executorId}`, `${prefix}-executor`);
+  await shot(ctx, "#/conductor", `${prefix}-reply-open`, openReply);
+  await shot(ctx, "#/conductor", `${prefix}-image-viewer`, openImage);
   await shot(ctx, "#/conductor", `${prefix}-search`, async (p) => {
     await p.click("[data-search-open]", { timeout: 5000 }).catch(() => undefined);
     await p.waitForTimeout(600);
@@ -128,6 +147,8 @@ const desk = await browser.newContext({
 });
 await shot(desk, "#/conductor", "desk-conductor");
 await shot(desk, "#/conductor", "desk-panel-go-sent", showGoSent);
+await shot(desk, "#/conductor", "desk-reply-open", openReply);
+await shot(desk, "#/conductor", "desk-image-viewer", openImage);
 await shot(desk, "#/resources", "desk-resources");
 if (projectId) await shot(desk, `#/projects/${projectId}`, "desk-project");
 if (taskId) await shot(desk, `#/tasks/${taskId}`, "desk-task");
@@ -141,5 +162,7 @@ const deskDark = await browser.newContext({
 });
 await shot(deskDark, "#/conductor", "desk-dark-conductor");
 await shot(deskDark, "#/conductor", "desk-dark-panel-go-sent", showGoSent);
+await shot(deskDark, "#/conductor", "desk-dark-reply-open", openReply);
+await shot(deskDark, "#/conductor", "desk-dark-image-viewer", openImage);
 await deskDark.close();
 await browser.close();

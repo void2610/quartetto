@@ -45,6 +45,10 @@
   --glass: rgba(255, 255, 255, 0.92);
   --scrim: rgba(17, 17, 18, 0.32);
   --scrim-soft: rgba(17, 17, 18, 0.28);
+  /* 画像ビューアーは画像を見せるため、ライトとダークのどちらでも暗い幕と白い操作にする */
+  --viewer-scrim: rgba(0, 0, 0, 0.82);
+  --viewer-control: rgba(255, 255, 255, 0.16);
+  --viewer-fg: #ffffff;
   --accent-soft-line: #c9dcf5;
   --radio-line: #b8bbbf;
   --table-head: #f8f9fa;
@@ -1526,7 +1530,7 @@ a.chip-project-link:hover {
   gap: var(--space-6);
   margin: 8px 0;
 }
-.decision-attachments a {
+.decision-attachments .attachment-thumb {
   display: block;
   max-width: 100%;
 }
@@ -1955,6 +1959,22 @@ a.chip-project-link:hover {
   color: var(--red);
 }
 
+/* 返信の欄と送るボタンは1行に並べ、欄が残りの幅を取る */
+.task-note-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+.task-note-row .pill-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  margin-top: 0;
+}
+.task-note-row .btn-secondary {
+  flex: none;
+}
 .pill-input {
   display: block;
   width: 100%;
@@ -4019,4 +4039,52 @@ button.decision-rest-item:active {
   .reply-row:focus-within .msg-actions {
     opacity: 1;
   }
+}
+
+/* 添付画像の小さい見本は、押すとページの中の画像ビューアーで開く */
+.attachment-thumb {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: var(--radius-12);
+  cursor: zoom-in;
+}
+.attachment-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-toast) + 10);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+    max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: var(--viewer-scrim);
+  cursor: zoom-out;
+}
+.image-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-8);
+  cursor: default;
+}
+.image-viewer-close {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--viewer-control);
+  color: var(--viewer-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }

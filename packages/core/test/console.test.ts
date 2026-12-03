@@ -596,6 +596,13 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     const s = snapshot({ tasks: [task()], leases: [old] });
     expect(consoleCounts(s, now)).toEqual({ waiting: 0, running: 1, stalled: 1 });
   });
+  it("状態が変わらなくても、いまの作業の1行が30分以内に動いていれば止まっていない", () => {
+    const waitingCi = lease({
+      latest_worker_status_at: new Date(now.getTime() - 90 * 60_000).toISOString(),
+      last_activity_at: new Date(now.getTime() - 5 * 60_000).toISOString(),
+    });
+    expect(isTaskStalled(task(), [waitingCi], now)).toBe(false);
+  });
   it("activityLine は先頭の行を1行に寄せ、Muse の接頭辞を外し、120字で切る", () => {
     expect(activityLine("Muse のスレッド: テストを  書いています\n次の行")).toBe(
       "テストを 書いています",
