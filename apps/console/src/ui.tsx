@@ -186,39 +186,6 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
 }
 
-/** 「その他の操作」の中身。lease のあるタスクには CN-21 の操作を出す */
-function MoreMenu({
-  task,
-  snapshot,
-  surface,
-}: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot; surface?: boolean }) {
-  return (
-    <details className="more-menu">
-      <summary className={`btn-more${surface ? " surface-bg" : ""}`} aria-label="その他の操作">
-        <MoreHorizontal size={18} />
-      </summary>
-      <div className="more-pop">
-        <a className="btn-secondary" href={routeHash({ kind: "task", taskId: task.id })}>
-          タスクを開く
-        </a>
-        {activeLeaseForTask(task, snapshot.leases) ? (
-          <>
-            <button type="button" className="btn-secondary" data-action="go" data-ref={task.id}>
-              進めて
-            </button>
-            <button type="button" className="btn-secondary" data-action="stop" data-ref={task.id}>
-              止めて
-            </button>
-            <button type="button" className="btn-secondary" data-action="retry" data-ref={task.id}>
-              やり直して
-            </button>
-          </>
-        ) : null}
-      </div>
-    </details>
-  );
-}
-
 /** 判断待ちタスクの操作 (手本の形)。主は「完了にする」、副は「返信」、その他は「…」 */
 function WaitingTaskActions({
   task,
@@ -709,6 +676,21 @@ export function taskMenuItems(
         window.location.href = taskUrl;
       },
     });
+  }
+  if (lease && !waiting) {
+    const leaseAction = (action: "go" | "stop" | "retry") => () => {
+      window.dispatchEvent(new CustomEvent("qt-menu-action", { detail: { action, ref: task.id } }));
+    };
+    items.push(
+      {
+        label: "進めて",
+        icon: <Play size={18} />,
+        separatorBefore: true,
+        onSelect: leaseAction("go"),
+      },
+      { label: "止めて", icon: <Square size={18} />, onSelect: leaseAction("stop") },
+      { label: "やり直して", icon: <RotateCcw size={18} />, onSelect: leaseAction("retry") },
+    );
   }
   if (waiting) {
     items.push(
@@ -2165,7 +2147,10 @@ export function TaskDetailView({
                     Muse で開く
                   </a>
                 ) : null}
-                <MoreMenu task={task} snapshot={snapshot} surface />
+                <NavMoreButton
+                  label="タスクのメニュー"
+                  items={taskMenuItems(snapshot, task, false)}
+                />
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -3479,7 +3464,7 @@ function RightPanelContent({
           {snapshot.leases.map((lease, i) => {
             const task = snapshot.tasks.find((t) => t.id === lease.task_id);
             const chip = leaseChip(lease);
-            return (
+            const card = (
               <article className={`activity-item${i % 2 === 1 ? " tinted" : ""}`} key={lease.id}>
                 <span
                   className={`activity-icon ${lease.latest_worker_status === "failed" ? "red" : lease.latest_worker_status === "needs_input" ? "amber" : lease.latest_worker_status === "finished" ? "green" : "blue"}`}
@@ -3510,11 +3495,27 @@ function RightPanelContent({
                   <LeaseActivity lease={lease} now={now} />
                   {task ? (
                     <div className="activity-actions">
-                      <MoreMenu task={task} snapshot={snapshot} />
+                      <NavMoreButton
+                        label="タスクのメニュー"
+                        items={taskMenuItems(snapshot, task, false)}
+                      />
                     </div>
                   ) : null}
                 </div>
               </article>
+            );
+            // 「…」と右クリックは同じメニュー。画面の最前面に出るので会話の欄の後ろに隠れない
+            return task ? (
+              <CtxTarget
+                key={lease.id}
+                label="タスクのメニュー"
+                excerpt={task.title}
+                items={taskMenuItems(snapshot, task, false)}
+              >
+                {card}
+              </CtxTarget>
+            ) : (
+              card
             );
           })}
         </div>
