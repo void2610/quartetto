@@ -6,6 +6,7 @@ import {
   askAboutText,
   base64ByteLength,
   buildConversation,
+  closeBareUrls,
   conductorStateUpdateSchema,
   conductorUsageLimitUntil,
   conductorWakeText,
@@ -1006,5 +1007,26 @@ describe("状態の変化の出来事", () => {
     expect(
       describeRecentEvent(ev({ from: "in_progress", to: "review" }), snap, { withinTask: true }),
     ).toMatchObject({ title: "「レビュー」になった", desc: "進行中 → レビュー", tone: "violet" });
+  });
+});
+
+describe("closeBareUrls", () => {
+  it("URL の直後に全角の文字が続くと、その境目で <> で閉じる", () => {
+    expect(closeBareUrls("（https://a.example/?x=1）を開いてください")).toBe(
+      "（<https://a.example/?x=1>）を開いてください",
+    );
+    expect(closeBareUrls("https://a.example/path、次へ")).toBe("<https://a.example/path>、次へ");
+    expect(closeBareUrls("**https://a.example/**です")).toBe("**<https://a.example/>**です");
+  });
+
+  it("空白で終わる URL・リンクの記法・コードの中は変えない", () => {
+    const same = [
+      "https://a.example/ を開く",
+      "[開く](https://a.example/)です",
+      "<https://a.example/>です",
+      "`https://a.example/`です",
+      "```\nhttps://a.example/です\n```",
+    ];
+    for (const t of same) expect(closeBareUrls(t)).toBe(t);
   });
 });

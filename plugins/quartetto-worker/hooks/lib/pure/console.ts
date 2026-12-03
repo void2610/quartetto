@@ -231,6 +231,25 @@ export function pendingAskRefs(conversation: ConsoleConversationItem[]): Set<str
   return pending;
 }
 
+/** GFM の自動リンクは空白まで URL とみなし、直後の全角の文字までリンクにするので、その境目で URL を <> で閉じる (コードの中は触らない) */
+export function closeBareUrls(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(/(?<!\]\(|<)https?:\/\/[!-~]+(?=[^\s!-~])/g, (url) => {
+            let end = url.length;
+            while (end > 0 && /[.,;:!?'"*]/.test(url.charAt(end - 1))) end--;
+            const open = (url.match(/\(/g) ?? []).length;
+            const close = (url.match(/\)/g) ?? []).length;
+            if (url.charAt(end - 1) === ")" && close > open) end--;
+            return `<${url.slice(0, end)}>${url.slice(end)}`;
+          }),
+    )
+    .join("");
+}
+
 /** 先頭 maxLines 行だけを返す。超えたら truncated が true (CN-14, CN-17) */
 export function truncateLines(text: string, maxLines = 20): { text: string; truncated: boolean } {
   const lines = text.split("\n");
