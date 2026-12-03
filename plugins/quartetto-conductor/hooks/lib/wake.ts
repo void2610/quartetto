@@ -62,6 +62,27 @@ export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished"
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 /** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
 export const MUSE_STALL_MS = 15 * 60_000;
+/** CI の結果の無い PR を洗う間隔と、CI が無いとみなす長さ */
+export const CI_CHECK_EVERY_MS = 30 * 60_000;
+export const CI_MISSING_MS = 60 * 60_000;
+
+export interface OpenPrLike {
+  ref: string;
+  project_id?: string | null;
+  updated_at: string;
+  data?: { ci?: string | null; head_sha?: string | null };
+}
+
+/** Hub が追う PR のうち、いまのコミットで CI の結果が無いまま CI_MISSING_MS を過ぎたもの */
+export function prsMissingCi(prs: readonly OpenPrLike[], now: number): OpenPrLike[] {
+  return prs.filter((pr) => {
+    if (!pr.project_id) return false;
+    const ci = pr.data?.ci ?? null;
+    if (ci === "passed" || ci === "failed") return false;
+    return now - Date.parse(pr.updated_at) >= CI_MISSING_MS;
+  });
+}
+
 /** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
 export const WORKER_STALL_MS = 30 * 60_000;
 
@@ -371,6 +392,24 @@ export async function wakeTick(
     }
   }
   state.eventCursor = String(maxSeq);
+
+  // CI の走っていない PR は人間に見せる前に Conductor が CI を走らせる
+  if (!state.ciCheckedAt || t - state.ciCheckedAt >= CI_CHECK_EVERY_MS) {
+    state.ciCheckedAt = t;
+    const prsOut = (await hubGet(fetch, hubUrl, "/v1/prs", { state: "open" }).catch(() => ({
+      items: [],
+    }))) as { items?: OpenPrLike[] };
+    for (const pr of prsMissingCi(prsOut.items ?? [], t)) {
+      add({
+        kind: "pr",
+        ref: `${pr.ref}#ci`,
+        action: "ci_missing",
+        category: "attention",
+        text: `${pr.ref} のいまのコミットで CI の結果がありません。CI を走らせる`,
+        dedupe: `ci-missing:${pr.ref}:${pr.data?.head_sha ?? ""}`,
+      });
+    }
+  }
 
   // 中断のまま残ったタスクは、続けるか取り消すかを Conductor が決める (人間に「止まっている」と見せない)
   const interruptedOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {

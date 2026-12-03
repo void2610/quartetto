@@ -157,6 +157,8 @@ export interface ConductorState {
   hostSweptAt: number | null;
   /** Unity のメモリを最後に見た時刻 (ms) */
   unityCheckedAt: number | null;
+  /** CI の結果の無い PR を最後に洗った時刻 (ms) */
+  ciCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
 }
@@ -197,4 +199,5 @@ export const state: ConductorState = {
   claudeExecutorIds: [],
   hostSweptAt: null,
   unityCheckedAt: null,
+  ciCheckedAt: null,
 };
