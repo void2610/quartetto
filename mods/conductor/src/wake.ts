@@ -866,10 +866,19 @@ export async function resumeLines(
   const memLines = memoryIndexLines(memOut.items ?? []);
   if (memLines.length) lines.push("  記憶の索引（本文は qt_memory_search で引く）：", ...memLines);
   // 未処理の依頼: 1件1行で、本文の先頭80字と agenda の ID を並べ、同じ依頼は二重に出さない
+  type AgendaItem = {
+    id: string;
+    kind: string;
+    content: string;
+    ref: string | null;
+    due_at?: string | null;
+  };
   const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
-    items: [] as { id: string; kind: string; content: string; ref: string | null }[],
-  }))) as { items?: { id: string; kind: string; content: string; ref: string | null }[] };
-  const followups = (agendaOut.items ?? []).filter((a) => a.kind === "followup");
+    items: [] as AgendaItem[],
+  }))) as { items?: AgendaItem[] };
+  const followups = (agendaOut.items ?? []).filter(
+    (a) => a.kind === "followup" && followupIsDue(a, Date.now()),
+  );
   const requestLines = unprocessedRequestLines(
     followups.map((a) => ({ utteranceId: a.ref, agendaId: a.id, text: a.content })),
   );
