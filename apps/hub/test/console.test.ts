@@ -322,7 +322,6 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     const task = await post("/v1/tasks", {
       project_id: null,
       title: "Console確認用",
-      status: "waiting",
       data: {
         waiting_on: "human",
         summary: "様子を見るか決めてください",
@@ -366,7 +365,6 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     await post("/v1/tasks", {
       project_id: null,
       title: "検索で見つける作業",
-      status: "waiting",
     });
     const found = await svc.searchTasks("見つける");
     expect(found.some((t) => t.title === "検索で見つける作業")).toBe(true);
@@ -384,7 +382,6 @@ describe("返信・完了にするでボールを Conductor へ移す", () => {
   const waitingTask = async (title: string) => {
     const res = await post("/v1/tasks", {
       title,
-      status: "waiting",
       data: {
         waiting_on: "human",
         summary: "要約",
@@ -640,7 +637,6 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     const created = await post("/v1/tasks", {
       project_id: "demo42",
       title: "詳細確認用",
-      status: "in_progress",
       notes: "1行目\n2行目",
     });
     expect(created.status).toBe(201);

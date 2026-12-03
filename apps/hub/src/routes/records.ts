@@ -18,6 +18,7 @@ import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../att
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { recomputeTaskState } from "../task-state.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
 export function toFtsMatch(q: string): string {
@@ -520,16 +521,17 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           existing.id,
         )
         .run();
-      if (nextState !== existing.state) {
-        await addEvent(
-          db,
-          {
-            taskId: input.task_id ?? existing.task_id,
-            leaseId: input.lease_id ?? existing.lease_id,
-          },
-          "artifact",
-          { kind: input.kind, ref: input.ref, from: existing.state, to: nextState },
-        );
+      const taskId = input.task_id ?? existing.task_id;
+      // PR をタスクに結びつけたことも、そのタスクの状態を動かす出来事にする
+      const linked = input.task_id != null && input.task_id !== existing.task_id;
+      if (nextState !== existing.state || (linked && nextState)) {
+        await addEvent(db, { taskId, leaseId: input.lease_id ?? existing.lease_id }, "artifact", {
+          kind: input.kind,
+          ref: input.ref,
+          from: linked ? null : existing.state,
+          to: nextState,
+        });
+        await recomputeTaskState(db, taskId);
       }
       const row = await db
         .prepare("SELECT * FROM artifacts WHERE id = ?")
@@ -561,6 +563,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         "artifact",
         { kind: input.kind, ref: input.ref, from: null, to: input.state },
       );
+      await recomputeTaskState(db, input.task_id);
     }
     const row = await db
       .prepare("SELECT * FROM artifacts WHERE id = ?")

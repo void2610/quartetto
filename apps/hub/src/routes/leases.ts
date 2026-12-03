@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { recomputeTaskState } from "../task-state.js";
 import { executorActive, poolActive } from "./registry.js";
 import { getTask } from "./tasks.js";
 
@@ -280,21 +281,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         executor_id: executorId,
         project_id: input.project_id,
       });
-      // Worker が付いたのに未着手と出ないよう、未着手のタスクは進行中にする (人間の指示、12/3)
-      if (input.task_id) {
-        const started = await db
-          .prepare(
-            "UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'open'",
-          )
-          .bind(now(), input.task_id)
-          .run();
-        if ((started.meta?.changes ?? 0) > 0) {
-          await addEvent(db, { taskId: input.task_id }, "task.status", {
-            from: "open",
-            to: "in_progress",
-          });
-        }
-      }
+      await recomputeTaskState(db, input.task_id);
       return getLease(db, leaseId);
     };
 
@@ -410,6 +397,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     await addEvent(db, { taskId: lease.task_id, leaseId: lease.id }, "lease.released", {
       reason: input.reason ?? null,
     });
+    await recomputeTaskState(db, lease.task_id);
     return c.json(leaseOut(await getLease(db, lease.id)));
   });
 

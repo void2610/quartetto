@@ -1,0 +1,113 @@
+// タスクの状態は Conductor が手で付けず、出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
+
+export type TaskState =
+  | "open"
+  | "in_progress"
+  | "waiting"
+  | "review"
+  | "done"
+  | "interrupted"
+  | "cancelled";
+
+/** 状態を動かす出来事の種類。Hub の events.type と同じ名前 */
+export const TASK_STATE_EVENT_TYPES = [
+  "lease.acquired",
+  "lease.released",
+  "artifact",
+  "task.human_request",
+  "task.human_answered",
+  "task.cancelled",
+  "task.reopened",
+  "task.state_seed",
+] as const;
+
+export interface TaskStateEvent {
+  type: string;
+  lease_id: string | null;
+  payload: Record<string, unknown>;
+}
+
+// Worker の報告が済みで閉じたものと、同じ Worker に次を渡したもの。それ以外 (起動の失敗・取り消しなど) は済んでいない
+const FINISHED_RELEASE = new Set(["closed", "reassigned"]);
+
+function str(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+/** 出来事を古い順にたどって、いまの状態を返す。出来事が無ければ未着手 */
+export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
+  let state: TaskState = "open";
+  let beforeHuman: TaskState | null = null;
+  const active = new Set<string>();
+  const prs = new Map<string, string>();
+  const prValues = () => [...prs.values()];
+  const hasOpenPr = () => prValues().some((s) => s !== "merged" && s !== "closed");
+  const anyMerged = () => prValues().some((s) => s === "merged");
+  // Worker がいないときの、PR から決まる状態。PR が無ければ null
+  const fromPrs = (): TaskState | null => {
+    if (prs.size === 0) return null;
+    if (hasOpenPr()) return "review";
+    return anyMerged() ? "done" : "interrupted";
+  };
+
+  for (const ev of events) {
+    switch (ev.type) {
+      case "lease.acquired": {
+        if (ev.lease_id) active.add(ev.lease_id);
+        state = "in_progress";
+        beforeHuman = null;
+        break;
+      }
+      case "lease.released": {
+        if (ev.lease_id) active.delete(ev.lease_id);
+        if (active.size > 0 || state === "cancelled") break;
+        const reason = str(ev.payload.reason) ?? "";
+        const finished = FINISHED_RELEASE.has(reason);
+        state = finished ? (hasOpenPr() ? "review" : "done") : "interrupted";
+        break;
+      }
+      case "artifact": {
+        if (ev.payload.kind !== "pr") break;
+        const ref = str(ev.payload.ref);
+        const to = str(ev.payload.to);
+        if (!ref || !to) break;
+        prs.set(ref, to);
+        if (active.size > 0 || state === "cancelled") break;
+        if (state === "waiting") {
+          beforeHuman = fromPrs() ?? beforeHuman;
+          break;
+        }
+        state = fromPrs() ?? state;
+        break;
+      }
+      case "task.human_request": {
+        if (state === "cancelled" || state === "waiting") break;
+        beforeHuman = state;
+        state = "waiting";
+        break;
+      }
+      case "task.human_answered": {
+        if (state !== "waiting") break;
+        state = active.size > 0 ? "in_progress" : (beforeHuman ?? "open");
+        beforeHuman = null;
+        break;
+      }
+      case "task.cancelled": {
+        state = "cancelled";
+        beforeHuman = null;
+        break;
+      }
+      case "task.reopened": {
+        state = active.size > 0 ? "in_progress" : "open";
+        break;
+      }
+      case "task.state_seed": {
+        // 状態機械を入れる前のタスクの状態を、出来事の続きとして引き継ぐ
+        const to = str(ev.payload.to);
+        if (to) state = to as TaskState;
+        break;
+      }
+    }
+  }
+  return state;
+}

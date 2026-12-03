@@ -124,20 +124,21 @@ describe("health と認証 (H-03)", () => {
 });
 
 describe("Task の作成 (6.4, T-01)", () => {
-  it("プロジェクトなしでも作れ、状態は自由なラベル", async () => {
+  it("プロジェクトなしでも作れ、作ったときは未着手。状態を直接決めて作ることはできない", async () => {
     await makeProject("demo");
     taskId = await makeTask({ project_id: "demo" });
-    const res = await post("/v1/tasks", { title: "自由ラベル", status: "waiting-human" });
+    const res = await post("/v1/tasks", { title: "未着手" });
     expect(res.status).toBe(201);
-    expect((res.body as { status: string }).status).toBe("waiting-human");
-    const bad = await post("/v1/tasks", { title: "x", status: "Invalid Label" });
-    expect(bad.status).toBe(400);
+    expect((res.body as { status: string }).status).toBe("open");
+    // 状態は出来事から Hub が決めるので、作るときに別の状態は付けられない
+    expect((await post("/v1/tasks", { title: "x", status: "in_progress" })).status).toBe(400);
+    expect((await post("/v1/tasks", { title: "x", status: "Invalid Label" })).status).toBe(400);
   });
 });
 
 describe("判断待ちの要約 (CN-21, FIX-50)", () => {
   it("waiting_on human で summary が無い・空・100 字超の作成を 400 で拒む", async () => {
-    const base = { title: "判断待ち", status: "waiting" };
+    const base = { title: "判断待ち" };
     expect((await post("/v1/tasks", { ...base, data: { waiting_on: "human" } })).status).toBe(400);
     expect(
       (await post("/v1/tasks", { ...base, data: { waiting_on: "human", summary: "" } })).status,
@@ -162,13 +163,13 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     expect(ok.status).toBe(201);
   });
   it("ほかのタスクは summary 無しで通る", async () => {
-    expect((await post("/v1/tasks", { title: "通常", status: "waiting" })).status).toBe(201);
+    expect((await post("/v1/tasks", { title: "通常" })).status).toBe(201);
     expect(
       (await post("/v1/tasks", { title: "通常2", data: { waiting_on: "worker" } })).status,
     ).toBe(201);
   });
   it("PATCH で waiting_on を human にするとき summary が無ければ拒み、更新後の data で判定する", async () => {
-    const id = await makeTask({ title: "patch対象", status: "waiting" });
+    const id = await makeTask({ title: "patch対象" });
     expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
     const ok = await patch(`/v1/tasks/${id}`, {
       data: {
@@ -184,18 +185,47 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     // summary を消す更新は拒む
     expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
   });
-  it("PATCH で状態が変わったときだけ task.status の出来事を残す", async () => {
-    const id = await makeTask({ title: "状態の変化", status: "in_progress" });
-    expect((await patch(`/v1/tasks/${id}`, { status: "review" })).status).toBe(200);
-    expect((await patch(`/v1/tasks/${id}`, { status: "review", notes: "同じ状態" })).status).toBe(
-      200,
-    );
+  it("状態は直接変えられず、取り消しと開き直しだけが出来事になって状態が移る", async () => {
+    const id = await makeTask({ title: "状態の変化" });
+    expect((await patch(`/v1/tasks/${id}`, { status: "review" })).status).toBe(400);
+    expect((await patch(`/v1/tasks/${id}`, { status: "done" })).status).toBe(400);
+    const cancelled = await patch(`/v1/tasks/${id}`, { status: "cancelled" });
+    expect((cancelled.body as { status: string }).status).toBe("cancelled");
+    // 同じ状態を送るだけの更新 (notes の直しなど) は通る
+    expect((await patch(`/v1/tasks/${id}`, { status: "cancelled", notes: "x" })).status).toBe(200);
+    const reopened = await patch(`/v1/tasks/${id}`, { status: "open" });
+    expect((reopened.body as { status: string }).status).toBe("open");
     const detail = await req(`/v1/tasks/${id}`);
     const body = detail.body as { recent_events: { type: string; payload: unknown }[] };
     const changes = body.recent_events.filter((e) => e.type === "task.status");
-    expect(changes).toEqual([
-      expect.objectContaining({ payload: { from: "in_progress", to: "review" } }),
+    // 新しい順: 開き直し → 取り消し
+    expect(changes.map((e) => e.payload)).toEqual([
+      { from: "cancelled", to: "open" },
+      { from: "open", to: "cancelled" },
     ]);
+  });
+
+  it("Worker が済みで外れたら、開いた PR があればレビュー、無ければ完了。済まずに外れたら中断", async () => {
+    await makeExecutor("ex-state", { capabilities: ["coding"] });
+    const withPr = await makeTask({ project_id: "demo", title: "PR あり" });
+    const l1 = (await makeLease({ project_id: "demo", task_id: withPr, executor_id: "ex-state" }))
+      .body as { id: string };
+    expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe(
+      "in_progress",
+    );
+    await put("/v1/artifacts", { kind: "pr", ref: "o/r#901", state: "open", task_id: withPr });
+    await post(`/v1/leases/${l1.id}/release`, { reason: "closed" });
+    expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe("review");
+    await put("/v1/artifacts", { kind: "pr", ref: "o/r#901", state: "merged" });
+    expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe("done");
+
+    const failed = await makeTask({ project_id: "demo", title: "起動の失敗" });
+    const l2 = (await makeLease({ project_id: "demo", task_id: failed, executor_id: "ex-state" }))
+      .body as { id: string };
+    await post(`/v1/leases/${l2.id}/release`, { reason: "start_failed: x" });
+    expect(((await req(`/v1/tasks/${failed}`)).body as { status: string }).status).toBe(
+      "interrupted",
+    );
   });
 });
 

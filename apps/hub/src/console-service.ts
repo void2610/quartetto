@@ -49,7 +49,7 @@ import {
   getConsoleAttachment,
   insertAttachments,
 } from "./attachments.js";
-import { now, parseJson, stringifyJson } from "./db/helpers.js";
+import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
 export {
   attachmentMetasFor,
   base64ToBytes,
@@ -61,6 +61,7 @@ export {
 import { ApiError, notFound } from "./errors.js";
 import { NEEDS_ATTENTION_STATES, agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
+import { recomputeTaskState } from "./task-state.js";
 
 interface AgendaRowFull {
   id: string;
@@ -296,6 +297,8 @@ async function passBallToConductor(db: D1Database, ref: string, ts: string): Pro
     .prepare("UPDATE tasks SET data = ?, updated_at = ? WHERE id = ?")
     .bind(stringifyJson({ ...rest, waiting_on: "conductor" }), ts, ref)
     .run();
+  await addEvent(db, { taskId: ref }, "task.human_answered", {});
+  await recomputeTaskState(db, ref);
 }
 
 /** CN-15: Conductor の様子を上書きする (1行だけ) */

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { type TaskStateEvent, foldTaskState } from "../src/pure/task-state.js";
+
+const acquired = (lease: string): TaskStateEvent => ({
+  type: "lease.acquired",
+  lease_id: lease,
+  payload: {},
+});
+const released = (lease: string, reason: string): TaskStateEvent => ({
+  type: "lease.released",
+  lease_id: lease,
+  payload: { reason },
+});
+const pr = (ref: string, to: string): TaskStateEvent => ({
+  type: "artifact",
+  lease_id: null,
+  payload: { kind: "pr", ref, to },
+});
+const ev = (type: string, payload: Record<string, unknown> = {}): TaskStateEvent => ({
+  type,
+  lease_id: null,
+  payload,
+});
+
+describe("タスクの状態機械", () => {
+  it("出来事が無ければ未着手、Worker が付けば進行中", () => {
+    expect(foldTaskState([])).toBe("open");
+    expect(foldTaskState([acquired("l1")])).toBe("in_progress");
+  });
+
+  it("最後の Worker が済みで外れたら、開いた PR があればレビュー、無ければ完了", () => {
+    expect(foldTaskState([acquired("l1"), pr("r#1", "open"), released("l1", "closed")])).toBe(
+      "review",
+    );
+    expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("done");
+    expect(foldTaskState([acquired("l1"), released("l1", "reassigned")])).toBe("done");
+  });
+
+  it("済まずに外れたら中断。ほかの Worker が残っていれば進行中のまま", () => {
+    expect(foldTaskState([acquired("l1"), released("l1", "start_failed: x")])).toBe("interrupted");
+    expect(foldTaskState([acquired("l1"), released("l1", "cancelled")])).toBe("interrupted");
+    expect(foldTaskState([acquired("l1"), acquired("l2"), released("l1", "start_failed: x")])).toBe(
+      "in_progress",
+    );
+  });
+
+  it("Worker が付いている間は PR が動いても進行中、外れた後は PR で決まる", () => {
+    const base = [acquired("l1"), pr("r#1", "open"), pr("r#1", "merged")];
+    expect(foldTaskState(base)).toBe("in_progress");
+    expect(foldTaskState([acquired("l1"), pr("r#1", "open"), released("l1", "closed")])).toBe(
+      "review",
+    );
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        pr("r#1", "open"),
+        released("l1", "closed"),
+        pr("r#1", "merged"),
+      ]),
+    ).toBe("done");
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        pr("r#1", "open"),
+        released("l1", "closed"),
+        pr("r#1", "closed"),
+      ]),
+    ).toBe("interrupted");
+  });
+
+  it("あなた待ちに答えたら、頼みを出す前の状態に戻る", () => {
+    const before = [acquired("l1"), pr("r#1", "open"), released("l1", "closed")];
+    expect(foldTaskState([...before, ev("task.human_request")])).toBe("waiting");
+    expect(foldTaskState([...before, ev("task.human_request"), ev("task.human_answered")])).toBe(
+      "review",
+    );
+    expect(foldTaskState([ev("task.human_request"), ev("task.human_answered")])).toBe("open");
+  });
+
+  it("いちばん新しい移り変わりが取り消しなら取り消し、開き直せば未着手", () => {
+    expect(foldTaskState([acquired("l1"), released("l1", "closed"), ev("task.cancelled")])).toBe(
+      "cancelled",
+    );
+    expect(foldTaskState([ev("task.cancelled"), ev("task.reopened")])).toBe("open");
+    expect(foldTaskState([ev("task.cancelled"), acquired("l1")])).toBe("in_progress");
+  });
+
+  it("状態機械を入れる前の状態は state_seed で引き継ぎ、その後の出来事で動く", () => {
+    expect(foldTaskState([ev("task.state_seed", { to: "done" })])).toBe("done");
+    expect(foldTaskState([ev("task.state_seed", { to: "done" }), acquired("l1")])).toBe(
+      "in_progress",
+    );
+  });
+});
