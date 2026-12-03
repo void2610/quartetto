@@ -11,12 +11,13 @@ import {
   memoryPatchSchema,
   utteranceCreateSchema,
   utterancePatchSchema,
+  validateHumanQuestion,
 } from "@quartetto/core";
 import { Hono } from "hono";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
-import { notFound } from "../errors.js";
+import { ApiError, notFound } from "../errors.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
 export function toFtsMatch(q: string): string {
@@ -332,6 +333,12 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   // --- agenda ---
   app.post("/agenda", async (c) => {
     const input = agendaCreateSchema.parse(await c.req.json());
+    const questionErrors = validateHumanQuestion(input);
+    if (questionErrors.length > 0) {
+      throw new ApiError("validation_failed", questionErrors.join("; "), {
+        issues: questionErrors,
+      });
+    }
     const decoded = decodeAttachments(input.attachments);
     const id = generateId("agenda");
     const ts = now();

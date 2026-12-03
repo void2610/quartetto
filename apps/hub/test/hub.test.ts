@@ -152,7 +152,12 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     ).toBe(400);
     const ok = await post("/v1/tasks", {
       ...base,
-      data: { waiting_on: "human", summary: "進めてよいか決めてください" },
+      data: {
+        waiting_on: "human",
+        summary: "進めてよいか決めてください",
+        human_action: "実機で音を聞く",
+        why_human: "実機の音は人が耳で聞くしかない",
+      },
     });
     expect(ok.status).toBe(201);
   });
@@ -166,7 +171,12 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     const id = await makeTask({ title: "patch対象", status: "waiting" });
     expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
     const ok = await patch(`/v1/tasks/${id}`, {
-      data: { waiting_on: "human", summary: "要約あり" },
+      data: {
+        waiting_on: "human",
+        summary: "要約あり",
+        human_action: "実機で音を聞く",
+        why_human: "実機の音は人が耳で聞くしかない",
+      },
     });
     expect(ok.status).toBe(200);
     // data を付けない部分更新は、更新後の data (summary あり) で判定するので通る
