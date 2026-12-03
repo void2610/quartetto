@@ -845,35 +845,45 @@ export function taskNowLine(
   return "まだ誰も手を付けていません";
 }
 
-// マージは人間が行うが、それは PR の欄で知らせるので判断待ちにはしない
+// マージは人間が行うが、それは PR の欄で知らせるので作業待ちにはしない
 const MERGE_ONLY_ACTION = /マージ|merge/i;
 // Conductor におすすめがあるなら、人間に選ばせず自分で決めて進める
 const RECOMMENDATION = /おすすめ|オススメ|推奨|recommend/i;
 const RECOMMENDED_ERROR =
-  "おすすめがあるものは判断待ちにしない。Conductor が決めて進め、報告に「こう決めた」と書く";
+  "おすすめがあるものは人間に回さない。Conductor が決めて進め、報告に「こう決めた」と書く";
+// 選ぶ・決める・可否を返すのは判断なので、作業 (waiting_on: human) ではなく判断のカードで聞く
+const DECISION_REQUEST =
+  /よいか|良いか|いいか|どちら|どれに|選ん|選ぶ|選択|決め|可否|返事|返答|合意|承認|判断/;
 
 /**
- * あなた待ちは人間の時間と判断を奪う一番重い行為なので、人間にしかできない理由 (data.why_human) を求め、
- * マージ待ちとおすすめのあるものは認めない。問題があれば理由を返す
+ * waiting_on: human は、人間の手でしかできない作業 (ログイン・実機の操作など) を待つためのもの。
+ * 判断 (選ぶ・決める・可否を返す) は判断のカード (question_to_human) で出すので、ここでは断る。
+ * 作業待ちは人間の時間を奪う一番重い行為なので、人間にしかできない理由 (data.why_human) を求め、
+ * マージ待ちとおすすめのあるものも認めない。問題があれば理由を返す
  */
 export function validateHumanAction(data: Record<string, unknown> | null | undefined): string[] {
   if (data?.waiting_on !== "human") return [];
   const action = taskHumanAction(data);
   if (!action) {
     return [
-      "data.human_action: waiting_on を human にするなら、人間にしてほしいことを1行で書く。人間の作業でなければ human にしない",
+      "data.human_action: waiting_on を human にするなら、人間にしてほしい作業を1行で書く。人間の作業でなければ human にしない",
     ];
   }
-  if (action.includes("\n")) return ["data.human_action: してほしいことは1行で書く"];
+  if (action.includes("\n")) return ["data.human_action: してほしい作業は1行で書く"];
   if (MERGE_ONLY_ACTION.test(action)) {
     return [
-      "data.human_action: マージを待つだけのものは判断待ちにしない (マージは PR の欄で人間に知らせる)",
+      "data.human_action: マージを待つだけのものは作業待ちにしない (マージは PR の欄で人間に知らせる)",
+    ];
+  }
+  if (DECISION_REQUEST.test(action)) {
+    return [
+      "data.human_action: 選ぶ・決める・可否を返すのは判断なので作業待ちにしない。判断のカード (question_to_human) で聞く",
     ];
   }
   const why = data.why_human;
   if (typeof why !== "string" || why.trim().length === 0) {
     return [
-      "data.why_human: 判断待ちにするなら、人間にしかできない理由を1行で書く (人がその場で通す認証、人の手でしかできない操作、一次情報では決まらない好みや方針など)。書けないなら Conductor が決めて進める",
+      "data.why_human: 作業待ちにするなら、人間にしかできない理由を1行で書く (人がその場で通す認証、人の手でしかできない操作など)。書けないなら Conductor が進める",
     ];
   }
   const texts = [action, why, data.summary].filter((t): t is string => typeof t === "string");

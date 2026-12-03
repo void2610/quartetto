@@ -498,11 +498,21 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     expect(
       validateHumanAction({
         waiting_on: "human",
-        human_action: "直し方を A・B・C から選ぶ",
-        why_human: "方針の選択なので",
+        human_action: "実機で直し方の効きを聞いてください",
+        why_human: "実機の音は人が耳で聞くしかない",
         summary: "A がおすすめ",
       }),
     ).not.toEqual([]);
+    // 判断 (選ぶ・可否を返す) は作業待ちにせず、判断のカードで聞く
+    for (const action of [
+      "直し方を A・B・C から選ぶ",
+      "この形で入れてよいか返事をする",
+      "デザインの案を承認する",
+    ]) {
+      expect(
+        validateHumanAction({ waiting_on: "human", human_action: action, why_human: "人が決める" }),
+      ).not.toEqual([]);
+    }
     expect(
       validateHumanQuestion({
         kind: "question_to_human",
