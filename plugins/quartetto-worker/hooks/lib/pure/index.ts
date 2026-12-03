@@ -11,4 +11,5 @@ export * from "./report.js";
 export * from "./summary.js";
 export * from "./task-state.js";
 export * from "./pr-review.js";
+export * from "./memory-review.js";
 export * from "./usage.js";
