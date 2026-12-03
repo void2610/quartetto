@@ -31,6 +31,31 @@ import {
   persistWakeQueue,
 } from "./wake-queue.js";
 
+/** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
+export const MEMORY_INDEX_MAX_ITEMS = 30;
+export const MEMORY_INDEX_MAX_CHARS = 1600;
+export const MEMORY_INDEX_LINE_CHARS = 80;
+
+export function memoryIndexLines(
+  items: readonly { id: string; kind: string; scope: string; content: string }[],
+): string[] {
+  const out: string[] = [];
+  let used = 0;
+  for (const m of items) {
+    const body =
+      m.content.length > MEMORY_INDEX_LINE_CHARS
+        ? `${m.content.slice(0, MEMORY_INDEX_LINE_CHARS)}…`
+        : m.content;
+    const line = `  - [${m.kind}] ${m.id} (${m.scope}) ${body}`;
+    if (out.length >= MEMORY_INDEX_MAX_ITEMS || used + line.length > MEMORY_INDEX_MAX_CHARS) break;
+    out.push(line);
+    used += line.length;
+  }
+  const dropped = items.length - out.length;
+  if (dropped > 0) out.push(`  - (ほか ${dropped} 件は索引の上限で省略)`);
+  return out;
+}
+
 export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished", "failed"];
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
@@ -827,17 +852,11 @@ export async function resumeLines(
     lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`  - agenda: ${d.content}`);
-  // 記憶の索引 (最大30件、1件1行)
   const memOut = (await hubGet(fetch, hubUrl, "/v1/memories", { status: "active" }).catch(() => ({
     items: [] as { id: string; kind: string; scope: string; content: string }[],
   }))) as { items?: { id: string; kind: string; scope: string; content: string }[] };
-  const mems = (memOut.items ?? []).slice(0, 30);
-  if (mems.length) {
-    lines.push("  記憶の索引：");
-    for (const m of mems) lines.push(`  - [${m.kind}] ${m.id} (${m.scope}) ${m.content}`);
-    const extra = (memOut.items ?? []).length - mems.length;
-    if (extra > 0) lines.push(`  - (ほか ${extra} 件は索引の上限で省略)`);
-  }
+  const memLines = memoryIndexLines(memOut.items ?? []);
+  if (memLines.length) lines.push("  記憶の索引（本文は qt_memory_search で引く）：", ...memLines);
   // 未処理の依頼: 1件1行で、本文の先頭80字と agenda の ID を並べ、同じ依頼は二重に出さない
   const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
     items: [] as { id: string; kind: string; content: string; ref: string | null }[],
