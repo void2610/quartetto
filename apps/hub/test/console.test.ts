@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { askAboutText } from "@quartetto/core/pure/console";
@@ -31,23 +31,9 @@ const post = (path: string, body: unknown) =>
 
 async function applyMigrations(db: D1Database): Promise<void> {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-  const sql = [
-    await readFile(join(dir, "0001_init.sql"), "utf8"),
-    await readFile(join(dir, "0002_github_webhook.sql"), "utf8"),
-    await readFile(join(dir, "0003_console.sql"), "utf8"),
-    await readFile(join(dir, "0004_console_conversation.sql"), "utf8"),
-    await readFile(join(dir, "0005_console_attachments.sql"), "utf8"),
-    await readFile(join(dir, "0006_console_reply_finalized.sql"), "utf8"),
-    await readFile(join(dir, "0007_project_label.sql"), "utf8"),
-    await readFile(join(dir, "0008_project_sort_order.sql"), "utf8"),
-    await readFile(join(dir, "0009_pool_usage.sql"), "utf8"),
-    await readFile(join(dir, "0010_console_outbound_attachments.sql"), "utf8"),
-    await readFile(join(dir, "0011_console_delivered.sql"), "utf8"),
-    await readFile(join(dir, "0012_console_delivered_backfill.sql"), "utf8"),
-    await readFile(join(dir, "0013_lease_activity.sql"), "utf8"),
-    await readFile(join(dir, "0014_muse_keys.sql"), "utf8"),
-    await readFile(join(dir, "0015_conductor_usage_limit.sql"), "utf8"),
-  ].join("\n");
+  // 本番と同じく、すべてのマイグレーションを番号の順に当てる
+  const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
+  const sql = (await Promise.all(files.map((f) => readFile(join(dir, f), "utf8")))).join("\n");
   const statements: string[] = [];
   let current = "";
   let inTrigger = false;

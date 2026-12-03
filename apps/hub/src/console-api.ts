@@ -1,7 +1,11 @@
 // Hub が export する ConsoleApi (CN-03)。サービスバインディングの RPC だけで呼ばれ、
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { ConsoleMessage, ConsoleMessageCreate } from "@quartetto/core/pure/console";
+import type {
+  ConsoleMemoryReviewAnswer,
+  ConsoleMessage,
+  ConsoleMessageCreate,
+} from "@quartetto/core/pure/console";
 import { consoleInboxClient } from "./console-inbox.js";
 import { type RelayStatusFn, createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
@@ -101,5 +105,20 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   /** CN-25: 返事・伝言・様子の変化を待つ (最大25秒) */
   async waitForChange(timeoutMs: number) {
     return this.service().waitForChange(timeoutMs);
+  }
+
+  /** 記憶の画面の中身 (active と置き換え済みの記憶、答え待ちの見直し) */
+  async memoryData() {
+    return this.service().memoryData();
+  }
+
+  /** 見直しに答える (POST /v1/memory-reviews/:id/answer と同じ直し) */
+  async answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer) {
+    return this.service().answerMemoryReview(id, input);
+  }
+
+  /** 記憶への指示 (POST /v1/memories/:id/instruction と同じ直し) */
+  async memoryInstruction(memoryId: string, text: string) {
+    return this.service().memoryInstruction(memoryId, text);
   }
 }
