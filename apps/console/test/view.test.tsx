@@ -671,10 +671,19 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     };
     const { container } = render(<AppView snapshot={leasedOnly} now={now} />);
     fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);
-    const runningPanel = container.querySelector("[data-panel]")?.innerHTML ?? "";
-    expect(runningPanel).toContain("進めて");
-    expect(runningPanel).toContain("止めて");
-    expect(runningPanel).toContain("やり直して");
+    const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+    const card = panelEl.querySelector(".activity-item") as HTMLElement;
+    // 稼働中のカードも、右クリックと「…」が同じ最前面のメニューを開く (パネルの中の自前ポップは使わない)
+    const menuLabels = () =>
+      [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
+    fireEvent.contextMenu(card);
+    const rightClickLabels = menuLabels();
+    expect(rightClickLabels).toContain("進めて");
+    expect(rightClickLabels).toContain("止めて");
+    expect(rightClickLabels).toContain("やり直して");
+    fireEvent.click(card.querySelector('button[aria-label="その他の操作"]') as HTMLElement);
+    expect(menuLabels()).toEqual(rightClickLabels);
+    expect(container.querySelector(".more-pop")).toBeNull();
     const waitingOnly: ConsoleSnapshot = {
       ...snapshot,
       tasks: [snapshot.tasks[1] as ConsoleSnapshot["tasks"][number]],
