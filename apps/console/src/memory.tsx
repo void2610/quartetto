@@ -24,6 +24,7 @@ import {
   type MemoryFilter,
   type MemoryTab,
   REVIEW_KIND_LABELS,
+  type ReviewSegment,
   buildReviewAnswer,
   groupMemories,
   memoryDate,
@@ -31,8 +32,10 @@ import {
   memoryKindLabel,
   memoryScopeLabel,
   memorySourceLabel,
+  nextReviewBundle,
   nextReviewId,
   reviewOptions,
+  reviewProgress,
   reviewQuestion,
 } from "./memory-view.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast, showToast, useCtxMenu } from "./ui.js";
@@ -60,6 +63,8 @@ export function MemoryView({
   const [data, setData] = React.useState<ConsoleMemoryData | null>(null);
   const [tab, setTab] = React.useState<MemoryTab>("review");
   const [currentId, setCurrentId] = React.useState<string | null>(null);
+  const [bundle, setBundle] = React.useState<string[] | null>(null);
+  const [doneIds, setDoneIds] = React.useState<string[]>([]);
   const [openId, setOpenId] = React.useState<string | null>(null);
   const screenRef = React.useRef<HTMLDivElement>(null);
   // 下の「残り」から選んでも、選んだカードが見える位置に戻す
@@ -88,7 +93,26 @@ export function MemoryView({
     active: active.length,
     replaced: replaced.length,
   };
-  const current = reviews.find((r) => r.id === currentId) ?? reviews[0] ?? null;
+  const reviewKey = reviews.map((r) => r.id).join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 見直しの並びが変わったときだけ束を確かめる
+  React.useEffect(() => {
+    if (!data) return;
+    const openIds = reviews.map((r) => r.id);
+    const allDone =
+      bundle !== null && bundle.length > 0 && bundle.every((id) => doneIds.includes(id));
+    setBundle(nextReviewBundle(bundle, openIds, doneIds));
+    if (allDone) setDoneIds([]);
+  }, [data, reviewKey]);
+  const bundleIds = bundle ?? reviews.map((r) => r.id);
+  const firstPending = bundleIds.find(
+    (id) => !doneIds.includes(id) && reviews.some((r) => r.id === id),
+  );
+  const current =
+    reviews.find((r) => r.id === currentId && !doneIds.includes(r.id)) ??
+    reviews.find((r) => r.id === firstPending) ??
+    reviews.find((r) => !doneIds.includes(r.id)) ??
+    null;
+  const progress = current ? reviewProgress(bundleIds, doneIds, current.id) : null;
   const opened = openId ? (memories.find((m) => m.id === openId) ?? null) : null;
   const tabIndex = tab === "review" ? 0 : tab === "all" ? 1 : 2;
 
@@ -146,6 +170,7 @@ export function MemoryView({
             <ReviewSection
               key={current.id}
               review={current}
+              progress={progress ?? { pos: 1, total: 1, segments: ["current"] }}
               reviews={reviews}
               memories={memories}
               projects={projects}
@@ -153,6 +178,7 @@ export function MemoryView({
               onAnswer={async (answer) => {
                 const next = nextReviewId(reviews, current.id);
                 await onAnswer(current.id, answer);
+                setDoneIds((prev) => [...prev, current.id]);
                 showReview(next);
                 await reload();
               }}
@@ -191,6 +217,7 @@ function CheckBox({ on }: { on: boolean }) {
 
 function ReviewSection({
   review,
+  progress,
   reviews,
   memories,
   projects,
@@ -198,6 +225,7 @@ function ReviewSection({
   onAnswer,
 }: {
   review: ConsoleMemoryReviewItem;
+  progress: { pos: number; total: number; segments: ReviewSegment[] };
   reviews: readonly ConsoleMemoryReviewItem[];
   memories: readonly ConsoleMemoryItem[];
   projects: readonly ConsoleProjectItem[];
@@ -210,8 +238,7 @@ function ReviewSection({
   const [instruction, setInstruction] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const freeRef = React.useRef<HTMLTextAreaElement>(null);
-  const pos = reviews.findIndex((r) => r.id === review.id) + 1;
-  const total = reviews.length;
+  const { pos, total } = progress;
   const targets = review.memory_ids.flatMap((id) => {
     const m = memories.find((x) => x.id === id);
     return m ? [m] : [];
@@ -249,8 +276,10 @@ function ReviewSection({
           </span>
         </div>
         <div className="mem-progress" aria-hidden="true">
-          <span style={{ flex: pos }} />
-          <span style={{ flex: total - pos }} />
+          {progress.segments.map((seg, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: 区切りは束の並びそのもので、入れ替わらない
+            <span key={i} className={seg === "todo" ? undefined : `is-${seg}`} />
+          ))}
         </div>
         <h3 className="mem-question">{reviewQuestion(review)}</h3>
         <p className="mem-why">{review.why}</p>

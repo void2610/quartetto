@@ -73,7 +73,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
             <span style="flex: 1"></span>
             <span style="font-size: 12px; color: {{t.muted}}; font-variant-numeric: tabular-nums">{{card.pos}} / {{counts.review}}</span>
           </div>
-          <div aria-hidden="true" style="display: flex; gap: 4px"><span style="flex: {{card.pos}}; height: 3px; border-radius: 999px; background: {{t.accent}}"></span><span style="flex: {{card.rest}}; height: 3px; border-radius: 999px; background: {{t.track}}"></span></div>
+          <div aria-hidden="true" style="display: flex; gap: 4px; align-items: center"><sc-for list="{{ card.segments }}" as="g" hint-placeholder-count="3"><span style="flex: 1; height: {{g.height}}; border-radius: 999px; background: {{g.color}}"></span></sc-for></div>
           <h3 style="margin: 0; font-size: 16px; font-weight: 600; line-height: 24px">{{card.question}}</h3>
           <p style="margin: 0; font-size: 13px; line-height: 20px; color: {{t.muted}}">{{card.why}}</p>
 
@@ -438,6 +438,10 @@ class Component extends DCLogic {
       show: { review: tab === 'review', list: tab !== 'review', detail: detailOn },
       card: {
         pos: pos, rest: groupsDef.length - pos, restCount: groupsDef.length - 1,
+        // 判断のカードと同じく、束の1件ごとに区切る。答えたものといま見ているものを塗り、いま見ているものは少し太く
+        segments: groupsDef.map(function (g, i) {
+          return { height: i === pos - 1 ? '4px' : '3px', color: i < pos ? t.accent : t.track };
+        }),
         kindLabel: cur.kindLabel, scope: cur.scope, question: cur.question, why: cur.why,
         isConflict: cur.key === 'conflict', isOverlap: cur.key === 'overlap', isEmpty: cur.key === 'empty',
         options: options, rewriteOpen: cur.key === 'conflict' && pickIdx === 2

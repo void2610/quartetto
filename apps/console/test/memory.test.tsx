@@ -9,8 +9,10 @@ import {
   buildReviewAnswer,
   groupMemories,
   memoryScopeLabel,
+  nextReviewBundle,
   nextReviewId,
   reviewOptions,
+  reviewProgress,
 } from "../src/memory-view.js";
 import { MemoryView } from "../src/memory.js";
 import { CtxMenuHost } from "../src/ui.js";
@@ -175,6 +177,50 @@ describe("記憶の画面の判定 (memory-view.ts)", () => {
       kind: null,
     });
     expect(searched.flatMap((g) => g.rows.map((r) => r.memory.id))).toEqual(["mem_c"]);
+  });
+});
+
+describe("見直しの進み (判断のカードと同じ数え方)", () => {
+  it("束は開いた時点の見直しで作り、答えたものも束に残して位置を進め、すべて答えたら残りで作り直す", () => {
+    const first = nextReviewBundle(null, ["a", "b", "c"], []);
+    expect(first).toEqual(["a", "b", "c"]);
+    // 答えた a が開いた一覧から消えても、束には残る。後から来た d は末尾に足す
+    expect(nextReviewBundle(first, ["b", "c", "d"], ["a"])).toEqual(["a", "b", "c", "d"]);
+    expect(reviewProgress(["a", "b", "c"], ["a"], "b")).toEqual({
+      pos: 2,
+      total: 3,
+      segments: ["done", "current", "todo"],
+    });
+    expect(nextReviewBundle(["a", "b"], ["e"], ["a", "b"])).toEqual(["e"]);
+  });
+
+  it("答えると位置が 1 / 3 から 2 / 3 に進む", async () => {
+    let calls = 0;
+    const onLoad = vi.fn(async () =>
+      calls++ === 0
+        ? data
+        : { ...data, reviews: data.reviews.filter((r) => r.id !== "mrv_conflict") },
+    );
+    render(
+      <CtxMenuHost>
+        <MemoryView
+          projects={projects}
+          reviewCount={3}
+          onLoad={onLoad}
+          onAnswer={vi.fn(async () => undefined)}
+          onInstruction={vi.fn(async () => undefined)}
+        />
+      </CtxMenuHost>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText("見直し 1 / 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /古い方に合わせる/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(screen.getByLabelText("見直し 2 / 3")).toBeTruthy();
   });
 });
 
