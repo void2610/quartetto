@@ -1,0 +1,51 @@
+// 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
+import type { LeaseWithContext } from "./pure/executor.js";
+import { closeCompanionProcesses } from "./companion-processes.js";
+import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
+import { archiveMuseThread } from "./executors/muse.js";
+import type { LifecycleStep } from "./lifecycle.js";
+import { unitySlotCheck } from "./unity-budget.js";
+
+const onMacFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
+
+export const UNITY_SLOTS_STEP: LifecycleStep = {
+  name: "unity-slots",
+  refuseCode: "unity_slots_full",
+  appliesTo: onMacFolder,
+  // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
+  prepare: (caps, lease) => unitySlotCheck(caps, lease).catch(() => null),
+};
+
+export const UNPUSHED_WORK_STEP: LifecycleStep = {
+  name: "unpushed-work",
+  refuseCode: "needs_input",
+  appliesTo: onMacFolder,
+  closeCheck: unpushedWorkRefusal,
+};
+
+export const COMPANION_PROCESSES_STEP: LifecycleStep = {
+  name: "companion-processes",
+  appliesTo: onMacFolder,
+  async cleanup(caps, lease) {
+    const workdir = await leaseWorkdir(caps, lease);
+    const closed = await closeCompanionProcesses(
+      (script, init) => runOnLeaseHost(caps, lease, script, init),
+      workdir,
+    );
+    if (closed.length === 0) return null;
+    return `閉じた: ${closed.map((c) => `${c.kind} (pid ${c.pids.join(", ")})`).join("、")}`;
+  },
+};
+
+export const MUSE_THREAD_STEP: LifecycleStep = {
+  name: "muse-thread",
+  appliesTo: (lease) => lease.executor.kind === "muse",
+  cleanup: archiveMuseThread,
+};
+
+export const LIFECYCLE_STEPS: LifecycleStep[] = [
+  UNITY_SLOTS_STEP,
+  UNPUSHED_WORK_STEP,
+  COMPANION_PROCESSES_STEP,
+  MUSE_THREAD_STEP,
+];

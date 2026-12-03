@@ -335,3 +335,156 @@ describe("qt_exec_send の deny (許可のカード)", () => {
     expect(out.error?.message).toContain("許可を断る操作に対応していません");
   });
 });
+
+/** close と cancel の順序を見る偽 Caps。ssh のスクリプトと道具の呼び出しを1つの log に並べる */
+function fakeLifecycleCaps(opts: {
+  kind: "claude-local" | "muse";
+  dirty?: string;
+  psOut?: string;
+  psFails?: boolean;
+}): { caps: Caps; log: string[]; releases: Record<string, unknown>[] } {
+  const log: string[] = [];
+  const releases: Record<string, unknown>[] = [];
+  const externalRef =
+    opts.kind === "muse"
+      ? { task_url: "https://muse.ai/thread/t-1" }
+      : {
+          session_id: "session_x",
+          workdir: "/Users/user/Documents/GitHub/demo",
+          branch: "main",
+          branch_created: false,
+        };
+  const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+    const method = init?.method ?? "GET";
+    if (method === "POST" && url.endsWith("/release")) {
+      releases.push(JSON.parse(init?.body ?? "{}") as Record<string, unknown>);
+      log.push("release");
+      return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", status: "released" });
+    }
+    if (url.includes("/v1/leases/"))
+      return jsonResponse(200, {
+        id: "lse_bbbbbbbbbbbbbbbb",
+        executor_id: "ex1",
+        project_id: "demo",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        external_ref: externalRef,
+      });
+    if (url.includes("/v1/executors/"))
+      return jsonResponse(200, {
+        id: "ex1",
+        kind: opts.kind,
+        capabilities: [],
+        config: { ssh_host: "mac02" },
+      });
+    if (url.includes("/v1/projects/"))
+      return jsonResponse(200, {
+        id: "demo",
+        repo: "https://github.com/sample-team/demo",
+        config: {},
+      });
+    if (url.includes("/v1/tasks/"))
+      return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+    return jsonResponse(404, { error: { code: "not_found", message: url } });
+  };
+  const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
+    log.push(input.tool.replace("mcp__claude-code-remote__", ""));
+    return { result: [{ type: "text", text: "{}" }] };
+  };
+  const processRun = async (argv: readonly string[]) => {
+    const script = argv[2] ?? "";
+    // qt-muse は引数ごとに引用符で包んで ssh に渡る
+    const muse = script.replace(/'/g, "");
+    if (muse.includes("qt-muse archive")) {
+      log.push("qt-muse archive");
+      return { exitCode: 0, stdout: '{"ok":true,"archived":true}\n', stderr: "" };
+    }
+    if (muse.includes("qt-muse cancel")) {
+      log.push("qt-muse cancel");
+      return { exitCode: 0, stdout: '{"ok":true}\n', stderr: "" };
+    }
+    if (script.includes("status --porcelain")) {
+      log.push("unpushed-check");
+      return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
+    }
+    if (script === "/bin/ps -axo pid=,ppid=,command=") {
+      log.push("ps");
+      return opts.psFails
+        ? { exitCode: 1, stdout: "", stderr: "ps failed" }
+        : { exitCode: 0, stdout: opts.psOut ?? "", stderr: "" };
+    }
+    if (script.includes("kill -TERM")) log.push("kill");
+    if (script.includes("echo QT_CANCELLED")) log.push("bootout");
+    if (script.includes("echo QT_CLOSED")) log.push("restore-folder");
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+  return { caps: { fetch, toolCall, processRun } as unknown as Caps, log, releases };
+}
+
+describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
+  const UNITY =
+    "500 1 /Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity -projectPath /Users/user/Documents/GitHub/demo -launchedByUloop\n";
+
+  it("close は未 push があれば、何も片付けず lease も返さずに needs_input を返す", async () => {
+    const { caps, log } = fakeLifecycleCaps({
+      kind: "claude-local",
+      dirty: "dirty=1 unpushed=0\n",
+      psOut: UNITY,
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { error?: { code: string; message: string } };
+    expect(out.error?.code).toBe("needs_input");
+    expect(log).toEqual(["unpushed-check"]);
+  });
+
+  it("close は Worker と一体の Unity を閉じてから、セッションを閉じて作業フォルダを戻す", async () => {
+    const { caps, log } = fakeLifecycleCaps({ kind: "claude-local", psOut: UNITY });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { ok?: boolean; cleanup?: { step: string; ok: boolean; note: string | null }[] };
+    expect(log).toEqual([
+      "unpushed-check",
+      "ps",
+      "kill",
+      "archive_session",
+      "restore-folder",
+      "release",
+    ]);
+    expect(out.cleanup).toEqual([
+      { step: "companion-processes", ok: true, note: "閉じた: unity-editor (pid 500)" },
+    ]);
+  });
+
+  it("close は Unity の確認に失敗しても閉じ切り、失敗を結果に残す", async () => {
+    const { caps, log } = fakeLifecycleCaps({ kind: "claude-local", psFails: true });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { ok?: boolean; cleanup?: { step: string; ok: boolean }[] };
+    expect(out.ok).toBe(true);
+    expect(out.cleanup?.[0]).toMatchObject({ step: "companion-processes", ok: false });
+    expect(log.slice(-2)).toEqual(["restore-folder", "release"]);
+  });
+
+  it("cancel は動いている Worker を先に止めてから、Unity を閉じる", async () => {
+    const { caps, log, releases } = fakeLifecycleCaps({ kind: "claude-local", psOut: UNITY });
+    await runExecTool(caps, "https://hub.example", "qt_exec_cancel", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    });
+    expect(log).toEqual(["interrupt_session", "bootout", "ps", "kill", "release"]);
+    expect(releases[0]?.reason).toBe("cancelled");
+  });
+
+  it("Muse の lease は close でも cancel でもサブチャットをアーカイブする", async () => {
+    const closed = fakeLifecycleCaps({ kind: "muse" });
+    const out = (await runExecTool(closed.caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; note: string | null }[] };
+    expect(closed.log).toEqual(["qt-muse archive", "release"]);
+    expect(out.cleanup?.[0]?.note).toContain("アーカイブしました");
+    const cancelled = fakeLifecycleCaps({ kind: "muse" });
+    await runExecTool(cancelled.caps, "https://hub.example", "qt_exec_cancel", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    });
+    expect(cancelled.log).toEqual(["qt-muse cancel", "qt-muse archive", "release"]);
+  });
+});

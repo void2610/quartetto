@@ -13,8 +13,9 @@ import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
+import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
+import { runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
 import { toToolResult } from "./tools.js";
-import { unitySlotCheck } from "./unity-budget.js";
 
 type Obj = Record<string, unknown>;
 
@@ -201,13 +202,12 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
-  // Unity の枠がいっぱいの Mac では Unity のプロジェクトの Worker を始めず、lease も返す
-  const unityRefusal = await unitySlotCheck(caps, ctx).catch(() => null);
-  if (unityRefusal) {
+  const refusal = await runPrepare(LIFECYCLE_STEPS, caps, ctx);
+  if (refusal) {
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
-      reason: `unity_slots_full: ${unityRefusal.slice(0, 200)}`,
+      reason: `${refusal.code}: ${refusal.reason.slice(0, 200)}`,
     }).catch(() => null)) as Obj | null;
-    return { lease: released ?? lease, error: unityRefusal, code: "unity_slots_full" };
+    return { lease: released ?? lease, error: refusal.reason, code: refusal.code };
   }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
@@ -240,6 +240,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   } catch (err) {
     // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
+    const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed");
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
       reason: `start_failed: ${message.slice(0, 200)}`,
     }).catch(() => null)) as Obj | null;
@@ -248,6 +249,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       error: message,
       // 9.3: 作業フォルダが汚れていて起動しなかったときは needs_input と分かるようにする
       ...(err instanceof HubRequestError ? { code: err.code } : {}),
+      ...(cleanup.length > 0 ? { cleanup } : {}),
     };
   }
 }
@@ -479,17 +481,23 @@ export async function runExecTool(
       }
       case "qt_exec_cancel": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        // 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity などを開き直しうる
         await adapterFor(caps, ctx).cancel(ctx);
+        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled");
         const lease = (await hubPost(
           fetch,
           hubUrl,
           `/v1/leases/${String(input.lease_id)}/release`,
           { reason: "cancelled" },
         )) as Obj;
-        return { ok: true, lease };
+        return { ok: true, lease, cleanup };
       }
       case "qt_exec_close": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx);
+        if (refusal) throw new HubRequestError(409, refusal.code, refusal.reason);
+        // 作業フォルダを base に戻す (adapter.close) 前に Unity などを閉じ、開いたままのエディターに切り替えを読ませない
+        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "closed");
         await adapterFor(caps, ctx).close(ctx);
         const lease = (await hubPost(
           fetch,
@@ -499,7 +507,7 @@ export async function runExecTool(
             reason: "closed",
           },
         )) as Obj;
-        return { ok: true, lease };
+        return { ok: true, lease, cleanup };
       }
       default:
         throw new HubRequestError(0, "unknown_tool", `unknown exec tool ${def.name}`);
