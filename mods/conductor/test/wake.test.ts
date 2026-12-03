@@ -331,6 +331,40 @@ describe("起床ループ (7.7)", () => {
     expect(state.prRework["sample-team/demo#7"]).toBe(4);
   });
 
+  it("タスクの PR の CI が通ったら要対応で起こし、task のない PR はお知らせにする", async () => {
+    state.wakeQueue = emptyWakeQueue();
+    const { caps, submitted } = fakeCaps([
+      {
+        match: (u, m) => u.includes("/v1/events") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              seq: 951,
+              type: "pr.ci",
+              task_id: "tsk_0123456789abcdef",
+              lease_id: null,
+              payload: { ref: "sample-team/demo#30", ci: "passed", state: "open" },
+            },
+            {
+              seq: 952,
+              type: "pr.ci",
+              task_id: null,
+              lease_id: null,
+              payload: { ref: "sample-team/demo#31", ci: "passed", state: "open" },
+            },
+          ],
+        }),
+      },
+      ...emptyRoutes.slice(1),
+    ]);
+    const result = await wakeTick(caps, "https://hub.example");
+    expect(result.woke).toBe(true);
+    expect(submitted[0]).toContain(
+      "sample-team/demo#30 の CI が通った（差分を確かめてマージ可を伝える）",
+    );
+    expect(submitted[0]).toContain("sample-team/demo#31 の CI が通った（task なし）");
+  });
+
   it("PR-06: task_id のない PR と repo_changed はお知らせにして起こさず、次の起こしに添える", async () => {
     const { caps } = fakeCaps([
       {
