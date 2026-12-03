@@ -4510,14 +4510,20 @@ button.decision-rest-item:active {
 .mem-progress {
   display: flex;
   gap: var(--space-4);
+  align-items: center;
 }
 .mem-progress span {
+  flex: 1;
   height: 3px;
   border-radius: var(--radius-full);
   background: var(--surface-strong);
 }
-.mem-progress span:first-child {
+.mem-progress span.is-done,
+.mem-progress span.is-current {
   background: var(--accent);
+}
+.mem-progress span.is-current {
+  height: 4px;
 }
 .mem-question {
   margin: 0;
