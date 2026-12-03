@@ -4,7 +4,11 @@ import { generateId } from "@quartetto/core";
 import { Hono } from "hono";
 import { addEvent, now, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
-import { redeliverFailedDeliveries } from "../github-app.js";
+import {
+  type CheckSuiteSummary,
+  fetchCommitCheckSuites,
+  redeliverFailedDeliveries,
+} from "../github-app.js";
 import { recomputeTaskState } from "../task-state.js";
 
 export const PR_STATES = [
@@ -95,6 +99,16 @@ const CI_FAILURE_CONCLUSIONS = new Set([
 
 /** いまの head の CI の結果。作業パネルのレビュー待ちの状態に使う (core の prReviewStatus) */
 export type PrCi = "pending" | "passed" | "failed";
+
+/** コミットの check suite をすべて見て CI 全体の結果を決める。走らせる中身の無い suite (ほかの App のもの) は queued のまま残るので数えない */
+export function ciFromSuites(suites: readonly CheckSuiteSummary[]): PrCi {
+  const counted = suites.filter((s) => (s.latest_check_runs_count ?? 1) > 0);
+  if (counted.some((s) => s.conclusion !== null && CI_FAILURE_CONCLUSIONS.has(s.conclusion))) {
+    return "failed";
+  }
+  if (counted.some((s) => s.status !== "completed")) return "pending";
+  return "passed";
+}
 
 /** CI の出来事から、いまの head の CI の結果を決める。決まらない出来事 (skipped など) は null */
 export function ciFromCheck(ev: PrEventInput): PrCi | null {
@@ -557,6 +571,24 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           event === "check_suite"
             ? asString(asObj(payload.check_suite).head_sha)
             : asString(payload.sha);
+        // 1つの suite の成功だけでは、ほかの workflow が走っている途中でも通ったことになるので、コミットの suite をすべて見て決め直す
+        let suitesCi: PrCi | null = null;
+        const installationId = asNumber(asObj(payload.installation).id);
+        if (
+          event === "check_suite" &&
+          eventSha &&
+          installationId !== null &&
+          asString(asObj(payload.check_suite).conclusion) === "success"
+        ) {
+          const suites = await fetchCommitCheckSuites(
+            c.env,
+            (url, init) => fetch(url, init),
+            repoFullName,
+            eventSha,
+            installationId,
+          ).catch(() => null);
+          if (suites) suitesCi = ciFromSuites(suites);
+        }
         for (const ref of refs) {
           const existing = await db
             .prepare("SELECT state, data FROM artifacts WHERE kind = 'pr' AND ref = ?")
@@ -572,7 +604,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           // 古い head の CI の結果で、いまの head の状態と CI を上書きしない
           const sameHead = !eventSha || !prev.head_sha || eventSha === prev.head_sha;
           const next = sameHead || current === null ? nextPrState(current, ev) : current;
-          const ci = sameHead ? ciFromCheck(ev) : null;
+          const ci = sameHead ? (suitesCi ?? ciFromCheck(ev)) : null;
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
           if (next !== current || (ci !== null && ci !== prev.ci)) {
             await upsertPrArtifact(db, ref, next, {

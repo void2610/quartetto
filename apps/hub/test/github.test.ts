@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
-import { nextPrState, summarizeBody } from "../src/routes/github.js";
+import { ciFromSuites, nextPrState, summarizeBody } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 
 const TOKEN = "test-token";
@@ -352,6 +352,19 @@ describe("GH-04 の state 遷移", () => {
       events.body as { items: { type: string; payload: Record<string, unknown> }[] }
     ).items.filter((e) => e.type === "pr.ci" && e.payload.ref === ref);
     expect(ciEvents.map((e) => e.payload)).toEqual([{ ref, ci: "passed", state: "open" }]);
+  });
+});
+
+describe("ciFromSuites", () => {
+  it("コミットの suite がすべて成功で終わったときだけ通ったとし、走っている suite があれば待ち、失敗があれば失敗にする", () => {
+    const done = { status: "completed", conclusion: "success", latest_check_runs_count: 1 };
+    const running = { status: "in_progress", conclusion: null, latest_check_runs_count: 2 };
+    const failed = { status: "completed", conclusion: "failure", latest_check_runs_count: 1 };
+    // 走らせる中身の無いほかの App の suite は queued のまま残るので数えない
+    const empty = { status: "queued", conclusion: null, latest_check_runs_count: 0 };
+    expect(ciFromSuites([done, empty])).toBe("passed");
+    expect(ciFromSuites([done, running])).toBe("pending");
+    expect(ciFromSuites([done, running, failed])).toBe("failed");
   });
 });
 
