@@ -776,7 +776,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     ) as HTMLAnchorElement | null;
     expect(prLink?.textContent).toContain("PR quartetto#42 マージ");
     // 出来事は1行ずつ (アイコン・文・時刻)
-    expect(container.querySelectorAll(".panel-event")).toHaveLength(4);
+    expect(container.querySelectorAll(".panel-event-item")).toHaveLength(4);
   });
 
   it("重ねて開くパネルは Sheet で出る (CN-09, CN-24)", () => {
@@ -1449,7 +1449,7 @@ describe("経過の並び (新しい順)", () => {
     const tab = container.querySelector('[data-panel-tab="recent"]');
     expect(tab).toBeTruthy();
     fireEvent.click(tab as HTMLButtonElement);
-    const titles = Array.from(container.querySelectorAll(".panel-event .panel-event-text")).map(
+    const titles = Array.from(container.querySelectorAll(".panel-event-item .activity-title")).map(
       (el) => el.textContent,
     );
     expect(titles).toHaveLength(8);

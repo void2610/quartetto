@@ -2015,39 +2015,7 @@ a.panel-item-title:hover {
 .panel-reply-state.is-delivered {
   color: var(--accent-text);
 }
-/* 最近の出来事は1行ずつ */
-.panel-event {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-12);
-  color: var(--text);
-  text-decoration: none;
-}
-.panel-event.tinted {
-  background: var(--tinted);
-}
-.panel-event-icon {
-  flex: 0 0 16px;
-  display: flex;
-  color: var(--muted);
-}
-.panel-event-text {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-13);
-  line-height: var(--lh-18);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.panel-event-time {
-  flex: 0 0 auto;
-  font-size: var(--fs-12);
-  color: var(--faint);
-}
+/* 最近の出来事を20件まで増やすボタン */
 .panel-more-btn {
   align-self: flex-start;
   display: inline-flex;
