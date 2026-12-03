@@ -117,6 +117,37 @@ export function buildReviewAnswer(
   return { choice };
 }
 
+/** 見直しの束 (判断のカードと同じ数え方)。画面を開いた時点の見直しで束を作り、後から来たものは末尾に足し、すべて答えたら残りで作り直す */
+export function nextReviewBundle(
+  prev: readonly string[] | null,
+  openIds: readonly string[],
+  doneIds: readonly string[],
+): string[] {
+  const done = new Set(doneIds);
+  if (prev === null || prev.length === 0 || prev.every((id) => done.has(id))) {
+    return openIds.filter((id) => !done.has(id));
+  }
+  const added = openIds.filter((id) => !prev.includes(id) && !done.has(id));
+  return added.length > 0 ? [...prev, ...added] : [...prev];
+}
+
+export type ReviewSegment = "done" | "current" | "todo";
+
+/** 束の中の進み。位置は答えた数 + 1、区切りは答えたもの・いま見ているもの・まだ */
+export function reviewProgress(
+  bundle: readonly string[],
+  doneIds: readonly string[],
+  currentId: string,
+): { pos: number; total: number; segments: ReviewSegment[] } {
+  const done = new Set(doneIds);
+  const answered = bundle.filter((id) => done.has(id)).length;
+  return {
+    pos: Math.min(answered + 1, Math.max(bundle.length, 1)),
+    total: Math.max(bundle.length, 1),
+    segments: bundle.map((id) => (done.has(id) ? "done" : id === currentId ? "current" : "todo")),
+  };
+}
+
 /** 答えた (あるいは「あとで」の) 後に出す項目。並びの次、末尾なら先頭へ回る */
 export function nextReviewId(
   reviews: readonly ConsoleMemoryReviewItem[],
