@@ -2,16 +2,20 @@
 import type { LeaseWithContext } from "./pure/executor.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
+import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { unitySlotCheck } from "./unity-budget.js";
 
-const onMacFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
+const onHostFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
+// win01 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
+const onMac = (lease: LeaseWithContext): boolean =>
+  onHostFolder(lease) && hostPlatformOf(lease.executor.config) === "darwin";
 
 export const UNITY_SLOTS_STEP: LifecycleStep = {
   name: "unity-slots",
   refuseCode: "unity_slots_full",
-  appliesTo: onMacFolder,
+  appliesTo: onMac,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
   prepare: (caps, lease) => unitySlotCheck(caps, lease).catch(() => null),
 };
@@ -19,13 +23,13 @@ export const UNITY_SLOTS_STEP: LifecycleStep = {
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
   name: "unpushed-work",
   refuseCode: "needs_input",
-  appliesTo: onMacFolder,
+  appliesTo: onHostFolder,
   closeCheck: unpushedWorkRefusal,
 };
 
 export const COMPANION_PROCESSES_STEP: LifecycleStep = {
   name: "companion-processes",
-  appliesTo: onMacFolder,
+  appliesTo: onHostFolder,
   async cleanup(caps, lease) {
     const workdir = await leaseWorkdir(caps, lease);
     const closed = await closeCompanionProcesses(
