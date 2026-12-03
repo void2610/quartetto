@@ -118,7 +118,7 @@ export function unityScanScript(opts: { workDir?: string; footprint?: boolean } 
       `[ -f "${workDir}/ProjectSettings/ProjectVersion.txt" ] && echo QT_UNITY_PROJECT=1 || echo QT_UNITY_PROJECT=0`,
     );
   }
-  lines.push("echo QT_PS", "/bin/ps -axo pid=,rss=,command=");
+  lines.push("echo QT_PS", "PATH=/bin:/usr/bin:$PATH ps -axo pid=,rss=,command=");
   if (opts.footprint) {
     // rss は圧縮・スワップに出た分を含まず、膨らんだ Unity が小さく見えるため、footprint で測る
     lines.push(
