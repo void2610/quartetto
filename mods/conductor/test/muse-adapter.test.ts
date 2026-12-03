@@ -267,6 +267,16 @@ describe("muse アダプター (9.4, MU-04)", () => {
     });
   });
 
+  it("返事待ち (最後の発言が Conductor) は Conductor を起こさない working にする", async () => {
+    const waiting = fakeCaps(
+      JSON.stringify({ state: "needs_input", last_messages: ["自分:\n\n指示書"] }),
+    );
+    expect(await createMuseAdapter(waiting).status(ctx)).toEqual({
+      state: "working",
+      note: "Muse の返事待ち (最後の発言は Conductor)",
+    });
+  });
+
   it("done は report を EX-05 で検証して finished", async () => {
     const report = {
       lease_id: "lse_0123456789abcdef",
