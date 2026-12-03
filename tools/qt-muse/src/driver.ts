@@ -49,6 +49,15 @@ export function replyLanded(bubbleTexts: readonly string[], sent: string): boole
   return bubbleTexts.slice(-5).some((t) => t.includes(head));
 }
 
+/** archived が false のときの reason: 一覧に無い (アーカイブ済み・削除済み) か、メインのスレッド */
+export interface ArchiveResult {
+  ok: true;
+  archived: boolean;
+  reason?: "not_in_list" | "main_chat";
+}
+
+export const ARCHIVE_GONE_TIMEOUT_MS = 10_000;
+
 export const PERMISSION_CARD_GONE_ATTEMPTS = 10;
 export const PERMISSION_CARD_GONE_INTERVAL_MS = 500;
 
@@ -897,6 +906,88 @@ export class MuseDriver {
         `送った文が ${REPLY_LANDED_TIMEOUT_MS / 1000} 秒たっても会話に現れません`,
         diagnostics,
       );
+    } finally {
+      await this.close();
+    }
+  }
+
+  /** サイドチャットをアーカイブして一覧から外す。削除の操作には触れない */
+  async archive(taskUrl: string): Promise<ArchiveResult> {
+    const page = await this.open();
+    try {
+      await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(3_000);
+      const rows = page.locator(SELECTORS.threadRowCss);
+      if (
+        !(await rows
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
+        await page
+          .locator(`[aria-label="${SELECTORS.sideChatsLabel}"]`)
+          .first()
+          .click()
+          .catch(() => {});
+        await page.waitForTimeout(1_500);
+      }
+      await this.required(page, "archive-rows", () =>
+        rows.first().waitFor({ state: "visible", timeout: 15_000 }),
+      );
+      const current = page.locator(SELECTORS.currentThreadRowCss).first();
+      if ((await current.count()) === 0)
+        return { ok: true, archived: false, reason: "not_in_list" };
+      const title = (await current.innerText()).trim();
+      if (SELECTORS.mainChatTitles.some((t) => title.startsWith(t))) {
+        return { ok: true, archived: false, reason: "main_chat" };
+      }
+      // 同じ題名のスレッドが複数ありうるので、消えたかは同じ題名の行が1つ減ったかで見る
+      const sameTitle = page.locator(SELECTORS.threadRowCss).filter({ hasText: title });
+      const before = await sameTitle.count();
+      // 本物の右クリックは指を離した位置の項目 (下端の行では「削除」) を選びうるので、出来事だけを送る
+      await current.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: r.left + 20,
+            clientY: r.top + 5,
+          }),
+        );
+      });
+      const item = await this.required(page, "archive-menu", async () => {
+        for (const name of SELECTORS.archiveMenuNames) {
+          const loc = page.getByRole("menuitem", { name, exact: true }).first();
+          if (await loc.isVisible({ timeout: 5_000 }).catch(() => false)) return loc;
+        }
+        throw new Error("行のメニューにアーカイブがありません");
+      });
+      await item.click();
+      const deadline = Date.now() + ARCHIVE_GONE_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        await page.waitForTimeout(500);
+        const dialogText = (
+          await page.locator('[role="dialog"], [role="alertdialog"]').allInnerTexts()
+        ).join("\n");
+        if (SELECTORS.deleteWords.some((w) => dialogText.includes(w))) {
+          await page.keyboard.press("Escape");
+          throw new DriverError(
+            "アーカイブを押したのに削除の確認が出たため、押さずに止めました",
+            await saveDiagnostics(page, "archive-delete-dialog"),
+          );
+        }
+        if ((await sameTitle.count()) < before) return { ok: true, archived: true };
+      }
+      throw new DriverError(
+        `アーカイブを押しても ${ARCHIVE_GONE_TIMEOUT_MS / 1000} 秒のあいだ一覧から消えません`,
+        await saveDiagnostics(page, "archive-not-gone"),
+      );
+    } catch (err) {
+      if (err instanceof DriverError) throw err;
+      const diagnostics = await saveDiagnostics(page, "archive");
+      throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
     } finally {
       await this.close();
     }

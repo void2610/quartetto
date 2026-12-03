@@ -19,6 +19,14 @@ export const SELECTORS = {
   proseSelector: ".prose",
   /** 会話一覧の各行 (FIX-21 の list 用。行はリンクではなく role=button の div) */
   threadRowCss: '[data-testid="hatch-thread-row"]',
+  /** 開いているスレッドの行 (一覧で aria-current="page" が付く) */
+  currentThreadRowCss: '[data-testid="hatch-thread-row"][aria-current="page"]',
+  /** アーカイブできないメインのスレッドの題名 */
+  mainChatTitles: ["メインチャット", "Main chat"],
+  /** 行のメニュー (contextmenu で開く) のアーカイブの項目。並びは ピン留め・名前を変更・アーカイブ・削除 (2026-12-03 実測) */
+  archiveMenuNames: ["アーカイブ", "Archive"],
+  /** アーカイブを押したあとに、これを含むダイアログが出たら押さずに止める */
+  deleteWords: ["削除", "Delete"],
   /** サイドチャット一覧のパネルを開く要素の aria-label */
   sideChatsLabel: "サイドチャット",
   /** 実行中に出る停止ボタンの名前 (部分一致で探す) */
