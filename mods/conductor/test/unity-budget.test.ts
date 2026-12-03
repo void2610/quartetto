@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { state } from "../src/state.js";
 import {
+  HUMAN_ACTIVE_SEC,
   UNITY_BIG_MB,
   UNITY_CHECK_EVERY_MS,
+  leaseUsing,
   parseUnityProcs,
   parseUnityScan,
   scanUnityBloat,
   unityBloatText,
+  unityInUse,
   unityScanScript,
   unitySlotRefusal,
   unitySlotsFor,
@@ -148,13 +151,16 @@ describe("Unity のプロセスの膨張の検知", () => {
         pid: 500,
         usedMb: UNITY_BIG_MB + 1024,
         projectPath: "/Users/shuya/Documents/GitHub/color-recollection",
-        launchedByUloop: false,
+        humanIdleSec: null,
+        frontApp: null,
+        leaseId: null,
       },
     ]);
     const text = unityBloatText(found[0] as (typeof found)[number]);
     expect(text).toContain("/Users/shuya/Documents/GitHub/color-recollection");
     expect(text).toContain("9.0GB");
-    expect(text).toContain("人間が開いたもの。閉じない");
+    // 人間の最後の操作が読めなければ、作業中とみなして閉じさせない
+    expect(text).toContain("作業中");
     expect(await scanUnityBloat(caps, "https://hub", 1_000_000 + UNITY_CHECK_EVERY_MS - 1)).toEqual(
       [],
     );
@@ -174,5 +180,48 @@ describe("Unity のプロセスの膨張の検知", () => {
   it("しきい値以下なら何も返さない", async () => {
     const { caps } = bloatCaps([CI, WORKER]);
     expect(await scanUnityBloat(caps, "https://hub", 1_000_000)).toEqual([]);
+  });
+});
+
+describe("閉じてよいかは、いま作業に使われているかで決める", () => {
+  const base = {
+    host: "m5",
+    pid: 9239,
+    usedMb: 8.3 * 1024,
+    projectPath: "/Users/shuya/Documents/GitHub/color-recollection",
+    frontApp: "Unity",
+    leaseId: null,
+  };
+
+  it("人間が30分以内に操作していれば、誰が開いたかにかかわらず作業中", () => {
+    expect(unityInUse({ ...base, humanIdleSec: 120 })).toBe(true);
+    expect(unityBloatText({ ...base, humanIdleSec: 120 })).toContain("閉じない・閉じさせない");
+  });
+
+  it("人間が長く操作しておらず、使っている lease も無ければ、使われていないとみる", () => {
+    const b = { ...base, humanIdleSec: HUMAN_ACTIVE_SEC + 60, frontApp: "Finder" };
+    expect(unityInUse(b)).toBe(false);
+    expect(unityBloatText(b)).toContain("いまは使われていないとみられる");
+  });
+
+  it("そのプロジェクトで lease が動いていれば、人間が操作していなくても作業中", () => {
+    const b = { ...base, humanIdleSec: HUMAN_ACTIVE_SEC * 10, leaseId: "lse_0123456789abcdef" };
+    expect(unityInUse(b)).toBe(true);
+    expect(unityBloatText(b)).toContain("lse_0123456789abcdef が使用中");
+  });
+
+  it("lease はプロジェクトのフォルダ名で突き合わせる", () => {
+    const leases = [{ id: "lse_a", dir: "color-recollection" }];
+    expect(leaseUsing(leases, "/Users/shuya/Documents/GitHub/color-recollection/")).toBe("lse_a");
+    expect(leaseUsing(leases, "/Users/shuya/Documents/GitHub/particle-culture")).toBeNull();
+    expect(leaseUsing(leases, null)).toBeNull();
+  });
+
+  it("見回りの出力から、最後の操作の秒数と前面のアプリを読む", () => {
+    const scan = parseUnityScan(
+      `${scanOut({ lines: [] })}QT_IDLE=42\nQT_FRONT="LSDisplayName"="Unity"\n`,
+    );
+    expect(scan.humanIdleSec).toBe(42);
+    expect(scan.frontApp).toBe("Unity");
   });
 });

@@ -26,8 +26,6 @@ export interface UnityProc {
   projectPath: string | null;
   /** AssetImportWorker (-adb2)。エディター本体の子で、数には入れない */
   worker: boolean;
-  /** Worker の道具 (uloop) が開いたもの。印が無ければ人間が開いたもので、閉じてはいけない */
-  launchedByUloop: boolean;
 }
 
 export interface UnityScan {
@@ -35,6 +33,10 @@ export interface UnityScan {
   /** 作業フォルダが Unity のプロジェクトか。フォルダを渡さなかったときは null */
   isUnityProject: boolean | null;
   procs: UnityProc[];
+  /** その Mac の最後の操作からの秒数 (ioreg の HIDIdleTime)。読めなければ null */
+  humanIdleSec: number | null;
+  /** 前面のアプリの名前。読めなければ null */
+  frontApp: string | null;
 }
 
 const UNITY_BIN_RE = /Unity\.app\/Contents\/MacOS\/Unity(?:\s|$)/;
@@ -59,7 +61,6 @@ export function parseUnityProcs(ps: string): UnityProc[] {
       footprintMb: null,
       projectPath: PROJECT_PATH_RE.exec(command)?.[1] ?? null,
       worker: /\s-adb2(\s|$)/.test(command),
-      launchedByUloop: /\s-launchedByUloop(\s|$)/.test(command),
     });
   }
   return procs;
@@ -92,10 +93,14 @@ export function parseUnityScan(stdout: string): UnityScan {
     ...p,
     footprintMb: fp.get(p.pid) ?? null,
   }));
+  const idle = /^QT_IDLE=(\d+)$/m.exec(stdout)?.[1];
+  const front = /^QT_FRONT=.*"LSDisplayName"="([^"]*)"/m.exec(stdout)?.[1];
   return {
     memMb: mem ? Math.floor(Number(mem) / 1024 / 1024) : null,
     isUnityProject: proj === undefined ? null : proj === "1",
     procs,
+    humanIdleSec: idle === undefined ? null : Number(idle),
+    frontApp: front ?? null,
   };
 }
 
@@ -120,6 +125,9 @@ export function unityScanScript(opts: { workDir?: string; footprint?: boolean } 
       "for p in $(/bin/ps -axo pid=,command= | /usr/bin/awk '/Unity\\.app\\/Contents\\/MacOS\\/Unity( |$)/ {print $1}'); do",
       "  /usr/bin/footprint -p $p 2>/dev/null | /usr/bin/grep -m1 'Footprint:' | /usr/bin/sed 's/^/QT_FP /'",
       "done",
+      // 閉じてよいかは「いま作業に使われているか」で決めるので、人間の最後の操作と前面のアプリも読む
+      `echo "QT_IDLE=$(/usr/sbin/ioreg -c IOHIDSystem | /usr/bin/awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')"`,
+      'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
     );
   }
   return lines.join("\n");
@@ -157,14 +165,74 @@ export interface UnityBloat {
   pid: number;
   usedMb: number;
   projectPath: string | null;
-  launchedByUloop: boolean;
+  humanIdleSec: number | null;
+  frontApp: string | null;
+  /** そのプロジェクトで動いている lease (Worker・Muse)。無ければ null */
+  leaseId: string | null;
+}
+
+/** 人間がこの時間より前に操作していれば、その Mac で作業中とみなす */
+export const HUMAN_ACTIVE_SEC = 30 * 60;
+
+/** いま作業に使われているか。人間がその Mac を最近操作したか、そのプロジェクトで lease が動いていれば使われている */
+export function unityInUse(b: UnityBloat): boolean {
+  if (b.leaseId) return true;
+  return b.humanIdleSec === null || b.humanIdleSec < HUMAN_ACTIVE_SEC;
 }
 
 export function unityBloatText(b: UnityBloat): string {
-  const owner = b.launchedByUloop
-    ? "Worker が開いたもの"
-    : "人間が開いたもの。閉じない・閉じさせない (知らせるだけ)";
-  return `${b.host} の Unity (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(UNITY_BIG_MB)})。プロジェクト: ${b.projectPath ?? "不明"}。${owner}`;
+  const head = `${b.host} の Unity (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(UNITY_BIG_MB)})。プロジェクト: ${b.projectPath ?? "不明"}。`;
+  const idle =
+    b.humanIdleSec === null
+      ? "最後の操作は読めず"
+      : `最後の操作から ${Math.floor(b.humanIdleSec / 60)} 分`;
+  const front = b.frontApp ? `、前面は ${b.frontApp}` : "";
+  const lease = b.leaseId ? `、${b.leaseId} が使用中` : "、使っている Worker なし";
+  const usage = `${idle}${front}${lease}`;
+  return unityInUse(b)
+    ? `${head}作業中 (${usage})。閉じない・閉じさせない (知らせるだけ)`
+    : `${head}いまは使われていないとみられる (${usage})。閉じるかは Conductor が判断する`;
+}
+
+interface LeaseDir {
+  id: string;
+  dir: string;
+}
+
+/** 動いている lease と、そのプロジェクトのフォルダ名 (リポジトリ名か local.path の末尾) */
+async function activeLeaseDirs(caps: Caps, hubUrl: string): Promise<LeaseDir[]> {
+  const [leasesOut, projectsOut] = await Promise.all([
+    hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
+    hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null),
+  ]);
+  const projects = new Map<string, string>();
+  for (const pr of ((projectsOut as { items?: unknown[] } | null)?.items ?? []) as {
+    id: string;
+    repo?: string | null;
+    config?: { local?: { path?: unknown } };
+  }[]) {
+    const local = pr.config?.local?.path;
+    const base = (typeof local === "string" ? local : (pr.repo ?? ""))
+      .replace(/\/+$/, "")
+      .split("/")
+      .pop();
+    if (base) projects.set(pr.id, base);
+  }
+  return (
+    ((leasesOut as { items?: unknown[] } | null)?.items ?? []) as {
+      id: string;
+      project_id: string;
+    }[]
+  )
+    .map((l) => ({ id: l.id, dir: projects.get(l.project_id) ?? "" }))
+    .filter((l) => l.dir);
+}
+
+/** projectPath のフォルダ名が lease のプロジェクトと同じなら、その lease が使っている */
+export function leaseUsing(leases: readonly LeaseDir[], projectPath: string | null): string | null {
+  const base = projectPath?.replace(/\/+$/, "").split("/").pop();
+  if (!base) return null;
+  return leases.find((l) => l.dir === base)?.id ?? null;
 }
 
 /** しきい値を超えた Unity のプロセスを各 Mac から集める (5分おき) */
@@ -177,13 +245,15 @@ export async function scanUnityBloat(
   state.unityCheckedAt = now;
   const executors = await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null);
   if (!executors) return [];
+  const leases = await activeLeaseDirs(caps, hubUrl);
   const found: UnityBloat[] = [];
   for (const host of claudeLocalHosts(executors)) {
     const out = await runShellOnHost(caps, host, unityScanScript({ footprint: true }), {
       timeoutMs: 60_000,
     }).catch(() => null);
     if (!out || out.result.exitCode !== 0) continue;
-    for (const p of parseUnityScan(out.result.stdout).procs) {
+    const scan = parseUnityScan(out.result.stdout);
+    for (const p of scan.procs) {
       const used = unityUsedMb(p);
       if (used > UNITY_BIG_MB)
         found.push({
@@ -191,7 +261,9 @@ export async function scanUnityBloat(
           pid: p.pid,
           usedMb: used,
           projectPath: p.projectPath,
-          launchedByUloop: p.launchedByUloop,
+          humanIdleSec: scan.humanIdleSec,
+          frontApp: scan.frontApp,
+          leaseId: leaseUsing(leases, p.projectPath),
         });
     }
   }
