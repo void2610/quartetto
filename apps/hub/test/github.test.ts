@@ -284,6 +284,51 @@ describe("GH-04 の state 遷移", () => {
     });
     expect(await prState(ref)).toBe("open");
   });
+
+  it("下書きかどうかと、いまの head の CI の結果を覚える", async () => {
+    const ref = "void2610/demo#21";
+    const repository = { id: 42, full_name: "void2610/demo" };
+    const opened = prPayload();
+    Object.assign(opened.pull_request as Record<string, unknown>, {
+      number: 21,
+      draft: true,
+      head: { ref: "work/ci", sha: "ci001" },
+    });
+    await webhook("pull_request", opened);
+    expect((await prData(ref))?.draft).toBe(true);
+
+    await webhook("check_suite", {
+      action: "completed",
+      repository,
+      check_suite: { conclusion: "success", head_sha: "ci001", pull_requests: [{ number: 21 }] },
+    });
+    expect((await prData(ref))?.ci).toBe("passed");
+
+    // push で head が動いたら、CI のあるリポジトリなので実行中に戻る。下書きも外れる
+    const pushed = prPayload({ action: "synchronize" });
+    Object.assign(pushed.pull_request as Record<string, unknown>, {
+      number: 21,
+      draft: false,
+      head: { ref: "work/ci", sha: "ci002" },
+    });
+    await webhook("pull_request", pushed);
+    expect(await prData(ref)).toMatchObject({ ci: "pending", draft: false });
+
+    // 古い head の CI の結果では、いまの head の CI を上書きしない
+    await webhook("check_suite", {
+      action: "completed",
+      repository,
+      check_suite: { conclusion: "failure", head_sha: "ci001", pull_requests: [{ number: 21 }] },
+    });
+    expect((await prData(ref))?.ci).toBe("pending");
+
+    await webhook("check_suite", {
+      action: "completed",
+      repository,
+      check_suite: { conclusion: "failure", head_sha: "ci002", pull_requests: [{ number: 21 }] },
+    });
+    expect((await prData(ref))?.ci).toBe("failed");
+  });
 });
 
 describe("GH-05 の要約", () => {
