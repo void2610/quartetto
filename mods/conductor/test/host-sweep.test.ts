@@ -130,3 +130,10 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
     expect(runs.filter((r) => r.includes("--with-token"))).toHaveLength(1);
   });
 });
+
+describe("Linux の実行先の常駐の名前", () => {
+  it("systemd の unit の名前 (.service) からも lease を拾う", () => {
+    const listing = "com.void2610.qt-host-lse_0123456789abcdef.service\n";
+    expect(staleLeaseIds(listing, new Set())).toEqual(["lse_0123456789abcdef"]);
+  });
+});

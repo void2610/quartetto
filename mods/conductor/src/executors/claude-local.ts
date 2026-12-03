@@ -30,6 +30,12 @@ import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
 import { normalizeBucket } from "./claude-cloud.js";
 import {
+  hostPlatformOf,
+  residentDirsShell,
+  residentStartShell,
+  residentStopShell,
+} from "./host-platform.js";
+import {
   ACTIVITY_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
   lastResponseText,
@@ -87,12 +93,16 @@ function localShellPath(path: string): string {
   return path.startsWith("~/") ? `$HOME/${path.slice(2)}` : path;
 }
 
-/** local.path があればそれ、無ければ ~/Documents/GitHub/<repo>。Mac 側のシェルで使う形 */
+/** local.path があればそれ、無ければ <executor の repo_root か ~/Documents/GitHub>/<repo>。Mac 側のシェルで使う形 */
 export function workDirShell(lease: LeaseWithContext): string {
   const local = projectLocalOf(lease.project.config);
-  return local
-    ? localShellPath(local.path)
-    : `$HOME/Documents/GitHub/${repoDirName(lease.project.repo)}`;
+  if (local) return localShellPath(local.path);
+  const root = lease.executor.config.repo_root;
+  const base =
+    typeof root === "string" && root
+      ? localShellPath(root.replace(/\/+$/, ""))
+      : "$HOME/Documents/GitHub";
+  return `${base}/${repoDirName(lease.project.repo)}`;
 }
 
 /** workDirShell の $HOME を home に置き換えた絶対パス (plist や記録のキーは絶対パスで書く) */
@@ -315,25 +325,24 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const pointer = bridgePointer(absRepoDir);
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
       const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
-      // FIX-27: GUI セッションでの起動は共通の補助スクリプト qt-gui-run に寄せる。
-      // 常駐ホストは起動した側 (このアダプターの close) が終了まで責任を持つため
-      // --keep で登録と起動だけを行い、待ちと後片付けはしない
-      const guiRun = [
-        `"$HOME/.local/bin/qt-gui-run" --keep`,
-        `--label "${paths.label}"`,
-        `--workdir "${absRepoDir}"`,
-        `--stdout "${absLog}"`,
-        `--stderr "${absLog}.err"`,
-        `--env "PATH=/opt/homebrew/bin:${home}/.local/node24/bin:/usr/bin:/bin"`,
-        "-- /opt/homebrew/bin/claude remote-control --spawn session",
-        `--name "qt-${lease.lease.id}"`,
-        "--permission-mode bypassPermissions",
-        `--settings "${absSettings}"`,
-      ].join(" ");
+      const platform = hostPlatformOf(lease.executor.config);
+      const guiRun = residentStartShell(platform, {
+        label: paths.label,
+        workdir: absRepoDir,
+        stdout: absLog,
+        stderr: `${absLog}.err`,
+        home,
+        claudeArgs: [
+          "remote-control --spawn session",
+          `--name "qt-${lease.lease.id}"`,
+          "--permission-mode bypassPermissions",
+          `--settings "${absSettings}"`,
+        ].join(" "),
+      });
       const git = `git -C "${paths.repoDir}"`;
       const script = [
         "set -e",
-        `mkdir -p "${paths.stateDir}" "$HOME/Library/LaunchAgents"`,
+        ["mkdir -p", `"${paths.stateDir}"`, ...residentDirsShell(platform)].join(" "),
         `if [ ! -d "${paths.repoDir}/.git" ]; then echo "${paths.repoDir} に ${paths.repo} の clone がありません" >&2; exit 4; fi`,
         baseShell(paths.repoDir, policy?.base),
         // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない。
@@ -347,7 +356,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "for i in $(seq 1 45); do",
         "  busy=0",
         '  for pid in $(pgrep -f "claude remote-control" 2>/dev/null); do',
-        `    if [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "${absRepoDir}" ]; then busy=1; fi`,
+        // Linux は /proc から、Mac は lsof で作業フォルダを読む
+        `    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
+        `    if [ "$cwd" = "${absRepoDir}" ]; then busy=1; fi`,
         "  done",
         '  if [ "$busy" = 0 ]; then break; fi',
         "  sleep 2",
@@ -414,10 +425,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "echo QT_NO_SESSION_URL",
         `tail -n 5 "${paths.log}" "${paths.log}.err" 2>/dev/null || true`,
       ].join("\n");
-      // 一時的な失敗 (TRANSIENT_START_RE) だけ、LaunchAgent を外して RETRY_DELAY_SECONDS 秒あけて立て直す
+      // 一時的な失敗 (TRANSIENT_START_RE) だけ、常駐を外して RETRY_DELAY_SECONDS 秒あけて立て直す
       const retryScript = [
-        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
-        `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+        ...residentStopShell(platform, paths.label),
         `: > "${absLog}"; : > "${absLog}.err"`,
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
         `sleep ${RETRY_DELAY_SECONDS}`,
@@ -439,8 +449,8 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         // 人間の普段のフォルダを作業ブランチのまま残さない (R-38)。理由は起動ログに出る (例: 同じフォルダを別の remote-control が使用中)
         const rollback = [
           `tail -n 5 "${paths.log}" "${paths.log}.err" 2>/dev/null || true`,
-          `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
-          `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist" "${paths.settings}"`,
+          ...residentStopShell(platform, paths.label),
+          `rm -f "${paths.settings}"`,
           ...(prMode === "draft"
             ? [
                 baseShell(paths.repoDir, policy?.base),
@@ -622,8 +632,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       await ssh(
         lease,
         [
-          `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
-          `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+          ...residentStopShell(hostPlatformOf(lease.executor.config), paths.label),
           `rm -f "${paths.settings}"`,
           "echo QT_CANCELLED",
         ].join("\n"),
@@ -640,8 +649,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       if (session) await call("archive_session", { session_id: session });
       const pointer = bridgePointer(await leaseWorkdir(caps, lease));
       const script = [
-        `/bin/launchctl bootout "gui/$(id -u)/${paths.label}" 2>/dev/null || true`,
-        `rm -f "$HOME/Library/LaunchAgents/${paths.label}.plist"`,
+        ...residentStopShell(hostPlatformOf(lease.executor.config), paths.label),
         // FIX-30: lease ごとの settings は close で消す
         `rm -f "${paths.settings}"`,
         // 人間がこのフォルダで remote-control を起動したとき、アーカイブ済みのこのセッションへつなぎ直さないように (F-09)

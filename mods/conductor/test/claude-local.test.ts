@@ -15,6 +15,7 @@ import {
 import { createAdapter } from "../src/executors/registry.js";
 import { latestEventActivity } from "../src/executors/session-events.js";
 import { HubRequestError } from "../src/hub-client.js";
+import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 
 const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
@@ -760,5 +761,57 @@ describe("いまの作業の1行 (list_events の実際の形)", () => {
 
   it("発言が無ければ空を返す", () => {
     expect(latestEventActivity({ data: [] })).toEqual({});
+  });
+});
+
+describe("Linux の実行先 (w1 の WSL)", () => {
+  const w1: LeaseWithContext = {
+    ...ctx,
+    lease: { ...ctx.lease, external_ref: {} },
+    executor: {
+      ...ctx.executor,
+      config: {
+        ssh_host: "w1",
+        platform: "linux",
+        repo_root: "/mnt/c/Users/izumi/Documents/GitHub",
+      },
+    },
+  };
+
+  it("作業フォルダは repo_root の下で、常駐は systemd --user で立てる", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(w1, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    const start = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(start).toContain('git -C "/mnt/c/Users/izumi/Documents/GitHub/demo"');
+    expect(start).toContain(
+      'systemd-run --user --quiet --collect --unit="com.void2610.qt-host-lse_0123456789abcdef"',
+    );
+    expect(start).toContain('--working-directory="/mnt/c/Users/izumi/Documents/GitHub/demo"');
+    expect(start).toContain("exec claude remote-control --spawn session");
+    expect(start).not.toContain("launchctl");
+    expect(start).not.toContain("Library/LaunchAgents");
+    expect(start).not.toContain("qt-gui-run");
+    // 作業フォルダを使っている remote-control を /proc から読める
+    expect(start).toContain('readlink "/proc/$pid/cwd"');
+  });
+
+  it("止めるときと閉じるときは systemctl --user で常駐を止める", async () => {
+    const { caps, scripts } = fakeCaps();
+    const adapter = createClaudeLocalAdapter(caps);
+    await adapter.cancel(w1);
+    await adapter.close(w1);
+    const cancel = scripts.find((s) => s.includes("echo QT_CANCELLED")) ?? "";
+    const close = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
+    for (const s of [cancel, close]) {
+      expect(s).toContain(
+        'systemctl --user stop "com.void2610.qt-host-lse_0123456789abcdef.service"',
+      );
+      expect(s).not.toContain("launchctl");
+    }
+  });
+
+  it("Mac の Unity の枠の段は w1 に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
+    const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(w1)).map((s) => s.name);
+    expect(names).toEqual(["unpushed-work", "companion-processes"]);
   });
 });

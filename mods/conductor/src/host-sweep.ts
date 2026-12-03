@@ -1,6 +1,12 @@
 // 閉じた lease の Worker の常駐 (com.void2610.qt-host-<lease>) が Mac に残っていれば片付ける。
 // 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
 import type { Caps } from "./caps.js";
+import {
+  type HostPlatform,
+  hostPlatformOf,
+  residentListShell,
+  residentStopShell,
+} from "./executors/host-platform.js";
 import { NO_SELF_HOST, isSelfHost, runShellOnHost, shellQuote } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
@@ -12,7 +18,7 @@ const LABEL_PREFIX = "com.void2610.qt-host-";
 export function staleLeaseIds(listing: string, activeIds: ReadonlySet<string>): string[] {
   const ids = new Set<string>();
   for (const line of listing.split("\n")) {
-    const m = line.trim().match(/com\.void2610\.qt-host-(lse_[0-9a-f]{16})\.plist$/);
+    const m = line.trim().match(/com\.void2610\.qt-host-(lse_[0-9a-f]{16})\.(?:plist|service)$/);
     if (m?.[1] && !activeIds.has(m[1])) ids.add(m[1]);
   }
   return [...ids];
@@ -77,18 +83,24 @@ async function checkGhAuth(
   return { repaired, broken };
 }
 
-/** 使える claude-local の executor の ssh_host (重複なし) */
-export function claudeLocalHosts(executorsOut: unknown): string[] {
-  const hosts = new Set<string>();
+/** 使える claude-local の executor の ssh_host と OS (重複なし) */
+export function claudeLocalHostPlatforms(executorsOut: unknown): Map<string, HostPlatform> {
+  const hosts = new Map<string, HostPlatform>();
   for (const e of (
     executorsOut as {
-      items?: { kind?: string; enabled?: boolean; config?: { ssh_host?: unknown } }[];
+      items?: { kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
     }
   ).items ?? []) {
-    if (e.kind === "claude-local" && e.enabled !== false && typeof e.config?.ssh_host === "string")
-      hosts.add(e.config.ssh_host);
+    const host = e.config?.ssh_host;
+    if (e.kind === "claude-local" && e.enabled !== false && typeof host === "string")
+      hosts.set(host, hostPlatformOf(e.config));
   }
-  return [...hosts];
+  return hosts;
+}
+
+/** 使える claude-local の executor の ssh_host (重複なし) */
+export function claudeLocalHosts(executorsOut: unknown): string[] {
+  return [...claudeLocalHostPlatforms(executorsOut).keys()];
 }
 
 export interface HostSweepResult {
@@ -113,21 +125,20 @@ export async function sweepStaleHosts(
   const activeIds = new Set(
     ((leasesOut as { items?: { id: string }[] }).items ?? []).map((l) => l.id),
   );
-  const hosts = new Set(claudeLocalHosts(executorsOut));
+  const hosts = claudeLocalHostPlatforms(executorsOut);
   const out: { host: string; removed: string[] }[] = [];
-  for (const host of hosts) {
+  for (const [host, platform] of hosts) {
     const listing = await runShellOnHost(
       caps,
       host,
-      `ls "$HOME/Library/LaunchAgents/" 2>/dev/null | grep '^${LABEL_PREFIX}' || true`,
+      residentListShell(platform, LABEL_PREFIX),
     ).catch(() => null);
     if (!listing || listing.result.exitCode !== 0) continue;
     const stale = staleLeaseIds(listing.result.stdout, activeIds);
     if (stale.length === 0) continue;
     const script = stale
       .flatMap((id) => [
-        `/bin/launchctl bootout "gui/$(id -u)/${LABEL_PREFIX}${id}" 2>/dev/null || true`,
-        `rm -f "$HOME/Library/LaunchAgents/${LABEL_PREFIX}${id}.plist"`,
+        ...residentStopShell(platform, `${LABEL_PREFIX}${id}`),
         `rm -f "$HOME/.local/share/quartetto/settings-${id}.json"`,
       ])
       .join("\n");
@@ -135,6 +146,6 @@ export async function sweepStaleHosts(
     out.push({ host, removed: stale });
   }
   // 切れた認証は Worker の起動 (git fetch) まで誰も気づかないため、見回りで先に直す
-  const gh = await checkGhAuth(caps, [...hosts]).catch(() => ({ repaired: [], broken: [] }));
+  const gh = await checkGhAuth(caps, [...hosts.keys()]).catch(() => ({ repaired: [], broken: [] }));
   return { swept: out, ghRepaired: gh.repaired, ghBroken: gh.broken };
 }
