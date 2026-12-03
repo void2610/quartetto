@@ -210,11 +210,19 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 - 「already served」のロックは、閉じてから約2分続く（mac02 で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
 - 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。5回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
 
+## Linux の実行先 (win01)
+
+claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`io.quartetto.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。書いていなければ Mac として launchd (qt-gui-run) を使う。`config.repo_root` を書くと、作業フォルダは `<repo_root>/<repo>` になる (既定は `~/Documents/GitHub`)。
+
+win01 の executor の config は `{"ssh_host": "win01", "platform": "linux", "repo_root": "/mnt/c/Users/user/Documents/GitHub"}`。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。win01 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
+
+win01 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
+
 ## Mac の見回り
 
-mod は 30 分おきに、使える claude-local の Mac (executor の `config.ssh_host`) を見回る。
+mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 (executor の `config.ssh_host`) を見回る。
 
-- 閉じた lease の Worker の常駐 (`io.quartetto.qt-host-<lease>`) が残っていれば、止めて plist と設定を消す。
+- 閉じた lease の Worker の常駐 (`io.quartetto.qt-host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
 - `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (mac01 を優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
 - 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは mac01 で `gh auth login` をやり直す必要がある。
 
