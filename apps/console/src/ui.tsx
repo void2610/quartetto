@@ -26,8 +26,6 @@ import {
   explanationsFor,
   filterConsoleEvents,
   isConductorStale,
-  isLeaseActivityStale,
-  isTaskStalled,
   parseRoute,
   pendingAskRefs,
   routeHash,
@@ -77,7 +75,6 @@ import {
   GitCommitHorizontal,
   GitMerge,
   GitPullRequest,
-  Hourglass,
   Image as ImageIcon,
   ImagePlus,
   Inbox,
@@ -148,7 +145,6 @@ import {
   messageDeliveryLabel,
   panelReviewRows,
   panelRunningLeases,
-  panelStalledRows,
   parseDecisionContent,
   parseDecisionOption,
   prNumber,
@@ -1235,25 +1231,19 @@ function leaseChip(lease: ConsoleLeaseItem): {
   return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
 }
 
-/** 動いている Worker の「いまの作業の1行・最後の動き n分前」。15分を超えたら止まっているかもしれないと目立たせる */
+/** 動いている Worker の「いまの作業の1行・最後の動き n分前」 */
 export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Date }) {
   // 閉じた lease の「いまの作業」は過去の1行なので出さない (担当のチップが「閉じた」と示す)
   if (lease.status !== "active") return null;
   if (!lease.activity_text && !lease.last_activity_at) return null;
-  const stale = isLeaseActivityStale(lease, now);
   return (
-    <div
-      className={`lease-activity${stale ? " stale" : ""}`}
-      data-lease-activity={lease.id}
-      data-stale={stale ? "true" : undefined}
-    >
+    <div className="lease-activity" data-lease-activity={lease.id}>
       {lease.activity_text ? (
         <span className="lease-activity-text">{lease.activity_text}</span>
       ) : null}
       {lease.last_activity_at ? (
         <span className="lease-activity-time">
           最後の動き {relativeText(lease.last_activity_at, now)}
-          {stale ? " · 止まっているかもしれません" : ""}
         </span>
       ) : null}
     </div>
@@ -1617,7 +1607,6 @@ function TaskRow({
   task,
   now,
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
-  const stalled = isTaskStalled(task, snapshot.leases, now);
   const tone = statusTone(task.status);
   return (
     <CtxTarget
@@ -1635,12 +1624,6 @@ function TaskRow({
         <span className="task-row-main">
           <span className="t-title">{task.title}</span>
           <span className="t-meta">
-            {stalled ? (
-              <span className="chip chip-red">
-                <span className="dot" />
-                止まっている
-              </span>
-            ) : null}
             <StatusChipLg status={task.status} />
             <span className="activity-time">{relativeText(task.updated_at, now)}</span>
           </span>
@@ -3567,50 +3550,12 @@ function prMenuItems(pr: ConsolePrItem, url: string | null): CtxMenuItem[] {
   return items;
 }
 
-/** パネルの下の欄 (止まっている・レビュー待ち)。どのタブでも出す */
-function PanelBottom({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const stalled = panelStalledRows(snapshot, now);
+/** パネルの下の欄 (レビュー待ち)。どのタブでも出す */
+function PanelBottom({ snapshot }: { snapshot: ConsoleSnapshot }) {
   const reviews = panelReviewRows(snapshot);
-  if (stalled.length === 0 && reviews.length === 0) return null;
+  if (reviews.length === 0) return null;
   return (
     <div className="panel-bottom">
-      {stalled.length > 0 ? (
-        <section className="panel-section" aria-label="止まっている" data-panel-stalled>
-          <div className="panel-section-head">
-            <span className="panel-section-title is-red">止まっている</span>
-            <span className="panel-section-count">{stalled.length}</span>
-          </div>
-          {stalled.map((row) => {
-            const why = row.kind === "stalled" ? "動きなし" : "中断";
-            const items = taskMenuItems(snapshot, row.task, false);
-            return (
-              <CtxTarget
-                key={`${row.kind}-${row.task.id}`}
-                label="タスクのメニュー"
-                excerpt={row.task.title}
-                items={items}
-              >
-                <div className="panel-row" data-stalled-row={row.kind}>
-                  <a
-                    className="panel-row-link"
-                    href={routeHash({ kind: "task", taskId: row.task.id })}
-                  >
-                    <span className="panel-row-icon is-red" role="img" aria-label={why} title={why}>
-                      {row.kind === "stalled" ? (
-                        <Hourglass size={16} strokeWidth={2} aria-hidden="true" />
-                      ) : (
-                        <CirclePause size={16} strokeWidth={2} aria-hidden="true" />
-                      )}
-                    </span>
-                    <span className="panel-row-title">{row.task.title}</span>
-                  </a>
-                  <NavMoreButton label="タスクのメニュー" items={items} above />
-                </div>
-              </CtxTarget>
-            );
-          })}
-        </section>
-      ) : null}
       {reviews.length > 0 ? (
         <section className="panel-section" aria-label="レビュー待ち" data-panel-review>
           <div className="panel-section-head">
@@ -3683,7 +3628,7 @@ function RightPanelContent({
   const vm = buildViewModel(snapshot, now);
   const [tab, setTab] = React.useState<PanelTab>("waiting");
   const conductor = vm.conductor;
-  const running = panelRunningLeases(snapshot, now);
+  const running = panelRunningLeases(snapshot);
   const cards: {
     key: PanelTab;
     icon: React.ReactNode;
@@ -3848,7 +3793,7 @@ function RightPanelContent({
           <PanelRecentList snapshot={snapshot} now={now} />
         )}
       </div>
-      <PanelBottom snapshot={snapshot} now={now} />
+      <PanelBottom snapshot={snapshot} />
     </>
   );
 }
@@ -4085,13 +4030,6 @@ function SidebarContent({
                   {name}
                 </span>
                 {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
-                {p.stalledCount > 0 ? (
-                  <span
-                    className="status-dot"
-                    style={{ background: "var(--red)" }}
-                    aria-label="止まっている"
-                  />
-                ) : null}
                 <NavMoreButton items={items} label="プロジェクトのメニュー" />
               </a>
             </CtxTarget>

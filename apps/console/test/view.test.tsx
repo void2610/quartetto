@@ -63,7 +63,7 @@ const snapshot: ConsoleSnapshot = {
       id: "tsk_0123456789abcdef",
       project_id: "demo",
       parent_id: null,
-      title: "止まっている作業",
+      title: "シナリオの直し",
       status: "in_progress",
       notes: "",
       data: {},
@@ -187,7 +187,7 @@ describe("画面の描画 (CN-11, CN-24)", () => {
     expect(panel).toContain('data-panel-pill="waiting"');
     expect(panel).toContain("あなた待ち");
     expect(panel).toContain("稼働中");
-    expect(panel).toContain("止まっている");
+    expect(panel).not.toContain("止まっている");
     expect(panel).toContain("進めてよいですか");
     expect(panel).toContain('data-action="answer"');
     expect(panel).toContain("はい");
@@ -202,16 +202,17 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   it("プロジェクト画面のタスクの項目に状態のチップと相対時刻が付く (手本)", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} route="#/projects/demo" />);
     const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]');
-    expect(row?.textContent).toContain("止まっている作業");
+    expect(row?.textContent).toContain("シナリオの直し");
     expect(row?.textContent).toContain("進行中");
-    expect(row?.querySelector(".chip-red")?.textContent).toContain("止まっている");
+    // 動きの無いタスクでも「止まっている」は出さない (止まった作業は Conductor が起こしで拾う)
+    expect(row?.textContent).not.toContain("止まっている");
     expect(row?.textContent).toContain("45分前");
     expect(row?.querySelector(".status-circle")).not.toBeNull();
   });
   it("view model の数が帯と一致する", () => {
     const vm = buildViewModel(snapshot, now);
-    // CN-19: 稼働中は active な lease の数 (1)、止まっているは lease つきで30分以上変化なし (1)。マージ可の PR は数えない
-    expect(vm.counts).toEqual({ waiting: 2, running: 1, stalled: 1 });
+    // CN-19: 稼働中は active な lease の数 (1)。マージ可の PR は数えない
+    expect(vm.counts).toEqual({ waiting: 2, running: 1 });
     expect(vm.questions).toHaveLength(1);
     expect(vm.waitingTasks).toHaveLength(1);
   });
@@ -648,7 +649,8 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(demo?.textContent).toContain("Demo");
     expect(demo?.textContent).toContain("2");
     expect(demo?.textContent).not.toContain("タスク");
-    expect(demo?.querySelector(".status-dot")).not.toBeNull();
+    // 止まっている件数の点は出さない
+    expect(demo?.querySelector(".status-dot")).toBeNull();
     const none = sidebar?.querySelector('[href="#/projects/none"]');
     expect(none?.textContent?.trim()).toBe("未分類");
     const conductorItem = sidebar?.querySelector('[data-nav="conductor"]');
@@ -657,7 +659,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
   });
   it("# で開くものが決まり、中央は選んだもの1つだけを見せる", () => {
     const projectPage = html(snapshot, { route: "#/projects/demo" });
-    expect(projectPage).toContain("止まっている作業");
+    expect(projectPage).toContain("シナリオの直し");
     expect(projectPage).not.toContain("data-chat-list");
     const nonePage = html(snapshot, { route: "#/projects/none" });
     expect(nonePage).toContain("未分類");
@@ -682,9 +684,9 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     };
     const { container } = render(<AppView snapshot={leasedOnly} now={now} />);
     const panelEl = container.querySelector("[data-panel]") as HTMLElement;
-    // 動きの止まった lease は下の「止まっている」の行に出る
-    const card = panelEl.querySelector('[data-stalled-row="stalled"]') as HTMLElement;
-    // 止まっている行も、右クリックと「…」が同じ最前面のメニューを開く (パネルの中の自前ポップは使わない)
+    fireEvent.click(panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement);
+    const card = panelEl.querySelector("[data-panel-lease]") as HTMLElement;
+    // 稼働中の行も、右クリックと「…」が同じ最前面のメニューを開く (パネルの中の自前ポップは使わない)
     const menuLabels = () =>
       [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
     fireEvent.contextMenu(card);
@@ -877,7 +879,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       "実機で起動して音が出るか確かめてください",
     );
   });
-  it("右のパネルの「稼働中」タブに動いている lease が出て、止まった lease は下の欄に出る (CN-24)", () => {
+  it("右のパネルの「稼働中」タブに active な lease が動きの有無によらず出る (CN-24)", () => {
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
     const moving: ConsoleSnapshot = {
       ...snapshot,
@@ -892,19 +894,17 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(<AppView snapshot={moving} now={now} />);
     fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);
     const card = container.querySelector("[data-panel] [data-panel-lease]");
-    expect(card?.textContent).toContain("止まっている作業");
+    expect(card?.textContent).toContain("シナリオの直し");
     expect(card?.textContent).toContain("Mac1");
     expect(card?.textContent).toContain("画面を撮っています");
     expect(card?.textContent).toContain("最後の動き 1分前");
-    expect(container.querySelector("[data-panel] [data-panel-stalled]")).toBeNull();
-    // 45分動きの無い lease は稼働中に出ず、止まっている行になる
-    const stalled = render(<AppView snapshot={snapshot} now={now} />).container;
-    fireEvent.click(stalled.querySelector('[data-panel-tab="running"]') as HTMLElement);
-    expect(stalled.querySelector("[data-panel] [data-panel-lease]")).toBeNull();
-    const row = stalled.querySelector('[data-panel] [data-stalled-row="stalled"]') as HTMLElement;
-    expect(row.textContent).toBe("止まっている作業");
-    expect(row.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("動きなし");
-    expect(row.querySelector('button[aria-label="その他の操作"]')).not.toBeNull();
+    // 45分動きの無い lease も稼働中に出る
+    const idle = render(<AppView snapshot={snapshot} now={now} />).container;
+    fireEvent.click(idle.querySelector('[data-panel-tab="running"]') as HTMLElement);
+    const idleCard = idle.querySelector("[data-panel] [data-panel-lease]") as HTMLElement;
+    expect(idleCard.textContent).toContain("シナリオの直し");
+    expect(idleCard.textContent).toContain("最後の動き 45分前");
+    expect(idleCard.querySelector('button[aria-label="その他の操作"]')).not.toBeNull();
   });
   it("タスクの詳細が task(id) の中身を出す (CN-23)", () => {
     const page = html(snapshot, {
@@ -999,7 +999,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const card = container.querySelector(".exec-card");
     expect(card?.querySelector(".chip-red")?.textContent).toContain("切断");
     expect(card?.textContent).toContain("1 / 2");
-    expect(card?.textContent).toContain("止まっている作業");
+    expect(card?.textContent).toContain("シナリオの直し");
     expect(container.textContent).toContain("Claude の契約枠");
     expect(container.textContent).toContain("使用中 1 / 4");
     expect(container.textContent).toContain("利用できます");
@@ -1428,9 +1428,9 @@ describe("経過の並び (新しい順)", () => {
       />,
     );
     expect(timelineTitles(container)).toEqual([
-      "「止まっている作業」完了",
-      "「止まっている作業」作業中",
-      "「止まっている作業」開始",
+      "「シナリオの直し」完了",
+      "「シナリオの直し」作業中",
+      "「シナリオの直し」開始",
     ]);
   });
 
@@ -1487,7 +1487,7 @@ describe("検索のパレット (Search.dc.html)", () => {
       (el) => el.textContent,
     );
     expect(headings).toEqual(["タスク", "プロジェクト", "実行先", "移動"]);
-    expect(document.querySelector("[cmdk-list]")?.textContent).toContain("止まっている作業");
+    expect(document.querySelector("[cmdk-list]")?.textContent).toContain("シナリオの直し");
     expect(screen.getByText("Conductor との会話")).not.toBeNull();
   });
 
@@ -1506,7 +1506,7 @@ describe("検索のパレット (Search.dc.html)", () => {
     const input = screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す");
     fireEvent.change(input, { target: { value: "判断" } });
     await screen.findAllByText("判断待ちの作業");
-    expect(document.querySelector("[cmdk-list]")?.textContent).not.toContain("止まっている作業");
+    expect(document.querySelector("[cmdk-list]")?.textContent).not.toContain("シナリオの直し");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
     expect(onSearchOpenChange).toHaveBeenCalledWith(false);
@@ -1601,7 +1601,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const { container } = render(<AppView snapshot={withLease} now={now} />);
     const card = container.querySelector(".lease-card");
     expect(card).not.toBeNull();
-    expect(card?.textContent).toContain("止まっている作業");
+    expect(card?.textContent).toContain("シナリオの直し");
     expect(card?.querySelector('[aria-label="スレッドを開く"]')).not.toBeNull();
   });
 });
@@ -1661,7 +1661,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
       id: "tsk_0123456789abcdef",
       project_id: "demo",
       parent_id: null,
-      title: "止まっている作業",
+      title: "シナリオの直し",
       status: "in_progress",
       notes: "",
       data: {},
@@ -1671,7 +1671,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     const detail = { task: taskFixture, leases: [], artifacts: [], events: [] };
     const first = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
     expect(first.container.querySelector(".mono-chip")).toBeNull();
-    expect(first.container.querySelector(".breadcrumb")?.textContent).toContain("止まっている作業");
+    expect(first.container.querySelector(".breadcrumb")?.textContent).toContain("シナリオの直し");
     expect(first.container.querySelector(".breadcrumb")?.textContent).not.toContain("tsk_");
     const numbered = {
       ...detail,
@@ -2734,14 +2734,13 @@ describe("Worker のいまの作業と最後の動き", () => {
     activity_text: text,
     last_activity_at: new Date(now.getTime() - minAgo * 60_000).toISOString(),
   });
-  it("担当カードに作業の1行と最後の動きが出て、15分超は目立つ", () => {
+  it("担当カードに作業の1行と最後の動きが出て、15分超でも目立たせない", () => {
     const fresh = leaseWith(3);
     const detail = { task: snapshot.tasks[0], leases: [fresh], artifacts: [], events: [] } as never;
     const first = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
     const el = first.container.querySelector("[data-lease-activity]");
     expect(el?.textContent).toContain("テストを書いています");
     expect(el?.textContent).toContain("最後の動き 3分前");
-    expect(el?.getAttribute("data-stale")).toBeNull();
     first.unmount();
     const stale = leaseWith(20);
     const detail2 = {
@@ -2752,12 +2751,11 @@ describe("Worker のいまの作業と最後の動き", () => {
     } as never;
     const second = render(<TaskDetailView detail={detail2} snapshot={snapshot} now={now} />);
     const el2 = second.container.querySelector("[data-lease-activity]");
-    expect(el2?.getAttribute("data-stale")).toBe("true");
-    expect(el2?.className).toContain("stale");
+    expect(el2?.className).toBe("lease-activity");
     expect(el2?.textContent).toContain("最後の動き 20分前");
-    expect(el2?.textContent).toContain("止まっているかもしれません");
+    expect(el2?.textContent).not.toContain("止まっている");
   });
-  it("実行先カードに作業の1行が出て、止まった lease は作業パネルの止まっている行に出る", () => {
+  it("実行先カードに作業の1行が出て、動きの止まった lease も作業パネルの稼働中に出る", () => {
     const lease = leaseWith(20);
     const snap = { ...snapshot, leases: [lease] } as ConsoleSnapshot;
     const detail = {
@@ -2771,11 +2769,12 @@ describe("Worker のいまの作業と最後の動き", () => {
     );
     exec.unmount();
     const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
-    const row = container.querySelector('[data-panel] [data-stalled-row="stalled"]');
-    expect(row?.querySelector('[role="img"]')?.getAttribute("title")).toBe("動きなし");
-    expect(row?.textContent).not.toContain("動きなし");
+    fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);
+    expect(container.querySelector("[data-panel] [data-panel-lease]")?.textContent).toContain(
+      "テストを書いています",
+    );
   });
-  it("閉じた lease には作業の1行も止まっている警告も出さない", () => {
+  it("閉じた lease には作業の1行を出さない", () => {
     const closed = { ...leaseWith(60), status: "released" };
     const detail = {
       task: snapshot.tasks[0],
@@ -2785,7 +2784,6 @@ describe("Worker のいまの作業と最後の動き", () => {
     } as never;
     const { container } = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
     expect(container.querySelector("[data-lease-activity]")).toBeNull();
-    expect(container.textContent).not.toContain("止まっているかもしれません");
   });
   it("activity が無い lease では何も出さない", () => {
     const detail = {
@@ -3312,17 +3310,18 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
   const labels = (container: HTMLElement) =>
     [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
 
-  it("中断したタスクは止まっている行に出て、やり直してと取り消すをメニューから Conductor へ送る", () => {
-    const { container } = render(<AppView snapshot={interrupted} now={now} />);
-    const row = container.querySelector(
-      '[data-panel] [data-stalled-row="interrupted"]',
-    ) as HTMLElement;
-    expect(row.textContent).toBe("中断した作業");
-    expect(row.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("中断");
-    const more = row.querySelector('button[aria-label="その他の操作"]') as HTMLElement;
-    fireEvent.click(more);
+  it("中断したタスクは作業パネルに出さず、プロジェクトの一覧のメニューからやり直してと取り消すを Conductor へ送る", () => {
+    const panel = render(<AppView snapshot={interrupted} now={now} />);
+    expect(panel.container.querySelector("[data-panel]")?.textContent).not.toContain(
+      "中断した作業",
+    );
+    panel.unmount();
+    const { container } = render(
+      <AppView snapshot={interrupted} now={now} route="#/projects/demo" />,
+    );
+    const row = container.querySelector('[data-task-row="tsk_1111111111111111"]') as HTMLElement;
+    fireEvent.contextMenu(row);
     expect(labels(container)).toEqual(["開く", "題名をコピー", "やり直して", "取り消す"]);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
     const sent = vi.fn();
     window.addEventListener("qt-menu-action", sent);
     const cancel = [...container.querySelectorAll("[data-ctx-item]")].find(
@@ -3336,7 +3335,6 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
       ref: "tsk_1111111111111111",
       text: "取り消して",
     });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("レビュー待ちは開いている PR を状態の順に1行ずつ出し、状態は文字でなくアイコンの説明に載せる", () => {
@@ -3353,10 +3351,10 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
     expect(labels(container)).toEqual(["PR を開く", "URL をコピー"]);
   });
 
-  it("止まっているもの・開いている PR が無ければ下の欄は出さない", () => {
+  it("開いている PR が無ければ下の欄は出さない", () => {
     const calm: ConsoleSnapshot = { ...snapshot, leases: [], prs: [] };
     const { container } = render(<AppView snapshot={calm} now={now} />);
-    expect(container.querySelector("[data-panel] [data-panel-stalled]")).toBeNull();
+    expect(container.querySelector("[data-panel] .panel-bottom")).toBeNull();
     expect(container.querySelector("[data-panel] [data-panel-review]")).toBeNull();
   });
 });
