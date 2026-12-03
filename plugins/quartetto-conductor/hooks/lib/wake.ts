@@ -337,6 +337,19 @@ export async function wakeTick(
           }).catch(() => undefined);
         }
       }
+    } else if (ev.type === "pr.ci" && ev.payload.ci === "passed") {
+      const ref = String(ev.payload.ref ?? "");
+      appendLines.push(`PR ${ref} の CI が通りました`);
+      // レビューの無いリポジトリでは CI の通過がマージ可の合図なので、タスクの PR なら人間に伝えるため起こす
+      add({
+        kind: "pr",
+        ref,
+        action: "ci_passed",
+        category: ev.task_id ? "attention" : "info",
+        text: `${ref} の CI が通った${ev.task_id ? "（差分を確かめてマージ可を伝える）" : "（task なし）"}`,
+        dedupe: `pr:${ref}:ci_passed:${ev.seq}`,
+        replaceRef: true,
+      });
     } else if (ev.type === "project.repo_changed") {
       // 未デプロイはいまの状態に出るので、Conductor がその場ですることは無い
       const repo = String(ev.payload.repo ?? "");

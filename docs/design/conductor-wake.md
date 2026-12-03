@@ -24,6 +24,7 @@ B の理由 (wake.ts の `reasons`):
 |---|---|---|
 | B1 | Hub のイベント `worker.status` が needs_input / usage_limited / finished / failed | `worker:lease:state:seq` |
 | B2 | task の付いた PR が ci_failing / changes_requested / approved / merged / closed | `pr:ref:to:seq` |
+| B2' | task の付いた PR の CI が通った (Hub の `pr.ci`。レビューの無いリポジトリではこれがマージ可の合図で、PR の状態は open のまま変わらない) | `pr:ref:ci_passed:seq` |
 | B3 | `project.repo_changed` | `repo_changed:seq` |
 | B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認) | `worker:lease:state:poll:n` |
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
@@ -72,7 +73,7 @@ B の理由 (wake.ts の `reasons`):
 | 種類 | 出来事 | 扱い |
 |---|---|---|
 | 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 2 秒) |
-| 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
+| 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
 | お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した) | 起こさない。次の起こしに添える |
 
 repo_changed と pool の停止明けは、Conductor がその場ですることが無い (未デプロイはいまの状態に出る、止まった Worker は status で起こす) ので、お知らせにする。
