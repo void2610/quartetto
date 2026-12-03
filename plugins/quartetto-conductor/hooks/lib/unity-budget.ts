@@ -26,6 +26,8 @@ export interface UnityProc {
   projectPath: string | null;
   /** AssetImportWorker (-adb2)。エディター本体の子で、数には入れない */
   worker: boolean;
+  /** Worker の道具 (uloop) が開いたもの。印が無ければ人間が開いたもので、閉じてはいけない */
+  launchedByUloop: boolean;
 }
 
 export interface UnityScan {
@@ -57,6 +59,7 @@ export function parseUnityProcs(ps: string): UnityProc[] {
       footprintMb: null,
       projectPath: PROJECT_PATH_RE.exec(command)?.[1] ?? null,
       worker: /\s-adb2(\s|$)/.test(command),
+      launchedByUloop: /\s-launchedByUloop(\s|$)/.test(command),
     });
   }
   return procs;
@@ -154,10 +157,14 @@ export interface UnityBloat {
   pid: number;
   usedMb: number;
   projectPath: string | null;
+  launchedByUloop: boolean;
 }
 
 export function unityBloatText(b: UnityBloat): string {
-  return `${b.host} の Unity (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(UNITY_BIG_MB)})。プロジェクト: ${b.projectPath ?? "不明"}`;
+  const owner = b.launchedByUloop
+    ? "Worker が開いたもの"
+    : "人間が開いたもの。閉じない・閉じさせない (知らせるだけ)";
+  return `${b.host} の Unity (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(UNITY_BIG_MB)})。プロジェクト: ${b.projectPath ?? "不明"}。${owner}`;
 }
 
 /** しきい値を超えた Unity のプロセスを各 Mac から集める (5分おき) */
@@ -179,7 +186,13 @@ export async function scanUnityBloat(
     for (const p of parseUnityScan(out.result.stdout).procs) {
       const used = unityUsedMb(p);
       if (used > UNITY_BIG_MB)
-        found.push({ host, pid: p.pid, usedMb: used, projectPath: p.projectPath });
+        found.push({
+          host,
+          pid: p.pid,
+          usedMb: used,
+          projectPath: p.projectPath,
+          launchedByUloop: p.launchedByUloop,
+        });
     }
   }
   return found;
