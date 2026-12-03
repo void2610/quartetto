@@ -180,10 +180,11 @@ describe("画面の描画 (CN-11, CN-24)", () => {
     expect(page).not.toContain('class="band');
     expect(page).not.toContain("band-counts");
     const panel = panelOf(page);
-    // カード3つがそのままタブで、別の帯のタブは無い
+    // カード3つと、同じタブを指すピルの帯
     expect(panel).not.toContain("stat-card");
-    expect(panel).not.toContain("panel-tabs");
+    expect(panel).toContain("panel-tabs");
     expect(panel).toContain('role="tab"');
+    expect(panel).toContain('data-panel-pill="waiting"');
     expect(panel).toContain("あなた待ち");
     expect(panel).toContain("稼働中");
     expect(panel).toContain("止まっている");
@@ -762,7 +763,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     // 選んだカードは is-active で、色の面になる
     const active = container.querySelector('[data-panel-tab="recent"]') as HTMLElement;
     expect(active.className).toContain("is-active");
-    expect(active.getAttribute("aria-selected")).toBe("true");
+    expect(active.getAttribute("aria-pressed")).toBe("true");
+    // ピルの帯も同じタブを選んでいる
+    const pill = container.querySelector('[data-panel-pill="recent"]') as HTMLElement;
+    expect(pill.getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector(".panel-tab-pill")?.getAttribute("data-index")).toBe("2");
     // 最近の数字は直近24時間の出来事の数
     expect(active.querySelector(".panel-card-num")?.textContent).toBe("4");
     // タスクの無い PR は GitHub の PR 自体へリンクする
@@ -1540,7 +1545,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const calm: ConsoleSnapshot = { ...snapshot, leases: [], events: [] };
     const { container } = render(<AppView snapshot={calm} now={now} />);
     const panel = container.querySelector("[data-panel]");
-    const cards = [...(panel?.querySelectorAll('.panel-card[role="tab"]') ?? [])];
+    const cards = [...(panel?.querySelectorAll(".panel-card") ?? [])];
     expect(cards.map((c) => c.querySelector(".panel-card-label")?.textContent)).toEqual([
       "あなた待ち",
       "稼働中",

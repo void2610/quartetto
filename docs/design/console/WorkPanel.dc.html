@@ -33,22 +33,28 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
     </sc-if>
   </div>
 
-  <div role="tablist" aria-label="作業パネルの表示" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
-    <button type="button" role="tab" aria-selected="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{cards.waiting.style}}">
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+    <button type="button" aria-pressed="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{cards.waiting.style}}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{cards.waiting.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg>
       <span style="display: block; font-size: 22px; font-weight: 600; line-height: 28px; margin-top: 6px">{{cards.waiting.num}}</span>
       <span style="display: block; font-size: 12px; line-height: 16px; font-weight: {{cards.waiting.labelWeight}}; color: {{cards.waiting.labelColor}}">あなた待ち</span>
     </button>
-    <button type="button" role="tab" aria-selected="{{cards.running.selected}}" onClick="{{cards.running.pick}}" style="{{cards.running.style}}">
+    <button type="button" aria-pressed="{{cards.running.selected}}" onClick="{{cards.running.pick}}" style="{{cards.running.style}}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{cards.running.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
       <span style="display: block; font-size: 22px; font-weight: 600; line-height: 28px; margin-top: 6px">{{cards.running.num}}</span>
       <span style="display: block; font-size: 12px; line-height: 16px; font-weight: {{cards.running.labelWeight}}; color: {{cards.running.labelColor}}">稼働中</span>
     </button>
-    <button type="button" role="tab" aria-selected="{{cards.recent.selected}}" onClick="{{cards.recent.pick}}" style="{{cards.recent.style}}">
+    <button type="button" aria-pressed="{{cards.recent.selected}}" onClick="{{cards.recent.pick}}" style="{{cards.recent.style}}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{cards.recent.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
       <span style="display: block; font-size: 22px; font-weight: 600; line-height: 28px; margin-top: 6px">{{cards.recent.num}}</span>
       <span style="display: block; font-size: 12px; line-height: 16px; font-weight: {{cards.recent.labelWeight}}; color: {{cards.recent.labelColor}}">最近</span>
     </button>
+  </div>
+
+  <div role="tablist" aria-label="作業パネルの表示" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: {{t.segTrack}}">
+    <button type="button" role="tab" aria-selected="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{pills.waiting}}">あなた待ち</button>
+    <button type="button" role="tab" aria-selected="{{cards.running.selected}}" onClick="{{cards.running.pick}}" style="{{pills.running}}">稼働中</button>
+    <button type="button" role="tab" aria-selected="{{cards.recent.selected}}" onClick="{{cards.recent.pick}}" style="{{pills.recent}}">最近</button>
   </div>
 
   <div role="tabpanel" aria-label="{{panelLabel}}" style="display: flex; flex-direction: column; gap: 4px">
@@ -245,7 +251,7 @@ class Component extends DCLogic {
       amber: '#B45309', amberBg: '#FDF1E3', amberLabel: '#7A4A12',
       red: '#D93A3F', redText: '#B42318',
       gray: '#5E6166', grayBg: '#E9EAEB', grayLabel: '#3F4247',
-      field: '#E6E7E9', pressed: '#E3E4E6', menuBg: 'rgba(255, 255, 255, 0.96)',
+      field: '#E6E7E9', pressed: '#E3E4E6', segTrack: '#EDEEF0', segActive: '#FFFFFF', menuBg: 'rgba(255, 255, 255, 0.96)',
       avatarBg: '#111112', avatarFg: '#FFFFFF'
     };
     var night = {
@@ -257,7 +263,7 @@ class Component extends DCLogic {
       amber: '#E8A04C', amberBg: '#3A2A12', amberLabel: '#E8C48A',
       red: '#E5484D', redText: '#FF9A9D',
       gray: 'rgba(255,255,255,0.7)', grayBg: '#2A2B2E', grayLabel: '#F2F2F3',
-      field: 'rgba(255,255,255,0.12)', pressed: '#2A2B2E', menuBg: 'rgba(42, 43, 46, 0.96)',
+      field: 'rgba(255,255,255,0.12)', pressed: '#2A2B2E', segTrack: '#1E1F21', segActive: '#2A2B2E', menuBg: 'rgba(42, 43, 46, 0.96)',
       avatarBg: '#F2F2F3', avatarFg: '#111112'
     };
     var t = dark ? night : light;
@@ -357,6 +363,13 @@ class Component extends DCLogic {
       running: card('running', running.length, t.blueBg, t.blue, t.blueLabel),
       recent: card('recent', recent.length, t.grayBg, t.gray, t.grayLabel)
     };
+    var pill = function (k) {
+      var on = tab === k;
+      return 'height: 32px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; cursor: pointer; '
+        + (on ? 'background: ' + t.segActive + '; color: ' + t.text + '; font-weight: 600; box-shadow: 0 1px 2px rgba(17, 17, 18, 0.1)'
+              : 'background: transparent; color: ' + t.muted + '; font-weight: 500');
+    };
+    var pills = { waiting: pill('waiting'), running: pill('running'), recent: pill('recent') };
     var reviews = [
       {
         number: 370, title: '設定にキーマップ2種 (ノベル向け / PCゲーム向け) を追加',
@@ -380,6 +393,7 @@ class Component extends DCLogic {
         showClose: !phone
       },
       cards: cards,
+      pills: pills,
       show: { waiting: tab === 'waiting', running: tab === 'running', recent: tab === 'recent' },
       panelLabel: labels[tab],
       waits: waits,
