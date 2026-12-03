@@ -1134,6 +1134,14 @@ describe("resumeLines の conductor-memory の節", () => {
               content: "依頼テスト",
               ref: "utt_0123456789abcdef",
             },
+            // 期日が先の followup は、期日が来るまで出さない
+            {
+              id: "agd_0123456789abcde1",
+              kind: "followup",
+              content: "夜に頼むこと",
+              ref: null,
+              due_at: "2999-01-01T00:00:00.000Z",
+            },
           ],
         }),
       },
@@ -1149,6 +1157,7 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(text).toContain("mem_0123456789abcdef");
     expect(text).toContain("未処理の依頼 (1件)");
     expect(text).toContain("依頼テスト（agenda agd_0123456789abcdef）");
+    expect(text).not.toContain("夜に頼むこと");
     expect(text).toContain("直近の成果物");
     expect(text).toContain("docs/design/x.md");
     void submitted;
