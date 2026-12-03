@@ -94,7 +94,51 @@ async function appFetch(
   headers.set("Authorization", `Bearer ${jwt}`);
   headers.set("Accept", "application/vnd.github+json");
   headers.set("X-GitHub-Api-Version", "2022-11-28");
+  // GitHub の API は User-Agent の無い要求を拒むが、Workers の fetch は付けない
+  headers.set("User-Agent", "quartetto-hub");
   return fetchFn(`${GITHUB_API}${path}`, { ...init, headers });
+}
+
+export interface CheckSuiteSummary {
+  status: string | null;
+  conclusion: string | null;
+  latest_check_runs_count?: number;
+}
+
+/** コミットの check suite をすべて読む (installation のトークンで)。App が未設定・読めないときは null */
+export async function fetchCommitCheckSuites(
+  env: Env,
+  fetchFn: FetchFn,
+  repo: string,
+  sha: string,
+  installationId: number,
+): Promise<CheckSuiteSummary[] | null> {
+  const config = appConfig(env);
+  if (!config) return null;
+  const tokenRes = await appFetch(
+    config,
+    fetchFn,
+    `/app/installations/${installationId}/access_tokens`,
+    { method: "POST" },
+  );
+  if (!tokenRes.ok) return null;
+  const { token } = (await tokenRes.json()) as { token?: string };
+  if (!token) return null;
+  const [owner, name] = repo.split("/");
+  const res = await fetchFn(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/commits/${encodeURIComponent(sha)}/check-suites?per_page=100`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "quartetto-hub",
+      },
+    },
+  );
+  if (!res.ok) return null;
+  const body = (await res.json()) as { check_suites?: CheckSuiteSummary[] };
+  return body.check_suites ?? null;
 }
 
 /** PJ-01: リポジトリに App がインストールされているか。未設定なら "not_configured" */
