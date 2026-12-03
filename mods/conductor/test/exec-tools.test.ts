@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import { EXEC_TOOLS, runExecTool } from "../src/exec-tools.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
@@ -406,7 +407,7 @@ function fakeLifecycleCaps(opts: {
       log.push("unpushed-check");
       return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
     }
-    if (script === "/bin/ps -axo pid=,ppid=,command=") {
+    if (script === COMPANION_SCAN_SCRIPT) {
       log.push("ps");
       return opts.psFails
         ? { exitCode: 1, stdout: "", stderr: "ps failed" }

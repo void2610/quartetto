@@ -1,6 +1,7 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
+import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import {
   RETRY_DELAY_SECONDS,
   START_RETRIES,
@@ -549,7 +550,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
   it("一体のプロセスの片付けは後片付けの段に任せ、close 自身は ps を読まない", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
-    expect(scripts).not.toContain("/bin/ps -axo pid=,ppid=,command=");
+    expect(scripts).not.toContain(COMPANION_SCAN_SCRIPT);
     expect(scripts.some((s) => s.includes("echo QT_CLOSED"))).toBe(true);
   });
 
