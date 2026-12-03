@@ -9,6 +9,7 @@ import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import { consoleRoutes } from "./routes/console.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
+import { memoryReviewRoutes } from "./routes/memory-reviews.js";
 import { museKeyRoutes, museRoutes } from "./routes/muse.js";
 import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
@@ -112,6 +113,7 @@ export function createApp(): HubApp {
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
   v1.route("/", recordRoutes());
+  v1.route("/", memoryReviewRoutes());
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
