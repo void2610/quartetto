@@ -34,6 +34,7 @@ const ACTION_FILTERS: Record<string, Set<string>> = {
     "reopened",
     "synchronize",
     "ready_for_review",
+    "converted_to_draft",
     "edited",
     "closed",
   ]),
@@ -91,6 +92,24 @@ const CI_FAILURE_CONCLUSIONS = new Set([
   "stale",
   "neutral",
 ]);
+
+/** いまの head の CI の結果。作業パネルのレビュー待ちの状態に使う (core の prReviewStatus) */
+export type PrCi = "pending" | "passed" | "failed";
+
+/** CI の出来事から、いまの head の CI の結果を決める。決まらない出来事 (skipped など) は null */
+export function ciFromCheck(ev: PrEventInput): PrCi | null {
+  if (ev.kind === "check_suite") {
+    if (ev.conclusion === "success") return "passed";
+    if (ev.conclusion && CI_FAILURE_CONCLUSIONS.has(ev.conclusion)) return "failed";
+    return null;
+  }
+  if (ev.kind === "status") {
+    if (ev.state === "success") return "passed";
+    if (ev.state === "failure" || ev.state === "error") return "failed";
+    if (ev.state === "pending") return "pending";
+  }
+  return null;
+}
 
 /** GH-04: イベントから PR の次の state を決める。merged / closed は synchronize 以外で動かない */
 export function nextPrState(current: PrStateName | null, ev: PrEventInput): PrStateName {
@@ -202,6 +221,9 @@ interface PrData {
   url: string;
   /** 結びつくプロジェクト (projects.id)。webhook が作る artifact にも持たせる */
   project_id?: string;
+  draft?: boolean;
+  /** いまの head の CI。CI の無いリポジトリでは null のまま */
+  ci?: PrCi | null;
 }
 
 /** PR の artifact を作成または更新する。task_id / lease_id は PR-01 の結びつけを保つため触らない */
@@ -305,8 +327,23 @@ function prDataFromPayload(repo: string, pr: Obj, projectId: string): PrData {
     head_sha: asString(head.sha),
     url: asString(pr.html_url),
     project_id: projectId,
+    draft: pr.draft === true,
   };
 }
+
+/** そのリポジトリで CI の結果を受けたことがあるか。無いリポジトリの PR を「実行中」のままにしない */
+async function repoHasCi(db: D1Database, repo: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      "SELECT 1 AS one FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.repo') = ? AND json_extract(data, '$.ci') IN ('passed', 'failed') LIMIT 1",
+    )
+    .bind(repo)
+    .first<{ one: number }>();
+  return row !== null;
+}
+
+// head が動く出来事。CI がやり直しになる
+const HEAD_MOVING_ACTIONS = new Set(["opened", "reopened", "synchronize"]);
 
 export function githubRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
@@ -460,7 +497,11 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
                 reviewState: asString(asObj(payload.review).state),
               };
         const next = nextPrState(current, ev);
-        await upsertPrArtifact(db, ref, next, prDataFromPayload(repoFullName, pr, project.id));
+        const data: Partial<PrData> = prDataFromPayload(repoFullName, pr, project.id);
+        if (event === "pull_request" && HEAD_MOVING_ACTIONS.has(action)) {
+          data.ci = (await repoHasCi(db, repoFullName)) ? "pending" : null;
+        }
+        await upsertPrArtifact(db, ref, next, data);
         return c.json({ ok: true }, 202);
       }
 
@@ -503,11 +544,15 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             for (const row of results) refs.add(row.ref);
           }
         }
+        const eventSha =
+          event === "check_suite"
+            ? asString(asObj(payload.check_suite).head_sha)
+            : asString(payload.sha);
         for (const ref of refs) {
           const existing = await db
-            .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
+            .prepare("SELECT state, data FROM artifacts WHERE kind = 'pr' AND ref = ?")
             .bind(ref)
-            .first<{ state: string | null }>();
+            .first<{ state: string | null; data: string }>();
           if (!existing) continue;
           const current = (existing.state as PrStateName | null) ?? null;
           const ev: PrEventInput =
@@ -515,8 +560,17 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
               ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
               : { kind: "status", state: asString(payload.state) };
           const next = nextPrState(current, ev);
+          const prev = parseJson<Partial<PrData>>(existing.data, {});
+          // 古い head の CI の結果で、いまの head の CI を上書きしない
+          const sameHead = !eventSha || !prev.head_sha || eventSha === prev.head_sha;
+          const ci = sameHead ? ciFromCheck(ev) : null;
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
-          if (next !== current) await upsertPrArtifact(db, ref, next, { project_id: project.id });
+          if (next !== current || (ci !== null && ci !== prev.ci)) {
+            await upsertPrArtifact(db, ref, next, {
+              project_id: project.id,
+              ...(ci !== null ? { ci } : {}),
+            });
+          }
         }
         return c.json({ ok: true }, 202);
       }
