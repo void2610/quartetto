@@ -22,6 +22,10 @@ export interface GuardContext {
   usageText?: string;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds?: readonly string[];
+  /** G-08: 人間が「マージしろ」と言ってから、この時刻 (ms) までは Conductor のマージを通す */
+  mergeGrantedUntil?: number | null;
+  /** G-08 の時刻の比べに使ういまの時刻 (ms)。省略時は Date.now() */
+  nowMs?: number;
 }
 
 export interface ToolCallLike {
@@ -80,7 +84,7 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   return null;
 }
 
-// --- G-08: マージは常に拒否 (A-04) ---
+// --- G-08: マージは拒否 (A-04)。人間が「マージしろ」と言った後のしばらくだけ通す ---
 // 先頭の語だけを見ると cd x && gh pr merge や gh api の merge で抜けるため、節ごとに見る
 function isMergeSegment(segment: string): boolean {
   const joined = commandWords(segment).join(" ");
@@ -92,16 +96,25 @@ function isMergeSegment(segment: string): boolean {
   );
 }
 
-export function checkG08(call: ToolCallLike): GuardDecision | null {
+/** マージをする呼び出しか (G-08 の対象)。人間の言いつけを Hub に問い合わせるかを決めるのにも使う */
+export function isMergeCall(call: ToolCallLike): boolean {
   if (
     call.tool === "mcp__github__merge_pull_request" ||
     call.tool === "mcp__github__enable_pr_auto_merge"
   ) {
-    return deny("PR のマージは人間が行います (G-08)");
+    return true;
   }
   const command = bashCommand(call);
-  if (command && splitCommandSegments(command).some(isMergeSegment)) {
-    return deny("PR のマージは人間が行います (G-08)");
+  return Boolean(command && splitCommandSegments(command).some(isMergeSegment));
+}
+
+export function checkG08(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
+  if (isMergeCall(call)) {
+    const now = ctx.nowMs ?? Date.now();
+    if (ctx.mergeGrantedUntil && now < ctx.mergeGrantedUntil) return null;
+    return deny(
+      "PR のマージは人間が行います。人間が Console で「マージしろ」と言った後の1時間だけ、Conductor がマージできます (G-08)",
+    );
   }
   return null;
 }
@@ -329,7 +342,7 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
     checkG12(call),
-    checkG08(call),
+    checkG08(call, ctx),
     checkG10(call),
     checkG06(call, ctx),
     checkG09(call, ctx),
