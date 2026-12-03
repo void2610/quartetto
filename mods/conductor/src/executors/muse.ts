@@ -154,8 +154,8 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
             questions: [`${MUSE_ERROR_MESSAGE}: ${out.muse_error ?? "回答中に問題が発生しました"}`],
           };
         case "needs_input":
-          // FIX-51: 最後の発言が Conductor のもので Muse がまだ返事をしていない (返事待ち)
-          return { state: "needs_input", questions: ["Muse の返事待ちです"] };
+          // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる
+          return { state: "working", note: "Muse の返事待ち (最後の発言は Conductor)" };
         case "done": {
           if (!out.report) {
             return {
