@@ -559,10 +559,10 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             event === "check_suite"
               ? { kind: "check_suite", conclusion: asString(asObj(payload.check_suite).conclusion) }
               : { kind: "status", state: asString(payload.state) };
-          const next = nextPrState(current, ev);
           const prev = parseJson<Partial<PrData>>(existing.data, {});
-          // 古い head の CI の結果で、いまの head の CI を上書きしない
+          // 古い head の CI の結果で、いまの head の状態と CI を上書きしない
           const sameHead = !eventSha || !prev.head_sha || eventSha === prev.head_sha;
+          const next = sameHead || current === null ? nextPrState(current, ev) : current;
           const ci = sameHead ? ciFromCheck(ev) : null;
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
           if (next !== current || (ci !== null && ci !== prev.ci)) {
