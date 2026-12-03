@@ -2007,6 +2007,9 @@ a.chip-project-link:hover {
   display: inline-flex;
   align-items: center;
 }
+.delivery-state.delivered {
+  color: var(--accent-text);
+}
 .delivery-state.failed,
 .delivery-state.overdue {
   color: var(--red);

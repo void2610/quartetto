@@ -50,6 +50,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CircleAlert,
   CircleCheck,
   CircleDollarSign,
   CircleHelp,
@@ -859,31 +860,21 @@ export function AttachmentImages({
 /** 配達・送信の状態の種類。画面ではアイコンだけで示し、意味は title と aria-label で伝える */
 export type DeliveryIconKind = "delivered" | "failed" | "overdue" | "picked" | "sending" | "sent";
 
-/** 状態ごとのアイコン: 送信中=時計、送信済み=チェック、Hub受け取り=チェック2つ、Conductor到達=丸チェック、遅れ=警告、失敗=再送 */
+/** チャットアプリの慣例に合わせる: 灰の✓=送信済み、灰の✓✓=Hub が受け取った、青の✓✓=Conductor に届いた (既読) */
 export function DeliveryStateIcon({ kind, label }: { kind: DeliveryIconKind; label: string }) {
   const icon =
-    kind === "sending" ? (
+    kind === "sending" || kind === "overdue" ? (
       <Clock size={14} aria-hidden="true" />
-    ) : kind === "picked" ? (
+    ) : kind === "picked" || kind === "delivered" ? (
       <CheckCheck size={14} aria-hidden="true" />
-    ) : kind === "delivered" ? (
-      <CircleCheck size={14} aria-hidden="true" />
-    ) : kind === "overdue" ? (
-      <TriangleAlert size={14} aria-hidden="true" />
     ) : kind === "failed" ? (
-      <RotateCcw size={14} aria-hidden="true" />
+      <CircleAlert size={14} aria-hidden="true" />
     ) : (
       <Check size={14} aria-hidden="true" />
     );
   return (
     <span
-      className={
-        kind === "failed"
-          ? "delivery-state failed"
-          : kind === "overdue"
-            ? "delivery-state overdue"
-            : "delivery-state"
-      }
+      className={`delivery-state ${kind}`}
       data-delivery-state={kind}
       role="img"
       aria-label={label}
