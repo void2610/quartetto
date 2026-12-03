@@ -5,6 +5,7 @@ import { state } from "../src/state.js";
 import {
   classifyAndStore,
   findUnprocessedInstructions,
+  followupIsDue,
   isInstructionExcluded,
   parseClassification,
   recordUtterance,
@@ -242,5 +243,15 @@ describe("conductor-memory の依頼と失敗の控え", () => {
     expect(lines[0]).toBe(`${"あ".repeat(80)}（agenda agd_1）`);
     expect(lines[1]).toBe("次の依頼です（agenda agd_2）");
     for (const line of lines) expect(line).not.toContain("\n");
+  });
+});
+
+describe("期日のある followup", () => {
+  const now = new Date("2026-12-03T03:30:00Z");
+  it("期日が先なら起こさず、期日が来たか期日が無ければ起こす", () => {
+    expect(followupIsDue({ due_at: "2026-12-03T10:00:00Z" }, now)).toBe(false);
+    expect(followupIsDue({ due_at: "2026-12-03T03:00:00Z" }, now)).toBe(true);
+    expect(followupIsDue({ due_at: null }, now)).toBe(true);
+    expect(followupIsDue({}, now.getTime())).toBe(true);
   });
 });
