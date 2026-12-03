@@ -222,6 +222,23 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect((p.body as { error: { code: string } }).error.code).toBe("lease_released");
   });
 
+  it("未着手のタスクに Worker が付くと、タスクは進行中になり、その変化が経過に残る", async () => {
+    await makeExecutor("ex-start", { capabilities: ["coding"] });
+    const id = await makeTask({ title: "着手の確かめ" });
+    expect(((await req(`/v1/tasks/${id}`)).body as { status: string }).status).toBe("open");
+    const res = await makeLease({ project_id: "demo", task_id: id, executor_id: "ex-start" });
+    expect(res.status).toBe(201);
+    const detail = (await req(`/v1/tasks/${id}`)).body as {
+      status: string;
+      recent_events: { type: string; payload: unknown }[];
+    };
+    expect(detail.status).toBe("in_progress");
+    expect(detail.recent_events.filter((e) => e.type === "task.status")).toEqual([
+      expect.objectContaining({ payload: { from: "open", to: "in_progress" } }),
+    ]);
+    await post(`/v1/leases/${(res.body as { id: string }).id}/release`, { reason: "done" });
+  });
+
   it("PATCH で activity_text と last_activity_at を送れ、他の PATCH で消えず、120字超は 400", async () => {
     await makeExecutor("ex-act", { capabilities: ["coding"] });
     const res = await makeLease({ project_id: "demo", task_id: taskId, executor_id: "ex-act" });
