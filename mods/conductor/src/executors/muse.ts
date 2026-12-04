@@ -46,8 +46,12 @@ export const MUSE_NUDGE_HEAD = "Conductor の見回りです。";
 /** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
 export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れました";
 
-/** qt-muse の1回の呼び出しに待つ時間 (ページの読み込みと、操作の結果を確かめる最大30秒の待ちを含む) */
-export const QT_MUSE_TIMEOUT_MS = 120_000;
+/** tools/qt-muse/src/lock.ts のプロファイルのロックを待つ上限 (lock.ts の既定と同じ値) */
+export const QT_MUSE_LOCK_WAIT_MS = 120_000;
+/** ロックを取ってからの1回分の上限。測った実測 71〜80 秒に余裕を足した値 */
+export const QT_MUSE_RUN_MS = 90_000;
+/** qt-muse の1回の呼び出しに待つ時間。ロック待ちの上限＋1回分を下回ると、順番待ちの間に Conductor の send・status・close が切れる */
+export const QT_MUSE_TIMEOUT_MS = QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS;
 
 export function sshHost(lease: LeaseWithContext): string {
   // qt-muse を実行する Mac (= executor の config.ssh_host)。既定は mac01 (6.10)
