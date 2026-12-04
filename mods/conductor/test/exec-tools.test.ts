@@ -466,6 +466,7 @@ function fakeLifecycleCaps(opts: {
       return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
     }
     if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
+    if (script === "uname -s") return { exitCode: 0, stdout: "Darwin\n", stderr: "" };
     if (script.includes("QT_IDLE"))
       return { exitCode: 0, stdout: opts.humanScan ?? "", stderr: "" };
     if (script === COMPANION_SCAN_SCRIPT) {
