@@ -13,10 +13,12 @@ import {
   repoDirName,
   unpushedWorkRefusal,
 } from "../src/executors/claude-local.js";
+import { hostPlatformOf } from "../src/executors/host-platform.js";
 import { createAdapter } from "../src/executors/registry.js";
 import { latestEventActivity } from "../src/executors/session-events.js";
 import { HubRequestError } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
@@ -37,9 +39,13 @@ const ctx: LeaseWithContext = {
     id: "m1",
     kind: "claude-local",
     capabilities: ["coding", "os:macos"],
-    config: { ssh_host: "m1", ssh_user: "shuya", one_lease_per_project: true },
+    config: {
+      ...EXECUTOR_CONFIG["claude-local"],
+      ssh_user: "shuya",
+      one_lease_per_project: true,
+    },
   },
-  project: { id: "demo", repo: "https://github.com/void2610/demo", config: {} },
+  project: { id: "demo", repo: "https://github.com/void2610/demo", config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "Fix the thing" },
 };
 
@@ -637,7 +643,10 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       const { caps, scripts } = fakeCaps();
       const other: LeaseWithContext = {
         ...localCtx,
-        project: { ...localCtx.project, config: { local: { host: "m5", path: "/x/y" } } },
+        project: {
+          ...localCtx.project,
+          config: { ...PROJECT_CONFIG, local: { host: "m5", path: "/x/y" } },
+        },
       };
       await expect(createClaudeLocalAdapter(caps).start(other, "指示書")).rejects.toThrow(
         "このプロジェクトは m5 でしか動かせません",
@@ -653,6 +662,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
         project: {
           ...localCtx.project,
           config: {
+            ...PROJECT_CONFIG,
             local: [
               { host: "m1", path: "~/nix-config" },
               { host: "w1", path: "/mnt/c/Users/izumi/Documents/GitHub/nix-config" },
@@ -673,6 +683,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
         project: {
           ...localCtx.project,
           config: {
+            ...PROJECT_CONFIG,
             local: [
               { host: "m5", path: "/x/y" },
               { host: "w1", path: "/z" },
@@ -814,6 +825,7 @@ describe("Linux の実行先 (w1 の WSL)", () => {
     executor: {
       ...ctx.executor,
       config: {
+        ...EXECUTOR_CONFIG["claude-local"],
         ssh_host: "w1",
         platform: "linux",
         repo_root: "/mnt/c/Users/izumi/Documents/GitHub",
@@ -856,5 +868,42 @@ describe("Linux の実行先 (w1 の WSL)", () => {
   it("Mac の Unity の枠の段は w1 に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
     const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(w1)).map((s) => s.name);
     expect(names).toEqual(["unpushed-work", "claude-session", "companion-processes"]);
+  });
+});
+
+describe("claude-local の config に既定を補わない", () => {
+  it("branch_policy が無ければ origin/HEAD や main を推し量らず、何も走らせずに誤りにする", async () => {
+    const { caps, scripts } = fakeCaps();
+    const noPolicy: LeaseWithContext = { ...ctx, project: { ...ctx.project, config: {} } };
+    await expect(
+      createClaudeLocalAdapter(caps).start(noPolicy, "QT-LEASE: lse_0123456789abcdef\n指示書"),
+    ).rejects.toThrow("config.branch_policy が無いか形が違う");
+    expect(scripts.some((s) => s.includes("echo QT_STARTED"))).toBe(false);
+  });
+
+  it("start の base は branch_policy の base そのもので、origin/HEAD を引かない", async () => {
+    const { caps, scripts } = fakeCaps();
+    const develop: LeaseWithContext = {
+      ...ctx,
+      project: { ...ctx.project, config: { branch_policy: { mode: "pr", base: "develop" } } },
+    };
+    await createClaudeLocalAdapter(caps).start(develop, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain('base="develop"');
+    expect(startScript).not.toContain("origin/HEAD");
+  });
+
+  it("repo_root が無ければ作業フォルダを ~/Documents/GitHub と推し量らず誤りにする", () => {
+    const { repo_root: _omit, ...config } = ctx.executor.config;
+    expect(() => localPaths({ ...ctx, executor: { ...ctx.executor, config } })).toThrow(
+      "config.repo_root がありません",
+    );
+  });
+
+  it("platform が無い・知らない値なら Mac と推し量らず誤りにする", () => {
+    expect(hostPlatformOf({ platform: "darwin" })).toBe("darwin");
+    expect(hostPlatformOf({ platform: "linux" })).toBe("linux");
+    expect(() => hostPlatformOf({})).toThrow("config.platform が無いか知らない値");
+    expect(() => hostPlatformOf({ platform: "win32" })).toThrow("config.platform");
   });
 });

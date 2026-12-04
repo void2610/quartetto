@@ -9,6 +9,7 @@ import { ConsoleInboxCore } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { executorBody, projectBody } from "./fixtures.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -565,35 +566,39 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     req(path, { method: "PUT", body: JSON.stringify(body) });
   it("projects は active だけ、executors はつながりつき、pools は使用数つきで返る", async () => {
     expect(
-      (await put("/v1/projects/demo42", { name: "Demo42", repo: "void2610/demo42" })).status,
+      (await put("/v1/projects/demo42", projectBody("Demo42", "void2610/demo42"))).status,
     ).toBe(200);
-    expect(
-      (await put("/v1/projects/archived42", { name: "Archived42", status: "archived" })).status,
-    ).toBe(200);
-    expect((await put("/v1/pools/pool42", { capacity: 2, description: "テスト用" })).status).toBe(
-      200,
-    );
     expect(
       (
-        await put("/v1/executors/m42", {
-          kind: "claude-local",
-          name: "Mac42",
-          pool_id: "pool42",
-          max_concurrency: 3,
-          config: { ssh_host: "m42" },
-          enabled: true,
+        await put(
+          "/v1/projects/archived42",
+          projectBody("Archived42", null, { status: "archived" }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await put("/v1/pools/pool42", {
+          capacity: 2,
+          paused_until: null,
+          description: "テスト用",
         })
       ).status,
     ).toBe(200);
     expect(
       (
-        await put("/v1/executors/cloud42", {
-          kind: "claude-cloud",
-          name: "Cloud42",
-          config: {},
-          enabled: true,
-        })
+        await put(
+          "/v1/executors/m42",
+          executorBody("claude-local", "Mac42", {
+            pool_id: "pool42",
+            max_concurrency: 3,
+            config: { ssh_host: "m42" },
+          }),
+        )
       ).status,
+    ).toBe(200);
+    expect(
+      (await put("/v1/executors/cloud42", executorBody("claude-cloud", "Cloud42"))).status,
     ).toBe(200);
 
     const connected = new Set(["m42"]);
@@ -1208,15 +1213,31 @@ describe("実行先の設定の変更", () => {
     // 優先の順が無い行は末尾に寄り、その中は id の順
     const before = (await svc.executors()).filter((e) => ids.includes(e.id));
     expect(before.map((e) => e.id)).toEqual(["exset-a", "exset-b", "exset-c"]);
-    expect(await svc.reorderExecutors(["exset-c", "exset-a", "exset-b"])).toEqual({ ok: true });
+    // すべての実行先を1回ずつ並べる。exset の3件を先頭に置き、ほかはいまの順のまま後ろへ
+    const others = (await svc.executors()).map((e) => e.id).filter((id) => !ids.includes(id));
+    expect(await svc.reorderExecutors(["exset-c", "exset-a", "exset-b", ...others])).toEqual({
+      ok: true,
+    });
     const after = (await svc.executors()).filter((e) => ids.includes(e.id));
     expect(after.map((e) => e.id)).toEqual(["exset-c", "exset-a", "exset-b"]);
     expect(after.map((e) => e.sort_order)).toEqual([10, 20, 30]);
     await expect(svc.reorderExecutors([])).rejects.toThrow("並びの指定が不正");
+    // 抜け・知らない id・重なりは、前の順を残さずに断る
+    await expect(svc.reorderExecutors(["exset-c", "exset-a", ...others])).rejects.toThrow(
+      "抜け: exset-b",
+    );
+    await expect(
+      svc.reorderExecutors(["exset-c", "exset-a", "exset-b", "exset-x", ...others]),
+    ).rejects.toThrow("知らない: exset-x");
+    await expect(
+      svc.reorderExecutors(["exset-c", "exset-a", "exset-b", "exset-b", ...others]),
+    ).rejects.toThrow("並びの指定が不正");
   });
   it("使う／使わないと同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
     const svc = createConsoleService(env.DB);
-    expect(await svc.updateExecutorSettings("exset-a", { enabled: false })).toEqual({ ok: true });
+    expect(
+      await svc.updateExecutorSettings("exset-a", { enabled: false, max_concurrency: null }),
+    ).toEqual({ ok: true });
     let a = (await svc.executors()).find((e) => e.id === "exset-a");
     expect(a?.enabled).toBe(false);
     expect(a?.max_concurrency).toBeNull();
@@ -1228,17 +1249,28 @@ describe("実行先の設定の変更", () => {
     a = (await svc.executors()).find((e) => e.id === "exset-a");
     expect(a?.enabled).toBe(true);
     expect(a?.max_concurrency).toBe(3);
-    expect(await svc.updateExecutorSettings("exset-none", { enabled: false })).toEqual({
-      ok: false,
-    });
-    await expect(svc.updateExecutorSettings("exset-a", {})).rejects.toThrow("指定がありません");
-    await expect(svc.updateExecutorSettings("exset-a", { enabled: "yes" })).rejects.toThrow("不正");
-    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 0 })).rejects.toThrow(
-      "不正",
+    expect(
+      await svc.updateExecutorSettings("exset-none", { enabled: false, max_concurrency: null }),
+    ).toEqual({ ok: false });
+    // どちらの項目も補わない。欠けた項目の名前を付けて断る
+    await expect(svc.updateExecutorSettings("exset-a", {})).rejects.toThrow(
+      "指定がありません: enabled, max_concurrency",
     );
-    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 1.5 })).rejects.toThrow(
-      "不正",
+    await expect(svc.updateExecutorSettings("exset-a", { enabled: false })).rejects.toThrow(
+      "指定がありません: max_concurrency",
     );
+    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 2 })).rejects.toThrow(
+      "指定がありません: enabled",
+    );
+    await expect(
+      svc.updateExecutorSettings("exset-a", { enabled: "yes", max_concurrency: null }),
+    ).rejects.toThrow("不正");
+    await expect(
+      svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 0 }),
+    ).rejects.toThrow("不正");
+    await expect(
+      svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 1.5 }),
+    ).rejects.toThrow("不正");
   });
 });
 

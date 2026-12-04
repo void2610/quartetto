@@ -55,6 +55,18 @@ curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_m1)" 
   https://quartetto-hub.void2610.workers.dev/v1/console/conversation
 ```
 
+## Hub への登録
+
+Hub は動きを変える値を補わない。登録の項目と、executor の kind ごとの config の鍵はすべて必須で、欠けた書き込みは 400 (`validation_failed`、メッセージと `details` に欠けた項目の名前) で断られる。「無し」は `null` や `[]` で明示する。項目の一覧は [docs/design/registration.md](design/registration.md)。
+
+main に直接コミットするリポジトリは `config.branch_policy` を `{"mode": "direct", "base": "main"}` に、PR で入れるリポジトリは `{"mode": "pr", "base": "<既定のブランチ>"}` にして登録する。
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  "$HUB/v1/projects/quartetto" -d '{"name":"Quartetto","repo":"void2610/quartetto","status":"active",
+  "config":{"branch_policy":{"mode":"direct","base":"main"},"default_requires":[]}}'
+```
+
 ## qt-muse を作り直す
 
 `~/.local/bin/qt-muse` は `tools/qt-muse/dist/cli.js` を指します。
@@ -83,7 +95,7 @@ Hub のトークン (m1 では中継のトークン) で呼びます。
 ```sh
 TOKEN="$(cat /run/secrets/quartetto_relay_token_m1)"
 HUB=https://quartetto-hub.void2610.workers.dev
-# 発行。応答の key が平文で、ここでしか見られない
+# 発行。name と hosts は必須。応答の key が平文で、ここでしか見られない
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["m1","m5"]}'
 # 一覧 (平文とハッシュは出ない)
@@ -100,7 +112,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke
 
 1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
 2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
-3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `m1・m5 に入って Unity を使う`) を書く。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `m1・m5 に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
 
 ### Muse の VM での使い方
 
@@ -251,9 +263,9 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Linux の実行先 (w1)
 
-claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。書いていなければ Mac として launchd (qt-gui-run) を使う。`config.repo_root` を書くと、作業フォルダは `<repo_root>/<repo>` になる (既定は `~/Documents/GitHub`)。
+claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使う。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
-w1 の executor の config は `{"ssh_host": "ssh://shuya@w1:2222", "platform": "linux", "repo_root": "/mnt/c/Users/izumi/Documents/GitHub"}`。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (m1 の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。w1 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
+w1 の executor の config は `{"ssh_host": "ssh://shuya@w1:2222", "platform": "linux", "repo_root": "/mnt/c/Users/izumi/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (m1 の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。w1 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
 
 w1 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 

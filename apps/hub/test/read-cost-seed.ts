@@ -106,7 +106,7 @@ export async function seedRealistic(db: D1Database): Promise<void> {
   // memories 60
   for (let i = 0; i < 60; i++) {
     add(
-      "INSERT INTO memories (id, scope, kind, content, source, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'user', ?, ?, ?)",
+      "INSERT INTO memories (id, scope, kind, content, source, source_kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'user', 'human', ?, ?, ?)",
       `m${String(i).padStart(2, "0")}`,
       i % 2 ? "global" : `project:p${i % 4}`,
       ["decision", "preference", "fact", "lesson"][i % 4],

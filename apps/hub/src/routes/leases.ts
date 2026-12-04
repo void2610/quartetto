@@ -59,7 +59,7 @@ interface ExecutorRowFull {
   max_concurrency: number | null;
   config: string;
   enabled: number;
-  sort_order: number | null;
+  sort_order: number;
 }
 
 export interface Candidate {
@@ -72,7 +72,7 @@ export interface Candidate {
   reason: string | null;
   executor_active: number;
   executor_max: number | null;
-  sort_order: number | null;
+  sort_order: number;
   pool_active: number;
   pool_capacity: number | null;
   pool_paused_until: string | null;
@@ -85,9 +85,7 @@ export async function computeCandidates(
   projectId: string,
 ): Promise<Candidate[]> {
   const { results } = await db
-    .prepare(
-      "SELECT * FROM executors WHERE enabled = 1 ORDER BY sort_order IS NULL, sort_order, id",
-    )
+    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY sort_order, id")
     .all<ExecutorRowFull>();
   const candidates: Candidate[] = [];
   for (const ex of results) {
@@ -114,7 +112,7 @@ export async function computeCandidates(
       reason = "capacity_exceeded";
     } else if (pool_capacity !== null && pool_active >= pool_capacity) {
       reason = "capacity_exceeded";
-    } else if (config.one_lease_per_project === true) {
+    } else if (config.one_lease_per_project !== false) {
       const busy = await db
         .prepare(
           "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
@@ -139,12 +137,10 @@ export async function computeCandidates(
       pool_paused_until,
     });
   }
-  // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。NULL は末尾) (3) id 昇順
+  // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。登録で必須) (3) id 昇順
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
-    const ao = a.sort_order ?? Number.POSITIVE_INFINITY;
-    const bo = b.sort_order ?? Number.POSITIVE_INFINITY;
-    if (ao !== bo) return ao < bo ? -1 : 1;
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
     return a.executor_id < b.executor_id ? -1 : 1;
   });
   return candidates;
@@ -175,7 +171,7 @@ async function tryAcquire(
                 AND (p.capacity IS NULL
                      OR (SELECT COUNT(*) FROM leases l JOIN executors e2 ON e2.id = l.executor_id
                          WHERE e2.pool_id = p.id AND l.status = 'active') < p.capacity)))
-         AND (COALESCE(json_extract(e.config, '$.one_lease_per_project'), 0) = 0
+         AND (json_extract(e.config, '$.one_lease_per_project') = 0
               OR NOT EXISTS (SELECT 1 FROM leases l
                              WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))`,
     )
@@ -222,7 +218,7 @@ async function diagnoseFailure(
     });
   }
   const config = parseJson<Record<string, unknown>>(ex.config, {});
-  if (config.one_lease_per_project === true) {
+  if (config.one_lease_per_project !== false) {
     const busy = await db
       .prepare(
         "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
@@ -238,6 +234,22 @@ async function diagnoseFailure(
   return new ApiError("capacity_exceeded", "no free slot", {});
 }
 
+/**
+ * projects.config.default_requires (PJ-04)。requires を渡さない lease はこれを使う。
+ * 値が無いプロジェクトは補わずに誤りにする (config の登録で必須)
+ */
+function projectDefaultRequires(projectId: string, configText: string): string[] {
+  const value = parseJson<{ default_requires?: unknown }>(configText, {}).default_requires;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
+    throw new ApiError(
+      "validation_failed",
+      `project ${projectId} has no config.default_requires; register it with qt_project_put`,
+      { missing: ["config.default_requires"], project_id: projectId },
+    );
+  }
+  return value;
+}
+
 export function leaseRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
@@ -246,15 +258,21 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const url = new URL(c.req.url);
     const projectId = url.searchParams.get("project_id") ?? "";
     const requiresParam = url.searchParams.get("requires");
-    let requires: string[] = requiresParam ? requiresParam.split(",").filter(Boolean) : [];
-    if (!requiresParam && projectId) {
+    let requires: string[];
+    if (requiresParam !== null) {
+      // requires= (空) は「条件なし」を明示したもの
+      requires = requiresParam.split(",").filter(Boolean);
+    } else {
+      if (!projectId) {
+        throw new ApiError("validation_failed", "candidates requires: requires or project_id", {
+          missing: ["requires"],
+        });
+      }
       const project = await c.env.DB.prepare("SELECT config FROM projects WHERE id = ?")
         .bind(projectId)
         .first<{ config: string }>();
-      if (project) {
-        requires =
-          parseJson<{ default_requires?: string[] }>(project.config, {}).default_requires ?? [];
-      }
+      if (!project) throw notFound("project");
+      requires = projectDefaultRequires(projectId, project.config);
     }
     const candidates = await computeCandidates(c.env.DB, requires, projectId);
     return c.json({ candidates });
@@ -274,10 +292,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("project_archived", "project is archived");
     }
     if (input.task_id) await getTask(db, input.task_id);
-    const requires =
-      input.requires ??
-      parseJson<{ default_requires?: string[] }>(project.config, {}).default_requires ??
-      [];
+    const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
     const acquireFor = async (executorId: string): Promise<LeaseRow> => {
       const leaseId = generateId("lease");

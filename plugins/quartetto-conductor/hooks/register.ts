@@ -1,7 +1,7 @@
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
-import { branchPolicyOf } from "./lib/pure/executor.js";
+import { requireBranchPolicy } from "./lib/pure/executor.js";
 import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "./lib/pure/usage.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
@@ -275,13 +275,13 @@ async function nonQuartettoDirsOf(
 /** FIX-26 (G-06): Hub の projects から branch_policy を引いて state に控える */
 async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void> {
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/projects", { limit: "500" })) as {
-    items?: { repo?: unknown; config?: unknown }[];
+    items?: { id: string; repo?: unknown; config?: unknown }[];
   };
   const policies: Record<string, "pr" | "direct"> = {};
   for (const p of out.items ?? []) {
     const repo = typeof p.repo === "string" ? p.repo : "";
-    const policy = branchPolicyOf(p.config);
-    if (repo && policy) policies[repo] = policy.mode;
+    // branch_policy は登録で必須。無いプロジェクトは補わずに誤りにする
+    if (repo) policies[repo] = requireBranchPolicy(p.config, p.id).mode;
   }
   state.projectPolicies = policies;
 }

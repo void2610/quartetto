@@ -5,7 +5,13 @@
 // 公開ドキュメント準拠:
 // - Codex: https://learn.chatgpt.com/docs/non-interactive-mode (codex exec --json)
 // - Antigravity CLI: https://antigravity.google/docs/cli/headless/ (agy -p --output-format stream-json)
-import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
+import {
+  type ExecStatus,
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  executorConfigNullable,
+  executorConfigString,
+} from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
 import { projectLocalOf, workDirShell } from "./claude-local.js";
@@ -36,7 +42,6 @@ export interface HeadlessCliSpec {
   kind: string;
   /** 文面に出す名前 */
   label: string;
-  binary: string;
   /** 前置きの節に足す CLI 固有の決まり */
   extraRules: readonly string[];
   /** 実行コマンドのシェル断片。作業フォルダへ cd 済みの場所で走る */
@@ -51,16 +56,16 @@ function str(value: unknown): string | null {
 }
 
 function hostOf(lease: LeaseWithContext): string {
-  const executorHost = str(lease.executor.config?.ssh_host);
-  return projectLocalOf(lease.project.config, executorHost)?.host ?? executorHost ?? "m1";
+  const executorHost = executorConfigString(lease.executor, "ssh_host");
+  return projectLocalOf(lease.project.config, executorHost)?.host ?? executorHost;
 }
 
-function binaryOf(spec: HeadlessCliSpec, lease: LeaseWithContext): string {
-  return str(lease.executor.config?.cli_path) ?? spec.binary;
+function binaryOf(lease: LeaseWithContext): string {
+  return executorConfigString(lease.executor, "cli_path");
 }
 
 function modelOf(lease: LeaseWithContext): string | null {
-  return str(lease.executor.config?.model);
+  return executorConfigNullable(lease.executor, "model");
 }
 
 /** 前置きの節 (対話できない CLI への決まり)。指示書の「# 報告」の前に差し込む */
@@ -117,7 +122,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
 
   const runScript = (lease: LeaseWithContext, dir: string, resumeSessionId: string | null) => {
     const command = spec.runCommand(lease, {
-      binary: binaryOf(spec, lease),
+      binary: binaryOf(lease),
       model: modelOf(lease),
       dir,
       resumeSessionId,

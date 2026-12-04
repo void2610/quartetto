@@ -3,14 +3,19 @@ import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { type LifecycleStep, runCleanup, runCloseChecks, runPrepare } from "../src/lifecycle.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const caps = {} as Caps;
 
 function lease(kind: string): LeaseWithContext {
   return {
     lease: { id: "lse_0123456789abcdef", external_ref: {} },
-    executor: { id: "ex1", kind, config: {} },
-    project: { id: "demo", repo: null, config: {} },
+    executor: {
+      id: "ex1",
+      kind,
+      config: { ...(EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] },
+    },
+    project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
   } as unknown as LeaseWithContext;
 }
 
