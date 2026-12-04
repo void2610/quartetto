@@ -84,6 +84,14 @@ export function resolveHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.QT_MUSE_HEADFUL !== "1";
 }
 
+/** NixOS には Playwright が探す /opt/google/chrome が無いため、QT_MUSE_CHROME でブラウザの場所を渡す */
+export function resolveBrowser(
+  env: NodeJS.ProcessEnv = process.env,
+): { channel: "chrome" } | { executablePath: string } {
+  const path = env.QT_MUSE_CHROME?.trim();
+  return path ? { executablePath: path } : { channel: "chrome" };
+}
+
 /** 会話一覧の1件 (FIX-21 の list が返す形) */
 export interface MuseTaskSummary {
   task_url: string;
@@ -382,7 +390,7 @@ export class MuseDriver {
   async open(): Promise<Page> {
     // MU-01: launchPersistentContext でプロファイルを保持。FIX-31: 既定は headless
     this.context = await chromium.launchPersistentContext(PROFILE_DIR, {
-      channel: "chrome",
+      ...resolveBrowser(),
       headless: resolveHeadless(),
     });
     const page = this.context.pages()[0] ?? (await this.context.newPage());
