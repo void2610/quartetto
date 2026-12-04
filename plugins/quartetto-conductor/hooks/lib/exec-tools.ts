@@ -21,7 +21,7 @@ import { toToolResult } from "./tools.js";
 
 type Obj = Record<string, unknown>;
 
-async function fetchLeaseContext(
+export async function fetchLeaseContext(
   fetch: HubFetch,
   hubUrl: string,
   leaseId: string,
@@ -48,7 +48,7 @@ async function fetchLeaseContext(
   return ctx;
 }
 
-function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
+export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter)
     throw new HubRequestError(
@@ -497,8 +497,18 @@ function isReleased(ctx: LeaseWithContext): boolean {
   return (ctx.lease as { status?: string }).status === "released";
 }
 
+/** 取り消されたタスクの lease には送らない。送ると、人間が止めたはずの作業が動き続ける */
+function cancelledTaskError(ctx: LeaseWithContext): { code: string; message: string } | null {
+  const task = ctx.task as { status?: string; updated_at?: string } | undefined;
+  if (task?.status !== "cancelled") return null;
+  return {
+    code: "task_cancelled",
+    message: `タスク ${ctx.lease.task_id} は ${task.updated_at ?? "不明な時刻"} に取り消されたため、何も送っていません。取り消しは人間の判断です。再開が必要なら人間に確かめてください`,
+  };
+}
+
 /** 返却済みの lease の説明。閉じた時刻・理由と、Worker の付け直し方 */
-function releasedNote(ctx: LeaseWithContext): string {
+export function releasedNote(ctx: LeaseWithContext): string {
   const l = ctx.lease as { released_at?: string | null; release_reason?: string | null };
   return `この lease は ${l.released_at ?? "不明な時刻"} に閉じました (理由: ${l.release_reason ?? "不明"})。同じタスクに Worker を付け直すなら qt_exec_start (同じ Mac・同じプロジェクトの Worker が生きていれば qt_exec_assign) を使ってください`;
 }
@@ -559,6 +569,8 @@ export async function runExecTool(
             },
           };
         }
+        const cancelled = cancelledTaskError(ctx);
+        if (cancelled) return { error: cancelled };
         const adapter = adapterFor(caps, ctx);
         if (input.approve === true) {
           if (!adapter.approve) {
