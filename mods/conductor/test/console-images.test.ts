@@ -99,6 +99,20 @@ describe("道具からの画像", () => {
       attachments: [{ mime: "image/png", data_base64: "AQIDBAU=" }],
     });
   });
+  it("qt_console_reply は本文の [qt-image] の印を画像にして本文から除く", async () => {
+    const { fetch, calls } = fakeFetch(() => ({ id: "cor_0123456789abcdef" }));
+    await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_console_reply",
+      { text: "画面はこれです\n[qt-image: /tmp/shot.png]" },
+      "tu_mark",
+      tinyPngProcessRun,
+    );
+    const body = calls[0]?.body as { text: string; attachments?: unknown };
+    expect(body.text).toBe("画面はこれです");
+    expect(body.attachments).toEqual([{ mime: "image/png", data_base64: "AQIDBAU=" }]);
+  });
   it("読めない画像でも agenda は作り、image_warnings で知らせる", async () => {
     const { fetch, calls } = fakeFetch(() => ({ id: "agd_0123456789abcdef" }));
     const failing = (async () => ({

@@ -23,6 +23,34 @@ function fakeRun(partial: Partial<RunResult>): { run: ProcessRun; calls: string[
   return { run, calls };
 }
 
+describe("大きい本文は引数に載せない (E2BIG)", () => {
+  it("大きい本文は -K - の標準入力で渡し、トークンもそこに置く", async () => {
+    const inits: { stdin?: string }[] = [];
+    const calls: string[][] = [];
+    const run = (async (argv: string[], init?: { stdin?: string }) => {
+      calls.push(argv);
+      inits.push(init ?? {});
+      return { exitCode: 0, stdout: "{}\n200", stderr: "" };
+    }) as unknown as ProcessRun;
+    const fetch = createCurlHubFetch(run, async () => "tok");
+    const body = JSON.stringify({ data: 'a"b\\'.repeat(200_000) });
+    const res = await fetch("https://hub.example/x", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    expect(res.ok).toBe(true);
+    const argv = calls[0] ?? [];
+    expect(argv.some((a) => a.length > 10_000)).toBe(false);
+    expect(argv).not.toContain("--data-binary");
+    expect(argv.join(" ")).toContain("-K -");
+    const stdin = inits[0]?.stdin ?? "";
+    expect(stdin).toContain('header = "Authorization: Bearer tok"');
+    expect(stdin).toContain("data-binary = ");
+    expect(stdin.length).toBeGreaterThan(body.length);
+  });
+});
+
 describe("createCurlHubFetch (FIX-13)", () => {
   it("curl に -sS と --max-time と -w を付け、本文と状態コードを分けて返す", async () => {
     const { run, calls } = fakeRun({ exitCode: 0, stdout: '{"ok":true}\n200', stderr: "" });
