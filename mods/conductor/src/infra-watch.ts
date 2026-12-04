@@ -218,3 +218,26 @@ export function workflowRunText(runs: readonly StuckWorkflowRun[]): string {
   parts.push("枠 (concurrency) を握っていないか確かめ、古いものは取り消す");
   return parts.join("。");
 }
+
+/** workflow の有無を覚えておく長さ。workflow が足されるのはまれなので、1リポジトリにつき1日1回だけ問う */
+export const REPO_CI_CACHE_MS = 24 * 60 * 60_000;
+
+/** リポジトリに GitHub Actions の workflow があるか。無いリポジトリの PR には CI の結果が来ないので、CI を走らせる知らせを出さない */
+export async function repoHasCi(
+  caps: Caps,
+  repo: string,
+  now: number,
+  cache: Record<string, { has: boolean; at: number }>,
+): Promise<boolean> {
+  const hit = cache[repo];
+  if (hit && now - hit.at < REPO_CI_CACHE_MS) return hit.has;
+  const res = await ghJson<{ total_count?: number }>(
+    caps,
+    `repos/${repo}/actions/workflows?per_page=1`,
+  );
+  // 問えなかったときは CI があるものとして扱い、知らせを落とさない
+  if (!res) return true;
+  const has = (res.total_count ?? 0) > 0;
+  cache[repo] = { has, at: now };
+  return has;
+}
