@@ -89,6 +89,8 @@ export interface Caps {
   sessionContextTokens?: () => Promise<number | null>;
   /** $.session.compact: 同じセッションのまま会話を縮める。ターンの途中では reject する */
   sessionCompact?: (instructions: string) => Promise<SessionCompactOutcome>;
+  /** $.command.run: スラッシュコマンドを走らせる。headless では /compact をこれで走らせる (prompt.submit は / で始まる文を断る) */
+  commandRun?: (command: string, args: string) => Promise<unknown>;
   uiLog: UiLog;
   uiStatus: UiStatus;
   uiToast: UiToast;
