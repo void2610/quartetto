@@ -231,6 +231,19 @@ describe("qt_exec_start (FIX-08)", () => {
     });
   });
 
+  it("qt_exec_set_branch は direct で base 以外を指したら QT-PR も open にする", async () => {
+    const { caps, patches } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main" },
+    });
+    await runExecTool(caps, "https://hub.example", "qt_exec_set_branch", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      branch: "feat/windows-wsl-host",
+    });
+    expect(patches[0]?.body).toEqual({
+      external_ref_patch: { brief_branch: "feat/windows-wsl-host", brief_pr: "open" },
+    });
+  });
+
   it("FIX-26: branch_policy が無ければ PR を作る (open)", async () => {
     const { caps } = fakeCapsWithPolicy({});
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
