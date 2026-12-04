@@ -8,6 +8,7 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 - 「チェックマークのUIが雑い。あと全部の選択肢に自由記述を足せ」
 - 「自分で書き換えるわけではなく、整理役に指示を出す。」
 - 「あと、dreaming結果に古い・陳腐化した記憶の削除が全然ないけど」
+- 「なんでお前が整理してんの？各社のdreamingを本当に読んだか？非同期ってコンテキストも共有しないって意味だろ？」
 
 ## 1. 役
 
@@ -17,13 +18,9 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 | 整理役 | 記憶を洗い出して見直しの項目を作る。「自分で書く」や記憶への指示を読んで、記憶を直す |
 | Hub | 見直しの項目を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
 
-整理役は Conductor が務める。洗い出しのふるいは Hub の日次の dreaming（決まった規則で、完全な重なりは自動でまとめ、食い違いの候補を Conductor の要対応に出す）で、Conductor がその候補と記憶を読んで、見直しの項目を作る。理由は3つある。
+整理役は、Conductor とは別に起こすクラウドのセッション（Claude Code のクラウド、環境は Default）で、1回ずつ走る。Conductor の会話も文脈も引き継がず、入力は Hub の記録だけにする。Conductor は整理せず、整理役が書いた記憶を、次の起こしの記憶の索引として読むだけにする。整理を本体の文脈の外に出すのは、各社の仕組み（Anthropic の Dreams、Letta の sleep-time、OpenAI Agents SDK の memory など）と同じ形で、`conductor-memory.md` の「Conductor 本人には整理させない」に合わせるため。
 
-- Worker には Hub の記憶の道具が無く、記憶を読み書きできない。
-- dreaming は、すでに候補を Conductor の要対応として渡している。
-- まとめた文や「何が逆か」の1行は、決まった規則では書けず、記憶の誤った統合の害が大きい。
-
-Conductor の時間を使うが、見直しの件数は少なく、要対応に出たときだけ動く。`conductor-memory.md` の「Conductor 本人には整理させない」は、決まった規則のふるいを Hub に置くことで半分だけ守る形になる。
+整理役の書き直しは、人間に見せずにそのまま入れる。置き換え（`supersede`）で残すので、前の形は記憶の画面の「置き換え済み」で見られる。
 
 ## 2. 見直しの項目（`memory_reviews`）
 
@@ -37,6 +34,7 @@ Conductor の時間を使うが、見直しの件数は少なく、要対応に�
 | `memory_ids` | 対象の記憶の ID の配列。`conflict` は古い・新しいの順の2件、`stale` は1件 |
 | `proposal` | 整理役の案の文（`conflict` のまとめ直し・`overlap` のまとめた文）。無ければ null |
 | `status` | `open`（答え待ち）→ `answered`（自由記述の答えで、整理役の待ち）→ `applied`（直した）。`dismissed`（取り下げ） |
+| `agenda_id` | 使わない（null）。整理役への指示は Conductor の要対応にしない |
 | `choice` | 人間の答えの選択肢の鍵（下の表）。自由記述なら `free` |
 | `instruction` | 自由記述・記憶への指示の文 |
 | `selected_ids` | チェックで選んだ記憶の ID（`overlap`・`empty`） |
@@ -69,16 +67,35 @@ Conductor の時間を使うが、見直しの件数は少なく、要対応に�
 
 ## 4. 整理役の動き
 
-Conductor の道具は `qt_memory_review_list`・`qt_memory_review_create`・`qt_memory_review_applied` と、既存の記憶の道具（`qt_memory_search`・`qt_memory_add`・`qt_memory_supersede`）。
+### 起こし方
 
-- **洗い出し**: dreaming の要対応（`dreaming:<日付>` の followup）を受けたら、候補と `active` な記憶を読み、`qt_memory_review_create` で項目を作る。中身の古さは決まった規則では見分けられないので、記憶を読んで、後の記憶や今の作りと合わなくなったものを `stale` で出す。これまでの見直しで `keep` と答えた組は出し直さない。元の記憶は変えない。
-- **指示の直し**: 自由記述の答えと記憶への指示は、`整理役への指示（…）` の followup として要対応に出る。指示を読んで記憶の道具で直し、`qt_memory_review_applied` で項目を済みにする（followup も閉じる）。
+mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回に `organizerTick` で決める。
+
+| 契機 | 起こす時 |
+|---|---|
+| 毎日 | 日本時間の日付が変わり、0:30 を過ぎた最初の見回り（Hub の dreaming の後）。1日1回 |
+| 人間の指示 | 前に起こした後に `answered` になった見直し（自由記述の答え・記憶への指示）があり、一番新しい答えから 5 分たった時。間に次の答えが来たら、その時刻から数え直す |
+
+- セッションは claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_011CUKawfvBMQFhHbEXpWPg9` に作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。
+- 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
+- 走っているセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
+- 走っているセッション・最後に起こした時刻・毎日の分を済ませた日付は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさない。
+
+### すること
+
+整理役は Hub を curl で叩く。Hub の鍵は環境のネットワークの秘密で Hub への要求に自動で付く。
+
+1. **指示の直し**: `answered` の見直しを読み、人間の言葉どおりに記憶を直す。書き直しは `POST /v1/memories/:id/supersede`（出所は `memory-review:<項目の ID>`、`source_kind` は `human`）、新規は `POST /v1/memories`、消すのは人間が消すと答えたときだけ `PATCH /v1/memories/:id`（`deleted`）。直したら `POST /v1/memory-reviews/:id/applied` で済みにする。意味が取れない指示は直さずに残す。
+2. **洗い出し**: いまの記憶と dreaming の候補（`dreaming_proposal` の artifact）を読み、食い違い・重なり・中身の分からない記録・古くなった記憶を `POST /v1/memory-reviews` で項目にする。同じ組で同じ種類の項目が open・answered にあれば出さず、人間が `keep` と答えた組も出し直さない。元の記憶は変えない。
+
+記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。記憶と見直し以外（タスク・lease・agenda・Console の発言の pick や返事）には触らない。
 
 ## 5. API
 
 | 道 | 使う側 | すること |
 |---|---|---|
 | `GET /v1/memory-reviews?status=open` | Console・整理役 | 項目の一覧 |
+| `GET /v1/memories?touch=false` | 整理役 | 記憶を読む。`last_used_at` を更新しない |
 | `POST /v1/memory-reviews` | 整理役 | 項目を作る |
 | `POST /v1/memory-reviews/:id/answer` | Console | `{ choice, instruction?, selected_ids? }` で答える。選択肢で決まるものはその場で直す |
 | `POST /v1/memory-reviews/:id/applied` | 整理役 | 自由記述の直しが済んだ |
