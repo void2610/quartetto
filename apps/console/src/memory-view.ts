@@ -35,6 +35,7 @@ export const REVIEW_KIND_LABELS: Record<ConsoleMemoryReviewItem["kind"], string>
   conflict: "食い違い",
   overlap: "重なり",
   empty: "中身が分からない",
+  stale: "古くなった",
 };
 
 /** 記憶の scope を、場所の名前 (全体・プロジェクトの表示名) にする */
@@ -94,6 +95,12 @@ export function reviewOptions(review: ConsoleMemoryReviewItem): ReviewOption[] {
       { key: "keep", label: "まとめない", sub: "そのまま残す" },
     ];
   }
+  if (review.kind === "stale") {
+    return [
+      { key: "delete", label: "消す", sub: "整理役が消す。置き換え済みにも残らない" },
+      { key: "keep", label: "残す", sub: "まだ当てはまる。そのまま残す" },
+    ];
+  }
   return [
     { key: "delete", label: "選んだものを消す", sub: "整理役が消す。置き換え済みにも残らない" },
     { key: "keep", label: "残す", sub: "そのまま残す" },
@@ -105,7 +112,15 @@ export function reviewQuestion(review: ConsoleMemoryReviewItem): string {
   if (review.kind === "conflict") return "この2つの記憶は食い違っています。どちらに合わせますか";
   if (review.kind === "overlap")
     return `同じことを言っている記憶が${n}件あります。1つにまとめますか`;
+  if (review.kind === "stale") return "この記憶はもう当てはまらないかもしれません。消しますか";
   return `元の話が分からない自動の記録が${n}件あります。消しますか`;
+}
+
+/** 問いの下の説明。stale の why は整理役の見立てで、カードの中の枠に出すので、ここは種類の決まり文句 */
+export function reviewWhy(review: ConsoleMemoryReviewItem): string {
+  return review.kind === "stale"
+    ? "後の決まりや今の作りでは、もう当てはまらないと整理役は見ています。消すか残すかを選んでください。"
+    : review.why;
 }
 
 /** 選んだ形から、Hub へ送る答えを作る。自由記述が空なら送れないので null */
@@ -119,6 +134,7 @@ export function buildReviewAnswer(
     const text = instruction.trim();
     return text ? { choice: "free", instruction: text } : null;
   }
+  if (review.kind === "stale") return { choice };
   if (review.kind !== "conflict" && choice !== "keep") {
     const selected = review.memory_ids.filter((id) => checkedIds.includes(id));
     if (selected.length === 0) return null;

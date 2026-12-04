@@ -1092,6 +1092,40 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect((await post(`/v1/memory-reviews/${id}/answer`, { choice: "keep" })).status).toBe(400);
   });
 
+  it("古くなった記憶は1件で作り、「消す」で deleted にし、「残す」で記憶はそのままで閉じる", async () => {
+    const stale = await mem("人間は日中 win01 の前にいないので触れない");
+    const other = await mem("別の記憶");
+    const make = (memory_ids: string[]) =>
+      post("/v1/memory-reviews", {
+        kind: "stale",
+        scope: "global",
+        title: "win01 にだけ当てはめていた日中の決まり",
+        why: "日中触れないのは他のマシンも同じという決まりが別にできた",
+        memory_ids,
+      });
+    expect((await make([stale, other])).status).toBe(400);
+    const created = await make([stale]);
+    expect(created.status).toBe(201);
+    expect((created.body as { kind: string }).kind).toBe("stale");
+    const id = (created.body as { id: string }).id;
+    // 選べるのは消す・残す・自分で書く
+    expect((await post(`/v1/memory-reviews/${id}/answer`, { choice: "merge" })).status).toBe(400);
+    const removed = await post(`/v1/memory-reviews/${id}/answer`, { choice: "delete" });
+    expect(removed.status).toBe(200);
+    expect((removed.body as { status: string }).status).toBe("applied");
+    expect((await memStatus(stale))?.status).toBe("deleted");
+    expect((await memStatus(other))?.status).toBe("active");
+
+    const kept = (await make([other]).then((r) => r.body)) as { id: string };
+    const res = await post(`/v1/memory-reviews/${kept.id}/answer`, { choice: "keep" });
+    expect((res.body as { status: string; choice: string }).status).toBe("applied");
+    expect((await memStatus(other))?.status).toBe("active");
+    const open = await req("/v1/memory-reviews?status=open");
+    expect((open.body as { items: { id: string }[] }).items.map((r) => r.id)).not.toContain(
+      kept.id,
+    );
+  });
+
   it("重なりは選んだ記憶をまとめた文に置き換え、中身の分からない記録は消す", async () => {
     const a = await mem("重なりA");
     const b = await mem("重なりB");

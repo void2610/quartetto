@@ -206,7 +206,7 @@ export const memoryPatchSchema = z.object({
 const memoryIdSchema = z.string().regex(/^mem_[0-9a-f]{16}$/);
 
 export const memoryReviewCreateSchema = z.object({
-  kind: z.enum(["conflict", "overlap", "empty"]),
+  kind: z.enum(["conflict", "overlap", "empty", "stale"]),
   scope: z.string().min(1),
   title: z.string().min(1).max(200),
   why: z.string().min(1).max(500),

@@ -353,6 +353,58 @@ describe("記憶の画面 (Memory.dc.html)", () => {
   });
 });
 
+describe("古くなった記憶の見直し (Memory.dc.html の card=stale)", () => {
+  it("古い記憶の本文・種類・日付と整理役の見立てを出し、「消す」は delete、「残す」は keep で答える", async () => {
+    const stale: ConsoleMemoryData = {
+      ...data,
+      reviews: [
+        {
+          id: "mrv_stale",
+          kind: "stale",
+          scope: "global",
+          title: "win01 にだけ当てはめていた日中の決まり",
+          why: "日中触れないのは他のマシンも同じという決まりが別にできました",
+          memory_ids: ["mem_c"],
+          proposal: null,
+          created_at: "2026-12-03T08:03:00.000Z",
+        },
+      ],
+    };
+    const { onAnswer } = await renderMemory(async () => stale);
+    expect(screen.getByText("この記憶はもう当てはまらないかもしれません。消しますか")).toBeTruthy();
+    expect(screen.getByLabelText("古くなった記憶").textContent).toBe(
+      "事実 · 12/3 16:54色の日記の CI は決まったフォルダでしか走らない",
+    );
+    expect(screen.getByLabelText("整理役の見立て").textContent).toContain(
+      "他のマシンも同じという決まりが別にできました",
+    );
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "消す整理役が消す。置き換え済みにも残らない",
+      "残すまだ当てはまる。そのまま残す",
+      "自分で書く",
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /決める/ }));
+    });
+    expect(onAnswer).toHaveBeenCalledWith("mrv_stale", { choice: "delete" });
+  });
+
+  it("答えの形: stale は選んだ記憶を付けずに送る", () => {
+    const review = {
+      id: "mrv_stale",
+      kind: "stale" as const,
+      scope: "global",
+      title: "t",
+      why: "w",
+      memory_ids: ["mem_c"],
+      proposal: null,
+      created_at: "",
+    };
+    expect(buildReviewAnswer(review, "delete", "", ["mem_c"])).toEqual({ choice: "delete" });
+    expect(buildReviewAnswer(review, "keep", "", [])).toEqual({ choice: "keep" });
+  });
+});
+
 describe("記憶の削除・足す・整理役を待つ指示", () => {
   it("すべての行の右クリックと「…」に削除があり、選ぶと確かめずにその場で消える", async () => {
     const { onDelete } = await renderMemory();

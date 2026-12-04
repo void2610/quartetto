@@ -293,11 +293,11 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_memory_review_create",
     description:
-      "整理役として、記憶の見直しの項目を作る (POST /v1/memory-reviews)。kind は conflict (同じ対象で逆のことを言う2件。memory_ids は古い・新しいの順。proposal はまとめ直した文)・overlap (同じことを言う記憶。proposal はまとめた文が要る)・empty (元の話が分からない自動の記録)。why は、食い違いなら何が逆かを1行で。人間は Console の記憶の画面で答え、選択肢で決まる直しは Hub がその場で行う",
+      "整理役として、記憶の見直しの項目を作る (POST /v1/memory-reviews)。kind は conflict (同じ対象で逆のことを言う2件。memory_ids は古い・新しいの順。proposal はまとめ直した文)・overlap (同じことを言う記憶。proposal はまとめた文が要る)・empty (元の話が分からない自動の記録)・stale (後の決まりや今の作りで、もう当てはまらなくなった記憶。memory_ids は1件、why になぜ古くなったかの見立て)。why は、食い違いなら何が逆かを1行で。人間は Console の記憶の画面で答え、選択肢で決まる直しは Hub がその場で行う",
     schema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["conflict", "overlap", "empty"] },
+        kind: { type: "string", enum: ["conflict", "overlap", "empty", "stale"] },
         scope: { type: "string" },
         title: { type: "string" },
         why: { type: "string" },

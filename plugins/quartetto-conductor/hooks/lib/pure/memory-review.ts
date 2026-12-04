@@ -1,6 +1,6 @@
 // 記憶の見直しの答えから、Hub がその場で行う直しを決める (docs/design/memory-review.md)
 
-export type MemoryReviewKind = "conflict" | "overlap" | "empty" | "instruction";
+export type MemoryReviewKind = "conflict" | "overlap" | "empty" | "stale" | "instruction";
 export type MemoryReviewStatus = "open" | "answered" | "applied" | "dismissed";
 
 /** 種類ごとに選べる選択肢の鍵。free (自分で書く) はどれでも選べる */
@@ -8,6 +8,7 @@ export const MEMORY_REVIEW_CHOICES: Record<MemoryReviewKind, readonly string[]> 
   conflict: ["newer", "older", "merge", "keep", "free"],
   overlap: ["merge", "keep", "free"],
   empty: ["delete", "keep", "free"],
+  stale: ["delete", "keep", "free"],
   instruction: ["free"],
 };
 
@@ -90,6 +91,8 @@ export function planMemoryReviewAnswer(
     };
   }
 
+  // stale の delete: 対象は1件で、選ぶものは無い
+  if (target.kind === "stale") return { ...none, remove: [...target.memory_ids] };
   const selected = pickSelected(target, answer);
   if (target.kind === "overlap") {
     if (!target.proposal) throw new MemoryReviewAnswerError("proposal: まとめた文が無い");

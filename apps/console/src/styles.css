@@ -4770,6 +4770,23 @@ button.decision-rest-item:active {
   line-height: var(--lh-18);
   color: var(--muted);
 }
+.mem-stale {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 12px 14px;
+  border-radius: var(--radius-14);
+  background: var(--surface);
+}
+.mem-stale-meta {
+  font-size: var(--fs-12);
+  line-height: var(--lh-18);
+  color: var(--muted);
+}
+.mem-stale-text {
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+}
 .mem-proposal {
   display: flex;
   flex-direction: column;

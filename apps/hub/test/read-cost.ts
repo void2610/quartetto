@@ -79,9 +79,12 @@ export async function queryPlan(db: D1Database, sql: string, binds: unknown[]): 
   return results.map((r) => r.detail).join(" / ");
 }
 
-export async function applyMigrations(db: D1Database): Promise<void> {
+export async function applyMigrations(
+  db: D1Database,
+  pick: (file: string) => boolean = () => true,
+): Promise<void> {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-  const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
+  const files = (await readdir(dir)).filter((f) => f.endsWith(".sql") && pick(f)).sort();
   const sql = (await Promise.all(files.map((f) => readFile(join(dir, f), "utf8")))).join("\n");
   const statements: string[] = [];
   let current = "";

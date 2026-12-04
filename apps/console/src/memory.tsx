@@ -41,6 +41,7 @@ import {
   reviewOptions,
   reviewProgress,
   reviewQuestion,
+  reviewWhy,
   waitingKindLabel,
 } from "./memory-view.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast, showToast, useCtxMenu } from "./ui.js";
@@ -363,7 +364,7 @@ function ReviewSection({
           ))}
         </div>
         <h3 className="mem-question">{reviewQuestion(review)}</h3>
-        <p className="mem-why">{review.why}</p>
+        <p className="mem-why">{reviewWhy(review)}</p>
         {review.kind === "conflict" ? (
           <div className="mem-pair">
             {targets.slice(0, 2).map((m, i) => (
@@ -441,6 +442,20 @@ function ReviewSection({
               </button>
             ))}
           </div>
+        ) : null}
+        {review.kind === "stale" && targets[0] ? (
+          <>
+            <section className="mem-stale" aria-label="古くなった記憶">
+              <span className="mem-stale-meta">
+                {memoryKindLabel(targets[0].kind)} · {memoryDate(targets[0].created_at)}
+              </span>
+              <span className="mem-stale-text">{targets[0].content}</span>
+            </section>
+            <section className="mem-proposal" aria-label="整理役の見立て">
+              <span>整理役の見立て</span>
+              <p>{review.why}</p>
+            </section>
+          </>
         ) : null}
         <div className="mem-options" role="radiogroup" aria-label="選択肢">
           {options.map((o) => (
