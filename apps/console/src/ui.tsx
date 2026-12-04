@@ -894,18 +894,16 @@ export function taskMenuItems(
     });
   }
   if (lease && !waiting) {
-    const leaseAction = (action: "stop" | "retry") => () => {
-      window.dispatchEvent(new CustomEvent("qt-menu-action", { detail: { action, ref: task.id } }));
-    };
-    items.push(
-      {
-        label: "止めて",
-        icon: <Square size={18} />,
-        separatorBefore: true,
-        onSelect: leaseAction("stop"),
+    items.push({
+      label: "止めて",
+      icon: <Square size={18} />,
+      separatorBefore: true,
+      onSelect: () => {
+        window.dispatchEvent(
+          new CustomEvent("qt-menu-action", { detail: { action: "stop", ref: task.id } }),
+        );
       },
-      { label: "やり直して", icon: <RotateCcw size={18} />, onSelect: leaseAction("retry") },
-    );
+    });
   }
   if (!lease && task.status === "interrupted") {
     const send = (action: "retry" | "note", text?: string) => () => {
@@ -2627,15 +2625,6 @@ export function TaskDetailView({
                   <LeaseActivity lease={primaryLease} now={now} />
                   {activeLease ? (
                     <fieldset className="owner-buttons" aria-label="作業の操作">
-                      <button
-                        type="button"
-                        className="owner-btn"
-                        data-action="retry"
-                        data-ref={task.id}
-                      >
-                        <Undo2 size={18} />
-                        やり直させる
-                      </button>
                       <button
                         type="button"
                         className="owner-btn danger"
