@@ -112,6 +112,8 @@ export interface ConductorState {
   execStatusPending: Record<string, { state: string; count: number }>;
   /** lease ごとに status を最後に引いた時刻 (ISO)。休んでいる Worker を毎回引かないため (resting-poll.ts) */
   restingPolledAt: Record<string, string>;
+  /** lease ごとに Conductor が次の指示 (qt_exec_send) を送った最後の時刻 (ISO)。finished の放置の見張り (finished-idle.ts) */
+  execInstructedAt: Record<string, string>;
   /** WK-10: lease ごとの muse 停滞の観測 (status の中身、変わらなくなった時刻、起こしたかどうか) */
   museStall: Record<string, { content: string; since: string; woke: boolean; nudgedAt?: string }>;
   prRework: Record<string, number>;
@@ -216,6 +218,7 @@ export const state: ConductorState = {
   execStatusCache: {},
   execStatusPending: {},
   restingPolledAt: {},
+  execInstructedAt: {},
   museStall: {},
   prRework: {},
   reportRetries: {},
