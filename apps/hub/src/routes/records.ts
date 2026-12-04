@@ -208,6 +208,11 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       binds.push(classification);
     }
     if (unclassified) conditions.push("classification IS NULL");
+    const since = url.searchParams.get("since");
+    if (since) {
+      conditions.push("created_at >= ?");
+      binds.push(since);
+    }
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
     const { results } = await c.env.DB.prepare(
       `SELECT * FROM utterances${where} ORDER BY created_at DESC LIMIT 500`,
@@ -370,11 +375,24 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   app.get("/agenda", async (c) => {
     const url = new URL(c.req.url);
     const status = url.searchParams.get("status");
-    const { results } = status
-      ? await c.env.DB.prepare("SELECT * FROM agenda WHERE status = ? ORDER BY due_at, created_at")
-          .bind(status)
-          .all<AgendaRow>()
-      : await c.env.DB.prepare("SELECT * FROM agenda ORDER BY due_at, created_at").all<AgendaRow>();
+    const refsParam = url.searchParams.get("refs");
+    const conditions: string[] = [];
+    const binds: unknown[] = [];
+    if (status) {
+      conditions.push("status = ?");
+      binds.push(status);
+    }
+    if (refsParam !== null) {
+      // ref の数が D1 の値の数の上限を超えても1文で済むよう、JSON の1値で渡す
+      conditions.push("ref IN (SELECT value FROM json_each(?))");
+      binds.push(JSON.stringify(refsParam.split(",").filter((r) => r.length > 0)));
+    }
+    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM agenda${where} ORDER BY due_at, created_at`,
+    )
+      .bind(...binds)
+      .all<AgendaRow>();
     const metas = await attachmentMetasFor(
       c.env.DB,
       results.map((r) => r.id),

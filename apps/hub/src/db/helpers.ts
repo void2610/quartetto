@@ -50,3 +50,7 @@ export function pageResult<T>(
     next_cursor: rows.length === limit ? String(offset + limit) : null,
   };
 }
+
+// NOT IN は索引に乗らないので tasks_status の範囲の OR で書く。ORDER BY は +updated_at にして tasks_updated の全走査を選ばせない
+export const UNFINISHED_TASK_STATUS =
+  "(status < 'cancelled' OR (status > 'cancelled' AND status < 'done') OR status > 'done')";
