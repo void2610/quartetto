@@ -51,3 +51,39 @@ export async function recomputeTaskState(
     .run();
   await addEvent(db, { taskId }, "task.status", { from: current.status, to: next });
 }
+
+/**
+ * 人間の返事を待っているかを出来事に写す。待ちは2つの出どころがある:
+ * タスクの data.waiting_on が human（人の手の作業）と、ref がそのタスクの開いた question_to_human（判断のカード）。
+ * どちらかが残っている間は待ち、すべて無くなったら答えとする。出来事の最後が今の待ちと食い違うときだけ足す
+ */
+export async function syncHumanWait(
+  db: D1Database,
+  taskId: string | null | undefined,
+): Promise<void> {
+  if (!taskId?.startsWith("tsk_")) return;
+  const task = await db
+    .prepare("SELECT data FROM tasks WHERE id = ?")
+    .bind(taskId)
+    .first<{ data: string }>();
+  if (!task) return;
+  const card = await db
+    .prepare(
+      "SELECT 1 AS x FROM agenda WHERE ref = ? AND kind = 'question_to_human' AND status = 'open' LIMIT 1",
+    )
+    .bind(taskId)
+    .first();
+  const waiting =
+    parseJson<Record<string, unknown>>(task.data, {}).waiting_on === "human" || card !== null;
+  const last = await db
+    .prepare(
+      "SELECT type FROM events WHERE task_id = ? AND type IN ('task.human_request', 'task.human_answered') ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(taskId)
+    .first<{ type: string }>();
+  const recorded = last?.type === "task.human_request";
+  if (waiting !== recorded) {
+    await addEvent(db, { taskId }, waiting ? "task.human_request" : "task.human_answered", {});
+  }
+  await recomputeTaskState(db, taskId);
+}

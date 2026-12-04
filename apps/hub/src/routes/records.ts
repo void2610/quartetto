@@ -18,7 +18,7 @@ import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../att
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { recomputeTaskState } from "../task-state.js";
+import { recomputeTaskState, syncHumanWait } from "../task-state.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
 export function toFtsMatch(q: string): string {
@@ -366,6 +366,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       )
       .run();
     const metas = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
+    await syncHumanWait(c.env.DB, input.ref);
     const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(id)
       .first<AgendaRow>();
@@ -416,6 +417,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .prepare("UPDATE agenda SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?")
       .bind(input.status, resolvedAt, now(), row.id)
       .run();
+    await syncHumanWait(db, row.ref);
     const updated = await db
       .prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(row.id)

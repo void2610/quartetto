@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { recomputeTaskState, seedTaskStates } from "../task-state.js";
+import { recomputeTaskState, seedTaskStates, syncHumanWait } from "../task-state.js";
 
 /** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
 const DIRECT_STATUS_ERROR =
@@ -20,9 +20,6 @@ function assertDirectStatus(status: string | undefined, allowed: readonly string
   if (status === undefined || allowed.includes(status)) return;
   throw new ApiError("validation_failed", DIRECT_STATUS_ERROR, { issues: [DIRECT_STATUS_ERROR] });
 }
-
-const waitingOnHuman = (data: Record<string, unknown> | null | undefined): boolean =>
-  data?.waiting_on === "human";
 
 /** CN-21: 判断待ち (waiting_on が human) のタスクは要約が無ければ 400 で拒む */
 function assertWaitingSummary(data: Record<string, unknown>): void {
@@ -111,10 +108,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         ts,
       )
       .run();
-    if (waitingOnHuman(input.data)) {
-      await addEvent(db, { taskId: id }, "task.human_request", {});
-      await recomputeTaskState(db, id);
-    }
+    await syncHumanWait(db, id);
     return c.json(taskOut(await getTask(db, id)), 201);
   });
 
@@ -224,13 +218,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         {},
       );
     }
-    if (input.data !== undefined) {
-      const was = waitingOnHuman(parseJson<Record<string, unknown>>(task.data, {}));
-      const now_ = waitingOnHuman(input.data);
-      if (!was && now_) await addEvent(db, { taskId: task.id }, "task.human_request", {});
-      if (was && !now_) await addEvent(db, { taskId: task.id }, "task.human_answered", {});
-    }
-    await recomputeTaskState(db, task.id);
+    await syncHumanWait(db, task.id);
     return c.json(taskOut(await getTask(db, task.id)));
   });
 
