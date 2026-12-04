@@ -398,7 +398,8 @@ export function checkG16(call: ToolCallLike): GuardDecision | null {
     const at = (name: string) => words.findIndex((w) => w.split("/").pop() === name);
     const rebuild = at("darwin-rebuild");
     const launchctl = at("launchctl");
-    const rebuilds = rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
+    const rebuilds =
+      rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
     const unloads =
       launchctl >= 0 &&
       UNLOAD_ACTIONS.includes(words[launchctl + 1] ?? "") &&
