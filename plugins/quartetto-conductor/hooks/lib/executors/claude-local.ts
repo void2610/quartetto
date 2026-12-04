@@ -646,7 +646,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       // FIX-64: 起動に失敗した lease にはセッションが無いので、片付けだけを行う
       const rawSession = lease.lease.external_ref?.session_id;
       const session = typeof rawSession === "string" ? rawSession : "";
-      if (session) await call("archive_session", { session_id: session });
+      // セッションのアーカイブは後片付けの段 (lifecycle-steps.ts の claude-session) が行う
       const pointer = bridgePointer(await leaseWorkdir(caps, lease));
       const script = [
         ...residentStopShell(hostPlatformOf(lease.executor.config), paths.label),

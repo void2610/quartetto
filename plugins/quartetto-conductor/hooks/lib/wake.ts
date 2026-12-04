@@ -1016,6 +1016,22 @@ export async function wakeTick(
       `${s.host} に残っていた Worker の常駐を片付けました：${s.removed.join("、")}`,
     );
   }
+  for (const label of sweep?.staleSessions.sessions ?? []) {
+    info(
+      "mod",
+      label,
+      "session_swept",
+      `lease に結びつかない古いセッションをアーカイブしました：${label}`,
+    );
+  }
+  for (const label of sweep?.staleSessions.museThreads ?? []) {
+    info(
+      "mod",
+      label,
+      "muse_thread_swept",
+      `閉じた lease の Muse のサブチャットをアーカイブしました：${label}`,
+    );
+  }
   for (const host of sweep?.ghRepaired ?? []) {
     info(
       "mod",

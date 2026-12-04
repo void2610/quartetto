@@ -46,13 +46,14 @@ interface LifecycleStep {
 
 ## 3. 組み込みの段
 
-`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録）:
+`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録。片付けは逆順なので、セッションは一体プロセスの後に閉じる）:
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
 | `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
+| `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
 
 段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。
@@ -66,8 +67,20 @@ interface LifecycleStep {
 - **消えたかの確かめ。** 同じ題名の行が1つ減ったかで見る（同じ題名のサブチャットが複数ありうる）。
 - **すでに一覧に無い・メインのスレッド**は `archived: false` を返し、段は失敗にしない。
 
-## 5. テスト
+## 5. セッションとサブチャットが増え続けないようにする
+
+人間の判断: Claude のセッションと Muse のサブチャットを増やし続けない。
+
+- **閉じる・取り消す・起動に失敗したとき**は、`claude-session` と `muse-thread` の段がアーカイブし、何を片付けたかが exec の結果の `cleanup` に出る。アダプターの `close` はセッションのアーカイブをしない（段が行う）。
+- **Muse は使い回さない。** `qt_exec_assign` は Muse の lease を `validation_failed` で断る。作業ごとに `qt_exec_start` で新しいサブチャットを使い、閉じたものは片付ける。
+- **Worker が自分で立てた確かめ用のセッション・サブチャット**は、Worker が確かめ終えたらアーカイブしてから報告する。指示書の既定の制約（`DEFAULT_BRIEF_CONSTRAINTS`）に載せている。
+- **見回りの取りこぼしの片付け**（`session-archive.ts` の `sweepStaleSessions`。`sweepStaleHosts` の30分おきの見回りの中で走り、1回あたり最大5件ずつ。結果は `staleSessions`）:
+  - Claude のセッション: `list_sessions` のうち、Quartetto が立てたもの（題が `[qt]` で始まる・`quartetto` タグ・閉じた lease の `session_id`）で、動いている lease に結びつかず（`session_id`・`lease:<id>` タグ）、動作中でなく、1時間以上動いていないものだけをアーカイブする。人間が自分で開いたものは Quartetto の印が無いので触らない。
+  - Muse のサブチャット: 閉じた lease（`released`、新しい50件）の `task_url` が `qt-muse list` にあり、動いている lease の `task_url` でないものだけをアーカイブする。題では見分けられないので、lease に結びつくものだけを対象にする。
+
+## 6. テスト
 
 - `mods/conductor/test/lifecycle.test.ts`: 登録順の準備、断ったときの逆順の片付け、投げた準備と確かめの扱い、片付けの逆順と失敗の切り離し、組み込みの段の当て先。
-- `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること。
+- `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること、claude-session の段が close・cancel で出ること。
+- `mods/conductor/test/session-archive.test.ts`: `claude-session` の段（closed・cancelled・start_failed、セッションの無い lease、失敗の記録）、見回りが人間のもの・lease のあるもの・動作中・できたてに触らないこと、Muse のサブチャットの片付け。
 - `tools/qt-muse/test/cli.test.ts`: `archive` の引数。

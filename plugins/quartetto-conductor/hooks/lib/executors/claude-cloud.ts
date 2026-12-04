@@ -125,9 +125,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
       if (typeof id === "string" && id) await call("interrupt_session", { session_id: id });
     },
 
-    async close(lease) {
-      const id = lease.lease.external_ref?.session_id;
-      if (typeof id === "string" && id) await call("archive_session", { session_id: id });
-    },
+    // セッションのアーカイブは後片付けの段 (lifecycle-steps.ts の claude-session) が行う
+    async close() {},
   };
 }

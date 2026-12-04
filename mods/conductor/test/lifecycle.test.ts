@@ -129,8 +129,13 @@ describe("組み込みの段", () => {
   it("Mac のフォルダで動く Worker と Muse に、それぞれの段が当たる", () => {
     const names = (kind: string) =>
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(lease(kind))).map((s) => s.name);
-    expect(names("claude-local")).toEqual(["unity-slots", "unpushed-work", "companion-processes"]);
+    expect(names("claude-local")).toEqual([
+      "unity-slots",
+      "unpushed-work",
+      "claude-session",
+      "companion-processes",
+    ]);
     expect(names("muse")).toEqual(["muse-thread"]);
-    expect(names("claude-cloud")).toEqual([]);
+    expect(names("claude-cloud")).toEqual(["claude-session"]);
   });
 });
