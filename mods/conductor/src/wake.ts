@@ -10,6 +10,12 @@ import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
+import {
+  CI_QUEUE_CHECK_EVERY_MS,
+  RUNNER_CHECK_EVERY_MS,
+  offlineRunners,
+  stuckCiPrs,
+} from "./infra-watch.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -430,20 +436,60 @@ export async function wakeTick(
   }
   state.eventCursor = String(maxSeq);
 
-  // CI の走っていない PR は人間に見せる前に Conductor が CI を走らせる
-  if (!state.ciCheckedAt || t - state.ciCheckedAt >= CI_CHECK_EVERY_MS) {
-    state.ciCheckedAt = t;
+  // CI の走っていない PR は人間に見せる前に Conductor が CI を走らせる。
+  // 順番待ちのまま走り出さない CI (ランナー・実行先の落ち) は5分おきに、Hub の記録で絞った PR だけ GitHub に問う
+  const ciMissingDue = !state.ciCheckedAt || t - state.ciCheckedAt >= CI_CHECK_EVERY_MS;
+  const ciQueueDue =
+    !state.ciQueueCheckedAt || t - state.ciQueueCheckedAt >= CI_QUEUE_CHECK_EVERY_MS;
+  if (ciMissingDue || ciQueueDue) {
     const prsOut = (await hubGet(fetch, hubUrl, "/v1/prs", { state: "open" }).catch(() => ({
       items: [],
     }))) as { items?: OpenPrLike[] };
-    for (const pr of prsMissingCi(prsOut.items ?? [], t)) {
+    if (ciMissingDue) {
+      state.ciCheckedAt = t;
+      for (const pr of prsMissingCi(prsOut.items ?? [], t)) {
+        add({
+          kind: "pr",
+          ref: `${pr.ref}#ci`,
+          action: "ci_missing",
+          category: "attention",
+          text: `${pr.ref} のいまのコミットで CI の結果がありません。CI を走らせる`,
+          dedupe: `ci-missing:${pr.ref}:${pr.data?.head_sha ?? ""}`,
+        });
+      }
+    }
+    if (ciQueueDue) {
+      state.ciQueueCheckedAt = t;
+      const stuck = await stuckCiPrs(caps, prsOut.items ?? [], t);
+      state.stuckCiPrs = stuck.map((p) => p.ref);
+      for (const p of stuck) {
+        add({
+          kind: "pr",
+          ref: `${p.ref}#ci-queued`,
+          action: "ci_queued",
+          category: "attention",
+          text: `${p.ref} の CI が順番待ちのまま走り出しません（${p.queued.slice(0, 3).join("、")}）。ランナー・実行先が落ちていないか確かめる`,
+          dedupe: `ci-queued:${p.ref}:${p.queued.join(",")}`,
+        });
+      }
+    }
+  }
+  const waitingPrs = (): string =>
+    state.stuckCiPrs.length > 0 ? `。待っている PR：${state.stuckCiPrs.join("、")}` : "";
+
+  // self-hosted ランナーが落ちていれば、CI が走らなくなる前に起こす (30分おき)
+  if (!state.runnersCheckedAt || t - state.runnersCheckedAt >= RUNNER_CHECK_EVERY_MS) {
+    state.runnersCheckedAt = t;
+    const down = await offlineRunners(caps, hubUrl).catch(() => [] as string[]);
+    if (down.length > 0) {
       add({
-        kind: "pr",
-        ref: `${pr.ref}#ci`,
-        action: "ci_missing",
+        kind: "runner",
+        ref: "runners#offline",
+        action: "offline",
         category: "attention",
-        text: `${pr.ref} のいまのコミットで CI の結果がありません。CI を走らせる`,
-        dedupe: `ci-missing:${pr.ref}:${pr.data?.head_sha ?? ""}`,
+        text: `self-hosted ランナーが offline：${down.join("、")}${waitingPrs()}。立て直す`,
+        dedupe: `runner-offline:${down.join(",")}`,
+        replaceRef: true,
       });
     }
   }
@@ -948,6 +994,19 @@ export async function wakeTick(
       category: "attention",
       text: `${host} の GitHub の認証が切れていて、自動では入れ直せませんでした。認証の生きている Mac がありません（gh auth status）`,
       dedupe: `gh-auth:${host}:${now.toISOString().slice(0, 10)}`,
+    });
+  }
+
+  // 実行先への SSH が続けて失敗していれば、どの PR が待っているかを添えて起こす
+  if (sweep && sweep.sshDown.length > 0) {
+    add({
+      kind: "executor",
+      ref: "executors#ssh_down",
+      action: "ssh_down",
+      category: "attention",
+      text: `実行先への SSH が続けて失敗：${sweep.sshDown.join("、")}${waitingPrs()}。落ちていないか確かめる`,
+      dedupe: `ssh-down:${sweep.sshDown.join(",")}`,
+      replaceRef: true,
     });
   }
 
