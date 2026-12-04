@@ -79,6 +79,42 @@ describe("G-06 (FIX-26)", () => {
   });
 });
 
+describe("G-06 (Bash)", () => {
+  const policies = {
+    "void2610/quartetto": "direct",
+    "void2610/color-recollection": "pr",
+  } as const;
+  const c = (extra = {}) => ctx({ projectPolicies: { ...policies }, ...extra });
+  it("direct の repo への gh pr create・gh api の PR 作成は節ごとに拒否", () => {
+    for (const cmd of [
+      "gh pr create --title x",
+      "cd /r && gh pr create --fill",
+      "gh pr create -R void2610/quartetto --fill",
+      "gh pr create --repo=void2610/quartetto",
+      "gh api -X POST repos/void2610/quartetto/pulls -f title=x",
+      "gh api repos/void2610/quartetto/pulls -f title=x",
+      "git push && gh pr create",
+      "gh api graphql -f query='mutation{createPullRequest(input:{}){clientMutationId}}'",
+    ]) {
+      expect(checkG06(bash(cmd), c())?.action, cmd).toBe("deny");
+    }
+  });
+  it("pr の repo・未登録の repo・決められない場合・PR 作成でないものは通す", () => {
+    for (const cmd of [
+      "gh pr create -R void2610/color-recollection",
+      "gh pr create -R void2610/other",
+      "gh api -X POST repos/void2610/color-recollection/pulls -f title=x",
+      "gh api repos/void2610/quartetto/pulls",
+      "gh pr list -R void2610/quartetto",
+    ]) {
+      expect(checkG06(bash(cmd), c()), cmd).toBeNull();
+    }
+    expect(
+      checkG06(bash("cd /other && gh pr create"), c({ nonQuartettoDirs: new Set(["/other"]) })),
+    ).toBeNull();
+  });
+});
+
 describe("G-08", () => {
   it("人間が「マージしろ」と言った後の1時間だけ通し、過ぎたら拒否する", () => {
     const now = Date.parse("2026-12-04T00:30:00Z");
