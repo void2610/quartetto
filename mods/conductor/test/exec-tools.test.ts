@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import { EXEC_TOOLS, briefConstraintsFor, runExecTool } from "../src/exec-tools.js";
@@ -420,7 +421,9 @@ function fakeLifecycleCaps(opts: {
   /** qt-muse status の出力 */
   museStatus?: string;
   /** Hub の動いている lease の一覧 (既定は閉じる lease だけ) */
-  activeLeases?: { id: string; project_id: string }[];
+  activeLeases?: { id: string; project_id: string; task_id?: string }[];
+  /** タスクの状態 (既定は in_progress) */
+  taskStatus?: string;
   /** 人間の最後の操作と前面のアプリの読み取りの出力 */
   humanScan?: string;
 }): { caps: Caps; log: string[]; releases: Record<string, unknown>[] } {
@@ -468,7 +471,12 @@ function fakeLifecycleCaps(opts: {
         config: {},
       });
     if (url.includes("/v1/tasks/"))
-      return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(200, {
+        id: "tsk_aaaaaaaaaaaaaaaa",
+        title: "タスク",
+        status: opts.taskStatus ?? "in_progress",
+        updated_at: "2026-12-04T08:12:00Z",
+      });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
   const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
@@ -785,5 +793,42 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
     expect(out.released_at).toBe("2026-12-04T03:27:00Z");
     expect(out.release_reason).toBe("closed");
     expect(String(out.lease_closed_note)).toContain("qt_exec_start");
+  });
+});
+
+describe("取り消されたタスクの lease (docs/design/task-state.md 7節)", () => {
+  const active = [
+    { id: "lse_bbbbbbbbbbbbbbbb", project_id: "demo", task_id: "tsk_aaaaaaaaaaaaaaaa" },
+  ];
+
+  it("見回りは取り消されたタスクの lease を、片付け → アダプターの close → task_cancelled で閉じる", async () => {
+    const { caps, log, releases } = fakeLifecycleCaps({
+      kind: "muse",
+      taskStatus: "cancelled",
+      activeLeases: active,
+    });
+    const out = await closeCancelledTaskLeases(caps, "https://hub.example");
+    expect(out).toHaveLength(1);
+    expect(out[0]?.ok).toBe(true);
+    expect(log).toContain("qt-muse archive");
+    expect(log.at(-1)).toBe("release");
+    expect(releases).toEqual([{ reason: "task_cancelled" }]);
+  });
+
+  it("取り消されていないタスクの lease は閉じない", async () => {
+    const { caps, releases } = fakeLifecycleCaps({ kind: "muse", activeLeases: active });
+    expect(await closeCancelledTaskLeases(caps, "https://hub.example")).toEqual([]);
+    expect(releases).toEqual([]);
+  });
+
+  it("qt_exec_send は取り消されたタスクの lease には送らずエラーを返す", async () => {
+    const { caps, log } = fakeLifecycleCaps({ kind: "muse", taskStatus: "cancelled" });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      text: "続けて",
+    })) as { error?: { code?: string; message?: string } };
+    expect(out.error?.code).toBe("task_cancelled");
+    expect(out.error?.message).toContain("2026-12-04T08:12:00Z");
+    expect(log).toEqual([]);
   });
 });

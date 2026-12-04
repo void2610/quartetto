@@ -1,4 +1,5 @@
 import { activityLine } from "@quartetto/core/pure/console";
+import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
 // 差分の追加は実物の $.ui.log (末尾への1行追加) で行う。$.session.append は実物にはない。
@@ -1060,6 +1061,18 @@ export async function wakeTick(
       result.notified = true;
     }
     state.questionNotified = openQuestions;
+  }
+
+  // 取り消されたタスクの lease が開いたままなら閉じる (取り消しの入口を問わない)
+  for (const c of await closeCancelledTaskLeases(caps, hubUrl).catch(() => [])) {
+    info(
+      "mod",
+      c.leaseId,
+      c.ok ? "cancelled_lease_closed" : "cancelled_lease_close_failed",
+      c.ok
+        ? `取り消されたタスク ${c.taskId} の lease ${c.leaseId} を閉じました${c.note ? `（${c.note}）` : ""}`
+        : `取り消されたタスク ${c.taskId} の lease ${c.leaseId} を閉じられませんでした: ${c.note}`,
+    );
   }
 
   // 閉じた lease の Worker の常駐が残っていれば片付ける (30分おき)
