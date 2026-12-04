@@ -1,7 +1,7 @@
 // health / summary / context (6.8, 6.9)
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { Hono } from "hono";
-import { now, parseJson } from "../db/helpers.js";
+import { UNFINISHED_TASK_STATUS, now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
 
@@ -115,7 +115,7 @@ async function buildContext(
   // 6. 状態ラベルが done / cancelled 以外のタスク (更新の新しい順、最大30件)
   const openTasks = await db
     .prepare(
-      "SELECT title, status, updated_at FROM tasks WHERE status NOT IN ('done','cancelled') ORDER BY updated_at DESC LIMIT 30",
+      `SELECT title, status, updated_at FROM tasks WHERE ${UNFINISHED_TASK_STATUS} ORDER BY +updated_at DESC LIMIT 30`,
     )
     .all<{ title: string; status: string; updated_at: string }>();
   if (openTasks.results.length) {
@@ -173,9 +173,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
   // FIX-60: 6つの問い合わせは互いに独立なので並べて引く
   const [taskCounts, leaseRows, poolRows, prs, agendaRow, due, followupRow, memoryRow] =
     await Promise.all([
-      db
-        .prepare("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
-        .all<{ status: string; n: number }>(),
+      db.prepare("SELECT status, n FROM task_status_counts").all<{ status: string; n: number }>(),
       db
         .prepare(
           `SELECT id, executor_id, project_id, task_id, acquired_at, external_ref FROM leases
