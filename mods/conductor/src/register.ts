@@ -6,7 +6,7 @@ import { usageWindowText } from "@quartetto/core/pure/usage";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
-import { maybeCompact, recordStepUsage } from "./compact.js";
+import { maybeCompact, onSessionCompacted, recordStepUsage } from "./compact.js";
 import { deliverPendingConsoleMessages, withToolContext } from "./console-deliver.js";
 import {
   checkUnansweredConsole,
@@ -450,9 +450,21 @@ export const register: Register = (on, _options) => {
   });
 
   // 文脈の圧縮の後は、前に送ったいまの状態が会話から消えるので、次の起こしで全部を出す
-  on("session.compact", (_$, e, next) => {
+  // headless では mod が送った /compact も、エンジンの自動の圧縮も、ここで結果を受けて起こしを控える
+  on("session.compact", async ($, e, next) => {
+    const result = await next(e);
+    if (e.agentId) return result;
     state.wakeQueue.fullBriefNext = true;
-    return next(e);
+    if (reg.active && reg.hubUrl) {
+      const ok = result.skip === undefined;
+      await onSessionCompacted(makeCaps($), reg.hubUrl, {
+        skip: result.skip,
+        tokensBefore: ok ? result.tokensBefore : undefined,
+        tokensAfter: ok ? result.tokensAfter : undefined,
+        texts: ok ? result.messages.map((m) => m.text ?? "") : [],
+      }).catch(() => undefined);
+    }
+    return result;
   });
 
   // CN-25: turn.step のたびに、その step のアシスタントの文を返事として記録する (メインのループだけ)。
