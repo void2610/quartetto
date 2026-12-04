@@ -241,6 +241,22 @@ const memoryData = {
     },
   ],
 };
+// 開いたパネルの「整理役に送った指示」を出すときだけ、開く記憶への指示を足す (手本の detail.sent)
+const memoryDataWithSent = {
+  ...memoryData,
+  waiting: [
+    {
+      id: "mrv_wait_unity",
+      kind: "instruction",
+      title: "記憶への指示",
+      instruction:
+        "人間が操作中かの見分け方（その Mac の最後の操作が数分以内で、そのアプリが前面）を、最初の文に入れて",
+      memory_ids: ["mem_unity"],
+      answered_at: jst("12/4 10:40"),
+    },
+    ...memoryData.waiting,
+  ],
+};
 const snapshot = {
   summary: {},
   agenda: [],
@@ -288,11 +304,11 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, r));
 const BASE = `http://localhost:${server.address().port}`;
 
-async function routeApi(page) {
+async function routeApi(page, memory = memoryData) {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/snapshot") return route.fulfill({ json: snapshot });
-    if (url.pathname === "/api/memory") return route.fulfill({ json: memoryData });
+    if (url.pathname === "/api/memory") return route.fulfill({ json: memory });
     // 待ち受けは返さずに保つ (変化なし)
     if (url.pathname === "/api/wait") return undefined;
     return route.fulfill({ status: 404, json: {} });
@@ -369,14 +385,14 @@ async function renderDesign(page, props, state) {
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 
-async function consoleShot({ name, dark = false, phone = false, after }) {
+async function consoleShot({ name, dark = false, phone = false, sent = false, after }) {
   const ctx = await browser.newContext(
     phone
       ? { ...devices["iPhone 13"], colorScheme: dark ? "dark" : "light" }
       : { ...desktop, colorScheme: dark ? "dark" : "light" },
   );
   const page = await ctx.newPage();
-  await routeApi(page);
+  await routeApi(page, sent ? memoryDataWithSent : memoryData);
   await page.goto(`${BASE}/#/memory`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("[data-memory-screen] .mem-card", { state: "attached" });
   await page.waitForTimeout(500);
@@ -458,14 +474,32 @@ const cases = [
     after: pickChoice("merge"),
   },
   { name: "split-free", props: { card: "conflict", free: true }, after: pickChoice("free") },
-  { name: "detail", props: { detail: true }, after: openDetail },
+  { name: "detail", props: { detail: true }, sent: true, after: openDetail },
   { name: "add", props: { add: true }, after: openAdd },
   { name: "menu", props: { menu: true }, after: openRowMenu },
   { name: "dark", props: { dark: true }, dark: true },
-  { name: "dark-detail", props: { dark: true, detail: true }, dark: true, after: openDetail },
+  {
+    name: "dark-detail",
+    props: { dark: true, detail: true },
+    dark: true,
+    sent: true,
+    after: openDetail,
+  },
   { name: "phone-review", props: {}, phone: true },
   { name: "phone-stale", props: { card: "stale" }, phone: true, after: pickRest("w1 にだけ") },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
+  {
+    name: "phone-detail",
+    props: { tab: "all", detail: true },
+    phone: true,
+    sent: true,
+    after: async (page) => {
+      await pickTab("all")(page);
+      await openDetail(page);
+      // スマホのシートでは送った指示が下に隠れるので、そこまで送る
+      await page.locator('[aria-label="整理役に送った指示"]').scrollIntoViewIfNeeded();
+    },
+  },
 ];
 for (const c of cases) {
   const d = await design({
@@ -475,7 +509,13 @@ for (const c of cases) {
     phone: c.phone,
     after: c.designAfter,
   });
-  const k = await consoleShot({ name: c.name, dark: c.dark, phone: c.phone, after: c.after });
+  const k = await consoleShot({
+    name: c.name,
+    dark: c.dark,
+    phone: c.phone,
+    sent: c.sent,
+    after: c.after,
+  });
   await sideBySide(c.name, d, k, c.phone);
   console.log("撮った:", c.name);
 }
