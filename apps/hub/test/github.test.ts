@@ -847,6 +847,24 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
     }
   });
 
+  it("lease が返された後に branch 付きの webhook が来ても、結んだ lease_id を消さない", async () => {
+    await webhook("pull_request", pr(9, `work/${T1}-lse_000000000000000a`));
+    expect(await link("void2610/auto#9")).toEqual({
+      task_id: T1,
+      lease_id: "lse_000000000000000a",
+    });
+    await db.prepare("UPDATE leases SET status = 'released' WHERE task_id = ?").bind(T1).run();
+    await webhook("pull_request", pr(9, `work/${T1}-lse_000000000000000a`, "synchronize"));
+    expect(await link("void2610/auto#9")).toEqual({
+      task_id: T1,
+      lease_id: "lse_000000000000000a",
+    });
+    await db
+      .prepare("UPDATE leases SET status = 'active' WHERE id IN (?, ?)")
+      .bind("lse_000000000000000a", "lse_000000000000000b")
+      .run();
+  });
+
   it("head のブランチが変わったら結び直し、Conductor が付け替えたものは変えない", async () => {
     await webhook("pull_request", pr(7, "feature/y"));
     expect((await link("void2610/auto#7")).task_id).toBeNull();
