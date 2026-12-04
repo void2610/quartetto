@@ -622,3 +622,74 @@ describe("briefConstraintsFor", () => {
     expect(briefConstraintsFor(project({}), {})).toBeUndefined();
   });
 });
+
+describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
+  function releasedCaps(status: string): { caps: Caps; sent: string[] } {
+    const sent: string[] = [];
+    const fetch = async (url: string) => {
+      if (url.includes("/v1/leases/"))
+        return jsonResponse(200, {
+          id: "lse_bbbbbbbbbbbbbbbb",
+          executor_id: "ex1",
+          project_id: "demo",
+          task_id: "tsk_aaaaaaaaaaaaaaaa",
+          status,
+          released_at: "2026-12-04T03:27:00Z",
+          release_reason: "closed",
+          external_ref: { task_url: "https://muse.ai/task/9" },
+        });
+      if (url.includes("/v1/executors/"))
+        return jsonResponse(200, { id: "ex1", kind: "muse", capabilities: [], config: { ssh_host: "m5" } });
+      if (url.includes("/v1/projects/"))
+        return jsonResponse(200, { id: "demo", repo: null, config: {} });
+      if (url.includes("/v1/tasks/"))
+        return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(404, { error: { code: "not_found", message: url } });
+    };
+    const caps = {
+      fetch,
+      processRun: async (argv: readonly string[]) => {
+        sent.push(argv.join(" "));
+        return { exitCode: 0, stdout: JSON.stringify({ ok: true, state: "running" }), stderr: "" };
+      },
+      toolCall: async () => ({}),
+    } as unknown as Caps;
+    return { caps, sent };
+  }
+
+  it("released なら送らずエラー。時刻・理由・付け直し方が入る", async () => {
+    const { caps, sent } = releasedCaps("released");
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      text: "CI が落ちています",
+    })) as { ok?: boolean; error?: { code?: string; message?: string } };
+    expect(out.ok).toBeUndefined();
+    expect(out.error?.code).toBe("lease_released");
+    expect(out.error?.message).toContain("2026-12-04T03:27:00Z");
+    expect(out.error?.message).toContain("closed");
+    expect(out.error?.message).toContain("qt_exec_start");
+    expect(out.error?.message).toContain("qt_exec_assign");
+    expect(sent).toEqual([]);
+  });
+
+  it("active なら今までどおり送る", async () => {
+    const { caps, sent } = releasedCaps("active");
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      text: "続きです",
+    });
+    expect(out).toEqual({ ok: true });
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it("released の status は閉じていることと時刻・理由を返す", async () => {
+    const { caps } = releasedCaps("released");
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_status", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as Record<string, unknown>;
+    expect(out.lease_released).toBe(true);
+    expect(out.released_at).toBe("2026-12-04T03:27:00Z");
+    expect(out.release_reason).toBe("closed");
+    expect(String(out.lease_closed_note)).toContain("qt_exec_start");
+  });
+});
