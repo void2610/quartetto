@@ -4,6 +4,11 @@ import { adapterFor, fetchLeaseContext } from "./exec-tools.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runCleanup } from "./lifecycle.js";
+import { state } from "./state.js";
+
+export const CANCELLED_LEASES_EVERY_MS = 10 * 60_000;
+/** 取り消しは updated_at を進めるので、新しい順の先頭だけで開いたままの lease のタスクは拾える */
+const CANCELLED_TASKS_LIMIT = "200";
 
 export interface CancelledLeaseClosed {
   leaseId: string;
@@ -16,22 +21,27 @@ export interface CancelledLeaseClosed {
 export async function closeCancelledTaskLeases(
   caps: Caps,
   hubUrl: string,
+  now: number = Date.now(),
 ): Promise<CancelledLeaseClosed[]> {
-  const out = (await hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(
-    () => null,
-  )) as { items?: { id: string; task_id?: string | null }[] } | null;
-  const status = new Map<string, string | null>();
+  // lease ごとにタスクを引くと2分ごとに lease の数×数十行を読むので、10分おきに一覧2本で済ませる
+  if (state.cancelledLeasesAt && now - state.cancelledLeasesAt < CANCELLED_LEASES_EVERY_MS)
+    return [];
+  state.cancelledLeasesAt = now;
+  const [leasesOut, tasksOut] = await Promise.all([
+    hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
+    hubGet(caps.fetch, hubUrl, "/v1/tasks", {
+      status: "cancelled",
+      limit: CANCELLED_TASKS_LIMIT,
+    }).catch(() => null),
+  ]);
+  const leases = (leasesOut as { items?: { id: string; task_id?: string | null }[] } | null)?.items;
+  const cancelled = new Set(
+    ((tasksOut as { items?: { id: string }[] } | null)?.items ?? []).map((t) => t.id),
+  );
   const closed: CancelledLeaseClosed[] = [];
-  for (const lease of out?.items ?? []) {
+  for (const lease of leases ?? []) {
     const taskId = lease.task_id;
-    if (!taskId) continue;
-    if (!status.has(taskId)) {
-      const task = (await hubGet(caps.fetch, hubUrl, `/v1/tasks/${taskId}`).catch(() => null)) as {
-        status?: string;
-      } | null;
-      status.set(taskId, task?.status ?? null);
-    }
-    if (status.get(taskId) !== "cancelled") continue;
+    if (!taskId || !cancelled.has(taskId)) continue;
     try {
       const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
       const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled", { hubUrl });

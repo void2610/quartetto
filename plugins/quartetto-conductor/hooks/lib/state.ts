@@ -189,6 +189,8 @@ export interface ConductorState {
   hostAlive: Record<string, { fails: number; lastOkAt: number | null; notified: boolean }>;
   /** 実行先の生き死にを最後に確かめた時刻 (ms) */
   hostAliveAt: number | null;
+  /** 取り消されたタスクの lease を最後に洗った時刻 (ms) */
+  cancelledLeasesAt: number | null;
   /** 走り出さない CI を最後に洗った時刻 (ms) */
   ciQueueCheckedAt: number | null;
   workflowRunCheckedAt: number | null;
@@ -253,6 +255,7 @@ export const state: ConductorState = {
   humanNotified: new Set<string>(),
   hostAlive: {},
   hostAliveAt: null,
+  cancelledLeasesAt: null,
   ciQueueCheckedAt: null,
   workflowRunCheckedAt: null,
   stuckCiPrs: [],
