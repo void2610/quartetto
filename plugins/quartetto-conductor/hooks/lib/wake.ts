@@ -1033,6 +1033,21 @@ export async function wakeTick(
     });
   }
 
+  // GitHub の API の上限に当たっていれば、認証切れではないと戻る時刻を添えて1件だけお知らせする。
+  // 報告の確かめ (verify.ts) が控えた上限も同じお知らせにまとめる
+  const rateUntil = Math.max(sweep?.ghRateLimitedUntil ?? 0, state.ghRateLimitUntil ?? 0);
+  if (rateUntil > t && rateUntil !== state.ghRateLimitNotifiedUntil) {
+    state.ghRateLimitNotifiedUntil = rateUntil;
+    add({
+      kind: "gh",
+      ref: "rate_limit",
+      action: "rate_limited",
+      category: "info",
+      text: `GitHub の API の上限（1時間5000回）に当たっています。認証切れではありません。${new Date(rateUntil).toISOString()} に戻るまで報告の確かめを延ばし、戻ってから確かめ直します`,
+      dedupe: `gh-rate-limit:${rateUntil}`,
+    });
+  }
+
   // 実行先への SSH が続けて失敗していれば、どの PR が待っているかを添えて起こす
   if (sweep && sweep.sshDown.length > 0) {
     add({

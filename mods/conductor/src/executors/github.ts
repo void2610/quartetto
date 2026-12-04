@@ -1,10 +1,13 @@
 // mac01 のローカルの Conductor (R-37) には GitHub の MCP が無いため、MCP が使えないときはログイン済みの gh で読む (FIX-32 (4))。
 import type { ProcessRun, ToolCall } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
+import { isRateLimitDetail, readRateLimitResetAt } from "./gh-rate-limit.js";
 
 export type GithubRead =
   | { found: true; value: unknown }
-  | { found: false; reason: "not_found" | "error"; detail: string };
+  | { found: false; reason: "not_found" | "error"; detail: string }
+  /** API の上限。見つからない・認証切れではない。resetAt (ms) まで確かめを延ばす */
+  | { found: false; reason: "rate_limited"; detail: string; resetAt: number };
 
 export interface GithubReader {
   getPullRequest(owner: string, repo: string, number: number): Promise<GithubRead>;
@@ -48,6 +51,14 @@ export function createGithubReader(toolCall: ToolCall, processRun?: ProcessRun):
     }
     if (out.exitCode !== 0) {
       const detail = (out.stderr || out.stdout).trim();
+      if (isRateLimitDetail(detail)) {
+        return {
+          found: false,
+          reason: "rate_limited",
+          detail,
+          resetAt: await readRateLimitResetAt(processRun),
+        };
+      }
       return {
         found: false,
         reason: /HTTP 404/.test(detail) ? "not_found" : "error",

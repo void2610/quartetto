@@ -183,6 +183,10 @@ export interface ConductorState {
   runnersCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
+  /** GitHub の API の上限に当たっていて、戻る時刻 (ms)。戻るまで報告の確かめを延ばす。当たっていなければ null */
+  ghRateLimitUntil: number | null;
+  /** 上限に当たったことをお知らせに出した戻る時刻 (ms)。同じ上限で二度出さないため */
+  ghRateLimitNotifiedUntil: number | null;
 }
 
 export const state: ConductorState = {
@@ -228,4 +232,6 @@ export const state: ConductorState = {
   ciQueueCheckedAt: null,
   stuckCiPrs: [],
   runnersCheckedAt: null,
+  ghRateLimitUntil: null,
+  ghRateLimitNotifiedUntil: null,
 };

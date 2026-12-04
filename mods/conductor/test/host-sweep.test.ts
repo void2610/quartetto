@@ -73,13 +73,20 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       ghRepaired: [],
       ghBroken: [],
       sshDown: [],
+      ghRateLimitedUntil: null,
     });
     const removal = scripts.map((s) => s.argv.join(" ")).find((s) => s.includes("bootout")) ?? "";
     expect(removal).toContain(`io.quartetto.qt-host-${B}`);
     expect(removal).not.toContain(`io.quartetto.qt-host-${A}`);
     expect(scripts.some((s) => s.argv.join(" ").includes("mac02"))).toBe(false);
     const again = await sweepStaleHosts(caps, "https://hub", 1_000_000 + HOST_SWEEP_EVERY_MS - 1);
-    expect(again).toEqual({ swept: [], ghRepaired: [], ghBroken: [], sshDown: [] });
+    expect(again).toEqual({
+      swept: [],
+      ghRepaired: [],
+      ghBroken: [],
+      sshDown: [],
+      ghRateLimitedUntil: null,
+    });
   });
 });
 
