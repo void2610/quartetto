@@ -1249,6 +1249,24 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("判断をお願いします");
     });
 
+    it("どのホストで起きたかを知らせに入れる", async () => {
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [] }),
+        },
+      ]);
+      const onW1 = {
+        ...caps,
+        selfHost: async () => ({ relayHost: "w1", hostname: "w1" }),
+      } as unknown as Caps;
+      expect(await wakeOnSessionStart(onW1, "https://hub.example")).toBe(true);
+      expect(submitted[0]).toMatch(
+        /- 起動し直しました。続きを進めてください\n {2}この Conductor は w1 で動いています/,
+      );
+    });
+
     it("lease も期限の agenda も無くても起こし、after-restart.md は廃止したので読まない・消さない", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,

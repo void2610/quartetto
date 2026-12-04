@@ -1268,6 +1268,10 @@ export async function wakeOnSessionStart(
     hubUrl,
     "起動し直しました。続きを進めてください",
   );
+  // 控えの w1 が m1 から引き継いで起きたときに、Conductor が引き継ぎの手順に入れるよう、どこで起きたかを伝える
+  const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
+  const host = self?.relayHost ?? self?.hostname;
+  if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);
   // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
   if (deps.getExecStatus) {
     for (const lease of leases) {
