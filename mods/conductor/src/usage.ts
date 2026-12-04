@@ -57,19 +57,26 @@ export function fromSessionRateLimits(raw: readonly SessionRateLimit[]): UsageWi
     .map((r) => ({ kind: r.kind, percent_used: r.percentUsed, resets_at: isoOrNull(r.resetsAt) }));
 }
 
-/** Claude Code がキーチェーンに置く OAuth のトークン。値は呼び出し元へ返すだけで記録しない */
-async function readOauthToken(caps: Caps): Promise<string | null> {
-  const r = await caps
-    .processRun(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"])
-    .catch(() => null);
-  if (!r || r.exitCode !== 0) return null;
-  try {
-    const token = (JSON.parse(r.stdout) as { claudeAiOauth?: { accessToken?: unknown } })
-      .claudeAiOauth?.accessToken;
-    return typeof token === "string" && token ? token : null;
-  } catch {
-    return null;
+const CREDENTIAL_READERS: readonly (readonly string[])[] = [
+  ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+  // Linux の Claude Code はキーチェーンが無く、同じ JSON をこのファイルに置く
+  ["sh", "-c", 'cat "$HOME/.claude/.credentials.json"'],
+];
+
+/** Claude Code が置く OAuth のトークン。値は呼び出し元へ返すだけで記録しない */
+export async function readOauthToken(caps: Caps): Promise<string | null> {
+  for (const argv of CREDENTIAL_READERS) {
+    const r = await caps.processRun([...argv]).catch(() => null);
+    if (!r || r.exitCode !== 0) continue;
+    try {
+      const token = (JSON.parse(r.stdout) as { claudeAiOauth?: { accessToken?: unknown } })
+        .claudeAiOauth?.accessToken;
+      if (typeof token === "string" && token) return token;
+    } catch {
+      // 次の置き場を見る
+    }
   }
+  return null;
 }
 
 /** アカウント全体の使用量。読めなければ、このセッションの最後の応答が伝えた窓で代える */
