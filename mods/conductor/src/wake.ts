@@ -10,6 +10,7 @@ import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
+import { notifyHumanWaits } from "./human-notify.js";
 import {
   CI_QUEUE_CHECK_EVERY_MS,
   RUNNER_CHECK_EVERY_MS,
@@ -332,6 +333,9 @@ export async function wakeTick(
     state: state.conductorWorking ? "working" : "idle",
     now,
   }).catch(() => undefined);
+
+  // 人間の手の作業・判断のカードは、端末へ知らせる (夜中も止めない)
+  await notifyHumanWaits(caps, hubUrl).catch(() => undefined);
 
   // UT-02: 積んでいた発言を再送する
   const pending = state.pendingUtterances;

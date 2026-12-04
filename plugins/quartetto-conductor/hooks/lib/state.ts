@@ -185,6 +185,8 @@ export interface ConductorState {
   unstartedCheckedAt: number | null;
   /** 起動中の SSH の失敗の連続回数 (host ごと。host-sweep の見回りで数える) */
   sshFailures: Record<string, number>;
+  /** 端末へ知らせ済みの判断のカード・人間待ちタスクの id (セッション内) */
+  humanNotified: Set<string>;
   /** 走り出さない CI を最後に洗った時刻 (ms) */
   ciQueueCheckedAt: number | null;
   workflowRunCheckedAt: number | null;
@@ -247,6 +249,7 @@ export const state: ConductorState = {
   orphanPrCheckedAt: null,
   unstartedCheckedAt: null,
   sshFailures: {},
+  humanNotified: new Set<string>(),
   ciQueueCheckedAt: null,
   workflowRunCheckedAt: null,
   stuckCiPrs: [],

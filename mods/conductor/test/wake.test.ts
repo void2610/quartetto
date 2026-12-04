@@ -76,6 +76,7 @@ function resetState(): void {
   state.runnersCheckedAt = null;
   state.hostSweptAt = null;
   state.sshFailures = {};
+  state.humanNotified = new Set();
 }
 
 function fakeCaps(routes: Route[]): {
