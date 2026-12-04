@@ -639,7 +639,12 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
           external_ref: { task_url: "https://muse.ai/task/9" },
         });
       if (url.includes("/v1/executors/"))
-        return jsonResponse(200, { id: "ex1", kind: "muse", capabilities: [], config: { ssh_host: "mac02" } });
+        return jsonResponse(200, {
+          id: "ex1",
+          kind: "muse",
+          capabilities: [],
+          config: { ssh_host: "mac02" },
+        });
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: {} });
       if (url.includes("/v1/tasks/"))
