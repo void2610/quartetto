@@ -1,8 +1,6 @@
 import { generateId } from "@quartetto/core";
 // 日次の dreaming (conductor-memory 3.3/6節)。Hub の cron から1日1回だけ走る。
-// 入力は Hub の記録だけ。重複の統合だけ自動で反映し、矛盾と昇格は提案として artifacts に登録し
-// Conductor への要対応 (agenda の followup) として渡す。人間への question_to_human は作らない。
-// 人間に見せるかどうかと昇格を入れるかどうかは Conductor が確かめて決め、人間には結果だけが届く。
+// 入力は Hub の記録だけ。重複の統合だけ自動で反映し、残りの提案は artifacts に登録して整理役が読む (memory-review.md)
 import { type DreamingMemory, buildDreamingProposals } from "@quartetto/core/pure/dreaming";
 import { now, stringifyJson } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -48,23 +46,22 @@ export async function runDreaming(
     .bind(
       id,
       ref,
-      pending.length ? "needs_conductor" : "done",
+      pending.length ? "needs_organizer" : "done",
       stringifyJson({ date, proposals, merged }),
       ts,
       ts,
     )
     .run();
-  if (pending.length) {
-    // Conductor への要対応として渡す。起こしの見回りが open な followup を要対応として
-    // Conductor に届ける。人間へのカード (question_to_human) はここでは作らない。
-    const agendaId = generateId("agenda");
+  // CLAUDE.md への昇格はリポジトリへのコミットなので整理役ではなく Conductor が決める
+  const promotions = pending.filter((p) => p.type === "promotion_candidate");
+  if (promotions.length) {
     await env.DB.prepare(
       "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at) VALUES (?, 'followup', ?, ?, NULL, 'open', ?, ?, ?)",
     )
       .bind(
-        agendaId,
-        `dreaming: 矛盾・昇格などの提案が${pending.length}件あります (重複${merged}件は自動で統合済み)。Conductor が確かめ、昇格は入れるか見送るかを Conductor が決めてください`,
-        ref,
+        generateId("agenda"),
+        `dreaming: CLAUDE.md への昇格の候補が${promotions.length}件あります（${ref} の artifact）。入れるか見送るかを Conductor が決めてください`,
+        `promotion:${date}`,
         JSON.stringify([]),
         ts,
         ts,
