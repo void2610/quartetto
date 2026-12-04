@@ -389,7 +389,7 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
     expect(screen.getByRole("tab", { name: "置き換え済み 0" })).toBeTruthy();
   });
 
-  it("記憶を足すで種類・範囲・本文を選んで足すと、すべてのタブに出る", async () => {
+  it("記憶を足すは「すべて」のタブの検索欄の右にあり、右から出る1枚で種類・範囲・本文を選んで足す", async () => {
     let added = false;
     const { onAdd } = await renderMemory(async () =>
       added
@@ -402,38 +402,74 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
           }
         : data,
     );
+    // 見直しと置き換え済みのタブには出さない
+    expect(screen.queryByRole("button", { name: "記憶を足す" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
+    expect(screen.queryByRole("button", { name: "記憶を足す" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
     fireEvent.click(screen.getByRole("button", { name: "記憶を足す" }));
-    const form = screen.getByRole("form", { name: "記憶を足す" });
+    const panel = screen.getByRole("dialog", { name: "記憶を足す" });
+    const within = (role: string, name: string) =>
+      [...panel.querySelectorAll(`[role="${role}"]`)].find(
+        (el) => el.textContent === name,
+      ) as HTMLElement;
     expect(
-      [...form.querySelectorAll('[aria-label="種類"] button')].map((b) => b.textContent),
+      [...panel.querySelectorAll('[aria-label="種類"] [role="radio"]')].map((b) => b.textContent),
     ).toEqual(["決定", "事実", "教訓", "好み"]);
     expect(
-      [...form.querySelectorAll('[aria-label="範囲"] button')].map((b) => b.textContent),
+      [...panel.querySelectorAll('[aria-label="範囲"] [role="radio"]')].map((b) => b.textContent),
     ).toEqual(["全体", "カラリコ"]);
     // 本文が空なら送らない
     await act(async () => {
-      fireEvent.click(form.querySelector("[data-memory-add-send]") as HTMLElement);
+      fireEvent.click(panel.querySelector("[data-memory-add-send]") as HTMLElement);
     });
     expect(onAdd).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "事実" }));
-    fireEvent.click(screen.getByRole("button", { name: "カラリコ" }));
+    fireEvent.click(within("radio", "事実"));
+    fireEvent.click(within("radio", "カラリコ"));
+    expect(within("radio", "事実").getAttribute("aria-checked")).toBe("true");
     fireEvent.change(screen.getByLabelText("本文"), {
       target: { value: "  PR のマージは人間が行う  " },
     });
     added = true;
     await act(async () => {
-      fireEvent.click(form.querySelector("[data-memory-add-send]") as HTMLElement);
+      fireEvent.click(panel.querySelector("[data-memory-add-send]") as HTMLElement);
     });
     expect(onAdd).toHaveBeenCalledWith({
       content: "PR のマージは人間が行う",
       kind: "fact",
       scope: "color",
     });
-    expect(screen.queryByRole("form", { name: "記憶を足す" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "記憶を足す" })).toBeNull();
     expect(screen.getByRole("tab", { name: "すべて 8" }).getAttribute("aria-selected")).toBe(
       "true",
     );
     expect(screen.getByLabelText("カラリコ").textContent).toContain("PR のマージは人間が行う");
+  });
+
+  it("記憶を足すの1枚は「やめる」で閉じ、足さない", async () => {
+    const { onAdd } = await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+    fireEvent.click(screen.getByRole("button", { name: "記憶を足す" }));
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    expect(screen.queryByRole("dialog", { name: "記憶を足す" })).toBeNull();
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("記憶を開いた1枚の右上の削除で、その記憶を消して閉じる", async () => {
+    const { onDelete } = await renderMemory();
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+    fireEvent.click(screen.getByText("いま作業に使われているかで決める"));
+    const dialog = screen.getByRole("dialog", { name: "記憶を開いたところ" });
+    const del = dialog.querySelector("[data-memory-detail-delete]") as HTMLElement;
+    expect(del.textContent).toBe("削除");
+    // 削除は閉じるの左
+    expect(del.nextElementSibling?.getAttribute("aria-label")).toBe("閉じる");
+    await act(async () => {
+      fireEvent.click(del);
+    });
+    expect(onDelete).toHaveBeenCalledWith("mem_now");
+    expect(screen.queryByRole("dialog", { name: "記憶を開いたところ" })).toBeNull();
+    expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
   });
 
   it("答え済みの指示は見直しのタブに送った文と対象の記憶つきで出て、applied になると消える", async () => {
@@ -482,5 +518,58 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
     applied = true;
     await rerender(2);
     expect(screen.queryByLabelText("整理役が直すのを待っている")).toBeNull();
+  });
+});
+
+describe("広い画面の並べる形 (Memory.dc.html の layout=split)", () => {
+  const wide = () =>
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(min-width: 1100px)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+
+  it("タブをやめ、左に記憶の一覧と記憶を足す、右に見直しと整理役を待つ指示を並べる", async () => {
+    if (!window.matchMedia) {
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: () => null });
+    }
+    const spy = wide();
+    try {
+      await renderMemory(async () => ({
+        ...data,
+        waiting: [
+          {
+            id: "mrv_inst",
+            kind: "instruction",
+            title: "記憶への指示",
+            instruction: "〇〇の記憶とまとめて",
+            memory_ids: ["mem_now"],
+            answered_at: "2026-12-03T08:10:00.000Z",
+          },
+        ],
+      }));
+      expect(screen.queryByRole("tablist")).toBeNull();
+      const list = document.querySelector("[data-memory-list-col]") as HTMLElement;
+      const review = document.querySelector("[data-memory-review-col]") as HTMLElement;
+      expect(review.querySelector(".mem-card")).toBeTruthy();
+      expect(review.querySelector("[data-memory-waiting]")).toBeTruthy();
+      expect(list.querySelector("[data-memory-add-open]")).toBeTruthy();
+      expect(list.textContent).toContain("いま作業に使われているかで決める");
+      // 置き換え済みは、絞り込みの最後のボタンで出す
+      const chips = [...list.querySelectorAll(".mem-filter")];
+      const toggle = chips[chips.length - 1] as HTMLElement;
+      expect(toggle.textContent).toBe("置き換え済みも出す");
+      expect(list.textContent).not.toContain("古いプロセスの決まり");
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(list.textContent).toContain("古いプロセスの決まり");
+      expect(list.textContent).toContain("12/3 09:27 の記憶に置き換え");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

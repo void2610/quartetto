@@ -10,7 +10,6 @@ import type {
 } from "@quartetto/core/pure/console";
 import {
   ArrowRight,
-  ArrowUp,
   Check,
   Copy,
   Menu,
@@ -58,6 +57,23 @@ export interface MemoryViewProps {
   onDelete: (id: string) => Promise<void>;
 }
 
+// 手本の split は 1440px の形。右の列 (420px) と左の一覧が並びきらない幅では、手本の tabs の形にする
+const SPLIT_QUERY = "(min-width: 1100px)";
+
+function useMediaQuery(query: string): boolean {
+  const get = () => typeof window !== "undefined" && (window.matchMedia?.(query).matches ?? false);
+  const [matches, setMatches] = React.useState(get);
+  React.useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return;
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -78,6 +94,7 @@ export function MemoryView({
   const [doneIds, setDoneIds] = React.useState<string[]>([]);
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState(false);
+  const split = useMediaQuery(SPLIT_QUERY);
   const screenRef = React.useRef<HTMLDivElement>(null);
   // 下の「残り」から選んでも、選んだカードが見える位置に戻す
   const showReview = (id: string | null) => {
@@ -148,9 +165,36 @@ export function MemoryView({
     }
   };
 
+  const reviewBody =
+    data && !current ? (
+      <p className="mem-empty">見直しはありません</p>
+    ) : current ? (
+      <ReviewSection
+        key={current.id}
+        review={current}
+        progress={progress ?? { pos: 1, total: 1, segments: ["current"] }}
+        reviews={reviews}
+        memories={memories}
+        projects={projects}
+        onPick={showReview}
+        onAnswer={async (answer) => {
+          const next = nextReviewId(reviews, current.id);
+          await onAnswer(current.id, answer);
+          setDoneIds((prev) => [...prev, current.id]);
+          showReview(next);
+          await reload();
+        }}
+      />
+    ) : null;
+  const showReviewCol = split || tab === "review";
+  const showListCol = split || tab !== "review";
+
   return (
     <div className="mem-screen" data-memory-screen ref={screenRef}>
-      <div className="mem-inner">
+      <div
+        className={`mem-inner${split ? " is-split" : ""}`}
+        data-memory-layout={split ? "split" : "tabs"}
+      >
         <div className="mem-phone-bar">
           <button
             type="button"
@@ -167,84 +211,56 @@ export function MemoryView({
             Conductor
             が覚えている決まりと事実です。食い違いや重なりは整理役が洗い出して「見直し」に出し、あなたの指示を受けて整理役が直します。
           </p>
-          <button
-            type="button"
-            className={`mem-filter mem-add-open${adding ? " is-on" : ""}`}
-            aria-expanded={adding}
-            data-memory-add-open
-            onClick={() => setAdding((v) => !v)}
-          >
-            <Plus size={14} strokeWidth={2} />
-            記憶を足す
-          </button>
         </header>
-        {adding ? (
-          <MemoryAddForm
-            projects={projects}
-            onAdd={async (input) => {
-              await onAdd(input);
-              setAdding(false);
-              pickTab("all");
-              await reload();
-            }}
-          />
-        ) : null}
-        <div className="panel-tabs mem-tabs" role="tablist" aria-label="記憶の表示">
-          <span className="panel-tab-pill" data-index={tabIndex} aria-hidden="true" />
-          {(
-            [
-              ["review", `見直し ${counts.review}`],
-              ["all", `すべて ${counts.active}`],
-              ["replaced", `置き換え済み ${counts.replaced}`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              className={`panel-tab${tab === key ? " is-active" : ""}`}
-              aria-selected={tab === key}
-              data-memory-tab={key}
-              onClick={() => pickTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {tab === "review" ? (
-          data && !current ? (
-            <p className="mem-empty">見直しはありません</p>
-          ) : current ? (
-            <ReviewSection
-              key={current.id}
-              review={current}
-              progress={progress ?? { pos: 1, total: 1, segments: ["current"] }}
-              reviews={reviews}
-              memories={memories}
-              projects={projects}
-              onPick={showReview}
-              onAnswer={async (answer) => {
-                const next = nextReviewId(reviews, current.id);
-                await onAnswer(current.id, answer);
-                setDoneIds((prev) => [...prev, current.id]);
-                showReview(next);
-                await reload();
-              }}
-            />
-          ) : null
-        ) : (
-          <MemoryList
-            key={tab}
-            list={tab === "all" ? active : replaced}
-            all={memories}
-            projects={projects}
-            onOpen={setOpenId}
-            onDelete={(id) => void remove(id)}
-          />
+        {split ? null : (
+          <div className="panel-tabs mem-tabs" role="tablist" aria-label="記憶の表示">
+            <span className="panel-tab-pill" data-index={tabIndex} aria-hidden="true" />
+            {(
+              [
+                ["review", `見直し ${counts.review}`],
+                ["all", `すべて ${counts.active}`],
+                ["replaced", `置き換え済み ${counts.replaced}`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                className={`panel-tab${tab === key ? " is-active" : ""}`}
+                aria-selected={tab === key}
+                data-memory-tab={key}
+                onClick={() => pickTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
-        {tab === "review" && waiting.length > 0 ? (
-          <WaitingSection waiting={waiting} memories={memories} onOpen={setOpenId} />
-        ) : null}
+        <div className="mem-body">
+          {showReviewCol ? (
+            <div className="mem-review-col" data-memory-review-col>
+              {reviewBody}
+              {waiting.length > 0 ? (
+                <WaitingSection waiting={waiting} memories={memories} onOpen={setOpenId} />
+              ) : null}
+            </div>
+          ) : null}
+          {showListCol ? (
+            <div className="mem-list-col" data-memory-list-col>
+              <MemoryList
+                key={split ? "split" : tab}
+                list={split || tab === "all" ? active : replaced}
+                replaced={split ? replaced : []}
+                all={memories}
+                projects={projects}
+                adding={adding}
+                onAddOpen={split || tab === "all" ? () => setAdding((v) => !v) : null}
+                onOpen={setOpenId}
+                onDelete={(id) => void remove(id)}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
       {opened ? (
         <MemoryDetail
@@ -252,7 +268,20 @@ export function MemoryView({
           all={memories}
           projects={projects}
           onClose={() => setOpenId(null)}
+          onDelete={() => void remove(opened.id)}
           onInstruction={onInstruction}
+        />
+      ) : null}
+      {adding ? (
+        <MemoryAddPanel
+          projects={projects}
+          onClose={() => setAdding(false)}
+          onAdd={async (input) => {
+            await onAdd(input);
+            setAdding(false);
+            if (!split) pickTab("all");
+            await reload();
+          }}
         />
       ) : null}
     </div>
@@ -528,18 +557,21 @@ function memoryMenuItems(
   ];
 }
 
-/** 記憶を足す欄。種類と範囲は絞り込みと同じボタン、本文は指示の欄と同じ入力欄で組む */
-function MemoryAddForm({
+/** 記憶を足す1枚。右から出し (スマホは下から)、本文・種類・範囲を選んで足す */
+function MemoryAddPanel({
   projects,
+  onClose,
   onAdd,
 }: {
   projects: readonly ConsoleProjectItem[];
+  onClose: () => void;
   onAdd: (input: ConsoleMemoryCreate) => Promise<void>;
 }) {
   const [kind, setKind] = React.useState<ConsoleMemoryCreate["kind"]>("decision");
   const [scope, setScope] = React.useState("global");
   const [text, setText] = React.useState("");
   const [sending, setSending] = React.useState(false);
+  useEscape(onClose);
   const places = [
     { key: "global", label: "全体" },
     ...projects.map((p) => ({ key: p.id, label: projectDisplayName(p) })),
@@ -556,52 +588,101 @@ function MemoryAddForm({
       setSending(false);
     }
   };
-  const chip = (label: string, on: boolean, onClick: () => void) => (
-    <button
-      key={label}
-      type="button"
-      aria-pressed={on}
-      className={`mem-filter${on ? " is-on" : ""}`}
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
   return (
-    <form
-      className="mem-instruct mem-add"
-      aria-label="記憶を足す"
-      data-memory-add
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-    >
-      <span className="mem-detail-cap">種類</span>
-      <fieldset className="mem-filters" aria-label="種類">
-        {MEMORY_ADD_KINDS.map((k) => chip(memoryKindLabel(k), kind === k, () => setKind(k)))}
-      </fieldset>
-      <span className="mem-detail-cap">範囲</span>
-      <fieldset className="mem-filters" aria-label="範囲">
-        {places.map((p) => chip(p.label, scope === p.key, () => setScope(p.key)))}
-      </fieldset>
-      <label htmlFor="memory-add-text" className="mem-detail-cap">
-        本文
-      </label>
-      <div className="mem-instruct-box">
-        <textarea
-          id="memory-add-text"
-          rows={2}
-          placeholder="例: PR のマージは人間が行う"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button type="submit" aria-label="記憶を足す" data-memory-add-send disabled={sending}>
-          <ArrowUp size={16} strokeWidth={2.2} />
-        </button>
-      </div>
-    </form>
+    <div className="mem-detail-wrap">
+      <button type="button" className="mem-detail-scrim" aria-label="閉じる" onClick={onClose} />
+      {/* biome-ignore lint/a11y/useSemanticElements: 横から出る1枚は aside で組み、開閉は state で持つ */}
+      <aside className="mem-detail" role="dialog" aria-label="記憶を足す">
+        <form
+          className="mem-add"
+          data-memory-add
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <div className="mem-detail-top">
+            <h2 className="mem-add-title">記憶を足す</h2>
+            <span className="mem-spacer" />
+            <button
+              type="button"
+              className="mem-detail-close"
+              aria-label="閉じる"
+              onClick={onClose}
+            >
+              <X size={18} strokeWidth={1.8} />
+            </button>
+          </div>
+          <label htmlFor="memory-add-text" className="mem-field">
+            <span className="mem-detail-cap">本文</span>
+            <textarea
+              id="memory-add-text"
+              className="mem-textarea"
+              rows={5}
+              placeholder="例: PR のマージは人間が行う"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          <div className="mem-field">
+            <span className="mem-detail-cap">種類</span>
+            <div className="mem-seg" role="radiogroup" aria-label="種類">
+              {MEMORY_ADD_KINDS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  // biome-ignore lint/a11y/useSemanticElements: ラジオは手本の形で描くので button で組む
+                  role="radio"
+                  aria-checked={kind === k}
+                  className={`mem-seg-item${kind === k ? " is-on" : ""}`}
+                  onClick={() => setKind(k)}
+                >
+                  {memoryKindLabel(k)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mem-field">
+            <span className="mem-detail-cap">範囲</span>
+            <div className="mem-chips" role="radiogroup" aria-label="範囲">
+              {places.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  // biome-ignore lint/a11y/useSemanticElements: ラジオは手本の形で描くので button で組む
+                  role="radio"
+                  aria-checked={scope === p.key}
+                  className={`mem-filter${scope === p.key ? " is-on" : ""}`}
+                  onClick={() => setScope(p.key)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mem-actions mem-panel-foot">
+            <button type="button" className="mem-later" onClick={onClose}>
+              やめる
+            </button>
+            <span className="mem-spacer" />
+            <button type="submit" className="mem-decide" data-memory-add-send disabled={sending}>
+              足す
+            </button>
+          </div>
+        </form>
+      </aside>
+    </div>
   );
+}
+
+function useEscape(onClose: () => void) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 }
 
 /** 整理役が直すのを待っている指示。答えるカードにはせず、送った文と対象の記憶を一覧の行の形で出す */
@@ -658,20 +739,30 @@ function WaitingSection({
 
 function MemoryList({
   list,
+  replaced,
   all,
   projects,
+  adding,
+  onAddOpen,
   onOpen,
   onDelete,
 }: {
   list: readonly ConsoleMemoryItem[];
+  /** 並べる形で「置き換え済みも出す」を押したときに足す記憶。空ならそのボタンを出さない */
+  replaced: readonly ConsoleMemoryItem[];
   all: readonly ConsoleMemoryItem[];
   projects: readonly ConsoleProjectItem[];
+  adding: boolean;
+  /** 検索欄の右の「記憶を足す」。null なら出さない */
+  onAddOpen: (() => void) | null;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
   const [filter, setFilter] = React.useState<MemoryFilter>({ query: "", place: null, kind: null });
-  const options = memoryFilterOptions(list, projects);
-  const groups = groupMemories(list, all, projects, filter);
+  const [withReplaced, setWithReplaced] = React.useState(false);
+  const shown = withReplaced ? [...list, ...replaced] : list;
+  const options = memoryFilterOptions(shown, projects);
+  const groups = groupMemories(shown, all, projects, filter);
   const menu = useCtxMenu();
   const chip = (label: string, on: boolean, onClick: () => void) => (
     <button
@@ -690,15 +781,29 @@ function MemoryList({
         <label htmlFor="memory-search" className="sr-only">
           記憶を探す
         </label>
-        <div className="mem-search">
-          <Search size={16} strokeWidth={2} />
-          <input
-            id="memory-search"
-            type="search"
-            placeholder="言葉で探す"
-            value={filter.query}
-            onChange={(e) => setFilter({ ...filter, query: e.target.value })}
-          />
+        <div className="mem-search-row">
+          <div className="mem-search">
+            <Search size={16} strokeWidth={2} />
+            <input
+              id="memory-search"
+              type="search"
+              placeholder="言葉で探す"
+              value={filter.query}
+              onChange={(e) => setFilter({ ...filter, query: e.target.value })}
+            />
+          </div>
+          {onAddOpen ? (
+            <button
+              type="button"
+              className="mem-add-open"
+              aria-expanded={adding}
+              data-memory-add-open
+              onClick={onAddOpen}
+            >
+              <Plus size={16} strokeWidth={2} />
+              記憶を足す
+            </button>
+          ) : null}
         </div>
         {chip("すべての場所", filter.place === null, () => setFilter({ ...filter, place: null }))}
         {options.places.map((p) =>
@@ -708,6 +813,9 @@ function MemoryList({
         {options.kinds.map((k) =>
           chip(memoryKindLabel(k), filter.kind === k, () => setFilter({ ...filter, kind: k })),
         )}
+        {replaced.length > 0
+          ? chip("置き換え済みも出す", withReplaced, () => setWithReplaced((v) => !v))
+          : null}
       </div>
       {groups.map((g) => (
         <section key={g.name} className="mem-group" aria-label={g.name}>
@@ -779,24 +887,20 @@ function MemoryDetail({
   all,
   projects,
   onClose,
+  onDelete,
   onInstruction,
 }: {
   memory: ConsoleMemoryItem;
   all: readonly ConsoleMemoryItem[];
   projects: readonly ConsoleProjectItem[];
   onClose: () => void;
+  onDelete: () => void;
   onInstruction: (memoryId: string, text: string) => Promise<void>;
 }) {
   const [text, setText] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const old = memory.supersedes ? (all.find((m) => m.id === memory.supersedes) ?? null) : null;
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -820,6 +924,15 @@ function MemoryDetail({
           <span className="mem-chip">{memoryKindLabel(memory.kind)}</span>
           <span className="mem-chip">{memoryScopeLabel(memory.scope, projects)}</span>
           <span className="mem-spacer" />
+          <button
+            type="button"
+            className="mem-detail-delete"
+            data-memory-detail-delete
+            onClick={onDelete}
+          >
+            <Trash2 size={16} strokeWidth={1.8} />
+            削除
+          </button>
           <button type="button" className="mem-detail-close" aria-label="閉じる" onClick={onClose}>
             <X size={18} strokeWidth={1.8} />
           </button>
@@ -854,24 +967,25 @@ function MemoryDetail({
             void send();
           }}
         >
-          <label htmlFor="memory-instruction" className="mem-detail-cap">
-            この記憶について整理役に指示する
-          </label>
-          <div className="mem-instruct-box">
+          <label htmlFor="memory-instruction" className="mem-field">
+            <span className="mem-detail-cap">この記憶について整理役に指示する</span>
             <textarea
               id="memory-instruction"
-              rows={2}
+              className="mem-textarea"
+              rows={3}
               placeholder="例: もう古いので外して / 〇〇の記憶とまとめて"
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
+          </label>
+          <div className="mem-instruct-foot">
             <button
               type="submit"
-              aria-label="整理役に送る"
+              className="mem-decide"
               data-memory-instruction-send
               disabled={sending}
             >
-              <ArrowUp size={16} strokeWidth={2.2} />
+              整理役に送る
             </button>
           </div>
         </form>
