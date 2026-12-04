@@ -55,7 +55,7 @@ import {
   getConsoleAttachment,
   insertAttachments,
 } from "./attachments.js";
-import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
+import { UNFINISHED_TASK_STATUS, addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
 import { addMemoryInstruction, answerMemoryReview } from "./routes/memory-reviews.js";
 import { createMemory, patchMemory } from "./routes/records.js";
 export {
@@ -440,9 +440,7 @@ export function createConsoleService(
     // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
     const { results } = await db
       .prepare(
-        "SELECT * FROM tasks WHERE status NOT IN ('done', 'cancelled')" +
-          " OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL)" +
-          " ORDER BY updated_at DESC",
+        `SELECT * FROM tasks WHERE ${UNFINISHED_TASK_STATUS} OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL) ORDER BY +updated_at DESC`,
       )
       .all<TaskRow>();
     return results.map(taskOut);
@@ -516,24 +514,19 @@ export function createConsoleService(
     };
   };
 
-  // FIX-60: 最新の worker.status を lease ごとに1件ずつ引くと N+1 になるので、
-  // まとめて1回で引き、seq の新しい順に最初の1件を lease ごとに拾う。
-  // D1 は1つの文に100個までしか値を結べないため、90件ずつに分ける (attachments と同じ)
+  // N+1 と D1 の値の数の上限を避けて id を JSON の1値で渡し、lease ごとに MAX(seq) の1行だけを索引で読む
   const latestStatusByLease = async (ids: string[]): Promise<Map<string, LeaseEvent>> => {
     const map = new Map<string, LeaseEvent>();
-    for (let i = 0; i < ids.length; i += IN_CHUNK) {
-      const chunk = ids.slice(i, i + IN_CHUNK);
-      const marks = chunk.map(() => "?").join(",");
-      const { results } = await db
-        .prepare(
-          `SELECT lease_id, payload, created_at FROM events WHERE lease_id IN (${marks}) AND type = 'worker.status' ORDER BY seq DESC`,
-        )
-        .bind(...chunk)
-        .all<{ lease_id: string; payload: string; created_at: string }>();
-      for (const row of results) {
-        if (!map.has(row.lease_id)) map.set(row.lease_id, row);
-      }
-    }
+    if (ids.length === 0) return map;
+    const { results } = await db
+      .prepare(
+        `SELECT lease_id, payload, created_at FROM events WHERE seq IN (
+           SELECT (SELECT MAX(seq) FROM events WHERE lease_id = l.value AND type = 'worker.status')
+           FROM json_each(?) l)`,
+      )
+      .bind(JSON.stringify(ids))
+      .all<{ lease_id: string; payload: string; created_at: string }>();
+    for (const row of results) map.set(row.lease_id, row);
     return map;
   };
 
@@ -726,7 +719,8 @@ export function createConsoleService(
         const marks = chunk.map(() => "?").join(",");
         const { results: eventRows } = await db
           .prepare(
-            `SELECT * FROM events WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
+            // 索引を任せると events_lease_type を選び、手元の計測で読む行が events_lease の倍を超える
+            `SELECT * FROM events INDEXED BY events_lease WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
           )
           .bind(...chunk)
           .all<EventRow>();
@@ -739,6 +733,7 @@ export function createConsoleService(
   };
 
   const prs = async (): Promise<ConsolePrItem[]> => {
+    // COALESCE(state, 'open') NOT IN ('merged', 'closed') と同じ意味を、artifacts_kind_state の範囲の OR で書く
     const { results } = await db
       .prepare(
         `SELECT a.id, a.ref, a.state, a.task_id, a.lease_id, a.updated_at, t.title AS task_title,
@@ -750,8 +745,10 @@ export function createConsoleService(
          LEFT JOIN tasks t ON t.id = a.task_id
          LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN projects pa ON pa.id = json_extract(a.data, '$.project_id')
-         WHERE a.kind = 'pr' AND COALESCE(a.state, 'open') NOT IN ('merged', 'closed')
-         ORDER BY a.updated_at DESC`,
+         WHERE (a.kind = 'pr' AND a.state IS NULL) OR (a.kind = 'pr' AND a.state < 'closed')
+           OR (a.kind = 'pr' AND a.state > 'closed' AND a.state < 'merged')
+           OR (a.kind = 'pr' AND a.state > 'merged')
+         ORDER BY +a.updated_at DESC`,
       )
       .all<Omit<ConsolePrItem, "draft"> & { draft: number | null }>();
     // 作業パネルのレビュー待ちは開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
