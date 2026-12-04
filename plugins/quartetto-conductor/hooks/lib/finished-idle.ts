@@ -1,6 +1,4 @@
-// 終わった (finished) Worker の lease が、閉じも次の指示も無いまま残るのを見張る。
-// finished の起こしは状態が変わったときの1回だけなので、Conductor が見落とすと lease が
-// 実行中のまま何時間も残る。FINISHED_IDLE_MS 続いたら、閉じるか次を渡すかを決めさせる
+// finished の起こしは状態が変わったときの1回だけなので、見落とすと lease が実行中のまま何時間も残る
 import { state } from "./state.js";
 
 /** finished のまま、閉じも次の指示も無いとみなす長さ */
