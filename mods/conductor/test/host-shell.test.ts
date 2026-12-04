@@ -45,6 +45,13 @@ describe("isSelfHost (FIX-32 (5))", () => {
     );
   });
 
+  it("ssh://user@host:port の URI はホスト名で比べる", () => {
+    const self = { relayHost: "w1", hostname: "nixos" };
+    expect(isSelfHost("ssh://shuya@w1:2222", self)).toBe(true);
+    expect(isSelfHost("ssh://w1", self)).toBe(true);
+    expect(isSelfHost("ssh://shuya@m5:22", self)).toBe(false);
+  });
+
   it("部分一致や空の値では自ホストにしない", () => {
     const self = { relayHost: "m1", hostname: "m1server" };
     expect(isSelfHost("m", self)).toBe(false);

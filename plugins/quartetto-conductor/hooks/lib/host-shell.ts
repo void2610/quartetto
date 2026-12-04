@@ -22,9 +22,14 @@ function lower(name: string | null | undefined): string {
   return (name ?? "").trim().toLowerCase();
 }
 
+// w1 の ssh_host は待ち受けの番号を含む ssh://user@host:port で書かれるため、ホスト名だけを比べる
+function hostPart(sshHost: string): string {
+  return /^ssh:\/\/(?:[^@/]+@)?([^:/]+)/i.exec(sshHost.trim())?.[1] ?? sshHost;
+}
+
 /** hostname は m1server のように中継名 (m1) と違うため、QT_RELAY_HOST とも比べる */
 export function isSelfHost(sshHost: string, self: SelfHost): boolean {
-  const target = lower(sshHost);
+  const target = lower(hostPart(sshHost));
   if (!target) return false;
   const hostname = lower(self.hostname);
   const candidates = [lower(self.relayHost), hostname, hostname.split(".")[0] ?? ""];
