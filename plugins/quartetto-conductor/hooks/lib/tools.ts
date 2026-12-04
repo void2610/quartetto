@@ -279,51 +279,6 @@ export const HUB_TOOLS: ToolSpec[] = [
       ),
   },
   {
-    name: "qt_memory_review_list",
-    description:
-      "記憶の見直しの項目を見る (GET /v1/memory-reviews)。status は open (人間の答え待ち)・answered (自由記述の指示が来て整理役の待ち)・applied・dismissed。docs/design/memory-review.md",
-    schema: {
-      type: "object",
-      properties: { status: { type: "string" } },
-      additionalProperties: false,
-    },
-    run: (fetch, hub, input) =>
-      hubGet(fetch, hub, "/v1/memory-reviews", { status: input.status as string | undefined }),
-  },
-  {
-    name: "qt_memory_review_create",
-    description:
-      "整理役として、記憶の見直しの項目を作る (POST /v1/memory-reviews)。kind は conflict (同じ対象で逆のことを言う2件。memory_ids は古い・新しいの順。proposal はまとめ直した文)・overlap (同じことを言う記憶。proposal はまとめた文が要る)・empty (元の話が分からない自動の記録)・stale (後の決まりや今の作りで、もう当てはまらなくなった記憶。memory_ids は1件、why になぜ古くなったかの見立て)。why は、食い違いなら何が逆かを1行で。人間は Console の記憶の画面で答え、選択肢で決まる直しは Hub がその場で行う",
-    schema: {
-      type: "object",
-      properties: {
-        kind: { type: "string", enum: ["conflict", "overlap", "empty", "stale"] },
-        scope: { type: "string" },
-        title: { type: "string" },
-        why: { type: "string" },
-        memory_ids: { type: "array", items: { type: "string" } },
-        proposal: { type: "string" },
-      },
-      required: ["kind", "scope", "title", "why", "memory_ids"],
-      additionalProperties: false,
-    },
-    run: (fetch, hub, input, toolUseId) =>
-      hubPost(fetch, hub, "/v1/memory-reviews", input, toolUseId),
-  },
-  {
-    name: "qt_memory_review_applied",
-    description:
-      "整理役として、自由記述の指示 (status: answered の項目) どおりに記憶を直し終えたことを記録する (POST /v1/memory-reviews/:id/applied)。対応する要対応の followup も閉じる",
-    schema: {
-      type: "object",
-      properties: { id: { type: "string" } },
-      required: ["id"],
-      additionalProperties: false,
-    },
-    run: (fetch, hub, input, toolUseId) =>
-      hubPost(fetch, hub, `/v1/memory-reviews/${idOf(input)}/applied`, {}, toolUseId),
-  },
-  {
     name: "qt_agenda_add",
     description:
       "agenda を足す (POST /v1/agenda)。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと判断のカードに画像が付く",

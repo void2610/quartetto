@@ -20,7 +20,7 @@ export function repoUrl(repo: string): string {
   return /^[a-z]+:\/\//i.test(repo) ? repo : `https://github.com/${repo.replace(/\.git$/, "")}`;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
@@ -35,18 +35,26 @@ export function normalizeBucket(raw: unknown): string {
     .toLowerCase();
 }
 
+/** claude-code-remote の道具を $.tool.call で呼び、結果をほどいて返す */
+export async function callRemoteTool(
+  caps: Caps,
+  name: string,
+  input: Record<string, unknown>,
+): Promise<unknown> {
+  const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
+  if (!res || typeof res !== "object") return res;
+  if ("deny" in res && typeof res.deny === "string") {
+    throw new Error(`${name} が拒否されました: ${res.deny}`);
+  }
+  const out = unwrapToolResult(res);
+  // claude-code-remote の道具は結果を { ccr: {...} } で包んで返す (2026-12-04 実セッションで確認)
+  const rec = asRecord(out);
+  return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
+}
+
 export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
-  const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {
-    const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
-    if (!res || typeof res !== "object") return res;
-    if ("deny" in res && typeof res.deny === "string") {
-      throw new Error(`${name} が拒否されました: ${res.deny}`);
-    }
-    const out = unwrapToolResult(res);
-    // claude-code-remote の道具は結果を { ccr: {...} } で包んで返す (2026-12-04 実セッションで確認)
-    const rec = asRecord(out);
-    return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
-  };
+  const call = (name: string, input: Record<string, unknown>): Promise<unknown> =>
+    callRemoteTool(caps, name, input);
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
     const events = await call("list_events", {
