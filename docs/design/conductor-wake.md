@@ -80,7 +80,7 @@ B の理由 (wake.ts の `reasons`):
 
 | 種類 | 出来事 | 扱い |
 |---|---|---|
-| 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 2 秒) |
+| 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 5 秒) |
 | 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、止まった Worker と中断のタスク (B9・B10。Console には「止まっている」を出さず、Conductor が拾って動かす)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
 | お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した) | 起こさない。次の起こしに添える |
 
@@ -95,9 +95,9 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 ### 2.4 まとめて1回で渡す (要件 3)
 
-- 人間の発言が来たら 2 秒待ってから送る。その間の発言と、控えにある要対応・お知らせをすべて同じ1回に入れる。
+- 人間の発言が来たら 5 秒待ってから送る (最初の発言から数える。伸ばさない)。その間の発言と、控えにある要対応・お知らせをすべて同じ1回に入れる。
 - 要対応だけのときは、最初の出来事から 30 秒集めてから送る。前の起こしから 5 分たっていなければ、5 分になるまで集め続ける (捨てない)。
-- 同じ ref の同じ action は1件にし、`(3回)` のように数だけ出す。同じ ref で action が変わったら新しい方だけを残す (needs_input の後に finished なら finished だけ)。
+- 人間の発言も、ref のある note 以外 (go・answer・stop・retry) は同じ ref・同じ action を1件にし、すべての発言の id を delivered にする。`(3回)` のように数だけ出す。同じ ref で action が変わったら新しい方だけを残す (needs_input の後に finished なら finished だけ)。
 
 ### 2.5 起こす文の形 (要件 4)
 
@@ -134,7 +134,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 | 様子 | 人間の発言 | 要対応・お知らせ |
 |---|---|---|
 | ターンの途中 (`conductorWorking` で最後のツールから 10 分以内) | 次のツールの結果の context に載せる (秒で届く)。目印が会話に出たら控えから消す | 控えに残す。`turn.complete` で `flush()` する |
-| 待機中 | 2 秒集めて `prompt.submit` を1回 | 集め時間と最短間隔を守って `prompt.submit` を1回 |
+| 待機中 | 5 秒集めて `prompt.submit` を1回 | 集め時間と最短間隔を守って `prompt.submit` を1回 |
 | 使用量の上限 | 送らない (Console は上限の知らせを出し済み)。控えに残す | 控えに残す |
 | 上限が明けた | 控えの全部を1回で送る (見出しに「上限の間にたまった分」) | 同じ |
 | 人間がアプリで止めた | `asUser` で送る (FIX-69 と同じ) | 送らず、次の人間の発言に添える |
@@ -179,6 +179,6 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 - `mods/conductor/src/wake-queue.ts`: 受け口 `enqueue`、送り出し `flushWake`、送りかけの確かめ `confirmWake`、ターンの途中の載せ `carryHumanForToolContext`、予約 `armFlush`。控えは `~/.local/share/quartetto/wake-queue.json`、記録は `wake.log` と Hub の `conductor.wake`。
 - 出来事を見つける側: `wake.ts` (見回りと起動し直し)、`console-wait.ts` (待ち受けと pick)、`console-deliver.ts` (ツールの後)、`deploy-smoke.ts`。
-- 送り出しの契機: 人間の発言の 2 秒後と要対応の集め時間の終わり (`armFlush`)、見回りの各回、`turn.complete`。文脈の圧縮 (`session.compact`) の後は、次の起こしでまとめを全部出す。
+- 送り出しの契機: 人間の発言の 5 秒後と要対応の集め時間の終わり (`armFlush`)、見回りの各回、`turn.complete`。文脈の圧縮 (`session.compact`) の後は、次の起こしでまとめを全部出す。
 - まとめ: `brief.ts` の `briefItems` (項目) と `briefLines` (差分)。
 - 送り出しの前の確かめ直し: `mods/conductor/src/wake-recheck.ts`。種類ごとの確かめを `registerRecheck(check, fn)` で登録し、`flushWake` が `recheckVerdicts` → `applyRecheck` で通す。新しい種類の項目は、ここに確かめを1件登録し、見つける側で `recheck` を付ける。

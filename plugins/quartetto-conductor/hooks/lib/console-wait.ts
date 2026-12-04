@@ -96,7 +96,8 @@ export async function pickConsoleMessages(
     enqueue(
       {
         kind: "human",
-        ref: msg.id,
+        // 同じ ref への同じ action (go の連打など) は1件にまとめる。ref の無い発言は1件ずつ
+        ref: msg.ref && msg.action !== "note" ? msg.ref : msg.id,
         action: msg.action,
         category: "human",
         text: humanEventText(msg, attachmentPaths),
@@ -110,7 +111,7 @@ export async function pickConsoleMessages(
   return picked;
 }
 
-/** 待ち受けを1回行い、返った発言を控えに入れて 2 秒後の送り出しを予約する */
+/** 待ち受けを1回行い、返った発言を控えに入れて 数秒後の送り出しを予約する */
 export async function consoleWaitOnce(
   caps: Caps,
   hubUrl: string,

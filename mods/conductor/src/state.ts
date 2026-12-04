@@ -34,6 +34,8 @@ export interface WakeEvent {
   lastAt: number;
   /** 人間の発言の id (con_)。delivered の記録に使う */
   messageId?: string;
+  /** 同じ ref・同じ action にまとめた発言の id (messageId を含む)。すべて delivered にする */
+  messageIds?: string[];
   /** 送る前に確かめ直す条件。確かめは種類 (check) ごとに wake-recheck.ts へ登録する */
   recheck?: WakeRecheck;
   /** ターンの途中にツールの結果の context で載せた連番 (会話に目印が出たら届いたとみなす) */

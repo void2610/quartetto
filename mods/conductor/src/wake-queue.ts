@@ -15,7 +15,8 @@ export type {
 } from "./state.js";
 export { emptyWakeQueue } from "./state.js";
 
-export const HUMAN_GATHER_MS = 2_000;
+/** 人間の発言を集める時間。連続した発言と go の連打を1回にまとめるが、数秒に抑えて返事を遅らせない */
+export const HUMAN_GATHER_MS = 5_000;
 export const ATTENTION_GATHER_MS = 30_000;
 export const WAKE_MIN_INTERVAL_MS = 5 * 60_000;
 /** 送りかけの目印がこの時間会話に出なければ同じ連番で送り直す */
@@ -73,6 +74,11 @@ export interface EnqueueInput {
   replaceRef?: boolean;
 }
 
+/** 出来事がまとめている発言の id すべて */
+export function messageIdsOf(e: WakeEvent): string[] {
+  return e.messageIds ?? (e.messageId ? [e.messageId] : []);
+}
+
 /** 出来事を控えに入れる。入れたら true (既に見た鍵なら false) */
 export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean {
   const q = wq();
@@ -98,6 +104,12 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
             text: input.text,
             category: rankMax(e.category, input.category),
             recheck: input.recheck ?? e.recheck,
+            ...(input.messageId
+              ? {
+                  messageId: input.messageId,
+                  messageIds: [...new Set([...messageIdsOf(e), input.messageId])],
+                }
+              : {}),
           }
         : e,
     );
@@ -443,7 +455,8 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
     ? { seq, text, events, attempts: 1, lastAt: now, ...(asUser ? { asUser } : {}) }
     : null;
   if (!q.inflight) {
-    for (const e of events) if (e.messageId) await recordDelivered(caps, hubUrl, e.messageId);
+    for (const e of events)
+      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
   }
   await persistWakeQueue(caps);
   await recordWake(caps, hubUrl, {
@@ -483,7 +496,8 @@ export async function confirmWake(
     if (carried.length > 0) {
       const done = new Set(carried.map((e) => e.key));
       q.items = q.items.filter((e) => !done.has(e.key));
-      for (const e of carried) if (e.messageId) await recordDelivered(caps, hubUrl, e.messageId);
+      for (const e of carried)
+        for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
       await persistWakeQueue(caps);
     }
   }
@@ -497,7 +511,7 @@ export async function confirmWake(
   if (recent && markerSeen(recent, inflight.seq)) {
     q.inflight = null;
     for (const e of inflight.events) {
-      if (e.messageId) await recordDelivered(caps, hubUrl, e.messageId);
+      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
     }
     await persistWakeQueue(caps);
     out.confirmed = true;
@@ -510,17 +524,18 @@ export async function confirmWake(
     q.inflight = null;
     out.gaveUp = true;
     for (const e of inflight.events) {
-      if (!e.messageId) continue;
-      await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${e.messageId}/delivery-failed`, {})
-        .then(() => undefined)
-        .catch(() => undefined);
+      for (const id of messageIdsOf(e)) {
+        await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivery-failed`, {})
+          .then(() => undefined)
+          .catch(() => undefined);
+      }
     }
     await hubPost(caps.fetch, hubUrl, "/v1/events", {
       type: "console.delivery_failed",
       payload: {
         seq: inflight.seq,
         attempts: inflight.attempts,
-        message_ids: inflight.events.flatMap((e) => (e.messageId ? [e.messageId] : [])),
+        message_ids: inflight.events.flatMap(messageIdsOf),
       },
     }).catch(() => undefined);
     await persistWakeQueue(caps);
@@ -544,16 +559,16 @@ export async function confirmByReply(
   const want = new Set(ids);
   const q = wq();
   let confirmed = 0;
-  const hit = q.items.filter((e) => e.messageId && want.has(e.messageId));
+  const hit = q.items.filter((e) => messageIdsOf(e).some((id) => want.has(id)));
   if (hit.length > 0) {
     const keys = new Set(hit.map((e) => e.key));
     q.items = q.items.filter((e) => !keys.has(e.key));
-    for (const e of hit) await recordDelivered(caps, hubUrl, e.messageId as string);
+    for (const e of hit) for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
     confirmed += hit.length;
   }
-  if (q.inflight?.events.some((e) => e.messageId && want.has(e.messageId))) {
+  if (q.inflight?.events.some((e) => messageIdsOf(e).some((id) => want.has(id)))) {
     for (const e of q.inflight.events) {
-      if (e.messageId) await recordDelivered(caps, hubUrl, e.messageId);
+      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
     }
     confirmed += q.inflight.events.filter((e) => e.messageId).length;
     q.inflight = null;
@@ -581,9 +596,9 @@ export async function carryHumanForToolContext(
   );
   // context が捨てられても返事のガードが止められるよう、未返事として控える
   markUnanswered(
-    humans
-      .filter((e) => e.messageId)
-      .map((e) => ({ id: e.messageId as string, action: humanHead(e), ref: null, text: null })),
+    humans.flatMap((e) =>
+      messageIdsOf(e).map((id) => ({ id, action: humanHead(e), ref: null, text: null })),
+    ),
   );
   const text = composeWakeText(seq, humans, [], now);
   await persistWakeQueue(caps);
