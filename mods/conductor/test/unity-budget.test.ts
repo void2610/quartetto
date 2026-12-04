@@ -15,6 +15,7 @@ import {
   unitySlotRefusal,
   unitySlotsFor,
 } from "../src/unity-budget.js";
+import { EXECUTOR_CONFIG } from "./fixtures.js";
 
 const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
 const ps = (pid: number, rssKb: number, args: string) => `${pid} ${rssKb} ${BIN} ${args}`;
@@ -114,7 +115,14 @@ function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs:
     ok: true,
     status: 200,
     text: JSON.stringify({
-      items: [{ id: "mac01", kind: "claude-local", enabled: true, config: { ssh_host: "mac01" } }],
+      items: [
+        {
+          id: "mac01",
+          kind: "claude-local",
+          enabled: true,
+          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac01" },
+        },
+      ],
     }),
   })) as unknown as HubFetch;
   const caps = {

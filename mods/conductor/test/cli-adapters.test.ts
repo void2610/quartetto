@@ -6,6 +6,7 @@ import { createAntigravityAdapter } from "../src/executors/antigravity.js";
 import { createHeadlessCliAdapter } from "../src/executors/cli-common.js";
 import { parseCodexEvents } from "../src/executors/codex.js";
 import { createCodexAdapter } from "../src/executors/codex.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const report = {
   lease_id: "lse_0123456789abcdef",
@@ -27,8 +28,16 @@ function ctx(kind: string): LeaseWithContext {
       task_id: "tsk_0123456789abcdef",
       external_ref: { run_dir: `/Users/test/.local/share/quartetto/${kind}/lse_0123456789abcdef` },
     },
-    executor: { id: `${kind}-mac02`, kind, capabilities: [], config: { ssh_host: "mac02" } },
-    project: { id: "demo", repo: "sample-team/demo", config: {} },
+    executor: {
+      id: `${kind}-mac02`,
+      kind,
+      capabilities: [],
+      config: {
+        ...EXECUTOR_CONFIG[kind as "codex" | "antigravity"],
+        ssh_host: "mac02",
+      },
+    },
+    project: { id: "demo", repo: "sample-team/demo", config: { ...PROJECT_CONFIG } },
     task: { id: "tsk_0123456789abcdef", title: "タスク" },
   };
 }
@@ -209,6 +218,19 @@ describe("codex アダプター", () => {
     const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
     expect(decoded).toContain("resume");
     expect(decoded).toContain("t-9");
+  });
+});
+
+describe("CLI の実行先の config に既定を補わない", () => {
+  it("cli_path が無ければ codex を補わずに start を誤りにする", async () => {
+    const { caps } = fakeCaps();
+    const lease = ctx("codex");
+    lease.lease.external_ref = {};
+    const { cli_path: _omit, ...config } = lease.executor.config;
+    lease.executor.config = config;
+    await expect(createCodexAdapter(caps).start(lease, "指示書")).rejects.toThrow(
+      "config.cli_path がありません",
+    );
   });
 });
 

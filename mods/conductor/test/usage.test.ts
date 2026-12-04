@@ -394,7 +394,8 @@ describe("Muse の契約枠の使用量", () => {
     expect(measured).toBe(1);
     const put = puts(calls).find((c) => c.url.endsWith("/v1/pools/muse-subscription"));
     expect(put).toBeTruthy();
-    expect(put?.body).not.toHaveProperty("paused_until");
+    // まだ無い pool なので容量と止める期限を明示して作るが、止めはしない (paused_until は null)
+    expect(put?.body).toMatchObject({ capacity: null, paused_until: null });
     expect((put?.body.usage as PoolUsage).level).toBe("stop");
     expect((put?.body.usage as PoolUsage).windows).toEqual(museWindows);
     const skipped = await poolUsageTick(
@@ -427,6 +428,12 @@ describe("Muse の契約枠の使用量", () => {
       measure as never,
     );
     expect(seen).toEqual(museExecs);
+  });
+
+  it("muse executor の config.ssh_host が無ければ、既定の測り方は mac01 を補わずに誤りにする", async () => {
+    await expect(
+      museSource.measure({} as Caps, [{ id: "muse-browser", kind: "muse", config: {} }]),
+    ).rejects.toThrow("executor muse-browser の config.ssh_host がありません");
   });
 
   it("muse executor が居なければ既定の測り方は空を返し、何も書かない", async () => {
