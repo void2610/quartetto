@@ -179,6 +179,18 @@ Conductor のセッションは変えず、同じセッションのまま会話�
 - 縮めた後（mod が走らせた `/compact` でも、エンジンの自動の圧縮でも。`session.compact` のフックがメインのループの結果を受けて）は「文脈の圧縮」の節を持つ起こす文をすぐ送ります。中身は、縮める前後のトークン数、要約の「後でやること」、動いている lease、期限の来た agenda、記憶の索引、未処理の依頼、直近の成果物、いまの状態のまとめの全部です（起動し直したときの知らせと同じ形）。圧縮の指示には、縮める前に Hub へ書いていない決定・約束・教訓を書くことが含まれます。
 - hook に止められた・やり直しても断られたときは縮めず、起こしもしません。
 
+## Conductor の毎回の文脈を軽く保つ
+
+Conductor は呼び出しのたびに、道具の説明・スキルの一覧・接続の一覧を含む文脈の全部を読み直します。使用量は「文脈の大きさ × 呼び出しの回数」で決まるので、使わないものは quartetto の `.claude/settings.json` で外します。同じリポジトリで動く quartetto の Worker にも効き、m1 と w1 のどちらの Conductor にも効きます。
+
+- `permissions.deny` で、Conductor も Worker も使わない道具を道具の一覧から外す。Workflow・ScheduleWakeup・AskUserQuestion・SendUserFile・ReportFindings・ListAgents と、claude-code-remote の環境・リポジトリ・予定のタスク作成など18個。mod の claude-cloud アダプターと organizer が `$.tool.call` で使う create_session・get_session・list_events・interrupt_session・send_message・archive_session と、Conductor が使う send_later・予定のタスクの一覧と更新は外さない。
+- `disableClaudeAiConnectors` で claude.ai の接続（Gmail・Google Drive・Notion など）を読み込まない。
+- `enabledPlugins` で learning-output-style・akaridou・statusline・warp・LSP のプラグインを止める。learning-output-style は Insight の囲みも書かせるため、出力も増やす。
+- `skillOverrides` で、commit・push・artifact の作り方・plugin-authoring など Quartetto の作業に要るもの以外のスキルを一覧から外す。
+- Artifact の道具は大きいが、報告をアーティファクトで出すために残す。
+
+Hub の道具も、返す量を必要な分に絞ります。`qt_lease_list` は status も task_id も渡さないときは動いている lease だけを返します。`qt_exec_status` は、Worker のセッションが使用量の上限で止まったときは `usage_limited` と戻る時刻を、それ以外で止まったときは止まった理由の文を返すので、会話記録を読みに行かずに済みます。
+
 ## 判断待ち（あなた待ち）のボール
 
 - タスクを人間待ちにする（`data.waiting_on: "human"`）ときは、人間にしてほしいことを `data.human_action` に1行で書く。無ければ mod の `qt_task_create` / `qt_task_update` が止める。Console の判断待ちは題名でなく `human_action` を主に出す。
