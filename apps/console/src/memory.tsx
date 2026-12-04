@@ -270,10 +270,14 @@ export function MemoryView({
         <MemoryDetail
           memory={opened}
           all={memories}
+          sent={waiting.filter((w) => w.memory_ids.includes(opened.id))}
           projects={projects}
           onClose={() => setOpenId(null)}
           onDelete={() => void remove(opened.id)}
-          onInstruction={onInstruction}
+          onInstruction={async (memoryId, text) => {
+            await onInstruction(memoryId, text);
+            await reload();
+          }}
         />
       ) : null}
       {adding ? (
@@ -903,6 +907,7 @@ function MemoryList({
 function MemoryDetail({
   memory,
   all,
+  sent,
   projects,
   onClose,
   onDelete,
@@ -910,6 +915,8 @@ function MemoryDetail({
 }: {
   memory: ConsoleMemoryItem;
   all: readonly ConsoleMemoryItem[];
+  /** この記憶へ送り、整理役がまだ直していない指示 */
+  sent: readonly ConsoleMemoryWaitingItem[];
   projects: readonly ConsoleProjectItem[];
   onClose: () => void;
   onDelete: () => void;
@@ -976,6 +983,20 @@ function MemoryDetail({
                 </span>
               </span>
             </div>
+          </section>
+        ) : null}
+        {sent.length > 0 ? (
+          <section className="mem-detail-sent" aria-label="整理役に送った指示">
+            <span className="mem-detail-cap">整理役に送った指示</span>
+            {sent.map((w) => (
+              <div key={w.id} className="mem-detail-sent-item" data-memory-detail-sent={w.id}>
+                <span className="mem-detail-sent-text">{w.instruction ?? w.title}</span>
+                <span className="mem-detail-sent-meta">
+                  <span className="mem-detail-sent-state">整理役の返事待ち</span>
+                  <span>{memoryDate(w.answered_at)}</span>
+                </span>
+              </div>
+            ))}
           </section>
         ) : null}
         <form
