@@ -3,7 +3,7 @@ import type {
   ConsoleMemoryItem,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildReviewAnswer,
@@ -570,6 +570,49 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
     applied = true;
     await rerender(2);
     expect(screen.queryByLabelText("整理役が直すのを待っている")).toBeNull();
+  });
+
+  it("開いたパネルにはその記憶へ送った返事待ちの指示だけが出て、無い記憶では節ごと出ない。送ったら読み直して出す", async () => {
+    let sent = false;
+    const other = {
+      id: "mrv_other",
+      kind: "conflict" as const,
+      title: "判断を作業待ちに出してよいか",
+      instruction: "両方とももう古いので外して",
+      memory_ids: ["mem_old", "mem_new"],
+      answered_at: "2026-12-03T08:05:00.000Z",
+    };
+    const mine = {
+      id: "mrv_mine",
+      kind: "instruction" as const,
+      title: "記憶への指示: いま作業に",
+      instruction: "〇〇の記憶とまとめて",
+      memory_ids: ["mem_now"],
+      answered_at: "2026-12-03T08:10:00.000Z",
+    };
+    const { onLoad } = await renderMemory(async () => ({
+      ...data,
+      waiting: sent ? [mine, other] : [other],
+    }));
+    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+    fireEvent.click(screen.getByText("いま作業に使われているかで決める"));
+    const dialog = () => screen.getByRole("dialog", { name: "記憶を開いたところ" });
+    expect(within(dialog()).queryByLabelText("整理役に送った指示")).toBeNull();
+    fireEvent.change(screen.getByLabelText("この記憶について整理役に指示する"), {
+      target: { value: "〇〇の記憶とまとめて" },
+    });
+    sent = true;
+    const loads = onLoad.mock.calls.length;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "整理役に送る" }));
+    });
+    expect(onLoad.mock.calls.length).toBe(loads + 1);
+    const section = within(dialog()).getByLabelText("整理役に送った指示");
+    expect(section.querySelectorAll("[data-memory-detail-sent]").length).toBe(1);
+    const row = section.querySelector('[data-memory-detail-sent="mrv_mine"]') as HTMLElement;
+    expect(row.textContent).toContain("〇〇の記憶とまとめて");
+    expect(row.textContent).toContain("整理役の返事待ち");
+    expect(section.textContent).not.toContain("両方とももう古いので外して");
   });
 });
 
