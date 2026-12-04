@@ -98,6 +98,19 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().reorderProjects(ids);
   }
 
+  /** 実行先の使う／使わない・同時に動かせる数を変える */
+  async updateExecutorSettings(
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ) {
+    return this.service().updateExecutorSettings(id, input);
+  }
+
+  /** 実行先の優先の順をまとめて保存する */
+  async reorderExecutors(ids: string[]) {
+    return this.service().reorderExecutors(ids);
+  }
+
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);

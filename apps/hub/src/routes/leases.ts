@@ -59,6 +59,7 @@ interface ExecutorRowFull {
   max_concurrency: number | null;
   config: string;
   enabled: number;
+  sort_order: number | null;
 }
 
 export interface Candidate {
@@ -71,6 +72,7 @@ export interface Candidate {
   reason: string | null;
   executor_active: number;
   executor_max: number | null;
+  sort_order: number | null;
   pool_active: number;
   pool_capacity: number | null;
   pool_paused_until: string | null;
@@ -83,7 +85,9 @@ export async function computeCandidates(
   projectId: string,
 ): Promise<Candidate[]> {
   const { results } = await db
-    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY id")
+    .prepare(
+      "SELECT * FROM executors WHERE enabled = 1 ORDER BY sort_order IS NULL, sort_order, id",
+    )
     .all<ExecutorRowFull>();
   const candidates: Candidate[] = [];
   for (const ex of results) {
@@ -129,15 +133,18 @@ export async function computeCandidates(
       reason,
       executor_active,
       executor_max: ex.max_concurrency,
+      sort_order: ex.sort_order,
       pool_active,
       pool_capacity,
       pool_paused_until,
     });
   }
-  // M-03: (1) 今すぐ取れるもの (2) 稼働数が少ないもの (3) id 昇順
+  // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。NULL は末尾) (3) id 昇順
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
-    if (a.executor_active !== b.executor_active) return a.executor_active - b.executor_active;
+    const ao = a.sort_order ?? Number.POSITIVE_INFINITY;
+    const bo = b.sort_order ?? Number.POSITIVE_INFINITY;
+    if (ao !== bo) return ao < bo ? -1 : 1;
     return a.executor_id < b.executor_id ? -1 : 1;
   });
   return candidates;

@@ -426,6 +426,8 @@ export interface ConsoleExecutorItem {
   max_concurrency: number | null;
   config: Record<string, unknown>;
   enabled: boolean;
+  /** 優先の順 (小さいほど先に配る)。移行前の行は null */
+  sort_order: number | null;
   active: number;
   created_at: string;
   updated_at: string;
@@ -642,6 +644,13 @@ export interface ConsoleApiShape {
   ): Promise<{ ok: boolean }>;
   /** FIX-66: プロジェクトの並びをまとめて保存する。渡された順に sort_order を振り直す */
   reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
+  /** 実行先の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
+  updateExecutorSettings(
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }>;
+  /** 実行先の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
+  reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
