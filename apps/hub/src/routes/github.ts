@@ -241,9 +241,39 @@ interface PrData {
   ci?: PrCi | null;
   /** 最後に GitHub と突き合わせた時刻 (突き合わせは古い順に数件ずつ) */
   synced_at?: string;
+  /** Hub が head のブランチから自動で結んだ task_id。Conductor が付け替えると task_id と食い違い、再び結ばない */
+  auto_linked_task?: string;
 }
 
-/** PR の artifact を作成または更新する。task_id / lease_id は PR-01 の結びつけを保つため触らない */
+const WORK_BRANCH_RE = /^work\/(tsk_[0-9a-f]{16})(?:-.*)?$/;
+
+/** work/tsk_<16桁の16進> のブランチから task_id を取る。後ろの -<lease の頭> などは無視する */
+export function taskIdFromBranch(branch: string | undefined): string | null {
+  return branch ? (WORK_BRANCH_RE.exec(branch)?.[1] ?? null) : null;
+}
+
+/** ブランチに結ぶタスクと lease を探す。タスクが Hub に無ければ null、lease が無ければ lease_id だけ null */
+async function resolveBranchLink(
+  db: D1Database,
+  branch: string | undefined,
+): Promise<{ taskId: string; leaseId: string | null } | null> {
+  const taskId = taskIdFromBranch(branch);
+  if (!taskId) return null;
+  const task = await db.prepare("SELECT id FROM tasks WHERE id = ?").bind(taskId).first();
+  if (!task) return null;
+  const { results } = await db
+    .prepare(
+      "SELECT id, external_ref FROM leases WHERE task_id = ? AND status = 'active' ORDER BY acquired_at DESC",
+    )
+    .bind(taskId)
+    .all<{ id: string; external_ref: string }>();
+  const byBranch = results.find(
+    (l) => parseJson<{ brief_branch?: string }>(l.external_ref, {}).brief_branch === branch,
+  );
+  return { taskId, leaseId: (byBranch ?? results[0])?.id ?? null };
+}
+
+/** PR の artifact を作成または更新する。head のブランチが work/tsk_… ならタスクと lease に結ぶ。Conductor が付け替えたものは触らない */
 async function upsertPrArtifact(
   db: D1Database,
   ref: string,
@@ -258,10 +288,30 @@ async function upsertPrArtifact(
   if (existing) {
     const prev = parseJson<PrData>(existing.data, {} as PrData);
     const merged = { ...prev, ...data };
+    // 未結合か、Hub が結んだままのとき (Conductor が付け替えていない) だけ、いまの head のブランチで結ぶ
+    let taskId = existing.task_id;
+    let leaseId = existing.lease_id;
+    let linked = false;
+    if (
+      data.branch !== undefined &&
+      (!existing.task_id || existing.task_id === prev.auto_linked_task)
+    ) {
+      const link = await resolveBranchLink(db, merged.branch);
+      if (link && (link.taskId !== taskId || link.leaseId !== leaseId)) {
+        linked = link.taskId !== taskId;
+        taskId = link.taskId;
+        leaseId = link.leaseId;
+        merged.auto_linked_task = link.taskId;
+      }
+    }
     await db
-      .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
-      .bind(state, stringifyJson(merged), ts, existing.id)
+      .prepare(
+        "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+      )
+      .bind(state, stringifyJson(merged), taskId, leaseId, ts, existing.id)
       .run();
+    existing.task_id = taskId;
+    existing.lease_id = leaseId;
     // レビューの無いリポジトリではマージ可の合図は CI の通過だけで、状態 (open) は変わらないので別に出す
     if (data.ci === "passed" && prev.ci !== "passed") {
       await addEvent(db, { taskId: existing.task_id, leaseId: existing.lease_id }, "pr.ci", {
@@ -270,29 +320,41 @@ async function upsertPrArtifact(
         state,
       });
     }
-    if (existing.state !== state) {
-      await addEvent(db, { taskId: existing.task_id, leaseId: existing.lease_id }, "artifact", {
+    if (existing.state !== state || linked) {
+      await addEvent(db, { taskId, leaseId }, "artifact", {
         kind: "pr",
         ref,
-        from: existing.state,
+        from: linked ? null : existing.state,
         to: state,
       });
-      await recomputeTaskState(db, existing.task_id);
+      await recomputeTaskState(db, taskId);
     }
     return;
   }
+  const link = await resolveBranchLink(db, data.branch);
+  const row: Partial<PrData> = link ? { ...data, auto_linked_task: link.taskId } : data;
   await db
     .prepare(
-      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'pr', ?, ?, ?, ?, ?)",
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, 'pr', ?, ?, ?, ?, ?)",
     )
-    .bind(generateId("artifact"), ref, state, stringifyJson(data), ts, ts)
+    .bind(
+      generateId("artifact"),
+      link?.taskId ?? null,
+      link?.leaseId ?? null,
+      ref,
+      state,
+      stringifyJson(row),
+      ts,
+      ts,
+    )
     .run();
-  await addEvent(db, { taskId: null, leaseId: null }, "artifact", {
+  await addEvent(db, { taskId: link?.taskId ?? null, leaseId: link?.leaseId ?? null }, "artifact", {
     kind: "pr",
     ref,
     from: null,
     to: state,
   });
+  if (link) await recomputeTaskState(db, link.taskId);
 }
 
 async function findProjectByRepo(
