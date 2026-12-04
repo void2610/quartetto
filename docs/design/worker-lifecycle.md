@@ -42,6 +42,7 @@ interface LifecycleStep {
 - **閉じる前の確かめが投げたら閉じない。** 片付けは戻せない。
 - **close は確かめ → 周りの片付け → アダプター。** claude-local のアダプターの `close` は作業フォルダを base に戻す。その前に Unity を閉じ、開いたままのエディターにブランチの切り替えを読ませない。close は終わった Worker に使うので、周りを先に片付けても Worker は動かない。
 - **cancel はアダプター → 周りの片付け。** 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity を開き直しうる。
+- **取り消されたタスクの lease は見回りが閉じる**（docs/design/task-state.md 7節）。
 - **返却済みの lease には送らない。** `qt_exec_send` は lease の `status` が `released` なら、アダプターを呼ばずに `lease_released` のエラーを返す。文に閉じた時刻（`released_at`）・理由（`release_reason`）と、「同じタスクに Worker を付け直すなら `qt_exec_start`（同じ Mac・同じプロジェクトの Worker が生きていれば `qt_exec_assign`）」を入れる。`ok: true` を返すと差し戻しが届いたように見え、誰も気づかないまま止まる。`qt_exec_status` は報告をそのまま返し（`state` は報告のまま）、別の項目 `lease_released: true`・`released_at`・`release_reason`・`lease_closed_note` で閉じていることを示す。
 - **使い回し（`qt_exec_assign`）では片付けない。** Worker と一体のもの（Unity、サブチャット）は Worker を使い続ける間は残す（docs/design/worker-reuse.md）。
 

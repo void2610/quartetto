@@ -67,3 +67,11 @@ Conductor が自分で進める作業（Quartetto の中核など）も、Worker
 ## 6. 引き継ぎ
 
 状態機械を入れる前のタスクは、出来事をたどっても今の状態にならない。`POST /v1/tasks/state-seed` を一度流し、出来事と今の状態が食い違うタスクにだけ `task.state_seed` を置く。
+
+## 7. 取り消されたタスクの Worker
+
+人間の言葉: 「森の庭なんか誰がいつやれって言った？？？」（取り消したタスクの Muse の lease が開いたまま残り、Conductor が指示を送り続けた）
+
+- 取り消しの入口は2つ（Conductor の `qt_task_update`、Console での人間の操作）。どちらから来ても、mod の見回り（`wake.ts` の周期。`cancelled-leases.ts` の `closeCancelledTaskLeases`）が、active な lease のうちタスクが `cancelled` のものを、段の片付け（`cancelled`）→ アダプターの `close` → lease の返却（`release_reason: task_cancelled`）で閉じる。閉じたことは起こしの「お知らせ」に1行出る。取り消されていないタスクの lease には触れない。
+- `qt_exec_send` は、lease のタスクが `cancelled` なら、アダプターへ送らず `task_cancelled` のエラー（取り消された時刻つき）を返す。再開は人間の判断。
+- 段は `worker-lifecycle.md` の `LIFECYCLE_STEPS` をそのまま使う。取り消し用の具体の処理は足していない。
