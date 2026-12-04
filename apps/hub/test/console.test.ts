@@ -1196,6 +1196,57 @@ describe("プロジェクトの並び替え (FIX-66)", () => {
   });
 });
 
+describe("実行先の設定の変更", () => {
+  const ids = ["exset-a", "exset-b", "exset-c"];
+  afterAll(async () => {
+    await env.DB.prepare("DELETE FROM executors WHERE id LIKE 'exset-%'").run();
+  });
+  it("優先の順を保存でき、一覧がその順で返る", async () => {
+    const svc = createConsoleService(env.DB);
+    for (const id of ids) {
+      await env.DB.prepare(
+        "INSERT INTO executors (id, kind, name, capabilities, config, enabled, created_at, updated_at) VALUES (?, 'claude-cloud', ?, '[]', '{}', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+      )
+        .bind(id, id)
+        .run();
+    }
+    // 優先の順が無い行は末尾に寄り、その中は id の順
+    const before = (await svc.executors()).filter((e) => ids.includes(e.id));
+    expect(before.map((e) => e.id)).toEqual(["exset-a", "exset-b", "exset-c"]);
+    expect(await svc.reorderExecutors(["exset-c", "exset-a", "exset-b"])).toEqual({ ok: true });
+    const after = (await svc.executors()).filter((e) => ids.includes(e.id));
+    expect(after.map((e) => e.id)).toEqual(["exset-c", "exset-a", "exset-b"]);
+    expect(after.map((e) => e.sort_order)).toEqual([10, 20, 30]);
+    await expect(svc.reorderExecutors([])).rejects.toThrow("並びの指定が不正");
+  });
+  it("使う／使わないと同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
+    const svc = createConsoleService(env.DB);
+    expect(await svc.updateExecutorSettings("exset-a", { enabled: false })).toEqual({ ok: true });
+    let a = (await svc.executors()).find((e) => e.id === "exset-a");
+    expect(a?.enabled).toBe(false);
+    expect(a?.max_concurrency).toBeNull();
+    expect(
+      await svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 3 }),
+    ).toEqual({
+      ok: true,
+    });
+    a = (await svc.executors()).find((e) => e.id === "exset-a");
+    expect(a?.enabled).toBe(true);
+    expect(a?.max_concurrency).toBe(3);
+    expect(await svc.updateExecutorSettings("exset-none", { enabled: false })).toEqual({
+      ok: false,
+    });
+    await expect(svc.updateExecutorSettings("exset-a", {})).rejects.toThrow("指定がありません");
+    await expect(svc.updateExecutorSettings("exset-a", { enabled: "yes" })).rejects.toThrow("不正");
+    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 0 })).rejects.toThrow(
+      "不正",
+    );
+    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 1.5 })).rejects.toThrow(
+      "不正",
+    );
+  });
+});
+
 describe("D1 の値の数の上限 (1文100個まで)", () => {
   it("値を101個結ぶと落ち、100個なら通る", () => {
     const values = Array.from({ length: 101 }, (_, i) => i);
