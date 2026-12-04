@@ -518,7 +518,13 @@ export async function wakeTick(
     if (workflowRunDue) {
       // main の push や check run の無い pending も拾う。PR の check run で既に出した待ちは重ねない
       state.workflowRunCheckedAt = t;
-      const openRefs = new Set((prsOut.items ?? []).map((p) => p.ref));
+      // Hub の state=open は ci_failing・approved などを含まないので、要対応の PR を足してマージ・クローズされていない PR にする
+      const attention = (await hubGet(fetch, hubUrl, "/v1/prs", { needs_attention: "1" }).catch(
+        () => ({ items: [] }),
+      )) as { items?: OpenPrLike[] };
+      const openRefs = new Set(
+        [...(prsOut.items ?? []), ...(attention.items ?? [])].map((p) => p.ref),
+      );
       const runs = (
         await stuckWorkflowRunsOfProjects(caps, hubUrl, openRefs, t).catch(() => [])
       ).filter((r) => !(r.prRef && state.stuckCiPrs.includes(r.prRef) && !r.cancelReason));

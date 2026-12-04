@@ -1785,7 +1785,21 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
   function setup(runs: Record<string, unknown[]>, openPrs: unknown[] = []) {
     const fake = fakeCaps([
       ...emptyRoutes,
-      { match: (u) => u.includes("/v1/prs"), respond: () => ({ items: openPrs }) },
+      {
+        match: (u) => u.includes("/v1/prs"),
+        // Hub と同じく state は一致で、needs_attention は ci_failing・changes_requested・approved で絞る
+        respond: (u) => {
+          const q = new URL(u).searchParams;
+          const items = (openPrs as { state?: string }[]).filter((p) => {
+            const s = p.state ?? "open";
+            if (q.get("state") && s !== q.get("state")) return false;
+            if (q.get("needs_attention") === "1")
+              return ["ci_failing", "changes_requested", "approved"].includes(s);
+            return true;
+          });
+          return { items };
+        },
+      },
       { match: (u) => u.includes("/v1/leases"), respond: () => ({ items: [] }) },
       {
         match: (u) => u.includes("/v1/projects"),
@@ -1858,9 +1872,17 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
             event: "pull_request",
             pull_requests: [{ number: 10 }],
           }),
+          run(5, 40, {
+            head_branch: "work/tsk_z",
+            event: "pull_request",
+            pull_requests: [{ number: 11 }],
+          }),
         ],
       },
-      [{ ref: "o/game#10", project_id: "g", updated_at: iso(1) }],
+      [
+        { ref: "o/game#10", project_id: "g", state: "open", updated_at: iso(1) },
+        { ref: "o/game#11", project_id: "g", state: "ci_failing", updated_at: iso(1) },
+      ],
     );
     await wakeTick(f.caps, hub, {}, new Date(now));
     const text = f.submitted.join("\n");
@@ -1869,7 +1891,9 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
     expect(cand).toContain("run 3（");
     expect(cand).not.toContain("run 2（");
     expect(cand).not.toContain("run 4（");
+    expect(cand).not.toContain("run 5（");
     expect(text.split("取り消しの候補：")[0]).toContain("run 2（");
+    expect(text.split("取り消しの候補：")[0]).toContain("run 5（");
     expect(f.asked.every((c) => !/cancel|rerun/.test(c))).toBe(true);
   });
 
