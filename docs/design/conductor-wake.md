@@ -33,7 +33,7 @@ B の理由 (wake.ts の `reasons`):
 | B14 | Hub が追う PR の CI が決まらないまま15分動かず、GitHub の check run が queued のまま走り出さない (in_progress が1つでもあれば出さない)。Hub の記録で絞った PR だけ、5分おきに `gh api repos/{repo}/commits/{sha}/check-runs` で確かめる | `ci-queued:ref:待っている check` |
 | B14b | Hub に status: active で登録された各リポジトリの GitHub Actions の workflow run が、作られてから15分以上 queued / pending / waiting / requested のまま走り出さない (main の push や check run がまだ無い pending も拾う)。起こしの文にリポジトリ・ブランチ・ワークフロー名・run id・待ち始めを並べ、同じブランチ・ワークフローの古い待ちと、Hub で open でない PR のブランチの待ちは「取り消しの候補」に分ける (mod は取り消さない)。B14 で出した PR と重なる待ちは重ねない。**問い合わせ: 10分おきに、リポジトリごとに `gh api repos/{repo}/actions/runs?status={queued,pending,waiting,requested}&per_page=50` の4回。active が N 件なら 4N×6 = 24N 回/時 (N=10 で 240 回/時、上限 5000 の約5%)** | `workflow-queued:repo:run id:状態の並び` |
 | B15 | 組織 void2610-org・void2610 の self-hosted ランナーが offline (30分おきに `gh api orgs/{org}/actions/runners`。組織の一覧が取れない owner は Hub が追うそのリポジトリの runners で見る)。待っている PR (B14 で見つけたもの) を1件にまとめて添える | `runner-offline:名前の並び` |
-| B16 | executors のうち ssh_host のあるものへの SSH が、host-sweep の見回り (30分おき) で2回続けて失敗した (自ホストは数えない)。待っている PR を添えて1件にまとめる | `ssh-down:host の並び` |
+| B16 | executors のうち ssh_host のある enabled なもの (自ホストと enabled: false は見ない) へ、10分おきに `ssh -o ConnectTimeout=5 host true` を投げ (host-alive.ts)、3回続けて届かない (約30分)。届かない間は1回だけ「要対応」に出し、最後に届いた時刻と、電源・ログオン・Windows Update の再起動を疑う旨を添える。届いたら「お知らせ」に戻ったと1行出し、数え直す | `host-down:host:最後に届いた時刻` / `host-up:host:時刻` |
 | B13 | Worker の付いていない未着手 (open) のタスクが、何も待たずに2時間 (人間の答えから作ったものは30分) 放っておかれた (30分おきに洗い、1件にまとめて出す)。Conductor が空いている実行先へ配るか取り消す | `tasks-unstarted:ids` |
 | B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認) | `worker:lease:state:poll:n` |
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |

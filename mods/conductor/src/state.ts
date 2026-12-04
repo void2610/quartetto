@@ -183,10 +183,12 @@ export interface ConductorState {
   orphanPrCheckedAt: number | null;
   /** 未着手のタスクを最後に洗った時刻 */
   unstartedCheckedAt: number | null;
-  /** 起動中の SSH の失敗の連続回数 (host ごと。host-sweep の見回りで数える) */
-  sshFailures: Record<string, number>;
   /** 端末へ知らせ済みの判断のカード・人間待ちタスクの id (セッション内) */
   humanNotified: Set<string>;
+  /** 実行先ごとの ssh の失敗の連続回数・最後に届いた時刻・要対応を出し済みか (host-alive.ts) */
+  hostAlive: Record<string, { fails: number; lastOkAt: number | null; notified: boolean }>;
+  /** 実行先の生き死にを最後に確かめた時刻 (ms) */
+  hostAliveAt: number | null;
   /** 走り出さない CI を最後に洗った時刻 (ms) */
   ciQueueCheckedAt: number | null;
   workflowRunCheckedAt: number | null;
@@ -248,8 +250,9 @@ export const state: ConductorState = {
   ciCheckedAt: null,
   orphanPrCheckedAt: null,
   unstartedCheckedAt: null,
-  sshFailures: {},
   humanNotified: new Set<string>(),
+  hostAlive: {},
+  hostAliveAt: null,
   ciQueueCheckedAt: null,
   workflowRunCheckedAt: null,
   stuckCiPrs: [],
