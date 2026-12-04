@@ -129,6 +129,21 @@ describe("タスクの状態機械", () => {
     expect(foldTaskState([ev("task.human_request"), ev("task.human_answered")])).toBe("open");
   });
 
+  it("判断のカードの出し入れも同じ出来事で、待ちの間は待ち、答えたら元の決め方に戻る", () => {
+    const working = [acquired("l1")];
+    expect(foldTaskState([...working, ev("task.human_request")])).toBe("waiting");
+    expect(foldTaskState([...working, ev("task.human_request"), ev("task.human_answered")])).toBe(
+      "in_progress",
+    );
+    expect(
+      foldTaskState([
+        ev("task.human_request"),
+        ev("task.human_request"),
+        ev("task.human_answered"),
+      ]),
+    ).toBe("open");
+  });
+
   it("あなた待ちの間に最後の Worker が外れても、答えが来るまで待ちのまま", () => {
     const asked = [acquired("l1"), ev("task.human_request")];
     expect(foldTaskState([...asked, released("l1", "closed")])).toBe("waiting");

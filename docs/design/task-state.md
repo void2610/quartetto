@@ -14,7 +14,7 @@
 |---|---|---|
 | `open` | 未着手 | まだ誰も手を付けていない、または開き直した |
 | `in_progress` | 進行中 | Worker（Conductor 自身を含む）が付いている |
-| `waiting` | 待ち | 人間にしかできない頼みを出し、答えを待っている |
+| `waiting` | 待ち | 人間にしかできない頼み（`waiting_on: human`）か、タスクに結びついた判断のカード（開いた `question_to_human`）を出し、答えを待っている |
 | `review` | レビュー | 結びついた PR が開いていて、マージを待っている |
 | `done` | 完了 | Worker が済みで外れた（開いた PR は無い）、または結びついた PR がマージされた |
 | `interrupted` | 中断 | Worker が済まずに外れた（開いた PR は無い）、または PR がマージされずに閉じられた |
@@ -48,7 +48,8 @@
 - 状態を動かす出来事を足したら、`apps/hub/src/task-state.ts` の `recomputeTaskState` が状態を決め直す。変わったときだけ `tasks.status` を書き、経過に `task.status`（from・to）を残す。
 - 決め直すのは、lease の取得と返却、PR の artifact の状態の変化とタスクへの結びつけ、タスクの更新（取り消し・開き直し・頼みの出し入れ）、Console での頼みへの答えのとき。
 - `status` を直接変えられるのは、取り消し（`cancelled`）と開き直し（`open`）だけ。ほかの値は 400 で断る。作るときも未着手で作る。
-- `data.waiting_on` が `human` になったら `task.human_request`、`human` から外れたら `task.human_answered` を残す。
+- 人間の返事を待つ出どころは2つ。`data.waiting_on` が `human` のタスクと、`ref` がそのタスク（`tsk_…`）の開いた `question_to_human`（判断のカード）。`syncHumanWait` が、どちらかが残っているかと、出来事の最後（`task.human_request` / `task.human_answered`）を突き合わせ、食い違うときだけ足して決め直す。
+- 判断のカードを開く・done / dropped にする・Console で答える・答えを取り消すと、そのカードの `ref` のタスクに `syncHumanWait` を呼ぶ。出どころが複数あっても、最後の1つが無くなるまで待ちのままにする。
 
 ## 4. 閉じたときの返却の理由
 

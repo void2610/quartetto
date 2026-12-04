@@ -248,6 +248,58 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
   });
 });
 
+describe("判断のカードとタスクの待ち (docs/design/task-state.md)", () => {
+  const statusOf = async (id: string) =>
+    ((await req(`/v1/tasks/${id}`)).body as { status: string }).status;
+  const newTask = (title: string, data: Record<string, unknown> = {}) => makeTask({ title, data });
+  const cardBody = (ref: string) => ({
+    kind: "question_to_human",
+    content: "どちら？",
+    options: ["A", "B"],
+    ref,
+  });
+  const card = async (ref: string) => {
+    const res = await post("/v1/agenda", cardBody(ref));
+    expect(res.status).toBe(201);
+    return (res.body as { id: string }).id;
+  };
+
+  it("タスクに結びついた判断のカードが開いている間は待ちで、done で元に戻る", async () => {
+    const id = await newTask("カード待ち");
+    expect(await statusOf(id)).toBe("open");
+    const a = await card(id);
+    expect(await statusOf(id)).toBe("waiting");
+    await patch(`/v1/agenda/${a}`, { status: "done" });
+    expect(await statusOf(id)).toBe("open");
+  });
+
+  it("dropped でも戻り、カードが2枚なら最後の1枚が閉じるまで待ち", async () => {
+    const id = await newTask("カード2枚");
+    const a = await card(id);
+    const b = await card(id);
+    await patch(`/v1/agenda/${a}`, { status: "dropped" });
+    expect(await statusOf(id)).toBe("waiting");
+    await patch(`/v1/agenda/${b}`, { status: "done" });
+    expect(await statusOf(id)).toBe("open");
+  });
+
+  it("waiting_on human の頼みが残っている間は、カードが閉じても待ち", async () => {
+    const id = await newTask("頼みとカード", {
+      waiting_on: "human",
+      summary: "実機で確認してください",
+      human_action: "実機で音を聞く",
+      why_human: "人の耳でしか分からない",
+    });
+    const a = await card(id);
+    await patch(`/v1/agenda/${a}`, { status: "done" });
+    expect(await statusOf(id)).toBe("waiting");
+  });
+
+  it("タスクでない ref のカードは何も動かさない", async () => {
+    expect((await post("/v1/agenda", cardBody("ag_x"))).status).toBe(201);
+  });
+});
+
 describe("Lease の取得 (6.5, 6.6)", () => {
   it("executor を指定して取得でき、lease.acquired イベントが付く", async () => {
     await makeExecutor("ex-a", { capabilities: ["coding"] });
