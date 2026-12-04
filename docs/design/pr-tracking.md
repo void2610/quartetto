@@ -21,3 +21,23 @@ Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決め�
 
 - `apps/hub/test/github.test.ts` の「GH-07」: 食い違いだけが直り、合っている PR は動かず、件数が絞られ、次の回は続きから確かめる。
 - `apps/hub/test/read-cost.test.ts`: 突き合わせの SELECT が `artifacts_kind_state` を使い、読み取り行数が小さい。
+
+## タスクと lease への自動の結びつけ (PR-01)
+
+PR の artifact を作るとき、と PR の head のブランチが変わったときに、Hub が自動でタスクと lease を結ぶ。
+
+- 結ぶ対象: head のブランチが `work/tsk_<16桁の16進>` の形のもの。後ろに `-<lease の頭>` などが付いてもよい。
+- task_id: ブランチから取り出した task_id。そのタスクが Hub に無ければ何も結ばない。
+- lease_id: そのタスクの active な lease のうち、`external_ref.brief_branch` がブランチと一致するもの。一致するものが無ければ、そのタスクの新しい active な lease。active な lease が無ければ task_id だけ結ぶ。
+- 上記の形でないブランチの PR は結ばない。
+- 結んだら artifact の event を出し、タスクの状態を計算し直す (task-state.md)。CI の結果や PR の状態の変化でそのタスクが起こされる。
+
+### 付け替えたものは上書きしない
+
+Hub が結んだ task_id は `data.auto_linked_task` に残す。後で Conductor が qt_artifact_upsert で task_id を付け替えると、この値と食い違い、Hub はその PR を結び直さない。Conductor が先に作った artifact (task_id が入っているもの) も同じ。結び直すのは、未結合のものと、Hub が結んだままのものだけ。
+
+## Conductor の役割
+
+Conductor は Worker の報告を確かめるとき、PR の artifact がタスクに結ばれているかを見る。結ばれていなければ (ブランチ名が上の形でない、など) artifact (kind: "pr") に task_id と lease_id を足す。報告の PR が Hub に無いままなら GitHub App の設定漏れを疑い、question_to_human を登録する。
+
+実装: apps/hub/src/routes/github.ts (`resolveBranchLink`、`upsertPrArtifact`)、テスト: apps/hub/test/github.test.ts。
