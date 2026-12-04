@@ -144,6 +144,37 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(status.state).toBe("usage_limited");
   });
 
+  it("status: failed でも週の上限で止まったなら usage_limited と戻る時刻を返す", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session"))
+        return {
+          status_bucket: "SESSION_STATUS_BUCKET_FAILED",
+          post_turn_summary: { status_detail: "You've hit your weekly limit · resets Dec 9, 7am" },
+          external_metadata: { rate_limit_info: { status: "rejected", resetsAt: 1796767200 } },
+        };
+      throw new Error(`unexpected ${tool}`);
+    });
+    expect(await createClaudeCloudAdapter(caps).status(ctx)).toEqual({
+      state: "usage_limited",
+      resets_at: "2026-12-08T22:00:00.000Z",
+    });
+  });
+
+  it("status: failed は止まった理由の文を返す", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session"))
+        return {
+          status_bucket: "SESSION_STATUS_BUCKET_FAILED",
+          external_metadata: { post_turn_summary: { status_detail: "API Error: 500" } },
+        };
+      throw new Error(`unexpected ${tool}`);
+    });
+    expect(await createClaudeCloudAdapter(caps).status(ctx)).toEqual({
+      state: "failed",
+      reason: "API Error: 500",
+    });
+  });
+
   it("lastResponseText は最後の応答だけを取る", () => {
     expect(lastResponseText([{ text: "a" }, { kind: "x" }, { text: "b" }])).toBe("b");
     expect(lastResponseText({ events: [{ message: "m" }] })).toBe("m");
