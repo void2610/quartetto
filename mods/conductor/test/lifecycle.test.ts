@@ -135,7 +135,7 @@ describe("組み込みの段", () => {
       "claude-session",
       "companion-processes",
     ]);
-    expect(names("muse")).toEqual(["muse-thread"]);
+    expect(names("muse")).toEqual(["muse-thread", "muse-unity"]);
     expect(names("claude-cloud")).toEqual(["claude-session"]);
   });
 });

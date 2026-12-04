@@ -110,6 +110,12 @@ export function unityUsedMb(p: UnityProc): number {
 }
 
 /** workDir は Mac 側のシェルで $HOME を展開して使う形。危ない文字を含むときは確かめずに通す */
+// 閉じてよいかは「いま作業に使われているか」で決めるので、人間の最後の操作と前面のアプリも読む
+export const HUMAN_USE_SCAN_LINES = [
+  `echo "QT_IDLE=$(/usr/sbin/ioreg -c IOHIDSystem | /usr/bin/awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')"`,
+  'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
+];
+
 export function unityScanScript(opts: { workDir?: string; footprint?: boolean } = {}): string {
   const workDir = opts.workDir;
   const lines = ['echo "QT_MEM=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null)"'];
@@ -125,9 +131,7 @@ export function unityScanScript(opts: { workDir?: string; footprint?: boolean } 
       "for p in $(/bin/ps -axo pid=,command= | /usr/bin/awk '/Unity\\.app\\/Contents\\/MacOS\\/Unity( |$)/ {print $1}'); do",
       "  /usr/bin/footprint -p $p 2>/dev/null | /usr/bin/grep -mac01 'Footprint:' | /usr/bin/sed 's/^/QT_FP /'",
       "done",
-      // 閉じてよいかは「いま作業に使われているか」で決めるので、人間の最後の操作と前面のアプリも読む
-      `echo "QT_IDLE=$(/usr/sbin/ioreg -c IOHIDSystem | /usr/bin/awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')"`,
-      'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
+      ...HUMAN_USE_SCAN_LINES,
     );
   }
   return lines.join("\n");

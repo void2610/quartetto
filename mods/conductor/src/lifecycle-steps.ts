@@ -5,6 +5,7 @@ import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/c
 import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
 import type { LifecycleStep } from "./lifecycle.js";
+import { closeMuseUnity } from "./muse-unity.js";
 import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
 
@@ -56,10 +57,17 @@ export const MUSE_THREAD_STEP: LifecycleStep = {
   cleanup: archiveMuseThread,
 };
 
+export const MUSE_UNITY_STEP: LifecycleStep = {
+  name: "muse-unity",
+  appliesTo: (lease) => lease.executor.kind === "muse",
+  cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
+};
+
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
   MUSE_THREAD_STEP,
+  MUSE_UNITY_STEP,
 ];
