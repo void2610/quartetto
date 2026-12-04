@@ -197,11 +197,12 @@ async function briefBranchFor(
   leaseId: string,
 ): Promise<{ branch: string; pr: "open" | "none" }> {
   const policy = branchPolicyOf(project.config);
-  const isDirect = policy?.mode === "direct";
-  const pr: "open" | "none" = isDirect ? "none" : "open";
-  if (isDirect) return { branch: (policy as BranchPolicy).base, pr };
-  // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す)
-  if (typeof input.branch === "string" && input.branch) return { branch: input.branch, pr };
+  const directBase = policy?.mode === "direct" ? (policy as BranchPolicy).base : null;
+  const named = typeof input.branch === "string" && input.branch ? input.branch : null;
+  // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す。direct でも base 以外はその PR の続き)
+  if (named && named !== directBase) return { branch: named, pr: "open" };
+  if (directBase) return { branch: directBase, pr: "none" };
+  const pr = "open" as const;
   // 既定名は、そのタスクの PR がすでに使っているなら lease ごとの名前にする (前の PR の上書きを防ぐ)
   const base = `work/${taskId}`;
   const used = await prBranchesOfTask(caps, hubUrl, taskId);
