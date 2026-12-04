@@ -229,6 +229,25 @@ win01 の executor の config は `{"ssh_host": "ssh://user@win01:2222", "platfo
 
 win01 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
+## win01 の控えの Conductor
+
+win01 (NixOS-WSL) には、mac01 の Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
+
+- 普段は止めておく。mac01 と同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
+- `quartetto-conductor-takeover.timer` が1分おきに mac01 の Tailscale の名前 (`buildhost`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、mac01 が戻っても win01 を止めない。
+- Hub の鍵は mac01 と同じもの (sops の `quartetto_relay_token_mac01`) を使う。`QT_RELAY_HOST=win01` なので、起動し直しの知らせに「この Conductor は win01 で動いています」と出る。
+- Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は win01 の Worker の作業場で、Conductor は使わない。
+- 手で切り替えるときは、mac01 で `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、win01 で `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
+
+### 引き継いだ Conductor が行うこと
+
+起動し直しの知らせが win01 で動いていると言ったら、次を行う。
+
+1. Hub の muse の executor の `config.ssh_host` を `ssh://user@win01:2222` にし、`mac_access` から mac01 を外す。qt-muse は win01 の `~/.local/share/qt-muse/profile` で動く。プロファイルは mac01 から `qt-muse export-login` / `import-login` で写したもの。
+2. Hub の mac01 の executor を `enabled: false` にし、mac01 で動いていた lease を閉じる。
+3. `qt-muse list --limit 1` で Muse に届くことを確かめる。
+4. 引き継いだことと、mac01 が戻ったときに mac01 の Conductor を止める要があることを、Console で人間に伝える。
+
 ## Mac の見回り
 
 mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 (executor の `config.ssh_host`) を見回る。
