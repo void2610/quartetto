@@ -270,4 +270,25 @@ describe("dreaming の提案 (conductor-memory)", () => {
     ]);
     expect(proposals.some((p) => p.type === "promotion_candidate" && !p.auto)).toBe(true);
   });
+  it("昇格候補は前回の提案より後に作られた・変わった lesson だけ。前回が無ければすべて", () => {
+    const lesson = (id: string, updated_at: string) => ({
+      ...base,
+      id,
+      kind: "lesson",
+      content: `教訓${id}`,
+      created_at: "2026-11-01T00:00:00Z",
+      updated_at,
+    });
+    const mems = [
+      lesson("mem_old", "2026-12-01T00:00:00Z"),
+      lesson("mem_new", "2026-12-03T00:00:00Z"),
+    ];
+    const ids = (since?: string | null) =>
+      buildDreamingProposals(mems, { since }).flatMap((p) =>
+        p.type === "promotion_candidate" ? [p.memoryId] : [],
+      );
+    expect(ids("2026-12-02T00:00:00Z")).toEqual(["mem_new"]);
+    expect(ids(null)).toEqual(["mem_old", "mem_new"]);
+    expect(ids()).toEqual(["mem_old", "mem_new"]);
+  });
 });
