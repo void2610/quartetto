@@ -54,6 +54,79 @@ export function recordStepUsage(
     (usage.cache_read_input_tokens ?? 0);
 }
 
+/** headless (-p / SDK) のセッションでは $.session.compact が使えない。縮めるには /compact をプロンプトとして送る */
+export const HEADLESS_RE = /not available in a headless/i;
+
+/** 送った /compact がまだ走り終わっていない (10分たって来なければ諦めて、また送れるようにする) */
+function promptInFlight(): boolean {
+  return state.compactPromptSentAt !== null && Date.now() - state.compactPromptSentAt < 600_000;
+}
+
+/** /compact をプロンプトとして送る。走り終わる (session.compact のフックが来る) まで二重に送らない */
+async function compactByPrompt(caps: Caps, tokens: number): Promise<CompactResult> {
+  state.compactPromptSentAt = Date.now();
+  state.compactTokensBefore = tokens;
+  const drop = await caps
+    .promptSubmit(`/compact ${COMPACT_INSTRUCTIONS}`)
+    .then(() => null)
+    .catch((e: unknown) => String(e));
+  if (drop) {
+    state.compactPromptSentAt = null;
+    await noticeOnce(caps, "failed", `文脈を縮められませんでした (/compact を送れず): ${drop}`);
+    return { compacted: false, reason: `failed: ${drop}` };
+  }
+  return { compacted: false, reason: "prompt_sent" };
+}
+
+/** 縮めた後の起こし (Hub の状態と後でやること) を控え、次の起こしでまとめを全部出す */
+export async function enqueueResume(
+  caps: Caps,
+  hubUrl: string,
+  r: { tokensBefore?: number; tokensAfter?: number; texts: string[] },
+): Promise<void> {
+  state.lastInputTokens = null;
+  const k = (n: number) => `${Math.round(n / 1000)}k`;
+  const before = r.tokensBefore !== undefined ? k(r.tokensBefore) : "";
+  const after = r.tokensAfter !== undefined ? `→${k(r.tokensAfter)}` : "";
+  const size = before || after ? `文脈が ${before}${after} トークンになったので、` : "文脈を、";
+  const { lines } = await resumeLines(
+    caps,
+    hubUrl,
+    `${size}同じセッションのまま縮めました。続きを進めてください`,
+  );
+  const later = laterLines(r.texts);
+  if (later.length > 0) {
+    lines.splice(1, 0, "  縮める前に残した「後でやること」：", ...later.map((l) => `  ${l}`));
+  }
+  enqueue(
+    {
+      kind: "compact",
+      ref: "session",
+      action: "compact",
+      category: "attention",
+      text: lines.join("\n"),
+    },
+    Date.now(),
+  );
+  state.wakeQueue.fullBriefNext = true;
+}
+
+/** session.compact のフック (メインのループ) が縮め終えたときに呼ぶ。mod 自身が $.session.compact で縮めている最中は maybeCompact が渡すので何もしない */
+export async function onSessionCompacted(
+  caps: Caps,
+  hubUrl: string,
+  r: { skip?: string; tokensBefore?: number; tokensAfter?: number; texts: string[] },
+): Promise<void> {
+  state.compactPromptSentAt = null;
+  const tokensBefore =
+    r.tokensBefore ?? state.compactTokensBefore ?? state.lastInputTokens ?? undefined;
+  state.compactTokensBefore = null;
+  if (r.skip !== undefined) return;
+  state.wakeQueue.fullBriefNext = true;
+  if (state.compacting) return;
+  await enqueueResume(caps, hubUrl, { ...r, tokensBefore });
+}
+
 /** 圧縮できない理由を Conductor の起こしのお知らせとして1回だけ出す。同じ理由が続くときは繰り返さない */
 async function noticeOnce(caps: Caps, reason: string, text: string): Promise<void> {
   await caps.uiLog(`quartetto: ${text}`);
@@ -74,7 +147,8 @@ export async function maybeCompact(
   if (!caps.sessionContextTokens || !caps.sessionCompact) {
     return { compacted: false, reason: "unsupported" };
   }
-  if (state.compacting) return { compacted: false, reason: "compacting" };
+  if (state.compacting || promptInFlight())
+    return { compacted: false, reason: "compacting" };
   // 状態行が無い (remote-control) と context.tokens は空なので、直近の応答の入力で代える
   const tokens = (await caps.sessionContextTokens().catch(() => null)) ?? state.lastInputTokens;
   if (tokens === null) {
@@ -98,6 +172,7 @@ export async function maybeCompact(
         outcome = await caps.sessionCompact(COMPACT_INSTRUCTIONS);
       } catch (e) {
         lastError = String(e);
+        if (HEADLESS_RE.test(lastError)) return await compactByPrompt(caps, tokens);
         if (attempt < COMPACT_MAX_ATTEMPTS && caps.clockSleep)
           await caps.clockSleep(COMPACT_RETRY_MS);
         else break;
@@ -112,30 +187,8 @@ export async function maybeCompact(
       return { compacted: false, reason: `skip: ${outcome.skip}` };
     }
     state.compactNoticeReason = null;
-    state.lastInputTokens = null;
-    const k = (n: number) => `${Math.round(n / 1000)}k`;
-    const after = outcome.tokensAfter !== undefined ? `→${k(outcome.tokensAfter)}` : "";
-    const { lines } = await resumeLines(
-      caps,
-      hubUrl,
-      `文脈が ${k(tokens)}${after} トークンになったので、同じセッションのまま縮めました。続きを進めてください`,
-    );
-    const later = laterLines(outcome.texts);
-    if (later.length > 0) {
-      lines.splice(1, 0, "  縮める前に残した「後でやること」：", ...later.map((l) => `  ${l}`));
-    }
+    await enqueueResume(caps, hubUrl, { tokensBefore: tokens, ...outcome });
     const now = Date.now();
-    enqueue(
-      {
-        kind: "compact",
-        ref: "session",
-        action: "compact",
-        category: "attention",
-        text: lines.join("\n"),
-      },
-      now,
-    );
-    state.wakeQueue.fullBriefNext = true;
     state.compacting = false;
     await flushWake(caps, hubUrl, { now, trigger: "compact" });
     return { compacted: true, tokensBefore: tokens, tokensAfter: outcome.tokensAfter };

@@ -133,6 +133,10 @@ export interface ConductorState {
   conductorWorking: boolean;
   /** 文脈を縮めている最中。そのあいだは起こす文を送らない */
   compacting: boolean;
+  /** headless で /compact をプロンプトとして送り、まだ走り終わっていない */
+  compactPromptSentAt: number | null;
+  /** /compact を送ったときの文脈の大きさ */
+  compactTokensBefore: number | null;
   /** 直近のメインのループの応答の入力 (input + cache_creation + cache_read)。状態行が無く context.tokens が空のときの文脈の大きさ */
   lastInputTokens: number | null;
   /** 圧縮できない理由で最後にお知らせに出したもの。同じ理由が続くあいだは繰り返さない */
@@ -213,6 +217,8 @@ export const state: ConductorState = {
   sessionId: null,
   conductorWorking: false,
   compacting: false,
+  compactPromptSentAt: null,
+  compactTokensBefore: null,
   lastInputTokens: null,
   compactNoticeReason: null,
   turnStartedAt: null,
