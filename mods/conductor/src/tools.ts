@@ -8,7 +8,7 @@ import {
   validateJsonSchema,
 } from "@quartetto/core/pure/json-schemas";
 import type { HubFetch, ProcessRun } from "./caps.js";
-import { attachmentsFromToolInput } from "./console-images.js";
+import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 
 type ToolInput = Record<string, unknown>;
@@ -367,9 +367,19 @@ export const HUB_TOOLS: ToolSpec[] = [
     },
     run: async (fetch, hub, input, toolUseId, processRun) => {
       const { image_paths: _paths, ...rest } = input;
-      const { attachments, warnings } = await attachmentsFromToolInput(input, processRun);
+      // 本文の [qt-image: パス] の印も、ターン終わりの返事と同じく画像にする
+      const extracted = extractImageMarkers(typeof rest.text === "string" ? rest.text : "");
+      const paths = [
+        ...(Array.isArray(input.image_paths) ? (input.image_paths as unknown[]) : []),
+        ...extracted.paths,
+      ].filter((p): p is string => typeof p === "string");
+      const { attachments, warnings } = await attachmentsFromToolInput(
+        { ...input, image_paths: paths },
+        processRun,
+      );
       const body = {
         ...rest,
+        ...(extracted.paths.length > 0 && extracted.text ? { text: extracted.text } : {}),
         finalized: true,
         ...(attachments.length > 0 ? { attachments } : {}),
       };

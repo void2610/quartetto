@@ -5,6 +5,21 @@ import type { HubFetch, HubResponse, ProcessRun } from "./caps.js";
 /** curl の制限時間 (秒) */
 export const CURL_MAX_TIME_SECONDS = 30;
 
+/** これを超える本文は引数ではなく標準入力で渡す (引数の長さの上限 E2BIG を避ける) */
+export const INLINE_BODY_MAX_CHARS = 32 * 1024;
+
+/** curl の設定ファイルの引用符つき文字列にする */
+export function curlConfigQuote(value: string): string {
+  const escaped = value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(/\v/g, "\\v");
+  return `"${escaped}"`;
+}
+
 /**
  * $.process.run の curl で HubFetch を作る (CM-02)。
  * -sS で静かに、ただしエラーは出し、--max-time で打ち切り、-w で状態コードを
@@ -30,12 +45,23 @@ export function createCurlHubFetch(
     for (const [name, value] of Object.entries(init.headers)) {
       argv.push("-H", `${name}: ${value}`);
     }
-    if (init.body !== undefined) argv.push("--data-binary", init.body);
+    // 大きい本文 (画像の base64 など) は引数に載せると E2BIG になるので、
+    // curl の設定 (-K -) として標準入力から渡す
+    const bigBody = init.body !== undefined && init.body.length > INLINE_BODY_MAX_CHARS;
+    if (init.body !== undefined && !bigBody) argv.push("--data-binary", init.body);
     // トークンは ps に出ないよう引数に置かず、標準入力からヘッダーとして渡す (FIX-32)
-    if (token) argv.push("-H", "@-");
-    // CM-02: $.process.run の既定の制限時間は30秒なので、待ち受けでは timeoutMs を長く渡す
     const runInit: { stdin?: string; timeoutMs?: number } = {};
-    if (token) runInit.stdin = `Authorization: Bearer ${token}\n`;
+    if (bigBody) {
+      argv.push("-K", "-");
+      let config = "";
+      if (token) config += `header = ${curlConfigQuote(`Authorization: Bearer ${token}`)}\n`;
+      config += `data-binary = ${curlConfigQuote(init.body as string)}\n`;
+      runInit.stdin = config;
+    } else if (token) {
+      argv.push("-H", "@-");
+      runInit.stdin = `Authorization: Bearer ${token}\n`;
+    }
+    // CM-02: $.process.run の既定の制限時間は30秒なので、待ち受けでは timeoutMs を長く渡す
     if (init.timeoutMs !== undefined) runInit.timeoutMs = init.timeoutMs;
     const res =
       runInit.stdin !== undefined || runInit.timeoutMs !== undefined
