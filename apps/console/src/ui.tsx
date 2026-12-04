@@ -894,17 +894,16 @@ export function taskMenuItems(
     });
   }
   if (lease && !waiting) {
-    const leaseAction = (action: "go" | "stop" | "retry") => () => {
+    const leaseAction = (action: "stop" | "retry") => () => {
       window.dispatchEvent(new CustomEvent("qt-menu-action", { detail: { action, ref: task.id } }));
     };
     items.push(
       {
-        label: "進めて",
-        icon: <Play size={18} />,
+        label: "止めて",
+        icon: <Square size={18} />,
         separatorBefore: true,
-        onSelect: leaseAction("go"),
+        onSelect: leaseAction("stop"),
       },
-      { label: "止めて", icon: <Square size={18} />, onSelect: leaseAction("stop") },
       { label: "やり直して", icon: <RotateCcw size={18} />, onSelect: leaseAction("retry") },
     );
   }
@@ -2628,15 +2627,6 @@ export function TaskDetailView({
                   <LeaseActivity lease={primaryLease} now={now} />
                   {activeLease ? (
                     <fieldset className="owner-buttons" aria-label="作業の操作">
-                      <button
-                        type="button"
-                        className="owner-btn"
-                        data-action="go"
-                        data-ref={task.id}
-                      >
-                        <Play size={18} />
-                        続けさせる
-                      </button>
                       <button
                         type="button"
                         className="owner-btn"
