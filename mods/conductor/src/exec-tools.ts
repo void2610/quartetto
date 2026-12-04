@@ -15,6 +15,7 @@ import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
+import { forgetRestingPoll } from "./resting-poll.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
@@ -570,6 +571,7 @@ export async function runExecTool(
             };
           }
           await adapter.approve(ctx);
+          forgetRestingPoll(ctx.lease.id);
           return { ok: true };
         }
         if (input.deny === true) {
@@ -582,6 +584,7 @@ export async function runExecTool(
             };
           }
           await adapter.deny(ctx);
+          forgetRestingPoll(ctx.lease.id);
           return { ok: true };
         }
         if (typeof input.text !== "string" || !input.text) {
@@ -593,6 +596,7 @@ export async function runExecTool(
           };
         }
         await adapter.send(ctx, input.text);
+        forgetRestingPoll(ctx.lease.id);
         return { ok: true };
       }
       case "qt_exec_cancel": {
@@ -675,4 +679,5 @@ export async function execSendForLease(
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   await adapterFor(caps, ctx).send(ctx, text);
+  forgetRestingPoll(lease.id);
 }
