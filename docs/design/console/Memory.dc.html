@@ -294,6 +294,20 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
           </span>
         </div>
       </section>
+      <sc-if value="{{ detail.hasSent }}" hint-placeholder-val="{{ true }}">
+        <section aria-label="整理役に送った指示" style="display: flex; flex-direction: column; gap: 8px">
+          <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">整理役に送った指示</span>
+          <sc-for list="{{ detail.sent }}" as="w" hint-placeholder-count="1">
+            <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: {{t.tinted}}">
+              <span style="font-size: 14px; line-height: 21px">{{w.text}}</span>
+              <span style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: {{t.muted}}">
+                <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: {{t.card}}; font-weight: 500">{{w.state}}</span>
+                <span>{{w.date}}</span>
+              </span>
+            </div>
+          </sc-for>
+        </section>
+      </sc-if>
       <form style="margin-top: auto; display: flex; flex-direction: column; gap: 8px">
         <label for="memory-instruction" style="display: flex; flex-direction: column; gap: 6px">
           <span style="font-size: 12px; font-weight: 600; color: {{t.muted}}">この記憶について整理役に指示する</span>
@@ -597,7 +611,10 @@ class Component extends DCLogic {
         text: 'Unity などのプロセスを閉じてよいかは、誰が開いたかではなく、いま作業に使われているかで決める。人間が操作中（その Mac の最後の操作が数分以内でそのアプリが前面）か、Worker の lease がそのフォルダで動いているなら閉じない。膨らんでも知らせるだけにする。',
         quote: '開いたかどうかは関係ない。今作業しているかいなかだ', quoteDate: '12/3 09:27',
         oldText: '人間が開いたプロセス（起動の引数に Quartetto の印が無い Unity など）は、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。',
-        oldDate: '12/3 09:25 · 置き換え済み'
+        oldDate: '12/3 09:25 · 置き換え済み',
+        // その記憶へ送った指示のうち、整理役が直し終えていないもの
+        hasSent: true,
+        sent: [{ text: '人間が操作中かの見分け方（その Mac の最後の操作が数分以内で、そのアプリが前面）を、最初の文に入れて', date: '12/4 10:40', state: '整理役の返事待ち' }]
       }
     };
   }
