@@ -1,6 +1,7 @@
 // list_events の返り値を読む (claude-cloud・claude-local で共通)。
 // 実物は { data: [{ created_at, assistant | result | user: { internal_anthropic_catchall: … } }] } の形で、
 // 本文は assistant なら message.content の text ブロック、result なら result の文字列にある。
+import type { ExecStatus } from "@quartetto/core/pure/executor";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
@@ -89,4 +90,27 @@ export function latestEventActivity(events: unknown): { at?: string; text?: stri
   }
   const body = text ?? tool;
   return { ...(at ? { at } : {}), ...(body ? { text: body } : {}) };
+}
+
+/**
+ * failed の get_session から止まった理由を読む。週や5時間の上限で止まったセッションも failed の箱に入るため、
+ * 上限なら usage_limited と戻る時刻を返し、Conductor が会話記録を読みに行かずに済むようにする
+ */
+export function failedSessionStatus(session: Record<string, unknown>): ExecStatus {
+  const meta = asRecord(session.external_metadata);
+  const summary = { ...asRecord(meta.post_turn_summary), ...asRecord(session.post_turn_summary) };
+  const detail = typeof summary.status_detail === "string" ? summary.status_detail.trim() : "";
+  const limit = asRecord(meta.rate_limit_info);
+  if (
+    limit.status === "rejected" ||
+    /hit your (weekly |session )?limit|usage limit/i.test(detail)
+  ) {
+    const resetsAt =
+      typeof limit.resetsAt === "number"
+        ? new Date(limit.resetsAt * 1000).toISOString()
+        : undefined;
+    return { state: "usage_limited", ...(resetsAt ? { resets_at: resetsAt } : {}) };
+  }
+  const reason = session.status_reason ?? session.error ?? (detail || "session failed");
+  return { state: "failed", reason: String(reason) };
 }

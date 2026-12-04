@@ -4,7 +4,7 @@
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
-import { RESPONSE_EVENTS_LIMIT, lastResponseText } from "./session-events.js";
+import { RESPONSE_EVENTS_LIMIT, failedSessionStatus, lastResponseText } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -92,10 +92,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
         case "working":
           return { state: "working" };
         case "failed":
-          return {
-            state: "failed",
-            reason: String(session.status_reason ?? session.error ?? "session failed"),
-          };
+          return failedSessionStatus(session);
         case "blocked": {
           const text = await lastResponse(lease);
           if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
