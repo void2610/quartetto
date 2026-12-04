@@ -83,6 +83,8 @@ const fakeDriver: DriverLike = {
   cancel: async () => ({ ok: true }),
   archive: async () => ({ ok: true, archived: true }),
   usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
+  exportLogin: async (dir) => ({ ok: true, cookies: dir.length }),
+  importLogin: async (dir) => ({ ok: true, cookies: dir.length }),
 };
 
 describe("qt-muse CLI (MU-03, MU-05)", () => {
@@ -93,6 +95,18 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     });
     expect(() => parseArgs(["bogus"])).toThrow(UsageError);
     expect(() => parseArgs(["status", "--task"])).toThrow(UsageError);
+  });
+
+  it("export-login と import-login は --dir をドライバへ渡し、無ければ UsageError", async () => {
+    expect(await runCommand(fakeDriver, parseArgs(["export-login", "--dir", "/tmp/x"]))).toEqual({
+      ok: true,
+      cookies: 6,
+    });
+    expect(await runCommand(fakeDriver, parseArgs(["import-login", "--dir", "/tmp/x"]))).toEqual({
+      ok: true,
+      cookies: 6,
+    });
+    await expect(runCommand(fakeDriver, parseArgs(["export-login"]))).rejects.toThrow(UsageError);
   });
 
   it("submit は --goal の文面をドライバへ渡す", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveBrowser, resolveHeadless } from "../src/driver.js";
+import { copiesProfileEntry, resolveBrowser, resolveHeadless } from "../src/driver.js";
 
 describe("resolveHeadless (FIX-31: QT_MUSE_HEADFUL による切り替え)", () => {
   it("環境変数が無ければ headless", () => {
@@ -27,5 +27,34 @@ describe("resolveBrowser", () => {
     expect(
       resolveBrowser({ QT_MUSE_CHROME: "/run/current-system/sw/bin/google-chrome-stable" }),
     ).toEqual({ executablePath: "/run/current-system/sw/bin/google-chrome-stable" });
+  });
+});
+
+describe("copiesProfileEntry", () => {
+  it("OS ごとの鍵で暗号化された Cookie・パスワードと、キャッシュ・使用中の印は写さない", () => {
+    for (const rel of [
+      "SingletonLock",
+      "Default/Cookies",
+      "Default/Cookies-journal",
+      "Default/Login Data",
+      "Default/Cache/Cache_Data/f_000001",
+      "Default/Code Cache/js/index",
+      "GrShaderCache",
+    ]) {
+      expect(copiesProfileEntry(rel)).toBe(false);
+    }
+  });
+
+  it("ログインの状態を持つ Local Storage・IndexedDB と設定は写す", () => {
+    for (const rel of [
+      "",
+      "Default",
+      "Default/Local Storage/leveldb/000003.log",
+      "Default/IndexedDB/https_muse.ai_0.indexeddb.leveldb/CURRENT",
+      "Default/Preferences",
+      "Local State",
+    ]) {
+      expect(copiesProfileEntry(rel)).toBe(true);
+    }
   });
 });

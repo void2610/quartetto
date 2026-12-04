@@ -30,6 +30,8 @@ export interface DriverLike {
   cancel(taskUrl: string): Promise<{ ok: true }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
+  exportLogin(dir: string): Promise<{ ok: true; cookies: number }>;
+  importLogin(dir: string): Promise<{ ok: true; cookies: number }>;
 }
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, driver: 3 } as const;
@@ -57,10 +59,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
       "cancel",
       "archive",
       "usage",
+      "export-login",
+      "import-login",
     ].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>]",
     );
   }
   const options: Record<string, string> = {};
@@ -109,6 +113,12 @@ function lastCount(options: Record<string, string>): number | undefined {
   return n;
 }
 
+function loginDir(options: Record<string, string>): string {
+  const dir = options.dir;
+  if (!dir) throw new UsageError("export-login と import-login には --dir <path> が要ります");
+  return dir;
+}
+
 export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promise<unknown> {
   switch (parsed.command) {
     case "submit":
@@ -136,6 +146,10 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.archive(taskUrl(parsed.options));
     case "usage":
       return driver.usage();
+    case "export-login":
+      return driver.exportLogin(loginDir(parsed.options));
+    case "import-login":
+      return driver.importLogin(loginDir(parsed.options));
     default:
       throw new UsageError(`unknown command ${parsed.command}`);
   }
