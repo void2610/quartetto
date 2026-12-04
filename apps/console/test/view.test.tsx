@@ -676,7 +676,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).not.toContain("in_progress");
     expect(page).not.toContain("(waiting)");
   });
-  it("lease の無いタスクに進めて・止めて・やり直してが出ず、lease のあるタスクには出る (CN-21)", () => {
+  it("lease の無いタスクに止めて・やり直してが出ず、lease のあるタスクには出る。進めては出ない (CN-21)", () => {
     const leasedOnly: ConsoleSnapshot = {
       ...snapshot,
       tasks: [snapshot.tasks[0] as ConsoleSnapshot["tasks"][number]],
@@ -692,7 +692,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
     fireEvent.contextMenu(card);
     const rightClickLabels = menuLabels();
-    expect(rightClickLabels).toContain("進めて");
+    expect(rightClickLabels).not.toContain("進めて");
     expect(rightClickLabels).toContain("止めて");
     expect(rightClickLabels).toContain("やり直して");
     fireEvent.click(card.querySelector('button[aria-label="その他の操作"]') as HTMLElement);
@@ -937,6 +937,10 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(page).toContain("成果物");
     expect(page).toContain("sample-team/demo#12");
     expect(page).not.toContain('"status":');
+    // 稼働中の担当の操作は「やり直させる」と「止める」だけ。続けさせるは見回りと重なるので出さない
+    expect(page).toContain("やり直させる");
+    expect(page).toContain("止める");
+    expect(page).not.toContain("続けさせる");
   });
   it("lease が無いタスクの詳細では3つのボタンが出ず担当の空の状態が出る (手本)", () => {
     const page = html(snapshot, {
