@@ -41,7 +41,7 @@ B の理由 (wake.ts の `reasons`):
 | B8 | Muse が mod に急かされても 10 分動かない | `muse-stall:lease:since` |
 | B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
 | B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
-| B11 | gh の認証が切れて自動で直せない | `gh-auth:host:日付` |
+| B11 | gh の認証が切れて自動で直せない (API の上限は含めない。下の「GitHub の API の上限」) | `gh-auth:host:日付` |
 | B12 | 使用量の水準が変わった (最短間隔の例外) | `usage:pool:level:窓` |
 
 ブリーフ (brief.ts `stateBrief`) は、起こす文と F の文の1件ごとに作り直して全部を添える。中身は Worker ごとの状態と経過・最後の動き、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。作るたびに Hub の summary・task・`gh pr checks`・`git fetch` を呼ぶ。
@@ -82,7 +82,7 @@ B の理由 (wake.ts の `reasons`):
 |---|---|---|
 | 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 5 秒) |
 | 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、止まった Worker と中断のタスク (B9・B10。Console には「止まっている」を出さず、Conductor が拾って動かす)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
-| お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した) | 起こさない。次の起こしに添える |
+| お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した)、GitHub の API の上限に当たったこと | 起こさない。次の起こしに添える |
 
 repo_changed と pool の停止明けは、Conductor がその場ですることが無い (未デプロイはいまの状態に出る、止まった Worker は status で起こす) ので、お知らせにする。
 
@@ -182,3 +182,12 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - 送り出しの契機: 人間の発言の 5 秒後と要対応の集め時間の終わり (`armFlush`)、見回りの各回、`turn.complete`。文脈の圧縮 (`session.compact`) の後は、次の起こしでまとめを全部出す。
 - まとめ: `brief.ts` の `briefItems` (項目) と `briefLines` (差分)。
 - 送り出しの前の確かめ直し: `mods/conductor/src/wake-recheck.ts`。種類ごとの確かめを `registerRecheck(check, fn)` で登録し、`flushWake` が `recheckVerdicts` → `applyRecheck` で通す。新しい種類の項目は、ここに確かめを1件登録し、見つける側で `recheck` を付ける。
+
+## GitHub の API の上限
+
+GitHub の API は1時間5000回の上限があり、使い切ると `gh auth status` が「The token … is invalid」と出し、`gh api` は HTTP 403 (rate limit の文) か 429 を返す。トークンは生きているので、認証切れや「コミットが無い」と決めない。実装は `executors/gh-rate-limit.ts`。
+
+- **見分け**: 失敗の文が HTTP 429、または HTTP 403 かつ rate limit・abuse detection の語を含めば上限とする。権限の 403 や 404 は上限にしない。戻る時刻は `gh api rate_limit` の `resources.core.reset` (この呼び出しは上限に数えられない)。読めなければ 5 分先とする。
+- **認証の見回り** (host-sweep): `gh auth status` が失敗したら同じシェルの中で `gh api rate_limit` を引き、remaining=0 なら `GH_LIMIT <reset>` を返す。その Mac は認証切れにも入れ直しの対象にもせず、`ghRateLimitedUntil` (最も遅い戻る時刻) を返す。`GH_NG` (上限でない失敗) は今までどおり B11。
+- **報告の確かめ** (EX-05、verify.ts): GitHub の読み取りが上限なら、`needs_input` (見つかりません・確認できませんでした) にせず `working` を返して確かめを延ばし、戻る時刻を `state.ghRateLimitUntil` に控える。控えが残る間は GitHub を叩かず、戻ってから次の status で確かめ直す。本当に無いコミット・PR は今までどおり needs_input。
+- **知らせ**: 見回りか報告の確かめが上限に当たったら、戻る時刻を添えて1件だけお知らせにする (`gh-rate-limit:戻る時刻`。起こさず次の起こしに添える)。同じ戻る時刻では二度出さない。

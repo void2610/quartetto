@@ -1,6 +1,7 @@
 // 閉じた lease の Worker の常駐 (com.void2610.qt-host-<lease>) が Mac に残っていれば片付ける。
 // 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
 import type { Caps } from "./caps.js";
+import { ghStatusShell, parseGhShellState } from "./executors/gh-rate-limit.js";
 import {
   type HostPlatform,
   hostPlatformOf,
@@ -27,19 +28,21 @@ export function staleLeaseIds(listing: string, activeIds: ReadonlySet<string>): 
 // launchd から動く mod や ssh の非対話のシェルでは gh が PATH に無いことがある
 const GH_PATH =
   'PATH="$PATH:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin:/opt/homebrew/bin"';
-const GH_STATUS = `${GH_PATH}; gh auth status -h github.com >/dev/null 2>&1 && echo GH_OK || echo GH_NG`;
+const GH_STATUS = ghStatusShell(GH_PATH);
 
 export interface GhAuthState {
   host: string;
   local: boolean;
   ok: boolean;
+  /** API の上限に当たっていて認証は切れていない。戻る時刻 (ms)。認証切れとして扱わない */
+  rateLimitedUntil?: number;
 }
 
 /** 認証の生きている Mac を1台選び、切れている Mac へそのトークンを入れ直す組を返す。自ホストを優先する */
 export function planGhRepair(
   states: readonly GhAuthState[],
 ): { src: GhAuthState; dst: GhAuthState[] } | null {
-  const broken = states.filter((s) => !s.ok);
+  const broken = states.filter((s) => !s.ok && s.rateLimitedUntil === undefined);
   if (broken.length === 0) return null;
   const src = states.find((s) => s.ok && s.local) ?? states.find((s) => s.ok);
   return src ? { src, dst: broken } : null;
@@ -59,19 +62,29 @@ export function ghRepairCommand(src: GhAuthState, dst: GhAuthState): string {
 async function checkGhAuth(
   caps: Caps,
   hosts: readonly string[],
-): Promise<{ repaired: string[]; broken: string[] }> {
+): Promise<{ repaired: string[]; broken: string[]; rateLimitedUntil: number | null }> {
   const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
   const read = async (host: string): Promise<GhAuthState | null> => {
     const out = await runShellOnHost(caps, host, GH_STATUS).catch(() => null);
     if (!out || out.result.exitCode !== 0) return null;
-    const ok = out.result.stdout.includes("GH_OK");
-    if (!ok && !out.result.stdout.includes("GH_NG")) return null;
-    return { host, local: isSelfHost(host, self), ok };
+    const parsed = parseGhShellState(out.result.stdout);
+    if (!parsed) return null;
+    const base = { host, local: isSelfHost(host, self) };
+    if (parsed.kind === "limit") return { ...base, ok: false, rateLimitedUntil: parsed.resetAt };
+    return { ...base, ok: parsed.kind === "ok" };
   };
   const states = (await Promise.all(hosts.map(read))).filter((s): s is GhAuthState => s !== null);
+  const limits = states.flatMap((s) =>
+    s.rateLimitedUntil === undefined ? [] : [s.rateLimitedUntil],
+  );
+  const rateLimitedUntil = limits.length > 0 ? Math.max(...limits) : null;
   const plan = planGhRepair(states);
   if (!plan) {
-    return { repaired: [], broken: states.filter((s) => !s.ok).map((s) => s.host) };
+    return {
+      repaired: [],
+      broken: states.filter((s) => !s.ok && s.rateLimitedUntil === undefined).map((s) => s.host),
+      rateLimitedUntil,
+    };
   }
   const repaired: string[] = [];
   const broken: string[] = [];
@@ -80,7 +93,7 @@ async function checkGhAuth(
     const after = await read(dst.host);
     (after?.ok ? repaired : broken).push(dst.host);
   }
-  return { repaired, broken };
+  return { repaired, broken, rateLimitedUntil };
 }
 
 /** 使える claude-local の executor の ssh_host と OS (重複なし) */
@@ -109,6 +122,8 @@ export interface HostSweepResult {
   ghBroken: string[];
   /** SSH が SSH_FAIL_LIMIT 回続けて失敗している host (見回りは30分おきなので、約1時間つながらない) */
   sshDown: string[];
+  /** GitHub の API の上限に当たっている Mac があれば、上限が戻る時刻 (ms)。認証切れではない */
+  ghRateLimitedUntil: number | null;
 }
 
 export const SSH_FAIL_LIMIT = 2;
@@ -148,7 +163,13 @@ export async function sweepStaleHosts(
   hubUrl: string,
   now: number = Date.now(),
 ): Promise<HostSweepResult> {
-  const empty: HostSweepResult = { swept: [], ghRepaired: [], ghBroken: [], sshDown: [] };
+  const empty: HostSweepResult = {
+    swept: [],
+    ghRepaired: [],
+    ghBroken: [],
+    sshDown: [],
+    ghRateLimitedUntil: null,
+  };
   if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return empty;
   state.hostSweptAt = now;
   const [leasesOut, executorsOut] = await Promise.all([
@@ -202,6 +223,16 @@ export async function sweepStaleHosts(
     .filter(([, n]) => n >= SSH_FAIL_LIMIT)
     .map(([host]) => host);
   // 切れた認証は Worker の起動 (git fetch) まで誰も気づかないため、見回りで先に直す
-  const gh = await checkGhAuth(caps, [...hosts.keys()]).catch(() => ({ repaired: [], broken: [] }));
-  return { swept: out, ghRepaired: gh.repaired, ghBroken: gh.broken, sshDown };
+  const gh = await checkGhAuth(caps, [...hosts.keys()]).catch(() => ({
+    repaired: [],
+    broken: [],
+    rateLimitedUntil: null,
+  }));
+  return {
+    swept: out,
+    ghRepaired: gh.repaired,
+    ghBroken: gh.broken,
+    sshDown,
+    ghRateLimitedUntil: gh.rateLimitedUntil,
+  };
 }
