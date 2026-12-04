@@ -136,7 +136,7 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(def?.inputSchema.required).not.toContain("task_id");
   });
 
-  it("FIX-26 (PJ-05): direct では QT-BRANCH は base、QT-PR は none (input.branch は無視)", async () => {
+  it("FIX-26 (PJ-05): direct では QT-BRANCH は base、QT-PR は none", async () => {
     const { caps, patches, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main" },
     });
@@ -146,13 +146,30 @@ describe("qt_exec_start (FIX-08)", () => {
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
-      branch: "work/ignored",
     })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
     expect(out.external_ref?.brief_branch).toBe("main");
     expect(out.external_ref?.brief_pr).toBe("none");
     expect(prompts[0]).toContain("QT-BRANCH: main");
     expect(prompts[0]).toContain("QT-PR: none");
     expect(patches).toHaveLength(1);
+  });
+
+  it("direct でも base 以外のブランチを明示したら、その PR の続きにする (QT-PR は open)", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+      branch: "feat/windows-wsl-host",
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("feat/windows-wsl-host");
+    expect(out.external_ref?.brief_pr).toBe("open");
+    expect(prompts[0]).toContain("QT-BRANCH: feat/windows-wsl-host");
+    expect(prompts[0]).toContain("QT-PR: open");
   });
 
   it("FIX-26 (PJ-05): pr では QT-BRANCH は作業ブランチ、QT-PR は open (下書きにしない)", async () => {

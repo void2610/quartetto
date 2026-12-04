@@ -4,8 +4,8 @@ Worker の作業ブランチは Conductor が決め、指示書の `QT-BRANCH` �
 
 ## 決め方
 
-- `branch_policy` が direct のプロジェクトでは、ブランチは base で固定し、`QT-PR` は none。
-- `branch` を明示したときは、その名前をそのまま使う。既存の PR を続けるときは、Conductor がその PR のブランチ名を明示する。
+- `branch` を明示したときは、その名前をそのまま使う。既存の PR を続けるときは、Conductor がその PR のブランチ名を明示する。`branch_policy` が direct のプロジェクトでも、base 以外を明示したらその PR の続きとして扱い、`QT-PR` は open にする（main へ直接入れる運用のリポジトリにも、長く開いている PR の枝はある）。
+- 明示が無いか base を明示したとき、`branch_policy` が direct のプロジェクトでは、ブランチは base で固定し、`QT-PR` は none。
 - 明示が無いときの既定名は `work/<task_id>`。ただし、そのタスクの PR の artifact（`GET /v1/artifacts?task_id=…&kind=pr`、`data.branch`）がすでにその名前を使っているときは、lease ごとの別名 `work/<task_id>-<lease id の頭8文字>` にする。前の Worker の PR を、新しい Worker が気づかずに上書きしないため。Hub から artifact が引けないときは既定名にする。
 
 ## 途中でブランチを指示し直す
