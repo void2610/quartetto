@@ -616,6 +616,11 @@ describe("広い画面の並べる形 (Memory.dc.html の layout=split)", () => 
       const toggle = chips[chips.length - 1] as HTMLElement;
       expect(toggle.textContent).toBe("置き換え済みも出す");
       expect(list.textContent).not.toContain("古いプロセスの決まり");
+      // 残りから選ぶと、それだけで送られる右の列を頭に戻す
+      const scrollTo = vi.fn();
+      review.scrollTo = scrollTo as unknown as typeof review.scrollTo;
+      fireEvent.click(review.querySelector("[data-review-rest]") as HTMLElement);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
       fireEvent.click(toggle);
       expect(toggle.getAttribute("aria-pressed")).toBe("true");
       expect(list.textContent).toContain("古いプロセスの決まり");

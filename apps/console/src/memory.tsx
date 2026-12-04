@@ -97,10 +97,13 @@ export function MemoryView({
   const [adding, setAdding] = React.useState(false);
   const split = useMediaQuery(SPLIT_QUERY);
   const screenRef = React.useRef<HTMLDivElement>(null);
+  const reviewColRef = React.useRef<HTMLDivElement>(null);
   // 下の「残り」から選んでも、選んだカードが見える位置に戻す
   const showReview = (id: string | null) => {
     setCurrentId(id);
     screenRef.current?.scrollTo?.({ top: 0 });
+    // 並べる形では右の列がそれだけで送られるので、その列も頭に戻す
+    reviewColRef.current?.scrollTo?.({ top: 0 });
   };
   const reload = React.useCallback(async () => {
     try {
@@ -239,7 +242,7 @@ export function MemoryView({
         )}
         <div className="mem-body">
           {showReviewCol ? (
-            <div className="mem-review-col" data-memory-review-col>
+            <div className="mem-review-col" data-memory-review-col ref={reviewColRef}>
               {reviewBody}
               {waiting.length > 0 ? (
                 <WaitingSection waiting={waiting} memories={memories} onOpen={setOpenId} />
