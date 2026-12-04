@@ -68,8 +68,18 @@ export const toolInputSchemas = {
       max_concurrency: { type: ["integer", "null"], minimum: 1 },
       config: jsonObject,
       enabled: { type: "boolean" },
+      sort_order: { type: "integer" },
     },
-    ["kind", "name", "pool_id", "capabilities", "max_concurrency", "config", "enabled"],
+    [
+      "kind",
+      "name",
+      "pool_id",
+      "capabilities",
+      "max_concurrency",
+      "config",
+      "enabled",
+      "sort_order",
+    ],
   ),
   taskCreate: obj(
     {

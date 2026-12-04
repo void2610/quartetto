@@ -42,6 +42,7 @@ interface ExecutorRow {
   max_concurrency: number | null;
   config: string;
   enabled: number;
+  sort_order: number;
   created_at: string;
   updated_at: string;
 }
@@ -74,6 +75,7 @@ const executorOut = (r: ExecutorRow, active = 0) => ({
   max_concurrency: r.max_concurrency,
   config: parseJson(r.config, {}),
   enabled: r.enabled === 1,
+  sort_order: r.sort_order,
   active,
   created_at: r.created_at,
   updated_at: r.updated_at,
@@ -298,12 +300,12 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
            pool_id = excluded.pool_id, capabilities = excluded.capabilities,
            max_concurrency = excluded.max_concurrency, config = excluded.config,
-           enabled = excluded.enabled, updated_at = excluded.updated_at`,
+           enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
       )
       .bind(
         id,
@@ -314,6 +316,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         input.max_concurrency,
         stringifyJson(input.config),
         input.enabled ? 1 : 0,
+        input.sort_order,
         ts,
         ts,
       )

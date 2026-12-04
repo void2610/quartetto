@@ -509,13 +509,10 @@ describe("候補選び (6.7)", () => {
 
 describe("候補の並び (M-03: 今すぐ取れる → 優先の順 → id)", () => {
   it("稼働数ではなく sort_order の順に並び、塞がったものは後ろへ回る", async () => {
-    await makeExecutor("ord-z", { capabilities: ["ord"] });
-    await makeExecutor("ord-a", { capabilities: ["ord"] });
-    await makeExecutor("ord-full", { capabilities: ["ord"], max_concurrency: 1 });
-    // ord-z を最優先、ord-full はその次。ord-a は優先の順が無い (末尾)
-    await env.DB.prepare("UPDATE executors SET sort_order = 10 WHERE id = 'ord-z'").run();
-    await env.DB.prepare("UPDATE executors SET sort_order = 20 WHERE id = 'ord-full'").run();
-    await env.DB.prepare("UPDATE executors SET sort_order = NULL WHERE id = 'ord-a'").run();
+    // ord-z を最優先、ord-full はその次、ord-a は最後 (sort_order は登録で必須)
+    await makeExecutor("ord-z", { capabilities: ["ord"], sort_order: 10 });
+    await makeExecutor("ord-a", { capabilities: ["ord"], sort_order: 30 });
+    await makeExecutor("ord-full", { capabilities: ["ord"], max_concurrency: 1, sort_order: 20 });
     const task = await makeTask();
     const lease = await post("/v1/leases", {
       executor_id: "ord-full",
@@ -534,7 +531,6 @@ describe("候補の並び (M-03: 今すぐ取れる → 優先の順 → id)", (
       (c) => c.executor_id,
     );
     expect(ids).toEqual(["ord-z", "ord-a", "ord-full"]);
-    await env.DB.prepare("UPDATE executors SET sort_order = 30 WHERE id = 'ord-a'").run();
     await env.DB.prepare("UPDATE executors SET sort_order = 5 WHERE id = 'ord-a'").run();
     const res2 = await req("/v1/candidates?project_id=demo&requires=ord");
     expect(
@@ -1521,6 +1517,7 @@ describe("Hub は動きを変える値を補わない (付け忘れは 400 と�
       "max_concurrency",
       "config",
       "enabled",
+      "sort_order",
     ]);
     const body = executorBody("claude-local", "n");
     expect400(await put("/v1/executors/nodef", { ...body, config: { ssh_host: "m1" } }), [

@@ -610,7 +610,7 @@ export function createConsoleService(
     max_concurrency: number | null;
     config: string;
     enabled: number;
-    sort_order: number | null;
+    sort_order: number;
     created_at: string;
     updated_at: string;
   };
@@ -652,9 +652,7 @@ export function createConsoleService(
   const executors = async (): Promise<ConsoleExecutorItem[]> => {
     // FIX-60: 使用数は GROUP BY の1回。つながりの確認は実行先ごとに並べて聞く
     const [{ results }, { results: counts }] = await Promise.all([
-      db
-        .prepare("SELECT * FROM executors ORDER BY sort_order IS NULL, sort_order, id")
-        .all<ExecutorRow>(),
+      db.prepare("SELECT * FROM executors ORDER BY sort_order, id").all<ExecutorRow>(),
       db
         .prepare(
           "SELECT executor_id, COUNT(*) AS n FROM leases WHERE status = 'active' GROUP BY executor_id",
@@ -896,56 +894,49 @@ export function createConsoleService(
     return { ok: true };
   };
 
-  // 実行先の使う／使わない・同時に動かせる数。指定の無い項目は触らず、何も指定が無ければ断る。
+  // 実行先の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
+  // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
   const updateExecutorSettings = async (
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => {
-    const hasEnabled = input.enabled !== undefined;
-    const hasMax = input.max_concurrency !== undefined;
-    if (!hasEnabled && !hasMax) throw new Error("変える項目の指定がありません");
-    if (hasEnabled && typeof input.enabled !== "boolean")
-      throw new Error("enabled の指定が不正です");
+    const missing = (["enabled", "max_concurrency"] as const).filter((k) => input[k] === undefined);
+    if (missing.length > 0) throw new Error(`指定がありません: ${missing.join(", ")}`);
+    if (typeof input.enabled !== "boolean") throw new Error("enabled の指定が不正です");
+    const max = input.max_concurrency;
     if (
-      hasMax &&
-      !(
-        typeof input.max_concurrency === "number" &&
-        Number.isInteger(input.max_concurrency) &&
-        input.max_concurrency >= 1 &&
-        input.max_concurrency <= 99
-      )
+      max !== null &&
+      !(typeof max === "number" && Number.isInteger(max) && max >= 1 && max <= 99)
     ) {
       throw new Error("同時に動かせる数の指定が不正です");
     }
     const row = await db.prepare("SELECT id FROM executors WHERE id = ?").bind(id).first();
     if (!row) return { ok: false };
-    const sets: string[] = [];
-    const binds: unknown[] = [];
-    if (hasEnabled) {
-      sets.push("enabled = ?");
-      binds.push(input.enabled ? 1 : 0);
-    }
-    if (hasMax) {
-      sets.push("max_concurrency = ?");
-      binds.push(input.max_concurrency);
-    }
-    sets.push("updated_at = ?");
-    binds.push(now());
     await db
-      .prepare(`UPDATE executors SET ${sets.join(", ")} WHERE id = ?`)
-      .bind(...binds, id)
+      .prepare("UPDATE executors SET enabled = ?, max_concurrency = ?, updated_at = ? WHERE id = ?")
+      .bind(input.enabled ? 1 : 0, max, now(), id)
       .run();
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
 
-  // 実行先の優先の順をまとめて保存する。reorderProjects と同じ形 (10, 20, 30… に振り直す)
+  // 実行先の優先の順をまとめて保存する (10, 20, 30… に振り直す)。
+  // すべての実行先をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
   const reorderExecutors = async (ids: string[]): Promise<{ ok: boolean }> => {
     if (!Array.isArray(ids) || ids.length === 0 || ids.some((x) => typeof x !== "string")) {
       throw new Error("並びの指定が不正です");
     }
+    const { results: all } = await db.prepare("SELECT id FROM executors").all<{ id: string }>();
+    const known = new Set(all.map((r) => r.id));
     const unique = [...new Set(ids)];
+    const missing = [...known].filter((id) => !unique.includes(id));
+    const unknown = unique.filter((id) => !known.has(id));
+    if (unique.length !== ids.length || missing.length > 0 || unknown.length > 0) {
+      throw new Error(
+        `並びの指定が不正です (すべての実行先を1回ずつ並べる。抜け: ${missing.join(", ") || "なし"}、知らない: ${unknown.join(", ") || "なし"})`,
+      );
+    }
     const statements = unique.map((id, i) =>
       db.prepare("UPDATE executors SET sort_order = ? WHERE id = ?").bind((i + 1) * 10, id),
     );

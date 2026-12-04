@@ -30,6 +30,11 @@ UPDATE executors SET config = json_set(config, '$.cli_path', 'agy')
 UPDATE executors SET config = json_set(config, '$.model', json('null'))
   WHERE kind IN ('codex', 'antigravity') AND json_type(config, '$.model') IS NULL;
 
+-- --- executors.sort_order: 0022 のあとに作られて値の無い行を、これまでどおり末尾 (id の順) に置く ---
+UPDATE executors
+SET sort_order = 1000000 + (SELECT COUNT(*) FROM executors e2 WHERE e2.id <= executors.id) * 10
+WHERE sort_order IS NULL;
+
 -- --- memories: source_kind と status の DEFAULT を外す (0016 と同じ手順。rowid は FTS の対応のため引き継ぐ) ---
 ALTER TABLE memories RENAME TO memories_old;
 CREATE TABLE memories (
