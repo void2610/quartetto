@@ -3,9 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
+import { reconcilePrs } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 import { seedRealistic } from "./read-cost-seed.js";
-import { type Recorder, applyMigrations, recordReads } from "./read-cost.js";
+import { type Recorder, applyMigrations, queryPlan, recordReads } from "./read-cost.js";
 
 const TOKEN = "t";
 let mf: Miniflare;
@@ -153,5 +154,26 @@ describe("snapshot の読み取り行数", () => {
     await createConsoleService(env.DB).snapshot();
     const total = rec.records.reduce((n, r) => n + r.rowsRead, 0);
     expect(total).toBeLessThan(800);
+  });
+});
+
+describe("PR の突き合わせ (reconcilePrs) の読み取り行数", () => {
+  it("開いている PR を artifacts_kind_state の範囲で読み、1回の rows_read が 40 を超えない", async () => {
+    rec.reset();
+    const calls: string[] = [];
+    const fetchFn = async (url: string): Promise<Response> => {
+      calls.push(url);
+      return new Response("{}", { status: 404 });
+    };
+    // App が未設定なら GitHub は呼ばない。読み取りだけを測る
+    await reconcilePrs(env, fetchFn);
+    const selects = rec.records.filter((r) => r.sql.includes("FROM artifacts"));
+    expect(selects.length).toBe(1);
+    const sel = selects[0];
+    expect(sel?.rowsRead ?? 0).toBeLessThan(40);
+    const plan = await queryPlan(raw, sel?.sql ?? "", sel?.binds ?? []);
+    expect(plan).toContain("artifacts_kind_state");
+    expect(plan).not.toMatch(/SCAN artifacts(?! USING)/);
+    expect(calls).toEqual([]);
   });
 });

@@ -199,3 +199,69 @@ export async function redeliverFailedDeliveries(
   }
   return { checked: deliveries.length, redelivered };
 }
+
+/** GitHub の PR の、突き合わせに要る分だけの写し */
+export interface PullSummary {
+  state: "open" | "closed";
+  merged: boolean;
+  draft: boolean;
+  title: string;
+  head_sha: string;
+  url: string;
+}
+
+/**
+ * 同じリポジトリの PR を、installation のトークンで取り直す。
+ * 呼び出しは installation の照会・トークン・PR ごとの1回。App が未設定・読めないときは null、
+ * PR が読めない (404 など) ものは結果に含めない
+ */
+export async function fetchPullRequests(
+  env: Env,
+  fetchFn: FetchFn,
+  repo: string,
+  numbers: readonly number[],
+): Promise<Map<number, PullSummary> | null> {
+  const config = appConfig(env);
+  if (!config) return null;
+  const [owner, name] = repo.split("/");
+  const base = `/repos/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}`;
+  const instRes = await appFetch(config, fetchFn, `${base}/installation`);
+  if (!instRes.ok) return null;
+  const { id } = (await instRes.json()) as { id?: number };
+  if (typeof id !== "number") return null;
+  const tokenRes = await appFetch(config, fetchFn, `/app/installations/${id}/access_tokens`, {
+    method: "POST",
+  });
+  if (!tokenRes.ok) return null;
+  const { token } = (await tokenRes.json()) as { token?: string };
+  if (!token) return null;
+  const out = new Map<number, PullSummary>();
+  for (const number of numbers) {
+    const res = await fetchFn(`${GITHUB_API}${base}/pulls/${number}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "quartetto-hub",
+      },
+    });
+    if (!res.ok) continue;
+    const pr = (await res.json()) as {
+      state?: string;
+      merged?: boolean;
+      draft?: boolean;
+      title?: string;
+      html_url?: string;
+      head?: { sha?: string };
+    };
+    out.set(number, {
+      state: pr.state === "closed" ? "closed" : "open",
+      merged: pr.merged === true,
+      draft: pr.draft === true,
+      title: pr.title ?? "",
+      head_sha: pr.head?.sha ?? "",
+      url: pr.html_url ?? "",
+    });
+  }
+  return out;
+}
