@@ -45,7 +45,7 @@ import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
-import { fetchMergeGrant } from "./merge-grant.js";
+import { fetchMergeGrant, fetchUsageGrant } from "./merge-grant.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote, isWorkerBrief } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -519,6 +519,11 @@ export const register: Register = (on, _options) => {
       claudeExecutorIds: state.claudeExecutorIds,
       // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
       mergeGrantedUntil: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
+      // G-15: 節約の水準での qt_exec_start のときだけ、人間の言いつけを Hub に問い合わせる
+      usageGrantedUntil:
+        /qt_exec_start$/.test(call.tool) && currentUsage(CLAUDE_USAGE_POOL_ID)?.level !== "ok"
+          ? await fetchUsageGrant(caps.fetch, reg.hubUrl)
+          : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
       runVerify: () => runGuardedVerify(caps.processRun, reg.sessionRoot ?? undefined),
     };
