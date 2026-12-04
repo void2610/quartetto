@@ -203,7 +203,7 @@ describe("発言の連打を1回にまとめる", () => {
     expect(state.pendingConsoleReplyTo).toBe("con_3");
   });
 
-  it("人間の発言は 2 秒で送り、控えにある要対応とお知らせも同じ1回に入れる", async () => {
+  it("人間の発言は集め時間で送り、控えにある要対応とお知らせも同じ1回に入れる", async () => {
     const w = world();
     workerFinished("lse_a", T0);
     enqueue(
@@ -234,6 +234,49 @@ describe("発言の連打を1回にまとめる", () => {
         "- o/r に変化",
       ].join("\n"),
     );
+  });
+});
+
+describe("go の連打を1件にする", () => {
+  it("同じ ref への同じ action は1件にまとめ、すべての発言を delivered にする", async () => {
+    const w = world();
+    for (const n of [1, 2, 3]) {
+      enqueue(
+        {
+          kind: "human",
+          ref: "dec_9",
+          action: "go",
+          category: "human",
+          text: `(con_${n}) go dec_9`,
+          messageId: `con_${n}`,
+        },
+        T0 + n * 1_000,
+      );
+    }
+    enqueue(
+      {
+        kind: "human",
+        ref: "con_4",
+        action: "note",
+        category: "human",
+        text: "(con_4) note 続き",
+        messageId: "con_4",
+      },
+      T0 + 4_000,
+    );
+    const r = await flushWake(w.caps, HUB, { now: T0 + 1_000 + HUMAN_GATHER_MS });
+    expect(r.text).toBe(
+      `${wakeMarker(1)}人間 2\n■ 人間\n- (con_3) go dec_9（3回）\n- (con_4) note 続き`,
+    );
+    expect(w.submitted).toHaveLength(1);
+    await confirmByReply(w.caps, HUB, ["con_3"]);
+    const delivered = w.posted.filter((p) => p.url.endsWith("/delivered")).map((p) => p.url);
+    expect(delivered.map((u) => u.split("/").slice(-2)[0]).sort()).toEqual([
+      "con_1",
+      "con_2",
+      "con_3",
+      "con_4",
+    ]);
   });
 });
 
