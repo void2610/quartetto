@@ -51,7 +51,8 @@ function str(value: unknown): string | null {
 }
 
 function hostOf(lease: LeaseWithContext): string {
-  return projectLocalOf(lease.project.config)?.host ?? str(lease.executor.config?.ssh_host) ?? "mac01";
+  const executorHost = str(lease.executor.config?.ssh_host);
+  return projectLocalOf(lease.project.config, executorHost)?.host ?? executorHost ?? "mac01";
 }
 
 function binaryOf(spec: HeadlessCliSpec, lease: LeaseWithContext): string {
