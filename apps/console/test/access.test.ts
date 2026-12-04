@@ -130,6 +130,10 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push({ delete: id });
         return { ok: true } as never;
       },
+      cancelTask: async (id: string) => {
+        rpcCalls.push({ cancel: id });
+        return { ok: true } as never;
+      },
       finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
         rpcCalls.push({ finished: projectId, limit, offset });
         return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
@@ -366,5 +370,21 @@ describe("Console Worker の 403 (CN-02)", () => {
       { add: { content: "足した決まり", kind: "decision", scope: "color" } },
       { delete: "mem_a" },
     ]);
+  });
+  it("タスクを消すは cancelTask の RPC へ届く", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const before = rpcCalls.length;
+    const cancelled = await handleConsoleRequest(
+      new Request("https://console.example/api/tasks/tsk_a/cancel", {
+        method: "POST",
+        headers,
+        body: "{}",
+      }),
+      e,
+    );
+    expect(cancelled.status).toBe(200);
+    expect(rpcCalls.slice(before)).toEqual([{ cancel: "tsk_a" }]);
   });
 });

@@ -44,7 +44,14 @@ import {
   reviewWhy,
   waitingKindLabel,
 } from "./memory-view.js";
-import { type CtxMenuItem, CtxTarget, copyWithToast, showToast, useCtxMenu } from "./ui.js";
+import {
+  type CtxMenuItem,
+  CtxTarget,
+  copyWithToast,
+  showToast,
+  useCtxMenu,
+  useUndoableDelete,
+} from "./ui.js";
 import { projectDisplayName } from "./view.js";
 
 export interface MemoryViewProps {
@@ -154,19 +161,33 @@ export function MemoryView({
     setTab(next);
     setOpenId(null);
   };
-  // 確かめずにその場で一覧から外し、送れなければ読み直して戻す
-  const remove = async (id: string) => {
-    setData((prev) =>
-      prev ? { ...prev, memories: prev.memories.filter((m) => m.id !== id) } : prev,
-    );
-    if (openId === id) setOpenId(null);
-    try {
-      await onDelete(id);
-      showToast("記憶を削除しました");
-    } catch (err) {
-      showToast(`削除できませんでした（${errorText(err)}）`);
-      await reload();
-    }
+  const undoable = useUndoableDelete();
+  // 確かめずにその場で一覧から外す。戻せる知らせの6秒を過ぎてから送り、送れなければ読み直して戻す
+  const remove = (id: string) => {
+    const index = data?.memories.findIndex((m) => m.id === id) ?? -1;
+    const target = index >= 0 ? data?.memories[index] : undefined;
+    undoable.request({
+      message: "記憶を消しました",
+      remove: () => {
+        setData((prev) =>
+          prev ? { ...prev, memories: prev.memories.filter((m) => m.id !== id) } : prev,
+        );
+        if (openId === id) setOpenId(null);
+      },
+      restore: () => {
+        if (!target) return;
+        setData((prev) => {
+          if (!prev || prev.memories.some((m) => m.id === id)) return prev;
+          const at = Math.min(index, prev.memories.length);
+          return {
+            ...prev,
+            memories: [...prev.memories.slice(0, at), target, ...prev.memories.slice(at)],
+          };
+        });
+      },
+      commit: () => onDelete(id),
+      onFailure: () => reload(),
+    });
   };
 
   const reviewBody =
