@@ -1050,6 +1050,61 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(container.textContent).toContain("残り32億トークン");
     expect(container.textContent).toContain("上限の手前");
   });
+  it("サイドバーの下に Claude の残りをリソース画面と同じ値で出す (手本)", () => {
+    const withClaudePool: ConsoleSnapshot = {
+      ...snapshot,
+      pools: [
+        {
+          id: "claude-subscription",
+          capacity: 4,
+          paused_until: null,
+          description: "Claude の契約枠",
+          active: 1,
+          usage: {
+            windows: [
+              // now は 2026-11-29T03:00Z。5時間は 3h49m 後、1週間は 4d15h 後に戻る
+              { kind: "five_hour", percent_used: 27, resets_at: "2026-11-29T06:49:00.000Z" },
+              { kind: "seven_day", percent_used: 85, resets_at: "2026-12-03T18:00:00.000Z" },
+            ],
+            level: "save",
+            measured_at: now.toISOString(),
+          },
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+    };
+    const { container } = render(
+      <AppView snapshot={withClaudePool} now={now} route="#/conductor" />,
+    );
+    const link = container.querySelector("[data-sidebar-claude-usage]");
+    expect(link?.getAttribute("href")).toBe("#/resources");
+    expect(link?.getAttribute("aria-label")).toBe(
+      "Claude の残り（5時間 73%・3h49m 後に戻る、1週間 15%・4d15h 後に戻る）",
+    );
+    const rows = link?.querySelectorAll(".sidebar-claude-row") ?? [];
+    expect(rows.length).toBe(2);
+    expect(rows[0]?.getAttribute("title")).toBe("5時間の残り 73%・3h49m後に戻る");
+    expect(rows[0]?.getAttribute("data-tone")).toBe("ok");
+    expect(rows[0]?.textContent).toContain("73%");
+    expect(rows[0]?.textContent).toContain("3h49m");
+    expect(rows[0]?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("73");
+    expect(rows[1]?.getAttribute("title")).toBe("1週間の残り 15%・4d15h後に戻る");
+    expect(rows[1]?.getAttribute("data-tone")).toBe("save");
+    expect(rows[1]?.textContent).toContain("15%");
+    expect(rows[1]?.textContent).toContain("4d15h");
+    // 見出しや「5時間」「1週間」の文字はサイドバーの塊には出さない
+    expect(link?.textContent).not.toContain("5時間");
+    expect(link?.textContent).not.toContain("1週間");
+    // リソース画面でも同じ使用率 (残りの裏側) が出る
+    const resources = render(<AppView snapshot={withClaudePool} now={now} route="#/resources" />);
+    expect(resources.container.textContent).toContain("27%");
+    expect(resources.container.textContent).toContain("85%");
+  });
+  it("Claude の使用量が無ければサイドバーに残りの塊は出ない", () => {
+    const { container } = render(<AppView snapshot={snapshot} now={now} route="#/conductor" />);
+    expect(container.querySelector("[data-sidebar-claude-usage]")).toBeNull();
+  });
   it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
     const idle: ConsoleSnapshot = {
       ...snapshot,
