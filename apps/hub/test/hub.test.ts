@@ -228,6 +228,24 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
       "interrupted",
     );
   });
+
+  it("済んだ報告の無いまま止めて閉じた (stopped) ら、PR が無ければ中断、開いた PR があればレビュー", async () => {
+    await makeExecutor("ex-stop", { capabilities: ["coding"] });
+    const plain = await makeTask({ project_id: "demo", title: "途中で止めた" });
+    const l1 = (await makeLease({ project_id: "demo", task_id: plain, executor_id: "ex-stop" }))
+      .body as { id: string };
+    await post(`/v1/leases/${l1.id}/release`, { reason: "stopped" });
+    expect(((await req(`/v1/tasks/${plain}`)).body as { status: string }).status).toBe(
+      "interrupted",
+    );
+
+    const withPr = await makeTask({ project_id: "demo", title: "PR を出して止めた" });
+    const l2 = (await makeLease({ project_id: "demo", task_id: withPr, executor_id: "ex-stop" }))
+      .body as { id: string };
+    await put("/v1/artifacts", { kind: "pr", ref: "o/r#902", state: "open", task_id: withPr });
+    await post(`/v1/leases/${l2.id}/release`, { reason: "stopped" });
+    expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe("review");
+  });
 });
 
 describe("Lease の取得 (6.5, 6.6)", () => {
