@@ -93,6 +93,18 @@ export interface RawObservation {
   panelActiveLast?: string | null;
 }
 
+/** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
+ *  Muse は1つの応答を吹き出しに分けて出すことがあり、報告が最後の吹き出しに無いことがある */
+export function reportSinceConductor(messages: readonly string[]): QtReport | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i] ?? "";
+    if (isConductorMessage(message)) return null;
+    const report = parseQtReport(message);
+    if (report) return report;
+  }
+  return null;
+}
+
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
@@ -135,7 +147,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
-  const report = parseQtReport(last);
+  const report = reportSinceConductor(obs.messages);
   // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
   // 活動の項目は全スレッド分が混ざりスレッドと確定できないため、判定には使わない
   if (!report && isPanelBusy(obs.panelStatus ?? null)) {
