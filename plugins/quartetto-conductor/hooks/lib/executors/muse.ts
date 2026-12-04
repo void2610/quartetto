@@ -49,7 +49,7 @@ export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れま�
 /** qt-muse の1回の呼び出しに待つ時間 (ページの読み込みと、操作の結果を確かめる最大30秒の待ちを含む) */
 export const QT_MUSE_TIMEOUT_MS = 120_000;
 
-function sshHost(lease: LeaseWithContext): string {
+export function sshHost(lease: LeaseWithContext): string {
   // qt-muse を実行する Mac (= executor の config.ssh_host)。既定は mac01 (6.10)
   const host = lease.executor.config.ssh_host;
   return typeof host === "string" && host ? host : "mac01";

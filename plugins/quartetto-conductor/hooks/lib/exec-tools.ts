@@ -265,7 +265,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
-  const refusal = await runPrepare(LIFECYCLE_STEPS, caps, ctx);
+  const refusal = await runPrepare(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
   if (refusal) {
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
       reason: `${refusal.code}: ${refusal.reason.slice(0, 200)}`,
@@ -310,7 +310,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   } catch (err) {
     // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
-    const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed");
+    const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed", { hubUrl });
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
       reason: `start_failed: ${message.slice(0, 200)}`,
     }).catch(() => null)) as Obj | null;
@@ -603,7 +603,7 @@ export async function runExecTool(
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         // 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity などを開き直しうる
         await adapterFor(caps, ctx).cancel(ctx);
-        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled");
+        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled", { hubUrl });
         const lease = (await hubPost(
           fetch,
           hubUrl,
@@ -619,7 +619,7 @@ export async function runExecTool(
         // 済んだ報告の無いまま閉じたら、タスクを完了にせず中断にする (docs/design/task-state.md)
         const reason = (await reportedFinished(caps, ctx)) ? "closed" : "stopped";
         // 作業フォルダを base に戻す (adapter.close) 前に Unity などを閉じ、開いたままのエディターに切り替えを読ませない
-        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "closed");
+        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "closed", { hubUrl });
         await adapterFor(caps, ctx).close(ctx);
         const lease = (await hubPost(
           fetch,
