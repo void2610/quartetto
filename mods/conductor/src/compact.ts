@@ -41,11 +41,14 @@ export type CompactResult =
 /** turn.step の結果の usage から、直近の応答の入力を控える。サブエージェントの段 (agentId あり) は数えない */
 export function recordStepUsage(
   agentId: string | undefined,
-  usage: {
-    input_tokens?: number;
-    cache_creation_input_tokens?: number;
-    cache_read_input_tokens?: number;
-  } | null | undefined,
+  usage:
+    | {
+        input_tokens?: number;
+        cache_creation_input_tokens?: number;
+        cache_read_input_tokens?: number;
+      }
+    | null
+    | undefined,
 ): void {
   if (agentId || !usage) return;
   state.lastInputTokens =
@@ -76,7 +79,11 @@ async function compactByCommand(caps: Caps, tokens: number): Promise<CompactResu
     .catch((e: unknown) => String(e));
   if (drop) {
     state.compactPromptSentAt = null;
-    await noticeOnce(caps, "failed", `文脈を縮められませんでした (/compact を走らせられず): ${drop}`);
+    await noticeOnce(
+      caps,
+      "failed",
+      `文脈を縮められませんでした (/compact を走らせられず): ${drop}`,
+    );
     return { compacted: false, reason: `failed: ${drop}` };
   }
   return { compacted: false, reason: "command_run" };
@@ -151,8 +158,7 @@ export async function maybeCompact(
   if (!caps.sessionContextTokens || !caps.sessionCompact) {
     return { compacted: false, reason: "unsupported" };
   }
-  if (state.compacting || promptInFlight())
-    return { compacted: false, reason: "compacting" };
+  if (state.compacting || promptInFlight()) return { compacted: false, reason: "compacting" };
   // 状態行が無い (remote-control) と context.tokens は空なので、直近の応答の入力で代える
   const tokens = (await caps.sessionContextTokens().catch(() => null)) ?? state.lastInputTokens;
   if (tokens === null) {
