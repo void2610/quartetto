@@ -176,7 +176,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - **基準の取り方**: いまの起こし方には記録を先に入れず、会話の記録 (`~/.claude/projects` の Conductor のセッション) に入った `[qt-wake]` の数で前後を比べる。新旧どちらも Conductor の会話には `[qt-wake]` で始まる文として残るので、同じ数え方で比べられる (手順は docs/operations.md)。
 - **毎回同じ説明**: 「確認してください」や訂正・苦情の扱い方は文から外し、CLAUDE.md の判断指針に置いた。
 - **見回りを重ねない**: 前の見回りが終わるまで次の見回りを始めない (`skipWhileRunning`)。qt-muse は1回70〜80秒かかり1本ずつしか動けないので、重ねると status が順番待ちで積み上がり、Conductor の呼び出しが後ろで時間切れになる。
-- **休んでいる Muse は間をあけて引く**: 記録した状態が finished・needs_input の Muse の lease は、status を10分に1回だけ引く (resting-poll.ts)。Conductor か mod がその Worker へ送ったら、次の見回りで引き直す。Muse 以外の実行先は休みから自分で動き出すことがあるので毎回引く。
+- **休んでいる Muse は間をあけて引く**: 記録した状態が finished・needs_input の Muse の lease は、Conductor が送る (qt_exec_send など) か mod が送るまで、見回りは status を引かない (resting-poll.ts)。送ったら次の見回りで引き直す。Muse 以外の実行先は休みから自分で動き出すことがあるので毎回引く。
 
 ## 3. 実装の置き場所
 
@@ -194,3 +194,4 @@ GitHub の API は1時間5000回の上限があり、使い切ると `gh auth st
 - **認証の見回り** (host-sweep): `gh auth status` が失敗したら同じシェルの中で `gh api rate_limit` を引き、remaining=0 なら `GH_LIMIT <reset>` を返す。その Mac は認証切れにも入れ直しの対象にもせず、`ghRateLimitedUntil` (最も遅い戻る時刻) を返す。`GH_NG` (上限でない失敗) は今までどおり B11。
 - **報告の確かめ** (EX-05、verify.ts): GitHub の読み取りが上限なら、`needs_input` (見つかりません・確認できませんでした) にせず `working` を返して確かめを延ばし、戻る時刻を `state.ghRateLimitUntil` に控える。控えが残る間は GitHub を叩かず、戻ってから次の status で確かめ直す。本当に無いコミット・PR は今までどおり needs_input。
 - **知らせ**: 見回りか報告の確かめが上限に当たったら、戻る時刻を添えて1件だけお知らせにする (`gh-rate-limit:戻る時刻`。起こさず次の起こしに添える)。同じ戻る時刻では二度出さない。
+- **qt-muse の時間切れ**: Conductor の send・status・close を含む qt-muse の1回の呼び出しは、ロック待ちの上限 (lock.ts の120秒) と1回分の上限 (90秒、実測71〜80秒) の和 (210秒) まで待つ (`QT_MUSE_TIMEOUT_MS`)。見回りは重ねず (`skipWhileRunning`)、休んでいる Muse も引かないので、Conductor の呼び出しが待つ相手は多くても見回りの1本分になる。ロックに優先順位は付けない。

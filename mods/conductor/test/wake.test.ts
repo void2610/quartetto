@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
+import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import { forgetRestingPoll } from "../src/resting-poll.js";
@@ -840,7 +841,12 @@ describe("起床ループ (7.7)", () => {
     expect(submitted[1]).toContain("needs_input");
   });
 
-  it("終わった Muse の status は10分あけて引き、送ったら次の回で引き直す。Muse 以外は毎回引く", async () => {
+  it("qt-muse の時間切れはロック待ちの上限と1回分の和を下回らない", () => {
+    expect(QT_MUSE_TIMEOUT_MS).toBeGreaterThanOrEqual(QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS);
+    expect(QT_MUSE_RUN_MS).toBeGreaterThan(80_000);
+  });
+
+  it("終わった Muse の status は送るまで引かず、送ったら次の回で引き直す。Muse 以外は毎回引く", async () => {
     const muse = {
       id: "lse_00000000000000aa",
       executor_id: "muse",
@@ -878,11 +884,11 @@ describe("起床ループ (7.7)", () => {
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
     expect(polled.filter((id) => id === muse.id)).toHaveLength(1);
     expect(polled.filter((id) => id === cloud.id)).toHaveLength(2);
-    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * min));
-    expect(polled.filter((id) => id === muse.id)).toHaveLength(2);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 60 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(1);
     forgetRestingPoll(muse.id);
-    await wakeTick(caps, "https://hub.example", deps, new Date(base + 11 * min));
-    expect(polled.filter((id) => id === muse.id)).toHaveLength(3);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 62 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(2);
   });
 
   describe("FIX-62: needs_input / failed は2回続けて見てから記録・通知する", () => {
