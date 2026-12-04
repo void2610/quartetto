@@ -76,8 +76,9 @@ function resetState(): void {
   state.repoCi = {};
   state.runnersCheckedAt = null;
   state.hostSweptAt = null;
-  state.sshFailures = {};
   state.humanNotified = new Set();
+  state.hostAlive = {};
+  state.hostAliveAt = null;
 }
 
 function fakeCaps(routes: Route[]): {
@@ -1943,24 +1944,6 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
     const up = setup({ runners: [{ name: "win01", status: "online" }] });
     await wakeTick(up.caps, hub, {}, new Date(now));
     expect(up.submitted.join("\n")).not.toContain("ランナーが offline");
-  });
-
-  it("実行先への SSH が2回続けて失敗したら起こす。つながれば起こさず、数えも戻る", async () => {
-    const executors = [{ id: "win01", kind: "claude-local", config: { ssh_host: "win01" } }];
-    let fail = true;
-    const down = setup({ executors, ssh: () => (fail ? 255 : 0) });
-    await wakeTick(down.caps, hub, {}, new Date(now));
-    expect(down.submitted.join("\n")).not.toContain("SSH が続けて失敗");
-    await wakeTick(down.caps, hub, {}, new Date(now + 31 * 60_000));
-    expect(down.submitted.join("\n")).toContain("実行先への SSH が続けて失敗：win01");
-
-    fail = false;
-    resetState();
-    const up = setup({ executors, ssh: () => 0 });
-    await wakeTick(up.caps, hub, {}, new Date(now));
-    await wakeTick(up.caps, hub, {}, new Date(now + 31 * 60_000));
-    expect(up.submitted.join("\n")).not.toContain("SSH が続けて失敗");
-    expect(state.sshFailures).toEqual({});
   });
 });
 
