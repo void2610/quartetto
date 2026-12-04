@@ -23,7 +23,9 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 
 ## executors
 
-`PUT /v1/executors/:id`（`qt_executor_put`）は行をまるごと置き換える。`kind`・`name`・`pool_id`（無しは `null`）・`capabilities`（無しは `[]`）・`max_concurrency`（上限なしは `null`）・`config`・`enabled` がすべて必須。知らない `kind` は断る。
+`PUT /v1/executors/:id`（`qt_executor_put`）は行をまるごと置き換える。`kind`・`name`・`pool_id`（無しは `null`）・`capabilities`（無しは `[]`）・`max_concurrency`（上限なしは `null`）・`config`・`enabled`・`sort_order`（優先の順。小さいほど先に配る）がすべて必須。知らない `kind` は断る。
+
+Console の実行先の設定（`/api/executors/:id/settings`）は `enabled` と `max_concurrency`（上限なしは `null`）の両方が必須で、変えない項目もいまの値で送る。優先の順の保存（`/api/executors/reorder`）は、すべての実行先をちょうど1回ずつ並べさせ、抜け・知らない id・重なりは断る（抜けた実行先の順を前のまま残さない）。
 
 `config` の鍵は kind ごとに必須：
 
@@ -54,6 +56,7 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 動きを変えないもの・Hub が生成する値は、これまでどおり Hub が決める。
 
 - Hub が生成する値: `id`、`created_at` / `updated_at`、タスク・lease・agenda・見直しの状態の初期値（作った時点の状態）、`POST /v1/projects` の id（repo 名から作る）。
+- projects の `sort_order`（Console の並びだけで、配る先は変えない。PUT で作った行は並びの末尾）。
 - 一覧の大きさ・並び・絞り込みの既定（`limit`・`offset`・`status` の既定の絞り込みなど）。読むだけで状態を変えない。
 - Worker の qt-report の `questions` / `artifacts`（無ければ空の配列として読む）。Hub への登録ではなく報告の読み取り。
 - 「無し」の意味しか持たない任意の項目：タスクの `project_id` / `parent_id` / `notes` / `data`、イベントの `payload`、artifact の `state` / `data`、agenda の `ref` / `due_at`、lease の `task_id`・返却の `reason`、記憶の `utterance_id` / `quote`、journal の `refs`。

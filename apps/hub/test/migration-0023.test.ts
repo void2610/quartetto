@@ -92,10 +92,20 @@ describe("migration 0023 (既定を外す)", () => {
       model: null,
       one_lease_per_project: false,
     });
-    const win01 = await db
+    const mac01 = await db
       .prepare("SELECT enabled, pool_id FROM executors WHERE id = 'mac01-local'")
       .first();
-    expect(win01).toEqual({ enabled: 1, pool_id: "pool" });
+    expect(mac01).toEqual({ enabled: 1, pool_id: "pool" });
+    // 0022 のあとに作られて sort_order の無い行は、id の順で末尾に置かれる
+    const order = await db
+      .prepare("SELECT id, sort_order FROM executors ORDER BY sort_order")
+      .all();
+    expect(order.results).toEqual([
+      { id: "codex", sort_order: 1000010 },
+      { id: "mac01-local", sort_order: 1000020 },
+      { id: "muse", sort_order: 1000030 },
+      { id: "win01-local", sort_order: 1000040 },
+    ]);
   });
 
   it("子の表の参照が残り、FK が新しい表に効く", async () => {

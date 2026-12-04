@@ -82,6 +82,8 @@ export const executorPutSchema = z.object({
   max_concurrency: z.number().int().min(1).nullable(),
   config: jsonObjectSchema,
   enabled: z.boolean(),
+  /** 優先の順 (小さいほど先に配る。M-03) */
+  sort_order: z.number().int(),
 });
 
 // --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---

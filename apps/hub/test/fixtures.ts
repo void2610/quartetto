@@ -41,6 +41,7 @@ export function executorBody(
     capabilities: [],
     max_concurrency: null,
     enabled: true,
+    sort_order: 100,
     ...rest,
     config: { ...EXECUTOR_CONFIG[kind], ...(config as Record<string, unknown> | undefined) },
   };
