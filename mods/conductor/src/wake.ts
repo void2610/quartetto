@@ -9,6 +9,7 @@ import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js"
 import { refreshContextCache } from "./context.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
+import { finishedIdleMinutes, finishedIdleText } from "./finished-idle.js";
 import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
@@ -647,6 +648,27 @@ export async function wakeTick(
     }
     for (const lease of leasesOut.items ?? []) {
       const label = `${lease.id}（${lease.executor_id}）`;
+      // finished のまま閉じも次の指示も無い lease は、lease ごとに1回だけ要対応で起こす。
+      // 休んでいる Muse の status は引かないので、引くかどうかを決める前に記録した状態で見る
+      const idleMinutes = finishedIdleMinutes(lease.id, now);
+      const idleKey = `finished-idle:${lease.id}`;
+      if (idleMinutes !== null && !hasSeen(idleKey)) {
+        const task = lease.task_id
+          ? ((await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(() => null)) as {
+              title?: string;
+            } | null)
+          : null;
+        add({
+          kind: "worker",
+          // 状態の変化の知らせ (同じ kind・ref を置き換える) に消されないよう ref を分ける
+          ref: `${lease.id}#finished-idle`,
+          action: "finished_idle",
+          category: "attention",
+          text: finishedIdleText(lease, task?.title ?? null, idleMinutes),
+          dedupe: idleKey,
+          recheck: leaseOpen(lease.id),
+        });
+      }
       if (skipRestingPoll(lease.id, kindById.get(lease.executor_id))) continue;
       noteRestingPoll(lease.id, now);
       let failure: string | null = null;
