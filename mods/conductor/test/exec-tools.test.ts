@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import { EXEC_TOOLS, briefConstraintsFor, runExecTool } from "../src/exec-tools.js";
+import { state } from "../src/state.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -343,6 +344,8 @@ function fakeLifecycleCaps(opts: {
   dirty?: string;
   psOut?: string;
   psFails?: boolean;
+  /** qt-muse status の出力 */
+  museStatus?: string;
 }): { caps: Caps; log: string[]; releases: Record<string, unknown>[] } {
   const log: string[] = [];
   const releases: Record<string, unknown>[] = [];
@@ -395,6 +398,10 @@ function fakeLifecycleCaps(opts: {
     const script = argv[2] ?? "";
     // qt-muse は引数ごとに引用符で包んで ssh に渡る
     const muse = script.replace(/'/g, "");
+    if (muse.includes("qt-muse status")) {
+      log.push("qt-muse status");
+      return { exitCode: 0, stdout: opts.museStatus ?? '{"state":"running"}\n', stderr: "" };
+    }
     if (muse.includes("qt-muse archive")) {
       log.push("qt-muse archive");
       return { exitCode: 0, stdout: '{"ok":true,"archived":true}\n', stderr: "" };
@@ -439,6 +446,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
   });
 
   it("close は Worker と一体の Unity を閉じてから、セッションを閉じて作業フォルダを戻す", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
     const { caps, log } = fakeLifecycleCaps({ kind: "claude-local", psOut: UNITY });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
@@ -476,6 +484,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
   });
 
   it("Muse の lease は close でも cancel でもサブチャットをアーカイブする", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
     const closed = fakeLifecycleCaps({ kind: "muse" });
     const out = (await runExecTool(closed.caps, "https://hub.example", "qt_exec_close", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
@@ -487,6 +496,59 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     });
     expect(cancelled.log).toEqual(["qt-muse cancel", "qt-muse archive", "release"]);
+  });
+});
+
+describe("close の返却の理由 (docs/design/task-state.md)", () => {
+  beforeEach(() => {
+    state.execStatusCache = {};
+  });
+
+  it("済んだ報告の無いまま閉じると、返却の理由を stopped にする", async () => {
+    const { caps, releases, log } = fakeLifecycleCaps({ kind: "muse" });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { ok?: boolean; reason?: string };
+    expect(out.ok).toBe(true);
+    expect(out.reason).toBe("stopped");
+    expect(releases[0]?.reason).toBe("stopped");
+    // 閉じる前 (アーカイブの前) にいまの状態を引き直す
+    expect(log).toEqual(["qt-muse status", "qt-muse archive", "release"]);
+  });
+
+  it("見回りで finished を見ていれば、引き直さずに closed で返す", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
+    const { caps, releases, log } = fakeLifecycleCaps({ kind: "muse" });
+    await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    });
+    expect(releases[0]?.reason).toBe("closed");
+    expect(log).not.toContain("qt-muse status");
+  });
+
+  it("見回りの前に届いた済んだ報告も、閉じる前に引き直して closed で返す", async () => {
+    const report = {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      status: "done",
+      summary: "済んだ",
+    };
+    const { caps, releases } = fakeLifecycleCaps({
+      kind: "muse",
+      museStatus: `${JSON.stringify({ state: "done", report })}\n`,
+    });
+    await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    });
+    expect(releases[0]?.reason).toBe("closed");
+  });
+
+  it("いまの状態が引けなければ、済んでいないものとして stopped で返す", async () => {
+    const { caps, releases } = fakeLifecycleCaps({ kind: "muse", museStatus: "壊れた出力" });
+    await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    });
+    expect(releases[0]?.reason).toBe("stopped");
   });
 });
 
