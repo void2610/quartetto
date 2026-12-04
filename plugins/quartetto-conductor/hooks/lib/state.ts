@@ -12,6 +12,14 @@ export interface ContextCache {
 /** 人間: すぐ起こす。要対応: 集めてから起こす。お知らせ: 起こさず次の起こしに添える */
 export type WakeCategory = "human" | "attention" | "info";
 
+export interface WakeRecheck {
+  check: string;
+  /** 確かめる相手 (lease・task・PR の ref、host:pid)。どれか1つでも成り立てば残す */
+  refs: string[];
+  /** 期待するいまの状態 */
+  state?: string;
+}
+
 export interface WakeEvent {
   /** kind:ref:action。同じ鍵は1件にまとめて数だけ増やす */
   key: string;
@@ -26,8 +34,8 @@ export interface WakeEvent {
   lastAt: number;
   /** 人間の発言の id (con_)。delivered の記録に使う */
   messageId?: string;
-  /** 送る前に確かめ直す条件。成り立たなければお知らせへ落とす */
-  recheck?: { lease: string; state: string } | { pr: string; state: string };
+  /** 送る前に確かめ直す条件。確かめは種類 (check) ごとに wake-recheck.ts へ登録する */
+  recheck?: WakeRecheck;
   /** ターンの途中にツールの結果の context で載せた連番 (会話に目印が出たら届いたとみなす) */
   carriedSeqs?: number[];
 }

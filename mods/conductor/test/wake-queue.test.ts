@@ -123,7 +123,7 @@ function workerFinished(lease: string, at: number): void {
       category: "attention",
       text: `${lease} finished`,
       replaceRef: true,
-      recheck: { lease, state: "finished" },
+      recheck: { check: "worker-state", refs: [lease], state: "finished" },
     },
     at,
   );
@@ -506,7 +506,7 @@ describe("出来事のまとめ方", () => {
         action: "needs_input",
         category: "attention",
         text: "lse_a needs_input",
-        recheck: { lease: "lse_a", state: "needs_input" },
+        recheck: { check: "worker-state", refs: ["lse_a"], state: "needs_input" },
       },
       T0,
     );

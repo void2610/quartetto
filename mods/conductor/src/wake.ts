@@ -25,6 +25,7 @@ import {
 } from "./utterances.js";
 import {
   type EnqueueInput,
+  type WakeRecheck,
   armFlush,
   enqueue,
   flushWake,
@@ -271,7 +272,7 @@ function enqueueWorkerState(
       text: `${label} ${st}${detail}`,
       dedupe: seen,
       replaceRef: true,
-      recheck: { lease, state: st },
+      recheck: { check: "worker-state", refs: [lease], state: st },
     },
     now,
   );
@@ -349,10 +350,17 @@ export async function wakeTick(
     enqueue(input, t);
   };
   const appendLines: string[] = [];
-  const info = (kind: string, ref: string, action: string, text: string): void => {
+  const info = (
+    kind: string,
+    ref: string,
+    action: string,
+    text: string,
+    recheck?: WakeRecheck,
+  ): void => {
     appendLines.push(text);
-    add({ kind, ref, action, category: "info", text });
+    add({ kind, ref, action, category: "info", text, ...(recheck ? { recheck } : {}) });
   };
+  const leaseOpen = (lease: string): WakeRecheck => ({ check: "lease-open", refs: [lease] });
 
   // WK-02: イベントを読む
   const cursor = Number(state.eventCursor ?? "0") || 0;
@@ -384,7 +392,9 @@ export async function wakeTick(
         text: `${ref} ${to}${ev.lease_id ? `（${ev.lease_id}）` : ""}${ev.task_id ? "" : "（task なし）"}`,
         dedupe: `pr:${ref}:${to}:${ev.seq}`,
         replaceRef: true,
-        ...(PR_ATTENTION_STATES.includes(to) ? { recheck: { pr: ref, state: to } } : {}),
+        ...(PR_ATTENTION_STATES.includes(to)
+          ? { recheck: { check: "pr-state", refs: [ref], state: to } }
+          : {}),
       });
       // PR-05: 差し戻しが3回を超えたら question_to_human を登録する
       if (ev.task_id && (to === "ci_failing" || to === "changes_requested")) {
@@ -452,6 +462,7 @@ export async function wakeTick(
       category: "attention",
       text: `タスクが中断のまま：${task.title ?? task.id}（${task.id}）。続けるか取り消す`,
       dedupe: `task-interrupted:${task.id}:${task.updated_at ?? ""}`,
+      recheck: { check: "task-status", refs: [task.id], state: "interrupted" },
     });
   }
 
@@ -475,6 +486,7 @@ export async function wakeTick(
         text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。空いている実行先へ配るか、取り消す`,
         dedupe: `tasks-unstarted:${idle.map((task) => task.id).join(",")}`,
         replaceRef: true,
+        recheck: { check: "task-status", refs: idle.map((task) => task.id), state: "open" },
       });
     }
   }
@@ -518,6 +530,7 @@ export async function wakeTick(
             action: "status_failed",
             category: "attention",
             text: `${label}の状態を取れません：${failure}`,
+            recheck: leaseOpen(lease.id),
           });
           state.statusFailures = {
             ...state.statusFailures,
@@ -553,6 +566,7 @@ export async function wakeTick(
             lease.id,
             "muse_retry",
             `Worker ${lease.id} の応答がエラーで途切れたため、mod が続きを頼みました (${count}/${MUSE_ERROR_WAKE_COUNT})`,
+            leaseOpen(lease.id),
           );
           continue;
         }
@@ -563,6 +577,7 @@ export async function wakeTick(
           category: "attention",
           text: `${label}の Muse 側の応答エラーが ${count} 回続いています：${(status.questions ?? []).join(" / ")}`,
           dedupe: `worker:${lease.id}:museerror`,
+          recheck: leaseOpen(lease.id),
         });
         continue;
       }
@@ -586,6 +601,7 @@ export async function wakeTick(
             lease.id,
             "report_retry",
             `Worker ${lease.id} へ報告のやり直しを求めました (${retries + 1}/${REPORT_RETRY_LIMIT})`,
+            leaseOpen(lease.id),
           );
           continue;
         }
@@ -596,6 +612,7 @@ export async function wakeTick(
           category: "attention",
           text: `${label}が報告のないまま、やり直しの上限 (${REPORT_RETRY_LIMIT}回) に達しました`,
           dedupe: `worker:${lease.id}:noreport`,
+          recheck: leaseOpen(lease.id),
         });
         continue;
       }
@@ -621,6 +638,7 @@ export async function wakeTick(
             lease.id,
             "nudge",
             `${lease.id}（muse）が10分動かないため、mod が急かしました`,
+            leaseOpen(lease.id),
           );
           state.museStall = {
             ...state.museStall,
@@ -641,6 +659,7 @@ export async function wakeTick(
             category: "attention",
             text: `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}${detail ? `：${detail}` : ""}`,
             dedupe: `muse-stall:${lease.id}:${stall.since}`,
+            recheck: leaseOpen(lease.id),
           });
           state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };
         }
@@ -665,6 +684,7 @@ export async function wakeTick(
             category: "attention",
             text: `${label}が ${minutes} 分動いていません（${status.state}${status.note ? `：${status.note.slice(0, 80)}` : ""}）。様子を見て、急かすか閉じる`,
             dedupe: `worker-stall:${lease.id}:${last}`,
+            recheck: leaseOpen(lease.id),
           });
         }
       }
@@ -940,6 +960,7 @@ export async function wakeTick(
       category: "info",
       text: unityBloatText(b),
       dedupe: `unity-mem:${b.host}:${b.pid}`,
+      recheck: { check: "process", refs: [`${b.host}:${b.pid}`] },
     });
   }
 

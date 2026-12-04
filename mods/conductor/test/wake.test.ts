@@ -6,6 +6,7 @@ import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
   emptyWakeQueue,
+  enqueue,
   flushWake,
   resetBriefCache,
   resetFlushTimer,
@@ -1225,6 +1226,154 @@ describe("起床ループ (7.7)", () => {
     const result = await wakeTick(empty.caps, "https://hub.example", {}, new Date());
     expect(result.woke).toBe(false);
     expect(empty.submitted).toHaveLength(0);
+  });
+});
+
+describe("送り出しの前の確かめ直し", () => {
+  const base = Date.parse("2026-12-04T01:00:00.000Z");
+
+  /** Hub と Mac の様子: 中断のままのタスク・開いた lease・生きている pid だけを返す */
+  function world(alive: { interrupted: string[]; leases: string[]; pids: string[] }) {
+    const ran: string[] = [];
+    const { caps, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/tasks") && u.includes("interrupted") && m === "GET",
+        respond: () => ({ items: alive.interrupted.map((id) => ({ id, title: id })) }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/leases") && u.includes("active") && m === "GET",
+        respond: () => ({ items: alive.leases.map((id) => ({ id })) }),
+      },
+    ]);
+    const withPs = {
+      ...caps,
+      processRun: async (argv: string[]) => {
+        const line = argv.join(" ");
+        ran.push(line);
+        if (line.includes("ps -o pid=")) {
+          return {
+            exitCode: alive.pids.length > 0 ? 0 : 1,
+            stdout: alive.pids.map((p) => `  ${p}\n`).join(""),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    } as unknown as Caps;
+    return { caps: withPs, submitted, ran };
+  }
+
+  /** 12/4 の起こし #263 に出た3つと同じ形の項目を控えに入れる */
+  function enqueueStale(at: number): void {
+    enqueue(
+      {
+        kind: "task",
+        ref: "tsk_206f924ebdbe4cd1",
+        action: "interrupted",
+        category: "attention",
+        text: "タスクが中断のまま：tsk_206f924ebdbe4cd1",
+        recheck: { check: "task-status", refs: ["tsk_206f924ebdbe4cd1"], state: "interrupted" },
+      },
+      at,
+    );
+    enqueue(
+      {
+        kind: "unity",
+        ref: "mac01:92745",
+        action: "memory",
+        category: "info",
+        text: "mac01 の Unity (pid 92745) が 10.0GB まで膨らんでいます",
+        recheck: { check: "process", refs: ["mac01:92745"] },
+      },
+      at,
+    );
+    enqueue(
+      {
+        kind: "mod",
+        ref: "lse_0caaa938a89e49ae",
+        action: "nudge",
+        category: "info",
+        text: "lse_0caaa938a89e49ae（muse）が10分動かないため、mod が急かしました",
+        recheck: { check: "lease-open", refs: ["lse_0caaa938a89e49ae"] },
+      },
+      at,
+    );
+  }
+
+  /** まだ成り立つ要対応 (起こす契機にもなる) */
+  function enqueueLive(at: number): void {
+    enqueue(
+      {
+        kind: "task",
+        ref: "tsk_still",
+        action: "interrupted",
+        category: "attention",
+        text: "タスクが中断のまま：tsk_still",
+        recheck: { check: "task-status", refs: ["tsk_still"], state: "interrupted" },
+      },
+      at,
+    );
+  }
+
+  it("状態が戻ったタスク・閉じたプロセス・閉じた lease の項目は出さず、まだ成り立つ項目は届く", async () => {
+    const w = world({ interrupted: ["tsk_still"], leases: ["lse_other"], pids: [] });
+    enqueueStale(base);
+    enqueueLive(base);
+    const r = await flushWake(w.caps, "https://hub.example", { now: base + ATTENTION_GATHER_MS });
+    expect(r.sent).toBe(true);
+    expect(w.submitted[0]).toContain("タスクが中断のまま：tsk_still");
+    expect(w.submitted[0]).not.toContain("tsk_206f924ebdbe4cd1");
+    expect(w.submitted[0]).not.toContain("pid 92745");
+    expect(w.submitted[0]).not.toContain("lse_0caaa938a89e49ae");
+    // プロセスは Mac ごとに1回の ps で見る
+    expect(w.ran.filter((l) => l.includes("ps -o pid=")).length).toBe(1);
+  });
+
+  it("まだ成り立つなら、タスク・プロセス・lease の項目は今までどおり届く", async () => {
+    const w = world({
+      interrupted: ["tsk_206f924ebdbe4cd1"],
+      leases: ["lse_0caaa938a89e49ae"],
+      pids: ["92745"],
+    });
+    enqueueStale(base);
+    const r = await flushWake(w.caps, "https://hub.example", { now: base + ATTENTION_GATHER_MS });
+    expect(r.sent).toBe(true);
+    expect(w.submitted[0]).toContain("タスクが中断のまま：tsk_206f924ebdbe4cd1");
+    expect(w.submitted[0]).toContain("pid 92745");
+    expect(w.submitted[0]).toContain("mod が急かしました");
+  });
+
+  it("確かめが読めなければ (Hub が items を返さない) 落とさずに届ける", async () => {
+    const { caps, submitted } = fakeCaps([...emptyRoutes]);
+    enqueueLive(base);
+    const r = await flushWake(caps, "https://hub.example", { now: base + ATTENTION_GATHER_MS });
+    expect(r.sent).toBe(true);
+    expect(submitted[0]).toContain("タスクが中断のまま：tsk_still");
+  });
+
+  it("見回りが入れた中断のタスクは、送り出しまでに in_progress へ戻れば出さない", async () => {
+    let interrupted = true;
+    const { caps, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/tasks") && u.includes("interrupted") && m === "GET",
+        respond: () => ({
+          items: interrupted ? [{ id: "tsk_206f924ebdbe4cd1", title: "戻るタスク" }] : [],
+        }),
+      },
+    ]);
+    // 1回目の見回りは集め時間の内なので送らずに控える
+    state.wakeQueue.lastWakeAt = base;
+    await wakeTick(caps, "https://hub.example", {}, new Date(base));
+    expect(state.wakeQueue.items.some((e) => e.ref === "tsk_206f924ebdbe4cd1")).toBe(true);
+    interrupted = false;
+    const r = await flushWake(caps, "https://hub.example", {
+      now: base + 10 * 60_000,
+    });
+    expect(r).toEqual({ sent: false, reason: "only_info" });
+    expect(submitted).toHaveLength(0);
+    expect(state.wakeQueue.items.some((e) => e.ref === "tsk_206f924ebdbe4cd1")).toBe(false);
   });
 });
 
