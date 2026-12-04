@@ -28,6 +28,31 @@ export function mergeGrantedUntil(messages: readonly ConsoleMessageLike[]): numb
   return latest === null ? null : latest + MERGE_GRANT_MS;
 }
 
+/** 人間が Claude の Worker を言いつけてから、G-15 を通す長さ */
+export const USAGE_GRANT_MS = 60 * 60_000;
+
+const USAGE_INSTRUCTION = /G-15 を通す|Claude で(進め|やれ|やって|動かせ)/;
+
+/** 人間の発言 (note・go・カードの答え) のうち、いちばん新しい Claude の Worker の言いつけから USAGE_GRANT_MS までの時刻。無ければ null */
+export function usageGrantedUntil(messages: readonly ConsoleMessageLike[]): number | null {
+  let latest: number | null = null;
+  for (const m of messages) {
+    if (m.action !== "note" && m.action !== "go" && m.action !== "answer") continue;
+    if (!USAGE_INSTRUCTION.test(m.text ?? "")) continue;
+    const at = Date.parse(m.created_at);
+    if (Number.isFinite(at) && (latest === null || at > latest)) latest = at;
+  }
+  return latest === null ? null : latest + USAGE_GRANT_MS;
+}
+
+/** Hub の Console の伝言の直近 50 件から、G-15 を通してよい時刻を求める */
+export async function fetchUsageGrant(fetch: HubFetch, hubUrl: string): Promise<number | null> {
+  const out = (await hubGet(fetch, hubUrl, "/v1/console/messages").catch(() => null)) as {
+    items?: ConsoleMessageLike[];
+  } | null;
+  return usageGrantedUntil(out?.items ?? []);
+}
+
 /** Hub の Console の伝言の直近 50 件から、マージを通してよい時刻を求める */
 export async function fetchMergeGrant(fetch: HubFetch, hubUrl: string): Promise<number | null> {
   const out = (await hubGet(fetch, hubUrl, "/v1/console/messages").catch(() => null)) as {
