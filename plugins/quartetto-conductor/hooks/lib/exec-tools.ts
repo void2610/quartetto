@@ -93,7 +93,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_status",
     description:
-      "Worker の状態を共通状態 (EX-04) で返す。finished のときは検証済みの qt-report を含む",
+      "Worker の状態を共通状態 (EX-04) で返す。finished のときは検証済みの qt-report を含む。lease が返却済み (released) なら、報告と一緒に lease_released: true・released_at・release_reason・lease_closed_note を返す (state は報告のまま。Worker はもう居ない)",
     inputSchema: {
       type: "object",
       properties: { lease_id: { type: "string" } },
@@ -103,7 +103,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_send",
     description:
-      "Worker に追加入力を送る。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (対応するアダプターのみ)",
+      "Worker に追加入力を送る。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (対応するアダプターのみ)",
     inputSchema: {
       type: "object",
       properties: {
@@ -492,6 +492,17 @@ export async function linkReportedPr(
   }).catch(() => undefined);
 }
 
+/** lease が返却済みか。Hub の lease に status が無い (古い形) ときは生きているとみなす */
+function isReleased(ctx: LeaseWithContext): boolean {
+  return (ctx.lease as { status?: string }).status === "released";
+}
+
+/** 返却済みの lease の説明。閉じた時刻・理由と、Worker の付け直し方 */
+function releasedNote(ctx: LeaseWithContext): string {
+  const l = ctx.lease as { released_at?: string | null; release_reason?: string | null };
+  return `この lease は ${l.released_at ?? "不明な時刻"} に閉じました (理由: ${l.release_reason ?? "不明"})。同じタスクに Worker を付け直すなら qt_exec_start (同じ Mac・同じプロジェクトの Worker が生きていれば qt_exec_assign) を使ってください`;
+}
+
 /** tool.call で届いた qt_exec_* の呼び出しを実行する */
 export async function runExecTool(
   caps: Caps,
@@ -519,6 +530,15 @@ export async function runExecTool(
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const status = await adapterFor(caps, ctx).status(ctx);
         await linkReportedPr(caps, hubUrl, ctx, status);
+        if (isReleased(ctx)) {
+          return {
+            ...(status as Obj),
+            lease_released: true,
+            released_at: ctx.lease.released_at ?? null,
+            release_reason: ctx.lease.release_reason ?? null,
+            lease_closed_note: releasedNote(ctx),
+          };
+        }
         return status as Obj;
       }
       case "qt_exec_send": {
@@ -531,6 +551,14 @@ export async function runExecTool(
           };
         }
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        if (isReleased(ctx)) {
+          return {
+            error: {
+              code: "lease_released",
+              message: `lease ${ctx.lease.id} は返却済みで Worker は居ないため、何も送っていません。${releasedNote(ctx)}`,
+            },
+          };
+        }
         const adapter = adapterFor(caps, ctx);
         if (input.approve === true) {
           if (!adapter.approve) {
