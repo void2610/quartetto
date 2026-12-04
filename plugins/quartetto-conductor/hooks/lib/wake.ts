@@ -444,6 +444,23 @@ export async function wakeTick(
         dedupe: `pr:${ref}:ci_passed:${ev.seq}`,
         replaceRef: true,
       });
+    } else if (ev.type === "task.cancelled" && ev.task_id) {
+      // Console で人間がタスクを消しても Worker は動き続けるので、閉じるのは Conductor に任せる
+      const attached = (await hubGet(fetch, hubUrl, "/v1/leases", {
+        status: "active",
+        task_id: ev.task_id,
+      }).catch(() => ({ items: [] }))) as { items?: ActiveLease[] };
+      for (const lease of attached.items ?? []) {
+        add({
+          kind: "worker",
+          ref: lease.id,
+          action: "task_cancelled",
+          category: "attention",
+          text: `取り消したタスク ${ev.task_id} に Worker ${lease.id}（${lease.executor_id}）が付いたまま。qt_exec_cancel で閉じる`,
+          dedupe: `task-cancelled:${ev.task_id}:${lease.id}`,
+          recheck: leaseOpen(lease.id),
+        });
+      }
     } else if (ev.type === "project.repo_changed") {
       // 未デプロイはいまの状態に出るので、Conductor がその場ですることは無い
       const repo = String(ev.payload.repo ?? "");

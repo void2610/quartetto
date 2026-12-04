@@ -339,6 +339,53 @@ describe("起床ループ (7.7)", () => {
     });
   });
 
+  describe("取り消したタスクに付いたままの Worker", () => {
+    const lease = {
+      id: "lse_00000000000000cc",
+      executor_id: "muse",
+      project_id: "demo",
+      task_id: "tsk_00000000000000cc",
+      acquired_at: "2026-12-04T00:00:00.000Z",
+    };
+    const routes = (attached: (typeof lease)[]): Route[] => [
+      {
+        match: (u, m) => u.includes("/v1/events") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              seq: 950,
+              type: "task.cancelled",
+              task_id: lease.task_id,
+              lease_id: null,
+              payload: {},
+            },
+          ],
+        }),
+      },
+      ...emptyRoutes.slice(1),
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: attached }),
+      },
+    ];
+
+    it("タスクが取り消されたら、付いている lease を閉じるよう要対応で起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes([lease]));
+      const result = await wakeTick(caps, "https://hub.example", {}, new Date());
+      expect(result.woke).toBe(true);
+      expect(submitted[0]).toContain(
+        `取り消したタスク ${lease.task_id} に Worker ${lease.id}（muse）が付いたまま`,
+      );
+    });
+
+    it("付いている lease が無ければ起こさない", async () => {
+      const { caps } = fakeCaps(routes([]));
+      const result = await wakeTick(caps, "https://hub.example", {}, new Date());
+      expect(result.woke).toBe(false);
+      expect(state.wakeQueue.items.some((e) => e.key.includes("task_cancelled"))).toBe(false);
+    });
+  });
+
   describe("状態が取れない Worker (WK-08)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
