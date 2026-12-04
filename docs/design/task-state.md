@@ -17,7 +17,7 @@
 | `waiting` | 待ち | 人間にしかできない頼みを出し、答えを待っている |
 | `review` | レビュー | 結びついた PR が開いていて、マージを待っている |
 | `done` | 完了 | Worker が済みで外れた（開いた PR は無い）、または結びついた PR がマージされた |
-| `interrupted` | 中断 | Worker が済まずに外れた、または PR がマージされずに閉じられた |
+| `interrupted` | 中断 | Worker が済まずに外れた（開いた PR は無い）、または PR がマージされずに閉じられた |
 | `cancelled` | 取り消し | 取り消した |
 
 ## 2. 出来事と移り方
@@ -28,7 +28,7 @@
 |---|---|
 | `lease.acquired` | 進行中 |
 | `lease.released`（最後の Worker、理由が `closed` か `reassigned`） | 開いた PR があればレビュー、無ければ完了 |
-| `lease.released`（最後の Worker、それ以外の理由） | 中断 |
+| `lease.released`（最後の Worker、それ以外の理由。済む前に止めて閉じた `stopped`・起動の失敗・取り消しなど） | 開いた PR があればレビュー、無ければ中断 |
 | `worker.status` の `finished`（最後の Worker。使い回しのため lease は開いたまま） | 開いた PR があればレビュー、無ければ完了。その lease を後で閉じても変えない |
 | 終えた Worker の `worker.status` の `working` | 進行中に戻る |
 | `artifact`（kind が pr。Worker がいないとき） | 開いた PR があればレビュー、すべて閉じてマージがあれば完了、マージが無ければ中断 |
@@ -39,6 +39,7 @@
 | `task.state_seed` | 書かれた状態（状態機械を入れる前のタスクの引き継ぎ） |
 
 - Worker が付いている間は、PR が開いてもマージされても進行中のままにする。
+- 済まずに外れても、開いた PR があればレビューにする。Worker のいないタスクの状態は PR で決める（`artifact` の行と同じ決まり）ので、ここで中断にしても PR が次に動けばレビューへ移るため。PR を閉じれば中断、マージすれば完了になる。
 - 待ちの間に最後の Worker が外れても、答えが来るまで待ちのままにする。外れた結果（レビュー・完了・中断）は、答えの後に移る先になる。
 - 取り消しの後に PR が動いても、取り消しのままにする。Worker が付けば進行中に戻る。
 
@@ -49,10 +50,19 @@
 - `status` を直接変えられるのは、取り消し（`cancelled`）と開き直し（`open`）だけ。ほかの値は 400 で断る。作るときも未着手で作る。
 - `data.waiting_on` が `human` になったら `task.human_request`、`human` から外れたら `task.human_answered` を残す。
 
-## 4. Conductor 自身の作業
+## 4. 閉じたときの返却の理由
+
+`qt_exec_close` は、その lease の Worker が済んだと報告したかで返却の理由を決める。
+
+- 済んだ（見回りで見た状態が `finished`、または閉じる前に引き直したいまの状態が `finished`）: `closed`
+- 済んでいない（報告が無い、報告の status が done でない、いまの状態が引けない）: `stopped`
+
+報告で済みにした lease（`worker.status` の `finished` が Hub にある）は、`stopped` で閉じても状態を変えない。
+
+## 5. Conductor 自身の作業
 
 Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。
 
-## 5. 引き継ぎ
+## 6. 引き継ぎ
 
 状態機械を入れる前のタスクは、出来事をたどっても今の状態にならない。`POST /v1/tasks/state-seed` を一度流し、出来事と今の状態が食い違うタスクにだけ `task.state_seed` を置く。
