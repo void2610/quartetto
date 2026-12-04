@@ -4,8 +4,15 @@ import type { Caps } from "./caps.js";
 import { markUnanswered } from "./console-reply-guard.js";
 import { hubPost } from "./hub-client.js";
 import { type WakeCategory, type WakeEvent, type WakeQueueState, state } from "./state.js";
+import { applyRecheck, recheckVerdicts } from "./wake-recheck.js";
 
-export type { WakeCategory, WakeEvent, WakeInflight, WakeQueueState } from "./state.js";
+export type {
+  WakeCategory,
+  WakeEvent,
+  WakeInflight,
+  WakeQueueState,
+  WakeRecheck,
+} from "./state.js";
 export { emptyWakeQueue } from "./state.js";
 
 export const HUMAN_GATHER_MS = 2_000;
@@ -329,22 +336,6 @@ async function currentBrief(caps: Caps, hubUrl: string, now: number): Promise<Br
   return items;
 }
 
-/** 要対応の出来事がまだ成り立つかを見て、成り立たなければお知らせへ落とす */
-function recheckEvents(events: readonly WakeEvent[], prsNeedingAttention: Set<string> | null) {
-  return events.map((e) => {
-    if (e.category !== "attention" || !e.recheck) return e;
-    if ("lease" in e.recheck) {
-      const cur = state.execStatusCache[e.recheck.lease]?.state;
-      if (cur && cur !== e.recheck.state) return { ...e, category: "info" as const };
-      return e;
-    }
-    if (prsNeedingAttention && !prsNeedingAttention.has(`${e.recheck.pr} ${e.recheck.state}`)) {
-      return { ...e, category: "info" as const };
-    }
-    return e;
-  });
-}
-
 export interface FlushOptions {
   now?: number;
   /** 何が送り出しを促したか (wake.log の trigger) */
@@ -392,14 +383,9 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   if (due === null || due > now) return { sent: false, reason: "not_due" };
 
   const brief = await currentBrief(caps, hubUrl, now);
-  const prsNeeding = brief
-    ? new Set(
-        (brief.find((i) => i.label === "対応の要る PR")?.value ?? "")
-          .split("、")
-          .filter((v) => v && v !== "なし"),
-      )
-    : null;
-  const events = recheckEvents(q.items, prsNeeding);
+  // 確かめの間に控えへ入った項目を失わないよう、判定は確かめ終えた時点の控えに当てる
+  const verdicts = await recheckVerdicts(q.items, { caps, hubUrl, brief });
+  const events = applyRecheck(q.items, verdicts);
   if (!events.some((e) => e.category !== "info") && !q.heldByLimit) {
     q.items = events;
     await persistWakeQueue(caps);
