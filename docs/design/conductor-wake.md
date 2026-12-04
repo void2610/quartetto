@@ -28,7 +28,7 @@ B の理由 (wake.ts の `reasons`):
 | B3 | `project.repo_changed` | `repo_changed:seq` |
 | B9 | Muse 以外の Worker が working・idle のまま30分動きが無い (最後の動きは status の last_activity_at、無ければ lease の取得時刻) | `worker-stall:lease:最後の動き` |
 | B10 | タスクが中断 (interrupted) のまま残っている。続けるか取り消すかを Conductor が決める | `task-interrupted:task:updated_at` |
-| B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる | `ci-missing:ref:head_sha` |
+| B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる。GitHub Actions の workflow が無いリポジトリの PR は出さない (workflow の有無はリポジトリごとに1日1回だけ GitHub に問う) | `ci-missing:ref:head_sha` |
 | B12 | タスクに結びつかない (task_id が無い) open な PR が、7日以上動いていない (1日1回、B11 と同じ `/v1/prs?state=open` の1回の問い合わせで洗い、1件にまとめて PR の番号・題・最後に動いた日を出す)。Conductor がタスクにして続けるか、閉じるかを決める | `prs-orphan:refs` |
 | B14 | Hub が追う PR の CI が決まらないまま15分動かず、GitHub の check run が queued のまま走り出さない (in_progress が1つでもあれば出さない)。Hub の記録で絞った PR だけ、5分おきに `gh api repos/{repo}/commits/{sha}/check-runs` で確かめる | `ci-queued:ref:待っている check` |
 | B14b | Hub に status: active で登録された各リポジトリの GitHub Actions の workflow run が、作られてから15分以上 queued / pending / waiting / requested のまま走り出さない (main の push や check run がまだ無い pending も拾う)。起こしの文にリポジトリ・ブランチ・ワークフロー名・run id・待ち始めを並べ、同じブランチ・ワークフローの古い待ちと、Hub で open でない PR のブランチの待ちは「取り消しの候補」に分ける (mod は取り消さない)。B14 で出した PR と重なる待ちは重ねない。**問い合わせ: 10分おきに、リポジトリごとに `gh api repos/{repo}/actions/runs?status={queued,pending,waiting,requested}&per_page=50` の4回。active が N 件なら 4N×6 = 24N 回/時 (N=10 で 240 回/時、上限 5000 の約5%)** | `workflow-queued:repo:run id:状態の並び` |

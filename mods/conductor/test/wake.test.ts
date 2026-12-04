@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
+import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import { forgetRestingPoll } from "../src/resting-poll.js";
 import { state } from "../src/state.js";
 import {
@@ -71,6 +72,7 @@ function resetState(): void {
   state.ciQueueCheckedAt = null;
   state.workflowRunCheckedAt = null;
   state.stuckCiPrs = [];
+  state.repoCi = {};
   state.runnersCheckedAt = null;
   state.hostSweptAt = null;
   state.sshFailures = {};
@@ -283,6 +285,39 @@ describe("起床ループ (7.7)", () => {
       { ref: "o/g#5", project_id: "g", updated_at: old, data: { ci: "pending" } },
     ];
     expect(prsMissingCi(prs, now).map((p) => p.ref)).toEqual(["o/g#1", "o/g#5"]);
+  });
+
+  it("repoHasCi は workflow の無いリポジトリを false とし、1日は GitHub に問い直さない", async () => {
+    const asked: string[] = [];
+    const counts: Record<string, number> = { "o/none": 0, "o/ci": 2 };
+    const caps = {
+      processRun: async (argv: string[]) => {
+        const path = argv[2] ?? "";
+        asked.push(path);
+        const repo = path.replace(/^repos\//, "").replace(/\/actions.*$/, "");
+        return { exitCode: 0, stdout: JSON.stringify({ total_count: counts[repo] }), stderr: "" };
+      },
+    } as unknown as Caps;
+    const cache: Record<string, { has: boolean; at: number }> = {};
+    const now = Date.parse("2026-12-05T00:00:00Z");
+    expect(await repoHasCi(caps, "o/none", now, cache)).toBe(false);
+    expect(await repoHasCi(caps, "o/ci", now, cache)).toBe(true);
+    expect(await repoHasCi(caps, "o/none", now + 60_000, cache)).toBe(false);
+    expect(asked).toEqual([
+      "repos/o/none/actions/workflows?per_page=1",
+      "repos/o/ci/actions/workflows?per_page=1",
+    ]);
+    await repoHasCi(caps, "o/none", now + REPO_CI_CACHE_MS, cache);
+    expect(asked).toHaveLength(3);
+  });
+
+  it("repoHasCi は GitHub に問えなかったとき true にし、覚えない", async () => {
+    const caps = {
+      processRun: async () => ({ exitCode: 1, stdout: "", stderr: "HTTP 403" }),
+    } as unknown as Caps;
+    const cache: Record<string, { has: boolean; at: number }> = {};
+    expect(await repoHasCi(caps, "o/x", 0, cache)).toBe(true);
+    expect(cache).toEqual({});
   });
 
   it("orphanPrs はタスクの無い PR のうち7日動いていないものだけを古い順に返す", () => {

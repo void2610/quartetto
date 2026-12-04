@@ -190,6 +190,8 @@ export interface ConductorState {
   workflowRunCheckedAt: number | null;
   /** 走り出さずに待っている PR の ref (起こしの文に添える) */
   stuckCiPrs: string[];
+  /** リポジトリごとの workflow の有無と、確かめた時刻 (ms) */
+  repoCi: Record<string, { has: boolean; at: number }>;
   /** self-hosted ランナーを最後に洗った時刻 (ms) */
   runnersCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
@@ -248,6 +250,7 @@ export const state: ConductorState = {
   ciQueueCheckedAt: null,
   workflowRunCheckedAt: null,
   stuckCiPrs: [],
+  repoCi: {},
   runnersCheckedAt: null,
   ghRateLimitUntil: null,
   ghRateLimitNotifiedUntil: null,

@@ -15,6 +15,7 @@ import {
   RUNNER_CHECK_EVERY_MS,
   WORKFLOW_RUN_CHECK_EVERY_MS,
   offlineRunners,
+  repoHasCi,
   stuckCiPrs,
   stuckWorkflowRunsOfProjects,
   workflowRunText,
@@ -508,6 +509,7 @@ export async function wakeTick(
     if (ciMissingDue) {
       state.ciCheckedAt = t;
       for (const pr of prsMissingCi(prsOut.items ?? [], t)) {
+        if (!(await repoHasCi(caps, pr.ref.split("#")[0] ?? "", t, state.repoCi))) continue;
         add({
           kind: "pr",
           ref: `${pr.ref}#ci`,
