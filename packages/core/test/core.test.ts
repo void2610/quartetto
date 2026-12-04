@@ -137,9 +137,11 @@ describe("executor の config の必須の鍵", () => {
         ssh_host: "mac01",
         platform: "darwin",
         repo_root: "~/Documents/GitHub",
+        one_lease_per_project: false,
       }),
     ).toEqual([]);
     expect(executorConfigProblems("claude-local", { ssh_host: "mac01" })).toEqual([
+      "config.one_lease_per_project",
       "config.platform",
       "config.repo_root",
     ]);
@@ -148,10 +150,11 @@ describe("executor の config の必須の鍵", () => {
         ssh_host: "mac01",
         platform: "windows",
         repo_root: "~/x",
+        one_lease_per_project: true,
       }),
     ).toEqual(["config.platform"]);
     // null で「無し」を明示できる鍵と、鍵そのものの欠けを分ける
-    const muse = { ssh_host: "mac01", repo_root: "~/Documents/GitHub" };
+    const muse = { ssh_host: "mac01", repo_root: "~/Documents/GitHub", one_lease_per_project: false };
     expect(executorConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
     expect(executorConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
     expect(executorConfigProblems("unknown-kind", {})).toEqual(["kind"]);
