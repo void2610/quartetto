@@ -38,6 +38,7 @@ import {
 import {
   ACTIVITY_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
+  failedSessionStatus,
   lastResponseText,
   latestEventActivity,
 } from "./session-events.js";
@@ -595,10 +596,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           };
         }
         case "failed":
-          return {
-            state: "failed",
-            reason: String(session.status_reason ?? session.error ?? "session failed"),
-          };
+          return failedSessionStatus(session);
         case "blocked": {
           const text = await lastResponse(lease);
           if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
