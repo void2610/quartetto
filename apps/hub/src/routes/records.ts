@@ -3,7 +3,6 @@ import {
   agendaCreateSchema,
   agendaPatchSchema,
   artifactPutSchema,
-  deriveSourceKind,
   eventCreateSchema,
   generateId,
   journalPutSchema,
@@ -43,7 +42,7 @@ interface MemoryRow {
   kind: string;
   content: string;
   source: string;
-  source_kind: string | null;
+  source_kind: string;
   utterance_id: string | null;
   quote: string | null;
   status: string;
@@ -81,7 +80,7 @@ export async function createMemory(db: D1Database, body: unknown) {
       input.kind,
       input.content,
       input.source,
-      input.source_kind ?? deriveSourceKind(input.source),
+      input.source_kind,
       input.utterance_id ?? null,
       input.quote ?? null,
       ts,
@@ -114,7 +113,7 @@ const memoryOut = (r: MemoryRow) => ({
   kind: r.kind,
   content: r.content,
   source: r.source,
-  source_kind: r.source_kind ?? deriveSourceKind(r.source),
+  source_kind: r.source_kind,
   utterance_id: r.utterance_id,
   quote: r.quote,
   status: r.status,
@@ -320,7 +319,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           input.kind,
           input.content,
           input.source,
-          input.source_kind ?? deriveSourceKind(input.source),
+          input.source_kind,
           input.utterance_id ?? null,
           input.quote ?? null,
           old.id,

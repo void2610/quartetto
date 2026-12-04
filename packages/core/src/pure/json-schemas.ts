@@ -30,28 +30,46 @@ export const toolInputSchemas = {
   projectPut: obj(
     {
       name: { type: "string", minLength: 1 },
-      repo: { type: "string" },
-      config: jsonObject,
+      repo: { type: ["string", "null"] },
+      config: {
+        type: "object",
+        properties: {
+          branch_policy: obj(
+            {
+              mode: { type: "string", enum: ["pr", "direct"] },
+              base: { type: "string", minLength: 1 },
+            },
+            ["mode", "base"],
+          ),
+          default_requires: labels,
+        },
+        required: ["branch_policy", "default_requires"],
+        additionalProperties: true,
+      },
+      status: { type: "string", enum: ["active", "archived"] },
     },
-    ["name"],
+    ["name", "repo", "config", "status"],
   ),
-  poolPut: obj({
-    capacity: { type: ["integer", "null"] },
-    paused_until: { type: ["string", "null"] },
-    description: { type: "string" },
-    usage: { type: ["object", "null"], additionalProperties: true },
-  }),
+  poolPut: obj(
+    {
+      capacity: { type: ["integer", "null"] },
+      paused_until: { type: ["string", "null"] },
+      description: { type: "string" },
+      usage: { type: ["object", "null"], additionalProperties: true },
+    },
+    ["capacity", "paused_until", "description"],
+  ),
   executorPut: obj(
     {
       kind: { type: "string", minLength: 1 },
       name: { type: "string", minLength: 1 },
-      pool_id: slug,
+      pool_id: { type: ["string", "null"], pattern: slug.pattern },
       capabilities: labels,
-      max_concurrency: { type: "integer", minimum: 1 },
+      max_concurrency: { type: ["integer", "null"], minimum: 1 },
       config: jsonObject,
       enabled: { type: "boolean" },
     },
-    ["kind", "name"],
+    ["kind", "name", "pool_id", "capabilities", "max_concurrency", "config", "enabled"],
   ),
   taskCreate: obj(
     {
@@ -116,7 +134,7 @@ export const toolInputSchemas = {
       utterance_id: { type: "string", pattern: "^utt_[0-9a-f]{16}$" },
       quote: { type: "string" },
     },
-    ["scope", "kind", "content", "source"],
+    ["scope", "kind", "content", "source", "source_kind"],
   ),
   agendaCreate: obj(
     {

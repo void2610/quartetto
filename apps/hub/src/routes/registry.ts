@@ -1,6 +1,8 @@
 // projects / pools / executors の登録と取得
 import {
+  POOL_CREATE_REQUIRED,
   REPO_RE,
+  executorConfigProblems,
   executorPutSchema,
   poolPutSchema,
   projectCreateSchema,
@@ -18,7 +20,7 @@ interface ProjectRow {
   name: string;
   repo: string | null;
   config: string;
-  status?: string;
+  status: string;
   created_at: string;
   updated_at: string;
 }
@@ -49,7 +51,7 @@ const projectOut = (r: ProjectRow) => ({
   name: r.name,
   repo: r.repo,
   config: parseJson(r.config, {}),
-  status: r.status ?? "active",
+  status: r.status,
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
@@ -107,7 +109,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const input = projectPutSchema.parse(await c.req.json());
     const db = c.env.DB;
     // PJ-01: repo の形式と重複を確かめる
-    if (input.repo != null && !REPO_RE.test(input.repo)) {
+    if (input.repo !== null && !REPO_RE.test(input.repo)) {
       throw new ApiError("validation_failed", "repo must be in owner/name form");
     }
     if (input.repo) {
@@ -121,10 +123,6 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         });
       }
     }
-    const existing = await db
-      .prepare("SELECT * FROM projects WHERE id = ?")
-      .bind(id)
-      .first<ProjectRow>();
     const ts = now();
     await db
       .prepare(
@@ -132,15 +130,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, repo = excluded.repo,
            config = excluded.config, status = excluded.status, updated_at = excluded.updated_at`,
       )
-      .bind(
-        id,
-        input.name,
-        input.repo ?? null,
-        stringifyJson(input.config ?? {}),
-        input.status ?? existing?.status ?? "active",
-        ts,
-        ts,
-      )
+      .bind(id, input.name, input.repo, stringifyJson(input.config), input.status, ts, ts)
       .run();
     const row = await db
       .prepare("SELECT * FROM projects WHERE id = ?")
@@ -184,7 +174,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       .prepare(
         "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
       )
-      .bind(id, input.name, input.repo, stringifyJson(input.config ?? {}), ts, ts)
+      .bind(id, input.name, input.repo, stringifyJson(input.config), ts, ts)
       .run();
     const row = await db
       .prepare("SELECT * FROM projects WHERE id = ?")
@@ -201,7 +191,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       .bind(c.req.param("id"))
       .first<ProjectRow>();
     if (!row) throw notFound("project");
-    if ((row.status ?? "active") === "archived") {
+    if (row.status === "archived") {
       throw new ApiError("project_archived", "project is already archived");
     }
     await db
@@ -240,6 +230,15 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const input = poolPutSchema.parse(await c.req.json());
     const db = c.env.DB;
     const existing = await db.prepare("SELECT * FROM pools WHERE id = ?").bind(id).first<PoolRow>();
+    // 新しく作る pool は、動きを変える項目をすべて明示させる (補わない)
+    if (!existing) {
+      const missing = POOL_CREATE_REQUIRED.filter((k) => input[k] === undefined);
+      if (missing.length > 0) {
+        throw new ApiError("validation_failed", `new pool requires: ${missing.join(", ")}`, {
+          missing,
+        });
+      }
+    }
     const ts = now();
     await db
       .prepare(
@@ -250,9 +249,10 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       )
       .bind(
         id,
-        input.capacity !== undefined ? input.capacity : (existing?.capacity ?? null),
-        input.paused_until !== undefined ? input.paused_until : (existing?.paused_until ?? null),
-        input.description ?? existing?.description ?? "",
+        input.capacity !== undefined ? input.capacity : (existing as PoolRow).capacity,
+        input.paused_until !== undefined ? input.paused_until : (existing as PoolRow).paused_until,
+        input.description !== undefined ? input.description : (existing as PoolRow).description,
+        // usage は測った値。作るときに無ければ未計測 (null)
         input.usage !== undefined
           ? input.usage === null
             ? null
@@ -278,11 +278,16 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     if (!slugSchema.safeParse(id).success)
       throw new ApiError("validation_failed", "invalid executor id");
     const input = executorPutSchema.parse(await c.req.json());
+    // kind ごとに動きを変える config の鍵は必須 (EXECUTOR_CONFIG_KEYS)。補わない
+    const problems = executorConfigProblems(input.kind, input.config);
+    if (problems.length > 0) {
+      throw new ApiError(
+        "validation_failed",
+        `executor ${input.kind} requires: ${problems.join(", ")}`,
+        { missing: problems },
+      );
+    }
     const db = c.env.DB;
-    const existing = await db
-      .prepare("SELECT * FROM executors WHERE id = ?")
-      .bind(id)
-      .first<ExecutorRow>();
     if (input.pool_id) {
       const pool = await db
         .prepare("SELECT id FROM pools WHERE id = ?")
@@ -304,15 +309,11 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         id,
         input.kind,
         input.name,
-        input.pool_id !== undefined ? input.pool_id : (existing?.pool_id ?? null),
-        JSON.stringify(
-          input.capabilities ?? (existing ? parseJson<string[]>(existing.capabilities, []) : []),
-        ),
-        input.max_concurrency !== undefined
-          ? input.max_concurrency
-          : (existing?.max_concurrency ?? null),
-        stringifyJson(input.config ?? (existing ? parseJson(existing.config, {}) : {})),
-        input.enabled !== undefined ? (input.enabled ? 1 : 0) : (existing?.enabled ?? 1),
+        input.pool_id,
+        JSON.stringify(input.capabilities),
+        input.max_concurrency,
+        stringifyJson(input.config),
+        input.enabled ? 1 : 0,
         ts,
         ts,
       )
