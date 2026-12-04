@@ -44,6 +44,23 @@ describe("hub-client (7.4)", () => {
     });
   });
 
+  it("検査の失敗は項目と理由をメッセージに含める", async () => {
+    const fetch = fakeFetch(async () =>
+      jsonResponse(400, {
+        error: {
+          code: "validation_failed",
+          message: "request body failed validation",
+          details: { issues: [{ path: ["content"], message: "120字までの1行で書く" }] },
+        },
+      }),
+    );
+    await expect(
+      hubRequest(fetch, "https://hub.example", "POST", "/v1/memories", { body: {} }),
+    ).rejects.toMatchObject({
+      message: "request body failed validation (content: 120字までの1行で書く)",
+    });
+  });
+
   it("接続できないときは hub_unreachable", async () => {
     const fetch = fakeFetch(async () => {
       throw new Error("network down");
