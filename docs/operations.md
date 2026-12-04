@@ -159,7 +159,16 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 launchctl kickstart -k gui/501/org.nixos.quartetto-conductor
 ```
 
-mod の版を上げるときは、nix-config を darwin-rebuild で当てます。
+mod の版を上げるときは、nix-config を当てます。Conductor からは `scripts/apply-nix-config.sh <flake の target>`（m1 は `server`）で当てます。
+Conductor の子として `darwin-rebuild switch` を流すと、当てる途中で Conductor のエージェントが下ろされ、親ごと殺されます。当てが止まってエージェントが下りたまま戻らないので、G-16 が止めます。
+この道具は launchd の別の仕事として、次の順に流します。経過は `~/Library/Logs/qt-apply-nix.log` に出ます。
+
+1. 人の権限で先に作る（root の ssh は人の `~/.ssh/config` を持ち主違いで読めず、git+ssh の入力を取れないため）。
+2. `sudo darwin-rebuild switch` で当てる。
+3. 最後に、Conductor のエージェントが読み込まれていなければ読み込む。
+
+Conductor は当てる途中で起動し直すので、先に下の「起動し直す前の確かめ」を済ませます。
+
 起動スクリプトは、入っている版と marketplace の HEAD が違えば入れ直してから起動します。
 
 起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。`after-restart.md` は廃止しました (conductor-memory 3.2)。起動し直す前に残すことは、期限つきの agenda (followup) とその日の journal でまかないます。mod の起こす知らせ (resumeLines) は Hub から summary・動いている lease・期限の来た agenda・記憶の索引・未処理の依頼・直近の成果物を取り直して渡します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。

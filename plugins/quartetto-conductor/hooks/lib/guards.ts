@@ -385,6 +385,33 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   );
 }
 
+// --- G-16: エージェントを下ろした時点で子ごと殺され当てる途中で止まるので、Conductor の子として走らせない ---
+const CONDUCTOR_AGENT = "org.nixos.quartetto-conductor";
+const REBUILD_ACTIONS = ["switch", "activate"];
+const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
+
+export function checkG16(call: ToolCallLike): GuardDecision | null {
+  const command = bashCommand(call);
+  if (!command) return null;
+  for (const segment of splitCommandSegments(command)) {
+    const words = segment.split(/\s+/);
+    const at = (name: string) => words.findIndex((w) => w.split("/").pop() === name);
+    const rebuild = at("darwin-rebuild");
+    const launchctl = at("launchctl");
+    const rebuilds = rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
+    const unloads =
+      launchctl >= 0 &&
+      UNLOAD_ACTIONS.includes(words[launchctl + 1] ?? "") &&
+      segment.includes(CONDUCTOR_AGENT);
+    if (rebuilds || unloads) {
+      return deny(
+        "Conductor の子として darwin-rebuild switch・activate や Conductor のエージェントを下ろす launchctl を走らせると、エージェントを下ろしたところで子ごと殺され、Conductor が下りたまま戻りません。docs/operations.md の「起動し直す前の確かめ」を済ませてから、scripts/apply-nix-config.sh <flake の target> で launchd の別の仕事として当てること (G-16)",
+      );
+    }
+  }
+  return null;
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -394,6 +421,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG06(call, ctx),
     checkG09(call, ctx),
     checkG15(call, ctx),
+    checkG16(call),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;
