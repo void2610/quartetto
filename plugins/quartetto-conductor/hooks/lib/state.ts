@@ -159,6 +159,8 @@ export interface ConductorState {
   unityCheckedAt: number | null;
   /** CI の結果の無い PR を最後に洗った時刻 (ms) */
   ciCheckedAt: number | null;
+  /** 未着手のタスクを最後に洗った時刻 */
+  unstartedCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
 }
@@ -200,4 +202,5 @@ export const state: ConductorState = {
   hostSweptAt: null,
   unityCheckedAt: null,
   ciCheckedAt: null,
+  unstartedCheckedAt: null,
 };
