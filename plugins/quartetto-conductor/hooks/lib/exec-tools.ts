@@ -15,6 +15,7 @@ import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
+import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
 type Obj = Record<string, unknown>;
@@ -510,6 +511,8 @@ export async function runExecTool(
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx);
         if (refusal) throw new HubRequestError(409, refusal.code, refusal.reason);
+        // 済んだ報告の無いまま閉じたら、タスクを完了にせず中断にする (docs/design/task-state.md)
+        const reason = (await reportedFinished(caps, ctx)) ? "closed" : "stopped";
         // 作業フォルダを base に戻す (adapter.close) 前に Unity などを閉じ、開いたままのエディターに切り替えを読ませない
         const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "closed");
         await adapterFor(caps, ctx).close(ctx);
@@ -517,11 +520,9 @@ export async function runExecTool(
           fetch,
           hubUrl,
           `/v1/leases/${String(input.lease_id)}/release`,
-          {
-            reason: "closed",
-          },
+          { reason },
         )) as Obj;
-        return { ok: true, lease, cleanup };
+        return { ok: true, lease, cleanup, reason };
       }
       default:
         throw new HubRequestError(0, "unknown_tool", `unknown exec tool ${def.name}`);
@@ -529,6 +530,15 @@ export async function runExecTool(
   } catch (err) {
     return toToolResult(err);
   }
+}
+
+/** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
+async function reportedFinished(caps: Caps, ctx: LeaseWithContext): Promise<boolean> {
+  if (state.execStatusCache[ctx.lease.id]?.state === "finished") return true;
+  const now = await adapterFor(caps, ctx)
+    .status(ctx)
+    .catch(() => null);
+  return now?.state === "finished";
 }
 
 /** WK-03 用: 起床ループからアダプターの status を引く */
