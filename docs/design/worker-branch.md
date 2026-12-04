@@ -10,4 +10,4 @@ Worker の作業ブランチは Conductor が決め、指示書の `QT-BRANCH` �
 
 ## 途中でブランチを指示し直す
 
-Conductor が Worker に別のブランチを送り直したら、`qt_exec_set_branch`（`lease_id`・`branch`）で lease の `brief_branch` を同じ名前に更新する。これをしないと、新しいブランチで出した報告が検めに弾かれる。direct のプロジェクトでは固定なので受け付けない。
+Conductor が Worker に別のブランチを送り直したら、`qt_exec_set_branch`（`lease_id`・`branch`）で lease の `brief_branch` を同じ名前に更新する。これをしないと、新しいブランチで出した報告が検めに弾かれる。direct のプロジェクトでは、決め方と同じく、base 以外を指したら `brief_pr` も open に、base を指したら none にする。

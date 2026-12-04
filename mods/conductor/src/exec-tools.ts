@@ -227,19 +227,17 @@ async function prBranchesOfTask(caps: Caps, hubUrl: string, taskId: string): Pro
 /** 途中でブランチを指示し直したとき、lease の QT-BRANCH (報告の検めの基準) を合わせる */
 async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, String(input.lease_id));
-  if (branchPolicyOf(ctx.project.config)?.mode === "direct") {
-    return {
-      error: {
-        code: "validation_failed",
-        message: "direct のプロジェクトでは QT-BRANCH は base で固定です",
-      },
-    };
-  }
+  const policy = branchPolicyOf(ctx.project.config);
   const branch = String(input.branch);
+  // direct では base 以外への指示し直しは PR の続きなので、QT-PR も合わせる (briefBranchFor と同じ決め方)
+  const patch =
+    policy?.mode === "direct"
+      ? { brief_branch: branch, brief_pr: branch === policy.base ? "none" : "open" }
+      : { brief_branch: branch };
   const lease = (await hubPatch(caps.fetch, hubUrl, `/v1/leases/${String(input.lease_id)}`, {
-    external_ref_patch: { brief_branch: branch },
+    external_ref_patch: patch,
   })) as Obj;
-  return { lease, brief_branch: branch };
+  return { lease, ...patch };
 }
 
 async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
