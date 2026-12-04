@@ -1606,6 +1606,52 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(requestLines[0]).toContain("agd_0123456789abcdef");
     expect(requestLines[0]).not.toContain("要約だけの本文");
   });
+
+  it("整理役への指示と dreaming の followup は Conductor の起こしに出さない (整理役が受け持つ)", async () => {
+    const { caps, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({ items: [] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              id: "agd_00000000000000a1",
+              kind: "followup",
+              status: "open",
+              ref: "mrv_0123456789abcdef",
+              content: "整理役への指示（記憶への指示: x）: 〇〇の記憶とまとめて",
+            },
+            {
+              id: "agd_00000000000000a2",
+              kind: "followup",
+              status: "open",
+              ref: "dreaming:2026-12-04",
+              content: "dreaming: 矛盾・昇格などの提案が3件あります",
+            },
+            {
+              id: "agd_00000000000000a3",
+              kind: "followup",
+              status: "open",
+              ref: "promotion:2026-12-04",
+              content: "dreaming: CLAUDE.md への昇格の候補が1件あります",
+            },
+          ],
+        }),
+      },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+    ]);
+    await wakeTick(caps, "https://hub.example", {}, new Date());
+    const text = submitted.join("\n");
+    expect(text).not.toContain("整理役への指示");
+    expect(text).not.toContain("agd_00000000000000a1");
+    expect(text).not.toContain("agd_00000000000000a2");
+    // 昇格の候補は CLAUDE.md へのコミットなので Conductor に残る
+    expect(text).toContain("agd_00000000000000a3");
+  });
 });
 
 describe("起動し直しの記憶の索引", () => {

@@ -16,6 +16,7 @@ import {
   offlineRunners,
   stuckCiPrs,
 } from "./infra-watch.js";
+import { isOrganizerAgenda, organizerTick } from "./organizer.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -910,6 +911,7 @@ export async function wakeTick(
     // 先に open な followup を集める (agenda の ID と、ref 経由で発言の本文が分かる)
     for (const a of agendaAll.items ?? []) {
       if (a.kind !== "followup" || a.status !== "open" || !followupIsDue(a, now)) continue;
+      if (isOrganizerAgenda(a)) continue;
       requests.push({
         utteranceId: a.ref,
         agendaId: a.id,
@@ -1094,6 +1096,9 @@ export async function wakeTick(
     result.appended += 1;
   }
 
+  // 記憶の整理役は Conductor の会話の外で走らせる。起こしには何も出さない
+  await organizerTick(caps, hubUrl, t).catch(() => undefined);
+
   await persistWakeQueue(caps);
   const flushed = await flushWake(caps, hubUrl, { now: t }).catch(() => null);
   result.woke = flushed?.sent ?? false;
@@ -1166,7 +1171,7 @@ export async function resumeLines(
     items: [] as AgendaItem[],
   }))) as { items?: AgendaItem[] };
   const followups = (agendaOut.items ?? []).filter(
-    (a) => a.kind === "followup" && followupIsDue(a, Date.now()),
+    (a) => a.kind === "followup" && followupIsDue(a, Date.now()) && !isOrganizerAgenda(a),
   );
   const requestLines = unprocessedRequestLines(
     followups.map((a) => ({ utteranceId: a.ref, agendaId: a.id, text: a.content })),

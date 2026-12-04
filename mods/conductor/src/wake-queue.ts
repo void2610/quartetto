@@ -168,7 +168,7 @@ export function nextFlushAt(now: number): number | null {
   return Math.max(gathered, q.lastWakeAt + WAKE_MIN_INTERVAL_MS);
 }
 
-async function homeDir(caps: Caps): Promise<string> {
+export async function homeDir(caps: Caps): Promise<string> {
   if (typeof caps.processRun !== "function") return "";
   const r = await caps.processRun(["printenv", "HOME"]).catch(() => null);
   return r && r.exitCode === 0 ? r.stdout.trim() : "";
