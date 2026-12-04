@@ -487,6 +487,42 @@ describe("候補選び (6.7)", () => {
   });
 });
 
+describe("候補の並び (M-03: 今すぐ取れる → 優先の順 → id)", () => {
+  it("稼働数ではなく sort_order の順に並び、塞がったものは後ろへ回る", async () => {
+    await makeExecutor("ord-z", { capabilities: ["ord"] });
+    await makeExecutor("ord-a", { capabilities: ["ord"] });
+    await makeExecutor("ord-full", { capabilities: ["ord"], max_concurrency: 1 });
+    // ord-z を最優先、ord-full はその次。ord-a は優先の順が無い (末尾)
+    await env.DB.prepare("UPDATE executors SET sort_order = 10 WHERE id = 'ord-z'").run();
+    await env.DB.prepare("UPDATE executors SET sort_order = 20 WHERE id = 'ord-full'").run();
+    await env.DB.prepare("UPDATE executors SET sort_order = NULL WHERE id = 'ord-a'").run();
+    const task = await makeTask();
+    const lease = await post("/v1/leases", {
+      executor_id: "ord-full",
+      project_id: "demo",
+      task_id: task,
+    });
+    expect(lease.status).toBe(201);
+    // ord-z に1件積んでも順は変わらない (稼働数の少ない順はやめた)
+    const task2 = await makeTask();
+    expect(
+      (await post("/v1/leases", { executor_id: "ord-z", project_id: "demo", task_id: task2 }))
+        .status,
+    ).toBe(201);
+    const res = await req("/v1/candidates?project_id=demo&requires=ord");
+    const ids = (res.body as { candidates: { executor_id: string }[] }).candidates.map(
+      (c) => c.executor_id,
+    );
+    expect(ids).toEqual(["ord-z", "ord-a", "ord-full"]);
+    await env.DB.prepare("UPDATE executors SET sort_order = 30 WHERE id = 'ord-a'").run();
+    await env.DB.prepare("UPDATE executors SET sort_order = 5 WHERE id = 'ord-a'").run();
+    const res2 = await req("/v1/candidates?project_id=demo&requires=ord");
+    expect(
+      (res2.body as { candidates: { executor_id: string }[] }).candidates.map((c) => c.executor_id),
+    ).toEqual(["ord-a", "ord-z", "ord-full"]);
+  });
+});
+
 describe("Artifact と PR (6.8)", () => {
   it("上書きで state が変われば artifact イベントが付き、prs に出る", async () => {
     const first = await put("/v1/artifacts", {
