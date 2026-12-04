@@ -123,7 +123,7 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   for (const { segment, dir } of segmentsWithDir(command)) {
     const written = prCreateRepoOf(segment);
     if (written === null) continue;
-    // repo の指定が無ければ cd 先の remote で決め、quartetto でないと分かったフォルダや GraphQL は決められないので通す
+    // repo の指定が無ければ cd 先の remote で決め、quartetto でないと分かったフォルダだけ通す (GraphQL も同じ扱い)
     const repo = written || (isOutsideQuartetto(dir, ctx) ? "" : QUARTETTO_REPO);
     if (repo && policies?.[repo] === "direct") return denied(repo);
   }
