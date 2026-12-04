@@ -26,7 +26,7 @@ pnpm smoke:console       # デプロイ後のスモーク (下記)
 pnpm smoke:console
 ```
 
-- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは mac01 だけです。
+- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは mac01 と、控えの win01 です。
 - 確かめるのは `/api/snapshot` が 200 で返ること、その中身の会話 (conversation) と判断待ち (agenda) が配列で届くこと、タスクの詳細 (1件) が 200 で読めることです。
 - 全部 200 なら `SMOKE RESULT: OK` で終わります。落ちたら失敗した URL と応答の先頭200字を `SMOKE FAIL` の行に出して exit 1 になります。
 - Conductor の mod は、デプロイのコマンドが通って `deployed.json` を書いた続きで自動でこのスモークを走らせます。落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こすので、その場合はまずその URL の応答を見てください。
