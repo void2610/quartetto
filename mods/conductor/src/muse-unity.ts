@@ -51,6 +51,8 @@ export async function closeMuseUnity(
       throw new Error(`${host} で失敗しました (exit ${result.exitCode}): ${result.stderr}`.trim());
     return result.stdout;
   };
+  // Unity.app を探す走査は Mac のものなので、qt-muse を Linux (win01) に置いたときは何もしない
+  if ((await run("uname -s")).trim() !== "Darwin") return null;
   if (humanUsingUnity(await run(HUMAN_USE_SCAN_LINES.join("\n"))))
     return `${host} で人間が Unity を使っているので閉じない`;
   const workdir = dir.replace(/^\$HOME/, (await run("printenv HOME")).trim());
