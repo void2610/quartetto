@@ -70,7 +70,7 @@ describe("Claude の契約枠の使用量", () => {
     expect(resetsInCompact(null, now)).toBeNull();
   });
 
-  it("Claude の pool は id で優先し、サイドバーの窓は 5時間・1週間の順で出す", () => {
+  it("Claude の pool は id だけで探し、サイドバーの窓は 5時間・1週間の順で出す", () => {
     const usage = {
       windows: [w("seven_day", 85), w("extra_tokens", 10), w("five_hour", 27)],
       level: "save" as const,
@@ -87,7 +87,7 @@ describe("Claude の契約枠の使用量", () => {
         { id: "claude-subscription", usage },
       ]),
     ).toBe(usage);
-    expect(claudePoolUsageOf([{ id: "other", usage }])).toBe(usage);
+    expect(claudePoolUsageOf([{ id: "other", usage }])).toBeNull();
     expect(claudePoolUsageOf([{ id: "muse-subscription", usage: museUsage }])).toBeNull();
     expect(claudePoolUsageOf([])).toBeNull();
     expect(sidebarUsageWindows(usage).map((x) => x.kind)).toEqual(["five_hour", "seven_day"]);
