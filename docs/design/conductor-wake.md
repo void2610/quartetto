@@ -29,6 +29,7 @@ B の理由 (wake.ts の `reasons`):
 | B9 | Muse 以外の Worker が working・idle のまま30分動きが無い (最後の動きは status の last_activity_at、無ければ lease の取得時刻) | `worker-stall:lease:最後の動き` |
 | B10 | タスクが中断 (interrupted) のまま残っている。続けるか取り消すかを Conductor が決める | `task-interrupted:task:updated_at` |
 | B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる | `ci-missing:ref:head_sha` |
+| B13 | Worker の付いていない未着手 (open) のタスクが、何も待たずに2時間 (人間の答えから作ったものは30分) 放っておかれた (30分おきに洗い、1件にまとめて出す)。Conductor が空いている実行先へ配るか取り消す | `tasks-unstarted:ids` |
 | B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認) | `worker:lease:state:poll:n` |
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
 | B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |

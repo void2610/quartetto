@@ -84,6 +84,32 @@ export function prsMissingCi(prs: readonly OpenPrLike[], now: number): OpenPrLik
   });
 }
 
+/** 未着手のタスクを洗う間隔と、Worker が付かないまま放っておかれたとみなす長さ */
+export const UNSTARTED_CHECK_EVERY_MS = 30 * 60_000;
+export const UNSTARTED_MS = 2 * 60 * 60_000;
+// 人間の答えを受けて作ったタスクは、すぐ動かす約束なので短く見る
+export const UNSTARTED_ANSWERED_MS = 30 * 60_000;
+
+export interface OpenTaskLike {
+  id: string;
+  title?: string;
+  status?: string;
+  updated_at: string;
+  data?: { waiting_on?: string | null; answer?: string | null } | null;
+}
+
+/** 未着手 (open) のまま、何も待たずに放っておかれたタスク。古い順 */
+export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): OpenTaskLike[] {
+  return tasks
+    .filter((task) => {
+      if (task.status !== undefined && task.status !== "open") return false;
+      if (task.data?.waiting_on) return false;
+      const limit = task.data?.answer ? UNSTARTED_ANSWERED_MS : UNSTARTED_MS;
+      return now - Date.parse(task.updated_at) >= limit;
+    })
+    .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
+}
+
 /** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
 export const WORKER_STALL_MS = 30 * 60_000;
 
@@ -427,6 +453,30 @@ export async function wakeTick(
       text: `タスクが中断のまま：${task.title ?? task.id}（${task.id}）。続けるか取り消す`,
       dedupe: `task-interrupted:${task.id}:${task.updated_at ?? ""}`,
     });
+  }
+
+  // 依存の無い作業を1台に積んで放っておかないよう、Worker の付いていない未着手のタスクを Conductor に配らせる
+  if (!state.unstartedCheckedAt || t - state.unstartedCheckedAt >= UNSTARTED_CHECK_EVERY_MS) {
+    state.unstartedCheckedAt = t;
+    const openOut = (await hubGet(fetch, hubUrl, "/v1/tasks", { status: "open" }).catch(() => ({
+      items: [],
+    }))) as { items?: OpenTaskLike[] };
+    const idle = unstartedTasks(openOut.items ?? [], t);
+    if (idle.length > 0) {
+      const head = idle
+        .slice(0, 5)
+        .map((task) => `${task.title ?? task.id}（${task.id}）`)
+        .join("、");
+      add({
+        kind: "task",
+        ref: "tasks#unstarted",
+        action: "unstarted",
+        category: "attention",
+        text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。空いている実行先へ配るか、取り消す`,
+        dedupe: `tasks-unstarted:${idle.map((task) => task.id).join(",")}`,
+        replaceRef: true,
+      });
+    }
   }
 
   // WK-03: 有効な lease ごとにアダプターの status を呼び、前回と変わっていれば記録する

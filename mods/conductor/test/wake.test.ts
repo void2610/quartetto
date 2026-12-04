@@ -20,6 +20,7 @@ import {
   memoryIndexLines,
   prsMissingCi,
   wakeTick as rawWakeTick,
+  unstartedTasks,
   wakeOnSessionStart,
   workerStallMinutes,
 } from "../src/wake.js";
@@ -238,6 +239,24 @@ describe("起床ループ (7.7)", () => {
       { ref: "o/g#5", project_id: "g", updated_at: old, data: { ci: "pending" } },
     ];
     expect(prsMissingCi(prs, now).map((p) => p.ref)).toEqual(["o/g#1", "o/g#5"]);
+  });
+
+  it("unstartedTasks は何も待たない未着手のタスクを、2時間（人間の答えから作ったものは30分）を過ぎたら古い順に返す", () => {
+    const now = Date.parse("2026-12-04T04:00:00Z");
+    const tasks = [
+      { id: "t1", status: "open", updated_at: "2026-12-04T01:00:00Z", data: {} },
+      { id: "t2", status: "open", updated_at: "2026-12-04T03:00:00Z", data: {} },
+      { id: "t3", status: "open", updated_at: "2026-12-04T03:00:00Z", data: { answer: "agd_x" } },
+      {
+        id: "t4",
+        status: "open",
+        updated_at: "2026-12-04T00:00:00Z",
+        data: { waiting_on: "human" },
+      },
+      { id: "t5", status: "in_progress", updated_at: "2026-12-04T00:00:00Z", data: {} },
+      { id: "t6", status: "open", updated_at: "2026-12-03T20:00:00Z", data: null },
+    ];
+    expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t1", "t3"]);
   });
 
   describe("止まった作業を Conductor が拾う", () => {
