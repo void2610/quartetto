@@ -107,6 +107,23 @@ export interface HostSweepResult {
   swept: { host: string; removed: string[] }[];
   ghRepaired: string[];
   ghBroken: string[];
+  /** SSH が SSH_FAIL_LIMIT 回続けて失敗している host (見回りは30分おきなので、約1時間つながらない) */
+  sshDown: string[];
+}
+
+export const SSH_FAIL_LIMIT = 2;
+const SSH_PROBE_TIMEOUT_MS = 20_000;
+
+/** executors のうち ssh_host のあるもの (enabled なもの、重複なし)。種類は問わない */
+export function sshHostsOf(executorsOut: unknown): string[] {
+  const hosts = new Set<string>();
+  for (const e of (
+    executorsOut as { items?: { enabled?: boolean; config?: Record<string, unknown> }[] }
+  ).items ?? []) {
+    const host = e.config?.ssh_host;
+    if (e.enabled !== false && typeof host === "string" && host) hosts.add(host);
+  }
+  return [...hosts];
 }
 
 /** 常駐を使っている lease の ID。使い回した Worker (qt_exec_assign) の常駐は、最初の lease の名前のまま動き続ける */
@@ -131,7 +148,7 @@ export async function sweepStaleHosts(
   hubUrl: string,
   now: number = Date.now(),
 ): Promise<HostSweepResult> {
-  const empty: HostSweepResult = { swept: [], ghRepaired: [], ghBroken: [] };
+  const empty: HostSweepResult = { swept: [], ghRepaired: [], ghBroken: [], sshDown: [] };
   if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return empty;
   state.hostSweptAt = now;
   const [leasesOut, executorsOut] = await Promise.all([
@@ -145,12 +162,16 @@ export async function sweepStaleHosts(
   );
   const hosts = claudeLocalHostPlatforms(executorsOut);
   const out: { host: string; removed: string[] }[] = [];
+  // SSH の失敗は host ごとに続けて数える。自ホスト (ローカル実行) は SSH を通らないので数えない
+  const reached = new Map<string, boolean>();
   for (const [host, platform] of hosts) {
     const listing = await runShellOnHost(
       caps,
       host,
       residentListShell(platform, LABEL_PREFIX),
     ).catch(() => null);
+    if (listing && !listing.local) reached.set(host, listing.result.exitCode === 0);
+    else if (!listing) reached.set(host, false);
     if (!listing || listing.result.exitCode !== 0) continue;
     const stale = staleLeaseIds(listing.result.stdout, activeIds);
     if (stale.length === 0) continue;
@@ -163,7 +184,24 @@ export async function sweepStaleHosts(
     await runShellOnHost(caps, host, script).catch(() => null);
     out.push({ host, removed: stale });
   }
+  // claude-local 以外 (Muse など) の ssh_host は、つながるかだけを確かめる
+  for (const host of sshHostsOf(executorsOut)) {
+    if (reached.has(host)) continue;
+    const probe = await runShellOnHost(caps, host, "true", {
+      timeoutMs: SSH_PROBE_TIMEOUT_MS,
+    }).catch(() => null);
+    if (!probe) reached.set(host, false);
+    else if (!probe.local) reached.set(host, probe.result.exitCode === 0);
+  }
+  const failures: Record<string, number> = {};
+  for (const [host, ok] of reached) {
+    if (!ok) failures[host] = (state.sshFailures[host] ?? 0) + 1;
+  }
+  state.sshFailures = failures;
+  const sshDown = Object.entries(failures)
+    .filter(([, n]) => n >= SSH_FAIL_LIMIT)
+    .map(([host]) => host);
   // 切れた認証は Worker の起動 (git fetch) まで誰も気づかないため、見回りで先に直す
   const gh = await checkGhAuth(caps, [...hosts.keys()]).catch(() => ({ repaired: [], broken: [] }));
-  return { swept: out, ghRepaired: gh.repaired, ghBroken: gh.broken };
+  return { swept: out, ghRepaired: gh.repaired, ghBroken: gh.broken, sshDown };
 }

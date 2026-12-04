@@ -68,13 +68,18 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       `com.void2610.qt-host-${A}.plist\ncom.void2610.qt-host-${B}.plist\n`,
     );
     const out = await sweepStaleHosts(caps, "https://hub", 1_000_000);
-    expect(out).toEqual({ swept: [{ host: "m1", removed: [B] }], ghRepaired: [], ghBroken: [] });
+    expect(out).toEqual({
+      swept: [{ host: "m1", removed: [B] }],
+      ghRepaired: [],
+      ghBroken: [],
+      sshDown: [],
+    });
     const removal = scripts.map((s) => s.argv.join(" ")).find((s) => s.includes("bootout")) ?? "";
     expect(removal).toContain(`com.void2610.qt-host-${B}`);
     expect(removal).not.toContain(`com.void2610.qt-host-${A}`);
     expect(scripts.some((s) => s.argv.join(" ").includes("m5"))).toBe(false);
     const again = await sweepStaleHosts(caps, "https://hub", 1_000_000 + HOST_SWEEP_EVERY_MS - 1);
-    expect(again).toEqual({ swept: [], ghRepaired: [], ghBroken: [] });
+    expect(again).toEqual({ swept: [], ghRepaired: [], ghBroken: [], sshDown: [] });
   });
 });
 
