@@ -192,6 +192,10 @@ export async function handleConsoleRequest(
     if (request.method === "POST" && deleteMatch) {
       return Response.json(await env.HUB.deleteMemory(decodeURIComponent(deleteMatch[1] ?? "")));
     }
+    const cancelMatch = /^\/api\/tasks\/(.+)\/cancel$/.exec(url.pathname);
+    if (request.method === "POST" && cancelMatch) {
+      return Response.json(await env.HUB.cancelTask(decodeURIComponent(cancelMatch[1] ?? "")));
+    }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {
       const changed = await env.HUB.waitForChange(25_000);

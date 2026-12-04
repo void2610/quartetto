@@ -3135,6 +3135,166 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
   });
 });
 
+describe("プロジェクト画面でタスクを消す", () => {
+  const ctxLabels = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
+  const pickCtx = async (container: HTMLElement, label: string) => {
+    const item = [...container.querySelectorAll("[data-ctx-item]")].find(
+      (el) => el.textContent.trim() === label,
+    ) as HTMLElement;
+    await act(async () => {
+      fireEvent.click(item);
+    });
+  };
+
+  it("行の「…」と右クリックのメニューの最後に「タスクを消す」があり、ほかの画面には出ない", async () => {
+    const onCancelTask = vi.fn(async () => undefined);
+    const { container } = render(
+      <AppView snapshot={snapshot} now={now} route="#/projects/demo" onCancelTask={onCancelTask} />,
+    );
+    const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+    // 「…」から開く
+    const wrap = row.closest(".task-row-wrap") as HTMLElement;
+    expect(wrap).not.toBeNull();
+    fireEvent.click(wrap.querySelector('button[aria-label="その他の操作"]') as HTMLElement);
+    const labels = ctxLabels(container);
+    expect(labels[labels.length - 1]).toBe("タスクを消す");
+    const del = [...container.querySelectorAll("[data-ctx-item]")].find(
+      (el) => el.textContent.trim() === "タスクを消す",
+    );
+    expect(del?.className).toContain("danger");
+    // 右クリックでも同じメニュー
+    fireEvent.contextMenu(row);
+    expect(ctxLabels(container)).toEqual(labels);
+    // 作業パネル (ほかの画面) のタスクのメニューには出さない
+    const home = render(<AppView snapshot={snapshot} now={now} onCancelTask={onCancelTask} />);
+    const panelEl = home.container.querySelector("[data-panel]") as HTMLElement;
+    const card = [...panelEl.querySelectorAll("[data-waiting-task]")].find((el) =>
+      el.textContent.includes("判断待ちの作業"),
+    ) as HTMLElement;
+    expect(card).not.toBeNull();
+    fireEvent.click(card.querySelector('button[aria-label="その他の操作"]') as HTMLElement);
+    expect(ctxLabels(home.container)).toContain("済んだ");
+    expect(ctxLabels(home.container)).not.toContain("タスクを消す");
+  });
+
+  it("消すと行が外れて終わったタスクが1つ増え、6秒後に Hub へ送る", async () => {
+    vi.useFakeTimers();
+    try {
+      const onCancelTask = vi.fn(async () => undefined);
+      const withDone: ConsoleSnapshot = {
+        ...snapshot,
+        tasks: [
+          ...snapshot.tasks,
+          {
+            id: "tsk_done_x",
+            project_id: "demo",
+            parent_id: null,
+            title: "終わった作業",
+            status: "done",
+            notes: "",
+            data: {},
+            created_at: now.toISOString(),
+            updated_at: now.toISOString(),
+          },
+        ],
+      };
+      const { container } = render(
+        <AppView
+          snapshot={withDone}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      expect(container.querySelector("[data-finished-toggle]")?.textContent).toContain(
+        "終わったタスク 1 件",
+      );
+      const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+      fireEvent.contextMenu(row);
+      await pickCtx(container, "タスクを消す");
+      expect(container.querySelector('[data-task-row="tsk_0123456789abcdef"]')).toBeNull();
+      expect(screen.getByText("「シナリオの直し」を消しました")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "元に戻す" })).toBeTruthy();
+      expect(container.querySelector("[data-finished-toggle]")?.textContent).toContain(
+        "終わったタスク 2 件",
+      );
+      expect(onCancelTask).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onCancelTask).toHaveBeenCalledWith("tsk_0123456789abcdef");
+      expect(screen.queryByText("「シナリオの直し」を消しました")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("戻すアイコンを押すと行が戻り、Hub には何も送られない", async () => {
+    vi.useFakeTimers();
+    try {
+      const onCancelTask = vi.fn(async () => undefined);
+      const { container } = render(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+      fireEvent.contextMenu(row);
+      await pickCtx(container, "タスクを消す");
+      expect(container.querySelector('[data-task-row="tsk_0123456789abcdef"]')).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+      });
+      expect(container.querySelector('[data-task-row="tsk_0123456789abcdef"]')).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(onCancelTask).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("続けて別のタスクを消したら、前の分はその場で送る", async () => {
+    vi.useFakeTimers();
+    try {
+      const onCancelTask = vi.fn(async () => undefined);
+      const { container } = render(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      const first = container.querySelector(
+        '[data-task-row="tsk_0123456789abcdef"]',
+      ) as HTMLElement;
+      fireEvent.contextMenu(first);
+      await pickCtx(container, "タスクを消す");
+      expect(onCancelTask).not.toHaveBeenCalled();
+      const second = container.querySelector(
+        '[data-task-row="tsk_fedcba9876543210"]',
+      ) as HTMLElement;
+      fireEvent.contextMenu(second);
+      await pickCtx(container, "タスクを消す");
+      expect(onCancelTask).toHaveBeenCalledTimes(1);
+      expect(onCancelTask).toHaveBeenCalledWith("tsk_0123456789abcdef");
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onCancelTask).toHaveBeenCalledTimes(2);
+      expect(onCancelTask).toHaveBeenLastCalledWith("tsk_fedcba9876543210");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("判断待ちカードの「…」と画面遷移のアニメーション", () => {
   const ctxLabels = (container: HTMLElement) =>
     [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
