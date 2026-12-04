@@ -11,6 +11,7 @@ import { createGithubReader } from "../src/executors/github.js";
 import { verifyFinished } from "../src/executors/verify.js";
 import { sweepStaleHosts } from "../src/host-sweep.js";
 import { state } from "../src/state.js";
+import { EXECUTOR_CONFIG } from "./fixtures.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 const result = (exitCode: number, stdout: string, stderr = ""): RunResult => ({
@@ -161,8 +162,18 @@ describe("見回りの認証の確かめ", () => {
           ? { items: [] }
           : {
               items: [
-                { id: "mac01", kind: "claude-local", enabled: true, config: { ssh_host: "mac01" } },
-                { id: "mac02", kind: "claude-local", enabled: true, config: { ssh_host: "mac02" } },
+                {
+                  id: "mac01",
+                  kind: "claude-local",
+                  enabled: true,
+                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac01" },
+                },
+                {
+                  id: "mac02",
+                  kind: "claude-local",
+                  enabled: true,
+                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac02" },
+                },
               ],
             },
       ),

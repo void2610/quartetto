@@ -55,7 +55,6 @@ export function parseCodexEvents(text: string): CliEvents {
 export const codexSpec: HeadlessCliSpec = {
   kind: "codex",
   label: "Codex",
-  binary: "codex",
   extraRules: [
     "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。外への書き込みは失敗するので、要る場合は報告に残す",
   ],

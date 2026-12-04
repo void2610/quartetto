@@ -426,8 +426,8 @@ export interface ConsoleExecutorItem {
   max_concurrency: number | null;
   config: Record<string, unknown>;
   enabled: boolean;
-  /** 優先の順 (小さいほど先に配る)。移行前の行は null */
-  sort_order: number | null;
+  /** 優先の順 (小さいほど先に配る。登録で必須) */
+  sort_order: number;
   active: number;
   created_at: string;
   updated_at: string;

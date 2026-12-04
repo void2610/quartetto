@@ -262,10 +262,11 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
     measure: (caps, executors) => {
       const muse = executors.find((e) => e.kind === "muse");
       if (!muse) return Promise.resolve([]);
-      const host =
-        typeof muse.config?.ssh_host === "string" && muse.config.ssh_host
-          ? muse.config.ssh_host
-          : "mac01";
+      const host = muse.config?.ssh_host;
+      // ssh_host は登録で必須。無ければ補わずに誤りにする
+      if (typeof host !== "string" || !host) {
+        return Promise.reject(new Error(`executor ${muse.id} の config.ssh_host がありません`));
+      }
       return measureMuseWindows(caps, host);
     },
     briefTag: (level) => (level === "stop" ? "（週間の上限に到達）" : ""),
@@ -397,7 +398,14 @@ export async function poolUsageTick(
   if (changed) {
     const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
       ...body,
-      ...(entry.poolKnown ? {} : { description: source.description }),
+      // まだ無い pool を作るときは、容量と止める期限を明示する (Hub は補わない)
+      ...(entry.poolKnown
+        ? {}
+        : {
+            description: source.description,
+            capacity: null,
+            paused_until: body.paused_until ?? null,
+          }),
       usage,
     }).catch(() => null);
     // Hub に書けなければ水準も前のままにし、次の回でやり直す

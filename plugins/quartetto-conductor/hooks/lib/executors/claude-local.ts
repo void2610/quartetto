@@ -21,8 +21,9 @@ import {
   type ExecStatus,
   type ExecutorAdapter,
   type LeaseWithContext,
-  branchPolicyOf,
+  executorConfigString,
   qtBranchName,
+  requireBranchPolicy,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost } from "../host-shell.js";
@@ -62,10 +63,7 @@ export const RETRY_SCRIPT_TIMEOUT_MS = 90_000;
 const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sshHost(lease: LeaseWithContext): string {
-  const host = lease.executor.config.ssh_host;
-  if (typeof host !== "string" || !host)
-    throw new Error("executor の config に ssh_host がありません");
-  return host;
+  return executorConfigString(lease.executor, "ssh_host");
 }
 
 function sessionId(lease: LeaseWithContext): string {
@@ -102,9 +100,8 @@ export function projectLocalOf(
   return locals.find((local) => local.host === host) ?? locals[0] ?? null;
 }
 
-function executorHost(lease: LeaseWithContext): string | null {
-  const host = lease.executor.config?.ssh_host;
-  return typeof host === "string" && host ? host : null;
+function executorHost(lease: LeaseWithContext): string {
+  return executorConfigString(lease.executor, "ssh_host");
 }
 
 /** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
@@ -113,16 +110,12 @@ function localShellPath(path: string): string {
   return path.startsWith("~/") ? `$HOME/${path.slice(2)}` : path;
 }
 
-/** local.path があればそれ、無ければ <executor の repo_root か ~/Documents/GitHub>/<repo>。Mac 側のシェルで使う形 */
+/** local.path があればそれ、無ければ <executor の repo_root>/<repo>。Mac 側のシェルで使う形 */
 export function workDirShell(lease: LeaseWithContext): string {
   const local = projectLocalOf(lease.project.config, executorHost(lease));
   if (local) return localShellPath(local.path);
-  const root = lease.executor.config.repo_root;
-  const base =
-    typeof root === "string" && root
-      ? localShellPath(root.replace(/\/+$/, ""))
-      : "$HOME/Documents/GitHub";
-  return `${base}/${repoDirName(lease.project.repo)}`;
+  const root = executorConfigString(lease.executor, "repo_root");
+  return `${localShellPath(root.replace(/\/+$/, ""))}/${repoDirName(lease.project.repo)}`;
 }
 
 /** workDirShell の $HOME を home に置き換えた絶対パス (plist や記録のキーは絶対パスで書く) */
@@ -177,10 +170,9 @@ export function localPaths(lease: LeaseWithContext) {
   };
 }
 
-/** Mac 側のシェルで $base を決める。branch_policy の base を優先し、無ければ origin/HEAD、それも無ければ main */
-function baseShell(repoDir: string, policyBase: string | undefined): string {
-  if (policyBase) return `base="${policyBase}"`;
-  return `base=$(git -C "${repoDir}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||'); [ -z "$base" ] && base=main`;
+/** Mac 側のシェルで $base を決める。プロジェクトの branch_policy の base をそのまま使う (推し量らない) */
+function baseShell(policyBase: string): string {
+  return `base="${policyBase}"`;
 }
 
 /** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない (FIX-36) */
@@ -336,9 +328,9 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       if (!/^[A-Za-z0-9._[\]-]*$/.test(model)) throw new Error(`モデル名が不正です: ${model}`);
       // FIX-22 (9.1/9.3): 作業ブランチは指示書の QT-BRANCH。無い場合だけ既定名で作る
       const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
-      const policy = branchPolicyOf(lease.project.config);
+      const policy = requireBranchPolicy(lease.project.config, lease.project.id);
       // FIX-26: QT-PR が none (direct) なら QT-BRANCH は base そのものなので、ブランチは作らない
-      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "open");
+      const prMode = headers.pr ?? (policy.mode === "direct" ? "none" : "open");
       // plist のパスは launchd が $HOME を展開しないため、絶対パスで書く
       const home = (await ssh(lease, "printenv HOME")).trim();
       const absRepoDir = absWorkDir(lease, home);
@@ -364,7 +356,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "set -e",
         ["mkdir -p", `"${paths.stateDir}"`, ...residentDirsShell(platform)].join(" "),
         `if [ ! -d "${paths.repoDir}/.git" ]; then echo "${paths.repoDir} に ${paths.repo} の clone がありません" >&2; exit 4; fi`,
-        baseShell(paths.repoDir, policy?.base),
+        baseShell(policy.base),
         // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない。
         // ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ
         `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
@@ -473,7 +465,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           `rm -f "${paths.settings}"`,
           ...(prMode === "open"
             ? [
-                baseShell(paths.repoDir, policy?.base),
+                baseShell(policy.base),
                 `${git} switch "$base" >/dev/null 2>&1 && ${git} branch -d "${branch}" >/dev/null 2>&1 || true`,
               ]
             : []),
@@ -520,13 +512,13 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       if (!taskId) throw new Error("lease に task_id がありません");
       const headers = parseBriefHeaders(brief);
       const branch = headers.branch ?? qtBranchName(taskId, branchSlug(lease));
-      const policy = branchPolicyOf(lease.project.config);
-      const prMode = headers.pr ?? (policy?.mode === "direct" ? "none" : "open");
+      const policy = requireBranchPolicy(lease.project.config, lease.project.id);
+      const prMode = headers.pr ?? (policy.mode === "direct" ? "none" : "open");
       const git = `git -C "${paths.repoDir}"`;
       const script = [
         `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
         'if [ "$changes" != 0 ]; then echo "QT_DIRTY changes=$changes"; exit 0; fi',
-        baseShell(paths.repoDir, policy?.base),
+        baseShell(policy.base),
         ...(prMode === "open"
           ? [
               `${git} switch "$base"`,
@@ -684,7 +676,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         lease.lease.external_ref?.branch_created !== false
       ) {
         script.push(
-          baseShell(paths.repoDir, branchPolicyOf(lease.project.config)?.base),
+          baseShell(requireBranchPolicy(lease.project.config, lease.project.id).base),
           `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
           // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
           `${git} submodule update --init --recursive || true`,

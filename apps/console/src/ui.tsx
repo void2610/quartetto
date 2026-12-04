@@ -2954,7 +2954,12 @@ function useExecutorControls(executors: ConsoleExecutorItem[]) {
     if (patch.enabled !== undefined) prev.enabled = current.enabled;
     if (patch.max_concurrency !== undefined) prev.max_concurrency = current.max_concurrency;
     setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...patch } }));
-    const ok = await post(`/api/executors/${encodeURIComponent(id)}/settings`, patch);
+    // Hub は指定の無い項目を補わないので、変えない項目もいまの値で送る
+    const ok = await post(`/api/executors/${encodeURIComponent(id)}/settings`, {
+      enabled: patch.enabled !== undefined ? patch.enabled : current.enabled,
+      max_concurrency:
+        patch.max_concurrency !== undefined ? patch.max_concurrency : current.max_concurrency,
+    });
     if (!ok) {
       setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...prev } }));
       showToast("変えられませんでした");
