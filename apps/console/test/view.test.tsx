@@ -1184,6 +1184,9 @@ describe("返事をすぐ出す (CN-25)", () => {
     expect(client).not.toContain("setInterval");
     expect(client).toContain("/api/wait");
     expect(client).toContain("watchLoop");
+    // 隠れたタブは変化を受けても読み直さず、表に出たときに読む (D1 の読み取りを抑える)
+    expect(client).toContain("body.changed && !document.hidden");
+    expect(client).toContain('addEventListener("visibilitychange"');
   });
 });
 

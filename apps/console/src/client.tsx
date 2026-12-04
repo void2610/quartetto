@@ -604,7 +604,8 @@ async function watchLoop(): Promise<void> {
       const res = await apiFetch("/api/wait");
       if (res.ok) {
         const body = (await res.json()) as { changed?: boolean };
-        if (body.changed) scheduleRefreshAll();
+        // 隠れたタブは読み直さない (D1 の読み取りの枠を食う)。表に出たときに visibilitychange で読む
+        if (body.changed && !document.hidden) scheduleRefreshAll();
         // 空 (時間切れ) なら、そのまま待ち直す
       } else {
         await new Promise((resolve) => setTimeout(resolve, 5_000));
