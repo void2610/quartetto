@@ -360,6 +360,16 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
       },
     };
   }
+  // Muse はサブチャットを分けても文脈の大部分を共有するので、作業ごとに新しいサブチャットを使い、使い回さない
+  if (oldCtx.executor.kind === "muse") {
+    return {
+      error: {
+        code: "validation_failed",
+        message:
+          "Muse のサブチャットは使い回さず、作業ごとに分けます。次のタスクは qt_exec_start で新しいサブチャットに渡してください",
+      },
+    };
+  }
   const adapter = adapterFor(caps, oldCtx);
   const projectId = String(oldCtx.project.id);
   const executorId = String(oldCtx.lease.executor_id);

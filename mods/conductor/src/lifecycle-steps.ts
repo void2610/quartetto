@@ -5,6 +5,7 @@ import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/c
 import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
 import type { LifecycleStep } from "./lifecycle.js";
+import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
 
 const onHostFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
@@ -41,6 +42,14 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
   },
 };
 
+// 閉じた・取り消した・起動に失敗した Worker のセッションを残さない。人間が開いたセッションは lease に結びつかないので触れない
+export const CLAUDE_SESSION_STEP: LifecycleStep = {
+  name: "claude-session",
+  appliesTo: (lease) =>
+    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+  cleanup: archiveLeaseSession,
+};
+
 export const MUSE_THREAD_STEP: LifecycleStep = {
   name: "muse-thread",
   appliesTo: (lease) => lease.executor.kind === "muse",
@@ -50,6 +59,7 @@ export const MUSE_THREAD_STEP: LifecycleStep = {
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   UNPUSHED_WORK_STEP,
+  CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
   MUSE_THREAD_STEP,
 ];
