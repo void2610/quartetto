@@ -175,6 +175,8 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - **数え方**: 載せ直しは数えない (Conductor が文脈を読み直すのはターンの初めの1回)。Console の「今日の起こし」は `conductor.wake` のうち `route: "submit"` だけを、日本時間の 0 時から数える。`conductor.wake` は Console のイベントの一覧には出さない。
 - **基準の取り方**: いまの起こし方には記録を先に入れず、会話の記録 (`~/.claude/projects` の Conductor のセッション) に入った `[qt-wake]` の数で前後を比べる。新旧どちらも Conductor の会話には `[qt-wake]` で始まる文として残るので、同じ数え方で比べられる (手順は docs/operations.md)。
 - **毎回同じ説明**: 「確認してください」や訂正・苦情の扱い方は文から外し、CLAUDE.md の判断指針に置いた。
+- **見回りを重ねない**: 前の見回りが終わるまで次の見回りを始めない (`skipWhileRunning`)。qt-muse は1回70〜80秒かかり1本ずつしか動けないので、重ねると status が順番待ちで積み上がり、Conductor の呼び出しが後ろで時間切れになる。
+- **休んでいる Muse は間をあけて引く**: 記録した状態が finished・needs_input の Muse の lease は、status を10分に1回だけ引く (resting-poll.ts)。Conductor か mod がその Worker へ送ったら、次の見回りで引き直す。Muse 以外の実行先は休みから自分で動き出すことがあるので毎回引く。
 
 ## 3. 実装の置き場所
 
