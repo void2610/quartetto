@@ -27,6 +27,7 @@ B の理由 (wake.ts の `reasons`):
 | B2' | task の付いた PR の CI が通った (Hub の `pr.ci`。レビューの無いリポジトリではこれがマージ可の合図で、PR の状態は open のまま変わらない) | `pr:ref:ci_passed:seq` |
 | B3 | `project.repo_changed` | `repo_changed:seq` |
 | B9 | Muse 以外の Worker が working・idle のまま30分動きが無い (最後の動きは status の last_activity_at、無ければ lease の取得時刻) | `worker-stall:lease:最後の動き` |
+| B17 | Worker の記録した状態が finished のまま、閉じも次の指示 (qt_exec_send の文・承認・拒否) も無く30分 (finished になった時刻と最後の指示の遅いほうから数える。起動し直しの後の最初の観測は lease の取得時刻から)。lease・実行先・タスクの題を添え、閉じるか次を渡すかを決めさせる。休んでいる Muse も status を引かずに記録した状態で見張る (finished-idle.ts)。閉じた lease は active の一覧から消えるので出ない | `finished-idle:lease` (lease ごとに1回。起動し直しをまたいでも重ねない) |
 | B10 | タスクが中断 (interrupted) のまま残っている。続けるか取り消すかを Conductor が決める | `task-interrupted:task:updated_at` |
 | B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる。GitHub Actions の workflow が無いリポジトリの PR は出さない (workflow の有無はリポジトリごとに1日1回だけ GitHub に問う) | `ci-missing:ref:head_sha` |
 | B12 | タスクに結びつかない (task_id が無い) open な PR が、7日以上動いていない (1日1回、B11 と同じ `/v1/prs?state=open` の1回の問い合わせで洗い、1件にまとめて PR の番号・題・最後に動いた日を出す)。Conductor がタスクにして続けるか、閉じるかを決める | `prs-orphan:refs` |
@@ -150,7 +151,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
   | `worker-state` | Worker の状態の変化 | 見回りのキャッシュの状態がまだそれか | お知らせへ落とす |
   | `pr-state` | task の付いた PR の状態 | いまの状態のまとめの「対応の要る PR」にまだあるか | お知らせへ落とす |
   | `task-status` | 中断のタスク・未着手のタスク | Hub の `GET /v1/tasks?status=…` (状態ごとに1回) にまだあるか。未着手はまとめた中の1件でも残っていれば残す | 出さない |
-  | `lease-open` | lease に結びつく項目 (止まった Worker、Muse の停滞・応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
+  | `lease-open` | lease に結びつく項目 (止まった Worker、finished の放置 (B17)、Muse の停滞・応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
   | `process` | Unity の膨らみ | その Mac で `ps -o pid= -p …` (Mac ごとに1回) にまだあるか | 出さない |
 
   Hub の問い合わせは `tasks_status`・`leases_active` の索引で引き、読むのはその状態の行だけ。確かめが読めなかった (Hub・ssh の失敗) 種類は落とさずに出す。確かめている間に控えへ入った項目は、確かめずにそのまま残す。
