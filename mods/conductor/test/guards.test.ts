@@ -8,6 +8,7 @@ import {
   checkG10,
   checkG11,
   checkG12,
+  checkG16,
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
@@ -286,6 +287,38 @@ describe("G-10 / G-12", () => {
   });
   it("wrangler secret list は G-12 の対象外", () => {
     expect(checkG12(bash("wrangler secret list"))).toBeNull();
+  });
+});
+
+describe("G-16", () => {
+  it("darwin-rebuild switch・activate は sudo や cd の後でも拒否", () => {
+    for (const command of [
+      "sudo darwin-rebuild switch --flake .#server",
+      "cd ~/nix-config && git pull && sudo -n /run/current-system/sw/bin/darwin-rebuild switch --flake .#server",
+      "nohup darwin-rebuild activate &",
+    ]) {
+      expect(checkToolCallSync(bash(command), ctx()).action, command).toBe("deny");
+    }
+  });
+  it("Conductor のエージェントを下ろす launchctl は拒否", () => {
+    for (const command of [
+      "launchctl bootout gui/501/org.nixos.quartetto-conductor",
+      "launchctl unload ~/Library/LaunchAgents/org.nixos.quartetto-conductor.plist",
+      "launchctl remove org.nixos.quartetto-conductor",
+    ]) {
+      expect(checkG16(bash(command))?.action, command).toBe("deny");
+    }
+  });
+  it("作るだけの darwin-rebuild、kickstart -k、別のエージェント、当てる道具は通す", () => {
+    for (const command of [
+      "darwin-rebuild build --flake .#server",
+      "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
+      "launchctl bootout gui/501/io.quartetto.qt-host-lse_x",
+      "scripts/apply-nix-config.sh server",
+      "grep -n darwin-rebuild docs/operations.md",
+    ]) {
+      expect(checkG16(bash(command)), command).toBeNull();
+    }
   });
 });
 
