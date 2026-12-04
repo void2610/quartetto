@@ -1025,7 +1025,7 @@ a.chip-project-link:hover {
   overflow-y: auto;
   background: var(--bg);
 }
-/* サイドバーの中身は縦に伸ばし、下の Claude の残りを最下部へ押し出す */
+/* サイドバーの中身は縦に伸ばし、下の Claude の使用量を最下部へ押し出す */
 .sidebar nav,
 .sidebar-sheet nav {
   display: flex;
@@ -3049,7 +3049,7 @@ a.panel-item-title:hover {
   color: var(--muted);
 }
 
-/* サイドバーの下の Claude の残り (Main.dc.html)。帯は .pool-usage-bar を共有する */
+/* サイドバーの下の Claude の使用量 (Main.dc.html)。帯は .pool-usage-bar を共有する */
 .sidebar-claude-usage {
   margin-top: auto;
   flex: 0 0 auto;
