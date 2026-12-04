@@ -182,5 +182,7 @@ describe("整理役への指示書", () => {
     expect(text).toContain("POST /v1/memory-reviews/<id>/applied");
     expect(text).toContain("消すのは、人間が消す・外すと言ったときだけ");
     expect(text).toContain("記憶と見直し以外");
+    expect(text).toContain("content が120字を超える記憶を");
+    expect(text).toContain('"source": "organizer:shorten"');
   });
 });
