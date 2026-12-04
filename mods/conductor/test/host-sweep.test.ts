@@ -9,6 +9,7 @@ import {
   sweepStaleHosts,
 } from "../src/host-sweep.js";
 import { state } from "../src/state.js";
+import { EXECUTOR_CONFIG } from "./fixtures.js";
 
 const A = "lse_aaaaaaaaaaaaaaaa";
 const B = "lse_bbbbbbbbbbbbbbbb";
@@ -21,9 +22,24 @@ function fakeCaps(listing: string) {
       : url.includes("/v1/executors")
         ? {
             items: [
-              { id: "m1", kind: "claude-local", enabled: true, config: { ssh_host: "m1" } },
-              { id: "m5", kind: "claude-local", enabled: false, config: { ssh_host: "m5" } },
-              { id: "muse", kind: "muse", enabled: true, config: { ssh_host: "m1" } },
+              {
+                id: "m1",
+                kind: "claude-local",
+                enabled: true,
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+              },
+              {
+                id: "m5",
+                kind: "claude-local",
+                enabled: false,
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+              },
+              {
+                id: "muse",
+                kind: "muse",
+                enabled: true,
+                config: { ...EXECUTOR_CONFIG.muse, ssh_host: "m1" },
+              },
             ],
           }
         : {};
@@ -128,8 +144,18 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
         ? { items: [] }
         : {
             items: [
-              { id: "m1", kind: "claude-local", enabled: true, config: { ssh_host: "m1" } },
-              { id: "m5", kind: "claude-local", enabled: true, config: { ssh_host: "m5" } },
+              {
+                id: "m1",
+                kind: "claude-local",
+                enabled: true,
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+              },
+              {
+                id: "m5",
+                kind: "claude-local",
+                enabled: true,
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+              },
             ],
           };
       return { ok: true, status: 200, text: JSON.stringify(body) };

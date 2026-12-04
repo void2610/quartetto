@@ -30,6 +30,7 @@ import {
   wakeOnSessionStart,
   workerStallMinutes,
 } from "../src/wake.js";
+import { EXECUTOR_CONFIG } from "./fixtures.js";
 
 /** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
 async function wakeTick(
@@ -665,7 +666,14 @@ describe("起床ループ (7.7)", () => {
       {
         match: (u) => u.includes("/v1/executors"),
         respond: () => ({
-          items: [{ id: "m1", kind: "claude-local", enabled: true, config: { ssh_host: "m1" } }],
+          items: [
+            {
+              id: "m1",
+              kind: "claude-local",
+              enabled: true,
+              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+            },
+          ],
         }),
       },
       ...emptyRoutes,

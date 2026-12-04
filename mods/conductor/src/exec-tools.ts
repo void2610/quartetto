@@ -2,11 +2,10 @@ import { buildBrief } from "@quartetto/core/pure/brief";
 // qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
 import {
-  type BranchPolicy,
   type ExecutorAdapter,
   type LeaseWithContext,
   WORK_KINDS,
-  branchPolicyOf,
+  requireBranchPolicy,
   workerModelFor,
 } from "@quartetto/core/pure/executor";
 import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-schemas";
@@ -196,8 +195,8 @@ async function briefBranchFor(
   taskId: string,
   leaseId: string,
 ): Promise<{ branch: string; pr: "open" | "none" }> {
-  const policy = branchPolicyOf(project.config);
-  const directBase = policy?.mode === "direct" ? (policy as BranchPolicy).base : null;
+  const policy = requireBranchPolicy(project.config, project.id);
+  const directBase = policy.mode === "direct" ? policy.base : null;
   const named = typeof input.branch === "string" && input.branch ? input.branch : null;
   // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す。direct でも base 以外はその PR の続き)
   if (named && named !== directBase) return { branch: named, pr: "open" };
@@ -227,11 +226,11 @@ async function prBranchesOfTask(caps: Caps, hubUrl: string, taskId: string): Pro
 /** 途中でブランチを指示し直したとき、lease の QT-BRANCH (報告の検めの基準) を合わせる */
 async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, String(input.lease_id));
-  const policy = branchPolicyOf(ctx.project.config);
+  const policy = requireBranchPolicy(ctx.project.config, ctx.project.id);
   const branch = String(input.branch);
   // direct では base 以外への指示し直しは PR の続きなので、QT-PR も合わせる (briefBranchFor と同じ決め方)
   const patch =
-    policy?.mode === "direct"
+    policy.mode === "direct"
       ? { brief_branch: branch, brief_pr: branch === policy.base ? "none" : "open" }
       : { brief_branch: branch };
   const lease = (await hubPatch(caps.fetch, hubUrl, `/v1/leases/${String(input.lease_id)}`, {
@@ -273,14 +272,17 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
-  const { branch, pr } = await briefBranchFor(
-    caps,
-    hubUrl,
-    ctx.project,
-    input,
-    taskId,
-    String(lease.id),
-  );
+  // branch_policy の無いプロジェクトは補わずに止める。取った lease は返してから誤りにする
+  let branchPr: { branch: string; pr: "open" | "none" };
+  try {
+    branchPr = await briefBranchFor(caps, hubUrl, ctx.project, input, taskId, String(lease.id));
+  } catch (err) {
+    await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
+      reason: `config_missing: ${String((err as Error).message).slice(0, 200)}`,
+    }).catch(() => null);
+    throw err;
+  }
+  const { branch, pr } = branchPr;
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
@@ -388,6 +390,8 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     })) as Obj;
     taskId = String(task.id);
   }
+  // branch_policy の無いプロジェクトは、旧 lease を返す前に補わずに止める
+  requireBranchPolicy(oldCtx.project.config, oldCtx.project.id);
   const carriedRef: Obj = { ...(oldCtx.lease.external_ref ?? {}) };
   // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });

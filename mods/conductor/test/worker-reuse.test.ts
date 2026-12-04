@@ -10,6 +10,7 @@ import {
 import { EXEC_TOOLS, runExecTool } from "../src/exec-tools.js";
 import { createClaudeLocalAdapter } from "../src/executors/claude-local.js";
 import { HubRequestError } from "../src/hub-client.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -77,13 +78,13 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
         id: "ex1",
         kind: "claude-cloud",
         capabilities: [],
-        config: { environment_id: "env-1" },
+        config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
         repo: "https://github.com/void2610/demo",
-        config: {},
+        config: { ...PROJECT_CONFIG },
       });
     if (url.includes("/v1/tasks/"))
       return jsonResponse(200, { id: "tsk_0000000000000002", title: "次のタスク" });
@@ -204,9 +205,13 @@ describe("claude-local の assign", () => {
       id: "m5",
       kind: "claude-local",
       capabilities: [],
-      config: { ssh_host: "m5" },
+      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
     },
-    project: { id: "demo", repo: "https://github.com/void2610/demo", config: {} },
+    project: {
+      id: "demo",
+      repo: "https://github.com/void2610/demo",
+      config: { ...PROJECT_CONFIG },
+    },
     task: { id: "tsk_0000000000000002", title: "次のタスク" },
   };
 

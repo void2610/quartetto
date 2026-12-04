@@ -1,9 +1,13 @@
 // claude-local の Worker を常駐させる仕組みの OS ごとの違い。Mac は launchd の GUI セッション、Linux (w1 の WSL) は systemd --user
 export type HostPlatform = "darwin" | "linux";
 
-/** executor の config.platform。書いていなければ Mac */
+/** executor の config.platform (claude-local の登録で必須)。無い・知らない値は補わずに投げる */
 export function hostPlatformOf(config: Record<string, unknown> | null | undefined): HostPlatform {
-  return config?.platform === "linux" ? "linux" : "darwin";
+  const platform = config?.platform;
+  if (platform === "darwin" || platform === "linux") return platform;
+  throw new Error(
+    `executor の config.platform が無いか知らない値 (${String(platform)})。"darwin" か "linux" を登録する`,
+  );
 }
 
 export interface ResidentStart {
