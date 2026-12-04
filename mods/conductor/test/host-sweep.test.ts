@@ -72,7 +72,6 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       swept: [{ host: "mac01", removed: [B] }],
       ghRepaired: [],
       ghBroken: [],
-      sshDown: [],
       ghRateLimitedUntil: null,
       staleSessions: { sessions: [], museThreads: [] },
     });
@@ -85,7 +84,6 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       swept: [],
       ghRepaired: [],
       ghBroken: [],
-      sshDown: [],
       ghRateLimitedUntil: null,
       staleSessions: { sessions: [], museThreads: [] },
     });

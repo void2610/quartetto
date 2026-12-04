@@ -9,6 +9,7 @@ import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js"
 import { refreshContextCache } from "./context.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
+import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { notifyHumanWaits } from "./human-notify.js";
@@ -1135,16 +1136,27 @@ export async function wakeTick(
     });
   }
 
-  // 実行先への SSH が続けて失敗していれば、どの PR が待っているかを添えて起こす
-  if (sweep && sweep.sshDown.length > 0) {
+  // 実行先に10分おきの ssh が3回続けて届かなければ、届かない間は1回だけ起こす。戻ればお知らせする
+  const alive = await checkHostsAlive(caps, hubUrl, t).catch(() => null);
+  for (const d of alive?.down ?? []) {
+    const last = d.lastOkAt ? new Date(d.lastOkAt).toISOString() : "不明";
     add({
       kind: "executor",
-      ref: "executors#ssh_down",
-      action: "ssh_down",
+      ref: d.host,
+      action: "unreachable",
       category: "attention",
-      text: `実行先への SSH が続けて失敗：${sweep.sshDown.join("、")}${waitingPrs()}。落ちていないか確かめる`,
-      dedupe: `ssh-down:${sweep.sshDown.join(",")}`,
-      replaceRef: true,
+      text: `実行先 ${d.host} に30分届きません（最後に届いた時刻：${last}）${waitingPrs()}。電源・ログオン・Windows Update の再起動を疑い、人間に確かめてもらう`,
+      dedupe: `host-down:${d.host}:${d.lastOkAt ?? 0}`,
+    });
+  }
+  for (const host of alive?.recovered ?? []) {
+    add({
+      kind: "executor",
+      ref: host,
+      action: "reachable",
+      category: "info",
+      text: `実行先 ${host} に届くようになりました（戻りました）`,
+      dedupe: `host-up:${host}:${t}`,
     });
   }
 
