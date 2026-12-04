@@ -10,6 +10,7 @@ import {
 } from "./executors/host-platform.js";
 import { NO_SELF_HOST, isSelfHost, runShellOnHost, shellQuote } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
+import { type SessionSweepResult, sweepStaleSessions } from "./session-archive.js";
 import { state } from "./state.js";
 
 export const HOST_SWEEP_EVERY_MS = 30 * 60_000;
@@ -124,6 +125,8 @@ export interface HostSweepResult {
   sshDown: string[];
   /** GitHub の API の上限に当たっている Mac があれば、上限が戻る時刻 (ms)。認証切れではない */
   ghRateLimitedUntil: number | null;
+  /** 動いている lease に結びつかず片付けた Claude のセッションと Muse のサブチャット */
+  staleSessions: SessionSweepResult;
 }
 
 export const SSH_FAIL_LIMIT = 2;
@@ -169,6 +172,7 @@ export async function sweepStaleHosts(
     ghBroken: [],
     sshDown: [],
     ghRateLimitedUntil: null,
+    staleSessions: { sessions: [], museThreads: [] },
   };
   if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return empty;
   state.hostSweptAt = now;
@@ -228,11 +232,20 @@ export async function sweepStaleHosts(
     broken: [],
     rateLimitedUntil: null,
   }));
+  const staleSessions = await sweepStaleSessions(
+    caps,
+    hubUrl,
+    executorsOut,
+    (leasesOut as { items?: { id: string; external_ref?: Record<string, unknown> | null }[] })
+      .items ?? [],
+    now,
+  ).catch(() => empty.staleSessions);
   return {
     swept: out,
     ghRepaired: gh.repaired,
     ghBroken: gh.broken,
     sshDown,
     ghRateLimitedUntil: gh.rateLimitedUntil,
+    staleSessions,
   };
 }

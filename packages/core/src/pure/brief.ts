@@ -18,6 +18,7 @@ export interface BriefInput {
 export const DEFAULT_BRIEF_CONSTRAINTS = [
   "作業ブランチは QT-BRANCH のもの。ほかのブランチには push しない。QT-PR が open なら PR を作る (下書きにしない。作業中かどうかは Quartetto が持つ)。none なら PR を作らず、push の前に git pull --rebase する",
   "PR の監視はしない（Conductor が行う）",
+  "確かめのために自分で立てたセッション（Claude のセッション・Muse のサブチャットなど）は、確かめ終えたら自分でアーカイブしてから報告する。立てたまま終えない",
   "判断に迷ったら status: needs_input で質問を書いて止まる",
 ] as const;
 

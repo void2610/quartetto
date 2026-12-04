@@ -74,6 +74,7 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       ghBroken: [],
       sshDown: [],
       ghRateLimitedUntil: null,
+      staleSessions: { sessions: [], museThreads: [] },
     });
     const removal = scripts.map((s) => s.argv.join(" ")).find((s) => s.includes("bootout")) ?? "";
     expect(removal).toContain(`io.quartetto.qt-host-${B}`);
@@ -86,6 +87,7 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
       ghBroken: [],
       sshDown: [],
       ghRateLimitedUntil: null,
+      staleSessions: { sessions: [], museThreads: [] },
     });
   });
 });

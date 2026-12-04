@@ -504,6 +504,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     ]);
     expect(out.cleanup).toEqual([
       { step: "companion-processes", ok: true, note: "閉じた: unity-editor (pid 500)" },
+      { step: "claude-session", ok: true, note: "セッションをアーカイブしました (session_x)" },
     ]);
   });
 
@@ -514,6 +515,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     })) as { ok?: boolean; cleanup?: { step: string; ok: boolean }[] };
     expect(out.ok).toBe(true);
     expect(out.cleanup?.[0]).toMatchObject({ step: "companion-processes", ok: false });
+    expect(out.cleanup?.[1]).toMatchObject({ step: "claude-session", ok: true });
     expect(log.slice(-2)).toEqual(["restore-folder", "release"]);
   });
 
@@ -522,7 +524,14 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     await runExecTool(caps, "https://hub.example", "qt_exec_cancel", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     });
-    expect(log).toEqual(["interrupt_session", "bootout", "ps", "kill", "release"]);
+    expect(log).toEqual([
+      "interrupt_session",
+      "bootout",
+      "ps",
+      "kill",
+      "archive_session",
+      "release",
+    ]);
     expect(releases[0]?.reason).toBe("cancelled");
   });
 

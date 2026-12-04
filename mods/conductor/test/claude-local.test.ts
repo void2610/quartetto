@@ -487,7 +487,8 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
   it("close は汚れていなければアーカイブし、LaunchAgent を片付けて base に戻す。フォルダは消さない (9.3)", async () => {
     const { caps, scripts, tools } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
-    expect(tools).toContain("mcp__claude-code-remote__archive_session");
+    // セッションのアーカイブは後片付けの段 (claude-session) が行う
+    expect(tools).not.toContain("mcp__claude-code-remote__archive_session");
     const closeScript = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
     expect(closeScript).toContain("bootout");
     expect(closeScript).not.toContain("worktree");
@@ -813,6 +814,6 @@ describe("Linux の実行先 (win01 の WSL)", () => {
 
   it("Mac の Unity の枠の段は win01 に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
     const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(win01)).map((s) => s.name);
-    expect(names).toEqual(["unpushed-work", "companion-processes"]);
+    expect(names).toEqual(["unpushed-work", "claude-session", "companion-processes"]);
   });
 });

@@ -23,6 +23,8 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** list の結果 */
+  tasks?: { task_url: string; title: string }[];
   /** archive の結果。archived が false なら reason に理由 (not_in_list / main_chat) */
   archived?: boolean;
   reason?: string;
@@ -107,19 +109,53 @@ export async function runQtMuse(
   lease: LeaseWithContext,
   args: string[],
 ): Promise<QtMuseOutput> {
+  return runQtMuseOnHost(caps, sshHost(lease), args);
+}
+
+export async function runQtMuseOnHost(
+  caps: Caps,
+  host: string,
+  args: string[],
+): Promise<QtMuseOutput> {
   // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
-  const { result } = await runArgvOnHost(
-    caps,
-    sshHost(lease),
-    ["qt-muse", ...args],
-    QT_MUSE_TIMEOUT_MS,
-  );
+  const { result } = await runArgvOnHost(caps, host, ["qt-muse", ...args], QT_MUSE_TIMEOUT_MS);
   const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
     return JSON.parse(line) as QtMuseOutput;
   } catch {
     throw new Error(`qt-muse の出力を解釈できません: ${result.stderr || line}`);
   }
+}
+
+/** 使える Muse の executor の ssh_host (見回りが qt-muse を動かす Mac)。無ければ null */
+export function museHostOf(executorsOut: unknown): string | null {
+  for (const e of (
+    executorsOut as {
+      items?: { kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
+    }
+  ).items ?? []) {
+    if (e.kind !== "muse" || e.enabled === false) continue;
+    const host = e.config?.ssh_host;
+    return typeof host === "string" && host ? host : "mac01";
+  }
+  return null;
+}
+
+export async function listMuseThreads(
+  caps: Caps,
+  host: string,
+): Promise<{ task_url: string; title: string }[]> {
+  const out = await runQtMuseOnHost(caps, host, ["list", "--limit", "50"]);
+  return Array.isArray(out.tasks) ? out.tasks : [];
+}
+
+export async function archiveMuseThreadByUrl(
+  caps: Caps,
+  host: string,
+  url: string,
+): Promise<{ archived: boolean }> {
+  const out = await runQtMuseOnHost(caps, host, ["archive", "--task", url]);
+  return { archived: out.archived === true };
 }
 
 /** lease のサブチャットをアーカイブして Muse の一覧から外す。したことを1行で返す */
