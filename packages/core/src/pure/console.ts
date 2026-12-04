@@ -530,7 +530,7 @@ export interface ConsoleMemoryItem {
 /** 答え待ちの見直しの項目 */
 export interface ConsoleMemoryReviewItem {
   id: string;
-  kind: "conflict" | "overlap" | "empty";
+  kind: "conflict" | "overlap" | "empty" | "stale";
   scope: string;
   title: string;
   why: string;
