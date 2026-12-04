@@ -1,0 +1,13 @@
+# Worker の作業ブランチの決め方
+
+Worker の作業ブランチは Conductor が決め、指示書の `QT-BRANCH` で渡す。lease の `external_ref.brief_branch` にも同じ名前を控え、報告の検め（qt-report の `branch` が `QT-BRANCH` と一致すること）の基準にする。決め方は `qt_exec_start` と `qt_exec_assign` で同じ（`briefBranchFor`、`mods/conductor/src/exec-tools.ts`）。
+
+## 決め方
+
+- `branch_policy` が direct のプロジェクトでは、ブランチは base で固定し、`QT-PR` は none。
+- `branch` を明示したときは、その名前をそのまま使う。既存の PR を続けるときは、Conductor がその PR のブランチ名を明示する。
+- 明示が無いときの既定名は `work/<task_id>`。ただし、そのタスクの PR の artifact（`GET /v1/artifacts?task_id=…&kind=pr`、`data.branch`）がすでにその名前を使っているときは、lease ごとの別名 `work/<task_id>-<lease id の頭8文字>` にする。前の Worker の PR を、新しい Worker が気づかずに上書きしないため。Hub から artifact が引けないときは既定名にする。
+
+## 途中でブランチを指示し直す
+
+Conductor が Worker に別のブランチを送り直したら、`qt_exec_set_branch`（`lease_id`・`branch`）で lease の `brief_branch` を同じ名前に更新する。これをしないと、新しいブランチで出した報告が検めに弾かれる。direct のプロジェクトでは固定なので受け付けない。

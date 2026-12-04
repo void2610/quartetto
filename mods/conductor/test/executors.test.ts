@@ -287,6 +287,30 @@ describe("EX-05 検証", () => {
     }
   });
 
+  it("途中でブランチを指示し直し brief_branch を更新すれば、新しいブランチの報告が通る (qt_exec_set_branch)", async () => {
+    const withBranch = (brief_branch: string): LeaseWithContext => ({
+      ...ctx,
+      lease: { ...ctx.lease, external_ref: { session_id: "sess-1", brief_branch } },
+    });
+    const text = reportText.replace(
+      "qt/tsk_0123456789abcdef-work",
+      "work/tsk_0123456789abcdef-cause",
+    );
+    const caps = fakeCaps(() => ({ head: { ref: "work/tsk_0123456789abcdef-cause" } }));
+    const before = await verifyFinished(
+      caps.toolCall,
+      withBranch("work/tsk_0123456789abcdef"),
+      text,
+    );
+    expect(before.state).toBe("needs_input");
+    const after = await verifyFinished(
+      caps.toolCall,
+      withBranch("work/tsk_0123456789abcdef-cause"),
+      text,
+    );
+    expect(after.state).toBe("finished");
+  });
+
   it("FIX-26 (EX-05): QT-PR: none では報告のコミットが base に実在すれば finished", async () => {
     const noneCtx: LeaseWithContext = {
       ...ctx,
