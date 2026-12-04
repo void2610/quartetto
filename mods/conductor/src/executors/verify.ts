@@ -7,7 +7,7 @@
 import {
   type ExecStatus,
   type LeaseWithContext,
-  branchPolicyOf,
+  requireBranchPolicy,
 } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import type { ProcessRun, ToolCall } from "../caps.js";
@@ -172,7 +172,7 @@ export async function verifyFinished(
         `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,
       );
     }
-    const base = branchPolicyOf(lease.project.config)?.base ?? expectedBranch;
+    const base = requireBranchPolicy(lease.project.config, lease.project.id).base;
     const repoFull = parseRepoFull(lease.project.repo);
     const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
     // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)

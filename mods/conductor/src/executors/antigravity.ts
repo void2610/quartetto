@@ -64,7 +64,6 @@ export function parseAntigravityEvents(text: string): CliEvents {
 export const antigravitySpec: HeadlessCliSpec = {
   kind: "antigravity",
   label: "Antigravity",
-  binary: "agy",
   extraRules: [
     "- 権限は事前に全て許可済み。確認を求める文を出しても返事は来ないので、そのまま進める",
   ],

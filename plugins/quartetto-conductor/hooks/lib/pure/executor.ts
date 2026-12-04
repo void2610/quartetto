@@ -37,6 +37,109 @@ export function branchPolicyOf(config: unknown): BranchPolicy | null {
   return { mode, base };
 }
 
+/**
+ * project.config の branch_policy を必ず取り出す。無い・形が違うときは補わずに投げる (PJ-04)。
+ * 読む側 (アダプター・mod) はこれを使い、PR か直接かを推し量らない
+ */
+export function requireBranchPolicy(config: unknown, projectId: string): BranchPolicy {
+  const policy = branchPolicyOf(config);
+  if (!policy) {
+    throw new Error(
+      `プロジェクト ${projectId} の config.branch_policy が無いか形が違う。qt_project_put で {mode: "pr" | "direct", base} を登録する (PJ-04)`,
+    );
+  }
+  return policy;
+}
+
+/**
+ * executors.config の鍵で、実行先の動きを変えるもの (kind ごと)。登録で必須にし、
+ * アダプターは値が無いときに補わず誤りにする。"string" は空でない文字列、
+ * "string|null" は null で「無し」を明示する、配列は取りうる値
+ */
+export type ExecutorConfigKey = "string" | "string|null" | "boolean" | readonly string[];
+/** どの kind にも要る鍵 */
+const COMMON_EXECUTOR_CONFIG_KEYS: Record<string, ExecutorConfigKey> = {
+  /** true なら同じプロジェクトの lease を同時に1つまでにする (Hub の lease の取得が見る) */
+  one_lease_per_project: "boolean",
+};
+const KIND_EXECUTOR_CONFIG_KEYS: Record<string, Record<string, ExecutorConfigKey>> = {
+  "claude-local": {
+    ssh_host: "string",
+    platform: ["darwin", "linux"],
+    /** 作業フォルダの親 (例: ~/Documents/GitHub)。projects.config.local があればそちらが先 */
+    repo_root: "string",
+  },
+  "claude-cloud": { environment_id: "string" },
+  muse: {
+    ssh_host: "string",
+    /** Mac 側の作業フォルダの親 (Unity の片付けなどで使う) */
+    repo_root: "string",
+    /** 人間が許した Mac の利用の範囲。許していなければ null */
+    mac_access: "string|null",
+  },
+  codex: { ssh_host: "string", repo_root: "string", cli_path: "string", model: "string|null" },
+  antigravity: {
+    ssh_host: "string",
+    repo_root: "string",
+    cli_path: "string",
+    model: "string|null",
+  },
+};
+
+export const EXECUTOR_CONFIG_KEYS: Record<
+  string,
+  Record<string, ExecutorConfigKey>
+> = Object.fromEntries(
+  Object.entries(KIND_EXECUTOR_CONFIG_KEYS).map(([kind, keys]) => [
+    kind,
+    { ...COMMON_EXECUTOR_CONFIG_KEYS, ...keys },
+  ]),
+);
+
+/** executor の config の欠け・誤りを「鍵の名前」で返す。知らない kind は kind を返す */
+export function executorConfigProblems(kind: string, config: Record<string, unknown>): string[] {
+  const keys = EXECUTOR_CONFIG_KEYS[kind];
+  if (!keys) return ["kind"];
+  const problems: string[] = [];
+  for (const [key, spec] of Object.entries(keys)) {
+    const value = config[key];
+    const ok =
+      spec === "string"
+        ? typeof value === "string" && value.length > 0
+        : spec === "string|null"
+          ? value === null || (typeof value === "string" && value.length > 0)
+          : spec === "boolean"
+            ? typeof value === "boolean"
+            : typeof value === "string" && spec.includes(value);
+    if (!ok) problems.push(`config.${key}`);
+  }
+  return problems;
+}
+
+/** アダプターが executor の config の文字列を読む。無ければ補わずに投げる */
+export function executorConfigString(
+  executor: { id: string; config: Record<string, unknown> },
+  key: string,
+): string {
+  const value = executor.config[key];
+  if (typeof value !== "string" || !value) {
+    throw new Error(
+      `executor ${executor.id} の config.${key} がありません。qt_executor_put で登録する`,
+    );
+  }
+  return value;
+}
+
+/** null で「無し」を明示する鍵を読む。鍵そのものが無いときは補わずに投げる */
+export function executorConfigNullable(
+  executor: { id: string; config: Record<string, unknown> },
+  key: string,
+): string | null {
+  const value = executor.config[key];
+  if (value === null) return null;
+  return executorConfigString(executor, key);
+}
+
 /** lease + executor + project + task (あれば) をまとめた、アダプターへ渡す文脈 */
 export interface LeaseWithContext {
   lease: {
