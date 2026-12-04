@@ -223,6 +223,9 @@ export function memoryReviewRoutes(): Hono<{ Bindings: Env }> {
     if (input.kind === "conflict" && input.memory_ids.length !== 2) {
       throw new ApiError("validation_failed", "memory_ids: 食い違いは古い・新しいの順の2件で作る");
     }
+    if (input.kind === "stale" && input.memory_ids.length !== 1) {
+      throw new ApiError("validation_failed", "memory_ids: 古くなった記憶は1件で作る");
+    }
     // まとめる文が無いと、人間が「まとめる」を選んでも直せない
     if (input.kind === "overlap" && !input.proposal) {
       throw new ApiError("validation_failed", "proposal: 重なりにはまとめた文が要る");
