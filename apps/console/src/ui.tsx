@@ -41,7 +41,12 @@ import {
 import { PR_REVIEW_LABELS, type PrReviewStatus } from "@quartetto/core/pure/pr-review";
 import {
   type PoolUsage,
+  claudePoolUsageOf,
+  remainingPercentOf,
+  resetsInCompact,
   resetsInLabel,
+  sidebarUsageWindows,
+  usagePercentOf,
   usageWindowLabel,
   windowLevelOf,
 } from "@quartetto/core/pure/usage";
@@ -2902,7 +2907,7 @@ function PoolUsageMeters({
   return (
     <div className="pool-usage">
       {usage.windows.map((w) => {
-        const pct = Math.min(100, Math.max(0, w.percent_used));
+        const pct = usagePercentOf(w);
         const label = usageWindowLabel(w.kind);
         const reset = resetsInLabel(w.resets_at, now);
         return (
@@ -2932,6 +2937,62 @@ function PoolUsageMeters({
         {paused ? ` · ${formatJst(paused)} まで新しい Claude の作業を止めています` : ""}
       </div>
     </div>
+  );
+}
+
+/**
+ * サイドバーの下に出す Claude の残り (Main.dc.html の手本)。
+ * 値はリソース画面の PoolUsageMeters と同じ pool.usage から、同じ純粋関数で読む。
+ * 上が 5時間、下が 1週間。帯と % は残りで、色は窓ごとの水準 (windowLevelOf) で決める
+ */
+function SidebarClaudeUsage({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+  const usage = claudePoolUsageOf(snapshot.pools ?? []);
+  if (!usage) return null;
+  const windows = sidebarUsageWindows(usage);
+  if (windows.length === 0) return null;
+  const rows = windows.map((w) => {
+    const remaining = remainingPercentOf(w);
+    const pct = Math.round(remaining);
+    const label = usageWindowLabel(w.kind);
+    const compact = resetsInCompact(w.resets_at, now);
+    return { w, remaining, pct, label, compact, tone: windowLevelOf(w) };
+  });
+  const ariaLabel = `Claude の残り（${rows
+    .map((r) => `${r.label} ${r.pct}%${r.compact ? `・${r.compact} 後に戻る` : ""}`)
+    .join("、")}）`;
+  return (
+    <a
+      className="sidebar-claude-usage"
+      href="#/resources"
+      aria-label={ariaLabel}
+      data-sidebar-claude-usage
+    >
+      {rows.map((r) => (
+        <span
+          key={r.w.kind}
+          className="sidebar-claude-row"
+          data-tone={r.tone}
+          title={
+            r.compact
+              ? `${r.label}の残り ${r.pct}%・${r.compact}後に戻る`
+              : `${r.label}の残り ${r.pct}%`
+          }
+        >
+          <span
+            className="pool-usage-bar"
+            role="meter"
+            aria-label={`${r.label}の残り`}
+            aria-valuenow={r.pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: `${r.remaining}%` }} />
+          </span>
+          <span className="sidebar-claude-pct">{r.pct}%</span>
+          {r.compact ? <span className="sidebar-claude-reset">{r.compact}</span> : null}
+        </span>
+      ))}
+    </a>
   );
 }
 
@@ -4269,6 +4330,7 @@ function SidebarContent({
           <span className="nav-memory-count">{snapshot.memory_review_count}</span>
         ) : null}
       </a>
+      <SidebarClaudeUsage snapshot={snapshot} now={now} />
     </nav>
   );
 }
