@@ -35,6 +35,17 @@ pnpm smoke:console
 
 - 作り直しの前後は、Conductor の会話に入った `[qt-wake]` の数を日ごとに数えて比べる（前後で同じ数え方になる。作り直し後は `~/.local/share/quartetto/wake.log` の `route: "submit"` の行と一致する）: `jq -r 'select(.type=="user") | select((.message.content | if type=="string" then . else (map(.text? // "") | join("")) end) | startswith("[qt-wake]")) | .timestamp[0:10]' ~/.claude/projects/*quartetto*/*.jsonl | sort | uniq -c`
 
+## Hub の読み取り行数を手元で測る
+
+D1 の無料枠は読み取り 500万行/日です。本番の D1 には重い問い合わせを投げず、手元の D1 に本番に近い件数（`apps/hub/test/read-cost-seed.ts`）を入れて、問い合わせごとの `rows_read` と実行計画を書き出します。
+
+```sh
+cd apps/hub && READ_COST_OUT=/tmp/read-cost npx vitest run test/read-cost-profile.test.ts
+# /tmp/read-cost/report.json に呼び出しごとの合計と、文ごとの rows_read・EXPLAIN QUERY PLAN が出る
+```
+
+snapshot 1回の読み取り行数の上限は `apps/hub/test/read-cost.test.ts` が普段のテストで確かめます。
+
 ## Hub を直接呼ぶ
 
 `qt_*` に無い読み取りは、mac01 の中継のトークンで Hub を呼びます。
