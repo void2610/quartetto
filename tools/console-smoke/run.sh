@@ -10,7 +10,7 @@ cd "$root/apps/console"
 [ -d public ] || pnpm run build
 # Hub は本番のものに remote でつなぐ。名前を変えて本番の Console と混ざらないようにする
 # デプロイ直後に mod のスモークと人の手のスモークが重なっても互いを壊さないよう、設定・状態・ポートを実行ごとに分ける
-conf="wrangler.e2e.$$.toml"
+conf="$PWD/wrangler.e2e.$$.toml"
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 sed -e 's/^name = .*/name = "quartetto-console-e2e"/' -e '/^service = "quartetto-hub"/a\
 remote = true' wrangler.toml > "$conf"
