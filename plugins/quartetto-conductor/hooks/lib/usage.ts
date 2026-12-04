@@ -13,6 +13,7 @@ import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import { runArgvOnHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet, hubPost, hubPut } from "./hub-client.js";
+import { fetchUsageGrant } from "./merge-grant.js";
 import { state } from "./state.js";
 
 /** Claude Code の /usage と同じ、アカウント全体の使用量 (Worker が使った分も入る) */
@@ -112,6 +113,15 @@ function windowsText(windows: readonly UsageWindow[], now: Date): string {
 }
 
 const LEVEL_RANK: Record<UsageLevel, number> = { ok: 0, save: 1, stop: 2 };
+
+/** 人間が使用量を気にするなと言っている間に、上限の手前に入ったときの文 */
+export function waivedStopText(
+  windows: readonly UsageWindow[],
+  waivedUntil: number,
+  now: Date,
+): string {
+  return `Claude の使用量が上限の手前です（${windowsText(windows, now)}）。人間が使用量を気にするなと言っているので、${formatHmJst(new Date(waivedUntil).toISOString())} まで契約枠は止めず、Claude の Worker もそのまま続けます。`;
+}
 
 /** 水準が変わったときに Conductor へ伝える文 */
 export function levelChangeText(
@@ -262,6 +272,8 @@ export interface PoolUsageEntry {
   poolKnown: boolean;
   measuredAt: number | null;
   reportedAt: number | null;
+  /** 上限の手前で、人間の言いつけにより契約枠を止めずにいるか */
+  waived?: boolean;
 }
 
 export function poolUsageEntry(poolId: string): PoolUsageEntry {
@@ -298,6 +310,8 @@ export async function poolUsageTick(
   now: Date,
   executors: readonly ExecutorSummary[],
   measure: UsageSource["measure"] = source.measure,
+  /** 人間が使用量を気にするなと言った言いつけの期限。上限の手前で止める前にだけ引く */
+  waiver: () => Promise<number | null> = async () => null,
 ): Promise<PoolUsageTickResult> {
   const result: PoolUsageTickResult = { wake: null, reported: false };
   const entry = poolUsageEntry(source.poolId);
@@ -322,8 +336,20 @@ export async function poolUsageTick(
   const body: Record<string, unknown> = {};
   let pausedByUsage = prev?.paused_by_usage === true;
   let pausedUntil: string | null = null;
+  let waivedUntil: number | null = null;
+  if (source.pauseOnStop && level === "stop") {
+    const until = await waiver().catch(() => null);
+    if (until !== null && now.getTime() < until) waivedUntil = until;
+  }
+  const wasWaived = entry.waived === true;
   if (source.pauseOnStop) {
-    if (level === "stop") {
+    if (waivedUntil !== null) {
+      // 人間の命令が使用量より先なので、止めていた枠も外す
+      if (pausedByUsage) {
+        body.paused_until = null;
+        pausedByUsage = false;
+      }
+    } else if (level === "stop") {
       pausedUntil = stopUntilOf(windows);
       if (pausedUntil) {
         body.paused_until = pausedUntil;
@@ -391,15 +417,21 @@ export async function poolUsageTick(
       }).catch(() => undefined);
     }
   }
-  if (source.levelChangeText && level !== prevLevel) {
+  entry.waived = waivedUntil !== null;
+  // 言いつけの期限が切れて止めに回ったときも、水準の変化と同じく伝える
+  const waiverFlipped = level === "stop" && wasWaived !== entry.waived;
+  if (source.levelChangeText && (level !== prevLevel || waiverFlipped)) {
     const driving = windows.map((w) => w.resets_at ?? "").join(",");
+    const waived = waivedUntil !== null;
     result.wake = {
-      reason: source.levelChangeText(prevLevel, level, windows, pausedUntil, now),
-      key: `usage:${source.poolId}:${level}:${driving}`,
+      reason: waived
+        ? waivedStopText(windows, waivedUntil as number, now)
+        : source.levelChangeText(prevLevel, level, windows, pausedUntil, now),
+      key: `usage:${source.poolId}:${level}${waived ? ":waived" : ""}:${driving}`,
       poolId: source.poolId,
       level,
       // 上限に達した・明けたは Conductor が動く必要がある。それ以外の水準の変化はお知らせ
-      attention: level === "stop" || prevLevel === "stop",
+      attention: !waived && (level === "stop" || prevLevel === "stop"),
     };
   }
   return result;
@@ -429,9 +461,9 @@ export async function usageTicks(
     .map((e) => e.id);
   const wakes: UsageWake[] = [];
   for (const source of USAGE_SOURCES) {
-    const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId]).catch(
-      () => null,
-    );
+    const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId], () =>
+      fetchUsageGrant(caps.fetch, hubUrl),
+    ).catch(() => null);
     if (r?.wake) wakes.push(r.wake);
   }
   return { wakes };

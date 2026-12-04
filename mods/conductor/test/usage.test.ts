@@ -138,6 +138,44 @@ describe("Claude の契約枠の使用量", () => {
     expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
   });
 
+  it("人間が使用量を気にするなと言っている間は、上限の手前でも契約枠を止めず、止めていた枠も外す", async () => {
+    const { caps, calls } = fakeCaps({
+      windows: windows(3, 97),
+      level: "stop",
+      measured_at: "x",
+      paused_by_usage: true,
+    });
+    let now = new Date("2026-11-30T01:00:00.000Z");
+    const waivedUntil = now.getTime() + 60 * 60_000;
+    const waived = await poolUsageTick(
+      claudeSource,
+      caps,
+      "https://hub",
+      now,
+      execs,
+      async () => windows(3, 97.5),
+      async () => waivedUntil,
+    );
+    expect(puts(calls).at(-1)?.body.paused_until).toBeNull();
+    expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
+    expect(waived.wake?.reason).toContain("契約枠は止めず");
+    expect(waived.wake?.attention).toBe(false);
+    // 言いつけの期限が切れたら止め、Conductor に知らせる
+    now = new Date(waivedUntil + 1);
+    const expired = await poolUsageTick(
+      claudeSource,
+      caps,
+      "https://hub",
+      now,
+      execs,
+      async () => windows(3, 97.5),
+      async () => waivedUntil,
+    );
+    expect(puts(calls).at(-1)?.body).toMatchObject({ paused_until: WEEK });
+    expect(expired.wake?.reason).toContain("上限の手前です");
+    expect(expired.wake?.attention).toBe(true);
+  });
+
   it("上限の知らせの文は戻る時刻を日本時間の HH:MM で出す", () => {
     expect(formatHmJst(FIVE)).toBe("14:00");
     expect(usageLimitMessage(FIVE)).toBe(
