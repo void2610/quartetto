@@ -43,6 +43,13 @@ function withoutId(schema: JsonSchema, input: ToolInput): ToolInput {
 
 const idOf = (input: ToolInput): string => String(input.id ?? "");
 
+/** 閉じた lease は増え続けて一覧が毎回数万文字になるため、status もタスクも名指ししないときは動いているものだけを返す */
+export function leaseListStatus(input: ToolInput): string | undefined {
+  if (input.status === "all") return undefined;
+  if (typeof input.status === "string" && input.status) return input.status;
+  return input.task_id ? undefined : "active";
+}
+
 class HumanActionError extends Error {}
 
 /** 人間の作業でないものを「あなた待ち」に出さないため、waiting_on: human には human_action を求める */
@@ -174,7 +181,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_lease_list",
-    description: "lease の一覧 (GET /v1/leases)。取得と返却は qt_exec_* が行う",
+    description:
+      "lease の一覧 (GET /v1/leases)。取得と返却は qt_exec_* が行う。status も task_id も渡さないときは動いている (active) lease だけを返す。閉じたものも要るときは status に all を渡す",
     schema: {
       type: "object",
       properties: {
@@ -187,7 +195,7 @@ export const HUB_TOOLS: ToolSpec[] = [
     },
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/leases", {
-        status: input.status as string | undefined,
+        status: leaseListStatus(input),
         executor_id: input.executor_id as string | undefined,
         project_id: input.project_id as string | undefined,
         task_id: input.task_id as string | undefined,
