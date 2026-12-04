@@ -195,6 +195,7 @@ Hub の道具も、返す量を必要な分に絞ります。`qt_lease_list` は
 
 - タスクを人間待ちにする（`data.waiting_on: "human"`）ときは、人間にしてほしいことを `data.human_action` に1行で書く。無ければ mod の `qt_task_create` / `qt_task_update` が止める。Console の判断待ちは題名でなく `human_action` を主に出す。
 - マージを待つだけのタスク（PR が開いているだけ）は人間待ちにしない。マージは人間が行うが、それは Console の PR の欄で知らせる。
+- 新しい人間待ち（`waiting_on: human` のタスク・open な `question_to_human`）は、mod の見回りが人間の端末（スマホ）へ知らせる。Mac の `~/.claude/notify.sh Notification` を `$.process.run` で呼び、標準入力の `{"message": ...}` に「人の手の作業 N件・判断 N件：先頭の1件の頭 ほか」を渡す。同じ見回りの分は1通に束ね、id ごとに1回だけ（セッション内で覚える）。夜中も止めない。スクリプトが無いホストでは何もせず、知らせたら Hub の events に `human.notified` を残す。topic（通知先）はリポジトリに書かない。
 - 人間が Console でそのタスクに返信（note、ref がタスク）するか「完了にする」（go）を送ると、Hub がその場で `waiting_on` を `conductor` にして `human_action` を消し、判断待ちから外す。「詳しく聞く」の伝言では外さない。
 
 ## 人間の発言への返事を先にさせるガード
