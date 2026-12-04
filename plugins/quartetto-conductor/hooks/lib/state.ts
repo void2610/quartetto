@@ -185,6 +185,7 @@ export interface ConductorState {
   sshFailures: Record<string, number>;
   /** 走り出さない CI を最後に洗った時刻 (ms) */
   ciQueueCheckedAt: number | null;
+  workflowRunCheckedAt: number | null;
   /** 走り出さずに待っている PR の ref (起こしの文に添える) */
   stuckCiPrs: string[];
   /** self-hosted ランナーを最後に洗った時刻 (ms) */
@@ -242,6 +243,7 @@ export const state: ConductorState = {
   unstartedCheckedAt: null,
   sshFailures: {},
   ciQueueCheckedAt: null,
+  workflowRunCheckedAt: null,
   stuckCiPrs: [],
   runnersCheckedAt: null,
   ghRateLimitUntil: null,

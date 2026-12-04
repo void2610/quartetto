@@ -66,6 +66,7 @@ function resetState(): void {
   state.questionNotified = 0;
   state.ciCheckedAt = null;
   state.ciQueueCheckedAt = null;
+  state.workflowRunCheckedAt = null;
   state.stuckCiPrs = [];
   state.runnersCheckedAt = null;
   state.hostSweptAt = null;
@@ -1773,5 +1774,102 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
     await wakeTick(up.caps, hub, {}, new Date(now + 31 * 60_000));
     expect(up.submitted.join("\n")).not.toContain("SSH が続けて失敗");
     expect(state.sshFailures).toEqual({});
+  });
+});
+
+describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
+  const hub = "https://hub.example";
+  const now = Date.parse("2026-12-04T06:00:00Z");
+  const iso = (minAgo: number): string => new Date(now - minAgo * 60_000).toISOString();
+
+  function setup(runs: Record<string, unknown[]>, openPrs: unknown[] = []) {
+    const fake = fakeCaps([
+      ...emptyRoutes,
+      { match: (u) => u.includes("/v1/prs"), respond: () => ({ items: openPrs }) },
+      { match: (u) => u.includes("/v1/leases"), respond: () => ({ items: [] }) },
+      {
+        match: (u) => u.includes("/v1/projects"),
+        respond: () => ({
+          items: [
+            { repo: "o/game", status: "active" },
+            { repo: "o/old", status: "archived" },
+          ],
+        }),
+      },
+    ]);
+    const asked: string[] = [];
+    (fake.caps as unknown as { processRun: unknown }).processRun = async (argv: string[]) => {
+      const cmd = argv.join(" ");
+      asked.push(cmd);
+      const m = cmd.match(/repos\/o\/game\/actions\/runs\?status=(\w+)/);
+      if (m)
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ workflow_runs: runs[m[1]] ?? [] }),
+          stderr: "",
+        };
+      return { exitCode: 1, stdout: "", stderr: "" };
+    };
+    return { ...fake, asked };
+  }
+  const run = (id: number, minAgo: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: "Test",
+    head_branch: "main",
+    event: "push",
+    created_at: iso(minAgo),
+    ...extra,
+  });
+
+  it("main の push の queued を、リポジトリ・ブランチ・ワークフロー名・run id・待ち始め付きで拾う", async () => {
+    const f = setup({ queued: [run(111, 240)] });
+    await wakeTick(f.caps, hub, {}, new Date(now));
+    const text = f.submitted.join("\n");
+    expect(text).toContain("o/game main Test run 111");
+    expect(text).toContain("待ち始め");
+    expect(f.asked.some((c) => c.includes("o/old"))).toBe(false);
+  });
+
+  it("check run の無い pending も拾う", async () => {
+    const f = setup({ pending: [run(222, 120)] });
+    await wakeTick(f.caps, hub, {}, new Date(now));
+    expect(f.submitted.join("\n")).toContain("run 222（pending");
+  });
+
+  it("15分未満は拾わない", async () => {
+    const f = setup({ queued: [run(333, 14)] });
+    await wakeTick(f.caps, hub, {}, new Date(now));
+    expect(f.submitted.join("\n")).not.toContain("実行が15分以上");
+  });
+
+  it("同じブランチの古い待ちと、open でない PR のブランチの待ちを取り消しの候補に分ける", async () => {
+    const f = setup(
+      {
+        queued: [
+          run(1, 240),
+          run(2, 120),
+          run(3, 60, { head_branch: "work/tsk_x", event: "pull_request", pull_requests: [{ number: 9 }] }),
+          run(4, 50, { head_branch: "work/tsk_y", event: "pull_request", pull_requests: [{ number: 10 }] }),
+        ],
+      },
+      [{ ref: "o/game#10", project_id: "g", updated_at: iso(1) }],
+    );
+    await wakeTick(f.caps, hub, {}, new Date(now));
+    const text = f.submitted.join("\n");
+    const cand = text.split("取り消しの候補：")[1] ?? "";
+    expect(cand).toContain("run 1（");
+    expect(cand).toContain("run 3（");
+    expect(cand).not.toContain("run 2（");
+    expect(cand).not.toContain("run 4（");
+    expect(text.split("取り消しの候補：")[0]).toContain("run 2（");
+    expect(f.asked.every((c) => !/cancel|rerun/.test(c))).toBe(true);
+  });
+
+  it("同じ待ちでは重ねて起こさない", async () => {
+    const f = setup({ queued: [run(111, 240)] });
+    await wakeTick(f.caps, hub, {}, new Date(now));
+    const n = f.submitted.length;
+    await wakeTick(f.caps, hub, {}, new Date(now + 11 * 60_000));
+    expect(f.submitted.slice(n).join("\n")).not.toContain("run 111");
   });
 });
