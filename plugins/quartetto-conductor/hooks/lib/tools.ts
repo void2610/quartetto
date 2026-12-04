@@ -2,12 +2,12 @@
 // ここは定義表と、名前を受けて Hub を叩く実行だけを持つ。
 // 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
 import { validateHumanAction } from "./pure/console.js";
-import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 import {
   type JsonSchema,
   toolInputSchemas,
   validateJsonSchema,
 } from "./pure/json-schemas.js";
+import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
@@ -240,8 +240,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_memory_add",
-    description:
-      `記憶を足す (POST /v1/memories)。lesson・decision・preference の content は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書き、経緯・日付・発言は書かない (発言は quote へ)。fact は1事実1行`,
+    description: `記憶を足す (POST /v1/memories)。lesson・decision・preference の content は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書き、経緯・日付・発言は書かない (発言は quote へ)。fact は1事実1行`,
     schema: toolInputSchemas.memoryCreate,
     run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/memories", input, toolUseId),
   },
