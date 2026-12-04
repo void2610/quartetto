@@ -133,6 +133,10 @@ export interface ConductorState {
   conductorWorking: boolean;
   /** 文脈を縮めている最中。そのあいだは起こす文を送らない */
   compacting: boolean;
+  /** 直近のメインのループの応答の入力 (input + cache_creation + cache_read)。状態行が無く context.tokens が空のときの文脈の大きさ */
+  lastInputTokens: number | null;
+  /** 圧縮できない理由で最後にお知らせに出したもの。同じ理由が続くあいだは繰り返さない */
+  compactNoticeReason: string | null;
   /** CN-15: 今のターンが始まった時刻 (ISO) */
   turnStartedAt: string | null;
   /** CN-15: 最後に返事をした時刻 (ISO) */
@@ -209,6 +213,8 @@ export const state: ConductorState = {
   sessionId: null,
   conductorWorking: false,
   compacting: false,
+  lastInputTokens: null,
+  compactNoticeReason: null,
   turnStartedAt: null,
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,
