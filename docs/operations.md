@@ -100,7 +100,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke
 
 1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
 2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
-3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `m1・m5 に入って Unity を使う`) を書く。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `m1・m5 に入って Xcode と画面の撮影を使う`) を書く。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+
+Muse の executor には `unity` の能力を付けない。Mac ではプロジェクトごとに Unity を1つしか開けず、その枠は m1・m5 の Worker (one_lease_per_project) が持つので、Muse が Unity を開くと枠を超える。Unity の要るプロジェクト (`default_requires` に `unity`) は、Hub が能力の突き合わせで Muse への lease を断り、m1・m5・w1 の Worker にだけ渡る。
 
 ### Muse の VM での使い方
 
