@@ -31,18 +31,28 @@ export function mergeGrantedUntil(messages: readonly ConsoleMessageLike[]): numb
 /** 人間が Claude の Worker を言いつけてから、G-15 を通す長さ */
 export const USAGE_GRANT_MS = 60 * 60_000;
 
-const USAGE_INSTRUCTION = /G-15 を通す|Claude で(進め|やれ|やって|動かせ)/;
+/** 人間が使用量を気にするなと言ってから、G-15 を通す長さ */
+export const USAGE_WAIVER_MS = 12 * 60 * 60_000;
 
-/** 人間の発言 (note・go・カードの答え) のうち、いちばん新しい Claude の Worker の言いつけから USAGE_GRANT_MS までの時刻。無ければ null */
+// 「一旦気にするな」は1件の Worker ではなく作業の続く間の言いつけなので、夜を越える長さにする
+const USAGE_GRANTS: readonly { pattern: RegExp; ms: number }[] = [
+  { pattern: /G-15 を通す|Claude で(進め|やれ|やって|動かせ)/, ms: USAGE_GRANT_MS },
+  { pattern: /使用[量料][^。\n]*気にするな/, ms: USAGE_WAIVER_MS },
+];
+
+/** 人間の発言 (note・go・カードの答え) の言いつけのうち、いちばん遅くまで G-15 を通す時刻。無ければ null */
 export function usageGrantedUntil(messages: readonly ConsoleMessageLike[]): number | null {
-  let latest: number | null = null;
+  let until: number | null = null;
   for (const m of messages) {
     if (m.action !== "note" && m.action !== "go" && m.action !== "answer") continue;
-    if (!USAGE_INSTRUCTION.test(m.text ?? "")) continue;
     const at = Date.parse(m.created_at);
-    if (Number.isFinite(at) && (latest === null || at > latest)) latest = at;
+    if (!Number.isFinite(at)) continue;
+    for (const g of USAGE_GRANTS) {
+      if (!g.pattern.test(m.text ?? "")) continue;
+      if (until === null || at + g.ms > until) until = at + g.ms;
+    }
   }
-  return latest === null ? null : latest + USAGE_GRANT_MS;
+  return until;
 }
 
 /** Hub の Console の伝言の直近 50 件から、G-15 を通してよい時刻を求める */
