@@ -2,7 +2,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyMigrations } from "./read-cost.js";
 
-// 0022 は値の無い既存の行をこれまでの既定で埋め、memories を作り直して DEFAULT を外す。
+// 0023 は値の無い既存の行をこれまでの既定で埋め、memories を作り直して DEFAULT を外す。
 // 本番 D1 と同じく foreign_keys = 1 で、子の表 (tasks・leases・supersedes) の参照を保ったまま通ることを確かめる
 let mf: Miniflare;
 let db: D1Database;
@@ -12,10 +12,10 @@ beforeAll(async () => {
   mf = new Miniflare({
     modules: true,
     script: "export default { async fetch() { return new Response('ok'); } }",
-    d1Databases: { DB: "quartetto-migration-0022-test" },
+    d1Databases: { DB: "quartetto-migration-0023-test" },
   });
   db = await mf.getD1Database("DB");
-  await applyMigrations(db, (f) => f < "0022");
+  await applyMigrations(db, (f) => f < "0023");
   await db.prepare("PRAGMA foreign_keys = 1").run();
   const rows = [
     // branch_policy も default_requires も無いプロジェクトと、direct を書いてあるプロジェクト
@@ -32,7 +32,7 @@ beforeAll(async () => {
     `INSERT INTO memories (id, scope, kind, content, source, source_kind, supersedes, created_at, updated_at) VALUES ('mem_0000000000000002', 'global', 'fact', '新しい事実', 'conductor', 'system', 'mem_0000000000000001', '${TS}', '${TS}')`,
   ];
   for (const sql of rows) await db.prepare(sql).run();
-  await applyMigrations(db, (f) => f.startsWith("0022"));
+  await applyMigrations(db, (f) => f.startsWith("0023"));
 });
 
 afterAll(async () => {
@@ -46,7 +46,7 @@ const configOf = async (table: string, id: string): Promise<Record<string, unkno
   return JSON.parse(row?.config ?? "null");
 };
 
-describe("migration 0022 (既定を外す)", () => {
+describe("migration 0023 (既定を外す)", () => {
   it("projects の値の無い config を、これまでの既定 (PR・main・[]) で埋め、書いてある値は変えない", async () => {
     expect(await configOf("projects", "old")).toEqual({
       ci_ignore_workflows: ["x"],
