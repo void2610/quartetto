@@ -13,6 +13,7 @@ import {
   parseQtMuseUsage,
   poolUsageEntry,
   poolUsageTick,
+  readOauthToken,
   usageBriefLines,
   usageLimitMessage,
   usageTicks,
@@ -266,6 +267,27 @@ describe("Claude の契約枠の使用量", () => {
     expect(state.claudeExecutorIds).toEqual(["mac01"]);
     expect(out.wakes).toHaveLength(1);
     expect(puts(calls).some((c) => c.url.endsWith("/v1/pools/claude-subscription"))).toBe(true);
+  });
+});
+
+describe("readOauthToken", () => {
+  const credential = JSON.stringify({ claudeAiOauth: { accessToken: "tok" } });
+  const capsWith = (outputs: Record<string, { exitCode: number; stdout: string }>) =>
+    ({
+      processRun: async (argv: string[]) =>
+        outputs[argv[0] ?? ""] ?? { exitCode: 1, stdout: "", stderr: "" },
+    }) as unknown as Caps;
+
+  it("キーチェーンに無い Linux では ~/.claude/.credentials.json から読む", async () => {
+    const caps = capsWith({ sh: { exitCode: 0, stdout: credential } });
+    expect(await readOauthToken(caps)).toBe("tok");
+  });
+
+  it("キーチェーンにあればそれを使い、どこにも無ければ null", async () => {
+    expect(await readOauthToken(capsWith({ security: { exitCode: 0, stdout: credential } }))).toBe(
+      "tok",
+    );
+    expect(await readOauthToken(capsWith({ sh: { exitCode: 0, stdout: "{}" } }))).toBeNull();
   });
 });
 
