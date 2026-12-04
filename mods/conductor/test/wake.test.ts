@@ -22,6 +22,7 @@ import {
   orphanPrs,
   prsMissingCi,
   wakeTick as rawWakeTick,
+  skipWhileRunning,
   unstartedTasks,
   wakeOnSessionStart,
   workerStallMinutes,
@@ -132,6 +133,38 @@ const emptyRoutes: Route[] = [
 ];
 
 beforeEach(resetState);
+
+describe("見回りを重ねない", () => {
+  it("前の回が終わるまでは次の回を始めず、終われば次の回を始める", async () => {
+    let calls = 0;
+    let finish: () => void = () => undefined;
+    const tick = skipWhileRunning(() => {
+      calls += 1;
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    tick();
+    tick();
+    expect(calls).toBe(1);
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    tick();
+    expect(calls).toBe(2);
+  });
+
+  it("前の回が失敗しても次の回を始める", async () => {
+    let calls = 0;
+    const tick = skipWhileRunning(async () => {
+      calls += 1;
+      throw new Error("qt-muse の時間切れ");
+    });
+    tick();
+    await new Promise((r) => setTimeout(r, 0));
+    tick();
+    expect(calls).toBe(2);
+  });
+});
 
 describe("起床ループ (7.7)", () => {
   it("cursor は最新の seq に初期化される (WK-02)", async () => {
