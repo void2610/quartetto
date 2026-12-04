@@ -7,6 +7,7 @@ import type { Env } from "../env.js";
 import {
   type CheckSuiteSummary,
   fetchCommitCheckSuites,
+  fetchPullRequests,
   redeliverFailedDeliveries,
 } from "../github-app.js";
 import { recomputeTaskState } from "../task-state.js";
@@ -238,6 +239,8 @@ interface PrData {
   draft?: boolean;
   /** いまの head の CI。CI の無いリポジトリでは null のまま */
   ci?: PrCi | null;
+  /** 最後に GitHub と突き合わせた時刻 (突き合わせは古い順に数件ずつ) */
+  synced_at?: string;
 }
 
 /** PR の artifact を作成または更新する。task_id / lease_id は PR-01 の結びつけを保つため触らない */
@@ -634,13 +637,128 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
   return app;
 }
 
-/** GH-06: Cron Trigger のハンドラー */
+/** 1回の定期処理で GitHub と突き合わせる PR の数。D1 の読み取りと GitHub の API の回数を抑える */
+export const RECONCILE_BATCH = 5;
+
+/**
+ * GH-07: merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
+ * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at だけを更新する
+ */
+export async function reconcilePrs(
+  env: Env,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+  batch = RECONCILE_BATCH,
+): Promise<{ checked: number; corrected: number }> {
+  const db = env.DB;
+  // artifacts_kind_state の範囲で、COALESCE(state, 'open') NOT IN ('merged', 'closed') と同じ行を読む
+  const { results } = await db
+    .prepare(
+      `SELECT id, ref, state, data FROM artifacts
+       WHERE (kind = 'pr' AND state IS NULL) OR (kind = 'pr' AND state < 'closed')
+         OR (kind = 'pr' AND state > 'closed' AND state < 'merged')
+         OR (kind = 'pr' AND state > 'merged')`,
+    )
+    .all<{ id: string; ref: string; state: string | null; data: string }>();
+  const rows = results
+    .map((r) => ({ ...r, prev: parseJson<Partial<PrData>>(r.data, {}) }))
+    .filter((r) => r.prev.repo && typeof r.prev.number === "number")
+    .sort((a, b) => (a.prev.synced_at ?? "").localeCompare(b.prev.synced_at ?? ""))
+    .slice(0, batch);
+  const byRepo = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const repo = row.prev.repo as string;
+    byRepo.set(repo, [...(byRepo.get(repo) ?? []), row]);
+  }
+  let checked = 0;
+  let corrected = 0;
+  for (const [repo, group] of byRepo) {
+    const pulls = await fetchPullRequests(
+      env,
+      fetchFn,
+      repo,
+      group.map((r) => r.prev.number as number),
+    ).catch(() => null);
+    if (!pulls) continue;
+    for (const row of group) {
+      const pull = pulls.get(row.prev.number as number);
+      const ts = now();
+      checked++;
+      if (!pull) {
+        // 読めない PR も確かめた扱いにして、同じ PR が毎回先頭に居座らないようにする
+        await db
+          .prepare("UPDATE artifacts SET data = ? WHERE id = ?")
+          .bind(stringifyJson({ ...row.prev, synced_at: ts }), row.id)
+          .run();
+        continue;
+      }
+      const current = (row.state as PrStateName | null) ?? null;
+      let next: PrStateName = current ?? "open";
+      const fields: Partial<PrData> = { synced_at: ts };
+      if (pull.state === "closed") {
+        next = nextPrState(current, {
+          kind: "pull_request",
+          action: "closed",
+          merged: pull.merged,
+        });
+      } else if (pull.head_sha && pull.head_sha !== row.prev.head_sha) {
+        // head が動いていた (synchronize の取りこぼし)。CI は取り直しになる
+        next = nextPrState(current, { kind: "pull_request", action: "synchronize" });
+        fields.ci = (await repoHasCi(db, repo)) ? "pending" : null;
+      }
+      const wanted: Partial<PrData> = {
+        ...fields,
+        draft: pull.draft,
+        ...(pull.title ? { title: pull.title } : {}),
+        ...(pull.head_sha ? { head_sha: pull.head_sha } : {}),
+        ...(pull.url ? { url: pull.url } : {}),
+      };
+      const changed =
+        next !== current ||
+        wanted.draft !== (row.prev.draft === true) ||
+        (wanted.title !== undefined && wanted.title !== row.prev.title) ||
+        (wanted.head_sha !== undefined && wanted.head_sha !== row.prev.head_sha);
+      if (!changed) {
+        // 合っている PR は updated_at を動かさず、確かめた時刻だけ残す
+        await db
+          .prepare("UPDATE artifacts SET data = ? WHERE id = ?")
+          .bind(stringifyJson({ ...row.prev, synced_at: ts }), row.id)
+          .run();
+        continue;
+      }
+      await upsertPrArtifact(db, row.ref, next, wanted);
+      if (next !== current) {
+        const task = await db
+          .prepare("SELECT task_id, lease_id FROM artifacts WHERE id = ?")
+          .bind(row.id)
+          .first<{ task_id: string | null; lease_id: string | null }>();
+        await addEvent(
+          db,
+          { taskId: task?.task_id ?? null, leaseId: task?.lease_id ?? null },
+          "pr.reconciled",
+          { ref: row.ref, from: current, to: next },
+        );
+      }
+      corrected++;
+    }
+  }
+  return { checked, corrected };
+}
+
+/** GH-06 / GH-07: Cron Trigger のハンドラー */
 export async function handleScheduled(
   _event: unknown,
   env: Env,
   ctx: { waitUntil: (promise: Promise<unknown>) => void },
 ): Promise<void> {
+  const fetchFn = (url: string, init?: RequestInit) => fetch(url, init);
   ctx.waitUntil(
-    redeliverFailedDeliveries(env, (url, init) => fetch(url, init)).then(() => undefined),
+    redeliverFailedDeliveries(env, fetchFn)
+      .then(() => undefined)
+      .catch(() => undefined),
+  );
+  ctx.waitUntil(
+    reconcilePrs(env, fetchFn)
+      .then(() => undefined)
+      .catch(() => undefined),
   );
 }

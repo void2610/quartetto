@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
-import { ciFromSuites, nextPrState, summarizeBody } from "../src/routes/github.js";
+import { ciFromSuites, nextPrState, reconcilePrs, summarizeBody } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 
 const TOKEN = "test-token";
@@ -657,5 +657,89 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
     expect(item?.data.project_id).toBe("link");
     expect(item?.project_id).toBe("link");
     expect(item?.project_repo).toBe("void2610/link");
+  });
+});
+
+describe("GH-07 PR の状態の突き合わせ", () => {
+  const ts = "2026-12-04T00:00:00.000Z";
+  async function seed(number: number, state: string, extra: Record<string, unknown> = {}) {
+    const data = {
+      repo: "void2610/recon",
+      number,
+      title: `PR ${number}`,
+      head_sha: `sha${number}`,
+      url: "",
+      draft: false,
+      ...extra,
+    };
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, kind, ref, state, data, created_at, updated_at) VALUES (?, 'pr', ?, ?, ?, ?, ?)",
+      )
+      .bind(`recon-${number}`, `void2610/recon#${number}`, state, JSON.stringify(data), ts, ts)
+      .run();
+  }
+  const row = (number: number) =>
+    db
+      .prepare("SELECT state, data, updated_at FROM artifacts WHERE ref = ?")
+      .bind(`void2610/recon#${number}`)
+      .first<{ state: string; data: string; updated_at: string }>();
+
+  function ghMock(pulls: Record<number, Record<string, unknown>>, calls: string[]) {
+    return async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/installation")) return Response.json({ id: 9 });
+      if (url.includes("/access_tokens")) return Response.json({ token: "tok" });
+      const m = url.match(/\/pulls\/(\d+)$/);
+      const pull = m ? pulls[Number(m[1])] : undefined;
+      return pull ? Response.json(pull) : new Response("{}", { status: 404 });
+    };
+  }
+
+  it("マージ済みの取りこぼしだけを書き直し、合っている PR は updated_at を動かさず、件数を絞る", async () => {
+    await db.prepare("DELETE FROM artifacts WHERE kind = 'pr'").run();
+    await seed(1, "ci_failing"); // 実際は merged
+    await seed(2, "open"); // 合っている
+    await seed(3, "open", { synced_at: "2026-12-05T00:00:00.000Z" }); // 確かめたばかり
+    await seed(4, "approved", { head_sha: "old" }); // head が動いていた
+    await seed(5, "open", { synced_at: "2026-12-03T00:00:00.000Z" });
+    const calls: string[] = [];
+    const fetchFn = ghMock(
+      {
+        1: { state: "closed", merged: true, title: "PR 1", head: { sha: "sha1" } },
+        2: { state: "open", merged: false, title: "PR 2", head: { sha: "sha2" } },
+        3: { state: "closed", merged: true, title: "PR 3", head: { sha: "sha3" } },
+        4: { state: "open", merged: false, title: "PR 4", head: { sha: "new" } },
+        5: { state: "open", merged: false, title: "PR 5", head: { sha: "sha5" } },
+      },
+      calls,
+    );
+    const result = await reconcilePrs(env, fetchFn, 3);
+    // synced_at の無い 1・2・4 を先に確かめ、3・5 は残る
+    expect(result).toEqual({ checked: 3, corrected: 2 });
+    expect((await row(1))?.state).toBe("merged");
+    const two = await row(2);
+    expect(two?.state).toBe("open");
+    expect(two?.updated_at).toBe(ts);
+    expect(JSON.parse(two?.data ?? "{}").synced_at).toBeTruthy();
+    expect((await row(4))?.state).toBe("open");
+    expect(JSON.parse((await row(4))?.data ?? "{}").head_sha).toBe("new");
+    expect((await row(3))?.state).toBe("open");
+    expect(calls.filter((u) => u.includes("/pulls/")).length).toBe(3);
+    const ev = await db
+      .prepare("SELECT payload FROM events WHERE type = 'pr.reconciled'")
+      .all<{ payload: string }>();
+    expect(ev.results.map((e) => JSON.parse(e.payload).ref)).toContain("void2610/recon#1");
+    // 次の回は確かめていない 5 と、確かめた時刻の古い順の続きから
+    calls.length = 0;
+    await reconcilePrs(env, fetchFn, 3);
+    expect(calls.some((u) => u.endsWith("/pulls/5"))).toBe(true);
+  });
+
+  it("App が未設定なら何もしない", async () => {
+    const r = await reconcilePrs({ ...env, GITHUB_APP_ID: undefined } as Env, async () => {
+      throw new Error("呼ばない");
+    });
+    expect(r.corrected).toBe(0);
   });
 });
