@@ -86,7 +86,8 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 整理役は Hub を curl で叩く。Hub の鍵は環境のネットワークの秘密で Hub への要求に自動で付く。
 
 1. **指示の直し**: `answered` の見直しを読み、人間の言葉どおりに記憶を直す。書き直しは `POST /v1/memories/:id/supersede`（出所は `memory-review:<項目の ID>`、`source_kind` は `human`）、新規は `POST /v1/memories`、消すのは人間が消すと答えたときだけ `PATCH /v1/memories/:id`（`deleted`）。直したら `POST /v1/memory-reviews/:id/applied` で済みにする。意味が取れない指示は直さずに残す。
-2. **洗い出し**: いまの記憶と dreaming の候補（`dreaming_proposal` の artifact）を読み、食い違い・重なり・中身の分からない記録・古くなった記憶を `POST /v1/memory-reviews` で項目にする。同じ組で同じ種類の項目が open・answered にあれば出さず、人間が `keep` と答えた組も出し直さない。元の記憶は変えない。
+2. **長い記憶の書き直し**: `lesson`・`decision`・`preference` で `content` が120字を超える記憶を、意味を変えずに、何をする・しないの1行へ書き直す。経緯・日付・発言は外す。置き換え（出所は `organizer:shorten`、`content` 以外は古い記憶のまま）で残し、`fact` は書き直さない。
+3. **洗い出し**: いまの記憶と dreaming の候補（`dreaming_proposal` の artifact）を読み、食い違い・重なり・中身の分からない記録・古くなった記憶を `POST /v1/memory-reviews` で項目にする。同じ組で同じ種類の項目が open・answered にあれば出さず、人間が `keep` と答えた組も出し直さない。元の記憶は変えない。
 
 記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。記憶と見直し以外（タスク・lease・agenda・Console の発言の pick や返事）には触らない。
 
