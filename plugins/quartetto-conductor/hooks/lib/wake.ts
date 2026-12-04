@@ -12,12 +12,12 @@ import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import {
   CI_QUEUE_CHECK_EVERY_MS,
-  WORKFLOW_RUN_CHECK_EVERY_MS,
-  stuckWorkflowRunsOfProjects,
-  workflowRunText,
   RUNNER_CHECK_EVERY_MS,
+  WORKFLOW_RUN_CHECK_EVERY_MS,
   offlineRunners,
   stuckCiPrs,
+  stuckWorkflowRunsOfProjects,
+  workflowRunText,
 } from "./infra-watch.js";
 import { isOrganizerAgenda, organizerTick } from "./organizer.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -519,9 +519,9 @@ export async function wakeTick(
       // main の push や check run の無い pending も拾う。PR の check run で既に出した待ちは重ねない
       state.workflowRunCheckedAt = t;
       const openRefs = new Set((prsOut.items ?? []).map((p) => p.ref));
-      const runs = (await stuckWorkflowRunsOfProjects(caps, hubUrl, openRefs, t).catch(() => [])).filter(
-        (r) => !(r.prRef && state.stuckCiPrs.includes(r.prRef) && !r.cancelReason),
-      );
+      const runs = (
+        await stuckWorkflowRunsOfProjects(caps, hubUrl, openRefs, t).catch(() => [])
+      ).filter((r) => !(r.prRef && state.stuckCiPrs.includes(r.prRef) && !r.cancelReason));
       if (runs.length > 0) {
         add({
           kind: "ci",

@@ -1848,8 +1848,16 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
         queued: [
           run(1, 240),
           run(2, 120),
-          run(3, 60, { head_branch: "work/tsk_x", event: "pull_request", pull_requests: [{ number: 9 }] }),
-          run(4, 50, { head_branch: "work/tsk_y", event: "pull_request", pull_requests: [{ number: 10 }] }),
+          run(3, 60, {
+            head_branch: "work/tsk_x",
+            event: "pull_request",
+            pull_requests: [{ number: 9 }],
+          }),
+          run(4, 50, {
+            head_branch: "work/tsk_y",
+            event: "pull_request",
+            pull_requests: [{ number: 10 }],
+          }),
         ],
       },
       [{ ref: "o/game#10", project_id: "g", updated_at: iso(1) }],

@@ -213,7 +213,9 @@ describe("maybeCompact", () => {
 
 describe("headless のセッション", () => {
   const headless = async () => {
-    throw new Error("HooksError: $.session.compact: not available in a headless (-p / SDK) session yet");
+    throw new Error(
+      "HooksError: $.session.compact: not available in a headless (-p / SDK) session yet",
+    );
   };
 
   it("$.command.run で /compact を1回だけ走らせ、走り終わるまで二重に走らせない", async () => {
@@ -254,7 +256,11 @@ describe("headless のセッション", () => {
 
   it("エンジンの自動の圧縮でも起こしが出る", async () => {
     const w = world({ tokens: 0 });
-    await onSessionCompacted(w.caps, HUB, { tokensBefore: 300_000, tokensAfter: 20_000, texts: [] });
+    await onSessionCompacted(w.caps, HUB, {
+      tokensBefore: 300_000,
+      tokensAfter: 20_000,
+      texts: [],
+    });
     expect(state.wakeQueue.items.filter((i) => i.kind === "compact")).toHaveLength(1);
   });
 

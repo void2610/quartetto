@@ -145,7 +145,8 @@ export function stuckWorkflowRuns(
 ): StuckWorkflowRun[] {
   const stuck = runs
     .filter(
-      (r) => QUEUED_STATUSES.includes(r.status ?? "") && now - Date.parse(r.created_at) >= CI_QUEUED_MS,
+      (r) =>
+        QUEUED_STATUSES.includes(r.status ?? "") && now - Date.parse(r.created_at) >= CI_QUEUED_MS,
     )
     .map((r): StuckWorkflowRun => {
       const prNum = r.pull_requests?.[0]?.number;
@@ -166,7 +167,8 @@ export function stuckWorkflowRuns(
   }
   for (const g of groups.values()) {
     g.sort((a, b) => Date.parse(b.since) - Date.parse(a.since));
-    for (const old of g.slice(1)) old.cancelReason = "同じブランチ・ワークフローにもっと新しい待ちがある";
+    for (const old of g.slice(1))
+      old.cancelReason = "同じブランチ・ワークフローにもっと新しい待ちがある";
   }
   for (const r of stuck)
     if (!r.cancelReason && r.prRef && !openPrRefs.has(r.prRef))
@@ -195,7 +197,8 @@ export async function stuckWorkflowRunsOfProjects(
         caps,
         `repos/${p.repo}/actions/runs?status=${status}&per_page=50`,
       );
-      for (const run of r?.workflow_runs ?? []) seen.set(run.id, { ...run, status: run.status ?? status });
+      for (const run of r?.workflow_runs ?? [])
+        seen.set(run.id, { ...run, status: run.status ?? status });
     }
     out.push(...stuckWorkflowRuns(p.repo, [...seen.values()], openPrRefs, now));
   }
