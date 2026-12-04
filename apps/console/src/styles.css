@@ -1025,6 +1025,15 @@ a.chip-project-link:hover {
   overflow-y: auto;
   background: var(--bg);
 }
+/* サイドバーの中身は縦に伸ばし、下の Claude の残りを最下部へ押し出す */
+.sidebar nav,
+.sidebar-sheet nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-height: 0;
+}
 .brand {
   display: flex;
   align-items: center;
@@ -3039,6 +3048,56 @@ a.panel-item-title:hover {
   font-size: var(--fs-11);
   line-height: var(--lh-14);
   color: var(--muted);
+}
+
+/* サイドバーの下の Claude の残り (Main.dc.html)。帯は .pool-usage-bar を共有する */
+.sidebar-claude-usage {
+  margin-top: auto;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10);
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+}
+.sidebar-claude-usage:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.sidebar-claude-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
+  column-gap: var(--space-8);
+  row-gap: var(--space-2);
+}
+.sidebar-claude-row[data-tone="save"] .pool-usage-bar > span {
+  background: var(--amber);
+}
+.sidebar-claude-row[data-tone="stop"] .pool-usage-bar > span {
+  background: var(--red);
+}
+.sidebar-claude-pct {
+  text-align: right;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-claude-row[data-tone="save"] .sidebar-claude-pct {
+  color: var(--amber);
+}
+.sidebar-claude-row[data-tone="stop"] .sidebar-claude-pct {
+  color: var(--red);
+}
+.sidebar-claude-reset {
+  font-size: var(--fs-11);
+  line-height: var(--lh-14);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 読み込み中のスケルトン (Loading.dc.html) */

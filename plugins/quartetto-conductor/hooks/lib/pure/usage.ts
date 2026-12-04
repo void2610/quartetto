@@ -35,6 +35,42 @@ function thresholdOf(kind: string): { save: number; stop: number } {
   return USAGE_THRESHOLDS[kind] ?? DEFAULT_THRESHOLD;
 }
 
+/** 使用率を 0〜100 に収めた値。リソース画面とサイドバーで同じ読み方をする */
+export function usagePercentOf(w: UsageWindow): number {
+  return Math.min(100, Math.max(0, w.percent_used));
+}
+
+/** 残りの % (100 から使用率を引いたもの)。サイドバーの帯と数字はこれで出す */
+export function remainingPercentOf(w: UsageWindow): number {
+  return 100 - usagePercentOf(w);
+}
+
+/** Claude の契約枠の pool の id (Conductor の USAGE_SOURCES の Claude 側と同じ) */
+export const CLAUDE_USAGE_POOL_ID = "claude-subscription";
+
+/**
+ * pools から Claude の契約枠の使用量を取り出す。id で見つからなければ、
+ * 5時間の窓を持つ pool (Claude の窓は 5時間・1週間) を Claude の枠とみなす。
+ * リソース画面が PoolUsageMeters で出すのと同じ pool.usage を返す
+ */
+export function claudePoolUsageOf(
+  pools: readonly { id: string; usage?: PoolUsage | null }[],
+): PoolUsage | null {
+  const byId = pools.find((p) => p.id === CLAUDE_USAGE_POOL_ID && p.usage);
+  if (byId?.usage) return byId.usage;
+  const byWindow = pools.find((p) => p.usage?.windows.some((w) => w.kind === "five_hour"));
+  return byWindow?.usage ?? null;
+}
+
+/** サイドバーに出す窓 (5時間・1週間の順)。それ以外の窓は出さない */
+export function sidebarUsageWindows(usage: PoolUsage): UsageWindow[] {
+  const order = ["five_hour", "seven_day"];
+  return order.flatMap((kind) => {
+    const found = usage.windows.find((w) => w.kind === kind);
+    return found ? [found] : [];
+  });
+}
+
 /** 1つの窓の水準 */
 export function windowLevelOf(w: UsageWindow): UsageLevel {
   const t = thresholdOf(w.kind);
@@ -90,6 +126,19 @@ export function resetsInLabel(resetsAt: string | null, now: Date): string | null
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}時間${minutes % 60}分後`;
   return `${Math.floor(hours / 24)}日${hours % 24}時間後`;
+}
+
+/** 戻るまでの時間を「45m」「3h49m」「4d15h」の短い形で出す (手本のサイドバーの形) */
+export function resetsInCompact(resetsAt: string | null, now: Date): string | null {
+  if (!resetsAt) return null;
+  const ms = Date.parse(resetsAt) - now.getTime();
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= 0) return "まもなく";
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d${hours % 24}h`;
 }
 
 /** 「5時間 42%（2時間10分後に戻る）」「追加トークン 19%（残り32億トークン）」の形の1行 */
