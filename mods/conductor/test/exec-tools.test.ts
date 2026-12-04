@@ -470,6 +470,13 @@ function fakeLifecycleCaps(opts: {
         repo: "https://github.com/void2610/demo",
         config: {},
       });
+    if (url.includes("/v1/tasks?status=cancelled"))
+      return jsonResponse(200, {
+        items:
+          opts.taskStatus === "cancelled"
+            ? [{ id: "tsk_aaaaaaaaaaaaaaaa", status: "cancelled" }]
+            : [],
+      });
     if (url.includes("/v1/tasks/"))
       return jsonResponse(200, {
         id: "tsk_aaaaaaaaaaaaaaaa",
@@ -800,6 +807,9 @@ describe("取り消されたタスクの lease (docs/design/task-state.md 7節)"
   const active = [
     { id: "lse_bbbbbbbbbbbbbbbb", project_id: "demo", task_id: "tsk_aaaaaaaaaaaaaaaa" },
   ];
+  beforeEach(() => {
+    state.cancelledLeasesAt = null;
+  });
 
   it("見回りは取り消されたタスクの lease を、片付け → アダプターの close → task_cancelled で閉じる", async () => {
     const { caps, log, releases } = fakeLifecycleCaps({
@@ -813,6 +823,8 @@ describe("取り消されたタスクの lease (docs/design/task-state.md 7節)"
     expect(log).toContain("qt-muse archive");
     expect(log.at(-1)).toBe("release");
     expect(releases).toEqual([{ reason: "task_cancelled" }]);
+    // 10分経つまでは洗い直さない
+    expect(await closeCancelledTaskLeases(caps, "https://hub.example")).toEqual([]);
   });
 
   it("取り消されていないタスクの lease は閉じない", async () => {

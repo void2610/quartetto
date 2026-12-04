@@ -1065,7 +1065,7 @@ export async function wakeTick(
   }
 
   // 取り消されたタスクの lease が開いたままなら閉じる (取り消しの入口を問わない)
-  for (const c of await closeCancelledTaskLeases(caps, hubUrl).catch(() => [])) {
+  for (const c of await closeCancelledTaskLeases(caps, hubUrl, t).catch(() => [])) {
     info(
       "mod",
       c.leaseId,
