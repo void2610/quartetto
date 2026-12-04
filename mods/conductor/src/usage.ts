@@ -1,5 +1,6 @@
 // Conductor は画面の無い Remote Control で動くため、使用量はステータスラインに頼らず mod が測る
 import {
+  CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
   type UsageLevel,
   type UsageWindow,
@@ -14,7 +15,6 @@ import { runArgvOnHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet, hubPost, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
 
-export const CLAUDE_POOL_ID = "claude-subscription";
 /** Claude Code の /usage と同じ、アカウント全体の使用量 (Worker が使った分も入る) */
 export const ACCOUNT_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 export const USAGE_MEASURE_EVERY_MS = 5 * 60_000;
@@ -222,7 +222,7 @@ export interface UsageSource {
 
 export const USAGE_SOURCES: readonly UsageSource[] = [
   {
-    poolId: CLAUDE_POOL_ID,
+    poolId: CLAUDE_USAGE_POOL_ID,
     label: "Claude",
     description: "Claude の契約枠",
     measureEveryMs: USAGE_MEASURE_EVERY_MS,
@@ -343,7 +343,7 @@ export async function poolUsageTick(
   // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
   // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
   // pool も前のままにして、次の回でやり直す
-  const isClaude = source.poolId === CLAUDE_POOL_ID;
+  const isClaude = source.poolId === CLAUDE_USAGE_POOL_ID;
   const limitUntil = isClaude ? usageLimitUntilOf(windows) : null;
   const prevLimitUntil = isClaude && prev ? usageLimitUntilOf(prev.windows) : null;
   if (limitUntil && prevLimitUntil !== limitUntil && state.usageLimitNotifiedUntil !== limitUntil) {
@@ -424,7 +424,9 @@ export async function usageTicks(
     items?: ExecutorSummary[];
   } | null;
   const items = executors?.items ?? [];
-  state.claudeExecutorIds = items.filter((e) => e.pool_id === CLAUDE_POOL_ID).map((e) => e.id);
+  state.claudeExecutorIds = items
+    .filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID)
+    .map((e) => e.id);
   const wakes: UsageWake[] = [];
   for (const source of USAGE_SOURCES) {
     const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId]).catch(
