@@ -20,6 +20,7 @@ import {
   workflowRunText,
 } from "./infra-watch.js";
 import { isOrganizerAgenda, organizerTick } from "./organizer.js";
+import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
@@ -638,6 +639,8 @@ export async function wakeTick(
     }
     for (const lease of leasesOut.items ?? []) {
       const label = `${lease.id}（${lease.executor_id}）`;
+      if (skipRestingPoll(lease.id, kindById.get(lease.executor_id), now)) continue;
+      noteRestingPoll(lease.id, now);
       let failure: string | null = null;
       const status = await deps.getExecStatus(lease).catch((e: unknown) => {
         failure = (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD);

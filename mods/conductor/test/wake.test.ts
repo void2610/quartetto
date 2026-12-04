@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
+import { forgetRestingPoll } from "../src/resting-poll.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -57,6 +58,7 @@ function resetState(): void {
   state.contextCache = null;
   state.execStatusCache = {};
   state.execStatusPending = {};
+  state.restingPolledAt = {};
   state.museStall = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
@@ -800,6 +802,51 @@ describe("起床ループ (7.7)", () => {
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 32 * min));
     expect(submitted.length).toBe(2);
     expect(submitted[1]).toContain("needs_input");
+  });
+
+  it("終わった Muse の status は10分あけて引き、送ったら次の回で引き直す。Muse 以外は毎回引く", async () => {
+    const muse = {
+      id: "lse_00000000000000aa",
+      executor_id: "muse",
+      project_id: "demo",
+      task_id: "tsk_00000000000000aa",
+    };
+    const cloud = { ...muse, id: "lse_00000000000000bb", executor_id: "cloud" };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [muse, cloud] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        respond: () => ({
+          items: [
+            { id: "muse", kind: "muse" },
+            { id: "cloud", kind: "claude-cloud" },
+          ],
+        }),
+      },
+    ];
+    const { caps } = fakeCaps(routes);
+    const polled: string[] = [];
+    const deps = {
+      getExecStatus: async (lease: { id: string }) => {
+        polled.push(lease.id);
+        return { state: "finished" };
+      },
+    };
+    const base = Date.parse("2026-11-29T00:00:00.000Z");
+    const min = 60_000;
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(1);
+    expect(polled.filter((id) => id === cloud.id)).toHaveLength(2);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(2);
+    forgetRestingPoll(muse.id);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 11 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(3);
   });
 
   describe("FIX-62: needs_input / failed は2回続けて見てから記録・通知する", () => {
