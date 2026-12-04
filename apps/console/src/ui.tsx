@@ -42,7 +42,6 @@ import { PR_REVIEW_LABELS, type PrReviewStatus } from "@quartetto/core/pure/pr-r
 import {
   type PoolUsage,
   claudePoolUsageOf,
-  remainingPercentOf,
   resetsInCompact,
   resetsInLabel,
   sidebarUsageWindows,
@@ -2941,9 +2940,9 @@ function PoolUsageMeters({
 }
 
 /**
- * サイドバーの下に出す Claude の残り (Main.dc.html の手本)。
+ * サイドバーの下に出す Claude の使用量 (Main.dc.html の手本)。
  * 値はリソース画面の PoolUsageMeters と同じ pool.usage から、同じ純粋関数で読む。
- * 上が 5時間、下が 1週間。帯と % は残りで、色は窓ごとの水準 (windowLevelOf) で決める
+ * 上が 5時間、下が 1週間。帯と % は使った分で、色は窓ごとの水準 (windowLevelOf) で決める
  */
 function SidebarClaudeUsage({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const usage = claudePoolUsageOf(snapshot.pools ?? []);
@@ -2951,13 +2950,13 @@ function SidebarClaudeUsage({ snapshot, now }: { snapshot: ConsoleSnapshot; now:
   const windows = sidebarUsageWindows(usage);
   if (windows.length === 0) return null;
   const rows = windows.map((w) => {
-    const remaining = remainingPercentOf(w);
-    const pct = Math.round(remaining);
+    const used = usagePercentOf(w);
+    const pct = Math.round(used);
     const label = usageWindowLabel(w.kind);
     const compact = resetsInCompact(w.resets_at, now);
-    return { w, remaining, pct, label, compact, tone: windowLevelOf(w) };
+    return { w, used, pct, label, compact, tone: windowLevelOf(w) };
   });
-  const ariaLabel = `Claude の残り（${rows
+  const ariaLabel = `Claude の使用量（${rows
     .map((r) => `${r.label} ${r.pct}%${r.compact ? `・${r.compact} 後に戻る` : ""}`)
     .join("、")}）`;
   return (
@@ -2974,19 +2973,19 @@ function SidebarClaudeUsage({ snapshot, now }: { snapshot: ConsoleSnapshot; now:
           data-tone={r.tone}
           title={
             r.compact
-              ? `${r.label}の残り ${r.pct}%・${r.compact}後に戻る`
-              : `${r.label}の残り ${r.pct}%`
+              ? `${r.label}の使用量 ${r.pct}%・${r.compact}後に戻る`
+              : `${r.label}の使用量 ${r.pct}%`
           }
         >
           <span
             className="pool-usage-bar"
             role="meter"
-            aria-label={`${r.label}の残り`}
+            aria-label={`${r.label}の使用量`}
             aria-valuenow={r.pct}
             aria-valuemin={0}
             aria-valuemax={100}
           >
-            <span style={{ width: `${r.remaining}%` }} />
+            <span style={{ width: `${r.used}%` }} />
           </span>
           <span className="sidebar-claude-pct">{r.pct}%</span>
           {r.compact ? <span className="sidebar-claude-reset">{r.compact}</span> : null}
