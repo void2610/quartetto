@@ -204,13 +204,22 @@ const memoryData = {
       12,
     ),
     review(
+      "mrv_stale",
+      "stale",
+      "w1 にだけ当てはめていた日中の決まり",
+      "12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は w1 だけに限った古い形です。",
+      ["mem_w1"],
+      null,
+      13,
+    ),
+    review(
       "mrv_empty",
       "empty",
       "自動の記録 3 件（「はい」など）",
       "会話から自動で拾った記録で、何に「はい」と言ったのかが残っていません。Conductor が読んでも使えません。",
       ["mem_e1", "mem_e2", "mem_e3"],
       null,
-      13,
+      14,
     ),
   ],
   waiting: [
@@ -441,6 +450,7 @@ const cases = [
     after: pickRest("判断のカードについての教訓"),
   },
   { name: "split-empty", props: { card: "empty" }, after: pickRest("自動の記録") },
+  { name: "split-stale", props: { card: "stale" }, after: pickRest("w1 にだけ") },
   {
     name: "split-merge",
     props: { card: "conflict" },
@@ -454,6 +464,7 @@ const cases = [
   { name: "dark", props: { dark: true }, dark: true },
   { name: "dark-detail", props: { dark: true, detail: true }, dark: true, after: openDetail },
   { name: "phone-review", props: {}, phone: true },
+  { name: "phone-stale", props: { card: "stale" }, phone: true, after: pickRest("w1 にだけ") },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
 ];
 for (const c of cases) {
