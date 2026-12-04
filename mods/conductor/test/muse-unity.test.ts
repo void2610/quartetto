@@ -4,7 +4,12 @@ import type { Caps } from "../src/caps.js";
 import { closeMuseUnity } from "../src/muse-unity.js";
 
 const lease: LeaseWithContext = {
-  lease: { id: "lse_0123456789abcdef", executor_id: "muse", task_id: "tsk_0123456789abcdef" },
+  lease: {
+    id: "lse_0123456789abcdef",
+    executor_id: "muse",
+    task_id: "tsk_0123456789abcdef",
+    external_ref: null,
+  },
   executor: {
     id: "muse",
     kind: "muse",
