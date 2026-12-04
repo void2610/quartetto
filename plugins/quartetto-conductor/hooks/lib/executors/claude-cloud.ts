@@ -15,6 +15,11 @@ function sessionId(lease: LeaseWithContext): string {
   return id;
 }
 
+/** create_session の source_url は git の URL を取るので、owner/name を GitHub の URL にする */
+export function repoUrl(repo: string): string {
+  return /^[a-z]+:\/\//i.test(repo) ? repo : `https://github.com/${repo.replace(/\.git$/, "")}`;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
@@ -37,7 +42,10 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
     if ("deny" in res && typeof res.deny === "string") {
       throw new Error(`${name} が拒否されました: ${res.deny}`);
     }
-    return unwrapToolResult(res);
+    const out = unwrapToolResult(res);
+    // claude-code-remote の道具は結果を { ccr: {...} } で包んで返す (2026-12-04 実セッションで確認)
+    const rec = asRecord(out);
+    return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
   };
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
@@ -57,7 +65,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
         await call("create_session", {
           ...(options?.model ? { model: options.model } : {}),
           environment_id: lease.executor.config.environment_id,
-          source_url: lease.project.repo,
+          ...(lease.project.repo ? { source_url: repoUrl(lease.project.repo) } : {}),
           prompt: brief,
           title: `[qt] ${lease.task?.title ?? lease.lease.id}`,
           tags: ["quartetto", `lease:${lease.lease.id}`],
@@ -103,12 +111,15 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
       return { external_ref: { ...(lease.lease.external_ref ?? {}) } };
     },
 
+    // 起動に失敗してセッションの無い lease も返却できるよう、セッションが無ければ何もしない
     async cancel(lease) {
-      await call("interrupt_session", { session_id: sessionId(lease) });
+      const id = lease.lease.external_ref?.session_id;
+      if (typeof id === "string" && id) await call("interrupt_session", { session_id: id });
     },
 
     async close(lease) {
-      await call("archive_session", { session_id: sessionId(lease) });
+      const id = lease.lease.external_ref?.session_id;
+      if (typeof id === "string" && id) await call("archive_session", { session_id: id });
     },
   };
 }

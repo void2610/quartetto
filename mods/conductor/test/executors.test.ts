@@ -76,6 +76,42 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(seen[0]?.input).not.toHaveProperty("model");
   });
 
+  it("start は実物の道具が { ccr: {...} } で包んだ id を session_id として返し、owner/name の repo を URL にする", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const caps = fakeCaps((_tool, input) => {
+      seen.push(input);
+      return { ccr: { id: "session_01ABC", session_status: "SESSION_STATUS_PENDING" } };
+    });
+    const out = await createClaudeCloudAdapter(caps).start(
+      { ...ctx, project: { ...ctx.project, repo: "void2610/quartetto" } },
+      "指示書",
+    );
+    expect(out.external_ref).toEqual({ session_id: "session_01ABC" });
+    expect(seen[0]?.source_url).toBe("https://github.com/void2610/quartetto");
+  });
+
+  it("status は { ccr: {...} } で包んだ get_session の status_bucket を読む", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session"))
+        return { ccr: { status_bucket: "SESSION_STATUS_BUCKET_WORKING" } };
+      throw new Error(`unexpected ${tool}`);
+    });
+    expect((await createClaudeCloudAdapter(caps).status(ctx)).state).toBe("working");
+  });
+
+  it("cancel と close は session_id の無い lease では道具を呼ばずに返す", async () => {
+    const seen: string[] = [];
+    const caps = fakeCaps((tool) => {
+      seen.push(tool);
+      return {};
+    });
+    const bare = { ...ctx, lease: { ...ctx.lease, external_ref: {} } };
+    const adapter = createClaudeCloudAdapter(caps);
+    await adapter.cancel(bare);
+    await adapter.close(bare);
+    expect(seen).toEqual([]);
+  });
+
   it("start は選んだモデルを create_session の model で渡す", async () => {
     const seen: Record<string, unknown>[] = [];
     const caps = fakeCaps((_tool, input) => {
