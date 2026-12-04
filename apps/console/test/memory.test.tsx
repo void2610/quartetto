@@ -406,39 +406,124 @@ describe("古くなった記憶の見直し (Memory.dc.html の card=stale)", ()
 });
 
 describe("記憶の削除・足す・整理役を待つ指示", () => {
-  it("すべての行の右クリックと「…」に削除があり、選ぶと確かめずにその場で消える", async () => {
-    const { onDelete } = await renderMemory();
-    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
-    const row = screen.getByText("カラリコの CI は決まったフォルダでしか走らない");
-    fireEvent.contextMenu(row);
-    expect(menuLabels()).toEqual(["開く", "本文をコピー", "削除"]);
-    const del = [...document.querySelectorAll("[data-ctx-item]")].find(
-      (el) => el.textContent?.trim() === "削除",
-    );
-    expect(del?.className).toContain("danger");
-    await pickMenu("削除");
-    expect(onDelete).toHaveBeenCalledWith("mem_c");
-    expect(screen.queryByText("カラリコの CI は決まったフォルダでしか走らない")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("tab", { name: "すべて 6" })).toBeTruthy();
-    // 「…」からも同じメニューで消せる
-    const other = screen
-      .getByText("いま作業に使われているかで決める")
-      .closest(".mem-row") as HTMLElement;
-    fireEvent.click(other.querySelector('button[aria-label="記憶のメニュー"]') as HTMLElement);
-    expect(menuLabels()).toContain("削除");
-    await pickMenu("削除");
-    expect(onDelete).toHaveBeenLastCalledWith("mem_now");
-    expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
+  it("すべての行の右クリックと「…」に削除があり、選ぶと確かめずにその場で消え、6秒後に送る", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = await renderMemory();
+      fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+      const row = screen.getByText("カラリコの CI は決まったフォルダでしか走らない");
+      fireEvent.contextMenu(row);
+      expect(menuLabels()).toEqual(["開く", "本文をコピー", "削除"]);
+      const del = [...document.querySelectorAll("[data-ctx-item]")].find(
+        (el) => el.textContent?.trim() === "削除",
+      );
+      expect(del?.className).toContain("danger");
+      await pickMenu("削除");
+      // 知らせが出ている6秒のあいだは Hub へ送らない
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(screen.queryByText("カラリコの CI は決まったフォルダでしか走らない")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("tab", { name: "すべて 6" })).toBeTruthy();
+      expect(screen.getByText("記憶を消しました")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "元に戻す" })).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onDelete).toHaveBeenCalledWith("mem_c");
+      expect(screen.queryByText("記憶を消しました")).toBeNull();
+      // 「…」からも同じメニューで消せる
+      const other = screen
+        .getByText("いま作業に使われているかで決める")
+        .closest(".mem-row") as HTMLElement;
+      fireEvent.click(other.querySelector('button[aria-label="記憶のメニュー"]') as HTMLElement);
+      expect(menuLabels()).toContain("削除");
+      await pickMenu("削除");
+      expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onDelete).toHaveBeenLastCalledWith("mem_now");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("戻すアイコンを押すと一覧に戻り、Hub には何も送られない", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = await renderMemory();
+      fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+      fireEvent.contextMenu(screen.getByText("カラリコの CI は決まったフォルダでしか走らない"));
+      await pickMenu("削除");
+      expect(screen.queryByText("カラリコの CI は決まったフォルダでしか走らない")).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+      });
+      expect(screen.getByText("カラリコの CI は決まったフォルダでしか走らない")).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "すべて 7" })).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("6秒後に送れなければ、消せませんでしたの知らせを出して読み直す", async () => {
+    vi.useFakeTimers();
+    try {
+      const onLoad = vi.fn(async () => data);
+      const onDelete = vi.fn(async () => {
+        throw new Error("つながりません");
+      });
+      render(
+        <CtxMenuHost>
+          <MemoryView
+            projects={projects}
+            reviewCount={3}
+            onLoad={onLoad}
+            onAnswer={vi.fn(async () => undefined)}
+            onInstruction={vi.fn(async () => undefined)}
+            onAdd={vi.fn(async () => undefined)}
+            onDelete={onDelete}
+          />
+        </CtxMenuHost>,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+      fireEvent.contextMenu(screen.getByText("カラリコの CI は決まったフォルダでしか走らない"));
+      await pickMenu("削除");
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+        await Promise.resolve();
+      });
+      expect(onDelete).toHaveBeenCalledWith("mem_c");
+      expect(screen.getByText("消せませんでした（つながりません）")).toBeTruthy();
+      expect(screen.getByText("カラリコの CI は決まったフォルダでしか走らない")).toBeTruthy();
+      expect(onLoad.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("置き換え済みの行も削除できる", async () => {
-    const { onDelete } = await renderMemory();
-    fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
-    fireEvent.contextMenu(screen.getByText("古いプロセスの決まり"));
-    await pickMenu("削除");
-    expect(onDelete).toHaveBeenCalledWith("mem_rep");
-    expect(screen.getByRole("tab", { name: "置き換え済み 0" })).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = await renderMemory();
+      fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
+      fireEvent.contextMenu(screen.getByText("古いプロセスの決まり"));
+      await pickMenu("削除");
+      expect(screen.getByRole("tab", { name: "置き換え済み 0" })).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onDelete).toHaveBeenCalledWith("mem_rep");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("記憶を足すは「すべて」のタブの検索欄の右にあり、右から出る1枚で種類・範囲・本文を選んで足す", async () => {
@@ -507,21 +592,32 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 
-  it("記憶を開いた1枚の右上の削除で、その記憶を消して閉じる", async () => {
-    const { onDelete } = await renderMemory();
-    fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
-    fireEvent.click(screen.getByText("いま作業に使われているかで決める"));
-    const dialog = screen.getByRole("dialog", { name: "記憶を開いたところ" });
-    const del = dialog.querySelector("[data-memory-detail-delete]") as HTMLElement;
-    expect(del.textContent).toBe("削除");
-    // 削除は閉じるの左
-    expect(del.nextElementSibling?.getAttribute("aria-label")).toBe("閉じる");
-    await act(async () => {
-      fireEvent.click(del);
-    });
-    expect(onDelete).toHaveBeenCalledWith("mem_now");
-    expect(screen.queryByRole("dialog", { name: "記憶を開いたところ" })).toBeNull();
-    expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
+  it("記憶を開いた1枚の右上の削除で、その記憶を消して閉じ、一覧と同じ知らせを出す", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = await renderMemory();
+      fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
+      fireEvent.click(screen.getByText("いま作業に使われているかで決める"));
+      const dialog = screen.getByRole("dialog", { name: "記憶を開いたところ" });
+      const del = dialog.querySelector("[data-memory-detail-delete]") as HTMLElement;
+      expect(del.textContent).toBe("削除");
+      // 削除は閉じるの左
+      expect(del.nextElementSibling?.getAttribute("aria-label")).toBe("閉じる");
+      await act(async () => {
+        fireEvent.click(del);
+      });
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "記憶を開いたところ" })).toBeNull();
+      expect(screen.queryByText("いま作業に使われているかで決める")).toBeNull();
+      expect(screen.getByText("記憶を消しました")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "元に戻す" })).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onDelete).toHaveBeenCalledWith("mem_now");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("答え済みの指示は見直しのタブに送った文と対象の記憶つきで出て、applied になると消える", async () => {

@@ -57,6 +57,7 @@
   /* 画像ビューアーは画像を見せるため、ライトとダークのどちらでも暗い幕と白い操作にする */
   --viewer-scrim: rgba(0, 0, 0, 0.82);
   --viewer-control: rgba(255, 255, 255, 0.16);
+  --toast-undo-bg: rgba(255, 255, 255, 0.14);
   --viewer-fg: #ffffff;
   --accent-soft-line: #c9dcf5;
   --radio-line: #b8bbbf;
@@ -385,6 +386,22 @@ body,
   color: var(--on-accent);
   font-size: var(--fs-14);
   box-shadow: var(--shadow-toast);
+}
+.ctx-toast-undo {
+  gap: var(--space-12);
+  padding: 4px 4px 4px 16px;
+}
+.ctx-toast-undo-btn {
+  flex: 0 0 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--toast-undo-bg);
+  color: var(--on-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 .msg-actions {
   display: flex;
@@ -2777,6 +2794,33 @@ a.panel-item-title:hover {
 }
 .task-row:hover {
   background: var(--tinted);
+}
+.task-row-wrap {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-16);
+}
+.task-row-wrap:hover {
+  background: var(--tinted);
+}
+.task-row-wrap .task-row {
+  flex: 1;
+  min-width: 0;
+}
+.task-row-wrap .task-row:hover {
+  background: transparent;
+}
+.task-row-wrap .nav-more {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-8);
+  margin-right: 8px;
+}
+.task-row-wrap:hover .nav-more,
+.task-row-wrap:focus-within .nav-more {
+  opacity: 1;
+  background: var(--line-2);
+  color: var(--text);
 }
 .status-circle {
   flex: 0 0 32px;
