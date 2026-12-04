@@ -75,13 +75,57 @@ export function splitCommandSegments(command: string): string[] {
 }
 
 // --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
+// 先頭の語だけを見ると cd x && gh pr create や gh api で抜けるため、G-08 と同じく節ごとに見る
+const QUARTETTO_REPO = "void2610/quartetto";
+
+/** 節が PR を作るなら、その repo (-R / --repo / API のパス)。repo が書かれていなければ ""、PR 作成でなければ null */
+function prCreateRepoOf(segment: string): string | null {
+  const words = withoutRedirects(commandWords(segment));
+  const joined = words.join(" ");
+  if (/^gh\s+pr\s+create(\s|$)/.test(joined)) {
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i] ?? "";
+      if (w === "-R" || w === "--repo") return unquote(words[i + 1] ?? "");
+      const m = /^(?:--repo=|-R=?)(.+)$/.exec(w);
+      if (m) return unquote(m[1] ?? "");
+    }
+    return "";
+  }
+  if (!/^gh\s+api(\s|$)/.test(joined)) return null;
+  if (/\bcreatePullRequest\b/.test(joined)) return "";
+  const path = /(?:^|\s)["']?\/?repos\/([^/\s"']+\/[^/\s"']+)\/pulls["']?(?=\s|$)/.exec(joined);
+  if (!path) return null;
+  // gh api は -f / -F / --input を付けると既定で POST になる
+  const post =
+    /(?:^|\s)(-X|--method)(\s+|=)?POST\b/i.test(joined) ||
+    (!/(?:^|\s)(-X|--method)/i.test(joined) &&
+      /(?:^|\s)(-f|-F|--field|--raw-field|--input)\b/.test(joined));
+  return post ? (path[1] ?? "") : null;
+}
+
+/** PR を作る節か (対象フォルダの remote を調べるのにも使う) */
+export function isPrCreateSegment(segment: string): boolean {
+  return prCreateRepoOf(segment) !== null;
+}
+
 export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (call.tool !== "mcp__github__create_pull_request") return null;
-  const repo = `${inputString(call.input, "owner")}/${inputString(call.input, "repo")}`;
-  if (ctx.projectPolicies?.[repo] === "direct") {
-    return deny(
+  const policies = ctx.projectPolicies;
+  const denied = (repo: string) =>
+    deny(
       `direct のプロジェクト (${repo}) では PR を作りません。既定ブランチへ直接 push すること (G-06, R-35)`,
     );
+  if (call.tool === "mcp__github__create_pull_request") {
+    const repo = `${inputString(call.input, "owner")}/${inputString(call.input, "repo")}`;
+    return policies?.[repo] === "direct" ? denied(repo) : null;
+  }
+  const command = bashCommand(call);
+  if (!command) return null;
+  for (const { segment, dir } of segmentsWithDir(command)) {
+    const written = prCreateRepoOf(segment);
+    if (written === null) continue;
+    // repo の指定が無ければ cd 先の remote で決め、quartetto でないと分かったフォルダだけ通す (GraphQL も同じ扱い)
+    const repo = written || (isOutsideQuartetto(dir, ctx) ? "" : QUARTETTO_REPO);
+    if (repo && policies?.[repo] === "direct") return denied(repo);
   }
   return null;
 }
@@ -242,7 +286,7 @@ export function segmentsWithDir(command: string): { segment: string; dir: string
 /** push・デプロイの対象フォルダ (綴りのまま)。register.ts が remote を調べる */
 export function pushDeployDirs(command: string): string[] {
   const dirs = segmentsWithDir(command)
-    .filter(({ segment }) => isDeploySegment(segment))
+    .filter(({ segment }) => isDeploySegment(segment) || isPrCreateSegment(segment))
     .map(({ dir }) => dir);
   return [...new Set(dirs.filter((d): d is string => d !== null))];
 }
