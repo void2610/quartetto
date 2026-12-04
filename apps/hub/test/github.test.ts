@@ -743,3 +743,146 @@ describe("GH-07 PR の状態の突き合わせ", () => {
     expect(r.corrected).toBe(0);
   });
 });
+
+describe("PR とタスク・lease の自動の結びつけ", () => {
+  const T1 = "tsk_0123456789abcdef";
+  const T2 = "tsk_fedcba9876543210";
+  const T3 = "tsk_aaaaaaaaaaaaaaaa";
+  const ts = "2026-12-04T00:00:00.000Z";
+
+  async function link(ref: string): Promise<{ task_id: string | null; lease_id: string | null }> {
+    const row = await db
+      .prepare("SELECT task_id, lease_id FROM artifacts WHERE kind = 'pr' AND ref = ?")
+      .bind(ref)
+      .first<{ task_id: string | null; lease_id: string | null }>();
+    return row as { task_id: string | null; lease_id: string | null };
+  }
+
+  function pr(number: number, branch: string, action = "opened"): Record<string, unknown> {
+    return {
+      action,
+      repository: { id: 43, full_name: "sample-team/auto" },
+      pull_request: {
+        number,
+        title: "t",
+        body: "",
+        merged: false,
+        html_url: `https://github.com/sample-team/auto/pull/${number}`,
+        head: { ref: branch, sha: `sha${number}` },
+      },
+    };
+  }
+
+  beforeAll(async () => {
+    await req("/v1/projects/auto", {
+      method: "PUT",
+      body: JSON.stringify({ name: "Auto", repo: "sample-team/auto" }),
+    });
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO executors (id, kind, name, created_at, updated_at) VALUES ('ax', 'claude-local', 'ax', ?, ?)",
+      )
+      .bind(ts, ts)
+      .run();
+    for (const id of [T1, T2, T3]) {
+      await db
+        .prepare(
+          "INSERT INTO tasks (id, project_id, title, created_at, updated_at) VALUES (?, 'auto', 't', ?, ?)",
+        )
+        .bind(id, ts, ts)
+        .run();
+    }
+    const lease = (id: string, task: string, status: string, ref: object, at: string) =>
+      db
+        .prepare(
+          "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'ax', 'auto', ?, ?, ?, ?, ?)",
+        )
+        .bind(id, task, status, JSON.stringify(ref), at, at)
+        .run();
+    await lease("lse_0000000000000001", T1, "released", { brief_branch: `work/${T1}` }, ts);
+    await lease(
+      "lse_000000000000000a",
+      T1,
+      "active",
+      { brief_branch: `work/${T1}-lse_000000000000000a` },
+      "2026-12-04T01:00:00Z",
+    );
+    await lease(
+      "lse_000000000000000b",
+      T1,
+      "active",
+      { brief_branch: `work/${T1}-lse_000000000000000b` },
+      "2026-12-04T02:00:00Z",
+    );
+    await lease("lse_00000000000000f2", T2, "active", { brief_branch: "main" }, ts);
+  });
+
+  it("work/tsk_… のブランチの PR は、brief_branch が一致する active な lease と結ぶ", async () => {
+    await webhook("pull_request", pr(1, `work/${T1}-lse_000000000000000a`));
+    expect(await link("sample-team/auto#1")).toEqual({
+      task_id: T1,
+      lease_id: "lse_000000000000000a",
+    });
+  });
+
+  it("ブランチの一致する lease が無ければ、そのタスクの active な lease に結ぶ", async () => {
+    await webhook("pull_request", pr(2, `work/${T2}`));
+    expect(await link("sample-team/auto#2")).toEqual({
+      task_id: T2,
+      lease_id: "lse_00000000000000f2",
+    });
+  });
+
+  it("active な lease が無ければ task_id だけ結ぶ", async () => {
+    await webhook("pull_request", pr(3, `work/${T3}`));
+    expect(await link("sample-team/auto#3")).toEqual({ task_id: T3, lease_id: null });
+  });
+
+  it("タスクが Hub に無い・work/ でないブランチは何も結ばない", async () => {
+    await webhook("pull_request", pr(4, "work/tsk_00000000deadbeef"));
+    await webhook("pull_request", pr(5, "feature/x"));
+    await webhook("pull_request", pr(6, "work/tsk_demo"));
+    for (const n of [4, 5, 6]) {
+      expect(await link(`sample-team/auto#${n}`)).toEqual({ task_id: null, lease_id: null });
+    }
+  });
+
+  it("head のブランチが変わったら結び直し、Conductor が付け替えたものは変えない", async () => {
+    await webhook("pull_request", pr(7, "feature/y"));
+    expect((await link("sample-team/auto#7")).task_id).toBeNull();
+    await webhook("pull_request", pr(7, `work/${T2}`, "synchronize"));
+    expect(await link("sample-team/auto#7")).toEqual({
+      task_id: T2,
+      lease_id: "lse_00000000000000f2",
+    });
+    await webhook("pull_request", pr(7, `work/${T1}-lse_000000000000000b`, "synchronize"));
+    expect(await link("sample-team/auto#7")).toEqual({
+      task_id: T1,
+      lease_id: "lse_000000000000000b",
+    });
+
+    // Conductor が付け替えた後は、ブランチが変わっても動かさない
+    await req("/v1/artifacts", {
+      method: "PUT",
+      body: JSON.stringify({ kind: "pr", ref: "sample-team/auto#7", task_id: T3, lease_id: null }),
+    });
+    await webhook("pull_request", pr(7, `work/${T2}`, "synchronize"));
+    expect(await link("sample-team/auto#7")).toEqual({ task_id: T3, lease_id: null });
+
+    // Conductor が先に作った artifact (未結合ではない) も同じ
+    await req("/v1/artifacts", {
+      method: "PUT",
+      body: JSON.stringify({
+        kind: "pr",
+        ref: "sample-team/auto#8",
+        task_id: T2,
+        lease_id: "lse_00000000000000f2",
+      }),
+    });
+    await webhook("pull_request", pr(8, `work/${T1}-lse_000000000000000a`));
+    expect(await link("sample-team/auto#8")).toEqual({
+      task_id: T2,
+      lease_id: "lse_00000000000000f2",
+    });
+  });
+});
