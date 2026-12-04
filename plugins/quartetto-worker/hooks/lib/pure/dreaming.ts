@@ -162,7 +162,7 @@ function sourceLabel(m: DreamingMemory): string {
 
 export function buildDreamingProposals(
   memories: DreamingMemory[],
-  opts: { now?: Date; staleDays?: number } = {},
+  opts: { now?: Date; staleDays?: number; since?: string | null } = {},
 ): DreamingProposal[] {
   const proposals: DreamingProposal[] = [];
   const active = memories;
@@ -213,8 +213,12 @@ export function buildDreamingProposals(
     }
   }
   // 昇格候補: lesson は CLAUDE.md 昇格の候補として Conductor の判断用に出す
+  // 前回の提案より後に作られた・変わったものだけ (前回が無ければすべて)。決めた済みの lesson を毎日出さない
+  const since = opts.since ? Date.parse(opts.since) : Number.NaN;
   for (const m of active) {
-    if (m.kind === "lesson")
+    const changed = Date.parse(m.updated_at ?? m.created_at ?? "");
+    const isNew = Number.isNaN(since) || Number.isNaN(changed) || changed > since;
+    if (m.kind === "lesson" && isNew)
       proposals.push({
         type: "promotion_candidate",
         auto: false,

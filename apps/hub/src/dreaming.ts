@@ -24,7 +24,14 @@ export async function runDreaming(
   const { results } = await env.DB.prepare(
     "SELECT id, scope, kind, content, source, source_kind, created_at, updated_at, last_used_at FROM memories WHERE status = 'active'",
   ).all<DreamingMemory>();
-  const proposals = buildDreamingProposals(results, { now: new Date() });
+  // 前回の提案の作成時刻 (artifacts の kind 索引で最新1行だけ読む)
+  const prev = await env.DB.prepare(
+    "SELECT created_at FROM artifacts WHERE kind = 'dreaming_proposal' ORDER BY created_at DESC LIMIT 1",
+  ).first<{ created_at: string }>();
+  const proposals = buildDreamingProposals(results, {
+    now: new Date(),
+    since: prev?.created_at ?? null,
+  });
   const ts = now();
   let merged = 0;
   // 重複の統合だけ自動反映: 古いほうを superseded にする (物理削除はしない)
