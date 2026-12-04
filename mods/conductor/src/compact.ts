@@ -38,6 +38,33 @@ export type CompactResult =
   | { compacted: true; tokensBefore: number; tokensAfter?: number }
   | { compacted: false; reason: string };
 
+/** turn.step の結果の usage から、直近の応答の入力を控える。サブエージェントの段 (agentId あり) は数えない */
+export function recordStepUsage(
+  agentId: string | undefined,
+  usage: {
+    input_tokens?: number;
+    cache_creation_input_tokens?: number;
+    cache_read_input_tokens?: number;
+  } | null | undefined,
+): void {
+  if (agentId || !usage) return;
+  state.lastInputTokens =
+    (usage.input_tokens ?? 0) +
+    (usage.cache_creation_input_tokens ?? 0) +
+    (usage.cache_read_input_tokens ?? 0);
+}
+
+/** 圧縮できない理由を Conductor の起こしのお知らせとして1回だけ出す。同じ理由が続くときは繰り返さない */
+async function noticeOnce(caps: Caps, reason: string, text: string): Promise<void> {
+  await caps.uiLog(`quartetto: ${text}`);
+  if (state.compactNoticeReason === reason) return;
+  state.compactNoticeReason = reason;
+  enqueue(
+    { kind: "compact", ref: "session", action: `notice-${reason}`, category: "info", text },
+    Date.now(),
+  );
+}
+
 /** ターンの終わりに呼ぶ。文脈が閾値を超えていれば縮め、最初の発言に Hub の状態と後でやることを添える */
 export async function maybeCompact(
   caps: Caps,
@@ -48,8 +75,18 @@ export async function maybeCompact(
     return { compacted: false, reason: "unsupported" };
   }
   if (state.compacting) return { compacted: false, reason: "compacting" };
-  const tokens = await caps.sessionContextTokens().catch(() => null);
-  if (tokens === null || tokens <= (options.threshold ?? COMPACT_THRESHOLD_TOKENS)) {
+  // 状態行が無い (remote-control) と context.tokens は空なので、直近の応答の入力で代える
+  const tokens = (await caps.sessionContextTokens().catch(() => null)) ?? state.lastInputTokens;
+  if (tokens === null) {
+    await noticeOnce(
+      caps,
+      "unmeasurable",
+      "文脈の大きさを測れないため、自動で縮められません (context.tokens も turn.step の usage も空)",
+    );
+    return { compacted: false, reason: "unmeasurable" };
+  }
+  if (tokens <= (options.threshold ?? COMPACT_THRESHOLD_TOKENS)) {
+    state.compactNoticeReason = null;
     return { compacted: false, reason: "below_threshold" };
   }
   state.compacting = true;
@@ -67,10 +104,15 @@ export async function maybeCompact(
       }
     }
     if (!outcome) {
-      await caps.uiLog(`quartetto: 文脈を縮められませんでした: ${lastError}`);
+      await noticeOnce(caps, "failed", `文脈を縮められませんでした: ${lastError}`);
       return { compacted: false, reason: `failed: ${lastError}` };
     }
-    if (outcome.skip) return { compacted: false, reason: `skip: ${outcome.skip}` };
+    if (outcome.skip) {
+      await noticeOnce(caps, "skip", `文脈を縮めるのが止められました (skip: ${outcome.skip})`);
+      return { compacted: false, reason: `skip: ${outcome.skip}` };
+    }
+    state.compactNoticeReason = null;
+    state.lastInputTokens = null;
     const k = (n: number) => `${Math.round(n / 1000)}k`;
     const after = outcome.tokensAfter !== undefined ? `→${k(outcome.tokensAfter)}` : "";
     const { lines } = await resumeLines(

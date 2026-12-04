@@ -6,7 +6,7 @@ import { usageWindowText } from "./lib/pure/usage.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
-import { maybeCompact } from "./lib/compact.js";
+import { maybeCompact, recordStepUsage } from "./lib/compact.js";
 import { deliverPendingConsoleMessages, withToolContext } from "./lib/console-deliver.js";
 import {
   checkUnansweredConsole,
@@ -459,6 +459,7 @@ export const register: Register = (on, _options) => {
   // turn.step はストリームのフックなので、塊をそのまま流し、結果の answer を記録する
   on("turn.step", async function* ($, e, next) {
     const result = yield* next(e);
+    recordStepUsage(e.agentId, result?.usage);
     if (reg.active && reg.hubUrl && !e.agentId && result?.answer) {
       const caps = makeCaps($);
       void recordTurnStepReply(
