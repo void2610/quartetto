@@ -56,8 +56,11 @@ interface LifecycleStep {
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
+| `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は m1）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
 
-段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。
+段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
+
+`muse-unity` を置く理由: Muse の lease には作業フォルダが無いので `companion-processes` が当たらない。一方で Muse は人間の Mac の本クローン（Worker と同じフォルダ）で Unity を開くので、ほかの lease の確かめなしに閉じると、同じフォルダで動く Worker の Unity を落とす。Hub を引けないときは閉じない。
 
 ## 4. Muse のサブチャットのアーカイブ
 
@@ -82,6 +85,6 @@ interface LifecycleStep {
 ## 6. テスト
 
 - `mods/conductor/test/lifecycle.test.ts`: 登録順の準備、断ったときの逆順の片付け、投げた準備と確かめの扱い、片付けの逆順と失敗の切り離し、組み込みの段の当て先。
-- `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること、claude-session の段が close・cancel で出ること。
+- `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること、Muse の close で本クローンの uloop の Unity を閉じ、ほかの lease や人間が使っていれば閉じないこと、claude-session の段が close・cancel で出ること。
 - `mods/conductor/test/session-archive.test.ts`: `claude-session` の段（closed・cancelled・start_failed、セッションの無い lease、失敗の記録）、見回りが人間のもの・lease のあるもの・動作中・できたてに触らないこと、Muse のサブチャットの片付け。
 - `tools/qt-muse/test/cli.test.ts`: `archive` の引数。

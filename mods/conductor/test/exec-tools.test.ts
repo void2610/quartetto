@@ -389,6 +389,10 @@ function fakeLifecycleCaps(opts: {
   psFails?: boolean;
   /** qt-muse status の出力 */
   museStatus?: string;
+  /** Hub の動いている lease の一覧 (既定は閉じる lease だけ) */
+  activeLeases?: { id: string; project_id: string }[];
+  /** 人間の最後の操作と前面のアプリの読み取りの出力 */
+  humanScan?: string;
 }): { caps: Caps; log: string[]; releases: Record<string, unknown>[] } {
   const log: string[] = [];
   const releases: Record<string, unknown>[] = [];
@@ -408,6 +412,10 @@ function fakeLifecycleCaps(opts: {
       log.push("release");
       return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", status: "released" });
     }
+    if (url.includes("/v1/leases?"))
+      return jsonResponse(200, {
+        items: opts.activeLeases ?? [{ id: "lse_bbbbbbbbbbbbbbbb", project_id: "demo" }],
+      });
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
@@ -457,6 +465,9 @@ function fakeLifecycleCaps(opts: {
       log.push("unpushed-check");
       return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
     }
+    if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
+    if (script.includes("QT_IDLE"))
+      return { exitCode: 0, stdout: opts.humanScan ?? "", stderr: "" };
     if (script === COMPANION_SCAN_SCRIPT) {
       log.push("ps");
       return opts.psFails
@@ -541,13 +552,60 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     const out = (await runExecTool(closed.caps, "https://hub.example", "qt_exec_close", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     })) as { cleanup?: { step: string; note: string | null }[] };
-    expect(closed.log).toEqual(["qt-muse archive", "release"]);
-    expect(out.cleanup?.[0]?.note).toContain("アーカイブしました");
+    expect(closed.log).toEqual(["ps", "qt-muse archive", "release"]);
+    expect(out.cleanup?.find((c) => c.step === "muse-thread")?.note).toContain(
+      "アーカイブしました",
+    );
     const cancelled = fakeLifecycleCaps({ kind: "muse" });
     await runExecTool(cancelled.caps, "https://hub.example", "qt_exec_cancel", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     });
-    expect(cancelled.log).toEqual(["qt-muse cancel", "qt-muse archive", "release"]);
+    expect(cancelled.log).toEqual(["qt-muse cancel", "ps", "qt-muse archive", "release"]);
+  });
+
+  it("Muse の lease を閉じると、Muse がプロジェクトの本クローンで uloop から開いた Unity も閉じる", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
+    const { caps, log } = fakeLifecycleCaps({ kind: "muse", psOut: UNITY });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; ok: boolean; note: string | null }[] };
+    expect(log).toEqual(["ps", "kill", "qt-muse archive", "release"]);
+    expect(out.cleanup?.[0]).toEqual({
+      step: "muse-unity",
+      ok: true,
+      note: "閉じた: m5 の Unity (pid 500)",
+    });
+  });
+
+  it("同じプロジェクトでほかの lease が動いていれば、Muse の lease を閉じても Unity は閉じない", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
+    const { caps, log } = fakeLifecycleCaps({
+      kind: "muse",
+      psOut: UNITY,
+      activeLeases: [
+        { id: "lse_bbbbbbbbbbbbbbbb", project_id: "demo" },
+        { id: "lse_cccccccccccccccc", project_id: "demo" },
+      ],
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; note: string | null }[] };
+    expect(log).toEqual(["qt-muse archive", "release"]);
+    expect(out.cleanup?.[0]?.note).toContain("lse_cccccccccccccccc");
+  });
+
+  it("人間が Unity を前面にして最近操作していれば、Muse の lease を閉じても Unity は閉じない", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
+    const { caps, log } = fakeLifecycleCaps({
+      kind: "muse",
+      psOut: UNITY,
+      humanScan: 'QT_IDLE=60\nQT_FRONT="LSDisplayName"="Unity"\n',
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; note: string | null }[] };
+    expect(log).toEqual(["qt-muse archive", "release"]);
+    expect(out.cleanup?.[0]?.note).toBe("m5 で人間が Unity を使っているので閉じない");
   });
 });
 
@@ -565,7 +623,7 @@ describe("close の返却の理由 (docs/design/task-state.md)", () => {
     expect(out.reason).toBe("stopped");
     expect(releases[0]?.reason).toBe("stopped");
     // 閉じる前 (アーカイブの前) にいまの状態を引き直す
-    expect(log).toEqual(["qt-muse status", "qt-muse archive", "release"]);
+    expect(log).toEqual(["qt-muse status", "ps", "qt-muse archive", "release"]);
   });
 
   it("見回りで finished を見ていれば、引き直さずに closed で返す", async () => {

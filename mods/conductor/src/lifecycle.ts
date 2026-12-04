@@ -4,6 +4,11 @@ import type { Caps } from "./caps.js";
 
 export type CleanupReason = "closed" | "cancelled" | "start_failed";
 
+/** 段に渡す周りの情報。Hub を引く段だけが使う */
+export interface StepEnv {
+  hubUrl?: string;
+}
+
 export interface LifecycleStep {
   name: string;
   appliesTo(lease: LeaseWithContext): boolean;
@@ -14,7 +19,12 @@ export interface LifecycleStep {
   /** 閉じる前の確かめ。理由を返すと、何も片付けずに close を断る */
   closeCheck?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
   /** 後片付け。したことを1行で返す (何もしなければ null) */
-  cleanup?(caps: Caps, lease: LeaseWithContext, reason: CleanupReason): Promise<string | null>;
+  cleanup?(
+    caps: Caps,
+    lease: LeaseWithContext,
+    reason: CleanupReason,
+    env: StepEnv,
+  ): Promise<string | null>;
 }
 
 export interface Refusal {
@@ -36,6 +46,7 @@ export async function runPrepare(
   steps: readonly LifecycleStep[],
   caps: Caps,
   lease: LeaseWithContext,
+  env: StepEnv = {},
 ): Promise<Refusal | null> {
   const prepared: LifecycleStep[] = [];
   for (const step of steps) {
@@ -44,7 +55,7 @@ export async function runPrepare(
       .prepare(caps, lease)
       .catch((err: unknown) => `${step.name} の準備に失敗しました: ${message(err)}`);
     if (reason) {
-      await runCleanup(prepared, caps, lease, "start_failed");
+      await runCleanup(prepared, caps, lease, "start_failed", env);
       return { step: step.name, code: step.refuseCode ?? "prepare_refused", reason };
     }
     prepared.push(step);
@@ -74,12 +85,13 @@ export async function runCleanup(
   caps: Caps,
   lease: LeaseWithContext,
   reason: CleanupReason,
+  env: StepEnv = {},
 ): Promise<CleanupOutcome[]> {
   const out: CleanupOutcome[] = [];
   for (const step of [...steps].reverse()) {
     if (!step.cleanup || !step.appliesTo(lease)) continue;
     try {
-      out.push({ step: step.name, ok: true, note: await step.cleanup(caps, lease, reason) });
+      out.push({ step: step.name, ok: true, note: await step.cleanup(caps, lease, reason, env) });
     } catch (err) {
       out.push({ step: step.name, ok: false, note: message(err) });
     }
