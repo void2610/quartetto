@@ -979,6 +979,16 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
     });
     expect(tooLong.status).toBe(400);
   });
+  it("lesson・decision・preference は content が120字を超えると 400、fact は通る", async () => {
+    for (const kind of ["lesson", "decision", "preference"]) {
+      const ok = await post("/v1/memories", { scope: "global", kind, content: "あ".repeat(120), source: "doc:test" });
+      expect(ok.status).toBe(201);
+      const tooLong = await post("/v1/memories", { scope: "global", kind, content: "あ".repeat(121), source: "doc:test" });
+      expect(tooLong.status).toBe(400);
+    }
+    const fact = await post("/v1/memories", { scope: "global", kind: "fact", content: "あ".repeat(121), source: "doc:test" });
+    expect(fact.status).toBe(201);
+  });
   it("ID 指定で取得できる", async () => {
     const created = await post("/v1/memories", {
       scope: "global",
