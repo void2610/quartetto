@@ -36,7 +36,7 @@ Conductor は mac01 で常駐する Claude Code のセッションで、人間�
 
 ### 1.3 圧縮と起動し直しのあとの読み直し
 
-会話の圧縮は `mods/conductor/src/compact.ts` が担う。直近の応答が読んだ入力が15万トークンを超えたらターンの切れ目で縮める。縮める際の指示 (`COMPACT_INSTRUCTIONS`) は「人間との約束と未返事の発言、進めているタスク・lease・PR とそれぞれの次の手、決まった方針と人間の訂正」を残すよう求め、最後に「## 後でやること」の箇条書きを置かせる。圧縮のあとは `resumeLines` が Hub の summary、動いている lease、期限の来た agenda を取り直して渡す。起動し直しのあとも同じ `resumeLines` で、これに `after-restart.md` の中身が加わる。
+会話の圧縮は `mods/conductor/src/compact.ts` が担う。直近の応答が読んだ入力が15万トークンを超えたらターンの切れ目で縮める。大きさは `$.session.usage().context.tokens` (状態行の値) を使い、`claude remote-control` の Conductor のように状態行が無くて空のときは、メインのループの `turn.step` の結果の `usage` (input + cache_creation + cache_read、サブエージェントの段は数えない) を代わりに使う。測れないとき・縮めるのが失敗したとき・skip が返ったときは、ui.log (Conductor からは見えない) に加えて起こしのお知らせとして1回出し、同じ理由が続くあいだは繰り返さない。縮める際の指示 (`COMPACT_INSTRUCTIONS`) は「人間との約束と未返事の発言、進めているタスク・lease・PR とそれぞれの次の手、決まった方針と人間の訂正」を残すよう求め、最後に「## 後でやること」の箇条書きを置かせる。圧縮のあとは `resumeLines` が Hub の summary、動いている lease、期限の来た agenda を取り直して渡す。起動し直しのあとも同じ `resumeLines` で、これに `after-restart.md` の中身が加わる。
 
 ### 1.4 問題
 

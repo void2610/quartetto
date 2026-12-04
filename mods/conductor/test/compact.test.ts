@@ -7,6 +7,7 @@ import {
   LATER_HEADING,
   laterLines,
   maybeCompact,
+  recordStepUsage,
 } from "../src/compact.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue, enqueue, flushWake, resetBriefCache } from "../src/wake-queue.js";
@@ -68,6 +69,8 @@ function world(options: {
 beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.compacting = false;
+  state.lastInputTokens = null;
+  state.compactNoticeReason = null;
   state.conductorWorking = false;
   state.lastToolCallAt = null;
   resetBriefCache();
@@ -95,10 +98,39 @@ describe("maybeCompact", () => {
     expect(w.submitted).toEqual([]);
   });
 
-  it("使用量が読めなければ縮めない", async () => {
+  it("測れなければ縮めず、お知らせを1回だけ出す (below_threshold とは別の理由)", async () => {
     const w = world({ tokens: null });
-    expect((await maybeCompact(w.caps, HUB)).compacted).toBe(false);
+    expect(await maybeCompact(w.caps, HUB)).toEqual({ compacted: false, reason: "unmeasurable" });
+    expect(await maybeCompact(w.caps, HUB)).toEqual({ compacted: false, reason: "unmeasurable" });
     expect(w.compactCalls).toEqual([]);
+    expect(state.wakeQueue.items.filter((i) => i.kind === "compact")).toHaveLength(1);
+  });
+
+  it("context.tokens が空でも turn.step の usage が閾値を超えていれば縮める", async () => {
+    const w = world({ tokens: null });
+    recordStepUsage(undefined, {
+      input_tokens: 10,
+      cache_creation_input_tokens: 40_000,
+      cache_read_input_tokens: 120_000,
+    });
+    expect(state.lastInputTokens).toBe(160_010);
+    const r = await maybeCompact(w.caps, HUB);
+    expect(r.compacted).toBe(true);
+    expect(w.compactCalls).toHaveLength(1);
+  });
+
+  it("サブエージェントの usage は数えない", () => {
+    recordStepUsage("agent_1", { input_tokens: 500_000 });
+    expect(state.lastInputTokens).toBeNull();
+    recordStepUsage(undefined, null);
+    expect(state.lastInputTokens).toBeNull();
+  });
+
+  it("skip と失敗もお知らせに出し、同じ理由は繰り返さない", async () => {
+    const w = world({ tokens: 200_000, compact: async () => ({ skip: "off", texts: [] }) });
+    await maybeCompact(w.caps, HUB);
+    await maybeCompact(w.caps, HUB);
+    expect(state.wakeQueue.items.filter((i) => i.kind === "compact")).toHaveLength(1);
   });
 
   it("閾値を超えたら縮め、最初の発言に Hub の状態と後でやることを添える", async () => {
