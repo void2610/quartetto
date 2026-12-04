@@ -200,3 +200,27 @@ describe("qt_artifact_list (conductor-memory)", () => {
     expect(urls[0]).toContain("kind=doc");
   });
 });
+
+describe("qt_lease_list", () => {
+  async function urlFor(input: Record<string, unknown>): Promise<string> {
+    const { runHubTool } = await import("../src/tools.js");
+    const urls: string[] = [];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, headers: {}, text: JSON.stringify({ items: [] }) };
+    }) as never;
+    await runHubTool(fetch, "https://hub.example", "qt_lease_list", input);
+    return urls[0] ?? "";
+  }
+
+  it("status もタスクも名指ししないときは active だけを取る", async () => {
+    expect(await urlFor({})).toContain("status=active");
+    expect(await urlFor({ project_id: "nix-config" })).toContain("status=active");
+  });
+
+  it("タスクを名指ししたときと status: all のときは閉じたものも取る", async () => {
+    expect(await urlFor({ task_id: "tsk_1" })).not.toContain("status=");
+    expect(await urlFor({ status: "all" })).not.toContain("status=");
+    expect(await urlFor({ status: "released" })).toContain("status=released");
+  });
+});
