@@ -83,6 +83,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Inbox,
+  Info,
   Laptop,
   Link as LinkIcon,
   LoaderCircle,
@@ -90,12 +91,14 @@ import {
   MessageCircle,
   MessageCircleWarning,
   MessageSquare,
+  Minus,
   Moon,
   MoreHorizontal,
   PanelRight,
   Pencil,
   PencilLine,
   Play,
+  Plus,
   Reply,
   RotateCcw,
   Search,
@@ -110,6 +113,7 @@ import {
   X,
 } from "lucide-react";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -383,6 +387,11 @@ export function copyWithToast(text: string): void {
 }
 
 /** 知らせ (トースト) を出す (CN-27) */
+/** 「元に戻す」付きの知らせ。押すと undo を呼ぶ (設定の変更など、すぐ反映するものに使う) */
+export function showUndoToast(message: string, undo: () => void): void {
+  window.dispatchEvent(new CustomEvent("qt-undo-toast", { detail: { message, undo } }));
+}
+
 export function showToast(text: string): void {
   window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: text }));
 }
@@ -519,6 +528,9 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
   const [toast, setToast] = React.useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = React.useState<UndoableDeleteRequest | null>(null);
+  const [undoToast, setUndoToast] = React.useState<{ message: string; undo: () => void } | null>(
+    null,
+  );
   const pendingRef = React.useRef<{ req: UndoableDeleteRequest; timer: number } | null>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const returnFocusRef = React.useRef<Element | null>(null);
@@ -587,6 +599,17 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     const t = window.setTimeout(() => setToast(null), 1600);
     return () => window.clearTimeout(t);
   }, [toast]);
+  React.useEffect(() => {
+    const onUndoToast = (e: Event) =>
+      setUndoToast((e as CustomEvent<{ message: string; undo: () => void }>).detail);
+    window.addEventListener("qt-undo-toast", onUndoToast);
+    return () => window.removeEventListener("qt-undo-toast", onUndoToast);
+  }, []);
+  React.useEffect(() => {
+    if (!undoToast) return;
+    const t = window.setTimeout(() => setUndoToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [undoToast]);
   React.useEffect(() => {
     const anchor = menu?.anchor;
     if (!anchor) return;
@@ -703,7 +726,24 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
           </div>
         )
       ) : null}
-      {pendingDelete ? (
+      {undoToast && !pendingDelete ? (
+        <output className="ctx-toast ctx-toast-undo">
+          <span>{undoToast.message}</span>
+          <button
+            type="button"
+            className="ctx-toast-undo-btn"
+            aria-label="元に戻す"
+            title="元に戻す"
+            onClick={() => {
+              const { undo } = undoToast;
+              setUndoToast(null);
+              undo();
+            }}
+          >
+            <Undo2 size={18} />
+          </button>
+        </output>
+      ) : pendingDelete ? (
         <output className="ctx-toast ctx-toast-undo">
           <span>{pendingDelete.message}</span>
           <button
@@ -2705,6 +2745,273 @@ function ExecutorAvatar({ executor }: { executor: ConsoleExecutorItem }) {
   );
 }
 
+/** 実行先カードの「…」から変えられる設定 (ExecutorSettings.dc.html)。一覧だけが渡す */
+interface ExecutorControls {
+  /** 使う実行先の中で上から何番目か (使わないは null) */
+  position: number | null;
+  canUp: boolean;
+  canDown: boolean;
+  onToggle: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onStep: (dir: -1 | 1) => void;
+}
+
+const EXECUTOR_MAX_CONCURRENCY = 99;
+
+function ExecutorMenu({
+  executor,
+  controls,
+}: {
+  executor: ConsoleExecutorItem;
+  controls: ExecutorControls;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [anchor, setAnchor] = React.useState<{ top: number; left: number } | null>(null);
+  const max = executor.max_concurrency;
+  const dis = !executor.enabled;
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <span className="exec-mwrap">
+      <button
+        type="button"
+        className="exec-more"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${executor.name} の設定`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setAnchor({ top: r.bottom + 6, left: Math.max(8, r.right - 300) });
+          setOpen((v) => !v);
+        }}
+      >
+        <MoreHorizontal size={18} />
+      </button>
+      {open
+        ? createPortal(
+            <>
+              <button
+                type="button"
+                className="exec-scrim"
+                tabIndex={-1}
+                aria-label="閉じる"
+                onClick={() => setOpen(false)}
+              />
+              <div
+                className="exec-menu"
+                role="menu"
+                aria-label={`${executor.name} の設定`}
+                style={{ top: anchor?.top, left: anchor?.left }}
+              >
+                <div className="exec-grab" />
+                <div className="exec-menu-head">{executor.name}</div>
+                <div className="exec-mrw">
+                  <span className="exec-ml">使う</span>
+                  <button
+                    type="button"
+                    className="exec-sw"
+                    role="switch"
+                    aria-checked={executor.enabled}
+                    aria-label={`${executor.name} を使う`}
+                    onClick={controls.onToggle}
+                  >
+                    <span className="exec-track">
+                      <span className="exec-knob" />
+                    </span>
+                  </button>
+                </div>
+                <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+                  <span className="exec-ml">
+                    優先の順
+                    <span className="exec-ms">
+                      {controls.position === null ? "使わない" : `上から ${controls.position} 番目`}
+                    </span>
+                  </span>
+                  <span className="exec-step">
+                    <button
+                      type="button"
+                      className="exec-rb"
+                      aria-label="優先を上げる"
+                      disabled={dis || !controls.canUp}
+                      onClick={() => controls.onMove(-1)}
+                    >
+                      <ChevronUp size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="exec-rb"
+                      aria-label="優先を下げる"
+                      disabled={dis || !controls.canDown}
+                      onClick={() => controls.onMove(1)}
+                    >
+                      <ChevronDown size={18} />
+                    </button>
+                  </span>
+                </div>
+                <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+                  <span className="exec-ml">
+                    同時に動かせる数
+                    <span className="exec-ms">{max === null ? "上限なし" : max}</span>
+                  </span>
+                  <span className="exec-step">
+                    <button
+                      type="button"
+                      className="exec-rb"
+                      aria-label="減らす"
+                      disabled={dis || max === null || max <= 1}
+                      onClick={() => controls.onStep(-1)}
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="exec-rb"
+                      aria-label="増やす"
+                      disabled={dis || max === null || max >= EXECUTOR_MAX_CONCURRENCY}
+                      onClick={() => controls.onStep(1)}
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}
+
+/** 実行先の使う／使わない・優先の順・同時に動かせる数の変更。すぐ画面に出し、保存できなければ戻す */
+function useExecutorControls(executors: ConsoleExecutorItem[]) {
+  type Patch = { enabled?: boolean; max_concurrency?: number | null };
+  const [overrides, setOverrides] = React.useState<Record<string, Patch>>({});
+  const [localIds, setLocalIds] = React.useState<string[] | null>(null);
+  const serverIds = executors.map((e) => e.id);
+  const orderedIds =
+    localIds !== null &&
+    localIds.length === serverIds.length &&
+    localIds.every((id) => serverIds.includes(id))
+      ? localIds
+      : serverIds;
+  const byId = new Map(executors.map((e) => [e.id, e] as const));
+  const view = orderedIds.flatMap((id) => {
+    const found = byId.get(id);
+    return found ? [{ ...found, ...overrides[id] }] : [];
+  });
+  const viewRef = React.useRef(view);
+  viewRef.current = view;
+  const orderRef = React.useRef(orderedIds);
+  orderRef.current = orderedIds;
+  // Hub の値が追いついたら手元の上書きは外す
+  React.useEffect(() => {
+    setOverrides((cur) => {
+      let changed = false;
+      const next: Record<string, Patch> = {};
+      for (const [id, patch] of Object.entries(cur)) {
+        const server = executors.find((e) => e.id === id);
+        const stale =
+          !server ||
+          ((patch.enabled === undefined || patch.enabled === server.enabled) &&
+            (patch.max_concurrency === undefined ||
+              patch.max_concurrency === server.max_concurrency));
+        if (stale) changed = true;
+        else next[id] = patch;
+      }
+      return changed ? next : cur;
+    });
+    setLocalIds((cur) =>
+      cur !== null && cur.length === serverIds.length && cur.every((id, i) => id === serverIds[i])
+        ? null
+        : cur,
+    );
+  }, [executors, serverIds]);
+  const post = async (url: string, body: unknown): Promise<boolean> => {
+    try {
+      const res = await apiFetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return false;
+      const out = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      return out?.ok !== false;
+    } catch {
+      return false;
+    }
+  };
+  const changeSettings = async (id: string, patch: Patch, message: string | null) => {
+    const current = viewRef.current.find((e) => e.id === id);
+    if (!current) return;
+    const prev: Patch = {};
+    if (patch.enabled !== undefined) prev.enabled = current.enabled;
+    if (patch.max_concurrency !== undefined) prev.max_concurrency = current.max_concurrency;
+    setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...patch } }));
+    const ok = await post(`/api/executors/${encodeURIComponent(id)}/settings`, patch);
+    if (!ok) {
+      setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...prev } }));
+      showToast("変えられませんでした");
+      return;
+    }
+    if (message) showUndoToast(message, () => void changeSettings(id, prev, null));
+  };
+  const applyOrder = async (next: string[], message: string | null) => {
+    const prev = orderRef.current;
+    setLocalIds(next);
+    const ok = await post("/api/executors/reorder", { ids: next });
+    if (!ok) {
+      setLocalIds(prev);
+      showToast("優先の順を保存できませんでした");
+      return;
+    }
+    if (message) showUndoToast(message, () => void applyOrder(prev, null));
+  };
+  const enabledIds = view.filter((e) => e.enabled).map((e) => e.id);
+  const controlsFor = (executor: ConsoleExecutorItem): ExecutorControls => {
+    const idx = enabledIds.indexOf(executor.id);
+    return {
+      position: idx >= 0 ? idx + 1 : null,
+      canUp: idx > 0,
+      canDown: idx >= 0 && idx < enabledIds.length - 1,
+      onToggle: () =>
+        void changeSettings(
+          executor.id,
+          { enabled: !executor.enabled },
+          `${executor.name} を${executor.enabled ? "使わない" : "使う"}にしました`,
+        ),
+      onMove: (dir) => {
+        const neighbor = enabledIds[idx + dir];
+        if (idx < 0 || neighbor === undefined) return;
+        const next = [...orderRef.current];
+        const a = next.indexOf(executor.id);
+        const b = next.indexOf(neighbor);
+        next[a] = neighbor;
+        next[b] = executor.id;
+        void applyOrder(next, `${executor.name} を上から ${idx + dir + 1} 番目にしました`);
+      },
+      onStep: (dir) => {
+        const cur = executor.max_concurrency;
+        if (cur === null) return;
+        const to = Math.min(EXECUTOR_MAX_CONCURRENCY, Math.max(1, cur + dir));
+        if (to === cur) return;
+        void changeSettings(
+          executor.id,
+          { max_concurrency: to },
+          `${executor.name} の同時に動かせる数を ${to} にしました`,
+        );
+      },
+    };
+  };
+  return { view, controlsFor };
+}
+
 /** 実行先のカード (Resources.dc.html の値)。一覧と詳細で共通 */
 function ExecutorCard({
   snapshot,
@@ -2712,12 +3019,14 @@ function ExecutorCard({
   leases,
   now,
   linkName,
+  controls,
 }: {
   snapshot: ConsoleSnapshot;
   executor: ConsoleExecutorItem;
   leases: ConsoleLeaseItem[];
   now: Date;
   linkName?: boolean;
+  controls?: ExecutorControls;
 }) {
   const desc =
     typeof executor.config?.description === "string" ? executor.config.description : null;
@@ -2736,7 +3045,7 @@ function ExecutorCard({
       excerpt={executor.name}
       items={executorMenuItems(snapshot, executor)}
     >
-      <article className="exec-card">
+      <article className={executor.enabled ? "exec-card" : "exec-card exec-dim"}>
         <div className="exec-top">
           <ExecutorAvatar executor={executor} />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -2752,8 +3061,9 @@ function ExecutorCard({
             <div className="exec-sub">{sub}</div>
           </div>
           {connectionChip(executor)}
+          {controls ? <ExecutorMenu executor={executor} controls={controls} /> : null}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="exec-meter" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="meter-row">
             <span>同時に動かせる数</span>
             <span className="meter-value">
@@ -2765,7 +3075,7 @@ function ExecutorCard({
           </div>
         </div>
         {leases.length === 0 ? (
-          <div className="exec-empty">
+          <div className="exec-empty exec-empty-dimmable">
             <Moon size={16} />
             作業はありません
           </div>
@@ -2804,7 +3114,8 @@ function ExecutorCard({
 }
 
 function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const executors = snapshot.executors ?? [];
+  const { view: shown, controlsFor } = useExecutorControls(snapshot.executors ?? []);
+  const executors = shown;
   const connected = executors.filter((e) => e.enabled && e.agent_connected === true).length;
   const working = executors.reduce((sum, e) => sum + e.active, 0);
   return (
@@ -2831,20 +3142,41 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
             <span>実行先はありません</span>
           </div>
         ) : (
-          <div className="res-grid">
-            {executors.map((executor) => (
-              <ExecutorCard
-                key={executor.id}
-                snapshot={snapshot}
-                executor={executor}
-                leases={snapshot.leases.filter(
-                  (l) => l.executor_id === executor.id && l.status === "active",
-                )}
-                now={now}
-                linkName
-              />
-            ))}
-          </div>
+          <>
+            <div className="exec-hint">
+              <Info size={18} />
+              <span>
+                上から順に優先して作業を配ります。埋まっているときは次の実行先へ回します。使わない実行先には新しい作業を配らず、動いている作業は最後まで続きます。
+              </span>
+            </div>
+            {[
+              { label: "使う", list: shown.filter((e) => e.enabled) },
+              { label: "使わない", list: shown.filter((e) => !e.enabled) },
+            ]
+              .filter((g) => g.list.length > 0)
+              .map((g) => (
+                <React.Fragment key={g.label}>
+                  <div className="exec-group-label">
+                    {g.label} <span>{g.list.length}</span>
+                  </div>
+                  <div className="res-grid">
+                    {g.list.map((executor) => (
+                      <ExecutorCard
+                        key={executor.id}
+                        snapshot={snapshot}
+                        executor={executor}
+                        leases={snapshot.leases.filter(
+                          (l) => l.executor_id === executor.id && l.status === "active",
+                        )}
+                        now={now}
+                        linkName
+                        controls={controlsFor(executor)}
+                      />
+                    ))}
+                  </div>
+                </React.Fragment>
+              ))}
+          </>
         )}
         {(snapshot.pools ?? []).map((pool) => {
           const members = executors.filter((e) => e.pool_id === pool.id).map((e) => e.name);

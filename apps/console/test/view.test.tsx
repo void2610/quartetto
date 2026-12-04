@@ -112,6 +112,7 @@ const snapshot: ConsoleSnapshot = {
   executors: [
     {
       id: "mac01",
+      sort_order: 10,
       kind: "claude-local",
       name: "Mac1",
       pool_id: null,
@@ -1111,6 +1112,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       executors: [
         {
           id: "cloud",
+          sort_order: 20,
           kind: "claude-cloud",
           name: "クラウド",
           pool_id: null,
@@ -1391,6 +1393,7 @@ describe("サイドバーのリソース (Main.dc.html)", () => {
         ...(snapshot.executors ?? []),
         {
           id: "muse-web",
+          sort_order: 30,
           kind: "muse",
           name: "Muse",
           pool_id: null,
@@ -3574,5 +3577,127 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
     const { container } = render(<AppView snapshot={calm} now={now} />);
     expect(container.querySelector("[data-panel] .panel-bottom")).toBeNull();
     expect(container.querySelector("[data-panel] [data-panel-review]")).toBeNull();
+  });
+});
+
+describe("実行先の設定 (ExecutorSettings 手本)", () => {
+  const mk = (id: string, order: number, over: Partial<ConsoleExecutorItem> = {}) =>
+    ({
+      id,
+      sort_order: order,
+      kind: "claude-local",
+      name: id,
+      pool_id: null,
+      capabilities: [],
+      max_concurrency: 2,
+      config: {},
+      enabled: true,
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: null,
+      agent_connected: true,
+      ...over,
+    }) satisfies ConsoleExecutorItem;
+  const snap: ConsoleSnapshot = {
+    ...snapshot,
+    leases: [],
+    pools: [],
+    executors: [mk("e1", 10), mk("e2", 20), mk("e3", 30, { enabled: false })],
+  };
+  const names = (container: HTMLElement, group: number) =>
+    [...(container.querySelectorAll(".res-grid")[group]?.querySelectorAll(".exec-name") ?? [])].map(
+      (el) => el.textContent,
+    );
+
+  it("使うと使わないに分かれ、使わないは薄く出る", () => {
+    const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
+    const labels = [...container.querySelectorAll(".exec-group-label")].map((el) =>
+      el.textContent?.replace(/\s+/g, ""),
+    );
+    expect(labels).toEqual(["使う2", "使わない1"]);
+    expect(names(container, 0)).toEqual(["e1", "e2"]);
+    expect(names(container, 1)).toEqual(["e3"]);
+    expect(container.querySelectorAll(".exec-dim")).toHaveLength(1);
+  });
+
+  it("「…」で開いたメニューの優先の順で保存が呼ばれ、順が入れ替わる", async () => {
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        sent.push({ url, body: init?.body ?? "" });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    try {
+      const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
+      fireEvent.click(container.querySelector('button[aria-label="e1 の設定"]') as HTMLElement);
+      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 1 番目");
+      expect(
+        (document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+      fireEvent.click(
+        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+      );
+      await act(async () => {});
+      expect(names(container, 0)).toEqual(["e2", "e1"]);
+      expect(sent[0]?.url).toBe("/api/executors/reorder");
+      expect((JSON.parse(sent[0]?.body ?? "{}") as { ids: string[] }).ids).toEqual([
+        "e2",
+        "e1",
+        "e3",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("使わないにすると保存が呼ばれ、使わないの組へ移り、「元に戻す」で戻る", async () => {
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        sent.push({ url, body: init?.body ?? "" });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    try {
+      const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
+      fireEvent.click(container.querySelector('button[aria-label="e2 の設定"]') as HTMLElement);
+      fireEvent.click(document.body.querySelector('button[aria-label="e2 を使う"]') as HTMLElement);
+      await act(async () => {});
+      expect(sent[0]?.url).toBe("/api/executors/e2/settings");
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: false });
+      expect(names(container, 0)).toEqual(["e1"]);
+      expect(names(container, 1)).toEqual(["e2", "e3"].sort());
+      fireEvent.click(screen.getByLabelText("元に戻す"));
+      await act(async () => {});
+      expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: true });
+      expect(names(container, 0)).toEqual(["e1", "e2"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("同時に動かせる数を増やすと max_concurrency だけが送られる", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        sent.push(init?.body ?? "");
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    try {
+      const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
+      fireEvent.click(container.querySelector('button[aria-label="e1 の設定"]') as HTMLElement);
+      fireEvent.click(document.body.querySelector('button[aria-label="増やす"]') as HTMLElement);
+      await act(async () => {});
+      expect(JSON.parse(sent[0] ?? "{}")).toEqual({ max_concurrency: 3 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
