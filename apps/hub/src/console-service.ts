@@ -610,6 +610,7 @@ export function createConsoleService(
     max_concurrency: number | null;
     config: string;
     enabled: number;
+    sort_order: number | null;
     created_at: string;
     updated_at: string;
   };
@@ -634,6 +635,7 @@ export function createConsoleService(
       max_concurrency: r.max_concurrency,
       config,
       enabled: r.enabled === 1,
+      sort_order: r.sort_order,
       active: activeCount,
       created_at: r.created_at,
       updated_at: r.updated_at,
@@ -650,7 +652,9 @@ export function createConsoleService(
   const executors = async (): Promise<ConsoleExecutorItem[]> => {
     // FIX-60: 使用数は GROUP BY の1回。つながりの確認は実行先ごとに並べて聞く
     const [{ results }, { results: counts }] = await Promise.all([
-      db.prepare("SELECT * FROM executors ORDER BY id").all<ExecutorRow>(),
+      db
+        .prepare("SELECT * FROM executors ORDER BY sort_order IS NULL, sort_order, id")
+        .all<ExecutorRow>(),
       db
         .prepare(
           "SELECT executor_id, COUNT(*) AS n FROM leases WHERE status = 'active' GROUP BY executor_id",
@@ -892,6 +896,64 @@ export function createConsoleService(
     return { ok: true };
   };
 
+  // 実行先の使う／使わない・同時に動かせる数。指定の無い項目は触らず、何も指定が無ければ断る。
+  // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
+  const updateExecutorSettings = async (
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => {
+    const hasEnabled = input.enabled !== undefined;
+    const hasMax = input.max_concurrency !== undefined;
+    if (!hasEnabled && !hasMax) throw new Error("変える項目の指定がありません");
+    if (hasEnabled && typeof input.enabled !== "boolean")
+      throw new Error("enabled の指定が不正です");
+    if (
+      hasMax &&
+      !(
+        typeof input.max_concurrency === "number" &&
+        Number.isInteger(input.max_concurrency) &&
+        input.max_concurrency >= 1 &&
+        input.max_concurrency <= 99
+      )
+    ) {
+      throw new Error("同時に動かせる数の指定が不正です");
+    }
+    const row = await db.prepare("SELECT id FROM executors WHERE id = ?").bind(id).first();
+    if (!row) return { ok: false };
+    const sets: string[] = [];
+    const binds: unknown[] = [];
+    if (hasEnabled) {
+      sets.push("enabled = ?");
+      binds.push(input.enabled ? 1 : 0);
+    }
+    if (hasMax) {
+      sets.push("max_concurrency = ?");
+      binds.push(input.max_concurrency);
+    }
+    sets.push("updated_at = ?");
+    binds.push(now());
+    await db
+      .prepare(`UPDATE executors SET ${sets.join(", ")} WHERE id = ?`)
+      .bind(...binds, id)
+      .run();
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
+  // 実行先の優先の順をまとめて保存する。reorderProjects と同じ形 (10, 20, 30… に振り直す)
+  const reorderExecutors = async (ids: string[]): Promise<{ ok: boolean }> => {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.some((x) => typeof x !== "string")) {
+      throw new Error("並びの指定が不正です");
+    }
+    const unique = [...new Set(ids)];
+    const statements = unique.map((id, i) =>
+      db.prepare("UPDATE executors SET sort_order = ? WHERE id = ?").bind((i + 1) * 10, id),
+    );
+    await db.batch(statements);
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
 
@@ -1049,6 +1111,8 @@ export function createConsoleService(
     unanswer,
     updateProjectLabel,
     reorderProjects,
+    updateExecutorSettings,
+    reorderExecutors,
     attachment,
     waitForChange,
     memoryData,
