@@ -99,6 +99,7 @@ function makeCaps($: EngineInterface): Caps {
       if (r.skip !== undefined) return { skip: r.skip, texts: [] };
       return { tokensAfter: r.tokensAfter, texts: r.messages.map((m) => m.text ?? "") };
     },
+    commandRun: (command, args) => $.command.run({ command, args }),
     recentMessages: async (last) => {
       const rows = await $.session.messages({ last });
       if ("deny" in rows) return [];

@@ -18,14 +18,17 @@ const HUB = "http://hub.test";
 interface World {
   caps: Caps;
   submitted: string[];
+  commands: { command: string; args: string }[];
   compactCalls: string[];
 }
 
 function world(options: {
   tokens: number | null;
   compact?: (n: number) => Promise<SessionCompactOutcome>;
+  commandError?: string;
 }): World {
   const submitted: string[] = [];
+  const commands: { command: string; args: string }[] = [];
   const compactCalls: string[] = [];
   const fetch = (async (url: string) => {
     let body: unknown = {};
@@ -54,6 +57,11 @@ function world(options: {
       submitted.push(text);
       return { text };
     },
+    commandRun: async (command: string, args: string) => {
+      if (options.commandError) throw new Error(options.commandError);
+      commands.push({ command, args });
+      return {};
+    },
     uiLog: async () => undefined,
     clockSleep: async () => undefined,
     sessionContextTokens: async () => options.tokens,
@@ -64,7 +72,7 @@ function world(options: {
         : { tokensAfter: 20_000, texts: ["要約"] };
     },
   } as unknown as Caps;
-  return { caps, submitted, compactCalls };
+  return { caps, submitted, commands, compactCalls };
 }
 
 beforeEach(() => {
@@ -208,12 +216,22 @@ describe("headless のセッション", () => {
     throw new Error("HooksError: $.session.compact: not available in a headless (-p / SDK) session yet");
   };
 
-  it("/compact をプロンプトとして1回だけ送り、走り終わるまで二重に送らない", async () => {
+  it("$.command.run で /compact を1回だけ走らせ、走り終わるまで二重に走らせない", async () => {
     const w = world({ tokens: 200_000, compact: headless });
     expect((await maybeCompact(w.caps, HUB)).compacted).toBe(false);
     await maybeCompact(w.caps, HUB);
-    expect(w.submitted).toEqual([`/compact ${COMPACT_INSTRUCTIONS}`]);
+    expect(w.commands).toEqual([{ command: "compact", args: COMPACT_INSTRUCTIONS }]);
+    expect(w.submitted).toEqual([]);
     expect(w.compactCalls).toHaveLength(1);
+  });
+
+  it("command.run も断られたらお知らせが1回だけ出る", async () => {
+    const w = world({ tokens: 200_000, compact: headless, commandError: "refused" });
+    expect((await maybeCompact(w.caps, HUB)).reason).toContain("refused");
+    await maybeCompact(w.caps, HUB);
+    const notices = state.wakeQueue.items.filter((i) => i.kind === "compact");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.text).toContain("refused");
   });
 
   it("縮んだ後は session.compact のフックで起こしが1回出る", async () => {
@@ -230,7 +248,7 @@ describe("headless のセッション", () => {
     expect(state.wakeQueue.fullBriefNext).toBe(true);
     // 走り終わったので、また縮められる
     await maybeCompact(w.caps, HUB);
-    expect(w.submitted.filter((t) => t.startsWith("/compact"))).toHaveLength(2);
+    expect(w.commands).toHaveLength(2);
   });
 
   it("エンジンの自動の圧縮でも起こしが出る", async () => {

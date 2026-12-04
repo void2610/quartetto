@@ -54,28 +54,32 @@ export function recordStepUsage(
     (usage.cache_read_input_tokens ?? 0);
 }
 
-/** headless (-p / SDK) のセッションでは $.session.compact が使えない。縮めるには /compact をプロンプトとして送る */
+/** headless (-p / SDK) のセッションでは $.session.compact が使えない。縮めるには $.command.run で /compact を走らせる (prompt.submit は / で始まる文を断る) */
 export const HEADLESS_RE = /not available in a headless/i;
 
-/** 送った /compact がまだ走り終わっていない (10分たって来なければ諦めて、また送れるようにする) */
+/** 走らせた /compact がまだ走り終わっていない (10分たって来なければ諦めて、また送れるようにする) */
 function promptInFlight(): boolean {
   return state.compactPromptSentAt !== null && Date.now() - state.compactPromptSentAt < 600_000;
 }
 
-/** /compact をプロンプトとして送る。走り終わる (session.compact のフックが来る) まで二重に送らない */
-async function compactByPrompt(caps: Caps, tokens: number): Promise<CompactResult> {
+/** $.command.run で /compact を走らせる。走り終わる (session.compact のフックが来る) まで二重に走らせない */
+async function compactByCommand(caps: Caps, tokens: number): Promise<CompactResult> {
+  if (!caps.commandRun) {
+    await noticeOnce(caps, "failed", "文脈を縮められませんでした (headless で command.run が無い)");
+    return { compacted: false, reason: "failed: no command.run" };
+  }
   state.compactPromptSentAt = Date.now();
   state.compactTokensBefore = tokens;
   const drop = await caps
-    .promptSubmit(`/compact ${COMPACT_INSTRUCTIONS}`)
+    .commandRun("compact", COMPACT_INSTRUCTIONS)
     .then(() => null)
     .catch((e: unknown) => String(e));
   if (drop) {
     state.compactPromptSentAt = null;
-    await noticeOnce(caps, "failed", `文脈を縮められませんでした (/compact を送れず): ${drop}`);
+    await noticeOnce(caps, "failed", `文脈を縮められませんでした (/compact を走らせられず): ${drop}`);
     return { compacted: false, reason: `failed: ${drop}` };
   }
-  return { compacted: false, reason: "prompt_sent" };
+  return { compacted: false, reason: "command_run" };
 }
 
 /** 縮めた後の起こし (Hub の状態と後でやること) を控え、次の起こしでまとめを全部出す */
@@ -172,7 +176,7 @@ export async function maybeCompact(
         outcome = await caps.sessionCompact(COMPACT_INSTRUCTIONS);
       } catch (e) {
         lastError = String(e);
-        if (HEADLESS_RE.test(lastError)) return await compactByPrompt(caps, tokens);
+        if (HEADLESS_RE.test(lastError)) return await compactByCommand(caps, tokens);
         if (attempt < COMPACT_MAX_ATTEMPTS && caps.clockSleep)
           await caps.clockSleep(COMPACT_RETRY_MS);
         else break;
