@@ -1312,10 +1312,25 @@ async function unreadableRoot(caps: Caps): Promise<string | null> {
   }
 }
 
+/** 前の回が終わるまで次の回を始めない（重ねると qt-muse の status が積み上がり、Conductor の呼び出しが後ろで時間切れになる） */
+export function skipWhileRunning(run: () => Promise<unknown>): () => void {
+  let running = false;
+  return () => {
+    if (running) return;
+    running = true;
+    void run()
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+      });
+  };
+}
+
 /** WK-01: 起床ループを始める */
 export function startWakeLoop(caps: Caps, hubUrl: string, deps: WakeDeps = {}): void {
   void initEventCursor(caps, hubUrl).catch(() => undefined);
-  caps.clockEvery(WAKE_INTERVAL_MS, () => {
-    void wakeTick(caps, hubUrl, deps).catch(() => undefined);
-  });
+  caps.clockEvery(
+    WAKE_INTERVAL_MS,
+    skipWhileRunning(() => wakeTick(caps, hubUrl, deps)),
+  );
 }
