@@ -148,6 +148,16 @@ export const EXEC_TOOLS: ExecToolDef[] = [
     },
   },
   {
+    name: "qt_exec_set_branch",
+    description:
+      "途中で Worker に別のブランチを指示し直したとき、lease の QT-BRANCH (external_ref.brief_branch) を同じ名前に更新する。報告の検めが新しいブランチで通る",
+    inputSchema: {
+      type: "object",
+      properties: { lease_id: { type: "string" }, branch: { type: "string" } },
+      required: ["lease_id", "branch"],
+    },
+  },
+  {
     name: "qt_exec_close",
     description: "Worker の後片付け (アーカイブ等) をして、lease を返却する",
     inputSchema: {
@@ -177,20 +187,57 @@ export function briefConstraintsFor(
 }
 
 /** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */
-function briefBranchFor(
+async function briefBranchFor(
+  caps: Caps,
+  hubUrl: string,
   project: LeaseWithContext["project"],
   input: Obj,
   taskId: string,
-): { branch: string; pr: "open" | "none" } {
+  leaseId: string,
+): Promise<{ branch: string; pr: "open" | "none" }> {
   const policy = branchPolicyOf(project.config);
   const isDirect = policy?.mode === "direct";
-  const branch = isDirect
-    ? (policy as BranchPolicy).base
-    : typeof input.branch === "string" && input.branch
-      ? input.branch
-      : `work/${taskId}`;
   const pr: "open" | "none" = isDirect ? "none" : "open";
+  if (isDirect) return { branch: (policy as BranchPolicy).base, pr };
+  // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す)
+  if (typeof input.branch === "string" && input.branch) return { branch: input.branch, pr };
+  // 既定名は、そのタスクの PR がすでに使っているなら lease ごとの名前にする (前の PR の上書きを防ぐ)
+  const base = `work/${taskId}`;
+  const used = await prBranchesOfTask(caps, hubUrl, taskId);
+  const branch = used.has(base) ? `${base}-${leaseId.replace(/^lse_/, "").slice(0, 8)}` : base;
   return { branch, pr };
+}
+
+/** タスクに結びついた PR の artifact が使っているブランチ名 (取れなければ空) */
+async function prBranchesOfTask(caps: Caps, hubUrl: string, taskId: string): Promise<Set<string>> {
+  const out = (await hubGet(caps.fetch, hubUrl, "/v1/artifacts", {
+    task_id: taskId,
+    kind: "pr",
+    limit: "100",
+  }).catch(() => ({ items: [] }))) as { items?: { data?: { branch?: unknown } | null }[] };
+  const names = new Set<string>();
+  for (const a of out.items ?? []) {
+    if (typeof a.data?.branch === "string" && a.data.branch) names.add(a.data.branch);
+  }
+  return names;
+}
+
+/** 途中でブランチを指示し直したとき、lease の QT-BRANCH (報告の検めの基準) を合わせる */
+async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, String(input.lease_id));
+  if (branchPolicyOf(ctx.project.config)?.mode === "direct") {
+    return {
+      error: {
+        code: "validation_failed",
+        message: "direct のプロジェクトでは QT-BRANCH は base で固定です",
+      },
+    };
+  }
+  const branch = String(input.branch);
+  const lease = (await hubPatch(caps.fetch, hubUrl, `/v1/leases/${String(input.lease_id)}`, {
+    external_ref_patch: { brief_branch: branch },
+  })) as Obj;
+  return { lease, brief_branch: branch };
 }
 
 async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
@@ -226,7 +273,14 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
-  const { branch, pr } = briefBranchFor(ctx.project, input, taskId);
+  const { branch, pr } = await briefBranchFor(
+    caps,
+    hubUrl,
+    ctx.project,
+    input,
+    taskId,
+    String(lease.id),
+  );
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
@@ -333,7 +387,14 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     executor_id: executorId,
     requires: input.requires,
   })) as Obj;
-  const { branch, pr } = briefBranchFor(oldCtx.project, input, taskId);
+  const { branch, pr } = await briefBranchFor(
+    caps,
+    hubUrl,
+    oldCtx.project,
+    input,
+    taskId,
+    String(lease.id),
+  );
   const model = workerModelFor(
     input.work_kind as string | undefined,
     input.model as string | undefined,
@@ -442,6 +503,8 @@ export async function runExecTool(
         return await execStart(caps, hubUrl, input);
       case "qt_exec_assign":
         return await execAssign(caps, hubUrl, input);
+      case "qt_exec_set_branch":
+        return await execSetBranch(caps, hubUrl, input);
       case "qt_exec_status": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const status = await adapterFor(caps, ctx).status(ctx);

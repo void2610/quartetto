@@ -57,6 +57,7 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
 function fakeCapsWithPolicy(
   config: Record<string, unknown>,
   local?: { stdout: string },
+  prArtifacts: { data: Record<string, unknown> }[] = [],
 ): {
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
@@ -80,6 +81,7 @@ function fakeCapsWithPolicy(
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
+    if (url.includes("/v1/artifacts")) return jsonResponse(200, { items: prArtifacts });
     if (method === "POST" && url.endsWith("/release")) {
       patches.push({ url, body });
       return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", status: "released", ...body });
@@ -169,6 +171,47 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(out.external_ref?.brief_pr).toBe("open");
     expect(prompts[0]).toContain("QT-BRANCH: work/feature");
     expect(prompts[0]).toContain("QT-PR: open");
+  });
+
+  it("そのタスクの PR がすでに既定名のブランチを使っていれば、lease ごとの別名にする", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({}, undefined, [
+      { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
+    ]);
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { external_ref?: { brief_branch?: string } };
+    expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa-bbbbbbbb");
+    expect(prompts[0]).toContain("QT-BRANCH: work/tsk_aaaaaaaaaaaaaaaa-bbbbbbbb");
+  });
+
+  it("branch を明示すれば、PR のあるブランチでもそのまま使う", async () => {
+    const { caps } = fakeCapsWithPolicy({}, undefined, [
+      { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
+    ]);
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+      branch: "work/tsk_aaaaaaaaaaaaaaaa",
+    })) as { external_ref?: { brief_branch?: string } };
+    expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
+  });
+
+  it("qt_exec_set_branch は lease の brief_branch を更新する", async () => {
+    const { caps, patches } = fakeCapsWithPolicy({});
+    await runExecTool(caps, "https://hub.example", "qt_exec_set_branch", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      branch: "work/tsk_aaaaaaaaaaaaaaaa-cause",
+    });
+    expect(patches[0]?.body).toEqual({
+      external_ref_patch: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa-cause" },
+    });
   });
 
   it("FIX-26: branch_policy が無ければ PR を作る (open)", async () => {
