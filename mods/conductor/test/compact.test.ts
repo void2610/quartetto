@@ -227,7 +227,8 @@ describe("headless のセッション", () => {
 
   it("command.run も断られたらお知らせが1回だけ出る", async () => {
     const w = world({ tokens: 200_000, compact: headless, commandError: "refused" });
-    expect((await maybeCompact(w.caps, HUB)).reason).toContain("refused");
+    const first = await maybeCompact(w.caps, HUB);
+    expect("reason" in first ? first.reason : "").toContain("refused");
     await maybeCompact(w.caps, HUB);
     const notices = state.wakeQueue.items.filter((i) => i.kind === "compact");
     expect(notices).toHaveLength(1);
