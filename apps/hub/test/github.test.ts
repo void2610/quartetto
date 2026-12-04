@@ -10,6 +10,7 @@ import type { Env } from "../src/env.js";
 import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
 import { ciFromSuites, nextPrState, reconcilePrs, summarizeBody } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { PROJECT_CONFIG, executorBody, projectBody } from "./fixtures.js";
 
 const TOKEN = "test-token";
 const SECRET = "test-webhook-secret";
@@ -120,11 +121,11 @@ beforeAll(async () => {
   };
   await req("/v1/projects/demo", {
     method: "PUT",
-    body: JSON.stringify({ name: "Demo", repo: "void2610/demo" }),
+    body: JSON.stringify(projectBody("Demo", "void2610/demo")),
   });
   await req("/v1/projects/old", {
     method: "PUT",
-    body: JSON.stringify({ name: "Old", repo: "void2610/old" }),
+    body: JSON.stringify(projectBody("Old", "void2610/old")),
   });
   await req("/v1/projects/old/archive", { method: "POST", body: "{}" });
 });
@@ -491,7 +492,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     );
     const res = await req("/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name: "New", repo: "void2610/newrepo" }),
+      body: JSON.stringify({ name: "New", repo: "void2610/newrepo", config: PROJECT_CONFIG }),
     });
     expect(res.status).toBe(422);
     expect((res.body as { error: { code: string } }).error.code).toBe("app_not_installed");
@@ -505,13 +506,13 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     );
     const res = await req("/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name: "New", repo: "void2610/newrepo" }),
+      body: JSON.stringify({ name: "New", repo: "void2610/newrepo", config: PROJECT_CONFIG }),
     });
     expect(res.status).toBe(201);
     expect((res.body as { status: string }).status).toBe("active");
     const dup = await req("/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name: "New2", repo: "void2610/newrepo" }),
+      body: JSON.stringify({ name: "New2", repo: "void2610/newrepo", config: PROJECT_CONFIG }),
     });
     expect(dup.status).toBe(409);
     expect(
@@ -523,7 +524,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
   it("PJ-01: repo の形式が違えば 400", async () => {
     const res = await req("/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name: "Bad", repo: "no-slash" }),
+      body: JSON.stringify({ name: "Bad", repo: "no-slash", config: PROJECT_CONFIG }),
     });
     expect(res.status).toBe(400);
   });
@@ -537,7 +538,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     expect((second.body as { error: { code: string } }).error.code).toBe("project_archived");
     await req("/v1/executors/m1", {
       method: "PUT",
-      body: JSON.stringify({ kind: "claude-local", name: "m1", capabilities: ["coding"] }),
+      body: JSON.stringify(executorBody("claude-local", "m1", { capabilities: ["coding"] })),
     });
     const lease = await req("/v1/leases", {
       method: "POST",
@@ -607,7 +608,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
     // demo は PJ-02 のテストで archived になっているため、この検証専用の project を使う
     await req("/v1/projects/link", {
       method: "PUT",
-      body: JSON.stringify({ name: "Link", repo: "void2610/link" }),
+      body: JSON.stringify(projectBody("Link", "void2610/link")),
     });
     const res = await webhook("pull_request", {
       action: "opened",
@@ -776,7 +777,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
   beforeAll(async () => {
     await req("/v1/projects/auto", {
       method: "PUT",
-      body: JSON.stringify({ name: "Auto", repo: "void2610/auto" }),
+      body: JSON.stringify(projectBody("Auto", "void2610/auto")),
     });
     await db
       .prepare(

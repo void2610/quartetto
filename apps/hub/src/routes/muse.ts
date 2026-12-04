@@ -10,7 +10,7 @@ import { issueMuseKey, listMuseKeys, revokeMuseKey } from "../muse-keys.js";
 type MuseApp = Hono<{ Bindings: Env; Variables: HubVariables }>;
 
 const issueSchema = z.object({
-  name: z.string().min(1).max(100).default("muse"),
+  name: z.string().min(1).max(100),
   hosts: z
     .array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/))
     .min(1)

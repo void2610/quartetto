@@ -9,6 +9,7 @@ import { ConsoleInboxCore } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { executorBody, projectBody } from "./fixtures.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -565,35 +566,39 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     req(path, { method: "PUT", body: JSON.stringify(body) });
   it("projects は active だけ、executors はつながりつき、pools は使用数つきで返る", async () => {
     expect(
-      (await put("/v1/projects/demo42", { name: "Demo42", repo: "void2610/demo42" })).status,
+      (await put("/v1/projects/demo42", projectBody("Demo42", "void2610/demo42"))).status,
     ).toBe(200);
-    expect(
-      (await put("/v1/projects/archived42", { name: "Archived42", status: "archived" })).status,
-    ).toBe(200);
-    expect((await put("/v1/pools/pool42", { capacity: 2, description: "テスト用" })).status).toBe(
-      200,
-    );
     expect(
       (
-        await put("/v1/executors/m42", {
-          kind: "claude-local",
-          name: "Mac42",
-          pool_id: "pool42",
-          max_concurrency: 3,
-          config: { ssh_host: "m42" },
-          enabled: true,
+        await put(
+          "/v1/projects/archived42",
+          projectBody("Archived42", null, { status: "archived" }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await put("/v1/pools/pool42", {
+          capacity: 2,
+          paused_until: null,
+          description: "テスト用",
         })
       ).status,
     ).toBe(200);
     expect(
       (
-        await put("/v1/executors/cloud42", {
-          kind: "claude-cloud",
-          name: "Cloud42",
-          config: {},
-          enabled: true,
-        })
+        await put(
+          "/v1/executors/m42",
+          executorBody("claude-local", "Mac42", {
+            pool_id: "pool42",
+            max_concurrency: 3,
+            config: { ssh_host: "m42" },
+          }),
+        )
       ).status,
+    ).toBe(200);
+    expect(
+      (await put("/v1/executors/cloud42", executorBody("claude-cloud", "Cloud42"))).status,
     ).toBe(200);
 
     const connected = new Set(["m42"]);

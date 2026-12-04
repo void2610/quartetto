@@ -7,6 +7,7 @@ import { createApp } from "../src/app.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { PROJECT_CONFIG, executorBody, projectBody } from "./fixtures.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -35,12 +36,23 @@ const patch = (path: string, body: unknown) =>
 let taskId = "";
 
 async function makeExecutor(id: string, opts: Record<string, unknown> = {}): Promise<void> {
-  const res = await put(`/v1/executors/${id}`, { kind: "claude-cloud", name: id, ...opts });
+  const { kind, ...rest } = opts;
+  const res = await put(
+    `/v1/executors/${id}`,
+    executorBody(typeof kind === "string" ? kind : "claude-cloud", id, rest),
+  );
   expect(res.status).toBe(200);
 }
 
 async function makeProject(id: string, opts: Record<string, unknown> = {}): Promise<void> {
-  const res = await put(`/v1/projects/${id}`, { name: id, ...opts });
+  const { repo, config, ...rest } = opts;
+  const res = await put(
+    `/v1/projects/${id}`,
+    projectBody(id, typeof repo === "string" ? repo : null, {
+      ...rest,
+      config: { ...PROJECT_CONFIG, ...(config as Record<string, unknown> | undefined) },
+    }),
+  );
   expect(res.status).toBe(200);
 }
 
@@ -88,8 +100,12 @@ beforeAll(async () => {
     DB: db,
     HUB_TOKEN: TOKEN,
   };
-  await put("/v1/projects/demo", { name: "Demo", repo: "void2610/demo" });
-  await put("/v1/pools/claude-subscription", { capacity: 10, description: "subscription" });
+  await put("/v1/projects/demo", projectBody("Demo", "void2610/demo"));
+  await put("/v1/pools/claude-subscription", {
+    capacity: 10,
+    paused_until: null,
+    description: "subscription",
+  });
   const task = await post("/v1/tasks", {
     project_id: "demo",
     title: "最初のタスク",
@@ -396,7 +412,11 @@ describe("Lease の取得 (6.5, 6.6)", () => {
   });
 
   it("pool の上限と停止 (C-02)", async () => {
-    const pool = await put("/v1/pools/pool-x", { capacity: 1 });
+    const pool = await put("/v1/pools/pool-x", {
+      capacity: 1,
+      paused_until: null,
+      description: "x",
+    });
     expect(pool.status).toBe(200);
     await makeExecutor("ex-p1", { pool_id: "pool-x" });
     await makeExecutor("ex-p2", { pool_id: "pool-x" });
@@ -416,7 +436,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
   });
 
   it("Claude の契約枠の使用量を書き、ほかの項目を変えずに読み戻す", async () => {
-    await put("/v1/pools/pool-u", { capacity: 3, description: "契約枠" });
+    await put("/v1/pools/pool-u", { capacity: 3, paused_until: null, description: "契約枠" });
     const usage = {
       windows: [
         { kind: "five_hour", percent_used: 82, resets_at: "2026-11-30T03:00:00.000Z" },
@@ -558,6 +578,7 @@ describe("記憶と FTS5 (V-08)", () => {
       kind: "fact",
       content: "ビルドは夜に回す",
       source: "doc:test",
+      source_kind: "system",
     });
     expect(created.status).toBe(201);
     const id = (created.body as { id: string }).id;
@@ -568,6 +589,7 @@ describe("記憶と FTS5 (V-08)", () => {
       kind: "fact",
       content: "ビルドは朝に回す",
       source: "doc:test",
+      source_kind: "system",
     });
     expect(replaced.status).toBe(201);
     const old = await req("/v1/memories?status=superseded");
@@ -580,6 +602,7 @@ describe("記憶と FTS5 (V-08)", () => {
       kind: "fact",
       content: "FIX-33 は qt_* を登録し直す",
       source: "doc:test",
+      source_kind: "system",
     });
     const id = (created.body as { id: string }).id;
     const ids = async (q: string) => {
@@ -601,6 +624,7 @@ describe("文脈ダイジェスト (6.9)", () => {
       kind: "decision",
       content: "言語は TypeScript にする",
       source: "user",
+      source_kind: "human",
       quote: "TypeScriptで",
     });
     const res = await req("/v1/context?max_chars=8000");
@@ -950,12 +974,13 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
 });
 
 describe("conductor-memory の記憶スキーマ (0016)", () => {
-  it("lesson を登録でき、source_kind は user から human に決まる", async () => {
+  it("lesson を登録でき、明示した source_kind をそのまま返す", async () => {
     const created = await post("/v1/memories", {
       scope: "global",
       kind: "lesson",
       content: "訂正から学んだ教訓",
       source: "user",
+      source_kind: "human",
     });
     expect(created.status).toBe(201);
     expect((created.body as { kind: string }).kind).toBe("lesson");
@@ -976,6 +1001,7 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
       kind: "fact",
       content: "あ".repeat(1001),
       source: "doc:test",
+      source_kind: "system",
     });
     expect(tooLong.status).toBe(400);
   });
@@ -986,6 +1012,7 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
         kind,
         content: "あ".repeat(120),
         source: "doc:test",
+        source_kind: "system",
       });
       expect(ok.status).toBe(201);
       const tooLong = await post("/v1/memories", {
@@ -993,6 +1020,7 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
         kind,
         content: "あ".repeat(121),
         source: "doc:test",
+        source_kind: "system",
       });
       expect(tooLong.status).toBe(400);
     }
@@ -1001,6 +1029,7 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
       kind: "fact",
       content: "あ".repeat(121),
       source: "doc:test",
+      source_kind: "system",
     });
     expect(fact.status).toBe(201);
   });
@@ -1010,6 +1039,7 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
       kind: "fact",
       content: "ID指定の事実",
       source: "doc:test",
+      source_kind: "system",
     });
     const id = (created.body as { id: string }).id;
     const res = await req(`/v1/memories?id=${id}`);
@@ -1024,12 +1054,14 @@ describe("conductor-memory の文脈と summary", () => {
       kind: "fact",
       content: "索引に出る事実XYZ",
       source: "doc:test",
+      source_kind: "system",
     });
     await post("/v1/memories", {
       scope: "global",
       kind: "lesson",
       content: "索引に出る教訓XYZ",
       source: "user",
+      source_kind: "human",
     });
     await post("/v1/agenda", { kind: "followup", content: "未処理の依頼XYZ" });
     await put("/v1/artifacts", { kind: "doc", ref: "docs/design/xyz.md" });
@@ -1067,12 +1099,14 @@ describe("dreaming (conductor-memory)", () => {
       kind: "fact",
       content: "重複する事実です",
       source: "doc:test",
+      source_kind: "system",
     });
     await post("/v1/memories", {
       scope: "dream-scope",
       kind: "fact",
       content: "重複する事実です。",
       source: "doc:test",
+      source_kind: "system",
     });
     const first = await runDreaming(env, "2099-01-01");
     expect(first.already).toBe(false);
@@ -1092,6 +1126,7 @@ describe("dreaming (conductor-memory)", () => {
         kind,
         content,
         source: "doc:test",
+        source_kind: "system",
       });
       expect(res.status).toBe(201);
       return (res.body as { id: string }).id;
@@ -1151,6 +1186,7 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
       kind: "lesson",
       content,
       source: "human",
+      source_kind: "system",
     });
     expect(res.status).toBe(201);
     return (res.body as { id: string }).id;
@@ -1401,5 +1437,106 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect((await memStatus(id))?.status).toBe("deleted");
     expect((await svc.memoryData()).memories.some((m) => m.id === id)).toBe(false);
     await expect(svc.deleteMemory("mem_0000000000000000")).rejects.toThrow();
+  });
+});
+
+describe("Hub は動きを変える値を補わない (付け忘れは 400 と欠けた項目の名前)", () => {
+  type ErrorBody = { error: { code: string; message: string; details: Record<string, unknown> } };
+  const expect400 = (res: { status: number; body: unknown }, names: string[]) => {
+    expect(res.status).toBe(400);
+    const err = (res.body as ErrorBody).error;
+    expect(err.code).toBe("validation_failed");
+    for (const name of names) expect(err.message).toContain(name);
+  };
+
+  it("projects: repo・config・status と config の branch_policy・default_requires は必須", async () => {
+    expect400(await put("/v1/projects/nodef", { name: "n" }), ["repo", "config", "status"]);
+    expect400(
+      await put("/v1/projects/nodef", projectBody("n", null, { config: { default_requires: [] } })),
+      ["config.branch_policy"],
+    );
+    expect400(
+      await put(
+        "/v1/projects/nodef",
+        projectBody("n", null, { config: { branch_policy: { mode: "direct", base: "main" } } }),
+      ),
+      ["config.default_requires"],
+    );
+    expect400(await post("/v1/projects", { name: "n", repo: "void2610/nodef" }), ["config"]);
+    // 何も書かれていない行は作られていない
+    expect((await req("/v1/projects/nodef")).status).toBe(404);
+    const ok = await put(
+      "/v1/projects/nodef",
+      projectBody("n", null, {
+        config: { ...PROJECT_CONFIG, branch_policy: { mode: "direct", base: "trunk" } },
+      }),
+    );
+    expect(ok.status).toBe(200);
+    expect((ok.body as { config: unknown }).config).toEqual({
+      branch_policy: { mode: "direct", base: "trunk" },
+      default_requires: [],
+    });
+  });
+
+  it("executors: pool_id・capabilities・max_concurrency・config・enabled と kind ごとの config の鍵は必須", async () => {
+    expect400(await put("/v1/executors/nodef", { kind: "claude-local", name: "n" }), [
+      "pool_id",
+      "capabilities",
+      "max_concurrency",
+      "config",
+      "enabled",
+    ]);
+    const body = executorBody("claude-local", "n");
+    expect400(await put("/v1/executors/nodef", { ...body, config: { ssh_host: "m1" } }), [
+      "config.platform",
+      "config.repo_root",
+      "config.one_lease_per_project",
+    ]);
+    expect400(
+      await put(
+        "/v1/executors/nodef",
+        executorBody("muse", "n", { config: { mac_access: undefined } }),
+      ),
+      ["config.mac_access"],
+    );
+    expect400(await put("/v1/executors/nodef", { ...body, kind: "unknown-kind" }), ["kind"]);
+    expect((await req("/v1/executors/nodef")).status).toBe(404);
+    expect((await put("/v1/executors/nodef", body)).status).toBe(200);
+  });
+
+  it("pools: 新しく作るときは capacity・paused_until・description が要り、既にある pool は渡した項目だけを変える", async () => {
+    expect400(await put("/v1/pools/nodef", {}), ["capacity", "paused_until", "description"]);
+    expect(
+      (await put("/v1/pools/nodef", { capacity: null, paused_until: null, description: "x" }))
+        .status,
+    ).toBe(200);
+    const kept = await put("/v1/pools/nodef", { description: "更新" });
+    expect(kept.status).toBe(200);
+    expect(kept.body).toMatchObject({ capacity: null, paused_until: null, description: "更新" });
+  });
+
+  it("memories: source_kind は必須 (source から推し量らない)", async () => {
+    expect400(
+      await post("/v1/memories", { scope: "global", kind: "fact", content: "x", source: "user" }),
+      ["source_kind"],
+    );
+  });
+
+  it("muse-keys: name は必須", async () => {
+    expect400(await post("/v1/muse-keys", { hosts: ["m1"] }), ["name"]);
+  });
+
+  it("候補と lease: requires を渡さないときはプロジェクトの default_requires を使い、無ければ断る", async () => {
+    expect400(await req("/v1/candidates"), ["requires"]);
+    // 移行前の行のように default_requires が無いプロジェクトは、補わずに断る
+    await env.DB.prepare(
+      "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('noreq', 'n', NULL, ?, 'active', '2026-01-01', '2026-01-01')",
+    )
+      .bind(JSON.stringify({ branch_policy: { mode: "pr", base: "main" } }))
+      .run();
+    expect400(await req("/v1/candidates?project_id=noreq"), ["default_requires"]);
+    expect400(await post("/v1/leases", { project_id: "noreq" }), ["default_requires"]);
+    // requires= (空) は「条件なし」の明示として通る
+    expect((await req("/v1/candidates?requires=")).status).toBe(200);
   });
 });

@@ -32,7 +32,10 @@ export function createApp(): HubApp {
         {
           error: {
             code: "validation_failed",
-            message: "request body failed validation",
+            // 欠けた・誤った項目の名前をメッセージに載せる (呼び出し側が何を足すかすぐ分かるように)
+            message: `request body failed validation: ${[
+              ...new Set(err.issues.map((i) => i.path.join(".") || "(body)")),
+            ].join(", ")}`,
             details: { issues: err.issues },
           },
         },
