@@ -77,14 +77,33 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-/** projects.config.local (FIX-36)。~/Documents/GitHub の外のプロジェクトを、その Mac のその場所で扱う */
+export type ProjectLocal = { host: string; path: string };
+
+/** projects.config.local (FIX-36)。~/Documents/GitHub の外のプロジェクトの置き場。{host, path} 1つか、実行先ごとの配列 */
+export function projectLocalsOf(
+  config: Record<string, unknown> | null | undefined,
+): ProjectLocal[] {
+  const raw = config?.local;
+  const items = Array.isArray(raw) ? raw : [raw];
+  return items.flatMap((item) => {
+    const { host, path } = asRecord(item);
+    if (typeof host !== "string" || !host || typeof path !== "string" || !path) return [];
+    return [{ host, path: path.replace(/\/+$/, "") || "/" }];
+  });
+}
+
+/** host の実行先の置き場。合うものが無ければ最初のもの (起動は start が host の違いで止める) */
 export function projectLocalOf(
   config: Record<string, unknown> | null | undefined,
-): { host: string; path: string } | null {
-  const local = asRecord(config?.local);
-  const { host, path } = local;
-  if (typeof host !== "string" || !host || typeof path !== "string" || !path) return null;
-  return { host, path: path.replace(/\/+$/, "") || "/" };
+  host?: string | null,
+): ProjectLocal | null {
+  const locals = projectLocalsOf(config);
+  return locals.find((local) => local.host === host) ?? locals[0] ?? null;
+}
+
+function executorHost(lease: LeaseWithContext): string | null {
+  const host = lease.executor.config?.ssh_host;
+  return typeof host === "string" && host ? host : null;
 }
 
 /** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
@@ -95,7 +114,7 @@ function localShellPath(path: string): string {
 
 /** local.path があればそれ、無ければ <executor の repo_root か ~/Documents/GitHub>/<repo>。Mac 側のシェルで使う形 */
 export function workDirShell(lease: LeaseWithContext): string {
-  const local = projectLocalOf(lease.project.config);
+  const local = projectLocalOf(lease.project.config, executorHost(lease));
   if (local) return localShellPath(local.path);
   const root = lease.executor.config.repo_root;
   const base =
@@ -301,10 +320,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
     kind: "claude-local",
 
     async start(lease, brief, options) {
-      const local = projectLocalOf(lease.project.config);
-      if (local && local.host !== sshHost(lease)) {
+      const locals = projectLocalsOf(lease.project.config);
+      if (locals.length > 0 && !locals.some((local) => local.host === sshHost(lease))) {
         throw new Error(
-          `このプロジェクトは ${local.host} でしか動かせません (実行先 ${sshHost(lease)})`,
+          `このプロジェクトは ${locals.map((local) => local.host).join("・")} でしか動かせません (実行先 ${sshHost(lease)})`,
         );
       }
       const paths = localPaths(lease);
