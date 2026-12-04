@@ -1,10 +1,9 @@
-import type { PoolUsage, UsageWindow } from "@quartetto/core/pure/usage";
+import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
 import { state } from "../src/state.js";
 import {
-  CLAUDE_POOL_ID,
   MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
   USAGE_SOURCES,
@@ -70,7 +69,7 @@ describe("Claude の契約枠の使用量", () => {
     state.conductorWorking = false;
   });
 
-  const claudeSource = sourceOf(CLAUDE_POOL_ID);
+  const claudeSource = sourceOf(CLAUDE_USAGE_POOL_ID);
   const execs = [
     { id: "m1", pool_id: "claude-subscription" },
     { id: "muse", pool_id: null },
@@ -208,7 +207,7 @@ describe("Claude の契約枠の使用量", () => {
   });
 
   it("ブリーフに使用量と節約中を出す", () => {
-    poolUsageEntry(CLAUDE_POOL_ID).usage = {
+    poolUsageEntry(CLAUDE_USAGE_POOL_ID).usage = {
       windows: windows(3, 88),
       level: "save",
       measured_at: "x",
@@ -222,7 +221,7 @@ describe("Claude の契約枠の使用量", () => {
   it("usageTicks は executor 一覧から Claude の id を更新し、全 source を測る", async () => {
     const { caps, calls } = fakeCaps();
     const out = await usageTicks(caps, "https://hub", new Date("2026-11-30T01:00:00.000Z"), {
-      [CLAUDE_POOL_ID]: async () => windows(3, 88),
+      [CLAUDE_USAGE_POOL_ID]: async () => windows(3, 88),
       [MUSE_POOL_ID]: async () => [],
     });
     expect(state.claudeExecutorIds).toEqual(["m1"]);
@@ -332,7 +331,7 @@ describe("Muse の契約枠の使用量", () => {
   it("muse executor が居なければ既定の測り方は空を返し、何も書かない", async () => {
     const { caps, calls } = fakeCaps();
     const out = await usageTicks(caps, "https://hub", new Date("2026-12-01T02:00:00.000Z"), {
-      [CLAUDE_POOL_ID]: async () => [],
+      [CLAUDE_USAGE_POOL_ID]: async () => [],
     });
     expect(out.wakes).toEqual([]);
     expect(puts(calls).filter((c) => c.url.includes("muse-subscription"))).toHaveLength(0);

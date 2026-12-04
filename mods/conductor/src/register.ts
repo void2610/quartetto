@@ -2,7 +2,7 @@
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
 import { branchPolicyOf } from "@quartetto/core/pure/executor";
-import { usageWindowText } from "@quartetto/core/pure/usage";
+import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "@quartetto/core/pure/usage";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
@@ -54,7 +54,7 @@ import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
-import { CLAUDE_POOL_ID, currentUsage } from "./usage.js";
+import { currentUsage } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { runGuardedVerify } from "./verify-run.js";
 import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./wake-queue.js";
@@ -512,8 +512,8 @@ export const register: Register = (on, _options) => {
     const ctx: GuardContext = {
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
-      usageLevel: currentUsage(CLAUDE_POOL_ID)?.level,
-      usageText: currentUsage(CLAUDE_POOL_ID)
+      usageLevel: currentUsage(CLAUDE_USAGE_POOL_ID)?.level,
+      usageText: currentUsage(CLAUDE_USAGE_POOL_ID)
         ?.windows.map((w) => usageWindowText(w, new Date()))
         .join("・"),
       claudeExecutorIds: state.claudeExecutorIds,

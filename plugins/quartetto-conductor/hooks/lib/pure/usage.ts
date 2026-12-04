@@ -49,17 +49,14 @@ export function remainingPercentOf(w: UsageWindow): number {
 export const CLAUDE_USAGE_POOL_ID = "claude-subscription";
 
 /**
- * pools から Claude の契約枠の使用量を取り出す。id で見つからなければ、
- * 5時間の窓を持つ pool (Claude の窓は 5時間・1週間) を Claude の枠とみなす。
+ * pools から Claude の契約枠の使用量を id だけで取り出す。見つからなければ null。
  * リソース画面が PoolUsageMeters で出すのと同じ pool.usage を返す
  */
 export function claudePoolUsageOf(
   pools: readonly { id: string; usage?: PoolUsage | null }[],
 ): PoolUsage | null {
-  const byId = pools.find((p) => p.id === CLAUDE_USAGE_POOL_ID && p.usage);
-  if (byId?.usage) return byId.usage;
-  const byWindow = pools.find((p) => p.usage?.windows.some((w) => w.kind === "five_hour"));
-  return byWindow?.usage ?? null;
+  const found = pools.find((p) => p.id === CLAUDE_USAGE_POOL_ID && p.usage);
+  return found?.usage ?? null;
 }
 
 /** サイドバーに出す窓 (5時間・1週間の順)。それ以外の窓は出さない */
