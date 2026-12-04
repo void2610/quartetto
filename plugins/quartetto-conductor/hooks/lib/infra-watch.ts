@@ -107,3 +107,111 @@ export async function offlineRunners(caps: Caps, hubUrl: string): Promise<string
   }
   return [...down].sort();
 }
+
+/** workflow run を洗う間隔。active な各リポジトリに状態ごと1回ずつ問うので、check run より間を空ける */
+export const WORKFLOW_RUN_CHECK_EVERY_MS = 10 * 60_000;
+
+interface WorkflowRunLike {
+  id: number;
+  name?: string | null;
+  head_branch?: string | null;
+  event?: string;
+  status?: string;
+  created_at: string;
+  pull_requests?: { number: number }[];
+}
+
+export interface StuckWorkflowRun {
+  repo: string;
+  branch: string;
+  workflow: string;
+  id: number;
+  status: string;
+  since: string;
+  /** 取り消しの候補なら、その理由 (mod は取り消さない。Conductor が判断する) */
+  cancelReason?: string;
+  prRef?: string;
+}
+
+/**
+ * 作られてから CI_QUEUED_MS 以上走り出さない workflow run。
+ * 同じリポジトリ・ブランチ・ワークフローの待ちが複数あれば古い方を、Hub で open でない PR のブランチの待ちを、取り消しの候補にする
+ */
+export function stuckWorkflowRuns(
+  repo: string,
+  runs: readonly WorkflowRunLike[],
+  openPrRefs: ReadonlySet<string>,
+  now: number,
+): StuckWorkflowRun[] {
+  const stuck = runs
+    .filter(
+      (r) => QUEUED_STATUSES.includes(r.status ?? "") && now - Date.parse(r.created_at) >= CI_QUEUED_MS,
+    )
+    .map((r): StuckWorkflowRun => {
+      const prNum = r.pull_requests?.[0]?.number;
+      return {
+        repo,
+        branch: r.head_branch ?? "(不明)",
+        workflow: r.name ?? "(名前なし)",
+        id: r.id,
+        status: r.status ?? "queued",
+        since: r.created_at,
+        prRef: prNum ? `${repo}#${prNum}` : undefined,
+      };
+    });
+  const groups = new Map<string, StuckWorkflowRun[]>();
+  for (const r of stuck) {
+    const k = `${r.branch}\u0000${r.workflow}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  for (const g of groups.values()) {
+    g.sort((a, b) => Date.parse(b.since) - Date.parse(a.since));
+    for (const old of g.slice(1)) old.cancelReason = "同じブランチ・ワークフローにもっと新しい待ちがある";
+  }
+  for (const r of stuck)
+    if (!r.cancelReason && r.prRef && !openPrRefs.has(r.prRef))
+      r.cancelReason = "Hub で open でない (マージ・クローズ済みの) PR のブランチ";
+  return stuck.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+}
+
+/** Hub に status: active で登録された各リポジトリの、走り出さない workflow run (状態ごとに1回、1リポジトリあたり4回) */
+export async function stuckWorkflowRunsOfProjects(
+  caps: Caps,
+  hubUrl: string,
+  openPrRefs: ReadonlySet<string>,
+  now: number,
+): Promise<StuckWorkflowRun[]> {
+  const projects = (
+    (await hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null)) as {
+      items?: { repo?: string; status?: string }[];
+    } | null
+  )?.items;
+  const out: StuckWorkflowRun[] = [];
+  for (const p of projects ?? []) {
+    if (!p.repo || (p.status && p.status !== "active")) continue;
+    const seen = new Map<number, WorkflowRunLike>();
+    for (const status of QUEUED_STATUSES) {
+      const r = await ghJson<{ workflow_runs?: WorkflowRunLike[] }>(
+        caps,
+        `repos/${p.repo}/actions/runs?status=${status}&per_page=50`,
+      );
+      for (const run of r?.workflow_runs ?? []) seen.set(run.id, { ...run, status: run.status ?? status });
+    }
+    out.push(...stuckWorkflowRuns(p.repo, [...seen.values()], openPrRefs, now));
+  }
+  return out;
+}
+
+/** 起こしの文。待ちと取り消しの候補を分けて並べる */
+export function workflowRunText(runs: readonly StuckWorkflowRun[]): string {
+  const line = (r: StuckWorkflowRun): string =>
+    `${r.repo} ${r.branch} ${r.workflow} run ${r.id}（${r.status}、待ち始め ${r.since}）`;
+  const cancel = runs.filter((r) => r.cancelReason);
+  const wait = runs.filter((r) => !r.cancelReason);
+  const parts = [`GitHub Actions の実行が15分以上走り出しません（${runs.length} 件）`];
+  if (wait.length > 0) parts.push(`待ち：${wait.map(line).join("、")}`);
+  if (cancel.length > 0)
+    parts.push(`取り消しの候補：${cancel.map((r) => `${line(r)} [${r.cancelReason}]`).join("、")}`);
+  parts.push("枠 (concurrency) を握っていないか確かめ、古いものは取り消す");
+  return parts.join("。");
+}

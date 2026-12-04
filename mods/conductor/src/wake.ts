@@ -12,6 +12,9 @@ import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import {
   CI_QUEUE_CHECK_EVERY_MS,
+  WORKFLOW_RUN_CHECK_EVERY_MS,
+  stuckWorkflowRunsOfProjects,
+  workflowRunText,
   RUNNER_CHECK_EVERY_MS,
   offlineRunners,
   stuckCiPrs,
@@ -454,9 +457,11 @@ export async function wakeTick(
   const ciMissingDue = !state.ciCheckedAt || t - state.ciCheckedAt >= CI_CHECK_EVERY_MS;
   const ciQueueDue =
     !state.ciQueueCheckedAt || t - state.ciQueueCheckedAt >= CI_QUEUE_CHECK_EVERY_MS;
+  const workflowRunDue =
+    !state.workflowRunCheckedAt || t - state.workflowRunCheckedAt >= WORKFLOW_RUN_CHECK_EVERY_MS;
   const orphanDue =
     !state.orphanPrCheckedAt || t - state.orphanPrCheckedAt >= ORPHAN_PR_CHECK_EVERY_MS;
-  if (ciMissingDue || ciQueueDue || orphanDue) {
+  if (ciMissingDue || ciQueueDue || workflowRunDue || orphanDue) {
     const prsOut = (await hubGet(fetch, hubUrl, "/v1/prs", { state: "open" }).catch(() => ({
       items: [],
     }))) as { items?: OpenPrLike[] };
@@ -507,6 +512,25 @@ export async function wakeTick(
           category: "attention",
           text: `${p.ref} の CI が順番待ちのまま走り出しません（${p.queued.slice(0, 3).join("、")}）。ランナー・実行先が落ちていないか確かめる`,
           dedupe: `ci-queued:${p.ref}:${p.queued.join(",")}`,
+        });
+      }
+    }
+    if (workflowRunDue) {
+      // main の push や check run の無い pending も拾う。PR の check run で既に出した待ちは重ねない
+      state.workflowRunCheckedAt = t;
+      const openRefs = new Set((prsOut.items ?? []).map((p) => p.ref));
+      const runs = (await stuckWorkflowRunsOfProjects(caps, hubUrl, openRefs, t).catch(() => [])).filter(
+        (r) => !(r.prRef && state.stuckCiPrs.includes(r.prRef) && !r.cancelReason),
+      );
+      if (runs.length > 0) {
+        add({
+          kind: "ci",
+          ref: "actions#queued",
+          action: "workflow_queued",
+          category: "attention",
+          text: workflowRunText(runs),
+          dedupe: `workflow-queued:${runs.map((r) => `${r.repo}:${r.id}:${r.status}`).join(",")}`,
+          replaceRef: true,
         });
       }
     }
