@@ -1,6 +1,7 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
+import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 
 export const slugSchema = z.string().regex(SLUG_RE);
 export const labelSchema = z.string().regex(LABEL_RE);
@@ -184,19 +185,24 @@ export type MemorySourceKind = z.infer<typeof memorySourceKindSchema>;
 export function deriveSourceKind(source: string): MemorySourceKind {
   return source === "user" ? "human" : "system";
 }
-export const memoryCreateSchema = z.object({
-  scope: z.string().min(1),
-  kind: z.enum(["decision", "preference", "fact", "lesson"]),
-  content: z.string().min(1).max(1000),
-  source: z.string().min(1),
-  source_kind: memorySourceKindSchema.optional(),
-  utterance_id: z
-    .string()
-    .regex(/^utt_[0-9a-f]{16}$/)
-    .nullable()
-    .optional(),
-  quote: z.string().nullable().optional(),
-});
+export const memoryCreateSchema = z
+  .object({
+    scope: z.string().min(1),
+    kind: z.enum(["decision", "preference", "fact", "lesson"]),
+    content: z.string().min(1).max(1000),
+    source: z.string().min(1),
+    source_kind: memorySourceKindSchema.optional(),
+    utterance_id: z
+      .string()
+      .regex(/^utt_[0-9a-f]{16}$/)
+      .nullable()
+      .optional(),
+    quote: z.string().nullable().optional(),
+  })
+  .refine((m) => m.kind === "fact" || m.content.length <= MEMORY_RULE_CONTENT_MAX, {
+    path: ["content"],
+    message: `教訓・決定・好みは、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書く。経緯・日付・発言は書かない（発言は quote へ）`,
+  });
 
 export const memoryPatchSchema = z.object({
   status: z.enum(["deleted", "superseded"]),

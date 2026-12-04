@@ -2,6 +2,7 @@
 // ここは定義表と、名前を受けて Hub を叩く実行だけを持つ。
 // 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
 import { validateHumanAction } from "@quartetto/core/pure/console";
+import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
 import {
   type JsonSchema,
   toolInputSchemas,
@@ -239,7 +240,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_memory_add",
-    description: "記憶を足す (POST /v1/memories)",
+    description:
+      `記憶を足す (POST /v1/memories)。lesson・decision・preference の content は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書き、経緯・日付・発言は書かない (発言は quote へ)。fact は1事実1行`,
     schema: toolInputSchemas.memoryCreate,
     run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/memories", input, toolUseId),
   },
@@ -267,7 +269,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_memory_supersede",
-    description: "記憶を新しい内容で置き換える (POST /v1/memories/:id/supersede)",
+    description:
+      "記憶を新しい内容で置き換える (POST /v1/memories/:id/supersede)。content の書き方は qt_memory_add と同じ",
     schema: withId(toolInputSchemas.memoryCreate),
     run: (fetch, hub, input, toolUseId) =>
       hubPost(
