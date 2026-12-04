@@ -14,6 +14,8 @@ qt-muse panel [--task <url>] [--limit <n>]  # 右のパネル → {status, busy,
 qt-muse reply --task <url> --text <text>
 qt-muse cancel --task <url>
 qt-muse archive --task <url>        # サイドチャットを一覧から外す → {ok, archived, reason?}
+qt-muse export-login --dir <path>   # ログイン済みのプロファイルを書き出す → {ok, cookies}
+qt-muse import-login --dir <path>   # 書き出しからこのホストのプロファイルを作る → {ok, cookies}
 ```
 
 `archive` は行のメニューを contextmenu の出来事だけで開き、「アーカイブ」を名前で押す。
@@ -40,6 +42,13 @@ qt-muse archive --task <url>        # サイドチャットを一覧から外す
   プロファイルは `~/.local/share/qt-muse/profile` に保持され、リポジトリには
   入れない (MU-01)。Playwright が `--use-mock-keychain` で起動するため、ログイン済みの
   プロファイルを別の Mac から写せば、ログインし直さずに使える。
+- Linux (win01) へは、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
+  Linux で `qt-muse import-login --dir <dir>` を実行する。Cookie は OS ごとの鍵で暗号化され
+  別の OS では読めないため、Cookie だけを平文の `cookies.json` に抜き、残りのプロファイル
+  (Local Storage・IndexedDB など) をそのまま写す。`<dir>` は Cookie の値を含むので、
+  取り込んだら消す。
+- NixOS には Playwright が探す `/opt/google/chrome/chrome` が無いので、`QT_MUSE_CHROME` に
+  ブラウザの実行ファイルの場所を渡す。
 - 画面の要素の指定は `src/selectors.ts` に集約してある (MU-06)。Muse の画面が
   変わったら、まずここを実物に合わせて直す。失敗時はスクリーンショットと HTML が
   `~/.local/share/qt-muse/diagnostics` に保存され、パスが出力に入る。

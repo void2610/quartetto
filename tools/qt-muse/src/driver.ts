@@ -2,9 +2,9 @@
 // プロファイルはリポジトリに入れない。初回だけ人間が手動でログインする。
 // 実画面の形 (2026-11-28 確認): 送信は Enter。タスクは /thread/<uuid> の URL を持つ。
 // 入力欄は textarea[aria-label="メッセージ"]、発言は .hatch-chat-groupable-bubble。
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import {
@@ -90,6 +90,15 @@ export function resolveBrowser(
 ): { channel: "chrome" } | { executablePath: string } {
   const path = env.QT_MUSE_CHROME?.trim();
   return path ? { executablePath: path } : { channel: "chrome" };
+}
+
+// Cookie と保存したパスワードは OS ごとの鍵で暗号化されて別の OS では読めないため、Cookie は平文で別に写す
+const LOGIN_COPY_SKIP =
+  /(^|\/)(Singleton\w*|Cookies(-journal)?|Login Data[^/]*|Cache|Code Cache|GPUCache|GrShaderCache|ShaderCache|DawnGraphiteCache|DawnWebGPUCache|component_crx_cache|Crashpad)(\/|$)/;
+
+/** ログインの写しにプロファイルのその項目を入れるか (プロファイルからの相対パスで判定する) */
+export function copiesProfileEntry(relPath: string): boolean {
+  return !LOGIN_COPY_SKIP.test(relPath);
 }
 
 /** 会話一覧の1件 (FIX-21 の list が返す形) */
@@ -400,6 +409,42 @@ export class MuseDriver {
   async close(): Promise<void> {
     await this.context?.close();
     this.context = null;
+  }
+
+  /** ログイン済みのプロファイルを dir に書き出す。Cookie の値を含むので dir は本人だけが読める形にする */
+  async exportLogin(dir: string): Promise<{ ok: true; cookies: number }> {
+    await this.open();
+    let cookies: unknown[];
+    try {
+      cookies = (await (this.context as BrowserContext).storageState()).cookies;
+    } finally {
+      await this.close();
+    }
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, "cookies.json"), JSON.stringify(cookies), { mode: 0o600 });
+    cpSync(PROFILE_DIR, join(dir, "profile"), {
+      recursive: true,
+      filter: (src) => copiesProfileEntry(relative(PROFILE_DIR, src)),
+    });
+    return { ok: true, cookies: cookies.length };
+  }
+
+  /** exportLogin の書き出しから、このホストのプロファイルを作る */
+  async importLogin(dir: string): Promise<{ ok: true; cookies: number }> {
+    if (existsSync(PROFILE_DIR)) {
+      throw new Error(`${PROFILE_DIR} が既にあります。取り込む前に別の名前へどけてください`);
+    }
+    const cookies = JSON.parse(readFileSync(join(dir, "cookies.json"), "utf8")) as Parameters<
+      BrowserContext["addCookies"]
+    >[0];
+    cpSync(join(dir, "profile"), PROFILE_DIR, { recursive: true });
+    await this.open();
+    try {
+      await (this.context as BrowserContext).addCookies(cookies);
+    } finally {
+      await this.close();
+    }
+    return { ok: true, cookies: cookies.length };
   }
 
   private async required<T>(page: Page, label: string, fn: () => Promise<T>): Promise<T> {
