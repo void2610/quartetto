@@ -89,3 +89,42 @@ describe("許可のカードの検出", () => {
     expect(permissionCardPresent([])).toBe(false);
   });
 });
+
+describe("吹き出しに分かれた Muse の応答の報告", () => {
+  const report = {
+    lease_id: "lse_a9a897390b9c4aa8",
+    task_id: "tsk_baea7b26606a4faf",
+    status: "done",
+    summary: "#758 と関係の無い揺れ",
+    pr: null,
+    branch: null,
+    questions: [],
+    artifacts: [],
+  };
+  // 12/4 の #758 の実測: 報告のある吹き出しの後に、報告の無い吹き出しが続いた
+  const withReport = `調べました。\n\nqt-report\n${JSON.stringify(report, null, 2)}`;
+
+  it("最後の吹き出しに報告が無くても、指示書より後の吹き出しの報告を読む", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      messages: ["自分:\n指示書", withReport, "以上より、修正は入れておりません。"],
+      errorText: null,
+      panelStatus: "リンク済み",
+    });
+    expect(status.state).toBe("done");
+    expect(status.report?.summary).toBe("#758 と関係の無い揺れ");
+  });
+
+  it("指示書より前の報告は読まない", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      messages: [withReport, "自分:\n再実行してください", "再実行を始めました。"],
+      errorText: null,
+      panelStatus: "リンク済み",
+    });
+    expect(status.state).toBe("done");
+    expect(status.report).toBeNull();
+  });
+});
