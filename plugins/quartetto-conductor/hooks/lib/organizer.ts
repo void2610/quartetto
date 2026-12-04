@@ -1,6 +1,7 @@
 // 記憶の整理役 (docs/design/memory-review.md)。Conductor の会話の外の、新しいクラウドのセッションで1回ずつ走らせる
 import type { Caps } from "./caps.js";
 import { asRecord, callRemoteTool, normalizeBucket } from "./executors/claude-cloud.js";
+import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 import { hubGet } from "./hub-client.js";
 import { homeDir } from "./wake-queue.js";
 
@@ -185,10 +186,17 @@ export function organizerBrief(hubUrl: string, today: string): string {
 - 新しく足すときは \`POST /v1/memories\` に同じ形で送ります。
 - 消すのは、人間が消す・外すと言ったときだけです: \`PATCH /v1/memories/<id>\` の \`{"status": "deleted"}\`。
 - 直し終えたら \`POST /v1/memory-reviews/<id>/applied\` で済みにします。
-- 1件の記憶は短い1つの事実にします（1000字まで）。人間の言葉を足したり狭めたりしません。
+- 教訓・決定・好み（lesson・decision・preference）は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書きます。経緯・日付・発言は content に書きません（発言は quote に残ります）。事実（fact）は1件1事実で、1000字までです。人間の言葉を足したり狭めたりしません。
 - 指示の意味が取れないときは、記憶を変えず、その見直しを済みにしないで残します。
 
-## 2. 見直しの項目を作る
+## 2. 長すぎる教訓・決定・好みを書き直す
+
+lesson・decision・preference で content が${MEMORY_RULE_CONTENT_MAX}字を超える記憶を、意味を変えずに、何をする・しないの1行（${MEMORY_RULE_CONTENT_MAX}字まで）へ書き直します。経緯・日付・発言・具体の場面は外します（発言は quote に残ります）。
+
+- 置き換えで残します: \`POST /v1/memories/<古い記憶の id>/supersede\` に \`{"scope", "kind", "content", "source": "organizer:shorten", "source_kind", "utterance_id", "quote"}\`。content 以外は古い記憶のものをそのまま送ります。
+- 事実（fact）は書き直しません。
+
+## 3. 見直しの項目を作る
 
 いまの記憶を全部読み、次のものを見つけたら \`POST /v1/memory-reviews\` で見直しの項目にします。人間が Console の記憶の画面で答えます。記憶そのものは変えません。
 
