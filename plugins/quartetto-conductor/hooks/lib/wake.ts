@@ -20,6 +20,7 @@ import {
   findUnprocessedInstructions,
   followupContent,
   followupIsDue,
+  reconciliationCutoff,
   unprocessedRequestLines,
 } from "./utterances.js";
 import {
@@ -713,30 +714,35 @@ export async function wakeTick(
   // 照合の対象は照合を入れた時刻より後 かつ 直近24時間の発言だけ (findUnprocessedInstructions 側で絞る)。
   // 起こしは1件1行: 発言の本文の先頭80字と agenda の ID を並べ、発言と agenda で二重に出さない。
   {
+    // 照合の窓より前の発言と、それを ref に持たない done の agenda は照合に効かないので引かない (D1 の読み取り行数)
     const instrOut = (await hubGet(fetch, hubUrl, "/v1/utterances", {
       classification: "instruction",
+      since: new Date(reconciliationCutoff({ now })).toISOString(),
     }).catch(() => ({ items: [] as { id: string; text?: string; created_at?: string }[] }))) as {
       items?: { id: string; text?: string; created_at?: string }[];
     };
-    const agendaAll = (await hubGet(fetch, hubUrl, "/v1/agenda", {}).catch(() => ({
-      items: [] as {
-        kind: string;
-        ref: string | null;
-        status: string;
-        id: string;
-        content: string;
-        due_at?: string | null;
-      }[],
-    }))) as {
-      items?: {
-        kind: string;
-        ref: string | null;
-        status: string;
-        id: string;
-        content: string;
-        due_at?: string | null;
-      }[];
+    type AgendaItem = {
+      kind: string;
+      ref: string | null;
+      status: string;
+      id: string;
+      content: string;
+      due_at?: string | null;
     };
+    const agendaGet = (query: Record<string, string>) =>
+      (
+        hubGet(fetch, hubUrl, "/v1/agenda", query).catch(() => ({ items: [] })) as Promise<{
+          items?: AgendaItem[];
+        }>
+      ).then((out) => out.items ?? []);
+    const instrIds = (instrOut.items ?? []).map((u) => u.id);
+    const [agendaOpen, agendaReferred] = await Promise.all([
+      agendaGet({ status: "open" }),
+      instrIds.length > 0 ? agendaGet({ refs: instrIds.join(",") }) : Promise.resolve([]),
+    ]);
+    const agendaById = new Map<string, AgendaItem>();
+    for (const a of [...agendaOpen, ...agendaReferred]) agendaById.set(a.id, a);
+    const agendaAll = { items: [...agendaById.values()] };
     const tasksOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {}).catch(() => ({
       items: [] as { data?: Record<string, unknown> }[],
     }))) as { items?: { data?: Record<string, unknown> }[] };
