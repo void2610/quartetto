@@ -1304,6 +1304,57 @@ describe("resumeLines の conductor-memory の節", () => {
     expect(agendaPost?.body.content).toContain("取りこぼした依頼の本文です");
   });
 
+  it("見回りは照合の窓の発言と、open か発言を ref に持つ agenda だけを引き、done の agenda でも照合済みとみなす", async () => {
+    const now = new Date();
+    const gets: string[] = [];
+    const { caps, posted } = fakeCaps([
+      {
+        match: (u, m) => {
+          if (m === "GET") gets.push(u);
+          return false;
+        },
+        respond: () => ({}),
+      },
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({
+          items: [
+            { id: "utt_0123456789abcdef", text: "済んだ依頼", created_at: now.toISOString() },
+          ],
+        }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && u.includes("refs=") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              id: "agd_0123456789abcdef",
+              kind: "followup",
+              status: "done",
+              ref: "utt_0123456789abcdef",
+              content: "済んだ依頼",
+            },
+          ],
+        }),
+      },
+      { match: (u, m) => u.includes("/v1/agenda") && m === "GET", respond: () => ({ items: [] }) },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+    ]);
+    await wakeTick(caps, "https://hub.example", {}, now);
+    const utterancesGet = gets.find((u) => u.includes("/v1/utterances"));
+    expect(utterancesGet).toContain("since=");
+    expect(
+      gets.some((u) => u.includes("/v1/agenda") && u.includes("refs=utt_0123456789abcdef")),
+    ).toBe(true);
+    expect(
+      gets.some(
+        (u) => /\/v1\/agenda(\?|$)/.test(u) && !u.includes("status=") && !u.includes("refs="),
+      ),
+    ).toBe(false);
+    expect(posted.find((p) => p.url.includes("/v1/agenda"))).toBeUndefined();
+  });
+
   it("見回りは古い instruction の発言を照合しない", async () => {
     const { caps, posted, submitted } = fakeCaps([
       ...emptyRoutes,
