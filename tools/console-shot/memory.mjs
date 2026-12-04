@@ -373,8 +373,9 @@ async function consoleShot({ name, dark = false, phone = false, after }) {
   await page.waitForTimeout(500);
   if (after) await after(page);
   await page.waitForTimeout(500);
+  await page.evaluate(() => document.fonts.ready);
   const shotPath = join(outDir, `${name}-console.png`);
-  await page.screenshot({ path: shotPath });
+  await page.screenshot({ path: shotPath, timeout: 180_000 });
   await ctx.close();
   return shotPath;
 }
@@ -384,8 +385,10 @@ async function design({ name, props, state, phone = false, after }) {
   const page = await ctx.newPage();
   await renderDesign(page, { ...props, phone }, state);
   if (after) await after(page);
+  // 手本は Google Fonts の Noto Sans JP を引くので、揃うまで待つ (回線が遅いと既定の30秒を超える)
+  await page.evaluate(() => document.fonts.ready);
   const shotPath = join(outDir, `${name}-design.png`);
-  await page.screenshot({ path: shotPath });
+  await page.screenshot({ path: shotPath, timeout: 180_000 });
   await ctx.close();
   return shotPath;
 }
@@ -404,7 +407,9 @@ async function sideBySide(name, left, right, phone) {
       <figure style="margin:0"><figcaption style="color:#fff;padding:4px 0">Console</figcaption><img src="${img(right)}" style="width:${w}px;display:block"></figure>
     </div></body>`);
   await page.waitForTimeout(200);
-  await page.locator("body > div").screenshot({ path: join(outDir, `${name}.png`) });
+  await page
+    .locator("body > div")
+    .screenshot({ path: join(outDir, `${name}.png`), timeout: 180_000 });
   await ctx.close();
 }
 
@@ -417,51 +422,38 @@ const pickChoice = (key) => async (page) => {
 const pickTab = (key) => async (page) => {
   await page.locator(`[data-memory-tab="${key}"]`).click();
 };
-// 見直しのタブの下にある「整理役が直すのを待っている」まで送る
-const scrollToWaiting = async (page) => {
-  await page.evaluate(() => {
-    const el =
-      document.querySelector("[data-memory-waiting]") ??
-      document.querySelector('[aria-label="整理役が直すのを待っている"]');
-    el?.scrollIntoView({ block: "end" });
-  });
-};
 const openAdd = async (page) => {
   await page.locator("[data-memory-add-open]").click();
 };
 const openRowMenu = async (page) => {
-  await pickTab("all")(page);
   await page.locator('[data-memory-row="mem_symptom"]').click({ button: "right" });
 };
 const openDetail = async (page) => {
-  await pickTab("all")(page);
   await page.locator('[data-memory-row="mem_unity"]').click();
 };
 
+// デスクトップは並べる形 (手本の layout=split)、スマホは見直し・すべて・置き換え済みのタブ
 const cases = [
-  { name: "review-conflict", props: { card: "conflict" } },
+  { name: "split-conflict", props: { card: "conflict" } },
   {
-    name: "review-merge",
+    name: "split-overlap",
+    props: { card: "overlap" },
+    after: pickRest("判断のカードについての教訓"),
+  },
+  { name: "split-empty", props: { card: "empty" }, after: pickRest("自動の記録") },
+  {
+    name: "split-merge",
     props: { card: "conflict" },
     state: { pick: { conflict: 2 } },
     after: pickChoice("merge"),
   },
-  {
-    name: "review-overlap",
-    props: { card: "overlap" },
-    after: pickRest("判断のカードについての教訓"),
-  },
-  { name: "review-empty", props: { card: "empty" }, after: pickRest("自動の記録") },
-  { name: "review-free", props: { card: "conflict", free: true }, after: pickChoice("free") },
-  { name: "all", props: { tab: "all" }, after: pickTab("all") },
-  { name: "replaced", props: { tab: "replaced" }, after: pickTab("replaced") },
-  { name: "detail", props: { tab: "all", detail: true }, after: openDetail },
+  { name: "split-free", props: { card: "conflict", free: true }, after: pickChoice("free") },
+  { name: "detail", props: { detail: true }, after: openDetail },
   { name: "add", props: { add: true }, after: openAdd },
-  { name: "menu", props: { tab: "all", menu: true }, after: openRowMenu },
-  { name: "waiting", props: {}, after: scrollToWaiting, designAfter: scrollToWaiting },
+  { name: "menu", props: { menu: true }, after: openRowMenu },
   { name: "dark", props: { dark: true }, dark: true },
-  { name: "dark-all", props: { tab: "all", dark: true }, dark: true, after: pickTab("all") },
-  { name: "phone", props: {}, phone: true },
+  { name: "dark-detail", props: { dark: true, detail: true }, dark: true, after: openDetail },
+  { name: "phone-review", props: {}, phone: true },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
 ];
 for (const c of cases) {
