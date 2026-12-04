@@ -229,6 +229,25 @@ w1 の executor の config は `{"ssh_host": "ssh://shuya@w1:2222", "platform": 
 
 w1 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
+## w1 の控えの Conductor
+
+w1 (NixOS-WSL) には、m1 の Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
+
+- 普段は止めておく。m1 と同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
+- `quartetto-conductor-takeover.timer` が1分おきに m1 の Tailscale の名前 (`m1server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、m1 が戻っても w1 を止めない。
+- Hub の鍵は m1 と同じもの (sops の `quartetto_relay_token_m1`) を使う。`QT_RELAY_HOST=w1` なので、起動し直しの知らせに「この Conductor は w1 で動いています」と出る。
+- Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は w1 の Worker の作業場で、Conductor は使わない。
+- 手で切り替えるときは、m1 で `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、w1 で `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
+
+### 引き継いだ Conductor が行うこと
+
+起動し直しの知らせが w1 で動いていると言ったら、次を行う。
+
+1. Hub の muse の executor の `config.ssh_host` を `ssh://shuya@w1:2222` にし、`mac_access` から m1 を外す。qt-muse は w1 の `~/.local/share/qt-muse/profile` で動く。プロファイルは m1 から `qt-muse export-login` / `import-login` で写したもの。
+2. Hub の m1 の executor を `enabled: false` にし、m1 で動いていた lease を閉じる。
+3. `qt-muse list --limit 1` で Muse に届くことを確かめる。
+4. 引き継いだことと、m1 が戻ったときに m1 の Conductor を止める要があることを、Console で人間に伝える。
+
 ## Mac の見回り
 
 mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 (executor の `config.ssh_host`) を見回る。
