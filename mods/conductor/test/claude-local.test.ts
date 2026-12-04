@@ -645,6 +645,47 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(scripts).toHaveLength(0);
     });
 
+    it("local が実行先ごとの配列なら、実行先の host に合う置き場で起動する", async () => {
+      const { caps, scripts } = fakeCaps();
+      const multi: LeaseWithContext = {
+        ...localCtx,
+        executor: { ...localCtx.executor, config: { ...localCtx.executor.config, ssh_host: "w1" } },
+        project: {
+          ...localCtx.project,
+          config: {
+            local: [
+              { host: "m1", path: "~/nix-config" },
+              { host: "w1", path: "/mnt/c/Users/izumi/Documents/GitHub/nix-config" },
+            ],
+          },
+        },
+      };
+      await createClaudeLocalAdapter(caps).start(multi, "QT-LEASE: lse_0123456789abcdef\n指示書");
+      expect(localPaths(multi).repoDir).toBe("/mnt/c/Users/izumi/Documents/GitHub/nix-config");
+      const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+      expect(startScript).toContain('--workdir "/mnt/c/Users/izumi/Documents/GitHub/nix-config"');
+    });
+
+    it("local の配列のどの host にも合わなければ、扱える host を挙げて止める", async () => {
+      const { caps, scripts } = fakeCaps();
+      const other: LeaseWithContext = {
+        ...localCtx,
+        project: {
+          ...localCtx.project,
+          config: {
+            local: [
+              { host: "m5", path: "/x/y" },
+              { host: "w1", path: "/z" },
+            ],
+          },
+        },
+      };
+      await expect(createClaudeLocalAdapter(caps).start(other, "指示書")).rejects.toThrow(
+        "このプロジェクトは m5・w1 でしか動かせません",
+      );
+      expect(scripts).toHaveLength(0);
+    });
+
     it("未 push の判定は remote が無ければ 0 として数える", async () => {
       const { caps, scripts } = fakeCaps();
       await unpushedWorkRefusal(caps, localCtx);
