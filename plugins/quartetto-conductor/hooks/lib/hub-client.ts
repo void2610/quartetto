@@ -138,11 +138,22 @@ export async function hubRequest(
     parsed = null;
   }
   if (!res.ok) {
-    const errBody = parsed as { error?: { code?: string; message?: string } } | null;
+    const errBody = parsed as {
+      error?: {
+        code?: string;
+        message?: string;
+        details?: { issues?: { path?: unknown[]; message?: string }[] };
+      };
+    } | null;
+    // 検査の失敗は issues に項目と理由があり、これを落とすと Conductor が直し方を推し量って何度も送り直す
+    const issues = (errBody?.error?.details?.issues ?? [])
+      .filter((i) => i.message)
+      .map((i) => `${(i.path ?? []).join(".") || "(本文)"}: ${i.message}`);
+    const message = errBody?.error?.message ?? `Hub が ${res.status} を返しました`;
     throw new HubRequestError(
       res.status,
       errBody?.error?.code ?? "hub_error",
-      errBody?.error?.message ?? `Hub が ${res.status} を返しました`,
+      issues.length > 0 ? `${message} (${issues.join("; ")})` : message,
     );
   }
   return parsed;
