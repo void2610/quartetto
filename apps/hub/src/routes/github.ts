@@ -297,11 +297,15 @@ async function upsertPrArtifact(
       (!existing.task_id || existing.task_id === prev.auto_linked_task)
     ) {
       const link = await resolveBranchLink(db, merged.branch);
-      if (link && (link.taskId !== taskId || link.leaseId !== leaseId)) {
-        linked = link.taskId !== taskId;
-        taskId = link.taskId;
-        leaseId = link.leaseId;
-        merged.auto_linked_task = link.taskId;
+      if (link) {
+        // active な lease が見つからないとき (Worker が終わって返した後など) は、同じタスクの lease_id を残す
+        const nextLease = link.leaseId ?? (link.taskId === taskId ? leaseId : null);
+        if (link.taskId !== taskId || nextLease !== leaseId) {
+          linked = link.taskId !== taskId;
+          taskId = link.taskId;
+          leaseId = nextLease;
+          merged.auto_linked_task = link.taskId;
+        }
       }
     }
     await db
