@@ -656,6 +656,8 @@ export interface ConsoleApiShape {
   addMemory(input: ConsoleMemoryCreate): Promise<{ id: string }>;
   /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
   deleteMemory(id: string): Promise<{ ok: boolean }>;
+  /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
+  cancelTask(id: string): Promise<{ ok: boolean }>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */

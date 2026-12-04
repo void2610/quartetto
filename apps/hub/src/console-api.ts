@@ -132,4 +132,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async deleteMemory(id: string) {
     return this.service().deleteMemory(id);
   }
+
+  /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ) */
+  async cancelTask(id: string) {
+    return this.service().cancelTask(id);
+  }
 }

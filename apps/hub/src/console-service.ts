@@ -69,6 +69,7 @@ export {
 import { ApiError, notFound } from "./errors.js";
 import { agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
+import { getTask } from "./routes/tasks.js";
 import { syncHumanWait } from "./task-state.js";
 
 interface AgendaRowFull {
@@ -967,6 +968,17 @@ export function createConsoleService(
     return { ok: true };
   };
 
+  // PATCH /v1/tasks/:id の取り消しと同じ直し。出来事を残し、状態は状態機械で決め直す
+  const cancelTask = async (id: string): Promise<{ ok: boolean }> => {
+    const task = await getTask(db, id);
+    if (task.status !== "cancelled") {
+      await addEvent(db, { taskId: task.id }, "task.cancelled", {});
+      await syncHumanWait(db, task.id);
+    }
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   // FIX-60: 12個の問い合わせを1つずつ順に待つと本番で数秒かかる。全て並べて引く
   const snapshot = async (): Promise<ConsoleSnapshot> => {
     const [
@@ -1044,6 +1056,7 @@ export function createConsoleService(
     memoryInstruction,
     addMemory,
     deleteMemory,
+    cancelTask,
   };
 }
 

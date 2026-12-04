@@ -108,6 +108,11 @@ async function deleteMemory(id: string): Promise<void> {
   await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {});
 }
 
+async function cancelTask(id: string): Promise<void> {
+  await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {});
+  refreshAll();
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
@@ -147,6 +152,7 @@ function renderApp(): void {
       onMemoryInstruction={sendMemoryInstruction}
       onAddMemory={addMemory}
       onDeleteMemory={deleteMemory}
+      onCancelTask={cancelTask}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}

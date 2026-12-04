@@ -1126,6 +1126,38 @@ describe("終わったタスク (finishedTasks)", () => {
   });
 });
 
+describe("タスクを消す (cancelTask)", () => {
+  it("cancelTask でタスクが cancelled になり task.cancelled の出来事が残る", async () => {
+    const svc = createConsoleService(env.DB);
+    const ts = "2026-01-07T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_cancel_me', 'demo42', NULL, '消す確認', 'open', '', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    expect(await svc.cancelTask("tsk_cancel_me")).toEqual({ ok: true });
+    const row = await env.DB.prepare("SELECT status FROM tasks WHERE id = 'tsk_cancel_me'").first<{
+      status: string;
+    }>();
+    expect(row?.status).toBe("cancelled");
+    const events = await env.DB.prepare(
+      "SELECT type FROM events WHERE task_id = 'tsk_cancel_me' AND type = 'task.cancelled'",
+    ).all();
+    expect(events.results).toHaveLength(1);
+    // 終わったタスクとして引ける
+    const page = await svc.finishedTasks("demo42");
+    expect(page.tasks.map((t) => t.id)).toContain("tsk_cancel_me");
+    // 2回目も出来事は増えない
+    expect(await svc.cancelTask("tsk_cancel_me")).toEqual({ ok: true });
+    const again = await env.DB.prepare(
+      "SELECT type FROM events WHERE task_id = 'tsk_cancel_me' AND type = 'task.cancelled'",
+    ).all();
+    expect(again.results).toHaveLength(1);
+    // 無いタスクは 404
+    await expect(svc.cancelTask("tsk_no_such_task")).rejects.toThrow();
+  });
+});
+
 describe("プロジェクトの並び替え (FIX-66)", () => {
   const ids = ["fix66-a", "fix66-b", "fix66-c"];
   afterAll(async () => {
