@@ -167,6 +167,8 @@ export interface ConductorState {
   unityCheckedAt: number | null;
   /** CI の結果の無い PR を最後に洗った時刻 (ms) */
   ciCheckedAt: number | null;
+  /** タスクの無い PR を最後に洗った時刻 (ms) */
+  orphanPrCheckedAt: number | null;
   /** 未着手のタスクを最後に洗った時刻 */
   unstartedCheckedAt: number | null;
   /** 起動中の SSH の失敗の連続回数 (host ごと。host-sweep の見回りで数える) */
@@ -218,6 +220,7 @@ export const state: ConductorState = {
   hostSweptAt: null,
   unityCheckedAt: null,
   ciCheckedAt: null,
+  orphanPrCheckedAt: null,
   unstartedCheckedAt: null,
   sshFailures: {},
   ciQueueCheckedAt: null,

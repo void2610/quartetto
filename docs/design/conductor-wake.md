@@ -29,6 +29,7 @@ B の理由 (wake.ts の `reasons`):
 | B9 | Muse 以外の Worker が working・idle のまま30分動きが無い (最後の動きは status の last_activity_at、無ければ lease の取得時刻) | `worker-stall:lease:最後の動き` |
 | B10 | タスクが中断 (interrupted) のまま残っている。続けるか取り消すかを Conductor が決める | `task-interrupted:task:updated_at` |
 | B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる | `ci-missing:ref:head_sha` |
+| B12 | タスクに結びつかない (task_id が無い) open な PR が、7日以上動いていない (1日1回、B11 と同じ `/v1/prs?state=open` の1回の問い合わせで洗い、1件にまとめて PR の番号・題・最後に動いた日を出す)。Conductor がタスクにして続けるか、閉じるかを決める | `prs-orphan:refs` |
 | B14 | Hub が追う PR の CI が決まらないまま15分動かず、GitHub の check run が queued のまま走り出さない (in_progress が1つでもあれば出さない)。Hub の記録で絞った PR だけ、5分おきに `gh api repos/{repo}/commits/{sha}/check-runs` で確かめる | `ci-queued:ref:待っている check` |
 | B15 | 組織 void2610-org・void2610 の self-hosted ランナーが offline (30分おきに `gh api orgs/{org}/actions/runners`。組織の一覧が取れない owner は Hub が追うそのリポジトリの runners で見る)。待っている PR (B14 で見つけたもの) を1件にまとめて添える | `runner-offline:名前の並び` |
 | B16 | executors のうち ssh_host のあるものへの SSH が、host-sweep の見回り (30分おき) で2回続けて失敗した (自ホストは数えない)。待っている PR を添えて1件にまとめる | `ssh-down:host の並び` |

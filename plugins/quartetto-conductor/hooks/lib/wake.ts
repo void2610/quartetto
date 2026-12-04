@@ -78,7 +78,8 @@ export interface OpenPrLike {
   ref: string;
   project_id?: string | null;
   updated_at: string;
-  data?: { ci?: string | null; head_sha?: string | null };
+  task_id?: string | null;
+  data?: { ci?: string | null; head_sha?: string | null; title?: string | null };
 }
 
 /** Hub が追う PR のうち、いまのコミットで CI の結果が無いまま CI_MISSING_MS を過ぎたもの */
@@ -89,6 +90,17 @@ export function prsMissingCi(prs: readonly OpenPrLike[], now: number): OpenPrLik
     if (ci === "passed" || ci === "failed") return false;
     return now - Date.parse(pr.updated_at) >= CI_MISSING_MS;
   });
+}
+
+/** タスクの無い PR を洗う間隔と、放っておかれたとみなす長さ */
+export const ORPHAN_PR_CHECK_EVERY_MS = 24 * 60 * 60_000;
+export const ORPHAN_PR_MS = 7 * 24 * 60 * 60_000;
+
+/** タスクに結びつかないまま ORPHAN_PR_MS 動いていない PR。古い順 */
+export function orphanPrs(prs: readonly OpenPrLike[], now: number): OpenPrLike[] {
+  return prs
+    .filter((pr) => !pr.task_id && now - Date.parse(pr.updated_at) >= ORPHAN_PR_MS)
+    .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
 }
 
 /** 未着手のタスクを洗う間隔と、Worker が付かないまま放っておかれたとみなす長さ */
@@ -441,10 +453,34 @@ export async function wakeTick(
   const ciMissingDue = !state.ciCheckedAt || t - state.ciCheckedAt >= CI_CHECK_EVERY_MS;
   const ciQueueDue =
     !state.ciQueueCheckedAt || t - state.ciQueueCheckedAt >= CI_QUEUE_CHECK_EVERY_MS;
-  if (ciMissingDue || ciQueueDue) {
+  const orphanDue =
+    !state.orphanPrCheckedAt || t - state.orphanPrCheckedAt >= ORPHAN_PR_CHECK_EVERY_MS;
+  if (ciMissingDue || ciQueueDue || orphanDue) {
     const prsOut = (await hubGet(fetch, hubUrl, "/v1/prs", { state: "open" }).catch(() => ({
       items: [],
     }))) as { items?: OpenPrLike[] };
+    if (orphanDue) {
+      state.orphanPrCheckedAt = t;
+      const orphans = orphanPrs(prsOut.items ?? [], t);
+      if (orphans.length > 0) {
+        const head = orphans
+          .slice(0, 5)
+          .map(
+            (pr) =>
+              `${pr.ref}「${pr.data?.title ?? ""}」（最後に動いた日 ${pr.updated_at.slice(0, 10)}）`,
+          )
+          .join("、");
+        add({
+          kind: "pr",
+          ref: "prs#orphan",
+          action: "orphan_prs",
+          category: "attention",
+          text: `タスクに結びつかないまま7日以上動いていない PR が ${orphans.length} 件：${head}${orphans.length > 5 ? " ほか" : ""}。タスクにして続けるか、閉じるかを決める`,
+          dedupe: `prs-orphan:${orphans.map((pr) => pr.ref).join(",")}`,
+          replaceRef: true,
+        });
+      }
+    }
     if (ciMissingDue) {
       state.ciCheckedAt = t;
       for (const pr of prsMissingCi(prsOut.items ?? [], t)) {

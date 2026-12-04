@@ -19,6 +19,7 @@ import {
   REPORT_RETRY_LIMIT,
   initEventCursor,
   memoryIndexLines,
+  orphanPrs,
   prsMissingCi,
   wakeTick as rawWakeTick,
   unstartedTasks,
@@ -246,6 +247,17 @@ describe("起床ループ (7.7)", () => {
       { ref: "o/g#5", project_id: "g", updated_at: old, data: { ci: "pending" } },
     ];
     expect(prsMissingCi(prs, now).map((p) => p.ref)).toEqual(["o/g#1", "o/g#5"]);
+  });
+
+  it("orphanPrs はタスクの無い PR のうち7日動いていないものだけを古い順に返す", () => {
+    const now = Date.parse("2026-12-04T00:00:00Z");
+    const prs = [
+      { ref: "o/g#1", updated_at: "2026-10-12T00:00:00Z", task_id: null },
+      { ref: "o/g#2", updated_at: "2026-10-01T00:00:00Z", task_id: "tsk_a" },
+      { ref: "o/g#3", updated_at: "2026-12-02T00:00:00Z", task_id: null },
+      { ref: "o/g#4", updated_at: "2026-09-01T00:00:00Z" },
+    ];
+    expect(orphanPrs(prs, now).map((p) => p.ref)).toEqual(["o/g#4", "o/g#1"]);
   });
 
   it("unstartedTasks は何も待たない未着手のタスクを、2時間（人間の答えから作ったものは30分）を過ぎたら古い順に返す", () => {
