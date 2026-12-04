@@ -48,24 +48,6 @@ async function getReview(db: D1Database, id: string): Promise<ReviewRow> {
   return row;
 }
 
-/** 自由記述の指示を、整理役を立てる Conductor の要対応に出す */
-async function addOrganizerFollowup(
-  db: D1Database,
-  reviewId: string,
-  title: string,
-  instruction: string,
-  ts: string,
-): Promise<string> {
-  const agendaId = generateId("agenda");
-  await db
-    .prepare(
-      "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at) VALUES (?, 'followup', ?, ?, NULL, 'open', '[]', ?, ?)",
-    )
-    .bind(agendaId, `整理役への指示（${title}）: ${instruction}`, reviewId, ts, ts)
-    .run();
-  return agendaId;
-}
-
 /** 見直しに答える。選択肢で決まる直しはその場で行う (Console の RPC からも呼ぶ) */
 export async function answerMemoryReview(db: D1Database, id: string, body: unknown) {
   const review = await getReview(db, id);
@@ -143,10 +125,6 @@ export async function answerMemoryReview(db: D1Database, id: string, body: unkno
         .bind(l.supersedes, ts, l.id),
     );
   }
-  const agendaId =
-    plan.status === "answered"
-      ? await addOrganizerFollowup(db, review.id, review.title, answer.instruction ?? "", ts)
-      : null;
   statements.push(
     db
       .prepare(
@@ -157,7 +135,7 @@ export async function answerMemoryReview(db: D1Database, id: string, body: unkno
         answer.choice,
         answer.instruction ?? null,
         answer.selected_ids ? JSON.stringify(answer.selected_ids) : null,
-        agendaId,
+        null,
         ts,
         plan.status === "applied" ? ts : null,
         review.id,
@@ -184,7 +162,6 @@ export async function addMemoryInstruction(db: D1Database, memoryId: string, bod
   const id = generateId("memoryReview");
   const ts = now();
   const title = `記憶への指示: ${memory.content.slice(0, 40)}`;
-  const agendaId = await addOrganizerFollowup(db, id, title, input.text, ts);
   await db
     .prepare(
       "INSERT INTO memory_reviews (id, kind, scope, title, why, memory_ids, status, choice, instruction, agenda_id, created_at, answered_at) VALUES (?, 'instruction', ?, ?, ?, ?, 'answered', 'free', ?, ?, ?, ?)",
@@ -196,7 +173,7 @@ export async function addMemoryInstruction(db: D1Database, memoryId: string, bod
       "人間が記憶を開いて出した指示",
       JSON.stringify([memoryId]),
       input.text,
-      agendaId,
+      null,
       ts,
       ts,
     )

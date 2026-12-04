@@ -1059,7 +1059,7 @@ describe("dreaming (conductor-memory)", () => {
     const second = await runDreaming(env, "2099-01-01");
     expect(second.already).toBe(true);
   });
-  it("提案は Conductor への要対応 (followup) で届き、人間へのカードは作らない。矛盾は逆の組だけ", async () => {
+  it("提案は整理役が読む artifact に残し、昇格の候補だけを Conductor の要対応にする。矛盾は逆の組だけ", async () => {
     const { runDreaming } = await import("../src/dreaming.js");
     const addMemory = async (kind: string, content: string): Promise<string> => {
       const res = await post("/v1/memories", {
@@ -1092,21 +1092,22 @@ describe("dreaming (conductor-memory)", () => {
     const result = await runDreaming(env, "2099-01-02");
     expect(result.already).toBe(false);
 
-    // 人間へのカードは作られず、Conductor への要対応 (followup) が1件ある
+    // 人間へのカードは作らない。整理役が受け持つ提案は要対応にせず、昇格の候補だけを Conductor の要対応にする
     const agenda = await req("/v1/agenda?status=open");
-    const items = (
-      agenda.body as { items: { kind: string; ref: string | null; content: string }[] }
-    ).items.filter((i) => i.ref === "dreaming:2099-01-02");
+    const all = (agenda.body as { items: { kind: string; ref: string | null; content: string }[] })
+      .items;
+    expect(all.some((i) => i.ref === "dreaming:2099-01-02")).toBe(false);
+    const items = all.filter((i) => i.ref === "promotion:2099-01-02");
     expect(items.some((i) => i.kind === "question_to_human")).toBe(false);
     expect(items.filter((i) => i.kind === "followup")).toHaveLength(1);
-    expect(items[0]?.content).toContain("Conductor");
+    expect(items[0]?.content).toContain("CLAUDE.md への昇格");
 
-    // artifact は Conductor 待ちで、矛盾は逆の組 (マージの担い手) だけ
+    // artifact は整理役待ちで、矛盾は逆の組 (マージの担い手) だけ
     const list = await req("/v1/artifacts?kind=dreaming_proposal");
     const artifact = (
       list.body as { items: { ref: string; state: string; data: unknown }[] }
     ).items.find((i) => i.ref === "dreaming:2099-01-02");
-    expect(artifact?.state).toBe("needs_conductor");
+    expect(artifact?.state).toBe("needs_organizer");
     const data =
       typeof artifact?.data === "string" ? JSON.parse(artifact.data) : (artifact?.data as never);
     const proposals = (data as { proposals: { type: string; ids?: string[] }[] }).proposals;
@@ -1245,7 +1246,21 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect((await post(`/v1/memory-reviews/${e2}/answer`, { choice: "newer" })).status).toBe(400);
   });
 
-  it("自分で書くと記憶への指示は、整理役を待ち、済んだら要対応も閉じる", async () => {
+  it("整理役の読み (touch=false) は記憶を使ったことにしない", async () => {
+    const id = await mem("整理役が読むだけの記憶");
+    const lastUsed = async () =>
+      (
+        await env.DB.prepare("SELECT last_used_at FROM memories WHERE id = ?")
+          .bind(id)
+          .first<{ last_used_at: string | null }>()
+      )?.last_used_at ?? null;
+    await req(`/v1/memories?id=${id}&touch=false`);
+    expect(await lastUsed()).toBeNull();
+    await req(`/v1/memories?id=${id}`);
+    expect(await lastUsed()).not.toBeNull();
+  });
+
+  it("自分で書くと記憶への指示は、Conductor の要対応を作らずに整理役を待つ", async () => {
     const m1 = await mem("古い決まり");
     const m2 = await mem("新しい決まり");
     const created = await post("/v1/memory-reviews", {
@@ -1261,25 +1276,27 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
       choice: "free",
       instruction: "両方とももう古いので外して",
     });
-    const review = res.body as { status: string; agenda_id: string };
+    const review = res.body as { status: string; agenda_id: string | null };
     expect(review.status).toBe("answered");
+    expect(review.agenda_id).toBeNull();
     expect((await memStatus(m1))?.status).toBe("active");
     const agenda = await req("/v1/agenda?status=open");
-    const followup = (
-      agenda.body as { items: { id: string; kind: string; content: string }[] }
-    ).items.find((a) => a.id === review.agenda_id);
-    expect(followup?.kind).toBe("followup");
-    expect(followup?.content).toContain("両方とももう古いので外して");
+    expect(
+      (agenda.body as { items: { content: string }[] }).items.some((a) =>
+        a.content.includes("両方とももう古いので外して"),
+      ),
+    ).toBe(false);
     const applied = await post(`/v1/memory-reviews/${id}/applied`, {});
     expect((applied.body as { status: string }).status).toBe("applied");
-    const after = await req("/v1/agenda?status=open");
-    expect(
-      (after.body as { items: { id: string }[] }).items.some((a) => a.id === review.agenda_id),
-    ).toBe(false);
 
     const inst = await post(`/v1/memories/${m2}/instruction`, { text: "〇〇の記憶とまとめて" });
     expect(inst.status).toBe(201);
-    expect(inst.body).toMatchObject({ kind: "instruction", status: "answered", memory_ids: [m2] });
+    expect(inst.body).toMatchObject({
+      kind: "instruction",
+      status: "answered",
+      memory_ids: [m2],
+      agenda_id: null,
+    });
     const open = await req("/v1/memory-reviews?status=answered");
     expect((open.body as { items: { id: string }[] }).items.length).toBeGreaterThan(0);
   });

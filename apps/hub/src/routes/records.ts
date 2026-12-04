@@ -286,8 +286,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         .all<MemoryRow>();
       rows = results;
     }
-    // 返したものの last_used_at を更新する
-    if (rows.length) {
+    // 返したものの last_used_at を更新する。整理役の読み (touch=false) は使ったことにしない
+    if (rows.length && url.searchParams.get("touch") !== "false") {
       const ts = now();
       await db.batch(
         rows.map((r) =>
