@@ -1,5 +1,8 @@
 // 記憶の見直しの答えから、Hub がその場で行う直しを決める (docs/design/memory-review.md)
 
+/** 教訓・決定・好みの content の上限。事実以外は経緯を持たない一般の決まりとして短く保つ */
+export const MEMORY_RULE_CONTENT_MAX = 120;
+
 export type MemoryReviewKind = "conflict" | "overlap" | "empty" | "stale" | "instruction";
 export type MemoryReviewStatus = "open" | "answered" | "applied" | "dismissed";
 
