@@ -3,6 +3,7 @@ import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
+import { FINISHED_IDLE_MS, noteExecInstruction } from "../src/finished-idle.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import { forgetRestingPoll } from "../src/resting-poll.js";
 import { state } from "../src/state.js";
@@ -62,6 +63,7 @@ function resetState(): void {
   state.execStatusCache = {};
   state.execStatusPending = {};
   state.restingPolledAt = {};
+  state.execInstructedAt = {};
   state.museStall = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
@@ -2081,5 +2083,111 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
     const n = f.submitted.length;
     await wakeTick(f.caps, hub, {}, new Date(now + 11 * 60_000));
     expect(f.submitted.slice(n).join("\n")).not.toContain("run 111");
+  });
+});
+
+describe("finished のまま閉じも次の指示も無い lease (30分で1回)", () => {
+  const base = Date.parse("2026-12-05T00:00:00.000Z");
+  const min = 60_000;
+  const lease = {
+    id: "lse_f68b6d6b899e43ef",
+    executor_id: "m1-muse",
+    project_id: "demo",
+    task_id: "tsk_1111111111111111",
+    acquired_at: new Date(base).toISOString(),
+  };
+  const IDLE_TEXT = "閉じも次の指示もありません";
+  const routesWith = (leases: () => unknown[]): Route[] => [
+    ...emptyRoutes,
+    {
+      match: (u, m) => u.includes("/v1/leases") && m === "GET",
+      respond: () => ({ items: leases() }),
+    },
+    {
+      match: (u, m) => u.includes("/v1/executors") && m === "GET",
+      respond: () => ({ items: [{ id: "m1-muse", kind: "muse" }] }),
+    },
+    {
+      match: (u, m) => u.includes(`/v1/tasks/${lease.task_id}`) && m === "GET",
+      respond: () => ({ id: lease.task_id, title: "Muse の調べ物" }),
+    },
+  ];
+  const finished = { getExecStatus: async () => ({ state: "finished" }) };
+  const tick = (caps: Caps, deps: object, atMin: number) =>
+    wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+  const idleWakes = (submitted: string[]) => submitted.filter((t) => t.includes(IDLE_TEXT));
+
+  it("30 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
+    expect(FINISHED_IDLE_MS).toBe(30 * min);
+    const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
+    await tick(caps, finished, 0);
+    // Muse の休みは2回目から status を引かないが、記録した finished で見張る
+    await tick(caps, finished, 29);
+    expect(idleWakes(submitted)).toHaveLength(0);
+    // お知らせ (info) だけでは起こさないので、この回で起きたことが要対応 (attention) の印
+    expect((await tick(caps, finished, 31)).woke).toBe(true);
+    const wakes = idleWakes(submitted);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain(`${lease.id}（m1-muse）が finished のまま 31 分`);
+    expect(wakes[0]).toContain(`タスク：Muse の調べ物（${lease.task_id}）`);
+    expect(wakes[0]).toContain(
+      "qt_exec_close で閉じるか、qt_exec_send / qt_exec_assign で次を渡す",
+    );
+  });
+
+  it("同じ lease に二度出さない (起動し直しで記録が消えても重ねない)", async () => {
+    const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
+    await tick(caps, finished, 0);
+    await tick(caps, finished, 31);
+    await tick(caps, finished, 90);
+    expect(idleWakes(submitted)).toHaveLength(1);
+    // 起動し直し: 状態の控えは消えるが、二度起こさない鍵 (seen) は残る
+    state.execStatusCache = {};
+    state.restingPolledAt = {};
+    await tick(caps, finished, 120);
+    await tick(caps, finished, 180);
+    expect(idleWakes(submitted)).toHaveLength(1);
+  });
+
+  it("閉じた lease には出さない", async () => {
+    let open = true;
+    const { caps, submitted } = fakeCaps(routesWith(() => (open ? [lease] : [])));
+    await tick(caps, finished, 0);
+    await tick(caps, finished, 20);
+    open = false; // qt_exec_close で返却され、active の一覧から消えた
+    await tick(caps, finished, 31);
+    await tick(caps, finished, 60);
+    expect(idleWakes(submitted)).toHaveLength(0);
+  });
+
+  it("次の指示を送った lease は、送ってから 30 分は出さない", async () => {
+    const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
+    await tick(caps, finished, 0);
+    noteExecInstruction(lease.id, new Date(base + 20 * min));
+    await tick(caps, finished, 31);
+    await tick(caps, finished, 49);
+    expect(idleWakes(submitted)).toHaveLength(0);
+  });
+
+  it("working に戻った lease には出さない", async () => {
+    const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
+    await tick(caps, finished, 0);
+    forgetRestingPoll(lease.id); // qt_exec_send のあとは引き直す
+    await tick(
+      caps,
+      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き" }) },
+      10,
+    );
+    await tick(
+      caps,
+      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き2" }) },
+      31,
+    );
+    await tick(
+      caps,
+      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き3" }) },
+      45,
+    );
+    expect(idleWakes(submitted)).toHaveLength(0);
   });
 });
