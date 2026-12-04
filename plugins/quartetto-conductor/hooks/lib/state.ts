@@ -169,6 +169,14 @@ export interface ConductorState {
   ciCheckedAt: number | null;
   /** 未着手のタスクを最後に洗った時刻 */
   unstartedCheckedAt: number | null;
+  /** 起動中の SSH の失敗の連続回数 (host ごと。host-sweep の見回りで数える) */
+  sshFailures: Record<string, number>;
+  /** 走り出さない CI を最後に洗った時刻 (ms) */
+  ciQueueCheckedAt: number | null;
+  /** 走り出さずに待っている PR の ref (起こしの文に添える) */
+  stuckCiPrs: string[];
+  /** self-hosted ランナーを最後に洗った時刻 (ms) */
+  runnersCheckedAt: number | null;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds: string[];
 }
@@ -211,4 +219,8 @@ export const state: ConductorState = {
   unityCheckedAt: null,
   ciCheckedAt: null,
   unstartedCheckedAt: null,
+  sshFailures: {},
+  ciQueueCheckedAt: null,
+  stuckCiPrs: [],
+  runnersCheckedAt: null,
 };

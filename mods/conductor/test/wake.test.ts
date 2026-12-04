@@ -63,6 +63,12 @@ function resetState(): void {
   state.museErrorRetries = {};
   state.statusFailures = {};
   state.questionNotified = 0;
+  state.ciCheckedAt = null;
+  state.ciQueueCheckedAt = null;
+  state.stuckCiPrs = [];
+  state.runnersCheckedAt = null;
+  state.hostSweptAt = null;
+  state.sshFailures = {};
 }
 
 function fakeCaps(routes: Route[]): {
@@ -1611,5 +1617,103 @@ describe("起動し直しの記憶の索引", () => {
   it("短い本文は切らず、全部入れば省略の行を出さない", () => {
     const lines = memoryIndexLines([mem(1, "短い教訓")]);
     expect(lines).toEqual(["  - [lesson] mem_0000000000000001 (global) 短い教訓"]);
+  });
+});
+
+describe("CI の足場の落ち (ランナー・実行先)", () => {
+  const hub = "https://hub.example";
+  const now = Date.parse("2026-12-04T02:00:00Z");
+  const old = "2026-12-04T01:30:00Z";
+  const pr = {
+    ref: "o/g#7",
+    project_id: "g",
+    updated_at: old,
+    data: { ci: "pending", head_sha: "abc" },
+  };
+
+  function setup(opts: {
+    checkRuns?: unknown[];
+    runners?: unknown[];
+    executors?: unknown[];
+    ssh?: (argv: string[]) => number;
+  }) {
+    const routes: Route[] = [
+      ...emptyRoutes,
+      { match: (u) => u.includes("/v1/prs"), respond: () => ({ items: [pr] }) },
+      { match: (u) => u.includes("/v1/leases"), respond: () => ({ items: [] }) },
+      { match: (u) => u.includes("/v1/projects"), respond: () => ({ items: [] }) },
+      {
+        match: (u) => u.includes("/v1/executors"),
+        respond: () => ({ items: opts.executors ?? [] }),
+      },
+    ];
+    const fake = fakeCaps(routes);
+    (fake.caps as unknown as { processRun: unknown }).processRun = async (argv: string[]) => {
+      const cmd = argv.join(" ");
+      if (cmd.includes("/check-runs"))
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ check_runs: opts.checkRuns ?? [] }),
+          stderr: "",
+        };
+      if (cmd.includes("orgs/sample-team-org/actions/runners"))
+        return { exitCode: 0, stdout: JSON.stringify({ runners: opts.runners ?? [] }), stderr: "" };
+      if (cmd.startsWith("gh api")) return { exitCode: 1, stdout: "", stderr: "404" };
+      if (argv[0] === "ssh") return { exitCode: opts.ssh?.(argv) ?? 0, stdout: "", stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    return fake;
+  }
+
+  it("CI が走り出さず15分を過ぎたら、待っている PR を添えて起こす。走り出していれば起こさない", async () => {
+    const queued = setup({
+      checkRuns: [{ name: "build", status: "queued", started_at: old }],
+    });
+    await wakeTick(queued.caps, hub, {}, new Date(now));
+    expect(queued.submitted.join("\n")).toContain("o/g#7 の CI が順番待ちのまま走り出しません");
+
+    resetState();
+    const running = setup({
+      checkRuns: [
+        { name: "build", status: "in_progress", started_at: old },
+        { name: "test", status: "queued", started_at: old },
+      ],
+    });
+    await wakeTick(running.caps, hub, {}, new Date(now));
+    expect(running.submitted.join("\n")).not.toContain("順番待ち");
+  });
+
+  it("self-hosted ランナーが offline なら、待っている PR を添えて起こす。online なら起こさない", async () => {
+    const down = setup({
+      checkRuns: [{ name: "build", status: "queued", started_at: old }],
+      runners: [{ name: "win01", status: "offline" }],
+    });
+    await wakeTick(down.caps, hub, {}, new Date(now));
+    const text = down.submitted.join("\n");
+    expect(text).toContain("self-hosted ランナーが offline：sample-team-org/win01");
+    expect(text).toContain("待っている PR：o/g#7");
+
+    resetState();
+    const up = setup({ runners: [{ name: "win01", status: "online" }] });
+    await wakeTick(up.caps, hub, {}, new Date(now));
+    expect(up.submitted.join("\n")).not.toContain("ランナーが offline");
+  });
+
+  it("実行先への SSH が2回続けて失敗したら起こす。つながれば起こさず、数えも戻る", async () => {
+    const executors = [{ id: "win01", kind: "claude-local", config: { ssh_host: "win01" } }];
+    let fail = true;
+    const down = setup({ executors, ssh: () => (fail ? 255 : 0) });
+    await wakeTick(down.caps, hub, {}, new Date(now));
+    expect(down.submitted.join("\n")).not.toContain("SSH が続けて失敗");
+    await wakeTick(down.caps, hub, {}, new Date(now + 31 * 60_000));
+    expect(down.submitted.join("\n")).toContain("実行先への SSH が続けて失敗：win01");
+
+    fail = false;
+    resetState();
+    const up = setup({ executors, ssh: () => 0 });
+    await wakeTick(up.caps, hub, {}, new Date(now));
+    await wakeTick(up.caps, hub, {}, new Date(now + 31 * 60_000));
+    expect(up.submitted.join("\n")).not.toContain("SSH が続けて失敗");
+    expect(state.sshFailures).toEqual({});
   });
 });
