@@ -11,6 +11,7 @@ import {
 } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import type { ProcessRun, ToolCall } from "../caps.js";
+import { state } from "../state.js";
 import { type GithubReader, createGithubReader } from "./github.js";
 
 /** project.repo (URL でも owner/repo でも) から owner と repo を取る */
@@ -24,16 +25,23 @@ export function parseRepoFull(
   return { owner: parts[parts.length - 2] as string, repo: parts[parts.length - 1] as string };
 }
 
-/** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26) */
+/** GitHub の API の上限で確かめられなかったこと。resetAt (ms) まで確かめを延ばす */
+export interface RateLimited {
+  rateLimitedUntil: number;
+}
+
+/** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26)。
+ *  API の上限で読めないときは「無い」と決めず RateLimited を返す */
 export async function commitExistsOnBase(
   github: GithubReader,
   owner: string,
   repo: string,
   base: string,
   sha: string,
-): Promise<boolean> {
+): Promise<boolean | RateLimited> {
   try {
     const tip = await github.listCommits(owner, repo, base);
+    if (!tip.found && tip.reason === "rate_limited") return { rateLimitedUntil: tip.resetAt };
     let current: string | undefined =
       tip.found && Array.isArray(tip.value)
         ? (tip.value[0] as { sha?: string } | undefined)?.sha
@@ -41,6 +49,7 @@ export async function commitExistsOnBase(
     for (let step = 0; step < 50 && current; step++) {
       if (current === sha) return true;
       const res = await github.getCommit(owner, repo, current);
+      if (!res.found && res.reason === "rate_limited") return { rateLimitedUntil: res.resetAt };
       const commit = (res.found ? res.value : null) as { parents?: { sha?: string }[] } | null;
       current = commit?.parents?.[0]?.sha;
     }
@@ -72,6 +81,31 @@ export const NO_REPORT_MESSAGE =
 /** 応答の本文そのものが読めないときの文面。Worker を催促しても直らないため、Conductor を起こす */
 export const UNREADABLE_RESPONSE_MESSAGE =
   "Worker の最後の応答の本文を読み取れませんでした。list_events の返り値の形と mod の読み取り (executors/session-events.ts) が合っているかを確かめてください。Worker には催促していません";
+
+/** 上限に当たったことを控え、戻る時刻まで確かめを延ばす (needs_input にも見つからないにもしない) */
+function deferForRateLimit(resetAt: number): ExecStatus {
+  state.ghRateLimitUntil = Math.max(state.ghRateLimitUntil ?? 0, resetAt);
+  return waitingStatus(resetAt);
+}
+
+function waitingStatus(resetAt: number): ExecStatus {
+  const at = new Date(resetAt).toISOString();
+  return {
+    state: "working",
+    note: `GitHub の API の上限に当たったため、報告の確かめを ${at} まで延ばしています`,
+  };
+}
+
+/** 控えた上限がまだ戻っていなければ、確かめを延ばす状態を返す。戻っていれば控えを消す */
+function rateLimitWait(now: number): ExecStatus | null {
+  const until = state.ghRateLimitUntil;
+  if (until === null) return null;
+  if (now >= until) {
+    state.ghRateLimitUntil = null;
+    return null;
+  }
+  return waitingStatus(until);
+}
 
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
@@ -141,9 +175,13 @@ export async function verifyFinished(
     const base = branchPolicyOf(lease.project.config)?.base ?? expectedBranch;
     const repoFull = parseRepoFull(lease.project.repo);
     const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
+    // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)
+    const waiting = commits.length > 0 && repoFull && base ? rateLimitWait(Date.now()) : null;
+    if (waiting) return waiting;
     if (repoFull && base) {
       for (const sha of commits) {
         const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, base, sha);
+        if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
         if (!exists) {
           problems.push(`報告のコミット (${sha}) が ${base} に見つかりません (EX-05)`);
         }
@@ -154,10 +192,13 @@ export async function verifyFinished(
     if (!ref) {
       problems.push(`PR の参照 ${report.pr} が owner/repo#N の形ではありません`);
     } else {
+      const waiting = rateLimitWait(Date.now());
+      if (waiting) return waiting;
       const res = await github.getPullRequest(ref.owner, ref.repo, ref.number);
       const pr = (
         res.found && typeof res.value === "object" && res.value !== null ? res.value : null
       ) as { head?: { ref?: string } } | null;
+      if (!res.found && res.reason === "rate_limited") return deferForRateLimit(res.resetAt);
       if (!res.found && res.reason === "error") {
         problems.push(`PR ${report.pr} を GitHub で確認できませんでした (${res.detail})`);
       } else if (!pr) {
