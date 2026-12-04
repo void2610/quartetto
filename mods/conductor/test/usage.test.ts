@@ -2,7 +2,7 @@ import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartet
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
-import { USAGE_GRANT_MS, usageGrantedUntil } from "../src/merge-grant.js";
+import { USAGE_GRANT_MS, USAGE_WAIVER_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
 import {
   MUSE_POOL_ID,
@@ -272,6 +272,18 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
         { action: "note", text: "win01 で進めて", created_at: "2026-12-04T14:00:00Z" },
       ]),
     ).toBeNull();
+  });
+
+  it("人間が使用量を気にするなと言った後は、夜を越えて通す", () => {
+    const at = Date.parse("2026-12-04T14:38:00Z");
+    const until = usageGrantedUntil([
+      {
+        action: "note",
+        text: "あとクロードのリセットを使うから、使用料に関しては、一旦気にするな。",
+        created_at: "2026-12-04T14:38:00Z",
+      },
+    ]);
+    expect(until).toBe(at + USAGE_WAIVER_MS);
   });
 });
 
