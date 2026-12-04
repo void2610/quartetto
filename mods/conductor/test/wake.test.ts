@@ -1805,7 +1805,7 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
       if (m)
         return {
           exitCode: 0,
-          stdout: JSON.stringify({ workflow_runs: runs[m[1]] ?? [] }),
+          stdout: JSON.stringify({ workflow_runs: runs[m[1] ?? ""] ?? [] }),
           stderr: "",
         };
       return { exitCode: 1, stdout: "", stderr: "" };
