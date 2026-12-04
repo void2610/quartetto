@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   branchPolicyOf,
   buildBrief,
+  executorConfigNullable,
+  executorConfigProblems,
+  executorConfigString,
   extractQtReportRaw,
   generateId,
   isTaskStatusLabel,
@@ -9,6 +12,7 @@ import {
   parseBriefHeaders,
   parseQtReport,
   projectPutSchema,
+  requireBranchPolicy,
   satisfies,
   satisfiesAll,
   validateQtReport,
@@ -72,25 +76,96 @@ describe("branch_policy (PJ-04, FIX-26)", () => {
     expect(branchPolicyOf({ branch_policy: "direct" })).toBeNull();
   });
 
-  it("projectPutSchema は branch_policy の形を検証する", () => {
+  const fullProject = {
+    name: "demo",
+    repo: "o/demo",
+    config: { branch_policy: { mode: "direct", base: "main" }, default_requires: [] },
+    status: "active",
+  };
+  const missingPaths = (input: unknown): string[] => {
+    const r = projectPutSchema.safeParse(input);
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+
+  it("projectPutSchema は branch_policy・default_requires・repo・status を必須にする (補わない)", () => {
+    expect(projectPutSchema.safeParse(fullProject).success).toBe(true);
+    // 他の鍵はそのまま通す
     expect(
       projectPutSchema.safeParse({
-        name: "demo",
-        config: { branch_policy: { mode: "direct", base: "main" } },
+        ...fullProject,
+        config: { ...fullProject.config, ci_ignore_workflows: ["x"] },
       }).success,
     ).toBe(true);
-    expect(projectPutSchema.safeParse({ name: "demo" }).success).toBe(true);
-    expect(projectPutSchema.safeParse({ name: "demo", config: { other: 1 } }).success).toBe(true);
+    expect(missingPaths({ name: "demo" })).toEqual(
+      expect.arrayContaining(["repo", "config", "status"]),
+    );
+    expect(missingPaths({ ...fullProject, config: { default_requires: [] } })).toEqual([
+      "config.branch_policy",
+    ]);
     expect(
-      projectPutSchema.safeParse({
-        name: "demo",
-        config: { branch_policy: { mode: "sometimes", base: "main" } },
-      }).success,
-    ).toBe(false);
+      missingPaths({ ...fullProject, config: { branch_policy: { mode: "pr", base: "main" } } }),
+    ).toEqual(["config.default_requires"]);
     expect(
-      projectPutSchema.safeParse({ name: "demo", config: { branch_policy: { mode: "pr" } } })
-        .success,
-    ).toBe(false);
+      missingPaths({
+        ...fullProject,
+        config: { branch_policy: { mode: "sometimes", base: "main" }, default_requires: [] },
+      }),
+    ).toEqual(["config.branch_policy.mode"]);
+    expect(
+      missingPaths({
+        ...fullProject,
+        config: { branch_policy: { mode: "pr" }, default_requires: [] },
+      }),
+    ).toEqual(["config.branch_policy.base"]);
+    // repo は null で「無し」を明示できる
+    expect(projectPutSchema.safeParse({ ...fullProject, repo: null }).success).toBe(true);
+  });
+
+  it("requireBranchPolicy は無いときに補わずに投げる", () => {
+    expect(requireBranchPolicy({ branch_policy: { mode: "pr", base: "main" } }, "p")).toEqual({
+      mode: "pr",
+      base: "main",
+    });
+    expect(() => requireBranchPolicy({}, "demo")).toThrow(/demo の config.branch_policy/);
+  });
+});
+
+describe("executor の config の必須の鍵", () => {
+  it("kind ごとの欠けを鍵の名前で返す", () => {
+    expect(
+      executorConfigProblems("claude-local", {
+        ssh_host: "mac01",
+        platform: "darwin",
+        repo_root: "~/Documents/GitHub",
+        one_lease_per_project: false,
+      }),
+    ).toEqual([]);
+    expect(executorConfigProblems("claude-local", { ssh_host: "mac01" })).toEqual([
+      "config.one_lease_per_project",
+      "config.platform",
+      "config.repo_root",
+    ]);
+    expect(
+      executorConfigProblems("claude-local", {
+        ssh_host: "mac01",
+        platform: "windows",
+        repo_root: "~/x",
+        one_lease_per_project: true,
+      }),
+    ).toEqual(["config.platform"]);
+    // null で「無し」を明示できる鍵と、鍵そのものの欠けを分ける
+    const muse = { ssh_host: "mac01", repo_root: "~/Documents/GitHub", one_lease_per_project: false };
+    expect(executorConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
+    expect(executorConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
+    expect(executorConfigProblems("unknown-kind", {})).toEqual(["kind"]);
+  });
+
+  it("executorConfigString / executorConfigNullable は無いときに投げる", () => {
+    const ex = { id: "mac01-muse", config: { ssh_host: "mac01", mac_access: null } };
+    expect(executorConfigString(ex, "ssh_host")).toBe("mac01");
+    expect(executorConfigNullable(ex, "mac_access")).toBeNull();
+    expect(() => executorConfigString(ex, "repo_root")).toThrow(/mac01-muse の config.repo_root/);
+    expect(() => executorConfigNullable(ex, "model")).toThrow(/config.model/);
   });
 });
 

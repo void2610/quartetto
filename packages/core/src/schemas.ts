@@ -19,31 +19,31 @@ export const branchPolicySchema = z.object({
   base: z.string().min(1),
 });
 
-/** config は自由な JSON のまま受け、branch_policy がある場合だけ形を検証する (FIX-26) */
-const projectConfigSchema = jsonObjectSchema.superRefine((config, ctx) => {
-  const bp = config.branch_policy;
-  if (bp !== undefined && !branchPolicySchema.safeParse(bp).success) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["branch_policy"],
-      message:
-        'config.branch_policy は {mode: "pr" | "direct", base: "<既定のブランチ>"} の形にしてください (PJ-04)',
-    });
-  }
-});
+/**
+ * projects.config (PJ-04)。branch_policy と default_requires は必須で、Hub は補わない。
+ * それ以外の鍵は自由な JSON のまま受ける
+ */
+export const projectConfigSchema = z
+  .object({
+    branch_policy: branchPolicySchema,
+    /** lease の取得で requires を渡さないときに使う能力ラベル (L-02)。要らなければ [] を書く */
+    default_requires: labelsSchema,
+  })
+  .passthrough();
 
+/** PUT /projects/:id は行をまるごと置き換える。動きを変える項目はすべて必須 */
 export const projectPutSchema = z.object({
   name: z.string().min(1),
-  repo: z.string().nullable().optional(),
-  config: projectConfigSchema.optional(),
-  status: z.enum(["active", "archived"]).optional(),
+  repo: z.string().nullable(),
+  config: projectConfigSchema,
+  status: z.enum(["active", "archived"]),
 });
 
 /** PJ-01: プロジェクトの新規登録。repo は必須で形式を満たすこと */
 export const projectCreateSchema = z.object({
   name: z.string().min(1),
   repo: repoSchema,
-  config: jsonObjectSchema.optional(),
+  config: projectConfigSchema,
 });
 
 export const poolUsageSchema = z.object({
@@ -59,21 +59,31 @@ export const poolUsageSchema = z.object({
   paused_by_usage: z.boolean().optional(),
 });
 
+/**
+ * PUT /pools/:id。新しく作る pool では capacity・paused_until・description が要る (無しは null を書く。
+ * Hub が POOL_CREATE_REQUIRED で確かめる)。usage は測った値なので、作るときに無ければ未計測 (null)。
+ * 既にある pool では渡した項目だけを変える (使用量の報告が usage と paused_until だけを書き、
+ * 容量の設定を上書きしないため)
+ */
 export const poolPutSchema = z.object({
   capacity: z.number().int().min(1).nullable().optional(),
   paused_until: z.string().nullable().optional(),
   description: z.string().optional(),
   usage: poolUsageSchema.nullable().optional(),
 });
+export const POOL_CREATE_REQUIRED = ["capacity", "paused_until", "description"] as const;
 
+/** PUT /executors/:id は行をまるごと置き換える。動きを変える項目はすべて必須 (無しは null・[] を書く) */
 export const executorPutSchema = z.object({
   kind: z.string().min(1),
   name: z.string().min(1),
-  pool_id: slugSchema.nullable().optional(),
-  capabilities: labelsSchema.optional(),
-  max_concurrency: z.number().int().min(1).nullable().optional(),
-  config: jsonObjectSchema.optional(),
-  enabled: z.boolean().optional(),
+  pool_id: slugSchema.nullable(),
+  capabilities: labelsSchema,
+  max_concurrency: z.number().int().min(1).nullable(),
+  config: jsonObjectSchema,
+  enabled: z.boolean(),
+  /** 優先の順 (小さいほど先に配る。M-03) */
+  sort_order: z.number().int(),
 });
 
 // --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
@@ -181,17 +191,13 @@ export const utterancePatchSchema = z.object({
 // --- Memory ---
 export const memorySourceKindSchema = z.enum(["human", "system", "external"]);
 export type MemorySourceKind = z.infer<typeof memorySourceKindSchema>;
-/** source の文字列から出所の種別を決める (明示が無いときの既定) */
-export function deriveSourceKind(source: string): MemorySourceKind {
-  return source === "user" ? "human" : "system";
-}
 export const memoryCreateSchema = z
   .object({
     scope: z.string().min(1),
     kind: z.enum(["decision", "preference", "fact", "lesson"]),
     content: z.string().min(1).max(1000),
     source: z.string().min(1),
-    source_kind: memorySourceKindSchema.optional(),
+    source_kind: memorySourceKindSchema,
     utterance_id: z
       .string()
       .regex(/^utt_[0-9a-f]{16}$/)

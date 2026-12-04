@@ -3669,19 +3669,19 @@ describe("実行先の設定 (ExecutorSettings 手本)", () => {
       fireEvent.click(document.body.querySelector('button[aria-label="e2 を使う"]') as HTMLElement);
       await act(async () => {});
       expect(sent[0]?.url).toBe("/api/executors/e2/settings");
-      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: false });
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: false, max_concurrency: 2 });
       expect(names(container, 0)).toEqual(["e1"]);
       expect(names(container, 1)).toEqual(["e2", "e3"].sort());
       fireEvent.click(screen.getByLabelText("元に戻す"));
       await act(async () => {});
-      expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: true });
+      expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: true, max_concurrency: 2 });
       expect(names(container, 0)).toEqual(["e1", "e2"]);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("同時に動かせる数を増やすと max_concurrency だけが送られる", async () => {
+  it("同時に動かせる数を増やすと、変えない enabled もいまの値で送られる", async () => {
     const sent: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -3695,7 +3695,7 @@ describe("実行先の設定 (ExecutorSettings 手本)", () => {
       fireEvent.click(container.querySelector('button[aria-label="e1 の設定"]') as HTMLElement);
       fireEvent.click(document.body.querySelector('button[aria-label="増やす"]') as HTMLElement);
       await act(async () => {});
-      expect(JSON.parse(sent[0] ?? "{}")).toEqual({ max_concurrency: 3 });
+      expect(JSON.parse(sent[0] ?? "{}")).toEqual({ enabled: true, max_concurrency: 3 });
     } finally {
       vi.unstubAllGlobals();
     }

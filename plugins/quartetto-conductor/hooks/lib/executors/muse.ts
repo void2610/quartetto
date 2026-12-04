@@ -3,7 +3,13 @@
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
-import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
+import {
+  type ExecStatus,
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  executorConfigNullable,
+  executorConfigString,
+} from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { DEFAULT_HUB_URL } from "../hub-url.js";
@@ -54,14 +60,13 @@ export const QT_MUSE_RUN_MS = 90_000;
 export const QT_MUSE_TIMEOUT_MS = QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS;
 
 export function sshHost(lease: LeaseWithContext): string {
-  // qt-muse を実行する Mac (= executor の config.ssh_host)。既定は mac01 (6.10)
-  const host = lease.executor.config.ssh_host;
-  return typeof host === "string" && host ? host : "mac01";
+  // qt-muse を実行する Mac (= executor の config.ssh_host。登録で必須)
+  return executorConfigString(lease.executor, "ssh_host");
 }
 
 function macAccessOf(lease: LeaseWithContext): string | null {
-  const v = lease.executor.config.mac_access;
-  return typeof v === "string" && v.trim() ? v.trim() : null;
+  // 許していなければ null を登録する (鍵が無いのは誤り)
+  return executorConfigNullable(lease.executor, "mac_access")?.trim() || null;
 }
 
 function taskUrl(lease: LeaseWithContext): string {
@@ -131,16 +136,27 @@ export async function runQtMuseOnHost(
   }
 }
 
-/** 使える Muse の executor の ssh_host (見回りが qt-muse を動かす Mac)。無ければ null */
+/**
+ * 使える Muse の executor の ssh_host (見回りが qt-muse を動かす Mac)。Muse の executor が無ければ null。
+ * ssh_host は登録で必須なので、無ければ補わずに投げる
+ */
 export function museHostOf(executorsOut: unknown): string | null {
   for (const e of (
     executorsOut as {
-      items?: { kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
+      items?: {
+        id?: string;
+        kind?: string;
+        enabled?: boolean;
+        config?: Record<string, unknown>;
+      }[];
     }
   ).items ?? []) {
     if (e.kind !== "muse" || e.enabled === false) continue;
     const host = e.config?.ssh_host;
-    return typeof host === "string" && host ? host : "mac01";
+    if (typeof host !== "string" || !host) {
+      throw new Error(`executor ${String(e.id)} の config.ssh_host がありません`);
+    }
+    return host;
   }
   return null;
 }

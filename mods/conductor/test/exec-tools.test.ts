@@ -4,6 +4,7 @@ import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import { EXEC_TOOLS, briefConstraintsFor, runExecTool } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -45,7 +46,11 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
     if (url.includes("/v1/executors/"))
       return jsonResponse(200, { id: "ex1", kind: "no-such-kind", capabilities: [], config: {} });
     if (url.includes("/v1/projects/"))
-      return jsonResponse(200, { id: "demo", repo: "https://example.invalid/demo", config: {} });
+      return jsonResponse(200, {
+        id: "demo",
+        repo: "https://example.invalid/demo",
+        config: { ...PROJECT_CONFIG },
+      });
     if (url.includes("/v1/tasks/"))
       return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
@@ -98,12 +103,17 @@ function fakeCapsWithPolicy(
       return jsonResponse(
         200,
         local
-          ? { id: "ex1", kind: "claude-local", capabilities: [], config: { ssh_host: "mac02" } }
+          ? {
+              id: "ex1",
+              kind: "claude-local",
+              capabilities: [],
+              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac02" },
+            }
           : {
               id: "ex1",
               kind: "claude-cloud",
               capabilities: [],
-              config: { environment_id: "env-1" },
+              config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
             },
       );
     if (url.includes("/v1/projects/"))
@@ -192,7 +202,7 @@ describe("qt_exec_start (FIX-08)", () => {
   });
 
   it("そのタスクの PR がすでに既定名のブランチを使っていれば、lease ごとの別名にする", async () => {
-    const { caps, prompts } = fakeCapsWithPolicy({}, undefined, [
+    const { caps, prompts } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [
       { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
     ]);
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
@@ -207,7 +217,7 @@ describe("qt_exec_start (FIX-08)", () => {
   });
 
   it("branch を明示すれば、PR のあるブランチでもそのまま使う", async () => {
-    const { caps } = fakeCapsWithPolicy({}, undefined, [
+    const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [
       { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
     ]);
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
@@ -222,7 +232,7 @@ describe("qt_exec_start (FIX-08)", () => {
   });
 
   it("qt_exec_set_branch は lease の brief_branch を更新する", async () => {
-    const { caps, patches } = fakeCapsWithPolicy({});
+    const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG);
     await runExecTool(caps, "https://hub.example", "qt_exec_set_branch", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
       branch: "work/tsk_aaaaaaaaaaaaaaaa-cause",
@@ -245,17 +255,22 @@ describe("qt_exec_start (FIX-08)", () => {
     });
   });
 
-  it("FIX-26: branch_policy が無ければ PR を作る (open)", async () => {
-    const { caps } = fakeCapsWithPolicy({});
+  it("FIX-26: branch_policy が無ければ補わず、開始をエラーで止める", async () => {
+    const { caps, prompts, patches } = fakeCapsWithPolicy({});
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
       executor_id: "ex1",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
-    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
-    expect(out.external_ref?.brief_pr).toBe("open");
-    expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
+    })) as { error?: { message?: string }; external_ref?: unknown };
+    expect(out.error?.message).toContain("config.branch_policy が無いか形が違う");
+    expect(out.external_ref).toBeUndefined();
+    // 推し量った QT-PR で Worker を始めない
+    expect(prompts).toHaveLength(0);
+    // 取った lease は返してから誤りにする (取ったまま残さない)
+    const release = patches.find((p) => p.url.endsWith("/v1/leases/lse_bbbbbbbbbbbbbbbb/release"));
+    expect(String(release?.body.reason)).toMatch(/^config_missing: /);
   });
 
   it.each([
@@ -267,7 +282,7 @@ describe("qt_exec_start (FIX-08)", () => {
   ])(
     "Worker のモデルは work_kind (既定 code) と明示の model で決まる: %j → %s",
     async (extra, want) => {
-      const { caps, models } = fakeCapsWithPolicy({});
+      const { caps, models } = fakeCapsWithPolicy(PROJECT_CONFIG);
       const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
         project_id: "demo",
         executor_id: "ex1",
@@ -282,7 +297,7 @@ describe("qt_exec_start (FIX-08)", () => {
   );
 
   it("未知の work_kind は検証で弾く", async () => {
-    const { caps } = fakeCapsWithPolicy({});
+    const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG);
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
       goal: "目的",
@@ -293,7 +308,9 @@ describe("qt_exec_start (FIX-08)", () => {
   });
 
   it("9.3: claude-local が作業フォルダの汚れで起動しなかったときは code: needs_input を返す", async () => {
-    const { caps, patches } = fakeCapsWithPolicy({}, { stdout: "QT_DIRTY changes=2\n" });
+    const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG, {
+      stdout: "QT_DIRTY changes=2\n",
+    });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
       executor_id: "ex1",
@@ -318,7 +335,7 @@ describe("qt_exec_start (FIX-08)", () => {
       `100 3145728 ${BIN} -batchMode -projectPath /ci/a -runTests`,
       `101 2097152 ${BIN} -batchMode -projectPath /ci/b -runTests`,
     ].join("\n");
-    const { caps, patches, prompts } = fakeCapsWithPolicy({}, { stdout });
+    const { caps, patches, prompts } = fakeCapsWithPolicy(PROJECT_CONFIG, { stdout });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
       executor_id: "ex1",
@@ -377,10 +394,10 @@ describe("qt_exec_send の deny (許可のカード)", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ssh_host: "mac02" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
         });
       if (url.includes("/v1/projects/"))
-        return jsonResponse(200, { id: "demo", repo: null, config: {} });
+        return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
       if (url.includes("/v1/tasks/"))
         return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
       return jsonResponse(404, { error: { code: "not_found", message: url } });
@@ -402,7 +419,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
   });
 
   it("deny に対応しない kind ではエラーを返す", async () => {
-    const { caps } = fakeCapsWithPolicy({});
+    const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG);
     // claude-cloud アダプターには deny が無い
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
@@ -462,13 +479,13 @@ function fakeLifecycleCaps(opts: {
         id: "ex1",
         kind: opts.kind,
         capabilities: [],
-        config: { ssh_host: "mac02" },
+        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac02" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
         repo: "https://github.com/sample-team/demo",
-        config: {},
+        config: { ...PROJECT_CONFIG },
       });
     if (url.includes("/v1/tasks?status=cancelled"))
       return jsonResponse(200, {
@@ -747,10 +764,10 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ssh_host: "mac02" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
         });
       if (url.includes("/v1/projects/"))
-        return jsonResponse(200, { id: "demo", repo: null, config: {} });
+        return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
       if (url.includes("/v1/tasks/"))
         return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
       return jsonResponse(404, { error: { code: "not_found", message: url } });

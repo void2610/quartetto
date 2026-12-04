@@ -2,8 +2,14 @@ import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import { QT_MUSE_TIMEOUT_MS, createMuseAdapter } from "../src/executors/muse.js";
+import {
+  QT_MUSE_TIMEOUT_MS,
+  createMuseAdapter,
+  museHostOf,
+  sshHost,
+} from "../src/executors/muse.js";
 import { shellJoin } from "../src/host-shell.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 /** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
 function remoteArgv(command: string): string[] {
@@ -22,9 +28,9 @@ const ctx: LeaseWithContext = {
     id: "muse-mac02",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ssh_host: "mac02" },
+    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
   },
-  project: { id: "demo", repo: null, config: {} },
+  project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
 };
 
@@ -309,5 +315,24 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const caps = fakeCaps(JSON.stringify({ state: "done", report, last_messages: [] }));
     const status = await createMuseAdapter(caps).status(ctx);
     expect(status.state).toBe("finished");
+  });
+});
+
+describe("Muse の ssh_host に既定 (mac01) を補わない", () => {
+  it("lease の executor に ssh_host が無ければ誤りにする", () => {
+    const { ssh_host: _omit, ...config } = ctx.executor.config;
+    expect(() => sshHost({ ...ctx, executor: { ...ctx.executor, config } })).toThrow(
+      "config.ssh_host がありません",
+    );
+  });
+
+  it("見回りが使う museHostOf も、ssh_host の無い Muse の executor を誤りにする", () => {
+    expect(
+      museHostOf({ items: [{ id: "muse-mac02", kind: "muse", config: { ssh_host: "mac02" } }] }),
+    ).toBe("mac02");
+    expect(() => museHostOf({ items: [{ id: "muse-mac02", kind: "muse", config: {} }] })).toThrow(
+      "executor muse-mac02 の config.ssh_host がありません",
+    );
+    expect(museHostOf({ items: [] })).toBeNull();
   });
 });
