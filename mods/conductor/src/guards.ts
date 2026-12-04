@@ -24,6 +24,8 @@ export interface GuardContext {
   claudeExecutorIds?: readonly string[];
   /** G-08: 人間が「マージしろ」と言ってから、この時刻 (ms) までは Conductor のマージを通す */
   mergeGrantedUntil?: number | null;
+  /** G-15: 人間が Claude の Worker を言いつけてから、この時刻 (ms) までは G-15 を通す */
+  usageGrantedUntil?: number | null;
   /** G-08 の時刻の比べに使ういまの時刻 (ms)。省略時は Date.now() */
   nowMs?: number;
 }
@@ -332,9 +334,10 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   // executor を省くと候補順に Claude の Worker が選ばれうるので、それも止める
   const executor = inputString(call.input, "executor_id");
   if (executor && !(ctx.claudeExecutorIds ?? []).includes(executor)) return null;
+  if (ctx.usageGrantedUntil && (ctx.nowMs ?? Date.now()) < ctx.usageGrantedUntil) return null;
   const where = level === "stop" ? "上限の手前" : "節約の水準";
   return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（executor_id: "muse"）に渡してください (G-15)`,
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（executor_id: "muse"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間は通ります (G-15)`,
   );
 }
 

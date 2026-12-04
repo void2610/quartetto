@@ -2,6 +2,7 @@ import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartet
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
+import { USAGE_GRANT_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
 import {
   MUSE_POOL_ID,
@@ -243,6 +244,34 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     expect(checkG15(call({ executor_id: "muse" }), ctx)).toBeNull();
     expect(checkG15(call({ executor_id: "mac01" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
+  });
+
+  it("人間が Claude の Worker を言いつけた後の1時間だけ通す", () => {
+    const at = Date.parse("2026-12-04T14:00:00Z");
+    const until = usageGrantedUntil([
+      {
+        action: "answer",
+        text: "進める：人間の言いつけがあれば G-15 を通す口を足し、win01 で Worker を始める",
+        created_at: "2026-12-04T14:00:00Z",
+      },
+      { action: "reply", text: "Claude で進めろ", created_at: "2026-12-04T14:10:00Z" },
+    ]);
+    expect(until).toBe(at + USAGE_GRANT_MS);
+    expect(
+      checkG15(call({ executor_id: "mac01" }), { ...ctx, usageGrantedUntil: until, nowMs: at + 1 }),
+    ).toBeNull();
+    expect(
+      checkG15(call({ executor_id: "mac01" }), {
+        ...ctx,
+        usageGrantedUntil: until,
+        nowMs: at + USAGE_GRANT_MS,
+      })?.action,
+    ).toBe("deny");
+    expect(
+      usageGrantedUntil([
+        { action: "note", text: "win01 で進めて", created_at: "2026-12-04T14:00:00Z" },
+      ]),
+    ).toBeNull();
   });
 });
 
