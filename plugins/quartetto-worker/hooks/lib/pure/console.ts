@@ -1106,6 +1106,7 @@ const payloadString = (payload: Record<string, unknown>, key: string): string | 
 /** lease を返した理由 (exec-tools が書く) を人の言葉にする */
 export function leaseReleaseReasonText(reason: string): string {
   if (reason === "closed") return "作業を終えて閉じました";
+  if (reason === "stopped") return "済む前に止めて閉じました";
   if (reason === "cancelled") return "取り消しました";
   if (reason === "reassigned") return "同じ Worker に次のタスクを渡しました";
   const [code, ...rest] = reason.split(": ");

@@ -28,7 +28,7 @@ export interface TaskStateEvent {
   payload: Record<string, unknown>;
 }
 
-// Worker の報告が済みで閉じたものと、同じ Worker に次を渡したもの。それ以外 (起動の失敗・取り消しなど) は済んでいない
+// Worker の報告が済みで閉じたものと、同じ Worker に次を渡したもの。それ以外 (済む前に止めて閉じた stopped・起動の失敗・取り消しなど) は済んでいない
 const FINISHED_RELEASE = new Set(["closed", "reassigned"]);
 
 function str(v: unknown): string | null {
@@ -90,7 +90,8 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         if (active.size > 0 || state === "cancelled") break;
         const reason = str(ev.payload.reason) ?? "";
         const finished = FINISHED_RELEASE.has(reason);
-        const after: TaskState = finished ? (hasOpenPr() ? "review" : "done") : "interrupted";
+        // 済まずに外れても、開いた PR があれば Worker のいない PR の決まりと同じくレビューにする
+        const after: TaskState = hasOpenPr() ? "review" : finished ? "done" : "interrupted";
         // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
         if (state === "waiting") {
           beforeHuman = after;

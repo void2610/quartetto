@@ -73,6 +73,29 @@ describe("タスクの状態機械", () => {
     );
   });
 
+  it("済んだ報告の無いまま閉じた (stopped) ら、開いた PR が無ければ中断、あればレビュー", () => {
+    expect(foldTaskState([acquired("l1"), released("l1", "stopped")])).toBe("interrupted");
+    expect(foldTaskState([acquired("l1"), pr("r#1", "open"), released("l1", "stopped")])).toBe(
+      "review",
+    );
+    // 閉じた PR しか無ければ中断のまま。その後に PR がマージされれば完了
+    expect(foldTaskState([acquired("l1"), pr("r#1", "closed"), released("l1", "stopped")])).toBe(
+      "interrupted",
+    );
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        pr("r#1", "open"),
+        released("l1", "stopped"),
+        pr("r#1", "merged"),
+      ]),
+    ).toBe("done");
+    // 報告で済みにした後なら、閉じ方によらず済みのまま
+    expect(
+      foldTaskState([acquired("l1"), worker("l1", "finished"), released("l1", "stopped")]),
+    ).toBe("done");
+  });
+
   it("Worker が付いている間は PR が動いても進行中、外れた後は PR で決まる", () => {
     const base = [acquired("l1"), pr("r#1", "open"), pr("r#1", "merged")];
     expect(foldTaskState(base)).toBe("in_progress");
