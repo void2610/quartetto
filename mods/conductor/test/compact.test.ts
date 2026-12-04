@@ -7,6 +7,7 @@ import {
   LATER_HEADING,
   laterLines,
   maybeCompact,
+  onSessionCompacted,
   recordStepUsage,
 } from "../src/compact.js";
 import { state } from "../src/state.js";
@@ -69,6 +70,8 @@ function world(options: {
 beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.compacting = false;
+  state.compactPromptSentAt = null;
+  state.compactTokensBefore = null;
   state.lastInputTokens = null;
   state.compactNoticeReason = null;
   state.conductorWorking = false;
@@ -197,5 +200,61 @@ describe("maybeCompact", () => {
       reason: "compacting",
     });
     expect(w.submitted).toEqual([]);
+  });
+});
+
+describe("headless のセッション", () => {
+  const headless = async () => {
+    throw new Error("HooksError: $.session.compact: not available in a headless (-p / SDK) session yet");
+  };
+
+  it("/compact をプロンプトとして1回だけ送り、走り終わるまで二重に送らない", async () => {
+    const w = world({ tokens: 200_000, compact: headless });
+    expect((await maybeCompact(w.caps, HUB)).compacted).toBe(false);
+    await maybeCompact(w.caps, HUB);
+    expect(w.submitted).toEqual([`/compact ${COMPACT_INSTRUCTIONS}`]);
+    expect(w.compactCalls).toHaveLength(1);
+  });
+
+  it("縮んだ後は session.compact のフックで起こしが1回出る", async () => {
+    const w = world({ tokens: 200_000, compact: headless });
+    await maybeCompact(w.caps, HUB);
+    await onSessionCompacted(w.caps, HUB, {
+      tokensAfter: 25_000,
+      texts: [`要約\n${LATER_HEADING}\n- CI を見る`],
+    });
+    const items = state.wakeQueue.items.filter((i) => i.kind === "compact");
+    expect(items).toHaveLength(1);
+    expect(items[0]?.text).toContain("200k→25k");
+    expect(items[0]?.text).toContain("  - CI を見る");
+    expect(state.wakeQueue.fullBriefNext).toBe(true);
+    // 走り終わったので、また縮められる
+    await maybeCompact(w.caps, HUB);
+    expect(w.submitted.filter((t) => t.startsWith("/compact"))).toHaveLength(2);
+  });
+
+  it("エンジンの自動の圧縮でも起こしが出る", async () => {
+    const w = world({ tokens: 0 });
+    await onSessionCompacted(w.caps, HUB, { tokensBefore: 300_000, tokensAfter: 20_000, texts: [] });
+    expect(state.wakeQueue.items.filter((i) => i.kind === "compact")).toHaveLength(1);
+  });
+
+  it("止められたら起こさない", async () => {
+    const w = world({ tokens: 0 });
+    await onSessionCompacted(w.caps, HUB, { skip: "off", texts: [] });
+    expect(state.wakeQueue.items.filter((i) => i.kind === "compact")).toHaveLength(0);
+  });
+
+  it("headless でないときは $.session.compact のまま、フックは重ねて起こさない", async () => {
+    const w = world({
+      tokens: 200_000,
+      compact: async () => {
+        await onSessionCompacted(w.caps, HUB, { texts: ["x"] });
+        return { tokensAfter: 1_000, texts: [] };
+      },
+    });
+    expect((await maybeCompact(w.caps, HUB)).compacted).toBe(true);
+    expect(w.submitted.some((t) => t.startsWith("/compact"))).toBe(false);
+    expect(w.submitted).toHaveLength(1);
   });
 });
