@@ -706,6 +706,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       executors: [
         {
           id: "mac01",
+          sort_order: 10,
           kind: "claude-local",
           name: "mac01 の Claude",
           pool_id: null,
