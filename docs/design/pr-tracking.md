@@ -1,4 +1,4 @@
-# PR 追跡の突き合わせ（GH-07）
+# PR 追跡（GH-07 の突き合わせと PR-01 の結びつけ）
 
 Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決める（10節）。webhook は取りこぼしうる（Hub が D1 の上限で止まっていた間の配信など）ため、定期処理で GitHub と突き合わせて穴を埋める。
 
