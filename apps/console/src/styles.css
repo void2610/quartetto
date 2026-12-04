@@ -79,6 +79,7 @@
   --shadow-dialog: 0 24px 64px rgba(17, 17, 18, 0.24), 0 2px 8px rgba(17, 17, 18, 0.08);
   --shadow-card: 0 2px 8px rgba(17, 17, 18, 0.04);
   --shadow-chip: 0 1px 2px rgba(17, 17, 18, 0.1);
+  --shadow-seg: 0 1px 3px rgba(17, 17, 18, 0.12);
   /* デザインシステム: 尺度の層 (両スキーム共通)。値の追加はこの表にだけ行う */
   --radius-1: 1px;
   --radius-3: 3px;
@@ -4458,22 +4459,127 @@ button.decision-rest-item:active {
   line-height: var(--lh-20);
   color: var(--muted);
 }
-/* 記憶を足すの開閉は絞り込みのボタンの形をそのまま使う */
+/* 並べる形: 左に記憶の一覧、右に見直し。タブの形では包みを消して手本の縦の並びに戻す */
+.mem-inner.is-split {
+  max-width: 1120px;
+}
+.mem-body,
+.mem-review-col,
+.mem-list-col {
+  display: contents;
+}
+.mem-inner.is-split .mem-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: var(--space-28);
+  align-items: start;
+}
+.mem-inner.is-split .mem-review-col {
+  order: 2;
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+}
+.mem-inner.is-split .mem-list-col {
+  order: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+}
+.mem-inner.is-split .mem-pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mem-search-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
 .mem-add-open {
-  align-self: flex-start;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-8);
+  gap: var(--space-6);
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  cursor: pointer;
 }
 .mem-add {
-  margin-top: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
 }
-.mem-add fieldset {
+.mem-add-title {
   margin: 0;
-  padding: 0;
+  font-size: var(--fs-16);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-24);
+}
+.mem-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+/* 記憶を足すの本文と、整理役への指示の欄は同じ形 */
+.mem-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-14);
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  line-height: var(--lh-22);
+}
+.mem-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--segment-track);
+}
+.mem-seg-item {
+  height: 32px;
   border: 0;
-  min-width: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.mem-seg-item.is-on {
+  background: var(--segment-active);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-seg);
+}
+.mem-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.mem-panel-foot {
+  margin-top: auto;
 }
 .mem-tabs {
   align-self: flex-start;
@@ -4860,7 +4966,8 @@ button.decision-rest-item:active {
   gap: var(--space-8);
 }
 .mem-search {
-  flex: 1 1 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -5023,6 +5130,21 @@ button.decision-rest-item:active {
   align-items: center;
   gap: var(--space-8);
 }
+.mem-detail-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--red-text);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
 .mem-detail-close {
   width: 32px;
   height: 32px;
@@ -5096,43 +5218,11 @@ button.decision-rest-item:active {
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
-}
-.mem-instruct-box {
-  display: flex;
-  align-items: flex-end;
   gap: var(--space-8);
-  box-sizing: border-box;
-  background: var(--card);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-20);
-  padding: 4px 4px 4px 14px;
 }
-.mem-instruct-box textarea {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--fs-14);
-  line-height: var(--lh-20);
-  padding: 6px 0;
-}
-.mem-instruct-box button {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  border: 0;
-  background: var(--accent);
-  color: var(--on-accent);
+.mem-instruct-foot {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  justify-content: flex-end;
 }
 .nav-item[data-nav="memory"].is-active {
   font-weight: var(--fw-semibold);
