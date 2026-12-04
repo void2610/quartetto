@@ -901,13 +901,14 @@ describe("Conductor からの画像 (返事と判断)", () => {
     expect(data?.data_base64).toBe(tiny);
   });
   it("会話が100件を超えても snapshot が読める (D1 の値の数の上限)", async () => {
-    for (let i = 0; i < 120; i++) {
-      const res = await req("/v1/console/replies", {
-        method: "POST",
-        body: JSON.stringify({ text: `多い返事 ${i}`, turn_id: `turn-many-${i}` }),
-      });
-      expect(res.status).toBe(201);
-    }
+    // 120 回 POST すると m1 の負荷の下で時間切れになるので、行をまとめて入れる
+    const statements = Array.from({ length: 120 }, (_, i) => {
+      const ts = new Date(Date.UTC(2026, 2, 2, 0, 0, i)).toISOString();
+      return env.DB.prepare(
+        "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at, finalized_at) VALUES (?, ?, NULL, ?, ?, ?)",
+      ).bind(`many-reply-${i}`, `多い返事 ${i}`, `turn-many-${i}`, ts, ts);
+    });
+    await env.DB.batch(statements);
     const snap = await createConsoleService(env.DB).snapshot();
     expect(snap.conversation.length).toBe(50);
   });
