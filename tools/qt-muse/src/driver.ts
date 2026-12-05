@@ -299,15 +299,62 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
 
 export type ChatRole = "human" | "muse" | "tool";
 
-/** 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する */
+/**
+ * 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する。
+ * 画像の発言は text が空で image を持つ。重ね合わせの間は image に画像の ID が入り、
+ * 保存の後に保存先のパスへ置き換わる
+ */
 export interface ChatMessage {
   role: ChatRole;
   text: string;
+  image?: string;
+}
+
+/** 画面から読んだバブル1つ。役割の判定の材料をそのまま持つ */
+export interface RawBubble {
+  text: string;
+  /** バブルを包む発言の data-message-role (user / assistant)。無ければ null */
+  messageRole: string | null;
+  userMarker: boolean;
+  hasProse: boolean;
+  /** 画像のバブルなら、発言の ID と発言の中の順番から作った ID */
+  imageId: string | null;
+}
+
+/**
+ * 1回分の窓を組み立てる。withImages が false なら画像も文のバブルとして扱い、従来の形のままにする。
+ * 画像のバブルは人間の印も本文も持たないため、包む発言の data-message-role で役割を決める
+ */
+export function buildWindow(raw: RawBubble[], withImages: boolean): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const b of raw) {
+    if (b.imageId !== null && withImages) {
+      const role: ChatRole =
+        b.messageRole === "user" ? "human" : b.messageRole === "assistant" ? "muse" : "tool";
+      out.push({ role, text: "", image: b.imageId });
+      continue;
+    }
+    const text = b.text.trim();
+    if (text.length === 0) continue;
+    const role: ChatRole = b.userMarker ? "human" : b.hasProse ? "muse" : "tool";
+    out.push({ role, text });
+  }
+  return out;
 }
 
 /** 重ね合わせの照合キー。表示の揺れ (空白の差) を吸収し、役割も含める */
 function messageKey(m: ChatMessage): string {
+  if (m.image !== undefined) return `${m.role}\n[image]${m.image}`;
   return `${m.role}\n${m.text.replace(/\s+/g, " ").trim()}`;
+}
+
+/** 画像の content-type から保存の拡張子を決める */
+export function imageExtension(contentType: string): string {
+  const sub = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (sub === "image/jpeg") return "jpg";
+  if (sub === "image/svg+xml") return "svg";
+  const m = /^image\/([a-z0-9]+)$/.exec(sub);
+  return m?.[1] ?? "bin";
 }
 
 /**
@@ -612,6 +659,71 @@ export class MuseDriver {
     }
   }
 
+  /**
+   * 画像のバブルを押して拡大表示を開き、元の大きさの画像のバイトをそのまま dir へ保存する。
+   * 縮小表示は再エンコードされた webp で、元の画像は拡大表示の中にだけ出る (2026-12-06 実測)。
+   * 押すのは DOM の click で行い、ホイールの効く位置からマウスを動かさない
+   */
+  private async saveImage(page: Page, imageId: string, dir: string): Promise<string | null> {
+    const markers = {
+      item: SELECTORS.messageItemCss,
+      media: SELECTORS.mediaBubbleCss,
+      lightbox: SELECTORS.mediaLightboxCss,
+    };
+    const opened = await page.evaluate(
+      ([id, mk]) => {
+        for (const item of document.querySelectorAll(mk.item)) {
+          const medias = [...item.querySelectorAll(mk.media)];
+          const msgId = item.getAttribute("data-message-id") ?? "unknown";
+          const idx = medias.findIndex((_, i) => `${msgId}-${i}` === id);
+          if (idx >= 0) {
+            (medias[idx] as HTMLElement).click();
+            return true;
+          }
+        }
+        return false;
+      },
+      [imageId, markers] as const,
+    );
+    if (!opened) return null;
+    try {
+      // 拡大表示の中で最も大きい画像が元の画像。背景のぼかしは縮小表示と同じ src なので除く
+      let got: { b64: string; type: string } | null = null;
+      for (let i = 0; i < 20 && !got; i++) {
+        await page.waitForTimeout(250);
+        got = await page.evaluate(async (mk) => {
+          const dialog = document.querySelector(mk.lightbox);
+          if (!dialog) return null;
+          const thumbs = new Set(
+            [...document.querySelectorAll(`${mk.media} img`)].map(
+              (img) => (img as HTMLImageElement).currentSrc || (img as HTMLImageElement).src,
+            ),
+          );
+          const imgs = [...dialog.querySelectorAll("img")]
+            .filter((img) => img.complete && img.naturalWidth > 0)
+            .filter((img) => !thumbs.has(img.currentSrc || img.src))
+            .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight);
+          const big = imgs[0];
+          if (!big) return null;
+          const res = await fetch(big.currentSrc || big.src);
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          let bin = "";
+          for (let k = 0; k < bytes.length; k += 0x8000) {
+            bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+          }
+          return { b64: btoa(bin), type: res.headers.get("content-type") ?? "" };
+        }, markers);
+      }
+      if (!got) return null;
+      const path = join(dir, `${imageId.replace(/[^\w-]/g, "_")}.${imageExtension(got.type)}`);
+      writeFileSync(path, Buffer.from(got.b64, "base64"));
+      return path;
+    } finally {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+    }
+  }
+
   /** 会話の列へフォーカスする。見えているバブルの中心へホバーしてクリックする */
   private async focusConversation(page: Page): Promise<boolean> {
     const boxes = await page.locator(SELECTORS.bubbleCss).evaluateAll((els) =>
@@ -651,29 +763,55 @@ export class MuseDriver {
    * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
    * 会話の列へフォーカスしてホイールで遡りながら、各時点の窓を重ね合わせて蓄積する。
    * last を渡すと末尾からその件数だけ返す (FIX-24)。
+   * dir を渡すと、画像の発言も並びに入れ、元の大きさの画像を dir へ保存してそのパスを image に入れる。
    */
-  async history(taskUrl: string, last?: number): Promise<{ messages: ChatMessage[] }> {
+  async history(
+    taskUrl: string,
+    last?: number,
+    dir?: string,
+  ): Promise<{ messages: ChatMessage[] }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(3_000);
+      if (dir !== undefined) mkdirSync(dir, { recursive: true });
+      const saved = new Map<string, string>();
       const readWindow = async (): Promise<ChatMessage[]> => {
         const raw = await page.locator(SELECTORS.bubbleCss).evaluateAll(
           (els, markers) =>
             els.map((el) => {
-              const cls = el.getAttribute("class") ?? "";
-              const role = cls.includes(markers.user)
-                ? "human"
-                : el.querySelector(markers.prose)
-                  ? "muse"
-                  : "tool";
-              return { role, text: (el as HTMLElement).innerText ?? "" };
+              const item = el.closest(markers.item);
+              let imageId: string | null = null;
+              if (el.matches(markers.media) && el.querySelector("img")) {
+                const medias = item ? [...item.querySelectorAll(markers.media)] : [el];
+                const msgId = item?.getAttribute("data-message-id") ?? "unknown";
+                imageId = `${msgId}-${medias.indexOf(el)}`;
+              }
+              return {
+                text: (el as HTMLElement).innerText ?? "",
+                messageRole: item?.getAttribute("data-message-role") ?? null,
+                userMarker: (el.getAttribute("class") ?? "").includes(markers.user),
+                hasProse: el.querySelector(markers.prose) !== null,
+                imageId,
+              };
             }),
-          { user: SELECTORS.userBubbleMarker, prose: SELECTORS.proseSelector },
+          {
+            user: SELECTORS.userBubbleMarker,
+            prose: SELECTORS.proseSelector,
+            item: SELECTORS.messageItemCss,
+            media: SELECTORS.mediaBubbleCss,
+          },
         );
-        return raw
-          .map((m) => ({ role: m.role as ChatRole, text: m.text.trim() }))
-          .filter((m) => m.text.length > 0);
+        const win = buildWindow(raw, dir !== undefined);
+        // 仮想化で描画から外れると押せなくなるため、見えた窓のうちに保存する
+        if (dir !== undefined) {
+          for (const m of win) {
+            if (m.image === undefined || saved.has(m.image)) continue;
+            const path = await this.saveImage(page, m.image, dir);
+            if (path) saved.set(m.image, path);
+          }
+        }
+        return win;
       };
       let acc = await readWindow();
       if (await this.focusConversation(page)) {
@@ -687,6 +825,12 @@ export class MuseDriver {
           stale = merged.added === 0 ? stale + 1 : 0;
           acc = merged.messages;
         }
+      }
+      if (dir !== undefined) {
+        // 保存できなかった画像も発言としては残し、パスの代わりに空を入れる
+        acc = acc.map((m) =>
+          m.image === undefined ? m : { ...m, image: saved.get(m.image) ?? "" },
+        );
       }
       return { messages: last === undefined ? acc : acc.slice(-last) };
     } catch (err) {

@@ -21,7 +21,7 @@ export type { ArchiveResult, ChatMessage, MuseTaskSummary };
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
   status(taskUrl: string): Promise<MuseStatus>;
-  history(taskUrl: string, last?: number): Promise<{ messages: ChatMessage[] }>;
+  history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
@@ -126,7 +126,7 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
     case "status":
       return driver.status(taskUrl(parsed.options));
     case "history":
-      return driver.history(taskUrl(parsed.options), lastCount(parsed.options));
+      return driver.history(taskUrl(parsed.options), lastCount(parsed.options), parsed.options.dir);
     case "list":
       return driver.list(listLimit(parsed.options));
     case "panel":
