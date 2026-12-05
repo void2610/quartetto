@@ -5,6 +5,7 @@ import { checkTaskWorkers } from "./console-check.js";
 import { noticeStaleHumans } from "./console-stale.js";
 import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost } from "./hub-client.js";
+import { noteConversation } from "./organizer.js";
 import { state } from "./state.js";
 import { consoleUtterance, recordUtteranceAsync } from "./utterances.js";
 import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.js";
@@ -92,6 +93,7 @@ export async function pickConsoleMessages(
     // Console の発言も端末の発言と同じ記録と分類にかける。pick は1回だけ効くので分類も1件1回
     const utterance = consoleUtterance(msg);
     if (utterance) {
+      noteConversation({ humanAt: now });
       recordUtteranceAsync(
         caps.fetch,
         caps.modelComplete,
