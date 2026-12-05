@@ -12,9 +12,27 @@ export interface StepEnv {
 /** 段のどの口を走らせるか。appliesTo が口ごとに当て先を変えたいときだけ見る */
 export type LifecyclePhase = "prepare" | "closeCheck" | "cleanup";
 
-/** 準備が断らずに lease へ控えを残すときの返り値。external_ref はアダプターの start より前に lease へ浅くマージされ、start の結果と一緒に Hub に残る */
+/**
+ * 準備が断らずに残すもの。external_ref はアダプターの start より前に lease へ浅くマージされ、start の結果と一緒に Hub に残る。
+ * note は exec の結果の prepare に、brief は指示書の末尾に入る
+ */
 export interface PrepareResult {
-  external_ref: Record<string, unknown>;
+  external_ref?: Record<string, unknown>;
+  note?: string;
+  brief?: string;
+}
+
+/** 準備の段がしたこと。exec の結果の prepare に入れ、Conductor が読む */
+export interface PrepareNote {
+  step: string;
+  note: string;
+}
+
+export interface PrepareOutcome {
+  refusal: Refusal | null;
+  notes: PrepareNote[];
+  /** 指示書の末尾に足す文 (段の登録順) */
+  brief: string[];
 }
 
 export interface LifecycleStep {
@@ -23,7 +41,11 @@ export interface LifecycleStep {
   /** 断ったときに exec の結果に入れる code。無ければ prepare_refused / close_refused */
   refuseCode?: string;
   /** Worker を始める前の準備。断るときは理由を返す。アダプターへ渡す控えがあれば PrepareResult を返す */
-  prepare?(caps: Caps, lease: LeaseWithContext): Promise<string | null | PrepareResult>;
+  prepare?(
+    caps: Caps,
+    lease: LeaseWithContext,
+    env: StepEnv,
+  ): Promise<string | null | PrepareResult>;
   /** 閉じる前の確かめ。理由を返すと、何も片付けずに close を断る */
   closeCheck?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
   /** 後片付け。したことを1行で返す (何もしなければ null) */
@@ -55,27 +77,37 @@ export async function runPrepare(
   caps: Caps,
   lease: LeaseWithContext,
   env: StepEnv = {},
-): Promise<Refusal | null> {
+): Promise<PrepareOutcome> {
   const prepared: LifecycleStep[] = [];
+  const notes: PrepareNote[] = [];
+  const brief: string[] = [];
   for (const step of steps) {
     if (!step.prepare || !step.appliesTo(lease, "prepare")) continue;
     const answer = await step
-      .prepare(caps, lease)
+      .prepare(caps, lease, env)
       .catch((err: unknown) => `${step.name} の準備に失敗しました: ${message(err)}`);
     if (answer && typeof answer === "object") {
       // 後の段とアダプターの start が同じ lease から控えを読む
-      lease.lease.external_ref = { ...(lease.lease.external_ref ?? {}), ...answer.external_ref };
+      if (answer.external_ref) {
+        lease.lease.external_ref = { ...(lease.lease.external_ref ?? {}), ...answer.external_ref };
+      }
+      if (answer.note) notes.push({ step: step.name, note: answer.note });
+      if (answer.brief) brief.push(answer.brief);
       prepared.push(step);
       continue;
     }
     const reason = answer;
     if (reason) {
       await runCleanup(prepared, caps, lease, "start_failed", env);
-      return { step: step.name, code: step.refuseCode ?? "prepare_refused", reason };
+      return {
+        refusal: { step: step.name, code: step.refuseCode ?? "prepare_refused", reason },
+        notes,
+        brief,
+      };
     }
     prepared.push(step);
   }
-  return null;
+  return { refusal: null, notes, brief };
 }
 
 /** 閉じてよいかを確かめる。確かめられなかったときも閉じない (片付けは戻せないため) */

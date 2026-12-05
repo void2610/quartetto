@@ -16,7 +16,7 @@ interface LifecycleStep {
   name: string;
   appliesTo(lease, phase?): boolean;                // どの lease に当てるか (実行先の種類など)。phase は prepare / closeCheck / cleanup
   refuseCode?: string;                              // 断ったときの code
-  prepare?(caps, lease): Promise<string | null | { external_ref }>; // 始める前。理由を返すと始めない
+  prepare?(caps, lease, env): Promise<string | null | { external_ref?, note?, brief? }>; // 始める前。理由を返すと始めない
   closeCheck?(caps, lease): Promise<string | null>; // 閉じる前。理由を返すと閉じない
   cleanup?(caps, lease, reason): Promise<string | null>; // 後片付け。したことを1行で返す
 }
@@ -24,7 +24,7 @@ interface LifecycleStep {
 
 `reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
 
-`prepare` が `{ external_ref }` を返すと、断らずに lease の `external_ref` へ浅くマージする。後の段とアダプターの `start` は同じ lease から読み、`qt_exec_start` は start の結果と一緒に Hub へ残すので、閉じるときの片付けも読める（`served-folder` の `prepared_workdir`）。`appliesTo` は口ごとに当て先を変えたいときだけ `phase` を見る（用意したものがある lease だけを片付ける、など）。
+`prepare` が `{ external_ref, note, brief }` を返すと断らない。`external_ref` は lease の `external_ref` へ浅くマージし、`note` は `qt_exec_start` の結果の `prepare`（`{step, note}` の並び。断ったときと起動に失敗したときも出す）に、`brief` は指示書の末尾に入れる。後の段とアダプターの `start` は同じ lease から読み、`qt_exec_start` は start の結果と一緒に Hub へ残すので、閉じるときの片付けも読める（`served-folder` の `prepared_workdir`）。`appliesTo` は口ごとに当て先を変えたいときだけ `phase` を見る（用意したものがある lease だけを片付ける、など）。
 
 ## 2. 走らせ方
 
@@ -57,6 +57,7 @@ interface LifecycleStep {
 |---|---|---|---|
 | `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
 | `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
+| `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
@@ -98,10 +99,23 @@ interface LifecycleStep {
 - **アダプターは中身を知らない。** `workDirShell` が `external_ref.prepared_workdir` を作業フォルダとして読むだけで、clone の作り方も Remote Control も知らない。close は用意した作業フォルダを base に戻さない（段がフォルダごと消す）。
 - **消すのは置き場の直下だけ。** `prepared_workdir` が `~/.local/share/quartetto/workdirs/<名前>` の形でなければ消さない。
 
-## 7. テスト
+## 7. 落ちた Worker が残した変更（leftover-work）
+
+起きていたこと: w1 の WSL が落ちて Worker が消え、作業フォルダに未コミットの変更が残った。`qt_exec_close` は未 push の変更で断り、`qt_exec_cancel` で lease を返した後の同じタスクの `qt_exec_start` は、アダプターの「未コミットの変更が 1 件あるため起動しませんでした」で断られた。
+
+- **誰の変更かは Hub の lease で決める。** 同じ実行先・同じプロジェクトの lease を新しい順に引き、今の lease を除く直近の1件を作業フォルダを最後に使った lease とする（1台の実行先では同じプロジェクトは1つしか動かない）。その lease の `external_ref.workdir` が今の作業フォルダで、返却済みで、`release_reason` が `closed`・`stopped`・`reassigned` でなく、`task_id` が今のタスクと同じときだけ、前の Worker が報告を出さずに残したものとみなす。`closed`・`stopped` は close が未コミットの変更を断った後に閉じたので、その後の変更は人間のものかもしれない。`reassigned` は同じ Worker が次の lease で続けている。
+- **写す先は実行先の `~/.local/share/quartetto/salvage/<前の lease>-<日時>.patch`。** 追跡していないファイルも含める（写しの index に `git add --all --intent-to-add` してから `git diff --binary HEAD`。本物の index は変えない）。`.gitignore` のものは写さず、消さない。
+- **戻すのは写せたと確かめた後だけ。** パッチが空でなく `git apply --check -R` が通ってから `git reset --hard HEAD` と `git clean -fd` で戻す。写す・確かめるが失敗したら作業フォルダに触らずに断る。変更を失わない。
+- **当てるか捨てるかは新しい Worker が決める。** 指示書の末尾にパッチの場所と前の lease を書き、どちらにしたかを報告に書かせる。写した場所は lease の `external_ref.salvaged_patch`・`salvaged_from_lease` と `qt_exec_start` の結果の `prepare` に残る。
+- **作業ブランチのままの書きかけは写さない。** 今のブランチが base でなく前の lease の `brief_branch` と同じなら、アダプターの start が止めた Worker の続きとしてその場で引き継ぐ（`QT_RESUME`）。base 以外のブランチで誰の変更か決められないときも、今までどおりアダプターに任せる。
+- **別のタスクの lease・どの lease か分からない変更・Hub を読めないとき**は、base のブランチなら理由（どの lease か、なぜ決められないか）を付けて断り、作業フォルダに触らない。
+- **Mac と w1 の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
+
+## 8. テスト
 
 - `mods/conductor/test/lifecycle.test.ts`: 登録順の準備、断ったときの逆順の片付け、投げた準備と確かめの扱い、片付けの逆順と失敗の切り離し、組み込みの段の当て先。
 - `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること、Muse の close で本クローンの uloop の Unity を閉じ、ほかの lease や人間が使っていれば閉じないこと、claude-session の段が close・cancel で出ること。
 - `mods/conductor/test/session-archive.test.ts`: `claude-session` の段（closed・cancelled・start_failed、セッションの無い lease、失敗の記録）、見回りが人間のもの・lease のあるもの・動作中・できたてに触らないこと、Muse のサブチャットの片付け。
 - `tools/qt-muse/test/cli.test.ts`: `archive` の引数。
+- `mods/conductor/test/leftover-work.test.ts`: 同じタスクの前の lease の変更をパッチに写して戻してから起動し、指示書と結果の `prepare` にパッチの場所が出ること、別のタスク・分からない変更（lease が無い、閉じた lease、別の作業フォルダ）では触らずに断ること、写せなかったら起動しないこと、作業ブランチのままの書きかけは写さないこと。
 - `mods/conductor/test/served-folder.test.ts`: Remote Control が使っているフォルダでは別の clone で起こし元のフォルダで git を走らせないこと、使っていないフォルダは変わらないこと、起動の失敗・close・cancel で clone を消して `cleanup` に出すこと、書きかけの clone を残して `ok: false` にすること、置き場の外を消さないこと。
