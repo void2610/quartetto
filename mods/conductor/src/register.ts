@@ -84,6 +84,7 @@ function makeCaps($: EngineInterface): Caps {
       const r = await $.model.complete(request);
       return r.isAnswered ? r.text : "";
     },
+    utteranceModel: () => reg.sessionModel,
     vcsDetect: (input) => $.vcs.detect(input),
     fsWrite: (path, text) => $.fs.write(path, text),
     fsRead: (path) => $.fs.read(path) as Promise<string>,
