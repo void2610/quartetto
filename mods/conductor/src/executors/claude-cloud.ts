@@ -117,6 +117,13 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
     },
 
     // 起動に失敗してセッションの無い lease も返却できるよう、セッションが無ければ何もしない
+    // lease を閉じずに今の動きだけを止める。同じセッションへ send で続きを送れる
+    async interrupt(lease) {
+      const id = lease.lease.external_ref?.session_id;
+      if (typeof id !== "string" || !id) throw new Error("lease に session_id がありません");
+      await call("interrupt_session", { session_id: id });
+    },
+
     async cancel(lease) {
       const id = lease.lease.external_ref?.session_id;
       if (typeof id === "string" && id) await call("interrupt_session", { session_id: id });

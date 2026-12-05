@@ -221,9 +221,24 @@ export interface ExecutorAdapter {
   approve?(lease: LeaseWithContext): Promise<void>;
   /** 許可のカードで断る操作ができるアダプターだけが持つ */
   deny?(lease: LeaseWithContext): Promise<void>;
+  /**
+   * lease を閉じずに、Worker の今の動きだけを止める (Console の「止める」)。止めた後も同じセッションへ
+   * send で続きを送れること。止め方の無い実行先は実装しない (INTERRUPTIBLE_EXECUTOR_KINDS に載せない)
+   */
+  interrupt?(lease: LeaseWithContext): Promise<void>;
   cancel(lease: LeaseWithContext): Promise<void>;
   close(lease: LeaseWithContext): Promise<void>;
 }
+
+/**
+ * interrupt を持つ実行先の kind。Console は lease の実行先がここに無ければ「止める」を出さない。
+ * codex・antigravity は実行中のプロセスを殺すしか無く、終了コードで failed になるので載せない
+ */
+export const INTERRUPTIBLE_EXECUTOR_KINDS: readonly string[] = [
+  "claude-local",
+  "claude-cloud",
+  "muse",
+];
 
 /** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
  *  FIX-22 / R-33: 命名規則は廃止され、ブランチは Conductor が QT-BRANCH で決める */
