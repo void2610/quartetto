@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type ChatMessage, mergeWindows } from "../src/driver.js";
+import {
+  type ChatMessage,
+  type RawBubble,
+  buildWindow,
+  imageExtension,
+  mergeWindows,
+} from "../src/driver.js";
 
 const m = (text: string, role: ChatMessage["role"] = "muse"): ChatMessage => ({ role, text });
 const texts = (list: ChatMessage[]): string[] => list.map((x) => x.text);
@@ -106,5 +112,102 @@ describe("mergeWindows (history の蓄積)", () => {
     expect(adjacent.messages.filter((msg) => msg.text === long)).toHaveLength(2);
     const short = mergeWindows([m("z")], [m("はい", "human"), m("q"), m("はい", "human"), m("z")]);
     expect(short.messages.filter((msg) => msg.text === "はい")).toHaveLength(2);
+  });
+});
+
+const bubble = (over: Partial<RawBubble>): RawBubble => ({
+  text: "",
+  messageRole: null,
+  userMarker: false,
+  hasProse: false,
+  imageId: null,
+  ...over,
+});
+
+describe("buildWindow (画像の発言を含む窓の組み立て)", () => {
+  // 実画面の並び: 貼られた画像は人間の文のバブルの真上に、文の無い別のバブルとして出る
+  const raw: RawBubble[] = [
+    bubble({ text: "了解です", messageRole: "assistant", hasProse: true }),
+    bubble({ messageRole: "assistant", imageId: "a1-0" }),
+    bubble({ messageRole: "user", imageId: "u1-0" }),
+    bubble({
+      text: "自分:\n\nポストプロセス詰めて。これ参考",
+      messageRole: "user",
+      userMarker: true,
+    }),
+    bubble({ text: "Edit 完了", messageRole: "assistant" }),
+  ];
+
+  it("dir 付きでは画像を包む発言の役割で、元の並びのまま入れる", () => {
+    expect(buildWindow(raw, true)).toEqual([
+      { role: "muse", text: "了解です" },
+      { role: "muse", text: "", image: "a1-0" },
+      { role: "human", text: "", image: "u1-0" },
+      { role: "human", text: "自分:\n\nポストプロセス詰めて。これ参考" },
+      { role: "tool", text: "Edit 完了" },
+    ]);
+  });
+
+  it("dir 無しでは画像を落とし、従来と同じ形にする", () => {
+    const win = buildWindow(raw, false);
+    expect(win).toEqual([
+      { role: "muse", text: "了解です" },
+      { role: "human", text: "自分:\n\nポストプロセス詰めて。これ参考" },
+      { role: "tool", text: "Edit 完了" },
+    ]);
+    expect(win.every((m) => !("image" in m))).toBe(true);
+  });
+
+  it("包む発言が無い画像はツールとして扱う", () => {
+    expect(buildWindow([bubble({ imageId: "x-0" })], true)).toEqual([
+      { role: "tool", text: "", image: "x-0" },
+    ]);
+  });
+});
+
+describe("mergeWindows (画像の発言の重ね合わせ)", () => {
+  const img = (id: string, role: ChatMessage["role"] = "human"): ChatMessage => ({
+    role,
+    text: "",
+    image: id,
+  });
+
+  it("重なった窓の画像は ID で照合し、二重に入れない", () => {
+    const acc = [img("u1-0"), m("これ参考", "human"), m("答え")];
+    const win = [m("前の答え"), img("u1-0"), m("これ参考", "human")];
+    const merged = mergeWindows(acc, win);
+    expect(merged.messages).toEqual([
+      m("前の答え"),
+      img("u1-0"),
+      m("これ参考", "human"),
+      m("答え"),
+    ]);
+    expect(merged.added).toBe(1);
+  });
+
+  it("ID の違う画像は別の発言として、並びの位置に足す", () => {
+    const acc = [img("u2-0"), m("二枚目", "human")];
+    const win = [img("u1-0"), m("一枚目", "human"), img("u2-0")];
+    const merged = mergeWindows(acc, win);
+    expect(merged.messages).toEqual([
+      img("u1-0"),
+      m("一枚目", "human"),
+      img("u2-0"),
+      m("二枚目", "human"),
+    ]);
+    expect(merged.added).toBe(2);
+  });
+
+  it("同じ ID でも役割が違えば別の発言とする", () => {
+    expect(mergeWindows([img("a-0", "muse")], [img("a-0", "human")]).added).toBe(1);
+  });
+});
+
+describe("imageExtension", () => {
+  it("content-type から拡張子を決める", () => {
+    expect(imageExtension("image/jpeg")).toBe("jpg");
+    expect(imageExtension("image/png; charset=binary")).toBe("png");
+    expect(imageExtension("image/webp")).toBe("webp");
+    expect(imageExtension("")).toBe("bin");
   });
 });

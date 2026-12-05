@@ -11,6 +11,12 @@ export const SELECTORS = {
   composerLabels: ["メッセージ", "Message"],
   /** 会話の発言バブル */
   bubbleCss: ".hatch-chat-groupable-bubble",
+  /** 発言1件を包む要素。data-message-role に user / assistant が入る (2026-12-06 実測) */
+  messageItemCss: "[data-message-item]",
+  /** 貼られた画像・生成された画像のバブル。文を持たないボタンで、押すと拡大表示が開く */
+  mediaBubbleCss: '[data-pel-click="chat_media_click"]',
+  /** 画像の拡大表示。元の大きさの画像はこの中にある */
+  mediaLightboxCss: '[role="dialog"][data-hatch-media-lightbox="true"]',
   /** 人間の発言バブルの class の目印 (FIX-24 の役割判定) */
   userBubbleMarker: "bg-chat-user-bubble",
   /** Muse の本文 (markdown) の目印。これを持つバブルが Muse の発言で、持たない
