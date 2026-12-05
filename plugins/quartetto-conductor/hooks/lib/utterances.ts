@@ -99,6 +99,24 @@ export function followupContent(text: string, summary?: string): string {
 export interface UtteranceRef {
   session_id: string;
   text: string;
+  /** Console の発言から入れたときの元の発言 (console_messages の id) */
+  console_message_id?: string;
+}
+
+/** Console の発言のうち、人間が言葉で伝えるもの (端末の発言と同じ分類にかける) */
+export const CONSOLE_UTTERANCE_ACTIONS: readonly string[] = ["note", "go"];
+
+/** Console の発言を utterances の1行にする。対象外なら null */
+export function consoleUtterance(msg: {
+  id: string;
+  action: string;
+  ref: string | null;
+  text: string | null;
+}): UtteranceRef | null {
+  if (!CONSOLE_UTTERANCE_ACTIONS.includes(msg.action)) return null;
+  const text = msg.text?.trim() ? msg.text : [msg.action, msg.ref ?? ""].join(" ").trim();
+  if (!text) return null;
+  return { session_id: "console", text, console_message_id: msg.id };
 }
 
 /** conductor-memory 4節: 再送用の控えに積む */
@@ -203,7 +221,12 @@ export async function recordUtterance(
   utterance: UtteranceRef,
 ): Promise<string | null> {
   try {
-    const out = (await hubPost(fetch, hubUrl, "/v1/utterances", utterance)) as { id?: string };
+    const out = (await hubPost(fetch, hubUrl, "/v1/utterances", utterance)) as {
+      id?: string;
+      duplicate?: boolean;
+    };
+    // 既に入っている Console の発言は分類済みか分類中なので、もう一度分類しない
+    if (out?.duplicate) return null;
     return typeof out?.id === "string" ? out.id : null;
   } catch {
     state.pendingUtterances = [...state.pendingUtterances, utterance];

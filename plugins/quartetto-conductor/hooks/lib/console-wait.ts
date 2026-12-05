@@ -6,6 +6,7 @@ import { noticeStaleHumans } from "./console-stale.js";
 import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
+import { consoleUtterance, recordUtteranceAsync } from "./utterances.js";
 import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.js";
 
 /** 待ち受け1回の時間 (秒)。Hub の GET /v1/console/messages/wait の範囲は 1〜55 */
@@ -88,6 +89,17 @@ export async function pickConsoleMessages(
       () => null,
     );
     if (!ok) continue;
+    // Console の発言も端末の発言と同じ記録と分類にかける。pick は1回だけ効くので分類も1件1回
+    const utterance = consoleUtterance(msg);
+    if (utterance) {
+      recordUtteranceAsync(
+        caps.fetch,
+        caps.modelComplete,
+        caps.utteranceModel?.() ?? "haiku",
+        hubUrl,
+        utterance,
+      );
+    }
     // 現状確認は mod が返事を済ませるので、Conductor を起こさず、返事のガードにも載せない (お知らせの1行だけ)
     if (msg.action === "check" && msg.ref) {
       const checked = await checkTaskWorkers(caps, hubUrl, { id: msg.id, ref: msg.ref }).catch(
