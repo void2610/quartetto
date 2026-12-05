@@ -26,7 +26,7 @@ import {
   requireBranchPolicy,
 } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
-import { runShellOnHost } from "../host-shell.js";
+import { REMOTE_CONTROL_PIDS_SHELL, runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
 import { normalizeBucket } from "./claude-cloud.js";
@@ -377,7 +377,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "busy=1",
         "for i in $(seq 1 45); do",
         "  busy=0",
-        '  for pid in $(pgrep -f "claude remote-control" 2>/dev/null); do',
+        `  for pid in $(${REMOTE_CONTROL_PIDS_SHELL}); do`,
         // Linux は /proc から、Mac は lsof で作業フォルダを読む
         `    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
         `    if [ "$cwd" = "${absRepoDir}" ]; then busy=1; fi`,

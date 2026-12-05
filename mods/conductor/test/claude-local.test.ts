@@ -16,6 +16,7 @@ import {
 import { hostPlatformOf } from "../src/executors/host-platform.js";
 import { createAdapter } from "../src/executors/registry.js";
 import { latestEventActivity } from "../src/executors/session-events.js";
+import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { HubRequestError } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
@@ -477,7 +478,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef-fix\nQT-PR: draft\n指示書",
     );
     const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
-    expect(startScript).toContain('pgrep -f "claude remote-control"');
+    expect(startScript).toContain(REMOTE_CONTROL_PIDS_SHELL);
     expect(startScript).toContain('= "/Users/shuya/Documents/GitHub/demo"');
     // 待ちは branch を切り替える前
     expect(startScript.indexOf("QT_FOLDER_BUSY")).toBeLessThan(startScript.indexOf("switch"));
