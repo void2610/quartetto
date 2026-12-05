@@ -686,10 +686,26 @@ export async function runExecTool(
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
 async function reportedFinished(caps: Caps, ctx: LeaseWithContext): Promise<boolean> {
   if (state.execStatusCache[ctx.lease.id]?.state === "finished") return true;
-  const now = await adapterFor(caps, ctx)
-    .status(ctx)
-    .catch(() => null);
-  return now?.state === "finished";
+  const adapter = adapterFor(caps, ctx);
+  return settleFinished(() => adapter.status(ctx).catch(() => null), caps.clockSleep);
+}
+
+const REPORT_SETTLE_TRIES = 10;
+const REPORT_SETTLE_MS = 3000;
+
+// Worker が qt-report を書いてからターンが閉じるまでの数秒に閉じると中断に数えるので、報告が見えている間は閉じるのを待つ
+export async function settleFinished(
+  read: () => Promise<{ state: string; note?: string } | null>,
+  sleep: ((ms: number) => Promise<unknown>) | undefined,
+  tries = REPORT_SETTLE_TRIES,
+): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    const now = await read();
+    if (now?.state === "finished") return true;
+    const reporting = now?.state === "working" && (now.note ?? "").includes("```qt-report");
+    if (!reporting || !sleep || i >= tries) return false;
+    await sleep(REPORT_SETTLE_MS);
+  }
 }
 
 /** WK-03 用: 起床ループからアダプターの status を引く */
