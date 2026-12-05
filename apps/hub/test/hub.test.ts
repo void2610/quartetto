@@ -175,6 +175,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
         summary: "進めてよいか決めてください",
         human_action: "実機で音を聞く",
         why_human: "実機の音は人が耳で聞くしかない",
+        human_where: "browser",
       },
     });
     expect(ok.status).toBe(201);
@@ -194,6 +195,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
         summary: "要約あり",
         human_action: "実機で音を聞く",
         why_human: "実機の音は人が耳で聞くしかない",
+        human_where: "browser",
       },
     });
     expect(ok.status).toBe(200);
@@ -305,6 +307,7 @@ describe("判断のカードとタスクの待ち (docs/design/task-state.md)", 
       summary: "実機で確認してください",
       human_action: "実機で音を聞く",
       why_human: "人の耳でしか分からない",
+      human_where: "browser",
     });
     const a = await card(id);
     await patch(`/v1/agenda/${a}`, { status: "done" });

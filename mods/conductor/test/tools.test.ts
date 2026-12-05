@@ -183,6 +183,7 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
         summary: "s",
         human_action: "実機で音が出るか聞いてください",
         why_human: "実機の音は人が耳で聞くしかない",
+        human_where: "browser",
       },
     });
     expect(ok.error).toBeUndefined();
