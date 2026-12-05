@@ -2,6 +2,7 @@
 import type { ConsoleAttachmentMeta } from "@quartetto/core/pure/console";
 import type { Caps } from "./caps.js";
 import { noticeStaleHumans } from "./console-stale.js";
+import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.js";
@@ -93,6 +94,12 @@ export async function pickConsoleMessages(
       const saved = await saveConsoleAttachment(caps, hubUrl, att).catch(() => null);
       if (saved) attachmentPaths.push(saved);
     }
+    // Console の「止める」は、Conductor のターンを待たずに mod がその場で Worker を止め、
+    // 結果を Console に返す。Conductor には人間が止めたことと結果を起こしで知らせる
+    const stopped =
+      msg.action === "stop" && msg.ref
+        ? await stopTaskWorkers(caps, hubUrl, { id: msg.id, ref: msg.ref }).catch(() => null)
+        : null;
     enqueue(
       {
         kind: "human",
@@ -100,7 +107,9 @@ export async function pickConsoleMessages(
         ref: msg.ref && msg.action !== "note" ? msg.ref : msg.id,
         action: msg.action,
         category: "human",
-        text: humanEventText(msg, attachmentPaths),
+        text: stopped
+          ? `${humanEventText(msg, attachmentPaths)}\n  人間が「止める」を押しました。${stopped.wakeNote}`
+          : humanEventText(msg, attachmentPaths),
         messageId: msg.id,
       },
       now,

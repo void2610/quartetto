@@ -292,6 +292,12 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       }
     },
 
+    // lease を閉じずに今の動きだけを止める。qt-muse の cancel は会話の停止ボタンを押すだけで、
+    // スレッドは閉じないので、同じスレッドへ send で続きを送れる
+    async interrupt(lease) {
+      await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
+    },
+
     async cancel(lease) {
       await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
     },
