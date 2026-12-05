@@ -275,6 +275,26 @@ export const HUB_TOOLS: ToolSpec[] = [
       }),
   },
   {
+    name: "qt_dreaming_run",
+    description:
+      "dreaming (記憶の洗い出し) をその場で1回回す (POST /v1/dreaming/run)。その日の分が済んでいても回し、次の見回りで記憶の整理役が起きる。作った提案の ref と件数を返す",
+    schema: { type: "object", properties: {}, additionalProperties: false },
+    run: async (fetch, hub, _input, toolUseId) => {
+      const out = (await hubPost(fetch, hub, "/v1/dreaming/run", {}, toolUseId)) as {
+        ref?: string;
+        proposals?: number;
+        merged?: number;
+        already?: boolean;
+      };
+      return {
+        ref: out.ref,
+        proposals: out.proposals,
+        merged: out.merged,
+        already: out.already,
+      };
+    },
+  },
+  {
     name: "qt_memory_supersede",
     description:
       "記憶を新しい内容で置き換える (POST /v1/memories/:id/supersede)。content の書き方は qt_memory_add と同じ",

@@ -75,10 +75,12 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 |---|---|
 | 毎日 | 日本時間の日付が変わり、0:30 を過ぎた最初の見回り（Hub の dreaming の後）。1日1回 |
 | 人間の指示 | 前に起こした後に `answered` になった見直し（自由記述の答え・記憶への指示）があり、一番新しい答えから 5 分たった時。間に次の答えが来たら、その時刻から数え直す |
+| dreaming の提案 | 最新の `dreaming_proposal`（`GET /v1/dreaming/latest`）が、前に起こした時刻より後に作られている時。人間に頼まれて Conductor が `qt_dreaming_run` で回した分は、次の見回りで起こす。0:30 より前に cron の提案で起こした分も、その日の毎日の分に数える |
 
 - セッションは claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_011CUKawfvBMQFhHbEXpWPg9` に作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。
 - 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
 - 走っているセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
+- 人間が dreaming を頼んだら、Conductor が `qt_dreaming_run` で Hub の `POST /v1/dreaming/run` を叩く。Hub はその日の cron の分（ref は `dreaming:<日付>`）が済んでいても洗い出しを回し、ref を `dreaming:<日付>T<時:分>`（日本時間）にして提案を作る。cron は `dreaming:<日付>` で同じ日の2回目を飛ばす。昇格の候補の agenda の ref は `promotion:` に提案の ref の `dreaming:` より後ろを付けたもの。
 - 走っているセッション・最後に起こした時刻・毎日の分を済ませた日付は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさない。
 
 ### すること
@@ -101,5 +103,7 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 | `POST /v1/memory-reviews/:id/answer` | Console | `{ choice, instruction?, selected_ids? }` で答える。選択肢で決まるものはその場で直す |
 | `POST /v1/memory-reviews/:id/applied` | 整理役 | 自由記述の直しが済んだ |
 | `POST /v1/memories/:id/instruction` | Console | `{ text }` で記憶への指示を出す（`instruction` の項目を作る） |
+| `POST /v1/dreaming/run` | Conductor（`qt_dreaming_run`） | dreaming をその場で1回回す。`{ ref, proposals, merged, already }` を返す。同じ分の2回目は `already` |
+| `GET /v1/dreaming/latest` | mod の整理役の見回り | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
 
 Console は自分の `/api/` を通して呼ぶ（Access の内側から Hub の鍵で呼ぶ、既存の道と同じ）。

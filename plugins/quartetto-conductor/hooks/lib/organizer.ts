@@ -21,7 +21,7 @@ export function isOrganizerAgenda(a: { ref?: string | null }): boolean {
   return ref.startsWith("mrv_") || ref.startsWith("dreaming:");
 }
 
-export type OrganizerTrigger = "daily" | "instruction";
+export type OrganizerTrigger = "daily" | "instruction" | "dreaming";
 
 export interface OrganizerState {
   running: { sessionId: string; startedAt: number; trigger: OrganizerTrigger } | null;
@@ -84,6 +84,15 @@ async function latestNewAnswer(caps: Caps, hubUrl: string): Promise<number | nul
   return times.length ? Math.max(...times) : null;
 }
 
+/** 最新の dreaming の提案が、最後に起こした後に作られていればその時刻 (ms)。無ければ null */
+async function latestNewDreaming(caps: Caps, hubUrl: string): Promise<number | null> {
+  const out = (await hubGet(caps.fetch, hubUrl, "/v1/dreaming/latest").catch(() => null)) as {
+    latest?: { created_at?: string } | null;
+  } | null;
+  const t = Date.parse(out?.latest?.created_at ?? "");
+  return Number.isFinite(t) && t > org.lastStartAt ? t : null;
+}
+
 export interface OrganizerTickResult {
   started?: { sessionId: string; trigger: OrganizerTrigger };
   archived?: string;
@@ -125,8 +134,14 @@ export async function organizerTick(
   const dailyDue = org.lastDailyDate !== jst.date && jst.minutes >= ORGANIZER_DAILY_AFTER_JST_MIN;
   const latest = await latestNewAnswer(caps, hubUrl);
   const instructionDue = latest !== null && now >= latest + ORGANIZER_GATHER_MS;
-  if (!dailyDue && !instructionDue) return result;
-  const trigger: OrganizerTrigger = dailyDue ? "daily" : "instruction";
+  const dreamingDue =
+    !dailyDue && !instructionDue && (await latestNewDreaming(caps, hubUrl)) !== null;
+  if (!dailyDue && !instructionDue && !dreamingDue) return result;
+  const trigger: OrganizerTrigger = dailyDue
+    ? "daily"
+    : instructionDue
+      ? "instruction"
+      : "dreaming";
 
   try {
     const created = asRecord(
@@ -143,7 +158,9 @@ export async function organizerTick(
     org.running = { sessionId: id, startedAt: now, trigger };
     org.lastStartAt = now;
     // 整理役は1回で指示の直しも洗い出しもするので、どちらで起こしても毎日の分を済ませたことにする
-    if (jst.minutes >= ORGANIZER_DAILY_AFTER_JST_MIN) org.lastDailyDate = jst.date;
+    // 0:30 前に cron の提案で起きた分も、その日の提案を扱ったので毎日の分に数える
+    if (jst.minutes >= ORGANIZER_DAILY_AFTER_JST_MIN || trigger === "dreaming")
+      org.lastDailyDate = jst.date;
     result.started = { sessionId: id, trigger };
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
