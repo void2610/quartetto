@@ -805,6 +805,23 @@ describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
     });
     expect(badState.status).toBe(400);
   });
+  it("Console の発言 (postMessage) は「現状確認」(action: check) を D1 に入れられ、pending に出る (migration 0024)", async () => {
+    // Console の画面は RPC の postMessage で発言を書く (POST /v1/console/messages は chat 用の口)
+    const svc = createConsoleService(env.DB);
+    const created = (await svc.postMessage({ action: "check", ref: "tsk_0123456789abcdef" })) as {
+      id: string;
+      action: string;
+    };
+    expect(created.action).toBe("check");
+    const pending = await req("/v1/console/messages?pending=1");
+    expect(
+      (pending.body as { items: { id: string; action: string }[] }).items.find(
+        (i) => i.id === created.id,
+      )?.action,
+    ).toBe("check");
+    // ref の無い check は断る
+    await expect(svc.postMessage({ action: "check" })).rejects.toThrow();
+  });
   it("POST /v1/console/messages (source: chat) は picked_at が created_at と同じで、pending に出ない (CN-16)", async () => {
     const created = await post("/v1/console/messages", {
       source: "chat",
