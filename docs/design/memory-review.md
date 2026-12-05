@@ -105,10 +105,10 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
    |---|---|---|
    | 食い違い | 新しいほうに合わせ、古いほうを置き換え済みにする | 古いほうが `source_kind` human で新しいほうが human でない（`conflict`） |
    | 重なり | 情報の多い1つの文にまとめ、元を置き換え済みにする。人間の発言を含むなら `source_kind` は human | まとめると意味が変わる（`overlap`） |
-   | 古くなった記憶 | 後の記憶・決まりで変わったと Hub の記録で確かめられたら置き換え済み | 確かめられない（`stale`） |
+   | 古くなった記憶 | 後の記憶・決まりで変わったと Hub の記録で確かめられたら、まだ当てはまる部分だけの文に置き換える（無ければ置き換え済み） | 確かめられない（`stale`） |
    | 中身の分からない記録 | 置き換え済み | 出さない |
 
-   どの直しにも `reason` を1行付け、古い行の `change_reason` に残す。消す（`deleted`）のは人間が答えたときだけ。人間が見直しで `keep` と答えた組は直さず、出し直さない。同じ組で同じ種類の項目が open・answered にあれば出さない。
+   文に置き換えた記憶の出所は、直しの種類に合わせて `organizer:conflict`・`organizer:merge`・`organizer:stale` にする。どの直しにも `reason` を1行付け、古い行の `change_reason` に残す。消す（`deleted`）のは人間が答えたときだけ。人間が見直しで `keep` と答えた組は直さず、出し直さない。同じ組で同じ種類の項目が open・answered にあれば出さない。
 5. **記録**: その回に足した・直した・見直しに出したものを、`PUT /v1/artifacts` で `organizer_run` を1件残す（5節）。何もしなかった回も空で残す。
 
 記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。書くのは記憶・見直し・`organizer_run` の記録だけで、agenda と Console は読むだけにする（タスク・lease・判断のカード・Console の発言の pick や返事には触らない）。
