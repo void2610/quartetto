@@ -424,7 +424,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_project_put",
-    description: "プロジェクトを登録する (PUT /v1/projects/:id)",
+    description:
+      "プロジェクトを登録する (PUT /v1/projects/:id)。branch_policy は git log で運用を見て決め、PR もマージも無く main へ直接コミットしているリポジトリは direct にする",
     schema: withId(toolInputSchemas.projectPut),
     run: (fetch, hub, input) =>
       hubPut(
