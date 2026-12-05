@@ -152,6 +152,14 @@ interface ArtifactRow {
   created_at: string;
   updated_at: string;
 }
+interface JournalRow {
+  date: string;
+  summary: string;
+  refs: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface EventRow {
   seq: number;
   task_id: string | null;
@@ -431,23 +439,43 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const input = journalPutSchema.parse(await c.req.json());
     const db = c.env.DB;
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO journal (date, summary, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(date) DO UPDATE SET summary = excluded.summary, refs = excluded.refs, updated_at = excluded.updated_at`,
-      )
-      .bind(date, input.summary, JSON.stringify(input.refs ?? []), ts, ts)
-      .run();
-    const row = await db
+    const refs = JSON.stringify(input.refs ?? []);
+    const select = db
       .prepare("SELECT date, summary, refs, created_at, updated_at FROM journal WHERE date = ?")
-      .bind(date)
-      .first<{
-        date: string;
-        summary: string;
-        refs: string;
-        created_at: string;
-        updated_at: string;
-      }>();
+      .bind(date);
+    const inserted = await db
+      .prepare(
+        "INSERT INTO journal (date, summary, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(date) DO NOTHING",
+      )
+      .bind(date, input.summary, refs, ts, ts)
+      .run();
+    if (inserted.meta.changes === 0) {
+      // 読まずに丸ごと置き換えると、その日に先に書いた内容が消えるので、読んだ版にだけ上書きを許す
+      const updated =
+        input.base_updated_at === undefined
+          ? null
+          : await db
+              .prepare(
+                "UPDATE journal SET summary = ?, refs = ?, updated_at = ? WHERE date = ? AND updated_at = ?",
+              )
+              .bind(input.summary, refs, ts, date, input.base_updated_at)
+              .run();
+      if (!updated || updated.meta.changes === 0) {
+        const current = await select.first<JournalRow>();
+        throw new ApiError(
+          "stale_base",
+          input.base_updated_at === undefined
+            ? "その日の journal が既にあります。今の内容を読んで合わせ、base_updated_at を付けて書き直してください"
+            : "base_updated_at が今の journal と食い違います。今の内容に合わせて書き直してください",
+          {
+            summary: current?.summary ?? "",
+            refs: parseJson<string[]>(current?.refs ?? "[]", []),
+            updated_at: current?.updated_at ?? null,
+          },
+        );
+      }
+    }
+    const row = await select.first<JournalRow>();
     return c.json({ ...row, refs: parseJson<string[]>(row?.refs ?? "[]", []) });
   });
 

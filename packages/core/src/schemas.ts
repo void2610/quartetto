@@ -362,6 +362,8 @@ export const agendaPatchSchema = z.object({
 export const journalPutSchema = z.object({
   summary: z.string(),
   refs: z.array(z.string()).optional(),
+  /** 読んだときの updated_at。その日の journal が既にあるときは要る */
+  base_updated_at: z.string().optional(),
 });
 
 // --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---

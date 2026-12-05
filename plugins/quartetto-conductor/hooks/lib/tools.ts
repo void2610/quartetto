@@ -384,13 +384,15 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_journal_put",
-    description: "その日のまとめを書く (PUT /v1/journal/:date)",
+    description:
+      "その日のまとめを書く (PUT /v1/journal/:date)。その日の journal が既にあれば base_updated_at (読んだときの updated_at) が要り、無いか食い違えば 409 (stale_base) で今の summary・refs・updated_at が返るので、それに合わせて書き直す",
     schema: {
       type: "object",
       properties: {
         date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
         summary: { type: "string" },
         refs: { type: "array", items: { type: "string" } },
+        base_updated_at: { type: "string" },
       },
       required: ["date", "summary"],
       additionalProperties: false,
@@ -434,9 +436,17 @@ export const HUB_TOOLS: ToolSpec[] = [
 ];
 
 /** TL-01: Hub が応答しないときは結果をエラーにし、理由を返す。黙って成功扱いにしない */
-export function toToolResult(err: unknown): { error: { code: string; message: string } } {
+export function toToolResult(err: unknown): {
+  error: { code: string; message: string; details?: Record<string, unknown> };
+} {
   if (err instanceof HubRequestError) {
-    return { error: { code: err.code, message: err.message } };
+    return {
+      error: {
+        code: err.code,
+        message: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+    };
   }
   return { error: { code: "internal", message: String(err) } };
 }
