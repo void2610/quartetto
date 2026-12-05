@@ -30,6 +30,7 @@ import {
   unstartedTasks,
   wakeOnSessionStart,
   workerStallMinutes,
+  workerStateDetail,
 } from "../src/wake.js";
 import { EXECUTOR_CONFIG } from "./fixtures.js";
 
@@ -2189,5 +2190,21 @@ describe("finished のまま閉じも次の指示も無い lease (30分で1回)"
       45,
     );
     expect(idleWakes(submitted)).toHaveLength(0);
+  });
+});
+
+describe("起こしの Worker の節の1行", () => {
+  it("failed には落ちた理由 (実行先に届かない) を添える", () => {
+    expect(
+      workerStateDetail({
+        state: "failed",
+        reason:
+          "実行先 win01 に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+      }),
+    ).toBe(
+      "：実行先 win01 に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+    );
+    expect(workerStateDetail({ state: "needs_input", questions: ["a", "b"] })).toBe("：a / b");
+    expect(workerStateDetail({ state: "working" })).toBe("");
   });
 });

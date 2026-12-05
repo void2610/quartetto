@@ -2,9 +2,16 @@
 // 実物の $.tool.call は引数を tool と同じ階層に並べ、結果は
 // { result: [{ type: "text", text: "<JSON>" }] } で返るため tool-result.ts でほどく。
 import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "../pure/executor.js";
+import { parseQtReport } from "../pure/report.js";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
-import { RESPONSE_EVENTS_LIMIT, failedSessionStatus, lastResponseText } from "./session-events.js";
+import {
+  RESPONSE_EVENTS_LIMIT,
+  failedSessionStatus,
+  isSessionUnreachable,
+  lastResponseText,
+  unreachableMessage,
+} from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -99,8 +106,13 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
         }
         case "review_ready":
-        case "completed":
-          return verifyFinished(caps.toolCall, lease, await lastResponse(lease), caps.processRun);
+        case "completed": {
+          const text = await lastResponse(lease);
+          if (isSessionUnreachable(session, { disconnected: false }) && !parseQtReport(text)) {
+            return { state: "failed", reason: unreachableMessage(lease.executor.id) };
+          }
+          return verifyFinished(caps.toolCall, lease, text, caps.processRun);
+        }
         default:
           return { state: "working", note: `status_bucket: ${bucket}` };
       }
