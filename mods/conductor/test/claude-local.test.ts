@@ -887,7 +887,12 @@ describe("Linux の実行先 (win01 の WSL)", () => {
 
   it("Mac の Unity の枠の段は win01 に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
     const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(win01)).map((s) => s.name);
-    expect(names).toEqual(["unpushed-work", "claude-session", "companion-processes"]);
+    expect(names).toEqual([
+      "served-folder",
+      "unpushed-work",
+      "claude-session",
+      "companion-processes",
+    ]);
   });
 });
 

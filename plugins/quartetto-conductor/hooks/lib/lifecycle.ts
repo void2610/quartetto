@@ -9,13 +9,21 @@ export interface StepEnv {
   hubUrl?: string;
 }
 
+/** 段のどの口を走らせるか。appliesTo が口ごとに当て先を変えたいときだけ見る */
+export type LifecyclePhase = "prepare" | "closeCheck" | "cleanup";
+
+/** 準備が断らずに lease へ控えを残すときの返り値。external_ref はアダプターの start より前に lease へ浅くマージされ、start の結果と一緒に Hub に残る */
+export interface PrepareResult {
+  external_ref: Record<string, unknown>;
+}
+
 export interface LifecycleStep {
   name: string;
-  appliesTo(lease: LeaseWithContext): boolean;
+  appliesTo(lease: LeaseWithContext, phase?: LifecyclePhase): boolean;
   /** 断ったときに exec の結果に入れる code。無ければ prepare_refused / close_refused */
   refuseCode?: string;
-  /** Worker を始める前の準備。断るときは理由を返す */
-  prepare?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
+  /** Worker を始める前の準備。断るときは理由を返す。アダプターへ渡す控えがあれば PrepareResult を返す */
+  prepare?(caps: Caps, lease: LeaseWithContext): Promise<string | null | PrepareResult>;
   /** 閉じる前の確かめ。理由を返すと、何も片付けずに close を断る */
   closeCheck?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
   /** 後片付け。したことを1行で返す (何もしなければ null) */
@@ -50,10 +58,17 @@ export async function runPrepare(
 ): Promise<Refusal | null> {
   const prepared: LifecycleStep[] = [];
   for (const step of steps) {
-    if (!step.prepare || !step.appliesTo(lease)) continue;
-    const reason = await step
+    if (!step.prepare || !step.appliesTo(lease, "prepare")) continue;
+    const answer = await step
       .prepare(caps, lease)
       .catch((err: unknown) => `${step.name} の準備に失敗しました: ${message(err)}`);
+    if (answer && typeof answer === "object") {
+      // 後の段とアダプターの start が同じ lease から控えを読む
+      lease.lease.external_ref = { ...(lease.lease.external_ref ?? {}), ...answer.external_ref };
+      prepared.push(step);
+      continue;
+    }
+    const reason = answer;
     if (reason) {
       await runCleanup(prepared, caps, lease, "start_failed", env);
       return { step: step.name, code: step.refuseCode ?? "prepare_refused", reason };
@@ -70,7 +85,7 @@ export async function runCloseChecks(
   lease: LeaseWithContext,
 ): Promise<Refusal | null> {
   for (const step of steps) {
-    if (!step.closeCheck || !step.appliesTo(lease)) continue;
+    if (!step.closeCheck || !step.appliesTo(lease, "closeCheck")) continue;
     const reason = await step
       .closeCheck(caps, lease)
       .catch((err: unknown) => `${step.name} の確かめに失敗しました: ${message(err)}`);
@@ -89,7 +104,7 @@ export async function runCleanup(
 ): Promise<CleanupOutcome[]> {
   const out: CleanupOutcome[] = [];
   for (const step of [...steps].reverse()) {
-    if (!step.cleanup || !step.appliesTo(lease)) continue;
+    if (!step.cleanup || !step.appliesTo(lease, "cleanup")) continue;
     try {
       out.push({ step: step.name, ok: true, note: await step.cleanup(caps, lease, reason, env) });
     } catch (err) {

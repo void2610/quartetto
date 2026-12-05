@@ -1,5 +1,5 @@
 // claude-local アダプター (9.3, FIX-10)。mac01 / mac02 の Mac の普段のフォルダ ~/Documents/GitHub/<repo> で
-// Remote Control 付きの Claude Code を起動する (R-38: worktree は作らない)。起動方法は 9.3 の SSH 方式
+// Remote Control 付きの Claude Code を起動する (R-38: worktree は作らない。ただし Remote Control が使っているフォルダでは、served-folder の段が用意した別の clone を使う)。起動方法は 9.3 の SSH 方式
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
 // 経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
 // Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
@@ -110,8 +110,18 @@ function localShellPath(path: string): string {
   return path.startsWith("~/") ? `$HOME/${path.slice(2)}` : path;
 }
 
-/** local.path があればそれ、無ければ <executor の repo_root>/<repo>。Mac 側のシェルで使う形 */
+/**
+ * Worker の作業フォルダ。準備の段が別の作業フォルダを用意していれば (external_ref.prepared_workdir、
+ * served-folder の段) それ、無ければプロジェクトのフォルダ (projectWorkDirShell)
+ */
 export function workDirShell(lease: LeaseWithContext): string {
+  const prepared = lease.lease.external_ref?.prepared_workdir;
+  if (typeof prepared === "string" && prepared) return prepared;
+  return projectWorkDirShell(lease);
+}
+
+/** プロジェクトのフォルダ。local.path があればそれ、無ければ <executor の repo_root>/<repo>。Mac 側のシェルで使う形 */
+export function projectWorkDirShell(lease: LeaseWithContext): string {
   const local = projectLocalOf(lease.project.config, executorHost(lease));
   if (local) return localShellPath(local.path);
   const root = executorConfigString(lease.executor, "repo_root");
@@ -675,7 +685,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       ];
       // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
       const workBranch = lease.lease.external_ref?.branch;
+      // 準備の段が用意した別の作業フォルダは、段の片付けがフォルダごと消すので base に戻さない
+      const preparedWorkdir = lease.lease.external_ref?.prepared_workdir;
       if (
+        !preparedWorkdir &&
         typeof workBranch === "string" &&
         workBranch &&
         lease.lease.external_ref?.branch_created !== false
