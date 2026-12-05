@@ -392,6 +392,50 @@ describe("EX-05 検証", () => {
       "needs_input",
     );
   });
+
+  it("QT-PR: none で QT-BRANCH が作業の枝なら、報告のコミットをその枝で確かめる", async () => {
+    const branchCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: {
+          session_id: "sess-1",
+          brief_branch: "work/tsk_0123456789abcdef",
+          brief_pr: "none",
+        },
+      },
+      project: {
+        id: "demo",
+        repo: "https://github.com/void2610/demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      },
+    };
+    const report = [
+      "```qt-report",
+      JSON.stringify({
+        lease_id: "lse_0123456789abcdef",
+        task_id: "tsk_0123456789abcdef",
+        status: "done",
+        summary: "枝に push しました",
+        branch: "work/tsk_0123456789abcdef",
+        questions: [],
+        artifacts: [{ kind: "commit", ref: "bbbb2222" }],
+      }),
+      "```",
+    ].join("\n");
+    const listed: unknown[] = [];
+    const git = (tool: string, input: Record<string, unknown>) => {
+      if (tool.endsWith("list_commits")) {
+        listed.push(input.sha);
+        return [{ sha: "bbbb2222" }];
+      }
+      throw new Error(`unexpected ${tool}`);
+    };
+    expect((await verifyFinished(fakeCaps(git).toolCall, branchCtx, report)).state).toBe(
+      "finished",
+    );
+    expect(listed).toEqual(["work/tsk_0123456789abcdef"]);
+  });
 });
 
 describe("応答の本文が読めないとき", () => {

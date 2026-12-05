@@ -534,6 +534,26 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).not.toContain("switch -c");
   });
 
+  it("QT-PR が none でも QT-BRANCH が base でなければ、作業の枝を作る", async () => {
+    const directCtx: LeaseWithContext = {
+      ...ctx,
+      project: {
+        id: "demo",
+        repo: "https://github.com/void2610/demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      },
+    };
+    const { caps, scripts } = fakeCaps();
+    const out = await createClaudeLocalAdapter(caps).start(
+      directCtx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\nQT-BRANCH: work/tsk_0123456789abcdef\nQT-PR: none\n指示書",
+    );
+    expect(out.external_ref.branch).toBe("work/tsk_0123456789abcdef");
+    expect(out.external_ref.branch_created).toBe(true);
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain('switch -c "work/tsk_0123456789abcdef"');
+  });
+
   it("FIX-26: close は branch_created: false のとき作業ブランチを消さない", async () => {
     const directCtx: LeaseWithContext = {
       ...ctx,

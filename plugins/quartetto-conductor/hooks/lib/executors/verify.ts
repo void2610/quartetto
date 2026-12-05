@@ -1,7 +1,7 @@
 // EX-05: 契約は実行先の外でも検証する。qt-report を core のスキーマで検証し、
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
 // PR の head がそのブランチであることを確かめる (FIX-22)。
-// FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが base に実在することを確かめる。
+// FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
 // FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
 import {
@@ -172,18 +172,19 @@ export async function verifyFinished(
         `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,
       );
     }
-    const base = requireBranchPolicy(lease.project.config, lease.project.id).base;
+    const target =
+      expectedBranch ?? requireBranchPolicy(lease.project.config, lease.project.id).base;
     const repoFull = parseRepoFull(lease.project.repo);
     const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
     // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)
-    const waiting = commits.length > 0 && repoFull && base ? rateLimitWait(Date.now()) : null;
+    const waiting = commits.length > 0 && repoFull && target ? rateLimitWait(Date.now()) : null;
     if (waiting) return waiting;
-    if (repoFull && base) {
+    if (repoFull && target) {
       for (const sha of commits) {
-        const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, base, sha);
+        const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, target, sha);
         if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
         if (!exists) {
-          problems.push(`報告のコミット (${sha}) が ${base} に見つかりません (EX-05)`);
+          problems.push(`報告のコミット (${sha}) が ${target} に見つかりません (EX-05)`);
         }
       }
     }
