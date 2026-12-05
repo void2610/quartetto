@@ -1,119 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  type ChatMessage,
+  HistoryAccumulator,
   type RawBubble,
   buildWindow,
   imageExtension,
-  mergeWindows,
+  mergeItemOrder,
 } from "../src/driver.js";
-
-const m = (text: string, role: ChatMessage["role"] = "muse"): ChatMessage => ({ role, text });
-const texts = (list: ChatMessage[]): string[] => list.map((x) => x.text);
-
-describe("mergeWindows (history の蓄積)", () => {
-  it("窓の末尾と蓄積の先頭が重なれば、重ならない分だけ前へ足す", () => {
-    const acc = [m("c"), m("d"), m("e")];
-    const win = [m("a"), m("b"), m("c"), m("d")];
-    const merged = mergeWindows(acc, win);
-    expect(texts(merged.messages)).toEqual(["a", "b", "c", "d", "e"]);
-    expect(merged.added).toBe(2);
-  });
-
-  it("窓が蓄積の内側だけなら何も足さない", () => {
-    const acc = [m("a"), m("b"), m("c"), m("d")];
-    const win = [m("a"), m("b")];
-    expect(mergeWindows(acc, win).added).toBe(0);
-    expect(mergeWindows(acc, win).messages).toEqual(acc);
-  });
-
-  it("重なりが無ければ丸ごと前へ足す", () => {
-    const merged = mergeWindows([m("x")], [m("a"), m("b")]);
-    expect(texts(merged.messages)).toEqual(["a", "b", "x"]);
-    expect(merged.added).toBe(2);
-  });
-
-  it("空の窓は蓄積を変えない", () => {
-    expect(mergeWindows([m("a")], [])).toEqual({ messages: [m("a")], added: 0 });
-  });
-
-  it("FIX-24: 同じ並びが丸ごと再び現れた窓は足さない (重複の除去)", () => {
-    const acc = [m("a"), m("b"), m("c"), m("d"), m("e"), m("f")];
-    const win = [m("b"), m("c"), m("d")];
-    const merged = mergeWindows(acc, win);
-    expect(merged.added).toBe(0);
-    expect(merged.messages).toEqual(acc);
-  });
-
-  it("FIX-24: 窓全体が蓄積の繰り返しでも足さない", () => {
-    const acc = [m("a"), m("b"), m("c"), m("d")];
-    const merged = mergeWindows(acc, [m("a"), m("b"), m("c"), m("d")]);
-    expect(merged.added).toBe(0);
-    expect(merged.messages).toEqual(acc);
-  });
-
-  it("FIX-24: 先頭の要素の空白が揺れても重なりを見つける", () => {
-    const acc = [m("c です"), m("d"), m("e")];
-    const win = [m("a"), m("b"), m("c  です")];
-    const merged = mergeWindows(acc, win);
-    expect(texts(merged.messages)).toEqual(["a", "b", "c です", "d", "e"]);
-    expect(merged.added).toBe(2);
-  });
-
-  it("FIX-24: 役割が違えば別の発言として扱う", () => {
-    const acc = [m("はい", "human")];
-    const merged = mergeWindows(acc, [m("はい", "muse")]);
-    expect(merged.added).toBe(1);
-    expect(merged.messages).toHaveLength(2);
-  });
-
-  it("FIX-24: 役割は重ね合わせ後も保たれる", () => {
-    const acc = [m("質問", "human"), m("答え")];
-    const win = [m("前の質問", "human"), m("前の答え"), m("質問", "human")];
-    const merged = mergeWindows(acc, win);
-    expect(merged.messages).toEqual([
-      m("前の質問", "human"),
-      m("前の答え"),
-      m("質問", "human"),
-      m("答え"),
-    ]);
-    expect(merged.added).toBe(2);
-  });
-
-  it("FIX-24 差し戻し: 窓の途中が欠けていても (部分列でも) 新しい分だけ足す", () => {
-    // 仮想化で b と d が描画から外れた窓。新しく描かれた x だけが増える
-    const acc = [m("a"), m("b"), m("c"), m("d"), m("e")];
-    const win = [m("x"), m("a"), m("c"), m("e")];
-    const merged = mergeWindows(acc, win);
-    expect(texts(merged.messages)).toEqual(["x", "a", "b", "c", "d", "e"]);
-    expect(merged.added).toBe(1);
-  });
-
-  it("FIX-24 差し戻し: 蓄積の先頭の並びを含む窓でも、並びを繰り返さない", () => {
-    // 旧方式では重なりが短い誤った位置合わせで先頭の並びが二重に出た
-    const acc = [m("a"), m("b"), m("c"), m("d"), m("e"), m("f")];
-    const win = [m("y"), m("a"), m("b")];
-    const merged = mergeWindows(acc, win);
-    expect(texts(merged.messages)).toEqual(["y", "a", "b", "c", "d", "e", "f"]);
-    expect(merged.added).toBe(1);
-    // 先頭の並びだけの窓 (他が描画から外れた) は何も足さない
-    expect(mergeWindows(acc, [m("a"), m("b")]).added).toBe(0);
-  });
-
-  it("FIX-24 差し戻し: 窓の中の二重描画 (離れた同一の長文) は落とす", () => {
-    const long =
-      "これは二重描画の確認のための十分に長い文章です。五十文字を確実に超える長さになるよう、さらに言葉を足しておきます。";
-    const acc = [m(long), m("b")];
-    const win = [m(long), m("x"), m(long), m("b")];
-    const merged = mergeWindows(acc, win);
-    expect(texts(merged.messages)).toEqual([long, "x", "b"]);
-    expect(merged.added).toBe(1);
-    // 隣接した同一文と短い文の繰り返しは本物の可能性があるため残す
-    const adjacent = mergeWindows([m("z")], [m(long), m(long), m("z")]);
-    expect(adjacent.messages.filter((msg) => msg.text === long)).toHaveLength(2);
-    const short = mergeWindows([m("z")], [m("はい", "human"), m("q"), m("はい", "human"), m("z")]);
-    expect(short.messages.filter((msg) => msg.text === "はい")).toHaveLength(2);
-  });
-});
 
 const bubble = (over: Partial<RawBubble>): RawBubble => ({
   text: "",
@@ -121,6 +13,7 @@ const bubble = (over: Partial<RawBubble>): RawBubble => ({
   userMarker: false,
   hasProse: false,
   imageId: null,
+  itemId: null,
   ...over,
 });
 
@@ -165,41 +58,103 @@ describe("buildWindow (画像の発言を含む窓の組み立て)", () => {
   });
 });
 
-describe("mergeWindows (画像の発言の重ね合わせ)", () => {
-  const img = (id: string, role: ChatMessage["role"] = "human"): ChatMessage => ({
-    role,
-    text: "",
-    image: id,
+describe("mergeItemOrder (発言の ID の並び)", () => {
+  it("読み込まれた古い発言を前へ足す", () => {
+    expect(mergeItemOrder(["c", "d"], ["a", "b", "c", "d"])).toEqual(["a", "b", "c", "d"]);
   });
 
-  it("重なった窓の画像は ID で照合し、二重に入れない", () => {
-    const acc = [img("u1-0"), m("これ参考", "human"), m("答え")];
-    const win = [m("前の答え"), img("u1-0"), m("これ参考", "human")];
-    const merged = mergeWindows(acc, win);
-    expect(merged.messages).toEqual([
-      m("前の答え"),
-      img("u1-0"),
-      m("これ参考", "human"),
-      m("答え"),
+  it("新しい並びから外れた発言を、元の位置に残す", () => {
+    expect(mergeItemOrder(["a", "b", "c", "d"], ["x", "a", "c"])).toEqual([
+      "x",
+      "a",
+      "b",
+      "c",
+      "d",
     ]);
-    expect(merged.added).toBe(1);
   });
+});
 
-  it("ID の違う画像は別の発言として、並びの位置に足す", () => {
-    const acc = [img("u2-0"), m("二枚目", "human")];
-    const win = [img("u1-0"), m("一枚目", "human"), img("u2-0")];
-    const merged = mergeWindows(acc, win);
-    expect(merged.messages).toEqual([
-      img("u1-0"),
-      m("一枚目", "human"),
-      img("u2-0"),
-      m("二枚目", "human"),
+describe("HistoryAccumulator (発言ごとの控えと並び)", () => {
+  const muse = (itemId: string, text: string): RawBubble =>
+    bubble({ itemId, text, messageRole: "assistant", hasProse: true });
+  const human = (itemId: string, text: string): RawBubble =>
+    bubble({ itemId, text, messageRole: "user", userMarker: true });
+
+  it("描かれた時点の中身を控え、並びは最後の DOM の順にする", () => {
+    const h = new HistoryAccumulator();
+    // 末尾を開いた時点: c と d だけが描かれている
+    expect(h.add(["c", "d"], [muse("c", "三"), human("d", "四")], false)).toBe(2);
+    // 遡った時点: 古い a と b が読み込まれて描かれ、d は描画から外れた
+    expect(
+      h.add(["a", "b", "c", "d"], [human("a", "一"), muse("b", "二"), muse("c", "三")], false),
+    ).toBe(2);
+    expect(h.messages()).toEqual([
+      { role: "human", text: "一" },
+      { role: "muse", text: "二" },
+      { role: "muse", text: "三" },
+      { role: "human", text: "四" },
     ]);
-    expect(merged.added).toBe(2);
   });
 
-  it("同じ ID でも役割が違えば別の発言とする", () => {
-    expect(mergeWindows([img("a-0", "muse")], [img("a-0", "human")]).added).toBe(1);
+  it("同じ文が離れて出ても、別の発言として位置を取り違えない", () => {
+    const h = new HistoryAccumulator();
+    h.add(["x", "y", "z"], [muse("y", "ウォッチドッグ報告です。"), muse("z", "最新")], false);
+    h.add(["w", "x", "y", "z"], [muse("w", "ウォッチドッグ報告です。"), muse("x", "途中")], false);
+    expect(h.messages().map((m) => m.text)).toEqual([
+      "ウォッチドッグ報告です。",
+      "途中",
+      "ウォッチドッグ報告です。",
+      "最新",
+    ]);
+  });
+
+  it("もう一度描かれても増えたと数えず、二重に入れない", () => {
+    const h = new HistoryAccumulator();
+    h.add(["a"], [muse("a", "一")], false);
+    expect(h.add(["a"], [muse("a", "一")], false)).toBe(0);
+    expect(h.messages()).toHaveLength(1);
+  });
+
+  it("画像と文を持つ人間の発言は、画像を文の前に並べる", () => {
+    const h = new HistoryAccumulator();
+    const raw = [
+      bubble({ itemId: "u1", messageRole: "user", imageId: "u1-0" }),
+      human("u1", "ポストプロセス詰めて。これ参考"),
+    ];
+    h.add(["u1"], raw, true);
+    expect(h.messages()).toEqual([
+      { role: "human", text: "", image: "u1-0" },
+      { role: "human", text: "ポストプロセス詰めて。これ参考" },
+    ]);
+    const plain = new HistoryAccumulator();
+    plain.add(["u1"], raw, false);
+    expect(plain.messages()).toEqual([{ role: "human", text: "ポストプロセス詰めて。これ参考" }]);
+  });
+
+  it("画像が描かれた回を、読み込みに失敗した代わりのカードより優先する", () => {
+    const image = bubble({ itemId: "m", messageRole: "assistant", imageId: "m-0" });
+    const fallback = bubble({
+      itemId: "m",
+      messageRole: "assistant",
+      text: "画像が見つかりません",
+    });
+    for (const order of [
+      [fallback, image],
+      [image, fallback],
+    ]) {
+      const h = new HistoryAccumulator();
+      for (const b of order) h.add(["m"], [b], false);
+      expect(h.messages()).toEqual([]);
+    }
+    const never = new HistoryAccumulator();
+    never.add(["m"], [fallback], false);
+    expect(never.messages()).toEqual([{ role: "tool", text: "画像が見つかりません" }]);
+  });
+
+  it("発言に包まれないバブルは直前の発言の続きにする", () => {
+    const h = new HistoryAccumulator();
+    h.add(["a", "b"], [muse("a", "一"), bubble({ text: "カード" }), muse("b", "二")], false);
+    expect(h.messages().map((m) => m.text)).toEqual(["一", "カード", "二"]);
   });
 });
 

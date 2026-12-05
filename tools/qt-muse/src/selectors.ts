@@ -11,6 +11,8 @@ export const SELECTORS = {
   composerLabels: ["メッセージ", "Message"],
   /** 会話の発言バブル */
   bubbleCss: ".hatch-chat-groupable-bubble",
+  /** 会話のスクロール領域。flex-col-reverse で、scrollTop は末尾が 0、遡ると負になる (2026-12-06 実測) */
+  chatScrollCss: "#hatch-chat-scroll",
   /** 発言1件を包む要素。data-message-role に user / assistant が入る (2026-12-06 実測) */
   messageItemCss: "[data-message-item]",
   /** 貼られた画像・生成された画像のバブル。文を持たないボタンで、押すと拡大表示が開く */
