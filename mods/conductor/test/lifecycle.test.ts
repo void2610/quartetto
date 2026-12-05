@@ -52,7 +52,7 @@ describe("準備 (runPrepare)", () => {
       step("muse-only", log, { kind: "muse", prepare: null }),
       step("b", log, { prepare: null }),
     ];
-    expect(await runPrepare(steps, caps, lease("claude-local"))).toBeNull();
+    expect((await runPrepare(steps, caps, lease("claude-local"))).refusal).toBeNull();
     expect(log).toEqual(["prepare:a", "prepare:b"]);
   });
 
@@ -65,7 +65,7 @@ describe("準備 (runPrepare)", () => {
       step("after", log, { prepare: null, cleanup: null }),
       step("cleanup-only", log, { cleanup: null }),
     ];
-    expect(await runPrepare(steps, caps, lease("claude-local"))).toEqual({
+    expect((await runPrepare(steps, caps, lease("claude-local"))).refusal).toEqual({
       step: "full",
       code: "slots",
       reason: "枠がいっぱい",
@@ -80,8 +80,8 @@ describe("準備 (runPrepare)", () => {
       caps,
       lease("claude-local"),
     );
-    expect(out?.code).toBe("prepare_refused");
-    expect(out?.reason).toContain("ssh が切れた");
+    expect(out.refusal?.code).toBe("prepare_refused");
+    expect(out.refusal?.reason).toContain("ssh が切れた");
   });
 });
 
@@ -137,6 +137,7 @@ describe("組み込みの段", () => {
     expect(names("claude-local")).toEqual([
       "unity-slots",
       "served-folder",
+      "leftover-work",
       "unpushed-work",
       "claude-session",
       "companion-processes",

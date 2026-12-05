@@ -4,6 +4,7 @@ import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
 import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
+import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { closeMuseUnity } from "./muse-unity.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
@@ -32,6 +33,14 @@ export const SERVED_FOLDER_STEP: LifecycleStep = {
     onHostFolder(lease) && (phase !== "cleanup" || preparedWorkdirOf(lease) !== null),
   prepare: prepareServedFolder,
   cleanup: cleanupServedFolder,
+};
+
+// 落ちた Worker の書きかけで同じタスクの付け直しが断られないよう、前の lease の変更だけをパッチへ退かす
+export const LEFTOVER_WORK_STEP: LifecycleStep = {
+  name: "leftover-work",
+  refuseCode: "needs_input",
+  appliesTo: onHostFolder,
+  prepare: prepareLeftoverWork,
 };
 
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
@@ -79,6 +88,8 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
   SERVED_FOLDER_STEP,
+  // 別の clone を用意した後に、Worker が実際に使う作業フォルダを見る
+  LEFTOVER_WORK_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
