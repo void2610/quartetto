@@ -10,6 +10,7 @@ import { closeMuseUnity } from "./muse-unity.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
+import { prepareWorkerPlugin } from "./worker-plugin.js";
 
 const onHostFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
 // win01 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
@@ -41,6 +42,13 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
   refuseCode: "needs_input",
   appliesTo: onHostFolder,
   prepare: prepareLeftoverWork,
+};
+
+// 直したガードが Worker に届くよう、起こす前に実行先の quartetto-worker を marketplace の HEAD にそろえる。失敗しても起こす
+export const WORKER_PLUGIN_STEP: LifecycleStep = {
+  name: "worker-plugin",
+  appliesTo: onHostFolder,
+  prepare: prepareWorkerPlugin,
 };
 
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
@@ -90,6 +98,8 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   SERVED_FOLDER_STEP,
   // 別の clone を用意した後に、Worker が実際に使う作業フォルダを見る
   LEFTOVER_WORK_STEP,
+  // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く
+  WORKER_PLUGIN_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,

@@ -138,6 +138,7 @@ describe("組み込みの段", () => {
       "unity-slots",
       "served-folder",
       "leftover-work",
+      "worker-plugin",
       "unpushed-work",
       "claude-session",
       "companion-processes",
