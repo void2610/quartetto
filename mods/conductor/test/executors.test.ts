@@ -2,7 +2,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { createClaudeCloudAdapter, normalizeBucket } from "../src/executors/claude-cloud.js";
-import { lastResponseText } from "../src/executors/session-events.js";
+import { lastResponseText, unreachableMessage } from "../src/executors/session-events.js";
 import {
   NO_REPORT_MESSAGE,
   UNREADABLE_RESPONSE_MESSAGE,
@@ -132,6 +132,38 @@ describe("claude-cloud アダプター (9.2)", () => {
     });
     const status = await createClaudeCloudAdapter(caps).status(ctx);
     expect(status.state).toBe("finished");
+  });
+
+  it("status: 実行先に届かない (computer_unreachable) なら、届かないことと実行先の名前を返す", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session"))
+        return {
+          status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY",
+          external_metadata: { last_init_error: { error_kind: "computer_unreachable" } },
+        };
+      if (tool.endsWith("list_events")) return [];
+      throw new Error(`unexpected ${tool}`);
+    });
+    expect(await createClaudeCloudAdapter(caps).status(ctx)).toEqual({
+      state: "failed",
+      reason: unreachableMessage("cloud"),
+    });
+  });
+
+  it("status: クラウドの disconnected は作業を終えたセッションにもあるので、報告の確かめに進む", async () => {
+    const caps = fakeCaps((tool) => {
+      if (tool.endsWith("get_session"))
+        return {
+          status_bucket: "SESSION_STATUS_BUCKET_COMPLETED",
+          connection_status: "disconnected",
+        };
+      if (tool.endsWith("list_events")) return [];
+      throw new Error(`unexpected ${tool}`);
+    });
+    expect(await createClaudeCloudAdapter(caps).status(ctx)).toEqual({
+      state: "needs_input",
+      questions: [UNREADABLE_RESPONSE_MESSAGE],
+    });
   });
 
   it("status: SESSION_STATUS_BUCKET_BLOCKED で使用量の上限なら usage_limited", async () => {

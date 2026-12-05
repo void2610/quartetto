@@ -25,6 +25,7 @@ import {
   qtBranchName,
   requireBranchPolicy,
 } from "@quartetto/core/pure/executor";
+import { parseQtReport } from "@quartetto/core/pure/report";
 import type { Caps } from "../caps.js";
 import { REMOTE_CONTROL_PIDS_SHELL, runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
@@ -40,8 +41,10 @@ import {
   ACTIVITY_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
   failedSessionStatus,
+  isSessionUnreachable,
   lastResponseText,
   latestEventActivity,
+  unreachableMessage,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
@@ -605,11 +608,16 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
         }
         case "review_ready":
-        case "completed":
+        case "completed": {
+          const text = await lastResponse(lease);
+          // 報告を書き終えてから実行先が落ちたときは、報告をそのまま受け取る
+          if (isSessionUnreachable(session, { disconnected: true }) && !parseQtReport(text)) {
+            return { state: "failed", reason: unreachableMessage(lease.executor.id) };
+          }
           return verifyFinished(
             caps.toolCall,
             lease,
-            await lastResponse(lease),
+            text,
             caps.processRun,
             // repo が無いプロジェクトでは、作業フォルダでコミットの実在を確かめる (FIX-36, EX-05)
             async (sha) => {
@@ -626,6 +634,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
               return result.exitCode === 0;
             },
           );
+        }
         default: {
           // 状態が読めないときは、返り値の形を後で確かめられるよう先頭を残す
           const raw = bucket

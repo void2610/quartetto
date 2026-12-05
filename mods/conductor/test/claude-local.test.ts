@@ -15,7 +15,8 @@ import {
 } from "../src/executors/claude-local.js";
 import { hostPlatformOf } from "../src/executors/host-platform.js";
 import { createAdapter } from "../src/executors/registry.js";
-import { latestEventActivity } from "../src/executors/session-events.js";
+import { latestEventActivity, unreachableMessage } from "../src/executors/session-events.js";
+import { UNREADABLE_RESPONSE_MESSAGE } from "../src/executors/verify.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { HubRequestError } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
@@ -931,5 +932,50 @@ describe("claude-local の config に既定を補わない", () => {
     expect(hostPlatformOf({ platform: "linux" })).toBe("linux");
     expect(() => hostPlatformOf({})).toThrow("config.platform が無いか知らない値");
     expect(() => hostPlatformOf({ platform: "win32" })).toThrow("config.platform");
+  });
+});
+
+describe("実行先に届かないとき (win01 の WSL が落ちた)", () => {
+  const downSession = {
+    status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY",
+    connection_status: "disconnected",
+    external_metadata: { last_init_error: { error_kind: "computer_unreachable" } },
+  };
+  const statusWith = (session: Record<string, unknown>, events: unknown) =>
+    createClaudeLocalAdapter(
+      fakeCaps({
+        toolImpl: (t: string) => {
+          if (t.endsWith("get_session")) return session;
+          if (t.endsWith("list_events")) return events;
+          return {};
+        },
+      }).caps,
+    ).status(ctx);
+
+  it("最後の応答が空でも本文が読めないとは言わず、届かないことと実行先の名前を返す", async () => {
+    const out = await statusWith(downSession, []);
+    expect(out).toEqual({ state: "failed", reason: unreachableMessage("mac01") });
+    expect(JSON.stringify(out)).toContain("実行先 mac01 に届かず");
+    expect(JSON.stringify(out)).not.toContain(UNREADABLE_RESPONSE_MESSAGE);
+  });
+
+  it("disconnected だけでも、報告の無い応答は届かないとして返し、催促の文にしない", async () => {
+    const out = await statusWith(
+      { status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY", connection_status: "disconnected" },
+      [{ text: "途中まで進めました" }],
+    );
+    expect(out).toEqual({ state: "failed", reason: unreachableMessage("mac01") });
+  });
+
+  it("報告を書き終えてから落ちたなら、報告をそのまま受け取る", async () => {
+    expect((await statusWith(downSession, [{ text: reportText }])).state).toBe("finished");
+  });
+
+  it("接続が保たれていて最後の応答が空なら、今までどおり本文が読めないと返す", async () => {
+    const out = await statusWith(
+      { status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY", connection_status: "connected" },
+      [],
+    );
+    expect(out).toEqual({ state: "needs_input", questions: [UNREADABLE_RESPONSE_MESSAGE] });
   });
 });
