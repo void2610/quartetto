@@ -15,6 +15,7 @@ import {
 import {
   buildViewModel,
   canAddAttachments,
+  canInterruptLease,
   conductorStatusText,
   conversationTailKey,
   createGoGuard,
@@ -31,6 +32,7 @@ import {
   prUrl,
   taskGoSentLabel,
   taskNoteSentLabel,
+  taskStopSentLabel,
   titleNumber,
 } from "../src/view.js";
 
@@ -709,6 +711,92 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(waitingPage).not.toContain("進めて");
     expect(waitingPage).not.toContain("止めて");
     expect(waitingPage).not.toContain("やり直して");
+  });
+  describe("「止める」は止め方のある実行先の lease にだけ出し、押した直後は「済んだ」と同じ出し方", () => {
+    const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
+    const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
+    // 止め方 (アダプターの interrupt) の無い実行先 (codex) の lease に付け替えた snapshot
+    const onCodex: ConsoleSnapshot = {
+      ...snapshot,
+      tasks: [task],
+      leases: [{ ...lease, executor_id: "cx" }],
+      agenda: [],
+      prs: [],
+      executors: [
+        ...(snapshot.executors ?? []),
+        {
+          ...((snapshot.executors ?? [])[0] as ConsoleExecutorItem),
+          id: "cx",
+          kind: "codex",
+          name: "Codex",
+          sort_order: 90,
+        },
+      ],
+    };
+    const detailOf = (snap: ConsoleSnapshot) => ({
+      route: `#/tasks/${task.id}`,
+      taskDetail: { task, leases: snap.leases, artifacts: [], events: [] },
+    });
+    const menuLabels = (container: HTMLElement) =>
+      [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
+
+    it("canInterruptLease は実行先の kind で決め、分からなければ出さない", () => {
+      const executors = [
+        { id: "a", kind: "claude-local" },
+        { id: "b", kind: "claude-cloud" },
+        { id: "c", kind: "muse" },
+        { id: "d", kind: "codex" },
+        { id: "e", kind: "antigravity" },
+      ];
+      expect(
+        ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ executor_id: id }, executors)),
+      ).toEqual([true, true, true, false, false]);
+      expect(canInterruptLease({ executor_id: "zz" }, executors)).toBe(false);
+      expect(canInterruptLease(null, executors)).toBe(false);
+    });
+
+    it("止め方の無い実行先の lease では、詳細の「止める」もメニューの「止めて」も出ない", () => {
+      const detailPage = render(
+        <AppView snapshot={onCodex} now={now} {...detailOf(onCodex)} />,
+      ).container;
+      expect(detailPage.querySelector('button[data-action="stop"]')).toBeNull();
+      const { container } = render(<AppView snapshot={onCodex} now={now} />);
+      const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+      fireEvent.click(panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement);
+      fireEvent.contextMenu(panelEl.querySelector("[data-panel-lease]") as HTMLElement);
+      expect(menuLabels(container)).not.toContain("止めて");
+      // 止め方のある実行先 (claude-local) なら両方出る
+      const withStop = render(
+        <AppView snapshot={snapshot} now={now} {...detailOf(snapshot)} />,
+      ).container;
+      expect(withStop.querySelector('button[data-action="stop"]')?.textContent).toBe("止める");
+    });
+
+    it("押した直後は「済んだ」と同じく「伝えました」にして押せなくし、結果の1行を出し、失敗で戻す", () => {
+      const { container } = render(
+        <AppView snapshot={snapshot} now={now} {...detailOf(snapshot)} />,
+      );
+      const stopBtn = () =>
+        container.querySelector('button[data-action="stop"]') as HTMLButtonElement;
+      const notify = (detail: object) =>
+        act(() => {
+          window.dispatchEvent(
+            new CustomEvent("qt-task-stop-sent", { detail: { ...detail, ref: task.id } }),
+          );
+        });
+      notify({ state: "sending" });
+      expect(stopBtn().disabled).toBe(true);
+      expect(stopBtn().textContent).toBe("伝えました");
+      // 「済んだ」と同じ output.task-note-sent に出す
+      const out = () => container.querySelector("output.task-note-sent") as HTMLElement;
+      expect(out().textContent).toBe("止めるよう伝えました。止めた結果は会話に出ます");
+      notify({ state: "failed", error: "500" });
+      expect(stopBtn().disabled).toBe(false);
+      expect(stopBtn().textContent).toBe("止める");
+      expect(out().className).toContain("is-failed");
+      expect(out().textContent).toBe(taskStopSentLabel({ state: "failed", error: "500" }));
+      expect(out().textContent).toContain("伝えられませんでした（500）");
+    });
   });
   it("「最近」は出来事の種類でなく人間の文と実行先・プロジェクトで出る", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];

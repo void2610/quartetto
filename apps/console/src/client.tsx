@@ -356,10 +356,33 @@ async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<vo
 }
 
 const goGuard = createGoGuard();
+const stopGuard = createGoGuard();
 
 /** 判断待ちのカードへ「完了にする」の結果を返す (WaitingTaskActions が受ける) */
 function notifyTaskGo(ref: string, detail: TaskGoSent): void {
   window.dispatchEvent(new CustomEvent("qt-task-go-sent", { detail: { ...detail, ref } }));
+}
+
+/** 「止める」を押した結果を詳細の担当の欄に返す (TaskStopButton が受ける) */
+function notifyTaskStop(ref: string, detail: TaskGoSent): void {
+  window.dispatchEvent(new CustomEvent("qt-task-stop-sent", { detail: { ...detail, ref } }));
+}
+
+/** 「止める」は「済んだ」と同じく同じタスクへ一度だけ送る。止めるのは mod が拾った場で行い、結果は会話に出る */
+async function sendStop(ref: string): Promise<void> {
+  if (!stopGuard.begin(ref)) return;
+  notifyTaskStop(ref, { state: "sending" });
+  try {
+    await postMessage("stop", ref);
+    notifyTaskStop(ref, { state: "sent" });
+    refreshAll();
+  } catch (err) {
+    stopGuard.fail(ref);
+    notifyTaskStop(ref, {
+      state: "failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 /** go は同じタスクへ一度だけ送る。押しても変わらないと人間が何度も押してしまう */
@@ -489,7 +512,9 @@ document.addEventListener("click", (event) => {
     if (input?.value.trim()) void sendTaskNote(ref, input);
   } else if (action === "go") {
     void sendGo(ref, button.dataset.text);
-  } else if (action === "stop" || action === "retry") {
+  } else if (action === "stop") {
+    void sendStop(ref);
+  } else if (action === "retry") {
     void postMessage(action, ref, button.dataset.text)
       .then(() => refreshAll())
       .catch(() => undefined);
@@ -577,6 +602,11 @@ document.addEventListener("dragend", () => setDropActive(false));
 window.addEventListener("qt-menu-action", (event) => {
   const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
   if (!detail?.action) return;
+  // メニューの「止めて」も詳細の「止める」と同じ送り方にし、詳細を開いていればボタンも「伝えました」にする
+  if (detail.action === "stop") {
+    void sendStop(detail.ref);
+    return;
+  }
   void postMessage(detail.action, detail.ref, detail.text)
     .then(() => refreshAll())
     .catch(() => undefined);

@@ -17,6 +17,7 @@ import {
   messageDeliveryState,
   routeHash,
 } from "@quartetto/core/pure/console";
+import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
 
 export function escapeHtml(text: string): string {
@@ -101,6 +102,26 @@ export function taskGoSentLabel(sent: TaskGoSent): string {
   if (sent.state === "failed")
     return `伝えられませんでした（${sent.error ?? "理由不明"}）。もう一度押してください`;
   return "Conductor に完了を伝えました";
+}
+
+/**
+ * Console の「止める」を出してよい lease か。lease の実行先の kind が、今の動きだけを止める口
+ * (アダプターの interrupt) を持つときだけ出す。実行先が分からなければ出さない
+ */
+export function canInterruptLease(
+  lease: { executor_id: string } | null | undefined,
+  executors: readonly { id: string; kind: string }[] | undefined,
+): boolean {
+  if (!lease) return false;
+  const kind = (executors ?? []).find((e) => e.id === lease.executor_id)?.kind;
+  return kind !== undefined && INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind);
+}
+
+/** 「止める」を mod へ伝えた結果の1行。「済んだ」(taskGoSentLabel) と同じ出し方にする */
+export function taskStopSentLabel(sent: TaskGoSent): string {
+  if (sent.state === "failed")
+    return `伝えられませんでした（${sent.error ?? "理由不明"}）。もう一度押してください`;
+  return "止めるよう伝えました。止めた結果は会話に出ます";
 }
 
 /** 同じタスクの go を、送っている間と送った後は通さない。送れなかったときだけ戻す */
