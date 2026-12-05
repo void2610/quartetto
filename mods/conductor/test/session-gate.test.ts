@@ -7,6 +7,13 @@ describe("Worker の指示書の判定", () => {
     expect(isWorkerBrief("前置き\nQT-LEASE: lse_0123456789abcdef\n")).toBe(true);
   });
 
+  it("send_message で字下げされて届いた指示書も Worker", () => {
+    const wrapped =
+      '<cross-session-message from-session="session_x">\nThe following was sent by another Claude Code session.\n\n    QT-LEASE: lse_0123456789abcdef\n    QT-TASK: tsk_0123456789abcdef\n    # 目的\n</cross-session-message>';
+    expect(isWorkerBrief(wrapped)).toBe(true);
+    expect(isWorkerBrief("\tQT-LEASE: lse_0123456789abcdef\n")).toBe(true);
+  });
+
   it("行頭の QT-LEASE と値がなければ Worker ではない", () => {
     expect(isWorkerBrief("指示書の QT-LEASE: について教えて")).toBe(false);
     expect(isWorkerBrief("QT-LEASE:\n")).toBe(false);
