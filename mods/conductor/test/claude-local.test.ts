@@ -220,8 +220,10 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toContain("bypassPermissions");
     expect(startScript).toContain("settings-lse_0123456789abcdef.json");
     expect(startScript).toContain("qt_settings.py");
-    // FIX-48: 書かれる settings に deny と enabledPlugins (同期プラグインの無効化) の両方が入る
-    expect(startScript).toContain('"enabledPlugins": {"quartetto-conductor@synced": False}');
+    // FIX-48: 書かれる settings に deny と enabledPlugins (同期プラグインと Conductor の mod の無効化) の両方が入る
+    expect(startScript).toContain(
+      '"enabledPlugins": {"quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}',
+    );
     expect(startScript).toContain("mcp__github__merge_pull_request");
     expect(startScript).toContain("Bash(gh pr merge:*)");
     // 無人の Worker が質問の画面を出して止まらないよう拒否する
