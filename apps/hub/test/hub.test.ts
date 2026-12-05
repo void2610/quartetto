@@ -669,6 +669,31 @@ describe("文脈ダイジェスト (6.9)", () => {
   });
 });
 
+describe("Console の発言の utterances", () => {
+  it("console_message_id 付きで入り、同じ発言の二度目は同じ id を duplicate で返す", async () => {
+    const body = {
+      session_id: "console",
+      text: "様子を見て",
+      console_message_id: "con_00000000000000aa",
+    };
+    const first = await post("/v1/utterances", body);
+    expect(first.status).toBe(201);
+    const id = (first.body as { id: string }).id;
+    const again = await post("/v1/utterances", body);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ id, duplicate: true });
+    const list = (await req("/v1/utterances")).body as {
+      items: { id: string; console_message_id: string | null }[];
+    };
+    expect(list.items.filter((u) => u.console_message_id === "con_00000000000000aa")).toEqual([
+      expect.objectContaining({ id }),
+    ]);
+    // 端末の発言は console_message_id 無しでいままでどおり何度でも入る
+    expect((await post("/v1/utterances", { session_id: "unknown", text: "x" })).status).toBe(201);
+    expect((await post("/v1/utterances", { session_id: "unknown", text: "x" })).status).toBe(201);
+  });
+});
+
 describe("journal の上書き", () => {
   it("無い日は base_updated_at 無しで書け、ある日は読んだ版にだけ上書きできる", async () => {
     const first = await put("/v1/journal/2026-01-02", { summary: "朝", refs: ["r1"] });

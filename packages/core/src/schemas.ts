@@ -182,6 +182,8 @@ export const artifactPutSchema = z.object({
 export const utteranceCreateSchema = z.object({
   session_id: z.string().min(1),
   text: z.string(),
+  /** Console の発言から入れたときの元の発言 (console_messages の id) */
+  console_message_id: z.string().min(1).optional(),
 });
 
 export const utterancePatchSchema = z.object({

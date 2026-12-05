@@ -69,6 +69,8 @@ export interface Caps {
   processRun: ProcessRun;
   toolCall: ToolCall;
   modelComplete: ModelComplete;
+  /** 発言の分類に使うモデル (セッションのモデル) */
+  utteranceModel?: () => string;
   vcsDetect: VcsDetect;
   fsWrite: FsWrite;
   fsRead: FsRead;

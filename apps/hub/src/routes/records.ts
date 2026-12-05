@@ -35,6 +35,7 @@ interface UtteranceRow {
   classification: string | null;
   classified_at: string | null;
   created_at: string;
+  console_message_id: string | null;
 }
 interface MemoryRow {
   id: string;
@@ -195,12 +196,22 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   // --- utterances ---
   app.post("/utterances", async (c) => {
     const input = utteranceCreateSchema.parse(await c.req.json());
+    const db = c.env.DB;
     const id = generateId("utterance");
-    await c.env.DB.prepare(
-      "INSERT INTO utterances (id, session_id, text, created_at) VALUES (?, ?, ?, ?)",
-    )
-      .bind(id, input.session_id, input.text, now())
+    const inserted = await db
+      .prepare(
+        "INSERT OR IGNORE INTO utterances (id, session_id, text, created_at, console_message_id) VALUES (?, ?, ?, ?, ?)",
+      )
+      .bind(id, input.session_id, input.text, now(), input.console_message_id ?? null)
       .run();
+    if (inserted.meta.changes === 0 && input.console_message_id) {
+      // 同じ Console の発言は1行だけにし、二度目は分類させないよう duplicate を返す
+      const existing = await db
+        .prepare("SELECT id FROM utterances WHERE console_message_id = ?")
+        .bind(input.console_message_id)
+        .first<{ id: string }>();
+      if (existing) return c.json({ id: existing.id, duplicate: true }, 200);
+    }
     return c.json({ id }, 201);
   });
 
