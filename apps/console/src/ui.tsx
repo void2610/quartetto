@@ -141,6 +141,7 @@ import {
   type TaskGoSent,
   type TaskNoteSent,
   buildViewModel,
+  canInterruptLease,
   conversationTailKey,
   elapsedText,
   finishedTasksOf,
@@ -167,6 +168,7 @@ import {
   relativeText,
   taskGoSentLabel,
   taskNoteSentLabel,
+  taskStopSentLabel,
   titleNumber,
 } from "./view.js";
 
@@ -220,6 +222,44 @@ export interface AppProps {
 
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
+}
+
+/**
+ * タスクの詳細の担当の欄の「止める」。押した直後は「済んだ」と同じく、ボタンを「伝えました」にして押せなくし、
+ * 下に伝えた結果の1行を出す (client.tsx の sendStop が qt-task-stop-sent で知らせる)。止めた結果は mod が会話に出す
+ */
+function TaskStopButton({ taskId }: { taskId: string }) {
+  const [stopSent, setStopSent] = React.useState<TaskGoSent | null>(null);
+  React.useEffect(() => {
+    const onStop = (e: Event) => {
+      const detail = (e as CustomEvent<TaskGoSent & { ref: string }>).detail;
+      if (detail?.ref === taskId) setStopSent(detail);
+    };
+    window.addEventListener("qt-task-stop-sent", onStop);
+    return () => window.removeEventListener("qt-task-stop-sent", onStop);
+  }, [taskId]);
+  const locked = stopSent !== null && stopSent.state !== "failed";
+  return (
+    <>
+      <fieldset className="owner-buttons" aria-label="作業の操作">
+        <button
+          type="button"
+          className="owner-btn danger"
+          data-action="stop"
+          data-ref={taskId}
+          disabled={locked}
+        >
+          <Square size={18} />
+          {locked ? "伝えました" : "止める"}
+        </button>
+      </fieldset>
+      {stopSent ? (
+        <output className={`task-note-sent${stopSent.state === "failed" ? " is-failed" : ""}`}>
+          {taskStopSentLabel(stopSent)}
+        </output>
+      ) : null}
+    </>
+  );
 }
 
 /** 判断待ちタスクの操作 (WorkPanel.dc.html)。主は「済んだ」、副は「返信」、その他は「…」 */
@@ -893,7 +933,8 @@ export function taskMenuItems(
       },
     });
   }
-  if (lease && !waiting) {
+  // 止め方 (アダプターの interrupt) の無い実行先の lease には出さない
+  if (lease && !waiting && canInterruptLease(lease, snapshot.executors)) {
     items.push({
       label: "止めて",
       icon: <Square size={18} />,
@@ -2623,18 +2664,8 @@ export function TaskDetailView({
                     })()}
                   </div>
                   <LeaseActivity lease={primaryLease} now={now} />
-                  {activeLease ? (
-                    <fieldset className="owner-buttons" aria-label="作業の操作">
-                      <button
-                        type="button"
-                        className="owner-btn danger"
-                        data-action="stop"
-                        data-ref={task.id}
-                      >
-                        <Square size={18} />
-                        止める
-                      </button>
-                    </fieldset>
+                  {activeLease && canInterruptLease(activeLease, snapshot.executors) ? (
+                    <TaskStopButton taskId={task.id} />
                   ) : null}
                 </>
               ) : (

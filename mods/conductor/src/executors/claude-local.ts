@@ -630,6 +630,11 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       await call("send_message", { session_id: sessionId(lease), message: text });
     },
 
+    // lease を閉じずに今の動きだけを止める。常駐 (remote-control) は残し、同じセッションへ send で続きを送れる
+    async interrupt(lease) {
+      await call("interrupt_session", { session_id: sessionId(lease) });
+    },
+
     async cancel(lease) {
       // FIX-64: 起動に失敗した lease には止めるセッションが無い
       const id = lease.lease.external_ref?.session_id;
