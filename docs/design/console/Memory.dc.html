@@ -71,6 +71,27 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
       <div style="{{root.body}}">
       <sc-if value="{{ show.review }}" hint-placeholder-val="{{ true }}">
         <div style="{{root.reviewCol}}">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 0 0 4px">
+            <sc-if value="{{ dreaming.heading }}" hint-placeholder-val="{{ true }}">
+              <h2 style="margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; color: {{t.muted}}">見直し</h2>
+              <span style="font-size: 12px; color: {{t.faint}}">{{counts.review}}</span>
+            </sc-if>
+            <span style="flex: 1"></span>
+            <button type="button" aria-disabled="{{dreaming.disabled}}" onClick="{{dreaming.run}}" style="{{dreaming.style}}">
+              <sc-if value="{{ dreaming.running }}" hint-placeholder-val="{{ false }}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+              </sc-if>
+              <sc-if value="{{ dreaming.idle }}" hint-placeholder-val="{{ true }}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="MAC02 18H3"></path></svg>
+              </sc-if>
+              {{dreaming.label}}
+            </button>
+          </div>
+          <sc-if value="{{ dreaming.hasLine }}" hint-placeholder-val="{{ false }}">
+            <output aria-live="polite" style="{{dreaming.lineStyle}}">{{dreaming.line}}</output>
+          </sc-if>
+        </div>
         <article aria-label="見直し {{card.pos}} / {{counts.review}}" style="background: {{t.card}}; border: 1px solid {{t.line}}; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 2px 8px rgba(17, 17, 18, 0.04)">
           <div style="display: flex; align-items: center; gap: 8px">
             <span style="display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: {{t.surface}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{card.kindLabel}}</span>
@@ -358,7 +379,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["review","all","replaced"],"default":"review"},"card":{"editor":"enum","options":["conflict","overlap","stale","empty"],"default":"conflict"},"layout":{"editor":"enum","options":["split","tabs"],"default":"split"},"detail":{"editor":"boolean","default":false},"add":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"free":{"editor":"boolean","default":false},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["review","all","replaced"],"default":"review"},"card":{"editor":"enum","options":["conflict","overlap","stale","empty"],"default":"conflict"},"layout":{"editor":"enum","options":["split","tabs"],"default":"split"},"detail":{"editor":"boolean","default":false},"add":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"free":{"editor":"boolean","default":false},"dreaming":{"editor":"enum","options":["idle","running","proposals","none","failed"],"default":"idle"},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     var self = this;
@@ -534,6 +555,24 @@ class Component extends DCLogic {
       w.chipBg = i % 2 === 1 ? t.card : t.surface;
       return w;
     });
+    // 日次（0時台）を待たずに整理役へ洗い出させる。1行は Hub の返り値（proposals・merged）から作り、already も0件の1行にする
+    var dreamKey = st.dreaming || this.props.dreaming || 'idle';
+    var dreamRunning = dreamKey === 'running';
+    var dreamLines = {
+      proposals: '提案 3 件・重複の統合 2 件。整理役が数分で見直しを出します',
+      none: '新しい提案はありません',
+      failed: '洗い出せませんでした（HTTP 502）。もう一度押してください'
+    };
+    var dreaming = {
+      heading: split, running: dreamRunning, idle: !dreamRunning,
+      label: dreamRunning ? '洗い出しています' : 'いま整理する',
+      disabled: dreamRunning ? 'true' : 'false',
+      run: function () { if (!dreamRunning) self.setState({ dreaming: 'running' }); },
+      style: 'flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: ' + t.surface + '; color: ' + t.text + '; font-family: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; '
+        + (dreamRunning ? 'opacity: 0.6; cursor: default' : 'cursor: pointer'),
+      hasLine: !!dreamLines[dreamKey], line: dreamLines[dreamKey] || '',
+      lineStyle: 'display: block; padding: 0 4px; font-size: 12px; line-height: 18px; color: ' + (dreamKey === 'failed' ? t.redText : t.muted)
+    };
     var row = function (r, i) {
       r.bg = i % 2 === 1 ? t.tinted : 'transparent';
       r.chipBg = i % 2 === 1 ? t.card : t.surface;
@@ -588,6 +627,7 @@ class Component extends DCLogic {
       tabs: { review: tabOf('review'), all: tabOf('all'), replaced: tabOf('replaced') },
       show: { tabs: !split, review: split || tab === 'review', list: split || tab !== 'review', addButton: split || tab === 'all', detail: detailOn, menu: menuOn },
       add: add,
+      dreaming: dreaming,
       stale: stale,
       waiting: waiting,
       menu: { left: phone ? '120px' : '820px', top: phone ? '340px' : '600px' },
