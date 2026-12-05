@@ -1,0 +1,17 @@
+# どのマシンの core.autocrlf でも作業コピーを LF にする (biome は LF を求める)
+* text=auto eol=lf
+
+# binary (改行を変えない)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.gz binary
