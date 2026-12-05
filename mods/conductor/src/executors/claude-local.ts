@@ -227,7 +227,8 @@ const SETTINGS_PY = [
   '        f"Bash(git push origin HEAD:{base})",',
   "    ]",
   // 同期で入った古いプラグインの think ガード (G-04・G-05) に書き込みを拒まれないよう無効にする (FIX-48)
-  'settings = {"permissions": {"deny": deny}, "enabledPlugins": {"quartetto-conductor@synced": False}}',
+  // Conductor の mod は指示書が届く前の session.start で起こしと Console の待ち受けを始めてしまうので、Worker では読み込まない
+  'settings = {"permissions": {"deny": deny}, "enabledPlugins": {"quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}}',
   // remote-control には --model が無いので、spawn するセッションのモデルは settings の model で渡す
   "if model:",
   '    settings["model"] = model',
