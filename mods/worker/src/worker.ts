@@ -91,6 +91,12 @@ export function pushTargetBranches(command: string): (string | null)[] | undefin
     for (let i = 1; i < words.length; i++) {
       const w = words[i] as string;
       if (w === "--all" || w === "--mirror" || w === "--branches") wholesale = w;
+      // 2>&1 や > log はシェルのリダイレクトで、push の行き先ではない
+      const redirect = /^(\d*|&)(>>?|<)(&?\d+|.*)?$/.exec(w);
+      if (redirect) {
+        if (!redirect[3]) i++;
+        continue;
+      }
       if (PUSH_OPTIONS_WITH_VALUE.has(w)) i++;
       else if (!w.startsWith("-")) positional.push(w);
     }
