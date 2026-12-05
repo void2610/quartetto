@@ -314,6 +314,7 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
         summary: "様子を見るか決めてください",
         human_action: "実機で様子を見る",
         why_human: "実機の音は人が耳で聞くしかない",
+        human_where: "browser",
       },
     });
     expect(task.status).toBe(201);
@@ -374,6 +375,7 @@ describe("返信・完了にするでボールを Conductor へ移す", () => {
         summary: "要約",
         human_action: "実機で音を聞いてください",
         why_human: "実機の音は人が耳で聞くしかない",
+        human_where: "browser",
       },
     });
     return (res.body as { id: string }).id;

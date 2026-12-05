@@ -116,7 +116,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_create",
     description:
-      "タスクを作る (POST /v1/tasks)。状態は出来事から Hub が決めるので status は付けない (未着手で作られる)。data.waiting_on を human にするなら data.human_action に人間にしてほしいこと、data.why_human に人間にしかできない理由を1行で書く (マージ待ちだけのもの・おすすめのあるものは human にしない)",
+      "タスクを作る (POST /v1/tasks)。状態は出来事から Hub が決めるので status は付けない (未着手で作られる)。data.waiting_on を human にするなら data.human_action に人間にしてほしいこと、data.why_human に人間にしかできない理由を1行で書く (マージ待ちだけのもの・おすすめのあるものは human にしない)。ブラウザか SSH だけでできる作業は data.human_where に browser を書く。マシンの前の作業は日本時間19〜24時にしか出せない",
     schema: toolInputSchemas.taskCreate,
     run: (fetch, hub, input, toolUseId) => {
       assertHumanAction(input);
@@ -126,7 +126,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_update",
     description:
-      "タスクを更新する (PATCH /v1/tasks/:id)。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書く",
+      "タスクを更新する (PATCH /v1/tasks/:id)。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書き、ブラウザか SSH だけでできるなら data.human_where に browser を書く (マシンの前の作業は日本時間19〜24時にしか出せない)",
     schema: withId(toolInputSchemas.taskPatch),
     run: (fetch, hub, input) => {
       assertHumanAction(input);
