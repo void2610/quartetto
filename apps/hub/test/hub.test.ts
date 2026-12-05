@@ -669,6 +669,36 @@ describe("文脈ダイジェスト (6.9)", () => {
   });
 });
 
+describe("journal の上書き", () => {
+  it("無い日は base_updated_at 無しで書け、ある日は読んだ版にだけ上書きできる", async () => {
+    const first = await put("/v1/journal/2026-01-02", { summary: "朝", refs: ["r1"] });
+    expect(first.status).toBe(200);
+    const base = (first.body as { updated_at: string }).updated_at;
+
+    const blind = await put("/v1/journal/2026-01-02", { summary: "上書き" });
+    expect(blind.status).toBe(409);
+    expect(blind.body).toMatchObject({
+      error: { code: "stale_base", details: { summary: "朝", refs: ["r1"], updated_at: base } },
+    });
+
+    const stale = await put("/v1/journal/2026-01-02", {
+      summary: "上書き",
+      base_updated_at: "2000-01-01T00:00:00.000Z",
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ error: { details: { summary: "朝", updated_at: base } } });
+
+    const ok = await put("/v1/journal/2026-01-02", {
+      summary: "朝と昼",
+      refs: ["r1", "r2"],
+      base_updated_at: base,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ summary: "朝と昼", refs: ["r1", "r2"] });
+    expect((await req("/v1/journal/2026-01-02")).body).toMatchObject({ summary: "朝と昼" });
+  });
+});
+
 describe("検証エラー (6.8)", () => {
   it("不正な入力は 400 validation_failed", async () => {
     const res = await post("/v1/tasks", { project_id: "demo" });

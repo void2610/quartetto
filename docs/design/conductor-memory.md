@@ -22,6 +22,8 @@ Conductor は m1 で常駐する Claude Code のセッションで、人間と�
 
 次は記憶ではなく Hub が正本の実行状態で、起こしのたびに読み直す対象である。タスク (`tasks`)、lease (`leases`)、agenda (`agenda`。種類は `question_to_human` / `waiting_on` / `followup` / `rule_candidate`)、その日のまとめ (`journal`、Conductor が `qt_journal_put` で書く)、成果物の登録 (`artifacts`。`(kind, ref)` で作成または上書き、`task_id` と `lease_id` を持てる)、PR (実体は `kind: "pr"` の artifact)。
 
+journal は1日1件で、`PUT /v1/journal/:date` は本文を丸ごと置き換える。その日の journal が既にあるときは、読んだときの `updated_at` を `base_updated_at` に付けたときだけ置き換わり、無いか食い違えば Hub は 409 (`stale_base`) を返して、`details` に今の `summary`・`refs`・`updated_at` を載せる。Conductor はそれに自分の分を合わせて書き直す。その日の journal がまだ無ければ `base_updated_at` 無しで書ける。
+
 起こしの文脈は Hub の `GET /v1/context` (`apps/hub/src/routes/system.ts` の `buildContext`) が組み立て、`mods/conductor/src/context.ts` がセッション開始時に取得してキャッシュし、毎ターンの `quartetto-context` として差し込む。上限は既定で8000字で、節は次の7つである。
 
 1. 決定と好み: `scope = "global"` で `active` な `decision` と `preference` の全文、新しい順に最大30件

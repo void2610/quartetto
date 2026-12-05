@@ -86,10 +86,12 @@ export function createCurlHubFetch(
 export class HubRequestError extends Error {
   readonly code: string;
   readonly status: number;
-  constructor(status: number, code: string, message: string) {
+  readonly details?: Record<string, unknown>;
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
+    if (details) this.details = details;
   }
 }
 
@@ -142,7 +144,7 @@ export async function hubRequest(
       error?: {
         code?: string;
         message?: string;
-        details?: { issues?: { path?: unknown[]; message?: string }[] };
+        details?: { issues?: { path?: unknown[]; message?: string }[] } & Record<string, unknown>;
       };
     } | null;
     // 検査の失敗は issues に項目と理由があり、これを落とすと Conductor が直し方を推し量って何度も送り直す
@@ -150,10 +152,12 @@ export async function hubRequest(
       .filter((i) => i.message)
       .map((i) => `${(i.path ?? []).join(".") || "(本文)"}: ${i.message}`);
     const message = errBody?.error?.message ?? `Hub が ${res.status} を返しました`;
+    const { issues: _issues, ...details } = errBody?.error?.details ?? {};
     throw new HubRequestError(
       res.status,
       errBody?.error?.code ?? "hub_error",
       issues.length > 0 ? `${message} (${issues.join("; ")})` : message,
+      Object.keys(details).length > 0 ? details : undefined,
     );
   }
   return parsed;

@@ -183,6 +183,7 @@ export const toolInputSchemas = {
     {
       summary: { type: "string" },
       refs: { type: "array", items: { type: "string" } },
+      base_updated_at: { type: "string" },
     },
     ["summary"],
   ),
