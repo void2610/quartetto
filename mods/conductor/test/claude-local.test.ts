@@ -891,6 +891,7 @@ describe("Linux の実行先 (win01 の WSL)", () => {
     const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(win01)).map((s) => s.name);
     expect(names).toEqual([
       "served-folder",
+      "leftover-work",
       "unpushed-work",
       "claude-session",
       "companion-processes",

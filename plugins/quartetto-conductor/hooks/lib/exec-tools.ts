@@ -284,12 +284,14 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
-  const refusal = await runPrepare(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
+  const prepared = await runPrepare(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
+  const prepareOut = prepared.notes.length > 0 ? { prepare: prepared.notes } : {};
+  const refusal = prepared.refusal;
   if (refusal) {
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
       reason: `${refusal.code}: ${refusal.reason.slice(0, 200)}`,
     }).catch(() => null)) as Obj | null;
-    return { lease: released ?? lease, error: refusal.reason, code: refusal.code };
+    return { lease: released ?? lease, error: refusal.reason, code: refusal.code, ...prepareOut };
   }
   // FIX-22 (9.1): 作業ブランチは Conductor が決めて QT-BRANCH で渡す。省略時は task ごとの既定名
   // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
@@ -312,7 +314,9 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: briefConstraintsFor(ctx.project, input),
-    extra: input.extra as string | undefined,
+    extra:
+      [input.extra as string | undefined, ...prepared.brief].filter(Boolean).join("\n\n") ||
+      undefined,
   });
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter)
@@ -335,7 +339,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: refWithBranch,
     })) as Obj;
-    return { lease: updated, external_ref: refWithBranch };
+    return { lease: updated, external_ref: refWithBranch, ...prepareOut };
   } catch (err) {
     // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
@@ -349,6 +353,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       // 9.3: 作業フォルダが汚れていて起動しなかったときは needs_input と分かるようにする
       ...(err instanceof HubRequestError ? { code: err.code } : {}),
       ...(cleanup.length > 0 ? { cleanup } : {}),
+      ...prepareOut,
     };
   }
 }
