@@ -9,18 +9,24 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 - 「自分で書き換えるわけではなく、整理役に指示を出す。」
 - 「あと、dreaming結果に古い・陳腐化した記憶の削除が全然ないけど」
 - 「なんでお前が整理してんの？各社のdreamingを本当に読んだか？非同期ってコンテキストも共有しないって意味だろ？」
+- 「各社の例をもとにdreamingを改善しろ」
 
 ## 1. 役
 
 | 役 | すること |
 |---|---|
 | 人間 | 見直しの項目に、選択肢か「自分で書く」で答える。記憶を開いて、整理役に指示を出す。記憶の本文は書かない |
-| 整理役 | 記憶を洗い出して見直しの項目を作る。「自分で書く」や記憶への指示を読んで、記憶を直す |
-| Hub | 見直しの項目を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
+| 整理役 | 会話から記憶を取り出す。記憶を洗い出し、決められる直しは自分で入れ、決められないものだけを見直しの項目にする。「自分で書く」や記憶への指示を読んで、記憶を直す。その回にしたことを記録に残す |
+| Hub | 見直しの項目と整理役の記録を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
 
 整理役は、Conductor とは別に起こすクラウドのセッション（Claude Code のクラウド、環境は Default）で、1回ずつ走る。Conductor の会話も文脈も引き継がず、入力は Hub の記録だけにする。Conductor は整理せず、整理役が書いた記憶を、次の起こしの記憶の索引として読むだけにする。整理を本体の文脈の外に出すのは、各社の仕組み（Anthropic の Dreams、Letta の sleep-time、OpenAI Agents SDK の memory など）と同じ形で、`conductor-memory.md` の「Conductor 本人には整理させない」に合わせるため。
 
-整理役の書き直しは、人間に見せずにそのまま入れる。置き換え（`supersede`）で残すので、前の形は記憶の画面の「置き換え済み」で見られる。
+整理役の直しは、人間に見せずにそのまま入れる。置き換え（`supersede`）で残し、古い行の `change_reason` に変えた理由を1行残すので、前の形と理由は記憶の画面の「置き換え済み」で見られる。人間に聞くのは、整理役が決められないときだけにする。
+
+- 会話からの取り出し: Anthropic の memory tool・OpenAI の ChatGPT memory と同じく、会話の中の人間の決め・訂正・好みを記憶へ書く。
+- 直しの既定: Mem0 の ADD / UPDATE / DELETE / NOOP と同じく、新しい事実に合わせて古い記憶を整理役が直す（消さずに置き換え済みにする）。
+- 回ごとの記録: Anthropic の Dreams のまとめと同じく、その回に足した・直した・聞いたものを残す。
+- 会話の切れ目で回す: Letta の sleep-time agent と同じく、人間の発言が止んだ間に整理する。
 
 ## 2. 見直しの項目（`memory_reviews`）
 
@@ -42,7 +48,7 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 食い違いとして出すのは、同じ対象について逆のことを言っている組だけにする。語の重なりや主題の一致だけでは出さない（`conductor-memory.md`）。
 
-古くなった記憶は、中身がもう当てはまらない記憶（後の決まりで変わった・今の作りでは成り立たない）を1件ずつ出す。引かれていない日数では決めない。それは dreaming の古い記憶の洗い出しが受け持つ。
+見直しに出すのは、整理役が決められないものだけにする（4節の「すること」）。食い違いは古いほうが人間の言葉で新しいほうがそうでない組、重なりはまとめると意味が変わる組、古くなった記憶は後の記録で変わったと確かめられないものを、それぞれ出す。引かれていない日数では古いと決めない。それは dreaming の古い記憶の洗い出しが受け持つ。
 
 ## 3. 答えと直し
 
@@ -75,35 +81,54 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 |---|---|
 | 毎日 | 日本時間の日付が変わり、0:30 を過ぎた最初の見回り（Hub の dreaming の後）。1日1回 |
 | 人間の指示 | 前に起こした後に `answered` になった見直し（自由記述の答え・記憶への指示）があり、一番新しい答えから 5 分たった時。間に次の答えが来たら、その時刻から数え直す |
+| 会話 | 前に起こした後に人間の訂正・苦情（agenda の `rule_candidate`）が届いていて、人間の最後の Console の発言から60分たった最初の見回り。発言の時刻は Console の発言を pick したとき、訂正・苦情の時刻は起こしの見回りが要対応として読んだときに控え、Hub への問い合わせは増やさない |
 | dreaming の提案 | 最新の `dreaming_proposal`（`GET /v1/dreaming/latest`）が、前に起こした時刻より後に作られている時。人間に頼まれて Conductor が `qt_dreaming_run` で回した分は、次の見回りで起こす。0:30 より前に cron の提案で起こした分も、その日の毎日の分に数える |
+
+契機が重なったときは、毎日・人間の指示・会話・dreaming の提案の順で1つを選ぶ。どの契機で起こしても、指示書とすることは同じ。
 
 - セッションは claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。
 - 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
 - 走っているセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
 - 人間が dreaming を頼んだら、Conductor が `qt_dreaming_run` で Hub の `POST /v1/dreaming/run` を叩く。Hub はその日の cron の分（ref は `dreaming:<日付>`）が済んでいても洗い出しを回し、ref を `dreaming:<日付>T<時:分>`（日本時間）にして提案を作る。cron は `dreaming:<日付>` で同じ日の2回目を飛ばす。昇格の候補の agenda の ref は `promotion:` に提案の ref の `dreaming:` より後ろを付けたもの。
-- 走っているセッション・最後に起こした時刻・毎日の分を済ませた日付は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさない。
+- 走っているセッション・最後に起こした時刻・毎日の分を済ませた日付・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
 
 ### すること
 
-整理役は Hub を curl で叩く。Hub の鍵は環境のネットワークの秘密で Hub への要求に自動で付く。
+整理役は Hub を curl で叩く。Hub の鍵は環境のネットワークの秘密で Hub への要求に自動で付く。最初に最新の `organizer_run`（`GET /v1/artifacts?kind=organizer_run&order=created&limit=1`）を読み、その時刻を「前回」とする。無ければ直近24時間を前回より後とする。
 
 1. **指示の直し**: `answered` の見直しを読み、人間の言葉どおりに記憶を直す。書き直しは `POST /v1/memories/:id/supersede`（出所は `memory-review:<項目の ID>`、`source_kind` は `human`）、新規は `POST /v1/memories`、消すのは人間が消すと答えたときだけ `PATCH /v1/memories/:id`（`deleted`）。直したら `POST /v1/memory-reviews/:id/applied` で済みにする。意味が取れない指示は直さずに残す。
-2. **長い記憶の書き直し**: `lesson`・`decision`・`preference` で `content` が120字を超える記憶を、意味を変えずに、何をする・しないの1行へ書き直す。経緯・日付・発言は外す。置き換え（出所は `organizer:shorten`、`content` 以外は古い記憶のまま）で残し、`fact` は書き直さない。
-3. **洗い出し**: いまの記憶と dreaming の候補（`dreaming_proposal` の artifact）を読み、食い違い・重なり・中身の分からない記録・古くなった記憶を `POST /v1/memory-reviews` で項目にする。同じ組で同じ種類の項目が open・answered にあれば出さず、人間が `keep` と答えた組も出し直さない。元の記憶は変えない。
+2. **会話からの取り出し**: 前回より後の人間の発言（`utterances`・Console の発言）・訂正・苦情（agenda の `rule_candidate`、済みも含めて読むだけ）・journal から、記憶に入っていない人間の決め・訂正・好み・事実を `POST /v1/memories` で足す。出所は `organizer:extract`、`source_kind` は `human`、`quote` に人間の発言、分かれば `utterance_id`。同じ中身の記憶があれば足さない。同じ種類の訂正が2回以上あれば教訓1件にまとめ、`quote` に両方の発言を入れる。Conductor への指示や作業の依頼そのものは記憶にしない。人間の言葉を足したり狭めたりしない。
+3. **長い記憶の書き直し**: `lesson`・`decision`・`preference` で `content` が120字を超える記憶を、意味を変えずに、何をする・しないの1行へ書き直す。経緯・日付・発言は外す。置き換え（出所は `organizer:shorten`、`content` 以外は古い記憶のまま）で残し、`fact` は書き直さない。
+4. **洗い出しと直し**: いまの記憶と dreaming の候補（`dreaming_proposal` の artifact、手がかりのまま）を読み、次の既定で直す。決められないものだけを `POST /v1/memory-reviews` で見直しにする。
 
-記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。記憶と見直し以外（タスク・lease・agenda・Console の発言の pick や返事）には触らない。
+   | 見つけたもの | 整理役が直す | 見直しに出す |
+   |---|---|---|
+   | 食い違い | 新しいほうに合わせ、古いほうを置き換え済みにする | 古いほうが `source_kind` human で新しいほうが human でない（`conflict`） |
+   | 重なり | 情報の多い1つの文にまとめ、元を置き換え済みにする。人間の発言を含むなら `source_kind` は human | まとめると意味が変わる（`overlap`） |
+   | 古くなった記憶 | 後の記憶・決まりで変わったと Hub の記録で確かめられたら置き換え済み | 確かめられない（`stale`） |
+   | 中身の分からない記録 | 置き換え済み | 出さない |
+
+   どの直しにも `reason` を1行付け、古い行の `change_reason` に残す。消す（`deleted`）のは人間が答えたときだけ。人間が見直しで `keep` と答えた組は直さず、出し直さない。同じ組で同じ種類の項目が open・answered にあれば出さない。
+5. **記録**: その回に足した・直した・見直しに出したものを、`PUT /v1/artifacts` で `organizer_run` を1件残す（5節）。何もしなかった回も空で残す。
+
+記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。書くのは記憶・見直し・`organizer_run` の記録だけで、agenda と Console は読むだけにする（タスク・lease・判断のカード・Console の発言の pick や返事には触らない）。
 
 ## 5. API
 
 | 道 | 使う側 | すること |
 |---|---|---|
 | `GET /v1/memory-reviews?status=open` | Console・整理役 | 項目の一覧 |
-| `GET /v1/memories?touch=false` | 整理役 | 記憶を読む。`last_used_at` を更新しない |
+| `GET /v1/memories?touch=false` | 整理役 | 記憶を読む。`last_used_at` を更新しない。置き換え済み・消した行は `change_reason` に変えた理由を返す |
+| `POST /v1/memories` | 整理役 | 記憶を足す（会話からの取り出しは出所 `organizer:extract`） |
+| `POST /v1/memories/:id/supersede` | 整理役 | 新しい記憶で置き換える。`reason`（200字まで）を古い行の `change_reason` に入れる |
+| `PATCH /v1/memories/:id` | 整理役・Console | `{ status, reason? }` で置き換え済み・消したにする。`reason` を `change_reason` に入れる |
 | `POST /v1/memory-reviews` | 整理役 | 項目を作る |
 | `POST /v1/memory-reviews/:id/answer` | Console | `{ choice, instruction?, selected_ids? }` で答える。選択肢で決まるものはその場で直す |
 | `POST /v1/memory-reviews/:id/applied` | 整理役 | 自由記述の直しが済んだ |
 | `POST /v1/memories/:id/instruction` | Console | `{ text }` で記憶への指示を出す（`instruction` の項目を作る） |
 | `POST /v1/dreaming/run` | Conductor（`qt_dreaming_run`） | dreaming をその場で1回回す。`{ ref, proposals, merged, already }` を返す。同じ分の2回目は `already` |
 | `GET /v1/dreaming/latest` | mod の整理役の見回り | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
+| `PUT /v1/artifacts` | 整理役 | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }` |
+| `GET /v1/artifacts?kind=organizer_run&order=created&limit=1` | 整理役 | 最新の記録（前回の時刻）。`order=created` は作った順で、索引 `artifacts(kind, created_at)` で1行だけ読む |
 
 Console は自分の `/api/` を通して呼ぶ（Access の内側から Hub の鍵で呼ぶ、既存の道と同じ）。
