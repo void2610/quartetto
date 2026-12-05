@@ -307,7 +307,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_console_reply",
     description:
-      "Console の会話に返事を足す (POST /v1/console/replies)。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く",
+      "Console の会話に返事を足す (POST /v1/console/replies)。ターンの文は自動で Console に出るので、ここには人間の発言への先の一言かターン途中の急ぎだけを書き、同じことをターンの文で繰り返さない。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く",
     schema: {
       type: "object",
       properties: {
