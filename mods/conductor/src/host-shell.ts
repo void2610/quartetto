@@ -9,6 +9,10 @@ export function shellJoin(argv: readonly string[]): string {
   return argv.map(shellQuote).join(" ");
 }
 
+// Mac の pgrep は自分の祖先を一覧から外し、Conductor の子から Conductor 自身の remote-control を見落とすので ps で探す。
+// 正規表現を [^ ]* にして、この行を引数に含むシェル自身に当たらないようにする
+export const REMOTE_CONTROL_PIDS_SHELL = `ps -axo pid=,args= 2>/dev/null | grep -E "claude[^ ]* remote-control" | awk '{print $1}'`;
+
 export interface SelfHost {
   /** QT_RELAY_HOST (中継での自ホスト名。mac01 / mac02) */
   relayHost: string | null;
