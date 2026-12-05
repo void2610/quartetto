@@ -489,11 +489,14 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
       validateHumanAction({ waiting_on: "human", human_action: "実機で音が出るか聞いてください" }),
     ).not.toEqual([]);
     expect(
-      validateHumanAction({
-        waiting_on: "human",
-        human_action: "実機で音が出るか聞いてください",
-        why_human: "実機の音は人が耳で聞くしかない",
-      }),
+      validateHumanAction(
+        {
+          waiting_on: "human",
+          human_action: "実機で音が出るか聞いてください",
+          why_human: "実機の音は人が耳で聞くしかない",
+        },
+        new Date("2026-12-05T11:00:00Z"),
+      ),
     ).toEqual([]);
     // おすすめがあるものは Conductor が決めて進める
     expect(
@@ -532,6 +535,22 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     expect(validateHumanAction(undefined)).toEqual([]);
     expect(taskHumanAction({ human_action: "聞いてください" })).toBe("聞いてください");
     expect(taskHumanAction({})).toBeNull();
+  });
+  it("マシンの前の作業は日本時間19〜24時にしか出せず、ブラウザでできる作業はいつでも出せる", () => {
+    const machine = {
+      waiting_on: "human",
+      human_action: "win01 のランチャーでエンジンを入れる",
+      why_human: "ランチャーの画面でしか入れられない",
+    };
+    const morning = new Date("2026-12-05T00:50:00Z");
+    expect(validateHumanAction(machine, morning)).not.toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "machine" }, morning)).not.toEqual([]);
+    expect(validateHumanAction(machine, new Date("2026-12-05T09:59:00Z"))).not.toEqual([]);
+    expect(validateHumanAction(machine, new Date("2026-12-05T10:00:00Z"))).toEqual([]);
+    expect(validateHumanAction(machine, new Date("2026-12-05T14:59:00Z"))).toEqual([]);
+    expect(validateHumanAction(machine, new Date("2026-12-05T15:00:00Z"))).not.toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "browser" }, morning)).toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "desk" }, morning)).not.toEqual([]);
   });
   it("waiting_on が human のタスクは summary が無い・空・100 字超だと通らない", () => {
     expect(validateTaskWaitingSummary({ data: { waiting_on: "human" } })).not.toEqual([]);

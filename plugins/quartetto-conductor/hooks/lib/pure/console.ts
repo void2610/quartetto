@@ -964,7 +964,10 @@ const DECISION_REQUEST =
  * 作業待ちは人間の時間を奪う一番重い行為なので、人間にしかできない理由 (data.why_human) を求め、
  * マージ待ちとおすすめのあるものも認めない。問題があれば理由を返す
  */
-export function validateHumanAction(data: Record<string, unknown> | null | undefined): string[] {
+export function validateHumanAction(
+  data: Record<string, unknown> | null | undefined,
+  now: Date = new Date(),
+): string[] {
   if (data?.waiting_on !== "human") return [];
   const action = taskHumanAction(data);
   if (!action) {
@@ -991,7 +994,26 @@ export function validateHumanAction(data: Record<string, unknown> | null | undef
   }
   const texts = [action, why, data.summary].filter((t): t is string => typeof t === "string");
   if (texts.some((t) => RECOMMENDATION.test(t))) return [`data: ${RECOMMENDED_ERROR}`];
+  const where = data.human_where ?? "machine";
+  if (where !== "browser" && where !== "machine") {
+    return [
+      'data.human_where: "browser"（ブラウザか SSH だけでできる）か "machine"（マシンの前でしかできない）を書く',
+    ];
+  }
+  if (where === "machine" && !isHumanAtMachineHour(now)) {
+    return [
+      `data.human_where: 人間がマシンの前にいるのは日本時間 ${HUMAN_AT_MACHINE_FROM_JST_HOUR}〜24 時だけ。マシンの前の作業は人の手を使わない道を Worker に探させ、無ければ agenda の followup に due_at を ${HUMAN_AT_MACHINE_FROM_JST_HOUR} 時で置き、その時に頼む。ブラウザか SSH だけでできるなら human_where: "browser" を書く`,
+    ];
+  }
   return [];
+}
+
+// 人間は日中どのマシンの前にもおらず、ブラウザと SSH しか使えない (mem_e076961a796a4b4c)
+export const HUMAN_AT_MACHINE_FROM_JST_HOUR = 19;
+
+/** 日本時間で、人間にマシンの前の作業を頼める時間帯か */
+export function isHumanAtMachineHour(now: Date): boolean {
+  return new Date(now.getTime() + 9 * 60 * 60_000).getUTCHours() >= HUMAN_AT_MACHINE_FROM_JST_HOUR;
 }
 
 /** 判断のカード (question_to_human) も、おすすめのある問いは出させない */
