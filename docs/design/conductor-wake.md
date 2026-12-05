@@ -93,6 +93,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - 出来事は鍵 `kind:ref:action` で控えに入れる。同じ鍵が既にあれば数と時刻だけ更新する。
 - Worker の状態の変化は status の見回り (B4) だけを出どころにし、Hub のイベント `worker.status` は mod が書いた分を読まない (イベントに `source: "mod"` を付けて除く)。
 - Console の発言は待ち受け・見回り・ツールの後のどれが先に見つけても Hub の pick で1回だけ控えに入る。控えから出すのは `flush()` だけ。
+- **「止める」（action: stop、ref はタスクの id）は mod がその場で処理する。** pick した場で、そのタスクの active な lease の Worker をアダプターの `interrupt` で止め（lease は閉じない）、止めた・止められなかった・止め方が無い・Worker が居ないを、押した発言への返事（`POST /v1/console/replies`、`in_reply_to` は発言の id、qt_console_reply と同じ口）として Console の会話に出す。Conductor のモデルのターンは待たない。そのうえで発言は「人間」として控えに入れ、文に「人間が「止める」を押しました。」と mod の結果を添えて Conductor に知らせる（人間が何が違うかを書いたら、Conductor が Worker に伝えて続けさせる）。止めた lease は次の見回りで status を引き直す（`console-stop.ts`）。
 - 鍵は控え (`~/.local/share/quartetto/wake-queue.json`) と一緒に残し、起動し直しても二度起こさない。
 
 ### 2.4 まとめて1回で渡す (要件 3)
