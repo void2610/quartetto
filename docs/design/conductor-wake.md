@@ -36,7 +36,7 @@ B の理由 (wake.ts の `reasons`):
 | B15 | 組織 void2610-org・void2610 の self-hosted ランナーが offline (30分おきに `gh api orgs/{org}/actions/runners`。組織の一覧が取れない owner は Hub が追うそのリポジトリの runners で見る)。待っている PR (B14 で見つけたもの) を1件にまとめて添える | `runner-offline:名前の並び` |
 | B16 | executors のうち ssh_host のある enabled なもの (自ホストと enabled: false は見ない) へ、10分おきに `ssh -o ConnectTimeout=5 host true` を投げ (host-alive.ts)、3回続けて届かない (約30分)。届かない間は1回だけ「要対応」に出し、最後に届いた時刻と、電源・ログオン・Windows Update の再起動を疑う旨を添える。届いたら「お知らせ」に戻ったと1行出し、数え直す | `host-down:host:最後に届いた時刻` / `host-up:host:時刻` |
 | B13 | Worker の付いていない未着手 (open) のタスクが、何も待たずに2時間 (人間の答えから作ったものは30分) 放っておかれた (30分おきに洗い、1件にまとめて出す)。Conductor が空いている実行先へ配るか取り消す | `tasks-unstarted:ids` |
-| B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認) | `worker:lease:state:poll:n` |
+| B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認)。1行には needs_input の問いと failed の理由を添える。claude-local・claude-cloud は、済みのセッションの get_session が実行先に届かないこと (`last_init_error.error_kind: computer_unreachable`、claude-local は `connection_status: disconnected` も) を示し、最後の応答に qt-report が無ければ、本文が読めない (needs_input) ではなく failed にし、理由に「実行先 <executor> に届かず Worker が消えた。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直す」を入れる。Worker には催促しない | `worker:lease:state:poll:n` |
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
 | B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |
 | B7 | 報告の無いまま、やり直しの上限 2 回に達した | `worker:lease:noreport` |

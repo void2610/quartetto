@@ -114,3 +114,23 @@ export function failedSessionStatus(session: Record<string, unknown>): ExecStatu
   const reason = session.status_reason ?? session.error ?? (detail || "session failed");
   return { state: "failed", reason: String(reason) };
 }
+
+/** 実行先に届かないときの文面。Worker のセッションは消えているので催促せず、Conductor に付け直しを促す */
+export function unreachableMessage(executorId: string): string {
+  return `実行先 ${executorId} に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません`;
+}
+
+/**
+ * セッションの実行先に届かないか。computer_unreachable は実行先が落ちたしるし。
+ * disconnected は常駐 (remote-control) を持つ実行先でだけ見る (クラウドは作業を終えたセッションも disconnected になる)
+ */
+export function isSessionUnreachable(
+  session: Record<string, unknown>,
+  options: { disconnected: boolean },
+): boolean {
+  const meta = asRecord(session.external_metadata);
+  const initError = { ...asRecord(meta.last_init_error), ...asRecord(session.last_init_error) };
+  if (initError.error_kind === "computer_unreachable") return true;
+  const connection = session.connection_status ?? meta.connection_status;
+  return options.disconnected && connection === "disconnected";
+}

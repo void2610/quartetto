@@ -267,6 +267,7 @@ export interface WakeDeps {
     state: string;
     questions?: string[];
     note?: string;
+    reason?: string;
     last_activity_at?: string;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
@@ -281,6 +282,19 @@ export interface WakeTickResult {
 }
 
 /** Worker の状態の変化を控えに入れる。同じ状態を2度は起こさない (起動し直しをまたいでも) */
+/** 起こしの Worker の節の1行に添える中身。判断材料の問いと、落ちた理由 (実行先に届かないなど) を文ごと入れる */
+export function workerStateDetail(status: {
+  state: string;
+  questions?: string[];
+  reason?: string;
+}): string {
+  if (status.state === "needs_input" && (status.questions ?? []).length > 0) {
+    return `：${(status.questions ?? []).join(" / ")}`;
+  }
+  if (status.state === "failed" && status.reason) return `：${status.reason}`;
+  return "";
+}
+
 function enqueueWorkerState(
   lease: string,
   label: string,
@@ -921,12 +935,7 @@ export async function wakeTick(
         payload: { state: status.state, source: "mod" },
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
-      // 許可のカードなどの判断材料は、求めている内容の文ごと入れる
-      const detail =
-        status.state === "needs_input" && (status.questions ?? []).length > 0
-          ? `：${(status.questions ?? []).join(" / ")}`
-          : "";
-      enqueueWorkerState(lease.id, label, status.state, detail, t);
+      enqueueWorkerState(lease.id, label, status.state, workerStateDetail(status), t);
     }
   }
 
