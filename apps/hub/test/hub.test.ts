@@ -1267,6 +1267,34 @@ describe("dreaming (conductor-memory)", () => {
     expect(conflicts.some((p) => (p.ids ?? []).some((id) => falseIds.includes(id)))).toBe(false);
     expect(proposals.some((p) => p.type === "promotion_candidate")).toBe(true);
   });
+  it("POST /v1/dreaming/run はその日の分が済んでいても時刻つきの ref で洗い出し、cron の2回目は飛ばす", async () => {
+    const { handleDreamingScheduled } = await import("../src/dreaming.js");
+    const refs = async () =>
+      (
+        (await req("/v1/artifacts?kind=dreaming_proposal&limit=200")).body as {
+          items: { ref: string }[];
+        }
+      ).items.map((i) => i.ref);
+    await handleDreamingScheduled(env);
+    const daily = (await refs()).filter(
+      (r) => /^dreaming:\d{4}-\d{2}-\d{2}$/.test(r) && !r.startsWith("dreaming:2099"),
+    );
+    expect(daily).toHaveLength(1);
+
+    const run = await post("/v1/dreaming/run", {});
+    expect(run.status).toBe(200);
+    const out = run.body as { ref: string; proposals: number; already: boolean };
+    expect(out.already).toBe(false);
+    expect(out.ref).toMatch(new RegExp(`^${daily[0]}T\\d{2}:\\d{2}$`));
+    expect(typeof out.proposals).toBe("number");
+    expect(await refs()).toContain(out.ref);
+
+    await handleDreamingScheduled(env);
+    expect((await refs()).filter((r) => r === daily[0])).toHaveLength(1);
+
+    const latest = await req("/v1/dreaming/latest");
+    expect((latest.body as { latest: { ref: string } | null }).latest?.ref).toBe(out.ref);
+  });
 });
 
 describe("記憶の見直し (docs/design/memory-review.md)", () => {

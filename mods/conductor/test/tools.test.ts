@@ -265,3 +265,27 @@ describe("qt_lease_list", () => {
     expect(await urlFor({ status: "released" })).toContain("status=released");
   });
 });
+
+describe("qt_dreaming_run", () => {
+  it("登録され、POST /v1/dreaming/run を叩いて提案の ref と件数を返す", async () => {
+    expect(hubToolSpecs().map((t) => t.name)).toContain("qt_dreaming_run");
+    const seen: { url: string; method?: string }[] = [];
+    const fetch = fakeFetch(async (url, init) => {
+      seen.push({ url, method: init?.method });
+      return jsonResponse(200, {
+        ref: "dreaming:2026-12-05T14:30",
+        proposals: 3,
+        merged: 1,
+        already: false,
+      });
+    });
+    const out = await runHubTool(fetch, "https://hub.example", "qt_dreaming_run", {}, "toolu_1");
+    expect(seen).toEqual([{ url: "https://hub.example/v1/dreaming/run", method: "POST" }]);
+    expect(out).toEqual({
+      ref: "dreaming:2026-12-05T14:30",
+      proposals: 3,
+      merged: 1,
+      already: false,
+    });
+  });
+});

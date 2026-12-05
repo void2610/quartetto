@@ -22,19 +22,28 @@ interface World {
   files: Record<string, string>;
   setAnswered: (times: number[]) => void;
   setBucket: (bucket: string) => void;
+  setDreaming: (createdAt: number | null) => void;
 }
 
 function world(): World {
   const calls: World["calls"] = [];
   const files: Record<string, string> = {};
   let answered: number[] = [];
+  let dreaming: number | null = null;
   let bucket = "SESSION_STATUS_BUCKET_WORKING";
   let n = 0;
   const caps = {
     fetch: async (url: string) => {
       const body = url.includes("/v1/memory-reviews")
         ? { items: answered.map((t) => ({ answered_at: new Date(t).toISOString() })) }
-        : {};
+        : url.includes("/v1/dreaming/latest")
+          ? {
+              latest:
+                dreaming === null
+                  ? null
+                  : { ref: "dreaming:x", created_at: new Date(dreaming).toISOString() },
+            }
+          : {};
       return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
     },
     toolCall: async (input: { tool: string } & Record<string, unknown>) => {
@@ -71,6 +80,9 @@ function world(): World {
     },
     setBucket: (b) => {
       bucket = b;
+    },
+    setDreaming: (t) => {
+      dreaming = t;
     },
   };
 }
@@ -151,6 +163,40 @@ describe("記憶の整理役の起動", () => {
     w.setAnswered([T0 - 10 * MIN]);
     await organizerTick(w.caps, HUB, T0 + 30 * MIN);
     expect(created(w)).toHaveLength(0);
+  });
+
+  it("前に起こした後に dreaming の提案ができたら起こし、無ければ起こさず、走っている間は起こさない", async () => {
+    const w = world();
+    resetOrganizer({ lastDailyDate: "2026-12-04", lastStartAt: T0 });
+    w.setDreaming(T0 - MIN);
+    expect((await organizerTick(w.caps, HUB, T0 + MIN)).started).toBeUndefined();
+    w.setDreaming(T0 + 2 * MIN);
+    const r = await organizerTick(w.caps, HUB, T0 + 3 * MIN);
+    expect(r.started).toEqual({ sessionId: "session_1", trigger: "dreaming" });
+    // 走っている間に次の提案ができても2つ目は起こさない
+    w.setDreaming(T0 + 4 * MIN);
+    expect((await organizerTick(w.caps, HUB, T0 + 5 * MIN)).running).toBe("session_1");
+    expect(created(w)).toHaveLength(1);
+    // 終わった後は、起こした後にできた提案のために次の1回を起こす
+    w.setBucket("SESSION_STATUS_BUCKET_COMPLETED");
+    const after = await organizerTick(w.caps, HUB, T0 + 10 * MIN);
+    expect(after.started?.trigger).toBe("dreaming");
+    // 起こした後に新しい提案が無ければ起こさない
+    const done = await organizerTick(w.caps, HUB, T0 + 20 * MIN);
+    expect(done.started).toBeUndefined();
+    expect(created(w)).toHaveLength(2);
+  });
+
+  it("0:30 前に cron の提案で起こしたら、同じ日の毎日の分では起こし直さない", async () => {
+    const w = world();
+    resetOrganizer({ lastDailyDate: "2026-12-03", lastStartAt: T0 - 24 * 60 * MIN });
+    // 日本時間 12/4 0:01 に cron の提案ができた
+    w.setDreaming(Date.parse("2026-12-03T15:01:00Z"));
+    const r = await organizerTick(w.caps, HUB, Date.parse("2026-12-03T15:04:00Z"));
+    expect(r.started?.trigger).toBe("dreaming");
+    w.setBucket("SESSION_STATUS_BUCKET_COMPLETED");
+    await organizerTick(w.caps, HUB, Date.parse("2026-12-03T15:40:00Z"));
+    expect(created(w)).toHaveLength(1);
   });
 
   it("終わらないまま上限を過ぎたセッションは止めてアーカイブする", async () => {
