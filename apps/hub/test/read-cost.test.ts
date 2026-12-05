@@ -198,3 +198,26 @@ describe("最新の dreaming の提案 (整理役の見回りが2分ごとに読
     expect(plan).toContain("artifacts_kind_created");
   });
 });
+
+describe("最新の整理役の記録 (整理役が前回の時刻を読む)", () => {
+  it("GET /v1/artifacts?kind=organizer_run&order=created&limit=1 は artifacts_kind_created で1行だけ読む", async () => {
+    const stmts = Array.from({ length: 60 }, (_, i) => {
+      const ts = new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
+      return raw
+        .prepare(
+          "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'organizer_run', ?, NULL, '{}', ?, ?)",
+        )
+        .bind(`or${i}`, `organizer:${ts.slice(0, 10)}T09:00`, ts, ts);
+    });
+    await raw.batch(stmts);
+    rec.reset();
+    const out = (await req("/v1/artifacts?kind=organizer_run&order=created&limit=1")) as {
+      items: { ref: string }[];
+    };
+    expect(out.items.map((a) => a.ref)).toEqual(["organizer:2026-03-01T09:00"]);
+    const sel = rec.records.find((r) => r.sql.includes("FROM artifacts"));
+    expect(sel?.rowsRead ?? 99).toBeLessThanOrEqual(2);
+    const plan = await queryPlan(raw, sel?.sql ?? "", sel?.binds ?? []);
+    expect(plan).toContain("artifacts_kind_created");
+  });
+});

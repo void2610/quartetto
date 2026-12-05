@@ -193,27 +193,37 @@ export const utterancePatchSchema = z.object({
 // --- Memory ---
 export const memorySourceKindSchema = z.enum(["human", "system", "external"]);
 export type MemorySourceKind = z.infer<typeof memorySourceKindSchema>;
-export const memoryCreateSchema = z
-  .object({
-    scope: z.string().min(1),
-    kind: z.enum(["decision", "preference", "fact", "lesson"]),
-    content: z.string().min(1).max(1000),
-    source: z.string().min(1),
-    source_kind: memorySourceKindSchema,
-    utterance_id: z
-      .string()
-      .regex(/^utt_[0-9a-f]{16}$/)
-      .nullable()
-      .optional(),
-    quote: z.string().nullable().optional(),
-  })
-  .refine((m) => m.kind === "fact" || m.content.length <= MEMORY_RULE_CONTENT_MAX, {
-    path: ["content"],
-    message: `教訓・決定・好みは、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書く。経緯・日付・発言は書かない（発言は quote へ）`,
-  });
+const memoryCreateBase = z.object({
+  scope: z.string().min(1),
+  kind: z.enum(["decision", "preference", "fact", "lesson"]),
+  content: z.string().min(1).max(1000),
+  source: z.string().min(1),
+  source_kind: memorySourceKindSchema,
+  utterance_id: z
+    .string()
+    .regex(/^utt_[0-9a-f]{16}$/)
+    .nullable()
+    .optional(),
+  quote: z.string().nullable().optional(),
+});
+const memoryRuleLength = (m: { kind: string; content: string }) =>
+  m.kind === "fact" || m.content.length <= MEMORY_RULE_CONTENT_MAX;
+const memoryRuleLengthIssue = {
+  path: ["content"],
+  message: `教訓・決定・好みは、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書く。経緯・日付・発言は書かない（発言は quote へ）`,
+};
+/** 記憶を変えた理由。置き換え済み・消した古い行に残す */
+const memoryChangeReasonSchema = z.string().min(1).max(200).nullable().optional();
+
+export const memoryCreateSchema = memoryCreateBase.refine(memoryRuleLength, memoryRuleLengthIssue);
+
+export const memorySupersedeSchema = memoryCreateBase
+  .extend({ reason: memoryChangeReasonSchema })
+  .refine(memoryRuleLength, memoryRuleLengthIssue);
 
 export const memoryPatchSchema = z.object({
   status: z.enum(["deleted", "superseded"]),
+  reason: memoryChangeReasonSchema,
 });
 
 // --- 記憶の見直し (docs/design/memory-review.md) ---
