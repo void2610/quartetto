@@ -117,11 +117,39 @@ export function canInterruptLease(
   return kind !== undefined && INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind);
 }
 
-/** 「止める」を mod へ伝えた結果の1行。「済んだ」(taskGoSentLabel) と同じ出し方にする */
-export function taskStopSentLabel(sent: TaskGoSent): string {
+/** 担当の欄の「止める」「現状確認」。どちらも mod がその場で処理し、押した発言への返事を会話に出す */
+export type WorkerAction = "stop" | "check";
+
+/** 「止める」「現状確認」を送った結果 (client.tsx が qt-task-worker-sent で知らせる) */
+export interface TaskWorkerSent {
+  action: WorkerAction;
+  state: "sending" | "sent" | "failed";
+  /** 送った発言の id。mod の返事の in_reply_to と突き合わせて、押せる形に戻す */
+  messageId?: string | null;
+  error?: string;
+}
+
+/** 押したボタンの文言と、下に出す1行。「済んだ」(taskGoSentLabel) と同じ出し方にする */
+export function taskWorkerButtonLabel(action: WorkerAction, locked: boolean): string {
+  if (action === "stop") return locked ? "伝えました" : "止める";
+  return locked ? "確かめています" : "現状確認";
+}
+export function taskWorkerSentLabel(sent: TaskWorkerSent): string {
   if (sent.state === "failed")
     return `伝えられませんでした（${sent.error ?? "理由不明"}）。もう一度押してください`;
-  return "止めるよう伝えました。止めた結果は会話に出ます";
+  if (sent.action === "stop") return "止めるよう伝えました。止めた結果は会話に出ます";
+  return "確かめています。結果は会話に出ます";
+}
+
+/** 送った直後から mod の返事が会話に届くまで押せなくする。失敗したら、または返事が届いたら押せる */
+export function taskWorkerLocked(
+  sent: TaskWorkerSent | null | undefined,
+  conversation: readonly { kind: string; in_reply_to?: string | null }[],
+): boolean {
+  if (!sent || sent.state === "failed") return false;
+  if (sent.state === "sending") return true;
+  if (!sent.messageId) return false;
+  return !conversation.some((i) => i.kind === "reply" && i.in_reply_to === sent.messageId);
 }
 
 /** 同じタスクの go を、送っている間と送った後は通さない。送れなかったときだけ戻す */

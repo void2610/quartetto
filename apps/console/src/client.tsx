@@ -21,6 +21,8 @@ import {
   type LocalSendState,
   type TaskGoSent,
   type TaskNoteSent,
+  type TaskWorkerSent,
+  type WorkerAction,
   canAddAttachments,
   createGoGuard,
   enterKeyAction,
@@ -204,7 +206,7 @@ async function postMessage(
   ref?: string,
   text?: string,
   attachments?: { mime: string; data_base64: string }[],
-): Promise<void> {
+): Promise<string | null> {
   const res = await apiFetch("/api/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -225,6 +227,8 @@ async function postMessage(
     }
     throw new Error(reason);
   }
+  const created = (await res.json().catch(() => null)) as { id?: unknown } | null;
+  return typeof created?.id === "string" ? created.id : null;
 }
 
 async function refresh(): Promise<void> {
@@ -356,29 +360,27 @@ async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<vo
 }
 
 const goGuard = createGoGuard();
-const stopGuard = createGoGuard();
 
 /** 判断待ちのカードへ「完了にする」の結果を返す (WaitingTaskActions が受ける) */
 function notifyTaskGo(ref: string, detail: TaskGoSent): void {
   window.dispatchEvent(new CustomEvent("qt-task-go-sent", { detail: { ...detail, ref } }));
 }
 
-/** 「止める」を押した結果を詳細の担当の欄に返す (TaskStopButton が受ける) */
-function notifyTaskStop(ref: string, detail: TaskGoSent): void {
-  window.dispatchEvent(new CustomEvent("qt-task-stop-sent", { detail: { ...detail, ref } }));
+/** 「止める」「現状確認」を押した結果を担当の欄に返す (TaskWorkerButtons が受ける) */
+function notifyTaskWorker(ref: string, detail: TaskWorkerSent): void {
+  window.dispatchEvent(new CustomEvent("qt-task-worker-sent", { detail: { ...detail, ref } }));
 }
 
-/** 「止める」は「済んだ」と同じく同じタスクへ一度だけ送る。止めるのは mod が拾った場で行い、結果は会話に出る */
-async function sendStop(ref: string): Promise<void> {
-  if (!stopGuard.begin(ref)) return;
-  notifyTaskStop(ref, { state: "sending" });
+/** 「止める」「現状確認」は mod が拾った場で処理する。何度でも押せ、押せない間はボタンが mod の返事を待つ */
+async function sendWorkerAction(action: WorkerAction, ref: string): Promise<void> {
+  notifyTaskWorker(ref, { action, state: "sending" });
   try {
-    await postMessage("stop", ref);
-    notifyTaskStop(ref, { state: "sent" });
+    const messageId = await postMessage(action, ref);
+    notifyTaskWorker(ref, { action, state: "sent", messageId });
     refreshAll();
   } catch (err) {
-    stopGuard.fail(ref);
-    notifyTaskStop(ref, {
+    notifyTaskWorker(ref, {
+      action,
       state: "failed",
       error: err instanceof Error ? err.message : String(err),
     });
@@ -512,8 +514,8 @@ document.addEventListener("click", (event) => {
     if (input?.value.trim()) void sendTaskNote(ref, input);
   } else if (action === "go") {
     void sendGo(ref, button.dataset.text);
-  } else if (action === "stop") {
-    void sendStop(ref);
+  } else if (action === "stop" || action === "check") {
+    void sendWorkerAction(action, ref);
   } else if (action === "retry") {
     void postMessage(action, ref, button.dataset.text)
       .then(() => refreshAll())
@@ -602,9 +604,9 @@ document.addEventListener("dragend", () => setDropActive(false));
 window.addEventListener("qt-menu-action", (event) => {
   const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
   if (!detail?.action) return;
-  // メニューの「止めて」も詳細の「止める」と同じ送り方にし、詳細を開いていればボタンも「伝えました」にする
-  if (detail.action === "stop") {
-    void sendStop(detail.ref);
+  // メニューの「止めて」「現状確認」も担当の欄のボタンと同じ送り方にし、詳細を開いていればボタンにも出す
+  if (detail.action === "stop" || detail.action === "check") {
+    void sendWorkerAction(detail.action, detail.ref);
     return;
   }
   void postMessage(detail.action, detail.ref, detail.text)

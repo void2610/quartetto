@@ -164,7 +164,10 @@ a{color:#0064D4}a:hover{color:#004FA8}
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>作業中
             </span>
           </div>
-          <div role="group" aria-label="作業の操作" style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px">
+          <div role="group" aria-label="作業の操作" style="display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px">
+            <button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: #FFFFFF; color: #1A1B1E; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg>現状確認
+            </button>
             <button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 14px; background: #FFFFFF; color: #C2363B; font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="5" y="5" rx="2"></rect></svg>止める
             </button>
