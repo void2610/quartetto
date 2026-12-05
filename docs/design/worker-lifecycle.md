@@ -44,6 +44,7 @@ interface LifecycleStep {
 - **cancel はアダプター → 周りの片付け。** 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity を開き直しうる。
 - **取り消されたタスクの lease は見回りが閉じる**（docs/design/task-state.md 7節）。
 - **返却済みの lease には送らない。** `qt_exec_send` は lease の `status` が `released` なら、アダプターを呼ばずに `lease_released` のエラーを返す。文に閉じた時刻（`released_at`）・理由（`release_reason`）と、「同じタスクに Worker を付け直すなら `qt_exec_start`（同じ Mac・同じプロジェクトの Worker が生きていれば `qt_exec_assign`）」を入れる。`ok: true` を返すと差し戻しが届いたように見え、誰も気づかないまま止まる。`qt_exec_status` は報告をそのまま返し（`state` は報告のまま）、別の項目 `lease_released: true`・`released_at`・`release_reason`・`lease_closed_note` で閉じていることを示す。
+- **「止める」（Console の stop）は段にしない。** lease を閉じずに Worker の今の動きだけを止め（アダプターの `interrupt`）、lease の状態も周りのもの（Unity、サブチャット）も変えないので、準備・後片付けの段の外に置く（`mods/conductor/src/console-stop.ts`）。止めた後は同じセッションへ `qt_exec_send` で続きを送る。閉じるのは `qt_exec_cancel` / `qt_exec_close` のまま。
 - **使い回し（`qt_exec_assign`）では片付けない。** Worker と一体のもの（Unity、サブチャット）は Worker を使い続ける間は残す（docs/design/worker-reuse.md）。
 
 ## 3. 組み込みの段
