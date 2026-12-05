@@ -5,6 +5,8 @@ import {
   ORGANIZER_FILE,
   ORGANIZER_GATHER_MS,
   ORGANIZER_MAX_RUN_MS,
+  ORGANIZER_QUIET_MS,
+  noteConversation,
   organizerBrief,
   organizerState,
   organizerTick,
@@ -220,6 +222,62 @@ describe("記憶の整理役の起動", () => {
   });
 });
 
+describe("会話から取り出す起こし", () => {
+  const base = { lastDailyDate: "2026-12-04", lastStartAt: T0 };
+
+  it("前に起こした後に訂正・苦情が届き、人間の最後の発言から60分たったら起こす", async () => {
+    const w = world();
+    resetOrganizer(base);
+    noteConversation({ humanAt: T0 + 10 * MIN, ruleAt: T0 + 11 * MIN });
+    const r = await organizerTick(w.caps, HUB, T0 + 10 * MIN + ORGANIZER_QUIET_MS);
+    expect(r.started).toEqual({ sessionId: "session_1", trigger: "conversation" });
+  });
+
+  it("59分では起こさない", async () => {
+    const w = world();
+    resetOrganizer(base);
+    noteConversation({ humanAt: T0 + 10 * MIN, ruleAt: T0 + 11 * MIN });
+    const r = await organizerTick(w.caps, HUB, T0 + 10 * MIN + 59 * MIN);
+    expect(r.started).toBeUndefined();
+    expect(created(w)).toHaveLength(0);
+  });
+
+  it("前に起こした後に訂正・苦情が無ければ起こさない", async () => {
+    const w = world();
+    resetOrganizer(base);
+    noteConversation({ humanAt: T0 + 10 * MIN, ruleAt: T0 - MIN });
+    await organizerTick(w.caps, HUB, T0 + 10 * MIN + ORGANIZER_QUIET_MS);
+    noteConversation({ humanAt: T0 + 20 * MIN });
+    await organizerTick(w.caps, HUB, T0 + 20 * MIN + ORGANIZER_QUIET_MS);
+    expect(created(w)).toHaveLength(0);
+  });
+
+  it("同じ分の見回りが二度来ても、起動し直しても、二度は起こさない", async () => {
+    const w = world();
+    resetOrganizer(base);
+    noteConversation({ humanAt: T0 + 10 * MIN, ruleAt: T0 + 11 * MIN });
+    const at = T0 + 10 * MIN + ORGANIZER_QUIET_MS;
+    await organizerTick(w.caps, HUB, at);
+    w.setBucket("SESSION_STATUS_BUCKET_COMPLETED");
+    await organizerTick(w.caps, HUB, at);
+    resetOrganizer();
+    noteConversation({ ruleAt: T0 + 11 * MIN });
+    await organizerTick(w.caps, HUB, at + MIN);
+    expect(created(w)).toHaveLength(1);
+  });
+
+  it("起動し直しても人間の最後の発言の時刻を覚えていて、60分を待つ", async () => {
+    const w = world();
+    resetOrganizer(base);
+    noteConversation({ humanAt: T0 + 10 * MIN, ruleAt: T0 + 11 * MIN });
+    await organizerTick(w.caps, HUB, T0 + 12 * MIN);
+    resetOrganizer();
+    await organizerTick(w.caps, HUB, T0 + 30 * MIN);
+    expect(created(w)).toHaveLength(0);
+    expect((await organizerTick(w.caps, HUB, T0 + 70 * MIN)).started?.trigger).toBe("conversation");
+  });
+});
+
 describe("整理役への指示書", () => {
   it("Hub の URL と、使ったことにしない読み方と、触らないものを書く", () => {
     const text = organizerBrief(`${HUB}/`, "2026-12-04");
@@ -227,8 +285,22 @@ describe("整理役への指示書", () => {
     expect(text).toContain("今日は 2026-12-04");
     expect(text).toContain("POST /v1/memory-reviews/<id>/applied");
     expect(text).toContain("消すのは、人間が消す・外すと言ったときだけ");
-    expect(text).toContain("記憶と見直し以外");
     expect(text).toContain("content が120字を超える記憶を");
     expect(text).toContain('"source": "organizer:shorten"');
+  });
+
+  it("前回の記録を読み、会話から取り出し、直しの既定と記録の手順を書く", () => {
+    const text = organizerBrief(HUB, "2026-12-04");
+    expect(text).toContain("GET /v1/artifacts?kind=organizer_run&order=created&limit=1");
+    expect(text).toContain("rule_candidate");
+    expect(text).toContain("## 2. 会話から記憶を取り出す");
+    expect(text).toContain('"source": "organizer:extract", "source_kind": "human"');
+    expect(text).toContain("同じ種類の訂正が2回以上あれば");
+    expect(text).toContain("## 4. 洗い出して直す");
+    expect(text).toContain("新しいほうに合わせ、古いほうを置き換え済みにする");
+    expect(text).toContain("消す（`deleted`）のは人間が答えたときだけ");
+    expect(text).toContain("## 5. 記録を残す");
+    expect(text).toContain('"kind": "organizer_run"');
+    expect(text).toContain("記憶・見直し・organizer_run の記録より他には書きません");
   });
 });
