@@ -1,4 +1,5 @@
 // ガード (7.2)。人間の手を要する判定は置かず、機械で決まる規律だけを止める (例外時の拒否は register.ts の .catch)
+import { type MergeGrant, type PrRef, extractPrRefs, isMergeGranted } from "./merge-grant.js";
 
 export type GuardDecision =
   | { action: "allow" }
@@ -22,8 +23,8 @@ export interface GuardContext {
   usageText?: string;
   /** G-15: Claude の契約枠を使う executor の id */
   claudeExecutorIds?: readonly string[];
-  /** G-08: 人間が「マージしろ」と言ってから、この時刻 (ms) までは Conductor のマージを通す */
-  mergeGrantedUntil?: number | null;
+  /** G-08: 人間が「マージしろ」と言いつけた PR (register.ts がマージのときだけ Hub の Console の会話から求める) */
+  mergeGrant?: MergeGrant | null;
   /** G-15: 人間が Claude の Worker を言いつけてから、この時刻 (ms) までは G-15 を通す */
   usageGrantedUntil?: number | null;
   /** G-08 の時刻の比べに使ういまの時刻 (ms)。省略時は Date.now() */
@@ -154,12 +155,113 @@ export function isMergeCall(call: ToolCallLike): boolean {
   return Boolean(command && splitCommandSegments(command).some(isMergeSegment));
 }
 
+// 値を取る gh pr merge の旗。値を PR の指し先と読まないよう飛ばす
+const GH_MERGE_VALUE_FLAGS = new Set([
+  "-R",
+  "--repo",
+  "-b",
+  "--body",
+  "-F",
+  "--body-file",
+  "-t",
+  "--subject",
+  "-A",
+  "--author-email",
+  "--match-head-commit",
+]);
+
+/** 指し先の repo を決められないとき repo は null、番号を決められないとき number は null */
+interface MergeTarget {
+  repo: string | null;
+  number: number | null;
+  written: string;
+}
+
+function mergeTargetOfSegment(
+  segment: string,
+  dir: string | null,
+  unknownDir: boolean,
+  ctx: GuardContext,
+): MergeTarget {
+  const words = withoutRedirects(commandWords(segment)).map(unquote);
+  const joined = words.join(" ");
+  const api = /\/?repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\b/.exec(joined);
+  if (api) return { repo: api[1] ?? null, number: Number(api[2]), written: segment };
+  if (!/^gh\s+pr\s+merge(\s|$)/.test(joined)) return { repo: null, number: null, written: segment };
+  let repo: string | null = null;
+  let arg: string | null = null;
+  for (let i = 3; i < words.length; i++) {
+    const w = words[i] ?? "";
+    if (GH_MERGE_VALUE_FLAGS.has(w)) {
+      if (w === "-R" || w === "--repo") repo = words[i + 1] ?? null;
+      i++;
+      continue;
+    }
+    const flag = /^(?:--repo=|-R=?)(.+)$/.exec(w);
+    if (flag) repo = flag[1] ?? null;
+    else if (!w.startsWith("-") && arg === null) arg = w;
+  }
+  const url = arg ? extractPrRefs(arg)[0] : undefined;
+  if (url?.repo) return { repo: url.repo, number: url.number, written: segment };
+  const number = arg && /^#?\d+$/.test(arg) ? Number(arg.replace("#", "")) : null;
+  // repo の指定が無ければ cd 先で決め、quartetto でないと分かったフォルダと決められないフォルダは repo 不明にする
+  if (!repo && !unknownDir && !isOutsideQuartetto(dir, ctx)) repo = QUARTETTO_REPO;
+  return { repo, number, written: segment };
+}
+
+/** マージの呼び出しが指す PR (呼び出しの中のマージすべて) */
+export function mergeTargets(call: ToolCallLike, ctx: GuardContext = {}): MergeTarget[] {
+  if (
+    call.tool === "mcp__github__merge_pull_request" ||
+    call.tool === "mcp__github__enable_pr_auto_merge"
+  ) {
+    const owner = inputString(call.input, "owner");
+    const name = inputString(call.input, "repo");
+    const raw = call.input.pullNumber ?? call.input.pull_number ?? call.input.number;
+    const number = Number(raw);
+    return [
+      {
+        repo: owner && name ? `${owner}/${name}` : null,
+        number: Number.isInteger(number) && number > 0 ? number : null,
+        written: call.tool,
+      },
+    ];
+  }
+  const command = bashCommand(call);
+  if (!command) return [];
+  return segmentsWithDir(command)
+    .filter(({ segment }) => isMergeSegment(segment))
+    .map(({ segment, dir, unknownDir }) => mergeTargetOfSegment(segment, dir, unknownDir, ctx));
+}
+
+const prName = (r: PrRef): string => `${r.repo ?? ""}#${r.number}`;
+
 export function checkG08(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
-  if (isMergeCall(call)) {
-    const now = ctx.nowMs ?? Date.now();
-    if (ctx.mergeGrantedUntil && now < ctx.mergeGrantedUntil) return null;
+  if (!isMergeCall(call)) return null;
+  const now = ctx.nowMs ?? Date.now();
+  const grant = ctx.mergeGrant ?? { prs: [], unresolvedUntil: null };
+  const live = grant.prs.filter((g) => now < g.until);
+  for (const target of mergeTargets(call, ctx)) {
+    if (target.repo && target.number !== null) {
+      const ref = { repo: target.repo, number: target.number };
+      if (isMergeGranted(grant, ref, now)) continue;
+      if (live.length > 0) {
+        return deny(
+          `人間がマージを言いつけたのは ${live.map(prName).join("、")} です。${prName(ref)} は言いつけに入っていないので、マージは人間が行います (G-08)`,
+        );
+      }
+    } else if (live.length > 0) {
+      return deny(
+        `マージする PR を決められません (${target.written})。gh pr merge <番号> --repo owner/name か repos/owner/name/pulls/<番号>/merge の形で書いてください (G-08)`,
+      );
+    }
+    if (grant.unresolvedUntil !== null && now < grant.unresolvedUntil) {
+      return deny(
+        "人間の「マージしろ」がどの PR を指すか、言いつけにも直前の Console の返事にも PR が無いので決められません。どの PR かを Console で人間に聞き返してください (G-08)",
+      );
+    }
     return deny(
-      "PR のマージは人間が行います。人間が Console で「マージしろ」と言った後の1時間だけ、Conductor がマージできます (G-08)",
+      "PR のマージは人間が行います。人間が Console で PR を指して「マージしろ」と言った後の1時間だけ、その PR を Conductor がマージできます (G-08)",
     );
   }
   return null;
@@ -271,7 +373,9 @@ export function withoutRemoteCommands(command: string): string {
   );
 }
 
-export function segmentsWithDir(command: string): { segment: string; dir: string | null }[] {
+export function segmentsWithDir(
+  command: string,
+): { segment: string; dir: string | null; unknownDir: boolean }[] {
   let cwd: Cwd = null;
   return splitCommandSegments(withoutRemoteCommands(command)).map((segment) => {
     const moved = cdTarget(segment, cwd);
@@ -279,14 +383,17 @@ export function segmentsWithDir(command: string): { segment: string; dir: string
     let dir: Cwd = cwd;
     const c = gitDirOf(segment);
     if (c !== null) dir = /[$`*]/.test(c) || cwd === UNKNOWN_DIR ? UNKNOWN_DIR : joinDir(cwd, c);
-    return { segment, dir: typeof dir === "string" ? dir : null };
+    return { segment, dir: typeof dir === "string" ? dir : null, unknownDir: dir === UNKNOWN_DIR };
   });
 }
 
-/** push・デプロイの対象フォルダ (綴りのまま)。register.ts が remote を調べる */
+/** push・デプロイ・PR の作成とマージの対象フォルダ (綴りのまま)。register.ts が remote を調べる */
 export function pushDeployDirs(command: string): string[] {
   const dirs = segmentsWithDir(command)
-    .filter(({ segment }) => isDeploySegment(segment) || isPrCreateSegment(segment))
+    .filter(
+      ({ segment }) =>
+        isDeploySegment(segment) || isPrCreateSegment(segment) || isMergeSegment(segment),
+    )
     .map(({ dir }) => dir);
   return [...new Set(dirs.filter((d): d is string => d !== null))];
 }
