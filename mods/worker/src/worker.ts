@@ -123,7 +123,7 @@ export function checkWorkerToolCall(
         };
       }
     }
-    // W-05: QT-PR: none (QT-BRANCH は既定のブランチ) では、push の前に git pull --rebase を求める
+    // W-05: QT-PR: none では、push の前に git pull --rebase を求める
     if (state.pr === "none" && !state.pulledRebase) {
       return {
         action: "deny",

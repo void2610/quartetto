@@ -199,8 +199,11 @@ async function briefBranchFor(
   const policy = requireBranchPolicy(project.config, project.id);
   const directBase = policy.mode === "direct" ? policy.base : null;
   const named = typeof input.branch === "string" && input.branch ? input.branch : null;
-  // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す。direct でも base 以外はその PR の続き)
-  if (named && named !== directBase) return { branch: named, pr: "open" };
+  // 明示したブランチはそのまま使う (同じ PR を続けるときは Conductor が名前を指す)
+  if (named && named !== directBase) {
+    if (!directBase) return { branch: named, pr: "open" };
+    return { branch: named, pr: await directBranchPr(caps, hubUrl, taskId, named) };
+  }
   if (directBase) return { branch: directBase, pr: "none" };
   const pr = "open" as const;
   // 既定名は、そのタスクの PR がすでに使っているなら lease ごとの名前にする (前の PR の上書きを防ぐ)
@@ -208,6 +211,17 @@ async function briefBranchFor(
   const used = await prBranchesOfTask(caps, hubUrl, taskId);
   const branch = used.has(base) ? `${base}-${leaseId.replace(/^lse_/, "").slice(0, 8)}` : base;
   return { branch, pr };
+}
+
+/** direct で base 以外の枝を指したとき、そのタスクの PR が使う枝なら PR の続き、無ければ PR を作らず枝に push させる */
+async function directBranchPr(
+  caps: Caps,
+  hubUrl: string,
+  taskId: string | null,
+  branch: string,
+): Promise<"open" | "none"> {
+  if (!taskId) return "none";
+  return (await prBranchesOfTask(caps, hubUrl, taskId)).has(branch) ? "open" : "none";
 }
 
 /** タスクに結びついた PR の artifact が使っているブランチ名 (取れなければ空) */
@@ -229,10 +243,16 @@ async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Ob
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, String(input.lease_id));
   const policy = requireBranchPolicy(ctx.project.config, ctx.project.id);
   const branch = String(input.branch);
-  // direct では base 以外への指示し直しは PR の続きなので、QT-PR も合わせる (briefBranchFor と同じ決め方)
+  // direct では QT-PR も合わせる (briefBranchFor と同じ決め方)
   const patch =
     policy.mode === "direct"
-      ? { brief_branch: branch, brief_pr: branch === policy.base ? "none" : "open" }
+      ? {
+          brief_branch: branch,
+          brief_pr:
+            branch === policy.base
+              ? "none"
+              : await directBranchPr(caps, hubUrl, ctx.lease.task_id ?? null, branch),
+        }
       : { brief_branch: branch };
   const lease = (await hubPatch(caps.fetch, hubUrl, `/v1/leases/${String(input.lease_id)}`, {
     external_ref_patch: patch,
