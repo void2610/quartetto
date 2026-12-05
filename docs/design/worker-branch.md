@@ -1,6 +1,6 @@
 # Worker の作業ブランチの決め方
 
-Worker の作業ブランチは Conductor が決め、指示書の `QT-BRANCH` で渡す。lease の `external_ref.brief_branch` にも同じ名前を控え、報告の検め（qt-report の `branch` が `QT-BRANCH` と一致すること）の基準にする。決め方は `qt_exec_start` と `qt_exec_assign` で同じ（`briefBranchFor`、`mods/conductor/src/exec-tools.ts`）。
+Worker の作業ブランチは Conductor が決め、指示書の `QT-BRANCH` で渡す。lease の `external_ref.brief_branch` にも同じ名前を控え、報告の検め（qt-report の `branch` が `QT-BRANCH` と一致すること）の基準にする。決め方は `qt_exec_start` と `qt_exec_assign` で同じ（`briefBranchFor`、`mods/conductor/src/exec-tools.ts`）。Worker の mod が push の行き先を `QT-BRANCH` に限る決まりは [worker-push.md](worker-push.md)。
 
 ## 決め方
 
