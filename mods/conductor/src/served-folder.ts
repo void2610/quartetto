@@ -8,7 +8,7 @@ import { projectWorkDirShell, runOnLeaseHost } from "./executors/claude-local.js
 import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
 
-/** 別の clone の置き場 ($HOME 基準)。1台の実行先では同じプロジェクトは1つしか動かないので、プロジェクトごとに1つ */
+/** 別の clone の置き場 ($HOME 基準)。Claude アプリが前の Worker の clone を受け持ちに入れるので、lease ごとに別の clone を作る */
 export const SERVED_WORKDIRS_DIR = "$HOME/.local/share/quartetto/workdirs";
 /** 消してよい場所かを確かめる形 (この置き場の直下だけを消す) */
 const WORKDIR_RE = /\/\.local\/share\/quartetto\/workdirs\/[A-Za-z0-9._-]+$/;
@@ -26,6 +26,8 @@ export function preparedWorkdirOf(lease: LeaseWithContext): string | null {
  *   (`--name "qt-lse_…"`) でないもの。cwd は Linux は /proc、Mac は lsof で読む
  * - Claude アプリ (Remote Control の daemon): daemon が ~/.claude/daemon.status.json の
  *   workers[].servedFolder.dir に書く使用中のフォルダ。supervisorPid が生きているときだけ信じる
+ * - Claude アプリ (デスクトップの Remote Control): ~/Library/Application Support/Claude/remote-control-state.json
+ *   の identities[].folders のうち serve が on のもの。アプリは前の Worker のフォルダも受け持ちに入れる
  */
 export function servedFolderPrepareScript(src: string, dst: string): string {
   return [
@@ -45,18 +47,30 @@ export function servedFolderPrepareScript(src: string, dst: string): string {
     'if [ -z "$by" ]; then',
     `  app=$(python3 - "$real" "$src" <<'PYEOF'`,
     "import json, os, sys",
+    "wanted = {os.path.realpath(a) for a in sys.argv[1:]}",
     'base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")',
     "try:",
     '    d = json.load(open(os.path.join(base, "daemon.status.json")))',
     "    os.kill(int(d.get('supervisorPid')), 0)",
+    "    for w in (d.get('workers') or {}).values():",
+    "        dir = ((w or {}).get('servedFolder') or {}).get('dir')",
+    "        if isinstance(dir, str) and os.path.realpath(dir) in wanted:",
+    '            print("app")',
+    "            sys.exit(0)",
+    "except Exception:",
+    "    pass",
+    "try:",
+    '    s = json.load(open(os.path.expanduser("~/Library/Application Support/Claude/remote-control-state.json")))',
     "except Exception:",
     "    sys.exit(0)",
-    "wanted = {os.path.realpath(a) for a in sys.argv[1:]}",
-    "for w in (d.get('workers') or {}).values():",
-    "    dir = ((w or {}).get('servedFolder') or {}).get('dir')",
-    "    if isinstance(dir, str) and os.path.realpath(dir) in wanted:",
-    '        print("app")',
-    "        break",
+    "for ident in (s.get('identities') or {}).values():",
+    "    if (ident or {}).get('serve') != 'on':",
+    "        continue",
+    "    for key, f in ((ident or {}).get('folders') or {}).items():",
+    "        paths = [key] + [p for p in ((f or {}).get('keys') or []) if isinstance(p, str)]",
+    "        if any(os.path.realpath(p) in wanted for p in paths):",
+    '            print("app")',
+    "            sys.exit(0)",
     "PYEOF",
     ")",
     '  if [ "$app" = app ]; then by="Claude アプリの Remote Control"; fi',
@@ -67,7 +81,7 @@ export function servedFolderPrepareScript(src: string, dst: string): string {
     'url=$(git -C "$src" remote get-url origin 2>/dev/null || true)',
     'if [ -z "$url" ]; then echo QT_SERVED_NO_REMOTE; exit 0; fi',
     'mkdir -p "$(dirname "$dst")"',
-    // 同じプロジェクトの前の Worker の clone が残っていれば使い回す (書きかけの扱いはアダプターの start が決める)
+    // 同じ lease の clone が残っていれば使い回す (書きかけの扱いはアダプターの start が決める)
     'if [ ! -d "$dst/.git" ]; then',
     '  rm -rf "$dst"',
     // 手元の clone から写す (オブジェクトはハードリンクで速い)。remote は本物の origin に向け直す
@@ -104,7 +118,7 @@ export async function prepareServedFolder(
   const out = await runOnLeaseHost(
     caps,
     lease,
-    servedFolderPrepareScript(src, `${SERVED_WORKDIRS_DIR}/${name}`),
+    servedFolderPrepareScript(src, `${SERVED_WORKDIRS_DIR}/${name}-${lease.lease.id}`),
     // 初めての clone は大きなリポジトリで時間がかかる
     { timeoutMs: 600_000 },
   );

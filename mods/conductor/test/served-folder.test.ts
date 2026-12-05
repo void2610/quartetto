@@ -1,4 +1,8 @@
 // Remote Control が使っているフォルダの外で Worker を起こす段 (docs/design/worker-lifecycle.md の3節)
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
@@ -129,6 +133,9 @@ describe("served-folder の段: 始めるとき", () => {
     const { caps, scripts } = fakeCaps({ served: true });
     const out = await start(caps);
     expect(out.error).toBeUndefined();
+    // Claude アプリが前の Worker の clone を受け持つので、lease ごとに別の置き場へ写す
+    const prepare = scripts.find((x) => x.includes("QT_SERVED_NONE")) ?? "";
+    expect(prepare).toContain(`dst="$HOME/.local/share/quartetto/workdirs/demo-${LEASE}"`);
     const s = startScript(scripts);
     expect(s).toContain(`git -C "${CLONE}"`);
     expect(s).toContain(`--workdir "${CLONE}"`);
@@ -266,6 +273,58 @@ describe("served-folder のスクリプト", () => {
     expect(s).toContain('*"qt-lse_"*) continue');
     expect(s).toContain("daemon.status.json");
     expect(s).toContain('git -C "$dst" remote set-url origin "$url"');
+  });
+
+  it("デスクトップの Claude アプリが受け持つフォルダなら別の clone へ写し、serve が off なら写さない", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "qt-served-")));
+    try {
+      const src = join(home, "demo");
+      mkdirSync(src);
+      execFileSync("git", ["init", "-q", src]);
+      execFileSync("git", ["-C", src, "remote", "add", "origin", src]);
+      execFileSync("git", [
+        "-C",
+        src,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init",
+      ]);
+      const appDir = join(home, "Library", "Application Support", "Claude");
+      mkdirSync(appDir, { recursive: true });
+      const writeState = (serve: string) =>
+        writeFileSync(
+          join(appDir, "remote-control-state.json"),
+          JSON.stringify({
+            version: 1,
+            identities: {
+              "org:acct": { serve, folders: { [src]: { environmentId: "env_x", keys: [src] } } },
+            },
+          }),
+        );
+      const run = () =>
+        execFileSync(
+          "bash",
+          ["-c", servedFolderPrepareScript(src, join(home, "w", "demo-lse_x"))],
+          {
+            env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") },
+            encoding: "utf8",
+          },
+        );
+      writeState("on");
+      const on = run();
+      expect(on).toContain("QT_SERVED_BY=Claude アプリの Remote Control");
+      expect(on).toContain(`QT_WORKDIR=${join(home, "w", "demo-lse_x")}`);
+      writeState("off");
+      expect(run()).toContain("QT_SERVED_NONE");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("片付けは書きかけと未 push のコミットを数えてから消す", () => {

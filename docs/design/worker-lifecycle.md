@@ -56,7 +56,7 @@ interface LifecycleStep {
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
 | `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
-| `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
+| `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local | prepare | 実行先の marketplace `quartetto` を update し、入っている `quartetto-worker` の `gitCommitSha` が marketplace の HEAD と違えば user スコープで uninstall / install する。同じ実行先でほかの Worker が動いていれば入れ直さない。失敗しても断らない（8節） |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
@@ -93,9 +93,9 @@ interface LifecycleStep {
 
 起きていたこと: m1 で Conductor の `~/Documents/GitHub/quartetto` や `~/nix-config` のプロジェクトの Worker を始めると、Worker の `claude remote-control --spawn session` が「This folder is already served by a terminal `claude remote-control` on this device」「already served by the Claude app」で断られ、`start_failed` になった。同じフォルダは端末1台につき1つの Remote Control しか使えない（判定は claude.ai 側）。
 
-- **見分け方。** 端末の `claude remote-control` は、作業フォルダ（cwd、Linux は `/proc`、Mac は `lsof`）がプロジェクトのフォルダのプロセスのうち、Quartetto の Worker（`--name "qt-lse_…"`）でないもの。Claude アプリは、Remote Control の daemon が `~/.claude/daemon.status.json`（`CLAUDE_CONFIG_DIR` があればその下）の `workers[].servedFolder.dir` に書く使用中のフォルダで、`supervisorPid` が生きているときだけ信じる。Quartetto の前の Worker が残っているだけなら、いままでどおりアダプターの start が空くまで待つ（FIX-64）。
+- **見分け方。** 端末の `claude remote-control` は、作業フォルダ（cwd、Linux は `/proc`、Mac は `lsof`）がプロジェクトのフォルダのプロセスのうち、Quartetto の Worker（`--name "qt-lse_…"`）でないもの。Claude アプリは、Remote Control の daemon が `~/.claude/daemon.status.json`（`CLAUDE_CONFIG_DIR` があればその下）の `workers[].servedFolder.dir` に書く使用中のフォルダで、`supervisorPid` が生きているときだけ信じる。デスクトップの Claude アプリは、`~/Library/Application Support/Claude/remote-control-state.json` の `identities[].folders` のうち `serve` が `on` のもの（キーと `keys[]`）。アプリは Worker が閉じた後のフォルダも受け持ちに入れるので、一度 Worker が使ったフォルダはこれで見分ける。Quartetto の前の Worker が残っているだけなら、いままでどおりアダプターの start が空くまで待つ（FIX-64）。
 - **別の clone で、worktree ではない。** worktree は base（Conductor が `main` のまま使う）を二重に checkout できず、アダプターの `git switch "$base"` が断られる。手元の clone から写し（オブジェクトはハードリンク）、`origin` を本物の URL へ向け直して `fetch --prune` する。`.gitignore` のもの（`node_modules`・`.env` など）は写らないので、Worker が入れ直す。
-- **置き場はプロジェクトごとに1つ。** 1台の実行先では同じプロジェクトは1つしか動かない（Hub の lease）。Worker の使い回し（`qt_exec_assign`）は控えを引き継ぐので同じ clone を使い、閉じた lease が片付ける。前の clone が残っていれば使い回し、書きかけの扱いはアダプターの start（`QT_DIRTY`・続きの再開）に任せる。
+- **置き場は lease ごとに1つ。** デスクトップの Claude アプリが前の Worker の clone を受け持ちに入れるので、同じ場所を次の Worker に使い回さない。Worker の使い回し（`qt_exec_assign`）は控えを引き継ぐので同じ clone を使い、閉じた lease が片付ける。同じ lease の clone が残っていれば使い回し、書きかけの扱いはアダプターの start（`QT_DIRTY`・続きの再開）に任せる。
 - **origin の無いリポジトリは写さない。** clone の変更を戻す先が人間のフォルダしか無いので、`needs_input` で断る。
 - **アダプターは中身を知らない。** `workDirShell` が `external_ref.prepared_workdir` を作業フォルダとして読むだけで、clone の作り方も Remote Control も知らない。close は用意した作業フォルダを base に戻さない（段がフォルダごと消す）。
 - **消すのは置き場の直下だけ。** `prepared_workdir` が `~/.local/share/quartetto/workdirs/<名前>` の形でなければ消さない。
