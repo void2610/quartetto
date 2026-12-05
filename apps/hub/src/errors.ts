@@ -14,6 +14,7 @@ export type ErrorCode =
   | "no_executor_available"
   | "lease_released"
   | "already_exists"
+  | "stale_base"
   | "rate_limited"
   | "agent_offline"
   | "ca_not_configured"
@@ -35,6 +36,7 @@ const STATUS: Record<ErrorCode, number> = {
   no_executor_available: 409,
   lease_released: 409,
   already_exists: 409,
+  stale_base: 409,
   rate_limited: 429,
   agent_offline: 503,
   ca_not_configured: 503,

@@ -76,6 +76,29 @@ describe("hub-client (7.4)", () => {
   });
 });
 
+describe("qt_journal_put の食い違い", () => {
+  it("base_updated_at を本文に載せ、409 の今の内容を details で Conductor に返す", async () => {
+    let seenBody = "";
+    const current = { summary: "先に書いた分", refs: ["a"], updated_at: "2026-12-05T01:00:00Z" };
+    const fetch = fakeFetch(async (_url: string, init?: { body?: string }) => {
+      seenBody = init?.body ?? "";
+      return jsonResponse(409, {
+        error: { code: "stale_base", message: "食い違い", details: current },
+      });
+    });
+    const out = await runHubTool(fetch, "https://hub.example", "qt_journal_put", {
+      date: "2026-12-05",
+      summary: "新しい分",
+      base_updated_at: "2026-12-05T00:00:00Z",
+    });
+    expect(JSON.parse(seenBody)).toEqual({
+      summary: "新しい分",
+      base_updated_at: "2026-12-05T00:00:00Z",
+    });
+    expect(out).toEqual({ error: { code: "stale_base", message: "食い違い", details: current } });
+  });
+});
+
 describe("Hub ツールの定義と実行 (7.4)", () => {
   it("全ツールの定義が登録用に返る", () => {
     const defs = hubToolSpecs();
