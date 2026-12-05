@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
-import { EXEC_TOOLS, briefConstraintsFor, runExecTool } from "../src/exec-tools.js";
+import { EXEC_TOOLS, briefConstraintsFor, runExecTool, settleFinished } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
@@ -752,6 +752,47 @@ describe("close の返却の理由 (docs/design/task-state.md)", () => {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     });
     expect(releases[0]?.reason).toBe("stopped");
+  });
+});
+
+describe("settleFinished", () => {
+  const reporting = { state: "working", note: "済んだ\n```qt-report\n{}\n```" };
+  const sequence = (items: ({ state: string; note?: string } | null)[]) => {
+    let i = 0;
+    return async () => items[Math.min(i++, items.length - 1)] ?? null;
+  };
+
+  it("報告を書き終えてターンが閉じる前なら、finished になるまで待つ", async () => {
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => {
+      sleeps.push(ms);
+    };
+    const ok = await settleFinished(sequence([reporting, reporting, { state: "finished" }]), sleep);
+    expect(ok).toBe(true);
+    expect(sleeps).toHaveLength(2);
+  });
+
+  it("報告の無い作業中は待たずに済んでいないと返す", async () => {
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => {
+      sleeps.push(ms);
+    };
+    const ok = await settleFinished(sequence([{ state: "working", note: "読んでいる" }]), sleep);
+    expect(ok).toBe(false);
+    expect(sleeps).toHaveLength(0);
+  });
+
+  it("待っても閉じなければ、回数の上限で済んでいないと返す", async () => {
+    let n = 0;
+    const ok = await settleFinished(
+      sequence([reporting]),
+      async () => {
+        n++;
+      },
+      3,
+    );
+    expect(ok).toBe(false);
+    expect(n).toBe(3);
   });
 });
 
