@@ -892,6 +892,7 @@ describe("Linux の実行先 (win01 の WSL)", () => {
     expect(names).toEqual([
       "served-folder",
       "leftover-work",
+      "worker-plugin",
       "unpushed-work",
       "claude-session",
       "companion-processes",
