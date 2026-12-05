@@ -1,6 +1,7 @@
 // Console の人間の発言の待ち受け (CN-12)。ポーリングではなく、届いた時点で控えに入れて送り出しを予約する
 import type { ConsoleAttachmentMeta } from "./pure/console.js";
 import type { Caps } from "./caps.js";
+import { checkTaskWorkers } from "./console-check.js";
 import { noticeStaleHumans } from "./console-stale.js";
 import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost } from "./hub-client.js";
@@ -87,6 +88,29 @@ export async function pickConsoleMessages(
       () => null,
     );
     if (!ok) continue;
+    // 現状確認は mod が返事を済ませるので、Conductor を起こさず、返事のガードにも載せない (お知らせの1行だけ)
+    if (msg.action === "check" && msg.ref) {
+      const checked = await checkTaskWorkers(caps, hubUrl, { id: msg.id, ref: msg.ref }).catch(
+        () => null,
+      );
+      await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${msg.id}/delivered`, {}).catch(
+        () => undefined,
+      );
+      enqueue(
+        {
+          kind: "mod",
+          ref: msg.id,
+          action: "check",
+          category: "info",
+          text:
+            checked?.infoLine ??
+            `人間が ${msg.ref} の「現状確認」を押しましたが、mod は返事を出せませんでした`,
+        },
+        now,
+      );
+      picked.push(msg.id);
+      continue;
+    }
     // CN-13: この発言で起きたターンの返事には in_reply_to を付ける
     state.pendingConsoleReplyTo = msg.id;
     const attachmentPaths: string[] = [];

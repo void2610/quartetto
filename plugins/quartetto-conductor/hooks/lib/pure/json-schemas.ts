@@ -173,7 +173,7 @@ export const toolInputSchemas = {
   ),
   consoleMessageCreate: obj(
     {
-      action: { type: "string", enum: ["answer", "go", "stop", "retry", "note"] },
+      action: { type: "string", enum: ["answer", "go", "stop", "check", "retry", "note"] },
       ref: { type: "string", minLength: 1 },
       text: { type: "string" },
     },

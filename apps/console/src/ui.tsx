@@ -140,6 +140,8 @@ import {
   type LocalSendState,
   type TaskGoSent,
   type TaskNoteSent,
+  type TaskWorkerSent,
+  type WorkerAction,
   buildViewModel,
   canInterruptLease,
   conversationTailKey,
@@ -168,7 +170,9 @@ import {
   relativeText,
   taskGoSentLabel,
   taskNoteSentLabel,
-  taskStopSentLabel,
+  taskWorkerButtonLabel,
+  taskWorkerLocked,
+  taskWorkerSentLabel,
   titleNumber,
 } from "./view.js";
 
@@ -224,40 +228,61 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
 }
 
-/**
- * タスクの詳細の担当の欄の「止める」。押した直後は「済んだ」と同じく、ボタンを「伝えました」にして押せなくし、
- * 下に伝えた結果の1行を出す (client.tsx の sendStop が qt-task-stop-sent で知らせる)。止めた結果は mod が会話に出す
- */
-function TaskStopButton({ taskId }: { taskId: string }) {
-  const [stopSent, setStopSent] = React.useState<TaskGoSent | null>(null);
+/** 担当の欄の「現状確認」「止める」: mod の返事が会話に届くまで押せなくする */
+function TaskWorkerButtons({
+  taskId,
+  canStop,
+  conversation,
+}: {
+  taskId: string;
+  canStop: boolean;
+  conversation: ConsoleSnapshot["conversation"];
+}) {
+  const [sent, setSent] = React.useState<Partial<Record<WorkerAction, TaskWorkerSent>>>({});
   React.useEffect(() => {
-    const onStop = (e: Event) => {
-      const detail = (e as CustomEvent<TaskGoSent & { ref: string }>).detail;
-      if (detail?.ref === taskId) setStopSent(detail);
+    const onSent = (e: Event) => {
+      const detail = (e as CustomEvent<TaskWorkerSent & { ref: string }>).detail;
+      if (detail?.ref === taskId) setSent((cur) => ({ ...cur, [detail.action]: detail }));
     };
-    window.addEventListener("qt-task-stop-sent", onStop);
-    return () => window.removeEventListener("qt-task-stop-sent", onStop);
+    window.addEventListener("qt-task-worker-sent", onSent);
+    return () => window.removeEventListener("qt-task-worker-sent", onSent);
   }, [taskId]);
-  const locked = stopSent !== null && stopSent.state !== "failed";
+  const actions: WorkerAction[] = canStop ? ["check", "stop"] : ["check"];
+  const lines = actions.flatMap((action) => {
+    const s = sent[action];
+    if (!s) return [];
+    const locked = taskWorkerLocked(s, conversation ?? []);
+    return s.state === "failed" || locked ? [s] : [];
+  });
   return (
     <>
       <fieldset className="owner-buttons" aria-label="作業の操作">
-        <button
-          type="button"
-          className="owner-btn danger"
-          data-action="stop"
-          data-ref={taskId}
-          disabled={locked}
-        >
-          <Square size={18} />
-          {locked ? "伝えました" : "止める"}
-        </button>
+        {actions.map((action) => {
+          const locked = taskWorkerLocked(sent[action], conversation ?? []);
+          return (
+            <button
+              key={action}
+              type="button"
+              className={`owner-btn${action === "stop" ? " danger" : ""}`}
+              data-action={action}
+              data-ref={taskId}
+              disabled={locked}
+            >
+              {action === "stop" ? <Square size={18} /> : <Activity size={18} />}
+              {taskWorkerButtonLabel(action, locked)}
+            </button>
+          );
+        })}
       </fieldset>
-      {stopSent ? (
-        <output className={`task-note-sent${stopSent.state === "failed" ? " is-failed" : ""}`}>
-          {taskStopSentLabel(stopSent)}
+      {lines.map((s) => (
+        <output
+          key={s.action}
+          className={`task-note-sent${s.state === "failed" ? " is-failed" : ""}`}
+          data-worker-sent={s.action}
+        >
+          {taskWorkerSentLabel(s)}
         </output>
-      ) : null}
+      ))}
     </>
   );
 }
@@ -933,12 +958,24 @@ export function taskMenuItems(
       },
     });
   }
+  // 現状確認は status を引くだけなので、active な lease があれば実行先を問わずに出す
+  if (lease) {
+    items.push({
+      label: "現状確認",
+      icon: <Activity size={18} />,
+      separatorBefore: true,
+      onSelect: () => {
+        window.dispatchEvent(
+          new CustomEvent("qt-menu-action", { detail: { action: "check", ref: task.id } }),
+        );
+      },
+    });
+  }
   // 止め方 (アダプターの interrupt) の無い実行先の lease には出さない
   if (lease && !waiting && canInterruptLease(lease, snapshot.executors)) {
     items.push({
       label: "止めて",
       icon: <Square size={18} />,
-      separatorBefore: true,
       onSelect: () => {
         window.dispatchEvent(
           new CustomEvent("qt-menu-action", { detail: { action: "stop", ref: task.id } }),
@@ -2664,8 +2701,12 @@ export function TaskDetailView({
                     })()}
                   </div>
                   <LeaseActivity lease={primaryLease} now={now} />
-                  {activeLease && canInterruptLease(activeLease, snapshot.executors) ? (
-                    <TaskStopButton taskId={task.id} />
+                  {activeLease ? (
+                    <TaskWorkerButtons
+                      taskId={task.id}
+                      canStop={canInterruptLease(activeLease, snapshot.executors)}
+                      conversation={snapshot.conversation}
+                    />
                   ) : null}
                 </>
               ) : (

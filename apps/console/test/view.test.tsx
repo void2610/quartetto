@@ -32,7 +32,7 @@ import {
   prUrl,
   taskGoSentLabel,
   taskNoteSentLabel,
-  taskStopSentLabel,
+  taskWorkerSentLabel,
   titleNumber,
 } from "../src/view.js";
 
@@ -712,7 +712,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(waitingPage).not.toContain("止めて");
     expect(waitingPage).not.toContain("やり直して");
   });
-  describe("「止める」は止め方のある実行先の lease にだけ出し、押した直後は「済んだ」と同じ出し方", () => {
+  describe("担当の「現状確認」「止める」", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
     // 止め方 (アダプターの interrupt) の無い実行先 (codex) の lease に付け替えた snapshot
@@ -733,12 +733,19 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         },
       ],
     };
-    const detailOf = (snap: ConsoleSnapshot) => ({
+    const detailOf = (snap: ConsoleSnapshot, leases = snap.leases) => ({
       route: `#/tasks/${task.id}`,
-      taskDetail: { task, leases: snap.leases, artifacts: [], events: [] },
+      taskDetail: { task, leases, artifacts: [], events: [] },
     });
     const menuLabels = (container: HTMLElement) =>
       [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
+    const runningMenu = (snap: ConsoleSnapshot) => {
+      const { container } = render(<AppView snapshot={snap} now={now} />);
+      const panelEl = container.querySelector("[data-panel]") as HTMLElement;
+      fireEvent.click(panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement);
+      fireEvent.contextMenu(panelEl.querySelector("[data-panel-lease]") as HTMLElement);
+      return menuLabels(container);
+    };
 
     it("canInterruptLease は実行先の kind で決め、分からなければ出さない", () => {
       const executors = [
@@ -755,49 +762,106 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       expect(canInterruptLease(null, executors)).toBe(false);
     });
 
-    it("止め方の無い実行先の lease では、詳細の「止める」もメニューの「止めて」も出ない", () => {
+    it("active な lease の担当の欄に「現状確認」と「止める」が並び、メニューにも「現状確認」が出る", () => {
+      const { container } = render(
+        <AppView snapshot={snapshot} now={now} {...detailOf(snapshot)} />,
+      );
+      const labels = [...container.querySelectorAll(".owner-buttons button")].map((b) => [
+        b.getAttribute("data-action"),
+        b.textContent,
+      ]);
+      expect(labels).toEqual([
+        ["check", "現状確認"],
+        ["stop", "止める"],
+      ]);
+      const menu = runningMenu(snapshot);
+      expect(menu).toContain("現状確認");
+      expect(menu).toContain("止めて");
+    });
+
+    it("止め方の無い実行先でも「現状確認」は出し、「止める」「止めて」は出さない", () => {
       const detailPage = render(
         <AppView snapshot={onCodex} now={now} {...detailOf(onCodex)} />,
       ).container;
       expect(detailPage.querySelector('button[data-action="stop"]')).toBeNull();
-      const { container } = render(<AppView snapshot={onCodex} now={now} />);
-      const panelEl = container.querySelector("[data-panel]") as HTMLElement;
-      fireEvent.click(panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement);
-      fireEvent.contextMenu(panelEl.querySelector("[data-panel-lease]") as HTMLElement);
-      expect(menuLabels(container)).not.toContain("止めて");
-      // 止め方のある実行先 (claude-local) なら両方出る
-      const withStop = render(
-        <AppView snapshot={snapshot} now={now} {...detailOf(snapshot)} />,
-      ).container;
-      expect(withStop.querySelector('button[data-action="stop"]')?.textContent).toBe("止める");
+      expect(detailPage.querySelector('button[data-action="check"]')?.textContent).toBe("現状確認");
+      const menu = runningMenu(onCodex);
+      expect(menu).toContain("現状確認");
+      expect(menu).not.toContain("止めて");
     });
 
-    it("押した直後は「済んだ」と同じく「伝えました」にして押せなくし、結果の1行を出し、失敗で戻す", () => {
-      const { container } = render(
-        <AppView snapshot={snapshot} now={now} {...detailOf(snapshot)} />,
-      );
-      const stopBtn = () =>
-        container.querySelector('button[data-action="stop"]') as HTMLButtonElement;
+    it("lease の無いタスクには「現状確認」も「止める」も出ない", () => {
+      const released = [{ ...lease, status: "released" }] as ConsoleSnapshot["leases"];
+      const page = render(
+        <AppView
+          snapshot={{ ...snapshot, leases: [] }}
+          now={now}
+          {...detailOf(snapshot, released)}
+        />,
+      ).container;
+      expect(page.querySelector('button[data-action="check"]')).toBeNull();
+      expect(page.querySelector('button[data-action="stop"]')).toBeNull();
+    });
+
+    it("押した直後は押せず1行を出し、mod の返事が会話に届いたら押せる形に戻る", () => {
+      const view = (conversation: ConsoleSnapshot["conversation"]) => {
+        const snap = { ...snapshot, conversation };
+        return <AppView snapshot={snap} now={now} {...detailOf(snap)} />;
+      };
+      const { container, rerender } = render(view([]));
+      const btn = (action: string) =>
+        container.querySelector(`button[data-action="${action}"]`) as HTMLButtonElement;
+      const line = (action: string) =>
+        container.querySelector(`output[data-worker-sent="${action}"]`) as HTMLElement | null;
       const notify = (detail: object) =>
         act(() => {
           window.dispatchEvent(
-            new CustomEvent("qt-task-stop-sent", { detail: { ...detail, ref: task.id } }),
+            new CustomEvent("qt-task-worker-sent", { detail: { ...detail, ref: task.id } }),
           );
         });
-      notify({ state: "sending" });
-      expect(stopBtn().disabled).toBe(true);
-      expect(stopBtn().textContent).toBe("伝えました");
+      notify({ action: "check", state: "sending" });
+      expect(btn("check").disabled).toBe(true);
+      expect(btn("check").textContent).toBe("確かめています");
+      expect(line("check")?.textContent).toBe("確かめています。結果は会話に出ます");
       // 「済んだ」と同じ output.task-note-sent に出す
-      const out = () => container.querySelector("output.task-note-sent") as HTMLElement;
-      expect(out().textContent).toBe("止めるよう伝えました。止めた結果は会話に出ます");
-      notify({ state: "failed", error: "500" });
-      expect(stopBtn().disabled).toBe(false);
-      expect(stopBtn().textContent).toBe("止める");
-      expect(out().className).toContain("is-failed");
-      expect(out().textContent).toBe(taskStopSentLabel({ state: "failed", error: "500" }));
-      expect(out().textContent).toContain("伝えられませんでした（500）");
+      expect(line("check")?.className).toBe("task-note-sent");
+      notify({ action: "check", state: "sent", messageId: "con_1111111111111111" });
+      expect(btn("check").disabled).toBe(true);
+      notify({ action: "stop", state: "sent", messageId: "con_2222222222222222" });
+      expect(btn("stop").disabled).toBe(true);
+      expect(btn("stop").textContent).toBe("伝えました");
+      expect(line("stop")?.textContent).toBe("止めるよう伝えました。止めた結果は会話に出ます");
+      // mod の返事 (in_reply_to が押した発言) が会話に届いたら、そのボタンだけ押せる形に戻る
+      const reply = (id: string, to: string) => ({
+        kind: "reply" as const,
+        id,
+        text: "現状確認",
+        created_at: now.toISOString(),
+        in_reply_to: to,
+      });
+      rerender(view([reply("con_3333333333333333", "con_1111111111111111")]));
+      expect(btn("check").disabled).toBe(false);
+      expect(btn("check").textContent).toBe("現状確認");
+      expect(line("check")).toBeNull();
+      expect(btn("stop").disabled).toBe(true);
+      rerender(
+        view([
+          reply("con_3333333333333333", "con_1111111111111111"),
+          reply("con_4444444444444444", "con_2222222222222222"),
+        ]),
+      );
+      expect(btn("stop").disabled).toBe(false);
+      expect(btn("stop").textContent).toBe("止める");
+      // 何度でも押せる。送れなかったら理由を出して押せる形に戻す
+      notify({ action: "check", state: "failed", error: "500" });
+      expect(btn("check").disabled).toBe(false);
+      expect(line("check")?.className).toContain("is-failed");
+      expect(line("check")?.textContent).toBe(
+        taskWorkerSentLabel({ action: "check", state: "failed", error: "500" }),
+      );
     });
   });
+
   it("「最近」は出来事の種類でなく人間の文と実行先・プロジェクトで出る", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
