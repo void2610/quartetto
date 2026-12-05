@@ -519,7 +519,7 @@ export const register: Register = (on, _options) => {
         .join("・"),
       claudeExecutorIds: state.claudeExecutorIds,
       // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
-      mergeGrantedUntil: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
+      mergeGrant: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
       // G-15: 節約の水準での qt_exec_start のときだけ、人間の言いつけを Hub に問い合わせる
       usageGrantedUntil:
         /qt_exec_start$/.test(call.tool) && currentUsage(CLAUDE_USAGE_POOL_ID)?.level !== "ok"
