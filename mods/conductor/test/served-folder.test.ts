@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
+import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { servedFolderCleanupScript, servedFolderPrepareScript } from "../src/served-folder.js";
 import { state } from "../src/state.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
@@ -261,7 +262,7 @@ describe("served-folder の段: 閉じる・取り消すとき", () => {
 describe("served-folder のスクリプト", () => {
   it("Quartetto の Worker の remote-control は数えず、自分自身にも当たらない形で探す", () => {
     const s = servedFolderPrepareScript("$HOME/Documents/GitHub/demo", "$HOME/w/demo");
-    expect(s).toContain('pgrep -f "claude[^ ]* remote-control"');
+    expect(s).toContain(REMOTE_CONTROL_PIDS_SHELL);
     expect(s).toContain('*"qt-lse_"*) continue');
     expect(s).toContain("daemon.status.json");
     expect(s).toContain('git -C "$dst" remote set-url origin "$url"');

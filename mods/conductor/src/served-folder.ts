@@ -5,6 +5,7 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { projectWorkDirShell, runOnLeaseHost } from "./executors/claude-local.js";
+import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
 
 /** 別の clone の置き場 ($HOME 基準)。1台の実行先では同じプロジェクトは1つしか動かないので、プロジェクトごとに1つ */
@@ -35,8 +36,7 @@ export function servedFolderPrepareScript(src: string, dst: string): string {
     'if [ ! -d "$src/.git" ]; then echo QT_SERVED_NONE; exit 0; fi',
     'real=$(cd "$src" && pwd -P)',
     'by=""',
-    // 正規表現を [^ ]* にして、このスクリプト自身 (引数に本文を含むシェル) に当たらないようにする
-    'for pid in $(pgrep -f "claude[^ ]* remote-control" 2>/dev/null); do',
+    `for pid in $(${REMOTE_CONTROL_PIDS_SHELL}); do`,
     '  args=$(ps -o args= -p "$pid" 2>/dev/null || true)',
     '  case "$args" in *"qt-lse_"*) continue ;; esac',
     `  cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
