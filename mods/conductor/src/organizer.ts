@@ -276,10 +276,10 @@ lesson・decision・preference で content が${MEMORY_RULE_CONTENT_MAX}字を�
 |---|---|---|
 | 食い違い（同じ対象について逆のことを言っている2件。語の重なりや主題の一致だけでは食い違いとしない） | 新しいほうに合わせ、古いほうを置き換え済みにする | 古いほうが \`source_kind\` human で、新しいほうが human でない（\`conflict\`） |
 | 重なり（同じことを言っている複数件） | 情報の多い1つの文にまとめ、元を置き換え済みにする。人間の発言を含むなら \`source_kind\` は human | まとめると意味が変わる（\`overlap\`） |
-| 古くなった記憶（後の記憶や決まりで変わった） | 変わったと Hub の記録で確かめられたら置き換え済みにする | 確かめられない（\`stale\`） |
+| 古くなった記憶（後の記憶や決まりで変わった） | 変わったと Hub の記録で確かめられたら、まだ当てはまる部分だけの文に置き換える（無ければ置き換え済みにする） | 確かめられない（\`stale\`） |
 | 中身の分からない記録（「はい」だけ、など） | 置き換え済みにする | 出さない |
 
-- 置き換え済みにするのは \`PATCH /v1/memories/<id>\` の \`{"status": "superseded", "reason"}\`、まとめた文に置き換えるのは \`POST /v1/memories/<元の1件の id>/supersede\`（\`source\` は \`organizer:merge\`）です。どの直しにも \`reason\` を1行付けます。
+- 置き換え済みにするのは \`PATCH /v1/memories/<id>\` の \`{"status": "superseded", "reason"}\`、文に置き換えるのは \`POST /v1/memories/<元の1件の id>/supersede\` で、\`source\` は直しの種類に合わせます（食い違い \`organizer:conflict\`・重なり \`organizer:merge\`・古くなった記憶 \`organizer:stale\`）。どの直しにも \`reason\` を1行付けます。
 - 消す（\`deleted\`）のは人間が答えたときだけです。自分では消しません。
 - 見直しの送る形: \`{"kind", "scope", "title", "why", "memory_ids", "proposal"}\`。title は一覧に出す1行（200字まで）、why は500字まで。scope は対象の記憶の scope です。\`conflict\` の memory_ids は古い・新しいの順の2件、\`stale\` は1件、\`overlap\` は対象の全件です。proposal はまとめた1つの文（\`overlap\` は必須、\`conflict\` は書けるときだけ）。
 - dreaming の候補は手がかりにし、記憶を読んで確かめてから扱います。
