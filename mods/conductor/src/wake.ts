@@ -24,7 +24,7 @@ import {
   stuckWorkflowRunsOfProjects,
   workflowRunText,
 } from "./infra-watch.js";
-import { isOrganizerAgenda, organizerTick } from "./organizer.js";
+import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
@@ -1042,10 +1042,12 @@ export async function wakeTick(
 
   // 人間の訂正・苦情 (rule_candidate)。どう扱うかは CLAUDE.md の判断指針にある
   const rules = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
-    items: [] as { id: string; kind: string; content: string }[],
-  }))) as { items?: { id: string; kind: string; content: string }[] };
+    items: [] as { id: string; kind: string; content: string; created_at?: string }[],
+  }))) as { items?: { id: string; kind: string; content: string; created_at?: string }[] };
   for (const a of rules.items ?? []) {
     if (a.kind !== "rule_candidate") continue;
+    const ruleAt = Date.parse(a.created_at ?? "");
+    noteConversation({ ruleAt: Number.isFinite(ruleAt) ? ruleAt : t });
     add({
       kind: "rule",
       ref: a.id,
