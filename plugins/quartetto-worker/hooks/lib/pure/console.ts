@@ -3,7 +3,7 @@
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage } from "./usage.js";
 
-export const CONSOLE_MESSAGE_ACTIONS = ["answer", "go", "stop", "retry", "note"] as const;
+export const CONSOLE_MESSAGE_ACTIONS = ["answer", "go", "stop", "check", "retry", "note"] as const;
 export type ConsoleMessageAction = (typeof CONSOLE_MESSAGE_ACTIONS)[number];
 
 /** console_messages.source (CN-18)。console = Console の画面から、chat = Claude のアプリや端末から (CN-16) */
@@ -747,11 +747,12 @@ export function validateConsoleMessageCreate(value: unknown): string[] {
     errors.push('$.source: Console からの伝言は "console" でなければならない');
   }
   // answer は agenda への回答なので ref と text が要る。note は自由な一言なので text が要る。
-  // go / stop / retry は対象の行から送るので ref が要る。
+  // go / stop / check / retry は対象の行から送るので ref が要る。
   if (
     input.action === "answer" ||
     input.action === "go" ||
     input.action === "stop" ||
+    input.action === "check" ||
     input.action === "retry"
   ) {
     if (typeof ref !== "string" || ref.length === 0)

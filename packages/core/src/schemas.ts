@@ -272,7 +272,14 @@ export const agendaCreateSchema = z
   });
 
 // --- Console の伝言 (CN-06, CN-07)。検証の本体は pure/console.ts と形を揃える ---
-export const consoleMessageActionSchema = z.enum(["answer", "go", "stop", "retry", "note"]);
+export const consoleMessageActionSchema = z.enum([
+  "answer",
+  "go",
+  "stop",
+  "check",
+  "retry",
+  "note",
+]);
 
 export const consoleMessageCreateSchema = z
   .object({
@@ -287,6 +294,7 @@ export const consoleMessageCreateSchema = z
       input.action === "answer" ||
       input.action === "go" ||
       input.action === "stop" ||
+      input.action === "check" ||
       input.action === "retry"
     ) {
       if (!input.ref) {

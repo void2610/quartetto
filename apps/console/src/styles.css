@@ -2732,7 +2732,8 @@ a.panel-item-title:hover {
 }
 .owner-buttons {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: var(--space-6);
 }
 .owner-btn {
