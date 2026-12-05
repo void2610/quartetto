@@ -8,6 +8,7 @@ import {
   journalPutSchema,
   memoryCreateSchema,
   memoryPatchSchema,
+  memorySupersedeSchema,
   utteranceCreateSchema,
   utterancePatchSchema,
   validateHumanQuestion,
@@ -48,6 +49,7 @@ interface MemoryRow {
   quote: string | null;
   status: string;
   supersedes: string | null;
+  change_reason: string | null;
   created_at: string;
   updated_at: string;
   last_used_at: string | null;
@@ -98,8 +100,10 @@ export async function patchMemory(db: D1Database, id: string, body: unknown) {
   if (!row) throw notFound("memory");
   const input = memoryPatchSchema.parse(body);
   await db
-    .prepare("UPDATE memories SET status = ?, updated_at = ? WHERE id = ?")
-    .bind(input.status, now(), row.id)
+    .prepare(
+      "UPDATE memories SET status = ?, change_reason = COALESCE(?, change_reason), updated_at = ? WHERE id = ?",
+    )
+    .bind(input.status, input.reason ?? null, now(), row.id)
     .run();
   const updated = await db
     .prepare("SELECT * FROM memories WHERE id = ?")
@@ -119,6 +123,7 @@ const memoryOut = (r: MemoryRow) => ({
   quote: r.quote,
   status: r.status,
   supersedes: r.supersedes,
+  change_reason: r.change_reason,
   created_at: r.created_at,
   updated_at: r.updated_at,
   last_used_at: r.last_used_at,
@@ -323,7 +328,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .bind(c.req.param("id"))
       .first<MemoryRow>();
     if (!old) throw notFound("memory");
-    const input = memoryCreateSchema.parse(await c.req.json());
+    const input = memorySupersedeSchema.parse(await c.req.json());
     const id = generateId("memory");
     const ts = now();
     await db.batch([
@@ -346,8 +351,10 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           ts,
         ),
       db
-        .prepare("UPDATE memories SET status = 'superseded', updated_at = ? WHERE id = ?")
-        .bind(ts, old.id),
+        .prepare(
+          "UPDATE memories SET status = 'superseded', change_reason = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(input.reason ?? null, ts, old.id),
     ]);
     const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
     return c.json(memoryOut(row as MemoryRow), 201);
@@ -660,8 +667,10 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     }
     const limit = Math.min(Number(url.searchParams.get("limit") ?? "50") || 50, 200);
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+    // order=created は作った順。kind と合わせると artifacts_kind_created で limit の行だけを読む
+    const orderBy = url.searchParams.get("order") === "created" ? "created_at" : "updated_at";
     const { results } = await c.env.DB.prepare(
-      `SELECT * FROM artifacts${where} ORDER BY updated_at DESC LIMIT ?`,
+      `SELECT * FROM artifacts${where} ORDER BY ${orderBy} DESC LIMIT ?`,
     )
       .bind(...binds, limit)
       .all<ArtifactRow>();
