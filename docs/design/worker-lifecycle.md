@@ -14,15 +14,17 @@ Worker を始める前の準備と、閉じる・止める・起動に失敗し�
 ```ts
 interface LifecycleStep {
   name: string;
-  appliesTo(lease): boolean;                        // どの lease に当てるか (実行先の種類など)
+  appliesTo(lease, phase?): boolean;                // どの lease に当てるか (実行先の種類など)。phase は prepare / closeCheck / cleanup
   refuseCode?: string;                              // 断ったときの code
-  prepare?(caps, lease): Promise<string | null>;    // 始める前。理由を返すと始めない
+  prepare?(caps, lease): Promise<string | null | { external_ref }>; // 始める前。理由を返すと始めない
   closeCheck?(caps, lease): Promise<string | null>; // 閉じる前。理由を返すと閉じない
   cleanup?(caps, lease, reason): Promise<string | null>; // 後片付け。したことを1行で返す
 }
 ```
 
 `reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
+
+`prepare` が `{ external_ref }` を返すと、断らずに lease の `external_ref` へ浅くマージする。後の段とアダプターの `start` は同じ lease から読み、`qt_exec_start` は start の結果と一緒に Hub へ残すので、閉じるときの片付けも読める（`served-folder` の `prepared_workdir`）。`appliesTo` は口ごとに当て先を変えたいときだけ `phase` を見る（用意したものがある lease だけを片付ける、など）。
 
 ## 2. 走らせ方
 
@@ -49,11 +51,12 @@ interface LifecycleStep {
 
 ## 3. 組み込みの段
 
-`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録。片付けは逆順なので、セッションは一体プロセスの後に閉じる）:
+`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録。片付けは逆順なので、別の clone は中の一体プロセスとセッションを閉じた後に消す）:
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
 | `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
+| `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
@@ -84,9 +87,21 @@ interface LifecycleStep {
   - Claude のセッション: `list_sessions` のうち、Quartetto が立てたもの（題が `[qt]` で始まる・`quartetto` タグ・閉じた lease の `session_id`）で、動いている lease に結びつかず（`session_id`・`lease:<id>` タグ）、動作中でなく、1時間以上動いていないものだけをアーカイブする。人間が自分で開いたものは Quartetto の印が無いので触らない。
   - Muse のサブチャット: 閉じた lease（`released`、新しい50件）の `task_url` が `qt-muse list` にあり、動いている lease の `task_url` でないものだけをアーカイブする。題では見分けられないので、lease に結びつくものだけを対象にする。
 
-## 6. テスト
+## 6. Remote Control が使っているフォルダ（served-folder）
+
+起きていたこと: m1 で Conductor の `~/Documents/GitHub/quartetto` や `~/nix-config` のプロジェクトの Worker を始めると、Worker の `claude remote-control --spawn session` が「This folder is already served by a terminal `claude remote-control` on this device」「already served by the Claude app」で断られ、`start_failed` になった。同じフォルダは端末1台につき1つの Remote Control しか使えない（判定は claude.ai 側）。
+
+- **見分け方。** 端末の `claude remote-control` は、作業フォルダ（cwd、Linux は `/proc`、Mac は `lsof`）がプロジェクトのフォルダのプロセスのうち、Quartetto の Worker（`--name "qt-lse_…"`）でないもの。Claude アプリは、Remote Control の daemon が `~/.claude/daemon.status.json`（`CLAUDE_CONFIG_DIR` があればその下）の `workers[].servedFolder.dir` に書く使用中のフォルダで、`supervisorPid` が生きているときだけ信じる。Quartetto の前の Worker が残っているだけなら、いままでどおりアダプターの start が空くまで待つ（FIX-64）。
+- **別の clone で、worktree ではない。** worktree は base（Conductor が `main` のまま使う）を二重に checkout できず、アダプターの `git switch "$base"` が断られる。手元の clone から写し（オブジェクトはハードリンク）、`origin` を本物の URL へ向け直して `fetch --prune` する。`.gitignore` のもの（`node_modules`・`.env` など）は写らないので、Worker が入れ直す。
+- **置き場はプロジェクトごとに1つ。** 1台の実行先では同じプロジェクトは1つしか動かない（Hub の lease）。Worker の使い回し（`qt_exec_assign`）は控えを引き継ぐので同じ clone を使い、閉じた lease が片付ける。前の clone が残っていれば使い回し、書きかけの扱いはアダプターの start（`QT_DIRTY`・続きの再開）に任せる。
+- **origin の無いリポジトリは写さない。** clone の変更を戻す先が人間のフォルダしか無いので、`needs_input` で断る。
+- **アダプターは中身を知らない。** `workDirShell` が `external_ref.prepared_workdir` を作業フォルダとして読むだけで、clone の作り方も Remote Control も知らない。close は用意した作業フォルダを base に戻さない（段がフォルダごと消す）。
+- **消すのは置き場の直下だけ。** `prepared_workdir` が `~/.local/share/quartetto/workdirs/<名前>` の形でなければ消さない。
+
+## 7. テスト
 
 - `mods/conductor/test/lifecycle.test.ts`: 登録順の準備、断ったときの逆順の片付け、投げた準備と確かめの扱い、片付けの逆順と失敗の切り離し、組み込みの段の当て先。
 - `mods/conductor/test/exec-tools.test.ts`: close で未 push なら何もしないこと、close の順序（確かめ → Unity → セッション → 作業フォルダ → lease の返却）、Unity の確認の失敗で閉じ切ること、cancel の順序、Muse の close と cancel でアーカイブすること、Muse の close で本クローンの uloop の Unity を閉じ、ほかの lease や人間が使っていれば閉じないこと、claude-session の段が close・cancel で出ること。
 - `mods/conductor/test/session-archive.test.ts`: `claude-session` の段（closed・cancelled・start_failed、セッションの無い lease、失敗の記録）、見回りが人間のもの・lease のあるもの・動作中・できたてに触らないこと、Muse のサブチャットの片付け。
 - `tools/qt-muse/test/cli.test.ts`: `archive` の引数。
+- `mods/conductor/test/served-folder.test.ts`: Remote Control が使っているフォルダでは別の clone で起こし元のフォルダで git を走らせないこと、使っていないフォルダは変わらないこと、起動の失敗・close・cancel で clone を消して `cleanup` に出すこと、書きかけの clone を残して `ok: false` にすること、置き場の外を消さないこと。

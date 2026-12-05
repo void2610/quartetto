@@ -324,7 +324,14 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     );
     const { external_ref } = await adapter.start(ctx, brief, { model });
     // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
-    const refWithBranch = { ...external_ref, brief_branch: branch, brief_pr: pr, model };
+    // 準備の段が控えた値 (別の作業フォルダなど) も残し、閉じるときの片付けが読めるようにする
+    const refWithBranch = {
+      ...(ctx.lease.external_ref ?? {}),
+      ...external_ref,
+      brief_branch: branch,
+      brief_pr: pr,
+      model,
+    };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: refWithBranch,
     })) as Obj;

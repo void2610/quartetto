@@ -136,6 +136,7 @@ describe("組み込みの段", () => {
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(lease(kind))).map((s) => s.name);
     expect(names("claude-local")).toEqual([
       "unity-slots",
+      "served-folder",
       "unpushed-work",
       "claude-session",
       "companion-processes",

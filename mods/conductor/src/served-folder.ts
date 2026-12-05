@@ -1,0 +1,144 @@
+// Remote Control が使っているフォルダの外で Worker を起こす段 (docs/design/worker-lifecycle.md の3節)。
+// Conductor の ~/Documents/GitHub/quartetto のように、人間の Claude アプリや端末の `claude remote-control` が
+// 使っているフォルダでは、Worker の `claude remote-control --spawn session` が「already served」で断られる。
+// そのフォルダのプロジェクトだけ、lease の実行先に別の clone を作り、prepared_workdir としてアダプターへ渡す。
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { Caps } from "./caps.js";
+import { projectWorkDirShell, runOnLeaseHost } from "./executors/claude-local.js";
+import type { CleanupReason, PrepareResult } from "./lifecycle.js";
+
+/** 別の clone の置き場 ($HOME 基準)。1台の実行先では同じプロジェクトは1つしか動かないので、プロジェクトごとに1つ */
+export const SERVED_WORKDIRS_DIR = "$HOME/.local/share/quartetto/workdirs";
+/** 消してよい場所かを確かめる形 (この置き場の直下だけを消す) */
+const WORKDIR_RE = /\/\.local\/share\/quartetto\/workdirs\/[A-Za-z0-9._-]+$/;
+
+/** lease の控えにある別の clone の絶対パス。無ければ null */
+export function preparedWorkdirOf(lease: LeaseWithContext): string | null {
+  const dir = lease.lease.external_ref?.prepared_workdir;
+  return typeof dir === "string" && dir ? dir : null;
+}
+
+/**
+ * src (Mac 側のシェルの形) が Remote Control に使われているかを見て、使われていれば dst に clone を用意する。
+ * 見分け方:
+ * - 端末の `claude remote-control`: 作業フォルダ (cwd) が src のプロセスのうち、Quartetto の Worker
+ *   (`--name "qt-lse_…"`) でないもの。cwd は Linux は /proc、Mac は lsof で読む
+ * - Claude アプリ (Remote Control の daemon): daemon が ~/.claude/daemon.status.json の
+ *   workers[].servedFolder.dir に書く使用中のフォルダ。supervisorPid が生きているときだけ信じる
+ */
+export function servedFolderPrepareScript(src: string, dst: string): string {
+  return [
+    "set -e",
+    `src="${src}"`,
+    `dst="${dst}"`,
+    // clone が無ければアダプターの start が理由つきで断る。ここでは何もしない
+    'if [ ! -d "$src/.git" ]; then echo QT_SERVED_NONE; exit 0; fi',
+    'real=$(cd "$src" && pwd -P)',
+    'by=""',
+    // 正規表現を [^ ]* にして、このスクリプト自身 (引数に本文を含むシェル) に当たらないようにする
+    'for pid in $(pgrep -f "claude[^ ]* remote-control" 2>/dev/null); do',
+    '  args=$(ps -o args= -p "$pid" 2>/dev/null || true)',
+    '  case "$args" in *"qt-lse_"*) continue ;; esac',
+    `  cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')`,
+    '  if [ "$cwd" = "$real" ] || [ "$cwd" = "$src" ]; then by="端末の claude remote-control (pid $pid)"; fi',
+    "done",
+    'if [ -z "$by" ]; then',
+    `  app=$(python3 - "$real" "$src" <<'PYEOF'`,
+    "import json, os, sys",
+    'base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")',
+    "try:",
+    '    d = json.load(open(os.path.join(base, "daemon.status.json")))',
+    "    os.kill(int(d.get('supervisorPid')), 0)",
+    "except Exception:",
+    "    sys.exit(0)",
+    "wanted = {os.path.realpath(a) for a in sys.argv[1:]}",
+    "for w in (d.get('workers') or {}).values():",
+    "    dir = ((w or {}).get('servedFolder') or {}).get('dir')",
+    "    if isinstance(dir, str) and os.path.realpath(dir) in wanted:",
+    '        print("app")',
+    "        break",
+    "PYEOF",
+    ")",
+    '  if [ "$app" = app ]; then by="Claude アプリの Remote Control"; fi',
+    "fi",
+    'if [ -z "$by" ]; then echo QT_SERVED_NONE; exit 0; fi',
+    'echo "QT_SERVED_BY=$by"',
+    // remote の無いリポジトリは、clone で作った変更を戻す先が人間のフォルダしか無いので写さない
+    'url=$(git -C "$src" remote get-url origin 2>/dev/null || true)',
+    'if [ -z "$url" ]; then echo QT_SERVED_NO_REMOTE; exit 0; fi',
+    'mkdir -p "$(dirname "$dst")"',
+    // 同じプロジェクトの前の Worker の clone が残っていれば使い回す (書きかけの扱いはアダプターの start が決める)
+    'if [ ! -d "$dst/.git" ]; then',
+    '  rm -rf "$dst"',
+    // 手元の clone から写す (オブジェクトはハードリンクで速い)。remote は本物の origin に向け直す
+    '  git clone -q "$src" "$dst"',
+    '  git -C "$dst" remote set-url origin "$url"',
+    "fi",
+    'git -C "$dst" fetch -q --prune origin',
+    'git -C "$dst" submodule --quiet update --init --recursive || true',
+    'echo "QT_WORKDIR=$(cd "$dst" && pwd -P)"',
+  ].join("\n");
+}
+
+/** 別の clone を消す。書きかけや未 push のコミットが残っていれば消さずに QT_KEPT を返す */
+export function servedFolderCleanupScript(dst: string): string {
+  const git = `git -C "${dst}"`;
+  return [
+    `if [ ! -d "${dst}" ]; then echo QT_GONE; exit 0; fi`,
+    `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
+    `unpushed=$(${git} rev-list --count --branches --not --remotes 2>/dev/null || echo 0)`,
+    'if [ "$dirty" != 0 ] || [ "$unpushed" != 0 ]; then echo "QT_KEPT dirty=$dirty unpushed=$unpushed"; exit 0; fi',
+    `rm -rf "${dst}"`,
+    "echo QT_REMOVED",
+  ].join("\n");
+}
+
+/** Remote Control が使っているフォルダなら別の clone を用意して控えに残す。使っていなければ何もしない */
+export async function prepareServedFolder(
+  caps: Caps,
+  lease: LeaseWithContext,
+): Promise<string | null | PrepareResult> {
+  const src = projectWorkDirShell(lease);
+  const name = src.split("/").pop() ?? "";
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) return null;
+  const out = await runOnLeaseHost(
+    caps,
+    lease,
+    servedFolderPrepareScript(src, `${SERVED_WORKDIRS_DIR}/${name}`),
+    // 初めての clone は大きなリポジトリで時間がかかる
+    { timeoutMs: 600_000 },
+  );
+  // 使っていると読めたときだけ写す。読み違えて写さなくても、アダプターの start が「already served」で断るだけで済む
+  const by = out.match(/QT_SERVED_BY=(.*)/)?.[1]?.trim();
+  if (!by) return null;
+  if (out.includes("QT_SERVED_NO_REMOTE")) {
+    return `${src} は ${by} が使っていて、origin が無いため別の作業フォルダへ写せません。Remote Control を止めるか origin を足してから始め直してください`;
+  }
+  const workdir = out.match(/QT_WORKDIR=(.*)/)?.[1]?.trim();
+  if (!workdir || !WORKDIR_RE.test(workdir)) {
+    throw new Error(`別の作業フォルダを用意できませんでした: ${out.trim().slice(-300)}`);
+  }
+  return { external_ref: { prepared_workdir: workdir, prepared_workdir_reason: by } };
+}
+
+/** 用意した clone を片付ける。残したときは投げて、exec の結果の cleanup に ok: false で出す */
+export async function cleanupServedFolder(
+  caps: Caps,
+  lease: LeaseWithContext,
+  _reason: CleanupReason,
+): Promise<string | null> {
+  const dir = preparedWorkdirOf(lease);
+  if (!dir) return null;
+  if (!WORKDIR_RE.test(dir)) throw new Error(`作業フォルダの置き場の外なので消しません: ${dir}`);
+  const out = await runOnLeaseHost(caps, lease, servedFolderCleanupScript(dir));
+  if (out.includes("QT_GONE")) return `作業フォルダ ${dir} はすでにありません`;
+  const kept = out.match(/QT_KEPT dirty=(\d+) unpushed=(\d+)/);
+  if (kept) {
+    throw new Error(
+      `未コミットの変更 ${kept[1]} 件・未 push のコミット ${kept[2]} 件があるため、作業フォルダ ${dir} を残しました`,
+    );
+  }
+  if (!out.includes("QT_REMOVED"))
+    throw new Error(`作業フォルダ ${dir} を消せませんでした: ${out}`);
+  return `作業フォルダ ${dir} を消しました`;
+}
