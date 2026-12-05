@@ -55,6 +55,8 @@ describe("Worker mod (8節)", () => {
       "work/tsk_0123456789abcdef-a",
     ]);
     expect(pushTargetBranches("git status")).toBeUndefined();
+    expect(pushTargetBranches("git push origin HEAD:main 2>&1")).toEqual(["main"]);
+    expect(pushTargetBranches("git push origin main > /tmp/log 2>/dev/null")).toEqual(["main"]);
   });
 
   it("W-05: refspec の行き先 (src:dst の dst、複数の refspec のそれぞれ) を読む", () => {
