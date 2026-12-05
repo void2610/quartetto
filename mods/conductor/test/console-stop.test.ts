@@ -49,7 +49,12 @@ function fakeCaps(
       return json({ items: opts.leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
     if (url.includes("/v1/executors/ex1"))
-      return json({ id: "ex1", kind, capabilities: [], config: EXECUTOR_CONFIG[kind] ?? {} });
+      return json({
+        id: "ex1",
+        kind,
+        capabilities: [],
+        config: (EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] ?? {},
+      });
     if (url.includes("/v1/projects/"))
       return json({ id: "demo", repo: null, config: PROJECT_CONFIG });
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });
