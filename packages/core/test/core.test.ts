@@ -57,6 +57,27 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(parseBriefHeaders("QT-PR: draft\n本文").pr).toBe("open");
     expect(parseBriefHeaders("QT-LEASE: lse_x\n本文").pr).toBeNull();
   });
+
+  it("send_message で <cross-session-message> に包まれ字下げされた指示書も読む", () => {
+    const base = {
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      branch: "work/tsk_0123456789abcdef",
+      goal: "目的",
+      acceptance: ["条件"],
+    };
+    const wrapped = `<cross-session-message from-session="session_x">\nThe following was sent...\n\n${buildBrief(
+      { ...base, pr: "none" },
+    )
+      .split("\n")
+      .map((l) => `    ${l}`)
+      .join("\n")}\n</cross-session-message>`;
+    const h = parseBriefHeaders(wrapped);
+    expect(h.lease_id).toBe(base.lease_id);
+    expect(h.task_id).toBe(base.task_id);
+    expect(h.branch).toBe(base.branch);
+    expect(h.pr).toBe("none");
+  });
 });
 
 describe("branch_policy (PJ-04, FIX-26)", () => {

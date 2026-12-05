@@ -1,12 +1,14 @@
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
+import { isHumanUtterance } from "@quartetto/core/pure/origin";
 // Quartetto Worker mod の入口 (F-30, 8節)。W-06: Worker は Hub にアクセスしない。
 // 状態はモジュールの値として持つ (実物の $ に state という名詞はない)。
 import type { Register } from "claude-code";
 import {
+  type HumanUtteranceLike,
   applyWorkerToolList,
   checkStopReport,
   checkWorkerToolCall,
-  pushTargetBranch,
+  pushTargetBranches,
 } from "./worker.js";
 
 interface WorkerState {
@@ -18,6 +20,8 @@ interface WorkerState {
   pr: "open" | "none" | null;
   /** git pull --rebase を実行したか (W-05) */
   pulledRebase: boolean;
+  /** このセッションで人間がじかに書いた発言 (W-05 の main への push の言いつけを読む) */
+  humanUtterances: HumanUtteranceLike[];
 }
 
 const state: WorkerState = {
@@ -27,20 +31,28 @@ const state: WorkerState = {
   branch: null,
   pr: null,
   pulledRebase: false,
+  humanUtterances: [],
 };
 
 export const register: Register = (on, _options) => {
-  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する
+  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する。
+  // lease を受けたセッションへ人間以外から届いた次の指示書 (qt_exec_assign の使い回し) でも読み直す
   on("prompt.submit", (_$, e, next) => {
-    if (!state.briefRead) {
+    const human = Boolean(e.text) && isHumanUtterance(e.origin.kind, e.text);
+    if (!state.briefRead || (state.leaseId && !human)) {
       state.briefRead = true;
-      const headers = parseBriefHeaders(e.text);
-      if (headers.lease_id) {
+      const headers = parseBriefHeaders(e.text ?? "");
+      if (headers.lease_id && headers.lease_id !== state.leaseId) {
         state.leaseId = headers.lease_id;
         state.taskId = headers.task_id;
         state.branch = headers.branch;
         state.pr = headers.pr;
+        state.pulledRebase = false;
       }
+    } else if (human) {
+      // W-05: 人間がこのセッションにじかに書いた発言だけを控える (Conductor の send_message や [qt-wake] は数えない)
+      state.humanUtterances.push({ text: e.text, at: Date.now() });
+      if (state.humanUtterances.length > 50) state.humanUtterances.shift();
     }
     return next(e);
   });
@@ -59,7 +71,7 @@ export const register: Register = (on, _options) => {
     let currentBranch: string | null = null;
     if (e.tool === "Bash") {
       const command = String((e as { command?: unknown }).command ?? "");
-      if (pushTargetBranch(command) === null) {
+      if (pushTargetBranches(command)?.includes(null)) {
         try {
           const result = await $.process.run(["git", "branch", "--show-current"]);
           currentBranch = result.stdout.trim() || null;

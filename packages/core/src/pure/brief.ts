@@ -67,12 +67,15 @@ export interface BriefHeaders {
   pr: "open" | "none" | null;
 }
 
-/** 指示書の先頭にある QT-LEASE / QT-TASK / QT-BRANCH / QT-PR を取り出す */
+/**
+ * 指示書の先頭にある QT-LEASE / QT-TASK / QT-BRANCH / QT-PR を取り出す。
+ * send_message で届いた指示書は <cross-session-message> に包まれ、各行が字下げされるので、行頭の空白を許す
+ */
 export function parseBriefHeaders(text: string): BriefHeaders {
-  const lease = text.match(/^QT-LEASE:\s*(\S+)\s*$/m);
-  const task = text.match(/^QT-TASK:\s*(\S+)\s*$/m);
-  const branch = text.match(/^QT-BRANCH:\s*(\S+)\s*$/m);
-  const pr = text.match(/^QT-PR:\s*(open|draft|none)\s*$/m);
+  const lease = text.match(/^[ \t]*QT-LEASE:[ \t]*(\S+)[ \t]*$/m);
+  const task = text.match(/^[ \t]*QT-TASK:[ \t]*(\S+)[ \t]*$/m);
+  const branch = text.match(/^[ \t]*QT-BRANCH:[ \t]*(\S+)[ \t]*$/m);
+  const pr = text.match(/^[ \t]*QT-PR:[ \t]*(open|draft|none)[ \t]*$/m);
   return {
     lease_id: lease?.[1] ?? null,
     task_id: task?.[1] ?? null,

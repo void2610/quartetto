@@ -25,29 +25,109 @@ function commandWords(command: string): string[] {
   return command.trim().split(/\s+/).filter(Boolean);
 }
 
-/** git push の対象ブランチを取り出す。明示が無ければ null (現在のブランチで判定する) */
-/** && / ; でつないだコマンド列の中から git push の節の単語列を取る。push が無ければ null */
-export function pushSegmentWords(command: string): string[] | null {
-  for (const segment of command.split(/&&|;/)) {
-    const words = commandWords(segment);
-    const gitIndex = words.indexOf("git");
-    if (gitIndex !== -1 && words[gitIndex + 1] === "push") return words.slice(gitIndex);
-  }
-  return null;
+/** シェルのコマンド列を節に分ける (&& || ; | 改行) */
+function commandSegments(command: string): string[] {
+  return command.split(/&&|\|\||;|\||\n/);
 }
 
-export function pushTargetBranch(command: string): string | null | undefined {
-  const words = pushSegmentWords(command);
-  if (!words) return undefined;
-  const rest = words.slice(2).filter((w) => !w.startsWith("-"));
-  if (rest.length < 2) return null;
-  const refspec = rest[1] as string;
-  return refspec.includes(":") ? (refspec.split(":")[1] as string) : refspec;
+/** git の大域オプションのうち、次の単語を値に取るもの (git -C dir push など) */
+const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+]);
+
+/** 節の単語列から git push の位置を探し、push 以降の単語列を返す。push でなければ null */
+function gitPushWords(words: string[]): string[] | null {
+  const gitIndex = words.indexOf("git");
+  if (gitIndex === -1) return null;
+  let i = gitIndex + 1;
+  while (i < words.length && (words[i] as string).startsWith("-")) {
+    i += GIT_GLOBAL_OPTIONS_WITH_VALUE.has(words[i] as string) ? 2 : 1;
+  }
+  return words[i] === "push" ? words.slice(i) : null;
+}
+
+/** コマンド列の中のすべての git push の節の単語列 (push から後ろ)。push が無ければ空 */
+export function pushSegmentsWords(command: string): string[][] {
+  const out: string[][] = [];
+  for (const segment of commandSegments(command)) {
+    const words = gitPushWords(commandWords(segment));
+    if (words) out.push(words);
+  }
+  return out;
+}
+
+/** git push のオプションのうち、次の単語を値に取るもの */
+const PUSH_OPTIONS_WITH_VALUE = new Set([
+  "-o",
+  "--push-option",
+  "--repo",
+  "--receive-pack",
+  "--exec",
+]);
+
+/** refspec の行き先のブランチ名。src:dst の dst、src だけなら src。HEAD は null (現在のブランチ) */
+function refspecDestination(refspec: string): string | null {
+  const spec = refspec.replace(/^\+/, "");
+  const dst = spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : spec;
+  if (dst === "" || dst === "HEAD") return null;
+  return dst.replace(/^refs\/heads\//, "");
+}
+
+/**
+ * git push の行き先のブランチ名をすべて取り出す (W-05)。push が無ければ undefined。
+ * refspec が無い・HEAD の行き先は null (現在のブランチで判定する)。--all / --mirror は "--all" / "--mirror" として返す
+ */
+export function pushTargetBranches(command: string): (string | null)[] | undefined {
+  const segments = pushSegmentsWords(command);
+  if (segments.length === 0) return undefined;
+  const targets: (string | null)[] = [];
+  for (const words of segments) {
+    const positional: string[] = [];
+    let wholesale: string | null = null;
+    for (let i = 1; i < words.length; i++) {
+      const w = words[i] as string;
+      if (w === "--all" || w === "--mirror" || w === "--branches") wholesale = w;
+      if (PUSH_OPTIONS_WITH_VALUE.has(w)) i++;
+      else if (!w.startsWith("-")) positional.push(w);
+    }
+    const refspecs = positional.slice(1);
+    if (wholesale) targets.push(wholesale);
+    else if (refspecs.length === 0) targets.push(null);
+    else for (const r of refspecs) targets.push(refspecDestination(r));
+  }
+  return targets;
+}
+
+/** 人間が Worker のセッションでじかに main への push を言いつけてから、main への push を通す長さ */
+export const MAIN_PUSH_GRANT_MS = 60 * 60_000;
+
+const MAIN_PUSH_INSTRUCTION =
+  /main\s*に\s*(push|プッシュ)\s*(しろ|して|しといて|せよ|お願い|頼む)/i;
+const MAIN_PUSH_REFUSAL = /main\s*に\s*(push|プッシュ)\s*(しない|するな|しては|しちゃ|しなくて)/i;
+
+export interface HumanUtteranceLike {
+  text: string;
+  /** 発言の時刻 (ms) */
+  at: number;
+}
+
+/** 人間の発言のうち、いちばん新しい main への push の言いつけから MAIN_PUSH_GRANT_MS までの時刻。無ければ null */
+export function mainPushGrantedUntil(utterances: readonly HumanUtteranceLike[]): number | null {
+  let latest: number | null = null;
+  for (const u of utterances) {
+    if (!MAIN_PUSH_INSTRUCTION.test(u.text) || MAIN_PUSH_REFUSAL.test(u.text)) continue;
+    if (Number.isFinite(u.at) && (latest === null || u.at > latest)) latest = u.at;
+  }
+  return latest === null ? null : latest + MAIN_PUSH_GRANT_MS;
 }
 
 /** コマンドの中に git pull --rebase があるか (W-05 の前提の判定) */
 export function isPullRebaseCommand(command: string): boolean {
-  return command.split(/&&|;/).some((segment) => {
+  return commandSegments(command).some((segment) => {
     const words = commandWords(segment);
     const gitIndex = words.indexOf("git");
     return gitIndex !== -1 && words[gitIndex + 1] === "pull" && words.includes("--rebase");
@@ -56,18 +136,18 @@ export function isPullRebaseCommand(command: string): boolean {
 
 /** git push が強制 push か (W-05)。--force / -f / +refspec を見る */
 export function isForcePush(command: string): boolean {
-  const words = pushSegmentWords(command);
-  if (!words) return false;
-  return words
-    .slice(2)
-    .some(
-      (w) =>
-        w === "--force" ||
-        w === "--force-with-lease" ||
-        w === "-f" ||
-        w.startsWith("--force-") ||
-        w.startsWith("+"),
-    );
+  return pushSegmentsWords(command).some((words) =>
+    words
+      .slice(1)
+      .some(
+        (w) =>
+          w === "--force" ||
+          w === "--force-with-lease" ||
+          w === "-f" ||
+          w.startsWith("--force-") ||
+          w.startsWith("+"),
+      ),
+  );
 }
 
 export interface WorkerCheckState {
@@ -78,12 +158,15 @@ export interface WorkerCheckState {
   pr?: "open" | "none" | null;
   /** git pull --rebase をこのセッションで実行したか (W-05)。判定の中で更新される */
   pulledRebase?: boolean;
+  /** このセッションの人間の発言 (W-05 の main への push の言いつけを読む) */
+  humanUtterances?: readonly HumanUtteranceLike[];
 }
 
 export function checkWorkerToolCall(
   call: WorkerToolCall,
   state: WorkerCheckState,
   currentBranch?: string | null,
+  now: number = Date.now(),
 ): WorkerDecision {
   // W-03: QT-LEASE の無いセッションではすべて無効
   if (!state.leaseId) return ALLOW;
@@ -108,15 +191,20 @@ export function checkWorkerToolCall(
   }
   // W-05 の前提: pull --rebase の実行を控える
   if (isPullRebaseCommand(command)) state.pulledRebase = true;
-  // W-05 (FIX-22, FIX-26): push の対象は QT-BRANCH で指定されたブランチだけ。強制 push は拒否
-  const target = pushTargetBranch(command);
-  if (target !== undefined) {
+  // W-05 (FIX-22, FIX-26): push の行き先は QT-BRANCH で指定されたブランチだけ。強制 push は拒否
+  const targets = pushTargetBranches(command);
+  if (targets !== undefined) {
     if (isForcePush(command)) {
       return { action: "deny", reason: "強制 push はできません (W-05)" };
     }
     if (state.branch) {
-      const branch = target ?? currentBranch ?? null;
-      if (branch && branch !== state.branch) {
+      const grantUntil = mainPushGrantedUntil(state.humanUtterances ?? []);
+      const mainGranted = grantUntil !== null && now < grantUntil;
+      for (const target of targets) {
+        const branch = target ?? currentBranch ?? null;
+        if (!branch || branch === state.branch) continue;
+        // 人間がこのセッションでじかに main への push を言いつけてから1時間は、main への push を通す
+        if (branch === "main" && mainGranted) continue;
         return {
           action: "deny",
           reason: `push 先は QT-BRANCH (${state.branch}) だけです (W-05)。対象: ${branch}`,

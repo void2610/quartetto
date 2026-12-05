@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAIN_PUSH_GRANT_MS,
   applyWorkerToolList,
   checkStopReport,
   checkWorkerToolCall,
   isForcePush,
-  pushTargetBranch,
+  mainPushGrantedUntil,
+  pushTargetBranches,
 } from "../src/worker.js";
 
 const active = {
@@ -49,10 +51,68 @@ describe("Worker mod (8節)", () => {
     expect(push("git push origin qt/tsk_0123456789abcdef-work")).toBe("deny");
     expect(push("git push", "work/tsk_0123456789abcdef-work")).toBe("allow");
     expect(push("git push", "main")).toBe("deny");
-    expect(pushTargetBranch("git push origin HEAD:work/tsk_0123456789abcdef-a")).toBe(
+    expect(pushTargetBranches("git push origin HEAD:work/tsk_0123456789abcdef-a")).toEqual([
       "work/tsk_0123456789abcdef-a",
-    );
-    expect(pushTargetBranch("git status")).toBeUndefined();
+    ]);
+    expect(pushTargetBranches("git status")).toBeUndefined();
+  });
+
+  it("W-05: refspec の行き先 (src:dst の dst、複数の refspec のそれぞれ) を読む", () => {
+    const b = "work/tsk_db54f56de5e9450d";
+    const state = { ...active, branch: b };
+    const push = (command: string, current?: string) =>
+      checkWorkerToolCall({ tool: "Bash", input: { command } }, state, current).action;
+    // win01 で通ってしまった2つの形
+    expect(pushTargetBranches(`git push -q origin HEAD:${b} HEAD:main`)).toEqual([b, "main"]);
+    expect(push(`git push -q origin HEAD:${b} HEAD:main`)).toBe("deny");
+    expect(pushTargetBranches(`git push origin ${b}:main`)).toEqual(["main"]);
+    expect(push(`git push origin ${b}:main 2>&1 | tail -2`)).toBe("deny");
+    // 前置き・オプション・refs/heads
+    expect(push("cd sub && git push -q origin HEAD:main")).toBe("deny");
+    expect(push("git -C sub push origin HEAD:main")).toBe("deny");
+    expect(push("git -c user.name=x push origin a:refs/heads/main")).toBe("deny");
+    expect(push("git push -o ci.skip origin HEAD:main")).toBe("deny");
+    expect(push(`git push origin HEAD:${b}`)).toBe("allow");
+    expect(push("git push -q origin HEAD", b)).toBe("allow");
+    expect(push("git push -q origin HEAD", "main")).toBe("deny");
+    expect(push("git push --all origin")).toBe("deny");
+    // 節のどこかに main への push があれば止める
+    expect(push(`git push origin HEAD:${b}; git push origin HEAD:main`)).toBe("deny");
+  });
+
+  it("W-05: 人間がじかに main への push を言いつけてから1時間は main への push を通す", () => {
+    const t0 = Date.parse("2026-12-04T23:21:54Z");
+    const b = "work/tsk_db54f56de5e9450d";
+    const said = (text: string) => ({ text, at: t0 });
+    expect(
+      mainPushGrantedUntil([said("サブモジュールはmainにpushしろって何度言ったらわかる？")]),
+    ).toBe(t0 + MAIN_PUSH_GRANT_MS);
+    expect(mainPushGrantedUntil([said("色の日記もmainにpushしろ")])).toBe(t0 + MAIN_PUSH_GRANT_MS);
+    expect(mainPushGrantedUntil([said("main に push して")])).toBe(t0 + MAIN_PUSH_GRANT_MS);
+    expect(mainPushGrantedUntil([said("main にプッシュしといて")])).toBe(t0 + MAIN_PUSH_GRANT_MS);
+    expect(mainPushGrantedUntil([said("main に push するな")])).toBeNull();
+    expect(mainPushGrantedUntil([said("日本語で報告")])).toBeNull();
+    expect(mainPushGrantedUntil([])).toBeNull();
+    // いちばん新しい言いつけから数える
+    expect(
+      mainPushGrantedUntil([said("mainにpushしろ"), { text: "mainにpushして", at: t0 + 1000 }]),
+    ).toBe(t0 + 1000 + MAIN_PUSH_GRANT_MS);
+
+    const state = {
+      ...active,
+      branch: b,
+      humanUtterances: [said("色の日記もmainにpushしろ")],
+    };
+    const push = (command: string, now: number) =>
+      checkWorkerToolCall({ tool: "Bash", input: { command } }, state, undefined, now).action;
+    expect(push(`git push origin ${b}:main`, t0 + 60_000)).toBe("allow");
+    expect(push(`git push -q origin HEAD:${b} HEAD:main`, t0 + 60_000)).toBe("allow");
+    // 1時間を過ぎたら止める
+    expect(push(`git push origin ${b}:main`, t0 + MAIN_PUSH_GRANT_MS)).toBe("deny");
+    // 言いつけは main だけ。ほかの枝は止める
+    expect(push("git push origin HEAD:feature-x", t0 + 60_000)).toBe("deny");
+    // 言いつけがあっても強制 push は止める
+    expect(push("git push -f origin HEAD:main", t0 + 60_000)).toBe("deny");
   });
 
   it("W-05 (FIX-26): 強制 push は常に拒否", () => {
