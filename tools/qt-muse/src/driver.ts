@@ -301,7 +301,7 @@ export type ChatRole = "human" | "muse" | "tool";
 
 /**
  * 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する。
- * 画像の発言は text が空で image を持つ。重ね合わせの間は image に画像の ID が入り、
+ * 画像の発言は text が空で image を持つ。読み取りの間は image に画像の ID が入り、
  * 保存の後に保存先のパスへ置き換わる
  */
 export interface ChatMessage {
@@ -319,6 +319,8 @@ export interface RawBubble {
   hasProse: boolean;
   /** 画像のバブルなら、発言の ID と発言の中の順番から作った ID */
   imageId: string | null;
+  /** バブルを包む発言の data-message-id。無ければ null */
+  itemId: string | null;
 }
 
 /**
@@ -342,10 +344,34 @@ export function buildWindow(raw: RawBubble[], withImages: boolean): ChatMessage[
   return out;
 }
 
-/** 重ね合わせの照合キー。表示の揺れ (空白の差) を吸収し、役割も含める */
-function messageKey(m: ChatMessage): string {
-  if (m.image !== undefined) return `${m.role}\n[image]${m.image}`;
-  return `${m.role}\n${m.text.replace(/\s+/g, " ").trim()}`;
+/** 会話のスクロール領域の位置と高さ */
+export interface ScrollProbe {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/** スレッドの先頭に着いたとみなすまで、上端で scrollHeight が伸びない回が続く数 */
+export const THREAD_START_SETTLE_STEPS = 5;
+
+/** 読み込み済みの上端にいるか。列は column-reverse なので、上端では -scrollTop + clientHeight が scrollHeight に届く */
+export function isAtLoadedTop(p: ScrollProbe): boolean {
+  return -p.scrollTop + p.clientHeight >= p.scrollHeight - 2;
+}
+
+/**
+ * スレッドの先頭に着いたか。古い発言は 80 件ずつ、上端の手前に来ると読み込まれ、
+ * 読み込まれると scrollHeight が伸びて上端から外れる (2026-12-06 実測)。
+ * 上端にいて scrollHeight が伸びない回が settle 回続いたら、もう読み込む分が無いと判断する
+ */
+export function reachedThreadStart(
+  recent: ScrollProbe[],
+  settle: number = THREAD_START_SETTLE_STEPS,
+): boolean {
+  if (recent.length < settle) return false;
+  const tail = recent.slice(-settle);
+  const height = tail[0]?.scrollHeight;
+  return tail.every((p) => isAtLoadedTop(p) && p.scrollHeight === height);
 }
 
 /** 画像の content-type から保存の拡張子を決める */
@@ -358,86 +384,78 @@ export function imageExtension(contentType: string): string {
 }
 
 /**
- * スクロールで遡るたびに得られる窓 (win) を、蓄積済みの履歴 (acc) へ重ね合わせる。
- * 仮想化された一覧の窓は連続した切り取りではなく「その時点で描かれている発言の
- * 部分列」である。遡るにつれて古い発言が描かれて増える一方、離れた発言は描画から
- * 外れるため、窓の途中が欠けたり、acc と重なる範囲が毎回変わったりする (実測)。
- * そのため位置のずらし量を1つ決める方式ではなく、最長共通部分列 (LCS) で
- * 対応付けし、両方の部分列になる並びへ合成する (FIX-24 差し戻し対応)。
- * 従来の「ずらし量を1つ選ぶ」方式では、重なりが短い誤った位置合わせが混ざって
- * 同じ並びを繰り返す重複 (実測で履歴の約半分) が出たり、窓が丸ごと含まれると
- * 誤判定して新しい発言を取りこぼしたりした。
- * 同じ文と役割の発言が複数ある場合、対応付けは最も早い位置に寄る。その場合でも
- * 並び自体は両方の部分列になるが、件数がずれることがある (実物の ID が無いため)。
+ * スクロールで遡りながら読んだバブルを、発言 (data-message-item) ごとに貯めて並べる。
+ * 発言の要素は読み込まれた後は DOM に残り続け、その並びは時系列で食い違わない一方、
+ * 中のバブルは画面の近くでしか描かれない (2026-12-06 に UE5 スレッドの 920 件で実測)。
+ * そのため並びは発言の ID の DOM 順で決め、中身は描かれたときに発言ごとに控える。
+ * 文の照合で窓を重ね合わせる方式は、同じ文が離れて出ると塊の位置を取り違え、回ごとに件数と並びが揺れた
  */
-export function mergeWindows(
-  acc: ChatMessage[],
-  win: ChatMessage[],
-): { messages: ChatMessage[]; added: number } {
-  if (win.length === 0) return { messages: acc, added: 0 };
-  if (acc.length === 0) return { messages: [...win], added: win.length };
-  const accKeys = acc.map(messageKey);
-  // 窓の中の二重描画を除く。仮想化の都合で、同じ発言が1つの窓に2回描かれることが
-  // ある (実測: 12窓中2窓で1件ずつ)。隣り合っていない・短くない同一文の再出現は
-  // 二重描画とみなして後ろを落とす。隣接した同一文と短い文は本物の繰り返しの
-  // 可能性があるため残す
-  const firstSeenAt = new Map<string, number>();
-  const winMessages = win.filter((msg, idx) => {
-    const key = messageKey(msg);
-    const first = firstSeenAt.get(key);
-    if (first === undefined) {
-      firstSeenAt.set(key, idx);
-      return true;
+export class HistoryAccumulator {
+  private order: string[] = [];
+  private readonly byItem = new Map<string, { rank: number; messages: ChatMessage[] }>();
+
+  /** 1回分の読み取りを足し、初めて中身が描かれた発言の数を返す */
+  add(itemOrder: string[], raw: RawBubble[], withImages: boolean): number {
+    this.order = mergeItemOrder(this.order, itemOrder);
+    const known = new Set(this.order);
+    const groups = new Map<string, RawBubble[]>();
+    let current: string | null = null;
+    for (const b of raw) {
+      // 発言に包まれないバブルは、直前の発言の続きとして扱う
+      current = b.itemId ?? current;
+      if (current === null) continue;
+      const list = groups.get(current) ?? [];
+      list.push(b);
+      groups.set(current, list);
+      if (!known.has(current)) {
+        known.add(current);
+        this.order.push(current);
+      }
     }
-    return !(idx - first > 1 && msg.text.length >= 50);
-  });
-  const winKeys = winMessages.map(messageKey);
-  const n = accKeys.length;
-  const m = winKeys.length;
-  // dp[i][j] = acc[i..] と win[j..] の LCS の長さ
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  const at = (i: number, j: number): number => dp[i]?.[j] ?? 0;
-  for (let i = n - 1; i >= 0; i--) {
-    const row = dp[i] as number[];
-    for (let j = m - 1; j >= 0; j--) {
-      row[j] =
-        accKeys[i] === winKeys[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    let added = 0;
+    for (const [id, bubbles] of groups) {
+      // 画像の読み込みに失敗した回は、画像の代わりに「画像が見つかりません」のカードが描かれる (実測)。
+      // 画像が描かれた回を優先し、同じ扱いの回の中ではバブルの多い回を採る
+      const hasImage = bubbles.some((b) => b.imageId !== null);
+      const rank = (hasImage ? 1_000 : 0) + bubbles.length;
+      const prev = this.byItem.get(id);
+      if (prev === undefined) added++;
+      if (prev === undefined || rank > prev.rank) {
+        this.byItem.set(id, { rank, messages: buildWindow(bubbles, withImages) });
+      }
     }
+    return added;
   }
-  const messages: ChatMessage[] = [];
-  let added = 0;
-  let seenMatch = false;
-  let accGap: ChatMessage[] = [];
-  let winGap: ChatMessage[] = [];
-  const flushGap = () => {
-    // 最初の一致より前 (より古い側) では win の新規分を先に、それ以外は acc の順序を優先する
-    if (!seenMatch) messages.push(...winGap, ...accGap);
-    else messages.push(...accGap, ...winGap);
-    added += winGap.length;
-    accGap = [];
-    winGap = [];
-  };
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && accKeys[i] === winKeys[j]) {
-      flushGap();
-      messages.push(acc[i] as ChatMessage);
-      seenMatch = true;
-      i++;
-      j++;
-    } else if (i < n && (j >= m || at(i, j) === at(i + 1, j))) {
-      accGap.push(acc[i] as ChatMessage);
-      i++;
-    } else if (j < m) {
-      winGap.push(winMessages[j] as ChatMessage);
-      j++;
+
+  messages(): ChatMessage[] {
+    return this.order.flatMap((id) => this.byItem.get(id)?.messages ?? []);
+  }
+}
+
+/**
+ * 発言の ID の並びを、新しく読んだ並びで更新する。新しい並びに無い ID は、
+ * 元の並びで後ろに続いていた ID の手前へ残す (描画から外れた発言を落とさない)
+ */
+export function mergeItemOrder(prev: string[], next: string[]): string[] {
+  const inNext = new Set(next);
+  const pending = new Map<string, string[]>();
+  let carry: string[] = [];
+  for (const id of prev) {
+    if (inNext.has(id)) {
+      if (carry.length > 0) pending.set(id, carry);
+      carry = [];
     } else {
-      break;
+      carry.push(id);
     }
   }
-  flushGap();
-  return { messages, added };
+  const out: string[] = [];
+  for (const id of next) {
+    const before = pending.get(id);
+    if (before) out.push(...before);
+    out.push(id);
+  }
+  out.push(...carry);
+  return out;
 }
 
 export class MuseDriver {
@@ -724,6 +742,19 @@ export class MuseDriver {
     }
   }
 
+  /** 会話のスクロール領域の位置と高さを読む。領域が無ければ null */
+  private async scrollProbe(page: Page): Promise<ScrollProbe | null> {
+    return page.evaluate((css) => {
+      const el = document.querySelector(css);
+      if (!el) return null;
+      return {
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      };
+    }, SELECTORS.chatScrollCss);
+  }
+
   /** 会話の列へフォーカスする。見えているバブルの中心へホバーしてクリックする */
   private async focusConversation(page: Page): Promise<boolean> {
     const boxes = await page.locator(SELECTORS.bubbleCss).evaluateAll((els) =>
@@ -761,7 +792,8 @@ export class MuseDriver {
    * それ以外 (ツールの完了カード等) はツール。カードのバブルも背景色の変数を
    * 含むため、class の目印だけでは Muse と分けられない (差し戻し対応で実測)。
    * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
-   * 会話の列へフォーカスしてホイールで遡りながら、各時点の窓を重ね合わせて蓄積する。
+   * 会話の列へフォーカスしてホイールで遡りながら、発言ごとに中身を控え (HistoryAccumulator)、
+   * スレッドの先頭に着いたら (reachedThreadStart) やめる。
    * last を渡すと末尾からその件数だけ返す (FIX-24)。
    * dir を渡すと、画像の発言も並びに入れ、元の大きさの画像を dir へ保存してそのパスを image に入れる。
    */
@@ -776,16 +808,18 @@ export class MuseDriver {
       await page.waitForTimeout(3_000);
       if (dir !== undefined) mkdirSync(dir, { recursive: true });
       const saved = new Map<string, string>();
-      const readWindow = async (): Promise<ChatMessage[]> => {
-        const raw = await page.locator(SELECTORS.bubbleCss).evaluateAll(
-          (els, markers) =>
-            els.map((el) => {
+      const history = new HistoryAccumulator();
+      const readWindow = async (): Promise<number> => {
+        const { order, raw } = await page.evaluate(
+          (markers) => {
+            const items = [...document.querySelectorAll(markers.item)];
+            const bubbles = [...document.querySelectorAll(markers.bubble)].map((el) => {
               const item = el.closest(markers.item);
+              const itemId = item?.getAttribute("data-message-id") ?? null;
               let imageId: string | null = null;
               if (el.matches(markers.media) && el.querySelector("img")) {
                 const medias = item ? [...item.querySelectorAll(markers.media)] : [el];
-                const msgId = item?.getAttribute("data-message-id") ?? "unknown";
-                imageId = `${msgId}-${medias.indexOf(el)}`;
+                imageId = `${itemId ?? "unknown"}-${medias.indexOf(el)}`;
               }
               return {
                 text: (el as HTMLElement).innerText ?? "",
@@ -793,39 +827,81 @@ export class MuseDriver {
                 userMarker: (el.getAttribute("class") ?? "").includes(markers.user),
                 hasProse: el.querySelector(markers.prose) !== null,
                 imageId,
+                itemId,
               };
-            }),
+            });
+            return {
+              order: items.map((it) => it.getAttribute("data-message-id") ?? "").filter((id) => id),
+              raw: bubbles,
+            };
+          },
           {
+            bubble: SELECTORS.bubbleCss,
             user: SELECTORS.userBubbleMarker,
             prose: SELECTORS.proseSelector,
             item: SELECTORS.messageItemCss,
             media: SELECTORS.mediaBubbleCss,
           },
         );
-        const win = buildWindow(raw, dir !== undefined);
         // 仮想化で描画から外れると押せなくなるため、見えた窓のうちに保存する
         if (dir !== undefined) {
-          for (const m of win) {
+          for (const m of buildWindow(raw, true)) {
             if (m.image === undefined || saved.has(m.image)) continue;
             const path = await this.saveImage(page, m.image, dir);
             if (path) saved.set(m.image, path);
           }
         }
-        return win;
+        return history.add(order, raw, dir !== undefined);
       };
-      let acc = await readWindow();
+      await readWindow();
+      const sweepDeadline = Date.now() + 15 * 60_000;
       if (await this.focusConversation(page)) {
-        // 古い発言の読み込みは遅れて効くことがあり、数回は増えなくてもまだ先がある。
-        // 増えない回が続いてもすぐには止めず、待ちを少しずつ伸ばして粘る
+        // 先頭が見えないままのときの上限。UE5 の 920 件のスレッドで、画像の保存込みで約2分半
+        const deadline = Date.now() + 10 * 60_000;
+        const probes: ScrollProbe[] = [];
         let stale = 0;
-        for (let step = 0; step < 300 && stale < 6; step++) {
+        while (Date.now() < deadline) {
+          const lastProbe = probes[probes.length - 1];
+          if (lastProbe && isAtLoadedTop(lastProbe)) {
+            // 上端に張り付いたままだと古い分の読み込みが始まらない回があった (短いスレッドで 1/7 回)。
+            // 一度下げてから上げ直し、読み込みのきっかけを作り直す
+            await page.mouse.wheel(0, 800);
+            await page.waitForTimeout(200);
+          }
           await page.mouse.wheel(0, -2400);
           await page.waitForTimeout(700 + Math.min(stale, 4) * 300);
-          const merged = mergeWindows(acc, await readWindow());
-          stale = merged.added === 0 ? stale + 1 : 0;
-          acc = merged.messages;
+          stale = (await readWindow()) === 0 ? stale + 1 : 0;
+          const probe = await this.scrollProbe(page);
+          if (probe) {
+            probes.push(probe);
+            if (reachedThreadStart(probes)) break;
+          } else if (stale >= 6) {
+            // スクロール領域が見つからない画面では、増えない回の数で止める
+            break;
+          }
         }
       }
+      // ホイールの1回は画面より大きく動き、間の発言は描かれないまま過ぎる。先頭まで読み込んだ後に、
+      // 上から画面の高さより短い幅で送り直して、すべての発言を一度は描かせて読む
+      for (let offset = 0; Date.now() < sweepDeadline; ) {
+        const pos = await page.evaluate(
+          ([css, y]) => {
+            const el = document.querySelector(css);
+            if (!el) return null;
+            // column-reverse では上端が -(scrollHeight - clientHeight)
+            el.scrollTop = -(el.scrollHeight - el.clientHeight) + y;
+            return { end: el.scrollTop >= -1, height: el.clientHeight };
+          },
+          [SELECTORS.chatScrollCss, offset] as const,
+        );
+        if (!pos) break;
+        // 描画はスクロールから約150ms後で、画面の上下に広く (約4000px) 描かれる (2026-12-06 実測)
+        await page.waitForTimeout(200);
+        await readWindow();
+        if (pos.end) break;
+        offset += Math.max(100, Math.floor(pos.height * 1.5));
+      }
+      let acc = history.messages();
       if (dir !== undefined) {
         // 保存できなかった画像も発言としては残し、パスの代わりに空を入れる
         acc = acc.map((m) =>
