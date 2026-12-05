@@ -631,6 +631,45 @@ describe("記憶と FTS5 (V-08)", () => {
     expect((old.body as { items: { id: string }[] }).items.map((m) => m.id)).toContain(id);
   });
 
+  it("supersede と PATCH の reason を古い行の change_reason に残し、GET で返す", async () => {
+    const body = {
+      scope: "global",
+      kind: "fact",
+      content: "理由の確かめの記憶",
+      source: "doc:test",
+      source_kind: "system",
+    };
+    const a = ((await post("/v1/memories", body)).body as { id: string }).id;
+    const replaced = await post(`/v1/memories/${a}/supersede`, {
+      ...body,
+      content: "理由の確かめの記憶（新）",
+      reason: "後の決まりで変わった",
+    });
+    expect(replaced.status).toBe(201);
+    const b = ((await post("/v1/memories", body)).body as { id: string }).id;
+    expect(
+      (await patch(`/v1/memories/${b}`, { status: "superseded", reason: "重なり" })).status,
+    ).toBe(200);
+    const c = ((await post("/v1/memories", body)).body as { id: string }).id;
+    await patch(`/v1/memories/${c}`, { status: "superseded" });
+    const items = (
+      (await req("/v1/memories?status=superseded&touch=false")).body as {
+        items: { id: string; change_reason: string | null }[];
+      }
+    ).items;
+    const reasonOf = (id: string) => items.find((m) => m.id === id)?.change_reason;
+    expect(reasonOf(a)).toBe("後の決まりで変わった");
+    expect(reasonOf(b)).toBe("重なり");
+    expect(reasonOf(c)).toBeNull();
+    const fresh = (replaced.body as { change_reason: string | null }).change_reason;
+    expect(fresh).toBeNull();
+    const tooLong = await patch(`/v1/memories/${c}`, {
+      status: "superseded",
+      reason: "あ".repeat(201),
+    });
+    expect(tooLong.status).toBe(400);
+  });
+
   it("記号を含む語でも検索でき、空白で区切った語はすべてを含むものだけを返す", async () => {
     const created = await post("/v1/memories", {
       scope: "global",
