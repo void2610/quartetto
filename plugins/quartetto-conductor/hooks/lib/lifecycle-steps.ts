@@ -6,6 +6,7 @@ import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { closeMuseUnity } from "./muse-unity.js";
+import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
 
@@ -20,6 +21,17 @@ export const UNITY_SLOTS_STEP: LifecycleStep = {
   appliesTo: onMac,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
   prepare: (caps, lease) => unitySlotCheck(caps, lease).catch(() => null),
+};
+
+// Remote Control (Claude アプリ・端末の claude remote-control) が使っているフォルダでは Worker を起こせないので、
+// 別の clone を用意してそこで起こし、閉じる・取り消す・起動に失敗したときに消す。用意しなかった lease は片付けない
+export const SERVED_FOLDER_STEP: LifecycleStep = {
+  name: "served-folder",
+  refuseCode: "needs_input",
+  appliesTo: (lease, phase) =>
+    onHostFolder(lease) && (phase !== "cleanup" || preparedWorkdirOf(lease) !== null),
+  prepare: prepareServedFolder,
+  cleanup: cleanupServedFolder,
 };
 
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
@@ -65,6 +77,8 @@ export const MUSE_UNITY_STEP: LifecycleStep = {
 
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
+  // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
+  SERVED_FOLDER_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
