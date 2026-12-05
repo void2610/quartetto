@@ -7,6 +7,7 @@ import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import { consoleRoutes } from "./routes/console.js";
+import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { memoryReviewRoutes } from "./routes/memory-reviews.js";
@@ -117,6 +118,7 @@ export function createApp(): HubApp {
   v1.route("/", leaseRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", memoryReviewRoutes());
+  v1.route("/", dreamingRoutes());
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());

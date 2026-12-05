@@ -177,3 +177,24 @@ describe("PR の突き合わせ (reconcilePrs) の読み取り行数", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("最新の dreaming の提案 (整理役の見回りが2分ごとに読む)", () => {
+  it("GET /v1/dreaming/latest は artifacts_kind_created で1行だけ読み、一番新しい提案を返す", async () => {
+    const stmts = Array.from({ length: 60 }, (_, i) => {
+      const ts = new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
+      return raw
+        .prepare(
+          "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'dreaming_proposal', ?, 'done', '{}', ?, ?)",
+        )
+        .bind(`dr${i}`, `dreaming:${ts.slice(0, 10)}`, ts, ts);
+    });
+    await raw.batch(stmts);
+    rec.reset();
+    const out = (await req("/v1/dreaming/latest")) as { latest: { ref: string } | null };
+    expect(out.latest?.ref).toBe("dreaming:2026-03-01");
+    const sel = rec.records.find((r) => r.sql.includes("FROM artifacts"));
+    expect(sel?.rowsRead ?? 99).toBeLessThanOrEqual(2);
+    const plan = await queryPlan(raw, sel?.sql ?? "", sel?.binds ?? []);
+    expect(plan).toContain("artifacts_kind_created");
+  });
+});
