@@ -16,7 +16,7 @@ Worker の mod（`mods/worker`）は、lease を受けたセッションの Bash
 
 ## 人間の言いつけで main への push を通す
 
-人間の命令は最優先なので、人間がその Worker のセッションにじかに main への push を言いつけたら、その時から1時間は行き先が `main` の push を通す（`mainPushGrantedUntil`、`mods/worker/src/worker.ts`）。Conductor の G-08（`mergeGrantedUntil`）と同じ形。
+人間の命令は最優先なので、人間がその Worker のセッションにじかに main への push を言いつけたら、その時から1時間は行き先が `main` の push を通す（`mainPushGrantedUntil`、`mods/worker/src/worker.ts`）。Conductor の G-08（docs/design/pr-tracking.md）と同じく、人間の言いつけから1時間だけ通す。
 
 - 数えるのは、origin が `composer`・`bridge` の人間の発言だけ（`isHumanUtterance`、`packages/core/src/pure/origin.ts`。Conductor の発言の記録と同じ判定）。`[qt-wake]` や Conductor からの send_message は数えない。
 - 言いつけは「main に push しろ / して / しといて / せよ / お願い / 頼む」（push はプッシュでもよい）。「main に push するな / しない / しては」などの打ち消しは数えない。いちばん新しい言いつけから1時間を数える。

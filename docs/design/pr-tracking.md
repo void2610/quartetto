@@ -41,3 +41,14 @@ Hub が結んだ task_id は `data.auto_linked_task` に残す。後で Conducto
 Conductor は Worker の報告を確かめるとき、PR の artifact がタスクに結ばれているかを見る。結ばれていなければ (ブランチ名が上の形でない、など) artifact (kind: "pr") に task_id と lease_id を足す。報告の PR が Hub に無いままなら GitHub App の設定漏れを疑い、question_to_human を登録する。
 
 実装: apps/hub/src/routes/github.ts (`resolveBranchLink`、`upsertPrArtifact`)、テスト: apps/hub/test/github.test.ts。
+
+## Conductor のマージ (G-08)
+
+マージは人間が行う。人間が Console で PR を指して「マージしろ」と言ったときだけ、その PR を1時間 Conductor のマージに通す。
+
+- **言いつけの読み。** Hub の Console の会話（`/v1/console/conversation`、人間の伝言と Conductor の返事）から、人間の伝言（`note`・`go`）のうち「マージしろ・して・しといて・お願い・頼む」を含み「マージしない・するな・は待」などを含まないものを言いつけとする。カードの答え（`answer`）は選択肢の文を運ぶだけなので数えない。端末の発言は `packages/core/src/pure/origin.ts` の `isHumanUtterance` を通ったものだけが Console の会話に入り、`[qt-wake]` で始まる文（`isModText`）は言いつけに数えない。
+- **どの PR か。** 言いつけに PR（URL・`owner/name#番号`・`#番号`・`PR 番号`）があればその PR。無ければ（「マージしろ」「全部マージしろ」）、その言いつけの直前の Conductor の返事に書かれた PR すべて。`#番号` だけの PR は、それまでの返事に書かれた同じ番号の `owner/name` で repo を補い、補えなければ同じ番号のどの repo も指す。
+- **照らし方。** マージの呼び出し（`gh pr merge`、`gh api` の `repos/<owner>/<name>/pulls/<番号>/merge`、GitHub の MCP のマージと自動マージ）から repo と番号を取り出し、1時間以内の言いつけの PR と repo・番号の両方が合うものだけを通す。`gh pr merge <番号>` に `--repo` が無ければ cd 先のフォルダの remote で repo を決め、quartetto でないと分かったフォルダと決められないフォルダでは repo 不明にする。1つの呼び出しに複数のマージがあれば、すべてが言いつけに入っているときだけ通す。
+- **止めたときの文面。** 言いつけの PR が生きていて別の PR なら、言いつけの PR を並べて止める。指す PR を取り出せない呼び出し（番号の無い `gh pr merge`、GraphQL の `mergePullRequest`）は、番号と `--repo` を書くよう示して止める。番号の無い言いつけで直前の返事に PR が無ければ、どの PR かを Console で人間に聞き返すよう示して止める。
+
+実装: `mods/conductor/src/merge-grant.ts`（`mergeGrantOf`・`extractPrRefs`）、`mods/conductor/src/guards.ts`（`checkG08`・`mergeTargets`）。テスト: `mods/conductor/test/guards.test.ts` の G-08。

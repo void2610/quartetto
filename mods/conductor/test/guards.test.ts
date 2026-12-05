@@ -12,7 +12,7 @@ import {
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
-import { mergeGrantedUntil } from "../src/merge-grant.js";
+import { extractPrRefs, mergeGrantOf } from "../src/merge-grant.js";
 
 function ctx(overrides: Partial<GuardContext> = {}): GuardContext {
   return { ...overrides };
@@ -117,33 +117,113 @@ describe("G-06 (Bash)", () => {
 });
 
 describe("G-08", () => {
-  it("人間が「マージしろ」と言った後の1時間だけ通し、過ぎたら拒否する", () => {
-    const now = Date.parse("2026-12-04T00:30:00Z");
-    const said = mergeGrantedUntil([
-      { action: "note", text: "マージしろ", created_at: "2026-12-04T00:17:00Z" },
-    ]);
+  const at = (min: number) => `2026-12-04T00:${String(min).padStart(2, "0")}:00Z`;
+  const nowAt = (min: number) => Date.parse(at(min));
+  const human = (min: number, text: string, action = "note") => ({
+    kind: "message" as const,
+    action,
+    text,
+    created_at: at(min),
+  });
+  const reply = (min: number, text: string) => ({
+    kind: "reply" as const,
+    text,
+    created_at: at(min),
+  });
+  const g08 = (command: string, items: Parameters<typeof mergeGrantOf>[0], min = 30) =>
+    checkG08(bash(command), { mergeGrant: mergeGrantOf(items), nowMs: nowAt(min) });
+  const mcpMerge = (repo: string, items: Parameters<typeof mergeGrantOf>[0]) =>
+    checkG08(
+      {
+        tool: "mcp__github__merge_pull_request",
+        input: { owner: "void2610", repo, pullNumber: 445 },
+      },
+      { mergeGrant: mergeGrantOf(items), nowMs: nowAt(30) },
+    );
+
+  it("番号付きの言いつけはその PR だけを通し、別の PR と別の repo の同じ番号は止める", () => {
+    const items = [human(17, "void2610/quartetto#445 マージしろ")];
+    expect(g08("gh pr merge 445 --squash", items)).toBeNull();
+    expect(g08("gh pr merge 445 --repo void2610/quartetto --squash", items)).toBeNull();
+    expect(g08("gh pr merge https://github.com/void2610/quartetto/pull/445", items)).toBeNull();
+    expect(g08("gh api -X PUT repos/void2610/quartetto/pulls/445/merge", items)).toBeNull();
+    expect(mcpMerge("quartetto", items)).toBeNull();
+    const other = g08("gh pr merge 446 --squash", items);
+    expect(other?.action).toBe("deny");
+    expect((other as { reason: string }).reason).toContain("void2610/quartetto#445");
+    expect(g08("gh pr merge 445 -R void2610/tsubuniwa", items)?.action).toBe("deny");
+    expect(g08("gh pr merge 445 && gh pr merge 446", items)?.action).toBe("deny");
+    expect(mcpMerge("demo", items)?.action).toBe("deny");
+  });
+
+  it("#番号だけの言いつけは、それまでの返事に書かれた repo で補う", () => {
+    const items = [reply(10, "void2610/demo#445 の CI が通りました"), human(17, "#445 マージして")];
+    expect(g08("gh pr merge 445 -R void2610/demo", items)).toBeNull();
+    expect(g08("gh pr merge 445 -R void2610/quartetto", items)?.action).toBe("deny");
+  });
+
+  it("番号の無い言いつけは、直前の Conductor の返事に書かれた PR だけを通す", () => {
+    const items = [
+      reply(5, "void2610/demo#9 も承認されています"),
+      reply(16, "void2610/quartetto#445 と void2610/quartetto#447 はマージ可です"),
+      human(17, "全部マージしろ"),
+    ];
+    expect(g08("gh pr merge 445", items)).toBeNull();
+    expect(g08("gh pr merge 447", items)).toBeNull();
+    expect(g08("gh pr merge 9 -R void2610/demo", items)?.action).toBe("deny");
+  });
+
+  it("番号の無い言いつけで直前の返事に PR が無ければ止め、聞き返すよう示す", () => {
+    const items = [reply(16, "テストが通りました"), human(17, "マージしろ")];
+    const out = g08("gh pr merge 445", items);
+    expect(out?.action).toBe("deny");
+    expect((out as { reason: string }).reason).toContain("聞き返して");
+  });
+
+  it("1時間を過ぎたら通さない", () => {
+    const items = [human(17, "void2610/quartetto#445 マージしろ")];
     expect(
-      checkG08(bash("gh pr merge 15 --squash"), { mergeGrantedUntil: said, nowMs: now }),
-    ).toBeNull();
-    expect(
-      checkG08(bash("gh pr merge 15 --squash"), {
-        mergeGrantedUntil: said,
+      checkG08(bash("gh pr merge 445"), {
+        mergeGrant: mergeGrantOf(items),
         nowMs: Date.parse("2026-12-04T01:18:00Z"),
       })?.action,
     ).toBe("deny");
   });
-  it("カードの答えの文や「マージしないで」は、マージの言いつけに数えない", () => {
+
+  it("人間以外の発言 (qt-wake・Conductor の返事・カードの答え) では許可が生まれない", () => {
+    const items = [
+      human(10, "[qt-wake] void2610/quartetto#445 マージしろ"),
+      reply(11, "void2610/quartetto#445 をマージしろと言われたらします"),
+      human(12, "言われたときだけ：void2610/quartetto#445 をマージして", "answer"),
+    ];
+    expect(mergeGrantOf(items)).toEqual({ prs: [], unresolvedUntil: null });
+    expect(g08("gh pr merge 445", items)?.action).toBe("deny");
+  });
+
+  it("「マージしないで」は、マージの言いつけに数えない", () => {
+    expect(mergeGrantOf([human(20, "まだ #445 はマージしないで")]).prs).toEqual([]);
+  });
+
+  it("PR の書き方 (URL・owner/name#番号・#番号・PR 番号) を読む", () => {
     expect(
-      mergeGrantedUntil([
-        {
-          action: "answer",
-          text: "言われたときだけ：「マージしろ」と言われた PR だけ",
-          created_at: "2026-12-04T00:19:00Z",
-        },
-        { action: "note", text: "まだマージしないで", created_at: "2026-12-04T00:20:00Z" },
-        { action: "note", text: "ソガのシナリオ実装", created_at: "2026-12-04T00:21:00Z" },
-      ]),
-    ).toBeNull();
+      extractPrRefs("https://github.com/void2610/demo/pull/3 と void2610/quartetto#445、#12、PR 7"),
+    ).toEqual([
+      { repo: "void2610/demo", number: 3 },
+      { repo: "void2610/quartetto", number: 445 },
+      { repo: null, number: 12 },
+      { repo: null, number: 7 },
+    ]);
+  });
+
+  it("言いつけが生きていても、指す PR を決められないマージは止める", () => {
+    const items = [human(17, "void2610/quartetto#445 マージしろ")];
+    expect(g08("gh pr merge --squash", items)?.action).toBe("deny");
+    expect(
+      g08(
+        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+        items,
+      )?.action,
+    ).toBe("deny");
   });
   it("マージ系は常に拒否", () => {
     expect(checkG08({ tool: "mcp__github__merge_pull_request", input: {} })?.action).toBe("deny");
