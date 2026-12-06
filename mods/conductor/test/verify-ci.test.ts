@@ -37,7 +37,8 @@ describe("verifyBranchForSha / resultFromRecord", () => {
 });
 
 describe("runCiVerify", () => {
-  const HUB = "https://hub.example/v1/";
+  // 本番の Hub の URL と同じく /v1 を含まない形 (DEFAULT_HUB_URL)
+  const HUB = "https://hub.example";
   function fakeRun(pushOk = true) {
     const calls: string[][] = [];
     const run = (async (argv: string[]) => {
@@ -54,6 +55,18 @@ describe("runCiVerify", () => {
     return (async () => ({ status: 200, ok: true, text: JSON.stringify(body) })) as never;
   }
   const pushes = (calls: string[][]) => calls.filter((c) => c[1] === "push");
+
+  it("Hub の読み口 /v1/ci/verify を repo と sha で引く", async () => {
+    const { run } = fakeRun();
+    const urls: string[] = [];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return { status: 200, ok: true, text: JSON.stringify({ status: "passed" }) };
+    }) as never;
+    const r = await runCiVerify({ run, fetch, hubUrl: HUB });
+    expect(r.ok).toBe(true);
+    expect(urls).toEqual([`https://hub.example/v1/ci/verify?repo=sample-team%2Fquartetto&sha=${SHA}`]);
+  });
 
   it("結果の記録が無ければ一時ブランチを push して始め、待たずに断る", async () => {
     const { run, calls } = fakeRun();
