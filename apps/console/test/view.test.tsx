@@ -3857,3 +3857,110 @@ describe("実行先の設定 (ExecutorSettings 手本)", () => {
     }
   });
 });
+
+describe("会話を遡る", () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString();
+  const reply = (i: number) => ({
+    kind: "reply" as const,
+    id: `rep_${String(i).padStart(3, "0")}`,
+    text: `返事 ${i}`,
+    created_at: at(i),
+    in_reply_to: null,
+  });
+  // 最新の50件は 100〜149。それより古い 0〜99 を Hub が持っている
+  const all = Array.from({ length: 150 }, (_, i) => reply(i));
+  const latest = { ...snapshot, conversation: all.slice(100) };
+  const pageBefore = vi.fn(async (before: { created_at: string; id: string }) => {
+    const idx = all.findIndex((x) => x.id === before.id);
+    return { items: all.slice(Math.max(0, idx - 50), idx), has_more: idx - 50 > 0 };
+  });
+  const viewportOf = (container: HTMLElement) =>
+    container.querySelector("[data-chat-list] [data-radix-scroll-area-viewport]") as HTMLElement;
+  const shownIds = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>("[data-conversation-id]")).map(
+      (e) => e.dataset.conversationId,
+    );
+
+  it("一番上まで遡ると古いページを上に足し、先頭まで読んだら止まる", async () => {
+    pageBefore.mockClear();
+    let resolve: (() => void) | undefined;
+    const gated = vi.fn(async (before: { created_at: string; id: string }) => {
+      await new Promise<void>((r) => {
+        resolve = r;
+      });
+      return pageBefore(before);
+    });
+    const { container } = render(
+      <AppView snapshot={latest} now={now} onLoadOlderConversation={gated} />,
+    );
+    expect(shownIds(container)).toEqual(all.slice(100).map((x) => x.id));
+    fireEvent.scroll(viewportOf(container));
+    expect(gated).toHaveBeenCalledWith({ created_at: at(100), id: "rep_100" });
+    expect(container.querySelector("[data-older-loading]")?.textContent).toBe("読み込み中…");
+    // 読み込み中にもう一度上へ来ても重ねて引かない
+    fireEvent.scroll(viewportOf(container));
+    expect(gated).toHaveBeenCalledTimes(1);
+    await act(async () => resolve?.());
+    expect(container.querySelector("[data-older-loading]")).toBeNull();
+    expect(shownIds(container)).toEqual(all.slice(50).map((x) => x.id));
+    fireEvent.scroll(viewportOf(container));
+    await act(async () => resolve?.());
+    expect(shownIds(container)).toEqual(all.map((x) => x.id));
+    // 先頭まで読んだので、もう引かない
+    fireEvent.scroll(viewportOf(container));
+    expect(gated).toHaveBeenCalledTimes(2);
+  });
+
+  it("最新の窓が進んでも、読み足した発言とのあいだが空かない", async () => {
+    pageBefore.mockClear();
+    const view = (s: ConsoleSnapshot) => (
+      <AppView snapshot={s} now={now} onLoadOlderConversation={pageBefore} />
+    );
+    const { container, rerender } = render(view(latest));
+    fireEvent.scroll(viewportOf(container));
+    await act(async () => undefined);
+    const more = [...all, reply(150), reply(151)];
+    rerender(view({ ...snapshot, conversation: more.slice(-50) }));
+    await act(async () => undefined);
+    expect(shownIds(container)).toEqual(more.slice(50).map((x) => x.id));
+  });
+
+  it("会話が50件に満たなければ遡らない", () => {
+    pageBefore.mockClear();
+    const { container } = render(
+      <AppView
+        snapshot={{ ...snapshot, conversation: all.slice(0, 10) }}
+        now={now}
+        onLoadOlderConversation={pageBefore}
+      />,
+    );
+    fireEvent.scroll(viewportOf(container));
+    expect(pageBefore).not.toHaveBeenCalled();
+  });
+
+  it("発言のリンクで開いた発言が読み込み済みに無ければ、見つかるまで遡って出す", async () => {
+    pageBefore.mockClear();
+    const scrolled: string[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.conversationId ?? "");
+    };
+    try {
+      const { container } = render(
+        <AppView
+          snapshot={latest}
+          now={now}
+          route="#/conductor?message=rep_020"
+          onLoadOlderConversation={pageBefore}
+        />,
+      );
+      await act(async () => undefined);
+      await act(async () => undefined);
+      expect(pageBefore).toHaveBeenCalledTimes(2);
+      expect(shownIds(container)).toContain("rep_020");
+      expect(scrolled).toEqual(["rep_020"]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+});
