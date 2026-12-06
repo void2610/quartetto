@@ -1,5 +1,6 @@
 // G-11 の pnpm verify を GitHub Actions (hosted ランナー) で走らせ、結果を Hub の記録だけから読む。
 // m1 の上で verify は走らせない。GitHub の API も叩かない (結果は Hub の webhook の記録が正本)。
+// フックの持ち時間 (自分の時間で10秒。$.clock.sleep も数える) の中で結果を待てないので、待たずに断って後でやり直させる。
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 
@@ -12,10 +13,8 @@ export interface VerifyResult {
 }
 
 export const VERIFY_REPO = "void2610/quartetto";
-/** Hub の読み口を見に行く間隔 */
-export const VERIFY_POLL_INTERVAL_MS = 10_000;
-/** Actions のキュー待ちと実行 (install 込みで通常は数分) を見込んだ上限。これを超えたら時間切れで断る */
-export const VERIFY_TIMEOUT_MS = 20 * 60_000;
+/** 一時ブランチを push してから結果が来ないまま、走らせ直すまでの時間 (install 込みの通常の実行は数分) */
+export const VERIFY_STALE_MS = 20 * 60_000;
 
 export function verifyBranchForSha(sha: string): string {
   return `verify/${sha}`;
@@ -36,58 +35,23 @@ export function resultFromRecord(record: VerifyRecord): VerifyResult | null {
   return null;
 }
 
-export interface PollDeps {
-  fetchRecord: () => Promise<VerifyRecord | null>;
-  sleep: (ms: number) => Promise<void>;
-  now: () => number;
-  timeoutMs?: number;
-  intervalMs?: number;
-}
-
-/** Hub の読み口を短い間隔で見て、結果が決まるか時間切れまで待つ。Hub に届かない間も時間切れまで数える */
-export async function pollVerifyResult(deps: PollDeps): Promise<VerifyResult> {
-  const timeoutMs = deps.timeoutMs ?? VERIFY_TIMEOUT_MS;
-  const intervalMs = deps.intervalMs ?? VERIFY_POLL_INTERVAL_MS;
-  const started = deps.now();
-  let hubError = "";
-  for (;;) {
-    const record = await deps.fetchRecord().catch((err: unknown) => {
-      hubError = String(err);
-      return null;
-    });
-    if (record) {
-      hubError = "";
-      const result = resultFromRecord(record);
-      if (result) return result;
-    }
-    if (deps.now() - started >= timeoutMs) {
-      return {
-        ok: false,
-        stage: "時間切れ",
-        tail: "",
-        refusal: hubError
-          ? `CI verify の結果を Hub から読めませんでした (${hubError})。Hub が止まっている間は main への push を通しません`
-          : `CI verify が ${Math.round(timeoutMs / 60_000)} 分で終わりませんでした。Actions が止まっている間は main への push を通しません`,
-      };
-    }
-    await deps.sleep(intervalMs);
-  }
-}
-
 export interface RunCiVerifyDeps {
   run: ProcessRun;
   fetch: HubFetch;
   hubUrl: string;
   cwd?: string;
-  sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-  timeoutMs?: number;
-  intervalMs?: number;
+  /** sha ごとに一時ブランチを push した時刻。起動し直しで消えても、Hub の pending を見て走行中とみなす */
+  started?: Map<string, number>;
+}
+
+function retryHint(sha: string): string {
+  return `Hub の記録 (GET /v1/ci/verify?repo=${VERIFY_REPO}&sha=${sha}) が passed になってから、同じコマンドをやり直してください`;
 }
 
 /**
- * いまの HEAD を verify/<sha> へ push し、Hub の記録で結果を待ち、結果が出たら (時間切れでも) 一時ブランチを消す。
- * push そのものが失敗したら、その時点で断る。
+ * いまの HEAD の CI verify の結果を Hub の記録で1回だけ見る。決まっていれば通す・止める (一時ブランチは消す)。
+ * 決まっていなければ、まだなら一時ブランチ verify/<sha> を push して始め、どちらも待たずに断る。
  */
 export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> {
   if (!deps.hubUrl) {
@@ -111,10 +75,51 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
     };
   }
   const branch = verifyBranchForSha(sha);
+  const now = deps.now ?? Date.now;
+  const started = deps.started ?? new Map<string, number>();
+
+  let record: VerifyRecord | null = null;
+  try {
+    record = (await hubGet(deps.fetch, deps.hubUrl, "/ci/verify", {
+      repo: VERIFY_REPO,
+      sha,
+    })) as VerifyRecord | null;
+  } catch (err) {
+    return {
+      ok: false,
+      stage: "準備",
+      tail: "",
+      refusal: `CI verify の結果を Hub から読めませんでした (${String(err)})。Hub が止まっている間は main への push を通しません`,
+    };
+  }
+  const decided = record ? resultFromRecord(record) : null;
+  if (decided) {
+    started.delete(sha);
+    // 消し損ねても判定は変えない (残った verify/* は同じ sha の次の確かめで上書きされる)
+    await deps.run(["git", "push", "origin", "--delete", branch], init).catch(() => null);
+    return decided;
+  }
+
+  const since = started.get(sha) ?? (record?.status === "pending" ? now() : undefined);
+  if (since !== undefined && now() - since < VERIFY_STALE_MS) {
+    started.set(sha, since);
+    const minutes = Math.floor((now() - since) / 60_000);
+    return {
+      ok: false,
+      stage: "走行中",
+      tail: "",
+      refusal: `CI verify を ${branch} で走らせています (${minutes} 分前に開始。通常は数分)。${retryHint(sha)}`,
+    };
+  }
+  // 結果が来ないまま時間が過ぎた一時ブランチは、消してから push し直さないと Actions が走らない
+  if (since !== undefined) {
+    await deps.run(["git", "push", "origin", "--delete", branch], init).catch(() => null);
+  }
   const pushed = await deps
     .run(["git", "push", "origin", `HEAD:refs/heads/${branch}`], init)
     .catch(() => null);
   if (!pushed || pushed.exitCode !== 0) {
+    started.delete(sha);
     return {
       ok: false,
       stage: "準備",
@@ -122,22 +127,15 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
       refusal: `一時ブランチ ${branch} への push に失敗したため、CI verify を始められません`,
     };
   }
-  try {
-    return await pollVerifyResult({
-      fetchRecord: async () => {
-        const body = (await hubGet(deps.fetch, deps.hubUrl, "/ci/verify", {
-          repo: VERIFY_REPO,
-          sha,
-        })) as VerifyRecord | null;
-        return body;
-      },
-      sleep: deps.sleep ?? (async () => undefined),
-      now: deps.now ?? Date.now,
-      timeoutMs: deps.timeoutMs,
-      intervalMs: deps.intervalMs,
-    });
-  } finally {
-    // 結果が出ても時間切れでも、一時ブランチは消す。消し損ねても push の判定は変えない
-    await deps.run(["git", "push", "origin", "--delete", branch], init).catch(() => null);
-  }
+  started.set(sha, now());
+  const restarted =
+    since !== undefined
+      ? `前の開始から ${Math.round(VERIFY_STALE_MS / 60_000)} 分たっても結果が来なかったため、走らせ直しました。`
+      : "";
+  return {
+    ok: false,
+    stage: "開始",
+    tail: "",
+    refusal: `CI verify を ${branch} で始めました (通常は数分)。${restarted}${retryHint(sha)}`,
+  };
 }
