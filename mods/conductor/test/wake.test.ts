@@ -3,7 +3,11 @@ import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
-import { FINISHED_IDLE_MS, noteExecInstruction } from "../src/finished-idle.js";
+import {
+  FINISHED_IDLE_MS,
+  FINISHED_IDLE_REPEAT_MS,
+  noteExecInstruction,
+} from "../src/finished-idle.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import { forgetRestingPoll } from "../src/resting-poll.js";
 import { state } from "../src/state.js";
@@ -995,7 +999,7 @@ describe("起床ループ (7.7)", () => {
     });
 
     it("見回りの間に動いて報告し直した finished は、working と新しい報告を記録して起こす", async () => {
-      const { caps, appended, posted } = fakeCaps(routes);
+      const { caps, appended, posted, patched } = fakeCaps(routes);
       let report = { status: "needs_input", summary: "8 本のうち 5 本まで済んだ" };
       const deps = { getExecStatus: async () => ({ state: "finished", report }) };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
@@ -1012,6 +1016,9 @@ describe("起床ループ (7.7)", () => {
       ]);
       // 2回目の報告も起こしに積む (finished は同じ状態でも、見た報告の印を外して積み直す)
       expect(appended.filter((l) => l.includes("→ finished"))).toHaveLength(2);
+      // Console の最後の動きは、working を見なくても新しい報告を見た時に進む
+      const activity = patched.filter((p) => p.url.includes(`/v1/leases/${lease.id}`));
+      expect(activity.at(-1)?.body.last_activity_at).toBe(new Date(base + 4 * min).toISOString());
       expect(
         state.wakeQueue.items.some(
           (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
@@ -2113,7 +2120,7 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
   });
 });
 
-describe("finished のまま閉じも次の指示も無い lease (30分で1回)", () => {
+describe("finished のまま閉じも次の指示も無い lease (30分で起こし、2時間おきに起こし直す)", () => {
   const base = Date.parse("2026-12-05T00:00:00.000Z");
   const min = 60_000;
   const lease = {
@@ -2162,18 +2169,23 @@ describe("finished のまま閉じも次の指示も無い lease (30分で1回)"
     );
   });
 
-  it("同じ lease に二度出さない (起動し直しで記録が消えても重ねない)", async () => {
+  it("閉じも次の指示も無いままなら、2 時間おきに起こし直す (起動し直しで記録が消えても同じ回を重ねない)", async () => {
+    expect(FINISHED_IDLE_REPEAT_MS).toBe(120 * min);
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
     await tick(caps, finished, 31);
     await tick(caps, finished, 90);
+    await tick(caps, finished, 149);
     expect(idleWakes(submitted)).toHaveLength(1);
-    // 起動し直し: 状態の控えは消えるが、二度起こさない鍵 (seen) は残る
+    await tick(caps, finished, 151);
+    expect(idleWakes(submitted)).toHaveLength(2);
+    expect(idleWakes(submitted)[1]).toContain("finished のまま 151 分");
+    // 起動し直し: 状態の控えは消えるが、起こした回の鍵 (seen) は残り、30 分は重ねない
     state.execStatusCache = {};
     state.restingPolledAt = {};
-    await tick(caps, finished, 120);
-    await tick(caps, finished, 180);
-    expect(idleWakes(submitted)).toHaveLength(1);
+    await tick(caps, finished, 160);
+    await tick(caps, finished, 185);
+    expect(idleWakes(submitted)).toHaveLength(2);
   });
 
   it("閉じた lease には出さない", async () => {
