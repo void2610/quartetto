@@ -106,6 +106,8 @@ export interface ConductorState {
       since?: string;
       lastActivityAt?: string;
       activityText?: string;
+      /** 最後に見た報告の見分け (reportKeyOf)。状態が finished のままでも、変われば新しい報告として扱う */
+      reportKey?: string;
     }
   >;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
