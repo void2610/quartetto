@@ -14,7 +14,7 @@ import { createAdapter } from "./executors/registry.js";
 import { noteExecInstruction } from "./finished-idle.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
-import { runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
+import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
 import { forgetRestingPoll } from "./resting-poll.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
@@ -287,8 +287,12 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
   const prepared = await runPrepare(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
-  const prepareOut = prepared.notes.length > 0 ? { prepare: prepared.notes } : {};
   const refusal = prepared.refusal;
+  const briefed = refusal
+    ? { notes: [], brief: [] }
+    : await runBrief(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
+  const notes = [...prepared.notes, ...briefed.notes];
+  const prepareOut = notes.length > 0 ? { prepare: notes } : {};
   if (refusal) {
     const released = (await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
       reason: `${refusal.code}: ${refusal.reason.slice(0, 200)}`,
@@ -317,8 +321,9 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: briefConstraintsFor(ctx.project, input),
     extra:
-      [input.extra as string | undefined, ...prepared.brief].filter(Boolean).join("\n\n") ||
-      undefined,
+      [input.extra as string | undefined, ...prepared.brief, ...briefed.brief]
+        .filter(Boolean)
+        .join("\n\n") || undefined,
   });
   const adapter = createAdapter(caps, ctx.executor.kind);
   if (!adapter)
@@ -449,6 +454,15 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     input.work_kind as string | undefined,
     input.model as string | undefined,
   );
+  // 指示書の段は新しいタスクを見る。タスクを読めなければ旧タスクの文を載せないよう、タスク無しで走らせる
+  const briefCtx: LeaseWithContext = {
+    lease: lease as LeaseWithContext["lease"],
+    executor: oldCtx.executor,
+    project: oldCtx.project,
+  };
+  const newTask = await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`).catch(() => null);
+  if (newTask) briefCtx.task = newTask as LeaseWithContext["task"];
+  const briefed = await runBrief(LIFECYCLE_STEPS, caps, briefCtx, { hubUrl });
   const brief = buildBrief({
     lease_id: String(lease.id),
     task_id: taskId,
@@ -457,8 +471,11 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
     constraints: briefConstraintsFor(oldCtx.project, input),
-    extra: input.extra as string | undefined,
+    extra:
+      [input.extra as string | undefined, ...briefed.brief].filter(Boolean).join("\n\n") ||
+      undefined,
   });
+  const briefOut = briefed.notes.length > 0 ? { prepare: briefed.notes } : {};
   try {
     // 旧セッションへの手がかりと、引き継ぎの出どころを新しい lease に残す
     const refWithCarry: Obj = {
@@ -486,7 +503,12 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: assignedRef,
     })) as Obj;
-    return { lease: updated, external_ref: assignedRef, assigned_from_lease_id: fromLeaseId };
+    return {
+      lease: updated,
+      external_ref: assignedRef,
+      assigned_from_lease_id: fromLeaseId,
+      ...briefOut,
+    };
   } catch (err) {
     // 渡せなかった lease を残すと実行先を塞ぐので返却する (start の起動失敗と同じ扱い)
     const message = err instanceof Error ? err.message : String(err);
