@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
-import { EXEC_TOOLS, briefConstraintsFor, runExecTool, settleFinished } from "../src/exec-tools.js";
+import {
+  EXEC_TOOLS,
+  acceptanceBranchLines,
+  briefConstraintsFor,
+  runExecTool,
+  settleFinished,
+} from "../src/exec-tools.js";
 import { state } from "../src/state.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
@@ -140,6 +146,37 @@ function fakeCapsWithPolicy(
   const caps = { fetch, toolCall, processRun } as unknown as Caps;
   return { caps, patches, prompts, models };
 }
+
+describe("受け入れ条件のブランチと PR の行", () => {
+  it("ブランチ名や PR の出し方を書いた行だけを拾う", () => {
+    expect(
+      acceptanceBranchLines([
+        "work/tsk_… のブランチで PR を出す",
+        "PR を作り CI が通る",
+        "QT-PR に従う",
+        "PR #440 のレビュー指摘 2 件を直す",
+        "pnpm verify が通る",
+      ]),
+    ).toEqual(["work/tsk_… のブランチで PR を出す", "PR を作り CI が通る", "QT-PR に従う"]);
+  });
+
+  it("qt_exec_start と qt_exec_assign はその行があると lease を取らずに断る", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main" },
+    });
+    for (const tool of ["qt_exec_start", "qt_exec_assign"]) {
+      const out = (await runExecTool(caps, "https://hub.example", tool, {
+        project_id: "demo",
+        from_lease_id: "lse_aaaaaaaaaaaaaaaa",
+        goal: "目的",
+        acceptance: ["work/tsk_aaaaaaaaaaaaaaaa のブランチで PR を出す"],
+      })) as { error?: { code?: string; message?: string } };
+      expect(out.error?.code).toBe("validation_failed");
+      expect(out.error?.message).toContain("受け入れ条件にブランチや PR");
+    }
+    expect(prompts).toHaveLength(0);
+  });
+});
 
 describe("qt_exec_start (FIX-08)", () => {
   it("task_id は必須ではない", () => {

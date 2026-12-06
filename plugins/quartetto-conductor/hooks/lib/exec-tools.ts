@@ -69,7 +69,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Worker のモデルは work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で決まる。アダプターが失敗したら lease とエラーを返す",
+      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Worker のモデルは work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で決まる。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
     inputSchema: {
       type: "object",
       properties: {
@@ -173,6 +173,13 @@ export const EXEC_TOOLS: ExecToolDef[] = [
 
 export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
+}
+
+/** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う */
+export function acceptanceBranchLines(acceptance: string[]): string[] {
+  const pattern =
+    /work\/tsk_|QT-BRANCH|QT-PR|PR\s*を\s*(出|作|開|立)|ブランチで\s*PR|下書きの\s*PR|PR\s*に(する|して|まとめ)/;
+  return acceptance.filter((line) => pattern.test(line));
 }
 
 /** プロジェクトの config.brief_rules を、そのプロジェクトのどの指示書にも制約として載せる (呼ぶたびに書き忘れないため) */
@@ -622,6 +629,17 @@ export async function runExecTool(
   }
   const fetch = caps.fetch;
   const input = rawInput;
+  if (def.name === "qt_exec_start" || def.name === "qt_exec_assign") {
+    const lines = acceptanceBranchLines((input.acceptance as string[] | undefined) ?? []);
+    if (lines.length > 0) {
+      return {
+        error: {
+          code: "validation_failed",
+          message: `受け入れ条件にブランチや PR の出し方の行があります（${lines.join(" / ")}）。ブランチと PR の扱いは QT-BRANCH・QT-PR で渡り、direct のプロジェクトでは食い違うので、受け入れ条件から外して呼び直してください`,
+        },
+      };
+    }
+  }
   try {
     switch (def.name) {
       case "qt_exec_start":
