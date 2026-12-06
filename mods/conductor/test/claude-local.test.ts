@@ -898,6 +898,7 @@ describe("Linux の実行先 (w1 の WSL)", () => {
       "unpushed-work",
       "claude-session",
       "companion-processes",
+      "progress-artifact",
     ]);
   });
 });

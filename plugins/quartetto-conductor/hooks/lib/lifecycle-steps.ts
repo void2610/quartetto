@@ -100,6 +100,22 @@ export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
   brief: museThreadWords,
 };
 
+export const PROGRESS_ARTIFACT_BRIEF = [
+  "# 途中経過の見せ方",
+  "人間は途中経過の画や動きを Console のタスクから見て方針を伝える。見た目や動きの結果（画面の画像・動画・コマの一覧）を撮るたびに、Artifact の道具で publish する。",
+  "- 元のファイルは ~/Documents/claude-artifacts/ の下に置く。動画は 15MB 以下に縮める。撮り直したら同じファイルのパスで publish し、同じ URL に版を重ねる。",
+  "- 良し悪しを決める前でも、壊れた画でも載せ、どこが壊れているかを添える。",
+  '- URL は qt-report の artifacts に {"kind": "doc", "ref": "<URL>"} で書く（Quartetto がタスクの成果物に結ぶ）。Artifact の道具が無ければ、ファイルのパスを報告に書く。',
+].join("\n");
+
+// 人間は途中経過を Console のタスクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
+export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
+  name: "progress-artifact",
+  appliesTo: (lease) =>
+    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+  brief: async () => ({ brief: PROGRESS_ARTIFACT_BRIEF }),
+};
+
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
@@ -114,4 +130,5 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   MUSE_THREAD_STEP,
   MUSE_UNITY_STEP,
   MUSE_THREAD_WORDS_STEP,
+  PROGRESS_ARTIFACT_STEP,
 ];

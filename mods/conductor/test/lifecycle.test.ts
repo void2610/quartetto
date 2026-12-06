@@ -177,8 +177,9 @@ describe("組み込みの段", () => {
       "unpushed-work",
       "claude-session",
       "companion-processes",
+      "progress-artifact",
     ]);
     expect(names("muse")).toEqual(["muse-thread", "muse-unity"]);
-    expect(names("claude-cloud")).toEqual(["claude-session"]);
+    expect(names("claude-cloud")).toEqual(["claude-session", "progress-artifact"]);
   });
 });
