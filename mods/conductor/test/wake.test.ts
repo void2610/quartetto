@@ -344,7 +344,7 @@ describe("起床ループ (7.7)", () => {
     expect(orphanPrs(prs, now).map((p) => p.ref)).toEqual(["o/g#4", "o/g#1"]);
   });
 
-  it("unstartedTasks は人間を待たない未着手のタスクを、2時間（人間の答えから作ったものは30分、条件待ちは6時間）を過ぎたら古い順に返す", () => {
+  it("unstartedTasks は人間を待たず人間が止めてもいない未着手のタスクを、2時間（人間の答えから作ったものは30分、条件待ちは6時間）を過ぎたら古い順に返す", () => {
     const now = Date.parse("2026-12-04T04:00:00Z");
     const tasks = [
       { id: "t1", status: "open", updated_at: "2026-12-04T01:00:00Z", data: {} },
@@ -375,6 +375,12 @@ describe("起床ループ (7.7)", () => {
         status: "open",
         updated_at: "2026-12-04T01:30:00Z",
         data: { waiting_on: "conductor" },
+      },
+      {
+        id: "t10",
+        status: "open",
+        updated_at: "2026-11-29T00:00:00Z",
+        data: { waiting_on: "hold", condition: "人間が着手を言うまで" },
       },
     ];
     expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t7", "t1", "t9", "t3"]);

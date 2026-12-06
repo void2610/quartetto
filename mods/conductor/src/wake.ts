@@ -135,13 +135,13 @@ export interface OpenTaskLike {
   } | null;
 }
 
-/** 未着手 (open) のまま放っておかれたタスク。古い順。人間を待つものは人間への知らせが拾うので除く */
+/** 未着手 (open) のまま放っておかれたタスク。古い順。人間を待つもの (知らせが拾う) と人間が止めたものは除く */
 export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): OpenTaskLike[] {
   return tasks
     .filter((task) => {
       if (task.status !== undefined && task.status !== "open") return false;
       const waitingOn = task.data?.waiting_on;
-      if (waitingOn === "human") return false;
+      if (waitingOn === "human" || waitingOn === "hold") return false;
       const limit =
         waitingOn === "condition"
           ? UNSTARTED_CONDITION_MS
