@@ -116,7 +116,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_create",
     description:
-      "タスクを作る (POST /v1/tasks)。状態は出来事から Hub が決めるので status は付けない (未着手で作られる)。data.waiting_on を human にするなら data.human_action に人間にしてほしいこと、data.why_human に人間にしかできない理由を1行で書く (マージ待ちだけのもの・おすすめのあるものは human にしない)。ブラウザか SSH だけでできる作業は data.human_where に browser を書く。マシンの前の作業は日本時間19〜24時にしか出せない",
+      "タスクを作る (POST /v1/tasks)。状態は出来事から Hub が決めるので status は付けない (未着手で作られる)。data.waiting_on を human にするなら data.human_action に人間にしてほしいこと、data.why_human に人間にしかできない理由を1行で書く (マージ待ちだけのもの・おすすめのあるものは human にしない)。ブラウザか SSH だけでできる作業は data.human_where に browser を書く。マシンの前の作業は日本時間19〜24時にしか出せない。Muse のスレッドから引き継ぐ作業は data.from_muse_thread にスレッドの URL を書く (Worker を始めるときに、スレッドの人間の発言が原文で指示書に載る)",
     schema: toolInputSchemas.taskCreate,
     run: (fetch, hub, input, toolUseId) => {
       assertHumanAction(input);

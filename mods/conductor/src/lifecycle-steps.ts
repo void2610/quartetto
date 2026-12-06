@@ -6,6 +6,7 @@ import { hostPlatformOf } from "./executors/host-platform.js";
 import { archiveMuseThread } from "./executors/muse.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
+import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
 import { closeMuseUnity } from "./muse-unity.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
@@ -92,6 +93,13 @@ export const MUSE_UNITY_STEP: LifecycleStep = {
   cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
 };
 
+// Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。実行先の種類によらない
+export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
+  name: "muse-thread-words",
+  appliesTo: (lease) => museThreadOf(lease) !== null,
+  brief: museThreadWords,
+};
+
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
@@ -105,4 +113,5 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   COMPANION_PROCESSES_STEP,
   MUSE_THREAD_STEP,
   MUSE_UNITY_STEP,
+  MUSE_THREAD_WORDS_STEP,
 ];

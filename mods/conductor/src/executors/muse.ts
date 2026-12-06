@@ -31,6 +31,8 @@ interface QtMuseOutput {
   panel_status?: string | null;
   /** list の結果 */
   tasks?: { task_url: string; title: string }[];
+  /** history の結果。role は human / muse / tool */
+  messages?: { role: string; text: string }[];
   /** archive の結果。archived が false なら reason に理由 (not_in_list / main_chat) */
   archived?: boolean;
   reason?: string;
@@ -125,9 +127,10 @@ export async function runQtMuseOnHost(
   caps: Caps,
   host: string,
   args: string[],
+  timeoutMs: number = QT_MUSE_TIMEOUT_MS,
 ): Promise<QtMuseOutput> {
   // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
-  const { result } = await runArgvOnHost(caps, host, ["qt-muse", ...args], QT_MUSE_TIMEOUT_MS);
+  const { result } = await runArgvOnHost(caps, host, ["qt-muse", ...args], timeoutMs);
   const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
     return JSON.parse(line) as QtMuseOutput;
