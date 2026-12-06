@@ -9,8 +9,11 @@ import {
   buildReviewAnswer,
   groupMemories,
   memoryScopeLabel,
+  nextDailyText,
   nextReviewBundle,
   nextReviewId,
+  organizerFacts,
+  organizerRunSummary,
   reviewOptions,
   reviewProgress,
 } from "../src/memory-view.js";
@@ -27,6 +30,7 @@ const mem = (id: string, content: string, extra: Partial<ConsoleMemoryItem> = {}
     quote: null,
     status: "active",
     supersedes: null,
+    change_reason: null,
     created_at: "2026-12-03T07:54:00.000Z",
     ...extra,
   }) as ConsoleMemoryItem;
@@ -45,6 +49,13 @@ const projects = [
 ] as ConsoleProjectItem[];
 
 const data: ConsoleMemoryData = {
+  organizer: {
+    last_run_at: new Date(Date.now() - 18 * 3_600_000).toISOString(),
+    trigger: "daily",
+    changed: 3,
+    reviews: 1,
+    added_since: 7,
+  },
   memories: [
     mem("mem_old", "判断待ちにしてよいのは好みや方針", {
       created_at: "2026-12-03T04:09:00.000Z",
@@ -61,6 +72,7 @@ const data: ConsoleMemoryData = {
     }),
     mem("mem_rep", "古いプロセスの決まり", {
       status: "superseded",
+      change_reason: "後のあなたの訂正（いま作業しているかで決める）に合わせた",
       created_at: "2026-12-03T00:25:00.000Z",
     }),
     mem("mem_now", "いま作業に使われているかで決める", {
@@ -103,12 +115,16 @@ const data: ConsoleMemoryData = {
   ],
 };
 
-async function renderMemory(load: () => Promise<ConsoleMemoryData> = async () => data) {
+async function renderMemory(
+  load: () => Promise<ConsoleMemoryData> = async () => data,
+  dreamingRun: () => Promise<void> = async () => undefined,
+) {
   const onLoad = vi.fn(load);
   const onAnswer = vi.fn(async () => undefined);
   const onInstruction = vi.fn(async () => undefined);
   const onAdd = vi.fn(async () => undefined);
   const onDelete = vi.fn(async () => undefined);
+  const onDreamingRun = vi.fn(dreamingRun);
   const view = (reviewCount: number) => (
     <CtxMenuHost>
       <MemoryView
@@ -119,6 +135,7 @@ async function renderMemory(load: () => Promise<ConsoleMemoryData> = async () =>
         onInstruction={onInstruction}
         onAdd={onAdd}
         onDelete={onDelete}
+        onDreamingRun={onDreamingRun}
       />
     </CtxMenuHost>
   );
@@ -132,6 +149,7 @@ async function renderMemory(load: () => Promise<ConsoleMemoryData> = async () =>
     onInstruction,
     onAdd,
     onDelete,
+    onDreamingRun,
     rerender: async (reviewCount: number) => {
       rerender(view(reviewCount));
       await act(async () => {
@@ -239,6 +257,7 @@ describe("見直しの進み (判断のカードと同じ数え方)", () => {
           onInstruction={vi.fn(async () => undefined)}
           onAdd={vi.fn(async () => undefined)}
           onDelete={vi.fn(async () => undefined)}
+          onDreamingRun={vi.fn(async () => undefined)}
         />
       </CtxMenuHost>,
     );
@@ -333,6 +352,9 @@ describe("記憶の画面 (Memory.dc.html)", () => {
     const dialog = screen.getByRole("dialog", { name: "記憶を開いたところ" });
     expect(dialog.textContent).toContain("「開いたかどうかは関係ない」");
     expect(dialog.textContent).toContain("古いプロセスの決まり");
+    expect(dialog.textContent).toContain(
+      "理由：後のあなたの訂正（いま作業しているかで決める）に合わせた",
+    );
     expect(dialog.textContent).not.toContain("書き直す");
     fireEvent.change(screen.getByLabelText("この記憶について整理役に指示する"), {
       target: { value: "〇〇の記憶とまとめて" },
@@ -350,6 +372,140 @@ describe("記憶の画面 (Memory.dc.html)", () => {
     await renderMemory();
     fireEvent.click(screen.getByRole("tab", { name: "置き換え済み 1" }));
     expect(screen.getByText("· 12/3 09:27 の記憶に置き換え")).toBeTruthy();
+    expect(
+      screen.getByText("理由：後のあなたの訂正（いま作業しているかで決める）に合わせた"),
+    ).toBeTruthy();
+  });
+});
+
+describe("整理役のカード (Memory.dc.html の dreaming)", () => {
+  it("項目の判定: その回は0を出さず両方0なら直しなし、足した記憶は0件で消え、チップは trigger で決まる", () => {
+    expect(organizerRunSummary(3, 1)).toBe("直した 3 件・見直し 1 件");
+    expect(organizerRunSummary(2, 0)).toBe("直した 2 件");
+    expect(organizerRunSummary(0, 1)).toBe("見直し 1 件");
+    expect(organizerRunSummary(0, 0)).toBe("直しなし");
+    const now = new Date("2026-12-04T01:00:00.000Z");
+    const facts = organizerFacts(
+      {
+        last_run_at: "2026-12-03T07:00:00.000Z",
+        trigger: "daily",
+        changed: 3,
+        reviews: 1,
+        added_since: 7,
+      },
+      now,
+    );
+    expect(facts.map((f) => [f.label, f.value, f.chip])).toEqual([
+      ["前回の整理", "18時間前", "日次"],
+      ["その回", "直した 3 件・見直し 1 件", null],
+      ["その後に足した記憶", "7 件", null],
+      ["次の日次", "0時台・14時間後", null],
+    ]);
+    const none = organizerFacts(
+      {
+        last_run_at: "2026-12-04T00:59:30.000Z",
+        trigger: "now",
+        changed: 0,
+        reviews: 0,
+        added_since: 0,
+      },
+      now,
+    );
+    expect(none.map((f) => [f.label, f.value, f.chip])).toEqual([
+      ["前回の整理", "たった今", "その場"],
+      ["その回", "直しなし", null],
+      ["次の日次", "0時台・14時間後", null],
+    ]);
+    expect(
+      organizerFacts(
+        {
+          last_run_at: "2026-12-03T07:00:00.000Z",
+          trigger: null,
+          changed: 1,
+          reviews: 0,
+          added_since: 0,
+        },
+        now,
+      )[0]?.chip,
+    ).toBeNull();
+    // 日本時間 18:00 なら次の 0 時台まで 6 時間、10:00 なら 14 時間
+    expect(nextDailyText(new Date("2026-12-03T09:00:00.000Z"))).toBe("0時台・6時間後");
+    expect(nextDailyText(new Date("2026-12-04T01:00:00.000Z"))).toBe("0時台・14時間後");
+  });
+
+  it("見直しの列の頭に4項目とチップとボタンを出し、押すと読み直して新しい項目になる", async () => {
+    let calls = 0;
+    const after: ConsoleMemoryData = {
+      ...data,
+      organizer: {
+        last_run_at: new Date().toISOString(),
+        trigger: "now",
+        changed: 2,
+        reviews: 1,
+        added_since: 0,
+      },
+    };
+    const { onDreamingRun } = await renderMemory(async () => (calls++ === 0 ? data : after));
+    const card = document.querySelector("[data-organizer-card]") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(within(card).getByText("前回の整理")).toBeTruthy();
+    expect(within(card).getByText("18時間前")).toBeTruthy();
+    expect(within(card).getByText("日次")).toBeTruthy();
+    expect(within(card).getByText("直した 3 件・見直し 1 件")).toBeTruthy();
+    expect(within(card).getByText("その後に足した記憶")).toBeTruthy();
+    expect(within(card).getByText("7 件")).toBeTruthy();
+    expect(within(card).getByText("次の日次")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(card).getByRole("button", { name: /いま整理する/ }));
+    });
+    expect(onDreamingRun).toHaveBeenCalledTimes(1);
+    const updated = document.querySelector("[data-organizer-card]") as HTMLElement;
+    expect(within(updated).getByText("たった今")).toBeTruthy();
+    expect(within(updated).getByText("その場")).toBeTruthy();
+    expect(within(updated).getByText("直した 2 件・見直し 1 件")).toBeTruthy();
+    expect(within(updated).queryByText("その後に足した記憶")).toBeNull();
+    expect(document.querySelector("[data-organizer-failed]")).toBeNull();
+  });
+
+  it("押している間は「洗い出しています」で押せなくなる", async () => {
+    let release: (() => void) | null = null;
+    await renderMemory(
+      async () => data,
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const button = screen.getByRole("button", { name: /いま整理する/ });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(screen.getByRole("button", { name: /洗い出しています/ })).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: /洗い出しています/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await act(async () => {
+      release?.();
+    });
+    expect(screen.getByRole("button", { name: /いま整理する/ })).toBeTruthy();
+  });
+
+  it("失敗したら赤の1行を出して押せる形に戻る", async () => {
+    const failed = await renderMemory(
+      async () => data,
+      async () => {
+        throw new Error("502");
+      },
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /いま整理する/ }));
+    });
+    expect(failed.onDreamingRun).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("洗い出せませんでした（HTTP 502）。")).toBeTruthy();
+    expect(screen.getByText("もう一度押してください")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: /いま整理する/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 });
 
@@ -487,6 +643,7 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
             onInstruction={vi.fn(async () => undefined)}
             onAdd={vi.fn(async () => undefined)}
             onDelete={onDelete}
+            onDreamingRun={vi.fn(async () => undefined)}
           />
         </CtxMenuHost>,
       );

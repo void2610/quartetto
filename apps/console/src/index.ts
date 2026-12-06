@@ -176,6 +176,17 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && url.pathname === "/api/memory") {
       return Response.json(await env.HUB.memoryData());
     }
+    // 「いま整理する」: Hub の POST /v1/dreaming/run と同じ。失敗は 502 で返す
+    if (request.method === "POST" && url.pathname === "/api/dreaming/run") {
+      try {
+        return Response.json(await env.HUB.runDreaming());
+      } catch (err) {
+        return Response.json(
+          { error: { code: "dreaming_failed", message: String(err) } },
+          { status: 502 },
+        );
+      }
+    }
     const reviewAnswerMatch = /^\/api\/memory-reviews\/(.+)\/answer$/.exec(url.pathname);
     if (request.method === "POST" && reviewAnswerMatch) {
       const input = (await request.json()) as ConsoleMemoryReviewAnswer;

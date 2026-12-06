@@ -236,6 +236,7 @@ export interface AppProps {
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
   onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
   onDeleteMemory?: (id: string) => Promise<void>;
+  onDreamingRun?: () => Promise<void>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
   onCancelTask?: (id: string) => Promise<void>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
@@ -5468,6 +5469,7 @@ export function AppView(props: AppProps) {
                 onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
                 onAdd={props.onAddMemory ?? (async () => undefined)}
                 onDelete={props.onDeleteMemory ?? (async () => undefined)}
+                onDreamingRun={props.onDreamingRun ?? (async () => undefined)}
               />
             ) : route.kind === "conductor" ? (
               <Conversation

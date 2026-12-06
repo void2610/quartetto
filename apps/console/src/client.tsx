@@ -130,6 +130,12 @@ async function deleteMemory(id: string): Promise<void> {
   await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {});
 }
 
+/** 「いま整理する」。失敗したら HTTP の状態だけを文言にした Error を投げる (カードが1行で出す) */
+async function runDreaming(): Promise<void> {
+  const res = await apiFetch("/api/dreaming/run", { method: "POST" });
+  if (!res.ok) throw new Error(`${res.status}`);
+}
+
 async function cancelTask(id: string): Promise<void> {
   await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {});
   refreshAll();
@@ -175,6 +181,7 @@ function renderApp(): void {
       onMemoryInstruction={sendMemoryInstruction}
       onAddMemory={addMemory}
       onDeleteMemory={deleteMemory}
+      onDreamingRun={runDreaming}
       onCancelTask={cancelTask}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}

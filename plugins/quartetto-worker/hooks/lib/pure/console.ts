@@ -571,7 +571,31 @@ export interface ConsoleMemoryItem {
   quote: string | null;
   status: "active" | "superseded";
   supersedes: string | null;
+  /** 置き換え済みにしたときに整理役が残した理由。古い Hub では届かない */
+  change_reason?: string | null;
   created_at: string;
+}
+
+/** 整理役のカードに出す、直近の整理の記録 (organizer_run) と、その後に足した記憶の数 */
+export interface ConsoleOrganizerInfo {
+  /** 前回の整理の時刻 (organizer_run の created_at)。記録が無ければ null */
+  last_run_at: string | null;
+  /** 整理役を起こしたきっかけ。"daily" は「日次」、"now" は「その場」、それ以外はチップを出さない */
+  trigger: string | null;
+  /** その回に直した件数 (data.changed の件数) */
+  changed: number;
+  /** その回に見直しに出した件数 (data.reviews の件数) */
+  reviews: number;
+  /** 前回の整理より後に足した記憶の件数 */
+  added_since: number;
+}
+
+/** 「いま整理する」(POST /v1/dreaming/run) の結果 */
+export interface ConsoleDreamingRunResult {
+  ref: string;
+  proposals: number;
+  merged: number;
+  already: boolean;
 }
 
 /** 答え待ちの見直しの項目 */
@@ -604,6 +628,8 @@ export interface ConsoleMemoryData {
   reviews: ConsoleMemoryReviewItem[];
   /** 古い Hub では届かない */
   waiting?: ConsoleMemoryWaitingItem[];
+  /** 整理役のカードの中身。古い Hub では届かない */
+  organizer?: ConsoleOrganizerInfo | null;
 }
 
 /** 人間が Console で足す記憶 */
@@ -707,6 +733,8 @@ export interface ConsoleApiShape {
   waitForChange(timeoutMs: number): Promise<boolean>;
   /** 記憶の画面: active と置き換え済みの記憶と、答え待ちの見直し */
   memoryData(): Promise<ConsoleMemoryData>;
+  /** 「いま整理する」: 日次を待たずに dreaming をその場で回す (POST /v1/dreaming/run と同じ) */
+  runDreaming(): Promise<ConsoleDreamingRunResult>;
   /** 見直しに答える。選択肢で決まる直しは Hub がその場で行う */
   answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
   /** 記憶を開いて整理役に指示を出す */

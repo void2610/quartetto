@@ -130,6 +130,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().memoryData();
   }
 
+  /** 「いま整理する」: dreaming をその場で回す (POST /v1/dreaming/run と同じ) */
+  async runDreaming() {
+    return this.service().runDreaming();
+  }
+
   /** 見直しに答える (POST /v1/memory-reviews/:id/answer と同じ直し) */
   async answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer) {
     return this.service().answerMemoryReview(id, input);

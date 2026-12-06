@@ -114,6 +114,15 @@ describe("Console Worker の 403 (CN-02)", () => {
           : null,
       waitForChange: async () => true,
       memoryData: async () => ({ memories: [], reviews: [] }) as never,
+      runDreaming: async () => {
+        rpcCalls.push({ dreaming: true });
+        return {
+          ref: "dreaming:2026-12-04T10:30",
+          proposals: 1,
+          merged: 0,
+          already: false,
+        } as never;
+      },
       answerMemoryReview: async (id: string, input: unknown) => {
         rpcCalls.push({ answer: id, input });
         return { ok: true } as never;
@@ -332,6 +341,28 @@ describe("Console Worker の 403 (CN-02)", () => {
       { answer: "mrv_0123456789abcdef", input: { choice: "merge", selected_ids: ["mem_a"] } },
       { instruction: "mem_a", text: "もう古いので外して" },
     ]);
+  });
+  it("「いま整理する」は runDreaming の RPC へ届く", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const before = rpcCalls.length;
+    const res = await handleConsoleRequest(
+      new Request("https://console.example/api/dreaming/run", {
+        method: "POST",
+        headers,
+        body: "{}",
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ref: "dreaming:2026-12-04T10:30",
+      proposals: 1,
+      merged: 0,
+      already: false,
+    });
+    expect(rpcCalls.slice(before)).toEqual([{ dreaming: true }]);
   });
   it("記憶を足す・消すはそれぞれ addMemory・deleteMemory の RPC へ届く", async () => {
     const token = await sign(validPayload);

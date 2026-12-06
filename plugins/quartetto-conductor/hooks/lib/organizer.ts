@@ -114,13 +114,28 @@ async function latestNewAnswer(caps: Caps, hubUrl: string): Promise<number | nul
   return times.length ? Math.max(...times) : null;
 }
 
-/** 最新の dreaming の提案が、最後に起こした後に作られていればその時刻 (ms)。無ければ null */
-async function latestNewDreaming(caps: Caps, hubUrl: string): Promise<number | null> {
+/** 最新の dreaming の提案が、最後に起こした後に作られていればその ref と時刻 (ms)。無ければ null */
+async function latestNewDreaming(
+  caps: Caps,
+  hubUrl: string,
+): Promise<{ ref: string; at: number } | null> {
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/dreaming/latest").catch(() => null)) as {
-    latest?: { created_at?: string } | null;
+    latest?: { ref?: string; created_at?: string } | null;
   } | null;
   const t = Date.parse(out?.latest?.created_at ?? "");
-  return Number.isFinite(t) && t > org.lastStartAt ? t : null;
+  if (!Number.isFinite(t) || t <= org.lastStartAt) return null;
+  return { ref: out?.latest?.ref ?? "", at: t };
+}
+
+/** organizer_run の data.trigger の値。日次 (daily の起こしと、cron の dreaming の提案 ref が dreaming:<日付>) は "daily"、それ以外 (ボタンの dreaming・指示・会話) は "now" */
+export function organizerRunTrigger(
+  trigger: OrganizerTrigger,
+  dreamingRef?: string | null,
+): "daily" | "now" {
+  if (trigger === "daily") return "daily";
+  if (trigger === "dreaming" && dreamingRef && /^dreaming:\d{4}-\d{2}-\d{2}$/.test(dreamingRef))
+    return "daily";
+  return "now";
 }
 
 export interface OrganizerTickResult {
@@ -166,11 +181,9 @@ export async function organizerTick(
   const instructionDue = latest !== null && now >= latest + ORGANIZER_GATHER_MS;
   const conversationDue =
     org.lastRuleAt > org.lastStartAt && now >= org.lastHumanAt + ORGANIZER_QUIET_MS;
-  const dreamingDue =
-    !dailyDue &&
-    !instructionDue &&
-    !conversationDue &&
-    (await latestNewDreaming(caps, hubUrl)) !== null;
+  const dreaming =
+    !dailyDue && !instructionDue && !conversationDue ? await latestNewDreaming(caps, hubUrl) : null;
+  const dreamingDue = dreaming !== null;
   if (!dailyDue && !instructionDue && !conversationDue && !dreamingDue) {
     // 起動し直しても、人間の発言の時刻を忘れて60分を待たずに起こさないよう残す
     if (noted) await persist(caps);
@@ -188,7 +201,7 @@ export async function organizerTick(
     const created = asRecord(
       await callRemoteTool(caps, "create_session", {
         environment_id: ORGANIZER_ENVIRONMENT_ID,
-        prompt: organizerBrief(hubUrl, jst.date),
+        prompt: organizerBrief(hubUrl, jst.date, organizerRunTrigger(trigger, dreaming?.ref)),
         title: "[qt] 記憶の整理役",
         tags: ["quartetto", "memory-organizer"],
       }),
@@ -210,8 +223,12 @@ export async function organizerTick(
   return result;
 }
 
-/** 整理役への指示書。入力は Hub の記録だけで、Conductor の会話は渡さない */
-export function organizerBrief(hubUrl: string, today: string): string {
+/** 整理役への指示書。入力は Hub の記録だけで、Conductor の会話は渡さない。runTrigger は organizer_run の data.trigger にそのまま書く値 */
+export function organizerBrief(
+  hubUrl: string,
+  today: string,
+  runTrigger: "daily" | "now" = "now",
+): string {
   const hub = hubUrl.replace(/\/+$/, "");
   return `# 記憶の整理役
 
@@ -288,7 +305,7 @@ lesson・decision・preference で content が${MEMORY_RULE_CONTENT_MAX}字を�
 
 ## 5. 記録を残す
 
-最後に、その回に足した・直した・見直しに出したものを1件の記録に残します: \`PUT /v1/artifacts\` に \`{"kind": "organizer_run", "ref": "organizer:<日本時間の YYYY-MM-DD>T<HH:MM>", "data": {"extracted": [{"memory_id", "reason"}], "changed": [{"action", "old_ids", "new_id", "reason"}], "reviews": [{"id", "kind"}]}}\`。ref の時刻は \`TZ=Asia/Tokyo date +%Y-%m-%dT%H:%M\` で取ります。changed の action は \`answer\`（手順1）・\`shorten\`・\`conflict\`・\`merge\`・\`stale\`・\`empty\` のどれかで、置き換え済みにしただけなら new_id は null です。何もしなかった回も、空の配列で残します。
+最後に、その回に足した・直した・見直しに出したものを1件の記録に残します: \`PUT /v1/artifacts\` に \`{"kind": "organizer_run", "ref": "organizer:<日本時間の YYYY-MM-DD>T<HH:MM>", "data": {"trigger": "${runTrigger}", "extracted": [{"memory_id", "reason"}], "changed": [{"action", "old_ids", "new_id", "reason"}], "reviews": [{"id", "kind"}]}}\`。ref の時刻は \`TZ=Asia/Tokyo date +%Y-%m-%dT%H:%M\` で取ります。data.trigger は、あなたを起こしたきっかけの種類で、この指示書で渡された値 "${runTrigger}" をそのまま書きます（自分で選び直しません）。changed の action は \`answer\`（手順1）・\`shorten\`・\`conflict\`・\`merge\`・\`stale\`・\`empty\` のどれかで、置き換え済みにしただけなら new_id は null です。何もしなかった回も、空の配列で残します。
 
 ## してはいけないこと
 
