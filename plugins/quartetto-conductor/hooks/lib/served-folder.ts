@@ -82,13 +82,25 @@ export function servedFolderPrepareScript(src: string, dst: string): string {
     'if [ -z "$url" ]; then echo QT_SERVED_NO_REMOTE; exit 0; fi',
     'mkdir -p "$(dirname "$dst")"',
     // 同じ lease の clone が残っていれば使い回す (書きかけの扱いはアダプターの start が決める)
+    "fresh=0",
     'if [ ! -d "$dst/.git" ]; then',
     '  rm -rf "$dst"',
     // 手元の clone から写す (オブジェクトはハードリンクで速い)。remote は本物の origin に向け直す
     '  git clone -q "$src" "$dst"',
     '  git -C "$dst" remote set-url origin "$url"',
+    "  fresh=1",
     "fi",
     'git -C "$dst" fetch -q --prune origin',
+    // 新しい clone だけ: clone 元の未 push のコミットが origin の reflog に残ると pull --rebase が
+    // 分岐点をそこに決めてそのコミットを取り込み済みとみなし落とすので、reflog を空にし、
+    // 手元のブランチを GitHub の origin に合わせる。使い回しでは書きかけがあるので触らない
+    'if [ "$fresh" = 1 ]; then',
+    '  git -C "$dst" reflog expire --expire=now --all',
+    '  b=$(git -C "$dst" symbolic-ref --short -q HEAD || true)',
+    '  if [ -n "$b" ] && git -C "$dst" rev-parse --verify -q "refs/remotes/origin/$b" >/dev/null; then',
+    '    git -C "$dst" reset -q --hard "origin/$b"',
+    "  fi",
+    "fi",
     'git -C "$dst" submodule --quiet update --init --recursive || true',
     'echo "QT_WORKDIR=$(cd "$dst" && pwd -P)"',
   ].join("\n");
