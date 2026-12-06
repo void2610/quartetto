@@ -1,0 +1,247 @@
+import type { ConsoleSnapshot, ConsoleTaskDetail } from "@quartetto/core/pure/console";
+import { fireEvent } from "@testing-library/react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const now = new Date("2026-11-29T03:00:00.000Z");
+
+const snapshot: ConsoleSnapshot = {
+  summary: {
+    tasks_by_status: { waiting: 1, in_progress: 1 },
+    active_leases: [],
+    pools: [],
+    prs_needing_attention: [],
+    agenda: { open_questions: 1, due: [] },
+  },
+  agenda: [
+    {
+      id: "agd_0123456789abcdef",
+      kind: "question_to_human",
+      content: "進めてよいですか",
+      ref: null,
+      due_at: null,
+      status: "open",
+      options: ["はい", "いいえ"],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      resolved_at: null,
+    },
+  ],
+  tasks: [
+    {
+      id: "tsk_0123456789abcdef",
+      project_id: "demo",
+      parent_id: null,
+      title: "シナリオの直し",
+      status: "in_progress",
+      notes: "",
+      data: {},
+      created_at: now.toISOString(),
+      updated_at: new Date(now.getTime() - 45 * 60_000).toISOString(),
+    },
+    {
+      id: "tsk_fedcba9876543210",
+      project_id: "demo",
+      parent_id: null,
+      title: "判断待ちの作業",
+      status: "waiting",
+      notes: "",
+      data: { waiting_on: "human" },
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  leases: [
+    {
+      id: "lse_0123456789abcdef",
+      executor_id: "m1",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+      status: "active",
+      external_ref: {},
+      acquired_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      latest_worker_status: "running",
+      latest_worker_status_at: new Date(now.getTime() - 45 * 60_000).toISOString(),
+      activity_text: null,
+      last_activity_at: null,
+    },
+  ],
+  projects: [
+    {
+      id: "demo",
+      name: "Demo",
+      repo: "void2610/demo",
+      config: {},
+      status: "active",
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  executors: [
+    {
+      id: "m1",
+      sort_order: 10,
+      kind: "claude-local",
+      name: "Mac1",
+      pool_id: null,
+      capabilities: [],
+      max_concurrency: 2,
+      config: { ssh_host: "m1" },
+      enabled: true,
+      active: 1,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: "m1",
+      agent_connected: true,
+    },
+  ],
+  pools: [
+    {
+      id: "pool1",
+      capacity: 4,
+      paused_until: null,
+      description: "",
+      active: 1,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  prs: [
+    {
+      id: "art_0123456789abcdef",
+      ref: "void2610/demo#12",
+      state: "approved",
+      task_id: null,
+      lease_id: null,
+      task_title: null,
+      project_id: "demo",
+      project_repo: "void2610/demo",
+      updated_at: now.toISOString(),
+      title: "設定にキーマップを足す",
+      url: "https://github.com/void2610/demo/pull/12",
+      draft: false,
+      ci: "passed",
+    },
+  ],
+  events: [
+    {
+      seq: 1,
+      task_id: null,
+      lease_id: null,
+      type: "worker.status",
+      payload: { state: "running" },
+      created_at: now.toISOString(),
+    },
+  ],
+  conversation: [],
+  conductor: null,
+};
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** 開いているシート (role=dialog) が閉じたか。Radix は閉じると data-state=closed になり、やがて外れる */
+function expectSheetClosed(): void {
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog === null || dialog.getAttribute("data-state") === "closed").toBe(true);
+}
+
+async function waitForDialog(): Promise<HTMLElement> {
+  let dialog: HTMLElement | null = null;
+  await vi.waitFor(() => {
+    dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("data-state")).toBe("open");
+  });
+  if (!dialog) throw new Error("シートが開きませんでした");
+  return dialog;
+}
+
+describe("スマホ幅でシートから開く (client.tsx の document 側の処理)", () => {
+  afterAll(async () => {
+    // client.tsx の描き直しが環境の終了後に残らないよう、最後の反映を待ってから終える
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+
+  beforeAll(async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    // スマホ幅 (390px) として扱う。作業パネルのボタンがシートを開く側になる
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      // /api/wait は長い待ち受け。テストでは返さない
+      if (url.includes("/api/wait")) return new Promise<Response>(() => {});
+      if (url.includes("/api/snapshot")) return Promise.resolve(jsonResponse(snapshot));
+      const taskMatch = /\/api\/tasks\/(.+)$/.exec(url);
+      if (taskMatch) {
+        const task = snapshot.tasks.find((t) => t.id === decodeURIComponent(taskMatch[1] ?? ""));
+        const fallback = snapshot.tasks[0] as (typeof snapshot.tasks)[number];
+        const detail: ConsoleTaskDetail = {
+          task: task ?? fallback,
+          leases: [],
+          artifacts: [],
+          events: [],
+        };
+        return Promise.resolve(jsonResponse(detail));
+      }
+      if (url.includes("/finished-tasks")) {
+        return Promise.resolve(jsonResponse({ tasks: [], total: 0, limit: 20, offset: 0 }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    await import("../src/client.js");
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-hamburger]")).not.toBeNull();
+    });
+  });
+
+  it("サイドバーのシートでプロジェクトのリンクを押すとシートが閉じる", async () => {
+    const hamburger = document.querySelector("[data-hamburger]");
+    if (!hamburger) throw new Error("ハンバーガーがありません");
+    fireEvent.click(hamburger);
+    const dialog = await waitForDialog();
+    // シートの中身は Portal で [data-sidebar] の外に出る (閉じる処理が届いていなかった原因)
+    const link = dialog.querySelector('a[href="#/projects/demo"]');
+    if (!link) throw new Error("シート内にプロジェクトのリンクがありません");
+    expect(link.closest("[data-sidebar]")).toBeNull();
+    fireEvent.click(link);
+    // jsdom の # 遷移は遅れて届くため、閉じたことと合わせて待つ
+    await vi.waitFor(() => {
+      expectSheetClosed();
+      expect(window.location.hash).toBe("#/projects/demo");
+    });
+  });
+
+  it("作業パネルのシートでタスクのリンクを押すとシートが閉じてタスクが見える", async () => {
+    window.location.hash = "#/conductor";
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const toggle = document.querySelector("[data-panel-toggle]");
+    if (!toggle) throw new Error("作業パネルのボタンがありません");
+    fireEvent.click(toggle);
+    const dialog = await waitForDialog();
+    const link = dialog.querySelector('a[href="#/tasks/tsk_fedcba9876543210"]');
+    if (!link) throw new Error("シート内にタスクのリンクがありません");
+    fireEvent.click(link);
+    await vi.waitFor(() => {
+      expectSheetClosed();
+      expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
+    });
+  });
+
+  it("今いる画面と同じリンクをサイドバーのシートで押してもシートが閉じる (# が変わらない場合)", async () => {
+    window.location.hash = "#/projects/demo";
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const hamburger = document.querySelector("[data-hamburger]");
+    if (!hamburger) throw new Error("ハンバーガーがありません");
+    fireEvent.click(hamburger);
+    const dialog = await waitForDialog();
+    const link = dialog.querySelector('a[href="#/projects/demo"]');
+    if (!link) throw new Error("シート内にプロジェクトのリンクがありません");
+    fireEvent.click(link);
+    await vi.waitFor(expectSheetClosed);
+    expect(window.location.hash).toBe("#/projects/demo");
+  });
+});

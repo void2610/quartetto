@@ -461,8 +461,12 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
-  if (target.closest("[data-sidebar] a")) {
+  // シートの中身は Portal で body 直下に出るため [data-sidebar] の中には無い。
+  // サイドバーのシートと作業パネルのシートのリンクも、通常のサイドバーと同じく
+  // 開いた画面が見えるよう両方のシートを閉じる (同じ # のリンクでは hashchange が来ないため、ここで閉じる)
+  if (target.closest("[data-sidebar] a, .sidebar-sheet a, .panel-sheet a")) {
     sidebarOpen = false;
+    panelOpen = false;
     renderApp();
     return;
   }
@@ -648,6 +652,8 @@ window.addEventListener("keydown", (event) => {
 // FIX-60: snapshot と詳細を同時に取り始める
 window.addEventListener("hashchange", () => {
   sidebarOpen = false;
+  // メニューの「開く」など # の代入で開いた場合も、シートが出たままにならないよう作業パネルも閉じる
+  panelOpen = false;
   renderApp();
   refreshAll();
 });
