@@ -210,6 +210,13 @@ Conductor は呼び出しのたびに、道具の説明・スキルの一覧・�
 - `skillOverrides` で、commit・push・artifact の作り方・plugin-authoring など Quartetto の作業に要るもの以外のスキルを一覧から外す。
 - Artifact の道具は大きいが、報告をアーティファクトで出すために残す。
 
+quartetto 以外のリポジトリで動く Worker には、このリポジトリの `.claude/settings.json` が効きません。そのため claude-local アダプターが lease ごとに書く `settings-<lease>.json` に、同じ外し方（`WORKER_LEAN_SETTINGS`）を入れ、どのプロジェクトの Worker でも最初の呼び出しの文脈を軽くします。
+
+- 接続・プラグイン・道具の外し方は上と同じ。`autoMemoryEnabled` も切る。
+- スキルは、ゲームの Worker が使う uloop・setup-pixel-perfect と、画面の操作（computer-use・ブラウザ）を残す。commit・push・artifact の作り方・run はもともと外さない。
+- `create_session`・`archive_session` など、Worker が確かめのセッションを立てて片付ける道具は外さない。
+- quartetto-worker のプラグインは止めない（W-05 のガードと qt-report がこれに乗る）。
+
 Hub の道具も、返す量を必要な分に絞ります。`qt_lease_list` は status も task_id も渡さないときは動いている lease だけを返します。`qt_exec_status` は、Worker のセッションが使用量の上限で止まったときは `usage_limited` と戻る時刻を、それ以外で止まったときは止まった理由の文を返すので、会話記録を読みに行かずに済みます。
 
 固定の部分より、会話そのものの方が大きくなります。縮めた直後の文脈は約7万で、そこから Worker の差分やタスクの全文を読み込むたびに積み上がり、以後の呼び出しのすべてがそれを読み直します。料金の重みでは、キャッシュの読み込みが使用量の約3分の2を占めます。そのため Conductor は次のようにします。
