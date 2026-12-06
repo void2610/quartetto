@@ -274,6 +274,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
                     <span>· {{m.source}}</span>
                     <sc-if value="{{ m.replaced }}" hint-placeholder-val="{{ false }}"><span>· {{m.replacedBy}}</span></sc-if>
                   </span>
+                  <sc-if value="{{ m.replaced }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 18px; color: {{t.muted}}">理由：{{m.reason}}</span></sc-if>
                 </a>
                 <button type="button" aria-label="記憶のメニュー" style="flex: 0 0 32px; width: 32px; height: 32px; margin: 8px 6px 0 0; border: 0; border-radius: 999px; background: transparent; color: {{t.muted}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>
@@ -324,6 +325,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
           <span style="display: flex; flex-direction: column; gap: 2px">
             <span style="font-size: 13px; line-height: 20px; color: {{t.muted}}">{{detail.oldText}}</span>
             <span style="font-size: 12px; color: {{t.faint}}">{{detail.oldDate}}</span>
+            <span style="font-size: 12px; line-height: 18px; color: {{t.muted}}">理由：{{detail.oldReason}}</span>
           </span>
         </div>
       </section>
@@ -569,15 +571,15 @@ class Component extends DCLogic {
       w.chipBg = i % 2 === 1 ? t.card : t.surface;
       return w;
     });
-    // 前回の整理とその回の提案は GET /v1/dreaming/latest、足した記憶は前回より後の数。返ったら読み直すので already も同じ形になる
+    // 前回の整理とその回に直した・見直しに出した数は整理の記録 (organizer_run)、足した記憶は前回より後の数。返ったら読み直すので already も同じ形になる
     var dreamKey = st.dreaming || this.props.dreaming || 'idle';
     var dreamRunning = dreamKey === 'running';
     var dreamDone = dreamKey === 'proposals' || dreamKey === 'none';
-    var dreamResults = { proposals: '提案 2 件・重複の統合 1 件', none: '提案なし' };
+    var dreamResults = { proposals: '直した 2 件・見直し 1 件', none: '直しなし' };
     var dreamAdded = dreamDone ? 0 : 7;
     var dreamFacts = [
       { label: '前回の整理', value: dreamDone ? 'たった今' : '18時間前', chip: dreamDone ? 'その場' : '日次' },
-      { label: 'その回の提案', value: dreamResults[dreamKey] || '提案 3 件・重複の統合 2 件' },
+      { label: 'その回', value: dreamResults[dreamKey] || '直した 3 件・見直し 1 件' },
       dreamAdded ? { label: 'その後に足した記憶', value: dreamAdded + ' 件' } : null,
       { label: '次の日次', value: '0時台・6時間後' }
     ].filter(Boolean).map(function (f) { f.hasChip = !!f.chip; return f; });
@@ -615,11 +617,11 @@ class Component extends DCLogic {
     ];
     var replacedGroups = [
       { name: '全体', count: 9, rows: [
-        { kind: '教訓', date: '12/3 09:25', source: 'あなたの発言', replacedBy: '12/3 09:27 の記憶に置き換え', text: '人間が開いたプロセスは、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。' },
-        { kind: '決定', date: '12/2 13:45', source: 'あなたの発言', replacedBy: '12/2 13:52 の記憶に置き換え', text: 'Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。' }
+        { kind: '教訓', date: '12/3 09:25', source: 'あなたの発言', replacedBy: '12/3 09:27 の記憶に置き換え', reason: '後のあなたの訂正（いま作業しているかで決める）に合わせた', text: '人間が開いたプロセスは、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。' },
+        { kind: '決定', date: '12/2 13:45', source: 'あなたの発言', replacedBy: '12/2 13:52 の記憶に置き換え', reason: '後のあなたの決め（マージは人間がする）に合わせた', text: 'Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。' }
       ].map(row) },
       { name: '色の日記', count: 2, rows: [
-        { kind: '決定', date: '11/30 03:19', source: 'あなたの発言', replacedBy: '11/30 03:21 の記憶に置き換え', text: '色の日記の Format の CI が落ちるのは正常。直さず、人間に聞かない。' }
+        { kind: '決定', date: '11/30 03:19', source: 'あなたの発言', replacedBy: '11/30 03:21 の記憶に置き換え', reason: '同じ中身の2件を、情報の多い1件にまとめた', text: '色の日記の Format の CI が落ちるのは正常。直さず、人間に聞かない。' }
       ].map(row) }
     ];
 
@@ -671,6 +673,7 @@ class Component extends DCLogic {
         quote: '開いたかどうかは関係ない。今作業しているかいなかだ', quoteDate: '12/3 09:27',
         oldText: '人間が開いたプロセス（起動の引数に Quartetto の印が無い Unity など）は、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。',
         oldDate: '12/3 09:25 · 置き換え済み',
+        oldReason: '後のあなたの訂正（いま作業しているかで決める）に合わせた（整理役）',
         // その記憶へ送った指示のうち、整理役が直し終えていないもの
         hasSent: true,
         sent: [{ text: '人間が操作中かの見分け方（その Mac の最後の操作が数分以内で、そのアプリが前面）を、最初の文に入れて', date: '12/4 10:40', state: '整理役の返事待ち' }]
