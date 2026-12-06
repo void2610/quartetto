@@ -2,6 +2,7 @@
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type {
+  ConsoleConversationCursor,
   ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
   ConsoleMessage,
@@ -75,6 +76,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async snapshot() {
     return this.service().snapshot();
+  }
+  async conversationBefore(before: ConsoleConversationCursor, limit: number) {
+    return this.service().conversationBefore(before, limit);
   }
   async postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage> {
     return this.service().postMessage(input);

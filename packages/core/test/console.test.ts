@@ -7,6 +7,7 @@ import {
   base64ByteLength,
   buildConversation,
   closeBareUrls,
+  compareConversationPosition,
   conductorStateUpdateSchema,
   conductorUsageLimitUntil,
   conductorWakeText,
@@ -26,7 +27,9 @@ import {
   isTaskStalled,
   isValidId,
   isWaitingOnHuman,
+  joinConversation,
   jstDayStart,
+  mergeConversationById,
   messageDeliveryState,
   parseAgendaOptions,
   parseRoute,
@@ -872,8 +875,13 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
     expect(parseRoute("#/resources/m1")).toEqual({ kind: "resource", executorId: "m1" });
+    expect(parseRoute("#/conductor?message=cor_a8609d1557084b1f")).toEqual({
+      kind: "conductor",
+      messageId: "cor_a8609d1557084b1f",
+    });
     for (const r of [
       { kind: "conductor" } as const,
+      { kind: "conductor", messageId: "cor_a8609d1557084b1f" } as const,
       { kind: "project", projectId: "demo" } as const,
       { kind: "project-none" } as const,
       { kind: "task", taskId: "tsk_x" } as const,
@@ -1048,5 +1056,26 @@ describe("closeBareUrls", () => {
       "```\nhttps://a.example/です\n```",
     ];
     for (const t of same) expect(closeBareUrls(t)).toBe(t);
+  });
+});
+
+describe("会話を遡るときのつなぎ (joinConversation / mergeConversationById)", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+  const item = (id: string, sec: number, text = id) => ({ id, created_at: at(sec), text });
+  it("同じ created_at の発言は id の順に並び、同じ id は後ろの側を採る", () => {
+    const merged = mergeConversationById(
+      [item("b", 1), item("c", 2, "古い")],
+      [item("a", 1), item("c", 2, "新しい")],
+    );
+    expect(merged.map((m) => `${m.id}:${m.text}`)).toEqual(["a:a", "b:b", "c:新しい"]);
+    expect(compareConversationPosition(item("a", 1), item("b", 1))).toBeLessThan(0);
+    expect(compareConversationPosition(item("z", 0), item("a", 1))).toBeLessThan(0);
+  });
+  it("最新の窓より前は読み足した側を残し、窓の中は最新をそのまま使う (消えた発言を残さない)", () => {
+    const kept = [item("o1", 0), item("o2", 1), item("w1", 1), item("gone", 2), item("w2", 3)];
+    // o2 と w1 は同じ時刻。窓の先頭 w1 より id が前の o2 は窓の外として残る
+    const latest = [item("w1", 1), item("w2", 3), item("w3", 4)];
+    expect(joinConversation(kept, latest).map((m) => m.id)).toEqual(["o1", "o2", "w1", "w2", "w3"]);
+    expect(joinConversation(kept, []).map((m) => m.id)).toEqual(kept.map((m) => m.id));
   });
 });

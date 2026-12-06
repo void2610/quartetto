@@ -10,7 +10,9 @@ import {
   type ConductorStateUpdate,
   type ConductorWakeStats,
   type ConsoleChatMessageCreate,
+  type ConsoleConversationCursor,
   type ConsoleConversationItem,
+  type ConsoleConversationPage,
   type ConsoleReply,
   type ConsoleReplyCreate,
   buildConversation,
@@ -163,11 +165,11 @@ export async function getConversation(
   limit = 50,
 ): Promise<ConsoleConversationItem[]> {
   const { results: messages } = await db
-    .prepare("SELECT * FROM console_messages ORDER BY created_at DESC LIMIT ?")
+    .prepare("SELECT * FROM console_messages ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(limit)
     .all<ConsoleMessageRow>();
   const { results: replies } = await db
-    .prepare("SELECT * FROM console_replies ORDER BY created_at DESC LIMIT ?")
+    .prepare("SELECT * FROM console_replies ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(limit)
     .all<ConsoleReplyRow>();
   const metas = await attachmentMetasFor(db, [
@@ -179,6 +181,55 @@ export async function getConversation(
     replies.map((r) => consoleReplyOut(r, metas.get(r.id) ?? [])),
     limit,
   );
+}
+
+/** 古い会話の1ページの上限 */
+const CONVERSATION_BEFORE_MAX = 100;
+
+/** 会話の before より古い発言を limit 件、古い順に返す。before と limit は指定必須 */
+export async function getConversationBefore(
+  db: D1Database,
+  before: ConsoleConversationCursor,
+  limit: number,
+): Promise<ConsoleConversationPage> {
+  if (
+    typeof before?.created_at !== "string" ||
+    before.created_at === "" ||
+    typeof before.id !== "string" ||
+    before.id === ""
+  ) {
+    throw new ApiError("validation_failed", "before には created_at と id が要る", { before });
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > CONVERSATION_BEFORE_MAX) {
+    throw new ApiError(
+      "validation_failed",
+      `limit は 1〜${CONVERSATION_BEFORE_MAX} の整数でなければならない`,
+      { limit },
+    );
+  }
+  // created_at <= ? を索引の範囲に使い、同じ created_at の中は id で切る
+  const page = (table: string) =>
+    db
+      .prepare(
+        `SELECT * FROM ${table} WHERE created_at <= ?1 AND (created_at < ?1 OR id < ?2) ORDER BY created_at DESC, id DESC LIMIT ?3`,
+      )
+      .bind(before.created_at, before.id, limit + 1);
+  const { results: messages } = await page("console_messages").all<ConsoleMessageRow>();
+  const { results: replies } = await page("console_replies").all<ConsoleReplyRow>();
+  const merged = buildConversation(
+    messages.map((m) => consoleMessageOut(m)),
+    replies.map((r) => consoleReplyOut(r)),
+    0,
+  );
+  const items = merged.slice(-limit);
+  const metas = await attachmentMetasFor(
+    db,
+    items.map((i) => i.id),
+  );
+  return {
+    items: items.map((i) => ({ ...i, attachments: metas.get(i.id) ?? [] })),
+    has_more: merged.length > limit,
+  };
 }
 
 export async function getConductorState(db: D1Database): Promise<ConductorState | null> {
@@ -1098,6 +1149,8 @@ export function createConsoleService(
     executor,
     searchTasks,
     snapshot,
+    conversationBefore: (before: ConsoleConversationCursor, limit: number) =>
+      getConversationBefore(db, before, limit),
     postMessage,
     unanswer,
     updateProjectLabel,
