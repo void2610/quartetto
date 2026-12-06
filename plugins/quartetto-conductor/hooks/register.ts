@@ -156,6 +156,8 @@ const reg = {
   sessionRoot: null as string | null,
   /** FIX-65: このモジュールで有効化を始めたか (入れ直された mod は session.start を受けない) */
   activationStarted: false,
+  /** G-11: sha ごとに CI verify の一時ブランチを push した時刻 */
+  verifyStarted: new Map<string, number>(),
 };
 
 /**
@@ -538,11 +540,7 @@ export const register: Register = (on, _options) => {
           fetch: caps.fetch,
           hubUrl: reg.hubUrl,
           cwd: reg.sessionRoot ?? undefined,
-          sleep: caps.clockSleep
-            ? async (ms) => {
-                await caps.clockSleep?.(ms);
-              }
-            : undefined,
+          started: reg.verifyStarted,
         }),
     };
     // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ

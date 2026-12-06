@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkG11 } from "../src/guards.js";
 import {
-  pollVerifyResult,
+  VERIFY_STALE_MS,
   resultFromRecord,
   runCiVerify,
   verifyBranchForSha,
@@ -36,53 +36,8 @@ describe("verifyBranchForSha / resultFromRecord", () => {
   });
 });
 
-describe("pollVerifyResult", () => {
-  it("決まるまで Hub の読み口を見続ける", async () => {
-    const records = [{ status: "unknown" }, { status: "pending" }, { status: "passed" }];
-    let t = 0;
-    const r = await pollVerifyResult({
-      fetchRecord: async () => records.shift() ?? { status: "passed" },
-      sleep: async (ms) => {
-        t += ms;
-      },
-      now: () => t,
-      timeoutMs: 60_000,
-      intervalMs: 10_000,
-    });
-    expect(r.ok).toBe(true);
-  });
-  it("時間切れは refusal で断る", async () => {
-    let t = 0;
-    const r = await pollVerifyResult({
-      fetchRecord: async () => ({ status: "pending" }),
-      sleep: async (ms) => {
-        t += ms;
-      },
-      now: () => t,
-      timeoutMs: 30_000,
-      intervalMs: 10_000,
-    });
-    expect(r.ok).toBe(false);
-    expect(r.refusal).toContain("終わりませんでした");
-  });
-  it("Hub に届かないまま時間切れなら、その旨の refusal", async () => {
-    let t = 0;
-    const r = await pollVerifyResult({
-      fetchRecord: async () => {
-        throw new Error("hub_unreachable");
-      },
-      sleep: async (ms) => {
-        t += ms;
-      },
-      now: () => t,
-      timeoutMs: 30_000,
-      intervalMs: 10_000,
-    });
-    expect(r.refusal).toContain("Hub から読めませんでした");
-  });
-});
-
 describe("runCiVerify", () => {
+  const HUB = "https://hub.example/v1/";
   function fakeRun(pushOk = true) {
     const calls: string[][] = [];
     const run = (async (argv: string[]) => {
@@ -95,38 +50,120 @@ describe("runCiVerify", () => {
     }) as never;
     return { run, calls };
   }
-  const fetchPassed = (async () => ({
-    status: 200,
-    ok: true,
-    text: JSON.stringify({ status: "passed", stage: "", tail: "" }),
-  })) as never;
+  function fetchStatus(body: Record<string, string>) {
+    return (async () => ({ status: 200, ok: true, text: JSON.stringify(body) })) as never;
+  }
+  const pushes = (calls: string[][]) => calls.filter((c) => c[1] === "push");
 
-  it("HEAD を一時ブランチへ push し、通過したら消す", async () => {
+  it("結果の記録が無ければ一時ブランチを push して始め、待たずに断る", async () => {
     const { run, calls } = fakeRun();
-    const r = await runCiVerify({ run, fetch: fetchPassed, hubUrl: "https://hub.example/v1/" });
+    const started = new Map<string, number>();
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "unknown" }),
+      hubUrl: HUB,
+      started,
+      now: () => 1_000,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.refusal).toContain("始めました");
+    expect(r.refusal).toContain(`sha=${SHA}`);
+    expect(pushes(calls)).toEqual([["git", "push", "origin", `HEAD:refs/heads/verify/${SHA}`]]);
+    expect(started.get(SHA)).toBe(1_000);
+  });
+
+  it("始めた後、結果が決まるまでは push し直さずに走行中として断る", async () => {
+    const { run, calls } = fakeRun();
+    const started = new Map([[SHA, 0]]);
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "pending" }),
+      hubUrl: HUB,
+      started,
+      now: () => 3 * 60_000,
+    });
+    expect(r.refusal).toContain("走らせています (3 分前に開始");
+    expect(pushes(calls)).toEqual([]);
+  });
+
+  it("起動し直して開始の時刻が無くても、Hub が pending なら走行中とみなす", async () => {
+    const { run, calls } = fakeRun();
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "pending" }),
+      hubUrl: HUB,
+      started: new Map(),
+    });
+    expect(r.refusal).toContain("走らせています");
+    expect(pushes(calls)).toEqual([]);
+  });
+
+  it("通過の記録なら通し、一時ブランチを消して開始の時刻も忘れる", async () => {
+    const { run, calls } = fakeRun();
+    const started = new Map([[SHA, 0]]);
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "passed", stage: "", tail: "" }),
+      hubUrl: HUB,
+      started,
+    });
     expect(r.ok).toBe(true);
-    expect(calls[1]).toEqual(["git", "push", "origin", `HEAD:refs/heads/verify/${SHA}`]);
-    expect(calls.at(-1)).toEqual(["git", "push", "origin", "--delete", `verify/${SHA}`]);
+    expect(pushes(calls)).toEqual([["git", "push", "origin", "--delete", `verify/${SHA}`]]);
+    expect(started.has(SHA)).toBe(false);
+  });
+
+  it("失敗の記録は段と末尾を返し、一時ブランチは消す", async () => {
+    const { run, calls } = fakeRun();
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "failed", stage: "lint", tail: "biome error" }),
+      hubUrl: HUB,
+    });
+    expect(r).toEqual({ ok: false, stage: "lint", tail: "biome error" });
+    expect(calls.at(-1)?.[3]).toBe("--delete");
+  });
+
+  it("開始から時間が過ぎても結果が来なければ、一時ブランチを消して push し直す", async () => {
+    const { run, calls } = fakeRun();
+    const started = new Map([[SHA, 0]]);
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "unknown" }),
+      hubUrl: HUB,
+      started,
+      now: () => VERIFY_STALE_MS + 1,
+    });
+    expect(r.refusal).toContain("走らせ直しました");
+    expect(pushes(calls)).toEqual([
+      ["git", "push", "origin", "--delete", `verify/${SHA}`],
+      ["git", "push", "origin", `HEAD:refs/heads/verify/${SHA}`],
+    ]);
+    expect(started.get(SHA)).toBe(VERIFY_STALE_MS + 1);
   });
 
   it("一時ブランチへの push が失敗したら始めずに断る", async () => {
-    const { run, calls } = fakeRun(false);
-    const r = await runCiVerify({ run, fetch: fetchPassed, hubUrl: "https://hub.example/v1/" });
+    const { run } = fakeRun(false);
+    const started = new Map<string, number>();
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "unknown" }),
+      hubUrl: HUB,
+      started,
+    });
     expect(r.ok).toBe(false);
     expect(r.refusal).toContain("push に失敗");
-    expect(calls).toHaveLength(2);
+    expect(started.has(SHA)).toBe(false);
   });
 
-  it("失敗の記録は段と末尾を返し、ブランチは消す", async () => {
+  it("Hub に届かなければ push せずに断る (fail-closed)", async () => {
     const { run, calls } = fakeRun();
-    const fetchFailed = (async () => ({
-      status: 200,
-      ok: true,
-      text: JSON.stringify({ status: "failed", stage: "lint", tail: "biome error" }),
-    })) as never;
-    const r = await runCiVerify({ run, fetch: fetchFailed, hubUrl: "https://hub.example/v1/" });
-    expect(r).toEqual({ ok: false, stage: "lint", tail: "biome error" });
-    expect(calls.at(-1)?.[3]).toBe("--delete");
+    const fetchDown = (async () => {
+      throw new Error("ECONNREFUSED");
+    }) as never;
+    const r = await runCiVerify({ run, fetch: fetchDown, hubUrl: HUB });
+    expect(r.ok).toBe(false);
+    expect(r.refusal).toContain("Hub から読めませんでした");
+    expect(pushes(calls)).toEqual([]);
   });
 
   it("G-11 は refusal をそのまま deny に使う", async () => {
@@ -135,12 +172,12 @@ describe("runCiVerify", () => {
       {
         runVerify: async () => ({
           ok: false,
-          stage: "時間切れ",
+          stage: "走行中",
           tail: "",
-          refusal: "時間切れです",
+          refusal: "走らせています",
         }),
       },
     );
-    expect(d).toEqual({ action: "deny", reason: "時間切れです (G-11)" });
+    expect(d).toEqual({ action: "deny", reason: "走らせています (G-11)" });
   });
 });

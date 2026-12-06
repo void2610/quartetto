@@ -319,9 +319,9 @@ Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断�
 
 G-11 は push・デプロイの前に `pnpm verify` を通すことを確かめるが、verify 自体は Conductor の機械では走らせない。mod は `verify-ci.ts` で次を行う（設計は docs/design/ci-verify.md）。
 
-- **一時ブランチへ push**: いまの HEAD を `verify/<sha>` へ push する。その push で GitHub Actions の `verify` ワークフローが hosted ランナーで段ごと（typecheck・lint・test・check-generated と集約 job `verify`）に走る。
-- **結果は Hub から読む**: Hub が webhook（全体は `check_suite`、段は `check_run` が届けばそれも）で受けて sha ごとに記録した結果を、`GET /v1/ci/verify` で10秒おきに見る。GitHub の API は叩かない。通過は集約 job `verify` の成功か check_suite の success で認め、失敗なら落ちた段と出力の末尾（段が無ければ checks の URL）を deny の本文に出す。
-- **時間切れと停止**: 20分待っても決まらなければ時間切れとして deny する。Hub や Actions が止まっていて結果が読めない間も通さない（fail-closed）。結果が決まったら（時間切れでも）一時ブランチは消す。
+- **一時ブランチへ push**: Hub にいまの HEAD の記録が無ければ、`verify/<sha>` へ push して始め、待たずに deny する。Conductor は Hub の記録が passed になってから同じコマンドをやり直す。その push で GitHub Actions の `verify` ワークフローが hosted ランナーで段ごと（typecheck・lint・test・check-generated と集約 job `verify`）に走る。
+- **結果は Hub から読む**: Hub が webhook（全体は `check_suite`、段は `check_run` が届けばそれも）で受けて sha ごとに記録した結果を、push やデプロイを試すたびに `GET /v1/ci/verify` で1回だけ見る（フックの持ち時間は10秒で、中では待てない）。GitHub の API は叩かない。通過は集約 job `verify` の成功か check_suite の success で認め、失敗なら落ちた段と出力の末尾（段が無ければ checks の URL）を deny の本文に出す。
+- **結果が来ないときと停止**: 走行中は push し直さずに deny する。始めてから20分たっても決まらなければ、次に試したときに一時ブランチを消して push し直す。Hub や Actions が止まっていて結果が読めない間は通さない（fail-closed）。結果が決まったら一時ブランチは消す。
 
 ## Unity の同時実行とメモリ
 
