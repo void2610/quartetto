@@ -54,7 +54,7 @@ import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
-import { currentUsage } from "./usage.js";
+import { currentUsage, ensureClaudeExecutorIds } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { runGuardedVerify } from "./verify-run.js";
 import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./wake-queue.js";
@@ -510,6 +510,7 @@ export const register: Register = (on, _options) => {
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
+    if (/qt_exec_start$/.test(call.tool)) await ensureClaudeExecutorIds(caps, reg.hubUrl);
     const ctx: GuardContext = {
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
