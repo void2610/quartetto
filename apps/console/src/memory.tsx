@@ -6,12 +6,14 @@ import type {
   ConsoleMemoryReviewAnswer,
   ConsoleMemoryReviewItem,
   ConsoleMemoryWaitingItem,
+  ConsoleOrganizerInfo,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
 import {
   ArrowRight,
   Check,
   Copy,
+  LoaderCircle,
   Menu,
   MoreHorizontal,
   PenLine,
@@ -19,6 +21,7 @@ import {
   Quote,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -38,6 +41,7 @@ import {
   memorySourceLabel,
   nextReviewBundle,
   nextReviewId,
+  organizerFacts,
   reviewOptions,
   reviewProgress,
   reviewQuestion,
@@ -63,6 +67,8 @@ export interface MemoryViewProps {
   onInstruction: (memoryId: string, text: string) => Promise<void>;
   onAdd: (input: ConsoleMemoryCreate) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  /** 「いま整理する」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
+  onDreamingRun: () => Promise<void>;
 }
 
 // 手本の split は 1440px の形。右の列 (420px) と左の一覧が並びきらない幅では、手本の tabs の形にする
@@ -94,6 +100,7 @@ export function MemoryView({
   onInstruction,
   onAdd,
   onDelete,
+  onDreamingRun,
 }: MemoryViewProps) {
   const [data, setData] = React.useState<ConsoleMemoryData | null>(null);
   const [tab, setTab] = React.useState<MemoryTab>("review");
@@ -264,6 +271,21 @@ export function MemoryView({
         <div className="mem-body">
           {showReviewCol ? (
             <div className="mem-review-col" data-memory-review-col ref={reviewColRef}>
+              {split ? (
+                <div className="mem-review-head">
+                  <h2>見直し</h2>
+                  <span>{counts.review}</span>
+                </div>
+              ) : null}
+              {data ? (
+                <OrganizerCard
+                  organizer={data.organizer ?? null}
+                  onRun={async () => {
+                    await onDreamingRun();
+                    await reload();
+                  }}
+                />
+              ) : null}
               {reviewBody}
               {waiting.length > 0 ? (
                 <WaitingSection waiting={waiting} memories={memories} onOpen={setOpenId} />
@@ -314,6 +336,68 @@ export function MemoryView({
         />
       ) : null}
     </div>
+  );
+}
+
+/** 見直しの列の頭の整理役のカード (Memory.dc.html)。項目と「いま整理する」だけを置く */
+export function OrganizerCard({
+  organizer,
+  onRun,
+}: {
+  organizer: ConsoleOrganizerInfo | null;
+  onRun: () => Promise<void>;
+}) {
+  const [running, setRunning] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
+  const facts = organizerFacts(organizer, new Date());
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    setFailed(null);
+    try {
+      await onRun();
+    } catch (err) {
+      const msg = errorText(err);
+      setFailed(/^\d+$/.test(msg) ? `HTTP ${msg}` : msg);
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <section className="mem-card mem-organizer" aria-label="整理役" data-organizer-card>
+      <dl className="mem-organizer-facts" aria-live="polite">
+        {facts.map((f) => (
+          <div key={f.label} className="mem-organizer-fact">
+            <dt>{f.label}</dt>
+            <dd>
+              <span>{f.value}</span>
+              {f.chip ? <span className="mem-chip">{f.chip}</span> : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {failed ? (
+        <output className="mem-organizer-failed" aria-live="polite" data-organizer-failed>
+          <span>洗い出せませんでした（{failed}）。</span>
+          <span>もう一度押してください</span>
+        </output>
+      ) : null}
+      <button
+        type="button"
+        className="mem-organizer-run"
+        data-organizer-run
+        disabled={running}
+        aria-disabled={running}
+        onClick={() => void run()}
+      >
+        {running ? (
+          <LoaderCircle size={16} strokeWidth={2} className="spin" />
+        ) : (
+          <Sparkles size={16} strokeWidth={1.8} />
+        )}
+        {running ? "洗い出しています" : "いま整理する"}
+      </button>
+    </section>
   );
 }
 
@@ -893,6 +977,11 @@ function MemoryList({
                         <span>· {row.replacedByDate} の記憶に置き換え</span>
                       ) : null}
                     </span>
+                    {m.status === "superseded" && m.change_reason ? (
+                      <span className="mem-row-reason" data-memory-reason={m.id}>
+                        理由：{m.change_reason}
+                      </span>
+                    ) : null}
                   </button>
                   <button
                     type="button"
@@ -1002,6 +1091,11 @@ function MemoryDetail({
                   {memoryDate(old.created_at)}
                   {old.status === "superseded" ? " · 置き換え済み" : ""}
                 </span>
+                {old.change_reason ? (
+                  <span className="mem-detail-old-reason" data-memory-detail-reason>
+                    理由：{old.change_reason}
+                  </span>
+                ) : null}
               </span>
             </div>
           </section>

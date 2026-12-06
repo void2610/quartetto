@@ -226,6 +226,40 @@ describe("最新の dreaming の提案 (整理役の見回りが2分ごとに読
   });
 });
 
+describe("Console の記憶の整理役の項目 (memoryData)", () => {
+  it("organizer_run は artifacts_kind_created で読み、その後の記憶の数は memories_status_created で数える", async () => {
+    // seed の記憶は 2026 年の日付なので、2099 年の整理より後に足したものは無い
+    await raw
+      .prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES ('or_future', NULL, NULL, 'organizer_run', 'organizer:2099-01-01T09:00', NULL, ?, '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z')",
+      )
+      .bind(JSON.stringify({ trigger: "now", changed: [{}], reviews: [] }))
+      .run();
+    rec.reset();
+    const data = await createConsoleService(env.DB).memoryData();
+    expect(data.organizer).toEqual({
+      last_run_at: "2099-01-01T00:00:00.000Z",
+      trigger: "now",
+      changed: 1,
+      reviews: 0,
+      added_since: 0,
+    });
+    const run = rec.records.find((r) => r.sql.includes("organizer_run"));
+    expect(run?.rowsRead ?? 99).toBeLessThanOrEqual(2);
+    expect(await queryPlan(raw, run?.sql ?? "", run?.binds ?? [])).toContain(
+      "artifacts_kind_created",
+    );
+    const count = rec.records.find((r) => r.sql.includes("COUNT(*)"));
+    const plan = await queryPlan(raw, count?.sql ?? "", count?.binds ?? []);
+    expect(plan).toContain("memories_status_created");
+    expect(plan).not.toContain("SCAN memories");
+    // 数える問い合わせが1回で読む行数 (索引の範囲だけ)
+    expect(count?.rowsRead ?? 99).toBeLessThanOrEqual(5);
+    // 後のテストが読む「最新の organizer_run」を変えないよう、入れた行は消して戻す
+    await raw.prepare("DELETE FROM artifacts WHERE id = 'or_future'").run();
+  });
+});
+
 describe("最新の整理役の記録 (整理役が前回の時刻を読む)", () => {
   it("GET /v1/artifacts?kind=organizer_run&order=created&limit=1 は artifacts_kind_created で1行だけ読む", async () => {
     const stmts = Array.from({ length: 60 }, (_, i) => {

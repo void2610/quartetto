@@ -3,11 +3,71 @@ import type {
   ConsoleMemoryItem,
   ConsoleMemoryReviewAnswer,
   ConsoleMemoryReviewItem,
+  ConsoleOrganizerInfo,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
-import { formatJst, projectDisplayName } from "./view.js";
+import { formatJst, projectDisplayName, relativeText } from "./view.js";
 
 export type MemoryTab = "review" | "all" | "replaced";
+
+export interface OrganizerFact {
+  label: string;
+  value: string;
+  /** 見直しのカードの scope と同じ形のチップ。「日次」か「その場」 */
+  chip: string | null;
+}
+
+/** 相対の時刻。1分未満は「たった今」 */
+export function organizerRelative(iso: string, now: Date): string {
+  const diff = now.getTime() - Date.parse(iso);
+  if (Number.isFinite(diff) && diff >= 0 && diff < 60_000) return "たった今";
+  return relativeText(iso, now);
+}
+
+/** 「その回」の文言。0 の件数は出さず、両方 0 なら「直しなし」 */
+export function organizerRunSummary(changed: number, reviews: number): string {
+  const parts: string[] = [];
+  if (changed > 0) parts.push(`直した ${changed} 件`);
+  if (reviews > 0) parts.push(`見直し ${reviews} 件`);
+  return parts.length > 0 ? parts.join("・") : "直しなし";
+}
+
+/**
+ * 次の日次。日次は日本時間で日付が変わった最初の cron (10分ごと) で走るので、
+ * 次の日本時間 0時台までの相対で出す (例: 「0時台・6時間後」)
+ */
+export function nextDailyText(now: Date): string {
+  const jst = new Date(now.getTime() + 9 * 60 * 60_000);
+  const nextMidnightJst = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate() + 1);
+  const diffMin = Math.max(1, Math.ceil((nextMidnightJst - jst.getTime()) / 60_000));
+  const rel = diffMin >= 60 ? `${Math.round(diffMin / 60)}時間後` : `${diffMin}分後`;
+  return `0時台・${rel}`;
+}
+
+/** 整理役のカードの項目 (手本の4項目)。記録が無ければ「次の日次」だけ */
+export function organizerFacts(
+  organizer: ConsoleOrganizerInfo | null | undefined,
+  now: Date,
+): OrganizerFact[] {
+  const facts: OrganizerFact[] = [];
+  if (organizer?.last_run_at) {
+    facts.push({
+      label: "前回の整理",
+      value: organizerRelative(organizer.last_run_at, now),
+      chip: organizer.trigger === "daily" ? "日次" : organizer.trigger === "now" ? "その場" : null,
+    });
+    facts.push({
+      label: "その回",
+      value: organizerRunSummary(organizer.changed, organizer.reviews),
+      chip: null,
+    });
+    if (organizer.added_since > 0) {
+      facts.push({ label: "その後に足した記憶", value: `${organizer.added_since} 件`, chip: null });
+    }
+  }
+  facts.push({ label: "次の日次", value: nextDailyText(now), chip: null });
+  return facts;
+}
 
 const KIND_LABELS: Record<string, string> = {
   lesson: "教訓",
