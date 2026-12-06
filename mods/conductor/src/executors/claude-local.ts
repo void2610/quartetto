@@ -48,6 +48,7 @@ import {
   latestEventActivity,
   pendingPermissionQuestion,
   unreachableMessage,
+  usageLimitedStatus,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
@@ -324,6 +325,29 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       limit: RESPONSE_EVENTS_LIMIT,
     });
     return lastResponseText(events);
+  }
+
+  function finished(lease: LeaseWithContext, text: string): Promise<ExecStatus> {
+    return verifyFinished(
+      caps.toolCall,
+      lease,
+      text,
+      caps.processRun,
+      // repo が無いプロジェクトでは、作業フォルダでコミットの実在を確かめる (FIX-36, EX-05)
+      async (sha) => {
+        const dir = lease.lease.external_ref?.workdir;
+        const target =
+          typeof dir === "string" && dir
+            ? dir
+            : absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
+        const { result } = await runShellOnHost(
+          caps,
+          sshHost(lease),
+          `git -C "${target}" cat-file -e "${sha}^{commit}"`,
+        );
+        return result.exitCode === 0;
+      },
+    );
   }
 
   return {
@@ -616,7 +640,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
             return { state: "needs_input", questions: [pendingPermissionQuestion(events)] };
           }
           const text = await lastResponse(lease);
-          if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
+          // 報告を書いて問いを残したセッションも blocked に入る
+          if (parseQtReport(text)) return finished(lease, text);
+          const limited = usageLimitedStatus(session, text);
+          if (limited) return limited;
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
         }
         case "review_ready":
@@ -626,26 +653,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           if (isSessionUnreachable(session, { disconnected: true }) && !parseQtReport(text)) {
             return { state: "failed", reason: unreachableMessage(lease.executor.id) };
           }
-          return verifyFinished(
-            caps.toolCall,
-            lease,
-            text,
-            caps.processRun,
-            // repo が無いプロジェクトでは、作業フォルダでコミットの実在を確かめる (FIX-36, EX-05)
-            async (sha) => {
-              const dir = lease.lease.external_ref?.workdir;
-              const target =
-                typeof dir === "string" && dir
-                  ? dir
-                  : absWorkDir(lease, (await ssh(lease, "printenv HOME")).trim());
-              const { result } = await runShellOnHost(
-                caps,
-                sshHost(lease),
-                `git -C "${target}" cat-file -e "${sha}^{commit}"`,
-              );
-              return result.exitCode === 0;
-            },
-          );
+          return finished(lease, text);
         }
         default: {
           // 状態が読めないときは、返り値の形を後で確かめられるよう先頭を残す

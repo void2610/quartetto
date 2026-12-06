@@ -14,6 +14,7 @@ import {
   lastResponseText,
   pendingPermissionQuestion,
   unreachableMessage,
+  usageLimitedStatus,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
@@ -113,7 +114,11 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
             return { state: "needs_input", questions: [pendingPermissionQuestion(events)] };
           }
           const text = await lastResponse(lease);
-          if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
+          // 報告を書いて問いを残したセッションも blocked に入る
+          if (parseQtReport(text))
+            return verifyFinished(caps.toolCall, lease, text, caps.processRun);
+          const limited = usageLimitedStatus(session, text);
+          if (limited) return limited;
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
         }
         case "review_ready":
