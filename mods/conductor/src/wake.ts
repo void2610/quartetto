@@ -174,6 +174,14 @@ export function restartedSince(status: {
   return status.state === "finished" ? (status.last_activity_at ?? undefined) : undefined;
 }
 
+/** 報告の見分け。見回りの間に Worker が動いて報告し直すと、状態は finished のままでも変わる */
+export function reportKeyOf(
+  report: { status?: string; summary?: string } | undefined,
+): string | undefined {
+  if (!report) return undefined;
+  return `${report.status ?? ""}:${(report.summary ?? "").slice(0, 200)}`;
+}
+
 export interface LeaseActivity {
   activity_text: string | null;
   last_activity_at: string | null;
@@ -277,7 +285,7 @@ export interface WakeDeps {
     note?: string;
     reason?: string;
     last_activity_at?: string;
-    report?: { status?: string };
+    report?: { status?: string; summary?: string };
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -885,10 +893,18 @@ export async function wakeTick(
       );
       const prev = state.execStatusCache[lease.id];
       const lastActivityAt = status.last_activity_at ?? prev?.lastActivityAt;
-      if (prev?.state === status.state) {
+      const reportKey = reportKeyOf(status.report);
+      // 見回りの間 (2分) に終わる短い作業は working を見ないまま finished に戻るので、新しい報告で動いたと知る
+      const reportedAgain =
+        prev?.state === "finished" &&
+        status.state === "finished" &&
+        reportKey !== undefined &&
+        prev.reportKey !== undefined &&
+        reportKey !== prev.reportKey;
+      if (prev?.state === status.state && !reportedAgain) {
         state.execStatusCache = {
           ...state.execStatusCache,
-          [lease.id]: { ...prev, lastActivityAt },
+          [lease.id]: { ...prev, lastActivityAt, reportKey: reportKey ?? prev.reportKey },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
         if (state.execStatusPending[lease.id]) {
@@ -937,8 +953,19 @@ export async function wakeTick(
           since,
           lastActivityAt,
           activityText: prev?.activityText,
+          reportKey,
         },
       };
+      if (reportedAgain) {
+        // Hub の状態機械が、見逃した作業の始まりと新しい報告をたどれるようにする
+        await hubPost(fetch, hubUrl, "/v1/events", {
+          type: "worker.status",
+          lease_id: lease.id,
+          task_id: lease.task_id,
+          payload: { state: "working", source: "mod" },
+        }).catch(() => undefined);
+        forgetSeen(`wstate:${lease.id}:`);
+      }
       await hubPost(fetch, hubUrl, "/v1/events", {
         type: "worker.status",
         lease_id: lease.id,
