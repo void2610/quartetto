@@ -313,13 +313,13 @@ Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断�
 - 判断のカードに付ける: `qt_agenda_add` に `image_paths` (絶対パスの配列) を一緒に渡します。カードの本文と「このあと」の一覧の両方に画像が出ます。
 - 読めないパスや対応外の形式は、その画像だけを落として返事・判断自体は送ります。道具の結果に `image_warnings` が付いたときは、その画像は届いていません。
 
-## verify の同時実行とメモリ (G-11)
+## verify の実行 (G-11)
 
-G-11 が push・デプロイの前に走らせる `pnpm verify` は、重なるとメモリを食い尽くす (12/2 に m1 が vm-compressor-space-shortage で落ちた)。verify のテストは `pnpm test:verify` で、パッケージを1つずつ、vitest の並列を2つまで (`VITEST_MAX_FORKS=2`) にして走らせる。この形で verify 全体の最大は約 1.8GB、時間は約 150 秒 (12/3 に m1 で測った)。mod は `verify-run.ts` で次を強制する。
+G-11 は push・デプロイの前に `pnpm verify` を通すことを確かめるが、verify 自体は Conductor の機械では走らせない。mod は `verify-ci.ts` で次を行う（設計は docs/design/ci-verify.md）。
 
-- **メモリ**: 走らせる前に `vm_stat` で空き (free + inactive + speculative + purgeable) を見て、**2048MB 未満なら「メモリ不足で verify を走らせません」と理由つきで断る**。しきい値は `verify-run.ts` の `MIN_AVAILABLE_MB`。
-- **同時に1つ**: Mac ごとに `/tmp/qt-verify.lock` (mkdir のロック) を取る。走っている最中の push・デプロイは、待たずにその場で「別の pnpm verify が実行中です」と断る。持ち主が消えて残ったロックは、次に取る人が掃除する。
-- **止めるときはグループごと**: verify は新しいプロセスグループで走り、終了・570 秒の時間切れ・中断 (TERM/INT/HUP) のどれでも、グループの全員 (vitest の子プロセスを含む) を TERM → 5 秒後に KILL する。持ち主が SIGKILL で消えて残ったグループも、次にロックを取る人が止める。
+- **一時ブランチへ push**: いまの HEAD を `verify/<sha>` へ push する。その push で GitHub Actions の `verify` ワークフローが hosted ランナーで段ごと（typecheck・lint・test・check-generated と集約 job `verify`）に走る。
+- **結果は Hub から読む**: Hub が webhook（`check_run`）で受けて sha ごとに記録した結果を、`GET /v1/ci/verify` で10秒おきに見る。GitHub の API は叩かない。通過は集約 job `verify` の成功でだけ認め、失敗なら落ちた段と出力の末尾を deny の本文に出す。
+- **時間切れと停止**: 20分待っても決まらなければ時間切れとして deny する。Hub や Actions が止まっていて結果が読めない間も通さない（fail-closed）。結果が決まったら（時間切れでも）一時ブランチは消す。
 
 ## Unity の同時実行とメモリ
 
