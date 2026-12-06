@@ -327,6 +327,157 @@ describe("served-folder のスクリプト", () => {
     }
   });
 
+  it("新しい clone は origin の main から始まり、未 push のコミットを pull --rebase で落とさない", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "qt-served-")));
+    try {
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+      const commitFile = (repo: string, name: string, msg: string) => {
+        writeFileSync(join(repo, name), msg);
+        execFileSync("git", ["-C", repo, "add", name]);
+        execFileSync("git", [
+          "-C",
+          repo,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "commit",
+          "-q",
+          "-m",
+          msg,
+        ]);
+        return git(repo, "rev-parse", "HEAD");
+      };
+      // bare の R にコミット A だけがある
+      const R = join(home, "R.git");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", R]);
+      const seed = join(home, "seed");
+      execFileSync("git", ["clone", "-q", R, seed]);
+      const A = commitFile(seed, "a.txt", "A");
+      execFileSync("git", ["-C", seed, "push", "-q", "origin", "main"]);
+      // src は R の clone で、未 push のコミット B を持つ
+      const src = join(home, "src");
+      execFileSync("git", ["clone", "-q", R, src]);
+      const B = commitFile(src, "b.txt", "B");
+      expect(git(R, "rev-parse", "main")).toBe(A);
+      expect(git(src, "rev-parse", "HEAD")).toBe(B);
+      // src が Claude アプリに使われていることにする
+      const appDir = join(home, "Library", "Application Support", "Claude");
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(
+        join(appDir, "remote-control-state.json"),
+        JSON.stringify({
+          version: 1,
+          identities: {
+            "org:acct": {
+              serve: "on",
+              folders: { [src]: { environmentId: "env_x", keys: [src] } },
+            },
+          },
+        }),
+      );
+      const dst = join(home, "w", "demo-lse_x");
+      const run = () =>
+        execFileSync("bash", ["-c", servedFolderPrepareScript(src, dst)], {
+          env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") },
+          encoding: "utf8",
+        });
+      const out = run();
+      expect(out).toContain("QT_WORKDIR=");
+      // (b) dst の手元の main は GitHub (R) の A で、B からは始まらない
+      expect(git(dst, "rev-parse", "HEAD")).toBe(A);
+      // Worker が src から B を取り込んだ後、pull --rebase しても B が落ちない
+      execFileSync("git", ["-C", dst, "fetch", "-q", src, "main"]);
+      execFileSync("git", ["-C", dst, "merge", "-q", "--ff-only", "FETCH_HEAD"]);
+      expect(git(dst, "rev-parse", "HEAD")).toBe(B);
+      execFileSync("git", [
+        "-C",
+        dst,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "pull",
+        "--rebase",
+      ]);
+      expect(git(dst, "rev-parse", "HEAD")).toBe(B);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("使い回しの clone では reset も reflog の消去も起きない", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "qt-served-")));
+    try {
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+      const R = join(home, "R.git");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", R]);
+      const seed = join(home, "seed");
+      execFileSync("git", ["clone", "-q", R, seed]);
+      writeFileSync(join(seed, "a.txt"), "A");
+      execFileSync("git", ["-C", seed, "add", "a.txt"]);
+      execFileSync("git", [
+        "-C",
+        seed,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "-m",
+        "A",
+      ]);
+      execFileSync("git", ["-C", seed, "push", "-q", "origin", "main"]);
+      const src = join(home, "src");
+      execFileSync("git", ["clone", "-q", R, src]);
+      const appDir = join(home, "Library", "Application Support", "Claude");
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(
+        join(appDir, "remote-control-state.json"),
+        JSON.stringify({
+          version: 1,
+          identities: {
+            "org:acct": {
+              serve: "on",
+              folders: { [src]: { environmentId: "env_x", keys: [src] } },
+            },
+          },
+        }),
+      );
+      const dst = join(home, "w", "demo-lse_x");
+      const run = () =>
+        execFileSync("bash", ["-c", servedFolderPrepareScript(src, dst)], {
+          env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") },
+          encoding: "utf8",
+        });
+      run();
+      // Worker の書きかけのコミット C を dst に作る
+      writeFileSync(join(dst, "c.txt"), "C");
+      execFileSync("git", ["-C", dst, "add", "c.txt"]);
+      execFileSync("git", [
+        "-C",
+        dst,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "-m",
+        "C",
+      ]);
+      const C = git(dst, "rev-parse", "HEAD");
+      run();
+      expect(git(dst, "rev-parse", "HEAD")).toBe(C);
+      expect(git(dst, "reflog")).toContain("C");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("片付けは書きかけと未 push のコミットを数えてから消す", () => {
     const s = servedFolderCleanupScript(CLONE);
     expect(s.indexOf("status --porcelain")).toBeLessThan(s.indexOf("rm -rf"));
