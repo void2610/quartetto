@@ -10,7 +10,7 @@ export interface StepEnv {
 }
 
 /** 段のどの口を走らせるか。appliesTo が口ごとに当て先を変えたいときだけ見る */
-export type LifecyclePhase = "prepare" | "closeCheck" | "cleanup";
+export type LifecyclePhase = "prepare" | "brief" | "closeCheck" | "cleanup";
 
 /**
  * 準備が断らずに残すもの。external_ref はアダプターの start より前に lease へ浅くマージされ、start の結果と一緒に Hub に残る。
@@ -46,6 +46,12 @@ export interface LifecycleStep {
     lease: LeaseWithContext,
     env: StepEnv,
   ): Promise<string | null | PrepareResult>;
+  /** 指示書に足す文。始めるときも使い回しで渡すときも走り、断らない (読めなかったことは note に書く) */
+  brief?(
+    caps: Caps,
+    lease: LeaseWithContext,
+    env: StepEnv,
+  ): Promise<{ brief?: string; note?: string } | null>;
   /** 閉じる前の確かめ。理由を返すと、何も片付けずに close を断る */
   closeCheck?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
   /** 後片付け。したことを1行で返す (何もしなければ null) */
@@ -108,6 +114,29 @@ export async function runPrepare(
     prepared.push(step);
   }
   return { refusal: null, notes, brief };
+}
+
+/** 指示書に足す文を登録順に集める。段が投げても Worker は始め、そのことを note に残す */
+export async function runBrief(
+  steps: readonly LifecycleStep[],
+  caps: Caps,
+  lease: LeaseWithContext,
+  env: StepEnv = {},
+): Promise<{ notes: PrepareNote[]; brief: string[] }> {
+  const notes: PrepareNote[] = [];
+  const brief: string[] = [];
+  for (const step of steps) {
+    if (!step.brief || !step.appliesTo(lease, "brief")) continue;
+    const answer: { brief?: string; note?: string } | null = await step
+      .brief(caps, lease, env)
+      .catch((err: unknown) => ({
+        note: `${step.name} の指示書の文を作れませんでした: ${message(err)}`,
+      }));
+    if (!answer) continue;
+    if (answer.note) notes.push({ step: step.name, note: answer.note });
+    if (answer.brief) brief.push(answer.brief);
+  }
+  return { notes, brief };
 }
 
 /** 閉じてよいかを確かめる。確かめられなかったときも閉じない (片付けは戻せないため) */

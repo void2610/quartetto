@@ -2,7 +2,13 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
-import { type LifecycleStep, runCleanup, runCloseChecks, runPrepare } from "../src/lifecycle.js";
+import {
+  type LifecycleStep,
+  runBrief,
+  runCleanup,
+  runCloseChecks,
+  runPrepare,
+} from "../src/lifecycle.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const caps = {} as Caps;
@@ -82,6 +88,35 @@ describe("準備 (runPrepare)", () => {
     );
     expect(out.refusal?.code).toBe("prepare_refused");
     expect(out.refusal?.reason).toContain("ssh が切れた");
+  });
+});
+
+describe("指示書に足す文 (runBrief)", () => {
+  it("当てはまる段の文を登録順に集め、投げた段は断らずに理由を note に残す", async () => {
+    const steps: LifecycleStep[] = [
+      { name: "a", appliesTo: () => true, brief: async () => ({ brief: "A の文", note: "A" }) },
+      {
+        name: "muse-only",
+        appliesTo: (l) => l.executor.kind === "muse",
+        brief: async () => ({ brief: "M" }),
+      },
+      {
+        name: "broken",
+        appliesTo: () => true,
+        brief: async () => {
+          throw new Error("読めない");
+        },
+      },
+      { name: "none", appliesTo: () => true, brief: async () => null },
+      { name: "b", appliesTo: () => true, brief: async () => ({ brief: "B の文" }) },
+    ];
+    expect(await runBrief(steps, caps, lease("claude-local"))).toEqual({
+      brief: ["A の文", "B の文"],
+      notes: [
+        { step: "a", note: "A" },
+        { step: "broken", note: "broken の指示書の文を作れませんでした: 読めない" },
+      ],
+    });
   });
 });
 

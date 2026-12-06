@@ -17,10 +17,13 @@ interface LifecycleStep {
   appliesTo(lease, phase?): boolean;                // どの lease に当てるか (実行先の種類など)。phase は prepare / closeCheck / cleanup
   refuseCode?: string;                              // 断ったときの code
   prepare?(caps, lease, env): Promise<string | null | { external_ref?, note?, brief? }>; // 始める前。理由を返すと始めない
+  brief?(caps, lease, env): Promise<{ brief?, note? } | null>; // 指示書に足す文。始めるときも使い回しで渡すときも走る
   closeCheck?(caps, lease): Promise<string | null>; // 閉じる前。理由を返すと閉じない
   cleanup?(caps, lease, reason): Promise<string | null>; // 後片付け。したことを1行で返す
 }
 ```
+
+`brief` は実行先の準備ではなく指示書の中身なので、`prepare` と分ける。`qt_exec_start` では準備が通った後に、`qt_exec_assign` では新しいタスクを読んだ文脈で走り、返した `brief` は指示書の末尾に、`note` は結果の `prepare` に入る。断らず、投げたら読めなかったことを `note` に残して Worker を始める（載せられなかったことを Conductor が結果で知り、自分で書き足せる）。
 
 `reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
 
@@ -30,7 +33,8 @@ interface LifecycleStep {
 
 | 場面 | 順序 |
 |---|---|
-| `qt_exec_start` | 段の `prepare` を登録順に走らせる → アダプターの `start` |
+| `qt_exec_start` | 段の `prepare` を登録順に走らせる → 段の `brief` を登録順に → アダプターの `start` |
+| `qt_exec_assign` | 段の `brief` を登録順に（新しいタスクで） → アダプターの `assign` |
 | 準備で断られた | そこまでに準備した段だけを逆順に `cleanup` → lease を返す（code は段の `refuseCode`） |
 | `start` が失敗した | 当てはまる段をすべて逆順に `cleanup`（`start_failed`）→ lease を返す |
 | `qt_exec_close` | 段の `closeCheck` → 段の `cleanup` を逆順に → アダプターの `close` → lease を返す |
