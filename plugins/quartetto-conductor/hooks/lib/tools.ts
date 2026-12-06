@@ -43,6 +43,19 @@ function withoutId(schema: JsonSchema, input: ToolInput): ToolInput {
 
 const idOf = (input: ToolInput): string => String(input.id ?? "");
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Hub の PATCH は data を丸ごと置き換えるので、渡したキーだけを今の data に重ねる。null はそのキーを消す */
+export function mergeTaskData(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...current, ...patch };
+  for (const [key, value] of Object.entries(patch)) if (value === null) delete merged[key];
+  return merged;
+}
+
 /** 閉じた lease は増え続けて一覧が毎回数万文字になるため、status もタスクも名指ししないときは動いているものだけを返す */
 export function leaseListStatus(input: ToolInput): string | undefined {
   if (input.status === "all") return undefined;
@@ -126,16 +139,16 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_update",
     description:
-      "タスクを更新する (PATCH /v1/tasks/:id)。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書き、ブラウザか SSH だけでできるなら data.human_where に browser を書く (マシンの前の作業は日本時間19〜24時にしか出せない)。人間が着手を止めたものは data.waiting_on に hold、条件を待つものは condition と data.condition に条件を書く (condition は6時間ごとに見直しの起こしが来る)",
+      "タスクを更新する (PATCH /v1/tasks/:id)。data は渡したキーだけを今の data に重ね、null のキーは消す。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書き、ブラウザか SSH だけでできるなら data.human_where に browser を書く (マシンの前の作業は日本時間19〜24時にしか出せない)。人間が着手を止めたものは data.waiting_on に hold、条件を待つものは condition と data.condition に条件を書く (condition は6時間ごとに見直しの起こしが来る)",
     schema: withId(toolInputSchemas.taskPatch),
-    run: (fetch, hub, input) => {
+    run: async (fetch, hub, input) => {
       assertHumanAction(input);
-      return hubPatch(
-        fetch,
-        hub,
-        `/v1/tasks/${idOf(input)}`,
-        withoutId(toolInputSchemas.taskPatch, input),
-      );
+      const body = withoutId(toolInputSchemas.taskPatch, input);
+      if (isRecord(body.data)) {
+        const task = (await hubGet(fetch, hub, `/v1/tasks/${idOf(input)}`)) as { data?: unknown };
+        body.data = mergeTaskData(isRecord(task.data) ? task.data : {}, body.data);
+      }
+      return hubPatch(fetch, hub, `/v1/tasks/${idOf(input)}`, body);
     },
   },
   {

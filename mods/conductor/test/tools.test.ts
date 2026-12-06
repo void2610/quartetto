@@ -210,7 +210,28 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
       },
     });
     expect(ok.error).toBeUndefined();
-    expect(called).toBe(1);
+    expect(called).toBe(2);
+  });
+
+  it("qt_task_update は data を今の data に重ね、null のキーを消して PATCH する", async () => {
+    const seen: { method?: string; body?: unknown }[] = [];
+    const fetch = fakeFetch(async (_url: string, init?: { method?: string; body?: string }) => {
+      seen.push({ method: init?.method, body: init?.body ? JSON.parse(init.body) : undefined });
+      if (!init?.method || init.method === "GET")
+        return jsonResponse(200, {
+          id: "tsk_0123456789abcdef",
+          data: { issue: 198, answers: { a: "x" }, waiting_on: "condition", condition: "c" },
+        });
+      return jsonResponse(200, { id: "tsk_0123456789abcdef" });
+    });
+    await runHubTool(fetch, "https://hub.example", "qt_task_update", {
+      id: "tsk_0123456789abcdef",
+      data: { waiting_on: "hold", condition: null },
+    });
+    expect(seen.at(-1)).toEqual({
+      method: "PATCH",
+      body: { data: { issue: 198, answers: { a: "x" }, waiting_on: "hold" } },
+    });
   });
 
   it("入力が壊れていれば Hub を呼ばずに validation_failed", async () => {
