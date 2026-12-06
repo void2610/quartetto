@@ -98,6 +98,18 @@ export async function handleConsoleRequest(
         ),
       );
     }
+    // 会話を遡る: 画面の一番古い発言より前のページを引く (値の検証は Hub が行う)
+    if (request.method === "GET" && url.pathname === "/api/conversation/before") {
+      return Response.json(
+        await env.HUB.conversationBefore(
+          {
+            created_at: url.searchParams.get("created_at") ?? "",
+            id: url.searchParams.get("id") ?? "",
+          },
+          Number(url.searchParams.get("limit") ?? ""),
+        ),
+      );
+    }
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
     if (request.method === "GET" && url.pathname === "/api/search") {
       return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));
