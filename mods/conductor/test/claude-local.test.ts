@@ -983,3 +983,64 @@ describe("実行先に届かないとき (w1 の WSL が落ちた)", () => {
     expect(out).toEqual({ state: "needs_input", questions: [UNREADABLE_RESPONSE_MESSAGE] });
   });
 });
+
+describe("道具の許可の求めで止まったとき", () => {
+  const blocked = {
+    status_bucket: "SESSION_STATUS_BUCKET_BLOCKED",
+    connection_status: "connected",
+    post_turn_summary: {
+      status_category: "need_input",
+      status_detail: "Waiting on permission: Bash",
+    },
+  };
+  const permissionRequest = {
+    created_at: "2026-12-06T05:22:26.641Z",
+    control_request: {
+      internal_anthropic_catchall: {
+        request: {
+          subtype: "can_use_tool",
+          display_name: "Bash",
+          tool_name: "Bash",
+          decision_reason:
+            "Dangerous rm operation on possibly-empty variable path: $SS/*.png in `rm -f $SS/*.png`",
+          decision_reason_type: "safetyCheck",
+        },
+      },
+    },
+  };
+
+  it("前のターンの応答ではなく、許可の求めの理由を返す", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const out = await createClaudeLocalAdapter(
+      fakeCaps({
+        toolImpl: (t: string, input?: Record<string, unknown>) => {
+          if (t.endsWith("get_session")) return blocked;
+          if (t.endsWith("list_events")) {
+            asked.push(input ?? {});
+            return { data: [permissionRequest] };
+          }
+          return {};
+        },
+      }).caps,
+    ).status(ctx);
+    expect(out.state).toBe("needs_input");
+    const questions = out.state === "needs_input" ? out.questions.join("\n") : "";
+    expect(questions).toContain("Bash の許可の求めで止まっています");
+    expect(questions).toContain("Dangerous rm operation on possibly-empty variable path");
+    expect(asked[0]?.kinds).toEqual(["control_request"]);
+  });
+
+  it("許可の求めが読めなくても、許可待ちで止まったことは返す", async () => {
+    const out = await createClaudeLocalAdapter(
+      fakeCaps({
+        toolImpl: (t: string) => (t.endsWith("get_session") ? blocked : { data: [] }),
+      }).caps,
+    ).status(ctx);
+    expect(out).toEqual({
+      state: "needs_input",
+      questions: [
+        "道具の許可の求めで止まっています。誰も答えないので、中断して書き直させてください",
+      ],
+    });
+  });
+});

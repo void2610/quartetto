@@ -6,10 +6,13 @@ import { parseQtReport } from "@quartetto/core/pure/report";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
 import {
+  PERMISSION_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
   failedSessionStatus,
   isSessionUnreachable,
+  isWaitingOnPermission,
   lastResponseText,
+  pendingPermissionQuestion,
   unreachableMessage,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
@@ -101,6 +104,14 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
         case "failed":
           return failedSessionStatus(session);
         case "blocked": {
+          if (isWaitingOnPermission(session)) {
+            const events = await call("list_events", {
+              session_id: sessionId(lease),
+              kinds: ["control_request"],
+              limit: PERMISSION_EVENTS_LIMIT,
+            }).catch(() => null);
+            return { state: "needs_input", questions: [pendingPermissionQuestion(events)] };
+          }
           const text = await lastResponse(lease);
           if (/usage|limit|上限/i.test(text)) return { state: "usage_limited" };
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };

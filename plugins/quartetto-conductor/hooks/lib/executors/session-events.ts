@@ -92,14 +92,47 @@ export function latestEventActivity(events: unknown): { at?: string; text?: stri
   return { ...(at ? { at } : {}), ...(body ? { text: body } : {}) };
 }
 
+/** get_session の post_turn_summary.status_detail (トップと external_metadata のどちらにも出る) */
+function statusDetail(session: Record<string, unknown>): string {
+  const meta = asRecord(session.external_metadata);
+  const summary = { ...asRecord(meta.post_turn_summary), ...asRecord(session.post_turn_summary) };
+  return typeof summary.status_detail === "string" ? summary.status_detail.trim() : "";
+}
+
+/** 道具の許可の求めで止まっているか。最後の応答は前のターンのものなので、止まった理由は許可の求めから読む */
+export function isWaitingOnPermission(session: Record<string, unknown>): boolean {
+  return /waiting on permission/i.test(statusDetail(session));
+}
+
+/** 許可の求めを探すために読む発言の数。種類は control_request に絞る */
+export const PERMISSION_EVENTS_LIMIT = 20;
+
+/**
+ * いちばん新しい道具の許可の求め (can_use_tool) を、Conductor が次の手を決められる1文にする。
+ * 安全確認 (rm の変数のパスなど) は bypassPermissions でも出て、無人の Worker では誰も答えない
+ */
+export function pendingPermissionQuestion(events: unknown): string {
+  const list = eventList(events);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const request = asRecord(inner(list[i] ?? {}, "control_request").request);
+    if (request.subtype !== "can_use_tool") continue;
+    const tool = [request.display_name, request.tool_name].find(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    const reason =
+      typeof request.decision_reason === "string" ? request.decision_reason.trim() : "";
+    return `${tool ?? "道具"} の許可の求めで止まっています${reason ? `：${reason}` : ""}。誰も答えないので、中断して書き直させてください`;
+  }
+  return "道具の許可の求めで止まっています。誰も答えないので、中断して書き直させてください";
+}
+
 /**
  * failed の get_session から止まった理由を読む。週や5時間の上限で止まったセッションも failed の箱に入るため、
  * 上限なら usage_limited と戻る時刻を返し、Conductor が会話記録を読みに行かずに済むようにする
  */
 export function failedSessionStatus(session: Record<string, unknown>): ExecStatus {
   const meta = asRecord(session.external_metadata);
-  const summary = { ...asRecord(meta.post_turn_summary), ...asRecord(session.post_turn_summary) };
-  const detail = typeof summary.status_detail === "string" ? summary.status_detail.trim() : "";
+  const detail = statusDetail(session);
   const limit = asRecord(meta.rate_limit_info);
   if (
     limit.status === "rejected" ||
