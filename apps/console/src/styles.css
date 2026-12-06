@@ -269,6 +269,21 @@ body,
 #app {
   height: 100%;
 }
+/* 指の端末では長押しで文字の選択と OS の吹き出しを始めない (入力欄は除く) */
+@media (pointer: coarse) {
+  * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  [contenteditable] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
 .app-shell {
   display: flex;
   flex-direction: column;

@@ -1842,6 +1842,24 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(enterKeyAction({ key: "Enter", shiftKey: true }, true)).toBe("newline");
   });
 
+  it("指の端末では文字を選べず長押しの吹き出しも出ないが、入力欄は選べる (CSS)", async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = await readFile(join(here, "../src/styles.css"), "utf8");
+    const start = css.indexOf("@media (pointer: coarse)");
+    expect(start).toBeGreaterThan(0);
+    const block = css.slice(start, css.indexOf("}", css.indexOf("[contenteditable]", start)) + 1);
+    expect(block).toContain("user-select: none");
+    expect(block).toContain("-webkit-user-select: none");
+    expect(block).toContain("-webkit-touch-callout: none");
+    // 入力欄は選択と編集を保つ
+    expect(block).toContain("textarea");
+    expect(block).toContain("[contenteditable]");
+    expect(block).toContain("user-select: text");
+    expect(block).toContain("-webkit-touch-callout: default");
+    // 粗いポインタの外では選べるままにする
+    expect(css.slice(0, start)).not.toContain("user-select: none");
+  });
+
   it("実行先グリッドは画面幅に収まる指定で、題名は1行で省略される", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = await readFile(join(here, "../src/styles.css"), "utf8");
