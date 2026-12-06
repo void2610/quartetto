@@ -237,6 +237,28 @@ export function prUrl(ref: string): string | null {
   return m ? `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}` : null;
 }
 
+/** 成果物の行が開く先。PR とコミットは GitHub、ref が URL のもの (Artifact の文書など) はその URL。開く先が無ければ null */
+export function artifactUrl(kind: string, ref: string, repo: string | null): string | null {
+  if (kind === "pr") return prUrl(ref);
+  if (/^https?:\/\//.test(ref)) return ref;
+  if (kind === "commit" && repo) return `https://github.com/${repo}/commit/${ref.slice(0, 7)}`;
+  return null;
+}
+
+/** 成果物の行の下の1行に出す ref。URL は長くて行からはみ出すので、ホストだけにする */
+export function artifactRefLabel(kind: string, ref: string): string {
+  if (/^https?:\/\//.test(ref)) {
+    try {
+      return new URL(ref).host;
+    } catch {
+      return ref;
+    }
+  }
+  if (ref.includes("@")) return ref.split("@").at(-1) ?? ref;
+  if (kind === "commit" && ref.length > 7) return ref.slice(0, 7);
+  return ref;
+}
+
 export interface SidebarProject {
   id: string | null;
   name: string;

@@ -2808,6 +2808,9 @@ a.panel-item-title:hover {
   font-size: var(--fs-11);
   line-height: var(--lh-16);
   color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .task-row {
   display: flex;
