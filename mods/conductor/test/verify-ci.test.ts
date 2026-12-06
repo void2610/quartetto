@@ -23,6 +23,17 @@ describe("verifyBranchForSha / resultFromRecord", () => {
     expect(resultFromRecord({ status: "pending" })).toBeNull();
     expect(resultFromRecord({ status: "unknown" })).toBeNull();
   });
+  it("check_suite だけの記録 (段なし) でも passed・failed になる", () => {
+    expect(resultFromRecord({ status: "passed", stage: "", tail: "" })).toEqual({
+      ok: true,
+      stage: "",
+      tail: "",
+    });
+    const tail = `https://github.com/sample-team/quartetto/commit/${SHA}/checks で段を見る`;
+    const failed = resultFromRecord({ status: "failed", stage: "", tail });
+    expect(failed?.ok).toBe(false);
+    expect(failed?.tail).toBe(tail);
+  });
 });
 
 describe("pollVerifyResult", () => {

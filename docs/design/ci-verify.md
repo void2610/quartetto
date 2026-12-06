@@ -6,8 +6,8 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 
 1. G-11 は push の前に、いまの HEAD を一時ブランチ `verify/<sha>` へ push する（`mods/conductor/src/verify-ci.ts` の `runCiVerify`）。
 2. その push で GitHub Actions の `verify` ワークフロー（`.github/workflows/verify.yml`）が hosted ランナーで段ごとに走る。段は typecheck・lint・test・check-generated の4つで、集約 job `verify` が全部の成功を待つ。各段が独立の check run になるため、落ちた段の名前がそのまま分かる。
-3. Hub は GitHub の webhook（`check_run`）で結果を受け、`verify/<sha>` のブランチのものだけを sha ごとに artifact（kind: `verify_check`、ref: `<repo>@<sha>`）へ記録する（`apps/hub/src/routes/github.ts` の `upsertVerifyJob`）。PR の無い sha でも記録される。段ごとの output（title・summary・text の末尾）は秘密らしい行を落としてから残す。
-4. 読み口は `GET /v1/ci/verify?repo=<owner/name>&sha=<sha>`（`apps/hub/src/routes/records.ts`）。全体の結果（pending / passed / failed）と、失敗した段の名前（stage）と出力の末尾（tail）を返す。記録が無ければ `unknown` を返す。G-11 は GitHub の API を叩かず、この読み口だけを10秒間隔で見る。通過の判定は集約 job `verify` の成功でだけ認める（`verifyStatusOf`）。一部の段の成功では通さない。
+3. Hub は GitHub の webhook で結果を受け、`verify/<sha>` のブランチのものだけを sha ごとに artifact（kind: `verify_check`、ref: `<repo>@<sha>`）へ記録する（`apps/hub/src/routes/github.ts`）。PR の無い sha でも記録される。全体の結果は GitHub Actions の `check_suite`（action: completed、app が github-actions のもの）の conclusion で決める（success なら passed、それ以外は failed）。`check_run` が届く環境では段ごとの結果も足され、段の output（title・summary・text の末尾）は秘密らしい行を落としてから残す。check_suite だけで failed になったときは、stage は空で、tail は `https://github.com/<repo>/commit/<sha>/checks で段を見る` の1行になる。
+4. 読み口は `GET /v1/ci/verify?repo=<owner/name>&sha=<sha>`（`apps/hub/src/routes/records.ts`）。全体の結果（pending / passed / failed）と、失敗した段の名前（stage）と出力の末尾（tail）を返す。記録が無ければ `unknown` を返す。G-11 は GitHub の API を叩かず、この読み口だけを10秒間隔で見る。通過の判定は `verifyStatusOf` が行い、段の失敗があればその段で止め、集約 job `verify` の成功か check_suite の success で通す。一部の段だけの成功では通さない。
 5. 結果が決まったら（時間切れでも）一時ブランチは消す。消し損ねても push の判定は変えない（残った `verify/*` は sha が古ければ無害で、次に同じ sha を確かめるときは同じ名前で上書きされる）。
 
 判定:
