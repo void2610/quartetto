@@ -20,6 +20,7 @@ export const DEFAULT_BRIEF_CONSTRAINTS = [
   "PR の監視はしない（Conductor が行う）",
   "確かめのために自分で立てたセッション（Claude のセッション・Muse のサブチャットなど）は、確かめ終えたら自分でアーカイブしてから報告する。立てたまま終えない",
   "判断に迷ったら status: needs_input で質問を書いて止まる",
+  '許可の求めには誰もすぐには答えられず、作業が止まる。Claude Code の安全確認は bypassPermissions でも出るので、rm で変数のパスを消すときは "${VAR:?}"/… の形か、パスをそのまま書く',
   "途中の発言と報告 (qt-report の summary・questions) は日本語で書く",
 ] as const;
 
