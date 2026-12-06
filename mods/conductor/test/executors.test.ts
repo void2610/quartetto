@@ -176,6 +176,23 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect(status.state).toBe("usage_limited");
   });
 
+  it("status: BLOCKED でも、本文に「limit」「上限」を含む報告や問いは使用量の上限と取り違えない", async () => {
+    const limitWords = "外側の RB の強さの limit（上限の 1.25 倍）を超えます。";
+    const report = reportText.replace("終わりました。", limitWords);
+    const blocked = (text: string) =>
+      fakeCaps((tool) => {
+        if (tool.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_BLOCKED" };
+        if (tool.endsWith("list_events")) return [{ text }];
+        if (tool.endsWith("get_pull_request"))
+          return { head: { ref: "qt/tsk_0123456789abcdef-work" } };
+        throw new Error(`unexpected ${tool}`);
+      });
+    expect((await createClaudeCloudAdapter(blocked(report)).status(ctx)).state).toBe("finished");
+    expect(
+      await createClaudeCloudAdapter(blocked(`${limitWords}どうしますか`)).status(ctx),
+    ).toEqual({ state: "needs_input", questions: [`${limitWords}どうしますか`] });
+  });
+
   it("status: failed でも週の上限で止まったなら usage_limited と戻る時刻を返す", async () => {
     const caps = fakeCaps((tool) => {
       if (tool.endsWith("get_session"))

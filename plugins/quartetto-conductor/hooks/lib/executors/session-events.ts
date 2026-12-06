@@ -126,24 +126,33 @@ export function pendingPermissionQuestion(events: unknown): string {
   return "道具の許可の求めで止まっています。誰も答えないので、中断して書き直させてください";
 }
 
+// Claude Code が上限で止めたときの文言だけを拾う。報告の本文の「limit」「上限」とは取り違えない
+const USAGE_LIMIT_TEXT_RE =
+  /hit your (?:weekly |session |5-hour |daily )?limit|usage limit|使用量の上限に達し/i;
+
+/** 使用量の上限で止まったセッションなら usage_limited と戻る時刻を返す。text は最後の応答 */
+export function usageLimitedStatus(session: Record<string, unknown>, text = ""): ExecStatus | null {
+  const limit = asRecord(asRecord(session.external_metadata).rate_limit_info);
+  if (
+    limit.status !== "rejected" &&
+    !USAGE_LIMIT_TEXT_RE.test(statusDetail(session)) &&
+    !USAGE_LIMIT_TEXT_RE.test(text)
+  ) {
+    return null;
+  }
+  const resetsAt =
+    typeof limit.resetsAt === "number" ? new Date(limit.resetsAt * 1000).toISOString() : undefined;
+  return { state: "usage_limited", ...(resetsAt ? { resets_at: resetsAt } : {}) };
+}
+
 /**
  * failed の get_session から止まった理由を読む。週や5時間の上限で止まったセッションも failed の箱に入るため、
  * 上限なら usage_limited と戻る時刻を返し、Conductor が会話記録を読みに行かずに済むようにする
  */
 export function failedSessionStatus(session: Record<string, unknown>): ExecStatus {
-  const meta = asRecord(session.external_metadata);
+  const limited = usageLimitedStatus(session);
+  if (limited) return limited;
   const detail = statusDetail(session);
-  const limit = asRecord(meta.rate_limit_info);
-  if (
-    limit.status === "rejected" ||
-    /hit your (weekly |session )?limit|usage limit/i.test(detail)
-  ) {
-    const resetsAt =
-      typeof limit.resetsAt === "number"
-        ? new Date(limit.resetsAt * 1000).toISOString()
-        : undefined;
-    return { state: "usage_limited", ...(resetsAt ? { resets_at: resetsAt } : {}) };
-  }
   const reason = session.status_reason ?? session.error ?? (detail || "session failed");
   return { state: "failed", reason: String(reason) };
 }
