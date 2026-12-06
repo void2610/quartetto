@@ -460,6 +460,21 @@ export interface UsageWake {
   attention: boolean;
 }
 
+function setClaudeExecutorIds(items: readonly ExecutorSummary[]): void {
+  state.claudeExecutorIds = items
+    .filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID)
+    .map((e) => e.id);
+}
+
+/** G-15・G-17 が使う Claude の id を、まだ読んでいなければその場で読む (起動直後は使用量の見回りが一度も走っていない) */
+export async function ensureClaudeExecutorIds(caps: Caps, hubUrl: string): Promise<void> {
+  if (state.claudeExecutorIds.length > 0) return;
+  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
+    items?: ExecutorSummary[];
+  } | null;
+  setClaudeExecutorIds(executors?.items ?? []);
+}
+
 /** 全 source の使用量を測る。executor 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
 export async function usageTicks(
   caps: Caps,
@@ -471,9 +486,7 @@ export async function usageTicks(
     items?: ExecutorSummary[];
   } | null;
   const items = executors?.items ?? [];
-  state.claudeExecutorIds = items
-    .filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID)
-    .map((e) => e.id);
+  setClaudeExecutorIds(items);
   const wakes: UsageWake[] = [];
   for (const source of USAGE_SOURCES) {
     const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId], () =>
