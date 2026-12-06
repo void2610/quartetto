@@ -510,6 +510,8 @@ function fakeLifecycleCaps(opts: {
   taskStatus?: string;
   /** 人間の最後の操作と前面のアプリの読み取りの出力 */
   humanScan?: string;
+  /** qt-muse archive が先頭から何回失敗するか */
+  archiveFails?: number;
 }): { caps: Caps; log: string[]; releases: Record<string, unknown>[] } {
   const log: string[] = [];
   const releases: Record<string, unknown>[] = [];
@@ -584,6 +586,8 @@ function fakeLifecycleCaps(opts: {
     }
     if (muse.includes("qt-muse archive")) {
       log.push("qt-muse archive");
+      if (log.filter((l) => l === "qt-muse archive").length <= (opts.archiveFails ?? 0))
+        return { exitCode: 1, stdout: '{"state":"failed","error":"消えません"}\n', stderr: "" };
       return { exitCode: 0, stdout: '{"ok":true,"archived":true}\n', stderr: "" };
     }
     if (muse.includes("qt-muse cancel")) {
@@ -674,6 +678,22 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
       "release",
     ]);
     expect(releases[0]?.reason).toBe("cancelled");
+  });
+
+  it("Muse のサブチャットのアーカイブが1回落ちたら、もう1回だけやり直す", async () => {
+    state.execStatusCache = { lse_bbbbbbbbbbbbbbbb: { state: "finished" } };
+    const once = fakeLifecycleCaps({ kind: "muse", archiveFails: 1 });
+    const out = (await runExecTool(once.caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; ok: boolean; note: string | null }[] };
+    expect(once.log).toEqual(["ps", "qt-muse archive", "qt-muse archive", "release"]);
+    expect(out.cleanup?.find((c) => c.step === "muse-thread")?.ok).toBe(true);
+    const twice = fakeLifecycleCaps({ kind: "muse", archiveFails: 2 });
+    const failed = (await runExecTool(twice.caps, "https://hub.example", "qt_exec_close", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as { cleanup?: { step: string; ok: boolean; note: string | null }[] };
+    expect(twice.log).toEqual(["ps", "qt-muse archive", "qt-muse archive", "release"]);
+    expect(failed.cleanup?.find((c) => c.step === "muse-thread")?.ok).toBe(false);
   });
 
   it("Muse の lease は close でも cancel でもサブチャットをアーカイブする", async () => {

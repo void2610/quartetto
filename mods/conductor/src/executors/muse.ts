@@ -188,7 +188,10 @@ export async function archiveMuseThread(
 ): Promise<string | null> {
   const url = lease.lease.external_ref?.task_url;
   if (typeof url !== "string" || !url) return null;
-  const out = await runQtMuse(caps, lease, ["archive", "--task", url]);
+  let out = await runQtMuse(caps, lease, ["archive", "--task", url]);
+  // 一覧の読み込みが遅いと押した後に消えたかを見届けられず落ちるが、やり直すと通る
+  if (out.archived !== true && out.archived !== false)
+    out = await runQtMuse(caps, lease, ["archive", "--task", url]);
   if (out.archived === true) return `Muse のサブチャットをアーカイブしました (${url})`;
   if (out.archived === false)
     return `Muse のサブチャットはアーカイブしませんでした (${out.reason ?? "理由不明"})`;
