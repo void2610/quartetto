@@ -28,6 +28,7 @@ const HANDLED_EVENTS = new Set([
   "pull_request_review_comment",
   "issue_comment",
   "check_suite",
+  "check_run",
   "status",
   "repository",
   "installation_repositories",
@@ -47,6 +48,7 @@ const ACTION_FILTERS: Record<string, Set<string>> = {
   pull_request_review_comment: new Set(["created", "edited", "deleted"]),
   issue_comment: new Set(["created", "edited", "deleted"]),
   check_suite: new Set(["completed"]),
+  check_run: new Set(["created", "requested", "rerequested", "in_progress", "completed"]),
   repository: new Set([
     "archived",
     "unarchived",
@@ -124,6 +126,92 @@ export function ciFromCheck(ev: PrEventInput): PrCi | null {
     if (ev.state === "pending") return "pending";
   }
   return null;
+}
+
+/** G-11 の CI verify: 1つの段 (job) の結果。name はワークフローの job 名 (typecheck・lint・test・check-generated・verify) */
+export interface VerifyJob {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  title: string;
+  summary: string;
+  text: string;
+  url: string;
+}
+
+export interface VerifyData {
+  repo: string;
+  sha: string;
+  branch: string;
+  jobs: VerifyJob[];
+}
+
+export type VerifyStatus = "pending" | "passed" | "failed";
+
+/** verify/<sha> のブランチか (G-11 の一時ブランチだけを記録する) */
+export function isVerifyBranch(branch: string | undefined): boolean {
+  return typeof branch === "string" && /^verify\/[0-9a-f]{7,64}$/.test(branch);
+}
+
+/** 段の集まりから全体の結果を決める。通過は集約 job (verify) の成功でだけ認める */
+export function verifyStatusOf(jobs: readonly VerifyJob[]): {
+  status: VerifyStatus;
+  stage: string;
+  tail: string;
+} {
+  const failed = jobs.find(
+    (j) =>
+      j.status === "completed" && j.conclusion !== null && CI_FAILURE_CONCLUSIONS.has(j.conclusion),
+  );
+  if (failed) {
+    const tail = (failed.text || failed.summary || failed.title).split("\n").slice(-5).join("\n");
+    return { status: "failed", stage: failed.name, tail };
+  }
+  const aggregate = jobs.find((j) => j.name === "verify");
+  if (aggregate?.status === "completed" && aggregate.conclusion === "success") {
+    return { status: "passed", stage: "", tail: "" };
+  }
+  return { status: "pending", stage: "", tail: "" };
+}
+
+/** check_run の出来事を verify の記録 (artifact kind=verify_check、ref=<repo>@<sha>) に足す */
+async function upsertVerifyJob(
+  db: D1Database,
+  repo: string,
+  sha: string,
+  branch: string,
+  job: VerifyJob,
+): Promise<void> {
+  const ref = `${repo}@${sha}`;
+  const existing = await db
+    .prepare("SELECT * FROM artifacts WHERE kind = 'verify_check' AND ref = ?")
+    .bind(ref)
+    .first<ArtifactRow>();
+  const ts = now();
+  if (existing) {
+    const prev = parseJson<VerifyData>(existing.data, { repo, sha, branch, jobs: [] });
+    const jobs = [...prev.jobs.filter((j) => j.name !== job.name), job];
+    const { status } = verifyStatusOf(jobs);
+    await db
+      .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
+      .bind(status, stringifyJson({ repo, sha, branch, jobs }), ts, existing.id)
+      .run();
+    return;
+  }
+  const { status } = verifyStatusOf([job]);
+  await db
+    .prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'verify_check', ?, ?, ?, ?, ?)",
+    )
+    .bind(
+      generateId("artifact"),
+      ref,
+      status,
+      stringifyJson({ repo, sha, branch, jobs: [job] }),
+      ts,
+      ts,
+    )
+    .run();
 }
 
 /** GH-04: イベントから PR の次の state を決める。merged / closed は synchronize 以外で動かない */
@@ -599,6 +687,34 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
 
       if (event === "pull_request_review_comment" || event === "issue_comment") {
         // GH-04: state は変えず、GH-05: 本文は保存しない。何も書かない
+        return c.json({ ok: true }, 202);
+      }
+
+      if (event === "check_run") {
+        // G-11: PR の無い verify/<sha> の結果も sha で記録する。対象外のブランチは何も書かない
+        const run = asObj(payload.check_run);
+        const branch = asString(asObj(run.check_suite).head_branch);
+        const sha = asString(run.head_sha);
+        if (!isVerifyBranch(branch) || !sha)
+          return c.json({ ok: true, ignored: "not_verify" }, 202);
+        const output = asObj(run.output);
+        await upsertVerifyJob(db, repoFullName, sha, branch, {
+          name: asString(run.name),
+          status: asString(run.status),
+          conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+          title: asString(output.title),
+          summary: summarizeBody(typeof output.summary === "string" ? output.summary : null),
+          // 末尾が deny の本文に要るので、秘密らしい行を落としてから後ろ 2000 文字を残す
+          text:
+            typeof output.text === "string"
+              ? output.text
+                  .split("\n")
+                  .filter((line) => !SECRET_PATTERNS.some((p) => line.includes(p)))
+                  .join("\n")
+                  .slice(-2000)
+              : "",
+          url: asString(run.html_url),
+        });
         return c.json({ ok: true }, 202);
       }
 
