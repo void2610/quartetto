@@ -520,6 +520,17 @@ export function checkG16(call: ToolCallLike): GuardDecision | null {
   return null;
 }
 
+// --- G-17: Claude の Worker は Conductor と使用量を取り合うので、Muse にできない作業にだけ使う ---
+export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
+  if (!/qt_exec_start$/.test(call.tool)) return null;
+  const executor = inputString(call.input, "executor_id");
+  if (executor && !(ctx.claudeExecutorIds ?? []).includes(executor)) return null;
+  if (inputString(call.input, "claude_reason").trim()) return null;
+  return deny(
+    'Worker はまず Muse（executor_id: "muse"）に渡します。Mac や Windows の上でしかできない（Unity・UE・実機・その台の手元の道具）、人間が Claude の Worker を名指しした、のように Muse にできない理由があるときだけ、claude_reason にその理由を書いて呼び直してください。executor_id を省くと Claude の Worker が選ばれうるので、Muse なら executor_id: "muse" を書いてください (G-17)',
+  );
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -530,6 +541,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG09(call, ctx),
     checkG15(call, ctx),
     checkG16(call),
+    checkG17(call, ctx),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;

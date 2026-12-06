@@ -86,6 +86,8 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         work_kind: { type: "string", enum: WORK_KINDS },
         // 指定すれば work_kind より優先する。別名 (sonnet / opus) で渡す
         model: { type: "string" },
+        // G-17: Claude の Worker に渡すときの、Muse にできない理由。lease に控える
+        claude_reason: { type: "string" },
       },
       // task_id は任意 (FIX-08)。無い場合は goal からタスクを自動で作る
       required: ["project_id", "goal", "acceptance"],
@@ -335,6 +337,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       brief_branch: branch,
       brief_pr: pr,
       model,
+      ...(input.claude_reason ? { claude_reason: String(input.claude_reason) } : {}),
     };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
       external_ref_patch: refWithBranch,
