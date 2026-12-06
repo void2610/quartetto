@@ -181,6 +181,8 @@ Conductor の子として `darwin-rebuild switch` を流すと、当てる途中
 
 Conductor は当てる途中で起動し直すので、先に下の「起動し直す前の確かめ」を済ませます。
 
+claude を新しいパスから初めて動かす当て（Conductor や Worker の起動先を変えるもの）は、人間がその Mac の前に居る時間にだけ行います。新しいパスの claude が初めて書類フォルダに触れると、画面に許可の確認が出て、押されるまで Conductor の本体が立ちません。止まっているかは `/usr/bin/log show --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AUTHREQ_PROMPTING"'` で確かめられます。
+
 起動スクリプトは、入っている版と marketplace の HEAD が違えば入れ直してから起動します。
 
 起動し直した後は、動いている作業が無くても mod が必ず Conductor を起こします。`after-restart.md` は廃止しました (conductor-memory 3.2)。起動し直す前に残すことは、期限つきの agenda (followup) とその日の journal でまかないます。mod の起こす知らせ (resumeLines) は Hub から summary・動いている lease・期限の来た agenda・記憶の索引・未処理の依頼・直近の成果物を取り直して渡します。起動の直後に作業コピーが読めないとき（claude の本体が入れ替わって書類フォルダの許可が外れたときなど）も、同じ知らせで伝えます。
