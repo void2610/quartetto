@@ -745,9 +745,13 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       .bind(`${repo}@${sha}`)
       .first<ArtifactRow>();
     if (!row) return c.json({ repo, sha, status: "unknown", stage: "", tail: "", jobs: [] });
-    const data = parseJson<{ jobs?: VerifyJob[] }>(row.data, {});
+    const data = parseJson<{ jobs?: VerifyJob[]; suite_conclusion?: string | null }>(row.data, {});
     const jobs = Array.isArray(data.jobs) ? data.jobs : [];
-    const { status, stage, tail } = verifyStatusOf(jobs);
+    const { status, stage, tail } = verifyStatusOf(jobs, {
+      suiteConclusion: data.suite_conclusion,
+      repo,
+      sha,
+    });
     return c.json({ repo, sha, status, stage, tail, jobs, updated_at: row.updated_at });
   });
 

@@ -144,6 +144,8 @@ export interface VerifyData {
   sha: string;
   branch: string;
   jobs: VerifyJob[];
+  /** GitHub Actions の check_suite の結論。check_run が届かない環境では全体の結果はこれで決まる */
+  suite_conclusion?: string | null;
 }
 
 export type VerifyStatus = "pending" | "passed" | "failed";
@@ -154,7 +156,10 @@ export function isVerifyBranch(branch: string | undefined): boolean {
 }
 
 /** 段の集まりから全体の結果を決める。通過は集約 job (verify) の成功でだけ認める */
-export function verifyStatusOf(jobs: readonly VerifyJob[]): {
+export function verifyStatusOf(
+  jobs: readonly VerifyJob[],
+  opts: { suiteConclusion?: string | null; repo?: string; sha?: string } = {},
+): {
   status: VerifyStatus;
   stage: string;
   tail: string;
@@ -170,6 +175,15 @@ export function verifyStatusOf(jobs: readonly VerifyJob[]): {
   const aggregate = jobs.find((j) => j.name === "verify");
   if (aggregate?.status === "completed" && aggregate.conclusion === "success") {
     return { status: "passed", stage: "", tail: "" };
+  }
+  // check_run が届かない環境では、GitHub Actions の check_suite の結論で全体を決める
+  if (opts.suiteConclusion === "success") return { status: "passed", stage: "", tail: "" };
+  if (opts.suiteConclusion && CI_FAILURE_CONCLUSIONS.has(opts.suiteConclusion)) {
+    return {
+      status: "failed",
+      stage: "",
+      tail: `https://github.com/${opts.repo ?? ""}/commit/${opts.sha ?? ""}/checks で段を見る`,
+    };
   }
   return { status: "pending", stage: "", tail: "" };
 }
@@ -191,10 +205,14 @@ async function upsertVerifyJob(
   if (existing) {
     const prev = parseJson<VerifyData>(existing.data, { repo, sha, branch, jobs: [] });
     const jobs = [...prev.jobs.filter((j) => j.name !== job.name), job];
-    const { status } = verifyStatusOf(jobs);
+    const { status } = verifyStatusOf(jobs, {
+      suiteConclusion: prev.suite_conclusion,
+      repo,
+      sha,
+    });
     await db
       .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
-      .bind(status, stringifyJson({ repo, sha, branch, jobs }), ts, existing.id)
+      .bind(status, stringifyJson({ ...prev, repo, sha, branch, jobs }), ts, existing.id)
       .run();
     return;
   }
@@ -208,6 +226,50 @@ async function upsertVerifyJob(
       ref,
       status,
       stringifyJson({ repo, sha, branch, jobs: [job] }),
+      ts,
+      ts,
+    )
+    .run();
+}
+
+/** GitHub Actions の check_suite の結論を verify の記録に足す (check_run が届かない環境向け) */
+async function upsertVerifySuite(
+  db: D1Database,
+  repo: string,
+  sha: string,
+  branch: string,
+  conclusion: string | null,
+): Promise<void> {
+  const ref = `${repo}@${sha}`;
+  const existing = await db
+    .prepare("SELECT * FROM artifacts WHERE kind = 'verify_check' AND ref = ?")
+    .bind(ref)
+    .first<ArtifactRow>();
+  const ts = now();
+  if (existing) {
+    const prev = parseJson<VerifyData>(existing.data, { repo, sha, branch, jobs: [] });
+    const { status } = verifyStatusOf(prev.jobs, { suiteConclusion: conclusion, repo, sha });
+    await db
+      .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
+      .bind(
+        status,
+        stringifyJson({ ...prev, repo, sha, branch, suite_conclusion: conclusion }),
+        ts,
+        existing.id,
+      )
+      .run();
+    return;
+  }
+  const { status } = verifyStatusOf([], { suiteConclusion: conclusion, repo, sha });
+  await db
+    .prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'verify_check', ?, ?, ?, ?, ?)",
+    )
+    .bind(
+      generateId("artifact"),
+      ref,
+      status,
+      stringifyJson({ repo, sha, branch, jobs: [], suite_conclusion: conclusion }),
       ts,
       ts,
     )
@@ -719,6 +781,26 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       }
 
       if (event === "check_suite" || event === "status") {
+        // G-11: GitHub Actions の check_suite (completed) でも verify/<sha> の全体の結果を記録する。
+        // PR の追跡の扱いは変えず、この下の処理もそのまま続ける
+        if (event === "check_suite") {
+          const suite0 = asObj(payload.check_suite);
+          const branch0 = asString(suite0.head_branch);
+          const sha0 = asString(suite0.head_sha);
+          if (
+            isVerifyBranch(branch0) &&
+            sha0 &&
+            asString(asObj(suite0.app).slug) === "github-actions"
+          ) {
+            await upsertVerifySuite(
+              db,
+              repoFullName,
+              sha0,
+              branch0,
+              typeof suite0.conclusion === "string" ? suite0.conclusion : null,
+            );
+          }
+        }
         // GH-02: head の SHA が属するオープン PR に結びつける
         const refs = new Set<string>();
         if (event === "check_suite") {

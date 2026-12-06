@@ -318,7 +318,7 @@ Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断�
 G-11 は push・デプロイの前に `pnpm verify` を通すことを確かめるが、verify 自体は Conductor の機械では走らせない。mod は `verify-ci.ts` で次を行う（設計は docs/design/ci-verify.md）。
 
 - **一時ブランチへ push**: いまの HEAD を `verify/<sha>` へ push する。その push で GitHub Actions の `verify` ワークフローが hosted ランナーで段ごと（typecheck・lint・test・check-generated と集約 job `verify`）に走る。
-- **結果は Hub から読む**: Hub が webhook（`check_run`）で受けて sha ごとに記録した結果を、`GET /v1/ci/verify` で10秒おきに見る。GitHub の API は叩かない。通過は集約 job `verify` の成功でだけ認め、失敗なら落ちた段と出力の末尾を deny の本文に出す。
+- **結果は Hub から読む**: Hub が webhook（全体は `check_suite`、段は `check_run` が届けばそれも）で受けて sha ごとに記録した結果を、`GET /v1/ci/verify` で10秒おきに見る。GitHub の API は叩かない。通過は集約 job `verify` の成功か check_suite の success で認め、失敗なら落ちた段と出力の末尾（段が無ければ checks の URL）を deny の本文に出す。
 - **時間切れと停止**: 20分待っても決まらなければ時間切れとして deny する。Hub や Actions が止まっていて結果が読めない間も通さない（fail-closed）。結果が決まったら（時間切れでも）一時ブランチは消す。
 
 ## Unity の同時実行とメモリ
