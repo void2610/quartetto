@@ -2220,7 +2220,11 @@ describe("firstObservedSince", () => {
   it("finished でも最後の動きが無ければ、ほかの状態と同じく lease の取得時刻", () => {
     expect(firstObservedSince({ state: "finished" }, lease, now)).toBe(lease.acquired_at);
     expect(
-      firstObservedSince({ state: "working", last_activity_at: "2026-12-06T00:59:00.000Z" }, lease, now),
+      firstObservedSince(
+        { state: "working", last_activity_at: "2026-12-06T00:59:00.000Z" },
+        lease,
+        now,
+      ),
     ).toBe(lease.acquired_at);
   });
 });
