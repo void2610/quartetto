@@ -118,25 +118,46 @@ export const UNSTARTED_CHECK_EVERY_MS = 30 * 60_000;
 export const UNSTARTED_MS = 2 * 60 * 60_000;
 // 人間の答えを受けて作ったタスクは、すぐ動かす約束なので短く見る
 export const UNSTARTED_ANSWERED_MS = 30 * 60_000;
+// 条件待ちの条件は書いた時の見立てで、後の人間の発言で消えても誰も見直さないので、この長さで見直させる
+export const UNSTARTED_CONDITION_MS = 6 * 60 * 60_000;
+/** 同じ顔ぶれが残っても、この間隔で起こし直す */
+export const UNSTARTED_REPEAT_MS = 2 * 60 * 60_000;
 
 export interface OpenTaskLike {
   id: string;
   title?: string;
   status?: string;
   updated_at: string;
-  data?: { waiting_on?: string | null; answer?: string | null } | null;
+  data?: {
+    waiting_on?: string | null;
+    condition?: string | null;
+    answer?: string | null;
+  } | null;
 }
 
-/** 未着手 (open) のまま、何も待たずに放っておかれたタスク。古い順 */
+/** 未着手 (open) のまま放っておかれたタスク。古い順。人間を待つものは人間への知らせが拾うので除く */
 export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): OpenTaskLike[] {
   return tasks
     .filter((task) => {
       if (task.status !== undefined && task.status !== "open") return false;
-      if (task.data?.waiting_on) return false;
-      const limit = task.data?.answer ? UNSTARTED_ANSWERED_MS : UNSTARTED_MS;
+      const waitingOn = task.data?.waiting_on;
+      if (waitingOn === "human") return false;
+      const limit =
+        waitingOn === "condition"
+          ? UNSTARTED_CONDITION_MS
+          : task.data?.answer
+            ? UNSTARTED_ANSWERED_MS
+            : UNSTARTED_MS;
       return now - Date.parse(task.updated_at) >= limit;
     })
     .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
+}
+
+/** 起こしの1行に載せるタスクの名前。条件待ちは、見直す条件を添える */
+export function unstartedLabel(task: OpenTaskLike): string {
+  const name = `${task.title ?? task.id}（${task.id}）`;
+  const condition = task.data?.waiting_on === "condition" ? task.data.condition : undefined;
+  return condition ? `${name}［条件待ち：${condition}］` : name;
 }
 
 /** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
@@ -644,17 +665,14 @@ export async function wakeTick(
     }))) as { items?: OpenTaskLike[] };
     const idle = unstartedTasks(openOut.items ?? [], t);
     if (idle.length > 0) {
-      const head = idle
-        .slice(0, 5)
-        .map((task) => `${task.title ?? task.id}（${task.id}）`)
-        .join("、");
+      const head = idle.slice(0, 5).map(unstartedLabel).join("、");
       add({
         kind: "task",
         ref: "tasks#unstarted",
         action: "unstarted",
         category: "attention",
-        text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。空いている実行先へ配るか、取り消す`,
-        dedupe: `tasks-unstarted:${idle.map((task) => task.id).join(",")}`,
+        text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。条件待ちは条件がまだ要るかを見直し、空いている実行先へ配るか、取り消す`,
+        dedupe: `tasks-unstarted:${idle.map((task) => task.id).join(",")}:${Math.floor(t / UNSTARTED_REPEAT_MS)}`,
         replaceRef: true,
         recheck: { check: "task-status", refs: idle.map((task) => task.id), state: "open" },
       });
