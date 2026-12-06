@@ -50,6 +50,7 @@ import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
 import { isQuartettoRemote, isWorkerBrief } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
+import { checkTextAsk } from "./text-ask.js";
 import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
@@ -440,6 +441,10 @@ export const register: Register = (on, _options) => {
         caps.processRun,
       )
         .catch(() => undefined)
+        // 判断を文で求めてカードが無ければ、次の起こしで直させる
+        .then(() =>
+          e.agentId ? undefined : checkTextAsk(caps, hubUrl, e.answer, e.turnId).catch(() => false),
+        )
         // 文脈が大きければ、次の起こしより先にターンの切れ目で縮める
         .then(() => (e.agentId ? undefined : maybeCompact(caps, hubUrl)))
         .catch(() => undefined)
