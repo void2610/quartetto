@@ -1595,6 +1595,78 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect((await svc.memoryData()).memories.some((m) => m.id === id)).toBe(false);
     await expect(svc.deleteMemory("mem_0000000000000000")).rejects.toThrow();
   });
+
+  it("memoryData は直近の organizer_run (trigger・直した件数・見直しの件数) と、その後に足した記憶の数と、置き換え済みの change_reason を返す", async () => {
+    const svc = createConsoleService(env.DB);
+    const runAt = "2099-01-01T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES ('art_org_test', NULL, NULL, 'organizer_run', 'organizer:2099-01-01T09:00', NULL, ?, ?, ?)",
+    )
+      .bind(
+        JSON.stringify({
+          trigger: "daily",
+          changed: [{ action: "merge" }, { action: "stale" }],
+          reviews: [{ id: "mrv_x", kind: "conflict" }],
+        }),
+        runAt,
+        runAt,
+      )
+      .run();
+    const before = await post("/v1/memories", {
+      scope: "global",
+      kind: "fact",
+      content: "整理より前に足した記憶 (数えない)",
+      source: "doc:test",
+      source_kind: "system",
+    });
+    expect(before.status).toBe(201);
+    // created_at を整理の後にずらす (足した時刻が「前回より後」の判定の正)
+    const { id: addedId } = await svc.addMemory({
+      content: "整理の後に足した記憶",
+      kind: "decision",
+      scope: "global",
+    });
+    await env.DB.prepare("UPDATE memories SET created_at = ? WHERE id = ?")
+      .bind("2099-01-01T01:00:00.000Z", addedId)
+      .run();
+    await env.DB.prepare("UPDATE memories SET created_at = ? WHERE id = ?")
+      .bind("2026-12-04T01:00:00.000Z", (before.body as { id: string }).id)
+      .run();
+    const data = await svc.memoryData();
+    expect(data.organizer).toEqual({
+      last_run_at: runAt,
+      trigger: "daily",
+      changed: 2,
+      reviews: 1,
+      added_since: 1,
+    });
+    const replacedId = (
+      (
+        await post("/v1/memories", {
+          scope: "global",
+          kind: "fact",
+          content: "理由つきで置き換えられる記憶",
+          source: "doc:test",
+          source_kind: "system",
+        })
+      ).body as { id: string }
+    ).id;
+    await post(`/v1/memories/${replacedId}/supersede`, {
+      scope: "global",
+      kind: "fact",
+      content: "置き換えた先の記憶",
+      source: "doc:test",
+      source_kind: "system",
+      reason: "後の決まりに合わせた",
+    });
+    const after = await svc.memoryData();
+    expect(after.memories.find((m) => m.id === replacedId)?.change_reason).toBe(
+      "後の決まりに合わせた",
+    );
+    // runDreaming はその場の ref (時刻つき) で洗い出す
+    const run = await svc.runDreaming();
+    expect(run.ref).toMatch(/^dreaming:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  });
 });
 
 describe("Hub は動きを変える値を補わない (付け忘れは 400 と欠けた項目の名前)", () => {

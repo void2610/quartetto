@@ -8,6 +8,7 @@ import {
   ORGANIZER_QUIET_MS,
   noteConversation,
   organizerBrief,
+  organizerRunTrigger,
   organizerState,
   organizerTick,
   resetOrganizer,
@@ -25,6 +26,7 @@ interface World {
   setAnswered: (times: number[]) => void;
   setBucket: (bucket: string) => void;
   setDreaming: (createdAt: number | null) => void;
+  setDreamingRef: (ref: string) => void;
 }
 
 function world(): World {
@@ -32,6 +34,7 @@ function world(): World {
   const files: Record<string, string> = {};
   let answered: number[] = [];
   let dreaming: number | null = null;
+  let dreamingRef = "dreaming:x";
   let bucket = "SESSION_STATUS_BUCKET_WORKING";
   let n = 0;
   const caps = {
@@ -43,7 +46,7 @@ function world(): World {
               latest:
                 dreaming === null
                   ? null
-                  : { ref: "dreaming:x", created_at: new Date(dreaming).toISOString() },
+                  : { ref: dreamingRef, created_at: new Date(dreaming).toISOString() },
             }
           : {};
       return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
@@ -85,6 +88,9 @@ function world(): World {
     },
     setDreaming: (t) => {
       dreaming = t;
+    },
+    setDreamingRef: (ref) => {
+      dreamingRef = ref;
     },
   };
 }
@@ -287,6 +293,44 @@ describe("整理役への指示書", () => {
     expect(text).toContain("消すのは、人間が消す・外すと言ったときだけ");
     expect(text).toContain("content が120字を超える記憶を");
     expect(text).toContain('"source": "organizer:shorten"');
+  });
+
+  it("data.trigger の分け方: daily と cron の dreaming (ref が日付だけ) は daily、それ以外は now", () => {
+    expect(organizerRunTrigger("daily")).toBe("daily");
+    expect(organizerRunTrigger("dreaming", "dreaming:2026-12-04")).toBe("daily");
+    expect(organizerRunTrigger("dreaming", "dreaming:2026-12-04T10:30")).toBe("now");
+    expect(organizerRunTrigger("dreaming", null)).toBe("now");
+    expect(organizerRunTrigger("instruction")).toBe("now");
+    expect(organizerRunTrigger("conversation")).toBe("now");
+  });
+
+  it("指示書は渡された trigger を organizer_run の data.trigger にそのまま書くよう伝える", async () => {
+    expect(organizerBrief(HUB, "2026-12-04", "daily")).toContain('"trigger": "daily"');
+    expect(organizerBrief(HUB, "2026-12-04", "now")).toContain('"trigger": "now"');
+    expect(organizerBrief(HUB, "2026-12-04")).toContain('"trigger": "now"');
+    // daily で起こしたときの prompt にも daily が入る
+    const w = world();
+    await organizerTick(w.caps, HUB, T0);
+    expect(String(created(w)[0]?.input.prompt)).toContain('"trigger": "daily"');
+    // 指示で起こしたときは now
+    const w2 = world();
+    resetOrganizer({ lastDailyDate: "2026-12-04" });
+    w2.setAnswered([T0]);
+    await organizerTick(w2.caps, HUB, T0 + ORGANIZER_GATHER_MS);
+    expect(String(created(w2)[0]?.input.prompt)).toContain('"trigger": "now"');
+    // cron の dreaming の提案 (ref が日付だけ) で起こしたときは daily、ボタンの dreaming (時刻つき) は now
+    const w3 = world();
+    resetOrganizer({ lastDailyDate: "2026-12-04", lastStartAt: T0 });
+    w3.setDreaming(T0 + 2 * MIN);
+    w3.setDreamingRef("dreaming:2026-12-04");
+    await organizerTick(w3.caps, HUB, T0 + 3 * MIN);
+    expect(String(created(w3)[0]?.input.prompt)).toContain('"trigger": "daily"');
+    const w4 = world();
+    resetOrganizer({ lastDailyDate: "2026-12-04", lastStartAt: T0 });
+    w4.setDreaming(T0 + 2 * MIN);
+    w4.setDreamingRef("dreaming:2026-12-04T10:30");
+    await organizerTick(w4.caps, HUB, T0 + 3 * MIN);
+    expect(String(created(w4)[0]?.input.prompt)).toContain('"trigger": "now"');
   });
 
   it("前回の記録を読み、会話から取り出し、直しの既定と記録の手順を書く", () => {
