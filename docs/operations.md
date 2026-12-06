@@ -272,7 +272,7 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Linux の実行先 (w1)
 
-claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使う。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
+claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
 w1 の executor の config は `{"ssh_host": "ssh://shuya@w1:2222", "platform": "linux", "repo_root": "/mnt/c/Users/izumi/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (m1 の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。w1 の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
 
