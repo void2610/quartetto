@@ -461,9 +461,7 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
-  // シートの中身は Portal で body 直下に出るため [data-sidebar] の中には無い。
-  // サイドバーのシートと作業パネルのシートのリンクも、通常のサイドバーと同じく
-  // 開いた画面が見えるよう両方のシートを閉じる (同じ # のリンクでは hashchange が来ないため、ここで閉じる)
+  // シートは Portal で [data-sidebar] の外に出て、同じ # のリンクでは hashchange も来ないので、ここで両方閉じる
   if (target.closest("[data-sidebar] a, .sidebar-sheet a, .panel-sheet a")) {
     sidebarOpen = false;
     panelOpen = false;
