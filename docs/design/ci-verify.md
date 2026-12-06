@@ -1,12 +1,6 @@
-# CI verify（G-11 の push 前の確かめを GitHub Actions へ移す）
+# CI verify（G-11 の push 前の確かめ）
 
-G-11 は main への push とデプロイの前に `pnpm verify`（型検査・biome・テスト・生成物の確かめ）を通すことを確かめるガードである。この文書は、その実行場所を m1 の Conductor の機械から GitHub の hosted ランナーへ移す決め方を記録する。
-
-## いまの形（移行前）
-
-- `mods/conductor/src/verify-run.ts` の `runGuardedVerify` が、push のたびに m1 の上で `pnpm verify` を走らせていた。
-- 実測で最大で約1.8GB・約150秒を使い、空きメモリが2GB未満なら走らせずに断っていた。m1 はメモリ16GBで、Unity など人間の作業と取り合う。「どこら辺が4GBもいるんだよ。そもそも quartetto なんか Muse の VM で動くだろ」という人間の指摘が発端である。
-- 問題: Conductor の機械の空き具合で push の可否が揺れる。重い処理と重なると verify 自体が走らない。
+G-11 は main への push とデプロイの前に `pnpm verify`（型検査・biome・テスト・生成物の確かめ）を通すことを確かめるガードである。実行は GitHub の hosted ランナーで行い、結果は Hub の記録から読む。
 
 ## 選んだ形（この実装）
 
