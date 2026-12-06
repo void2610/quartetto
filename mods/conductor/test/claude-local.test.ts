@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
@@ -222,7 +226,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toContain("qt_settings.py");
     // FIX-48: 書かれる settings に deny と enabledPlugins (同期プラグインと Conductor の mod の無効化) の両方が入る
     expect(startScript).toContain(
-      '"enabledPlugins": {"quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}',
+      '"quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}',
     );
     expect(startScript).toContain("mcp__github__merge_pull_request");
     expect(startScript).toContain("Bash(gh pr merge:*)");
@@ -232,6 +236,44 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(sent[0]?.session_id).toBe(SESSION_ID);
     expect(sent[0]?.message).toContain("指示書");
     expect(tools).toContain("mcp__claude-code-remote__send_message");
+  });
+
+  it("start の settings は Worker が使わない接続・プラグイン・スキル・道具を外し、Worker の道具は残す", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      ctx,
+      "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書",
+      { model: "sonnet" },
+    );
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    const py = startScript.match(/qt_settings\.py" <<'PYEOF'\n([\s\S]*?)\nPYEOF/)?.[1] ?? "";
+    const dir = mkdtempSync(join(tmpdir(), "qt-settings-"));
+    const out = join(dir, "settings.json");
+    execFileSync("python3", ["-c", py, out, "work/x", "main", "sonnet"]);
+    const settings = JSON.parse(readFileSync(out, "utf8"));
+    rmSync(dir, { recursive: true, force: true });
+    expect(settings.disableClaudeAiConnectors).toBe(true);
+    expect(settings.autoMemoryEnabled).toBe(false);
+    expect(settings.model).toBe("sonnet");
+    expect(settings.enabledPlugins).toMatchObject({
+      "learning-output-style@claude-plugins-official": false,
+      "quartetto-conductor@quartetto": false,
+    });
+    expect(settings.enabledPlugins).not.toHaveProperty("quartetto-worker@quartetto");
+    expect(settings.skillOverrides.flow).toBe("off");
+    // ゲームの Worker が使うプロジェクトのスキルと、報告に使うスキルは外さない
+    for (const kept of ["uloop-launch", "commit", "push", "artifact-design", "run"]) {
+      expect(settings.skillOverrides).not.toHaveProperty(kept);
+    }
+    expect(settings.permissions.deny).toEqual(
+      expect.arrayContaining(["AskUserQuestion", "Workflow", "Bash(git push origin main:*)"]),
+    );
+    for (const kept of [
+      "mcp__claude-code-remote__create_session",
+      "mcp__claude-code-remote__archive_session",
+    ]) {
+      expect(settings.permissions.deny).not.toContain(kept);
+    }
   });
 
   it("start は選んだモデルを lease ごとの settings の model で渡す (remote-control に --model が無いため)", async () => {
