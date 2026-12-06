@@ -80,7 +80,7 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
 
   let record: VerifyRecord | null = null;
   try {
-    record = (await hubGet(deps.fetch, deps.hubUrl, "/ci/verify", {
+    record = (await hubGet(deps.fetch, deps.hubUrl, "/v1/ci/verify", {
       repo: VERIFY_REPO,
       sha,
     })) as VerifyRecord | null;
