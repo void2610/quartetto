@@ -57,7 +57,7 @@ import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { paneLines, refreshSummaryUi } from "./lib/ui.js";
 import { currentUsage, ensureClaudeExecutorIds } from "./lib/usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./lib/utterances.js";
-import { runGuardedVerify } from "./lib/verify-run.js";
+import { runCiVerify } from "./lib/verify-ci.js";
 import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./lib/wake-queue.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./lib/wake.js";
 
@@ -532,7 +532,18 @@ export const register: Register = (on, _options) => {
           ? await fetchUsageGrant(caps.fetch, reg.hubUrl)
           : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
-      runVerify: () => runGuardedVerify(caps.processRun, reg.sessionRoot ?? undefined),
+      runVerify: () =>
+        runCiVerify({
+          run: caps.processRun,
+          fetch: caps.fetch,
+          hubUrl: reg.hubUrl,
+          cwd: reg.sessionRoot ?? undefined,
+          sleep: caps.clockSleep
+            ? async (ms) => {
+                await caps.clockSleep?.(ms);
+              }
+            : undefined,
+        }),
     };
     // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ
     const finish = async <T>(result: T): Promise<T> => {

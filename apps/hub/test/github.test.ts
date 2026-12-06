@@ -8,7 +8,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { createAppJwt, redeliverFailedDeliveries } from "../src/github-app.js";
-import { ciFromSuites, nextPrState, reconcilePrs, summarizeBody } from "../src/routes/github.js";
+import {
+  ciFromSuites,
+  isVerifyBranch,
+  nextPrState,
+  reconcilePrs,
+  summarizeBody,
+  verifyStatusOf,
+} from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 import { PROJECT_CONFIG, executorBody, projectBody } from "./fixtures.js";
 
@@ -903,5 +910,78 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
       task_id: T2,
       lease_id: "lse_00000000000000f2",
     });
+  });
+});
+
+describe("G-11 の CI verify の記録と読み口", () => {
+  const repo = "void2610/verifyci";
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const checkRun = (name: string, status: string, conclusion: string | null, text = "") => ({
+    action: status === "completed" ? "completed" : "in_progress",
+    repository: { id: 43, full_name: repo },
+    check_run: {
+      name,
+      head_sha: sha,
+      status,
+      conclusion,
+      html_url: `https://github.com/${repo}/actions`,
+      check_suite: { head_branch: `verify/${sha}` },
+      output: { title: "", summary: "", text },
+    },
+  });
+
+  it("isVerifyBranch は verify/<sha> だけ", () => {
+    expect(isVerifyBranch(`verify/${sha}`)).toBe(true);
+    expect(isVerifyBranch("main")).toBe(false);
+    expect(isVerifyBranch("verify/xyz")).toBe(false);
+  });
+
+  it("verifyStatusOf は集約 job の成功でだけ passed にする", () => {
+    const job = (name: string, conclusion: string | null) => ({
+      name,
+      status: "completed",
+      conclusion,
+      title: "",
+      summary: "",
+      text: "",
+      url: "",
+    });
+    expect(verifyStatusOf([job("typecheck", "success")]).status).toBe("pending");
+    expect(verifyStatusOf([job("typecheck", "success"), job("verify", "success")]).status).toBe(
+      "passed",
+    );
+    const failed = verifyStatusOf([{ ...job("test", "failure"), text: "a\nb\n1 failed" }]);
+    expect(failed).toEqual({ status: "failed", stage: "test", tail: "a\nb\n1 failed" });
+  });
+
+  it("check_run を sha で記録し、読み口が段と末尾を返す", async () => {
+    // demo のプロジェクトは途中のテストで archive されるため、この repo 用に作る
+    await req("/v1/projects/verifyci", {
+      method: "PUT",
+      body: JSON.stringify(projectBody("VerifyCI", repo)),
+    });
+    await webhook("check_run", checkRun("typecheck", "completed", "success"));
+    let res = await req(`/v1/ci/verify?repo=${repo}&sha=${sha}`);
+    expect((res.body as { status: string }).status).toBe("pending");
+
+    await webhook("check_run", checkRun("test", "completed", "failure", "行1\n行2\n3 failed"));
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${sha}`);
+    const body = res.body as { status: string; stage: string; tail: string };
+    expect(body.status).toBe("failed");
+    expect(body.stage).toBe("test");
+    expect(body.tail).toContain("3 failed");
+  });
+
+  it("記録が無ければ unknown、verify 以外のブランチは記録しない", async () => {
+    const other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const res = await req(`/v1/ci/verify?repo=${repo}&sha=${other}`);
+    expect((res.body as { status: string }).status).toBe("unknown");
+
+    const payload = checkRun("verify", "completed", "success");
+    (payload.check_run.check_suite as { head_branch: string }).head_branch = "main";
+    payload.check_run.head_sha = other;
+    await webhook("check_run", payload);
+    const after = await req(`/v1/ci/verify?repo=${repo}&sha=${other}`);
+    expect((after.body as { status: string }).status).toBe("unknown");
   });
 });
