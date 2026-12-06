@@ -187,6 +187,21 @@ describe("タスクの状態機械", () => {
     expect(foldTaskState([ev("task.cancelled"), acquired("l1")])).toBe("in_progress");
   });
 
+  it("報告して終えた後も lease を持つ Worker がいれば、開き直すと進行中で、次の済みの報告で完了", () => {
+    const reopened = [acquired("l1"), worker("l1", "finished"), ev("task.reopened")];
+    expect(foldTaskState(reopened)).toBe("in_progress");
+    expect(foldTaskState([...reopened, worker("l1", "finished")])).toBe("done");
+    // lease を閉じた後の開き直しは未着手
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        worker("l1", "finished"),
+        released("l1", "closed"),
+        ev("task.reopened"),
+      ]),
+    ).toBe("open");
+  });
+
   it("状態機械を入れる前の状態は state_seed で引き継ぎ、その後の出来事で動く", () => {
     expect(foldTaskState([ev("task.state_seed", { to: "done" })])).toBe("done");
     expect(foldTaskState([ev("task.state_seed", { to: "done" }), acquired("l1")])).toBe(
