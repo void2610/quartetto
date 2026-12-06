@@ -32,6 +32,7 @@ import {
   wakeTick as rawWakeTick,
   restartedSince,
   skipWhileRunning,
+  unstartedLabel,
   unstartedTasks,
   wakeOnSessionStart,
   workerStallMinutes,
@@ -343,7 +344,7 @@ describe("起床ループ (7.7)", () => {
     expect(orphanPrs(prs, now).map((p) => p.ref)).toEqual(["o/g#4", "o/g#1"]);
   });
 
-  it("unstartedTasks は何も待たない未着手のタスクを、2時間（人間の答えから作ったものは30分）を過ぎたら古い順に返す", () => {
+  it("unstartedTasks は人間を待たない未着手のタスクを、2時間（人間の答えから作ったものは30分、条件待ちは6時間）を過ぎたら古い順に返す", () => {
     const now = Date.parse("2026-12-04T04:00:00Z");
     const tasks = [
       { id: "t1", status: "open", updated_at: "2026-12-04T01:00:00Z", data: {} },
@@ -357,8 +358,38 @@ describe("起床ループ (7.7)", () => {
       },
       { id: "t5", status: "in_progress", updated_at: "2026-12-04T00:00:00Z", data: {} },
       { id: "t6", status: "open", updated_at: "2026-12-03T20:00:00Z", data: null },
+      {
+        id: "t7",
+        status: "open",
+        updated_at: "2026-12-03T21:00:00Z",
+        data: { waiting_on: "condition", condition: "使用量が下がったら" },
+      },
+      {
+        id: "t8",
+        status: "open",
+        updated_at: "2026-12-04T00:00:00Z",
+        data: { waiting_on: "condition", condition: "使用量が下がったら" },
+      },
+      {
+        id: "t9",
+        status: "open",
+        updated_at: "2026-12-04T01:30:00Z",
+        data: { waiting_on: "conductor" },
+      },
     ];
-    expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t1", "t3"]);
+    expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t7", "t1", "t9", "t3"]);
+  });
+
+  it("unstartedLabel は条件待ちのタスクに見直す条件を添える", () => {
+    expect(
+      unstartedLabel({
+        id: "t7",
+        title: "verify を外へ",
+        updated_at: "2026-12-03T21:00:00Z",
+        data: { waiting_on: "condition", condition: "使用量が下がったら" },
+      }),
+    ).toBe("verify を外へ（t7）［条件待ち：使用量が下がったら］");
+    expect(unstartedLabel({ id: "t1", title: "a", updated_at: "x", data: null })).toBe("a（t1）");
   });
 
   describe("止まった作業を Conductor が拾う", () => {
