@@ -166,14 +166,12 @@ export function museStallContent(note: string | undefined): string {
   if (note.startsWith("Muse のスレッド:")) return note;
   return "";
 }
-/** 記録の無い lease をはじめて見たときの「この状態になった時刻」。finished は最後に動いた時刻がそれに当たる */
-export function firstObservedSince(
-  status: { state: string; last_activity_at?: string | null },
-  lease: { acquired_at?: string | null },
-  now: Date,
-): string {
-  if (status.state === "finished" && status.last_activity_at) return status.last_activity_at;
-  return lease.acquired_at ?? now.toISOString();
+/** 起動し直した後に記録の無い lease の「この状態になった時刻」。finished は最後に動いた時刻で、ほかは分からない */
+export function restartedSince(status: {
+  state: string;
+  last_activity_at?: string | null;
+}): string | undefined {
+  return status.state === "finished" ? (status.last_activity_at ?? undefined) : undefined;
 }
 
 export interface LeaseActivity {
@@ -927,7 +925,10 @@ export async function wakeTick(
         state.execStatusPending = restPending;
       }
       const changes = (prev?.changes ?? 0) + 1;
-      const since = prev ? now.toISOString() : firstObservedSince(status, lease, now);
+      // はじめて見る lease は取得した時からこの状態とみなす (起動し直した後の lease は起こしの側で記録済み)
+      const since = prev
+        ? now.toISOString()
+        : (restartedSince(status) ?? lease.acquired_at ?? now.toISOString());
       state.execStatusCache = {
         ...state.execStatusCache,
         [lease.id]: {
@@ -1361,7 +1362,7 @@ export async function wakeOnSessionStart(
           [lease.id]: {
             ...prev,
             state: status.state,
-            since: prev?.since ?? firstObservedSince(status, lease, new Date()),
+            since: prev?.since ?? restartedSince(status),
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
           },
         };
