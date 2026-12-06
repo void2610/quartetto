@@ -554,6 +554,38 @@ export async function linkReportedPr(
   }).catch(() => undefined);
 }
 
+/** 報告の成果物のうち人間がブラウザで開ける URL を、タスクの成果物に結ぶ。Console のタスクから途中経過を見られるようにする */
+export async function linkReportedArtifacts(
+  caps: Caps,
+  hubUrl: string,
+  ctx: LeaseWithContext,
+  status: { state: string; report?: { artifacts?: readonly { kind: string; ref: string }[] } },
+): Promise<void> {
+  if (status.state !== "finished") return;
+  const wanted = (status.report?.artifacts ?? []).filter(
+    (a) => a.kind !== "pr" && /^https:\/\//.test(a.ref),
+  );
+  const taskId = ctx.lease.task_id;
+  if (wanted.length === 0 || !taskId) return;
+  const fetch = caps.fetch;
+  // 見回りのたびに書き直さないよう、もう結んだものは飛ばす
+  const linked = (await hubGet(fetch, hubUrl, "/v1/artifacts", {
+    task_id: taskId,
+    limit: "200",
+  }).catch(() => null)) as { items?: { kind: string; ref: string }[] } | null;
+  if (!linked) return;
+  const have = new Set((linked.items ?? []).map((a) => `${a.kind} ${a.ref}`));
+  for (const a of wanted) {
+    if (have.has(`${a.kind} ${a.ref}`)) continue;
+    await hubPut(fetch, hubUrl, "/v1/artifacts", {
+      kind: a.kind,
+      ref: a.ref,
+      task_id: taskId,
+      lease_id: ctx.lease.id,
+    }).catch(() => undefined);
+  }
+}
+
 /** lease が返却済みか。Hub の lease に status が無い (古い形) ときは生きているとみなす */
 function isReleased(ctx: LeaseWithContext): boolean {
   return (ctx.lease as { status?: string }).status === "released";
@@ -602,6 +634,7 @@ export async function runExecTool(
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const status = await adapterFor(caps, ctx).status(ctx);
         await linkReportedPr(caps, hubUrl, ctx, status);
+        await linkReportedArtifacts(caps, hubUrl, ctx, status);
         if (isReleased(ctx)) {
           return {
             ...(status as Obj),
@@ -754,6 +787,7 @@ export async function execStatusForLease(
   if (!adapter) return null;
   const status = await adapter.status(ctx);
   await linkReportedPr(caps, hubUrl, ctx, status);
+  await linkReportedArtifacts(caps, hubUrl, ctx, status);
   return status as {
     state: string;
     questions?: string[];

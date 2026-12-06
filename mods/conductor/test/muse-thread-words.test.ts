@@ -7,6 +7,9 @@ import { formatHumanWords, museThreadWords } from "../src/muse-thread-words.js";
 
 const URL = "https://muse.ai/thread/abc";
 
+/** runBrief の文のうち、Muse のスレッドの人間の発言の節だけ */
+const wordsOf = (brief: readonly string[]) => brief.filter((b) => b.includes(URL));
+
 function ctx(data: Record<string, unknown> | null, kind = "claude-local"): LeaseWithContext {
   return {
     lease: {
@@ -87,8 +90,8 @@ describe("Muse のスレッドの人間の発言を指示書に載せる", () =>
     const out = await runBrief(LIFECYCLE_STEPS, caps, ctx({ from_muse_thread: URL }), {
       hubUrl: "https://hub.example",
     });
-    expect(out.brief).toHaveLength(1);
-    expect(out.brief[0]).toContain("- 画面端の円形の色収差");
+    expect(wordsOf(out.brief)).toHaveLength(1);
+    expect(wordsOf(out.brief)[0]).toContain("- 画面端の円形の色収差");
     expect(out.notes[0]?.note).toContain("1 件");
     expect(seen[0]?.argv).toEqual(["qt-muse", "history", "--task", URL]);
     // 長いスレッドを遡る間に切らない (既定の qt-muse の待ち時間より長い)
@@ -97,11 +100,12 @@ describe("Muse のスレッドの人間の発言を指示書に載せる", () =>
     const none = await runBrief(LIFECYCLE_STEPS, fakeCaps({ messages: [] }), ctx({}), {
       hubUrl: "https://hub.example",
     });
-    expect(none).toEqual({ notes: [], brief: [] });
+    expect(none.notes).toEqual([]);
+    expect(wordsOf(none.brief)).toEqual([]);
     const muse = await runBrief(LIFECYCLE_STEPS, caps, ctx({ from_muse_thread: URL }, "muse"), {
       hubUrl: "https://hub.example",
     });
-    expect(muse.brief).toHaveLength(1);
+    expect(wordsOf(muse.brief)).toHaveLength(1);
   });
 
   it("スレッドを読めなくても断らず、載せられなかったことを note に書く", async () => {
@@ -118,7 +122,7 @@ describe("Muse のスレッドの人間の発言を指示書に載せる", () =>
       },
     } as unknown as Caps;
     const out = await runBrief(LIFECYCLE_STEPS, broken, lease, env);
-    expect(out.brief).toEqual([]);
+    expect(wordsOf(out.brief)).toEqual([]);
     expect(out.notes[0]?.note).toContain("timeout");
   });
 });

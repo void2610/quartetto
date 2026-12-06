@@ -1,0 +1,94 @@
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import { describe, expect, it } from "vitest";
+import type { Caps } from "../src/caps.js";
+import { linkReportedArtifacts } from "../src/exec-tools.js";
+import { LIFECYCLE_STEPS, PROGRESS_ARTIFACT_BRIEF } from "../src/lifecycle-steps.js";
+import { runBrief } from "../src/lifecycle.js";
+
+const HUB = "https://hub.example";
+const ART = "https://claude.ai/artifact/abc";
+
+function lease(kind: string): LeaseWithContext {
+  return {
+    lease: {
+      id: "lse_0123456789abcdef",
+      executor_id: "win01",
+      task_id: "tsk_0123456789abcdef",
+      external_ref: {},
+    },
+    executor: { id: "win01", kind, capabilities: [], config: {} },
+    project: { id: "demo", repo: null, config: {} },
+  } as unknown as LeaseWithContext;
+}
+
+/** GET /v1/artifacts は linked を返し、PUT の本文を控える Caps */
+function fakeCaps(
+  linked: { kind: string; ref: string }[],
+  puts: unknown[],
+  gets: string[] = [],
+): Caps {
+  return {
+    fetch: async (url: string, init: { method: string; body?: string }) => {
+      if (init.method === "GET") {
+        gets.push(String(url));
+        return { ok: true, status: 200, text: JSON.stringify({ items: linked }) };
+      }
+      puts.push(JSON.parse(init.body ?? "{}"));
+      return { ok: true, status: 200, text: "{}" };
+    },
+  } as unknown as Caps;
+}
+
+describe("途中経過の画や動きを Console のタスクから見られるようにする", () => {
+  it("Claude の Worker の指示書にだけ、撮るたびに Artifact に載せて報告に書く節を足す", async () => {
+    const caps = {} as Caps;
+    expect((await runBrief(LIFECYCLE_STEPS, caps, lease("claude-local"))).brief).toContain(
+      PROGRESS_ARTIFACT_BRIEF,
+    );
+    expect((await runBrief(LIFECYCLE_STEPS, caps, lease("claude-cloud"))).brief).toContain(
+      PROGRESS_ARTIFACT_BRIEF,
+    );
+    expect((await runBrief(LIFECYCLE_STEPS, caps, lease("muse"))).brief).not.toContain(
+      PROGRESS_ARTIFACT_BRIEF,
+    );
+    expect(PROGRESS_ARTIFACT_BRIEF).toContain('"kind": "doc"');
+  });
+
+  it("報告の成果物のうち、まだ結んでいない https の URL だけをタスクと lease に結ぶ", async () => {
+    const puts: unknown[] = [];
+    const gets: string[] = [];
+    await linkReportedArtifacts(
+      fakeCaps([{ kind: "doc", ref: "https://claude.ai/artifact/old" }], puts, gets),
+      HUB,
+      lease("claude-local"),
+      {
+        state: "finished",
+        report: {
+          artifacts: [
+            { kind: "doc", ref: ART },
+            { kind: "doc", ref: "https://claude.ai/artifact/old" },
+            { kind: "pr", ref: "https://github.com/o/r/pull/1" },
+            { kind: "file", ref: "C:\\Users\\me\\video.mp4" },
+          ],
+        },
+      },
+    );
+    expect(puts).toEqual([
+      { kind: "doc", ref: ART, task_id: "tsk_0123456789abcdef", lease_id: "lse_0123456789abcdef" },
+    ]);
+    expect(gets[0]).toContain("task_id=tsk_0123456789abcdef");
+  });
+
+  it("報告が無いか、URL の成果物が無ければ Hub を読まない", async () => {
+    const puts: unknown[] = [];
+    const gets: string[] = [];
+    const caps = fakeCaps([], puts, gets);
+    await linkReportedArtifacts(caps, HUB, lease("claude-local"), { state: "working" });
+    await linkReportedArtifacts(caps, HUB, lease("claude-local"), {
+      state: "finished",
+      report: { artifacts: [{ kind: "file", ref: "/tmp/a.png" }] },
+    });
+    expect(gets).toEqual([]);
+    expect(puts).toEqual([]);
+  });
+});
