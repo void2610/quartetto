@@ -21,6 +21,16 @@ const jst = (text) => {
   const [h, mi] = hm.split(":").map(Number);
   return new Date(Date.UTC(2026, mo - 1, d, h - 9, mi)).toISOString();
 };
+// 手本の「前回の整理 18時間前」「次の日次 0時台・6時間後」に合う、固定の現在時刻 (日本時間 18時)
+const NOW = new Date(jst("12/3 18:00"));
+const organizerOf = (extra) => ({
+  last_run_at: new Date(NOW.getTime() - 18 * 3600_000).toISOString(),
+  trigger: "daily",
+  changed: 3,
+  reviews: 1,
+  added_since: 7,
+  ...extra,
+});
 const project = (id, name, repo, display_name) => ({
   id,
   name,
@@ -84,7 +94,10 @@ const memories = [
     "12/3 09:25",
     "lesson",
     "人間が開いたプロセス（起動の引数に Quartetto の印が無い Unity など）は、Conductor も Worker も閉じない。閉じる前に必ず起動の引数で誰が開いたかを確かめる。",
-    { status: "superseded" },
+    {
+      status: "superseded",
+      change_reason: "後のあなたの訂正（いま作業しているかで決める）に合わせた",
+    },
   ),
   mem(
     "mem_merge",
@@ -100,7 +113,7 @@ const memories = [
     "12/2 13:45",
     "decision",
     "Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。",
-    { status: "superseded" },
+    { status: "superseded", change_reason: "後のあなたの決め（マージは人間がする）に合わせた" },
   ),
   mem(
     "mem_color_ci",
@@ -121,7 +134,11 @@ const memories = [
     "11/30 03:19",
     "decision",
     "カラリコの Format の CI が落ちるのは正常。直さず、人間に聞かない。",
-    { scope: "color-recollection", status: "superseded" },
+    {
+      scope: "color-recollection",
+      status: "superseded",
+      change_reason: "同じ中身の2件を、情報の多い1件にまとめた",
+    },
   ),
   mem(
     "mem_o1",
@@ -174,6 +191,7 @@ const review = (id, kind, title, why, memory_ids, proposal, min) => ({
   created_at: jst(`12/3 17:${String(min).padStart(2, "0")}`),
 });
 const memoryData = {
+  organizer: organizerOf({}),
   memories,
   reviews: [
     review(
@@ -304,11 +322,38 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, r));
 const BASE = `http://localhost:${server.address().port}`;
 
-async function routeApi(page, memory = memoryData) {
+// run: 「いま整理する」の応答 (hang は返さない・fail は 502・proposals と none は返って読み直す)
+async function routeApi(page, memory = memoryData, run = "proposals") {
+  let current = memory;
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/snapshot") return route.fulfill({ json: snapshot });
-    if (url.pathname === "/api/memory") return route.fulfill({ json: memory });
+    if (url.pathname === "/api/memory") return route.fulfill({ json: current });
+    if (url.pathname === "/api/dreaming/run" && route.request().method() === "POST") {
+      if (run === "hang") return undefined;
+      if (run === "fail") return route.fulfill({ status: 502, json: { error: {} } });
+      const at = new Date(NOW.getTime() - 10_000).toISOString();
+      current = {
+        ...current,
+        organizer:
+          run === "none"
+            ? organizerOf({
+                last_run_at: at,
+                trigger: "now",
+                changed: 0,
+                reviews: 0,
+                added_since: 0,
+              })
+            : organizerOf({
+                last_run_at: at,
+                trigger: "now",
+                changed: 2,
+                reviews: 1,
+                added_since: 0,
+              }),
+      };
+      return route.fulfill({ json: { ref: "x", proposals: 1, merged: 2, already: false } });
+    }
     // 待ち受けは返さずに保つ (変化なし)
     if (url.pathname === "/api/wait") return undefined;
     return route.fulfill({ status: 404, json: {} });
@@ -385,14 +430,15 @@ async function renderDesign(page, props, state) {
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 
-async function consoleShot({ name, dark = false, phone = false, sent = false, after }) {
+async function consoleShot({ name, dark = false, phone = false, sent = false, run, after }) {
   const ctx = await browser.newContext(
     phone
       ? { ...devices["iPhone 13"], colorScheme: dark ? "dark" : "light" }
       : { ...desktop, colorScheme: dark ? "dark" : "light" },
   );
   const page = await ctx.newPage();
-  await routeApi(page, sent ? memoryDataWithSent : memoryData);
+  await page.clock.setFixedTime(NOW);
+  await routeApi(page, sent ? memoryDataWithSent : memoryData, run);
   await page.goto(`${BASE}/#/memory`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("[data-memory-screen] .mem-card", { state: "attached" });
   await page.waitForTimeout(500);
@@ -447,6 +493,14 @@ const pickChoice = (key) => async (page) => {
 const pickTab = (key) => async (page) => {
   await page.locator(`[data-memory-tab="${key}"]`).click();
 };
+const clickRun = async (page) => {
+  await page.locator("[data-organizer-run]").click();
+  await page.waitForTimeout(800);
+};
+const showReplaced = async (page) => {
+  await page.getByText("置き換え済みも出す").click();
+  await page.locator(".is-replaced").first().scrollIntoViewIfNeeded();
+};
 const openAdd = async (page) => {
   await page.locator("[data-memory-add-open]").click();
 };
@@ -486,6 +540,48 @@ const cases = [
     after: openDetail,
   },
   { name: "phone-review", props: {}, phone: true },
+  { name: "phone-review-dark", props: { dark: true }, phone: true, dark: true },
+  { name: "organizer-idle", props: {} },
+  { name: "organizer-running", props: { dreaming: "running" }, run: "hang", after: clickRun },
+  {
+    name: "organizer-proposals",
+    props: { dreaming: "proposals" },
+    run: "proposals",
+    after: clickRun,
+  },
+  { name: "organizer-none", props: { dreaming: "none" }, run: "none", after: clickRun },
+  { name: "organizer-failed", props: { dreaming: "failed" }, run: "fail", after: clickRun },
+  {
+    name: "phone-organizer-running",
+    props: { dreaming: "running" },
+    phone: true,
+    run: "hang",
+    after: clickRun,
+  },
+  {
+    name: "phone-organizer-proposals",
+    props: { dreaming: "proposals" },
+    phone: true,
+    run: "proposals",
+    after: clickRun,
+  },
+  {
+    name: "phone-organizer-failed",
+    props: { dreaming: "failed" },
+    phone: true,
+    run: "fail",
+    after: clickRun,
+  },
+  { name: "phone-replaced", props: { tab: "replaced" }, phone: true, after: pickTab("replaced") },
+  {
+    name: "phone-replaced-dark",
+    props: { tab: "replaced", dark: true },
+    phone: true,
+    dark: true,
+    after: pickTab("replaced"),
+  },
+  // 手本の split は置き換え済みを出さないので、Console だけが出す一覧
+  { name: "split-replaced-shown", props: {}, after: showReplaced },
   { name: "phone-stale", props: { card: "stale" }, phone: true, after: pickRest("w1 にだけ") },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
   {
@@ -514,6 +610,7 @@ for (const c of cases) {
     dark: c.dark,
     phone: c.phone,
     sent: c.sent,
+    run: c.run,
     after: c.after,
   });
   await sideBySide(c.name, d, k, c.phone);
