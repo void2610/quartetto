@@ -52,6 +52,30 @@ describe("タスクの状態機械", () => {
     ).toBe("done");
   });
 
+  it("報告が済み以外 (needs_input・blocked) で手を止めた Worker は、進行中のまま", () => {
+    const paused = (lease: string, status: string): TaskStateEvent => ({
+      type: "worker.status",
+      lease_id: lease,
+      payload: { state: "finished", report_status: status },
+    });
+    expect(foldTaskState([acquired("l1"), paused("l1", "needs_input")])).toBe("in_progress");
+    expect(foldTaskState([acquired("l1"), pr("r#1", "open"), paused("l1", "blocked")])).toBe(
+      "in_progress",
+    );
+    // 途中の報告の後に済みの報告が来れば完了、途中で閉じれば中断
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        paused("l1", "needs_input"),
+        worker("l1", "working"),
+        paused("l1", "done"),
+      ]),
+    ).toBe("done");
+    expect(
+      foldTaskState([acquired("l1"), paused("l1", "needs_input"), released("l1", "stopped")]),
+    ).toBe("interrupted");
+  });
+
   it("出来事が無ければ未着手、Worker が付けば進行中", () => {
     expect(foldTaskState([])).toBe("open");
     expect(foldTaskState([acquired("l1")])).toBe("in_progress");
