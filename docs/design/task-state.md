@@ -36,7 +36,7 @@
 | `task.human_request` | 待ち（頼む前の状態を覚える） |
 | `task.human_answered` | 頼む前の状態（その間に Worker が付いていれば進行中） |
 | `task.cancelled` | 取り消し |
-| `task.reopened` | 未着手（Worker が付いていれば進行中） |
+| `task.reopened` | 未着手（Worker が付いていれば進行中。報告して終えた後も lease を持つ Worker も付いているに数える） |
 | `task.state_seed` | 書かれた状態（状態機械を入れる前のタスクの引き継ぎ） |
 
 - Worker が付いている間は、PR が開いてもマージされても進行中のままにする。

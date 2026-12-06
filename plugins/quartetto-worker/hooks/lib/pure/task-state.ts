@@ -135,6 +135,9 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         break;
       }
       case "task.reopened": {
+        // 報告して終えた後も lease を持っている Worker は付いたままで、次の報告でまた状態を決める
+        for (const lease of finishedOpen) active.add(lease);
+        finishedOpen.clear();
         state = active.size > 0 ? "in_progress" : "open";
         break;
       }
