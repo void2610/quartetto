@@ -269,6 +269,7 @@ export interface WakeDeps {
     note?: string;
     reason?: string;
     last_activity_at?: string;
+    report?: { status?: string };
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -932,7 +933,11 @@ export async function wakeTick(
         type: "worker.status",
         lease_id: lease.id,
         task_id: lease.task_id,
-        payload: { state: status.state, source: "mod" },
+        payload: {
+          state: status.state,
+          source: "mod",
+          ...(status.report?.status ? { report_status: status.report.status } : {}),
+        },
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
       enqueueWorkerState(lease.id, label, status.state, workerStateDetail(status), t);

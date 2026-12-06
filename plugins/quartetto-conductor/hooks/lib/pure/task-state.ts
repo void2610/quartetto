@@ -65,6 +65,9 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         const lease = ev.lease_id;
         if (!lease || state === "cancelled") break;
         if (str(ev.payload.state) === "finished") {
+          // 報告が済み以外 (needs_input・blocked) なら、Worker は手を止めただけでタスクは進行中のまま
+          const reported = str(ev.payload.report_status);
+          if (reported && reported !== "done") break;
           if (!active.has(lease)) break;
           active.delete(lease);
           finishedOpen.add(lease);
