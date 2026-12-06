@@ -994,6 +994,31 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("failed");
     });
 
+    it("見回りの間に動いて報告し直した finished は、working と新しい報告を記録して起こす", async () => {
+      const { caps, appended, posted } = fakeCaps(routes);
+      let report = { status: "needs_input", summary: "8 本のうち 5 本まで済んだ" };
+      const deps = { getExecStatus: async () => ({ state: "finished", report }) };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      expect(statusPosts(posted)).toHaveLength(1);
+      // 同じ報告のままなら何も積まない
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      expect(statusPosts(posted)).toHaveLength(1);
+      report = { status: "needs_input", summary: "8 本そろった。2 本が絶えた" };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+      expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+        { state: "finished", source: "mod", report_status: "needs_input" },
+        { state: "working", source: "mod" },
+        { state: "finished", source: "mod", report_status: "needs_input" },
+      ]);
+      // 2回目の報告も起こしに積む (finished は同じ状態でも、見た報告の印を外して積み直す)
+      expect(appended.filter((l) => l.includes("→ finished"))).toHaveLength(2);
+      expect(
+        state.wakeQueue.items.some(
+          (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
+        ),
+      ).toBe(true);
+    });
+
     it("finished は1回見ただけで記録・通知する", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       let current = "working";
