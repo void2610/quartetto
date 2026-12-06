@@ -9,7 +9,7 @@ import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js"
 import { refreshContextCache } from "./context.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
-import { finishedIdleMinutes, finishedIdleText } from "./finished-idle.js";
+import { finishedIdle, finishedIdleText } from "./finished-idle.js";
 import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
@@ -153,7 +153,6 @@ export function workerStallMinutes(
   if (!Number.isFinite(elapsed) || elapsed < WORKER_STALL_MS) return null;
   return Math.floor(elapsed / 60_000);
 }
-
 /**
  * WK-10 改: 停滞の検知で比べる中身は、そのスレッド自身の中身だけにする。
  * アダプターはスレッドの最後の発言を "Muse のスレッド: …" の note で渡す。
@@ -679,11 +678,10 @@ export async function wakeTick(
     }
     for (const lease of leasesOut.items ?? []) {
       const label = `${lease.id}（${lease.executor_id}）`;
-      // finished のまま閉じも次の指示も無い lease は、lease ごとに1回だけ要対応で起こす。
       // 休んでいる Muse の status は引かないので、引くかどうかを決める前に記録した状態で見る
-      const idleMinutes = finishedIdleMinutes(lease.id, now);
-      const idleKey = `finished-idle:${lease.id}`;
-      if (idleMinutes !== null && !hasSeen(idleKey)) {
+      const idle = finishedIdle(lease.id, now);
+      const idleKey = idle ? `finished-idle:${lease.id}:${idle.from}:${idle.round}` : "";
+      if (idle && !hasSeen(idleKey)) {
         const task = lease.task_id
           ? ((await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(() => null)) as {
               title?: string;
@@ -695,7 +693,7 @@ export async function wakeTick(
           ref: `${lease.id}#finished-idle`,
           action: "finished_idle",
           category: "attention",
-          text: finishedIdleText(lease, task?.title ?? null, idleMinutes),
+          text: finishedIdleText(lease, task?.title ?? null, idle.minutes),
           dedupe: idleKey,
           recheck: leaseOpen(lease.id),
         });
@@ -882,12 +880,25 @@ export async function wakeTick(
           });
         }
       }
+      const cached = state.execStatusCache[lease.id];
+      const freshReportKey = reportKeyOf(status.report);
+      const reportChanged =
+        status.state === "finished" &&
+        freshReportKey !== undefined &&
+        cached?.reportKey !== undefined &&
+        freshReportKey !== cached.reportKey;
+      // 見回りの間に終わった短いターンは working を見ないので、新しい報告が出た時を最後の動きにする
+      const activityStatus =
+        reportChanged && !status.last_activity_at
+          ? { ...status, last_activity_at: now.toISOString() }
+          : status;
+
       // いまの作業の1行と最後の動きを、変わったときだけ Hub へ送る (Console が出す)
       await reportLeaseActivity(
         caps,
         hubUrl,
         lease.id,
-        status,
+        activityStatus,
         now,
         state.museStall[lease.id]?.since,
       );
