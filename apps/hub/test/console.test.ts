@@ -1,7 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { askAboutText } from "@quartetto/core/pure/console";
+import { askAboutText, compareConversationPosition } from "@quartetto/core/pure/console";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -1290,6 +1290,78 @@ describe("実行先の設定の変更", () => {
     await expect(
       svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 1.5 }),
     ).rejects.toThrow("不正");
+  });
+});
+
+describe("古い会話のページ (conversationBefore)", () => {
+  it("snapshot の一番古い発言から遡ると、同じ created_at が並んでも抜けも重なりも無く先頭まで読める", async () => {
+    const ts = (i: number) => new Date(Date.UTC(2025, 0, 1, 0, 0, Math.floor(i / 4))).toISOString();
+    // 4件ずつ同じ created_at にし、伝言と返事を交互に入れてページの境が同じ時刻の中に来るようにする
+    const statements = Array.from({ length: 130 }, (_, i) =>
+      i % 2 === 0
+        ? env.DB.prepare(
+            "INSERT INTO console_messages (id, action, ref, text, created_at) VALUES (?, 'note', NULL, ?, ?)",
+          ).bind(`old-msg-${String(i).padStart(3, "0")}`, `古い伝言 ${i}`, ts(i))
+        : env.DB.prepare(
+            "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at, finalized_at) VALUES (?, ?, NULL, ?, ?, ?)",
+          ).bind(
+            `old-rep-${String(i).padStart(3, "0")}`,
+            `古い返事 ${i}`,
+            `turn-old-${i}`,
+            ts(i),
+            ts(i),
+          ),
+    );
+    await env.DB.batch(statements);
+    const svc = createConsoleService(env.DB);
+    const all = [
+      ...(
+        await env.DB.prepare("SELECT id, created_at FROM console_messages").all<{
+          id: string;
+          created_at: string;
+        }>()
+      ).results,
+      ...(
+        await env.DB.prepare("SELECT id, created_at FROM console_replies").all<{
+          id: string;
+          created_at: string;
+        }>()
+      ).results,
+    ]
+      .sort(compareConversationPosition)
+      .map((r) => r.id);
+    const snap = await svc.snapshot();
+    let read = snap.conversation.map((i) => i.id);
+    expect(read).toEqual(all.slice(-snap.conversation.length));
+    let hasMore = true;
+    let pages = 0;
+    while (hasMore) {
+      const head = read[0] as string;
+      const headItem = all.indexOf(head);
+      const cursorRow = (
+        await env.DB.prepare(
+          "SELECT created_at FROM console_messages WHERE id = ? UNION ALL SELECT created_at FROM console_replies WHERE id = ?",
+        )
+          .bind(head, head)
+          .first<{ created_at: string }>()
+      )?.created_at as string;
+      const page = await svc.conversationBefore({ created_at: cursorRow, id: head }, 7);
+      expect(page.items.map((i) => i.id)).toEqual(all.slice(Math.max(0, headItem - 7), headItem));
+      read = [...page.items.map((i) => i.id), ...read];
+      hasMore = page.has_more;
+      pages += 1;
+      expect(pages).toBeLessThan(200);
+    }
+    expect(read).toEqual(all);
+  });
+  it("before と limit は指定必須で、範囲の外は断る", async () => {
+    const svc = createConsoleService(env.DB);
+    const cursor = { created_at: "2025-01-01T00:00:00.000Z", id: "x" };
+    await expect(svc.conversationBefore({ created_at: "", id: "x" }, 10)).rejects.toThrow();
+    await expect(svc.conversationBefore({ created_at: "t", id: "" }, 10)).rejects.toThrow();
+    await expect(svc.conversationBefore(cursor, 0)).rejects.toThrow();
+    await expect(svc.conversationBefore(cursor, 101)).rejects.toThrow();
+    await expect(svc.conversationBefore(cursor, 1.5)).rejects.toThrow();
   });
 });
 

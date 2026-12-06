@@ -1,9 +1,12 @@
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
+  CONVERSATION_PAGE_SIZE,
   type ConsoleAgendaItem,
   type ConsoleArtifactItem,
+  type ConsoleConversationCursor,
   type ConsoleConversationItem,
+  type ConsoleConversationPage,
   type ConsoleEventItem,
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
@@ -27,6 +30,8 @@ import {
   explanationsFor,
   filterConsoleEvents,
   isConductorStale,
+  joinConversation,
+  mergeConversationById,
   parseRoute,
   pendingAskRefs,
   routeHash,
@@ -177,6 +182,20 @@ import {
 } from "./view.js";
 
 /** 開いたときと発言が増えたときに最新の発言までスクロールする */
+/** 会話の一番上からこの距離まで来たら古いページを読み足す */
+const OLDER_TRIGGER_PX = 80;
+
+/** 会話の中の発言の要素。id は利用者の URL から来るので、セレクタに埋めずに比べる */
+function conversationElement(viewport: HTMLElement, id: string): HTMLElement | undefined {
+  return Array.from(viewport.querySelectorAll<HTMLElement>("[data-conversation-id]")).find(
+    (e) => e.dataset.conversationId === id,
+  );
+}
+
+function offsetInViewport(viewport: HTMLElement, el: HTMLElement): number {
+  return el.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+}
+
 export function scrollToLatest(container: { scrollTop: number; scrollHeight: number }): void {
   container.scrollTop = container.scrollHeight;
 }
@@ -204,6 +223,8 @@ export interface AppProps {
     projectId: string | null,
     offset: number,
   ) => Promise<ConsoleFinishedTasksPage>;
+  /** 会話の一番上まで遡ったとき、before より古い1ページを Hub から引く */
+  onLoadOlderConversation?: (before: ConsoleConversationCursor) => Promise<ConsoleConversationPage>;
   /** 終わったタスクの件数だけを先に引く (見出し用) */
   onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
   /** 記憶の画面の中身を Hub から引く */
@@ -1310,7 +1331,7 @@ export function MessageBubble({
       excerpt={item.text ?? undefined}
       items={messageMenuItems(item)}
     >
-      <div className="bubble-row is-message">
+      <div className="bubble-row is-message" data-conversation-id={item.id}>
         <div className="bubble bubble-message">
           {localUrls.length > 0 ? (
             <div className="bubble-attachments">
@@ -1551,7 +1572,7 @@ function ReplyBubble({
   const { text: head, truncated } = truncateLines(full, 20);
   return (
     <CtxTarget label="発言のメニュー" excerpt={full} items={messageMenuItems(item)}>
-      <div className="reply-row">
+      <div className="reply-row" data-conversation-id={item.id}>
         <div className="reply-avatar" aria-hidden="true">
           <Bot size={18} />
         </div>
@@ -1728,6 +1749,8 @@ function Conversation({
   composerKey,
   pendingAttachments,
   onOpenDecision,
+  onLoadOlder,
+  messageId,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
@@ -1735,20 +1758,78 @@ function Conversation({
   composerKey?: number;
   pendingAttachments?: { url: string }[];
   onOpenDecision?: () => void;
+  onLoadOlder?: AppProps["onLoadOlderConversation"];
+  /** 発言のリンク (#/conductor?message=…) で開いた発言 */
+  messageId?: string;
 }) {
   const vm = buildViewModel(snapshot, now);
-  const items = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
+  const latest = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
+  // 遡って読み足した発言。最新の50件の窓から押し出された発言もここに残し、つなぎ目を空けない
+  const [kept, setKept] = React.useState<ConsoleConversationItem[]>([]);
+  const [olderDone, setOlderDone] = React.useState(false);
+  const [loadingOlder, setLoadingOlder] = React.useState(false);
+  const [olderError, setOlderError] = React.useState<string | null>(null);
+  const items: LocalConversationItem[] = kept.length > 0 ? joinConversation(kept, latest) : latest;
+  const canLoadOlder =
+    onLoadOlder !== undefined && !olderDone && vm.conversation.length >= CONVERSATION_PAGE_SIZE;
   const viewportRef = React.useRef<HTMLDivElement>(null);
+  const latestKey = conversationTailKey(vm.conversation);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 最新の会話が変わったときだけ読み足した側へ写す
+  React.useEffect(() => {
+    if (kept.length === 0) return;
+    setKept((prev) => mergeConversationById(prev, vm.conversation));
+  }, [latestKey]);
+  const loadingOlderRef = React.useRef(false);
+  const anchorRef = React.useRef<{ id: string; offset: number } | null>(null);
+  const olderStateRef = React.useRef({ items, canLoadOlder, conversation: vm.conversation });
+  olderStateRef.current = { items, canLoadOlder, conversation: vm.conversation };
+  const loadOlder = React.useCallback(async () => {
+    const { items: shown, canLoadOlder: can, conversation } = olderStateRef.current;
+    const head = shown[0];
+    const viewport = viewportRef.current;
+    if (!onLoadOlder || !can || !head || !viewport || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    setOlderError(null);
+    try {
+      const page = await onLoadOlder({ created_at: head.created_at, id: head.id });
+      const el = conversationElement(viewport, head.id);
+      if (el) anchorRef.current = { id: head.id, offset: offsetInViewport(viewport, el) };
+      setKept((prev) =>
+        mergeConversationById(mergeConversationById(prev, conversation), page.items),
+      );
+      if (!page.has_more) setOlderDone(true);
+    } catch (e) {
+      setOlderError(e instanceof Error ? e.message : String(e));
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [onLoadOlder]);
+  // 上に足した分だけ下げ、見ていた発言の位置を動かさない
+  const headId = items[0]?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 先頭の発言が変わったときだけ位置を直す
+  React.useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const anchor = anchorRef.current;
+    if (!viewport || !anchor) return;
+    anchorRef.current = null;
+    const el = conversationElement(viewport, anchor.id);
+    if (el) viewport.scrollTop += offsetInViewport(viewport, el) - anchor.offset;
+  }, [headId]);
   // FIX-52: 件数ではなく最後の項目の変化で追従する。一番下を見ているときだけ動かし、自分が送ったときは必ず動かす
   const tailKey = conversationTailKey(items);
   const lastItem = items[items.length - 1];
   const stickRef = React.useRef(true);
   const prevTailRef = React.useRef<string | null>(null);
+  const loadOlderRef = React.useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
   React.useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const onScroll = () => {
       stickRef.current = isNearBottom(viewport);
+      if (viewport.scrollTop <= OLDER_TRIGGER_PX) void loadOlderRef.current();
     };
     viewport.addEventListener("scroll", onScroll);
     return () => viewport.removeEventListener("scroll", onScroll);
@@ -1766,6 +1847,23 @@ function Conversation({
       stickRef.current = true;
     }
   }, [tailKey]);
+  // 発言のリンク: 読み込み済みに無ければ見つかるまで遡り、見つかったらその発言を出す
+  const shownMessageRef = React.useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 読み足すたびに探し直す
+  React.useEffect(() => {
+    if (!messageId || shownMessageRef.current === messageId) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const el = conversationElement(viewport, messageId);
+    if (el) {
+      shownMessageRef.current = messageId;
+      el.scrollIntoView?.({ block: "center" });
+      stickRef.current = isNearBottom(viewport);
+      return;
+    }
+    if (canLoadOlder && !loadingOlder && !olderError) void loadOlder();
+    else if (!canLoadOlder) shownMessageRef.current = messageId;
+  }, [messageId, headId, canLoadOlder, loadingOlder, olderError]);
   const conductor = snapshot.conductor ?? null;
   const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
   return (
@@ -1776,6 +1874,12 @@ function Conversation({
       </div>
       <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
         <div className="chat-inner">
+          {loadingOlder ? (
+            <p className="chat-older-status" aria-busy="true" data-older-loading>
+              読み込み中…
+            </p>
+          ) : null}
+          {olderError ? <p className="send-error">{olderError}</p> : null}
           {items.length === 0 ? (
             <div className="empty-state">
               <Inbox size={24} />
@@ -5374,6 +5478,8 @@ export function AppView(props: AppProps) {
                 composerKey={props.composerKey}
                 pendingAttachments={props.pendingAttachments}
                 onOpenDecision={() => setDecisionOpen(true)}
+                onLoadOlder={props.onLoadOlderConversation}
+                messageId={route.messageId}
               />
             ) : route.kind === "project" ? (
               <ProjectView

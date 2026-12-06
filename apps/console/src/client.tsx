@@ -2,6 +2,8 @@
 // CN-14: note は送ったら読み直しを待たずに一覧へ足し、失敗したらその場で失敗と理由を出す。
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
+  ConsoleConversationCursor,
+  ConsoleConversationPage,
   ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
   ConsoleMemoryCreate,
@@ -10,7 +12,11 @@ import type {
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
-import { MAX_ATTACHMENTS_PER_MESSAGE, parseRoute } from "@quartetto/core/pure/console";
+import {
+  CONVERSATION_PAGE_SIZE,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  parseRoute,
+} from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { DetailStore } from "./detail-store.js";
@@ -62,6 +68,20 @@ async function loadFinishedTasks(
   const res = await apiFetch(`/api/projects/${segment}/finished-tasks?limit=20&offset=${offset}`);
   if (!res.ok) throw new Error(`終わったタスクを読み込めませんでした (${res.status})`);
   return (await res.json()) as ConsoleFinishedTasksPage;
+}
+
+/** 会話の before より古い1ページを引く */
+async function loadOlderConversation(
+  before: ConsoleConversationCursor,
+): Promise<ConsoleConversationPage> {
+  const q = new URLSearchParams({
+    created_at: before.created_at,
+    id: before.id,
+    limit: String(CONVERSATION_PAGE_SIZE),
+  });
+  const res = await apiFetch(`/api/conversation/before?${q}`);
+  if (!res.ok) throw new Error(`古い会話を読み込めませんでした (${res.status})`);
+  return (await res.json()) as ConsoleConversationPage;
 }
 
 /** 終わったタスクの件数だけを先に引く (見出し用)。limit=0 で行は返らない */
@@ -148,6 +168,7 @@ function renderApp(): void {
         return (await res.json()) as ConsoleSnapshot["tasks"];
       }}
       onLoadFinishedTasks={loadFinishedTasks}
+      onLoadOlderConversation={loadOlderConversation}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
       onLoadMemory={loadMemory}
       onAnswerMemoryReview={answerMemoryReview}
