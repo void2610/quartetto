@@ -21,12 +21,12 @@ import {
   MUSE_ERROR_RETRY_TEXT,
   MUSE_ERROR_WAKE_COUNT,
   REPORT_RETRY_LIMIT,
-  firstObservedSince,
   initEventCursor,
   memoryIndexLines,
   orphanPrs,
   prsMissingCi,
   wakeTick as rawWakeTick,
+  restartedSince,
   skipWhileRunning,
   unstartedTasks,
   wakeOnSessionStart,
@@ -2210,21 +2210,15 @@ describe("起こしの Worker の節の1行", () => {
   });
 });
 
-describe("firstObservedSince", () => {
-  const now = new Date("2026-12-06T01:00:00.000Z");
-  const lease = { acquired_at: "2026-12-05T02:00:00.000Z" };
+describe("restartedSince", () => {
   it("finished は最後に動いた時刻から数える (lease の取得から何時間も経っていても)", () => {
     const status = { state: "finished", last_activity_at: "2026-12-06T00:08:00.000Z" };
-    expect(firstObservedSince(status, lease, now)).toBe("2026-12-06T00:08:00.000Z");
+    expect(restartedSince(status)).toBe("2026-12-06T00:08:00.000Z");
   });
-  it("finished でも最後の動きが無ければ、ほかの状態と同じく lease の取得時刻", () => {
-    expect(firstObservedSince({ state: "finished" }, lease, now)).toBe(lease.acquired_at);
+  it("いつからその状態か分からなければ時刻を置かない", () => {
+    expect(restartedSince({ state: "finished" })).toBeUndefined();
     expect(
-      firstObservedSince(
-        { state: "working", last_activity_at: "2026-12-06T00:59:00.000Z" },
-        lease,
-        now,
-      ),
-    ).toBe(lease.acquired_at);
+      restartedSince({ state: "working", last_activity_at: "2026-12-06T00:59:00.000Z" }),
+    ).toBeUndefined();
   });
 });
