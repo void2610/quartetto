@@ -19,6 +19,7 @@ import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpe
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, syncHumanWait } from "../task-state.js";
+import { type VerifyJob, verifyStatusOf } from "./github.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
 export function toFtsMatch(q: string): string {
@@ -719,6 +720,35 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       needs_attention: r.state !== null && NEEDS_ATTENTION_STATES.includes(r.state),
     }));
     return c.json({ items, next_cursor: null });
+  });
+
+  // --- G-11 の CI verify の結果 (GET /v1/ci/verify?repo=&sha=)。webhook が書いた記録だけを読む ---
+  app.get("/ci/verify", async (c) => {
+    const url = new URL(c.req.url);
+    const repo = url.searchParams.get("repo") ?? "";
+    const sha = url.searchParams.get("sha") ?? "";
+    if (!repo || !/^[0-9a-f]{7,64}$/.test(sha)) {
+      return c.json(
+        {
+          error: {
+            code: "validation_failed",
+            message: "repo と sha (16進) が要ります",
+            details: {},
+          },
+        },
+        400,
+      );
+    }
+    const row = await c.env.DB.prepare(
+      "SELECT * FROM artifacts WHERE kind = 'verify_check' AND ref = ?",
+    )
+      .bind(`${repo}@${sha}`)
+      .first<ArtifactRow>();
+    if (!row) return c.json({ repo, sha, status: "unknown", stage: "", tail: "", jobs: [] });
+    const data = parseJson<{ jobs?: VerifyJob[] }>(row.data, {});
+    const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+    const { status, stage, tail } = verifyStatusOf(jobs);
+    return c.json({ repo, sha, status, stage, tail, jobs, updated_at: row.updated_at });
   });
 
   return app;
