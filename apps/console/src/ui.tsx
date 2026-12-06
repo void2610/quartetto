@@ -81,6 +81,7 @@ import {
   CornerDownLeft,
   ExternalLink,
   Eye,
+  FileText,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -147,6 +148,8 @@ import {
   type TaskNoteSent,
   type TaskWorkerSent,
   type WorkerAction,
+  artifactRefLabel,
+  artifactUrl,
   buildViewModel,
   canInterruptLease,
   conversationTailKey,
@@ -2278,13 +2281,6 @@ function StatusChipLg({ status }: { status: string }) {
   );
 }
 
-function shortRef(artifact: ConsoleArtifactItem): string {
-  const ref = artifact.ref;
-  if (ref.includes("@")) return ref.split("@").at(-1) ?? ref;
-  if (artifact.kind === "commit" && ref.length > 7) return ref.slice(0, 7);
-  return ref;
-}
-
 function artifactTitle(artifact: ConsoleArtifactItem): string {
   const title = artifact.data?.title ?? artifact.data?.message;
   if (typeof title === "string" && title.length > 0) return title;
@@ -2296,20 +2292,23 @@ function ArtifactRow({
   snapshot,
 }: { artifact: ConsoleArtifactItem; snapshot: ConsoleSnapshot }) {
   const branch = typeof artifact.data?.branch === "string" ? artifact.data.branch : null;
-  const sub = [shortRef(artifact), branch].filter((p) => p !== null).join(" · ");
+  const sub = [artifactRefLabel(artifact.kind, artifact.ref), branch]
+    .filter((p) => p !== null)
+    .join(" · ");
   const project = (snapshot.projects ?? []).find(
     (p) => p.id === artifactProjectId(artifact, snapshot),
   );
-  const url =
-    artifact.kind === "pr"
-      ? prUrl(artifact.ref)
-      : artifact.kind === "commit" && project?.repo
-        ? `https://github.com/${project.repo}/commit/${shortRef(artifact)}`
-        : null;
+  const url = artifactUrl(artifact.kind, artifact.ref, project?.repo ?? null);
   const body = (
     <>
       <span className="artifact-icon">
-        {artifact.kind === "pr" ? <GitPullRequest size={14} /> : <GitCommitHorizontal size={14} />}
+        {artifact.kind === "pr" ? (
+          <GitPullRequest size={14} />
+        ) : artifact.kind === "commit" ? (
+          <GitCommitHorizontal size={14} />
+        ) : (
+          <FileText size={14} />
+        )}
       </span>
       <span className="artifact-main">
         <span className="artifact-title">{artifactTitle(artifact)}</span>
@@ -2437,7 +2436,7 @@ function TimelineList({
             ? artifacts.map((a) => (
                 <div className="commit-row" key={a.id}>
                   <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
-                  <span className="ref">{shortRef(a)}</span>
+                  <span className="ref">{artifactRefLabel(a.kind, a.ref)}</span>
                   <span
                     style={{
                       minWidth: 0,
@@ -2515,7 +2514,7 @@ function TimelineList({
                 ? artifacts.map((a) => (
                     <div className="commit-row" key={a.id}>
                       <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
-                      <span className="ref">{shortRef(a)}</span>
+                      <span className="ref">{artifactRefLabel(a.kind, a.ref)}</span>
                       <span
                         style={{
                           minWidth: 0,
