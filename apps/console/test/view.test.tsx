@@ -13,6 +13,8 @@ import {
   scrollToLatest,
 } from "../src/ui.js";
 import {
+  artifactRefLabel,
+  artifactUrl,
   buildViewModel,
   canAddAttachments,
   canInterruptLease,
@@ -222,6 +224,19 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   it("PR の URL は ref から作る", () => {
     expect(prUrl("void2610/demo#12")).toBe("https://github.com/void2610/demo/pull/12");
     expect(prUrl("変なref")).toBeNull();
+  });
+  it("成果物は PR・コミット・URL の文書を開け、URL はホストだけを出す", () => {
+    const doc = "https://claude.ai/artifact/WYCaj8Ys8VLzY99aTqVgob";
+    expect(artifactUrl("doc", doc, null)).toBe(doc);
+    expect(artifactRefLabel("doc", doc)).toBe("claude.ai");
+    expect(artifactUrl("pr", "void2610/demo#12", null)).toBe(
+      "https://github.com/void2610/demo/pull/12",
+    );
+    expect(artifactUrl("commit", "8962bf4abc", "void2610/demo")).toBe(
+      "https://github.com/void2610/demo/commit/8962bf4",
+    );
+    expect(artifactRefLabel("commit", "8962bf4abc")).toBe("8962bf4");
+    expect(artifactUrl("file", "Source/A.cpp", "void2610/demo")).toBeNull();
   });
 });
 
