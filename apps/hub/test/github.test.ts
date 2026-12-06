@@ -952,6 +952,15 @@ describe("G-11 の CI verify の記録と読み口", () => {
     );
     const failed = verifyStatusOf([{ ...job("test", "failure"), text: "a\nb\n1 failed" }]);
     expect(failed).toEqual({ status: "failed", stage: "test", tail: "a\nb\n1 failed" });
+    // check_suite だけの記録でも決まる
+    expect(verifyStatusOf([], { suiteConclusion: "success" }).status).toBe("passed");
+    expect(
+      verifyStatusOf([], { suiteConclusion: "failure", repo: "void2610/x", sha: "abc" }),
+    ).toEqual({
+      status: "failed",
+      stage: "",
+      tail: "https://github.com/void2610/x/commit/abc/checks で段を見る",
+    });
   });
 
   it("check_run を sha で記録し、読み口が段と末尾を返す", async () => {
@@ -970,6 +979,47 @@ describe("G-11 の CI verify の記録と読み口", () => {
     expect(body.status).toBe("failed");
     expect(body.stage).toBe("test");
     expect(body.tail).toContain("3 failed");
+  });
+
+  it("check_run が来ず check_suite だけでも passed と failed を記録する", async () => {
+    const suite = (shaX: string, branch: string, conclusion: string) => ({
+      action: "completed",
+      repository: { id: 43, full_name: repo },
+      check_suite: {
+        head_sha: shaX,
+        head_branch: branch,
+        status: "completed",
+        conclusion,
+        app: { slug: "github-actions" },
+        pull_requests: [],
+      },
+    });
+    const shaOk = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    await webhook("check_suite", suite(shaOk, `verify/${shaOk}`, "success"));
+    let res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaOk}`);
+    expect((res.body as { status: string }).status).toBe("passed");
+
+    const shaNg = "cccccccccccccccccccccccccccccccccccccccc";
+    await webhook("check_suite", suite(shaNg, `verify/${shaNg}`, "failure"));
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaNg}`);
+    const body = res.body as { status: string; stage: string; tail: string };
+    expect(body.status).toBe("failed");
+    expect(body.stage).toBe("");
+    expect(body.tail).toBe(`https://github.com/${repo}/commit/${shaNg}/checks で段を見る`);
+
+    // 対象外のブランチの check_suite は書かない
+    const shaMain = "dddddddddddddddddddddddddddddddddddddddd";
+    await webhook("check_suite", suite(shaMain, "main", "success"));
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaMain}`);
+    expect((res.body as { status: string }).status).toBe("unknown");
+
+    // GitHub Actions 以外の app の suite も書かない
+    const shaOther = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const other = suite(shaOther, `verify/${shaOther}`, "success");
+    (other.check_suite.app as { slug: string }).slug = "some-other-app";
+    await webhook("check_suite", other);
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaOther}`);
+    expect((res.body as { status: string }).status).toBe("unknown");
   });
 
   it("記録が無ければ unknown、verify 以外のブランチは記録しない", async () => {
