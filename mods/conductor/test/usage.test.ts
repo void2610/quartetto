@@ -8,6 +8,7 @@ import {
   MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
   USAGE_SOURCES,
+  ensureClaudeExecutorIds,
   formatHmJst,
   parseAccountUsage,
   parseQtMuseUsage,
@@ -256,6 +257,15 @@ describe("Claude の契約枠の使用量", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("- Claude の使用量：5時間 3%（4時間0分後に戻る）・1週間 88%");
     expect(lines[0]).toContain("節約中：新しい作業は Muse へ");
+  });
+
+  it("ensureClaudeExecutorIds は Claude の id が空のときだけ executor 一覧を読む", async () => {
+    const { caps, calls } = fakeCaps();
+    await ensureClaudeExecutorIds(caps, "https://hub");
+    expect(state.claudeExecutorIds).toEqual(["mac01"]);
+    const reads = calls.length;
+    await ensureClaudeExecutorIds(caps, "https://hub");
+    expect(calls.length).toBe(reads);
   });
 
   it("usageTicks は executor 一覧から Claude の id を更新し、全 source を測る", async () => {
