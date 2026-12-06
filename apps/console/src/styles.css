@@ -3826,6 +3826,7 @@ button.decision-rest-item:active {
   align-self: flex-start;
   margin: 8px 0 4px 12px;
 }
+.chat-older-status,
 .finished-status {
   padding: 8px 12px;
   color: var(--muted);
@@ -5641,4 +5642,8 @@ button.decision-rest-item:active {
     border-radius: var(--radius-24) var(--radius-24) 0 0;
     box-shadow: var(--shadow-sheet-up);
   }
+}
+
+.chat-older-status {
+  text-align: center;
 }

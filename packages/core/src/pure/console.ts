@@ -179,6 +179,51 @@ export function buildConversation(
   return limit > 0 ? items.slice(-limit) : items;
 }
 
+/** 会話の並びの位置 (created_at と id)。同じ created_at の発言も id で一意に並ぶ */
+export interface ConsoleConversationCursor {
+  created_at: string;
+  id: string;
+}
+
+/** 会話の古いページ。items は古い順、has_more はさらに古い発言が残っているか */
+export interface ConsoleConversationPage {
+  items: ConsoleConversationItem[];
+  has_more: boolean;
+}
+
+/** 会話の古いページの大きさ */
+export const CONVERSATION_PAGE_SIZE = 50;
+
+/** 会話の並び (created_at → id の昇順) での比較 */
+export function compareConversationPosition(
+  a: ConsoleConversationCursor,
+  b: ConsoleConversationCursor,
+): number {
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+  return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+}
+
+/**
+ * 読み足した古い発言 (kept) と最新の会話 (latest) をつなぐ。latest の一番古い発言より
+ * 前の kept だけを残し、latest の範囲は latest をそのまま使う (消えた発言を残さないため)
+ */
+export function joinConversation<T extends ConsoleConversationCursor>(kept: T[], latest: T[]): T[] {
+  const head = latest[0];
+  const older = head ? kept.filter((k) => compareConversationPosition(k, head) < 0) : kept.slice();
+  return [...older, ...latest];
+}
+
+/** 2つの会話を id で重ねて並べ直す。同じ id は after を採る */
+export function mergeConversationById<T extends ConsoleConversationCursor>(
+  before: T[],
+  after: T[],
+): T[] {
+  const byId = new Map<string, T>();
+  for (const item of before) byId.set(item.id, item);
+  for (const item of after) byId.set(item.id, item);
+  return [...byId.values()].sort(compareConversationPosition);
+}
+
 /** 「詳しく聞く」の伝言の文の頭。ref はカードの id、続きにカードの問いを置く */
 export const ASK_ABOUT_PREFIX = "このカードについて詳しく教えてください：";
 
@@ -634,6 +679,11 @@ export interface ConsoleApiShape {
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
+  /** 会話の before より古い発言を limit 件、古い順に返す */
+  conversationBefore(
+    before: ConsoleConversationCursor,
+    limit: number,
+  ): Promise<ConsoleConversationPage>;
   postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
   /** CN-29: answer の取り消し。送った伝言を消し、agenda を open に戻す */
   unanswer(ref: string): Promise<{ ok: boolean }>;
@@ -1445,7 +1495,7 @@ export function formatEventPayload(payload: Record<string, unknown>, max = 120):
 
 /** CN-23: URL の # で開いているもの */
 export type ConsoleRoute =
-  | { kind: "conductor" }
+  | { kind: "conductor"; messageId?: string }
   | { kind: "project"; projectId: string }
   | { kind: "project-none" }
   | { kind: "task"; taskId: string }
@@ -1465,6 +1515,8 @@ export function parseRoute(hash: string): ConsoleRoute {
   const resource = /^\/resources\/(.+)$/.exec(h);
   if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
   if (h === "/memory") return { kind: "memory" };
+  const message = /^\/conductor\?(?:.*&)?message=([^&]+)/.exec(h);
+  if (message) return { kind: "conductor", messageId: decodeURIComponent(message[1] ?? "") };
   return { kind: "conductor" };
 }
 
@@ -1472,7 +1524,9 @@ export function parseRoute(hash: string): ConsoleRoute {
 export function routeHash(route: ConsoleRoute): string {
   switch (route.kind) {
     case "conductor":
-      return "#/conductor";
+      return route.messageId
+        ? `#/conductor?message=${encodeURIComponent(route.messageId)}`
+        : "#/conductor";
     case "project":
       return `#/projects/${encodeURIComponent(route.projectId)}`;
     case "project-none":

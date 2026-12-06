@@ -157,6 +157,33 @@ describe("snapshot の読み取り行数", () => {
   });
 });
 
+describe("古い会話のページ (Console が会話を遡るときに読む)", () => {
+  it("conversationBefore は created_at の索引で範囲を引き、1ページの rows_read が limit の約2倍に収まる", async () => {
+    const head = await raw
+      .prepare("SELECT id, created_at FROM console_messages WHERE id = 'cm200'")
+      .first<{ id: string; created_at: string }>();
+    rec.reset();
+    const page = await createConsoleService(env.DB).conversationBefore(
+      { created_at: head?.created_at ?? "", id: head?.id ?? "" },
+      50,
+    );
+    expect(page.items.length).toBe(50);
+    const selects = rec.records.filter(
+      (r) => r.sql.includes("FROM console_messages") || r.sql.includes("FROM console_replies"),
+    );
+    expect(selects.length).toBe(2);
+    for (const sel of selects) {
+      // limit+1 行を索引と表から1回ずつ読む (最新の50件を引く snapshot の問い合わせも約100行)
+      expect(sel.rowsRead).toBeLessThanOrEqual(110);
+      const plan = await queryPlan(raw, sel.sql, sel.binds);
+      expect(plan).toMatch(
+        /SEARCH console_(messages|replies) USING INDEX console_(messages|replies)_created \(created_at<\?\)/,
+      );
+      expect(plan).not.toMatch(/SCAN console_/);
+    }
+  });
+});
+
 describe("PR の突き合わせ (reconcilePrs) の読み取り行数", () => {
   it("開いている PR を artifacts_kind_state の範囲で読み、1回の rows_read が 40 を超えない", async () => {
     rec.reset();
