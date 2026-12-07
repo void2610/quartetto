@@ -1,12 +1,23 @@
 // ExecutorAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
 import type { QtReport } from "./report.js";
 
+/** Worker が途中で公開した Artifact。ref は https://claude.ai/artifact/<id> の URL */
+export interface PublishedArtifact {
+  ref: string;
+  title?: string;
+}
+
 /** EX-04: status が返す共通状態 */
 export type ExecStatus =
-  | { state: "working"; note?: string; last_activity_at?: string }
+  | {
+      state: "working";
+      note?: string;
+      last_activity_at?: string;
+      published_artifacts?: PublishedArtifact[];
+    }
   | { state: "needs_input"; questions: string[] }
   | { state: "usage_limited"; resets_at?: string }
-  | { state: "finished"; report: QtReport }
+  | { state: "finished"; report: QtReport; published_artifacts?: PublishedArtifact[] }
   | { state: "failed"; reason: string };
 
 export type ExecState = ExecStatus["state"];

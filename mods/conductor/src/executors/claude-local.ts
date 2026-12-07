@@ -21,6 +21,7 @@ import {
   type ExecStatus,
   type ExecutorAdapter,
   type LeaseWithContext,
+  type PublishedArtifact,
   executorConfigString,
   qtBranchName,
   requireBranchPolicy,
@@ -44,9 +45,10 @@ import {
   failedSessionStatus,
   isSessionUnreachable,
   isWaitingOnPermission,
-  lastResponseText,
   latestEventActivity,
   pendingPermissionQuestion,
+  publishedArtifacts,
+  responseAndArtifacts,
   unreachableMessage,
   usageLimitedStatus,
 } from "./session-events.js";
@@ -418,17 +420,24 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   const ssh = (lease: LeaseWithContext, script: string, init?: { timeoutMs?: number }) =>
     runOnLeaseHost(caps, lease, script, init);
 
-  async function lastResponse(lease: LeaseWithContext): Promise<string> {
+  /** finished の確かめは list_events を1回だけ引き、最後の応答と公開した Artifact をまとめて読む */
+  async function lastResponse(
+    lease: LeaseWithContext,
+  ): Promise<{ text: string; published_artifacts: PublishedArtifact[] }> {
     const events = await call("list_events", {
       session_id: sessionId(lease),
-      kinds: ["result"],
+      kinds: ["result", "assistant", "user"],
       limit: RESPONSE_EVENTS_LIMIT,
     });
-    return lastResponseText(events);
+    return responseAndArtifacts(events);
   }
 
-  function finished(lease: LeaseWithContext, text: string): Promise<ExecStatus> {
-    return verifyFinished(
+  async function finished(
+    lease: LeaseWithContext,
+    text: string,
+    artifacts: PublishedArtifact[] = [],
+  ): Promise<ExecStatus> {
+    const status = await verifyFinished(
       caps.toolCall,
       lease,
       text,
@@ -448,6 +457,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         return result.exitCode === 0;
       },
     );
+    if (artifacts.length > 0 && (status.state === "finished" || status.state === "working")) {
+      return { ...status, published_artifacts: artifacts };
+    }
+    return status;
   }
 
   return {
@@ -719,13 +732,15 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
           const rawEvents = await call("list_events", {
             session_id: sessionId(lease),
             limit: ACTIVITY_EVENTS_LIMIT,
-            kinds: ["assistant"],
+            kinds: ["assistant", "user"],
           }).catch(() => null);
           const latest = latestEventActivity(rawEvents);
+          const artifacts = publishedArtifacts(rawEvents);
           return {
             state: "working",
             ...(latest.at ? { last_activity_at: latest.at } : {}),
             ...(latest.text ? { note: latest.text } : {}),
+            ...(artifacts.length > 0 ? { published_artifacts: artifacts } : {}),
           };
         }
         case "failed":
@@ -739,21 +754,21 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
             }).catch(() => null);
             return { state: "needs_input", questions: [pendingPermissionQuestion(events)] };
           }
-          const text = await lastResponse(lease);
+          const { text, published_artifacts: artifacts } = await lastResponse(lease);
           // 報告を書いて問いを残したセッションも blocked に入る
-          if (parseQtReport(text)) return finished(lease, text);
+          if (parseQtReport(text)) return finished(lease, text, artifacts);
           const limited = usageLimitedStatus(session, text);
           if (limited) return limited;
           return { state: "needs_input", questions: [text || "Worker が入力を待っています"] };
         }
         case "review_ready":
         case "completed": {
-          const text = await lastResponse(lease);
+          const { text, published_artifacts: artifacts } = await lastResponse(lease);
           // 報告を書き終えてから実行先が落ちたときは、報告をそのまま受け取る
           if (isSessionUnreachable(session, { disconnected: true }) && !parseQtReport(text)) {
             return { state: "failed", reason: unreachableMessage(lease.executor.id) };
           }
-          return finished(lease, text);
+          return finished(lease, text, artifacts);
         }
         default: {
           // 状態が読めないときは、返り値の形を後で確かめられるよう先頭を残す

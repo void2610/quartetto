@@ -1,7 +1,7 @@
 // list_events の返り値を読む (claude-cloud・claude-local で共通)。
 // 実物は { data: [{ created_at, assistant | result | user: { internal_anthropic_catchall: … } }] } の形で、
 // 本文は assistant なら message.content の text ブロック、result なら result の文字列にある。
-import type { ExecStatus } from "../pure/executor.js";
+import type { ExecStatus, PublishedArtifact } from "../pure/executor.js";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
@@ -90,6 +90,92 @@ export function latestEventActivity(events: unknown): { at?: string; text?: stri
   }
   const body = text ?? tool;
   return { ...(at ? { at } : {}), ...(body ? { text: body } : {}) };
+}
+
+const ARTIFACT_URL_RE = /https:\/\/claude\.ai\/artifact\/[A-Za-z0-9_-]+/g;
+
+/** 発言の message.content のブロック (assistant・user 共通) */
+function contentBlocks(ev: Record<string, unknown>, kind: string): Record<string, unknown>[] {
+  const message = asRecord(inner(ev, kind).message);
+  return Array.isArray(message.content) ? message.content.map(asRecord) : [];
+}
+
+/** tool_result の中身 (文字列・text ブロックの配列・入れ子) から文字列だけを集める */
+function resultStrings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) resultStrings(item, out);
+  } else if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    if (typeof record.text === "string") out.push(record.text);
+    if ("content" in record) resultStrings(record.content, out);
+  }
+  return out;
+}
+
+/**
+ * Worker が Artifact ツールで公開した URL を、tool_use と tool_result の組から拾う。
+ * 本文 (text ブロック) で URL に触れただけの発言や、ほかのツールの結果に出た URL は拾わない。
+ * 公開 (action の無い呼び出しと publish) だけが対象で、同じ URL は1つにまとめる
+ */
+export function publishedArtifacts(events: unknown): PublishedArtifact[] {
+  const list = eventList(events);
+  const uses = new Map<string, { title?: string }>();
+  for (const ev of list) {
+    for (const block of contentBlocks(ev, "assistant")) {
+      if (block.type !== "tool_use" || block.name !== "Artifact") continue;
+      const input = asRecord(block.input);
+      if (typeof input.action === "string" && input.action !== "publish") continue;
+      if (typeof block.id !== "string" || !block.id) continue;
+      uses.set(block.id, {
+        ...(typeof input.title === "string" && input.title ? { title: input.title } : {}),
+      });
+    }
+  }
+  if (uses.size === 0) return [];
+  const out: PublishedArtifact[] = [];
+  const seen = new Set<string>();
+  for (const ev of list) {
+    for (const block of contentBlocks(ev, "user")) {
+      if (block.type !== "tool_result" || block.is_error === true) continue;
+      const use = typeof block.tool_use_id === "string" ? uses.get(block.tool_use_id) : undefined;
+      if (!use) continue;
+      for (const text of resultStrings(block.content)) {
+        for (const url of text.match(ARTIFACT_URL_RE) ?? []) {
+          if (seen.has(url)) {
+            // 更新で題が付いたときは、題の無い先の分へ題だけ足す
+            const prev = out.find((a) => a.ref === url);
+            if (prev && !prev.title && use.title) prev.title = use.title;
+            continue;
+          }
+          seen.add(url);
+          out.push({ ref: url, ...(use.title ? { title: use.title } : {}) });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * finished の確かめに使う1回の list_events (result・assistant・user) から、
+ * 最後の応答の本文と公開した Artifact をまとめて読む。本文は result の発言だけから読む
+ * (result の発言が無い古い形では、従来どおり全発言から読む)
+ */
+export function responseAndArtifacts(events: unknown): {
+  text: string;
+  published_artifacts: PublishedArtifact[];
+} {
+  const list = eventList(events);
+  const resultOnly = list.filter((ev) => {
+    const result = inner(ev, "result").result;
+    return typeof result === "string" && result.trim() !== "";
+  });
+  return {
+    text: resultOnly.length > 0 ? lastResponseText(resultOnly) : lastResponseText(list),
+    published_artifacts: publishedArtifacts(list),
+  };
 }
 
 /** get_session の post_turn_summary.status_detail (トップと external_metadata のどちらにも出る) */

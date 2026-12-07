@@ -112,6 +112,8 @@ export interface ConductorState {
   >;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
   execStatusPending: Record<string, { state: string; count: number }>;
+  /** lease ごとに Hub のタスクの成果物へ載せ済みの Artifact の URL。2回送らないため */
+  publishedArtifactRefs: Record<string, string[]>;
   /** lease ごとに status を最後に引いた時刻 (ISO)。休んでいる Worker を毎回引かないため (resting-poll.ts) */
   restingPolledAt: Record<string, string>;
   /** lease ごとに Conductor が次の指示 (qt_exec_send) を送った最後の時刻 (ISO)。finished の放置の見張り (finished-idle.ts) */
@@ -219,6 +221,7 @@ export const state: ConductorState = {
   summaryCache: null,
   execStatusCache: {},
   execStatusPending: {},
+  publishedArtifactRefs: {},
   restingPolledAt: {},
   execInstructedAt: {},
   museStall: {},

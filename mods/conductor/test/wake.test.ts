@@ -30,6 +30,7 @@ import {
   orphanPrs,
   prsMissingCi,
   wakeTick as rawWakeTick,
+  reportPublishedArtifacts,
   restartedSince,
   skipWhileRunning,
   unstartedLabel,
@@ -69,6 +70,7 @@ function resetState(): void {
   state.contextCache = null;
   state.execStatusCache = {};
   state.execStatusPending = {};
+  state.publishedArtifactRefs = {};
   state.restingPolledAt = {};
   state.execInstructedAt = {};
   state.museStall = {};
@@ -98,12 +100,14 @@ function fakeCaps(routes: Route[]): {
   notified: string[];
   posted: { url: string; body: Record<string, unknown> }[];
   patched: { url: string; body: Record<string, unknown> }[];
+  putted: { url: string; body: Record<string, unknown> }[];
 } {
   const submitted: string[] = [];
   const appended: string[] = [];
   const notified: string[] = [];
   const posted: { url: string; body: Record<string, unknown> }[] = [];
   const patched: { url: string; body: Record<string, unknown> }[] = [];
+  const putted: { url: string; body: Record<string, unknown> }[] = [];
   const caps = {
     fetch: async (url: string, init?: { method?: string; body?: string }) => {
       const method = init?.method ?? "GET";
@@ -112,6 +116,9 @@ function fakeCaps(routes: Route[]): {
       }
       if (method === "PATCH") {
         patched.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
+      }
+      if (method === "PUT") {
+        putted.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
       }
       const route = routes.find((r) => r.match(url, method));
       const body = route ? route.respond(url, init) : {};
@@ -132,7 +139,7 @@ function fakeCaps(routes: Route[]): {
     modelComplete: async () => "{}",
     clockEvery: () => ({ cancel: () => undefined }),
   } as unknown as Caps;
-  return { caps, submitted, appended, notified, posted, patched };
+  return { caps, submitted, appended, notified, posted, patched, putted };
 }
 
 const emptyRoutes: Route[] = [
@@ -280,6 +287,77 @@ describe("起床ループ (7.7)", () => {
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
+  });
+
+  it("見回りは公開した Artifact の新しい URL だけを1回、タスクの成果物へ載せる", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "mac01",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const { caps, putted } = fakeCaps(routes);
+    const artifactPuts = () => putted.filter((p) => p.url.includes("/v1/artifacts"));
+    const first = "https://claude.ai/artifact/abc123";
+    const second = "https://claude.ai/artifact/def456";
+    let artifacts = [{ ref: first }, { ref: second }];
+    const deps = {
+      getExecStatus: async () => ({ state: "working", published_artifacts: artifacts }),
+    };
+    const base = Date.parse("2026-12-07T00:00:00.000Z");
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    expect(artifactPuts()).toEqual([
+      {
+        url: "https://hub.example/v1/artifacts",
+        body: { kind: "doc", ref: first, task_id: lease.task_id, lease_id: lease.id },
+      },
+      {
+        url: "https://hub.example/v1/artifacts",
+        body: { kind: "doc", ref: second, task_id: lease.task_id, lease_id: lease.id },
+      },
+    ]);
+    // 同じ URL は2回目からは送らない
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    expect(artifactPuts()).toHaveLength(2);
+    // 新しい URL が増えたら、その分だけ送る
+    artifacts = [{ ref: first }, { ref: "https://claude.ai/artifact/ghi789" }];
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
+    expect(artifactPuts()).toHaveLength(3);
+    expect(artifactPuts()[2]?.body).toEqual({
+      kind: "doc",
+      ref: "https://claude.ai/artifact/ghi789",
+      task_id: lease.task_id,
+      lease_id: lease.id,
+    });
+  });
+
+  it("reportPublishedArtifacts は Hub に届かなくても止まらず、届いたときに送り直す", async () => {
+    let down = true;
+    const puts: unknown[] = [];
+    const caps = {
+      fetch: async (_url: string, init: { body?: string }) => {
+        if (down) throw new Error("hub down");
+        puts.push(JSON.parse(init.body ?? "{}"));
+        return { ok: true, status: 200, text: "{}" };
+      },
+    } as unknown as Caps;
+    const lease = { id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" };
+    const artifacts = [{ ref: "https://claude.ai/artifact/abc123" }];
+    await reportPublishedArtifacts(caps, "https://hub.example", lease, artifacts);
+    expect(puts).toEqual([]);
+    expect(state.publishedArtifactRefs[lease.id]).toBeUndefined();
+    down = false;
+    await reportPublishedArtifacts(caps, "https://hub.example", lease, artifacts);
+    expect(puts).toEqual([
+      { kind: "doc", ref: artifacts[0]?.ref, task_id: lease.task_id, lease_id: lease.id },
+    ]);
   });
 
   it("prsMissingCi は Hub が追う PR のうち、CI の結果が無いまま1時間を過ぎたものだけを返す", () => {

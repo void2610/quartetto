@@ -19,7 +19,11 @@ import {
 } from "../src/executors/claude-local.js";
 import { hostPlatformOf } from "../src/executors/host-platform.js";
 import { createAdapter } from "../src/executors/registry.js";
-import { latestEventActivity, unreachableMessage } from "../src/executors/session-events.js";
+import {
+  latestEventActivity,
+  publishedArtifacts,
+  unreachableMessage,
+} from "../src/executors/session-events.js";
 import { UNREADABLE_RESPONSE_MESSAGE } from "../src/executors/verify.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { HubRequestError } from "../src/hub-client.js";
@@ -491,6 +495,131 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     });
   });
 
+  it("status: WORKING は list_events を1回 (assistant と user) 引き、公開した Artifact も返す", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const { caps } = fakeCaps({
+      toolImpl: (t, input) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
+        if (t.endsWith("list_events")) {
+          calls.push(input);
+          return {
+            data: [
+              {
+                created_at: "2026-12-02T00:01:00.000Z",
+                assistant: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      role: "assistant",
+                      content: [
+                        {
+                          type: "tool_use",
+                          id: "toolu_1",
+                          name: "Artifact",
+                          input: { file_path: "/tmp/movie.html", title: "最新の動画" },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                created_at: "2026-12-02T00:01:10.000Z",
+                user: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      role: "user",
+                      content: [
+                        {
+                          type: "tool_result",
+                          tool_use_id: "toolu_1",
+                          content: [{ type: "text", text: "https://claude.ai/artifact/abc123" }],
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    });
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.kinds).toEqual(["assistant", "user"]);
+    expect(status).toEqual({
+      state: "working",
+      last_activity_at: "2026-12-02T00:01:10.000Z",
+      note: "Artifact: /tmp/movie.html",
+      published_artifacts: [{ ref: "https://claude.ai/artifact/abc123", title: "最新の動画" }],
+    });
+  });
+
+  it("status: COMPLETED は list_events を1回だけ引き、finished に公開した Artifact も返す", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const { caps } = fakeCaps({
+      toolImpl: (t, input) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" };
+        if (t.endsWith("list_events")) {
+          calls.push(input);
+          return {
+            data: [
+              {
+                created_at: "2026-12-02T00:01:00.000Z",
+                assistant: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      role: "assistant",
+                      content: [
+                        {
+                          type: "tool_use",
+                          id: "toolu_1",
+                          name: "Artifact",
+                          input: { file_path: "/tmp/movie.html", title: "最新の動画" },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                created_at: "2026-12-02T00:01:10.000Z",
+                user: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      role: "user",
+                      content: [
+                        {
+                          type: "tool_result",
+                          tool_use_id: "toolu_1",
+                          content: [{ type: "text", text: "https://claude.ai/artifact/abc123" }],
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                created_at: "2026-12-02T00:02:00.000Z",
+                result: { internal_anthropic_catchall: { result: reportText } },
+              },
+            ],
+          };
+        }
+        if (t.endsWith("get_pull_request"))
+          return { head: { ref: "qt/tsk_0123456789abcdef-fix-the-thing" } };
+        return {};
+      },
+    });
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(calls).toHaveLength(1);
+    expect(status.state).toBe("finished");
+    expect(status.state === "finished" ? status.published_artifacts : undefined).toEqual([
+      { ref: "https://claude.ai/artifact/abc123", title: "最新の動画" },
+    ]);
+  });
+
   it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
@@ -881,6 +1010,130 @@ describe("いまの作業の1行 (list_events の実際の形)", () => {
 
   it("発言が無ければ空を返す", () => {
     expect(latestEventActivity({ data: [] })).toEqual({});
+  });
+
+  it("user の tool_result が増えても、最新の発言の1行は変わらない", () => {
+    const out = latestEventActivity({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [{ type: "text", text: "動画を載せました。" }]),
+        assistant("2026-12-02T00:02:00.000Z", [
+          {
+            type: "tool_use",
+            id: "toolu_1",
+            name: "Artifact",
+            input: { file_path: "/tmp/movie.html", title: "最新の動画" },
+          },
+        ]),
+        {
+          created_at: "2026-12-02T00:02:30.000Z",
+          user: {
+            internal_anthropic_catchall: {
+              message: {
+                role: "user",
+                content: [
+                  {
+                    type: "tool_result",
+                    tool_use_id: "toolu_1",
+                    content: [{ type: "text", text: "https://claude.ai/artifact/abc123" }],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(out).toEqual({ at: "2026-12-02T00:02:30.000Z", text: "動画を載せました。" });
+  });
+});
+
+describe("公開した Artifact の拾い方 (list_events の実際の形)", () => {
+  const assistant = (at: string, content: unknown[]) => ({
+    created_at: at,
+    assistant: { internal_anthropic_catchall: { message: { role: "assistant", content } } },
+  });
+  const userResult = (at: string, toolUseId: string, text: string) => ({
+    created_at: at,
+    user: {
+      internal_anthropic_catchall: {
+        message: {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: toolUseId, content: [{ type: "text", text }] },
+          ],
+        },
+      },
+    },
+  });
+  const artifactUse = (id: string, input: Record<string, unknown>) => ({
+    type: "tool_use",
+    id,
+    name: "Artifact",
+    input,
+  });
+
+  it("公開の tool_use と tool_result の組から URL と題を取る", () => {
+    const out = publishedArtifacts({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          artifactUse("toolu_1", { file_path: "/tmp/movie.html", title: "最新の動画" }),
+        ]),
+        userResult(
+          "2026-12-02T00:01:10.000Z",
+          "toolu_1",
+          "Published: https://claude.ai/artifact/abc123 (version 1)",
+        ),
+      ],
+    });
+    expect(out).toEqual([{ ref: "https://claude.ai/artifact/abc123", title: "最新の動画" }]);
+  });
+
+  it("更新 (同じ URL への publish) は1つにまとめる", () => {
+    const out = publishedArtifacts({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          artifactUse("toolu_1", { file_path: "/tmp/movie.html" }),
+        ]),
+        userResult("2026-12-02T00:01:10.000Z", "toolu_1", "https://claude.ai/artifact/abc123"),
+        assistant("2026-12-02T00:02:00.000Z", [
+          artifactUse("toolu_2", {
+            action: "publish",
+            url: "https://claude.ai/artifact/abc123",
+            file_path: "/tmp/movie.html",
+            title: "最新の動画",
+          }),
+        ]),
+        userResult("2026-12-02T00:02:10.000Z", "toolu_2", "https://claude.ai/artifact/abc123"),
+      ],
+    });
+    expect(out).toEqual([{ ref: "https://claude.ai/artifact/abc123", title: "最新の動画" }]);
+  });
+
+  it("本文で URL に触れただけの発言は拾わない", () => {
+    const out = publishedArtifacts({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          { type: "text", text: "前の版は https://claude.ai/artifact/abc123 です" },
+        ]),
+      ],
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("別のツールの結果に URL があっても拾わない", () => {
+    const out = publishedArtifacts({
+      data: [
+        assistant("2026-12-02T00:01:00.000Z", [
+          { type: "tool_use", id: "toolu_9", name: "Bash", input: { command: "cat link.txt" } },
+        ]),
+        userResult("2026-12-02T00:01:10.000Z", "toolu_9", "https://claude.ai/artifact/abc123"),
+        assistant("2026-12-02T00:02:00.000Z", [
+          artifactUse("toolu_10", { action: "read", url: "https://claude.ai/artifact/xyz789" }),
+        ]),
+        userResult("2026-12-02T00:02:10.000Z", "toolu_10", "https://claude.ai/artifact/xyz789"),
+      ],
+    });
+    expect(out).toEqual([]);
   });
 });
 
