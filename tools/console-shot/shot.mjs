@@ -75,6 +75,33 @@ async function shot(ctx, hash, name, after) {
   await page.close();
 }
 
+// 指の横のスワイプを起こし、サイドバー (Sheet の dialog) が開いているかを返す
+async function swipeSidebar(page, fromX, toX, expectOpen) {
+  await page.evaluate(
+    ({ fromX, toX }) => {
+      const touchAt = (x) =>
+        new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 420 });
+      const fire = (type, x) => {
+        const t = touchAt(x);
+        const touches = type === "touchend" ? [] : [t];
+        document.body.dispatchEvent(
+          new TouchEvent(type, { bubbles: true, touches, changedTouches: [t] }),
+        );
+      };
+      fire("touchstart", fromX);
+      fire("touchend", toX);
+    },
+    { fromX, toX },
+  );
+  await page
+    .locator('[role="dialog"]')
+    .first()
+    .waitFor({ state: expectOpen ? "visible" : "hidden", timeout: 2000 })
+    .catch(() => undefined);
+  await page.waitForTimeout(400);
+  return page.locator('[role="dialog"]').first().isVisible();
+}
+
 // 「完了にする」を押した後のカード。本番に go を送らず、送れた知らせだけをブラウザの中で起こす
 async function showGoSent(page) {
   await page.evaluate(() => {
@@ -117,6 +144,14 @@ async function phoneScreens(prefix, colorScheme) {
   await shot(ctx, "#/conductor", `${prefix}-menu`, async (p) => {
     await p.click('button[aria-label*="メニュー"]', { timeout: 5000 }).catch(() => undefined);
     await p.waitForTimeout(600);
+  });
+  await shot(ctx, "#/conductor", `${prefix}-swipe-open`, async (p) => {
+    console.log(`${prefix} 右へのスワイプで開いた:`, await swipeSidebar(p, 40, 260, true));
+  });
+  await shot(ctx, "#/memory", `${prefix}-memory-swipe-closed`, async (p) => {
+    const opened = await swipeSidebar(p, 40, 260, true);
+    const closed = !(await swipeSidebar(p, 300, 60, false));
+    console.log(`${prefix} 記憶の画面で開いて閉じた:`, opened && closed);
   });
   await shot(ctx, "#/conductor", `${prefix}-panel`, async (p) => {
     await p.click('button[aria-label*="作業パネル"]', { timeout: 5000 }).catch(() => undefined);
