@@ -17,7 +17,7 @@ nix-config で `darwin-rebuild switch --flake .#server` (Conductor の Mac) ま�
 
 ## 2. sops にトークンを追加する
 
-`secrets/common.yaml` に `quartetto_relay_token_mac_a` と `quartetto_relay_token_mac_b`
+`secrets/common.yaml` に `quartetto_relay_token_<Mac の名前>`（Conductor の Mac と 2台目の Mac の分）
 を追加します。値は Hub のシークレット RELAY_AGENT_TOKENS に登録した JSON の
 Mac ごとの値と一致させます。追加したら darwin-rebuild switch をもう一度実行します。
 
@@ -42,7 +42,7 @@ GUI の設定が要るため、darwin-rebuild では自動化できません。�
 
 ## 5. 確認
 
-- `ssh mac-a` / `ssh mac-b` が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
+- `ssh <Mac の名前>`（Conductor の Mac・2台目の Mac のどちらも）が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
 - 中継エージェントのログ `~/Library/Logs/quartetto-relay-agent.log` に接続の記録があること
 
 ## 6. claude-local (M7) の前提
