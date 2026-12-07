@@ -89,7 +89,7 @@ const snapshot: ConsoleSnapshot = {
   leases: [
     {
       id: "lse_0123456789abcdef",
-      executor_id: "mac01",
+      executor_id: "mac-a",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
       status: "active",
@@ -115,19 +115,19 @@ const snapshot: ConsoleSnapshot = {
   ],
   executors: [
     {
-      id: "mac01",
+      id: "mac-a",
       sort_order: 10,
       kind: "claude-local",
       name: "Mac1",
       pool_id: null,
       capabilities: [],
       max_concurrency: 2,
-      config: { ssh_host: "mac01" },
+      config: { ssh_host: "mac-a" },
       enabled: true,
       active: 1,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
-      ssh_host: "mac01",
+      ssh_host: "mac-a",
       agent_connected: true,
     },
   ],
@@ -1176,7 +1176,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(container.textContent).toContain("使用中 1 / 4");
     expect(container.textContent).toContain("利用できます");
     const detail = html(disconnected, {
-      route: "#/resources/mac01",
+      route: "#/resources/mac-a",
       executorDetail: {
         executor: disconnected.executors[0] as ConsoleSnapshot["executors"][number],
         leases: disconnected.leases,
@@ -1320,7 +1320,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
             task_id: "tsk_0123456789abcdef",
             lease_id: null,
             type: "relay.open",
-            payload: { host: "mac01" },
+            payload: { host: "mac-a" },
             created_at: now.toISOString(),
           },
           {
@@ -1796,7 +1796,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
       leases: [
         {
           id: "lse_0123456789abcdef",
-          executor_id: "mac01",
+          executor_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_0123456789abcdef",
           status: "active",
@@ -2946,8 +2946,8 @@ describe("FIX-61", () => {
       executors: [
         {
           ...(snapshot.executors[0] as ConsoleExecutorItem),
-          id: "mac02",
-          name: "mac02",
+          id: "mac-b",
+          name: "mac-b",
           enabled: false,
           agent_connected: true,
           active: 0,
@@ -2956,8 +2956,8 @@ describe("FIX-61", () => {
       leases: [],
     };
     const resources = html(snap, { route: "#/resources" });
-    expect(resources).toContain("mac02：使わない");
-    expect(resources).not.toContain("mac02：接続中");
+    expect(resources).toContain("mac-b：使わない");
+    expect(resources).not.toContain("mac-b：接続中");
     expect(resources).toContain('<span class="dot"></span>使わない');
     const conductor = html(snap, { route: "#/conductor" });
     expect(conductor).toContain("使わない");

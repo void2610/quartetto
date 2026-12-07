@@ -191,7 +191,7 @@ describe("claude-local の assign", () => {
   const newCtx: LeaseWithContext = {
     lease: {
       id: NEW_LEASE,
-      executor_id: "mac02",
+      executor_id: "mac-b",
       task_id: "tsk_0000000000000002",
       external_ref: {
         session_id: "session_abc",
@@ -202,10 +202,10 @@ describe("claude-local の assign", () => {
       },
     },
     executor: {
-      id: "mac02",
+      id: "mac-b",
       kind: "claude-local",
       capabilities: [],
-      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac02" },
+      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
     },
     project: {
       id: "demo",

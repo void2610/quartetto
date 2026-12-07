@@ -14,7 +14,7 @@ import { unitySlotCheck } from "./unity-budget.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 
 const onHostFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
-// win01 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
+// Windows の実行先 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
   onHostFolder(lease) && hostPlatformOf(lease.executor.config) === "darwin";
 

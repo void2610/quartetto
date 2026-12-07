@@ -15,7 +15,7 @@ function setup(nowStart = 1_000_000) {
   let nowMs = nowStart;
   let sendOk = true;
   const core = new RelayCore({
-    host: "mac02",
+    host: "mac-b",
     now: () => nowMs,
     sendToAgent: (frame) => {
       if (!sendOk) return false;
@@ -56,7 +56,7 @@ describe("RelayCore (6.13)", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.type).toBe(1);
     expect(sent[0]?.streamId).toBe(stream);
-    expect(events).toEqual([{ type: "relay.open", payload: { host: "mac02", stream } }]);
+    expect(events).toEqual([{ type: "relay.open", payload: { host: "mac-b", stream } }]);
   });
 
   it("同時 stream は16まで (RL-06)", async () => {
@@ -126,7 +126,7 @@ describe("RelayCore (6.13)", () => {
     const closeEvents = events.filter((e) => e.type === "relay.close");
     expect(closeEvents).toHaveLength(1);
     expect(closeEvents[0]?.payload).toMatchObject({
-      host: "mac02",
+      host: "mac-b",
       stream,
       bytes_up: 3,
       bytes_down: 2,

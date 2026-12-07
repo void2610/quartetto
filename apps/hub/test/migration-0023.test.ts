@@ -22,12 +22,12 @@ beforeAll(async () => {
     `INSERT INTO projects (id, name, repo, config, created_at, updated_at, emoji, sort_order) VALUES ('old', 'Old', 'o/old', '{"ci_ignore_workflows":["x"]}', '${TS}', '${TS}', '🎮', 10)`,
     `INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('direct', 'Direct', 'o/direct', '{"branch_policy":{"mode":"direct","base":"trunk"},"default_requires":["unity"]}', 'archived', '${TS}', '${TS}')`,
     `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('pool', 2, '${TS}', '${TS}')`,
-    `INSERT INTO executors (id, kind, name, pool_id, config, created_at, updated_at) VALUES ('mac01-local', 'claude-local', 'mac01', 'pool', '{"ssh_host":"mac01"}', '${TS}', '${TS}')`,
-    `INSERT INTO executors (id, kind, name, config, enabled, created_at, updated_at) VALUES ('win01-local', 'claude-local', 'win01', '{"ssh_host":"win01","platform":"linux","repo_root":"~/src","one_lease_per_project":true}', 0, '${TS}', '${TS}')`,
+    `INSERT INTO executors (id, kind, name, pool_id, config, created_at, updated_at) VALUES ('mac-a-local', 'claude-local', 'mac-a', 'pool', '{"ssh_host":"mac-a"}', '${TS}', '${TS}')`,
+    `INSERT INTO executors (id, kind, name, config, enabled, created_at, updated_at) VALUES ('win-a-local', 'claude-local', 'win-a', '{"ssh_host":"win-a","platform":"linux","repo_root":"~/src","one_lease_per_project":true}', 0, '${TS}', '${TS}')`,
     `INSERT INTO executors (id, kind, name, config, created_at, updated_at) VALUES ('muse', 'muse', 'Muse', '{}', '${TS}', '${TS}')`,
-    `INSERT INTO executors (id, kind, name, config, created_at, updated_at) VALUES ('codex', 'codex', 'Codex', '{"ssh_host":"mac02"}', '${TS}', '${TS}')`,
+    `INSERT INTO executors (id, kind, name, config, created_at, updated_at) VALUES ('codex', 'codex', 'Codex', '{"ssh_host":"mac-b"}', '${TS}', '${TS}')`,
     `INSERT INTO tasks (id, project_id, title, created_at, updated_at) VALUES ('tsk_0000000000000001', 'old', 't', '${TS}', '${TS}')`,
-    `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000001', 'mac01-local', 'old', 'tsk_0000000000000001', '${TS}', '${TS}')`,
+    `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000001', 'mac-a-local', 'old', 'tsk_0000000000000001', '${TS}', '${TS}')`,
     `INSERT INTO memories (id, scope, kind, content, source, source_kind, status, created_at, updated_at) VALUES ('mem_0000000000000001', 'global', 'fact', '古い事実', 'user', 'human', 'superseded', '${TS}', '${TS}')`,
     `INSERT INTO memories (id, scope, kind, content, source, source_kind, supersedes, created_at, updated_at) VALUES ('mem_0000000000000002', 'global', 'fact', '新しい事実', 'conductor', 'system', 'mem_0000000000000001', '${TS}', '${TS}')`,
   ];
@@ -67,44 +67,44 @@ describe("migration 0023 (既定を外す)", () => {
   });
 
   it("executors の config を kind ごとのこれまでの既定で埋め、書いてある値は変えない", async () => {
-    expect(await configOf("executors", "mac01-local")).toEqual({
-      ssh_host: "mac01",
+    expect(await configOf("executors", "mac-a-local")).toEqual({
+      ssh_host: "mac-a",
       platform: "darwin",
       repo_root: "~/Documents/GitHub",
       one_lease_per_project: false,
     });
-    expect(await configOf("executors", "win01-local")).toEqual({
-      ssh_host: "win01",
+    expect(await configOf("executors", "win-a-local")).toEqual({
+      ssh_host: "win-a",
       platform: "linux",
       repo_root: "~/src",
       one_lease_per_project: true,
     });
     expect(await configOf("executors", "muse")).toEqual({
-      ssh_host: "mac01",
+      ssh_host: "mac-a",
       repo_root: "~/Documents/GitHub",
       mac_access: null,
       one_lease_per_project: false,
     });
     expect(await configOf("executors", "codex")).toEqual({
-      ssh_host: "mac02",
+      ssh_host: "mac-b",
       repo_root: "~/Documents/GitHub",
       cli_path: "codex",
       model: null,
       one_lease_per_project: false,
     });
-    const mac01 = await db
-      .prepare("SELECT enabled, pool_id FROM executors WHERE id = 'mac01-local'")
+    const localRow = await db
+      .prepare("SELECT enabled, pool_id FROM executors WHERE id = 'mac-a-local'")
       .first();
-    expect(mac01).toEqual({ enabled: 1, pool_id: "pool" });
+    expect(localRow).toEqual({ enabled: 1, pool_id: "pool" });
     // 0022 のあとに作られて sort_order の無い行は、id の順で末尾に置かれる
     const order = await db
       .prepare("SELECT id, sort_order FROM executors ORDER BY sort_order")
       .all();
     expect(order.results).toEqual([
       { id: "codex", sort_order: 1000010 },
-      { id: "mac01-local", sort_order: 1000020 },
+      { id: "mac-a-local", sort_order: 1000020 },
       { id: "muse", sort_order: 1000030 },
-      { id: "win01-local", sort_order: 1000040 },
+      { id: "win-a-local", sort_order: 1000040 },
     ]);
   });
 

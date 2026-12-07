@@ -35,7 +35,7 @@ function world(options: {
     if (url.includes("/v1/leases")) {
       body = { items: [{ id: "lse_1", executor_id: "exe_1", task_id: "tsk_1" }] };
     } else if (url.includes("/v1/executors")) {
-      body = { items: [{ id: "exe_1", name: "mac01" }] };
+      body = { items: [{ id: "exe_1", name: "mac-a" }] };
     } else if (url.includes("/v1/tasks/tsk_1")) {
       body = { title: "トークン削減" };
     } else if (url.includes("/v1/summary")) {
@@ -162,7 +162,7 @@ describe("maybeCompact", () => {
     expect(text).toContain("420k→30k トークン");
     expect(text).toContain("縮める前に残した「後でやること」：");
     expect(text).toContain("  - PR #1 の CI を見る");
-    expect(text).toContain("lease lse_1（mac01）: トークン削減");
+    expect(text).toContain("lease lse_1（mac-a）: トークン削減");
     expect(text).toContain("agenda: PR #1 を見る");
     expect(state.compacting).toBe(false);
   });

@@ -518,7 +518,7 @@ describe("古くなった記憶の見直し (Memory.dc.html の card=stale)", ()
           id: "mrv_stale",
           kind: "stale",
           scope: "global",
-          title: "win01 にだけ当てはめていた日中の決まり",
+          title: "win-a にだけ当てはめていた日中の決まり",
           why: "日中触れないのは他のマシンも同じという決まりが別にできました",
           memory_ids: ["mem_c"],
           proposal: null,

@@ -164,7 +164,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
           id: "ex1",
           kind: "claude-local",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "win01" },
+          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "win-a" },
         });
       if (url.includes("/v1/projects/"))
         return json(200, {
@@ -234,7 +234,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
   it("update か入れ直しに失敗しても Worker を起こし、失敗を prepare と起こしに出す", async () => {
     for (const wp of [
       { exitCode: 0, stdout: "QT_WP_FAIL=marketplace の update に失敗: network down\n" },
-      { exitCode: 255, stdout: "", stderr: "ssh: connect to host win01: Connection refused" },
+      { exitCode: 255, stdout: "", stderr: "ssh: connect to host win-a: Connection refused" },
     ]) {
       state.wakeQueue = emptyWakeQueue();
       const { caps, scripts } = fakeCaps(wp);
