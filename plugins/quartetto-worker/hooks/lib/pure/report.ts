@@ -51,9 +51,15 @@ export function validateQtReport(value: unknown): QtReport | null {
   const rawArtifacts = artifacts === undefined ? [] : artifacts;
   if (!Array.isArray(rawArtifacts)) return null;
   // Worker が成果物を文字列だけで書いても報告全体を捨てない (捨てると終わった Worker が作業中に見える)
-  const artifactsValue = rawArtifacts.map((a: unknown) =>
-    typeof a === "string" ? { kind: /^https?:\/\//.test(a) ? "url" : "file", ref: a } : a,
-  );
+  const artifactsValue = rawArtifacts.map((a: unknown) => {
+    if (typeof a === "string") return { kind: /^https?:\/\//.test(a) ? "url" : "file", ref: a };
+    // ref ではなく url で書かれた要素も、url を ref として受ける (報告全体を捨てないため)
+    if (isRecord(a) && typeof a.ref !== "string" && typeof a.url === "string") {
+      const { url, ...rest } = a;
+      return { ...rest, ref: url };
+    }
+    return a;
+  });
   for (const a of artifactsValue) {
     if (!isRecord(a) || typeof a.kind !== "string" || a.kind.length < 1) return null;
     if (typeof a.ref !== "string" || a.ref.length < 1) return null;

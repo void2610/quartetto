@@ -1,5 +1,5 @@
 // タスクの状態を、そのタスクの出来事から core の状態機械で決め直して書く (docs/design/task-state.md)
-import { TASK_STATE_EVENT_TYPES, foldTaskState } from "@quartetto/core";
+import { TASK_STATE_EVENT_TYPES, foldTaskStateDetail } from "@quartetto/core";
 import { addEvent, now, parseJson } from "./db/helpers.js";
 
 async function foldFor(db: D1Database, taskId: string) {
@@ -10,13 +10,25 @@ async function foldFor(db: D1Database, taskId: string) {
     )
     .bind(taskId, ...types)
     .all<{ type: string; lease_id: string | null; payload: string }>();
-  return foldTaskState(
-    rows.results.map((r) => ({
-      type: r.type,
-      lease_id: r.lease_id,
-      payload: parseJson<Record<string, unknown>>(r.payload, {}),
-    })),
-  );
+  const events = rows.results.map((r) => ({
+    type: r.type,
+    lease_id: r.lease_id,
+    payload: parseJson<Record<string, unknown>>(r.payload, {}),
+  }));
+  // 成果物は state の無い登録では出来事にならないので、タスクに付いた http(s) の成果物を先頭の出来事として足して関門に数える
+  const artifacts = await db
+    .prepare(
+      "SELECT kind, ref, lease_id FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%')",
+    )
+    .bind(taskId)
+    .all<{ kind: string; ref: string; lease_id: string | null }>()
+    .catch(() => ({ results: [] as { kind: string; ref: string; lease_id: string | null }[] }));
+  const deliverables = artifacts.results.map((a) => ({
+    type: "artifact",
+    lease_id: a.lease_id,
+    payload: { kind: a.kind, ref: a.ref },
+  }));
+  return foldTaskStateDetail([...deliverables, ...events]);
 }
 
 /** 状態機械を入れる前のタスクは出来事から今の状態にならないので、今の状態を task.state_seed で引き継ぐ (一度だけ流す) */
@@ -26,7 +38,7 @@ export async function seedTaskStates(db: D1Database): Promise<{ seeded: number; 
     .all<{ id: string; status: string }>();
   let seeded = 0;
   for (const t of tasks.results) {
-    if ((await foldFor(db, t.id)) === t.status) continue;
+    if ((await foldFor(db, t.id)).state === t.status) continue;
     await addEvent(db, { taskId: t.id }, "task.state_seed", { to: t.status });
     seeded += 1;
   }
@@ -39,7 +51,8 @@ export async function recomputeTaskState(
   taskId: string | null | undefined,
 ): Promise<void> {
   if (!taskId) return;
-  const next = await foldFor(db, taskId);
+  const folded = await foldFor(db, taskId);
+  const next = folded.state;
   const current = await db
     .prepare("SELECT status FROM tasks WHERE id = ?")
     .bind(taskId)
@@ -49,7 +62,11 @@ export async function recomputeTaskState(
     .prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
     .bind(next, now(), taskId)
     .run();
-  await addEvent(db, { taskId }, "task.status", { from: current.status, to: next });
+  await addEvent(db, { taskId }, "task.status", {
+    from: current.status,
+    to: next,
+    ...(folded.reason ? { reason: folded.reason } : {}),
+  });
 }
 
 /**

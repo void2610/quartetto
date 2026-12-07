@@ -146,8 +146,14 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     const fetch = fakeFetch(async (url, init) => {
       const method = init?.method ?? "GET";
       seen.push({ url, method, body: init?.body ? JSON.parse(init.body) : {} });
+      if (method === "GET" && url.includes("/v1/leases/"))
+        return jsonResponse(200, { id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" });
       if (method === "GET")
-        return jsonResponse(200, { id: "tsk_0123456789abcdef", project_id: "quartetto" });
+        return jsonResponse(200, {
+          id: "tsk_0123456789abcdef",
+          project_id: "quartetto",
+          artifacts: [{ kind: "doc", ref: "https://example.com/report" }],
+        });
       return jsonResponse(200, { id: "lse_0123456789abcdef" });
     });
     await runHubTool(
@@ -173,8 +179,55 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
       { lease_id: "lse_0123456789abcdef", finished: true },
       "tu_w2",
     );
-    expect(seen[2]).toMatchObject({ body: { reason: "closed" } });
-    expect(seen[2]?.url).toContain("/v1/leases/lse_0123456789abcdef/release");
+    const release = seen.find((x) => x.url.includes("/release"));
+    expect(release).toMatchObject({ body: { reason: "closed" } });
+    expect(release?.url).toContain("/v1/leases/lse_0123456789abcdef/release");
+  });
+
+  it("qt_work_end は成果物の URL の無いタスクでは断り、deliverables を渡せば登録して外せる", async () => {
+    const seen: { url: string; method: string; body: Record<string, unknown> }[] = [];
+    let taskArtifacts: { kind: string; ref: string }[] = [];
+    const fetch = fakeFetch(async (url, init) => {
+      const method = init?.method ?? "GET";
+      seen.push({ url, method, body: init?.body ? JSON.parse(init.body) : {} });
+      if (method === "GET" && url.includes("/v1/leases/"))
+        return jsonResponse(200, { id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" });
+      if (method === "GET")
+        return jsonResponse(200, { id: "tsk_0123456789abcdef", artifacts: taskArtifacts });
+      return jsonResponse(200, { ok: true });
+    });
+    const denied = (await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_work_end",
+      { lease_id: "lse_0123456789abcdef", finished: true },
+      "tu_e1",
+    )) as { error?: { code: string; message: string } };
+    expect(denied.error?.code).toBe("validation_failed");
+    expect(denied.error?.message).toContain("成果物の URL");
+    expect(seen.some((x) => x.url.includes("/release"))).toBe(false);
+
+    const ok = await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_work_end",
+      {
+        lease_id: "lse_0123456789abcdef",
+        finished: true,
+        deliverables: [{ kind: "commit", ref: "https://github.com/o/r/commit/abc123" }],
+      },
+      "tu_e2",
+    );
+    expect(ok).toEqual({ ok: true });
+    const put = seen.find((x) => x.method === "PUT" && x.url.includes("/v1/artifacts"));
+    expect(put?.body).toEqual({
+      kind: "commit",
+      ref: "https://github.com/o/r/commit/abc123",
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+    });
+    expect(seen.some((x) => x.url.includes("/release"))).toBe(true);
+    taskArtifacts = [{ kind: "doc", ref: "https://example.com/report" }];
   });
 
   it("waiting_on を human にするのに human_action が無い・マージ待ちだけなら Hub を呼ばずに止める", async () => {

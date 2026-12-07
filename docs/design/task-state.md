@@ -16,7 +16,7 @@
 | `in_progress` | 進行中 | Worker（Conductor 自身を含む）が付いている |
 | `waiting` | 待ち | 人間にしかできない頼み（`waiting_on: human`）か、タスクに結びついた判断のカード（開いた `question_to_human`）を出し、答えを待っている |
 | `review` | レビュー | 結びついた PR が開いていて、マージを待っている |
-| `done` | 完了 | Worker が済みで外れた（開いた PR は無い）、または結びついた PR がマージされた |
+| `done` | 完了 | Worker が済みで外れ（開いた PR は無い）、タスクに成果物の URL がある、または結びついた PR がマージされた |
 | `interrupted` | 中断 | Worker が済まずに外れた（開いた PR は無い）、または PR がマージされずに閉じられた |
 | `cancelled` | 取り消し | 取り消した |
 
@@ -27,12 +27,13 @@
 | 出来事 (`events.type`) | 移る先 |
 |---|---|
 | `lease.acquired` | 進行中 |
-| `lease.released`（最後の Worker、理由が `closed` か `reassigned`） | 開いた PR があればレビュー、無ければ完了 |
+| `lease.released`（最後の Worker、理由が `closed` か `reassigned`） | 開いた PR があればレビュー、無ければ、成果物の URL があれば完了、無ければ中断（理由 `no_deliverable`） |
 | `lease.released`（最後の Worker、それ以外の理由。済む前に止めて閉じた `stopped`・起動の失敗・取り消しなど） | 開いた PR があればレビュー、無ければ中断 |
-| `worker.status` の `finished`（最後の Worker。報告の `report_status` が `done`。使い回しのため lease は開いたまま） | 開いた PR があればレビュー、無ければ完了。その lease を後で閉じても変えない |
+| `worker.status` の `finished`（最後の Worker。報告の `report_status` が `done`。使い回しのため lease は開いたまま） | 開いた PR があればレビュー、無ければ、成果物の URL があれば完了、無ければ中断（理由 `no_deliverable`）。その lease を後で閉じても変えない |
 | `worker.status` の `finished`（報告の `report_status` が `needs_input` か `blocked`） | 変えない（Worker は手を止めただけで、作業は済んでいない） |
 | 終えた Worker の `worker.status` の `working` | 進行中に戻る |
 | `artifact`（kind が pr。Worker がいないとき） | 開いた PR があればレビュー、すべて閉じてマージがあれば完了、マージが無ければ中断 |
+| `artifact`（ref が http(s)。kind は問わない） | 状態は変えない。完了の関門で成果物の URL として数える |
 | `task.human_request` | 待ち（頼む前の状態を覚える） |
 | `task.human_answered` | 頼む前の状態（その間に Worker が付いていれば進行中） |
 | `task.cancelled` | 取り消し |
@@ -43,6 +44,14 @@
 - 済まずに外れても、開いた PR があればレビューにする。Worker のいないタスクの状態は PR で決める（`artifact` の行と同じ決まり）ので、ここで中断にしても PR が次に動けばレビューへ移るため。PR を閉じれば中断、マージすれば完了になる。
 - 待ちの間に最後の Worker が外れても、答えが来るまで待ちのままにする。外れた結果（レビュー・完了・中断）は、答えの後に移る先になる。
 - 取り消しの後に PR が動いても、取り消しのままにする。Worker が付けば進行中に戻る。
+
+## 2.1 完了の関門（成果物の URL）
+
+- 成果物の URL は `packages/core/src/pure/deliverable.ts` の `deliverableUrls` が決める。報告の `pr` と、artifacts のうち ref が `http://` か `https://` で始まるものが成果物で、種類は `pr`（GitHub の PR）・`commit`（コミットの URL）・`doc`（Artifact や共有リンク）・`url`（そのほか）の4つ。種類が書かれていない URL は `url` として扱う。
+- 「完了」に移るところ（`finished` の `done` と、`lease.released` の `closed` / `reassigned`）では、タスクに ref が http(s) の成果物が1つも無ければ完了にせず中断にし、経過の `task.status` に `reason: "no_deliverable"` を残す。PR のマージで完了になるときは、PR そのものが成果物なのでそのまま完了にする。
+- Hub の `recomputeTaskState` は、出来事に加えてタスクに付いた成果物（artifacts の行）も関門に数える。state の無い登録では出来事にならないためである。
+- Worker の報告の関門は mod が持つ。`status: done` の報告で `deliverableUrls` が空なら、mod は完了として受けず、Worker の状態を `needs_input` にして（Hub の `worker.status` の `report_status` も `needs_input` で記録する）、「完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください」という文を Worker へ送り直す。URL のある報告は、pr と URL の artifacts を PUT /v1/artifacts でタスクの成果物に登録する（task_id・lease_id 付き。同じ URL は二重に登録しない）。
+- 関門で中断にしたタスクは、mod の起こしで Conductor に「成果物の URL が無いので完了にしていない」と出す（`task.status` の `reason: no_deliverable` を起こしの流れに載せる）。
 
 ## 3. Hub の作り
 
@@ -64,7 +73,7 @@
 
 ## 5. Conductor 自身の作業
 
-Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。
+Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。`qt_work_end` は、タスクに http(s) の成果物が無ければ断って URL の登録を求める。引数 `deliverables`（{kind, ref} の配列）を渡せば、先に登録してから外す。
 
 ## 6. 引き継ぎ
 

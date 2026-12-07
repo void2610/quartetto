@@ -105,20 +105,64 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_work_end",
     description:
-      "qt_work_begin で始めた Conductor の作業を終える。finished: true なら済み (開いた PR があればレビュー、無ければ完了)、false なら中断になる",
+      "qt_work_begin で始めた Conductor の作業を終える。finished: true なら済み (開いた PR があればレビュー、無ければ完了)、false なら中断になる。完了には成果物の URL が要る。タスクに http(s) の成果物が無ければ断るので、deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で登録する",
     schema: {
       type: "object",
       properties: {
         lease_id: { type: "string", pattern: "^lse_[0-9a-f]{16}$" },
         finished: { type: "boolean" },
+        deliverables: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", minLength: 1 },
+              ref: { type: "string", minLength: 1 },
+            },
+            required: ["kind", "ref"],
+            additionalProperties: false,
+          },
+        },
       },
       required: ["lease_id", "finished"],
       additionalProperties: false,
     },
-    run: (fetch, hub, input) =>
-      hubPost(fetch, hub, `/v1/leases/${String(input.lease_id)}/release`, {
+    run: async (fetch, hub, input) => {
+      if (input.finished === true) {
+        const lease = (await hubGet(fetch, hub, `/v1/leases/${String(input.lease_id)}`)) as {
+          task_id?: string | null;
+        };
+        const taskId = lease.task_id ?? null;
+        const passed = (Array.isArray(input.deliverables) ? input.deliverables : []) as {
+          kind: string;
+          ref: string;
+        }[];
+        for (const d of passed) {
+          await hubPut(fetch, hub, "/v1/artifacts", {
+            kind: d.kind,
+            ref: d.ref,
+            task_id: taskId,
+            lease_id: input.lease_id,
+          });
+        }
+        const task = taskId
+          ? ((await hubGet(fetch, hub, `/v1/tasks/${taskId}`)) as {
+              artifacts?: { kind?: string; ref?: string }[];
+            })
+          : null;
+        const refs = [...(task?.artifacts ?? []).map((a) => a.ref), ...passed.map((d) => d.ref)];
+        if (!refs.some((r) => typeof r === "string" && /^https?:\/\//.test(r))) {
+          throw new HubRequestError(
+            400,
+            "validation_failed",
+            "完了には成果物の URL が必要です。タスクに http(s) の成果物がありません。qt_work_end の deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で成果物の URL を登録してから呼び直してください",
+          );
+        }
+      }
+      return hubPost(fetch, hub, `/v1/leases/${String(input.lease_id)}/release`, {
         reason: input.finished === true ? "closed" : "cancelled",
-      }),
+      });
+    },
   },
   {
     name: "qt_summary",
