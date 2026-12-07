@@ -3,7 +3,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { ProcessRun, ToolCall } from "../src/caps.js";
 import { createGithubReader } from "../src/executors/github.js";
-import { verifyFinished } from "../src/executors/verify.js";
+import { commitShaOf, verifyFinished } from "../src/executors/verify.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 
@@ -217,5 +217,20 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
       artifacts: [{ kind: "commit", ref: "cccc3333" }],
     });
     expect((await verifyFinished(noMcp, noneCtx, ng, run)).state).toBe("needs_input");
+    // 完了の関門が求めるコミットの URL でも、sha を取り出して確かめる
+    const byUrl = report({
+      pr: null,
+      branch: "main",
+      artifacts: [{ kind: "commit", ref: "https://github.com/void2610/demo/commit/bbbb2222" }],
+    });
+    expect((await verifyFinished(noMcp, noneCtx, byUrl, run)).state).toBe("finished");
+  });
+
+  it("commitShaOf は sha とコミットの URL を sha にそろえ、それ以外は null を返す", () => {
+    expect(commitShaOf("ABCD1234")).toBe("abcd1234");
+    expect(commitShaOf("https://github.com/o/r/commit/5e3d4be64b12dcff")).toBe("5e3d4be64b12dcff");
+    expect(commitShaOf("https://github.com/o/r/commit/5e3d4be?diff=split")).toBe("5e3d4be");
+    expect(commitShaOf("https://github.com/o/r/pull/3")).toBeNull();
+    expect(commitShaOf("main")).toBeNull();
   });
 });
