@@ -262,6 +262,44 @@ describe("qt-report (8.1)", () => {
       { kind: "file", ref: "Docs/pr/shot.png" },
     ]);
   });
+  it("成果物に kind が無くても報告を捨てず、url や ref から種類を決めて読む", () => {
+    // Muse が実際に書いた形 (kind を付けず url だけ)
+    const text = [
+      "コミット 0a09967 を main へ push 済みです。",
+      "qt-report",
+      "{",
+      "",
+      '  "lease_id": "lse_0123456789abcdef",',
+      "",
+      '  "task_id": "tsk_0123456789abcdef",',
+      "",
+      '  "status": "done",',
+      "",
+      '  "summary": "実装しました",',
+      "",
+      '  "branch": "main",',
+      "",
+      '  "questions": [],',
+      "",
+      '  "artifacts": [{"url": "https://github.com/o/r/commit/0a09967"}]',
+      "",
+      "}",
+    ].join("\n");
+    expect(parseQtReport(text)?.artifacts).toEqual([
+      { kind: "url", ref: "https://github.com/o/r/commit/0a09967" },
+    ]);
+    const report = validateQtReport({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      status: "done",
+      summary: "実装しました",
+      artifacts: [{ ref: "Docs/pr/shot.png" }, { kind: "", ref: "https://example.com/a" }],
+    });
+    expect(report?.artifacts).toEqual([
+      { kind: "file", ref: "Docs/pr/shot.png" },
+      { kind: "url", ref: "https://example.com/a" },
+    ]);
+  });
   it("FIX-44: 画面の形 (囲みが崩れ、キーの間に空行) からも取り出す", () => {
     const text = [
       "作業が終わりました。",
