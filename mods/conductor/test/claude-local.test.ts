@@ -1071,6 +1071,27 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(tools.some((t) => t.includes("github"))).toBe(false);
     });
 
+    it("status は Diversion のコミットの URL を git で引かずに通し、形の違う参照は断る", async () => {
+      const dv = "https://app.diversion.dev/repo/dv.repo.0123abcd-4567/commit/dv.commit.135/view";
+      const run = async (ref: string) => {
+        const text = reportWith([{ kind: "commit", ref }]);
+        const { caps, scripts } = fakeCaps({
+          toolImpl: (t) =>
+            t.endsWith("get_session")
+              ? { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }
+              : t.endsWith("list_events")
+                ? [{ text }]
+                : {},
+        });
+        return { status: await createClaudeLocalAdapter(caps).status(localCtx), scripts };
+      };
+      const ok = await run(dv);
+      expect(ok.status.state).toBe("finished");
+      expect(ok.scripts.some((c) => c.includes("cat-file"))).toBe(false);
+      const bad = await run("https://app.diversion.dev/repo/dv.repo.0123abcd-4567/files");
+      expect(bad.status.state).toBe("needs_input");
+    });
+
     it("status は作業フォルダに無いコミットと、repo の無いプロジェクトの PR を needs_input にする", async () => {
       const text = reportWith([{ kind: "commit", ref: "abc1234" }], "void2610/x#1");
       const { caps } = fakeCaps({

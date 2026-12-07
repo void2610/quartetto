@@ -39,6 +39,14 @@ export function commitShaOf(ref: string): string | null {
   return /^[0-9a-f]{4,64}$/i.test(sha) ? sha.toLowerCase() : null;
 }
 
+/** Diversion のコミットの URL (app.diversion.dev/repo/<repo>/commit/dv.commit.N) を repo とコミットにそろえる */
+export function diversionCommitOf(ref: string): { repo: string; commit: string } | null {
+  const m = ref.match(
+    /^https:\/\/app\.diversion\.dev\/repo\/(dv\.repo\.[0-9a-f-]+)\/commit\/(dv\.commit\.\d+)(?:[/?#].*)?$/i,
+  );
+  return m?.[1] && m[2] ? { repo: m[1], commit: m[2] } : null;
+}
+
 /** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26)。
  *  API の上限で読めないときは「無い」と決めず RateLimited を返す */
 export async function commitExistsOnBase(
@@ -195,9 +203,13 @@ export async function verifyFinished(
       );
     }
     for (const a of (report.artifacts ?? []).filter((x) => x.kind === "commit")) {
+      // Diversion のコミットはクラウドにあり、作業フォルダの git では引けないので形だけを見る
+      if (diversionCommitOf(a.ref)) continue;
       const sha = commitShaOf(a.ref);
       if (!sha) {
-        problems.push(`報告のコミット (${a.ref}) が sha の形ではありません`);
+        problems.push(
+          `報告のコミット (${a.ref}) が sha か Diversion のコミットの URL の形ではありません`,
+        );
       } else if (!(await localCommitExists(sha))) {
         problems.push(`報告のコミット (${a.ref}) が作業フォルダに見つかりません (EX-05)`);
       }
