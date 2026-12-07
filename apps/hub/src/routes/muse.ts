@@ -55,8 +55,9 @@ export function museRoutes(): MuseApp {
   app.get("/muse/hosts", async (c) => {
     const principal = c.get("principal");
     const allowed = principal?.kind === "muse_key" ? new Set(principal.hosts) : null;
+    // 止めた executor も返す (止めるのは Worker の配り先から外すためで、鍵に許した Mac へ入る道は残す)
     const { results } = await c.env.DB.prepare(
-      "SELECT config FROM executors WHERE enabled = 1 ORDER BY id",
+      "SELECT config FROM executors ORDER BY enabled DESC, id",
     ).all<{ config: string }>();
     const byHost = new Map<string, HostOut>();
     for (const row of results) {
