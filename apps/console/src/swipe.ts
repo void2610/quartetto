@@ -9,6 +9,11 @@ export const SWIPE_RATIO = 2;
 
 export type SwipeDirection = "left" | "right";
 
+/** 作業パネルのタブ (左から右の並び順) */
+export type PanelTab = "waiting" | "running" | "recent";
+
+export const PANEL_TAB_ORDER: readonly PanelTab[] = ["waiting", "running", "recent"];
+
 /**
  * 移動量からスワイプの向きを返す。横の動きが十分大きく
  * (最小距離以上、かつ縦の SWIPE_RATIO 倍以上) なければ null。
@@ -63,6 +68,27 @@ export function swipeAction(
   return null;
 }
 
+export type PanelTabSwipeAction = "nextTab" | "prevTab" | "closePanel";
+
+/**
+ * 作業パネル内でのスワイプと今のタブから、タブ移動か閉じるかを返す。
+ * 左で次のタブへ、右で前のタブへ移り、端では左は何もせず右の最初だけパネルを閉じる。
+ */
+export function panelTabSwipeAction(
+  dx: number,
+  dy: number,
+  tab: PanelTab,
+): PanelTabSwipeAction | null {
+  const dir = swipeDirection(dx, dy);
+  if (dir === null) return null;
+  const index = PANEL_TAB_ORDER.indexOf(tab);
+  if (dir === "left") {
+    return index < PANEL_TAB_ORDER.length - 1 ? "nextTab" : null;
+  }
+  if (index > 0) return "prevTab";
+  return "closePanel";
+}
+
 /** 横にスクロールできる要素かどうか (寸法と overflow-x の値から判定する純粋な部分) */
 export function isHorizontallyScrollable(info: {
   scrollWidth: number;
@@ -102,6 +128,7 @@ function startBlocked(target: EventTarget | null): boolean {
  * 細かいポインタ (デスクトップ) では何もしない。文字の選択中も動かさない。
  * panelAvailable が false の画面 (作業パネルのボタンが無い画面) では、左スワイプでパネルを開かない。
  * 省略したときは onPanelOpenChange の有無で決める。
+ * panelTab と onPanelTabChange を渡すと、作業パネル内で始まったスワイプはタブ移動になる。
  */
 export function useSidebarSwipe(props: {
   sidebarOpen: boolean;
@@ -109,11 +136,13 @@ export function useSidebarSwipe(props: {
   panelOpen?: boolean;
   onPanelOpenChange?: (open: boolean) => void;
   panelAvailable?: boolean;
+  panelTab?: PanelTab;
+  onPanelTabChange?: (tab: PanelTab) => void;
 }): void {
   const ref = React.useRef(props);
   ref.current = props;
   React.useEffect(() => {
-    let start: { x: number; y: number; blocked: boolean } | null = null;
+    let start: { x: number; y: number; blocked: boolean; inPanel: boolean } | null = null;
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
         start = null;
@@ -132,6 +161,9 @@ export function useSidebarSwipe(props: {
         x: touch.clientX,
         y: touch.clientY,
         blocked: selecting || startBlocked(e.target),
+        // 作業パネル (右パネルの本体とスマホのシート) の中で始まったかどうかで、タブ移動と開け閉めを切り替える
+        inPanel:
+          e.target instanceof Element && e.target.closest("[data-panel], .panel-sheet") !== null,
       };
     };
     const onTouchEnd = (e: TouchEvent) => {
@@ -140,10 +172,31 @@ export function useSidebarSwipe(props: {
       if (!s || s.blocked) return;
       const touch = e.changedTouches[0];
       if (!touch) return;
-      const { sidebarOpen, onSidebarOpenChange, panelOpen, onPanelOpenChange, panelAvailable } =
-        ref.current;
+      const {
+        sidebarOpen,
+        onSidebarOpenChange,
+        panelOpen,
+        onPanelOpenChange,
+        panelAvailable,
+        panelTab,
+        onPanelTabChange,
+      } = ref.current;
       if (!onSidebarOpenChange && !onPanelOpenChange) return;
-      const action = swipeAction(touch.clientX - s.x, touch.clientY - s.y, {
+      const dx = touch.clientX - s.x;
+      const dy = touch.clientY - s.y;
+      // パネル内で始まったスワイプは開け閉めではなくタブ移動にする (最初のタブの右だけ閉じる)
+      if (s.inPanel && panelTab !== undefined && onPanelTabChange !== undefined) {
+        const tabAction = panelTabSwipeAction(dx, dy, panelTab);
+        if (tabAction === "closePanel") {
+          onPanelOpenChange?.(false);
+        } else if (tabAction !== null) {
+          const index = PANEL_TAB_ORDER.indexOf(panelTab);
+          const next = PANEL_TAB_ORDER[index + (tabAction === "nextTab" ? 1 : -1)];
+          if (next !== undefined) onPanelTabChange(next);
+        }
+        return;
+      }
+      const action = swipeAction(dx, dy, {
         sidebarOpen,
         panelOpen: panelOpen ?? false,
         panelAvailable: panelAvailable ?? onPanelOpenChange !== undefined,
