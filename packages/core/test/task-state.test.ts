@@ -249,6 +249,19 @@ describe("タスクの状態機械", () => {
     });
   });
 
+  it("関門で中断したタスクに後から成果物の URL が付いたら完了に戻る。関門でない中断は動かない", () => {
+    expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished"), doc()])).toEqual({
+      state: "done",
+      reason: null,
+    });
+    expect(foldTaskState([acquired("l1"), released("l1", "closed"), doc()])).toBe("done");
+    expect(foldTaskState([acquired("l1"), released("l1", "stopped"), doc()])).toBe("interrupted");
+    // 関門で中断した後に開いた PR が付けばレビュー
+    expect(foldTaskState([acquired("l1"), worker("l1", "finished"), pr("r#1", "open")])).toBe(
+      "review",
+    );
+  });
+
   it("PR のマージでの完了は、成果物の URL が無くてもそのまま完了になる", () => {
     expect(
       foldTaskState([
