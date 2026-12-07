@@ -64,7 +64,7 @@ describe("Worker mod (8節)", () => {
     const state = { ...active, branch: b };
     const push = (command: string, current?: string) =>
       checkWorkerToolCall({ tool: "Bash", input: { command } }, state, current).action;
-    // win01 で通ってしまった2つの形
+    // win-a で通ってしまった2つの形
     expect(pushTargetBranches(`git push -q origin HEAD:${b} HEAD:main`)).toEqual([b, "main"]);
     expect(push(`git push -q origin HEAD:${b} HEAD:main`)).toBe("deny");
     expect(pushTargetBranches(`git push origin ${b}:main`)).toEqual(["main"]);

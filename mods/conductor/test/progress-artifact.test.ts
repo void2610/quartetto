@@ -12,11 +12,11 @@ function lease(kind: string): LeaseWithContext {
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "win01",
+      executor_id: "win-a",
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },
-    executor: { id: "win01", kind, capabilities: [], config: {} },
+    executor: { id: "win-a", kind, capabilities: [], config: {} },
     project: { id: "demo", repo: null, config: {} },
   } as unknown as LeaseWithContext;
 }

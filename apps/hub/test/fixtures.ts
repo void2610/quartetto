@@ -15,13 +15,13 @@ export function projectBody(
 export const EXECUTOR_CONFIG: Record<string, Record<string, unknown>> = {
   "claude-cloud": { environment_id: "env_test", one_lease_per_project: false },
   "claude-local": {
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     platform: "darwin",
     repo_root: "~/Documents/GitHub",
     one_lease_per_project: false,
   },
   muse: {
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     repo_root: "~/Documents/GitHub",
     mac_access: null,
     one_lease_per_project: false,

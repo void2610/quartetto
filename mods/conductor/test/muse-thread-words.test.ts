@@ -14,11 +14,11 @@ function ctx(data: Record<string, unknown> | null, kind = "claude-local"): Lease
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "win01",
+      executor_id: "win-a",
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },
-    executor: { id: "win01", kind, capabilities: [], config: {} },
+    executor: { id: "win-a", kind, capabilities: [], config: {} },
     project: { id: "demo", repo: null, config: {} },
     ...(data ? { task: { id: "tsk_0123456789abcdef", title: "t", data } } : {}),
   } as unknown as LeaseWithContext;
@@ -36,13 +36,13 @@ function fakeCaps(
           ok: true,
           status: 200,
           text: JSON.stringify({
-            items: [{ id: "muse", kind: "muse", enabled: true, config: { ssh_host: "mac01" } }],
+            items: [{ id: "muse", kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }],
           }),
         };
       }
       throw new Error(`unexpected ${url}`);
     },
-    selfHost: async () => ({ hostname: "mac01", tailscaleNames: [] }),
+    selfHost: async () => ({ hostname: "mac-a", tailscaleNames: [] }),
     processRun: async (argv: readonly string[], init?: { timeoutMs?: number }) => {
       seen.push({ argv, ...(init?.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {}) });
       return { exitCode: 0, stdout: JSON.stringify(history), stderr: "" };

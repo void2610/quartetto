@@ -15,7 +15,7 @@ const lease: LeaseWithContext = {
     id: "muse",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "ssh://user@win01:2222" },
+    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "ssh://user@win-a:2222" },
   },
   project: { id: "demo", repo: "sample-team/demo", config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },

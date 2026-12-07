@@ -1,4 +1,4 @@
-# Mac (mac01 / mac02) の準備手順
+# Mac (Conductor の Mac / 2台目の Mac) の準備手順
 
 quartetto の SSH 中継 (6.13) を各 Mac で使うための、人間が行う準備の手順です。
 設定そのものは nix-config の `nix-darwin/modules/quartetto-relay.nix` が宣言的に
@@ -6,7 +6,7 @@ quartetto の SSH 中継 (6.13) を各 Mac で使うための、人間が行う�
 
 ## 1. モジュールを有効にする
 
-nix-config で `darwin-rebuild switch --flake .#server` (mac01) または `.#game` (mac02)
+nix-config で `darwin-rebuild switch --flake .#server` (Conductor の Mac) または `.#game` (2台目の Mac)
 を実行します。モジュールは次を行います。
 
 - リモートログイン (sshd) を launchctl で有効にし、22番ポートが開いたことを確かめる
@@ -17,7 +17,7 @@ nix-config で `darwin-rebuild switch --flake .#server` (mac01) または `.#gam
 
 ## 2. sops にトークンを追加する
 
-`secrets/common.yaml` に `quartetto_relay_token_mac01` と `quartetto_relay_token_mac02`
+`secrets/common.yaml` に `quartetto_relay_token_mac_a` と `quartetto_relay_token_mac_b`
 を追加します。値は Hub のシークレット RELAY_AGENT_TOKENS に登録した JSON の
 Mac ごとの値と一致させます。追加したら darwin-rebuild switch をもう一度実行します。
 
@@ -42,7 +42,7 @@ GUI の設定が要るため、darwin-rebuild では自動化できません。�
 
 ## 5. 確認
 
-- `ssh mac01` / `ssh mac02` が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
+- `ssh mac-a` / `ssh mac-b` が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
 - 中継エージェントのログ `~/Library/Logs/quartetto-relay-agent.log` に接続の記録があること
 
 ## 6. claude-local (M7) の前提
