@@ -134,6 +134,23 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       case "artifact": {
         const anyRef = str(ev.payload.ref);
         if (anyRef && /^https?:\/\//.test(anyRef)) hasDeliverable = true;
+        // 関門で中断したタスクに後から成果物の URL が付いたら、関門が無ければ移っていた先へ移す
+        if (
+          anyRef &&
+          /^https?:\/\//.test(anyRef) &&
+          gated &&
+          active.size === 0 &&
+          state !== "cancelled"
+        ) {
+          const after: TaskState = hasOpenPr() ? "review" : "done";
+          if (state === "interrupted") {
+            state = after;
+            gated = false;
+          } else if (state === "waiting" && beforeHuman === "interrupted") {
+            beforeHuman = after;
+            gated = false;
+          }
+        }
         if (ev.payload.kind !== "pr") break;
         const ref = str(ev.payload.ref);
         const to = str(ev.payload.to);
@@ -141,10 +158,20 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         prs.set(ref, to);
         if (active.size > 0 || state === "cancelled") break;
         if (state === "waiting") {
-          beforeHuman = fromPrs() ?? beforeHuman;
+          const fromPr = fromPrs();
+          if (fromPr) {
+            beforeHuman = fromPr;
+            gated = false;
+          }
           break;
         }
-        state = fromPrs() ?? state;
+        {
+          const fromPr = fromPrs();
+          if (fromPr) {
+            state = fromPr;
+            gated = false;
+          }
+        }
         break;
       }
       case "task.human_request": {
