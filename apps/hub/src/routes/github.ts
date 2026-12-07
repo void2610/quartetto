@@ -128,7 +128,7 @@ export function ciFromCheck(ev: PrEventInput): PrCi | null {
   return null;
 }
 
-/** G-11 の CI verify: 1つの段 (job) の結果。name はワークフローの job 名 (typecheck・lint・test・check-generated・verify) */
+/** G-11 の CI verify: 1つの段 (job) の結果。name はワークフローの job 名 (typecheck・lint・test・check-generated・check-private・verify) */
 export interface VerifyJob {
   name: string;
   status: string;
