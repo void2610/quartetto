@@ -51,7 +51,7 @@ snapshot 1回の読み取り行数の上限は `apps/hub/test/read-cost.test.ts`
 `qt_*` に無い読み取りは、Conductor の Mac の中継のトークンで Hub を呼びます。
 
 ```sh
-curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_mac_a)" \
+curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_<Mac の名前>)" \
   https://quartetto-hub.example.workers.dev/v1/console/conversation
 ```
 
@@ -95,11 +95,11 @@ Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書�
 Hub のトークン (Conductor の Mac では中継のトークン) で呼びます。
 
 ```sh
-TOKEN="$(cat /run/secrets/quartetto_relay_token_mac_a)"
+TOKEN="$(cat /run/secrets/quartetto_relay_token_<Mac の名前>)"
 HUB=https://quartetto-hub.example.workers.dev
 # 発行。name と hosts は必須。応答の key が平文で、ここでしか見られない
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["mac-a","mac-b"]}'
+  "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["<Conductor の Mac の名前>","<2台目の Mac の名前>"]}'
 # 一覧 (平文とハッシュは出ない)
 curl -s -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys"
 # 取り消し。以後その鍵は 401
@@ -121,12 +121,12 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke
 ```sh
 curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" \
   https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs
-node ~/qt-muse-ssh.cjs ssh mac-b hostname
+node ~/qt-muse-ssh.cjs ssh <host> hostname
 ```
 
 - 道具は `~/.ssh/quartetto/` に専用の鍵 (`muse_ed25519`)・host ごとの証明書・`config`・`muse_known_hosts` を書き、`ssh -F ~/.ssh/quartetto/config` で入ります。既存の `~/.ssh/config`・鍵・ssh-agent・known_hosts は使いません。
 - 証明書の期限まで10分を切ると取り直します。発行は Hub 全体で1分に5回までです。
-- ssh を直接使うときは `node ~/qt-muse-ssh.cjs setup mac-b` の後に `ssh -F ~/.ssh/quartetto/config mac-b` で入ります。
+- ssh を直接使うときは `node ~/qt-muse-ssh.cjs setup <host>` の後に `ssh -F ~/.ssh/quartetto/config <host>` で入ります。
 - 頼るのは node (18 以上)・ssh・ssh-keygen だけです。道具は `tools/qt-relay/src/muse-cli.ts` から `pnpm build:mods` が `apps/hub/src/generated/muse-tool.ts` へ束ね、Hub のデプロイで配る版が変わります。
 
 ### 道具が無いとき
@@ -135,7 +135,7 @@ node ~/qt-muse-ssh.cjs ssh mac-b hostname
 
   ```sh
   curl -fsSL https://nodejs.org/dist/v24.11.1/node-v24.11.1-linux-x64.tar.xz | tar -xJ -C ~
-  ~/node-v24.11.1-linux-x64/bin/node ~/qt-muse-ssh.cjs ssh mac-b hostname
+  ~/node-v24.11.1-linux-x64/bin/node ~/qt-muse-ssh.cjs ssh <host> hostname
   ```
 
   arm の VM では `linux-arm64`、macOS では `darwin-arm64` の配布物に替えます。
@@ -287,8 +287,8 @@ Windows の実行先 に要るもの: `claude` へのログイン (人間が1回
 Windows の実行先 (NixOS-WSL) には、Conductor の Mac の Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
 
 - 普段は止めておく。Conductor の Mac と同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
-- `quartetto-conductor-takeover.timer` が1分おきに Conductor の Mac の Tailscale の名前 (`mac-a-server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、Conductor の Mac が戻っても Windows の実行先 を止めない。
-- Hub の鍵は Conductor の Mac と同じもの (sops の `quartetto_relay_token_mac_a`) を使う。`QT_RELAY_HOST=win-a` なので、起動し直しの知らせに「この Conductor は Windows の実行先で動いています」と出る。
+- `quartetto-conductor-takeover.timer` が1分おきに Conductor の Mac の Tailscale の名前 (`<Mac の名前>server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、Conductor の Mac が戻っても Windows の実行先 を止めない。
+- Hub の鍵は Conductor の Mac と同じもの (sops の `quartetto_relay_token_<Mac の名前>`) を使う。`QT_RELAY_HOST=<Windows の実行先の名前>` なので、起動し直しの知らせに「この Conductor は Windows の実行先で動いています」と出る。
 - Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は Windows の実行先の Worker の作業場で、Conductor は使わない。
 - 手で切り替えるときは、Conductor の Mac で `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、Windows の実行先で `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
 
@@ -331,7 +331,7 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 
 ### 根拠
 
-- Conductor の Mac の JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の Mac にあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の Mac の Actions ランナー (`mac-a-server`〜`mac-a-server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
+- Conductor の Mac の JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の Mac にあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の Mac の Actions ランナー (`<Mac の名前>server`〜`<Mac の名前>server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
 - 同じ 12/2 の 17:19 に、2台目の Mac (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-journal を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
 - つまり落ちる原因は「エディターの数」より「1 つが際限なく膨らむこと」と「膨らんだ分が ps に出ないこと」にある。数の枠は、膨らむ前の通常の使い方を守る上限、膨張の検知は、膨らんだ後の見張りとして別に持つ。
 
@@ -362,14 +362,14 @@ mod は 5 分おきに、使える claude-local の Mac で Unity のプロセ�
 
 ### Actions ランナーの数
 
-設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`mac-a-server`、`mac-a-server-2`、`mac-a-server-3`、`mac-a-server-4` の 4 つ)。Conductor の Mac の枠 2 に合わせるなら 2 つにする。
+設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`<Mac の名前>server`、`<Mac の名前>server-2`、`<Mac の名前>server-3`、`<Mac の名前>server-4` の 4 つ)。Conductor の Mac の枠 2 に合わせるなら 2 つにする。
 
 ```diff
    runnerNames = [
-     "mac-a-server"
-     "mac-a-server-2"
--    "mac-a-server-3"
--    "mac-a-server-4"
+     "<Mac の名前>server"
+     "<Mac の名前>server-2"
+-    "<Mac の名前>server-3"
+-    "<Mac の名前>server-4"
    ];
 ```
 

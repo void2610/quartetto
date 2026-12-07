@@ -116,7 +116,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sent).toContain(
       'curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs',
     );
-    expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh mac-b hostname");
+    expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh <host> hostname");
     expect(sent).not.toContain("人間の Mac へ SSH しない");
   });
 
