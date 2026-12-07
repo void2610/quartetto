@@ -230,6 +230,8 @@
     line-height: var(--lh-24);
     margin: 0;
     overflow-x: hidden;
+    /* 記憶や報告に入る長い英字の語 (識別子・パス・URL) を、部品ごとでなく全体で枠の中に折り返す */
+    overflow-wrap: anywhere;
   }
 }
 
