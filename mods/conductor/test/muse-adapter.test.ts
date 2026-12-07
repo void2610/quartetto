@@ -20,15 +20,15 @@ function remoteArgv(command: string): string[] {
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "muse-mac02",
+    executor_id: "muse-mac-b",
     task_id: "tsk_0123456789abcdef",
     external_ref: { task_url: "https://muse.ai/task/9" },
   },
   executor: {
-    id: "muse-mac02",
+    id: "muse-mac-b",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
+    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
   },
   project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
@@ -75,7 +75,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     const out = await createMuseAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
     expect(out.external_ref).toEqual({ task_url: "https://muse.ai/task/9" });
-    expect(seen[0]?.[0]).toBe("mac02");
+    expect(seen[0]?.[0]).toBe("mac-b");
     expect(seen[0]?.[1]).toBe("qt-muse");
     expect(seen[0]?.[2]).toBe("submit");
   });
@@ -106,17 +106,17 @@ describe("muse アダプター (9.4, MU-04)", () => {
       ...ctx,
       executor: {
         ...ctx.executor,
-        config: { ...ctx.executor.config, mac_access: "mac01・mac02 に入って Unity を使う" },
+        config: { ...ctx.executor.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
       },
     };
     await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n");
     const sent = seen[0]?.[4] ?? "";
-    expect(sent).toContain("次の範囲で許可されている：mac01・mac02 に入って Unity を使う");
+    expect(sent).toContain("次の範囲で許可されている：mac-a・mac-b に入って Unity を使う");
     expect(sent).toContain("Tailscale の ssh を使わず、qt-muse-ssh で入る");
     expect(sent).toContain(
       'curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs',
     );
-    expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh mac02 hostname");
+    expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh mac-b hostname");
     expect(sent).not.toContain("人間の Mac へ SSH しない");
   });
 
@@ -129,11 +129,11 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const brief =
       'QT-LEASE: lse_0123456789abcdef\n# 目的\nit\'s $(echo injected); `echo injected` & "q"';
     await createMuseAdapter(caps).start(ctx, brief);
-    expect(seen[0]?.slice(0, 4)).toEqual(["mac02", "qt-muse", "submit", "--goal"]);
+    expect(seen[0]?.slice(0, 4)).toEqual(["mac-b", "qt-muse", "submit", "--goal"]);
     expect(seen[0]?.[4]?.startsWith(brief)).toBe(true);
     await createMuseAdapter(caps).send(ctx, "直して; echo injected");
     expect(seen[1]).toEqual([
-      "mac02",
+      "mac-b",
       "qt-muse",
       "reply",
       "--task",
@@ -318,7 +318,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
   });
 });
 
-describe("Muse の ssh_host に既定 (mac01) を補わない", () => {
+describe("Muse の ssh_host に既定 (mac-a) を補わない", () => {
   it("lease の executor に ssh_host が無ければ誤りにする", () => {
     const { ssh_host: _omit, ...config } = ctx.executor.config;
     expect(() => sshHost({ ...ctx, executor: { ...ctx.executor, config } })).toThrow(
@@ -328,10 +328,10 @@ describe("Muse の ssh_host に既定 (mac01) を補わない", () => {
 
   it("見回りが使う museHostOf も、ssh_host の無い Muse の executor を誤りにする", () => {
     expect(
-      museHostOf({ items: [{ id: "muse-mac02", kind: "muse", config: { ssh_host: "mac02" } }] }),
-    ).toBe("mac02");
-    expect(() => museHostOf({ items: [{ id: "muse-mac02", kind: "muse", config: {} }] })).toThrow(
-      "executor muse-mac02 の config.ssh_host がありません",
+      museHostOf({ items: [{ id: "muse-mac-b", kind: "muse", config: { ssh_host: "mac-b" } }] }),
+    ).toBe("mac-b");
+    expect(() => museHostOf({ items: [{ id: "muse-mac-b", kind: "muse", config: {} }] })).toThrow(
+      "executor muse-mac-b の config.ssh_host がありません",
     );
     expect(museHostOf({ items: [] })).toBeNull();
   });

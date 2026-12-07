@@ -20,7 +20,7 @@ function briefSection(text: string): string {
 
 const summary = {
   active_leases: [
-    { id: "lse_aaaaaaaaaaaaaaaa", executor_id: "mac01", task_id: "tsk_aaaaaaaaaaaaaaaa" },
+    { id: "lse_aaaaaaaaaaaaaaaa", executor_id: "mac-a", task_id: "tsk_aaaaaaaaaaaaaaaa" },
     { id: "lse_bbbbbbbbbbbbbbbb", executor_id: "muse", task_id: null },
   ],
   agenda: { open_questions: 3, due: [] },
@@ -99,7 +99,7 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
     );
     expect(items).toEqual([
       {
-        label: "Worker lse_aaaaaaaaaaaaaaaa（mac01・色の日記：台詞を差し替える）",
+        label: "Worker lse_aaaaaaaaaaaaaaaa（mac-a・色の日記：台詞を差し替える）",
         value: "working（1時間45分前から）",
       },
       { label: "Worker lse_bbbbbbbbbbbbbbbb（muse）", value: "不明" },
@@ -147,7 +147,7 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
     resetBriefCache();
     await flushWake(withSubmit, "https://hub.example", { now: t2 });
     expect(briefSection(sent[2] ?? "")).toBe(
-      "■ いまの状態（変わった分）\n- Worker lse_aaaaaaaaaaaaaaaa（mac01・色の日記：台詞を差し替える）：working → finished（5分前から）",
+      "■ いまの状態（変わった分）\n- Worker lse_aaaaaaaaaaaaaaaa（mac-a・色の日記：台詞を差し替える）：working → finished（5分前から）",
     );
   });
 

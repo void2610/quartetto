@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseUsageText, resetDateToIso } from "../src/usage-parse.js";
 
-// 2026-12-01 に mac01 の実画面で確認した設定ダイアログの「利用状況」
+// 2026-12-01 に mac-a の実画面で確認した設定ダイアログの「利用状況」
 const JA_DIALOG = [
   "設定",
   "一般",

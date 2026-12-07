@@ -16,27 +16,27 @@ export const PROJECT_CONFIG = {
 export const EXECUTOR_CONFIG = {
   "claude-local": {
     one_lease_per_project: false,
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     platform: "darwin",
     repo_root: "~/Documents/GitHub",
   },
   "claude-cloud": { one_lease_per_project: false, environment_id: "env_test" },
   muse: {
     one_lease_per_project: false,
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     repo_root: "~/Documents/GitHub",
     mac_access: null,
   },
   codex: {
     one_lease_per_project: false,
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     repo_root: "~/Documents/GitHub",
     cli_path: "codex",
     model: null,
   },
   antigravity: {
     one_lease_per_project: false,
-    ssh_host: "mac01",
+    ssh_host: "mac-a",
     repo_root: "~/Documents/GitHub",
     cli_path: "agy",
     model: null,

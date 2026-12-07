@@ -24,17 +24,17 @@ function fakeCaps(selfHost?: { relayHost: string | null; hostname: string | null
         body = {
           items: [
             {
-              id: "local-mac01",
+              id: "local-mac-a",
               config: {
-                ssh_host: "mac01",
+                ssh_host: "mac-a",
                 ssh_user: "user",
                 ssh_host_key: "ssh-ed25519 AAAAHOSTKEY1",
               },
             },
             // ssh_host_key が無い host は書かずに警告する (RL-07)
-            { id: "local-mac02", config: { ssh_host: "mac02", ssh_user: "user" } },
+            { id: "local-mac-b", config: { ssh_host: "mac-b", ssh_user: "user" } },
             // ssh_user が無い executor (muse) は対象外
-            { id: "muse", config: { ssh_host: "mac02" } },
+            { id: "muse", config: { ssh_host: "mac-b" } },
           ],
         };
       } else if (url.includes("/v1/ssh/cert")) {
@@ -76,13 +76,13 @@ beforeEach(() => {
 describe("collectSshHosts (RL-07)", () => {
   it("ssh_host と ssh_user を持つ executor だけを host 単位で集める", () => {
     const hosts = collectSshHosts([
-      { config: { ssh_host: "mac01", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAA" } },
-      { config: { ssh_host: "mac01", ssh_user: "user" } },
-      { config: { ssh_host: "mac02" } },
+      { config: { ssh_host: "mac-a", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAA" } },
+      { config: { ssh_host: "mac-a", ssh_user: "user" } },
+      { config: { ssh_host: "mac-b" } },
       { config: {} },
       {},
     ]);
-    expect(hosts).toEqual([{ host: "mac01", user: "user", hostKey: "ssh-ed25519 AAAA" }]);
+    expect(hosts).toEqual([{ host: "mac-a", user: "user", hostKey: "ssh-ed25519 AAAA" }]);
   });
 });
 
@@ -90,16 +90,16 @@ describe("ssh config の区画 (RL-07)", () => {
   it("Host ブロックは ProxyCommand と証明書と known_hosts 固定を含む", () => {
     const section = buildSshConfigSection([
       {
-        host: "mac01",
+        host: "mac-a",
         user: "user",
         keyPath: KEY_PATH,
-        certPath: `${KEY_PATH}-mac01-cert.pub`,
+        certPath: `${KEY_PATH}-mac-a-cert.pub`,
         knownHostsPath: `${HOME}/.ssh/quartetto_known_hosts`,
       },
     ]);
-    expect(section).toContain("Host mac01");
+    expect(section).toContain("Host mac-a");
     expect(section).toContain("ProxyCommand qt-relay connect %h");
-    expect(section).toContain(`CertificateFile ${KEY_PATH}-mac01-cert.pub`);
+    expect(section).toContain(`CertificateFile ${KEY_PATH}-mac-a-cert.pub`);
     expect(section).toContain("StrictHostKeyChecking yes");
   });
 });
@@ -114,26 +114,28 @@ describe("maybeSetupSsh (RL-07)", () => {
     expect(posts[0]?.url).toContain("/v1/ssh/cert");
     expect(posts[0]?.body).toEqual({
       public_key: "ssh-ed25519 AAAAUSER quartetto-conductor",
-      host: "mac01",
+      host: "mac-a",
     });
-    expect(files.get(`${KEY_PATH}-mac01-cert.pub`)).toContain("FAAAKE");
-    expect(files.get(`${HOME}/.ssh/quartetto_known_hosts`)).toBe("mac01 ssh-ed25519 AAAAHOSTKEY1\n");
+    expect(files.get(`${KEY_PATH}-mac-a-cert.pub`)).toContain("FAAAKE");
+    expect(files.get(`${HOME}/.ssh/quartetto_known_hosts`)).toBe(
+      "mac-a ssh-ed25519 AAAAHOSTKEY1\n",
+    );
     const config = files.get(`${HOME}/.ssh/quartetto/config`) ?? "";
     // FIX-37: sops 管理の ~/.ssh/config は書かない
     expect(files.has(`${HOME}/.ssh/config`)).toBe(false);
     expect(runs).toContainEqual(["chmod", "600", `${HOME}/.ssh/quartetto/config`]);
-    expect(config).toContain("Host mac01");
-    expect(config).not.toContain("Host mac02");
-    expect(logs.some((l) => l.includes("mac02") && l.includes("ssh_host_key"))).toBe(true);
+    expect(config).toContain("Host mac-a");
+    expect(config).not.toContain("Host mac-b");
+    expect(logs.some((l) => l.includes("mac-b") && l.includes("ssh_host_key"))).toBe(true);
     expect(state.sshSetupLastAt).toBe(now.toISOString());
   });
 
-  it("FIX-32 (5): 自ホスト (mac01) の証明書と Host は作らない", async () => {
-    const { caps, files, posts } = fakeCaps({ relayHost: "mac01", hostname: "buildhost" });
+  it("FIX-32 (5): 自ホスト (mac-a) の証明書と Host は作らない", async () => {
+    const { caps, files, posts } = fakeCaps({ relayHost: "mac-a", hostname: "mac-a-server" });
     expect(await maybeSetupSsh(caps, "https://hub.example")).toBe(true);
     expect(posts.filter((p) => p.url.includes("/v1/ssh/cert"))).toHaveLength(0);
-    expect(files.has(`${KEY_PATH}-mac01-cert.pub`)).toBe(false);
-    expect(files.get(`${HOME}/.ssh/quartetto/config`) ?? "").not.toContain("Host mac01");
+    expect(files.has(`${KEY_PATH}-mac-a-cert.pub`)).toBe(false);
+    expect(files.get(`${HOME}/.ssh/quartetto/config`) ?? "").not.toContain("Host mac-a");
   });
 
   it("50分以内は再実行しない。過ぎたら鍵は使い回す", async () => {

@@ -925,7 +925,7 @@ describe("Conductor からの画像 (返事と判断)", () => {
     expect(data?.data_base64).toBe(tiny);
   });
   it("会話が100件を超えても snapshot が読める (D1 の値の数の上限)", async () => {
-    // 120 回 POST すると mac01 の負荷の下で時間切れになるので、行をまとめて入れる
+    // 120 回 POST すると mac-a の負荷の下で時間切れになるので、行をまとめて入れる
     const statements = Array.from({ length: 120 }, (_, i) => {
       const ts = new Date(Date.UTC(2026, 2, 2, 0, 0, i)).toISOString();
       return env.DB.prepare(

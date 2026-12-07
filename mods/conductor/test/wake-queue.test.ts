@@ -638,20 +638,20 @@ describe("起こした回数を数える", () => {
 
 describe("いまの状態のまとめ (差分)", () => {
   const items = [
-    { label: "Worker lse_a（mac01）", value: "working（3分前から）" },
+    { label: "Worker lse_a（mac-a）", value: "working（3分前から）" },
     { label: "判断待ち", value: "2 件" },
   ];
   it("前が無いか全部を出すときは全項目、そうでなければ変わった項目だけを「前 → 後」で出す", () => {
     expect(briefLines(null, items, false)).toEqual([
-      "- Worker lse_a（mac01）：working（3分前から）",
+      "- Worker lse_a（mac-a）：working（3分前から）",
       "- 判断待ち：2 件",
     ]);
-    const prev = { "Worker lse_a（mac01）": "working（1分前から）", 判断待ち: "2 件" };
+    const prev = { "Worker lse_a（mac-a）": "working（1分前から）", 判断待ち: "2 件" };
     // 経過だけが変わったものは出さない
     expect(briefLines(prev, items, false)).toEqual([]);
     expect(briefLines(prev, [{ label: "判断待ち", value: "3 件" }], false)).toEqual([
       "- 判断待ち：2 件 → 3 件",
-      "- Worker lse_a（mac01）：working → 終わった",
+      "- Worker lse_a（mac-a）：working → 終わった",
     ]);
     expect(briefLines(prev, items, true)).toHaveLength(2);
   });

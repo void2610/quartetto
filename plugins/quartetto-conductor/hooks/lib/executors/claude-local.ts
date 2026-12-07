@@ -1,11 +1,11 @@
-// claude-local アダプター (9.3, FIX-10)。mac01 / mac02 の Mac の普段のフォルダ ~/Documents/GitHub/<repo> で
+// claude-local アダプター (9.3, FIX-10)。Conductor の Mac / 2台目の Mac の普段のフォルダ ~/Documents/GitHub/<repo> で
 // Remote Control 付きの Claude Code を起動する (R-38: worktree は作らない。ただし Remote Control が使っているフォルダでは、served-folder の段が用意した別の clone を使う)。起動方法は 9.3 の SSH 方式
 // (bridge 環境への create_session は両 Mac で失敗したため、V-06)。
 // 経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せ、鍵や ProxyCommand は足さない。
-// Conductor 自身が動く Mac (R-37 の mac01) へは ssh を使わずローカルで実行する (FIX-32 (5))。
+// Conductor 自身が動く Mac (R-37 の Conductor の Mac) へは ssh を使わずローカルで実行する (FIX-32 (5))。
 // FIX-36: projects.config.local = {host, path} があれば path を作業フォルダにする (repo が無くてもよい)。
 //
-// 起動の細部は V-06 の残りとして 2026-11-28 に mac02 で実測して決めた:
+// 起動の細部は V-06 の残りとして 2026-11-28 に 2台目の Mac で実測して決めた:
 // - claude CLI の認証は GUI セッションのキーチェーンにあり、SSH セッションでは
 //   `claude auth status` が loggedIn: false になる。spawn を SSH から直接は実行できないため、
 //   GUI セッションの LaunchAgent (lease ごとに io.quartetto.qt-host-<lease>) の本体として
@@ -167,7 +167,7 @@ export function branchSlug(lease: LeaseWithContext): string {
     .toLowerCase()}`;
 }
 
-/** Claude Code がフォルダの記録を置く ~/.claude/projects/ の下の名前 (英数字以外を - にする。mac01 の実物で確認) */
+/** Claude Code がフォルダの記録を置く ~/.claude/projects/ の下の名前 (英数字以外を - にする。Conductor の Mac の実物で確認) */
 export function claudeProjectKey(absPath: string): string {
   return absPath.replace(/[^A-Za-z0-9]/g, "-");
 }

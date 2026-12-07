@@ -543,13 +543,13 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     const second = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
     expect(second.status).toBe(409);
     expect((second.body as { error: { code: string } }).error.code).toBe("project_archived");
-    await req("/v1/executors/mac01", {
+    await req("/v1/executors/mac-a", {
       method: "PUT",
-      body: JSON.stringify(executorBody("claude-local", "mac01", { capabilities: ["coding"] })),
+      body: JSON.stringify(executorBody("claude-local", "mac-a", { capabilities: ["coding"] })),
     });
     const lease = await req("/v1/leases", {
       method: "POST",
-      body: JSON.stringify({ project_id: "demo", executor_id: "mac01" }),
+      body: JSON.stringify({ project_id: "demo", executor_id: "mac-a" }),
     });
     expect(lease.status).toBe(409);
     expect((lease.body as { error: { code: string } }).error.code).toBe("project_archived");
