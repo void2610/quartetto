@@ -31,6 +31,10 @@ function isStringOrNull(value: unknown): value is string | null {
   return typeof value === "string" || value === null;
 }
 
+function artifactKindOf(ref: string): string {
+  return /^https?:\/\//.test(ref) ? "url" : "file";
+}
+
 /** 値が qt-report の形を満たすか検証し、満たせば QtReport として返す。満たさなければ null */
 export function validateQtReport(value: unknown): QtReport | null {
   if (!isRecord(value)) return null;
@@ -52,13 +56,19 @@ export function validateQtReport(value: unknown): QtReport | null {
   if (!Array.isArray(rawArtifacts)) return null;
   // Worker が成果物を文字列だけで書いても報告全体を捨てない (捨てると終わった Worker が作業中に見える)
   const artifactsValue = rawArtifacts.map((a: unknown) => {
-    if (typeof a === "string") return { kind: /^https?:\/\//.test(a) ? "url" : "file", ref: a };
+    if (typeof a === "string") return { kind: artifactKindOf(a), ref: a };
+    if (!isRecord(a)) return a;
     // ref ではなく url で書かれた要素も、url を ref として受ける (報告全体を捨てないため)
-    if (isRecord(a) && typeof a.ref !== "string" && typeof a.url === "string") {
+    let item: Record<string, unknown> = a;
+    if (typeof a.ref !== "string" && typeof a.url === "string") {
       const { url, ...rest } = a;
-      return { ...rest, ref: url };
+      item = { ...rest, ref: url };
     }
-    return a;
+    // kind を書き忘れた要素も、文字列だけの要素と同じく ref から種類を決めて受ける
+    if ((typeof item.kind !== "string" || item.kind.length < 1) && typeof item.ref === "string") {
+      item = { ...item, kind: artifactKindOf(item.ref) };
+    }
+    return item;
   });
   for (const a of artifactsValue) {
     if (!isRecord(a) || typeof a.kind !== "string" || a.kind.length < 1) return null;
