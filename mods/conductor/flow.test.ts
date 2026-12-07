@@ -35,10 +35,10 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
           ? {
               items: [
                 {
-                  id: "local-m1",
+                  id: "local-mac-a",
                   config: {
-                    ssh_host: "m1",
-                    ssh_user: "shuya",
+                    ssh_host: "mac-a",
+                    ssh_user: "user",
                     ssh_host_key: "ssh-ed25519 AAAAHOSTKEY",
                   },
                 },

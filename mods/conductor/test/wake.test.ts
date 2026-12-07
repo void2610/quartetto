@@ -398,7 +398,7 @@ describe("起床ループ (7.7)", () => {
   it("見回りは公開した Artifact の新しい URL だけを1回、タスクの成果物へ載せる", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "m1",
+      executor_id: "mac-a",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -599,7 +599,7 @@ describe("起床ループ (7.7)", () => {
     it("動かない Worker と中断のタスクを要対応で起こし、同じものでは2度起こさない", async () => {
       const lease = {
         id: "lse_00000000000000aa",
-        executor_id: "m1",
+        executor_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_00000000000000aa",
         acquired_at: new Date(base).toISOString(),
@@ -612,7 +612,7 @@ describe("起床ループ (7.7)", () => {
         },
         {
           match: (u, m) => u.includes("/v1/executors") && m === "GET",
-          respond: () => ({ items: [{ id: "m1", kind: "claude-local" }] }),
+          respond: () => ({ items: [{ id: "mac-a", kind: "claude-local" }] }),
         },
         {
           match: (u, m) => u.includes("/v1/tasks") && u.includes("interrupted") && m === "GET",
@@ -635,7 +635,7 @@ describe("起床ループ (7.7)", () => {
       };
       const first = await wakeTick(caps, "https://hub.example", deps, new Date(base + 40 * min));
       expect(first.woke).toBe(true);
-      expect(submitted[0]).toContain(`${lease.id}（m1）が 40 分動いていません`);
+      expect(submitted[0]).toContain(`${lease.id}（mac-a）が 40 分動いていません`);
       expect(submitted[0]).toContain("タスクが中断のまま：途中で止めたタスク");
       const again = await wakeTick(caps, "https://hub.example", deps, new Date(base + 50 * min));
       expect(again.woke).toBe(false);
@@ -897,10 +897,10 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({
           items: [
             {
-              id: "m1",
+              id: "mac-a",
               kind: "claude-local",
               enabled: true,
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
             },
           ],
         }),
@@ -912,16 +912,16 @@ describe("起床ループ (7.7)", () => {
       processRun: async (argv: string[]) => ({
         exitCode: 0,
         stdout: argv.join(" ").includes("QT_PS")
-          ? `QT_MEM=${16 * 1024 ** 3}\nQT_PS\n500 ${9 * 1024 * 1024} ${BIN} -projectPath /Users/shuya/Documents/GitHub/color-recollection\n`
+          ? `QT_MEM=${16 * 1024 ** 3}\nQT_PS\n500 ${9 * 1024 * 1024} ${BIN} -projectPath /Users/user/Documents/GitHub/color-recollection\n`
           : "",
         stderr: "",
       }),
     } as unknown as Caps;
     const out = await wakeTick(withPs, "https://hub.example");
     expect(out.woke).toBe(false);
-    const item = state.wakeQueue.items.find((e) => e.key === "unity:m1:500:memory");
+    const item = state.wakeQueue.items.find((e) => e.key === "unity:mac-a:500:memory");
     expect(item?.category).toBe("info");
-    expect(item?.text).toContain("/Users/shuya/Documents/GitHub/color-recollection");
+    expect(item?.text).toContain("/Users/user/Documents/GitHub/color-recollection");
     expect(item?.text).toContain("9.0GB");
   });
 
@@ -1565,13 +1565,13 @@ describe("起床ループ (7.7)", () => {
           respond: () => ({ items: [] }),
         },
       ]);
-      const onW1 = {
+      const onWinA = {
         ...caps,
-        selfHost: async () => ({ relayHost: "w1", hostname: "w1" }),
+        selfHost: async () => ({ relayHost: "win-a", hostname: "win-a" }),
       } as unknown as Caps;
-      expect(await wakeOnSessionStart(onW1, "https://hub.example")).toBe(true);
+      expect(await wakeOnSessionStart(onWinA, "https://hub.example")).toBe(true);
       expect(submitted[0]).toMatch(
-        /- 起動し直しました。続きを進めてください\n {2}この Conductor は w1 で動いています/,
+        /- 起動し直しました。続きを進めてください\n {2}この Conductor は win-a で動いています/,
       );
     });
 
@@ -1613,7 +1613,7 @@ describe("起床ループ (7.7)", () => {
   describe("同じ変化を2つの出どころから拾わない", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "m1",
+      executor_id: "mac-a",
       project_id: "demo",
       task_id: null,
     };
@@ -1752,11 +1752,11 @@ describe("送り出しの前の確かめ直し", () => {
     enqueue(
       {
         kind: "unity",
-        ref: "m1:92745",
+        ref: "mac-a:92745",
         action: "memory",
         category: "info",
-        text: "m1 の Unity (pid 92745) が 10.0GB まで膨らんでいます",
-        recheck: { check: "process", refs: ["m1:92745"] },
+        text: "mac-a の Unity (pid 92745) が 10.0GB まで膨らんでいます",
+        recheck: { check: "process", refs: ["mac-a:92745"] },
       },
       at,
     );
@@ -2198,15 +2198,15 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
   it("self-hosted ランナーが offline なら、待っている PR を添えて起こす。online なら起こさない", async () => {
     const down = setup({
       checkRuns: [{ name: "build", status: "queued", started_at: old }],
-      runners: [{ name: "w1", status: "offline" }],
+      runners: [{ name: "win-a", status: "offline" }],
     });
     await wakeTick(down.caps, hub, {}, new Date(now));
     const text = down.submitted.join("\n");
-    expect(text).toContain("self-hosted ランナーが offline：void2610-org/w1");
+    expect(text).toContain("self-hosted ランナーが offline：void2610-org/win-a");
     expect(text).toContain("待っている PR：o/g#7");
 
     resetState();
-    const up = setup({ runners: [{ name: "w1", status: "online" }] });
+    const up = setup({ runners: [{ name: "win-a", status: "online" }] });
     await wakeTick(up.caps, hub, {}, new Date(now));
     expect(up.submitted.join("\n")).not.toContain("ランナーが offline");
   });
@@ -2346,7 +2346,7 @@ describe("finished のまま閉じも次の指示も無い lease (30分で起こ
   const min = 60_000;
   const lease = {
     id: "lse_f68b6d6b899e43ef",
-    executor_id: "m1-muse",
+    executor_id: "mac-a-muse",
     project_id: "demo",
     task_id: "tsk_1111111111111111",
     acquired_at: new Date(base).toISOString(),
@@ -2360,7 +2360,7 @@ describe("finished のまま閉じも次の指示も無い lease (30分で起こ
     },
     {
       match: (u, m) => u.includes("/v1/executors") && m === "GET",
-      respond: () => ({ items: [{ id: "m1-muse", kind: "muse" }] }),
+      respond: () => ({ items: [{ id: "mac-a-muse", kind: "muse" }] }),
     },
     {
       match: (u, m) => u.includes(`/v1/tasks/${lease.task_id}`) && m === "GET",
@@ -2383,7 +2383,7 @@ describe("finished のまま閉じも次の指示も無い lease (30分で起こ
     expect((await tick(caps, finished, 31)).woke).toBe(true);
     const wakes = idleWakes(submitted);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toContain(`${lease.id}（m1-muse）が finished のまま 31 分`);
+    expect(wakes[0]).toContain(`${lease.id}（mac-a-muse）が finished のまま 31 分`);
     expect(wakes[0]).toContain(`タスク：Muse の調べ物（${lease.task_id}）`);
     expect(wakes[0]).toContain(
       "qt_exec_close で閉じるか、qt_exec_send / qt_exec_assign で次を渡す",
@@ -2458,10 +2458,10 @@ describe("起こしの Worker の節の1行", () => {
       workerStateDetail({
         state: "failed",
         reason:
-          "実行先 w1 に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+          "実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
       }),
     ).toBe(
-      "：実行先 w1 に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+      "：実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
     );
     expect(workerStateDetail({ state: "needs_input", questions: ["a", "b"] })).toBe("：a / b");
     expect(workerStateDetail({ state: "working" })).toBe("");

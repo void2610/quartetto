@@ -90,7 +90,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
                 <label for="reply-{{w.id}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">返信を書く</label>
                 <textarea id="reply-{{w.id}}" rows="1" placeholder="返信を書く" defaultValue="{{w.draft}}" style="flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 14px; line-height: 20px; padding: 6px 0; color: {{t.text}}"></textarea>
                 <button type="button" aria-label="返信を送る" onClick="{{w.send}}" style="flex: 0 0 32px; width: 32px; height: 32px; border-radius: 999px; border: 0; background: {{t.accent}}; color: {{t.onAccent}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m 5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg>
                 </button>
               </form>
             </sc-if>
@@ -239,9 +239,9 @@ class Component extends DCLogic {
     var colors = { color: '#C2410C', quartetto: '#0064D4', particle: '#1A7F45' };
     var waits = [
       {
-        title: 'w1 を Quartetto の Worker の実行先にする',
+        title: 'Windows を Quartetto の Worker の実行先にする',
         project: 'Quartetto', projectColor: colors.quartetto, time: 'たった今',
-        ask: 'w1 で claude にログインしてください（ssh -p 2222 shuya@w1 で claude を起動し、/login）。'
+        ask: 'Windows の実行先で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。'
       }
     ].map(function (w, i) {
       w.id = 'w' + i;

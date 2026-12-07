@@ -112,11 +112,11 @@ const snapshot = {
   agenda: [],
   decided_agenda: [],
   tasks: [
-    task("tsk_wait", "quartetto", "w1 を Quartetto の Worker の実行先にする", "waiting", {
+    task("tsk_wait", "quartetto", "Windows を Quartetto の Worker の実行先にする", "waiting", {
       data: {
         waiting_on: "human",
         human_action:
-          "w1 で claude にログインしてください（ssh -p 2222 shuya@w1 で claude を起動し、/login）。",
+          "Windows の実行先で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。",
       },
     }),
     task("tsk_run1", "quartetto", "Console の作業パネルを設計し直す", "in_progress"),
@@ -125,7 +125,7 @@ const snapshot = {
     task("tsk_intr", "quartetto", "Console の作業パネルを1から設計し直す", "interrupted"),
     task("tsk_m1", "color", "エム一日目の9件の直し", "done"),
     task("tsk_m2", "particle", "スマホで音が鳴り始めるようにする", "done"),
-    task("tsk_m3", "quartetto", "CI を w1 のランナーに移す", "done"),
+    task("tsk_m3", "quartetto", "CI を Windows の実行先のランナーに移す", "done"),
   ],
   leases: [
     lease(

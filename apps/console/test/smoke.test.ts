@@ -12,7 +12,7 @@ function fakeFetch(routes: Record<string, { status: number; body: string }>) {
 }
 
 const snapshotBody = JSON.stringify({
-  conversation: [{ id: "m1" }],
+  conversation: [{ id: "mac-a" }],
   agenda: [{ id: "a1" }],
   tasks: [{ id: "tsk_1" }],
 });

@@ -170,7 +170,7 @@ describe("runRelaySession (RL-03)", () => {
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example/",
       token: "token",
-      host: "m5",
+      host: "mac-b",
       input: inputOf([big, new TextEncoder().encode("x")]),
       output: { write: (c) => written.push(c) },
       reopenMs: 60_000,
@@ -196,7 +196,7 @@ describe("runRelaySession (RL-03)", () => {
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
-      host: "m5",
+      host: "mac-b",
       input: inputOf([new Uint8Array([1])]),
       output: { write: (c) => written.push(c) },
       reopenMs: 60_000,
@@ -213,7 +213,7 @@ describe("runRelaySession (RL-03)", () => {
         fetchFn: failing as typeof fetch,
         hubUrl: "https://hub.example",
         token: "token",
-        host: "m5",
+        host: "mac-b",
         input: inputOf([]),
         output: { write: () => undefined },
       }),
@@ -235,7 +235,7 @@ describe("runRelaySession (RL-03)", () => {
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
-      host: "m5",
+      host: "mac-b",
       input: neverInput,
       output: { write: () => undefined },
       reopenMs: 60_000,
@@ -254,7 +254,7 @@ describe("runRelaySession (RL-03)", () => {
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
-      host: "m5",
+      host: "mac-b",
       input: neverInput,
       output: {
         write: () => {
@@ -278,7 +278,7 @@ describe("runRelaySession (RL-03)", () => {
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
-      host: "m5",
+      host: "mac-b",
       input: inputOf([new Uint8Array([1])]),
       output: { write: () => undefined },
       reopenMs: 60_000,
@@ -316,9 +316,9 @@ describe("wireTermination (FIX-29)", () => {
 
 describe("cli の引数と環境変数", () => {
   it("connect <host> だけを受ける", () => {
-    expect(parseArgs(["connect", "m5"])).toEqual({ host: "m5" });
+    expect(parseArgs(["connect", "mac-b"])).toEqual({ host: "mac-b" });
     expect(() => parseArgs(["connect"])).toThrow(/usage/);
-    expect(() => parseArgs(["status", "m5"])).toThrow(/usage/);
+    expect(() => parseArgs(["status", "mac-b"])).toThrow(/usage/);
   });
 
   it("トークンは QT_HUB_TOKEN を優先し、無ければ HUB_TOKEN", () => {
@@ -334,13 +334,13 @@ describe("cli の引数と環境変数", () => {
     const reads: string[] = [];
     const readFile = (path: string) => {
       reads.push(path);
-      return "relay-token-m1\n";
+      return "relay-token-mac-a\n";
     };
     const config = resolveConfig(
       { QT_HUB_URL: "https://h", QT_HUB_TOKEN_FILE: "/run/secrets/t", QT_HUB_TOKEN: "a" },
       readFile,
     );
-    expect(config).toEqual({ hubUrl: "https://h", token: "relay-token-m1" });
+    expect(config).toEqual({ hubUrl: "https://h", token: "relay-token-mac-a" });
     expect(reads).toEqual(["/run/secrets/t"]);
   });
 

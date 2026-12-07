@@ -7,13 +7,13 @@ import {
 } from "../src/unity-close.js";
 
 const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
-const WORK = "/Users/shuya/Documents/GitHub/color-recollection";
+const WORK = "/Users/user/Documents/GitHub/color-recollection";
 const row = (pid: number, ppid: number, args: string) => `${pid} ${ppid} ${BIN} ${args}`;
 
 const ULOOP = row(100, 1, `-projectPath ${WORK} -useHub -launchedByUloop -hubIPC`);
 const WORKER = row(101, 100, `-adb2 -batchMode -name AssetImportWorker0 -projectPath ${WORK}`);
 const HUMAN = row(200, 1, `-projectPath ${WORK} -useHub`);
-const OTHER = row(300, 1, "-projectPath /Users/shuya/Documents/GitHub/other -launchedByUloop");
+const OTHER = row(300, 1, "-projectPath /Users/user/Documents/GitHub/other -launchedByUloop");
 const HUB = "400 1 /Applications/Unity Hub.app/Contents/MacOS/Unity Hub";
 
 describe("uloopUnityPids", () => {

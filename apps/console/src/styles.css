@@ -3853,7 +3853,7 @@ button.decision-rest-item:active {
   color: var(--muted);
   font-size: var(--fs-13);
 }
-/* 終わったタスクの開閉にアニメーションは付けない (2026-12-01 Izumi様ご指示)。
+/* 終わったタスクの開閉にアニメーションは付けない (2026-12-01 人間のご指示)。
    トグルの縮み・シェブロンの回転・行の出現を止め、開閉は即座に切り替える */
 .finished-toggle {
   transition: background var(--dur-120);

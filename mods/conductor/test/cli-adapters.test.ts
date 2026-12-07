@@ -24,17 +24,17 @@ function ctx(kind: string): LeaseWithContext {
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: `${kind}-m5`,
+      executor_id: `${kind}-mac-b`,
       task_id: "tsk_0123456789abcdef",
       external_ref: { run_dir: `/Users/test/.local/share/quartetto/${kind}/lse_0123456789abcdef` },
     },
     executor: {
-      id: `${kind}-m5`,
+      id: `${kind}-mac-b`,
       kind,
       capabilities: [],
       config: {
         ...EXECUTOR_CONFIG[kind as "codex" | "antigravity"],
-        ssh_host: "m5",
+        ssh_host: "mac-b",
       },
     },
     project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },

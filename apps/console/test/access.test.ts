@@ -294,11 +294,11 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(task.status).toBe(200);
     expect(await task.json()).toEqual({ task: { id: "tsk_0123456789abcdef" } });
     const executor = await handleConsoleRequest(
-      new Request("https://console.example/api/executors/m1", { headers }),
+      new Request("https://console.example/api/executors/mac-a", { headers }),
       e,
     );
     expect(executor.status).toBe(200);
-    expect(await executor.json()).toEqual({ executor: { id: "m1" } });
+    expect(await executor.json()).toEqual({ executor: { id: "mac-a" } });
   });
   it("記憶の画面: 中身は memoryData、答えと指示はそれぞれの RPC へ届く", async () => {
     const token = await sign(validPayload);

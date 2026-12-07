@@ -1,6 +1,6 @@
 # qt-muse
 
-Muse の Web 画面 (muse.ai) を m1 の Chrome で操作する CLI (9.4)。
+Muse の Web 画面 (muse.ai) を Conductor の Mac の Chrome で操作する CLI (9.4)。
 Conductor と同じ Mac にあり、muse アダプターが ssh を使わずローカルで呼び出す (MU-01)。
 既定は headless で動き、ウィンドウは開かない (FIX-31)。
 
@@ -32,7 +32,7 @@ qt-muse import-login --dir <path>   # 書き出しからこのホストのプロ
 出力は標準出力に JSON 1行。終了コードは 0=成功、1=操作の失敗、2=引数の誤り、
 3=画面の要素が見つからない (driver_error)。
 
-## m1 での準備
+## Conductor の Mac での準備
 
 - Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`dist/cli.js` を
   `qt-muse` として PATH に置く (例: `~/.local/bin/qt-muse` へのシンボリックリンク)。
@@ -42,7 +42,7 @@ qt-muse import-login --dir <path>   # 書き出しからこのホストのプロ
   プロファイルは `~/.local/share/qt-muse/profile` に保持され、リポジトリには
   入れない (MU-01)。Playwright が `--use-mock-keychain` で起動するため、ログイン済みの
   プロファイルを別の Mac から写せば、ログインし直さずに使える。
-- Linux (w1) へは、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
+- Linux (Windows の実行先) へは、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
   Linux で `qt-muse import-login --dir <dir>` を実行する。Cookie は OS ごとの鍵で暗号化され
   別の OS では読めないため、Cookie だけを平文の `cookies.json` に抜き、残りのプロファイル
   (Local Storage・IndexedDB など) をそのまま写す。`<dir>` は Cookie の値を含むので、

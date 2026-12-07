@@ -113,7 +113,7 @@ function fakeCapsWithPolicy(
               id: "ex1",
               kind: "claude-local",
               capabilities: [],
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
             }
           : {
               id: "ex1",
@@ -140,7 +140,7 @@ function fakeCapsWithPolicy(
   };
   const processRun = async (argv: readonly string[]) => ({
     exitCode: 0,
-    stdout: argv[2] === "printenv HOME" ? "/Users/shuya\n" : (local?.stdout ?? ""),
+    stdout: argv[2] === "printenv HOME" ? "/Users/user\n" : (local?.stdout ?? ""),
     stderr: "",
   });
   const caps = { fetch, toolCall, processRun } as unknown as Caps;
@@ -461,7 +461,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "m5" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
         });
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
@@ -520,7 +520,7 @@ function fakeLifecycleCaps(opts: {
       ? { task_url: "https://muse.ai/thread/t-1" }
       : {
           session_id: "session_x",
-          workdir: "/Users/shuya/Documents/GitHub/demo",
+          workdir: "/Users/user/Documents/GitHub/demo",
           branch: "main",
           branch_created: false,
         };
@@ -548,7 +548,7 @@ function fakeLifecycleCaps(opts: {
         id: "ex1",
         kind: opts.kind,
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "m5" },
+        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac-b" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
@@ -598,7 +598,7 @@ function fakeLifecycleCaps(opts: {
       log.push("unpushed-check");
       return { exitCode: 0, stdout: opts.dirty ?? "dirty=0 unpushed=0\n", stderr: "" };
     }
-    if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
+    if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/user\n", stderr: "" };
     if (script === "uname -s") return { exitCode: 0, stdout: "Darwin\n", stderr: "" };
     if (script.includes("QT_IDLE"))
       return { exitCode: 0, stdout: opts.humanScan ?? "", stderr: "" };
@@ -618,7 +618,7 @@ function fakeLifecycleCaps(opts: {
 
 describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
   const UNITY =
-    "500 1 /Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity -projectPath /Users/shuya/Documents/GitHub/demo -launchedByUloop\n";
+    "500 1 /Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity -projectPath /Users/user/Documents/GitHub/demo -launchedByUloop\n";
 
   it("close は未 push があれば、何も片付けず lease も返さずに needs_input を返す", async () => {
     const { caps, log } = fakeLifecycleCaps({
@@ -723,7 +723,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     expect(out.cleanup?.[0]).toEqual({
       step: "muse-unity",
       ok: true,
-      note: "閉じた: m5 の Unity (pid 500)",
+      note: "閉じた: mac-b の Unity (pid 500)",
     });
   });
 
@@ -755,7 +755,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     })) as { cleanup?: { step: string; note: string | null }[] };
     expect(log).toEqual(["qt-muse archive", "release"]);
-    expect(out.cleanup?.[0]?.note).toBe("m5 で人間が Unity を使っているので閉じない");
+    expect(out.cleanup?.[0]?.note).toBe("mac-b で人間が Unity を使っているので閉じない");
   });
 });
 
@@ -892,7 +892,7 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "m5" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
         });
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });

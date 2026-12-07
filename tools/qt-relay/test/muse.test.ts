@@ -50,14 +50,14 @@ describe("buildMuseSshConfig", () => {
   it("既存の鍵・エージェント・known_hosts を使わず、中継を ProxyCommand にする", () => {
     const paths = musePaths("/home/muse user");
     const text = buildMuseSshConfig(
-      [{ host: "m5", user: "shuya", host_key: "ssh-ed25519 AAAA" }],
+      [{ host: "mac-b", user: "user", host_key: "ssh-ed25519 AAAA" }],
       paths,
       ["/usr/bin/node", "/tmp/qt-muse-ssh.cjs", "proxy", "--hub", "https://hub"],
     );
-    expect(text).toContain("Host m5\n");
+    expect(text).toContain("Host mac-b\n");
     expect(text).toContain('IdentityFile "/home/muse user/.ssh/quartetto/muse_ed25519"');
     expect(text).toContain(
-      'CertificateFile "/home/muse user/.ssh/quartetto/muse_ed25519-m5-cert.pub"',
+      'CertificateFile "/home/muse user/.ssh/quartetto/muse_ed25519-mac-b-cert.pub"',
     );
     expect(text).toContain("IdentitiesOnly yes");
     expect(text).toContain("IdentityAgent none");
@@ -87,8 +87,8 @@ describe("prepareHost", () => {
       if (path === "/v1/muse/hosts") {
         return Response.json({
           items: [
-            { host: "m1", user: "shuya", host_key: "ssh-ed25519 AAAAm1" },
-            { host: "m5", user: "shuya", host_key: "ssh-ed25519 AAAAm5" },
+            { host: "mac-a", user: "user", host_key: "ssh-ed25519 AAAAm1" },
+            { host: "mac-b", user: "user", host_key: "ssh-ed25519 AAAAm5" },
           ],
         });
       }
@@ -113,17 +113,17 @@ describe("prepareHost", () => {
       selfArgv: ["/usr/bin/node", "/tmp/tool.cjs"],
       now: () => now,
     };
-    await prepareHost(deps, "m5");
-    expect(await readFile(paths.certPath("m5"), "utf8")).toBe("cert-for-m5\n");
+    await prepareHost(deps, "mac-b");
+    expect(await readFile(paths.certPath("mac-b"), "utf8")).toBe("cert-for-mac-b\n");
     const config = await readFile(paths.configPath, "utf8");
-    expect(config).toContain("Host m5\n");
-    expect(config).not.toContain("Host m1\n");
-    expect(await readFile(paths.knownHostsPath, "utf8")).toBe("m5 ssh-ed25519 AAAAm5\n");
+    expect(config).toContain("Host mac-b\n");
+    expect(config).not.toContain("Host mac-a\n");
+    expect(await readFile(paths.knownHostsPath, "utf8")).toBe("mac-b ssh-ed25519 AAAAm5\n");
 
-    await prepareHost(deps, "m5");
+    await prepareHost(deps, "mac-b");
     expect(hub.calls.filter((p) => p === "/v1/ssh/cert")).toHaveLength(1);
 
-    await prepareHost({ ...deps, now: () => now + 3600_000 - CERT_RENEW_MARGIN_MS + 1 }, "m5");
+    await prepareHost({ ...deps, now: () => now + 3600_000 - CERT_RENEW_MARGIN_MS + 1 }, "mac-b");
     expect(hub.calls.filter((p) => p === "/v1/ssh/cert")).toHaveLength(2);
   });
 

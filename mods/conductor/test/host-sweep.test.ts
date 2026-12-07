@@ -23,22 +23,22 @@ function fakeCaps(listing: string) {
         ? {
             items: [
               {
-                id: "m1",
+                id: "mac-a",
                 kind: "claude-local",
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
-                id: "m5",
+                id: "mac-b",
                 kind: "claude-local",
                 enabled: false,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
               },
               {
                 id: "muse",
                 kind: "muse",
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG.muse, ssh_host: "m1" },
+                config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-a" },
               },
             ],
           }
@@ -85,7 +85,7 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
     );
     const out = await sweepStaleHosts(caps, "https://hub", 1_000_000);
     expect(out).toEqual({
-      swept: [{ host: "m1", removed: [B] }],
+      swept: [{ host: "mac-a", removed: [B] }],
       ghRepaired: [],
       ghBroken: [],
       ghRateLimitedUntil: null,
@@ -94,7 +94,7 @@ describe("閉じた lease の Worker の常駐を片付ける", () => {
     const removal = scripts.map((s) => s.argv.join(" ")).find((s) => s.includes("bootout")) ?? "";
     expect(removal).toContain(`com.void2610.qt-host-${B}`);
     expect(removal).not.toContain(`com.void2610.qt-host-${A}`);
-    expect(scripts.some((s) => s.argv.join(" ").includes("m5"))).toBe(false);
+    expect(scripts.some((s) => s.argv.join(" ").includes("mac-b"))).toBe(false);
     const again = await sweepStaleHosts(caps, "https://hub", 1_000_000 + HOST_SWEEP_EVERY_MS - 1);
     expect(again).toEqual({
       swept: [],
@@ -111,33 +111,33 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
     state.hostSweptAt = null;
   });
 
-  const m1 = { host: "m1", local: true, ok: true };
-  const m5 = { host: "m5", local: false, ok: false };
+  const hostA = { host: "mac-a", local: true, ok: true };
+  const hostB = { host: "mac-b", local: false, ok: false };
 
   it("自ホストの生きている認証を、切れている Mac へ入れる組を作る", () => {
-    expect(planGhRepair([m1, m5])).toEqual({ src: m1, dst: [m5] });
-    expect(planGhRepair([m1, { ...m5, ok: true }])).toBeNull();
-    expect(planGhRepair([{ ...m1, ok: false }, m5])).toBeNull();
+    expect(planGhRepair([hostA, hostB])).toEqual({ src: hostA, dst: [hostB] });
+    expect(planGhRepair([hostA, { ...hostB, ok: true }])).toBeNull();
+    expect(planGhRepair([{ ...hostA, ok: false }, hostB])).toBeNull();
     // 自ホストが切れていれば、生きている別の Mac から入れる
     expect(
       planGhRepair([
-        { ...m1, ok: false },
-        { ...m5, ok: true },
+        { ...hostA, ok: false },
+        { ...hostB, ok: true },
       ]),
     ).toEqual({
-      src: { ...m5, ok: true },
-      dst: [{ ...m1, ok: false }],
+      src: { ...hostB, ok: true },
+      dst: [{ ...hostA, ok: false }],
     });
   });
 
   it("トークンはパイプの中だけを通し、受け側は hosts.yml に書く", () => {
-    const cmd = ghRepairCommand(m1, m5);
-    expect(cmd).toMatch(/^\(.*gh auth token -h github\.com\) \| ssh -o BatchMode=yes 'm5' /);
+    const cmd = ghRepairCommand(hostA, hostB);
+    expect(cmd).toMatch(/^\(.*gh auth token -h github\.com\) \| ssh -o BatchMode=yes 'mac-b' /);
     expect(cmd).toContain("--with-token --insecure-storage");
   });
 
   it("見回りで切れている Mac を見つけたら入れ直し、直ったかを確かめ直す", async () => {
-    let m5Fixed = false;
+    let macBFixed = false;
     const runs: string[] = [];
     const fetch = (async (url: string) => {
       const body = url.includes("/v1/leases")
@@ -145,16 +145,16 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
         : {
             items: [
               {
-                id: "m1",
+                id: "mac-a",
                 kind: "claude-local",
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
-                id: "m5",
+                id: "mac-b",
                 kind: "claude-local",
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
               },
             ],
           };
@@ -162,13 +162,13 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
     }) as unknown as HubFetch;
     const caps = {
       fetch,
-      selfHost: async () => ({ relayHost: "m1", hostname: "m1server" }),
+      selfHost: async () => ({ relayHost: "mac-a", hostname: "mac-a-server" }),
       processRun: async (argv: string[]) => {
         const line = argv.join(" ");
         runs.push(line);
-        if (line.includes("--with-token")) m5Fixed = true;
+        if (line.includes("--with-token")) macBFixed = true;
         const status = line.includes("gh auth status")
-          ? argv[0] === "ssh" && !m5Fixed
+          ? argv[0] === "ssh" && !macBFixed
             ? "GH_NG"
             : "GH_OK"
           : "";
@@ -176,7 +176,7 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
       },
     } as unknown as Caps;
     const out = await sweepStaleHosts(caps, "https://hub", 5_000_000);
-    expect(out.ghRepaired).toEqual(["m5"]);
+    expect(out.ghRepaired).toEqual(["mac-b"]);
     expect(out.ghBroken).toEqual([]);
     expect(runs.filter((r) => r.includes("--with-token"))).toHaveLength(1);
   });

@@ -155,37 +155,41 @@ describe("executor の config の必須の鍵", () => {
   it("kind ごとの欠けを鍵の名前で返す", () => {
     expect(
       executorConfigProblems("claude-local", {
-        ssh_host: "m1",
+        ssh_host: "mac-a",
         platform: "darwin",
         repo_root: "~/Documents/GitHub",
         one_lease_per_project: false,
       }),
     ).toEqual([]);
-    expect(executorConfigProblems("claude-local", { ssh_host: "m1" })).toEqual([
+    expect(executorConfigProblems("claude-local", { ssh_host: "mac-a" })).toEqual([
       "config.one_lease_per_project",
       "config.platform",
       "config.repo_root",
     ]);
     expect(
       executorConfigProblems("claude-local", {
-        ssh_host: "m1",
+        ssh_host: "mac-a",
         platform: "windows",
         repo_root: "~/x",
         one_lease_per_project: true,
       }),
     ).toEqual(["config.platform"]);
     // null で「無し」を明示できる鍵と、鍵そのものの欠けを分ける
-    const muse = { ssh_host: "m1", repo_root: "~/Documents/GitHub", one_lease_per_project: false };
+    const muse = {
+      ssh_host: "mac-a",
+      repo_root: "~/Documents/GitHub",
+      one_lease_per_project: false,
+    };
     expect(executorConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
     expect(executorConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
     expect(executorConfigProblems("unknown-kind", {})).toEqual(["kind"]);
   });
 
   it("executorConfigString / executorConfigNullable は無いときに投げる", () => {
-    const ex = { id: "m1-muse", config: { ssh_host: "m1", mac_access: null } };
-    expect(executorConfigString(ex, "ssh_host")).toBe("m1");
+    const ex = { id: "mac-a-muse", config: { ssh_host: "mac-a", mac_access: null } };
+    expect(executorConfigString(ex, "ssh_host")).toBe("mac-a");
     expect(executorConfigNullable(ex, "mac_access")).toBeNull();
-    expect(() => executorConfigString(ex, "repo_root")).toThrow(/m1-muse の config.repo_root/);
+    expect(() => executorConfigString(ex, "repo_root")).toThrow(/mac-a-muse の config.repo_root/);
     expect(() => executorConfigNullable(ex, "model")).toThrow(/config.model/);
   });
 });

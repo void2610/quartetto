@@ -25,15 +25,15 @@ const GB = 1024 * MB;
 const CI = ps(
   100,
   3 * GB,
-  "-batchMode -projectPath /Users/shuya/ActionsRunner/m1server/_work/color-recollection -runTests",
+  "-batchMode -projectPath /Users/user/ActionsRunner/mac-a-server/_work/color-recollection -runTests",
 );
 const WORKER = ps(
   101,
   170 * MB,
-  "-adb2 -batchMode -noUpm -name AssetImportWorker2 -projectPath /Users/shuya/ActionsRunner/m1server/_work/color-recollection -logFile x",
+  "-adb2 -batchMode -noUpm -name AssetImportWorker2 -projectPath /Users/user/ActionsRunner/mac-a-server/_work/color-recollection -logFile x",
 );
 const HUB = "200 99999 /Applications/Unity Hub.app/Contents/MacOS/Unity Hub";
-const OTHER = "300 1000 /usr/bin/ssh m1";
+const OTHER = "300 1000 /usr/bin/ssh mac-a";
 
 function scanOut(opts: { memGb?: number; unity?: boolean; lines: string[] }): string {
   return [
@@ -51,7 +51,7 @@ describe("Unity のプロセスの読み取り", () => {
     expect(procs.map((p) => p.pid)).toEqual([100, 101]);
     expect(procs[0]).toMatchObject({
       rssMb: 3072,
-      projectPath: "/Users/shuya/ActionsRunner/m1server/_work/color-recollection",
+      projectPath: "/Users/user/ActionsRunner/mac-a-server/_work/color-recollection",
       worker: false,
     });
     expect(procs[1]?.worker).toBe(true);
@@ -88,24 +88,24 @@ describe("Unity の同時に動かせる数", () => {
 });
 
 describe("Worker を始める前の枠の確認", () => {
-  const second = ps(110, 2 * GB, "-projectPath /Users/shuya/Documents/GitHub/other");
+  const second = ps(110, 2 * GB, "-projectPath /Users/user/Documents/GitHub/other");
 
   it("枠がいっぱいなら、数とプロジェクトを添えて断る", () => {
     const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, second] }));
-    const refusal = unitySlotRefusal("m1", scan);
-    expect(refusal).toContain("m1 で Unity が 2 個動いていて、枠 (2) がいっぱい");
+    const refusal = unitySlotRefusal("mac-a", scan);
+    expect(refusal).toContain("mac-a で Unity が 2 個動いていて、枠 (2) がいっぱい");
     expect(refusal).toContain("color-recollection");
-    expect(refusal).toContain("/Users/shuya/Documents/GitHub/other");
+    expect(refusal).toContain("/Users/user/Documents/GitHub/other");
   });
 
   it("AssetImportWorker は数に入れない", () => {
     const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, WORKER] }));
-    expect(unitySlotRefusal("m1", scan)).toBeNull();
+    expect(unitySlotRefusal("mac-a", scan)).toBeNull();
   });
 
   it("Unity のプロジェクトでなければ、動いていても断らない", () => {
     const scan = parseUnityScan(scanOut({ unity: false, lines: [CI, second] }));
-    expect(unitySlotRefusal("m1", scan)).toBeNull();
+    expect(unitySlotRefusal("mac-a", scan)).toBeNull();
   });
 });
 
@@ -117,10 +117,10 @@ function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs:
     text: JSON.stringify({
       items: [
         {
-          id: "m1",
+          id: "mac-a",
           kind: "claude-local",
           enabled: true,
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
         },
       ],
     }),
@@ -147,7 +147,7 @@ describe("Unity のプロセスの膨張の検知", () => {
   const big = ps(
     500,
     (UNITY_BIG_MB + 1024) * MB,
-    "-projectPath /Users/shuya/Documents/GitHub/color-recollection",
+    "-projectPath /Users/user/Documents/GitHub/color-recollection",
   );
 
   it("しきい値を超えたプロセスを、プロジェクトと量を含む文で返し、5分は繰り返さない", async () => {
@@ -155,17 +155,17 @@ describe("Unity のプロセスの膨張の検知", () => {
     const found = await scanUnityBloat(caps, "https://hub", 1_000_000);
     expect(found).toEqual([
       {
-        host: "m1",
+        host: "mac-a",
         pid: 500,
         usedMb: UNITY_BIG_MB + 1024,
-        projectPath: "/Users/shuya/Documents/GitHub/color-recollection",
+        projectPath: "/Users/user/Documents/GitHub/color-recollection",
         humanIdleSec: null,
         frontApp: null,
         leaseId: null,
       },
     ]);
     const text = unityBloatText(found[0] as (typeof found)[number]);
-    expect(text).toContain("/Users/shuya/Documents/GitHub/color-recollection");
+    expect(text).toContain("/Users/user/Documents/GitHub/color-recollection");
     expect(text).toContain("9.0GB");
     // 人間の最後の操作が読めなければ、作業中とみなして閉じさせない
     expect(text).toContain("作業中");
@@ -175,7 +175,7 @@ describe("Unity のプロセスの膨張の検知", () => {
   });
 
   it("ps の rss が小さくても、footprint (圧縮・スワップ分を含む) がしきい値を超えていれば返す", async () => {
-    const small = ps(600, 1 * GB, "-projectPath /Users/shuya/Documents/GitHub/color-recollection");
+    const small = ps(600, 1 * GB, "-projectPath /Users/user/Documents/GitHub/color-recollection");
     const { caps } = bloatCaps(
       [small],
       ["QT_FP Unity [600]: 64-bit    Footprint: 89 GB (16384 bytes per page)"],
@@ -193,10 +193,10 @@ describe("Unity のプロセスの膨張の検知", () => {
 
 describe("閉じてよいかは、いま作業に使われているかで決める", () => {
   const base = {
-    host: "m5",
+    host: "mac-b",
     pid: 9239,
     usedMb: 8.3 * 1024,
-    projectPath: "/Users/shuya/Documents/GitHub/color-recollection",
+    projectPath: "/Users/user/Documents/GitHub/color-recollection",
     frontApp: "Unity",
     leaseId: null,
   };
@@ -220,8 +220,8 @@ describe("閉じてよいかは、いま作業に使われているかで決め�
 
   it("lease はプロジェクトのフォルダ名で突き合わせる", () => {
     const leases = [{ id: "lse_a", dir: "color-recollection" }];
-    expect(leaseUsing(leases, "/Users/shuya/Documents/GitHub/color-recollection/")).toBe("lse_a");
-    expect(leaseUsing(leases, "/Users/shuya/Documents/GitHub/particle-culture")).toBeNull();
+    expect(leaseUsing(leases, "/Users/user/Documents/GitHub/color-recollection/")).toBe("lse_a");
+    expect(leaseUsing(leases, "/Users/user/Documents/GitHub/particle-culture")).toBeNull();
     expect(leaseUsing(leases, null)).toBeNull();
   });
 

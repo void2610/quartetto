@@ -1,6 +1,6 @@
 # Conductor の長期記憶
 
-Conductor は m1 で常駐する Claude Code のセッションで、人間とは Console だけでやりとりする。セッションの会話はいずれ圧縮され、起動し直しでは会話そのものが替わる。会話の外に何をどう残すかが、この文書の主題である。
+Conductor は Conductor の Mac で常駐する Claude Code のセッションで、人間とは Console だけでやりとりする。セッションの会話はいずれ圧縮され、起動し直しでは会話そのものが替わる。会話の外に何をどう残すかが、この文書の主題である。
 
 ## 1. いまの置き場
 
@@ -9,7 +9,7 @@ Conductor は m1 で常駐する Claude Code のセッションで、人間と�
 | # | 置き場 | 実体 | 書く主体 | 読む経路 |
 |---|---|---|---|---|
 | 1 | Hub の memories | Hub (Cloudflare D1) の `memories` テーブル。道具は `qt_memory_add`・`qt_memory_search`・`qt_memory_supersede` (`mods/conductor/src/tools.ts`、実体は `apps/hub/src/routes/records.ts` の `/v1/memories`) | Conductor と、発言の自動分類 (`mods/conductor/src/utterances.ts`) | 起こしの文脈 (`/v1/context`) と `qt_memory_search` |
-| 2 | Claude Code のローカルの記憶 | `~/.claude/projects/-Users-shuya-Documents-GitHub-quartetto/memory/` の Markdown 群と、その索引 `MEMORY.md` | Claude Code の auto memory (Conductor 自身) | セッション開始時に Claude Code が読み込む |
+| 2 | Claude Code のローカルの記憶 | `~/.claude/projects/-Users-user-Documents-GitHub-quartetto/memory/` の Markdown 群と、その索引 `MEMORY.md` | Claude Code の auto memory (Conductor 自身) | セッション開始時に Claude Code が読み込む |
 | 3 | リポジトリの `CLAUDE.md` | リポジトリ直下、約6千字。Conductor の判断の指針 | 人間と Conductor (リポジトリへのコミット) | セッション開始時に毎回全文が文脈に入る |
 | 4 | `after-restart.md` | `~/.local/share/quartetto/after-restart.md`。起動し直しの前に残す平文のメモ | Conductor | 起動し直しの直後に `mods/conductor/src/wake.ts` の `resumeLines` が1回だけ読み、読み終えたらファイルを消す |
 | 5 | Knowledge と docs | リポジトリの `docs/` (`operations.md`、`docs/design/` 配下) と `research_notes/`、およびリポジトリ外の成果物 (調査のアーティファクトなど) | 人間と Conductor と Worker | ファイルを直接開く。Hub から引く索引は無い |
