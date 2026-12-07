@@ -191,21 +191,21 @@ describe("claude-local の assign", () => {
   const newCtx: LeaseWithContext = {
     lease: {
       id: NEW_LEASE,
-      executor_id: "m5",
+      executor_id: "mac-b",
       task_id: "tsk_0000000000000002",
       external_ref: {
         session_id: "session_abc",
-        workdir: "/Users/shuya/Documents/GitHub/demo",
+        workdir: "/Users/user/Documents/GitHub/demo",
         branch: "work/old",
         branch_created: true,
         host_label: "com.void2610.qt-host-lse_1111111111111111",
       },
     },
     executor: {
-      id: "m5",
+      id: "mac-b",
       kind: "claude-local",
       capabilities: [],
-      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
     },
     project: {
       id: "demo",

@@ -10,8 +10,8 @@ const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 const PREV = "lse_9804759355534fb4";
 const TASK = "tsk_2dda2fe4a9904da4";
-const WORKDIR = "/Users/shuya/Documents/GitHub/demo";
-const PATCH = `/Users/shuya/.local/share/quartetto/salvage/${PREV}-20261205112000.patch`;
+const WORKDIR = "/Users/user/Documents/GitHub/demo";
+const PATCH = `/Users/user/.local/share/quartetto/salvage/${PREV}-20261205112000.patch`;
 const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const jsonResponse = (status: number, body: unknown) => ({
@@ -68,7 +68,7 @@ function fakeCaps(opts: Opts = {}) {
         id: "ex1",
         kind: "claude-local",
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
@@ -89,9 +89,9 @@ function fakeCaps(opts: Opts = {}) {
     const script = argv[2] ?? "";
     scripts.push(script);
     const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: "" });
-    if (script === "printenv HOME") return ok("/Users/shuya\n");
+    if (script === "printenv HOME") return ok("/Users/user\n");
     if (script.includes("QT_NO_REPO"))
-      return ok(`QT_HOME=/Users/shuya\nQT_CHANGES=1\nQT_BRANCH=${opts.branch ?? "main"}\n`);
+      return ok(`QT_HOME=/Users/user\nQT_CHANGES=1\nQT_BRANCH=${opts.branch ?? "main"}\n`);
     if (script.includes("QT_SALVAGED"))
       return opts.salvageFails
         ? { exitCode: 1, stdout: "", stderr: "cp: index: Permission denied" }
@@ -164,7 +164,7 @@ describe("leftover-work の段", () => {
     for (const leases of [
       [],
       [prevLease({ release_reason: "closed" })],
-      [prevLease({ external_ref: { workdir: "/Users/shuya/elsewhere" } })],
+      [prevLease({ external_ref: { workdir: "/Users/user/elsewhere" } })],
     ]) {
       const { caps, scripts } = fakeCaps({ leases });
       const out = await start(caps);

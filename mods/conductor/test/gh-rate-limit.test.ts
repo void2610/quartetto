@@ -163,16 +163,16 @@ describe("見回りの認証の確かめ", () => {
           : {
               items: [
                 {
-                  id: "m1",
+                  id: "mac-a",
                   kind: "claude-local",
                   enabled: true,
-                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m1" },
+                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
                 },
                 {
-                  id: "m5",
+                  id: "mac-b",
                   kind: "claude-local",
                   enabled: true,
-                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
                 },
               ],
             },
@@ -180,7 +180,7 @@ describe("見回りの認証の確かめ", () => {
     })) as unknown as HubFetch;
     const caps = {
       fetch,
-      selfHost: async () => ({ relayHost: "m1", hostname: "m1server" }),
+      selfHost: async () => ({ relayHost: "mac-a", hostname: "mac-a-server" }),
       processRun: async (argv: string[]) => {
         const line = argv.join(" ");
         return result(0, line.includes("gh auth status") ? shellOut : "");
@@ -198,7 +198,7 @@ describe("見回りの認証の確かめ", () => {
 
   it("本当の認証切れ (GH_NG) は今までどおり broken", async () => {
     const out = await sweepWith("GH_NG");
-    expect(out.ghBroken.sort()).toEqual(["m1", "m5"]);
+    expect(out.ghBroken.sort()).toEqual(["mac-a", "mac-b"]);
     expect(out.ghRateLimitedUntil).toBeNull();
   });
 });

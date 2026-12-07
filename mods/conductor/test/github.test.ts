@@ -129,11 +129,16 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "m5",
+      executor_id: "mac-b",
       task_id: "tsk_0123456789abcdef",
       external_ref: { session_id: "s", brief_branch: "work/fix" },
     },
-    executor: { id: "m5", kind: "claude-local", capabilities: [], config: { ssh_host: "m5" } },
+    executor: {
+      id: "mac-b",
+      kind: "claude-local",
+      capabilities: [],
+      config: { ssh_host: "mac-b" },
+    },
     project: { id: "demo", repo: "https://github.com/void2610/demo", config: {} },
     task: { id: "tsk_0123456789abcdef", title: "直す" },
   };

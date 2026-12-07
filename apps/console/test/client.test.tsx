@@ -53,7 +53,7 @@ const snapshot: ConsoleSnapshot = {
   leases: [
     {
       id: "lse_0123456789abcdef",
-      executor_id: "m1",
+      executor_id: "mac-a",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
       status: "active",
@@ -79,19 +79,19 @@ const snapshot: ConsoleSnapshot = {
   ],
   executors: [
     {
-      id: "m1",
+      id: "mac-a",
       sort_order: 10,
       kind: "claude-local",
       name: "Mac1",
       pool_id: null,
       capabilities: [],
       max_concurrency: 2,
-      config: { ssh_host: "m1" },
+      config: { ssh_host: "mac-a" },
       enabled: true,
       active: 1,
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
-      ssh_host: "m1",
+      ssh_host: "mac-a",
       agent_connected: true,
     },
   ],

@@ -39,7 +39,7 @@ function fakeCaps(hubUsage: unknown = null): { caps: Caps; calls: Call[] } {
       : url.endsWith("/v1/executors")
         ? {
             items: [
-              { id: "m1", pool_id: "claude-subscription" },
+              { id: "mac-a", pool_id: "claude-subscription" },
               { id: "muse", pool_id: null },
             ],
           }
@@ -74,7 +74,7 @@ describe("Claude の契約枠の使用量", () => {
 
   const claudeSource = sourceOf(CLAUDE_USAGE_POOL_ID);
   const execs = [
-    { id: "m1", pool_id: "claude-subscription" },
+    { id: "mac-a", pool_id: "claude-subscription" },
     { id: "muse", pool_id: null },
   ];
   const tick = (
@@ -262,7 +262,7 @@ describe("Claude の契約枠の使用量", () => {
   it("ensureClaudeExecutorIds は Claude の id が空のときだけ executor 一覧を読む", async () => {
     const { caps, calls } = fakeCaps();
     await ensureClaudeExecutorIds(caps, "https://hub");
-    expect(state.claudeExecutorIds).toEqual(["m1"]);
+    expect(state.claudeExecutorIds).toEqual(["mac-a"]);
     const reads = calls.length;
     await ensureClaudeExecutorIds(caps, "https://hub");
     expect(calls.length).toBe(reads);
@@ -274,7 +274,7 @@ describe("Claude の契約枠の使用量", () => {
       [CLAUDE_USAGE_POOL_ID]: async () => windows(3, 88),
       [MUSE_POOL_ID]: async () => [],
     });
-    expect(state.claudeExecutorIds).toEqual(["m1"]);
+    expect(state.claudeExecutorIds).toEqual(["mac-a"]);
     expect(out.wakes).toHaveLength(1);
     expect(puts(calls).some((c) => c.url.endsWith("/v1/pools/claude-subscription"))).toBe(true);
   });
@@ -306,13 +306,13 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     tool: "mcp__quartetto-conductor__qt_exec_start",
     input,
   });
-  const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeExecutorIds: ["m1"] };
+  const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeExecutorIds: ["mac-a"] };
 
   it("Claude の executor と、executor を省いた呼び出しを止め、Muse は通す", () => {
-    expect(checkG15(call({ executor_id: "m1" }), ctx)?.action).toBe("deny");
+    expect(checkG15(call({ executor_id: "mac-a" }), ctx)?.action).toBe("deny");
     expect(checkG15(call({}), ctx)?.action).toBe("deny");
     expect(checkG15(call({ executor_id: "muse" }), ctx)).toBeNull();
-    expect(checkG15(call({ executor_id: "m1" }), { ...ctx, usageLevel: "ok" })).toBeNull();
+    expect(checkG15(call({ executor_id: "mac-a" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
   });
 
@@ -321,17 +321,17 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     const until = usageGrantedUntil([
       {
         action: "answer",
-        text: "進める：人間の言いつけがあれば G-15 を通す口を足し、w1 で Worker を始める",
+        text: "進める：人間の言いつけがあれば G-15 を通す口を足し、win-a で Worker を始める",
         created_at: "2026-12-04T14:00:00Z",
       },
       { action: "reply", text: "Claude で進めろ", created_at: "2026-12-04T14:10:00Z" },
     ]);
     expect(until).toBe(at + USAGE_GRANT_MS);
     expect(
-      checkG15(call({ executor_id: "m1" }), { ...ctx, usageGrantedUntil: until, nowMs: at + 1 }),
+      checkG15(call({ executor_id: "mac-a" }), { ...ctx, usageGrantedUntil: until, nowMs: at + 1 }),
     ).toBeNull();
     expect(
-      checkG15(call({ executor_id: "m1" }), {
+      checkG15(call({ executor_id: "mac-a" }), {
         ...ctx,
         usageGrantedUntil: until,
         nowMs: at + USAGE_GRANT_MS,
@@ -339,7 +339,7 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     ).toBe("deny");
     expect(
       usageGrantedUntil([
-        { action: "note", text: "w1 で進めて", created_at: "2026-12-04T14:00:00Z" },
+        { action: "note", text: "win-a で進めて", created_at: "2026-12-04T14:00:00Z" },
       ]),
     ).toBeNull();
   });
@@ -367,7 +367,7 @@ describe("Muse の契約枠の使用量", () => {
     { kind: "extra_tokens", percent_used: 19, resets_at: null, remaining: "残り32億トークン" },
   ];
   const museSource = sourceOf(MUSE_POOL_ID);
-  const museExecs = [{ id: "m5muse", kind: "muse", config: { ssh_host: "m5" } }];
+  const museExecs = [{ id: "m5muse", kind: "muse", config: { ssh_host: "mac-b" } }];
 
   function museCaps() {
     const calls: Call[] = [];
@@ -440,7 +440,7 @@ describe("Muse の契約枠の使用量", () => {
     expect(seen).toEqual(museExecs);
   });
 
-  it("muse executor の config.ssh_host が無ければ、既定の測り方は m1 を補わずに誤りにする", async () => {
+  it("muse executor の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
     await expect(
       museSource.measure({} as Caps, [{ id: "m5muse", kind: "muse", config: {} }]),
     ).rejects.toThrow("executor m5muse の config.ssh_host がありません");

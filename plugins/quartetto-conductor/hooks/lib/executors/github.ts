@@ -1,4 +1,4 @@
-// m1 のローカルの Conductor (R-37) には GitHub の MCP が無いため、MCP が使えないときはログイン済みの gh で読む (FIX-32 (4))。
+// Conductor の Mac のローカルの Conductor (R-37) には GitHub の MCP が無いため、MCP が使えないときはログイン済みの gh で読む (FIX-32 (4))。
 import type { ProcessRun, ToolCall } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
 import { isRateLimitDetail, readRateLimitResetAt } from "./gh-rate-limit.js";

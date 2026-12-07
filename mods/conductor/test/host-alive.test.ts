@@ -4,12 +4,12 @@ import { HOST_ALIVE_EVERY_MS, checkHostsAlive } from "../src/host-alive.js";
 import { state } from "../src/state.js";
 
 const executors = [
-  { id: "w1", kind: "claude-local", enabled: true, config: { ssh_host: "w1" } },
-  { id: "m5", kind: "claude-local", enabled: false, config: { ssh_host: "m5" } },
-  { id: "m1", kind: "claude-local", enabled: true, config: { ssh_host: "m1" } },
+  { id: "win-a", kind: "claude-local", enabled: true, config: { ssh_host: "win-a" } },
+  { id: "mac-b", kind: "claude-local", enabled: false, config: { ssh_host: "mac-b" } },
+  { id: "mac-a", kind: "claude-local", enabled: true, config: { ssh_host: "mac-a" } },
 ];
 
-function fakeCaps(up: { w1: boolean }) {
+function fakeCaps(up: { winA: boolean }) {
   const probed: string[][] = [];
   const fetch = (async () => ({
     ok: true,
@@ -18,10 +18,10 @@ function fakeCaps(up: { w1: boolean }) {
   })) as unknown as HubFetch;
   const caps = {
     fetch,
-    selfHost: async () => ({ relayHost: "m1", hostname: null }),
+    selfHost: async () => ({ relayHost: "mac-a", hostname: null }),
     processRun: async (argv: string[]) => {
       probed.push(argv);
-      return { exitCode: up.w1 ? 0 : 255, stdout: "", stderr: "" };
+      return { exitCode: up.winA ? 0 : 255, stdout: "", stderr: "" };
     },
   } as unknown as Caps;
   return { caps, probed };
@@ -35,14 +35,14 @@ describe("実行先の生き死にの確かめ", () => {
   });
 
   it("3回続けて届かなければ1回だけ出し、届けば戻ったと出して数え直す", async () => {
-    const up = { w1: false };
+    const up = { winA: false };
     const { caps, probed } = fakeCaps(up);
     const r1 = await checkHostsAlive(caps, "https://hub", T);
     const r2 = await checkHostsAlive(caps, "https://hub", T + HOST_ALIVE_EVERY_MS);
     expect(r1.down).toEqual([]);
     expect(r2.down).toEqual([]);
     const r3 = await checkHostsAlive(caps, "https://hub", T + 2 * HOST_ALIVE_EVERY_MS);
-    expect(r3.down).toEqual([{ host: "w1", lastOkAt: null }]);
+    expect(r3.down).toEqual([{ host: "win-a", lastOkAt: null }]);
     const r4 = await checkHostsAlive(caps, "https://hub", T + 3 * HOST_ALIVE_EVERY_MS);
     expect(r4.down).toEqual([]);
     expect(probed[0]).toEqual([
@@ -51,22 +51,22 @@ describe("実行先の生き死にの確かめ", () => {
       "BatchMode=yes",
       "-o",
       "ConnectTimeout=5",
-      "w1",
+      "win-a",
       "true",
     ]);
 
-    up.w1 = true;
+    up.winA = true;
     const r5 = await checkHostsAlive(caps, "https://hub", T + 4 * HOST_ALIVE_EVERY_MS);
-    expect(r5.recovered).toEqual(["w1"]);
-    expect(state.hostAlive.w1).toMatchObject({ fails: 0, notified: false });
+    expect(r5.recovered).toEqual(["win-a"]);
+    expect(state.hostAlive["win-a"]).toMatchObject({ fails: 0, notified: false });
     const r6 = await checkHostsAlive(caps, "https://hub", T + 5 * HOST_ALIVE_EVERY_MS);
     expect(r6.recovered).toEqual([]);
   });
 
   it("enabled: false の実行先と自ホストは確かめず、10分は繰り返さない", async () => {
-    const { caps, probed } = fakeCaps({ w1: true });
+    const { caps, probed } = fakeCaps({ winA: true });
     await checkHostsAlive(caps, "https://hub", T);
-    expect(probed.map((a) => a[a.length - 2])).toEqual(["w1"]);
+    expect(probed.map((a) => a[a.length - 2])).toEqual(["win-a"]);
     await checkHostsAlive(caps, "https://hub", T + HOST_ALIVE_EVERY_MS - 1);
     expect(probed).toHaveLength(1);
   });

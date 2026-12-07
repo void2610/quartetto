@@ -13,8 +13,8 @@ import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
-const ORIGINAL = "/Users/shuya/Documents/GitHub/demo";
-const CLONE = "/Users/shuya/.local/share/quartetto/workdirs/demo";
+const ORIGINAL = "/Users/user/Documents/GitHub/demo";
+const CLONE = "/Users/user/.local/share/quartetto/workdirs/demo";
 const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const jsonResponse = (status: number, body: unknown) => ({
@@ -65,7 +65,7 @@ function fakeCaps(opts: Opts = {}) {
         id: "ex1",
         kind: "claude-local",
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "m5" },
+        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
@@ -87,7 +87,7 @@ function fakeCaps(opts: Opts = {}) {
     const script = argv[2] ?? "";
     scripts.push(script);
     const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: "" });
-    if (script === "printenv HOME") return ok("/Users/shuya\n");
+    if (script === "printenv HOME") return ok("/Users/user\n");
     if (script.includes("QT_SERVED_NONE"))
       return ok(
         opts.served

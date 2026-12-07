@@ -43,7 +43,7 @@ describe("人間の許可を要らない (R-34)", () => {
       { tool: "Edit", input: { file_path: "/repo/src/a.ts" } },
       bash("rm -rf dist"),
       bash("gh pr list"),
-      bash("ssh m5 qt-muse submit --goal-file x"),
+      bash("ssh mac-b qt-muse submit --goal-file x"),
       bash('grep -e "a|b" src/a.ts > out.txt'),
       { tool: "mcp__claude-code-remote__send_message", input: {} },
       { tool: "mcp__quartetto-conductor__qt_exec_start", input: { executor_id: "muse" } },
@@ -336,7 +336,7 @@ describe("G-09 / G-11", () => {
   it("ssh で別の機械に渡すコマンドの中の push は、手元の push と見なさない", async () => {
     const failing = async () => ({ ok: false, stage: "verify", tail: "NG" });
     const remote =
-      "ssh -p 2222 shuya@w1 'cd /mnt/c/x/nix-config && git add a && git push -q origin feat/windows'";
+      "ssh -p 2222 user@win-a 'cd /mnt/c/x/nix-config && git add a && git push -q origin feat/windows'";
     expect(checkG09(bash(remote))).toBeNull();
     expect(await checkG11(bash(remote), ctx({ runVerify: failing }))).toBeNull();
     // ssh の後に続く手元の push は今までどおり見る
@@ -414,11 +414,11 @@ describe("G-17: Claude の Worker は Muse にできない作業にだけ使う"
     tool: "mcp__quartetto-conductor__qt_exec_start",
     input,
   });
-  const claude = ctx({ claudeExecutorIds: ["m1", "m5", "w1"] });
+  const claude = ctx({ claudeExecutorIds: ["mac-a", "mac-b", "win-a"] });
   it("Claude の Worker や executor を省いた開始は、Muse にできない理由が無ければ拒否", () => {
-    expect(checkG17(start({ executor_id: "m1" }), claude)?.action).toBe("deny");
+    expect(checkG17(start({ executor_id: "mac-a" }), claude)?.action).toBe("deny");
     expect(checkG17(start({}), claude)?.action).toBe("deny");
-    expect(checkG17(start({ executor_id: "w1", claude_reason: "  " }), claude)?.action).toBe(
+    expect(checkG17(start({ executor_id: "win-a", claude_reason: "  " }), claude)?.action).toBe(
       "deny",
     );
   });
@@ -426,7 +426,7 @@ describe("G-17: Claude の Worker は Muse にできない作業にだけ使う"
     expect(checkG17(start({ executor_id: "muse" }), claude)).toBeNull();
     expect(
       checkG17(
-        start({ executor_id: "w1", claude_reason: "UE のエディタは w1 でしか動かない" }),
+        start({ executor_id: "win-a", claude_reason: "UE のエディタは win-a でしか動かない" }),
         claude,
       ),
     ).toBeNull();

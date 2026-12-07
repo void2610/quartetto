@@ -542,7 +542,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
   it("マシンの前の作業は日本時間19〜24時にしか出せず、ブラウザでできる作業はいつでも出せる", () => {
     const machine = {
       waiting_on: "human",
-      human_action: "w1 のランチャーでエンジンを入れる",
+      human_action: "win-a のランチャーでエンジンを入れる",
       why_human: "ランチャーの画面でしか入れられない",
     };
     const morning = new Date("2026-12-05T00:50:00Z");
@@ -598,7 +598,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
   });
   const lease = (over: Record<string, unknown> = {}) => ({
     id: "lse_0123456789abcdef",
-    executor_id: "m1",
+    executor_id: "mac-a",
     project_id: "demo",
     task_id: "tsk_0123456789abcdef",
     status: "active",
@@ -688,7 +688,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     const filtered = filterConsoleEvents([
       ev(5, "worker.status", { state: "working" }),
       ev(4, "worker.status", { state: "working" }),
-      ev(3, "relay.open", { host: "m1" }),
+      ev(3, "relay.open", { host: "mac-a" }),
       ev(2, "ssh.session", {}),
       ev(1, "worker.status", { state: "failed" }),
     ]);
@@ -712,7 +712,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       leases: [
         {
           id: "lse_0123456789abcdef",
-          executor_id: "m1",
+          executor_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_0123456789abcdef",
           status: "active",
@@ -727,10 +727,10 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       ],
       executors: [
         {
-          id: "m1",
+          id: "mac-a",
           sort_order: 10,
           kind: "claude-local",
-          name: "m1 の Claude",
+          name: "mac-a の Claude",
           pool_id: null,
           capabilities: [],
           max_concurrency: null,
@@ -758,7 +758,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       tone: "green",
       icon: "check",
       title: "「請求書の確認」完了",
-      desc: "m1 の Claude",
+      desc: "mac-a の Claude",
       taskId: "tsk_0123456789abcdef",
       projectId: "demo",
     });
@@ -766,7 +766,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(ev("worker.status", { state: "needs_input" }), s).title).toContain(
       "入力待ち",
     );
-    expect(describeRecentEvent(ev("lease.acquired", { executor_id: "m1" }), s).title).toBe(
+    expect(describeRecentEvent(ev("lease.acquired", { executor_id: "mac-a" }), s).title).toBe(
       "「請求書の確認」開始",
     );
     expect(describeRecentEvent(ev("lease.released", { reason: "終わったため" }), s).desc).toBe(
@@ -779,11 +779,11 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     // タスクの画面の経過ではタスク名を繰り返さず、担当の名前で始める
     expect(
       describeRecentEvent(ev("worker.status", { state: "finished" }), s, { withinTask: true }),
-    ).toMatchObject({ title: "m1 の Claude が完了", desc: null });
+    ).toMatchObject({ title: "mac-a の Claude が完了", desc: null });
     expect(
       describeRecentEvent(ev("lease.released", { reason: "closed" }), s, { withinTask: true })
         .title,
-    ).toBe("m1 の Claude を閉じた");
+    ).toBe("mac-a の Claude を閉じた");
     expect(
       describeRecentEvent(
         ev(
@@ -874,7 +874,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       taskId: "tsk_0123456789abcdef",
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
-    expect(parseRoute("#/resources/m1")).toEqual({ kind: "resource", executorId: "m1" });
+    expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "resource", executorId: "mac-a" });
     expect(parseRoute("#/conductor?message=cor_a8609d1557084b1f")).toEqual({
       kind: "conductor",
       messageId: "cor_a8609d1557084b1f",
@@ -886,7 +886,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       { kind: "project-none" } as const,
       { kind: "task", taskId: "tsk_x" } as const,
       { kind: "resources" } as const,
-      { kind: "resource", executorId: "m1" } as const,
+      { kind: "resource", executorId: "mac-a" } as const,
     ]) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }
@@ -972,12 +972,12 @@ describe("タスクがいま何を待っているか", () => {
   it("待ちは人間にしてほしいことを出し、動いている Worker は名前で出す", () => {
     expect(
       taskNowLine(
-        { status: "waiting", data: { human_action: "w1 で claude にログインする" } },
+        { status: "waiting", data: { human_action: "win-a で claude にログインする" } },
         [],
         [],
         null,
       ),
-    ).toBe("あなた待ち: w1 で claude にログインする");
+    ).toBe("あなた待ち: win-a で claude にログインする");
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "active" }], [], "Muse"),
     ).toBe("Muse が作業しています");
@@ -1072,10 +1072,16 @@ describe("会話を遡るときのつなぎ (joinConversation / mergeConversatio
     expect(compareConversationPosition(item("z", 0), item("a", 1))).toBeLessThan(0);
   });
   it("最新の窓より前は読み足した側を残し、窓の中は最新をそのまま使う (消えた発言を残さない)", () => {
-    const kept = [item("o1", 0), item("o2", 1), item("w1", 1), item("gone", 2), item("w2", 3)];
-    // o2 と w1 は同じ時刻。窓の先頭 w1 より id が前の o2 は窓の外として残る
-    const latest = [item("w1", 1), item("w2", 3), item("w3", 4)];
-    expect(joinConversation(kept, latest).map((m) => m.id)).toEqual(["o1", "o2", "w1", "w2", "w3"]);
+    const kept = [item("o1", 0), item("o2", 1), item("win-a", 1), item("gone", 2), item("w2", 3)];
+    // o2 と win-a は同じ時刻。窓の先頭 win-a より id が前の o2 は窓の外として残る
+    const latest = [item("win-a", 1), item("w2", 3), item("w3", 4)];
+    expect(joinConversation(kept, latest).map((m) => m.id)).toEqual([
+      "o1",
+      "o2",
+      "win-a",
+      "w2",
+      "w3",
+    ]);
     expect(joinConversation(kept, []).map((m) => m.id)).toEqual(kept.map((m) => m.id));
   });
 });

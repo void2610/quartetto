@@ -33,7 +33,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
   const calls: Call[] = [];
   const lease = {
     id: LEASE,
-    executor_id: "m1-muse",
+    executor_id: "mac-a-muse",
     project_id: "demo",
     task_id: TASK,
     status: "active",
@@ -48,7 +48,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
     if (url.includes("/v1/console/replies")) return json({ id: "con_reply" });
     if (method === "GET" && url.includes("/v1/leases?")) return json({ items: leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
-    if (url.includes("/v1/executors/")) return json({ id: "m1-muse", kind: "muse", config: {} });
+    if (url.includes("/v1/executors/")) return json({ id: "mac-a-muse", kind: "muse", config: {} });
     if (url.includes("/v1/projects/")) return json({ id: "demo", repo: null, config: {} });
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });
     return json({});
@@ -80,7 +80,7 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
     expect(reply?.body.in_reply_to).toBe(MSG);
     expect(reply?.body.finalized).toBe(true);
     const text = replyText(calls);
-    expect(text).toContain(`${LEASE}（m1-muse）`);
+    expect(text).toContain(`${LEASE}（mac-a-muse）`);
     expect(text).toContain("状態：作業中");
     expect(text).toContain("最後に動いた時刻：12/05 14:10（日本時間）");
     expect(text).toContain("最新の発言：\nテストを直しています");

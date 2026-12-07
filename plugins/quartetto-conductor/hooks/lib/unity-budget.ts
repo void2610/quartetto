@@ -14,7 +14,7 @@ export const UNITY_CHECK_EVERY_MS = 5 * 60_000;
 export const UNITY_RESERVED_MB = 6144;
 /** Unity のエディター1つが PlayMode のテストを回すときの見積り (実測は docs/operations.md) */
 export const UNITY_PER_EDITOR_MB = 4096;
-/** メモリが読めなかった Mac で使う枠 (16GB の m1 と同じ) */
+/** メモリが読めなかった Mac で使う枠 (16GB の Conductor の Mac と同じ) */
 export const UNITY_FALLBACK_SLOTS = 2;
 
 export interface UnityProc {
@@ -129,7 +129,7 @@ export function unityScanScript(opts: { workDir?: string; footprint?: boolean } 
     // rss は圧縮・スワップに出た分を含まず、膨らんだ Unity が小さく見えるため、footprint で測る
     lines.push(
       "for p in $(/bin/ps -axo pid=,command= | /usr/bin/awk '/Unity\\.app\\/Contents\\/MacOS\\/Unity( |$)/ {print $1}'); do",
-      "  /usr/bin/footprint -p $p 2>/dev/null | /usr/bin/grep -m1 'Footprint:' | /usr/bin/sed 's/^/QT_FP /'",
+      "  /usr/bin/footprint -p $p 2>/dev/null | /usr/bin/grep -m 1 'Footprint:' | /usr/bin/sed 's/^/QT_FP /'",
       "done",
       ...HUMAN_USE_SCAN_LINES,
     );

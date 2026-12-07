@@ -35,23 +35,23 @@ const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "m1",
+    executor_id: "mac-a",
     task_id: "tsk_0123456789abcdef",
     external_ref: {
       session_id: SESSION_ID,
-      workdir: "/Users/shuya/Documents/GitHub/demo",
+      workdir: "/Users/user/Documents/GitHub/demo",
       branch: "qt/tsk_0123456789abcdef-fix-the-thing",
       branch_created: true,
       host_label: "com.void2610.qt-host-lse_0123456789abcdef",
     },
   },
   executor: {
-    id: "m1",
+    id: "mac-a",
     kind: "claude-local",
     capabilities: ["coding", "os:macos"],
     config: {
       ...EXECUTOR_CONFIG["claude-local"],
-      ssh_user: "shuya",
+      ssh_user: "user",
       one_lease_per_project: true,
     },
   },
@@ -105,7 +105,7 @@ function fakeCaps(opts: FakeOptions = {}): {
       commands.push(`${argv[0]} ${argv[1]}`);
       const script = argv[2] ?? "";
       scripts.push(script);
-      if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/shuya\n", stderr: "" };
+      if (script === "printenv HOME") return { exitCode: 0, stdout: "/Users/user\n", stderr: "" };
       if (script.includes("echo QT_STARTED"))
         return {
           exitCode: 0,
@@ -165,12 +165,12 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(paths.label).toBe("com.void2610.qt-host-lse_0123456789abcdef");
   });
 
-  it("Claude Code の記録の置き場の名前は英数字以外を - にする (m1 の実物と同じ)", () => {
-    expect(claudeProjectKey("/Users/shuya/Documents/GitHub/quartetto")).toBe(
-      "-Users-shuya-Documents-GitHub-quartetto",
+  it("Claude Code の記録の置き場の名前は英数字以外を - にする (mac-a の実物と同じ)", () => {
+    expect(claudeProjectKey("/Users/user/Documents/GitHub/quartetto")).toBe(
+      "-Users-user-Documents-GitHub-quartetto",
     );
-    expect(claudeProjectKey("/Users/shuya/Documents/GitHub/color_recollection")).toBe(
-      "-Users-shuya-Documents-GitHub-color-recollection",
+    expect(claudeProjectKey("/Users/user/Documents/GitHub/color_recollection")).toBe(
+      "-Users-user-Documents-GitHub-color-recollection",
     );
   });
 
@@ -189,7 +189,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(out.external_ref.session_id).toBe(SESSION_ID);
     expect(out.external_ref.branch).toBe("work/tsk_0123456789abcdef-fix");
     expect(out.external_ref.branch_created).toBe(true);
-    expect(out.external_ref.workdir).toBe("/Users/shuya/Documents/GitHub/demo");
+    expect(out.external_ref.workdir).toBe("/Users/user/Documents/GitHub/demo");
     expect(out.external_ref).not.toHaveProperty("worktree");
     const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
     expect(startScript).not.toContain("worktree");
@@ -213,15 +213,15 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(create).toBeGreaterThan(pull);
     // F-09: 前のセッションの記録を退避する
     expect(startScript).toContain(
-      'mv "$HOME/.claude/projects/-Users-shuya-Documents-GitHub-demo/bridge-pointer.json"',
+      'mv "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo/bridge-pointer.json"',
     );
     expect(startScript).toContain("hasTrustDialogAccepted");
-    expect(startScript).toContain('qt_trust.py" "/Users/shuya/Documents/GitHub/demo"');
+    expect(startScript).toContain('qt_trust.py" "/Users/user/Documents/GitHub/demo"');
     // FIX-27: 起動は qt-gui-run --keep に寄せる (plist の生成と bootstrap は Mac 側の共通部品)
     expect(startScript).toContain("qt-gui-run");
     expect(startScript).toContain("--keep");
     expect(startScript).toContain('--label "com.void2610.qt-host-lse_0123456789abcdef"');
-    expect(startScript).toContain('--workdir "/Users/shuya/Documents/GitHub/demo"');
+    expect(startScript).toContain('--workdir "/Users/user/Documents/GitHub/demo"');
     expect(startScript).toContain("remote-control");
     // FIX-30: bypassPermissions と lease ごとの settings (deny 入り) で spawn する
     expect(startScript).toContain("--permission-mode");
@@ -653,7 +653,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     );
     const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
     expect(startScript).toContain(REMOTE_CONTROL_PIDS_SHELL);
-    expect(startScript).toContain('= "/Users/shuya/Documents/GitHub/demo"');
+    expect(startScript).toContain('= "/Users/user/Documents/GitHub/demo"');
     // 待ちは branch を切り替える前
     expect(startScript.indexOf("QT_FOLDER_BUSY")).toBeLessThan(startScript.indexOf("switch"));
     const busy = fakeCaps({ startOut: "QT_FOLDER_BUSY\n" });
@@ -679,7 +679,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(closeScript).toContain('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
     // このセッションを指す記録だけを退避する (F-09)
     expect(closeScript).toContain(
-      `grep -q "${SESSION_ID}" "$HOME/.claude/projects/-Users-shuya-Documents-GitHub-demo/bridge-pointer.json"`,
+      `grep -q "${SESSION_ID}" "$HOME/.claude/projects/-Users-user-Documents-GitHub-demo/bridge-pointer.json"`,
     );
     // FIX-30: settings を消し、作業ブランチを git branch -d で消す
     expect(closeScript).toContain("settings-lse_0123456789abcdef.json");
@@ -764,8 +764,10 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(await unpushedWorkRefusal(fakeCaps().caps, ctx)).toBeNull();
   });
 
-  it("FIX-32 (5): Conductor 自身の Mac (QT_RELAY_HOST=m1) では start も close も ssh を使わない", async () => {
-    const { caps, commands } = fakeCaps({ selfHost: { relayHost: "m1", hostname: "m1server" } });
+  it("FIX-32 (5): Conductor 自身の Mac (QT_RELAY_HOST=mac-a) では start も close も ssh を使わない", async () => {
+    const { caps, commands } = fakeCaps({
+      selfHost: { relayHost: "mac-a", hostname: "mac-a-server" },
+    });
     const adapter = createClaudeLocalAdapter(caps);
     await adapter.start(ctx, "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\n指示書");
     await adapter.close(ctx);
@@ -773,21 +775,23 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(commands.every((c) => c === "/bin/sh -c")).toBe(true);
   });
 
-  it("FIX-32 (5): 別の Mac (m5) で動く Conductor からは従来どおり ssh m1", async () => {
-    const { caps, commands } = fakeCaps({ selfHost: { relayHost: "m5", hostname: "Macintosh" } });
+  it("FIX-32 (5): 別の Mac (mac-b) で動く Conductor からは従来どおり ssh mac-a", async () => {
+    const { caps, commands } = fakeCaps({
+      selfHost: { relayHost: "mac-b", hostname: "Macintosh" },
+    });
     await createClaudeLocalAdapter(caps).start(ctx, "QT-LEASE: lse_0123456789abcdef\n指示書");
-    expect(commands.every((c) => c === "ssh m1")).toBe(true);
+    expect(commands.every((c) => c === "ssh mac-a")).toBe(true);
   });
 
   it("FIX-32 (5): ローカルでの失敗はローカルと分かる文面で返す", async () => {
-    const { caps } = fakeCaps({ selfHost: { relayHost: "m1", hostname: "m1server" } });
+    const { caps } = fakeCaps({ selfHost: { relayHost: "mac-a", hostname: "mac-a-server" } });
     caps.processRun = (async () => ({
       exitCode: 3,
       stdout: "",
       stderr: "boom",
     })) as unknown as Caps["processRun"];
     await expect(createClaudeLocalAdapter(caps).start(ctx, "指示書")).rejects.toThrow(
-      "ローカル (m1) で失敗しました (exit 3): boom",
+      "ローカル (mac-a) で失敗しました (exit 3): boom",
     );
   });
 
@@ -796,13 +800,13 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       ...ctx,
       lease: {
         ...ctx.lease,
-        external_ref: { ...ctx.lease.external_ref, workdir: "/Users/shuya/Projects/UltraRealFPS" },
+        external_ref: { ...ctx.lease.external_ref, workdir: "/Users/user/Projects/UltraRealFPS" },
       },
       project: {
         id: "ultra",
         repo: null,
         config: {
-          local: { host: "m1", path: "/Users/shuya/Projects/UltraRealFPS" },
+          local: { host: "mac-a", path: "/Users/user/Projects/UltraRealFPS" },
           branch_policy: { mode: "direct", base: "main" },
         },
       },
@@ -814,10 +818,10 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
         localCtx,
         "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: main\nQT-PR: none\n指示書",
       );
-      expect(localPaths(localCtx).repoDir).toBe("/Users/shuya/Projects/UltraRealFPS");
-      expect(out.external_ref.workdir).toBe("/Users/shuya/Projects/UltraRealFPS");
+      expect(localPaths(localCtx).repoDir).toBe("/Users/user/Projects/UltraRealFPS");
+      expect(out.external_ref.workdir).toBe("/Users/user/Projects/UltraRealFPS");
       const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
-      expect(startScript).toContain('--workdir "/Users/shuya/Projects/UltraRealFPS"');
+      expect(startScript).toContain('--workdir "/Users/user/Projects/UltraRealFPS"');
       expect(startScript).not.toContain("Documents/GitHub");
     });
 
@@ -829,7 +833,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       );
       const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
       expect(startScript).toContain(
-        'if [ -n "$(git -C "/Users/shuya/Projects/UltraRealFPS" remote)" ]; then git -C "/Users/shuya/Projects/UltraRealFPS" pull --ff-only; fi',
+        'if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]; then git -C "/Users/user/Projects/UltraRealFPS" pull --ff-only; fi',
       );
       expect(startScript).not.toMatch(/^git .* pull --ff-only$/m);
     });
@@ -840,11 +844,11 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
         ...localCtx,
         project: {
           ...localCtx.project,
-          config: { ...PROJECT_CONFIG, local: { host: "m5", path: "/x/y" } },
+          config: { ...PROJECT_CONFIG, local: { host: "mac-b", path: "/x/y" } },
         },
       };
       await expect(createClaudeLocalAdapter(caps).start(other, "指示書")).rejects.toThrow(
-        "このプロジェクトは m5 でしか動かせません",
+        "このプロジェクトは mac-b でしか動かせません",
       );
       expect(scripts).toHaveLength(0);
     });
@@ -853,22 +857,25 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       const { caps, scripts } = fakeCaps();
       const multi: LeaseWithContext = {
         ...localCtx,
-        executor: { ...localCtx.executor, config: { ...localCtx.executor.config, ssh_host: "w1" } },
+        executor: {
+          ...localCtx.executor,
+          config: { ...localCtx.executor.config, ssh_host: "win-a" },
+        },
         project: {
           ...localCtx.project,
           config: {
             ...PROJECT_CONFIG,
             local: [
-              { host: "m1", path: "~/nix-config" },
-              { host: "w1", path: "/mnt/c/Users/izumi/Documents/GitHub/nix-config" },
+              { host: "mac-a", path: "~/nix-config" },
+              { host: "win-a", path: "/mnt/c/Users/user/Documents/GitHub/nix-config" },
             ],
           },
         },
       };
       await createClaudeLocalAdapter(caps).start(multi, "QT-LEASE: lse_0123456789abcdef\n指示書");
-      expect(localPaths(multi).repoDir).toBe("/mnt/c/Users/izumi/Documents/GitHub/nix-config");
+      expect(localPaths(multi).repoDir).toBe("/mnt/c/Users/user/Documents/GitHub/nix-config");
       const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
-      expect(startScript).toContain('--workdir "/mnt/c/Users/izumi/Documents/GitHub/nix-config"');
+      expect(startScript).toContain('--workdir "/mnt/c/Users/user/Documents/GitHub/nix-config"');
     });
 
     it("local の配列のどの host にも合わなければ、扱える host を挙げて止める", async () => {
@@ -880,14 +887,14 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
           config: {
             ...PROJECT_CONFIG,
             local: [
-              { host: "m5", path: "/x/y" },
-              { host: "w1", path: "/z" },
+              { host: "mac-b", path: "/x/y" },
+              { host: "win-a", path: "/z" },
             ],
           },
         },
       };
       await expect(createClaudeLocalAdapter(caps).start(other, "指示書")).rejects.toThrow(
-        "このプロジェクトは m5・w1 でしか動かせません",
+        "このプロジェクトは mac-b・win-a でしか動かせません",
       );
       expect(scripts).toHaveLength(0);
     });
@@ -896,7 +903,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       const { caps, scripts } = fakeCaps();
       await unpushedWorkRefusal(caps, localCtx);
       const check = scripts.find((s) => s.includes("status --porcelain")) ?? "";
-      expect(check).toContain('if [ -n "$(git -C "/Users/shuya/Projects/UltraRealFPS" remote)" ]');
+      expect(check).toContain('if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]');
       expect(check).toContain("else unpushed=0; fi");
     });
 
@@ -929,7 +936,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       const status = await createClaudeLocalAdapter(caps).status(localCtx);
       expect(status.state).toBe("finished");
       expect(scripts).toContain(
-        'git -C "/Users/shuya/Projects/UltraRealFPS" cat-file -e "abc1234^{commit}"',
+        'git -C "/Users/user/Projects/UltraRealFPS" cat-file -e "abc1234^{commit}"',
       );
       expect(tools.some((t) => t.includes("github"))).toBe(false);
     });
@@ -1137,30 +1144,30 @@ describe("公開した Artifact の拾い方 (list_events の実際の形)", () 
   });
 });
 
-describe("Linux の実行先 (w1 の WSL)", () => {
-  const w1: LeaseWithContext = {
+describe("Linux の実行先 (win-a の WSL)", () => {
+  const winA: LeaseWithContext = {
     ...ctx,
     lease: { ...ctx.lease, external_ref: {} },
     executor: {
       ...ctx.executor,
       config: {
         ...EXECUTOR_CONFIG["claude-local"],
-        ssh_host: "w1",
+        ssh_host: "win-a",
         platform: "linux",
-        repo_root: "/mnt/c/Users/izumi/Documents/GitHub",
+        repo_root: "/mnt/c/Users/user/Documents/GitHub",
       },
     },
   };
 
   it("作業フォルダは repo_root の下で、常駐は systemd --user で立てる", async () => {
     const { caps, scripts } = fakeCaps();
-    await createClaudeLocalAdapter(caps).start(w1, "QT-LEASE: lse_0123456789abcdef\n指示書");
+    await createClaudeLocalAdapter(caps).start(winA, "QT-LEASE: lse_0123456789abcdef\n指示書");
     const start = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
-    expect(start).toContain('git -C "/mnt/c/Users/izumi/Documents/GitHub/demo"');
+    expect(start).toContain('git -C "/mnt/c/Users/user/Documents/GitHub/demo"');
     expect(start).toContain(
       'systemd-run --user --quiet --collect --unit="com.void2610.qt-host-lse_0123456789abcdef"',
     );
-    expect(start).toContain('--working-directory="/mnt/c/Users/izumi/Documents/GitHub/demo"');
+    expect(start).toContain('--working-directory="/mnt/c/Users/user/Documents/GitHub/demo"');
     expect(start).toContain("exec claude remote-control --spawn session");
     expect(start).not.toContain("launchctl");
     expect(start).not.toContain("Library/LaunchAgents");
@@ -1172,8 +1179,8 @@ describe("Linux の実行先 (w1 の WSL)", () => {
   it("止めるときと閉じるときは systemctl --user で常駐を止める", async () => {
     const { caps, scripts } = fakeCaps();
     const adapter = createClaudeLocalAdapter(caps);
-    await adapter.cancel(w1);
-    await adapter.close(w1);
+    await adapter.cancel(winA);
+    await adapter.close(winA);
     const cancel = scripts.find((s) => s.includes("echo QT_CANCELLED")) ?? "";
     const close = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
     for (const s of [cancel, close]) {
@@ -1184,8 +1191,8 @@ describe("Linux の実行先 (w1 の WSL)", () => {
     }
   });
 
-  it("Mac の Unity の枠の段は w1 に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
-    const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(w1)).map((s) => s.name);
+  it("Mac の Unity の枠の段は win-a に当てず、未 push の確かめと一体プロセスの段は当てる", () => {
+    const names = LIFECYCLE_STEPS.filter((s) => s.appliesTo(winA)).map((s) => s.name);
     expect(names).toEqual([
       "served-folder",
       "leftover-work",
@@ -1235,7 +1242,7 @@ describe("claude-local の config に既定を補わない", () => {
   });
 });
 
-describe("実行先に届かないとき (w1 の WSL が落ちた)", () => {
+describe("実行先に届かないとき (win-a の WSL が落ちた)", () => {
   const downSession = {
     status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY",
     connection_status: "disconnected",
@@ -1254,8 +1261,8 @@ describe("実行先に届かないとき (w1 の WSL が落ちた)", () => {
 
   it("最後の応答が空でも本文が読めないとは言わず、届かないことと実行先の名前を返す", async () => {
     const out = await statusWith(downSession, []);
-    expect(out).toEqual({ state: "failed", reason: unreachableMessage("m1") });
-    expect(JSON.stringify(out)).toContain("実行先 m1 に届かず");
+    expect(out).toEqual({ state: "failed", reason: unreachableMessage("mac-a") });
+    expect(JSON.stringify(out)).toContain("実行先 mac-a に届かず");
     expect(JSON.stringify(out)).not.toContain(UNREADABLE_RESPONSE_MESSAGE);
   });
 
@@ -1264,7 +1271,7 @@ describe("実行先に届かないとき (w1 の WSL が落ちた)", () => {
       { status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY", connection_status: "disconnected" },
       [{ text: "途中まで進めました" }],
     );
-    expect(out).toEqual({ state: "failed", reason: unreachableMessage("m1") });
+    expect(out).toEqual({ state: "failed", reason: unreachableMessage("mac-a") });
   });
 
   it("報告を書き終えてから落ちたなら、報告をそのまま受け取る", async () => {

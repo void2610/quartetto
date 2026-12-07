@@ -30,15 +30,15 @@ function recordingCaps(selfHost?: SelfHost, stdout = ""): { caps: Caps; runs: st
 }
 
 describe("isSelfHost (FIX-32 (5))", () => {
-  it("QT_RELAY_HOST と一致すれば自ホスト (hostname が中継名と違う m1server でも)", () => {
-    const self = { relayHost: "m1", hostname: "m1server" };
-    expect(isSelfHost("m1", self)).toBe(true);
-    expect(isSelfHost("M1", self)).toBe(true);
-    expect(isSelfHost("m5", self)).toBe(false);
+  it("QT_RELAY_HOST と一致すれば自ホスト (hostname が中継名と違う mac-a-server でも)", () => {
+    const self = { relayHost: "mac-a", hostname: "mac-a-server" };
+    expect(isSelfHost("mac-a", self)).toBe(true);
+    expect(isSelfHost("MAC-A", self)).toBe(true);
+    expect(isSelfHost("mac-b", self)).toBe(false);
   });
 
   it("hostname と一致すれば自ホスト。ドメインを除いた短い名前とも比べる", () => {
-    expect(isSelfHost("m1server", { relayHost: null, hostname: "m1server" })).toBe(true);
+    expect(isSelfHost("mac-a-server", { relayHost: null, hostname: "mac-a-server" })).toBe(true);
     expect(isSelfHost("macintosh", { relayHost: null, hostname: "Macintosh.local" })).toBe(true);
     expect(isSelfHost("Macintosh.local", { relayHost: null, hostname: "Macintosh.local" })).toBe(
       true,
@@ -46,18 +46,18 @@ describe("isSelfHost (FIX-32 (5))", () => {
   });
 
   it("ssh://user@host:port の URI はホスト名で比べる", () => {
-    const self = { relayHost: "w1", hostname: "nixos" };
-    expect(isSelfHost("ssh://shuya@w1:2222", self)).toBe(true);
-    expect(isSelfHost("ssh://w1", self)).toBe(true);
-    expect(isSelfHost("ssh://shuya@m5:22", self)).toBe(false);
+    const self = { relayHost: "win-a", hostname: "nixos" };
+    expect(isSelfHost("ssh://user@win-a:2222", self)).toBe(true);
+    expect(isSelfHost("ssh://win-a", self)).toBe(true);
+    expect(isSelfHost("ssh://user@mac-b:22", self)).toBe(false);
   });
 
   it("部分一致や空の値では自ホストにしない", () => {
-    const self = { relayHost: "m1", hostname: "m1server" };
+    const self = { relayHost: "mac-a", hostname: "mac-a-server" };
     expect(isSelfHost("m", self)).toBe(false);
-    expect(isSelfHost("m1server.example", self)).toBe(false);
+    expect(isSelfHost("mac-a-server.example", self)).toBe(false);
     expect(isSelfHost("", self)).toBe(false);
-    expect(isSelfHost("m1", { relayHost: null, hostname: null })).toBe(false);
+    expect(isSelfHost("mac-a", { relayHost: null, hostname: null })).toBe(false);
     expect(isSelfHost("", { relayHost: "", hostname: "" })).toBe(false);
   });
 });
@@ -67,10 +67,10 @@ describe("detectSelfHost", () => {
     const runs: string[][] = [];
     const run = (async (argv: string[]) => {
       runs.push(argv);
-      if (argv[0] === "printenv") return ok("m1\n");
-      return ok("m1server\n");
+      if (argv[0] === "printenv") return ok("mac-a\n");
+      return ok("mac-a-server\n");
     }) as unknown as ProcessRun;
-    expect(await detectSelfHost(run)).toEqual({ relayHost: "m1", hostname: "m1server" });
+    expect(await detectSelfHost(run)).toEqual({ relayHost: "mac-a", hostname: "mac-a-server" });
     expect(runs).toEqual([["printenv", "QT_RELAY_HOST"], ["hostname"]]);
   });
 
@@ -84,26 +84,26 @@ describe("detectSelfHost", () => {
 });
 
 describe("runShellOnHost / runArgvOnHost", () => {
-  const self = { relayHost: "m1", hostname: "m1server" };
+  const self = { relayHost: "mac-a", hostname: "mac-a-server" };
 
   it("自ホストなら /bin/sh -c でローカルに実行する", async () => {
     const { caps, runs } = recordingCaps(self);
-    const out = await runShellOnHost(caps, "m1", "echo hi");
+    const out = await runShellOnHost(caps, "mac-a", "echo hi");
     expect(out.local).toBe(true);
     expect(runs).toEqual([["/bin/sh", "-c", "echo hi"]]);
   });
 
   it("他のホストは従来どおり ssh で実行する", async () => {
     const { caps, runs } = recordingCaps(self);
-    const out = await runShellOnHost(caps, "m5", "echo hi");
+    const out = await runShellOnHost(caps, "mac-b", "echo hi");
     expect(out.local).toBe(false);
-    expect(runs).toEqual([["ssh", "m5", "echo hi"]]);
+    expect(runs).toEqual([["ssh", "mac-b", "echo hi"]]);
   });
 
   it("selfHost を持たない Caps (クラウドの Conductor) では常に ssh", async () => {
     const { caps, runs } = recordingCaps();
-    await runShellOnHost(caps, "m1", "echo hi");
-    expect(runs).toEqual([["ssh", "m1", "echo hi"]]);
+    await runShellOnHost(caps, "mac-a", "echo hi");
+    expect(runs).toEqual([["ssh", "mac-a", "echo hi"]]);
   });
 
   it("selfHost の取得に失敗したら自ホストは無いものとして ssh", async () => {
@@ -117,17 +117,17 @@ describe("runShellOnHost / runArgvOnHost", () => {
         throw new Error("x");
       },
     } as unknown as Caps;
-    await runShellOnHost(caps, "m1", "echo hi");
+    await runShellOnHost(caps, "mac-a", "echo hi");
     expect(runs[0]?.[0]).toBe("ssh");
   });
 
   it("引数の実行は、自ホストなら引数のまま、他のホストは引用符つきの ssh", async () => {
     const local = recordingCaps(self);
-    await runArgvOnHost(local.caps, "m1", ["qt-muse", "reply", "--text", "a b; c"]);
+    await runArgvOnHost(local.caps, "mac-a", ["qt-muse", "reply", "--text", "a b; c"]);
     expect(local.runs).toEqual([["qt-muse", "reply", "--text", "a b; c"]]);
     const remote = recordingCaps(self);
-    await runArgvOnHost(remote.caps, "m5", ["qt-muse", "reply", "--text", "a b; c"]);
-    expect(remote.runs).toEqual([["ssh", "m5", "'qt-muse' 'reply' '--text' 'a b; c'"]]);
+    await runArgvOnHost(remote.caps, "mac-b", ["qt-muse", "reply", "--text", "a b; c"]);
+    expect(remote.runs).toEqual([["ssh", "mac-b", "'qt-muse' 'reply' '--text' 'a b; c'"]]);
   });
 });
 
@@ -135,18 +135,18 @@ describe("muse アダプターの自ホスト (FIX-32 (5))", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "muse-m5",
+      executor_id: "muse-mac-b",
       task_id: "tsk_0123456789abcdef",
       external_ref: { task_url: "https://muse.ai/task/9" },
     },
-    executor: { id: "muse-m5", kind: "muse", capabilities: [], config: { ssh_host: "m5" } },
+    executor: { id: "muse-mac-b", kind: "muse", capabilities: [], config: { ssh_host: "mac-b" } },
     project: { id: "demo", repo: null, config: {} },
     task: { id: "tsk_0123456789abcdef", title: "タスク" },
   };
 
-  it("Conductor が m5 で動いていれば qt-muse を ssh なしで直接呼ぶ", async () => {
+  it("Conductor が mac-b で動いていれば qt-muse を ssh なしで直接呼ぶ", async () => {
     const { caps, runs } = recordingCaps(
-      { relayHost: "m5", hostname: "Macintosh" },
+      { relayHost: "mac-b", hostname: "Macintosh" },
       JSON.stringify({ state: "running" }),
     );
     await createMuseAdapter(caps).status(ctx);

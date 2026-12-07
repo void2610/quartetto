@@ -1,4 +1,4 @@
-// muse アダプター (9.4)。qt-muse は Conductor と同じ m1 にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
+// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の Mac にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
 // 別の Mac を指すときの経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
@@ -85,11 +85,11 @@ export function museBriefSection(repo: string | null, macAccess: string | null =
         `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`,
         "- Mac へは Tailscale の ssh を使わず、qt-muse-ssh で入る。鍵は環境変数 QT_MUSE_KEY にある。鍵の値を会話・出力・ファイルに書かない",
         `- 道具は \`curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" ${DEFAULT_HUB_URL}/v1/muse/tool -o ~/qt-muse-ssh.cjs\` で取る。リポジトリの clone は要らない`,
-        "- 入るときは `node ~/qt-muse-ssh.cjs ssh <host> <コマンド>` (例: `node ~/qt-muse-ssh.cjs ssh m5 hostname`)。1時間で切れる証明書は道具が期限前に取り直す。ssh を直接使うときは先に `node ~/qt-muse-ssh.cjs setup <host>` を実行し、`ssh -F ~/.ssh/quartetto/config <host>` で入る",
+        "- 入るときは `node ~/qt-muse-ssh.cjs ssh <host> <コマンド>` (例: `node ~/qt-muse-ssh.cjs ssh mac-b hostname`)。1時間で切れる証明書は道具が期限前に取り直す。ssh を直接使うときは先に `node ~/qt-muse-ssh.cjs setup <host>` を実行し、`ssh -F ~/.ssh/quartetto/config <host>` で入る",
         "- QT_MUSE_KEY や node が無いなどで入れないときは、試したコマンドと生の出力を貼って needs_input で止まる",
       ]
     : [
-        "- m1・m5・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
+        "- Conductor の Mac・2台目の Mac・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
       ];
   return [
     "# Muse への決まり",

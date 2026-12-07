@@ -10,7 +10,7 @@ const start = residentStartShell("darwin", {
   workdir: "/w",
   stdout: "/o",
   stderr: "/e",
-  home: "/Users/shuya",
+  home: "/Users/user",
   claudeArgs: "remote-control",
 });
 

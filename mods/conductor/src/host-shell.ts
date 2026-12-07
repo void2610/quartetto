@@ -14,9 +14,9 @@ export function shellJoin(argv: readonly string[]): string {
 export const REMOTE_CONTROL_PIDS_SHELL = `ps -axo pid=,args= 2>/dev/null | grep -E "claude[^ ]* remote-control" | awk '{print $1}'`;
 
 export interface SelfHost {
-  /** QT_RELAY_HOST (中継での自ホスト名。m1 / m5) */
+  /** QT_RELAY_HOST (中継での自ホスト名。Conductor の Mac / 2台目の Mac) */
   relayHost: string | null;
-  /** hostname の出力 (例 m1server、Macintosh.local) */
+  /** hostname の出力 (例 mac-a-server、Macintosh.local) */
   hostname: string | null;
 }
 
@@ -26,12 +26,12 @@ function lower(name: string | null | undefined): string {
   return (name ?? "").trim().toLowerCase();
 }
 
-// w1 の ssh_host は待ち受けの番号を含む ssh://user@host:port で書かれるため、ホスト名だけを比べる
+// Windows の実行先の ssh_host は待ち受けの番号を含む ssh://user@host:port で書かれるため、ホスト名だけを比べる
 function hostPart(sshHost: string): string {
   return /^ssh:\/\/(?:[^@/]+@)?([^:/]+)/i.exec(sshHost.trim())?.[1] ?? sshHost;
 }
 
-/** hostname は m1server のように中継名 (m1) と違うため、QT_RELAY_HOST とも比べる */
+/** hostname は mac-a-server のように中継名 (Conductor の Mac) と違うため、QT_RELAY_HOST とも比べる */
 export function isSelfHost(sshHost: string, self: SelfHost): boolean {
   const target = lower(hostPart(sshHost));
   if (!target) return false;

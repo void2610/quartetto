@@ -105,30 +105,32 @@ describe("RelayAgent (RL-01, RL-02)", () => {
 
 describe("cli の設定", () => {
   it("Hub の URL を WebSocket の URL に読み替える", () => {
-    expect(hubToWsUrl("https://hub.example", "m5")).toBe("wss://hub.example/v1/relay/m5/agent");
-    expect(hubToWsUrl("http://localhost:8787/", "m1")).toBe(
-      "ws://localhost:8787/v1/relay/m1/agent",
+    expect(hubToWsUrl("https://hub.example", "mac-b")).toBe(
+      "wss://hub.example/v1/relay/mac-b/agent",
+    );
+    expect(hubToWsUrl("http://localhost:8787/", "mac-a")).toBe(
+      "ws://localhost:8787/v1/relay/mac-a/agent",
     );
   });
 
   it("トークンは QT_RELAY_TOKEN_FILE のファイルから読む (FIX-15)", () => {
     const fromFile = resolveAgentConfig(
-      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac-b", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
       (path) => (path === "/run/secrets/qt" ? "file-token" : undefined),
     );
     expect(fromFile.token).toBe("file-token");
     expect(() =>
       resolveAgentConfig(
-        { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+        { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac-b", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
         () => undefined,
       ),
     ).toThrow(/QT_RELAY_TOKEN_FILE/);
     const fromEnv = resolveAgentConfig(
-      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5", RELAY_AGENT_TOKEN: "env-token" },
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac-b", RELAY_AGENT_TOKEN: "env-token" },
       () => undefined,
     );
     expect(fromEnv.token).toBe("env-token");
-    expect(() => resolveAgentConfig({ QT_RELAY_HOST: "m5" }, () => undefined)).toThrow(
+    expect(() => resolveAgentConfig({ QT_RELAY_HOST: "mac-b" }, () => undefined)).toThrow(
       /QT_HUB_URL/,
     );
   });
@@ -146,7 +148,7 @@ describe("cli の設定", () => {
     };
     let reads = 0;
     const config = await resolveAgentConfigAsync(
-      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "m5", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
+      { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac-b", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
       clock,
       () => (++reads >= 3 ? "late-token" : undefined),
     );
