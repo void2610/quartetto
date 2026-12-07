@@ -141,6 +141,7 @@ import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { MemoryView } from "./memory.js";
 import { apiFetch } from "./session.js";
+import { useSidebarSwipe } from "./swipe.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
@@ -5352,6 +5353,11 @@ export function ProjectLabelDialog({
 
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
+  // スマホでは左右のスワイプでもサイドバーを開け閉めできる (記憶の画面も同じ AppView の中)
+  useSidebarSwipe({
+    sidebarOpen: props.sidebarOpen ?? false,
+    onSidebarOpenChange: props.onSidebarOpenChange,
+  });
   const vm = buildViewModel(snapshot, now);
   const route = resolveRoute(props.route);
   const conductor = snapshot.conductor ?? null;
