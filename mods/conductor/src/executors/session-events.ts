@@ -92,6 +92,9 @@ export function lastResponseText(events: unknown): string {
 /** いまの作業の1行を探すために読む発言の数。種類は assistant に絞り、道具の結果の大きな本文を返させない */
 export const ACTIVITY_EVENTS_LIMIT = 20;
 
+/** いまの作業の1行が読めなかったときに引き直す件数 */
+export const ACTIVITY_FALLBACK_LIMITS = [5] as const;
+
 /** 最新の発言の時刻と、いまの作業の1行の元 */
 export function latestEventActivity(events: unknown): { at?: string; text?: string } {
   const sorted = eventList(events)

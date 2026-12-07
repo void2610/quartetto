@@ -556,6 +556,54 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     });
   });
 
+  it("status: WORKING の発言が道具の結果の上限を超えたら、assistant だけで引き直して最後の動きを返す", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const overflow =
+      "Error: result (297,789 characters across 4 lines) exceeds maximum allowed tokens. Output has been saved to /tmp/x.txt";
+    const { caps } = fakeCaps({
+      toolImpl: (t, input) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_WORKING" };
+        if (t.endsWith("list_events")) {
+          calls.push(input);
+          if ((input.kinds as string[]).includes("user")) return overflow;
+          return {
+            data: [
+              {
+                created_at: "2026-12-07T13:21:11.000Z",
+                assistant: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      content: [
+                        {
+                          type: "tool_use",
+                          id: "toolu_1",
+                          name: "Bash",
+                          input: { command: "sleep 10", description: "書き出しを待つ" },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    });
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(calls.map((c) => [c.kinds, c.limit])).toEqual([
+      [["assistant", "user"], 20],
+      [["assistant", "user"], 5],
+      [["assistant"], 20],
+    ]);
+    expect(status).toMatchObject({
+      state: "working",
+      last_activity_at: "2026-12-07T13:21:11.000Z",
+      note: "Bash: 書き出しを待つ",
+    });
+  });
+
   it("status: COMPLETED は list_events を1回だけ引き、finished に公開した Artifact も返す", async () => {
     const calls: Record<string, unknown>[] = [];
     const { caps } = fakeCaps({
