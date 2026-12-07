@@ -58,6 +58,27 @@ function eventText(ev: Record<string, unknown>): string {
  */
 export const RESPONSE_EVENTS_LIMIT = 100;
 
+/** 読めなかった list_events を、件数を減らして引き直す順 */
+export const FALLBACK_EVENTS_LIMITS = [30, 10] as const;
+
+/** list_events の返り値が発言の並びとして読めたか (道具の結果の上限を超えた知らせの文字列などは読めない) */
+export function isEventPage(events: unknown): boolean {
+  const record = asRecord(events);
+  return Array.isArray(events) || Array.isArray(record.data) || Array.isArray(record.events);
+}
+
+/** 読めるまで件数を減らして list_events を引く。どの件数でも読めなければ null */
+export async function readEventPage(
+  read: (limit: number) => Promise<unknown>,
+  limits: readonly number[],
+): Promise<unknown> {
+  for (const limit of limits) {
+    const events = await read(limit).catch(() => null);
+    if (isEventPage(events)) return events;
+  }
+  return null;
+}
+
 /** list_events の最後の応答だけを読む (9.2 log)。並びは古い順 */
 export function lastResponseText(events: unknown): string {
   const list = eventList(events);
