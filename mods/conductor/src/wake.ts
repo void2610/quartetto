@@ -353,6 +353,12 @@ export const REPORT_RETRY_LIMIT = 2;
 export const REPORT_RETRY_TEXT =
   "最後の応答に qt-report ブロックがありませんでした。作業が終わっている場合は、指示書の「# 報告」の形式で qt-report を書いて報告し直してください。まだ終わっていない場合は、その旨を status: needs_input の qt-report で報告してください。";
 
+/** 指示書の「# 報告」は Worker の文脈が縮むと消えるので、読めなかった理由と JSON の形を添えて送る */
+export function reportRetryText(question: string | undefined): string {
+  const detail = (question ?? "").split(NO_REPORT_MESSAGE)[1]?.replace(/^。/, "").trim();
+  return detail ? `${REPORT_RETRY_TEXT}\n${detail}` : REPORT_RETRY_TEXT;
+}
+
 /** 完了の関門: 済んだ報告に成果物の URL が無いときの問いと、Worker へ送り直す文 (同じ文を使う) */
 export const NO_DELIVERABLE_MESSAGE =
   "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください";
@@ -917,9 +923,11 @@ export async function wakeTick(
         continue;
       }
       // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
-      const noReport =
-        status.state === "needs_input" &&
-        (status.questions ?? []).some((q) => q.includes(NO_REPORT_MESSAGE));
+      const noReportQ =
+        status.state === "needs_input"
+          ? (status.questions ?? []).find((q) => q.includes(NO_REPORT_MESSAGE))
+          : undefined;
+      const noReport = noReportQ !== undefined;
       if (status.state !== "needs_input" && state.reportRetries[lease.id]) {
         const retries = { ...state.reportRetries };
         delete retries[lease.id];
@@ -930,7 +938,7 @@ export async function wakeTick(
         const retries = state.reportRetries[lease.id] ?? 0;
         if (retries < REPORT_RETRY_LIMIT) {
           state.reportRetries = { ...state.reportRetries, [lease.id]: retries + 1 };
-          await deps.sendExec(lease, REPORT_RETRY_TEXT).catch(() => undefined);
+          await deps.sendExec(lease, reportRetryText(noReportQ)).catch(() => undefined);
           info(
             "mod",
             lease.id,
