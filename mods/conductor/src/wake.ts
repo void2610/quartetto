@@ -1232,6 +1232,7 @@ export async function wakeTick(
         category: "attention",
         text: `未処理の依頼：${line}`,
         dedupe: `instruction:${key}`,
+        ...(r.agendaId ? { recheck: { check: "agenda-open", refs: [r.agendaId] } } : {}),
       });
     }
   }
@@ -1269,6 +1270,7 @@ export async function wakeTick(
         category: "attention",
         text: `agenda の期限が来ました: ${due.content}`,
         dedupe: `agenda:${due.id}`,
+        recheck: { check: "agenda-open", refs: [due.id] },
       });
     }
     for (const pool of summary.pools ?? []) {
