@@ -313,6 +313,32 @@ describe("G-09 / G-11", () => {
     );
     expect(await checkG11(bash("git status && git log -1"), ctx())).toBeNull();
   });
+  it("package.json のデプロイの script と、前置きの付いた wrangler も verify を通す", async () => {
+    const commands = [
+      "pnpm run deploy:console",
+      "pnpm deploy:console",
+      "pnpm run deploy:hub",
+      "pnpm --filter @quartetto/console run deploy:console",
+      "pnpm -F @quartetto/hub run deploy",
+      "pnpm --filter=@quartetto/hub run deploy",
+      "npm run deploy:console",
+      "npx wrangler deploy",
+      "pnpm exec wrangler deploy",
+      "pnpm --filter @quartetto/hub exec wrangler d1 migrations apply quartetto --remote",
+      "CLOUDFLARE_API_TOKEN=x pnpm run deploy:hub 2>&1 | tail -5",
+    ];
+    for (const command of commands) {
+      expect((await checkG11(bash(command), ctx()))?.action, command).toBe("deny");
+    }
+    for (const command of [
+      "pnpm run deploy-notes",
+      "pnpm vitest run test/deploy.test.ts",
+      "pnpm --filter @quartetto/console run build",
+      "pnpm exec wrangler d1 migrations apply quartetto --local",
+    ]) {
+      expect(await checkG11(bash(command), ctx()), command).toBeNull();
+    }
+  });
   it("remote が quartetto でないフォルダへの push・デプロイは G-09 と G-11 を効かせない", async () => {
     const failing = async () => ({ ok: false, stage: "verify", tail: "NG" });
     const c = ctx({ nonQuartettoDirs: new Set(["~/nix-config"]), runVerify: failing });
