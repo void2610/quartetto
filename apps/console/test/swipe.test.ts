@@ -3,6 +3,7 @@ import {
   SWIPE_MIN_DISTANCE,
   isHorizontallyScrollable,
   sidebarSwipeAction,
+  swipeAction,
   swipeDirection,
 } from "../src/swipe.js";
 
@@ -52,6 +53,39 @@ describe("sidebarSwipeAction", () => {
   it("短い横の動きでは開け閉めしない", () => {
     expect(sidebarSwipeAction(30, 0, false)).toBeNull();
     expect(sidebarSwipeAction(-30, 0, true)).toBeNull();
+  });
+});
+
+describe("swipeAction", () => {
+  const closed = { sidebarOpen: false, panelOpen: false, panelAvailable: true };
+  it("何も開いていないときの右スワイプで左のサイドバーを開く", () => {
+    expect(swipeAction(120, 5, closed)).toBe("openSidebar");
+  });
+  it("何も開いていないときの左スワイプで作業パネルを開く", () => {
+    expect(swipeAction(-120, 5, closed)).toBe("openPanel");
+  });
+  it("作業パネルが無い画面では左スワイプで何も開かない", () => {
+    expect(swipeAction(-120, 5, { ...closed, panelAvailable: false })).toBeNull();
+    // パネルが無い画面でも右スワイプでサイドバーは開く
+    expect(swipeAction(120, 5, { ...closed, panelAvailable: false })).toBe("openSidebar");
+  });
+  it("左のサイドバーが開いているときの左スワイプで閉じる", () => {
+    expect(swipeAction(-120, 5, { ...closed, sidebarOpen: true })).toBe("closeSidebar");
+  });
+  it("左のサイドバーが開いているときの右スワイプは何もしない", () => {
+    expect(swipeAction(120, 5, { ...closed, sidebarOpen: true })).toBeNull();
+  });
+  it("作業パネルが開いているときの右スワイプで閉じる", () => {
+    expect(swipeAction(120, 5, { ...closed, panelOpen: true })).toBe("closePanel");
+  });
+  it("作業パネルが開いているときの左スワイプは何もしない", () => {
+    expect(swipeAction(-120, 5, { ...closed, panelOpen: true })).toBeNull();
+  });
+  it("縦スワイプと短い横の動きでは開け閉めしない", () => {
+    expect(swipeAction(20, 180, closed)).toBeNull();
+    expect(swipeAction(-20, -180, { ...closed, panelOpen: true })).toBeNull();
+    expect(swipeAction(30, 0, closed)).toBeNull();
+    expect(swipeAction(-30, 0, closed)).toBeNull();
   });
 });
 

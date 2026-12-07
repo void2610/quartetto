@@ -1,4 +1,4 @@
-// スマホの左右スワイプでサイドバーを開け閉めする判定とフック。
+// スマホの左右スワイプでサイドバーと作業パネルを開け閉めする判定とフック。
 // 判定 (向き・距離・縦横の比) は純粋な関数に分け、テストで確かめる。
 import * as React from "react";
 
@@ -33,6 +33,33 @@ export function sidebarSwipeAction(
   const dir = swipeDirection(dx, dy);
   if (dir === "right" && !sidebarOpen) return "open";
   if (dir === "left" && sidebarOpen) return "close";
+  return null;
+}
+
+export type SwipeAction = "openSidebar" | "closeSidebar" | "openPanel" | "closePanel";
+
+/**
+ * 開いているものとスワイプの向きから、どちらを開け閉めするかを返す。
+ * 何も開いていないときは右で左のサイドバーを開き、左で作業パネルを開く
+ * (作業パネルが無い画面では左では何も開かない)。
+ * 左のサイドバーが開いているときは左で閉じ、作業パネルが開いているときは右で閉じる。
+ */
+export function swipeAction(
+  dx: number,
+  dy: number,
+  state: { sidebarOpen: boolean; panelOpen: boolean; panelAvailable: boolean },
+): SwipeAction | null {
+  const dir = swipeDirection(dx, dy);
+  if (dir === "right") {
+    if (state.panelOpen) return "closePanel";
+    if (!state.sidebarOpen) return "openSidebar";
+    return null;
+  }
+  if (dir === "left") {
+    if (state.sidebarOpen) return "closeSidebar";
+    if (!state.panelOpen && state.panelAvailable) return "openPanel";
+    return null;
+  }
   return null;
 }
 
@@ -71,12 +98,17 @@ function startBlocked(target: EventTarget | null): boolean {
 }
 
 /**
- * 画面のどこからでも始まる1本指のタッチを監視し、左右スワイプでサイドバーを開け閉めする。
+ * 画面のどこからでも始まる1本指のタッチを監視し、左右スワイプでサイドバーと作業パネルを開け閉めする。
  * 細かいポインタ (デスクトップ) では何もしない。文字の選択中も動かさない。
+ * panelAvailable が false の画面 (作業パネルのボタンが無い画面) では、左スワイプでパネルを開かない。
+ * 省略したときは onPanelOpenChange の有無で決める。
  */
 export function useSidebarSwipe(props: {
   sidebarOpen: boolean;
   onSidebarOpenChange?: (open: boolean) => void;
+  panelOpen?: boolean;
+  onPanelOpenChange?: (open: boolean) => void;
+  panelAvailable?: boolean;
 }): void {
   const ref = React.useRef(props);
   ref.current = props;
@@ -108,11 +140,18 @@ export function useSidebarSwipe(props: {
       if (!s || s.blocked) return;
       const touch = e.changedTouches[0];
       if (!touch) return;
-      const { sidebarOpen, onSidebarOpenChange } = ref.current;
-      if (!onSidebarOpenChange) return;
-      const action = sidebarSwipeAction(touch.clientX - s.x, touch.clientY - s.y, sidebarOpen);
-      if (action === "open") onSidebarOpenChange(true);
-      else if (action === "close") onSidebarOpenChange(false);
+      const { sidebarOpen, onSidebarOpenChange, panelOpen, onPanelOpenChange, panelAvailable } =
+        ref.current;
+      if (!onSidebarOpenChange && !onPanelOpenChange) return;
+      const action = swipeAction(touch.clientX - s.x, touch.clientY - s.y, {
+        sidebarOpen,
+        panelOpen: panelOpen ?? false,
+        panelAvailable: panelAvailable ?? onPanelOpenChange !== undefined,
+      });
+      if (action === "openSidebar") onSidebarOpenChange?.(true);
+      else if (action === "closeSidebar") onSidebarOpenChange?.(false);
+      else if (action === "openPanel") onPanelOpenChange?.(true);
+      else if (action === "closePanel") onPanelOpenChange?.(false);
     };
     const onTouchCancel = () => {
       start = null;
