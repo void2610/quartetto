@@ -27,8 +27,10 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
       throw new ApiError("forbidden", `この鍵では host ${body.host} の証明書を出せません`);
     }
 
-    // host の executor の ssh_user を principal にする (6.8)。executor は config の ssh_host で引く
-    const executors = await c.env.DB.prepare("SELECT config FROM executors WHERE enabled = 1").all<{
+    // host の executor の ssh_user を principal にする (6.8)。止めた executor も引く (止めるのは Worker の配り先から外すためで、その Mac へ設定を当てる道は残す)
+    const executors = await c.env.DB.prepare(
+      "SELECT config FROM executors ORDER BY enabled DESC",
+    ).all<{
       config: string;
     }>();
     let sshUser: string | null = null;
