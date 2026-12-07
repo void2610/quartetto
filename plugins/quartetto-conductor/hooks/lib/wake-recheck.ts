@@ -145,6 +145,12 @@ registerRecheck("lease-open", async (items, ctx) => {
   return byAny(items, (ref) => (open ? open.has(ref) : null));
 });
 
+// agenda がまだ開いているか。開いた agenda の一覧を1回だけ引く
+registerRecheck("agenda-open", async (items, ctx) => {
+  const open = await hubIds(ctx, "/v1/agenda", { status: "open" }).catch(() => null);
+  return byAny(items, (ref) => (open ? open.has(ref) : null));
+});
+
 // プロセス (host:pid) がまだあるか。Mac ごとに1回の ps で見る
 registerRecheck("process", async (items, ctx) => {
   const pidsByHost = new Map<string, Set<string>>();
