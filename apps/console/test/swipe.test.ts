@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SWIPE_MIN_DISTANCE,
   isHorizontallyScrollable,
+  panelTabSwipeAction,
   sidebarSwipeAction,
   swipeAction,
   swipeDirection,
@@ -86,6 +87,31 @@ describe("swipeAction", () => {
     expect(swipeAction(-20, -180, { ...closed, panelOpen: true })).toBeNull();
     expect(swipeAction(30, 0, closed)).toBeNull();
     expect(swipeAction(-30, 0, closed)).toBeNull();
+  });
+});
+
+describe("panelTabSwipeAction", () => {
+  it("待ちでの右スワイプはパネルを閉じる", () => {
+    expect(panelTabSwipeAction(120, 5, "waiting")).toBe("closePanel");
+  });
+  it("待ちでの左スワイプは次のタブ (動いている) へ移る", () => {
+    expect(panelTabSwipeAction(-120, 5, "waiting")).toBe("nextTab");
+  });
+  it("動いているでの左スワイプは次のタブへ、右スワイプは前のタブへ移る", () => {
+    expect(panelTabSwipeAction(-120, 5, "running")).toBe("nextTab");
+    expect(panelTabSwipeAction(120, 5, "running")).toBe("prevTab");
+  });
+  it("最近での左スワイプは何もしない", () => {
+    expect(panelTabSwipeAction(-120, 5, "recent")).toBeNull();
+  });
+  it("最近での右スワイプは前のタブ (動いている) へ移る", () => {
+    expect(panelTabSwipeAction(120, 5, "recent")).toBe("prevTab");
+  });
+  it("短い動きや縦の動きでは何もしない", () => {
+    expect(panelTabSwipeAction(30, 0, "waiting")).toBeNull();
+    expect(panelTabSwipeAction(-30, 0, "running")).toBeNull();
+    expect(panelTabSwipeAction(20, 180, "waiting")).toBeNull();
+    expect(panelTabSwipeAction(-20, -180, "recent")).toBeNull();
   });
 });
 
