@@ -201,12 +201,15 @@ export function exitAfterFlush(
   stream.write("", () => exit(code));
 }
 
-// シンボリックリンク経由の起動でも一致するよう、実パスで比べる
-const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
-if (import.meta.url === entryUrl) {
+/** コマンドとして動かす。bin/qt-muse.mjs が作り直した dist を読み込んでから呼ぶ */
+export function runCli(argv: string[]): void {
   // ロックはプロファイルの隣に置き、どのコピーの qt-muse からでも同じロックで競合させる
   const lockPath = join(dirname(PROFILE_DIR), "qt-muse.lock");
-  main(process.argv.slice(2), new MuseDriver(), lockPath).then((code) =>
+  main(argv, new MuseDriver(), lockPath).then((code) =>
     exitAfterFlush(process.stdout, (c) => process.exit(c), code),
   );
 }
+
+// シンボリックリンク経由の起動でも一致するよう、実パスで比べる
+const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+if (import.meta.url === entryUrl) runCli(process.argv.slice(2));

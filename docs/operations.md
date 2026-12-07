@@ -67,13 +67,15 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/j
   "config":{"branch_policy":{"mode":"direct","base":"main"},"default_requires":[]}}'
 ```
 
-## qt-muse を作り直す
+## qt-muse の起動と作り直し
 
-`~/.local/bin/qt-muse` は `tools/qt-muse/dist/cli.js` を指します。
-`tools/qt-muse` に変更が入ったら、作り直すまで Muse の判定は古いままです。
+`~/.local/bin/qt-muse` は `tools/qt-muse/bin/qt-muse.mjs` を指します。
+`dist/cli.js` は `packages/core` の報告の検証も束ねているため、起動のたびに `tools/qt-muse/src` と `packages/core/src` の更新時刻を `dist/cli.js` と比べ、新しいものがあれば作り直してから動かします（作り直しは数十ミリ秒）。手で作り直す手順はありません。
+
+リンクを張るときは次のとおりです。
 
 ```sh
-cd tools/qt-muse && pnpm run build
+ln -sfn "$PWD/tools/qt-muse/bin/qt-muse.mjs" ~/.local/bin/qt-muse
 ```
 
 ## Muse を Mac に入れる鍵
