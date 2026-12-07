@@ -60,7 +60,10 @@ describe("Access JWT の検証 (CN-02)", () => {
   });
   it("署名を改ざんすると AccessError", async () => {
     const token = await sign(validPayload);
-    const tampered = `${token.slice(0, -2)}xx`;
+    // 末尾の文字は詰め物のビットを含み、元が同じ文字だと改ざんにならないので、署名の中ほどの1文字を必ず違う文字にする
+    const [head, body, sig = ""] = token.split(".");
+    const i = Math.floor(sig.length / 2);
+    const tampered = `${head}.${body}.${sig.slice(0, i)}${sig[i] === "A" ? "B" : "A"}${sig.slice(i + 1)}`;
     await expect(
       verifyAccessJwt(tampered, { teamDomain: TEAM, aud: AUD, jwks }),
     ).rejects.toBeInstanceOf(AccessError);
