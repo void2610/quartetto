@@ -6,7 +6,10 @@ import { state } from "../src/state.js";
 const HOME = "/home/test";
 const KEY_PATH = `${HOME}/.ssh/quartetto/id_ed25519`;
 
-function fakeCaps(selfHost?: { relayHost: string | null; hostname: string | null }) {
+function fakeCaps(
+  selfHost?: { relayHost: string | null; hostname: string | null },
+  opts: { failHost?: string; extraExecutors?: unknown[] } = {},
+) {
   const files = new Map<string, string>();
   const logs: string[] = [];
   const runs: string[][] = [];
@@ -35,10 +38,18 @@ function fakeCaps(selfHost?: { relayHost: string | null; hostname: string | null
             { id: "local-mac-b", config: { ssh_host: "mac-b", ssh_user: "user" } },
             // ssh_user が無い executor (muse) は対象外
             { id: "muse", config: { ssh_host: "mac-b" } },
+            ...(opts.extraExecutors ?? []),
           ],
         };
       } else if (url.includes("/v1/ssh/cert")) {
-        body = { certificate: "ssh-ed25519-cert-v01@openssh.com FAAAKE" };
+        const host = JSON.parse(init?.body ?? "{}").host as string;
+        if (host === opts.failHost) {
+          const error = {
+            error: { code: "not_found", message: `host ${host} の executor がありません` },
+          };
+          return { ok: false, status: 404, headers: {}, text: JSON.stringify(error) };
+        }
+        body = { certificate: `ssh-ed25519-cert-v01@openssh.com FAAAKE-${host}` };
       }
       return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
     },
@@ -128,6 +139,25 @@ describe("maybeSetupSsh (RL-07)", () => {
     expect(config).not.toContain("Host mac-b");
     expect(logs.some((l) => l.includes("mac-b") && l.includes("ssh_host_key"))).toBe(true);
     expect(state.sshSetupLastAt).toBe(now.toISOString());
+  });
+
+  it("1台の証明書が取れなくても残りの host は書き、次の起こしで取り直す", async () => {
+    const macC = {
+      id: "local-mac-c",
+      config: { ssh_host: "mac-c", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAHOSTKEY3" },
+    };
+    const { caps, files, logs } = fakeCaps(undefined, {
+      failHost: "mac-a",
+      extraExecutors: [macC],
+    });
+    expect(await maybeSetupSsh(caps, "https://hub.example")).toBe(false);
+    expect(files.has(`${KEY_PATH}-mac-a-cert.pub`)).toBe(false);
+    expect(files.get(`${KEY_PATH}-mac-c-cert.pub`)).toContain("FAAAKE-mac-c");
+    const config = files.get(`${HOME}/.ssh/quartetto/config`) ?? "";
+    expect(config).toContain("Host mac-c");
+    expect(config).not.toContain("Host mac-a");
+    expect(logs.some((l) => l.includes("mac-a") && l.includes("証明書"))).toBe(true);
+    expect(state.sshSetupLastAt).toBeNull();
   });
 
   it("FIX-32 (5): 自ホスト (mac-a) の証明書と Host は作らない", async () => {
