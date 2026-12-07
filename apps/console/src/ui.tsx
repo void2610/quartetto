@@ -141,7 +141,7 @@ import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { MemoryView } from "./memory.js";
 import { apiFetch } from "./session.js";
-import { useSidebarSwipe } from "./swipe.js";
+import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import {
   type LocalConversationItem,
   type LocalSendState,
@@ -4133,8 +4133,6 @@ function DecisionStack({
   );
 }
 
-type PanelTab = "waiting" | "running" | "recent";
-
 /** 作業パネルの「稼働中」の1件 (WorkPanel.dc.html) */
 function PanelLeaseItem({
   lease,
@@ -4343,15 +4341,20 @@ function RightPanelContent({
   now,
   decisionSession,
   inSheet,
+  tab,
+  onTabChange,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   decisionSession?: DecisionSession;
   /** FIX-61 (4): シートの中では閉じるボタンをシート側の1つだけにする */
   inSheet?: boolean;
+  /** タブの状態は AppView が持ち、スワイプでのタブ移動と共有する */
+  tab: PanelTab;
+  onTabChange: (tab: PanelTab) => void;
 }) {
   const vm = buildViewModel(snapshot, now);
-  const [tab, setTab] = React.useState<PanelTab>("waiting");
+  const setTab = onTabChange;
   const conductor = vm.conductor;
   const running = panelRunningLeases(snapshot);
   const cards: {
@@ -5356,12 +5359,16 @@ export function AppView(props: AppProps) {
   const route = resolveRoute(props.route);
   // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる (記憶の画面も同じ AppView の中)
   // 記憶の画面には作業パネルのボタンが無いので、左スワイプでは何も開かない
+  // 作業パネルのタブはここで持ち、パネル内スワイプでのタブ移動とボタンでの切り替えで共有する
+  const [panelTab, setPanelTab] = React.useState<PanelTab>("waiting");
   useSidebarSwipe({
     sidebarOpen: props.sidebarOpen ?? false,
     onSidebarOpenChange: props.onSidebarOpenChange,
     panelOpen: props.panelOpen ?? false,
     onPanelOpenChange: props.onPanelOpenChange,
     panelAvailable: props.onPanelOpenChange !== undefined && route.kind !== "memory",
+    panelTab,
+    onPanelTabChange: setPanelTab,
   });
   const vm = buildViewModel(snapshot, now);
   const conductor = snapshot.conductor ?? null;
@@ -5576,7 +5583,13 @@ export function AppView(props: AppProps) {
               data-panel
               aria-hidden={props.panelHidden || undefined}
             >
-              <RightPanelContent snapshot={snapshot} now={now} decisionSession={decisionSession} />
+              <RightPanelContent
+                snapshot={snapshot}
+                now={now}
+                decisionSession={decisionSession}
+                tab={panelTab}
+                onTabChange={setPanelTab}
+              />
             </aside>
           ) : null}
           <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
@@ -5587,6 +5600,8 @@ export function AppView(props: AppProps) {
                 now={now}
                 decisionSession={decisionSession}
                 inSheet
+                tab={panelTab}
+                onTabChange={setPanelTab}
               />
             </SheetContent>
           </Sheet>
