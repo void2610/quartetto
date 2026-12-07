@@ -40,6 +40,7 @@ import {
 } from "./host-platform.js";
 import {
   ACTIVITY_EVENTS_LIMIT,
+  ACTIVITY_FALLBACK_LIMITS,
   FALLBACK_EVENTS_LIMITS,
   PERMISSION_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
@@ -740,11 +741,14 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         case "working": {
           // FIX-68: セッションの updated_at は作業中でもほとんど変わらないので、最新の発言の時刻を「最後の動き」にする
           // あわせて最新の発言の本文を note (いまの作業の1行の元) として返す
-          const rawEvents = await call("list_events", {
-            session_id: sessionId(lease),
-            limit: ACTIVITY_EVENTS_LIMIT,
-            kinds: ["assistant", "user"],
-          }).catch(() => null);
+          const read = (kinds: string[]) => (limit: number) =>
+            call("list_events", { session_id: sessionId(lease), kinds, limit });
+          // 画像などの大きな道具の結果が user に入ると上限を超えて読めないので、最後は assistant だけで引く
+          const rawEvents =
+            (await readEventPage(read(["assistant", "user"]), [
+              ACTIVITY_EVENTS_LIMIT,
+              ...ACTIVITY_FALLBACK_LIMITS,
+            ])) ?? (await readEventPage(read(["assistant"]), [ACTIVITY_EVENTS_LIMIT]));
           const latest = latestEventActivity(rawEvents);
           const artifacts = publishedArtifacts(rawEvents);
           return {
