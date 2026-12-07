@@ -1,0 +1,35 @@
+// 完了の関門で数える成果物の URL。報告の pr と、ref が http(s) の artifacts だけが成果物になる
+
+export interface DeliverableUrl {
+  kind: string;
+  ref: string;
+}
+
+export interface DeliverableReportLike {
+  pr?: string | null;
+  artifacts?: readonly { kind?: string | null; ref?: string | null }[] | null;
+}
+
+const HTTP_REF = /^https?:\/\//;
+
+/** 報告から成果物の URL を取り出す。種類が書かれていない URL は url として扱う */
+export function deliverableUrls(
+  report: DeliverableReportLike | null | undefined,
+): DeliverableUrl[] {
+  if (!report) return [];
+  const out: DeliverableUrl[] = [];
+  if (typeof report.pr === "string" && report.pr.length > 0) {
+    out.push({ kind: "pr", ref: report.pr });
+  }
+  for (const a of report.artifacts ?? []) {
+    if (typeof a?.ref !== "string" || !HTTP_REF.test(a.ref)) continue;
+    const kind = typeof a.kind === "string" && a.kind.length > 0 ? a.kind : "url";
+    out.push({ kind, ref: a.ref });
+  }
+  return out;
+}
+
+/** ref が http(s) の成果物かどうか (Hub のタスクに付いた成果物の判定に使う) */
+export function isDeliverableRef(ref: unknown): ref is string {
+  return typeof ref === "string" && HTTP_REF.test(ref);
+}

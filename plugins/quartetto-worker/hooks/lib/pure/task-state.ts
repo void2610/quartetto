@@ -35,14 +35,37 @@ function str(v: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
 
+export interface FoldTaskStateResult {
+  state: TaskState;
+  /** 完了の関門で中断にしたときだけ "no_deliverable" */
+  reason: string | null;
+}
+
 /** 出来事を古い順にたどって、いまの状態を返す。出来事が無ければ未着手 */
 export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
+  return foldTaskStateDetail(events).state;
+}
+
+/** foldTaskState に、中断の理由 (成果物の URL が無いための完了の関門) も返す版 */
+export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTaskStateResult {
   let state: TaskState = "open";
   let beforeHuman: TaskState | null = null;
   const active = new Set<string>();
   // 報告して終えたが、使い回しのため lease は開いたままの Worker
   const finishedOpen = new Set<string>();
   const prs = new Map<string, string>();
+  // 成果物の URL (http(s) の ref を持つ artifact) がタスクに付いたか
+  let hasDeliverable = false;
+  let gated = false;
+  // 完了へ移る直前で関門をかける。PR のマージは PR そのものが成果物なので通す
+  const gateDone = (after: TaskState): TaskState => {
+    if (after !== "done" || hasDeliverable || anyMerged()) {
+      gated = false;
+      return after;
+    }
+    gated = true;
+    return "interrupted";
+  };
   const prValues = () => [...prs.values()];
   const hasOpenPr = () => prValues().some((s) => s !== "merged" && s !== "closed");
   const anyMerged = () => prValues().some((s) => s === "merged");
@@ -72,7 +95,7 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
           active.delete(lease);
           finishedOpen.add(lease);
           if (active.size > 0) break;
-          const after: TaskState = hasOpenPr() ? "review" : "done";
+          const after: TaskState = gateDone(hasOpenPr() ? "review" : "done");
           if (state === "waiting") {
             beforeHuman = after;
             break;
@@ -94,7 +117,12 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         const reason = str(ev.payload.reason) ?? "";
         const finished = FINISHED_RELEASE.has(reason);
         // 済まずに外れても、開いた PR があれば Worker のいない PR の決まりと同じくレビューにする
-        const after: TaskState = hasOpenPr() ? "review" : finished ? "done" : "interrupted";
+        const after: TaskState = hasOpenPr()
+          ? "review"
+          : finished
+            ? gateDone("done")
+            : "interrupted";
+        if (after === "interrupted" && !finished) gated = false;
         // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
         if (state === "waiting") {
           beforeHuman = after;
@@ -104,6 +132,8 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
         break;
       }
       case "artifact": {
+        const anyRef = str(ev.payload.ref);
+        if (anyRef && /^https?:\/\//.test(anyRef)) hasDeliverable = true;
         if (ev.payload.kind !== "pr") break;
         const ref = str(ev.payload.ref);
         const to = str(ev.payload.to);
@@ -149,5 +179,5 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
       }
     }
   }
-  return state;
+  return { state, reason: gated && state === "interrupted" ? "no_deliverable" : null };
 }

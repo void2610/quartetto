@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type TaskStateEvent, foldTaskState } from "../src/pure/task-state.js";
+import { type TaskStateEvent, foldTaskState, foldTaskStateDetail } from "../src/pure/task-state.js";
 
 const acquired = (lease: string): TaskStateEvent => ({
   type: "lease.acquired",
@@ -20,6 +20,12 @@ const ev = (type: string, payload: Record<string, unknown> = {}): TaskStateEvent
   type,
   lease_id: null,
   payload,
+});
+
+const doc = (ref = "https://example.com/report"): TaskStateEvent => ({
+  type: "artifact",
+  lease_id: null,
+  payload: { kind: "doc", ref },
 });
 
 const worker = (lease: string, state: string): TaskStateEvent => ({
@@ -48,7 +54,7 @@ describe("タスクの状態機械", () => {
     );
     // 終えた後で lease を閉じても、状態は変わらない
     expect(
-      foldTaskState([acquired("l1"), worker("l1", "finished"), released("l1", "closed")]),
+      foldTaskState([acquired("l1"), doc(), worker("l1", "finished"), released("l1", "closed")]),
     ).toBe("done");
   });
 
@@ -68,6 +74,7 @@ describe("タスクの状態機械", () => {
         acquired("l1"),
         paused("l1", "needs_input"),
         worker("l1", "working"),
+        doc(),
         paused("l1", "done"),
       ]),
     ).toBe("done");
@@ -85,8 +92,8 @@ describe("タスクの状態機械", () => {
     expect(foldTaskState([acquired("l1"), pr("r#1", "open"), released("l1", "closed")])).toBe(
       "review",
     );
-    expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("done");
-    expect(foldTaskState([acquired("l1"), released("l1", "reassigned")])).toBe("done");
+    expect(foldTaskState([acquired("l1"), doc(), released("l1", "closed")])).toBe("done");
+    expect(foldTaskState([acquired("l1"), doc(), released("l1", "reassigned")])).toBe("done");
   });
 
   it("済まずに外れたら中断。ほかの Worker が残っていれば進行中のまま", () => {
@@ -116,7 +123,7 @@ describe("タスクの状態機械", () => {
     ).toBe("done");
     // 報告で済みにした後なら、閉じ方によらず済みのまま
     expect(
-      foldTaskState([acquired("l1"), worker("l1", "finished"), released("l1", "stopped")]),
+      foldTaskState([acquired("l1"), doc(), worker("l1", "finished"), released("l1", "stopped")]),
     ).toBe("done");
   });
 
@@ -169,7 +176,7 @@ describe("タスクの状態機械", () => {
   });
 
   it("あなた待ちの間に最後の Worker が外れても、答えが来るまで待ちのまま", () => {
-    const asked = [acquired("l1"), ev("task.human_request")];
+    const asked = [acquired("l1"), doc(), ev("task.human_request")];
     expect(foldTaskState([...asked, released("l1", "closed")])).toBe("waiting");
     expect(foldTaskState([...asked, released("l1", "closed"), ev("task.human_answered")])).toBe(
       "done",
@@ -188,13 +195,14 @@ describe("タスクの状態機械", () => {
   });
 
   it("報告して終えた後も lease を持つ Worker がいれば、開き直すと進行中で、次の済みの報告で完了", () => {
-    const reopened = [acquired("l1"), worker("l1", "finished"), ev("task.reopened")];
+    const reopened = [acquired("l1"), doc(), worker("l1", "finished"), ev("task.reopened")];
     expect(foldTaskState(reopened)).toBe("in_progress");
     expect(foldTaskState([...reopened, worker("l1", "finished")])).toBe("done");
     // lease を閉じた後の開き直しは未着手
     expect(
       foldTaskState([
         acquired("l1"),
+        doc(),
         worker("l1", "finished"),
         released("l1", "closed"),
         ev("task.reopened"),
@@ -207,5 +215,56 @@ describe("タスクの状態機械", () => {
     expect(foldTaskState([ev("task.state_seed", { to: "done" }), acquired("l1")])).toBe(
       "in_progress",
     );
+  });
+
+  it("成果物の URL が無ければ、済みの報告と済みでの返却は完了にせず中断 (reason: no_deliverable) にする", () => {
+    expect(foldTaskState([acquired("l1"), worker("l1", "finished")])).toBe("interrupted");
+    expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished")])).toEqual({
+      state: "interrupted",
+      reason: "no_deliverable",
+    });
+    expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("interrupted");
+    expect(foldTaskStateDetail([acquired("l1"), released("l1", "reassigned")])).toEqual({
+      state: "interrupted",
+      reason: "no_deliverable",
+    });
+    // URL があれば完了し、理由は付かない
+    expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
+    expect(foldTaskStateDetail([acquired("l1"), doc(), released("l1", "closed")])).toEqual({
+      state: "done",
+      reason: null,
+    });
+    // コミットの URL も成果物になる
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        doc("https://github.com/o/r/commit/0123abcd"),
+        released("l1", "closed"),
+      ]),
+    ).toBe("done");
+    // 済まずに外れた中断には関門の理由は付かない
+    expect(foldTaskStateDetail([acquired("l1"), released("l1", "stopped")])).toEqual({
+      state: "interrupted",
+      reason: null,
+    });
+  });
+
+  it("PR のマージでの完了は、成果物の URL が無くてもそのまま完了になる", () => {
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        pr("r#1", "open"),
+        released("l1", "closed"),
+        pr("r#1", "merged"),
+      ]),
+    ).toBe("done");
+    expect(
+      foldTaskStateDetail([
+        acquired("l1"),
+        pr("r#1", "open"),
+        released("l1", "stopped"),
+        pr("r#1", "merged"),
+      ]),
+    ).toEqual({ state: "done", reason: null });
   });
 });

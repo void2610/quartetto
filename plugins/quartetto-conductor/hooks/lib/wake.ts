@@ -1,4 +1,5 @@
 import { activityLine } from "./pure/console.js";
+import { deliverableUrls } from "./pure/deliverable.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
@@ -290,6 +291,44 @@ export async function reportPublishedArtifacts(
   }
 }
 
+/**
+ * 済んだ報告の成果物 (pr と URL の artifacts) を、タスクの成果物として Hub へ載せる。
+ * 載せた ref は lease ごとに覚えて2回目からは送らない (reportPublishedArtifacts と同じ控えを使う)
+ */
+export async function reportDeliverables(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string; task_id: string | null },
+  report:
+    | {
+        pr?: string | null;
+        artifacts?: readonly { kind?: string | null; ref?: string | null }[] | null;
+      }
+    | undefined,
+): Promise<void> {
+  const urls = deliverableUrls(report);
+  if (urls.length === 0) return;
+  const sent = new Set(state.publishedArtifactRefs[lease.id] ?? []);
+  for (const url of urls) {
+    if (sent.has(url.ref)) continue;
+    const ok = await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
+      kind: url.kind,
+      ref: url.ref,
+      task_id: lease.task_id,
+      lease_id: lease.id,
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) continue;
+    sent.add(url.ref);
+    state.publishedArtifactRefs = {
+      ...state.publishedArtifactRefs,
+      [lease.id]: [...sent],
+    };
+  }
+}
+
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
 export const MUSE_NUDGE_MS = 10 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
@@ -313,6 +352,10 @@ export const REWORK_LIMIT = 3;
 export const REPORT_RETRY_LIMIT = 2;
 export const REPORT_RETRY_TEXT =
   "最後の応答に qt-report ブロックがありませんでした。作業が終わっている場合は、指示書の「# 報告」の形式で qt-report を書いて報告し直してください。まだ終わっていない場合は、その旨を status: needs_input の qt-report で報告してください。";
+
+/** 完了の関門: 済んだ報告に成果物の URL が無いときの問いと、Worker へ送り直す文 (同じ文を使う) */
+export const NO_DELIVERABLE_MESSAGE =
+  "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください";
 
 interface HubEvent {
   seq: number;
@@ -339,7 +382,12 @@ export interface WakeDeps {
     reason?: string;
     last_activity_at?: string;
     published_artifacts?: { ref: string; title?: string }[];
-    report?: { status?: string; summary?: string };
+    report?: {
+      status?: string;
+      summary?: string;
+      pr?: string | null;
+      artifacts?: { kind: string; ref: string }[];
+    };
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -555,6 +603,21 @@ export async function wakeTick(
           recheck: leaseOpen(lease.id),
         });
       }
+    } else if (
+      ev.type === "task.status" &&
+      ev.payload.reason === "no_deliverable" &&
+      ev.payload.to === "interrupted" &&
+      ev.task_id
+    ) {
+      add({
+        kind: "task",
+        ref: ev.task_id,
+        action: "no_deliverable",
+        category: "attention",
+        text: `タスク ${ev.task_id} は成果物の URL が無いので完了にしていません。成果物の URL を登録するか、Worker に報告を出し直させる`,
+        dedupe: `task-no-deliverable:${ev.task_id}:${ev.seq}`,
+        recheck: { check: "task-status", refs: [ev.task_id], state: "interrupted" },
+      });
     } else if (ev.type === "project.repo_changed") {
       // 未デプロイはいまの状態に出るので、Conductor がその場ですることは無い
       const repo = String(ev.payload.repo ?? "");
@@ -753,7 +816,7 @@ export async function wakeTick(
       if (skipRestingPoll(lease.id, kindById.get(lease.executor_id))) continue;
       noteRestingPoll(lease.id, now);
       let failure: string | null = null;
-      const status = await deps.getExecStatus(lease).catch((e: unknown) => {
+      let status = await deps.getExecStatus(lease).catch((e: unknown) => {
         failure = (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD);
         return null;
       });
@@ -791,6 +854,32 @@ export async function wakeTick(
       if (!status) continue;
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
       await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
+      // 完了の関門: 済んだ報告に成果物の URL が無ければ完了として受けず、URL を求めて needs_input にする
+      if (status.state === "finished" && status.report?.status === "done") {
+        if (deliverableUrls(status.report).length === 0) {
+          const retries = state.deliverableRetries[lease.id] ?? 0;
+          if (deps.sendExec && retries < REPORT_RETRY_LIMIT) {
+            state.deliverableRetries = {
+              ...state.deliverableRetries,
+              [lease.id]: retries + 1,
+            };
+            await deps.sendExec(lease, NO_DELIVERABLE_MESSAGE).catch(() => undefined);
+          }
+          status = {
+            ...status,
+            state: "needs_input",
+            questions: [NO_DELIVERABLE_MESSAGE],
+            report: { ...status.report, status: "needs_input" },
+          };
+        } else {
+          if (state.deliverableRetries[lease.id]) {
+            const rest = { ...state.deliverableRetries };
+            delete rest[lease.id];
+            state.deliverableRetries = rest;
+          }
+          await reportDeliverables(caps, hubUrl, lease, status.report);
+        }
+      }
       // Muse 側の応答エラーは、Conductor を起こさず mod が自分で続きを頼む。
       // 同じエラーが MUSE_ERROR_WAKE_COUNT 回続いたときだけ Conductor を起こす
       const isMuseError =
@@ -1460,6 +1549,9 @@ export async function wakeOnSessionStart(
         };
         await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
         await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
+        if (status.state === "finished" && status.report?.status === "done") {
+          await reportDeliverables(caps, hubUrl, lease, status.report);
+        }
       }
     }
   }

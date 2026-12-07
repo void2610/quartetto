@@ -611,6 +611,9 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           to: nextState,
         });
         await recomputeTaskState(db, taskId);
+      } else if (taskId && /^https?:\/\//.test(input.ref)) {
+        // 成果物の URL の登録は、完了の関門の数え直しのため状態を決め直す
+        await recomputeTaskState(db, taskId);
       }
       const row = await db
         .prepare("SELECT * FROM artifacts WHERE id = ?")
@@ -642,6 +645,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         "artifact",
         { kind: input.kind, ref: input.ref, from: null, to: input.state },
       );
+      await recomputeTaskState(db, input.task_id);
+    } else if (input.task_id && /^https?:\/\//.test(input.ref)) {
       await recomputeTaskState(db, input.task_id);
     }
     const row = await db

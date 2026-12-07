@@ -123,6 +123,8 @@ export interface ConductorState {
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
+  /** lease ごとに成果物の URL の無い済み報告へ URL を求めた回数 */
+  deliverableRetries: Record<string, number>;
   /** Muse 側の応答エラーが続けて見えた回数 (mod が続きを頼み、3回で Conductor を起こす) */
   museErrorRetries: Record<string, number>;
   /** WK-08: lease ごとの status の連続の失敗。error は直近の文、wokeAt は最後に起こした時刻 (ISO) と、そのときの文 */
@@ -227,6 +229,7 @@ export const state: ConductorState = {
   museStall: {},
   prRework: {},
   reportRetries: {},
+  deliverableRetries: {},
   museErrorRetries: {},
   statusFailures: {},
   sshSetupLastAt: null,

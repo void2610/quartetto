@@ -24,6 +24,7 @@ import {
   MEMORY_INDEX_MAX_CHARS,
   MUSE_ERROR_RETRY_TEXT,
   MUSE_ERROR_WAKE_COUNT,
+  NO_DELIVERABLE_MESSAGE,
   REPORT_RETRY_LIMIT,
   initEventCursor,
   memoryIndexLines,
@@ -78,6 +79,7 @@ function resetState(): void {
   state.summaryCache = null;
   state.prRework = {};
   state.reportRetries = {};
+  state.deliverableRetries = {};
   state.museErrorRetries = {};
   state.statusFailures = {};
   state.questionNotified = 0;
@@ -287,6 +289,110 @@ describe("起床ループ (7.7)", () => {
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
+  });
+
+  it("成果物の URL の無い済み報告は needs_input にして Worker へ URL を求め、done で記録しない", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const { caps, posted } = fakeCaps(routes);
+    const sent: string[] = [];
+    const deps = {
+      getExecStatus: async () => ({
+        state: "finished",
+        report: { status: "done", summary: "済んだ", pr: null, artifacts: [] },
+      }),
+      sendExec: async (_lease: unknown, text: string) => {
+        sent.push(text);
+      },
+    };
+    const base = Date.parse("2026-12-07T00:00:00.000Z");
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    expect(sent).toEqual([NO_DELIVERABLE_MESSAGE]);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    expect(sent).toEqual([NO_DELIVERABLE_MESSAGE, NO_DELIVERABLE_MESSAGE]);
+    const workerEvents = posted
+      .filter((p) => p.url.includes("/v1/events"))
+      .map((p) => p.body)
+      .filter((b) => b.type === "worker.status");
+    expect(workerEvents).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ state: "needs_input", report_status: "needs_input" }),
+      }),
+    ]);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
+    expect(sent.length).toBe(REPORT_RETRY_LIMIT);
+  });
+
+  it("成果物の URL のある済み報告は finished のまま、成果物を1回だけ Hub へ登録する", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "cloud",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const { caps, posted, putted } = fakeCaps(routes);
+    const deps = {
+      getExecStatus: async () => ({
+        state: "finished",
+        report: {
+          status: "done",
+          summary: "済んだ",
+          pr: "o/r#12",
+          artifacts: [
+            { kind: "doc", ref: "https://example.com/report" },
+            { kind: "commit", ref: "https://github.com/o/r/commit/abc123" },
+            { kind: "file", ref: "local/path.txt" },
+          ],
+        },
+      }),
+      sendExec: async () => undefined,
+    };
+    const base = Date.parse("2026-12-07T00:00:00.000Z");
+    await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    const artifactPuts = putted.filter((p) => p.url.includes("/v1/artifacts"));
+    expect(artifactPuts.map((p) => p.body)).toEqual([
+      { kind: "pr", ref: "o/r#12", task_id: lease.task_id, lease_id: lease.id },
+      {
+        kind: "doc",
+        ref: "https://example.com/report",
+        task_id: lease.task_id,
+        lease_id: lease.id,
+      },
+      {
+        kind: "commit",
+        ref: "https://github.com/o/r/commit/abc123",
+        task_id: lease.task_id,
+        lease_id: lease.id,
+      },
+    ]);
+    const workerEvents = posted
+      .filter((p) => p.url.includes("/v1/events"))
+      .map((p) => p.body)
+      .filter((b) => b.type === "worker.status");
+    expect(workerEvents).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ state: "finished", report_status: "done" }),
+      }),
+    ]);
   });
 
   it("見回りは公開した Artifact の新しい URL だけを1回、タスクの成果物へ載せる", async () => {
