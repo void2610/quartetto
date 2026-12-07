@@ -13,24 +13,24 @@ function ev(seq: number, type: string, host: string, stream: string, created_at:
 describe("leftoverStreams (FIX-30: 閉じ損ねた中継ストリームの特定)", () => {
   it("close が無い古い open を拾い、close 済みと新しい open は拾わない", () => {
     const events = [
-      ev(1, "relay.open", "mac02", "aaaa", ago(30 * MIN)),
-      ev(2, "relay.open", "mac02", "bbbb", ago(30 * MIN)),
-      ev(3, "relay.close", "mac02", "bbbb", ago(29 * MIN)),
-      ev(4, "relay.open", "mac01", "cccc", ago(1 * MIN)),
-      ev(5, "relay.open", "mac01", "dddd", ago(11 * MIN)),
+      ev(1, "relay.open", "mac-b", "aaaa", ago(30 * MIN)),
+      ev(2, "relay.open", "mac-b", "bbbb", ago(30 * MIN)),
+      ev(3, "relay.close", "mac-b", "bbbb", ago(29 * MIN)),
+      ev(4, "relay.open", "mac-a", "cccc", ago(1 * MIN)),
+      ev(5, "relay.open", "mac-a", "dddd", ago(11 * MIN)),
     ];
     expect(leftoverStreams(events, NOW)).toEqual([
-      { host: "mac02", stream: "aaaa" },
-      { host: "mac01", stream: "dddd" },
+      { host: "mac-b", stream: "aaaa" },
+      { host: "mac-a", stream: "dddd" },
     ]);
   });
 
   it("別のストリームの close では消えない", () => {
     const events = [
-      ev(1, "relay.open", "mac02", "aaaa", ago(30 * MIN)),
-      ev(2, "relay.close", "mac02", "zzzz", ago(29 * MIN)),
+      ev(1, "relay.open", "mac-b", "aaaa", ago(30 * MIN)),
+      ev(2, "relay.close", "mac-b", "zzzz", ago(29 * MIN)),
     ];
-    expect(leftoverStreams(events, NOW)).toEqual([{ host: "mac02", stream: "aaaa" }]);
+    expect(leftoverStreams(events, NOW)).toEqual([{ host: "mac-b", stream: "aaaa" }]);
   });
 });
 
@@ -38,9 +38,9 @@ describe("closeLeftoverRelayStreams (FIX-30)", () => {
   it("イベントを読み、開きっぱなしのストリームへ close を送る", async () => {
     const posts: string[] = [];
     const items = [
-      ev(1, "relay.open", "mac02", "aaaa", ago(30 * MIN)),
-      ev(2, "relay.open", "mac02", "bbbb", ago(30 * MIN)),
-      ev(3, "relay.close", "mac02", "bbbb", ago(29 * MIN)),
+      ev(1, "relay.open", "mac-b", "aaaa", ago(30 * MIN)),
+      ev(2, "relay.open", "mac-b", "bbbb", ago(30 * MIN)),
+      ev(3, "relay.close", "mac-b", "bbbb", ago(29 * MIN)),
     ];
     const fetch = async (url: string, init: { method: string }) => {
       if (init.method === "GET") {
@@ -52,6 +52,6 @@ describe("closeLeftoverRelayStreams (FIX-30)", () => {
     const caps = { fetch } as unknown as Caps;
     const n = await closeLeftoverRelayStreams(caps, "https://hub.example", new Date(NOW));
     expect(n).toBe(1);
-    expect(posts).toEqual(["https://hub.example/v1/relay/mac02/aaaa/close"]);
+    expect(posts).toEqual(["https://hub.example/v1/relay/mac-b/aaaa/close"]);
   });
 });

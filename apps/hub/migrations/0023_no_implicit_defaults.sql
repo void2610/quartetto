@@ -19,7 +19,7 @@ UPDATE executors SET config = json_set(config, '$.platform', 'darwin')
   WHERE kind = 'claude-local' AND json_type(config, '$.platform') IS NULL;
 UPDATE executors SET config = json_set(config, '$.repo_root', '~/Documents/GitHub')
   WHERE kind IN ('claude-local', 'muse', 'codex', 'antigravity') AND json_type(config, '$.repo_root') IS NULL;
-UPDATE executors SET config = json_set(config, '$.ssh_host', 'mac01')
+UPDATE executors SET config = json_set(config, '$.ssh_host', 'mac-a')
   WHERE kind IN ('muse', 'codex', 'antigravity') AND json_type(config, '$.ssh_host') IS NULL;
 UPDATE executors SET config = json_set(config, '$.mac_access', json('null'))
   WHERE kind = 'muse' AND json_type(config, '$.mac_access') IS NULL;

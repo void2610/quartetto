@@ -113,7 +113,7 @@ function fakeCapsWithPolicy(
               id: "ex1",
               kind: "claude-local",
               capabilities: [],
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac02" },
+              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
             }
           : {
               id: "ex1",
@@ -461,7 +461,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
         });
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
@@ -548,7 +548,7 @@ function fakeLifecycleCaps(opts: {
         id: "ex1",
         kind: opts.kind,
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac02" },
+        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac-b" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
@@ -723,7 +723,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     expect(out.cleanup?.[0]).toEqual({
       step: "muse-unity",
       ok: true,
-      note: "閉じた: mac02 の Unity (pid 500)",
+      note: "閉じた: mac-b の Unity (pid 500)",
     });
   });
 
@@ -755,7 +755,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
     })) as { cleanup?: { step: string; note: string | null }[] };
     expect(log).toEqual(["qt-muse archive", "release"]);
-    expect(out.cleanup?.[0]?.note).toBe("mac02 で人間が Unity を使っているので閉じない");
+    expect(out.cleanup?.[0]?.note).toBe("mac-b で人間が Unity を使っているので閉じない");
   });
 });
 
@@ -892,7 +892,7 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
           id: "ex1",
           kind: "muse",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac02" },
+          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
         });
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });

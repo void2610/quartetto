@@ -25,15 +25,15 @@ const GB = 1024 * MB;
 const CI = ps(
   100,
   3 * GB,
-  "-batchMode -projectPath /Users/user/ActionsRunner/buildhost/_work/color-journal -runTests",
+  "-batchMode -projectPath /Users/user/ActionsRunner/mac-a-server/_work/color-journal -runTests",
 );
 const WORKER = ps(
   101,
   170 * MB,
-  "-adb2 -batchMode -noUpm -name AssetImportWorker2 -projectPath /Users/user/ActionsRunner/buildhost/_work/color-journal -logFile x",
+  "-adb2 -batchMode -noUpm -name AssetImportWorker2 -projectPath /Users/user/ActionsRunner/mac-a-server/_work/color-journal -logFile x",
 );
 const HUB = "200 99999 /Applications/Unity Hub.app/Contents/MacOS/Unity Hub";
-const OTHER = "300 1000 /usr/bin/ssh mac01";
+const OTHER = "300 1000 /usr/bin/ssh mac-a";
 
 function scanOut(opts: { memGb?: number; unity?: boolean; lines: string[] }): string {
   return [
@@ -51,7 +51,7 @@ describe("Unity のプロセスの読み取り", () => {
     expect(procs.map((p) => p.pid)).toEqual([100, 101]);
     expect(procs[0]).toMatchObject({
       rssMb: 3072,
-      projectPath: "/Users/user/ActionsRunner/buildhost/_work/color-journal",
+      projectPath: "/Users/user/ActionsRunner/mac-a-server/_work/color-journal",
       worker: false,
     });
     expect(procs[1]?.worker).toBe(true);
@@ -92,20 +92,20 @@ describe("Worker を始める前の枠の確認", () => {
 
   it("枠がいっぱいなら、数とプロジェクトを添えて断る", () => {
     const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, second] }));
-    const refusal = unitySlotRefusal("mac01", scan);
-    expect(refusal).toContain("mac01 で Unity が 2 個動いていて、枠 (2) がいっぱい");
+    const refusal = unitySlotRefusal("mac-a", scan);
+    expect(refusal).toContain("mac-a で Unity が 2 個動いていて、枠 (2) がいっぱい");
     expect(refusal).toContain("color-journal");
     expect(refusal).toContain("/Users/user/Documents/GitHub/other");
   });
 
   it("AssetImportWorker は数に入れない", () => {
     const scan = parseUnityScan(scanOut({ unity: true, lines: [CI, WORKER, WORKER] }));
-    expect(unitySlotRefusal("mac01", scan)).toBeNull();
+    expect(unitySlotRefusal("mac-a", scan)).toBeNull();
   });
 
   it("Unity のプロジェクトでなければ、動いていても断らない", () => {
     const scan = parseUnityScan(scanOut({ unity: false, lines: [CI, second] }));
-    expect(unitySlotRefusal("mac01", scan)).toBeNull();
+    expect(unitySlotRefusal("mac-a", scan)).toBeNull();
   });
 });
 
@@ -117,10 +117,10 @@ function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs:
     text: JSON.stringify({
       items: [
         {
-          id: "mac01",
+          id: "mac-a",
           kind: "claude-local",
           enabled: true,
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac01" },
+          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
         },
       ],
     }),
@@ -155,7 +155,7 @@ describe("Unity のプロセスの膨張の検知", () => {
     const found = await scanUnityBloat(caps, "https://hub", 1_000_000);
     expect(found).toEqual([
       {
-        host: "mac01",
+        host: "mac-a",
         pid: 500,
         usedMb: UNITY_BIG_MB + 1024,
         projectPath: "/Users/user/Documents/GitHub/color-journal",
@@ -193,7 +193,7 @@ describe("Unity のプロセスの膨張の検知", () => {
 
 describe("閉じてよいかは、いま作業に使われているかで決める", () => {
   const base = {
-    host: "mac02",
+    host: "mac-b",
     pid: 9239,
     usedMb: 8.3 * 1024,
     projectPath: "/Users/user/Documents/GitHub/color-journal",

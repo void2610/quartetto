@@ -215,12 +215,12 @@ describe("見回りの片付け", () => {
       fetch,
       toolCall,
       processRun,
-      selfHost: async () => ({ relayHost: "mac01", hostname: "mac01" }),
+      selfHost: async () => ({ relayHost: "mac-a", hostname: "mac-a" }),
     } as unknown as Caps;
     const out = await sweepStaleSessions(
       caps,
       "https://hub",
-      { items: [{ kind: "muse", enabled: true, config: { ssh_host: "mac01" } }] },
+      { items: [{ kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }] },
       [{ id: "lse_active", external_ref: { task_url: "https://muse/t-active" } }],
       NOW,
     );

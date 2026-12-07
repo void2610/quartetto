@@ -68,7 +68,7 @@ function fakeCaps(opts: Opts = {}) {
         id: "ex1",
         kind: "claude-local",
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac02" },
+        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
       });
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {

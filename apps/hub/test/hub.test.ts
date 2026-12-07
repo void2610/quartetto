@@ -875,27 +875,27 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
   it("証明書の細部が FIX-14 に合う (シリアルは乱数、Key ID に発行時刻、拡張は permit-pty だけ)", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-mac02", {
+    await makeExecutor("local-mac-b", {
       kind: "claude-local",
-      config: { ssh_host: "mac02", ssh_user: "user" },
+      config: { ssh_host: "mac-b", ssh_user: "user" },
     });
     const user = await makeEd25519();
     const one = certFields(
       (
-        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac02" })).body as {
+        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" })).body as {
           certificate: string;
         }
       ).certificate,
     );
     const two = certFields(
       (
-        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac02" })).body as {
+        (await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" })).body as {
           certificate: string;
         }
       ).certificate,
     );
     expect(one.serialHex).not.toBe(two.serialHex);
-    expect(one.keyId).toMatch(/^quartetto-mac02-\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    expect(one.keyId).toMatch(/^quartetto-mac-b-\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     expect(one.extText).toContain("permit-pty");
     for (const banned of [
       "permit-X11-forwarding",
@@ -910,12 +910,12 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
   it("executor の ssh_user を principal にした証明書を発行する", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-mac02", {
+    await makeExecutor("local-mac-b", {
       kind: "claude-local",
-      config: { ssh_host: "mac02", ssh_user: "user" },
+      config: { ssh_host: "mac-b", ssh_user: "user" },
     });
     const user = await makeEd25519();
-    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac02" });
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
     expect(res.status).toBe(200);
     const body = res.body as { certificate: string; valid_before: string };
     expect(body.certificate.startsWith("ssh-ed25519-cert-v01@openssh.com ")).toBe(true);
@@ -935,7 +935,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
   it("CA 未設定は 503", async () => {
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = undefined;
     const user = await makeEd25519();
-    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac02" });
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
     expect(res.status).toBe(503);
   });
 
@@ -945,7 +945,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     const user = await makeEd25519();
     const statuses: number[] = [];
     for (let i = 0; i < 8; i++) {
-      const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac02" });
+      const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
       statuses.push(res.status);
     }
     expect(statuses).toContain(429);
@@ -968,7 +968,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     }
 
     it("発行は平文を1度だけ返し、D1 にはハッシュだけを置く。一覧に平文は出ない", async () => {
-      const issued = await issue(["mac01", "mac02"]);
+      const issued = await issue(["mac-a", "mac-b"]);
       expect(issued.key).toMatch(/^qtm_[A-Za-z0-9_-]{43}$/);
       const row = await env.DB.prepare("SELECT * FROM muse_keys WHERE id = ?")
         .bind(issued.id)
@@ -983,20 +983,20 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     it("鍵に許した host の証明書は出せ、それ以外の host は 403", async () => {
       const ca = await makeEd25519();
       (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-      await makeExecutor("local-mac02", {
+      await makeExecutor("local-mac-b", {
         kind: "claude-local",
-        config: { ssh_host: "mac02", ssh_user: "user" },
+        config: { ssh_host: "mac-b", ssh_user: "user" },
       });
       await makeExecutor("local-m9", {
         kind: "claude-local",
         config: { ssh_host: "m9", ssh_user: "user" },
       });
       await env.DB.prepare("DELETE FROM events WHERE type = 'ssh.cert_issued'").run();
-      const { id, key } = await issue(["mac02"]);
+      const { id, key } = await issue(["mac-b"]);
       const user = await makeEd25519();
       const ok = await museReq(key, "/v1/ssh/cert", {
         method: "POST",
-        body: JSON.stringify({ public_key: user.publicLine, host: "mac02" }),
+        body: JSON.stringify({ public_key: user.publicLine, host: "mac-b" }),
       });
       expect(ok.status).toBe(200);
       expect(certPrincipals((JSON.parse(ok.text) as { certificate: string }).certificate)).toEqual([
@@ -1014,13 +1014,13 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     });
 
     it("中継は鍵に許した host の open/up/down/close/status だけを通す", async () => {
-      const { key } = await issue(["mac02"]);
+      const { key } = await issue(["mac-b"]);
       const allowed: [string, string][] = [
-        ["GET", "/v1/relay/mac02/status"],
-        ["POST", "/v1/relay/mac02/open"],
-        ["POST", "/v1/relay/mac02/s1/up?seq=0"],
-        ["GET", "/v1/relay/mac02/s1/down?from=0"],
-        ["POST", "/v1/relay/mac02/s1/close"],
+        ["GET", "/v1/relay/mac-b/status"],
+        ["POST", "/v1/relay/mac-b/open"],
+        ["POST", "/v1/relay/mac-b/s1/up?seq=0"],
+        ["GET", "/v1/relay/mac-b/s1/down?from=0"],
+        ["POST", "/v1/relay/mac-b/s1/close"],
       ];
       for (const [method, path] of allowed) {
         // テストの env には RELAY_HUB が無いので 500 になるが、認証と範囲の検査は越えている
@@ -1028,10 +1028,10 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         expect([method, path, res.status]).toEqual([method, path, 500]);
       }
       const denied: [string, string][] = [
-        ["GET", "/v1/relay/mac01/status"],
-        ["POST", "/v1/relay/mac01/open"],
-        ["GET", "/v1/relay/mac02/open"],
-        ["POST", "/v1/relay/mac02/s1/down"],
+        ["GET", "/v1/relay/mac-a/status"],
+        ["POST", "/v1/relay/mac-a/open"],
+        ["GET", "/v1/relay/mac-b/open"],
+        ["POST", "/v1/relay/mac-b/s1/down"],
       ];
       for (const [method, path] of denied) {
         const res = await museReq(key, path, { method });
@@ -1040,7 +1040,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     });
 
     it("それ以外の /v1 はすべて 403。鍵の発行・取り消しも鍵自身ではできない", async () => {
-      const { id, key } = await issue(["mac02"]);
+      const { id, key } = await issue(["mac-b"]);
       const denied: [string, string, unknown?][] = [
         ["GET", "/v1/tasks"],
         ["GET", "/v1/executors"],
@@ -1048,7 +1048,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["POST", "/v1/tasks", { title: "x" }],
         ["GET", "/v1/console/conversation"],
         ["GET", "/v1/muse-keys"],
-        ["POST", "/v1/muse-keys", { hosts: ["mac01"] }],
+        ["POST", "/v1/muse-keys", { hosts: ["mac-a"] }],
         ["POST", `/v1/muse-keys/${id}/revoke`],
         ["GET", "/v1/ssh/cert"],
       ];
@@ -1062,24 +1062,24 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     });
 
     it("ホスト鍵は鍵に許した host の分だけ返る", async () => {
-      await makeExecutor("local-mac02", {
+      await makeExecutor("local-mac-b", {
         kind: "claude-local",
-        config: { ssh_host: "mac02", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" },
+        config: { ssh_host: "mac-b", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" },
       });
       await makeExecutor("local-m9", {
         kind: "claude-local",
         config: { ssh_host: "m9", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm9" },
       });
-      const { key } = await issue(["mac02"]);
+      const { key } = await issue(["mac-b"]);
       const res = await museReq(key, "/v1/muse/hosts");
       expect(res.status).toBe(200);
       expect(JSON.parse(res.text)).toEqual({
-        items: [{ host: "mac02", user: "user", host_key: "ssh-ed25519 AAAAm5" }],
+        items: [{ host: "mac-b", user: "user", host_key: "ssh-ed25519 AAAAm5" }],
       });
     });
 
     it("道具は鍵で取れ、Hub の URL が焼き込まれている", async () => {
-      const { key } = await issue(["mac02"]);
+      const { key } = await issue(["mac-b"]);
       const headers = new Headers({ Authorization: `Bearer ${key}` });
       const res = await app.request("https://hub.example/v1/muse/tool", { headers }, env);
       expect(res.status).toBe(200);
@@ -1092,7 +1092,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     });
 
     it("取り消した鍵は 401", async () => {
-      const { id, key } = await issue(["mac02"]);
+      const { id, key } = await issue(["mac-b"]);
       expect((await museReq(key, "/v1/muse/hosts")).status).toBe(200);
       const revoked = await post(`/v1/muse-keys/${id}/revoke`, {});
       expect(revoked.status).toBe(200);
@@ -1382,13 +1382,13 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
   });
 
   it("古くなった記憶は1件で作り、「消す」で deleted にし、「残す」で記憶はそのままで閉じる", async () => {
-    const stale = await mem("人間は日中 win01 の前にいないので触れない");
+    const stale = await mem("人間は日中 win-a の前にいないので触れない");
     const other = await mem("別の記憶");
     const make = (memory_ids: string[]) =>
       post("/v1/memory-reviews", {
         kind: "stale",
         scope: "global",
-        title: "win01 にだけ当てはめていた日中の決まり",
+        title: "win-a にだけ当てはめていた日中の決まり",
         why: "日中触れないのは他のマシンも同じという決まりが別にできた",
         memory_ids,
       });
@@ -1479,14 +1479,14 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
   });
 
   it("自分で書くと記憶への指示は、Conductor の要対応を作らずに整理役を待つ", async () => {
-    const mac01 = await mem("古い決まり");
+    const mem1 = await mem("古い決まり");
     const m2 = await mem("新しい決まり");
     const created = await post("/v1/memory-reviews", {
       kind: "conflict",
       scope: "global",
       title: "決まりの食い違い",
       why: "逆のこと",
-      memory_ids: [mac01, m2],
+      memory_ids: [mem1, m2],
     });
     const id = (created.body as { id: string }).id;
     expect((await post(`/v1/memory-reviews/${id}/answer`, { choice: "free" })).status).toBe(400);
@@ -1497,7 +1497,7 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     const review = res.body as { status: string; agenda_id: string | null };
     expect(review.status).toBe("answered");
     expect(review.agenda_id).toBeNull();
-    expect((await memStatus(mac01))?.status).toBe("active");
+    expect((await memStatus(mem1))?.status).toBe("active");
     const agenda = await req("/v1/agenda?status=open");
     expect(
       (agenda.body as { items: { content: string }[] }).items.some((a) =>
@@ -1717,7 +1717,7 @@ describe("Hub は動きを変える値を補わない (付け忘れは 400 と�
       "sort_order",
     ]);
     const body = executorBody("claude-local", "n");
-    expect400(await put("/v1/executors/nodef", { ...body, config: { ssh_host: "mac01" } }), [
+    expect400(await put("/v1/executors/nodef", { ...body, config: { ssh_host: "mac-a" } }), [
       "config.platform",
       "config.repo_root",
       "config.one_lease_per_project",
@@ -1753,7 +1753,7 @@ describe("Hub は動きを変える値を補わない (付け忘れは 400 と�
   });
 
   it("muse-keys: name は必須", async () => {
-    expect400(await post("/v1/muse-keys", { hosts: ["mac01"] }), ["name"]);
+    expect400(await post("/v1/muse-keys", { hosts: ["mac-a"] }), ["name"]);
   });
 
   it("候補と lease: requires を渡さないときはプロジェクトの default_requires を使い、無ければ断る", async () => {
