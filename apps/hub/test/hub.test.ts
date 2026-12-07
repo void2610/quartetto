@@ -1093,6 +1093,19 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
       });
     });
 
+    it("止めた executor の host も、鍵に許していれば返る", async () => {
+      await makeExecutor("local-mac-b", {
+        kind: "claude-local",
+        enabled: false,
+        config: { ssh_host: "mac-b", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" },
+      });
+      const { key } = await issue(["mac-b"]);
+      const res = await museReq(key, "/v1/muse/hosts");
+      expect(JSON.parse(res.text)).toEqual({
+        items: [{ host: "mac-b", user: "user", host_key: "ssh-ed25519 AAAAm5" }],
+      });
+    });
+
     it("道具は鍵で取れ、Hub の URL が焼き込まれている", async () => {
       const { key } = await issue(["mac-b"]);
       const headers = new Headers({ Authorization: `Bearer ${key}` });
