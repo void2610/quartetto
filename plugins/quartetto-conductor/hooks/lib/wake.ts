@@ -12,7 +12,7 @@ import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { finishedIdle, finishedIdleText } from "./finished-idle.js";
 import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
-import { hubGet, hubPatch, hubPost } from "./hub-client.js";
+import { hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { notifyHumanWaits } from "./human-notify.js";
 import {
   CI_QUEUE_CHECK_EVERY_MS,
@@ -257,6 +257,39 @@ async function reportLeaseActivity(
   await hubPatch(caps.fetch, hubUrl, `/v1/leases/${leaseId}`, activity).catch(() => undefined);
 }
 
+/**
+ * Worker が途中で公開した Artifact を、タスクの成果物 (kind: doc) として Hub へ載せる。
+ * 載せた URL は lease ごとに覚えて2回目からは送らない (artifacts は (kind, ref) で一意なので、
+ * 起動し直して覚えが消えても重複はしない)。Hub に届かなくても見回りは止めない
+ */
+export async function reportPublishedArtifacts(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string; task_id: string | null },
+  artifacts: readonly { ref: string; title?: string }[] | undefined,
+): Promise<void> {
+  if (!artifacts || artifacts.length === 0) return;
+  const sent = new Set(state.publishedArtifactRefs[lease.id] ?? []);
+  for (const artifact of artifacts) {
+    if (!artifact.ref || sent.has(artifact.ref)) continue;
+    const ok = await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
+      kind: "doc",
+      ref: artifact.ref,
+      task_id: lease.task_id,
+      lease_id: lease.id,
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) continue;
+    sent.add(artifact.ref);
+    state.publishedArtifactRefs = {
+      ...state.publishedArtifactRefs,
+      [lease.id]: [...sent],
+    };
+  }
+}
+
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
 export const MUSE_NUDGE_MS = 10 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
@@ -305,6 +338,7 @@ export interface WakeDeps {
     note?: string;
     reason?: string;
     last_activity_at?: string;
+    published_artifacts?: { ref: string; title?: string }[];
     report?: { status?: string; summary?: string };
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
@@ -755,6 +789,8 @@ export async function wakeTick(
         state.statusFailures = rest;
       }
       if (!status) continue;
+      // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
+      await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       // Muse 側の応答エラーは、Conductor を起こさず mod が自分で続きを頼む。
       // 同じエラーが MUSE_ERROR_WAKE_COUNT 回続いたときだけ Conductor を起こす
       const isMuseError =
@@ -1423,6 +1459,7 @@ export async function wakeOnSessionStart(
           },
         };
         await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
+        await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       }
     }
   }
