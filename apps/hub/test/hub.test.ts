@@ -925,6 +925,21 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     expect(validBefore).toBeLessThan(Date.now() + 3700_000);
   });
 
+  it("止めた executor の host にも証明書を発行する", async () => {
+    const ca = await makeEd25519();
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+    await makeExecutor("local-mac-b", {
+      kind: "claude-local",
+      enabled: false,
+      config: { ssh_host: "mac-b", ssh_user: "user" },
+    });
+    const user = await makeEd25519();
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
+    expect(res.status).toBe(200);
+    const body = res.body as { certificate: string };
+    expect(certPrincipals(body.certificate)).toEqual(["user"]);
+  });
+
   it("知らない host は 404 not_found", async () => {
     const user = await makeEd25519();
     const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "m9" });
