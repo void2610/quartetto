@@ -4,10 +4,10 @@
   "type": "module",
   "version": "0.1.0",
   "bin": {
-    "qt-muse": "./dist/cli.js"
+    "qt-muse": "./bin/qt-muse.mjs"
   },
   "scripts": {
-    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --external:playwright-core --outfile=dist/cli.js",
+    "build": "node build.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
