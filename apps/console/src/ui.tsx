@@ -5353,13 +5353,17 @@ export function ProjectLabelDialog({
 
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
-  // スマホでは左右のスワイプでもサイドバーを開け閉めできる (記憶の画面も同じ AppView の中)
+  const route = resolveRoute(props.route);
+  // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる (記憶の画面も同じ AppView の中)
+  // 記憶の画面には作業パネルのボタンが無いので、左スワイプでは何も開かない
   useSidebarSwipe({
     sidebarOpen: props.sidebarOpen ?? false,
     onSidebarOpenChange: props.onSidebarOpenChange,
+    panelOpen: props.panelOpen ?? false,
+    onPanelOpenChange: props.onPanelOpenChange,
+    panelAvailable: props.onPanelOpenChange !== undefined && route.kind !== "memory",
   });
   const vm = buildViewModel(snapshot, now);
-  const route = resolveRoute(props.route);
   const conductor = snapshot.conductor ?? null;
   // CN-29: スマホでは判断を下から出る1枚で扱う
   const [decisionOpen, setDecisionOpen] = React.useState(false);
