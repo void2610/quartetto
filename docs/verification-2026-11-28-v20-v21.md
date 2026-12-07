@@ -17,14 +17,14 @@
 
 - 証明書でのログイン部分は V-21 の検証で実証済みです（Worker が発行した証明書で sshd へログインできる）。
 - 中継の輸送部分は V-19（確定・可）の実測が前提です（HTTP の待ち時間と 1MiB の POST が Worker 経由で通る）。
-- 残るのは qt-relay そのものの実装を通した結合確認です。`qt-relay connect mac-a` から Hub 発行の証明書で Conductor の Mac と 2台目の Mac へ入り、切断と再接続までを通す確認は、qt-relay の実装後に行います。M7 の受け入れ条件としての V-20 は、この結合確認をもって完了とします。
+- 残るのは qt-relay そのものの実装を通した結合確認です。`qt-relay connect <Mac の名前>` から Hub 発行の証明書で Conductor の Mac と 2台目の Mac へ入り、切断と再接続までを通す確認は、qt-relay の実装後に行います。M7 の受け入れ条件としての V-20 は、この結合確認をもって完了とします。
 
 ## 追記 (2026-11-28 02:37 JST): V-20 の結合確認 (ローカル)
 
 FIX-03 の中継の本体の実装後、2台目の Mac 上で wrangler dev のローカル Hub を使い、結合部を実物で確認した。
 
 - Hub (wrangler dev) の POST /v1/ssh/cert が principal user の証明書を発行し、ssh-keygen -L で読めた
-- relay-agent 未接続での POST /v1/relay/mac-b/open は 503 agent_offline
+- relay-agent 未接続での POST /v1/relay/<Mac の名前>/open は 503 agent_offline
 - relay-agent (QT_RELAY_SSH_PORT で検証用 sshd 22299 へ) 接続後、qt-relay を ProxyCommand にした ssh が Hub 発行の証明書でログインし、コマンド実行と scp の往復が通った
 - relay-agent を落として張り直した後も再接続して ssh が通った
 - 全体イベントに ssh.cert_issued と relay.open / relay.close が記録された
