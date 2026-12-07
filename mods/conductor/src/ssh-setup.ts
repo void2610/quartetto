@@ -130,6 +130,7 @@ export async function setupSsh(
 
   const ready: SshHostPaths[] = [];
   const knownHostsLines: string[] = [];
+  let failed = false;
   for (const h of hosts) {
     if (!h.hostKey) {
       caps.uiLog(
@@ -137,11 +138,18 @@ export async function setupSsh(
       );
       continue;
     }
+    // 1台の発行の失敗で残りの host の証明書まで古いまま切らさない
     const certOut = (await hubPost(caps.fetch, hubUrl, "/v1/ssh/cert", {
       public_key: publicKey,
       host: h.host,
+    }).catch((e: unknown) => {
+      caps.uiLog(`quartetto: host ${h.host} の SSH 証明書を取れませんでした: ${String(e)}`);
+      return {};
     })) as { certificate?: string };
-    if (!certOut.certificate) return false;
+    if (!certOut.certificate) {
+      failed = true;
+      continue;
+    }
     const certPath = `${keyPath}-${h.host}-cert.pub`;
     if (!(await writeFile(caps, certPath, `${certOut.certificate}\n`))) return false;
     knownHostsLines.push(`${h.host} ${h.hostKey}`);
@@ -158,6 +166,7 @@ export async function setupSsh(
   if (!(await writeFile(caps, configPath, buildSshConfigSection(ready)))) return false;
   await caps.processRun(["chmod", "600", configPath]);
 
+  if (failed) return false;
   state.sshSetupLastAt = now.toISOString();
   return true;
 }
