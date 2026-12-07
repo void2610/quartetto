@@ -9,7 +9,7 @@ import {
   type LeaseWithContext,
   requireBranchPolicy,
 } from "@quartetto/core/pure/executor";
-import { parseQtReport } from "@quartetto/core/pure/report";
+import { extractQtReportRaw, parseQtReport, validateQtReport } from "@quartetto/core/pure/report";
 import type { ProcessRun, ToolCall } from "../caps.js";
 import { state } from "../state.js";
 import { type GithubReader, createGithubReader } from "./github.js";
@@ -90,6 +90,32 @@ export function parsePrRef(pr: string): PrRef | null {
 export const NO_REPORT_MESSAGE =
   "最後の応答に有効な qt-report がありません。形式を確かめて報告し直してください";
 
+/** 報告が読めなかった理由と、そのまま埋めて出せる JSON の形。「形式を確かめて」だけでは Worker が YAML などで出し直し続ける */
+export function noReportQuestion(lastResponse: string, lease: LeaseWithContext): string {
+  const raw = extractQtReportRaw(lastResponse);
+  let reason = "```qt-report の囲みが見つかりません";
+  if (raw !== null) {
+    try {
+      validateQtReport(JSON.parse(raw));
+      reason = "囲みの中の JSON の項目が足りないか形が違います";
+    } catch {
+      reason = "囲みの中が JSON として読めません (YAML などは読みません)";
+    }
+  }
+  const branch = lease.lease.external_ref?.brief_branch;
+  const example = JSON.stringify({
+    lease_id: lease.lease.id,
+    task_id: lease.lease.task_id ?? "tsk_…",
+    status: "done",
+    summary: "…",
+    pr: null,
+    branch: typeof branch === "string" ? branch : null,
+    questions: [],
+    artifacts: [{ kind: "commit", ref: "https://…" }],
+  });
+  return `${NO_REPORT_MESSAGE}。${reason}。\`\`\`qt-report の囲みの中に、次の形の JSON を1つだけ書いてください: ${example}`;
+}
+
 /** 応答の本文そのものが読めないときの文面。Worker を催促しても直らないため、Conductor を起こす */
 export const UNREADABLE_RESPONSE_MESSAGE =
   "Worker の最後の応答の本文を読み取れませんでした。list_events の返り値の形と mod の読み取り (executors/session-events.ts) が合っているかを確かめてください。Worker には催促していません";
@@ -134,10 +160,7 @@ export async function verifyFinished(
   }
   const report = parseQtReport(lastResponse);
   if (!report) {
-    return {
-      state: "needs_input",
-      questions: [NO_REPORT_MESSAGE],
-    };
+    return { state: "needs_input", questions: [noReportQuestion(lastResponse, lease)] };
   }
   const problems: string[] = [];
   if (report.lease_id !== lease.lease.id) {
