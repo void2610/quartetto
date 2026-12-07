@@ -34,6 +34,7 @@
 | 終えた Worker の `worker.status` の `working` | 進行中に戻る |
 | `artifact`（kind が pr。Worker がいないとき） | 開いた PR があればレビュー、すべて閉じてマージがあれば完了、マージが無ければ中断 |
 | `artifact`（ref が http(s)。kind は問わない） | 状態は変えない。完了の関門で成果物の URL として数える |
+| 関門の中断に URL の成果物が付く | 完了（開いた PR があればレビュー） |
 | `task.human_request` | 待ち（頼む前の状態を覚える） |
 | `task.human_answered` | 頼む前の状態（その間に Worker が付いていれば進行中） |
 | `task.cancelled` | 取り消し |
