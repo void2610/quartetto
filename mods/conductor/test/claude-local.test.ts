@@ -784,6 +784,10 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(startScript).toContain('base="main"');
     expect(startScript).toContain('git -C "$HOME/Documents/GitHub/demo" switch "main"');
     expect(startScript).toContain('git -C "$HOME/Documents/GitHub/demo" pull --ff-only');
+    // 親の pull で submodule の指す版が進んでも、作業フォルダを記録どおりにそろえる
+    expect(startScript).toContain(
+      'pull --ff-only && { git -C "$HOME/Documents/GitHub/demo" submodule update --init --recursive || true; }',
+    );
     expect(startScript).not.toContain("switch -c");
   });
 
@@ -911,7 +915,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       );
       const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
       expect(startScript).toContain(
-        'if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]; then git -C "/Users/user/Projects/UltraRealFPS" pull --ff-only; fi',
+        'if [ -n "$(git -C "/Users/user/Projects/UltraRealFPS" remote)" ]; then git -C "/Users/user/Projects/UltraRealFPS" pull --ff-only && { git -C "/Users/user/Projects/UltraRealFPS" submodule update --init --recursive || true; }; fi',
       );
       expect(startScript).not.toMatch(/^git .* pull --ff-only$/m);
     });

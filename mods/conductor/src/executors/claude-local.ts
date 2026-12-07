@@ -199,7 +199,8 @@ function baseShell(policyBase: string): string {
 
 /** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない (FIX-36) */
 function pullShell(git: string): string {
-  return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only; fi`;
+  // 親だけを進めると submodule が古い版のまま「未コミットの変更」に見え、閉じるときに止まる
+  return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only && { ${git} submodule update --init --recursive || true; }; fi`;
 }
 
 /** remote-control がフォルダごとに置く最後のセッションの記録 (F-09) */
