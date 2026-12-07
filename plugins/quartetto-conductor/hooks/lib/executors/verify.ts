@@ -30,6 +30,15 @@ export interface RateLimited {
   rateLimitedUntil: number;
 }
 
+/** 報告のコミットを sha にそろえる。完了の関門が URL を求めるので、GitHub のコミットの URL も受け付ける */
+export function commitShaOf(ref: string): string | null {
+  const fromUrl = ref.match(
+    /^https:\/\/github\.com\/[^/]+\/[^/]+\/commit\/([0-9a-f]{4,64})(?:[/?#].*)?$/i,
+  );
+  const sha = fromUrl?.[1] ?? ref;
+  return /^[0-9a-f]{4,64}$/i.test(sha) ? sha.toLowerCase() : null;
+}
+
 /** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26)。
  *  API の上限で読めないときは「無い」と決めず RateLimited を返す */
 export async function commitExistsOnBase(
@@ -46,14 +55,17 @@ export async function commitExistsOnBase(
       tip.found && Array.isArray(tip.value)
         ? (tip.value[0] as { sha?: string } | undefined)?.sha
         : undefined;
+    // 短い sha で書かれた報告も、先頭が合えば同じコミットとみなす
+    const same = (c: string | undefined) =>
+      !!c && (c === sha || (sha.length >= 7 && c.startsWith(sha)));
     for (let step = 0; step < 50 && current; step++) {
-      if (current === sha) return true;
+      if (same(current)) return true;
       const res = await github.getCommit(owner, repo, current);
       if (!res.found && res.reason === "rate_limited") return { rateLimitedUntil: res.resetAt };
       const commit = (res.found ? res.value : null) as { parents?: { sha?: string }[] } | null;
       current = commit?.parents?.[0]?.sha;
     }
-    return current === sha;
+    return same(current);
   } catch {
     return false;
   }
@@ -160,9 +172,10 @@ export async function verifyFinished(
       );
     }
     for (const a of (report.artifacts ?? []).filter((x) => x.kind === "commit")) {
-      if (!/^[0-9a-f]{4,64}$/i.test(a.ref)) {
+      const sha = commitShaOf(a.ref);
+      if (!sha) {
         problems.push(`報告のコミット (${a.ref}) が sha の形ではありません`);
-      } else if (!(await localCommitExists(a.ref))) {
+      } else if (!(await localCommitExists(sha))) {
         problems.push(`報告のコミット (${a.ref}) が作業フォルダに見つかりません (EX-05)`);
       }
     }
@@ -180,11 +193,16 @@ export async function verifyFinished(
     const waiting = commits.length > 0 && repoFull && target ? rateLimitWait(Date.now()) : null;
     if (waiting) return waiting;
     if (repoFull && target) {
-      for (const sha of commits) {
+      for (const ref of commits) {
+        const sha = commitShaOf(ref);
+        if (!sha) {
+          problems.push(`報告のコミット (${ref}) が sha の形ではありません`);
+          continue;
+        }
         const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, target, sha);
         if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
         if (!exists) {
-          problems.push(`報告のコミット (${sha}) が ${target} に見つかりません (EX-05)`);
+          problems.push(`報告のコミット (${ref}) が ${target} に見つかりません (EX-05)`);
         }
       }
     }
