@@ -403,16 +403,34 @@ function isOutsideQuartetto(dir: string | null, ctx: GuardContext): boolean {
 }
 
 const DEPLOY_PATTERNS: RegExp[] = [
-  /^pnpm\s+deploy:hub(\s|$)/,
+  // package.json の deploy・deploy:hub・deploy:console (run の有無を問わない)
+  /^(run\s+)?deploy(:[\w-]+)?(\s|$)/,
   /^wrangler\s+deploy(\s|$)/,
   /^wrangler\s+d1\s+migrations\s+apply\b.*--remote/,
   /^wrangler\s+rollback(\s|$)/,
 ];
 
+const PNPM_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir"]);
+
+/** npx・pnpm・npm (--filter などのフラグと exec・dlx を含む) の前置きを外した、実際に動くコマンドの語 */
+function deployWords(segment: string): string {
+  const words = commandWords(segment);
+  let i = 0;
+  if (words[0] === "npx") i = 1;
+  else if (words[0] === "pnpm" || words[0] === "npm") {
+    i = 1;
+    while (i < words.length && words[i]?.startsWith("-")) {
+      i += PNPM_VALUE_FLAGS.has(words[i] ?? "") ? 2 : 1;
+    }
+    if (words[i] === "exec" || words[i] === "dlx") i += 1;
+  }
+  return words.slice(i).join(" ");
+}
+
 function isDeploySegment(segment: string): boolean {
   if (pushArgsOf(segment) !== null) return true;
-  const joined = commandWords(segment).join(" ");
-  return DEPLOY_PATTERNS.some((re) => re.test(joined));
+  const words = deployWords(segment);
+  return DEPLOY_PATTERNS.some((re) => re.test(words));
 }
 
 export function isDeployCommand(command: string): boolean {
@@ -431,7 +449,7 @@ export async function checkG11(
         .map(({ segment }) => segment)
     : [];
   if (deploys.length === 0) return null;
-  const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(commandWords(s).join(" ")));
+  const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(deployWords(s)));
   if (rollbackOnly && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
   if (!ctx.runVerify) {
     return deny("verify を実行できないため拒否します (G-11)");
