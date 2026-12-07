@@ -6,6 +6,7 @@ import { parseQtReport } from "@quartetto/core/pure/report";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
 import {
+  FALLBACK_EVENTS_LIMITS,
   PERMISSION_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
   failedSessionStatus,
@@ -13,6 +14,7 @@ import {
   isWaitingOnPermission,
   lastResponseText,
   pendingPermissionQuestion,
+  readEventPage,
   unreachableMessage,
   usageLimitedStatus,
 } from "./session-events.js";
@@ -68,11 +70,10 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
     callRemoteTool(caps, name, input);
 
   async function lastResponse(lease: LeaseWithContext): Promise<string> {
-    const events = await call("list_events", {
-      session_id: sessionId(lease),
-      kinds: ["result"],
-      limit: RESPONSE_EVENTS_LIMIT,
-    });
+    const events = await readEventPage(
+      (limit) => call("list_events", { session_id: sessionId(lease), kinds: ["result"], limit }),
+      [RESPONSE_EVENTS_LIMIT, ...FALLBACK_EVENTS_LIMITS],
+    );
     return lastResponseText(events);
   }
 

@@ -40,14 +40,17 @@ import {
 } from "./host-platform.js";
 import {
   ACTIVITY_EVENTS_LIMIT,
+  FALLBACK_EVENTS_LIMITS,
   PERMISSION_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
   failedSessionStatus,
   isSessionUnreachable,
   isWaitingOnPermission,
+  lastResponseText,
   latestEventActivity,
   pendingPermissionQuestion,
   publishedArtifacts,
+  readEventPage,
   responseAndArtifacts,
   unreachableMessage,
   usageLimitedStatus,
@@ -424,12 +427,19 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   async function lastResponse(
     lease: LeaseWithContext,
   ): Promise<{ text: string; published_artifacts: PublishedArtifact[] }> {
-    const events = await call("list_events", {
-      session_id: sessionId(lease),
-      kinds: ["result", "assistant", "user"],
-      limit: RESPONSE_EVENTS_LIMIT,
-    });
-    return responseAndArtifacts(events);
+    const read = (kinds: string[]) => (limit: number) =>
+      call("list_events", { session_id: sessionId(lease), kinds, limit });
+    const events = await readEventPage(read(["result", "assistant", "user"]), [
+      RESPONSE_EVENTS_LIMIT,
+    ]);
+    if (events) return responseAndArtifacts(events);
+    // 長い Worker は道具の結果まで含めると道具の結果の上限を超えるので、本文と Artifact を分けて読み直す
+    const results = await readEventPage(read(["result"]), [
+      RESPONSE_EVENTS_LIMIT,
+      ...FALLBACK_EVENTS_LIMITS,
+    ]);
+    const recent = await readEventPage(read(["assistant", "user"]), FALLBACK_EVENTS_LIMITS);
+    return { text: lastResponseText(results), published_artifacts: publishedArtifacts(recent) };
   }
 
   async function finished(

@@ -620,6 +620,84 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     ]);
   });
 
+  it("status: COMPLETED の list_events が道具の結果の上限を超えたら、本文と Artifact を分けて読み直す", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const overflow =
+      "Error: result (297,789 characters across 4 lines) exceeds maximum allowed tokens. Output has been saved to /tmp/x.txt";
+    const { caps } = fakeCaps({
+      toolImpl: (t, input) => {
+        if (t.endsWith("get_session")) return { status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" };
+        if (t.endsWith("list_events")) {
+          calls.push(input);
+          const kinds = input.kinds as string[];
+          if (kinds.includes("result") && kinds.length > 1) return overflow;
+          if (kinds.includes("result")) {
+            return {
+              data: [
+                {
+                  created_at: "2026-12-02T00:02:00.000Z",
+                  result: { internal_anthropic_catchall: { result: reportText } },
+                },
+              ],
+            };
+          }
+          if (input.limit === 30) return overflow;
+          return {
+            data: [
+              {
+                created_at: "2026-12-02T00:01:00.000Z",
+                assistant: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      content: [
+                        {
+                          type: "tool_use",
+                          id: "toolu_1",
+                          name: "Artifact",
+                          input: { title: "報告" },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                created_at: "2026-12-02T00:01:10.000Z",
+                user: {
+                  internal_anthropic_catchall: {
+                    message: {
+                      content: [
+                        {
+                          type: "tool_result",
+                          tool_use_id: "toolu_1",
+                          content: [{ type: "text", text: "https://claude.ai/artifact/abc123" }],
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          };
+        }
+        if (t.endsWith("get_pull_request"))
+          return { head: { ref: "qt/tsk_0123456789abcdef-fix-the-thing" } };
+        return {};
+      },
+    });
+    const status = await createClaudeLocalAdapter(caps).status(ctx);
+    expect(status.state).toBe("finished");
+    expect(status.state === "finished" ? status.published_artifacts : undefined).toEqual([
+      { ref: "https://claude.ai/artifact/abc123", title: "報告" },
+    ]);
+    expect(calls.map((c) => [(c.kinds as string[]).join(","), c.limit])).toEqual([
+      ["result,assistant,user", 100],
+      ["result", 100],
+      ["assistant,user", 30],
+      ["assistant,user", 10],
+    ]);
+  });
+
   it("FIX-64: close は base に戻したあとサブモジュールも戻す", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).close(ctx);
