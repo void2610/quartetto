@@ -1705,7 +1705,12 @@ describe("送り出しの前の確かめ直し", () => {
   const base = Date.parse("2026-12-04T01:00:00.000Z");
 
   /** Hub と Mac の様子: 中断のままのタスク・開いた lease・生きている pid だけを返す */
-  function world(alive: { interrupted: string[]; leases: string[]; pids: string[] }) {
+  function world(alive: {
+    interrupted: string[];
+    leases: string[];
+    pids: string[];
+    agenda?: string[];
+  }) {
     const ran: string[] = [];
     const { caps, submitted } = fakeCaps([
       ...emptyRoutes,
@@ -1716,6 +1721,10 @@ describe("送り出しの前の確かめ直し", () => {
       {
         match: (u, m) => u.includes("/v1/leases") && u.includes("active") && m === "GET",
         respond: () => ({ items: alive.leases.map((id) => ({ id })) }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && u.includes("open") && m === "GET",
+        respond: () => ({ items: (alive.agenda ?? []).map((id) => ({ id })) }),
       },
     ]);
     const withPs = {
@@ -1771,6 +1780,17 @@ describe("送り出しの前の確かめ直し", () => {
       },
       at,
     );
+    enqueue(
+      {
+        kind: "agenda",
+        ref: "agd_closed",
+        action: "due",
+        category: "attention",
+        text: "agenda の期限が来ました: 済ませた確かめ agd_closed",
+        recheck: { check: "agenda-open", refs: ["agd_closed"] },
+      },
+      at,
+    );
   }
 
   /** まだ成り立つ要対応 (起こす契機にもなる) */
@@ -1798,6 +1818,7 @@ describe("送り出しの前の確かめ直し", () => {
     expect(w.submitted[0]).not.toContain("tsk_206f924ebdbe4cd1");
     expect(w.submitted[0]).not.toContain("pid 92745");
     expect(w.submitted[0]).not.toContain("lse_0caaa938a89e49ae");
+    expect(w.submitted[0]).not.toContain("agd_closed");
     // プロセスは Mac ごとに1回の ps で見る
     expect(w.ran.filter((l) => l.includes("ps -o pid=")).length).toBe(1);
   });
@@ -1807,6 +1828,7 @@ describe("送り出しの前の確かめ直し", () => {
       interrupted: ["tsk_206f924ebdbe4cd1"],
       leases: ["lse_0caaa938a89e49ae"],
       pids: ["92745"],
+      agenda: ["agd_closed"],
     });
     enqueueStale(base);
     const r = await flushWake(w.caps, "https://hub.example", { now: base + ATTENTION_GATHER_MS });
@@ -1814,6 +1836,7 @@ describe("送り出しの前の確かめ直し", () => {
     expect(w.submitted[0]).toContain("タスクが中断のまま：tsk_206f924ebdbe4cd1");
     expect(w.submitted[0]).toContain("pid 92745");
     expect(w.submitted[0]).toContain("mod が急かしました");
+    expect(w.submitted[0]).toContain("agd_closed");
   });
 
   it("確かめが読めなければ (Hub が items を返さない) 落とさずに届ける", async () => {

@@ -157,6 +157,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
   | `pr-state` | task の付いた PR の状態 | いまの状態のまとめの「対応の要る PR」にまだあるか | お知らせへ落とす |
   | `task-status` | 中断のタスク・未着手のタスク | Hub の `GET /v1/tasks?status=…` (状態ごとに1回) にまだあるか。未着手はまとめた中の1件でも残っていれば残す | 出さない |
   | `lease-open` | lease に結びつく項目 (止まった Worker、finished の放置 (B17)、Muse の停滞・応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
+  | `agenda-open` | 期限の来た agenda・agenda に結びつく未処理の依頼 | Hub の `GET /v1/agenda?status=open` (1回) にまだあるか | 出さない |
   | `process` | Unity の膨らみ | その Mac で `ps -o pid= -p …` (Mac ごとに1回) にまだあるか | 出さない |
 
   Hub の問い合わせは `tasks_status`・`leases_active` の索引で引き、読むのはその状態の行だけ。確かめが読めなかった (Hub・ssh の失敗) 種類は落とさずに出す。確かめている間に控えへ入った項目は、確かめずにそのまま残す。
