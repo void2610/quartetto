@@ -799,6 +799,7 @@ export async function execStatusForLease(
   questions?: string[];
   note?: string;
   last_activity_at?: string;
+  published_artifacts?: { ref: string; title?: string }[];
 } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, ctx.executor.kind);
@@ -811,6 +812,7 @@ export async function execStatusForLease(
     questions?: string[];
     note?: string;
     last_activity_at?: string;
+    published_artifacts?: { ref: string; title?: string }[];
   };
 }
 
