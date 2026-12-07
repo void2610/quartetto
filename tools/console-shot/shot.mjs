@@ -27,9 +27,51 @@ async function shot(ctx, hash, name, after) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
+  // body と縦の送りの領域が横のはみ出しを隠すので、ページの幅だけでなく枠を越えた部品と文字も数える
+  const outside = await page.evaluate(() => {
+    const hits = [];
+    for (const el of document.body.querySelectorAll("*")) {
+      const r = el.getBoundingClientRect();
+      // 閉じたサイドバーなど、画面の外へ丸ごと退いた部品は数えない
+      if (r.width === 0 || r.height === 0 || r.left >= window.innerWidth - 1) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.position === "absolute" || cs.position === "fixed") {
+        continue;
+      }
+      // 横に送る作りのコードの囲みと表は、中身が幅を越えてよい
+      if (el.closest("pre, .table-scroll")) continue;
+      let parent = el.parentElement;
+      while (parent && parent !== document.body && parent.getBoundingClientRect().width === 0) {
+        parent = parent.parentElement;
+      }
+      if (!parent) continue;
+      const pr = parent.getBoundingClientRect();
+      const hasText = [...el.childNodes].some(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0,
+      );
+      const spills =
+        hasText &&
+        cs.overflowX === "visible" &&
+        el.clientWidth > 0 &&
+        el.scrollWidth > el.clientWidth + 1;
+      // 負の margin でわざと枠の外へ寄せた部品は数えない
+      const bleeds = Number.parseFloat(cs.marginLeft) < 0 || Number.parseFloat(cs.marginRight) < 0;
+      if (spills || (!bleeds && r.right > Math.min(pr.right, window.innerWidth) + 1)) {
+        hits.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}`);
+      }
+    }
+    return hits;
+  });
   await page.screenshot({ path: `${outDir}/${name}.png` });
   await page.screenshot({ path: `${outDir}/${name}-full.png`, fullPage: true });
-  console.log(name, "横のはみ出し(px):", overflow);
+  console.log(
+    name,
+    "横のはみ出し(px):",
+    overflow,
+    "画面の右端を越えた部品:",
+    outside.length,
+    outside.slice(0, 5).join(" "),
+  );
   await page.close();
 }
 
@@ -128,6 +170,15 @@ async function phoneScreens(prefix, colorScheme) {
   if (taskId) await shot(ctx, `#/tasks/${taskId}`, `${prefix}-task`);
   await shot(ctx, "#/resources", `${prefix}-resources`);
   await shot(ctx, "#/memory", `${prefix}-memory`);
+  // 見直しのカードは中の領域で送るので、全体の撮影には写らない。カードまで送って撮る
+  await shot(ctx, "#/memory", `${prefix}-memory-review`, async (p) => {
+    await p
+      .locator("[data-review]")
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: "start" }))
+      .catch(() => undefined);
+    await p.waitForTimeout(400);
+  });
   if (executorId) await shot(ctx, `#/resources/${executorId}`, `${prefix}-executor`);
   await shot(ctx, "#/conductor", `${prefix}-reply-open`, openReply);
   await shot(ctx, "#/conductor", `${prefix}-image-viewer`, openImage);
