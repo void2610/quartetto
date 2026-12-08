@@ -95,6 +95,8 @@ export interface ConductorState {
   updated_at: string;
   /** Claude の使用量が上限 (100%) で止まっている間、その窓が戻る時刻。止まっていなければ null */
   usage_limit_until?: string | null;
+  /** 人間が Console で終了した時刻。起動するか、終了の後に Conductor が動き出したら null */
+  stopped_by_human_at?: string | null;
 }
 
 /** CN-15 の様子の更新入力 */

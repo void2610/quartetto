@@ -8,7 +8,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
-import { defaultReviveDeps, reviveConductor } from "./revive.js";
+import { defaultReviveDeps, reviveConductor, stopConductor } from "./power.js";
 
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
 
@@ -168,6 +168,13 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
         const result = await reviveConductor(defaultReviveDeps());
         console.error(
           `relay-agent: 起こし直し ${result.ok ? "済み" : "失敗"}: ${result.lines.join(" / ")}`,
+        );
+        return result;
+      },
+      stop: async () => {
+        const result = await stopConductor(defaultReviveDeps());
+        console.error(
+          `relay-agent: 終了 ${result.ok ? "済み" : "失敗"}: ${result.lines.join(" / ")}`,
         );
         return result;
       },

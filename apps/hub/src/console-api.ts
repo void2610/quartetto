@@ -8,7 +8,12 @@ import type {
   ConsoleMessage,
   ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
-import { reviveConductorIfDown } from "./conductor-revive.js";
+import {
+  type PowerAction,
+  relayPowerSend,
+  requestConductorPower,
+  reviveConductorIfDown,
+} from "./conductor-power.js";
 import { consoleInboxClient } from "./console-inbox.js";
 import { type RelayStatusFn, createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
@@ -83,20 +88,19 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage> {
     const message = await this.service().postMessage(input);
-    const relay = this.env.RELAY_HUB;
-    if (relay) {
-      const send = async (host: string) => {
-        const res = await relay.getByName(host).fetch(
-          new Request(`https://relay/v1/relay/${encodeURIComponent(host)}/revive`, {
-            method: "POST",
-          }),
-        );
-        return res.ok && ((await res.json()) as { sent?: unknown }).sent === true;
-      };
-      // 起こし直しの失敗で人間の発言を失敗にしない
+    const send = relayPowerSend(this.env);
+    // 起こし直しの失敗で人間の発言を失敗にしない
+    if (send) {
       await reviveConductorIfDown(this.env.DB, send).catch((err: unknown) => console.error(err));
     }
     return message;
+  }
+
+  /** Console の起動・終了ボタン */
+  async conductorPower(action: PowerAction) {
+    const send = relayPowerSend(this.env);
+    if (!send) return { ok: false as const, error: "中継の口 (RELAY_HUB) がありません" };
+    return requestConductorPower(this.env.DB, action, send);
   }
 
   /** CN-29: answer の取り消し */

@@ -6,12 +6,14 @@
 import {
   RELAY_FRAME_REVIVE,
   RELAY_FRAME_REVIVE_RESULT,
+  RELAY_FRAME_STOP,
+  RELAY_FRAME_STOP_RESULT,
+  decodePowerResult,
   decodeRelayFrame,
-  decodeReviveResult,
   encodeRelayFrame,
   generateStreamId,
 } from "@quartetto/core/pure/relay";
-import { reviveResultText } from "./conductor-revive.js";
+import { reviveResultText, stopResultText } from "./conductor-power.js";
 import { addConsoleReply } from "./console-service.js";
 import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -86,12 +88,11 @@ export class RelayHub {
       if (parts[2] === "status" && request.method === "GET") {
         return Response.json({ agent_connected: core.isAgentConnected() });
       }
-      // POST /relay/:host/revive: その Mac の Conductor の起こし直しをエージェントに頼む。結果は Console の返事に出す
-      if (parts[2] === "revive" && request.method === "POST") {
+      // POST /relay/:host/revive・stop: その Mac の Conductor の起動・終了をエージェントに頼む。結果は Console の返事に出す
+      if ((parts[2] === "revive" || parts[2] === "stop") && request.method === "POST") {
         const requestId = generateStreamId();
-        const sent =
-          core.isAgentConnected() &&
-          this.sendToAgent(encodeRelayFrame(RELAY_FRAME_REVIVE, requestId));
+        const type = parts[2] === "revive" ? RELAY_FRAME_REVIVE : RELAY_FRAME_STOP;
+        const sent = core.isAgentConnected() && this.sendToAgent(encodeRelayFrame(type, requestId));
         return Response.json({ sent, request_id: requestId });
       }
       // POST /relay/:host/open
@@ -193,19 +194,28 @@ export class RelayHub {
     const frame = decodeRelayFrame(new Uint8Array(message));
     if (!frame) return;
     if (ws !== this.agentSocket && ws !== this.ctx.getWebSockets()[0]) return;
-    // 起こし直しの結果は、DO が休んで core を失っていても Console に届ける
-    if (frame.type === RELAY_FRAME_REVIVE_RESULT) {
+    // 起動・終了の結果は、DO が休んで core を失っていても Console に届ける
+    if (frame.type === RELAY_FRAME_REVIVE_RESULT || frame.type === RELAY_FRAME_STOP_RESULT) {
       const host = this.core?.host ?? null;
-      const result = decodeReviveResult(frame.payload) ?? {
+      const revive = frame.type === RELAY_FRAME_REVIVE_RESULT;
+      const result = decodePowerResult(frame.payload) ?? {
         ok: false,
-        lines: ["起こし直しの結果を読めませんでした"],
+        lines: ["結果を読めませんでした"],
       };
-      await addEvent(this.env.DB, {}, "conductor.revive_result", {
-        host,
-        request_id: frame.streamId,
-        ...result,
+      await addEvent(
+        this.env.DB,
+        {},
+        revive ? "conductor.revive_result" : "conductor.stop_result",
+        {
+          host,
+          request_id: frame.streamId,
+          ...result,
+        },
+      );
+      await addConsoleReply(this.env.DB, {
+        text: revive ? reviveResultText(host, result) : stopResultText(host, result),
+        finalized: true,
       });
-      await addConsoleReply(this.env.DB, { text: reviveResultText(host, result), finalized: true });
       return;
     }
     const core = this.core;
