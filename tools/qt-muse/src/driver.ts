@@ -269,7 +269,11 @@ async function composer(page: Page): Promise<Locator | null> {
 async function findButtonContaining(page: Page, part: string): Promise<Locator | null> {
   const buttons = await page.getByRole("button").all();
   for (const button of buttons) {
-    const label = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
+    // all() の後に画面が変わると nth の位置のボタンが消え、既定の 30 秒を待ってしまう
+    const label =
+      (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
+      (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
+      "";
     if (label.includes(part)) return button;
   }
   return null;
