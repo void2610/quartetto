@@ -26,6 +26,7 @@ import {
   buttonLabelMatches,
   detectMuseError,
   permissionCardPresent,
+  pickPermissionCardText,
   toMuseStatus,
 } from "./state.js";
 import { parseUsageText } from "./usage-parse.js";
@@ -1092,20 +1093,18 @@ export class MuseDriver {
       if (denyButton) break;
     }
     if (!denyButton) return null;
-    const text = await denyButton
+    const ancestorTexts = await denyButton
       .evaluate((el) => {
+        const texts: string[] = [];
         let node: HTMLElement | null = el as HTMLElement;
-        let fallback = "";
         for (let depth = 0; depth < 10 && node; depth++) {
-          const t = (node.innerText ?? "").trim();
-          if (t) fallback = t;
-          if (t.includes("許可する") && t.includes("許可しない") && t.length <= 1000) return t;
+          texts.push(node.innerText ?? "");
           node = node.parentElement;
         }
-        return fallback;
+        return texts;
       })
-      .catch(() => "");
-    return text.trim() ? text.trim().slice(0, 1000) : "許可を求められています";
+      .catch(() => [] as string[]);
+    return pickPermissionCardText(ancestorTexts) ?? "許可を求められています";
   }
 
   /** 会話の列に許可/承認のボタンが残っているか (カードが消えたかの確認用) */
@@ -1142,9 +1141,13 @@ export class MuseDriver {
       for (const { part, exact } of candidates) {
         const button = await findButtonInConversation(page, part, exact);
         if (button) {
+          const cardBefore = await this.permissionCardText(page);
           await button.click();
+          // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
           const gone = await pollUntilCardGone(
-            () => this.permissionButtonPresent(page),
+            async () =>
+              (await this.permissionButtonPresent(page)) &&
+              (await this.permissionCardText(page)) === cardBefore,
             PERMISSION_CARD_GONE_ATTEMPTS,
             (ms) => page.waitForTimeout(ms),
           );
