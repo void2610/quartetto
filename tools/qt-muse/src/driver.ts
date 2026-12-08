@@ -16,6 +16,7 @@ import {
   panelStatus,
   parsePanelItem,
   selectThreadPanelItems,
+  selectThreadPanelItemsBySentAt,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
@@ -175,6 +176,22 @@ async function readPanelRaw(
     });
     return { lines, items };
   }, SELECTORS.activityItemCss);
+}
+
+/** status で返す経過の行の数。作業中に何をしているかが分かる最近の手順だけを返す */
+const ACTIVE_LINES_IN_STATUS = 12;
+
+/** 最後の指示 (人間側の発言) の前にある時刻の区切りの文字。今日なら HH:MM、読めなければ null */
+async function lastConductorSentAt(page: Page): Promise<string | null> {
+  return page.evaluate((itemCss) => {
+    const users = document.querySelectorAll(`${itemCss}[data-message-role="user"]`);
+    for (let n = users[users.length - 1]?.previousElementSibling; n; n = n.previousElementSibling) {
+      if (n.matches(itemCss)) continue;
+      const text = (n as HTMLElement).innerText.trim();
+      if (text) return text;
+    }
+    return null;
+  }, SELECTORS.messageItemCss);
 }
 
 /** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
@@ -649,11 +666,19 @@ export class MuseDriver {
       const last = messages[messages.length - 1] ?? "";
       const hasReport = last.length > 0 && parseQtReport(last) !== null;
       // WK-10 改: パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
-      // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざり、
-      // 実画面ではスレッドを指す属性が無いため、通常は1件も確定できず経過は返さない。
+      // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざるため、
       // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
-      const panelRaw = await readPanelRaw(page).catch(() => null);
-      const threadItems = new Set(selectThreadPanelItems(panelRaw?.items ?? [], taskUrl));
+      let panelRaw = await readPanelRaw(page).catch(() => null);
+      // 活動の一覧は VM への接続のあとに読み込まれる (panel と同じ)。報告が出ていなければ待って読む
+      for (let i = 0; i < 10 && !hasReport && panelRaw && panelRaw.items.length === 0; i++) {
+        await page.waitForTimeout(2_000);
+        panelRaw = await readPanelRaw(page).catch(() => null);
+      }
+      const sentAt = await lastConductorSentAt(page).catch(() => null);
+      const threadItems = new Set([
+        ...selectThreadPanelItems(panelRaw?.items ?? [], taskUrl),
+        ...selectThreadPanelItemsBySentAt(panelRaw?.items ?? [], sentAt),
+      ]);
       const parsedPanel = (panelRaw?.items ?? []).flatMap((item, index) =>
         threadItems.has(item) ? [{ index, item: parsePanelItem(item) }] : [],
       );
@@ -669,7 +694,7 @@ export class MuseDriver {
         messages,
         errorText,
         panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
-        panelActiveLines: activeLines,
+        panelActiveLines: activeLines.slice(-ACTIVE_LINES_IN_STATUS),
         panelActiveLast:
           activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,
       };

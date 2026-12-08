@@ -86,6 +86,8 @@ export interface MuseStatus {
   /** WK-10 改: このスレッドのものと確定できた項目だけから作る最後の経過。
    *  確定できないときは driver が入れないため、他のスレッドの項目の文がここに出ることはない */
   panel_active_last?: string | null;
+  /** このスレッドのものと確定できた項目の最近の手順 (古い順)。会話にまだ出ていない作業中の動きを見るのに使う */
+  panel_active_lines?: string[];
 }
 
 /** ページから読んだ生の観測 */
@@ -149,6 +151,9 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   const panel = {
     ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
     ...(obs.panelActiveLast === undefined ? {} : { panel_active_last: obs.panelActiveLast }),
+    ...(obs.panelActiveLines === undefined || obs.panelActiveLines.length === 0
+      ? {}
+      : { panel_active_lines: obs.panelActiveLines }),
   };
   if (obs.stopVisible) {
     return { state: "running", last_messages: obs.messages, ...panel };
