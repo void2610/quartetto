@@ -95,6 +95,8 @@ const KIND_EXECUTOR_CONFIG_KEYS: Record<string, Record<string, ExecutorConfigKey
     cli_path: "string",
     model: "string|null",
   },
+  /** relay_host は Conductor が動く台の中継名。止まったとき Hub がその中継エージェントに起こし直させる */
+  conductor: { relay_host: "string" },
 };
 
 export const EXECUTOR_CONFIG_KEYS: Record<
