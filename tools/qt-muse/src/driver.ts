@@ -21,6 +21,7 @@ import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
   type MuseStatus,
   type RawObservation,
+  approveBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   permissionCardPresent,
@@ -1098,11 +1099,17 @@ export class MuseDriver {
     label: string,
     missingLabel: string,
     exactNames: readonly string[] = [],
+    blockedReason: (cardText: string | null) => string | null = () => null,
   ): Promise<{ ok: true }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
+      const blocked = blockedReason(await this.permissionCardText(page));
+      if (blocked) {
+        const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
+        throw new DriverError(blocked, diagnostics);
+      }
       const candidates = [
         ...parts.map((part) => ({ part, exact: false })),
         ...exactNames.map((part) => ({ part, exact: true })),
@@ -1141,6 +1148,7 @@ export class MuseDriver {
       "approve",
       "承認ボタンが見つかりません",
       SELECTORS.approvalExactNames,
+      approveBlockedReason,
     );
   }
 

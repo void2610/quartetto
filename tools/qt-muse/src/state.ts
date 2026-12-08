@@ -42,6 +42,18 @@ export function museErrorInMessages(messages: readonly string[]): string | null 
 export const APPROVE_BUTTON_PARTS: readonly string[] = ["許可する", "承認する"];
 export const DENY_BUTTON_PARTS: readonly string[] = ["許可しない", "承認しない", "拒否する"];
 
+/** 承認で押さないサインインの先。見慣れないブラウザからのサインインでアカウントがロックされる (2026-12-08 apple.com で実測) */
+export const SIGN_IN_BLOCKED_DOMAINS: readonly string[] = ["apple.com"];
+
+/** 許可のカードがサインインの先を許すものなら、承認で押さない理由を返す。押してよければ null */
+export function approveBlockedReason(cardText: string | null): string | null {
+  if (!cardText?.includes("サインイン")) return null;
+  const domain = SIGN_IN_BLOCKED_DOMAINS.find((d) => cardText.includes(d));
+  return domain
+    ? `${domain} へのサインインの許可は押しません (アカウントがロックされます)。人間に頼んでください`
+    : null;
+}
+
 /** ボタンの文が探す語に合うか。exact は前後の空白を除いた全体の一致 (素の「許可」が「このサイトで常に許可」に当たらないように) */
 export function buttonLabelMatches(label: string, part: string, exact: boolean): boolean {
   return exact ? label.trim() === part : label.includes(part);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  approveBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
@@ -91,6 +92,19 @@ describe("許可のカードの検出", () => {
       "許可",
       "このサイトで常に許可",
     ]);
+  });
+
+  it("approveBlockedReason は apple.com へのサインインの許可だけを押さない", () => {
+    const apple =
+      "エージェントが、保存済みのログイン情報を使用して\u2068apple.com\u2069にサインインすることをリクエストしています。";
+    expect(approveBlockedReason(apple)).toContain("apple.com");
+    expect(
+      approveBlockedReason(
+        "保存済みのログイン情報を使用して github.com にサインインすることをリクエストしています",
+      ),
+    ).toBeNull();
+    expect(approveBlockedReason("コマンドの実行を許可しますか")).toBeNull();
+    expect(approveBlockedReason(null)).toBeNull();
   });
 
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {
