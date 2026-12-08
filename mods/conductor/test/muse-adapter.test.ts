@@ -229,7 +229,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     if (failed.state === "failed") expect(failed.reason).toContain("diagnostics/x");
   });
 
-  it("MU-20 改: running の note はそのスレッドの中身 (最後の発言) で、パネルの項目は混ぜない", async () => {
+  it("MU-20 改: running の note はそのスレッドの中身 (最後の発言と確定できた経過) で、確定できない項目は混ぜない", async () => {
     const running = fakeCaps(
       JSON.stringify({
         state: "running",
@@ -254,6 +254,24 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const st = await createMuseAdapter(withProgress).status(ctx);
     expect(st).toEqual({ state: "working", note: "Muse のスレッド: 自分の作業中です" });
     expect(JSON.stringify(st)).not.toContain("cd ~/workspace/other");
+    // qt-muse がこのスレッドのものと確定した経過 (panel_active_lines) は、会話に出ない作業の進みとして入れる
+    const withSteps = fakeCaps(
+      JSON.stringify({
+        state: "running",
+        last_messages: ["自分:\n\n銃の動きを直してください。"],
+        panel_status: "ポーリングを実行中",
+        panel_active_lines: [
+          "編集完了: src/A.cpp",
+          "編集完了: src/B.cpp",
+          "ビルドを実行中",
+          "ビルドを再実行中",
+        ],
+      }),
+    );
+    expect(await createMuseAdapter(withSteps).status(ctx)).toEqual({
+      state: "working",
+      note: "Muse のスレッド: 自分: 銃の動きを直してください。 / 経過: 編集完了: src/B.cpp → ビルドを実行中 → ビルドを再実行中",
+    });
     // 発言が無ければ note は付けない (パネルの文で代用しない)
     const noMessages = fakeCaps(
       JSON.stringify({ state: "running", last_messages: [], panel_status: "編集中" }),
