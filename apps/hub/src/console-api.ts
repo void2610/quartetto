@@ -39,7 +39,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     const wait = this.env.CONSOLE_INBOX
       ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
       : undefined;
-    return createConsoleService(this.env.DB, notify, relayStatus, wait);
+    const send = relayPowerSend(this.env);
+    const power = send
+      ? (action: PowerAction) => requestConductorPower(this.env.DB, action, send)
+      : undefined;
+    return createConsoleService(this.env.DB, notify, relayStatus, wait, power);
   }
   async summary() {
     return this.service().summary();
@@ -98,9 +102,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
 
   /** Console の起動・終了ボタン */
   async conductorPower(action: PowerAction) {
-    const send = relayPowerSend(this.env);
-    if (!send) return { ok: false as const, error: "中継の口 (RELAY_HUB) がありません" };
-    return requestConductorPower(this.env.DB, action, send);
+    return this.service().conductorPower(action);
   }
 
   /** CN-29: answer の取り消し */

@@ -592,6 +592,9 @@ export interface ConsoleOrganizerInfo {
   added_since: number;
 }
 
+/** Console の起動・終了ボタン。結果は中継エージェントの返事として会話に出るので、頼めたかだけを返す */
+export type ConsoleConductorPowerResult = { ok: true; host: string } | { ok: false; error: string };
+
 /** 「いま整理する」(POST /v1/dreaming/run) の結果 */
 export interface ConsoleDreamingRunResult {
   ref: string;
@@ -747,6 +750,8 @@ export interface ConsoleApiShape {
   deleteMemory(id: string): Promise<{ ok: boolean }>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
   cancelTask(id: string): Promise<{ ok: boolean }>;
+  /** Conductor の Mac の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
+  conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }
 
 /** agenda の options の検証 (CN-07)。文字列の配列だけを受け付ける */

@@ -146,6 +146,12 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push({ cancel: id });
         return { ok: true } as never;
       },
+      conductorPower: async (action: "start" | "stop") => {
+        rpcCalls.push({ power: action });
+        return action === "stop"
+          ? ({ ok: true, host: "relay-host" } as never)
+          : ({ ok: false, error: "起動できませんでした" } as never);
+      },
       finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
         rpcCalls.push({ finished: projectId, limit, offset });
         return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
@@ -420,5 +426,28 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(cancelled.status).toBe(200);
     expect(rpcCalls.slice(before)).toEqual([{ cancel: "tsk_a" }]);
+  });
+  it("起動・終了は conductorPower の RPC へ届き、頼めなければ 503 で理由を返す", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const before = rpcCalls.length;
+    const post = (action: string) =>
+      handleConsoleRequest(
+        new Request("https://console.example/api/conductor/power", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action }),
+        }),
+        e,
+      );
+    const stopped = await post("stop");
+    expect(stopped.status).toBe(200);
+    expect(await stopped.json()).toEqual({ ok: true, host: "relay-host" });
+    const failed = await post("start");
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ ok: false, error: "起動できませんでした" });
+    expect((await post("restart")).status).toBe(400);
+    expect(rpcCalls.slice(before)).toEqual([{ power: "stop" }, { power: "start" }]);
   });
 });
