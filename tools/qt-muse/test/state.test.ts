@@ -5,6 +5,7 @@ import {
   detectMuseError,
   museErrorInMessages,
   permissionCardPresent,
+  pickPermissionCardText,
   toMuseStatus,
 } from "../src/state.js";
 
@@ -112,6 +113,24 @@ describe("許可のカードの検出", () => {
     expect(permissionCardPresent(["許可しない"])).toBe(true);
     expect(permissionCardPresent(["停止", "送信"])).toBe(false);
     expect(permissionCardPresent([])).toBe(false);
+  });
+
+  it("pickPermissionCardText はボタン2つだけの枠を飛ばし、本文を持つ祖先の文を返す (2026-12-08 実測の並び)", () => {
+    const body =
+      "Museにこのファイルをアップロードし、公開リンクを作成するを許可しますか？\nファイル\nbodycam_reel_after.mp4\n許可する\n許可しない";
+    expect(
+      pickPermissionCardText([
+        "許可しない",
+        "許可しない",
+        "許可する\n許可しない",
+        "許可する\n許可しない",
+        body,
+      ]),
+    ).toBe(body);
+    expect(pickPermissionCardText(["許可しない", "許可する\n許可しない"])).toBe(
+      "許可する\n許可しない",
+    );
+    expect(pickPermissionCardText([])).toBeNull();
   });
 });
 

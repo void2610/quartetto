@@ -66,6 +66,25 @@ export function permissionCardPresent(buttonLabels: readonly string[]): boolean 
   );
 }
 
+const PERMISSION_CARD_TEXT_MAX = 1000;
+
+/** 許可しないボタンから外へたどった祖先の文の並びから、カードの本文を選ぶ。ボタン2つだけを包む枠は本文を持たないので飛ばす */
+export function pickPermissionCardText(ancestorTexts: readonly string[]): string | null {
+  const buttonsOnly = (t: string) =>
+    [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS]
+      .reduce((rest, part) => rest.split(part).join(""), t)
+      .trim().length === 0;
+  let fallback = "";
+  for (const raw of ancestorTexts) {
+    const t = raw.trim();
+    if (!t) continue;
+    fallback = t;
+    if (t.length > PERMISSION_CARD_TEXT_MAX) break;
+    if (t.includes("許可する") && t.includes("許可しない") && !buttonsOnly(t)) return t;
+  }
+  return fallback ? fallback.slice(0, PERMISSION_CARD_TEXT_MAX) : null;
+}
+
 /** 発言が Conductor (人間側) のものか。Muse の画面では自分の発言が「自分:」で始まる */
 export function isConductorMessage(message: string): boolean {
   return message.trimStart().startsWith("自分:");
