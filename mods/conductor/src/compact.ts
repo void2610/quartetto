@@ -59,6 +59,8 @@ export function recordStepUsage(
 
 /** headless (-p / SDK) のセッションでは $.session.compact が使えない。縮めるには $.command.run で /compact を走らせる (prompt.submit は / で始まる文を断る) */
 export const HEADLESS_RE = /not available in a headless/i;
+/** 次のターンが始まっていて断られたときは、そのターンの終わりにまた縮めに行くので知らせない */
+export const TURN_RUNNING_RE = /a turn is running/i;
 
 /** 走らせた /compact がまだ走り終わっていない (10分たって来なければ諦めて、また送れるようにする) */
 function promptInFlight(): boolean {
@@ -187,6 +189,9 @@ export async function maybeCompact(
           await caps.clockSleep(COMPACT_RETRY_MS);
         else break;
       }
+    }
+    if (!outcome && TURN_RUNNING_RE.test(lastError)) {
+      return { compacted: false, reason: "turn_running" };
     }
     if (!outcome) {
       await noticeOnce(caps, "failed", `文脈を縮められませんでした: ${lastError}`);
