@@ -1,0 +1,143 @@
+import {
+  RELAY_FRAME_REVIVE,
+  RELAY_FRAME_REVIVE_RESULT,
+  decodeRelayFrame,
+  decodeReviveResult,
+  encodeRelayFrame,
+} from "@quartetto/core/pure/relay";
+import { describe, expect, it } from "vitest";
+import { RelayAgent } from "../src/agent.js";
+import { CONDUCTOR_LABEL, type ReviveDeps, reviveConductor } from "../src/revive.js";
+
+const DIR = "/Users/u/Library/LaunchAgents";
+const WATCH = `${CONDUCTOR_LABEL}-watch`;
+const CLAUDE_WATCH = `${CONDUCTOR_LABEL}-claude-watch`;
+
+function fakeDeps(opts: {
+  loaded: string[];
+  plists?: string[];
+  bootstrapFails?: string[];
+  platform?: NodeJS.Platform;
+}): ReviveDeps & { calls: string[][] } {
+  const loaded = new Set(opts.loaded);
+  const plists = new Set(
+    (opts.plists ?? [CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH]).map((l) => `${DIR}/${l}.plist`),
+  );
+  const calls: string[][] = [];
+  return {
+    calls,
+    platform: opts.platform ?? "darwin",
+    uid: 501,
+    launchAgentsDir: DIR,
+    fileExists: (p) => plists.has(p),
+    launchctl: async (args) => {
+      calls.push(args);
+      const [cmd, target = ""] = args;
+      if (cmd === "print") {
+        const label = target.split("/").pop() ?? "";
+        return { code: loaded.has(label) ? 0 : 113, output: "" };
+      }
+      if (cmd === "bootstrap") {
+        const label =
+          (args[2] ?? "")
+            .split("/")
+            .pop()
+            ?.replace(/\.plist$/, "") ?? "";
+        if (opts.bootstrapFails?.includes(label)) return { code: 5, output: "Bootstrap failed: 5" };
+        loaded.add(label);
+        return { code: 0, output: "" };
+      }
+      return { code: 0, output: "" };
+    },
+  };
+}
+
+describe("reviveConductor", () => {
+  it("下りている本体と見張りを読み込み直し、読み込み直した本体は起動し直さない", async () => {
+    const deps = fakeDeps({ loaded: [] });
+    const result = await reviveConductor(deps);
+    expect(result.ok).toBe(true);
+    const boots = deps.calls.filter((c) => c[0] === "bootstrap").map((c) => c[2]);
+    expect(boots).toEqual([
+      `${DIR}/${CONDUCTOR_LABEL}.plist`,
+      `${DIR}/${WATCH}.plist`,
+      `${DIR}/${CLAUDE_WATCH}.plist`,
+    ]);
+    expect(deps.calls.some((c) => c[0] === "kickstart")).toBe(false);
+  });
+
+  it("読み込まれたまま止まっている本体は kickstart -k で起動し直す", async () => {
+    const deps = fakeDeps({ loaded: [CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH] });
+    const result = await reviveConductor(deps);
+    expect(result).toEqual({ ok: true, lines: ["Conductor の本体を起動し直しました"] });
+    expect(deps.calls).toContainEqual(["kickstart", "-k", `gui/501/${CONDUCTOR_LABEL}`]);
+    expect(deps.calls.some((c) => c[0] === "bootstrap")).toBe(false);
+  });
+
+  it("nix-config を当てている間は何もしない", async () => {
+    const deps = fakeDeps({ loaded: ["com.void2610.qt-apply-nix"] });
+    const result = await reviveConductor(deps);
+    expect(result.ok).toBe(false);
+    expect(deps.calls.every((c) => c[0] === "print")).toBe(true);
+  });
+
+  it("Conductor のエージェントが無い Mac では何もしない", async () => {
+    const deps = fakeDeps({ loaded: [], plists: [] });
+    const result = await reviveConductor(deps);
+    expect(result).toEqual({
+      ok: false,
+      lines: ["この Mac には Conductor のエージェントがありません"],
+    });
+  });
+
+  it("読み込みに失敗したら ok を false にして理由を返す", async () => {
+    const deps = fakeDeps({ loaded: [CONDUCTOR_LABEL], bootstrapFails: [WATCH] });
+    const result = await reviveConductor(deps);
+    expect(result.ok).toBe(false);
+    expect(result.lines).toContain(`${WATCH} を読み込めませんでした: Bootstrap failed: 5`);
+  });
+
+  it("Mac でなければ起こし直さない", async () => {
+    const deps = fakeDeps({ loaded: [], platform: "linux" });
+    expect((await reviveConductor(deps)).ok).toBe(false);
+    expect(deps.calls).toEqual([]);
+  });
+});
+
+describe("RelayAgent の起こし直しの頼み", () => {
+  const REQ = "c".repeat(32);
+
+  it("頼みを受けたら revive を呼び、同じ ID で結果を返す", async () => {
+    const sent: Uint8Array[] = [];
+    const agent = new RelayAgent({
+      send: (f) => sent.push(f),
+      connectTcp: () => {
+        throw new Error("使わない");
+      },
+      revive: async () => ({ ok: true, lines: ["Conductor の本体を起動し直しました"] }),
+    });
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_REVIVE, REQ));
+    await new Promise((r) => setTimeout(r, 0));
+    const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
+    expect(frame?.type).toBe(RELAY_FRAME_REVIVE_RESULT);
+    expect(frame?.streamId).toBe(REQ);
+    expect(decodeReviveResult(frame?.payload ?? new Uint8Array())).toEqual({
+      ok: true,
+      lines: ["Conductor の本体を起動し直しました"],
+    });
+  });
+
+  it("revive が無ければ断りの結果を返す", async () => {
+    const sent: Uint8Array[] = [];
+    const agent = new RelayAgent({
+      send: (f) => sent.push(f),
+      connectTcp: () => {
+        throw new Error("使わない");
+      },
+    });
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_REVIVE, REQ));
+    await new Promise((r) => setTimeout(r, 0));
+    const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
+    expect(decodeReviveResult(frame?.payload ?? new Uint8Array())?.ok).toBe(false);
+  });
+});

@@ -3,7 +3,16 @@
 // 中継は暗号化された SSH の中身を読まない (H-10)。
 // 注: DurableObject 基底クラスは継承せず、(ctx, env) で構築される素のクラスにする。
 // 基底クラスの import (cloudflare:workers) は Node 上の vitest で解決できないため。
-import { decodeRelayFrame } from "@quartetto/core/pure/relay";
+import {
+  RELAY_FRAME_REVIVE,
+  RELAY_FRAME_REVIVE_RESULT,
+  decodeRelayFrame,
+  decodeReviveResult,
+  encodeRelayFrame,
+  generateStreamId,
+} from "@quartetto/core/pure/relay";
+import { reviveResultText } from "./conductor-revive.js";
+import { addConsoleReply } from "./console-service.js";
 import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
@@ -35,17 +44,7 @@ export class RelayHub {
     if (!this.core) {
       this.core = new RelayCore({
         host,
-        sendToAgent: (frame) => {
-          const ws = this.agentSocket ?? this.ctx.getWebSockets()[0] ?? null;
-          if (!ws) return false;
-          try {
-            ws.send(frame);
-            this.agentSocket = ws;
-            return true;
-          } catch {
-            return false;
-          }
-        },
+        sendToAgent: (frame) => this.sendToAgent(frame),
         recordEvent: async (type, payload) => {
           await addEvent(this.env.DB, {}, type, payload);
         },
@@ -57,6 +56,18 @@ export class RelayHub {
       }
     }
     return this.core;
+  }
+
+  private sendToAgent(frame: Uint8Array): boolean {
+    const ws = this.agentSocket ?? this.ctx.getWebSockets()[0] ?? null;
+    if (!ws) return false;
+    try {
+      ws.send(frame);
+      this.agentSocket = ws;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -74,6 +85,14 @@ export class RelayHub {
       // GET /relay/:host/status: エージェントの接続の有無 (CN-23)
       if (parts[2] === "status" && request.method === "GET") {
         return Response.json({ agent_connected: core.isAgentConnected() });
+      }
+      // POST /relay/:host/revive: その Mac の Conductor の起こし直しをエージェントに頼む。結果は Console の返事に出す
+      if (parts[2] === "revive" && request.method === "POST") {
+        const requestId = generateStreamId();
+        const sent =
+          core.isAgentConnected() &&
+          this.sendToAgent(encodeRelayFrame(RELAY_FRAME_REVIVE, requestId));
+        return Response.json({ sent, request_id: requestId });
       }
       // POST /relay/:host/open
       if (parts[2] === "open" && request.method === "POST") {
@@ -171,14 +190,28 @@ export class RelayHub {
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
     if (typeof message === "string") return; // フレームはバイナリだけ (RL-01)
-    const core = this.core;
-    if (!core) return;
     const frame = decodeRelayFrame(new Uint8Array(message));
     if (!frame) return;
-    if (ws === this.agentSocket || ws === this.ctx.getWebSockets()[0]) {
-      if (frame.type === 2) core.agentData(frame.streamId, frame.payload);
-      else if (frame.type === 3) await core.agentClose(frame.streamId);
+    if (ws !== this.agentSocket && ws !== this.ctx.getWebSockets()[0]) return;
+    // 起こし直しの結果は、DO が休んで core を失っていても Console に届ける
+    if (frame.type === RELAY_FRAME_REVIVE_RESULT) {
+      const host = this.core?.host ?? null;
+      const result = decodeReviveResult(frame.payload) ?? {
+        ok: false,
+        lines: ["起こし直しの結果を読めませんでした"],
+      };
+      await addEvent(this.env.DB, {}, "conductor.revive_result", {
+        host,
+        request_id: frame.streamId,
+        ...result,
+      });
+      await addConsoleReply(this.env.DB, { text: reviveResultText(host, result), finalized: true });
+      return;
     }
+    const core = this.core;
+    if (!core) return;
+    if (frame.type === 2) core.agentData(frame.streamId, frame.payload);
+    else if (frame.type === 3) await core.agentClose(frame.streamId);
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
