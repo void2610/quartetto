@@ -8,6 +8,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
+import { defaultReviveDeps, reviveConductor } from "./revive.js";
 
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
 
@@ -163,6 +164,13 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
         if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
       },
       connectTcp: () => connectSshd(config.sshPort),
+      revive: async () => {
+        const result = await reviveConductor(defaultReviveDeps());
+        console.error(
+          `relay-agent: 起こし直し ${result.ok ? "済み" : "失敗"}: ${result.lines.join(" / ")}`,
+        );
+        return result;
+      },
     });
     const ping = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) ws.ping();
