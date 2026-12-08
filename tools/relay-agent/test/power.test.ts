@@ -1,13 +1,15 @@
 import {
   RELAY_FRAME_REVIVE,
   RELAY_FRAME_REVIVE_RESULT,
+  RELAY_FRAME_STOP,
+  RELAY_FRAME_STOP_RESULT,
+  decodePowerResult,
   decodeRelayFrame,
-  decodeReviveResult,
   encodeRelayFrame,
 } from "@quartetto/core/pure/relay";
 import { describe, expect, it } from "vitest";
 import { RelayAgent } from "../src/agent.js";
-import { CONDUCTOR_LABEL, type ReviveDeps, reviveConductor } from "../src/revive.js";
+import { CONDUCTOR_LABEL, type ReviveDeps, reviveConductor, stopConductor } from "../src/power.js";
 
 const DIR = "/Users/u/Library/LaunchAgents";
 const WATCH = `${CONDUCTOR_LABEL}-watch`;
@@ -15,6 +17,7 @@ const CLAUDE_WATCH = `${CONDUCTOR_LABEL}-claude-watch`;
 
 function fakeDeps(opts: {
   loaded: string[];
+  running?: string[];
   plists?: string[];
   bootstrapFails?: string[];
   platform?: NodeJS.Platform;
@@ -35,7 +38,16 @@ function fakeDeps(opts: {
       const [cmd, target = ""] = args;
       if (cmd === "print") {
         const label = target.split("/").pop() ?? "";
-        return { code: loaded.has(label) ? 0 : 113, output: "" };
+        if (!loaded.has(label)) return { code: 113, output: "" };
+        const pid = opts.running?.includes(label) ? "\tpid = 4242\n" : "";
+        return {
+          code: 0,
+          output: `${label} = {\n\tstate = ${pid ? "running" : "not running"}\n${pid}}`,
+        };
+      }
+      if (cmd === "bootout") {
+        loaded.delete(target.split("/").pop() ?? "");
+        return { code: 0, output: "" };
       }
       if (cmd === "bootstrap") {
         const label =
@@ -75,10 +87,21 @@ describe("reviveConductor", () => {
   });
 
   it("nix-config を当てている間は何もしない", async () => {
-    const deps = fakeDeps({ loaded: ["com.void2610.qt-apply-nix"] });
+    const deps = fakeDeps({
+      loaded: ["com.void2610.qt-apply-nix"],
+      running: ["com.void2610.qt-apply-nix"],
+    });
     const result = await reviveConductor(deps);
     expect(result.ok).toBe(false);
     expect(deps.calls.every((c) => c[0] === "print")).toBe(true);
+  });
+
+  it("当て終わって読み込まれたまま残った当ての仕事は、当て中とみなさない", async () => {
+    const deps = fakeDeps({
+      loaded: ["com.void2610.qt-apply-nix", CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH],
+    });
+    const result = await reviveConductor(deps);
+    expect(result).toEqual({ ok: true, lines: ["Conductor の本体を起動し直しました"] });
   });
 
   it("Conductor のエージェントが無い Mac では何もしない", async () => {
@@ -121,7 +144,7 @@ describe("RelayAgent の起こし直しの頼み", () => {
     const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
     expect(frame?.type).toBe(RELAY_FRAME_REVIVE_RESULT);
     expect(frame?.streamId).toBe(REQ);
-    expect(decodeReviveResult(frame?.payload ?? new Uint8Array())).toEqual({
+    expect(decodePowerResult(frame?.payload ?? new Uint8Array())).toEqual({
       ok: true,
       lines: ["Conductor の本体を起動し直しました"],
     });
@@ -138,6 +161,54 @@ describe("RelayAgent の起こし直しの頼み", () => {
     agent.handleFrame(encodeRelayFrame(RELAY_FRAME_REVIVE, REQ));
     await new Promise((r) => setTimeout(r, 0));
     const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
-    expect(decodeReviveResult(frame?.payload ?? new Uint8Array())?.ok).toBe(false);
+    expect(decodePowerResult(frame?.payload ?? new Uint8Array())?.ok).toBe(false);
+  });
+});
+
+describe("stopConductor", () => {
+  it("見張り 2 つを先に、本体を最後に下ろす", async () => {
+    const deps = fakeDeps({ loaded: [CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH] });
+    const result = await stopConductor(deps);
+    expect(result.ok).toBe(true);
+    expect(deps.calls.filter((c) => c[0] === "bootout").map((c) => c[1])).toEqual([
+      `gui/501/${WATCH}`,
+      `gui/501/${CLAUDE_WATCH}`,
+      `gui/501/${CONDUCTOR_LABEL}`,
+    ]);
+  });
+
+  it("どれも読み込まれていなければ、すでに止まっていると返す", async () => {
+    const deps = fakeDeps({ loaded: [] });
+    expect(await stopConductor(deps)).toEqual({
+      ok: true,
+      lines: ["Conductor はすでに止まっています"],
+    });
+  });
+
+  it("nix-config を当てている間は下ろさない", async () => {
+    const deps = fakeDeps({
+      loaded: ["com.void2610.qt-apply-nix", CONDUCTOR_LABEL],
+      running: ["com.void2610.qt-apply-nix"],
+    });
+    expect((await stopConductor(deps)).ok).toBe(false);
+    expect(deps.calls.some((c) => c[0] === "bootout")).toBe(false);
+  });
+});
+
+describe("RelayAgent の終了の頼み", () => {
+  it("頼みを受けたら stop を呼び、同じ ID で終了の結果を返す", async () => {
+    const sent: Uint8Array[] = [];
+    const agent = new RelayAgent({
+      send: (f) => sent.push(f),
+      connectTcp: () => {
+        throw new Error("使わない");
+      },
+      stop: async () => ({ ok: true, lines: ["下ろしました"] }),
+    });
+    agent.handleFrame(encodeRelayFrame(RELAY_FRAME_STOP, "d".repeat(32)));
+    await new Promise((r) => setTimeout(r, 0));
+    const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
+    expect(frame?.type).toBe(RELAY_FRAME_STOP_RESULT);
+    expect(frame?.streamId).toBe("d".repeat(32));
   });
 });

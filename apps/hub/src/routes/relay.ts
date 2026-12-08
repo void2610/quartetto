@@ -34,6 +34,7 @@ export function relayRoutes(): Hono<{ Bindings: Env }> {
   app.get("/relay/:host/status", (c) => forward(c));
   app.post("/relay/:host/open", (c) => forward(c));
   app.post("/relay/:host/revive", (c) => forward(c));
+  app.post("/relay/:host/stop", (c) => forward(c));
   app.get("/relay/:host/:stream/down", (c) => forward(c));
   app.post("/relay/:host/:stream/up", (c) => forward(c));
   app.post("/relay/:host/:stream/close", (c) => forward(c));

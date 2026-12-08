@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import type { ReviveResult } from "@quartetto/core/pure/relay";
+import type { PowerResult } from "@quartetto/core/pure/relay";
 
 export const CONDUCTOR_LABEL = "org.nixos.quartetto-conductor";
 /** 読み込み直すエージェント。見張りも戻さないと、次に止まったときにまた誰も起こさない */
@@ -22,14 +22,19 @@ export interface ReviveDeps {
   launchctl: (args: string[]) => Promise<{ code: number; output: string }>;
 }
 
-export async function reviveConductor(deps: ReviveDeps): Promise<ReviveResult> {
+export async function reviveConductor(deps: ReviveDeps): Promise<PowerResult> {
   if (deps.platform !== "darwin") {
     return { ok: false, lines: ["この OS では起こし直しません"] };
   }
   const domain = `gui/${deps.uid}`;
   const loaded = async (label: string) =>
     (await deps.launchctl(["print", `${domain}/${label}`])).code === 0;
-  if (await loaded(APPLY_NIX_LABEL)) {
+  // 当て終わった仕事は読み込まれたまま残るので、動いている (pid がある) ときだけ当て中とみなす
+  const running = async (label: string) => {
+    const r = await deps.launchctl(["print", `${domain}/${label}`]);
+    return r.code === 0 && /^\s*pid = \d+/m.test(r.output);
+  };
+  if (await running(APPLY_NIX_LABEL)) {
     return { ok: false, lines: ["nix-config を当てている最中なので、起こし直しません"] };
   }
   const lines: string[] = [];
@@ -64,6 +69,38 @@ export async function reviveConductor(deps: ReviveDeps): Promise<ReviveResult> {
     }
   }
   return { ok, lines };
+}
+
+/** 見張りを先に下ろす。本体を先に下ろすと、見張りが 1 分以内に読み込み直して起こしてしまう */
+const STOP_ORDER: readonly string[] = [
+  `${CONDUCTOR_LABEL}-watch`,
+  `${CONDUCTOR_LABEL}-claude-watch`,
+  CONDUCTOR_LABEL,
+];
+
+export async function stopConductor(deps: ReviveDeps): Promise<PowerResult> {
+  if (deps.platform !== "darwin") {
+    return { ok: false, lines: ["この OS では終了しません"] };
+  }
+  const domain = `gui/${deps.uid}`;
+  const print = (label: string) => deps.launchctl(["print", `${domain}/${label}`]);
+  const applying = await print(APPLY_NIX_LABEL);
+  if (applying.code === 0 && /^\s*pid = \d+/m.test(applying.output)) {
+    return { ok: false, lines: ["nix-config を当てている最中なので、終了しません"] };
+  }
+  const lines: string[] = [];
+  let ok = true;
+  for (const label of STOP_ORDER) {
+    if ((await print(label)).code !== 0) continue;
+    const r = await deps.launchctl(["bootout", `${domain}/${label}`]);
+    if (r.code === 0) {
+      lines.push(`${label} を下ろしました`);
+    } else {
+      ok = false;
+      lines.push(`${label} を下ろせませんでした: ${r.output.trim()}`);
+    }
+  }
+  return { ok, lines: lines.length > 0 ? lines : ["Conductor はすでに止まっています"] };
 }
 
 export function defaultReviveDeps(): ReviveDeps {

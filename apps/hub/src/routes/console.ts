@@ -1,6 +1,7 @@
 // Conductor 用の Console 伝言の受け口 (CN-07, CN-12, CN-13, CN-15, CN-16)。
 // 認証は app.ts の HUB_TOKEN ミドルウェアが行う。
 import { Hono } from "hono";
+import { relayPowerSend, requestConductorPower } from "../conductor-power.js";
 import { consoleInboxClient } from "../console-inbox.js";
 import {
   addConsoleChatMessage,
@@ -72,6 +73,19 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
         .catch(() => undefined);
     }
     return c.json(message, { status: 201 });
+  });
+
+  // Conductor の起動・終了 (Console のボタンと同じ処理。結果は中継エージェントの返事として会話に出る)
+  app.post("/console/conductor/power", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { action?: unknown } | null;
+    const action = body?.action;
+    if (action !== "start" && action !== "stop") {
+      throw new ApiError("validation_failed", 'action は "start" か "stop" です');
+    }
+    const send = relayPowerSend(c.env);
+    if (!send) throw new ApiError("internal", "RELAY_HUB is not configured");
+    const result = await requestConductorPower(c.env.DB, action, send);
+    return c.json(result, { status: result.ok ? 200 : 503 });
   });
 
   app.post("/console/messages/:id/pick", async (c) => {

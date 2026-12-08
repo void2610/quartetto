@@ -195,16 +195,17 @@ claude を新しいパスから初めて動かす当て（Conductor や Worker �
 - その日の journal が `qt_journal_put` で書いてあること
 - Hub にまだ書いていない決定・約束・教訓があれば、先に `qt_memory_add` で書くこと
 
-## 止まった Conductor を Console から戻す
+## Conductor の起動と終了（Console から）
 
-人間が Console に書いたとき、Conductor の heartbeat が 5 分以上止まっていれば、Hub が Conductor の Mac の中継エージェントに起こし直しを頼みます（使用量の上限で止まっている間と、頼んでから 10 分の間は頼みません）。中継エージェントは Conductor と別の launchd の仕事なので、Conductor が見張りごと下りていても動きます。
+起動と終了は、Conductor と別の launchd の仕事である中継エージェントが行います。Conductor は自分を落とせないので（G-16）、見張りごと下りていても Console から戻せます。頼む先は、Hub の executors のうち kind が conductor のものの `config.relay_host` です。
 
-- 頼む先は、Hub の executors のうち kind が conductor のものの `config.relay_host` です。
-- 中継エージェントは、下りている `org.nixos.quartetto-conductor`・`-watch`・`-claude-watch` を `launchctl bootstrap` で読み込み直します。本体が読み込まれたまま止まっていたら `kickstart -k` で起動し直します。nix-config を当てている間は何もしません。
-- 頼んだことと結果は Console の返事に出ます。人間は「復活」などと書くだけで済み、ssh は要りません。
-- 手で頼むときは `POST /v1/relay/<host>/revive` です。
+- 終了：`POST /v1/console/conductor/power` に `{"action":"stop"}`（Console の終了ボタンと同じ）。Hub は `conductor_state.stopped_by_human_at` に時刻を付けてから、中継エージェントに頼みます。中継エージェントは見張り 2 つ（`-watch`・`-claude-watch`）を先に、本体を最後に `launchctl bootout` します。動いている Worker はそのまま動きます。
+- 起動：同じ口に `{"action":"start"}`（Console の起動ボタン）。Hub は終了中の印を外し、中継エージェントは下りている本体・見張り 2 つを `launchctl bootstrap` で読み込み直します。本体が読み込まれたまま止まっていたら `kickstart -k` で起動し直します。
+- 発言での起こし直し：人間が Console に書いたとき、heartbeat が 5 分以上止まっていて、人間が終了していなければ、Hub が中継エージェントに起こし直しを頼みます（使用量の上限で止まっている間と、頼んでから 10 分の間は頼みません）。
+- どちらも nix-config を当てている最中（`com.void2610.qt-apply-nix` が動いている間）は何もしません。結果は Console の返事に出ます。中継の口を直接叩くときは `POST /v1/relay/<host>/revive`・`/stop` です。
+- 終了の後に Conductor が動き出したら（人間が手で起こしたときなど）、終了の 2 分より後の heartbeat で終了中の印は外れます。
 
-Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、ラベルを変数で渡す下ろし、下ろす中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。
+Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、ラベルを変数で渡す下ろし、下ろす中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。終了は人間が Console のボタンで行います。
 
 ## Conductor の文脈を縮める
 

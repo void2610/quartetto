@@ -120,6 +120,7 @@ interface ConductorStateRow {
   heartbeat_at: string | null;
   updated_at: string;
   usage_limit_until?: string | null;
+  stopped_by_human_at?: string | null;
 }
 
 export const consoleMessageOut = (
@@ -159,6 +160,7 @@ export const conductorStateOut = (r: ConductorStateRow): ConductorState => ({
   heartbeat_at: r.heartbeat_at,
   updated_at: r.updated_at,
   usage_limit_until: r.usage_limit_until ?? null,
+  stopped_by_human_at: r.stopped_by_human_at ?? null,
 });
 
 /** CN-14 の会話。messages と replies の直近を時刻順 (古い順) に混ぜる */
@@ -393,8 +395,23 @@ export async function putConductorState(
       usageLimitUntil,
     )
     .run();
-  return (await getConductorState(db)) as ConductorState;
+  const current = (await getConductorState(db)) as ConductorState;
+  // 終了の後に Conductor が動き出した (人間が手で起こした等) なら、終了中の印を外す
+  const stoppedAt = current.stopped_by_human_at
+    ? Date.parse(current.stopped_by_human_at)
+    : Number.NaN;
+  const beat = current.heartbeat_at ? Date.parse(current.heartbeat_at) : Number.NaN;
+  if (Number.isFinite(stoppedAt) && Number.isFinite(beat) && beat - stoppedAt > STOP_SETTLE_MS) {
+    await db
+      .prepare("UPDATE conductor_state SET stopped_by_human_at = NULL WHERE id = 'conductor'")
+      .run();
+    return { ...current, stopped_by_human_at: null };
+  }
+  return current;
 }
+
+/** 終了を頼んでから本体が下りるまでに届く heartbeat を、動き出しと取り違えない間 */
+const STOP_SETTLE_MS = 2 * 60_000;
 
 /** 中継エージェントの接続の有無を引く関数 (CN-23)。ConsoleApi が RelayHub への問い合わせを渡す */
 export type RelayStatusFn = (host: string) => Promise<boolean>;
