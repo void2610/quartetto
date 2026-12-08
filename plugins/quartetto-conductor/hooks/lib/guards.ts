@@ -511,30 +511,42 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
 }
 
 // --- G-16: エージェントを下ろした時点で子ごと殺され当てる途中で止まるので、Conductor の子として走らせない ---
-const CONDUCTOR_AGENT = "org.nixos.quartetto-conductor";
 const REBUILD_ACTIONS = ["switch", "activate"];
 const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
+const G16_REASON =
+  "Conductor の子として darwin-rebuild switch・activate や quartetto のエージェント（Conductor・見張り・中継エージェント）を下ろす launchctl を走らせると、Conductor が見張りごと下りたまま戻らず、人間が ssh して起こし直す羽目になります。ラベルを変数で渡す下ろしや、下ろす中身を持つスクリプトを書いて別の仕事として流すのも同じです。mod を当てるなら docs/operations.md の「起動し直す前の確かめ」を済ませてから scripts/apply-nix-config.sh <flake の target> で当て、止めろと言われたら指された手出しだけを止めること (G-16)";
+
+/** launchctl の下ろしが quartetto のエージェントか、どれを下ろすか読めない (変数の) ものか */
+function unloadsQuartettoAgent(line: string): boolean {
+  const words = line.split(/\s+/);
+  const at = words.findIndex((w) => w.split("/").pop() === "launchctl");
+  if (at < 0 || !UNLOAD_ACTIONS.includes(words[at + 1] ?? "")) return false;
+  // gui/$(id -u) や $UID のような利用者の番号は変数でもよい。読めないのはラベルの変数だけ
+  const targets = words
+    .slice(at + 2)
+    .join(" ")
+    .replace(/\$\(id -u\)|\$\{?(uid|UID)\}?/g, "");
+  return targets.includes("quartetto") || targets.includes("$");
+}
+
+function writtenText(call: ToolCallLike): string {
+  const path = inputString(call.input, "file_path");
+  if (path.endsWith(".md")) return "";
+  if (call.tool === "Write") return inputString(call.input, "content");
+  if (call.tool === "Edit") return inputString(call.input, "new_string");
+  return "";
+}
 
 export function checkG16(call: ToolCallLike): GuardDecision | null {
   const command = bashCommand(call);
-  if (!command) return null;
-  for (const segment of splitCommandSegments(command)) {
+  for (const segment of command ? splitCommandSegments(command) : []) {
     const words = segment.split(/\s+/);
-    const at = (name: string) => words.findIndex((w) => w.split("/").pop() === name);
-    const rebuild = at("darwin-rebuild");
-    const launchctl = at("launchctl");
+    const rebuild = words.findIndex((w) => w.split("/").pop() === "darwin-rebuild");
     const rebuilds =
       rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
-    const unloads =
-      launchctl >= 0 &&
-      UNLOAD_ACTIONS.includes(words[launchctl + 1] ?? "") &&
-      segment.includes(CONDUCTOR_AGENT);
-    if (rebuilds || unloads) {
-      return deny(
-        "Conductor の子として darwin-rebuild switch・activate や Conductor のエージェントを下ろす launchctl を走らせると、エージェントを下ろしたところで子ごと殺され、Conductor が下りたまま戻りません。docs/operations.md の「起動し直す前の確かめ」を済ませてから、scripts/apply-nix-config.sh <flake の target> で launchd の別の仕事として当てること (G-16)",
-      );
-    }
+    if (rebuilds || unloadsQuartettoAgent(segment)) return deny(G16_REASON);
   }
+  if (writtenText(call).split("\n").some(unloadsQuartettoAgent)) return deny(G16_REASON);
   return null;
 }
 

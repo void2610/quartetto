@@ -412,15 +412,42 @@ describe("G-16", () => {
       "launchctl bootout gui/501/org.nixos.quartetto-conductor",
       "launchctl unload ~/Library/LaunchAgents/org.nixos.quartetto-conductor.plist",
       "launchctl remove org.nixos.quartetto-conductor",
+      "launchctl bootout gui/501/org.nixos.quartetto-conductor-watch",
+      "launchctl bootout gui/501/org.nixos.quartetto-relay-agent",
+      'for a in $agents; do launchctl bootout "gui/$uid/$a"; done',
+      "launchctl unload ~/Library/LaunchAgents/$label.plist",
     ]) {
       expect(checkG16(bash(command))?.action, command).toBe("deny");
     }
+  });
+  it("quartetto のエージェントを下ろす中身のスクリプトは、書くのも拒否", () => {
+    const script =
+      'agents="org.nixos.quartetto-conductor-watch org.nixos.quartetto-conductor"\nfor agent in $agents; do\n  launchctl bootout "gui/$uid/$agent" 2>/dev/null\ndone\n';
+    expect(
+      checkG16({ tool: "Write", input: { file_path: "/r/scripts/stop.sh", content: script } })
+        ?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({
+        tool: "Edit",
+        input: { file_path: "/r/scripts/x.sh", old_string: "a", new_string: script },
+      })?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({ tool: "Bash", input: { command: `cat > /tmp/stop.sh <<'EOF'\n${script}EOF` } })
+        ?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({ tool: "Write", input: { file_path: "/r/docs/operations.md", content: script } }),
+    ).toBeNull();
   });
   it("作るだけの darwin-rebuild、kickstart -k、別のエージェント、当てる道具は通す", () => {
     for (const command of [
       "darwin-rebuild build --flake .#server",
       "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
       "launchctl bootout gui/501/io.quartetto.qt-host-lse_x",
+      "launchctl bootout gui/$(id -u)/io.quartetto.qt-host-lse_x",
+      "launchctl kickstart -k gui/$UID/org.nixos.quartetto-conductor",
       "scripts/apply-nix-config.sh server",
       "grep -n darwin-rebuild docs/operations.md",
     ]) {
