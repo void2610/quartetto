@@ -36,16 +36,21 @@ interface QtMuseOutput {
   /** archive の結果。archived が false なら reason に理由 (not_in_list / main_chat) */
   archived?: boolean;
   reason?: string;
-  /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過。
-   *  停滞の検知には使わない (検知はスレッドの中身で数える) */
+  /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過 */
+  panel_active_lines?: string[];
   panel_active_last?: string | null;
 }
 
-/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言)。
- *  パネルの項目は全スレッド分が混ざるため、ここには入れない */
+/** 停滞の検知と note に入れる、パネルの経過の行の数 */
+const ACTIVE_LINES_IN_CONTENT = 3;
+
+/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言と、このスレッドのものと確定できた経過)。
+ *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、経過の手順が進めば動いているとみなす */
 export function museThreadContent(out: QtMuseOutput): string {
   const last = [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0) ?? "";
-  return last.replace(/\s+/g, " ").trim().slice(0, 500);
+  const message = last.replace(/\s+/g, " ").trim().slice(0, 500);
+  const steps = (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
+  return steps.length > 0 ? `${message} / 経過: ${steps.join(" → ")}` : message;
 }
 
 /** 見回りの急かしの書き出し。急かしへの1行の返事 (何を待っているか) を報告の抜けと区別するのに使う */
@@ -222,8 +227,7 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
       switch (out.state) {
         case "running": {
-          // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言) が変わったかで数える。
-          // パネルの項目 (panel_active_last) は他のスレッドの動きで変わるため note に入れない。
+          // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
           // panel_status はアバターの下のこのスレッドの表示だが、中身の代わりにはしない
           const content = museThreadContent(out);
           return content
