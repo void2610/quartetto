@@ -21,6 +21,7 @@ import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
   type MuseStatus,
   type RawObservation,
+  buttonLabelMatches,
   detectMuseError,
   permissionCardPresent,
   toMuseStatus,
@@ -259,7 +260,11 @@ async function findButtonContaining(page: Page, part: string): Promise<Locator |
  * 会話の列の中にあるボタンだけを探す。
  * 画面全体で探すと、サイドバーのチャット一覧やナビの「承認」などに誤反応する (2026-11-28 実測)。
  */
-async function findButtonInConversation(page: Page, part: string): Promise<Locator | null> {
+async function findButtonInConversation(
+  page: Page,
+  part: string,
+  exact = false,
+): Promise<Locator | null> {
   // 発言バブル全体の横幅を会話の列とみなす。右側の作業パネル (x が列の外) を除外するため
   const bubbles = await page.locator(SELECTORS.bubbleCss).all();
   let column: { minX: number; maxX: number } | null = null;
@@ -284,7 +289,7 @@ async function findButtonInConversation(page: Page, part: string): Promise<Locat
   const buttons = await page.getByRole("button").all();
   for (const button of buttons) {
     const label = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
-    if (!label.includes(part)) continue;
+    if (!buttonLabelMatches(label, part, exact)) continue;
     if (!(await button.isVisible().catch(() => false))) continue;
     if (column) {
       const box = await button.boundingBox().catch(() => null);
@@ -1092,13 +1097,18 @@ export class MuseDriver {
     parts: readonly string[],
     label: string,
     missingLabel: string,
+    exactNames: readonly string[] = [],
   ): Promise<{ ok: true }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
-      for (const part of parts) {
-        const button = await findButtonInConversation(page, part);
+      const candidates = [
+        ...parts.map((part) => ({ part, exact: false })),
+        ...exactNames.map((part) => ({ part, exact: true })),
+      ];
+      for (const { part, exact } of candidates) {
+        const button = await findButtonInConversation(page, part, exact);
         if (button) {
           await button.click();
           const gone = await pollUntilCardGone(
@@ -1130,6 +1140,7 @@ export class MuseDriver {
       SELECTORS.approvalNameParts,
       "approve",
       "承認ボタンが見つかりません",
+      SELECTORS.approvalExactNames,
     );
   }
 

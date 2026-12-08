@@ -42,6 +42,11 @@ export function museErrorInMessages(messages: readonly string[]): string | null 
 export const APPROVE_BUTTON_PARTS: readonly string[] = ["許可する", "承認する"];
 export const DENY_BUTTON_PARTS: readonly string[] = ["許可しない", "承認しない", "拒否する"];
 
+/** ボタンの文が探す語に合うか。exact は前後の空白を除いた全体の一致 (素の「許可」が「このサイトで常に許可」に当たらないように) */
+export function buttonLabelMatches(label: string, part: string, exact: boolean): boolean {
+  return exact ? label.trim() === part : label.includes(part);
+}
+
 /** ボタンの文の並びに許可のカード (許可する/許可しない等) が残っているか */
 export function permissionCardPresent(buttonLabels: readonly string[]): boolean {
   return buttonLabels.some((label) =>
