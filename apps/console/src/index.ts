@@ -187,6 +187,18 @@ export async function handleConsoleRequest(
         );
       }
     }
+    // 起動・終了ボタン: 頼めなかったら Hub の口と同じ 503 で返し、ボタンの下に理由を出させる
+    if (request.method === "POST" && url.pathname === "/api/conductor/power") {
+      const input = (await request.json()) as { action?: unknown };
+      if (input.action !== "start" && input.action !== "stop") {
+        return Response.json(
+          { error: { code: "validation_failed", message: "action は start か stop です" } },
+          { status: 400 },
+        );
+      }
+      const result = await env.HUB.conductorPower(input.action);
+      return Response.json(result, { status: result.ok ? 200 : 503 });
+    }
     const reviewAnswerMatch = /^\/api\/memory-reviews\/(.+)\/answer$/.exec(url.pathname);
     if (request.method === "POST" && reviewAnswerMatch) {
       const input = (await request.json()) as ConsoleMemoryReviewAnswer;
