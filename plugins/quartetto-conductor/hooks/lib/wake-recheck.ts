@@ -75,6 +75,14 @@ export function applyRecheck(
   });
 }
 
+/** 人間を待つもの (知らせが拾う) と人間が止めたもの (人間が言うまで触らない) は Conductor を起こさない */
+export function waitsOutsideConductor(task: {
+  data?: { waiting_on?: string | null } | null;
+}): boolean {
+  const waitingOn = task.data?.waiting_on;
+  return waitingOn === "human" || waitingOn === "hold";
+}
+
 /** Hub の一覧の id の集合。読めなければ null (確かめられないので残す) */
 async function hubIds(ctx: RecheckContext, path: string, query: Record<string, string>) {
   const out = (await hubGet(ctx.caps.fetch, ctx.hubUrl, path, query)) as {
@@ -122,15 +130,20 @@ registerRecheck("pr-state", async (items, ctx) => {
   return out;
 });
 
-// タスクがいまもその状態か。状態ごとに1回だけ一覧を引く (tasks_status の索引が効く)
+// タスクがいまもその状態で、人間を待っても止められてもいないか。状態ごとに1回だけ一覧を引く (tasks_status の索引が効く)
 registerRecheck("task-status", async (items, ctx) => {
   const states = [...new Set(items.map((i) => i.recheck.state ?? ""))].filter(Boolean);
   const sets = new Map(
     await Promise.all(
-      states.map(
-        async (st) =>
-          [st, await hubIds(ctx, "/v1/tasks", { status: st }).catch(() => null)] as const,
-      ),
+      states.map(async (st) => {
+        const out = (await hubGet(ctx.caps.fetch, ctx.hubUrl, "/v1/tasks", { status: st }).catch(
+          () => null,
+        )) as { items?: { id: string; data?: { waiting_on?: string | null } | null }[] } | null;
+        const ids = Array.isArray(out?.items)
+          ? new Set(out.items.filter((t) => !waitsOutsideConductor(t)).map((t) => t.id))
+          : null;
+        return [st, ids] as const;
+      }),
     ),
   );
   return byAny(items, (ref, r) => {

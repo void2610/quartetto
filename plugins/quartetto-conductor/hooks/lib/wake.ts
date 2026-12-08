@@ -50,6 +50,7 @@ import {
   hasSeen,
   persistWakeQueue,
 } from "./wake-queue.js";
+import { waitsOutsideConductor } from "./wake-recheck.js";
 
 /** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
 export const MEMORY_INDEX_MAX_ITEMS = 30;
@@ -141,8 +142,8 @@ export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): Ope
   return tasks
     .filter((task) => {
       if (task.status !== undefined && task.status !== "open") return false;
+      if (waitsOutsideConductor(task)) return false;
       const waitingOn = task.data?.waiting_on;
-      if (waitingOn === "human" || waitingOn === "hold") return false;
       const limit =
         waitingOn === "condition"
           ? UNSTARTED_CONDITION_MS
@@ -746,9 +747,9 @@ export async function wakeTick(
   const interruptedOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {
     status: "interrupted",
   }).catch(() => ({ items: [] }))) as {
-    items?: { id: string; title?: string; updated_at?: string }[];
+    items?: (Omit<OpenTaskLike, "updated_at"> & { updated_at?: string })[];
   };
-  for (const task of interruptedOut.items ?? []) {
+  for (const task of (interruptedOut.items ?? []).filter((t) => !waitsOutsideConductor(t))) {
     add({
       kind: "task",
       ref: task.id,
