@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
   permissionCardPresent,
@@ -80,6 +81,16 @@ describe("許可のカードの検出", () => {
     });
     expect(status.state).toBe("needs_approval");
     expect(status.permission_request).toBeUndefined();
+  });
+
+  it("buttonLabelMatches の exact は素の「許可」だけに当たり、「このサイトで常に許可」には当たらない", () => {
+    const labels = ["許可", "このサイトで常に許可", "承認しない"];
+    expect(labels.filter((l) => buttonLabelMatches(l, "許可", true))).toEqual(["許可"]);
+    expect(buttonLabelMatches(" 許可 ", "許可", true)).toBe(true);
+    expect(labels.filter((l) => buttonLabelMatches(l, "許可", false))).toEqual([
+      "許可",
+      "このサイトで常に許可",
+    ]);
   });
 
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {
