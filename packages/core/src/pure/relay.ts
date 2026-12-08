@@ -5,11 +5,45 @@
 export const RELAY_FRAME_OPEN = 1;
 export const RELAY_FRAME_DATA = 2;
 export const RELAY_FRAME_CLOSE = 3;
+/** Hub → エージェント: その Mac の Conductor のエージェントを読み込み直して起動し直す。中身は空 */
+export const RELAY_FRAME_REVIVE = 4;
+/** エージェント → Hub: 起こし直しの結果。中身は UTF-8 の JSON ({ok, lines}) */
+export const RELAY_FRAME_REVIVE_RESULT = 5;
 
 export type RelayFrameType =
   | typeof RELAY_FRAME_OPEN
   | typeof RELAY_FRAME_DATA
-  | typeof RELAY_FRAME_CLOSE;
+  | typeof RELAY_FRAME_CLOSE
+  | typeof RELAY_FRAME_REVIVE
+  | typeof RELAY_FRAME_REVIVE_RESULT;
+
+const RELAY_FRAME_TYPES: readonly number[] = [
+  RELAY_FRAME_OPEN,
+  RELAY_FRAME_DATA,
+  RELAY_FRAME_CLOSE,
+  RELAY_FRAME_REVIVE,
+  RELAY_FRAME_REVIVE_RESULT,
+];
+
+/** 起こし直しの結果 (RELAY_FRAME_REVIVE_RESULT の中身) */
+export interface ReviveResult {
+  ok: boolean;
+  lines: string[];
+}
+
+export function encodeReviveResult(result: ReviveResult): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(result));
+}
+
+export function decodeReviveResult(payload: Uint8Array): ReviveResult | null {
+  try {
+    const o = JSON.parse(new TextDecoder().decode(payload)) as Partial<ReviveResult>;
+    if (typeof o.ok !== "boolean" || !Array.isArray(o.lines)) return null;
+    return { ok: o.ok, lines: o.lines.filter((l): l is string => typeof l === "string") };
+  } catch {
+    return null;
+  }
+}
 
 export const RELAY_FRAME_HEADER_BYTES = 17; // 種類1バイト + stream ID 16バイト
 
@@ -59,11 +93,9 @@ export interface DecodedRelayFrame {
 export function decodeRelayFrame(frame: Uint8Array): DecodedRelayFrame | null {
   if (frame.length < RELAY_FRAME_HEADER_BYTES) return null;
   const type = frame[0];
-  if (type !== RELAY_FRAME_OPEN && type !== RELAY_FRAME_DATA && type !== RELAY_FRAME_CLOSE) {
-    return null;
-  }
+  if (type === undefined || !RELAY_FRAME_TYPES.includes(type)) return null;
   return {
-    type,
+    type: type as RelayFrameType,
     streamId: streamIdFromBytes(frame.subarray(1, RELAY_FRAME_HEADER_BYTES)),
     payload: frame.subarray(RELAY_FRAME_HEADER_BYTES),
   };

@@ -195,6 +195,17 @@ claude を新しいパスから初めて動かす当て（Conductor や Worker �
 - その日の journal が `qt_journal_put` で書いてあること
 - Hub にまだ書いていない決定・約束・教訓があれば、先に `qt_memory_add` で書くこと
 
+## 止まった Conductor を Console から戻す
+
+人間が Console に書いたとき、Conductor の heartbeat が 5 分以上止まっていれば、Hub が Conductor の Mac の中継エージェントに起こし直しを頼みます（使用量の上限で止まっている間と、頼んでから 10 分の間は頼みません）。中継エージェントは Conductor と別の launchd の仕事なので、Conductor が見張りごと下りていても動きます。
+
+- 頼む先は、Hub の executors のうち kind が conductor のものの `config.relay_host` です。
+- 中継エージェントは、下りている `org.nixos.quartetto-conductor`・`-watch`・`-claude-watch` を `launchctl bootstrap` で読み込み直します。本体が読み込まれたまま止まっていたら `kickstart -k` で起動し直します。nix-config を当てている間は何もしません。
+- 頼んだことと結果は Console の返事に出ます。人間は「復活」などと書くだけで済み、ssh は要りません。
+- 手で頼むときは `POST /v1/relay/<host>/revive` です。
+
+Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、ラベルを変数で渡す下ろし、下ろす中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。
+
 ## Conductor の文脈を縮める
 
 Conductor のセッションは変えず、同じセッションのまま会話を縮めます（mod が `$.session.compact` を呼ぶ。`/compact` と同じ処理）。`claude remote-control` のような headless のセッションでは `$.session.compact` が「not available in a headless」で断られるので、代わりに `$.command.run` で `/compact` と圧縮の指示を走らせて縮めます（`$.prompt.submit` は `/` で始まる文を断ります）。走らせたものが走り終わるまで（最大10分）二重には走らせず、`command.run` も断られたらお知らせを1回出します。
