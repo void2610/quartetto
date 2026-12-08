@@ -7,7 +7,9 @@
 // - 項目を押しても画面は遷移せず、その場でダイアログ (role=dialog) が開くだけで、
 //   ダイアログの中身 (状態・手順・実行中のもの) にもスレッドの題名や ID は無い。
 // - スレッドの中の作業のカードは会話の列のバブルとして出るため、そちらはスレッド固有。
-// したがって項目とスレッドの対応は、link にスレッドの URL が含まれるときだけ確定できる。
+// - Muse は指示を受けた分 (スレッドの会話に出る時刻の区切り) に項目を作り、作業中も項目の時刻は変わらない (2026-12-08 実測)。
+// したがって項目とスレッドの対応は、link にスレッドの URL が含まれるときと、
+// 今日の項目のうち最後の指示と同じ時刻のものが1件だけのときに確定できる。
 // 確定できない項目は「どのスレッドのものか分からない」ものとして、状態の判定には使わない。
 // 他のスレッドの項目の文 (実行中のコマンドなど) をこのスレッドの状態として返す事故
 // (2026-11-30 00:10〜04:58 に Conductor が確認) はこの規則で防ぐ。
@@ -49,6 +51,7 @@ export interface RawPanelItem {
 
 const TIME_RE = /^\d{1,2}:\d{2}$/;
 const DAY_RE = /^(今日|昨日|Today|Yesterday|\d{1,2}月\d{1,2}日|.*曜日)$/;
+const TODAY_DAYS = ["今日", "Today"];
 
 /** パネルの文字の 1 行目は名前、2 行目がスレッドの状態。2 行目が日の見出しなら状態なし */
 export function panelStatus(lines: readonly string[]): string | null {
@@ -80,6 +83,22 @@ export function selectThreadPanelItems<T extends RawPanelItem>(
   const id = threadIdFromUrl(threadUrl);
   if (!id) return [];
   return items.filter((item) => typeof item.link === "string" && item.link.includes(id));
+}
+
+/**
+ * 最後の指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) と同じ時刻の今日の項目を返す。
+ * 同じ分に他のスレッドの項目もあれば、どちらのものか分からないので返さない。
+ */
+export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
+  items: readonly T[],
+  sentAt: string | null,
+): T[] {
+  if (!sentAt || !TIME_RE.test(sentAt)) return [];
+  const same = items.filter((item) => {
+    const parsed = parsePanelItem(item);
+    return parsed !== null && TODAY_DAYS.includes(parsed.day ?? "") && parsed.time === sentAt;
+  });
+  return same.length === 1 ? same : [];
 }
 
 /**

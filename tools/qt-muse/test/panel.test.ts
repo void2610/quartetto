@@ -4,6 +4,7 @@ import {
   panelStatus,
   parsePanelItem,
   selectThreadPanelItems,
+  selectThreadPanelItemsBySentAt,
   threadIdFromUrl,
 } from "../src/panel.js";
 import { toMuseStatus } from "../src/state.js";
@@ -98,6 +99,31 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
     ).not.toContain("cd ~/workspace/other");
   });
 
+  it("最後の指示と同じ時刻の今日の項目が1件だけなら、このスレッドのものとして拾う", () => {
+    const fixing = {
+      lines: ["FPS 銃と腕の動きを修正", "ポーリングプロセスを実行中", "12:36"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const earlier = {
+      lines: ["比較レポート作成", "URL を取得しました", "12:29"],
+      iconPath: DONE_ICON,
+      day: "今日",
+      link: null,
+    };
+    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:36")).toEqual([fixing]);
+    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:40")).toEqual([]);
+  });
+
+  it("同じ時刻の項目が他にもあるか、昨日の項目か、時刻が読めなければ拾わない", () => {
+    const mine = { lines: ["作業", "実行中", "05:03"], iconPath: null, day: "今日", link: null };
+    expect(selectThreadPanelItemsBySentAt([mine, itemNoLink], "05:03")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([{ ...mine, day: "昨日" }], "05:03")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine], null)).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine], "昨日 05:03")).toEqual([]);
+  });
+
   it("印のない項目 (実画面の通常の形) は、どのスレッドのものとも確定できないので拾わない", () => {
     expect(selectThreadPanelItems([itemNoLink], urlA)).toEqual([]);
     expect(selectThreadPanelItems([itemB, itemNoLink], urlA)).toEqual([]);
@@ -132,6 +158,24 @@ describe("MU-20 状態の変換", () => {
     expect(
       toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: null }).state,
     ).toBe("running");
+  });
+
+  it("作業中は、確定できた項目の最近の手順を status で返す", () => {
+    const status = toMuseStatus({
+      ...base,
+      messages: ["自分:\n\n銃の動きを直してください。"],
+      panelStatus: "ポーリングを実行中",
+      panelActiveLines: ["編集完了: src/BodycamArmsIKComponent.cpp", "ビルドを再実行中"],
+      panelActiveLast: "ビルドを再実行中",
+    });
+    expect(status.state).toBe("running");
+    expect(status.panel_active_lines).toEqual([
+      "編集完了: src/BodycamArmsIKComponent.cpp",
+      "ビルドを再実行中",
+    ]);
+    expect(
+      toMuseStatus({ ...base, messages: ["自分:\n\n指示"], panelActiveLines: [] }),
+    ).not.toHaveProperty("panel_active_lines");
   });
 
   it("項目の経過 (他のスレッドのものかもしれない) では busy にならない", () => {
