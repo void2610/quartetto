@@ -2,15 +2,17 @@
 // Hub からのフレームを受け、stream ごとに sshd への TCP 接続へつなぐ。
 // 接続先は注入された factory が決める (cli.ts が 127.0.0.1:22 に固定する。KEY-03)。
 import {
+  type PowerResult,
   RELAY_FRAME_CLOSE,
   RELAY_FRAME_DATA,
   RELAY_FRAME_OPEN,
   RELAY_FRAME_REVIVE,
   RELAY_FRAME_REVIVE_RESULT,
-  type ReviveResult,
+  RELAY_FRAME_STOP,
+  RELAY_FRAME_STOP_RESULT,
   decodeRelayFrame,
+  encodePowerResult,
   encodeRelayFrame,
-  encodeReviveResult,
 } from "@quartetto/core/pure/relay";
 
 /** sshd への接続のうち、エージェントが必要とする部分 */
@@ -27,7 +29,9 @@ export interface RelayAgentDeps {
   /** sshd への新しい接続を作る。宛先は factory 側で 127.0.0.1:22 に固定される */
   connectTcp: () => TcpSocketLike;
   /** その Mac の Conductor を起こし直す。渡されなければ起こし直しの頼みを断る */
-  revive?: () => Promise<ReviveResult>;
+  revive?: () => Promise<PowerResult>;
+  /** その Mac の Conductor を見張りごと下ろす。渡されなければ終了の頼みを断る */
+  stop?: () => Promise<PowerResult>;
 }
 
 export class RelayAgent {
@@ -44,7 +48,11 @@ export class RelayAgent {
     if (!decoded) return;
     const { type, streamId, payload } = decoded;
     if (type === RELAY_FRAME_REVIVE) {
-      void this.runRevive(streamId);
+      void this.runPower(streamId, RELAY_FRAME_REVIVE_RESULT, this.deps.revive, "起こし直し");
+      return;
+    }
+    if (type === RELAY_FRAME_STOP) {
+      void this.runPower(streamId, RELAY_FRAME_STOP_RESULT, this.deps.stop, "終了");
       return;
     }
     if (type === RELAY_FRAME_OPEN) {
@@ -74,16 +82,19 @@ export class RelayAgent {
     }
   }
 
-  private async runRevive(requestId: string): Promise<void> {
-    const result: ReviveResult = this.deps.revive
-      ? await this.deps.revive().catch((err: unknown) => ({
+  private async runPower(
+    requestId: string,
+    resultType: typeof RELAY_FRAME_REVIVE_RESULT | typeof RELAY_FRAME_STOP_RESULT,
+    action: (() => Promise<PowerResult>) | undefined,
+    name: string,
+  ): Promise<void> {
+    const result: PowerResult = action
+      ? await action().catch((err: unknown) => ({
           ok: false,
-          lines: [`起こし直しに失敗しました: ${err instanceof Error ? err.message : String(err)}`],
+          lines: [`${name}に失敗しました: ${err instanceof Error ? err.message : String(err)}`],
         }))
-      : { ok: false, lines: ["この中継エージェントは起こし直しに対応していません"] };
-    this.deps.send(
-      encodeRelayFrame(RELAY_FRAME_REVIVE_RESULT, requestId, encodeReviveResult(result)),
-    );
+      : { ok: false, lines: [`この中継エージェントは${name}に対応していません`] };
+    this.deps.send(encodeRelayFrame(resultType, requestId, encodePowerResult(result)));
   }
 
   /** WebSocket が切れたとき、sshd への接続も全て閉じる */

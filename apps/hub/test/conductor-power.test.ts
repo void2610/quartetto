@@ -4,13 +4,15 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  type PowerAction,
   REVIVE_COOLDOWN_MS,
   REVIVE_REQUESTED_EVENT,
   REVIVE_STALE_MS,
+  requestConductorPower,
   reviveConductorIfDown,
   reviveResultText,
-} from "../src/conductor-revive.js";
-import { putConductorState } from "../src/console-service.js";
+} from "../src/conductor-power.js";
+import { getConductorState, putConductorState } from "../src/console-service.js";
 import { wrapD1Database } from "./d1-limit.js";
 
 let mf: Miniflare;
@@ -82,6 +84,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.prepare("DELETE FROM events").run();
   await db.prepare("DELETE FROM console_replies").run();
+  await db.prepare("UPDATE conductor_state SET stopped_by_human_at = NULL").run();
   await setConductorExecutor({ relay_host: "mac-a" });
 });
 
@@ -152,6 +155,70 @@ describe("reviveConductorIfDown", () => {
     expect(await replies()).toEqual([
       "Conductor が止まっていますが、mac-a の中継エージェントにつながらず起こし直しを頼めませんでした。",
     ]);
+  });
+});
+
+describe("人間が終了した間", () => {
+  it("発言があっても起こし直さない", async () => {
+    await setHeartbeat(NOW - 60 * 60_000);
+    await db
+      .prepare("UPDATE conductor_state SET stopped_by_human_at = ? WHERE id = 'conductor'")
+      .bind(iso(NOW - 30 * 60_000))
+      .run();
+    const decision = await reviveConductorIfDown(db, async () => true, NOW);
+    expect(decision).toEqual({ requested: false, reason: "stopped_by_human" });
+  });
+
+  it("終了の後の heartbeat が 2 分より後なら、終了中の印を外す", async () => {
+    await setHeartbeat(NOW - 60 * 60_000);
+    await db
+      .prepare("UPDATE conductor_state SET stopped_by_human_at = ? WHERE id = 'conductor'")
+      .bind(iso(NOW - 10 * 60_000))
+      .run();
+    await setHeartbeat(NOW - 9 * 60_000);
+    expect((await getConductorState(db))?.stopped_by_human_at).not.toBeNull();
+    const after = await putConductorState(db, { state: "idle", heartbeat_at: iso(NOW) });
+    expect(after.stopped_by_human_at).toBeNull();
+  });
+});
+
+describe("requestConductorPower", () => {
+  it("終了は印を付けてから中継エージェントに頼む", async () => {
+    await setHeartbeat(NOW);
+    const calls: [string, PowerAction][] = [];
+    const result = await requestConductorPower(db, "stop", async (host, action) => {
+      calls.push([host, action]);
+      expect((await getConductorState(db))?.stopped_by_human_at).not.toBeNull();
+      return true;
+    });
+    expect(result).toEqual({ ok: true, host: "mac-a" });
+    expect(calls).toEqual([["mac-a", "stop"]]);
+  });
+
+  it("起動は印を外して中継エージェントに頼む", async () => {
+    await setHeartbeat(NOW - 60 * 60_000);
+    await db
+      .prepare("UPDATE conductor_state SET stopped_by_human_at = ? WHERE id = 'conductor'")
+      .bind(iso(NOW - 30 * 60_000))
+      .run();
+    const calls: PowerAction[] = [];
+    const result = await requestConductorPower(db, "start", async (_h, action) => {
+      calls.push(action);
+      return true;
+    });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual(["start"]);
+    expect((await getConductorState(db))?.stopped_by_human_at).toBeNull();
+  });
+
+  it("頼めなければ印を元に戻し、理由を返す", async () => {
+    await setHeartbeat(NOW);
+    const result = await requestConductorPower(db, "stop", async () => false);
+    expect(result).toEqual({
+      ok: false,
+      error: "終了できませんでした（mac-a の中継エージェントにつながっていません）",
+    });
+    expect((await getConductorState(db))?.stopped_by_human_at).toBeNull();
   });
 });
 
