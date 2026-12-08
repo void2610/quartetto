@@ -623,6 +623,12 @@ describe("起床ループ (7.7)", () => {
                 title: "途中で止めたタスク",
                 updated_at: new Date(base).toISOString(),
               },
+              {
+                id: "tsk_00000000000000cc",
+                title: "人間が止めたタスク",
+                updated_at: new Date(base).toISOString(),
+                data: { waiting_on: "hold" },
+              },
             ],
           }),
         },
@@ -637,6 +643,7 @@ describe("起床ループ (7.7)", () => {
       expect(first.woke).toBe(true);
       expect(submitted[0]).toContain(`${lease.id}（mac-a）が 40 分動いていません`);
       expect(submitted[0]).toContain("タスクが中断のまま：途中で止めたタスク");
+      expect(submitted[0]).not.toContain("人間が止めたタスク");
       const again = await wakeTick(caps, "https://hub.example", deps, new Date(base + 50 * min));
       expect(again.woke).toBe(false);
     });
@@ -1710,13 +1717,19 @@ describe("送り出しの前の確かめ直し", () => {
     leases: string[];
     pids: string[];
     agenda?: string[];
+    held?: string[];
   }) {
     const ran: string[] = [];
     const { caps, submitted } = fakeCaps([
       ...emptyRoutes,
       {
         match: (u, m) => u.includes("/v1/tasks") && u.includes("interrupted") && m === "GET",
-        respond: () => ({ items: alive.interrupted.map((id) => ({ id, title: id })) }),
+        respond: () => ({
+          items: [
+            ...alive.interrupted.map((id) => ({ id, title: id })),
+            ...(alive.held ?? []).map((id) => ({ id, title: id, data: { waiting_on: "hold" } })),
+          ],
+        }),
       },
       {
         match: (u, m) => u.includes("/v1/leases") && u.includes("active") && m === "GET",
@@ -1807,6 +1820,14 @@ describe("送り出しの前の確かめ直し", () => {
       at,
     );
   }
+
+  it("中断のままでも、控えた後に人間が止めたタスクの項目は出さない", async () => {
+    const w = world({ interrupted: [], held: ["tsk_still"], leases: [], pids: [] });
+    enqueueLive(base);
+    const r = await flushWake(w.caps, "https://hub.example", { now: base + ATTENTION_GATHER_MS });
+    expect(r.sent).toBe(false);
+    expect(w.submitted).toEqual([]);
+  });
 
   it("状態が戻ったタスク・閉じたプロセス・閉じた lease の項目は出さず、まだ成り立つ項目は届く", async () => {
     const w = world({ interrupted: ["tsk_still"], leases: ["lse_other"], pids: [] });
