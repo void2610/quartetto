@@ -86,7 +86,7 @@ B の理由 (wake.ts の `reasons`):
 | 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、止まった Worker と中断のタスク (B9・B10。Console には「止まっている」を出さず、Conductor が拾って動かす)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
 | お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した)、GitHub の API の上限に当たったこと | 起こさない。次の起こしに添える |
 
-Conductor のターンの文が人間に判断を求める言い回し（「言っていただければ」「〜してよいですか」「返事を待っている」など。「」と `` の中、おすすめで進めたときの「別の案がよければ」は除く）を含み、Hub に開いた判断のカード（question_to_human）が1枚も無ければ、ターンの終わりに要対応として積む（`text-ask.ts`）。判断は判断のカードだけで出すので、次の起こしでカードに出し直させる。
+Conductor のターンの文が人間に判断を求める言い回し（「言っていただければ」「〜してよいですか」「返事を待っている」など。「」と `` の中、おすすめで進めたときの「別の案がよければ」は除く）を含み、Hub に開いた判断のカード（question_to_human）が1枚も無ければ、ターンの終わりに要対応として積む（`text-ask.ts`）。人の手の作業を頼む・待つ言い回し（「〜が出ているかを見てください」「確かめていただくのを待っています」「一言ください」など）は、開いた判断のカードも人間待ち（waiting_on: human）のタスクも無ければ同じく積む。判断は判断のカード、作業は人間待ちのタスクだけで出すので、次の起こしで出し直させる。
 
 repo_changed と pool の停止明けは、Conductor がその場ですることが無い (未デプロイはいまの状態に出る、止まった Worker は status で起こす) ので、お知らせにする。
 

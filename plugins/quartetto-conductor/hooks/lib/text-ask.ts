@@ -1,4 +1,4 @@
-// 人間への判断は判断のカードだけで出す (CLAUDE.md)。ターンの文で判断を求めたのにカードが1枚も無ければ、次の起こしで直させる
+// 人間への判断は判断のカード、人の手の作業はタスクの waiting_on: human だけで出す (CLAUDE.md)。ターンの文で求めたのにどちらも無ければ、次の起こしで直させる
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { enqueue } from "./wake-queue.js";
@@ -14,23 +14,39 @@ const ASK_PATTERNS = [
   /(返事|判断|合意|答え)を待って(いる|います)/,
 ];
 
+/** 人の手の作業 (実機で見る・押す・済んだと伝える等) を文で頼んだ・待っている言い回し */
+const WORK_PATTERNS = [
+  /(て|で)(いただく|もらう|くださる)の?を(お)?待(って|ち)/,
+  /(て|で)いただく(よう|ように)(お願い|頼み)/,
+  /かを?(見|確かめ|試し|調べ)て(ください|いただけ|いただきたい|ほしい)/,
+  /(ご確認|ご返事|お返事|ご連絡|ご報告)を?(お)?待ち/,
+  /(一言|ひとこと)(ください|いただけ)/,
+  /と(言|伝え)って(ください|いただけ)/,
+];
+
 /** おすすめの案で進めたときの添え書き (CLAUDE.md の「別の案がよければ言ってほしい」) は聞いたことにしない */
 const ALLOWED = /別の案[^。\n]{0,12}よければ[^。\n]*/g;
 
-/** ターンの文から、人間に判断を求めた言い回しを返す。無ければ null。「」と `` の中は引用なので見ない */
-export function findTextAsk(answer: string): string | null {
+export type TextAsk = { kind: "judgment" | "work"; hit: string };
+
+/** ターンの文から、人間に判断か作業を求めた言い回しを返す。無ければ null。「」と `` の中は引用なので見ない */
+export function findTextAsk(answer: string): TextAsk | null {
   const text = answer
     .replace(/「[^「」\n]*」/g, "")
     .replace(/`[^`\n]*`/g, "")
     .replace(ALLOWED, "");
   for (const re of ASK_PATTERNS) {
     const m = re.exec(text);
-    if (m) return m[0];
+    if (m) return { kind: "judgment", hit: m[0] };
+  }
+  for (const re of WORK_PATTERNS) {
+    const m = re.exec(text);
+    if (m) return { kind: "work", hit: m[0] };
   }
   return null;
 }
 
-/** 判断を文で求め、開いた判断のカードが1枚も無ければ、要対応として起こしに積む */
+/** 判断や作業を文で求め、それを受ける開いたカードか人間待ちのタスクが無ければ、要対応として起こしに積む */
 export async function checkTextAsk(
   caps: Pick<Caps, "fetch">,
   hubUrl: string,
@@ -38,19 +54,30 @@ export async function checkTextAsk(
   turnId: string | undefined,
   now: number = Date.now(),
 ): Promise<boolean> {
-  const hit = answer ? findTextAsk(answer) : null;
-  if (!hit) return false;
+  const ask = answer ? findTextAsk(answer) : null;
+  if (!ask) return false;
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/agenda", { status: "open" })) as {
     items?: { kind: string }[];
   };
   if ((out.items ?? []).some((a) => a.kind === "question_to_human")) return false;
+  // 作業は判断のカードで出しても答えを受けられるので、カードか人間待ちのタスクのどちらかがあればよい
+  if (ask.kind === "work") {
+    const tasks = (await hubGet(caps.fetch, hubUrl, "/v1/tasks", { status: "waiting" })) as {
+      items?: { data?: Record<string, unknown> | null }[];
+    };
+    if ((tasks.items ?? []).some((t) => t.data?.waiting_on === "human")) return false;
+  }
+  const text =
+    ask.kind === "judgment"
+      ? `ターンの文で人間に判断を求めました（${ask.hit}）が、開いた判断のカードがありません。判断は qt_agenda_add（kind: question_to_human）で出し、おすすめがあるものは聞かずに進めて報告してください`
+      : `ターンの文で人間の作業を求めたか待っています（${ask.hit}）が、開いた判断のカードも人間待ちのタスクもありません。人の手の作業は qt_task_update の data.waiting_on: human（human_action・why_human）で出すか、答えを受ける判断のカードで出してください`;
   return enqueue(
     {
       kind: "conductor",
       ref: "text-ask",
       action: "ask",
       category: "attention",
-      text: `ターンの文で人間に判断を求めました（${hit}）が、開いた判断のカードがありません。判断は qt_agenda_add（kind: question_to_human）で出し、おすすめがあるものは聞かずに進めて報告してください`,
+      text,
       dedupe: `text-ask:${turnId ?? now}`,
     },
     now,
