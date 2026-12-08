@@ -415,6 +415,8 @@ const STOP_SETTLE_MS = 2 * 60_000;
 
 /** 中継エージェントの接続の有無を引く関数 (CN-23)。ConsoleApi が RelayHub への問い合わせを渡す */
 export type RelayStatusFn = (host: string) => Promise<boolean>;
+/** 起動・終了ボタンの頼み。中継の口が無い環境では渡さない */
+export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
 interface TaskRow {
   id: string;
@@ -462,6 +464,10 @@ export function createConsoleService(
   notifyInbox?: () => Promise<void>,
   relayStatus?: RelayStatusFn,
   waitInbox?: (timeoutMs: number) => Promise<boolean>,
+  conductorPower: ConductorPowerFn = async () => ({
+    ok: false,
+    error: "中継の口 (RELAY_HUB) がありません",
+  }),
 ): ConsoleApiShape {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
@@ -1213,6 +1219,7 @@ export function createConsoleService(
     addMemory,
     deleteMemory,
     cancelTask,
+    conductorPower,
   };
 }
 
