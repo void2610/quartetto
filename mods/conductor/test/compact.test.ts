@@ -179,7 +179,7 @@ describe("maybeCompact", () => {
     expect(w.compactCalls).toHaveLength(3);
   });
 
-  it("やり直しても縮められなければ諦め、起こさない", async () => {
+  it("やり直しても次のターンの中なら諦め、起こさずお知らせも出さない (そのターンの終わりにまた縮めに行く)", async () => {
     const w = world({
       tokens: 200_000,
       compact: async () => {
@@ -187,9 +187,10 @@ describe("maybeCompact", () => {
       },
     });
     const r = await maybeCompact(w.caps, HUB);
-    expect(r.compacted).toBe(false);
+    expect(r).toEqual({ compacted: false, reason: "turn_running" });
     expect(w.compactCalls).toHaveLength(COMPACT_MAX_ATTEMPTS);
     expect(w.submitted).toEqual([]);
+    expect(state.wakeQueue.items.filter((e) => e.kind === "compact")).toEqual([]);
     expect(state.compacting).toBe(false);
   });
 
