@@ -183,6 +183,12 @@ describe("executor の config の必須の鍵", () => {
     expect(executorConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
     expect(executorConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
     expect(executorConfigProblems("unknown-kind", {})).toEqual(["kind"]);
+    expect(
+      executorConfigProblems("conductor", { relay_host: "mac-a", one_lease_per_project: false }),
+    ).toEqual([]);
+    expect(executorConfigProblems("conductor", { one_lease_per_project: false })).toEqual([
+      "config.relay_host",
+    ]);
   });
 
   it("executorConfigString / executorConfigNullable は無いときに投げる", () => {
