@@ -724,6 +724,7 @@ export class MuseDriver {
         panelActiveLines: activeLines.slice(-ACTIVE_LINES_IN_STATUS),
         panelActiveLast:
           activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,
+        sentAts,
       };
       return toMuseStatus(obs);
     } catch (err) {
