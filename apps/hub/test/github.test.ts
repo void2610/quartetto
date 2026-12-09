@@ -762,6 +762,26 @@ describe("GH-07 PR の状態の突き合わせ", () => {
     expect(calls.some((u) => u.endsWith("/pulls/5"))).toBe(true);
   });
 
+  it("data に repo・number の無い PR も、ref から読んで突き合わせる", async () => {
+    await db.prepare("DELETE FROM artifacts WHERE kind = 'pr'").run();
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, kind, ref, state, data, created_at, updated_at) VALUES ('recon-9', 'pr', 'void2610/recon#9', 'open', '{}', ?, ?)",
+      )
+      .bind(ts, ts)
+      .run();
+    const calls: string[] = [];
+    const fetchFn = ghMock(
+      { 9: { state: "closed", merged: true, title: "PR 9", head: { sha: "sha9" } } },
+      calls,
+    );
+    expect(await reconcilePrs(env, fetchFn, 3)).toEqual({ checked: 1, corrected: 1 });
+    expect(calls.some((u) => u.endsWith("/repos/void2610/recon/pulls/9"))).toBe(true);
+    const nine = await row(9);
+    expect(nine?.state).toBe("merged");
+    expect(JSON.parse(nine?.data ?? "{}")).toMatchObject({ repo: "void2610/recon", number: 9 });
+  });
+
   it("App が未設定なら何もしない", async () => {
     const r = await reconcilePrs({ ...env, GITHUB_APP_ID: undefined } as Env, async () => {
       throw new Error("呼ばない");
