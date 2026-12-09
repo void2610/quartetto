@@ -86,15 +86,66 @@ export function validateQtReport(value: unknown): QtReport | null {
   };
 }
 
-/** 応答テキストから ```qt-report ブロックを取り出して検証する。無ければ null */
+/** 応答テキストから ```qt-report ブロックを取り出して検証する。JSON で読めなければ「キー: 値」の行として読む。無ければ null */
 export function parseQtReport(text: string): QtReport | null {
   const raw = extractQtReportRaw(text);
-  if (raw === null) return null;
-  try {
-    return validateQtReport(JSON.parse(raw));
-  } catch {
-    return null;
+  if (raw !== null) {
+    try {
+      const report = validateQtReport(JSON.parse(raw));
+      if (report) return report;
+    } catch {
+      // 行の形として読み直す
+    }
   }
+  const lines = parseLineReport(text);
+  return lines ? validateQtReport(lines) : null;
+}
+
+// Muse は指示書の JSON ではなく「task: tsk_…」のような短い名前で書くことがある
+const LINE_KEY_ALIASES: Record<string, string> = { lease: "lease_id", task: "task_id" };
+const LINE_LIST_KEYS = new Set(["questions", "artifacts"]);
+const LINE_NULL_VALUES = new Set(["", "null", "none", "なし", "~"]);
+
+function unquote(value: string): string {
+  const v = value.trim();
+  return /^(["']).*\1$/.test(v) ? v.slice(1, -1) : v;
+}
+
+/**
+ * 「qt-report」の行の後に「キー: 値」と「- 項目」の行で書かれた報告を、JSON と同じ形の値へ写す。
+ * 項目の値は文字列のままにし、検証は validateQtReport に任せる。status の行が無ければ null
+ */
+export function parseLineReport(text: string): Record<string, unknown> | null {
+  const lines = text.split("\n");
+  const marker = lines.findIndex((line) => /^(```)?qt-report$/.test(line.trim()));
+  if (marker < 0) return null;
+  const out: Record<string, unknown> = {};
+  let listKey: string | null = null;
+  for (const raw of lines.slice(marker + 1)) {
+    const line = raw.trim();
+    if (line === "```") break;
+    if (!line) continue;
+    const item = line.match(/^-\s+(.*)$/);
+    if (item && listKey) {
+      (out[listKey] as string[]).push(unquote(item[1] as string));
+      continue;
+    }
+    const kv = line.match(/^([A-Za-z_]+)\s*:\s*(.*)$/);
+    if (!kv) {
+      listKey = null;
+      continue;
+    }
+    const key = LINE_KEY_ALIASES[kv[1] as string] ?? (kv[1] as string);
+    const value = unquote(kv[2] as string);
+    if (LINE_LIST_KEYS.has(key)) {
+      out[key] = value && value !== "[]" ? [value] : [];
+      listKey = key;
+    } else {
+      out[key] = LINE_NULL_VALUES.has(value.toLowerCase()) ? null : value;
+      listKey = null;
+    }
+  }
+  return "status" in out ? out : null;
 }
 
 /** qt-report ブロックが存在するが検証に失敗しているかを区別するための生抽出 */
