@@ -3,6 +3,7 @@
 // MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { parseApiBody } from "./api.js";
 import {
   type ArchiveResult,
   type ChatMessage,
@@ -33,6 +34,12 @@ export interface DriverLike {
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
   exportLogin(dir: string): Promise<{ ok: true; cookies: number }>;
   importLogin(dir: string): Promise<{ ok: true; cookies: number }>;
+  record(
+    dir: string,
+    lockPath?: string | null,
+  ): Promise<{ ok: true; screens: number; requests: number; dir: string }>;
+  api(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
+  files(verb: string, path: string, from?: string): Promise<unknown>;
 }
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, driver: 3 } as const;
@@ -44,34 +51,55 @@ export interface ParsedArgs {
   options: Record<string, string>;
 }
 
+const COMMANDS = [
+  "submit",
+  "status",
+  "history",
+  "list",
+  "panel",
+  "reply",
+  "approve",
+  "deny",
+  "cancel",
+  "archive",
+  "usage",
+  "export-login",
+  "import-login",
+  "record",
+  "api",
+  "files",
+] as const;
+
 export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
-  if (
-    !command ||
-    ![
-      "submit",
-      "status",
-      "history",
-      "list",
-      "panel",
-      "reply",
-      "approve",
-      "deny",
-      "cancel",
-      "archive",
-      "usage",
-      "export-login",
-      "import-login",
-    ].includes(command)
-  ) {
+  if (!command || !(COMMANDS as readonly string[]).includes(command)) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
     );
   }
   const options: Record<string, string> = {};
-  for (let i = 0; i < rest.length; i += 2) {
-    const flag = rest[i];
-    const value = rest[i + 1];
+  let pairs = rest;
+  // api と files は動詞やパスを位置引数で取る
+  if (command === "api") {
+    const [method, path, ...tail] = rest;
+    if (!method || !path) {
+      throw new UsageError("usage: qt-muse api <METHOD> <path> [--body-file <file>]");
+    }
+    options.method = method;
+    options.path = path;
+    pairs = tail;
+  }
+  if (command === "files") {
+    const [verb, ...tail] = rest;
+    if (!verb || !["ls", "cat", "put", "rm"].includes(verb)) {
+      throw new UsageError("usage: qt-muse files <ls|cat|put|rm> --path <path> [--from <file>]");
+    }
+    options.verb = verb;
+    pairs = tail;
+  }
+  for (let i = 0; i < pairs.length; i += 2) {
+    const flag = pairs[i];
+    const value = pairs[i + 1];
     if (!flag?.startsWith("--") || value === undefined) {
       throw new UsageError(`引数の組み立てが不正です: ${rest.join(" ")}`);
     }
@@ -120,7 +148,17 @@ function loginDir(options: Record<string, string>): string {
   return dir;
 }
 
-export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promise<unknown> {
+function dirOption(options: Record<string, string>, what: string): string {
+  const dir = options.dir;
+  if (!dir) throw new UsageError(`${what} には --dir <path> が要ります`);
+  return dir;
+}
+
+export async function runCommand(
+  driver: DriverLike,
+  parsed: ParsedArgs,
+  lockPath: string | null = null,
+): Promise<unknown> {
   switch (parsed.command) {
     case "submit":
       return driver.submit(goalText(parsed.options));
@@ -153,6 +191,23 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.exportLogin(loginDir(parsed.options));
     case "import-login":
       return driver.importLogin(loginDir(parsed.options));
+    case "record":
+      return driver.record(dirOption(parsed.options, "record"), lockPath);
+    case "api": {
+      const body =
+        parsed.options["body-file"] !== undefined
+          ? parseApiBody(readFileSync(parsed.options["body-file"], "utf8"))
+          : undefined;
+      return driver.api(parsed.options.method ?? "", parsed.options.path ?? "", body);
+    }
+    case "files": {
+      const path = parsed.options.path;
+      if (!path) throw new UsageError("files には --path <path> が要ります");
+      if (parsed.options.verb === "put" && !parsed.options.from) {
+        throw new UsageError("files put には --from <file> が要ります");
+      }
+      return driver.files(parsed.options.verb ?? "", path, parsed.options.from);
+    }
     default:
       throw new UsageError(`unknown command ${parsed.command}`);
   }
@@ -166,9 +221,10 @@ export async function main(
   let lock: LockHandle | null = null;
   try {
     const parsed = parseArgs(argv);
-    // FIX-24: プロファイルを使う前にロックを取る (使用中なら最大120秒待つ)
-    if (lockPath) lock = await acquireLock(lockPath);
-    const out = await runCommand(driver, parsed);
+    // FIX-24: プロファイルを使う前にロックを取る (使用中なら最大120秒待つ)。
+    // record は画面ごとにロックを取って放すので、ここでは取らない
+    if (lockPath && parsed.command !== "record") lock = await acquireLock(lockPath);
+    const out = await runCommand(driver, parsed, lockPath);
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return EXIT.ok;
   } catch (err) {
