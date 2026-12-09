@@ -107,7 +107,7 @@ export function noReportQuestion(lastResponse: string, lease: LeaseWithContext):
       validateQtReport(JSON.parse(raw));
       reason = "囲みの中の JSON の項目が足りないか形が違います";
     } catch {
-      reason = "囲みの中が JSON として読めません (YAML などは読みません)";
+      reason = "囲みの中が、JSON としても「キー: 値」の行としても報告の形になっていません";
     }
   }
   const branch = lease.lease.external_ref?.brief_branch;

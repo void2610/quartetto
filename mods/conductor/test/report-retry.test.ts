@@ -28,12 +28,12 @@ async function question(text: string): Promise<string> {
 }
 
 describe("報告が読めないときの問い", () => {
-  it("囲みの中が YAML なら、JSON で読むことと、lease と task を埋めた形を返す", async () => {
+  it("囲みの中が行の形でも項目が欠けていれば、lease と task を埋めた JSON の形を返す", async () => {
     const q = await question(
       ["```qt-report", "lease_id: lse_0123456789abcdef", "status: done", "```"].join("\n"),
     );
     expect(q).toContain(NO_REPORT_MESSAGE);
-    expect(q).toContain("JSON として読めません");
+    expect(q).toContain("報告の形になっていません");
     expect(q).toContain('"lease_id":"lse_0123456789abcdef"');
     expect(q).toContain('"task_id":"tsk_0123456789abcdef"');
     expect(q).toContain('"branch":"main"');

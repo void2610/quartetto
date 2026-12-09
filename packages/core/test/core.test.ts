@@ -333,6 +333,50 @@ describe("qt-report (8.1)", () => {
     expect(report?.summary).toBe("実装しました");
     expect(extractQtReportRaw(text)).toContain('"lease_id"');
   });
+  it("「キー: 値」と「- 項目」の行で書かれた報告も読む", () => {
+    // Muse が実際に書いた形 (短いキー名、キーの間に空行、一覧は字下げした「- 」)
+    const text = [
+      "ここで止めて判断を仰ぎます。",
+      "",
+      "qt-report",
+      "status: needs_input",
+      "",
+      "task: tsk_0123456789abcdef",
+      "",
+      "lease: lse_0123456789abcdef",
+      "",
+      "summary: 腰だめ姿勢を目標範囲へ入れ dv.commit.157 にコミット。銃口x/yは0.010/0.005の外れ",
+      "",
+      "artifacts:",
+      "",
+      "  - dv.commit.157",
+      "",
+      "  - sbs_hip_after_v1.mp4（本スレッド添付）",
+      "",
+      "questions:",
+      "",
+      "  - 傾き量の残差（実装−19°・手本−35°）を許容しますか。",
+    ].join("\n");
+    const report = parseQtReport(text);
+    expect(report).toMatchObject({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      status: "needs_input",
+      summary: "腰だめ姿勢を目標範囲へ入れ dv.commit.157 にコミット。銃口x/yは0.010/0.005の外れ",
+      pr: null,
+      questions: ["傾き量の残差（実装−19°・手本−35°）を許容しますか。"],
+    });
+    expect(report?.artifacts.map((a) => a.ref)).toEqual([
+      "dv.commit.157",
+      "sbs_hip_after_v1.mp4（本スレッド添付）",
+    ]);
+    const fenced = "```qt-report\nlease_id: lse_0123456789abcdef\ntask_id: tsk_0123456789abcdef\nstatus: done\nsummary: 済み\npr: none\nquestions: []\n```";
+    expect(parseQtReport(fenced)).toMatchObject({ status: "done", pr: null, questions: [] });
+  });
+  it("行の形でも lease・task・status が欠けていれば null", () => {
+    expect(parseQtReport("qt-report\nstatus: done\nsummary: 済み")).toBeNull();
+    expect(parseQtReport("qt-report\nsummary: 済み")).toBeNull();
+  });
   it("ブロックが無ければ null", () => {
     expect(parseQtReport("報告なし")).toBeNull();
   });
