@@ -59,6 +59,23 @@ export function approveBlockedReason(cardText: string | null): string | null {
     : null;
 }
 
+/** 「Museに⁨X⁩との情報共有を許可しますか」のカードから X を取り出す。その形でなければ null */
+export function permissionCardDomain(cardText: string | null): string | null {
+  return cardText?.match(/\u2068([^\u2069]+)\u2069との情報共有/)?.[1] ?? null;
+}
+
+/** 「このサイトで常に許可」を押してよいか。カードの先が指定のドメインそのものの情報共有のときだけ null */
+export function approveSiteBlockedReason(cardText: string | null, domain: string): string | null {
+  const signIn = approveBlockedReason(cardText);
+  if (signIn) return signIn;
+  if (cardText?.includes("サインイン")) return "サインインの許可は、常に許可では押しません";
+  const cardDomain = permissionCardDomain(cardText);
+  if (cardDomain !== domain) {
+    return `許可のカードの先（${cardDomain ?? "読めません"}）が ${domain} と違うので、常に許可は押しません`;
+  }
+  return null;
+}
+
 /** ボタンの文が探す語に合うか。exact は前後の空白を除いた全体の一致 (素の「許可」が「このサイトで常に許可」に当たらないように) */
 export function buttonLabelMatches(label: string, part: string, exact: boolean): boolean {
   return exact ? label.trim() === part : label.includes(part);

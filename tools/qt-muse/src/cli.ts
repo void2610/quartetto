@@ -26,6 +26,7 @@ export interface DriverLike {
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
+  approveSite(taskUrl: string, domain: string): Promise<{ ok: true }>;
   deny(taskUrl: string): Promise<{ ok: true }>;
   cancel(taskUrl: string): Promise<{ ok: true }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
@@ -64,7 +65,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     ].includes(command)
   ) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>]",
     );
   }
   const options: Record<string, string> = {};
@@ -137,7 +138,9 @@ export async function runCommand(driver: DriverLike, parsed: ParsedArgs): Promis
       return driver.reply(taskUrl(parsed.options), text);
     }
     case "approve":
-      return driver.approve(taskUrl(parsed.options));
+      return parsed.options.site
+        ? driver.approveSite(taskUrl(parsed.options), parsed.options.site)
+        : driver.approve(taskUrl(parsed.options));
     case "deny":
       return driver.deny(taskUrl(parsed.options));
     case "cancel":
