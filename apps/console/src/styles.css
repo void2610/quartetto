@@ -1157,6 +1157,27 @@ a.chip-project-link:hover {
   background: var(--accent-fixed);
   margin: 2px 10px;
 }
+/* 左の一覧の「隠したプロジェクト N」の束 (ProjectHide.dc.html) */
+.nav-hidden-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  line-height: var(--lh-24);
+  text-align: left;
+  cursor: pointer;
+}
+.nav-hidden-toggle .lead {
+  color: inherit;
+}
+.nav-item.is-hidden-project {
+  color: var(--muted);
+}
+.nav-item.is-hidden-project .proj-mark {
+  opacity: 0.5;
+}
 /* FIX-66: 並びの保存に失敗したときの知らせ */
 .nav-save-error {
   display: block;
