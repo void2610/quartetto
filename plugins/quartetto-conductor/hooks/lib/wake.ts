@@ -29,6 +29,7 @@ import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
+import { waitsOutsideConductor } from "./task-waiting.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
 import { scanUnityBloat, unityBloatText } from "./unity-budget.js";
 import { usageTicks } from "./usage.js";
@@ -50,7 +51,6 @@ import {
   hasSeen,
   persistWakeQueue,
 } from "./wake-queue.js";
-import { waitsOutsideConductor } from "./wake-recheck.js";
 
 /** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
 export const MEMORY_INDEX_MAX_ITEMS = 30;

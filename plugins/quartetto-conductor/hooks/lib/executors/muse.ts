@@ -13,6 +13,7 @@ import {
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { DEFAULT_HUB_URL } from "../hub-url.js";
+import { waitsOutsideConductor } from "../task-waiting.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
@@ -193,6 +194,12 @@ export async function archiveMuseThread(
 ): Promise<string | null> {
   const url = lease.lease.external_ref?.task_url;
   if (typeof url !== "string" || !url) return null;
+  // 人間がそのスレッドで直接続けている (人間が止めた・人間を待つタスク) ので一覧から外さない
+  if (
+    lease.task &&
+    waitsOutsideConductor(lease.task as Parameters<typeof waitsOutsideConductor>[0])
+  )
+    return `Muse のサブチャットは人間が使うタスクのものなので残しました (${url})`;
   let out = await runQtMuse(caps, lease, ["archive", "--task", url]);
   // 一覧の読み込みが遅いと押した後に消えたかを見届けられず落ちるが、やり直すと通る
   if (out.archived !== true && out.archived !== false)

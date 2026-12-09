@@ -1,6 +1,7 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
+import { archiveMuseThread } from "../src/executors/muse.js";
 import { CLAUDE_SESSION_STEP, LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup } from "../src/lifecycle.js";
 import {
@@ -231,5 +232,93 @@ describe("見回りの片付け", () => {
     ]);
     expect(out.museThreads).toHaveLength(1);
     expect(out.sessions).toHaveLength(1);
+  });
+  it("閉じた lease でも、人間が止めた・人間を待つタスクの Muse のサブチャットは見回りが片付けない", async () => {
+    const museCalls: string[] = [];
+    const tasks: Record<string, unknown> = {
+      tsk_held: { id: "tsk_held", data: { waiting_on: "hold" } },
+      tsk_human: { id: "tsk_human", data: { waiting_on: "human" } },
+      tsk_done: { id: "tsk_done", data: {} },
+    };
+    const fetch = (async (url: string) => {
+      if (url.includes("status=released"))
+        return {
+          ok: true,
+          status: 200,
+          text: JSON.stringify({
+            items: [
+              {
+                id: "lse_h",
+                task_id: "tsk_held",
+                external_ref: { task_url: "https://muse/t-held" },
+              },
+              {
+                id: "lse_w",
+                task_id: "tsk_human",
+                external_ref: { task_url: "https://muse/t-wait" },
+              },
+              {
+                id: "lse_d",
+                task_id: "tsk_done",
+                external_ref: { task_url: "https://muse/t-done" },
+              },
+            ],
+          }),
+        };
+      const id = url.match(/\/v1\/tasks\/([^?]+)/)?.[1];
+      return { ok: true, status: 200, text: JSON.stringify(id ? tasks[id] : {}) };
+    }) as unknown as HubFetch;
+    const processRun = async (argv: readonly string[]) => {
+      const line = argv.join(" ").replace(/'/g, "");
+      museCalls.push(line);
+      if (line.includes("qt-muse list"))
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            tasks: [
+              { task_url: "https://muse/t-held", title: "人間が止めた" },
+              { task_url: "https://muse/t-wait", title: "人間を待つ" },
+              { task_url: "https://muse/t-done", title: "済んだ" },
+            ],
+          })}\n`,
+          stderr: "",
+        };
+      return { exitCode: 0, stdout: '{"ok":true,"archived":true}\n', stderr: "" };
+    };
+    const caps = {
+      fetch,
+      toolCall: async () => ({ result: [{ type: "text", text: "{}" }] }),
+      processRun,
+      selfHost: async () => ({ relayHost: "mac-a", hostname: "mac-a" }),
+    } as unknown as Caps;
+    const out = await sweepStaleSessions(
+      caps,
+      "https://hub",
+      { items: [{ kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }] },
+      [],
+      NOW,
+    );
+    expect(museCalls.filter((c) => c.includes("qt-muse archive"))).toEqual([
+      "qt-muse archive --task https://muse/t-done",
+    ]);
+    expect(out.museThreads).toHaveLength(1);
+  });
+
+  it("閉じるときの後片付けも、人間が止めたタスクの Muse のサブチャットはアーカイブしない", async () => {
+    const calls: string[] = [];
+    const caps = {
+      processRun: async (argv: readonly string[]) => {
+        calls.push(argv.join(" "));
+        return { exitCode: 0, stdout: '{"ok":true,"archived":true}\n', stderr: "" };
+      },
+      selfHost: async () => ({ relayHost: "mac-a", hostname: "mac-a" }),
+    } as unknown as Caps;
+    const held = {
+      ...leaseOf("muse", { task_url: "https://muse/t-held" }),
+      task: { id: "tsk_held", title: "銃", data: { waiting_on: "hold" } },
+    } as unknown as LeaseWithContext;
+    const line = await archiveMuseThread(caps, held);
+    expect(line).toContain("残しました");
+    expect(calls.filter((c) => c.includes("archive"))).toEqual([]);
   });
 });
