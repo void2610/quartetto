@@ -16,7 +16,15 @@ qt-muse cancel --task <url>
 qt-muse archive --task <url>        # サイドチャットを一覧から外す → {ok, archived, reason?}
 qt-muse export-login --dir <path>   # ログイン済みのプロファイルを書き出す → {ok, cookies}
 qt-muse import-login --dir <path>   # 書き出しからこのホストのプロファイルを作る → {ok, cookies}
+qt-muse record --dir <path>         # 画面とタブを1つずつ開き、要求 (値を含まない形) と UI の名前を <dir>/record.json に書く → {ok, screens, requests, dir}
+qt-muse api <METHOD> <path> [--body-file <file>]  # 画面と同じ認証で muse.ai の API を呼ぶ → {status, body}
+qt-muse files ls|cat|put|rm --path <path> [--from <file>]  # ホームのファイル (~/MEMORY.md など) の読み書き
 ```
+
+画面と操作と API の対応は `FEATURES.md` にある。`record` は変更を起こさない操作だけを押し、
+ロックは1画面ごとに取って放す。`files` は HTTP の API が無い (WebSocket の暗号化チャネルで
+届く) ため、ライブラリのシステムファイル画面を操作する。`cat` は表示ダイアログの
+ダウンロードで正確なバイトを取り、書き出し先頭の説明注記だけを取り除く。
 
 `archive` は行のメニューを contextmenu の出来事だけで開き、「アーカイブ」を名前で押す。
 本物の右クリックを使うと、行が画面の下にあるときメニューが上へ開き、指を離した位置の
