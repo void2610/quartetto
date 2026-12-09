@@ -301,6 +301,36 @@ function pushArgsOf(segment: string): string[] | null {
   return null;
 }
 
+/** git のサブコマンド (git -C <dir> commit なら commit)。git でなければ null */
+function gitSubcommandOf(segment: string): string | null {
+  const words = withoutRedirects(commandWords(segment));
+  if (words[0] !== "git") return null;
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i] ?? "";
+    if (word === "-C" || word === "-c") {
+      i++;
+      continue;
+    }
+    if (word.startsWith("-")) continue;
+    return word;
+  }
+  return null;
+}
+
+/** HEAD を動かす git の操作。同じ呼び出しの push・デプロイは、動かす前の HEAD で確かめられてしまう */
+const HEAD_MOVING_GIT = new Set([
+  "commit",
+  "merge",
+  "rebase",
+  "cherry-pick",
+  "revert",
+  "reset",
+  "pull",
+  "am",
+  "checkout",
+  "switch",
+]);
+
 export function isGitPushCommand(command: string): boolean {
   return splitCommandSegments(command).some((segment) => pushArgsOf(segment) !== null);
 }
@@ -460,6 +490,14 @@ export async function checkG11(
         .map(({ segment }) => segment)
     : [];
   if (deploys.length === 0) return null;
+  const movesHead = splitCommandSegments(command ?? "").some((segment) =>
+    HEAD_MOVING_GIT.has(gitSubcommandOf(segment) ?? ""),
+  );
+  if (movesHead) {
+    return deny(
+      "コミットなど HEAD を動かす git の操作と、push・デプロイを同じ呼び出しにしない。先に HEAD を動かし、push・デプロイは次の呼び出しで行うこと (G-11)",
+    );
+  }
   const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(deployWords(s)));
   if (rollbackOnly && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
   if (!ctx.runVerify) {

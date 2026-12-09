@@ -311,6 +311,26 @@ describe("G-09 / G-11", () => {
     await checkG11(bash("wrangler deploy"), ctx({ runVerify }));
     expect(seen).toEqual(["7c8e0f6", "abc123", "main", "HEAD", "HEAD"]);
   });
+  it("HEAD を動かす git の操作と push・デプロイが同じ呼び出しなら、verify を見ずに拒否", async () => {
+    let called = 0;
+    const runVerify = async () => {
+      called++;
+      return { ok: true, stage: "", tail: "" };
+    };
+    for (const cmd of [
+      'git add a && CLAUDE_GIT_SKILL=commit git commit -m "x" && CLAUDE_GIT_SKILL=push git push',
+      "git pull --no-rebase && git push",
+      "git -C /repo commit -m x; pnpm deploy:hub",
+    ]) {
+      const decision = await checkG11(bash(cmd), ctx({ runVerify }));
+      expect(decision?.action).toBe("deny");
+      if (decision?.action === "deny") expect(decision.reason).toContain("同じ呼び出し");
+    }
+    expect(called).toBe(0);
+    expect((await checkG11(bash("git log -1 && git push"), ctx({ runVerify })))?.action).toBe(
+      "allow",
+    );
+  });
   it("送り元の verify が通らなければ拒否", async () => {
     const runVerify = async (rev?: string) =>
       rev === "HEAD"
