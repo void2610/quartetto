@@ -1,0 +1,118 @@
+// 送っても Worker に届かず止まったままのことがあるので、送ったことは動きに数えない
+import { state } from "./state.js";
+
+/** Worker 側の中身がこの長さ変わらなければ、作業中で急かせるなら急かし、それ以外は Conductor を起こす */
+export const LEASE_STILL_MS = 10 * 60_000;
+/** 急かしても動かないとき、Conductor を起こすまでの長さ */
+export const AFTER_NUDGE_MS = 5 * 60_000;
+/** 起こしても動かないままなら、この間隔で起こし直す */
+export const STILL_REWAKE_MS = 60 * 60_000;
+
+export interface MotionStatus {
+  state: string;
+  note?: string;
+  last_activity_at?: string | null;
+  report?: { status?: string; summary?: string };
+}
+
+/** パネル由来の note は他のスレッドの項目の文が混ざるので数えず、"Muse のスレッド: …" の note だけを中身にする */
+export function threadContent(note: string | undefined): string {
+  if (!note) return "";
+  return note.startsWith("Muse のスレッド:") ? note : "";
+}
+
+/** Worker 側の動きの見分け。状態・最後の動きの時刻・スレッドの最後の発言・報告のどれかが変われば動いた */
+export function motionKey(status: MotionStatus): string {
+  const report = status.report
+    ? `${status.report.status ?? ""}:${(status.report.summary ?? "").slice(0, 200)}`
+    : "";
+  return [status.state, status.last_activity_at ?? "", threadContent(status.note), report].join(
+    "\u0001",
+  );
+}
+
+/** 引いた status を残す。初めて見る lease は Worker の最後の動きの時刻 (無ければいま) から数える */
+export function observeMotion(leaseId: string, status: MotionStatus, now: Date): void {
+  const key = motionKey(status);
+  const prev = state.leaseMotion[leaseId];
+  if (prev?.key === key) return;
+  const since = prev ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
+  state.leaseMotion = { ...state.leaseMotion, [leaseId]: { key, since } };
+}
+
+/** Worker へ送った (文・承認・拒否・止める) 時刻を残す。動きには数えない */
+export function noteSent(leaseId: string, now: Date): void {
+  const prev = state.leaseMotion[leaseId];
+  state.leaseMotion = {
+    ...state.leaseMotion,
+    [leaseId]: {
+      key: prev?.key ?? "",
+      since: prev?.since ?? now.toISOString(),
+      ...prev,
+      sentAt: now.toISOString(),
+    },
+  };
+}
+
+/** 送った後、Worker が動いたのをまだ見ていないか */
+export function awaitingReaction(leaseId: string): boolean {
+  const m = state.leaseMotion[leaseId];
+  if (!m?.sentAt) return false;
+  return Date.parse(m.sentAt) >= Date.parse(m.since);
+}
+
+export function noteNudged(leaseId: string, now: Date): void {
+  const m = state.leaseMotion[leaseId];
+  if (!m) return;
+  state.leaseMotion = { ...state.leaseMotion, [leaseId]: { ...m, nudgedAt: now.toISOString() } };
+}
+
+export type StillAction =
+  | { kind: "nudge" }
+  | {
+      kind: "wake";
+      minutes: number;
+      since: string;
+      round: number;
+      nudged: boolean;
+      sentAfter: boolean;
+    };
+
+/** 動かない長さから、いま取る手を決める。canNudge は作業中で mod が急かせる実行先のとき */
+export function stillAction(leaseId: string, now: Date, canNudge: boolean): StillAction | null {
+  const m = state.leaseMotion[leaseId];
+  if (!m) return null;
+  const since = Date.parse(m.since);
+  if (!Number.isFinite(since)) return null;
+  const still = now.getTime() - since;
+  if (still < LEASE_STILL_MS) return null;
+  const nudgedAt = m.nudgedAt ? Date.parse(m.nudgedAt) : Number.NaN;
+  const nudged = Number.isFinite(nudgedAt) && nudgedAt >= since;
+  if (canNudge && !nudged) return { kind: "nudge" };
+  if (nudged && now.getTime() - nudgedAt < AFTER_NUDGE_MS) return null;
+  const first = nudged ? nudgedAt + AFTER_NUDGE_MS : since + LEASE_STILL_MS;
+  return {
+    kind: "wake",
+    minutes: Math.floor(still / 60_000),
+    since: m.since,
+    round: Math.max(0, Math.floor((now.getTime() - first) / STILL_REWAKE_MS)),
+    nudged,
+    sentAfter: awaitingReaction(leaseId),
+  };
+}
+
+/** 起こしの文。どの状態でも同じ形で、最新の発言を読んで次の手を決めさせる */
+export function stillText(
+  label: string,
+  workerState: string,
+  act: { minutes: number; nudged: boolean; sentAfter: boolean },
+  detail: string,
+  task: string,
+): string {
+  const notes = [
+    workerState,
+    act.sentAfter ? "送った後も変化なし" : "",
+    act.nudged ? "mod が急かしても動きません" : "",
+  ].filter(Boolean);
+  return `${label}が ${act.minutes} 分動いていません（${notes.join("・")}）${detail ? `：${detail}` : ""}。タスク：${task}。Worker の最新の発言を読み、送った文が届いたか、答え・次の指示・閉じのどれが要るかを決める`;
+}

@@ -116,10 +116,8 @@ export interface ConductorState {
   publishedArtifactRefs: Record<string, string[]>;
   /** lease ごとに status を最後に引いた時刻 (ISO)。休んでいる Worker を毎回引かないため (resting-poll.ts) */
   restingPolledAt: Record<string, string>;
-  /** lease ごとに Conductor が次の指示 (qt_exec_send) を送った最後の時刻 (ISO)。finished の放置の見張り (finished-idle.ts) */
-  execInstructedAt: Record<string, string>;
-  /** WK-10: lease ごとの muse 停滞の観測 (status の中身、変わらなくなった時刻、起こしたかどうか) */
-  museStall: Record<string, { content: string; since: string; woke: boolean; nudgedAt?: string }>;
+  /** lease ごとの Worker 側の動き (lease-motion.ts)。key は最後に見た中身、since はそれが変わった時刻、sentAt は送った最後の時刻、nudgedAt は mod が急かした時刻 */
+  leaseMotion: Record<string, { key: string; since: string; sentAt?: string; nudgedAt?: string }>;
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
@@ -225,8 +223,7 @@ export const state: ConductorState = {
   execStatusPending: {},
   publishedArtifactRefs: {},
   restingPolledAt: {},
-  execInstructedAt: {},
-  museStall: {},
+  leaseMotion: {},
   prRework: {},
   reportRetries: {},
   deliverableRetries: {},

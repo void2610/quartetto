@@ -26,8 +26,7 @@ B の理由 (wake.ts の `reasons`):
 | B2 | task の付いた PR が ci_failing / changes_requested / approved / merged / closed | `pr:ref:to:seq` |
 | B2' | task の付いた PR の CI が通った (Hub の `pr.ci`。レビューの無いリポジトリではこれがマージ可の合図で、PR の状態は open のまま変わらない) | `pr:ref:ci_passed:seq` |
 | B3 | `project.repo_changed` | `repo_changed:seq` |
-| B9 | Muse 以外の Worker が working・idle のまま30分動きが無い (最後の動きは status の last_activity_at、無ければ lease の取得時刻) | `worker-stall:lease:最後の動き` |
-| B17 | Worker の記録した状態が finished のまま、閉じも次の指示 (qt_exec_send の文・承認・拒否) も無く30分 (finished になった時刻と最後の指示の遅いほうから数える。起動し直しの後の最初の観測は lease の取得時刻から)。lease・実行先・タスクの題を添え、閉じるか次を渡すかを決めさせる。休んでいる Muse も status を引かずに記録した状態で見張る (finished-idle.ts)。閉じた lease は active の一覧から消えるので出ない | `finished-idle:lease` (lease ごとに1回。起動し直しをまたいでも重ねない) |
+| B9 | 開いている lease の Worker 側の中身 (状態・status の last_activity_at・Muse のスレッドの最後の発言・報告) が10分変わらない。状態・実行先を問わず同じ決まりで見る (lease-motion.ts)。Conductor や mod が送ったこと (文・承認・拒否・止める) は動きに数えない。作業中の Muse だけは、先に mod が作業を止めて急かし (作業中の Muse は送られた文を作業が終わるまで読まない)、その後も5分動かなければ起こす。起こしの文には lease・実行先・状態・送った後も変化が無いか・急かしたか・最後の発言・タスクの題を添え、最新の発言を読んで答え・次の指示・閉じを決めさせる。動かないままなら1時間おきに起こし直す。タスクが人間の答えを待つ (waiting_on: human) 間は出さない。閉じた lease は active の一覧から消えるので出ない | `still:lease:動かなくなった時刻:回` |
 | B10 | タスクが中断 (interrupted) のまま残っている。続けるか取り消すかを Conductor が決める | `task-interrupted:task:updated_at` |
 | B11 | Hub が追う PR のいまのコミットで、CI の結果が無いまま1時間を過ぎた (30分おきに洗う)。Conductor が CI を走らせる。GitHub Actions の workflow が無いリポジトリの PR は出さない (workflow の有無はリポジトリごとに1日1回だけ GitHub に問う) | `ci-missing:ref:head_sha` |
 | B12 | タスクに結びつかない (task_id が無い) open な PR が、7日以上動いていない (1日1回、B11 と同じ `/v1/prs?state=open` の1回の問い合わせで洗い、1件にまとめて PR の番号・題・最後に動いた日を出す)。Conductor がタスクにして続けるか、閉じるかを決める | `prs-orphan:refs` |
@@ -40,7 +39,6 @@ B の理由 (wake.ts の `reasons`):
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
 | B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |
 | B7 | 報告の無いまま、やり直しの上限 2 回に達した | `worker:lease:noreport` |
-| B8 | Muse の最後の発言（mod の急かしの文は数えない）・アバターの下の作業中の表示・このスレッドの作業の手順がどれも 15 分変わらないので、mod が作業を止めてから急かし（作業中の Muse は送られた文を作業が終わるまで読まない）、その後も 10 分動かない | `muse-stall:lease:since` |
 | B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
 | B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
 | B11 | gh の認証が切れて自動で直せない (API の上限は含めない。下の「GitHub の API の上限」) | `gh-auth:host:日付` |
@@ -83,7 +81,7 @@ B の理由 (wake.ts の `reasons`):
 | 種類 | 出来事 | 扱い |
 |---|---|---|
 | 人間 | Console の発言・決定・完了にする | すぐ起こす (集め時間 5 秒) |
-| 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の停滞・応答エラー・報告なしの上限 (B6〜B8)、status の取得失敗 (B5)、止まった Worker と中断のタスク (B9・B10。Console には「止まっている」を出さず、Conductor が拾って動かす)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
+| 要対応 | Worker の needs_input / finished / failed / usage_limited、task の付いた PR の ci_failing / changes_requested / approved / merged / closed と CI の通過、Muse の応答エラー・報告なしの上限 (B6・B7)、status の取得失敗 (B5)、動かない lease と中断のタスク (B9・B10。Console には「止まっている」を出さず、Conductor が拾って動かす)、rule_candidate、agenda の期限、デプロイ後のスモークの失敗、gh の認証が直せない、Claude の使用量が上限に達した・明けた、起動し直し | 起こす (集め時間 30 秒、最短 5 分) |
 | お知らせ | Worker の working / idle への変化、task の無い PR、repo_changed、pool の停止明け、使用量の上限以外の水準の変化、mod が自分で済ませたこと (続きを頼んだ・急かした・常駐を片付けた・gh を直した)、GitHub の API の上限に当たったこと | 起こさない。次の起こしに添える |
 
 Conductor のターンの文が人間に判断を求める言い回し（「言っていただければ」「〜してよいですか」「返事を待っている」など。「」と `` の中、おすすめで進めたときの「別の案がよければ」は除く）を含み、Hub に開いた判断のカード（question_to_human）が1枚も無ければ、ターンの終わりに要対応として積む（`text-ask.ts`）。人の手の作業を頼む・待つ言い回し（「〜が出ているかを見てください」「確かめていただくのを待っています」「一言ください」など）は、開いた判断のカードも人間待ち（waiting_on: human）のタスクも無ければ同じく積む。判断は判断のカード、作業は人間待ちのタスクだけで出すので、次の起こしで出し直させる。
@@ -132,7 +130,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 - 前に送ったまとめを控えに残し、変わった項目だけを `前 → 後` で出す。何も変わらなければ節ごと出さない。
 - 項目: Worker ごとの状態 (経過時間は状態が変わったときだけ)、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。
-- 「最後の動き n 分前」は停滞の出来事 (B8) にだけ書き、まとめには載せない。
+- 「最後の動き n 分前」は動かない lease の出来事 (B9) にだけ書き、まとめには載せない。
 - 全部を出すのは、起動し直しの起こしと、文脈の圧縮の後の最初の起こしだけ。
 - まとめは `flush()` で1回だけ作り、30 秒だけ使い回す (gh・git を毎回呼ばない)。
 
@@ -156,7 +154,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
   | `worker-state` | Worker の状態の変化 | 見回りのキャッシュの状態がまだそれか | お知らせへ落とす |
   | `pr-state` | task の付いた PR の状態 | いまの状態のまとめの「対応の要る PR」にまだあるか | お知らせへ落とす |
   | `task-status` | 中断のタスク・未着手のタスク | Hub の `GET /v1/tasks?status=…` (状態ごとに1回) にまだあるか。未着手はまとめた中の1件でも残っていれば残す | 出さない |
-  | `lease-open` | lease に結びつく項目 (止まった Worker、finished の放置 (B17)、Muse の停滞・応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
+  | `lease-open` | lease に結びつく項目 (動かない lease (B9)、Muse の応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
   | `agenda-open` | 期限の来た agenda・agenda に結びつく未処理の依頼 | Hub の `GET /v1/agenda?status=open` (1回) にまだあるか | 出さない |
   | `process` | Unity の膨らみ | その Mac で `ps -o pid= -p …` (Mac ごとに1回) にまだあるか | 出さない |
 
@@ -173,7 +171,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 上の節で決めきれていなかった所と、書いた形から変えた所。
 
-- **節を2つ足す**: Worker・PR に入らない要対応 (訂正・苦情、agenda の期限、デプロイ後のスモーク、gh の認証、使用量の上限) は「要対応」の節に、起動し直しは先頭の「起動し直し」の節に出す。Muse の停滞・応答エラー・報告なし・status の取得失敗は lease の出来事なので「Worker」に入れる。見出しの数も同じ名前で出す (`[qt-wake] #12 人間 2・Worker 1・要対応 1`)。
+- **節を2つ足す**: Worker・PR に入らない要対応 (訂正・苦情、agenda の期限、デプロイ後のスモーク、gh の認証、使用量の上限) は「要対応」の節に、起動し直しは先頭の「起動し直し」の節に出す。動かない lease・Muse の応答エラー・報告なし・status の取得失敗は lease の出来事なので「Worker」に入れる。見出しの数も同じ名前で出す (`[qt-wake] #12 人間 2・Worker 1・要対応 1`)。
 - **目印は文の連番**: 見出しの `[qt-wake] #連番` を目印にする。人間の発言の行は `(id) action ref 本文` で、添付は下に字下げして並べる。ターンの途中にツールの結果へ載せる文も同じ形で連番を振り、載せ直しのたびに新しい連番にする (どれが会話に残っても確かめられる)。返事 (qt_console_reply) を書いたら、その発言は目印を待たずに届いたとみなす (confirmByReply)。
 - **起動し直しは集めない**: 起動し直しの出来事は集め時間も最短間隔も掛けずにすぐ送る。起動前に約束した確かめを、起動直後に拾わせるため。
 - **二度起こさない鍵**: Worker の状態は `wstate:lease:状態` を鍵にし、別の状態へ変わったら同じ lease の鍵を忘れる (working → needs_input → working → needs_input は2回起こす)。起動し直した直後の最初の観測は、鍵が残っていれば起こさない。
@@ -183,7 +181,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - **基準の取り方**: いまの起こし方には記録を先に入れず、会話の記録 (`~/.claude/projects` の Conductor のセッション) に入った `[qt-wake]` の数で前後を比べる。新旧どちらも Conductor の会話には `[qt-wake]` で始まる文として残るので、同じ数え方で比べられる (手順は docs/operations.md)。
 - **毎回同じ説明**: 「確認してください」や訂正・苦情の扱い方は文から外し、CLAUDE.md の判断指針に置いた。
 - **見回りを重ねない**: 前の見回りが終わるまで次の見回りを始めない (`skipWhileRunning`)。qt-muse は1回70〜80秒かかり1本ずつしか動けないので、重ねると status が順番待ちで積み上がり、Conductor の呼び出しが後ろで時間切れになる。
-- **休んでいる Muse は間をあけて引く**: 記録した状態が finished・needs_input の Muse の lease は、Conductor が送る (qt_exec_send など) か mod が送るまで、見回りは status を引かない (resting-poll.ts)。送ったら次の見回りで引き直す。Muse 以外の実行先は休みから自分で動き出すことがあるので毎回引く。
+- **休んでいる Muse は送った後だけ引く**: 記録した状態が finished・needs_input の Muse の lease は、見回りが status を引かず、記録した動きで B9 を見る (resting-poll.ts)。Conductor か mod が送ったら、Worker が動いたのを見るまで毎回引く (送っても届かないことがあるので、1回引いて変わらなければやめる形にはしない)。Muse 以外の実行先は休みから自分で動き出すことがあるので毎回引く。
 
 ## 3. 実装の置き場所
 
