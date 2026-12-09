@@ -569,6 +569,17 @@ describe("Artifact と PR (6.8)", () => {
   });
 });
 
+describe("Artifact の種類の正し", () => {
+  it("種類が url の GitHub のコミットの URL は commit として残す", async () => {
+    const ref = "https://github.com/void2610/demo/commit/0123abcd4567";
+    const res = await put("/v1/artifacts", { kind: "url", ref, task_id: taskId });
+    expect(res.status).toBe(200);
+    expect((res.body as { kind: string }).kind).toBe("commit");
+    const again = await put("/v1/artifacts", { kind: "url", ref, task_id: taskId });
+    expect((again.body as { id: string }).id).toBe((res.body as { id: string }).id);
+  });
+});
+
 describe("Artifact の data の上書き", () => {
   it("data は渡した鍵だけを上書きし、ほかの鍵は残す", async () => {
     await put("/v1/artifacts", {

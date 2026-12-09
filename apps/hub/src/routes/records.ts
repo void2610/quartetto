@@ -9,6 +9,7 @@ import {
   memoryCreateSchema,
   memoryPatchSchema,
   memorySupersedeSchema,
+  normalizeArtifactKind,
   utteranceCreateSchema,
   utterancePatchSchema,
   validateHumanQuestion,
@@ -573,7 +574,8 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   // --- artifacts (6.8)。(kind, ref) で作成または上書き ---
   app.put("/artifacts", async (c) => {
     const db = c.env.DB;
-    const input = artifactPutSchema.parse(await c.req.json());
+    const parsed = artifactPutSchema.parse(await c.req.json());
+    const input = { ...parsed, kind: normalizeArtifactKind(parsed.kind, parsed.ref) };
     const existing = await db
       .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
       .bind(input.kind, input.ref)
