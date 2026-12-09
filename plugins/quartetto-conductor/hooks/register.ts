@@ -534,13 +534,14 @@ export const register: Register = (on, _options) => {
           ? await fetchUsageGrant(caps.fetch, reg.hubUrl)
           : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
-      runVerify: () =>
+      runVerify: (rev) =>
         runCiVerify({
           run: caps.processRun,
           fetch: caps.fetch,
           hubUrl: reg.hubUrl,
           cwd: reg.sessionRoot ?? undefined,
           started: reg.verifyStarted,
+          rev,
         }),
     };
     // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ

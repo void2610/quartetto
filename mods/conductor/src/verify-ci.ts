@@ -43,6 +43,8 @@ export interface RunCiVerifyDeps {
   now?: () => number;
   /** sha ごとに一時ブランチを push した時刻。起動し直しで消えても、Hub の pending を見て走行中とみなす */
   started?: Map<string, number>;
+  /** 確かめるコミット。push の refspec の送り元 (無ければ HEAD) */
+  rev?: string;
 }
 
 function retryHint(sha: string): string {
@@ -50,7 +52,7 @@ function retryHint(sha: string): string {
 }
 
 /**
- * いまの HEAD の CI verify の結果を Hub の記録で1回だけ見る。決まっていれば通す・止める (一時ブランチは消す)。
+ * push するコミット (既定は HEAD) の CI verify の結果を Hub の記録で1回だけ見る。決まっていれば通す・止める (一時ブランチは消す)。
  * 決まっていなければ、まだなら一時ブランチ verify/<sha> を push して始め、どちらも待たずに断る。
  */
 export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> {
@@ -64,14 +66,17 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
     };
   }
   const init = deps.cwd ? { cwd: deps.cwd } : {};
-  const head = await deps.run(["git", "rev-parse", "HEAD"], init).catch(() => null);
+  const rev = deps.rev ?? "HEAD";
+  const head = await deps
+    .run(["git", "rev-parse", "--verify", "--quiet", `${rev}^{commit}`], init)
+    .catch(() => null);
   const sha = head && head.exitCode === 0 ? head.stdout.trim() : "";
   if (!/^[0-9a-f]{40}$/.test(sha)) {
     return {
       ok: false,
       stage: "準備",
       tail: "",
-      refusal: "いまの HEAD の sha を読めないため、CI verify を始められません",
+      refusal: `${rev} の sha を読めないため、CI verify を始められません`,
     };
   }
   const branch = verifyBranchForSha(sha);
@@ -116,7 +121,7 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
     await deps.run(["git", "push", "origin", "--delete", branch], init).catch(() => null);
   }
   const pushed = await deps
-    .run(["git", "push", "origin", `HEAD:refs/heads/${branch}`], init)
+    .run(["git", "push", "origin", `${sha}:refs/heads/${branch}`], init)
     .catch(() => null);
   if (!pushed || pushed.exitCode !== 0) {
     started.delete(sha);

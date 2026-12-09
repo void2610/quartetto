@@ -44,7 +44,7 @@ describe("runCiVerify", () => {
     const run = (async (argv: string[]) => {
       calls.push(argv);
       if (argv[1] === "rev-parse") return { exitCode: 0, stdout: `${SHA}\n`, stderr: "" };
-      if (argv[1] === "push" && argv[2] === "origin" && argv[3]?.startsWith("HEAD:")) {
+      if (argv[1] === "push" && argv[2] === "origin" && argv[3]?.startsWith(`${SHA}:`)) {
         return { exitCode: pushOk ? 0 : 1, stdout: "", stderr: "rejected" };
       }
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -55,6 +55,14 @@ describe("runCiVerify", () => {
     return (async () => ({ status: 200, ok: true, text: JSON.stringify(body) })) as never;
   }
   const pushes = (calls: string[][]) => calls.filter((c) => c[1] === "push");
+
+  it("渡されたコミットの sha を引き、そのコミットを一時ブランチへ送る", async () => {
+    const { run, calls } = fakeRun();
+    const r = await runCiVerify({ run, fetch: fetchStatus({}), hubUrl: HUB, rev: "7c8e0f6" });
+    expect(r.ok).toBe(false);
+    expect(calls[0]).toEqual(["git", "rev-parse", "--verify", "--quiet", "7c8e0f6^{commit}"]);
+    expect(pushes(calls)).toEqual([["git", "push", "origin", `${SHA}:refs/heads/verify/${SHA}`]]);
+  });
 
   it("Hub の読み口 /v1/ci/verify を repo と sha で引く", async () => {
     const { run } = fakeRun();
@@ -81,7 +89,7 @@ describe("runCiVerify", () => {
     expect(r.ok).toBe(false);
     expect(r.refusal).toContain("始めました");
     expect(r.refusal).toContain(`sha=${SHA}`);
-    expect(pushes(calls)).toEqual([["git", "push", "origin", `HEAD:refs/heads/verify/${SHA}`]]);
+    expect(pushes(calls)).toEqual([["git", "push", "origin", `${SHA}:refs/heads/verify/${SHA}`]]);
     expect(started.get(SHA)).toBe(1_000);
   });
 
@@ -149,7 +157,7 @@ describe("runCiVerify", () => {
     expect(r.refusal).toContain("走らせ直しました");
     expect(pushes(calls)).toEqual([
       ["git", "push", "origin", "--delete", `verify/${SHA}`],
-      ["git", "push", "origin", `HEAD:refs/heads/verify/${SHA}`],
+      ["git", "push", "origin", `${SHA}:refs/heads/verify/${SHA}`],
     ]);
     expect(started.get(SHA)).toBe(VERIFY_STALE_MS + 1);
   });
