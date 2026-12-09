@@ -27,7 +27,8 @@ if (words.length === 0) {
   process.exit(0);
 }
 
-const args = ["grep", "-I", "-n", "-i", "-w"];
+// まだ git add していない新しいファイルも、コミットの前の verify で拾う (.gitignore の対象は除く)
+const args = ["grep", "--untracked", "-I", "-n", "-i", "-w"];
 for (const w of words) args.push("-e", w);
 args.push("--", ".", ":!pnpm-lock.yaml");
 let hits = "";
