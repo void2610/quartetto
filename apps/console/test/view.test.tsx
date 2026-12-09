@@ -2197,6 +2197,66 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
       window.matchMedia = original;
     }
   });
+  it("長押しで開いた後に指を離した click が、指の下に開いたメニューの項目へ届いても動かさない", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("coarse"),
+      media: q,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<AppView snapshot={withConversation} now={now} />);
+      const target = container.querySelector(".bubble-reply") as HTMLElement;
+      fireEvent.pointerDown(target, { pointerType: "touch" });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      const item = container.querySelector(".ctx-sheet [data-ctx-item]") as HTMLElement;
+      fireEvent.pointerUp(target, { pointerType: "touch" });
+      fireEvent.click(item);
+      expect(container.querySelector(".ctx-sheet")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = original;
+    }
+  });
+  it("下から出るメニューの幕は、押した瞬間ではなく click で閉じる", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("coarse"),
+      media: q,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<AppView snapshot={withConversation} now={now} />);
+      const target = container.querySelector(".bubble-reply") as HTMLElement;
+      fireEvent.pointerDown(target, { pointerType: "touch" });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.pointerUp(target, { pointerType: "touch" });
+      const backdrop = container.querySelector("[data-ctx-backdrop]") as HTMLElement;
+      fireEvent.pointerDown(backdrop, { pointerType: "touch" });
+      expect(container.querySelector(".ctx-sheet")).not.toBeNull();
+      fireEvent.click(backdrop);
+      expect(container.querySelector(".ctx-sheet")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = original;
+    }
+  });
   it("長押し (500ms) で下から出るメニューが開く", () => {
     const original = window.matchMedia;
     window.matchMedia = ((q: string) => ({

@@ -615,6 +615,37 @@ export function isCoarsePointer(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 }
 
+/** 長押しで開いた後に指を離した click は、指の下の行のリンクや開いたメニューの項目へ届くので捨てる */
+function swallowNextClick(): () => void {
+  let timer: number | undefined;
+  const onClick = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+  };
+  // 指を離しても click が来ない端末では、次の操作の click を捨てないよう少し後に外す
+  const onPointerUp = () => {
+    timer = window.setTimeout(done, 400);
+  };
+  const done = () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("click", onClick, true);
+    document.removeEventListener("pointerdown", done, true);
+    document.removeEventListener("pointerup", onPointerUp, true);
+  };
+  document.addEventListener("click", onClick, true);
+  document.addEventListener("pointerdown", done, true);
+  document.addEventListener("pointerup", onPointerUp, true);
+  return done;
+}
+
+/** 引き出しの中で開いたメニューを押しても、引き出しは閉じない */
+function keepSheetForCtxMenu(e: Event) {
+  if ((e.target as Element | null)?.closest?.(".ctx-menu, .ctx-sheet, [data-ctx-backdrop]")) {
+    e.preventDefault();
+  }
+}
+
 /** 右クリック・長押し (500ms)・Shift+F10 / メニューキーでメニューを開く対象で包む */
 export function CtxTarget({
   label,
@@ -630,8 +661,8 @@ export function CtxTarget({
   const api = useCtxMenu();
   const timerRef = React.useRef<number | null>(null);
   const sheetOpenedAtRef = React.useRef(0);
-  // 長押しで開いた後に指を離すと click が起き、行のリンクへ移ってしまう
-  const suppressClickRef = React.useRef(false);
+  const releaseClickRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => releaseClickRef.current?.(), []);
   const clearTimer = () => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -640,7 +671,8 @@ export function CtxTarget({
   };
   const openSheet = () => {
     sheetOpenedAtRef.current = Date.now();
-    suppressClickRef.current = true;
+    releaseClickRef.current?.();
+    releaseClickRef.current = swallowNextClick();
     api.open({ items, label, excerpt, x: 0, y: 0, sheet: true });
   };
   return (
@@ -653,14 +685,7 @@ export function CtxTarget({
         if (Date.now() - sheetOpenedAtRef.current < 700) return;
         api.open({ items, label, excerpt, x: e.clientX, y: e.clientY, sheet: false });
       }}
-      onClickCapture={(e) => {
-        if (!suppressClickRef.current) return;
-        suppressClickRef.current = false;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
       onPointerDown={(e) => {
-        suppressClickRef.current = false;
         if (e.pointerType === "mouse" || !isCoarsePointer()) return;
         clearTimer();
         timerRef.current = window.setTimeout(openSheet, 500);
@@ -782,6 +807,8 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     items?.[0]?.focus();
     const close = () => setMenu(null);
     const onPointerDown = (e: PointerEvent) => {
+      // 下から出るメニューの幕は click で閉じる。押した瞬間に消すと、指を離した click が下の行へ抜ける
+      if ((e.target as Element | null)?.closest?.("[data-ctx-backdrop]")) return;
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -5744,7 +5771,11 @@ export function AppView(props: AppProps) {
             <SidebarContent snapshot={snapshot} now={now} route={route} />
           </aside>
           <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
-            <SheetContent side="left" className="sidebar-sheet overflow-y-auto">
+            <SheetContent
+              side="left"
+              className="sidebar-sheet overflow-y-auto"
+              onInteractOutside={keepSheetForCtxMenu}
+            >
               {/* FIX-61 (6): 見出しの行はブランド行と重複するので画面には出さない */}
               <SheetTitle className="sr-only">メニュー</SheetTitle>
               <SidebarContent snapshot={snapshot} now={now} route={route} />
@@ -5906,7 +5937,11 @@ export function AppView(props: AppProps) {
             </aside>
           ) : null}
           <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
-            <SheetContent side="right" className="panel-sheet overflow-y-auto">
+            <SheetContent
+              side="right"
+              className="panel-sheet overflow-y-auto"
+              onInteractOutside={keepSheetForCtxMenu}
+            >
               <SheetTitle className="sr-only">作業パネル</SheetTitle>
               <RightPanelContent
                 snapshot={snapshot}
