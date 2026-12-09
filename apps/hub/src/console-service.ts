@@ -48,7 +48,7 @@ import type {
   ConsoleTaskDetail,
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
-import { FINISHED_TASKS_PAGE_SIZE } from "@quartetto/core/pure/console";
+import { FINISHED_TASKS_PAGE_SIZE, shownWorkerState } from "@quartetto/core/pure/console";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import type { PoolUsage } from "@quartetto/core/pure/usage";
 import {
@@ -583,7 +583,13 @@ export function createConsoleService(
       external_ref: parseJson(r.external_ref, {}),
       acquired_at: r.acquired_at,
       updated_at: r.updated_at,
-      latest_worker_status: typeof payload.state === "string" ? payload.state : null,
+      latest_worker_status:
+        typeof payload.state === "string"
+          ? shownWorkerState(
+              payload.state,
+              typeof payload.report_status === "string" ? payload.report_status : null,
+            )
+          : null,
       latest_worker_status_at: ev?.created_at ?? null,
       activity_text: r.activity_text ?? null,
       last_activity_at: r.last_activity_at ?? null,
