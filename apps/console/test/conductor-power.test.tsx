@@ -71,9 +71,9 @@ describe("settleConductorPower", () => {
   const pressed = ago(10_000);
   it("終了は押した後の stop_result が来るまで待ち、来たら終わる", () => {
     const pending = { action: "stop" as const, at: pressed };
-    const old = event("conductor.stop_result", ago(20_000), { host: "mac01", ok: true, lines: [] });
+    const old = event("conductor.stop_result", ago(20_000), { host: "mac-a", ok: true, lines: [] });
     expect(settleConductorPower(pending, conductor(), [old], now)).toBeNull();
-    const fresh = event("conductor.stop_result", ago(1000), { host: "mac01", ok: true, lines: [] });
+    const fresh = event("conductor.stop_result", ago(1000), { host: "mac-a", ok: true, lines: [] });
     expect(settleConductorPower(pending, conductor(), [fresh, old], now)).toEqual({
       failure: null,
     });
@@ -81,7 +81,7 @@ describe("settleConductorPower", () => {
   it("終了の結果が ok:false なら理由の 1 行を返す", () => {
     const pending = { action: "stop" as const, at: pressed };
     const failed = event("conductor.stop_result", ago(1000), {
-      host: "mac01",
+      host: "mac-a",
       ok: false,
       lines: ["launchctl が失敗しました"],
     });
@@ -111,7 +111,7 @@ describe("settleConductorPower", () => {
   it("起動の結果が ok:false なら理由の 1 行を返す", () => {
     const pending = { action: "start" as const, at: pressed };
     const failed = event("conductor.revive_result", ago(1000), {
-      host: "mac01",
+      host: "mac-a",
       ok: false,
       lines: ["plist がありません"],
     });
@@ -126,10 +126,10 @@ describe("conductorPowerFailureText", () => {
     expect(
       conductorPowerFailureText(
         "start",
-        "起動できませんでした（mac01 の中継エージェントにつながっていません）",
+        "起動できませんでした（mac-a の中継エージェントにつながっていません）",
       ),
     ).toBe(
-      "起動できませんでした（mac01 の中継エージェントにつながっていません）。もう一度押してください",
+      "起動できませんでした（mac-a の中継エージェントにつながっていません）。もう一度押してください",
     );
     expect(conductorPowerFailureText("stop", "503")).toBe(
       "終了できませんでした（503）。もう一度押してください",
