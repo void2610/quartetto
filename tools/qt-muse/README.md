@@ -18,7 +18,7 @@ qt-muse export-login --dir <path>   # ログイン済みのプロファイルを
 qt-muse import-login --dir <path>   # 書き出しからこのホストのプロファイルを作る → {ok, cookies}
 qt-muse record --dir <path>         # 画面とタブを1つずつ開き、要求 (値を含まない形) と UI の名前を <dir>/record.json に書く → {ok, screens, requests, dir}
 qt-muse api <METHOD> <path> [--body-file <file>]  # 画面と同じ認証で muse.ai の API を呼ぶ → {status, body}
-qt-muse files ls|cat|put|rm --path <path> [--from <file>]  # ホームのファイル (~/MEMORY.md など) の読み書き
+qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホームのファイル (~/MEMORY.md など) の読み書き。cat --out はバイトのまま手元に書く (動画・画像用)
 ```
 
 画面と操作と API の対応は `FEATURES.md` にある。`record` は変更を起こさない操作だけを押し、

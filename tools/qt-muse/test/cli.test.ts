@@ -88,7 +88,7 @@ const fakeDriver: DriverLike = {
   importLogin: async (dir) => ({ ok: true, cookies: dir.length }),
   record: async (dir) => ({ ok: true, screens: 3, requests: 5, dir }),
   api: async (method, path) => ({ status: 200, body: { method, path } }),
-  files: async (verb, path, from) => ({ verb, path, from: from ?? null }),
+  files: async (verb, path, from, out) => ({ verb, path, from: from ?? null, out: out ?? null }),
 };
 
 describe("qt-muse CLI (MU-03, MU-05)", () => {
@@ -222,13 +222,23 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
       verb: "cat",
       path: "~/MEMORY.md",
       from: null,
+      out: null,
     });
+    expect(
+      await runCommand(
+        fakeDriver,
+        parseArgs(["files", "cat", "--path", "/v.mp4", "--out", "/tmp/v.mp4"]),
+      ),
+    ).toEqual({ verb: "cat", path: "/v.mp4", from: null, out: "/tmp/v.mp4" });
+    await expect(
+      runCommand(fakeDriver, parseArgs(["files", "rm", "--path", "/v.mp4", "--out", "/tmp/v.mp4"])),
+    ).rejects.toThrow(UsageError);
     expect(
       await runCommand(
         fakeDriver,
         parseArgs(["files", "put", "--path", "/x.txt", "--from", "/tmp/x.txt"]),
       ),
-    ).toEqual({ verb: "put", path: "/x.txt", from: "/tmp/x.txt" });
+    ).toEqual({ verb: "put", path: "/x.txt", from: "/tmp/x.txt", out: null });
     await expect(
       runCommand(fakeDriver, parseArgs(["files", "put", "--path", "/x.txt"])),
     ).rejects.toThrow(UsageError);

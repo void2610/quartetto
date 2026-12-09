@@ -39,7 +39,7 @@ export interface DriverLike {
     lockPath?: string | null,
   ): Promise<{ ok: true; screens: number; requests: number; dir: string }>;
   api(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
-  files(verb: string, path: string, from?: string): Promise<unknown>;
+  files(verb: string, path: string, from?: string, out?: string): Promise<unknown>;
 }
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, driver: 3 } as const;
@@ -92,7 +92,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (command === "files") {
     const [verb, ...tail] = rest;
     if (!verb || !["ls", "cat", "put", "rm"].includes(verb)) {
-      throw new UsageError("usage: qt-muse files <ls|cat|put|rm> --path <path> [--from <file>]");
+      throw new UsageError(
+        "usage: qt-muse files <ls|cat|put|rm> --path <path> [--from <file>] [--out <file>]",
+      );
     }
     options.verb = verb;
     pairs = tail;
@@ -206,7 +208,10 @@ export async function runCommand(
       if (parsed.options.verb === "put" && !parsed.options.from) {
         throw new UsageError("files put には --from <file> が要ります");
       }
-      return driver.files(parsed.options.verb ?? "", path, parsed.options.from);
+      if (parsed.options.out !== undefined && parsed.options.verb !== "cat") {
+        throw new UsageError("--out は files cat だけで使えます");
+      }
+      return driver.files(parsed.options.verb ?? "", path, parsed.options.from, parsed.options.out);
     }
     default:
       throw new UsageError(`unknown command ${parsed.command}`);
