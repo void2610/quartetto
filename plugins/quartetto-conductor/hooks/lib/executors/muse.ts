@@ -45,13 +45,25 @@ interface QtMuseOutput {
 /** 停滞の検知と note に入れる、パネルの経過の行の数 */
 const ACTIVE_LINES_IN_CONTENT = 3;
 
-/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言と、このスレッドのものと確定できた経過)。
- *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、経過の手順が進めば動いているとみなす */
+/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言、アバターの下の表示、このスレッドのものと確定できた経過)。
+ *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、表示や経過の手順が進めば動いているとみなす */
 export function museThreadContent(out: QtMuseOutput): string {
-  const last = [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0) ?? "";
+  // mod の急かしは Muse の動きではないので、数え直しの元にしない
+  const last =
+    [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
+    "";
   const message = last.replace(/\s+/g, " ").trim().slice(0, 500);
+  if (!message) return "";
+  const parts = [message];
+  const shown = out.panel_status?.trim();
+  if (shown) parts.push(`表示: ${shown}`);
   const steps = (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
-  return steps.length > 0 ? `${message} / 経過: ${steps.join(" → ")}` : message;
+  if (steps.length > 0) parts.push(`経過: ${steps.join(" → ")}`);
+  return parts.join(" / ");
+}
+
+function isMuseNudge(message: string): boolean {
+  return message.replace(/^自分:\s*/, "").startsWith(MUSE_NUDGE_HEAD);
 }
 
 /** 見回りの急かしの書き出し。急かしへの1行の返事 (何を待っているか) を報告の抜けと区別するのに使う */
