@@ -910,6 +910,16 @@ export const RECONCILE_BATCH = 5;
  * GH-07: merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
  * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at だけを更新する
  */
+/** data に repo・number が無い PR (Conductor が ref だけで足したもの) は、ref の「owner/repo#番号」から読む */
+export function prKeyOf(
+  ref: string,
+  data: Partial<PrData>,
+): { repo: string; number: number } | null {
+  if (data.repo && typeof data.number === "number") return { repo: data.repo, number: data.number };
+  const m = ref.match(/^([^/#\s]+\/[^/#\s]+)#(\d+)$/);
+  return m?.[1] && m[2] ? { repo: m[1], number: Number(m[2]) } : null;
+}
+
 export async function reconcilePrs(
   env: Env,
   fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
@@ -926,7 +936,10 @@ export async function reconcilePrs(
     )
     .all<{ id: string; ref: string; state: string | null; data: string }>();
   const rows = results
-    .map((r) => ({ ...r, prev: parseJson<Partial<PrData>>(r.data, {}) }))
+    .map((r) => {
+      const prev = parseJson<Partial<PrData>>(r.data, {});
+      return { ...r, prev: { ...prev, ...prKeyOf(r.ref, prev) } };
+    })
     .filter((r) => r.prev.repo && typeof r.prev.number === "number")
     .sort((a, b) => (a.prev.synced_at ?? "").localeCompare(b.prev.synced_at ?? ""))
     .slice(0, batch);
@@ -973,6 +986,8 @@ export async function reconcilePrs(
       }
       const wanted: Partial<PrData> = {
         ...fields,
+        repo,
+        number: row.prev.number as number,
         draft: pull.draft,
         ...(pull.title ? { title: pull.title } : {}),
         ...(pull.head_sha ? { head_sha: pull.head_sha } : {}),

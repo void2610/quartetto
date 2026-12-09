@@ -6,6 +6,7 @@ Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決め�
 
 - Cron は10分おき（`apps/hub/wrangler.toml`）。`handleScheduled` が、失敗した配信の再送（`redeliverFailedDeliveries`、GH-06）と、状態の突き合わせ（`reconcilePrs`）を行う。
 - `reconcilePrs` は、merged・closed でない PR の artifact を、`data.synced_at`（最後に確かめた時刻。無ければ最古）の古い順に `RECONCILE_BATCH`（5）件だけ取り直す。
+- data に repo・number の無い PR（Conductor が ref だけで足したもの）は、ref の `owner/repo#番号` から読んで突き合わせ、data に書き足す（`prKeyOf`）。
 - 読み取りは `artifacts_kind_state` の範囲で開いている PR だけを読む（Console の PR 一覧と同じ書き方）。全件は読まない。
 - GitHub の呼び出しはリポジトリごとに installation の照会とトークン取得の2回、PR ごとに1回（`fetchPullRequests`）。App が未設定・読めないときは何もしない（`synced_at` も動かさない）。PR が読めない（404 など）ときは確かめた扱いにして、同じ PR が先頭に居座らないようにする。
 
