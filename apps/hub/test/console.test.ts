@@ -1228,6 +1228,39 @@ describe("プロジェクトの並び替え (FIX-66)", () => {
   });
 });
 
+describe("プロジェクトを左の一覧から隠す", () => {
+  const ids = ["hide-a", "hide-b"];
+  afterAll(async () => {
+    await env.DB.prepare("DELETE FROM projects WHERE id LIKE 'hide-%'").run();
+  });
+  it("setProjectHidden で hidden_at が付き外れし、並び順は変わらない", async () => {
+    const svc = createConsoleService(env.DB);
+    for (const id of ids) {
+      await env.DB.prepare(
+        "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, NULL, '{}', 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+      )
+        .bind(id, id)
+        .run();
+    }
+    await svc.reorderProjects(["hide-b", "hide-a"]);
+    const before = (await svc.projects()).filter((p) => ids.includes(p.id));
+    expect(before.map((p) => p.hidden_at)).toEqual([null, null]);
+    expect(await svc.setProjectHidden("hide-b", true)).toEqual({ ok: true });
+    const hidden = (await svc.projects()).filter((p) => ids.includes(p.id));
+    expect(hidden.map((p) => p.id)).toEqual(["hide-b", "hide-a"]);
+    expect(typeof hidden[0]?.hidden_at).toBe("string");
+    expect(hidden.map((p) => p.sort_order)).toEqual(before.map((p) => p.sort_order));
+    // snapshot にも hidden_at が載る (隠しても一覧から外さない)
+    const snap = await svc.snapshot();
+    expect(snap.projects.find((p) => p.id === "hide-b")?.hidden_at).toBe(hidden[0]?.hidden_at);
+    expect(await svc.setProjectHidden("hide-b", false)).toEqual({ ok: true });
+    const shown = (await svc.projects()).filter((p) => ids.includes(p.id));
+    expect(shown.map((p) => p.hidden_at)).toEqual([null, null]);
+    // 無いプロジェクトは ok: false
+    expect(await svc.setProjectHidden("hide-none", true)).toEqual({ ok: false });
+  });
+});
+
 describe("実行先の設定の変更", () => {
   const ids = ["exset-a", "exset-b", "exset-c"];
   afterAll(async () => {

@@ -493,6 +493,8 @@ export interface ConsoleProjectItem {
   display_name?: string | null;
   /** FIX-66: 並び順 (10, 20, 30…)。一覧・メニュー・検索はこの順に出す */
   sort_order?: number;
+  /** 左の一覧から隠した時刻。null は出す。隠すのは左の一覧だけで、ほかの画面には出し続ける */
+  hidden_at?: string | null;
 }
 
 /** Hub の pools の1件 (CN-23)。active は使用数 (active な lease の数) */
@@ -770,6 +772,8 @@ export interface ConsoleApiShape {
   ): Promise<{ ok: boolean }>;
   /** FIX-66: プロジェクトの並びをまとめて保存する。渡された順に sort_order を振り直す */
   reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
+  /** 左の一覧からプロジェクトを隠す (true) か戻す (false)。並び順は変えない */
+  setProjectHidden(id: string, hidden: boolean): Promise<{ ok: boolean }>;
   /** 実行先の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateExecutorSettings(
     id: string,
