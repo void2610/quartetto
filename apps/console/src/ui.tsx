@@ -1535,7 +1535,11 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
       excerpt={task.title}
       items={taskMenuItems(snapshot, task, false)}
     >
-      <div className="lease-card">
+      <a
+        className="lease-card"
+        href={routeHash({ kind: "task", taskId: task.id })}
+        aria-label={`${task.title} のスレッドを開く`}
+      >
         {executor ? (
           <span className="lease-avatar" aria-hidden="true" style={kindAvatarStyle(executor.kind)}>
             <KindGlyph kind={executor.kind} size={18} />
@@ -1566,14 +1570,10 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
           {chip.icon}
           {chip.label}
         </span>
-        <a
-          className="open-thread"
-          href={routeHash({ kind: "task", taskId: task.id })}
-          aria-label="スレッドを開く"
-        >
+        <span className="open-thread" aria-hidden="true">
           <ExternalLink size={16} />
-        </a>
-      </div>
+        </span>
+      </a>
     </CtxTarget>
   );
 }

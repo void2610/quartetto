@@ -1834,7 +1834,10 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const card = container.querySelector(".lease-card");
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain("シナリオの直し");
-    expect(card?.querySelector('[aria-label="スレッドを開く"]')).not.toBeNull();
+    // スマホでは右の丸だけでは押しにくいので、カードの本体のどこを押してもタスクへ移る
+    expect(card?.tagName).toBe("A");
+    expect(card?.getAttribute("href")).toBe("#/tasks/tsk_0123456789abcdef");
+    expect(card?.querySelectorAll("a")).toHaveLength(0);
   });
 });
 

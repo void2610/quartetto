@@ -1328,6 +1328,11 @@ a.chip-project-link:hover {
   border-radius: var(--radius-16);
   background: var(--card);
   border: 1px solid var(--line-2);
+  color: var(--text);
+  text-decoration: none;
+}
+.lease-card:hover {
+  background: var(--tinted);
 }
 .lease-avatar {
   flex: 0 0 36px;
