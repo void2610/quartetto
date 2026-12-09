@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
 import { createAdapter } from "../src/executors/registry.js";
+import { awaitingReaction } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
@@ -79,6 +80,7 @@ const wakeText = () => state.wakeQueue.items.map((e) => e.text).join("\n");
 beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.restingPolledAt = {};
+  state.leaseMotion = {};
 });
 
 describe("Console の「止める」を mod がその場で処理する", () => {
@@ -103,8 +105,8 @@ describe("Console の「止める」を mod がその場で処理する", () => 
     expect(wakeText()).toContain(
       "人間が「止める」を押しました。mod が Worker を止めました（lease は active のまま）",
     );
-    // 止めた後は次の見回りで status を引き直す
-    expect(state.restingPolledAt[LEASE]).toBeUndefined();
+    // 止めた後は、Worker が動いたのを見るまで見回りが status を引き直す
+    expect(awaitingReaction(LEASE)).toBe(true);
   });
 
   it("止められなかったときも、その理由を Console に返事として出す", async () => {

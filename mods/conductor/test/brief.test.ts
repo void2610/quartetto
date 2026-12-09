@@ -65,7 +65,7 @@ function fakeCaps(files: Record<string, string>, revCounts: Record<string, strin
 describe("起こす文に添えるいまの状態 (FIX-68)", () => {
   beforeEach(() => {
     state.briefTitles = {};
-    state.museStall = {};
+    state.leaseMotion = {};
     state.execStatusCache = {
       lse_aaaaaaaaaaaaaaaa: {
         state: "working",

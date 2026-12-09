@@ -11,11 +11,10 @@ import {
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
-import { noteExecInstruction } from "./finished-idle.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
+import { noteSent } from "./lease-motion.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
-import { forgetRestingPoll } from "./resting-poll.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
@@ -695,8 +694,7 @@ export async function runExecTool(
             };
           }
           await adapter.approve(ctx);
-          forgetRestingPoll(ctx.lease.id);
-          noteExecInstruction(ctx.lease.id, new Date());
+          noteSent(ctx.lease.id, new Date());
           return { ok: true };
         }
         if (input.deny === true) {
@@ -709,8 +707,7 @@ export async function runExecTool(
             };
           }
           await adapter.deny(ctx);
-          forgetRestingPoll(ctx.lease.id);
-          noteExecInstruction(ctx.lease.id, new Date());
+          noteSent(ctx.lease.id, new Date());
           return { ok: true };
         }
         if (typeof input.text !== "string" || !input.text) {
@@ -722,8 +719,7 @@ export async function runExecTool(
           };
         }
         await adapter.send(ctx, input.text);
-        forgetRestingPoll(ctx.lease.id);
-        noteExecInstruction(ctx.lease.id, new Date());
+        noteSent(ctx.lease.id, new Date());
         return { ok: true };
       }
       case "qt_exec_cancel": {
@@ -828,7 +824,7 @@ export async function execNudgeForLease(
   const adapter = adapterFor(caps, ctx);
   await adapter.interrupt?.(ctx);
   await adapter.send(ctx, text);
-  forgetRestingPoll(lease.id);
+  noteSent(lease.id, new Date());
 }
 
 export async function execSendForLease(
@@ -839,5 +835,5 @@ export async function execSendForLease(
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   await adapterFor(caps, ctx).send(ctx, text);
-  forgetRestingPoll(lease.id);
+  noteSent(lease.id, new Date());
 }

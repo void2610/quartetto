@@ -6,7 +6,7 @@ import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
 import { createAdapter } from "./executors/registry.js";
 import { hubGet, hubPost } from "./hub-client.js";
-import { forgetRestingPoll } from "./resting-poll.js";
+import { noteSent } from "./lease-motion.js";
 
 interface ActiveLeaseRow {
   id: string;
@@ -34,8 +34,7 @@ async function interruptLease(
       return { ok: false, line: `${label}：この実行先には今の動きだけを止める口がありません` };
     }
     await adapter.interrupt(ctx);
-    // 止めた後の状態を次の見回りで引き直す (休んでいる Muse を引かずに済ませない)
-    forgetRestingPoll(row.id);
+    noteSent(row.id, new Date());
     return { ok: true, line: `${label}：止めました` };
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
