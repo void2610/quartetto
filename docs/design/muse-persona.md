@@ -55,3 +55,5 @@ Muse は Quartetto の Worker としてだけ使う。人間は Muse に直接�
   - 作業の質の決まり（実物で確かめてから報告する、範囲を広げない、再発防止は仕組みで、PR に撮影画像をコミットしない、頼まれたときだけビルドと送信をする）
   - プロジェクトの見た目や言葉の決まり（森の庭の語彙、台詞に数字を出さない、など）。これらは指示書とリポジトリの Knowledge が新しければそちらに従う。
   - 人物の記録と、私的な情報を読まない決まり（カレンダーなど）
+
+見直しの流れ: Conductor が最後に置いた `MEMORY.md` を、qt-muse の Mac の `~/.local/share/qt-muse/muse-memory/MEMORY.md` に控えとして置く（`qt-muse files put --path /MEMORY.md` が成功すると、控えも put した中身に書き換わる）。Muse の lease を閉じるたびに `muse-memory` の段が今の中身を控えと行で比べ、違えば差分を付けた見直しの agenda を1件足す。Conductor が上の基準で整えて `qt-muse files put` で置くと、その版が次の控えになる。
