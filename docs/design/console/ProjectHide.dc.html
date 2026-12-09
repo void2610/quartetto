@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プロジェクトを一覧から隠す（デスクトップ）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0064D4}a:hover{color:#004FA8}
+</style>
+</helmet>
+<div style="display: flex; gap: 40px; width: 1160px; background: #FFFFFF">
+<div style="position: relative; width: 560px; height: 900px; display: flex; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; overflow: hidden">
+
+<nav aria-label="メイン" style="flex: 0 0 248px; height: 900px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid #ECEDEE; display: flex; flex-direction: column; gap: 2px">
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px">
+    <div aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #111112; box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
+      <span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #8AB8F0"></span>
+    </div>
+    <span style="flex: 1; font-size: 15px; font-weight: 600">Quartetto</span>
+  </div>
+
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+    <span style="flex: 1">Conductor</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"></path><path d="M12 22V12"></path><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"></path><path d="m7.5 4.27 9 5.15"></path></svg>
+    <span style="flex: 1">成果物</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path></svg>
+    <span style="flex: 1">記憶</span>
+  </a>
+
+  <div style="padding: 18px 10px 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: #5E6166">プロジェクト</div>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4; margin: 0 4px"></span>
+    <span style="flex: 1">quartetto</span>
+    <span style="font-size: 12px; color: #5E6166">3</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: #F3F4F5; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #1A7F45; margin: 0 4px"></span>
+    <span style="flex: 1">particle-lab</span>
+    <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #5E6166"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg></span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #B45309; margin: 0 4px"></span>
+    <span style="flex: 1">SkyRacer</span>
+    <span style="font-size: 12px; color: #5E6166">1</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #D93A3F; margin: 0 4px"></span>
+    <span style="flex: 1">color-journal</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #5B3FD1; margin: 0 4px"></span>
+    <span style="flex: 1">strix</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0E7490; margin: 0 4px"></span>
+    <span style="flex: 1">color-lab</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M 5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+    <span style="flex: 1">未分類</span>
+  </a>
+  <button type="button" aria-expanded="false" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 12px; background: transparent; color: #5E6166; font-family: inherit; font-size: 13px; line-height: 24px; text-align: left">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+    <span style="flex: 1">隠したプロジェクト 2</span>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+  </button>
+
+  <div style="margin-top: auto; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 12px; background: #F3F4F5; font-size: 12px; line-height: 16px; color: #5E6166">
+    <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #1A7F45"></span>
+    <span style="flex: 1">Hub に接続中</span>
+  </div>
+</nav>
+
+<div style="flex: 1; min-width: 0; background: #FFFFFF"></div>
+
+<div role="menu" aria-label="プロジェクトのメニュー" style="position: absolute; left: 150px; top: 312px; width: 224px; box-sizing: border-box; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.96); box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12); font-size: 15px">
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg>名前と目印を変える</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12 L 12 5 L 19 12"></path><path d="M12 19V5"></path></svg>上へ</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg>下へ</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>GitHub で開く</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>名前をコピー</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>リンクをコピー</div>
+  <div aria-hidden="true" style="height: 1px; margin: 4px 8px; background: #ECEDEE"></div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px; background: #F3F4F5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>一覧から隠す</div>
+</div>
+
+</div>
+<div style="position: relative; width: 560px; height: 900px; display: flex; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; overflow: hidden">
+
+<nav aria-label="メイン" style="flex: 0 0 248px; height: 900px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid #ECEDEE; display: flex; flex-direction: column; gap: 2px">
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px">
+    <div aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #111112; box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
+      <span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #8AB8F0"></span>
+    </div>
+    <span style="flex: 1; font-size: 15px; font-weight: 600">Quartetto</span>
+  </div>
+
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+    <span style="flex: 1">Conductor</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"></path><path d="M12 22V12"></path><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"></path><path d="m7.5 4.27 9 5.15"></path></svg>
+    <span style="flex: 1">成果物</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path></svg>
+    <span style="flex: 1">記憶</span>
+  </a>
+
+  <div style="padding: 18px 10px 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: #5E6166">プロジェクト</div>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4; margin: 0 4px"></span>
+    <span style="flex: 1">quartetto</span>
+    <span style="font-size: 12px; color: #5E6166">3</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #B45309; margin: 0 4px"></span>
+    <span style="flex: 1">SkyRacer</span>
+    <span style="font-size: 12px; color: #5E6166">1</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #D93A3F; margin: 0 4px"></span>
+    <span style="flex: 1">color-journal</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #5B3FD1; margin: 0 4px"></span>
+    <span style="flex: 1">strix</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0E7490; margin: 0 4px"></span>
+    <span style="flex: 1">color-lab</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M 5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+    <span style="flex: 1">未分類</span>
+  </a>
+  <button type="button" aria-expanded="true" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 12px; background: transparent; color: #5E6166; font-family: inherit; font-size: 13px; line-height: 24px; text-align: left">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+    <span style="flex: 1">隠したプロジェクト 3</span>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+  </button>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #5E6166; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #1A7F45; opacity: 0.5; margin: 0 4px"></span>
+    <span style="flex: 1">particle-lab</span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: #F3F4F5; color: #5E6166; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #6B7280; opacity: 0.5; margin: 0 4px"></span>
+    <span style="flex: 1">sample-novel</span>
+    <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #5E6166"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg></span>
+  </a>
+  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #5E6166; text-decoration: none; font-size: 14px">
+    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #9A3412; opacity: 0.5; margin: 0 4px"></span>
+    <span style="flex: 1">sample-utils</span>
+  </a>
+
+  <div style="margin-top: auto; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 12px; background: #F3F4F5; font-size: 12px; line-height: 16px; color: #5E6166">
+    <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #1A7F45"></span>
+    <span style="flex: 1">Hub に接続中</span>
+  </div>
+</nav>
+
+<div style="flex: 1; min-width: 0; background: #FFFFFF"></div>
+
+<div role="menu" aria-label="隠したプロジェクトのメニュー" style="position: absolute; left: 150px; top: 560px; width: 224px; box-sizing: border-box; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.96); box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16), 0 8px 32px rgba(17, 17, 18, 0.12); font-size: 15px">
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg>名前と目印を変える</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>GitHub で開く</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>名前をコピー</div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>リンクをコピー</div>
+  <div aria-hidden="true" style="height: 1px; margin: 4px 8px; background: #ECEDEE"></div>
+  <div role="menuitem" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 12px; background: #F3F4F5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg>一覧に戻す</div>
+</div>
+
+<div role="status" style="position: absolute; left: 0; right: 0; bottom: 72px; display: flex; justify-content: center; pointer-events: none">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; border-radius: 999px; background: #111112; color: #FFFFFF; font-size: 14px; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16)">
+    <span>「particle-lab」を一覧から隠しました</span>
+    <button type="button" aria-label="元に戻す" title="元に戻す" style="flex: 0 0 32px; width: 32px; height: 32px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg></button>
+  </div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1160,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

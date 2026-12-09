@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プロジェクトを一覧から隠す（スマホ）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0064D4}a:hover{color:#004FA8}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; overflow: hidden">
+
+  <nav aria-label="メイン" style="position: absolute; inset: 0; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 2px">
+    <div style="padding: 18px 10px 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: #5E6166">プロジェクト</div>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 15px">
+      <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4; margin: 0 4px"></span>
+      <span style="flex: 1">quartetto</span>
+      <span style="font-size: 12px; color: #5E6166">3</span>
+    </a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; background: #EDEEF0; color: #111112; text-decoration: none; font-size: 15px">
+      <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #1A7F45; margin: 0 4px"></span>
+      <span style="flex: 1">particle-lab</span>
+      <span style="font-size: 12px; color: #5E6166">3</span>
+    </a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 15px">
+      <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #B45309; margin: 0 4px"></span>
+      <span style="flex: 1">SkyRacer</span>
+      <span style="font-size: 12px; color: #5E6166">1</span>
+    </a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 15px">
+      <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #D93A3F; margin: 0 4px"></span>
+      <span style="flex: 1">color-journal</span>
+    </a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 15px">
+      <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #5B3FD1; margin: 0 4px"></span>
+      <span style="flex: 1">strix</span>
+    </a>
+  </nav>
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(17, 17, 18, 0.32)"></div>
+
+  <div role="menu" aria-label="プロジェクトのメニュー" style="position: absolute; left: 0; right: 0; bottom: 0; border-radius: 24px 24px 0 0; background: #FFFFFF; box-shadow: 0 -8px 32px rgba(17, 17, 18, 0.16); padding: 8px 12px 28px; box-sizing: border-box">
+    <div aria-hidden="true" style="width: 36px; height: 4px; border-radius: 999px; background: #D7D9DC; margin: 4px auto 10px"></div>
+    <div style="padding: 0 8px 8px; font-size: 13px; line-height: 20px; color: #5E6166; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">particle-lab</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg>名前と目印を変える</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12 L 12 5 L 19 12"></path><path d="M12 19V5"></path></svg>上へ</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg>下へ</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>GitHub で開く</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>名前をコピー</div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>リンクをコピー</div>
+    <div aria-hidden="true" style="height: 1px; margin: 4px 8px; background: #ECEDEE"></div>
+    <div role="menuitem" style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: 12px; font-size: 16px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>一覧から隠す</div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
