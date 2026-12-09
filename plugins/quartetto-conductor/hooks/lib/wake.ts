@@ -133,17 +133,25 @@ export interface OpenTaskLike {
   data?: {
     waiting_on?: string | null;
     condition?: string | null;
+    after_task?: string | null;
     answer?: string | null;
   } | null;
 }
 
-/** 未着手 (open) のまま放っておかれたタスク。古い順。人間を待つもの (知らせが拾う) と人間が止めたものは除く */
-export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): OpenTaskLike[] {
+/** 未着手 (open) のまま放っておかれたタスク。古い順。人間を待つもの (知らせが拾う) と人間が止めたものは除く。
+ * unfinished は済んでいないタスクの id。条件待ちで data.after_task が済んでいなければ起こさず、済んでいればすぐ起こす */
+export function unstartedTasks(
+  tasks: readonly OpenTaskLike[],
+  now: number,
+  unfinished: ReadonlySet<string> = new Set(),
+): OpenTaskLike[] {
   return tasks
     .filter((task) => {
       if (task.status !== undefined && task.status !== "open") return false;
       if (waitsOutsideConductor(task)) return false;
       const waitingOn = task.data?.waiting_on;
+      const after = waitingOn === "condition" ? task.data?.after_task : undefined;
+      if (after) return !unfinished.has(after);
       const limit =
         waitingOn === "condition"
           ? UNSTARTED_CONDITION_MS
@@ -159,7 +167,9 @@ export function unstartedTasks(tasks: readonly OpenTaskLike[], now: number): Ope
 export function unstartedLabel(task: OpenTaskLike): string {
   const name = `${task.title ?? task.id}（${task.id}）`;
   const condition = task.data?.waiting_on === "condition" ? task.data.condition : undefined;
-  return condition ? `${name}［条件待ち：${condition}］` : name;
+  const after = task.data?.waiting_on === "condition" ? task.data.after_task : undefined;
+  const done = after ? `（先の ${after} が済んだ）` : "";
+  return condition ? `${name}［条件待ち${done}：${condition}］` : name;
 }
 
 /** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
@@ -769,7 +779,19 @@ export async function wakeTick(
     const openOut = (await hubGet(fetch, hubUrl, "/v1/tasks", { status: "open" }).catch(() => ({
       items: [],
     }))) as { items?: OpenTaskLike[] };
-    const idle = unstartedTasks(openOut.items ?? [], t);
+    const unfinished = new Set(
+      [...(openOut.items ?? []), ...(interruptedOut.items ?? [])].map((task) => task.id),
+    );
+    // 先のタスクを待つ条件待ちがあるときだけ、動いているタスクも引く
+    if ((openOut.items ?? []).some((task) => task.data?.after_task)) {
+      for (const status of ["in_progress", "waiting", "review"]) {
+        const out = (await hubGet(fetch, hubUrl, "/v1/tasks", { status }).catch(() => ({
+          items: [],
+        }))) as { items?: { id: string }[] };
+        for (const task of out.items ?? []) unfinished.add(task.id);
+      }
+    }
+    const idle = unstartedTasks(openOut.items ?? [], t, unfinished);
     if (idle.length > 0) {
       const head = idle.slice(0, 5).map(unstartedLabel).join("、");
       add({
