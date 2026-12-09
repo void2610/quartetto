@@ -5,7 +5,7 @@ import { askAboutText, compareConversationPosition } from "@quartetto/core/pure/
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { ConsoleInboxCore } from "../src/console-inbox-core.js";
+import { notifySockets, waitOnSocket } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
@@ -471,17 +471,37 @@ describe("Conductor 用の伝言 API と pick (CN-07, CN-08)", () => {
 
 // --- FIX-39 (CN-12〜CN-18) ---
 
-/** ConsoleInbox (Durable Object) の代役。実物と同じ fetch 契約で Core を叩く */
+/** ConsoleInbox の WebSocket の代役。Worker 側と DO 側の2端を1つで兼ねる */
+class FakeSocket {
+  private readonly listeners = new Map<string, (() => void)[]>();
+  closed = false;
+  accept(): void {}
+  addEventListener(type: string, listener: () => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  send(_message: string): void {
+    if (this.closed) throw new Error("closed");
+    for (const l of this.listeners.get("message") ?? []) l();
+  }
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/** ConsoleInbox (Durable Object) の代役。実物と同じ fetch 契約で notifySockets を叩く */
 class FakeConsoleInbox {
-  readonly core = new ConsoleInboxCore();
+  readonly sockets: FakeSocket[] = [];
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.endsWith("/notify")) {
-      return Response.json({ ok: true, woke: this.core.notify() });
+      const open = this.sockets.filter((ws) => !ws.closed);
+      return Response.json({ ok: true, woke: notifySockets(open) });
     }
-    if (url.pathname.endsWith("/wait")) {
-      const notified = await this.core.wait(Number(url.searchParams.get("timeout_ms") ?? "0"));
-      return Response.json({ ok: true, notified });
+    if (url.pathname.endsWith("/socket")) {
+      const ws = new FakeSocket();
+      this.sockets.push(ws);
+      // Node の Response は 101 を作れないので、webSocket を持つ形だけを返す
+      return { status: 101, ok: false, webSocket: ws } as unknown as Response;
     }
     return new Response("not found", { status: 404 });
   }
@@ -1032,13 +1052,16 @@ describe("返事をすぐ出す (CN-25)", () => {
     const timeout = createConsoleService(env.DB, undefined, undefined, async () => false);
     await expect(timeout.waitForChange(25_000)).resolves.toBe(false);
   });
-  it("ConsoleInbox の待ちは notify で解ける", async () => {
-    const { ConsoleInboxCore } = await import("../src/console-inbox-core.js");
-    const core = new ConsoleInboxCore();
-    const waiting = core.wait(5_000);
-    core.notify();
+  it("ConsoleInbox の待ちは notify で解け、解けた接続は閉じる", async () => {
+    const ws = new FakeSocket();
+    const waiting = waitOnSocket(ws, 5_000);
+    expect(notifySockets([ws])).toBe(1);
     await expect(waiting).resolves.toBe(true);
-    await expect(core.wait(30)).resolves.toBe(false);
+    expect(ws.closed).toBe(true);
+    expect(notifySockets([ws])).toBe(0);
+    const idle = new FakeSocket();
+    await expect(waitOnSocket(idle, 30)).resolves.toBe(false);
+    expect(idle.closed).toBe(true);
   });
 });
 
