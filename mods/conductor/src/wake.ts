@@ -10,7 +10,6 @@ import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js"
 import { refreshContextCache } from "./context.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
-import { finishedIdle, finishedIdleText } from "./finished-idle.js";
 import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
@@ -25,6 +24,14 @@ import {
   stuckWorkflowRunsOfProjects,
   workflowRunText,
 } from "./infra-watch.js";
+import {
+  LEASE_STILL_MS,
+  noteNudged,
+  observeMotion,
+  stillAction,
+  stillText,
+  threadContent,
+} from "./lease-motion.js";
 import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
@@ -80,8 +87,6 @@ export function memoryIndexLines(
 export const WAKE_INTERVAL_MS = 120_000;
 export const WAKE_ATTENTION_STATES = ["needs_input", "usage_limited", "finished", "failed"];
 export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
-/** WK-10: muse の working の中身がこの時間変わらなければ停滞とみなす */
-export const MUSE_STALL_MS = 15 * 60_000;
 /** CI の結果の無い PR を洗う間隔と、CI が無いとみなす長さ */
 export const CI_CHECK_EVERY_MS = 30 * 60_000;
 export const CI_MISSING_MS = 60 * 60_000;
@@ -172,32 +177,6 @@ export function unstartedLabel(task: OpenTaskLike): string {
   return condition ? `${name}［条件待ち${done}：${condition}］` : name;
 }
 
-/** Muse 以外の Worker が、報告も問いも無いまま動きを止めたとみなす長さ */
-export const WORKER_STALL_MS = 30 * 60_000;
-
-/** 止まった Worker なら止まっている分数を返す。needs_input・finished・failed は別の起こしで拾うので数えない */
-export function workerStallMinutes(
-  state: string,
-  lastActivityAt: string,
-  now: Date,
-): number | null {
-  if (state !== "working" && state !== "idle") return null;
-  const elapsed = now.getTime() - Date.parse(lastActivityAt);
-  if (!Number.isFinite(elapsed) || elapsed < WORKER_STALL_MS) return null;
-  return Math.floor(elapsed / 60_000);
-}
-/**
- * WK-10 改: 停滞の検知で比べる中身は、そのスレッド自身の中身だけにする。
- * アダプターはスレッドの最後の発言を "Muse のスレッド: …" の note で渡す。
- * パネル由来の note ("Muse のパネル: …"、旧い qt-muse / アダプターが返す) は
- * 他のスレッドの項目の文が混ざるため、中身として数えず空 (不変) に倒す:
- * 他のスレッドの動きで数え直しにならず、起こす文にも他のスレッドの文を混ぜない。
- */
-export function museStallContent(note: string | undefined): string {
-  if (!note) return "";
-  if (note.startsWith("Muse のスレッド:")) return note;
-  return "";
-}
 /** 起動し直した後に記録の無い lease の「この状態になった時刻」。finished は最後に動いた時刻で、ほかは分からない */
 export function restartedSince(status: {
   state: string;
@@ -340,15 +319,12 @@ export async function reportDeliverables(
   }
 }
 
-/** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
-export const MUSE_NUDGE_MS = 15 * 60_000;
-export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
 /** Muse は裏で走らせたコマンドの結果が自動で届くのを待ち続けて止まることがある */
 /** Muse 側の応答エラーが続いた回数の上限。これに達したら Conductor を起こす */
 export const MUSE_ERROR_WAKE_COUNT = 3;
 /** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
 export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
-export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も15分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${LEASE_STILL_MS / 60_000}分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
@@ -814,7 +790,7 @@ export async function wakeTick(
         items: [] as ActiveLease[],
       }),
     )) as { items?: ActiveLease[] };
-    // WK-10: 停滞の検知は executor の kind が muse のときだけ
+    // 急かすのは、作業中は送った文を読まない Muse だけ (止めてから送る)
     const kindById = new Map<string, string>();
     if ((leasesOut.items ?? []).length > 0) {
       const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
@@ -822,29 +798,70 @@ export async function wakeTick(
       }))) as { items?: { id: string; kind?: string }[] };
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
+    const watchStill = async (
+      lease: ActiveLease,
+      label: string,
+      kind: string | undefined,
+      workerState: string,
+      content: string,
+    ): Promise<void> => {
+      const nudge = deps.nudgeExec ?? deps.sendExec;
+      const act = stillAction(
+        lease.id,
+        now,
+        kind === "muse" && workerState === "working" && nudge !== undefined,
+      );
+      if (act?.kind === "nudge") {
+        await nudge?.(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
+        noteNudged(lease.id, now);
+        info(
+          "mod",
+          lease.id,
+          "nudge",
+          `${label}が${LEASE_STILL_MS / 60_000}分動かないため、mod が作業を止めて急かしました`,
+          leaseOpen(lease.id),
+        );
+        return;
+      }
+      if (act?.kind !== "wake") return;
+      const dedupe = `still:${lease.id}:${act.since}:${act.round}`;
+      if (hasSeen(dedupe)) return;
+      const task = lease.task_id
+        ? ((await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(() => null)) as {
+            title?: string;
+            data?: { waiting_on?: string | null } | null;
+          } | null)
+        : null;
+      // 人間の答えを待っている間は、Worker が動かなくても Conductor にできることが無い
+      if (task?.data?.waiting_on === "human") return;
+      const taskText = lease.task_id
+        ? `${task?.title ?? "（題を取れず）"}（${lease.task_id}）`
+        : "タスク無し";
+      add({
+        kind: "worker",
+        // 状態の変化の知らせ (同じ kind・ref を置き換える) に消されないよう ref を分ける
+        ref: `${lease.id}#still`,
+        action: "still",
+        category: "attention",
+        text: stillText(
+          label,
+          workerState || "状態を取れず",
+          act,
+          content.replace(/^Muse のスレッド: /, "").slice(0, 120),
+          taskText,
+        ),
+        dedupe,
+        recheck: leaseOpen(lease.id),
+      });
+    };
     for (const lease of leasesOut.items ?? []) {
       const label = `${lease.id}（${lease.executor_id}）`;
-      // 休んでいる Muse の status は引かないので、引くかどうかを決める前に記録した状態で見る
-      const idle = finishedIdle(lease.id, now);
-      const idleKey = idle ? `finished-idle:${lease.id}:${idle.from}:${idle.round}` : "";
-      if (idle && !hasSeen(idleKey)) {
-        const task = lease.task_id
-          ? ((await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(() => null)) as {
-              title?: string;
-            } | null)
-          : null;
-        add({
-          kind: "worker",
-          // 状態の変化の知らせ (同じ kind・ref を置き換える) に消されないよう ref を分ける
-          ref: `${lease.id}#finished-idle`,
-          action: "finished_idle",
-          category: "attention",
-          text: finishedIdleText(lease, task?.title ?? null, idle.minutes),
-          dedupe: idleKey,
-          recheck: leaseOpen(lease.id),
-        });
+      const kind = kindById.get(lease.executor_id);
+      // 引かない休みの lease も、記録した動きで見張る
+      if (skipRestingPoll(lease.id, kind)) {
+        await watchStill(lease, label, kind, state.execStatusCache[lease.id]?.state ?? "", "");
+        continue;
       }
-      if (skipRestingPoll(lease.id, kindById.get(lease.executor_id))) continue;
       noteRestingPoll(lease.id, now);
       let failure: string | null = null;
       let status = await deps.getExecStatus(lease).catch((e: unknown) => {
@@ -883,6 +900,8 @@ export async function wakeTick(
         state.statusFailures = rest;
       }
       if (!status) continue;
+      observeMotion(lease.id, status, now);
+      await watchStill(lease, label, kind, status.state, threadContent(status.note));
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
       await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       // 完了の関門: 済んだ報告に成果物の URL が無ければ完了として受けず、URL を求めて needs_input にする
@@ -984,78 +1003,6 @@ export async function wakeTick(
         });
         continue;
       }
-      // WK-10 改: muse の working の中身 (そのスレッド自身の発言) が変わらなければ停滞として
-      // 数える。パネルの項目は他のスレッドの動きでも変わるため数えない (同じ停滞では2回起こさない)
-      if (kindById.get(lease.executor_id) === "muse" && status.state === "working") {
-        const content = museStallContent(status.note);
-        const stall = state.museStall[lease.id];
-        if (!stall || stall.content !== content) {
-          state.museStall = {
-            ...state.museStall,
-            [lease.id]: { content, since: now.toISOString(), woke: false },
-          };
-        } else if (
-          (deps.nudgeExec ?? deps.sendExec) &&
-          !stall.nudgedAt &&
-          t - Date.parse(stall.since) >= MUSE_NUDGE_MS
-        ) {
-          // 作業中の Muse は送られた文を読まないので、止めてから急かす (急かしの文は中身に数えない)
-          await (deps.nudgeExec ?? deps.sendExec)?.(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
-          info(
-            "mod",
-            lease.id,
-            "nudge",
-            `${lease.id}（muse）が15分動かないため、mod が作業を止めて急かしました`,
-            leaseOpen(lease.id),
-          );
-          state.museStall = {
-            ...state.museStall,
-            [lease.id]: { ...stall, nudgedAt: now.toISOString() },
-          };
-        } else if (
-          !stall.woke &&
-          (stall.nudgedAt
-            ? t - Date.parse(stall.nudgedAt) >= MUSE_AFTER_NUDGE_MS
-            : t - Date.parse(stall.since) >= MUSE_STALL_MS)
-        ) {
-          const minutes = Math.floor((t - Date.parse(stall.since)) / 60_000);
-          const detail = content.replace(/^Muse のスレッド: /, "");
-          add({
-            kind: "worker",
-            ref: lease.id,
-            action: "stalled",
-            category: "attention",
-            text: `${lease.id}（muse）が ${minutes} 分動いていません${stall.nudgedAt ? "（mod が急かしても動きません）" : ""}${detail ? `：${detail}` : ""}`,
-            dedupe: `muse-stall:${lease.id}:${stall.since}`,
-            recheck: leaseOpen(lease.id),
-          });
-          state.museStall = { ...state.museStall, [lease.id]: { ...stall, woke: true } };
-        }
-      } else if (state.museStall[lease.id]) {
-        const rest = { ...state.museStall };
-        delete rest[lease.id];
-        state.museStall = rest;
-      }
-      // 止まった作業は人間に見せず Conductor が拾って動かす (Muse は上の停滞の見張りが受け持つ)
-      if (kindById.get(lease.executor_id) !== "muse") {
-        const last =
-          status.last_activity_at ??
-          state.execStatusCache[lease.id]?.lastActivityAt ??
-          lease.acquired_at;
-        const minutes = last ? workerStallMinutes(status.state, last, now) : null;
-        if (last && minutes !== null) {
-          add({
-            kind: "worker",
-            // 状態の変化の知らせ (同じ kind・ref を置き換える) に消されないよう ref を分ける
-            ref: `${lease.id}#stall`,
-            action: "stalled",
-            category: "attention",
-            text: `${label}が ${minutes} 分動いていません（${status.state}${status.note ? `：${status.note.slice(0, 80)}` : ""}）。様子を見て、急かすか閉じる`,
-            dedupe: `worker-stall:${lease.id}:${last}`,
-            recheck: leaseOpen(lease.id),
-          });
-        }
-      }
       const cached = state.execStatusCache[lease.id];
       const freshReportKey = reportKeyOf(status.report);
       const reportChanged =
@@ -1076,7 +1023,7 @@ export async function wakeTick(
         lease.id,
         activityStatus,
         now,
-        state.museStall[lease.id]?.since,
+        state.leaseMotion[lease.id]?.since,
       );
       const prev = state.execStatusCache[lease.id];
       const lastActivityAt = status.last_activity_at ?? prev?.lastActivityAt;

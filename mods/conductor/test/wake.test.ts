@@ -3,13 +3,8 @@ import type { Caps } from "../src/caps.js";
 import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
-import {
-  FINISHED_IDLE_MS,
-  FINISHED_IDLE_REPEAT_MS,
-  noteExecInstruction,
-} from "../src/finished-idle.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
-import { forgetRestingPoll } from "../src/resting-poll.js";
+import { LEASE_STILL_MS, STILL_REWAKE_MS, noteSent } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -37,7 +32,6 @@ import {
   unstartedLabel,
   unstartedTasks,
   wakeOnSessionStart,
-  workerStallMinutes,
   workerStateDetail,
 } from "../src/wake.js";
 import { EXECUTOR_CONFIG } from "./fixtures.js";
@@ -73,8 +67,7 @@ function resetState(): void {
   state.execStatusPending = {};
   state.publishedArtifactRefs = {};
   state.restingPolledAt = {};
-  state.execInstructedAt = {};
-  state.museStall = {};
+  state.leaseMotion = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
   state.prRework = {};
@@ -282,10 +275,10 @@ describe("起床ループ (7.7)", () => {
     await wakeTick(caps, "https://hub.example", deps, new Date(base));
     expect(sent.length).toBe(1);
     expect(submitted.length).toBe(0);
-    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * 60_000));
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(submitted.length).toBe(0);
-    const third = await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
+    const third = await wakeTick(caps, "https://hub.example", deps, new Date(base + 8 * 60_000));
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
     expect(third.woke).toBe(true);
     expect(submitted[0]).toContain("報告のないまま");
@@ -600,16 +593,6 @@ describe("起床ループ (7.7)", () => {
   describe("止まった作業を Conductor が拾う", () => {
     const base = Date.parse("2026-12-03T00:00:00.000Z");
     const min = 60_000;
-
-    it("workerStallMinutes は working・idle のまま30分動きが無いときだけ分数を返す", () => {
-      const at = new Date(base + 40 * min);
-      const since = new Date(base).toISOString();
-      expect(workerStallMinutes("working", since, at)).toBe(40);
-      expect(workerStallMinutes("idle", since, at)).toBe(40);
-      expect(workerStallMinutes("working", since, new Date(base + 29 * min))).toBeNull();
-      expect(workerStallMinutes("needs_input", since, at)).toBeNull();
-      expect(workerStallMinutes("finished", since, at)).toBeNull();
-    });
 
     it("動かない Worker と中断のタスクを要対応で起こし、同じものでは2度起こさない", async () => {
       const lease = {
@@ -1106,7 +1089,7 @@ describe("起床ループ (7.7)", () => {
     expect(QT_MUSE_RUN_MS).toBeGreaterThan(80_000);
   });
 
-  it("終わった Muse の status は送るまで引かず、送ったら次の回で引き直す。Muse 以外は毎回引く", async () => {
+  it("終わった Muse の status は送るまで引かず、送ったら動くのを見るまで毎回引く。Muse 以外は毎回引く", async () => {
     const muse = {
       id: "lse_00000000000000aa",
       executor_id: "muse",
@@ -1146,9 +1129,11 @@ describe("起床ループ (7.7)", () => {
     expect(polled.filter((id) => id === cloud.id)).toHaveLength(2);
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 60 * min));
     expect(polled.filter((id) => id === muse.id)).toHaveLength(1);
-    forgetRestingPoll(muse.id);
+    noteSent(muse.id, new Date(base + 61 * min));
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 62 * min));
     expect(polled.filter((id) => id === muse.id)).toHaveLength(2);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 64 * min));
+    expect(polled.filter((id) => id === muse.id)).toHaveLength(3);
   });
 
   describe("FIX-62: needs_input / failed は2回続けて見てから記録・通知する", () => {
@@ -1325,10 +1310,10 @@ describe("起床ループ (7.7)", () => {
       expect(sent).toEqual([MUSE_ERROR_RETRY_TEXT]);
       expect(sent[0]).toBe("前の応答がエラーで途切れました。続きから進めてください");
       expect(submitted).toHaveLength(0);
-      await tick(10);
+      await tick(4);
       expect(sent).toHaveLength(MUSE_ERROR_WAKE_COUNT - 1);
       expect(submitted).toHaveLength(0);
-      const third = await tick(20);
+      const third = await tick(8);
       expect(sent).toHaveLength(MUSE_ERROR_WAKE_COUNT - 1);
       expect(third.woke).toBe(true);
       expect(submitted).toHaveLength(1);
@@ -1406,7 +1391,7 @@ describe("起床ループ (7.7)", () => {
     });
   });
 
-  describe("WK-10: muse の停滞", () => {
+  describe("動かない lease (状態・実行先を問わず 10 分)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
       executor_id: "muse-web",
@@ -1427,27 +1412,28 @@ describe("起床ループ (7.7)", () => {
     const base = Date.parse("2026-11-29T00:00:00.000Z");
     const min = 60_000;
 
-    it("working の中身が15分変わらなければ起こし、同じ停滞で2回起こさず、変われば数え直す", async () => {
+    it("working の中身が10分変わらなければ起こし、同じ停滞で1時間は重ねず、変われば数え直す", async () => {
+      expect(LEASE_STILL_MS).toBe(10 * min);
       const { caps, submitted } = fakeCaps(routes);
       let note = "Muse のスレッド: ビルドを実行中";
       const deps = { getExecStatus: async () => ({ state: "working", note }) };
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
-      await tick(14);
+      await tick(9);
       expect(submitted.length).toBe(0);
-      await tick(15);
+      await tick(10);
       expect(submitted.length).toBe(1);
       expect(submitted[0]).toContain(
-        "lse_0123456789abcdef（muse）が 15 分動いていません：ビルドを実行中",
+        "lse_0123456789abcdef（muse-web）が 10 分動いていません（working）：ビルドを実行中",
       );
       await tick(30);
       expect(submitted.length).toBe(1);
       note = "Muse のスレッド: テストを実行中";
       await tick(31);
-      await tick(45);
+      await tick(40);
       expect(submitted.length).toBe(1);
-      await tick(46);
+      await tick(41);
       expect(submitted.length).toBe(2);
     });
 
@@ -1462,17 +1448,17 @@ describe("起床ループ (7.7)", () => {
       // 他のスレッドが動いてパネルの文が変わる
       note = "Muse のパネル: 編集中 / cd ~/workspace/other && sed …";
       await tick(5);
-      await tick(14);
+      await tick(9);
       expect(submitted.length).toBe(0);
-      // 自分のスレッドの中身は変わっていないので、最初の観測から15分で起こす
-      await tick(15);
+      // 自分のスレッドの中身は変わっていないので、最初の観測から10分で起こす
+      await tick(10);
       expect(submitted.length).toBe(1);
-      expect(submitted[0]).toContain("15 分動いていません");
+      expect(submitted[0]).toContain("10 分動いていません");
       expect(submitted[0]).not.toContain("cd ~/workspace/other");
       expect(submitted[0]).not.toContain("proc_aaa");
     });
 
-    it("急かせるときは15分で mod が Muse を止めて急かし、急かしても10分動かなければ Conductor を起こす", async () => {
+    it("急かせるときは10分で mod が Muse を止めて急かし、急かしても5分動かなければ Conductor を起こす", async () => {
       const { caps, submitted } = fakeCaps(routes);
       const sent: string[] = [];
       const nudged: string[] = [];
@@ -1489,27 +1475,27 @@ describe("起床ループ (7.7)", () => {
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
-      await tick(14);
+      await tick(9);
       expect(nudged).toHaveLength(0);
-      await tick(15);
+      await tick(10);
       expect(nudged).toHaveLength(1);
-      expect(nudged[0]).toContain("いまの作業を止めました");
+      expect(nudged[0]).toContain("10分変わらないので、いまの作業を止めました");
       expect(sent).toHaveLength(0);
       expect(submitted).toHaveLength(0);
-      await tick(24);
+      await tick(14);
       expect(submitted).toHaveLength(0);
-      await tick(25);
+      await tick(15);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("25 分動いていません（mod が急かしても動きません）");
+      expect(submitted[0]).toContain("15 分動いていません（working・mod が急かしても動きません）");
       expect(nudged).toHaveLength(1);
       // 急かして動き出せば数え直し、次の停滞でまた急かす
       note = "Muse のスレッド: テストを実行中";
+      await tick(16);
       await tick(26);
-      await tick(41);
       expect(nudged).toHaveLength(2);
     });
 
-    it("muse 以外と working 以外では起こさない", async () => {
+    it("muse 以外は急かさずに10分で起こし、working 以外 (finished) も10分で起こす", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
         {
@@ -1521,20 +1507,28 @@ describe("起床ループ (7.7)", () => {
           respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
         },
       ]);
+      const nudged: string[] = [];
       const deps = {
         getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 編集中" }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
       };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * min));
-      expect(submitted.length).toBe(0);
+      expect(nudged).toHaveLength(0);
+      expect(submitted.filter((t) => t.includes("20 分動いていません（working）"))).toHaveLength(1);
 
       const again = fakeCaps(routes);
       const idleDeps = {
         getExecStatus: async () => ({ state: "finished", note: "Muse のスレッド: 編集中" }),
       };
-      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base));
-      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base + 20 * min));
-      expect(again.submitted.filter((t) => t.includes("動いていません"))).toHaveLength(0);
+      // 同じ lease の id なので、上の停滞と見分けられるよう時刻をずらす
+      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base + 100 * min));
+      await wakeTick(again.caps, "https://hub.example", idleDeps, new Date(base + 120 * min));
+      expect(
+        again.submitted.filter((t) => t.includes("20 分動いていません（finished）")),
+      ).toHaveLength(1);
     });
   });
 
@@ -1707,6 +1701,7 @@ describe("起床ループ (7.7)", () => {
       // 起動し直し: 見回りのキャッシュは消え、控えの鍵は (ファイルから) 残る
       const seen = state.wakeQueue.seen;
       state.execStatusCache = {};
+      state.leaseMotion = {};
       state.wakeQueue = { ...emptyWakeQueue(), seen };
       await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 60 * 60_000));
       expect(state.wakeQueue.items).toEqual([]);
@@ -2405,7 +2400,7 @@ describe("GitHub Actions の実行 (workflow run) の順番待ち", () => {
   });
 });
 
-describe("finished のまま閉じも次の指示も無い lease (30分で起こし、2時間おきに起こし直す)", () => {
+describe("休みの lease も含めて、Worker 側が10分動かなければ起こし、1時間おきに起こし直す", () => {
   const base = Date.parse("2026-12-05T00:00:00.000Z");
   const min = 60_000;
   const lease = {
@@ -2415,8 +2410,8 @@ describe("finished のまま閉じも次の指示も無い lease (30分で起こ
     task_id: "tsk_1111111111111111",
     acquired_at: new Date(base).toISOString(),
   };
-  const IDLE_TEXT = "閉じも次の指示もありません";
-  const routesWith = (leases: () => unknown[]): Route[] => [
+  const STILL_TEXT = "分動いていません";
+  const routesWith = (leases: () => unknown[], waitingOn: string | null = null): Route[] => [
     ...emptyRoutes,
     {
       match: (u, m) => u.includes("/v1/leases") && m === "GET",
@@ -2428,91 +2423,111 @@ describe("finished のまま閉じも次の指示も無い lease (30分で起こ
     },
     {
       match: (u, m) => u.includes(`/v1/tasks/${lease.task_id}`) && m === "GET",
-      respond: () => ({ id: lease.task_id, title: "Muse の調べ物" }),
+      respond: () => ({
+        id: lease.task_id,
+        title: "Muse の調べ物",
+        data: { waiting_on: waitingOn },
+      }),
     },
   ];
   const finished = { getExecStatus: async () => ({ state: "finished" }) };
   const tick = (caps: Caps, deps: object, atMin: number) =>
     wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
-  const idleWakes = (submitted: string[]) => submitted.filter((t) => t.includes(IDLE_TEXT));
+  const stillWakes = (submitted: string[]) => submitted.filter((t) => t.includes(STILL_TEXT));
 
-  it("30 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
-    expect(FINISHED_IDLE_MS).toBe(30 * min);
+  it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
-    // Muse の休みは2回目から status を引かないが、記録した finished で見張る
-    await tick(caps, finished, 29);
-    expect(idleWakes(submitted)).toHaveLength(0);
+    // Muse の休みは2回目から status を引かないが、記録した動きで見張る
+    await tick(caps, finished, 9);
+    expect(stillWakes(submitted)).toHaveLength(0);
     // お知らせ (info) だけでは起こさないので、この回で起きたことが要対応 (attention) の印
-    expect((await tick(caps, finished, 31)).woke).toBe(true);
-    const wakes = idleWakes(submitted);
+    expect((await tick(caps, finished, 11)).woke).toBe(true);
+    const wakes = stillWakes(submitted);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toContain(`${lease.id}（mac-a-muse）が finished のまま 31 分`);
+    expect(wakes[0]).toContain(`${lease.id}（mac-a-muse）が 11 分動いていません（finished）`);
     expect(wakes[0]).toContain(`タスク：Muse の調べ物（${lease.task_id}）`);
-    expect(wakes[0]).toContain(
-      "qt_exec_close で閉じるか、qt_exec_send / qt_exec_assign で次を渡す",
-    );
+    expect(wakes[0]).toContain("答え・次の指示・閉じのどれが要るかを決める");
   });
 
-  it("閉じも次の指示も無いままなら、2 時間おきに起こし直す (起動し直しで記録が消えても同じ回を重ねない)", async () => {
-    expect(FINISHED_IDLE_REPEAT_MS).toBe(120 * min);
+  it("動かないままなら、1 時間おきに起こし直す", async () => {
+    expect(STILL_REWAKE_MS).toBe(60 * min);
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
-    await tick(caps, finished, 31);
-    await tick(caps, finished, 90);
-    await tick(caps, finished, 149);
-    expect(idleWakes(submitted)).toHaveLength(1);
-    await tick(caps, finished, 151);
-    expect(idleWakes(submitted)).toHaveLength(2);
-    expect(idleWakes(submitted)[1]).toContain("finished のまま 151 分");
-    // 起動し直し: 状態の控えは消えるが、起こした回の鍵 (seen) は残り、30 分は重ねない
-    state.execStatusCache = {};
-    state.restingPolledAt = {};
-    await tick(caps, finished, 160);
-    await tick(caps, finished, 185);
-    expect(idleWakes(submitted)).toHaveLength(2);
+    await tick(caps, finished, 11);
+    await tick(caps, finished, 40);
+    await tick(caps, finished, 69);
+    expect(stillWakes(submitted)).toHaveLength(1);
+    await tick(caps, finished, 71);
+    expect(stillWakes(submitted)).toHaveLength(2);
+    expect(stillWakes(submitted)[1]).toContain("71 分動いていません");
   });
 
   it("閉じた lease には出さない", async () => {
     let open = true;
     const { caps, submitted } = fakeCaps(routesWith(() => (open ? [lease] : [])));
     await tick(caps, finished, 0);
-    await tick(caps, finished, 20);
+    await tick(caps, finished, 5);
     open = false; // qt_exec_close で返却され、active の一覧から消えた
-    await tick(caps, finished, 31);
+    await tick(caps, finished, 11);
     await tick(caps, finished, 60);
-    expect(idleWakes(submitted)).toHaveLength(0);
+    expect(stillWakes(submitted)).toHaveLength(0);
   });
 
-  it("次の指示を送った lease は、送ってから 30 分は出さない", async () => {
+  it("送っても Worker が動かなければ、送ったことに関わらず 10 分で起こし、休みの Muse でも送った後は毎回引く", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
-    await tick(caps, finished, 0);
-    noteExecInstruction(lease.id, new Date(base + 20 * min));
-    await tick(caps, finished, 31);
-    await tick(caps, finished, 49);
-    expect(idleWakes(submitted)).toHaveLength(0);
+    let polls = 0;
+    const waiting = {
+      getExecStatus: async () => {
+        polls++;
+        return { state: "needs_input", note: "Muse のスレッド: 計測を報告しました" };
+      },
+    };
+    await tick(caps, waiting, 0);
+    await tick(caps, waiting, 2);
+    await tick(caps, waiting, 4);
+    const before = polls;
+    noteSent(lease.id, new Date(base + 5 * min)); // 送ったが Muse に届かなかった
+    await tick(caps, waiting, 6);
+    await tick(caps, waiting, 8);
+    expect(polls).toBe(before + 2);
+    expect(stillWakes(submitted)).toHaveLength(0);
+    await tick(caps, waiting, 10);
+    const wakes = stillWakes(submitted);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain(
+      "10 分動いていません（needs_input・送った後も変化なし）：計測を報告しました",
+    );
   });
 
-  it("working に戻った lease には出さない", async () => {
+  it("送った後に動けば数え直し、休みに戻ったら引くのをやめる", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
-    forgetRestingPoll(lease.id); // qt_exec_send のあとは引き直す
-    await tick(
-      caps,
-      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き" }) },
-      10,
-    );
-    await tick(
-      caps,
-      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き2" }) },
-      31,
-    );
-    await tick(
-      caps,
-      { getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: 続き3" }) },
-      45,
-    );
-    expect(idleWakes(submitted)).toHaveLength(0);
+    await tick(caps, finished, 2);
+    noteSent(lease.id, new Date(base + 5 * min)); // qt_exec_send で次を渡した
+    let polls = 0;
+    const counted = (st: object) => ({
+      getExecStatus: async () => {
+        polls++;
+        return st;
+      },
+    });
+    await tick(caps, counted({ state: "working", note: "Muse のスレッド: 続き" }), 6);
+    await tick(caps, counted({ state: "working", note: "Muse のスレッド: 続き2" }), 12);
+    await tick(caps, counted({ state: "finished", note: "Muse のスレッド: 済み" }), 20);
+    await tick(caps, counted({ state: "finished", note: "Muse のスレッド: 済み" }), 22);
+    const after = polls;
+    await tick(caps, counted({ state: "finished", note: "Muse のスレッド: 済み" }), 24);
+    expect(polls).toBe(after);
+    expect(stillWakes(submitted)).toHaveLength(0);
+  });
+
+  it("人間の答えを待つタスクの lease では起こさない", async () => {
+    const { caps, submitted } = fakeCaps(routesWith(() => [lease], "human"));
+    await tick(caps, finished, 0);
+    await tick(caps, finished, 11);
+    await tick(caps, finished, 80);
+    expect(stillWakes(submitted)).toHaveLength(0);
   });
 });
 
