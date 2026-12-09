@@ -1320,15 +1320,43 @@ a.chip-project-link:hover {
   flex-direction: column;
   gap: var(--space-14);
 }
+/* 作業カード: 枠は包みが持ち、中にタスクへのリンクと成果物の行を並べる (ChatArtifacts.dc.html) */
+.lease-card-wrap {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-16);
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+}
 .lease-card {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   padding: 12px 14px;
-  border-radius: var(--radius-16);
-  background: var(--card);
-  border: 1px solid var(--line-2);
   color: var(--text);
+  text-decoration: none;
+}
+.lease-artifacts {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 8px 4px;
+  border-top: 1px solid var(--line);
+}
+.lease-artifacts .artifact-row {
+  margin: 0;
+  padding: 6px 4px;
+  border-radius: var(--radius-10);
+}
+.lease-artifacts-more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 4px 0 42px;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--accent-text);
   text-decoration: none;
 }
 .lease-card:hover {
@@ -1448,9 +1476,11 @@ a.chip-project-link:hover {
     padding: 14px 16px;
     gap: var(--space-10);
   }
+  .lease-card-wrap {
+    border-radius: var(--radius-14);
+  }
   .lease-card {
     padding: 10px 12px;
-    border-radius: var(--radius-14);
     gap: var(--space-10);
   }
   .lease-avatar {
@@ -2827,15 +2857,20 @@ a.panel-item-title:hover {
 .owner-btn.danger {
   color: var(--red-strong);
 }
+/* 手本の min-height は枠を含まない値なので、ここでは上下の余白を足した高さにする (44px + 6px × 2) */
 .artifact-row {
   display: flex;
   align-items: center;
   gap: var(--space-10);
-  padding: 8px 10px;
+  min-height: 56px;
+  padding: 6px 10px;
   margin: 0 -10px;
   border-radius: var(--radius-12);
   color: var(--text);
   text-decoration: none;
+}
+a.artifact-row:hover {
+  background: var(--tinted);
 }
 .artifact-icon {
   flex: 0 0 28px;
@@ -2862,13 +2897,305 @@ a.panel-item-title:hover {
   white-space: nowrap;
 }
 .artifact-sub {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: var(--fs-11);
-  line-height: var(--lh-16);
+  line-height: var(--lh-14);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.artifact-icon.is-green,
+.art-icon.is-green {
+  background: var(--green-bg);
+  color: var(--green);
+}
+.artifact-icon.is-blue,
+.art-icon.is-blue {
+  background: var(--blue-bg);
+  color: var(--accent-text);
+}
+.artifact-go {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+/* 成果物の画面 (Artifacts.dc.html・ArtifactsPhone.dc.html) */
+.page-wrap.artifacts-page {
+  padding-top: 28px;
+}
+.page-inner.artifacts-inner {
+  max-width: 816px;
+  gap: var(--space-16);
+}
+.artifacts-heading {
+  font-size: var(--fs-22);
+  line-height: var(--lh-28);
+}
+.artifacts-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.art-seg {
+  display: flex;
+  gap: var(--space-2);
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--segment-track);
+}
+.art-seg-item {
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.art-seg-item.is-on {
+  background: var(--segment-active);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-seg);
+}
+.art-project-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-full);
+  background: var(--card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.art-project-chip svg {
+  color: var(--muted);
+}
+.art-list {
+  display: flex;
+  flex-direction: column;
+}
+.art-day {
+  display: flex;
+  flex-direction: column;
+}
+.art-day-label {
+  margin: 0;
+  padding: 14px 12px 4px;
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+}
+.art-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  border-radius: var(--radius-14);
+}
+.art-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  /* 手本の 60px は枠を含まない値なので、上下の余白を足した高さにする */
+  min-height: 76px;
+  padding: 8px 12px;
+  border-radius: var(--radius-14);
+  color: var(--text);
+  text-decoration: none;
+}
+a.art-link:hover {
+  background: var(--tinted);
+}
+.art-icon {
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.art-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.art-title {
+  font-size: var(--fs-14);
+  line-height: var(--lh-20);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.art-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.art-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-3);
+}
+.art-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.art-meta-time,
+.art-state-inline {
+  display: none;
+}
+.art-state {
+  flex: none;
+}
+.art-time {
+  flex: 0 0 56px;
+  text-align: right;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.art-menu-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.art-menu-btn:hover {
+  background: var(--tint-hover);
+}
+.art-more-btn {
+  align-self: center;
+  margin-top: var(--space-12);
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-full);
+  background: var(--card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.art-more-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.art-sk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  min-height: 76px;
+  padding: 8px 12px;
+}
+.art-sk-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.mh-spacer {
+  flex: none;
+  width: 44px;
+}
+@media (max-width: 767px) {
+  .page-wrap.artifacts-page {
+    padding: 0 0 24px;
+  }
+  /* スマホは見出しを出さず、道具の行と一覧を余白なしで縦に積む */
+  .page-inner.artifacts-inner {
+    display: block;
+  }
+  .artifacts-heading {
+    display: none;
+  }
+  .artifacts-tools {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-10);
+    padding: 12px 16px 8px;
+  }
+  .art-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .art-seg-item {
+    height: 34px;
+    padding: 0;
+  }
+  .art-project-chip {
+    align-self: flex-start;
+  }
+  .art-list {
+    padding: 0 8px;
+  }
+  .art-day-label {
+    padding: 14px 8px 4px;
+  }
+  .art-day:first-child .art-day-label {
+    padding-top: 10px;
+  }
+  .art-item {
+    gap: var(--space-4);
+  }
+  .art-link {
+    gap: var(--space-12);
+    padding: 8px;
+  }
+  .art-meta-time {
+    display: inline;
+  }
+  .art-state-inline {
+    display: inline-flex;
+    flex: none;
+    height: 20px;
+    padding: 0 8px;
+    font-size: var(--fs-11);
+  }
+  .art-state,
+  .art-time {
+    display: none;
+  }
+  .art-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .art-error {
+    padding: 0 16px;
+  }
 }
 .task-row {
   display: flex;
@@ -4196,7 +4523,8 @@ button.decision-rest-item:active {
 }
 .task-row,
 .exec-card,
-.artifact-row {
+.artifact-row,
+.art-item {
   animation: qt-item-in var(--dur-240) var(--ease-out) both;
 }
 /* (15) 残る自前ポップ (タスク詳細と稼働中の MoreMenu) と名前と目印のダイアログも、
@@ -4455,6 +4783,7 @@ button.decision-rest-item:active {
   .task-row,
   .exec-card,
   .artifact-row,
+  .art-item,
   .more-pop,
   .project-label-dialog {
     animation: qt-fade-in var(--dur-100) linear;

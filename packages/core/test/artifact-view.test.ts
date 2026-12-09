@@ -12,6 +12,7 @@ import {
   isArtifactGroup,
   prStateOf,
 } from "../src/pure/artifact-view.js";
+import { parseRoute, routeHash } from "../src/pure/console.js";
 
 describe("成果物のまとまり", () => {
   it("レポートは doc・url・file、PR は pr、コミットは commit。機械の記録はどれにも入らない", () => {
@@ -132,5 +133,12 @@ describe("日付の区切り (日本時間)", () => {
       ["今日", ["a", "b"]],
       ["昨日", ["c"]],
     ]);
+  });
+});
+
+describe("成果物の画面のルート", () => {
+  it("#/artifacts と往復する", () => {
+    expect(parseRoute("#/artifacts")).toEqual({ kind: "artifacts" });
+    expect(routeHash({ kind: "artifacts" })).toBe("#/artifacts");
   });
 });
