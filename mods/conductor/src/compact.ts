@@ -4,8 +4,8 @@ import { state } from "./state.js";
 import { enqueue, flushWake } from "./wake-queue.js";
 import { resumeLines } from "./wake.js";
 
-/** 直近の応答が読んだ入力がこれを超えたら縮める */
-export const COMPACT_THRESHOLD_TOKENS = 150_000;
+/** 直近の応答が読んだ入力がこれを超えたら縮める。Conductor の使用量は呼び出しごとに読み直す文脈の大きさで決まるので小さく保つ */
+export const COMPACT_THRESHOLD_TOKENS = 80_000;
 /** ターンの終わりの直後はまだターンの中と見なされて reject されるので、間を置いてやり直す */
 export const COMPACT_RETRY_MS = 3_000;
 export const COMPACT_MAX_ATTEMPTS = 5;
