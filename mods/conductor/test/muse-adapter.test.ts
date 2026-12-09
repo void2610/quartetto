@@ -180,6 +180,16 @@ describe("muse アダプター (9.4, MU-04)", () => {
     await expect(createMuseAdapter(driver).deny?.(ctx)).rejects.toThrow("診断の保存先: /d/y");
   });
 
+  it("プロファイルの使用中 (busy) は failed にせず working のまま、返信は届かなかったことを例外にする", async () => {
+    const busy = fakeCaps(
+      JSON.stringify({ state: "busy", error: "qt-muse のプロファイルは使用中です (保持 pid: 1)" }),
+    );
+    const adapter = createMuseAdapter(busy);
+    expect((await adapter.status(ctx)).state).toBe("working");
+    await expect(adapter.send(ctx, "続けてください")).rejects.toThrow("届きませんでした");
+    await createMuseAdapter(fakeCaps(JSON.stringify({ ok: true }))).send(ctx, "続けてください");
+  });
+
   it("muse_error は専用の文面で needs_input へ、許可のカードは内容の文ごと渡す", async () => {
     const err = fakeCaps(
       JSON.stringify({

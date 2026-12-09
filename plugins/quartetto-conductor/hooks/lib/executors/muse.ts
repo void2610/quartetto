@@ -248,6 +248,13 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
 
     async status(lease): Promise<ExecStatus> {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
+      // ほかの qt-muse がプロファイルを使っていて読めなかっただけなので、Muse の状態は前のまま次の見回りで取り直す
+      if (out.state === "busy") {
+        return {
+          state: "working",
+          note: "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
+        };
+      }
       if (out.state !== "done" || out.report) doneNoReportSince.delete(lease.lease.id);
       switch (out.state) {
         case "running": {
@@ -315,7 +322,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
 
     async send(lease, text) {
       // MU-07: 承認への返信は G-02 / G-03 の許可を経た qt_exec_send からのみ呼ばれる
-      await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
+      const out = await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
+      if (out.state === "busy" || out.state === "failed" || out.state === "driver_error") {
+        throw new Error(`qt-muse の返信が Muse に届きませんでした: ${out.error ?? out.state}`);
+      }
     },
 
     async approve(lease) {
