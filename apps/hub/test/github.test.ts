@@ -225,6 +225,24 @@ describe("登録ゲート (GH-02)", () => {
     expect(await prState("someone/unknown#7")).toBeNull();
   });
 
+  it("未登録のリポジトリでも、タスクに結んだ PR (artifact があるもの) は状態を追う", async () => {
+    const ts = "2026-12-04T00:00:00.000Z";
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, kind, ref, state, data, created_at, updated_at) VALUES ('lib-3', 'pr', 'someone/lib#3', 'open', '{}', ?, ?)",
+      )
+      .bind(ts, ts)
+      .run();
+    const payload = prPayload({ action: "closed" });
+    (payload.repository as { full_name: string }).full_name = "someone/lib";
+    Object.assign(payload.pull_request as Record<string, unknown>, { number: 3, merged: true });
+    const res = await webhook("pull_request", payload);
+    expect(res.status).toBe(202);
+    expect((res.body as { ignored?: string }).ignored).toBeUndefined();
+    expect(await prState("someone/lib#3")).toBe("merged");
+    expect((await prData("someone/lib#3"))?.project_id).toBeUndefined();
+  });
+
   it("archived のプロジェクトのリポジトリは捨てる", async () => {
     const payload = prPayload();
     (payload.repository as { full_name: string }).full_name = "sample-team/old";

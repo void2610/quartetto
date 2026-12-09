@@ -558,7 +558,7 @@ async function findProjectByAnyName(
   return null;
 }
 
-function prDataFromPayload(repo: string, pr: Obj, projectId: string): PrData {
+function prDataFromPayload(repo: string, pr: Obj, projectId: string | undefined): PrData {
   const head = asObj(pr.head);
   return {
     repo,
@@ -568,7 +568,7 @@ function prDataFromPayload(repo: string, pr: Obj, projectId: string): PrData {
     branch: asString(head.ref),
     head_sha: asString(head.sha),
     url: asString(pr.html_url),
-    project_id: projectId,
+    ...(projectId ? { project_id: projectId } : {}),
     draft: pr.draft === true,
   };
 }
@@ -716,11 +716,11 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
 
       // GH-02: projects に status=active で登録されたリポジトリだけ扱う
       const project = repoFullName ? await findProjectByRepo(db, repoFullName) : null;
-      if (!project || project.status !== "active") {
-        return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
-      }
+      const active = project?.status === "active" ? project : null;
+      const isPrEvent = event === "pull_request" || event === "pull_request_review";
+      if (!active && !isPrEvent) return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
 
-      if (event === "pull_request" || event === "pull_request_review") {
+      if (isPrEvent) {
         const pr = asObj(payload.pull_request);
         const number = asNumber(pr.number);
         if (number === null) return c.json({ ok: true, ignored: "no_pr" }, 202);
@@ -729,6 +729,8 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           .prepare("SELECT state FROM artifacts WHERE kind = 'pr' AND ref = ?")
           .bind(ref)
           .first<{ state: string | null }>();
+        // 共通のパッケージなど登録の無いリポジトリでも、タスクに結んだ PR (artifact があるもの) は状態を追う
+        if (!active && !existing) return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
         const current = (existing?.state as PrStateName | null) ?? null;
         const ev: PrEventInput =
           event === "pull_request"
@@ -739,7 +741,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
                 reviewState: asString(asObj(payload.review).state),
               };
         const next = nextPrState(current, ev);
-        const data: Partial<PrData> = prDataFromPayload(repoFullName, pr, project.id);
+        const data: Partial<PrData> = prDataFromPayload(repoFullName, pr, active?.id);
         if (event === "pull_request" && HEAD_MOVING_ACTIONS.has(action)) {
           data.ci = (await repoHasCi(db, repoFullName)) ? "pending" : null;
         }
@@ -875,7 +877,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
           if (next !== current || (ci !== null && ci !== prev.ci)) {
             await upsertPrArtifact(db, ref, next, {
-              project_id: project.id,
+              ...(active ? { project_id: active.id } : {}),
               ...(ci !== null ? { ci } : {}),
             });
           }
