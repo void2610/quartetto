@@ -19,7 +19,12 @@ import {
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
-import { combineSentAts, recordSentAt, recordedSentAts } from "./sent-at.js";
+import {
+  combineSentAts,
+  recordSentAt,
+  recordedSentAts,
+  sentAtsFromDividerTexts,
+} from "./sent-at.js";
 import {
   type MuseStatus,
   type RawObservation,
@@ -184,17 +189,28 @@ async function readPanelRaw(
 /** status で返す経過の行の数。作業中に何をしているかが分かる最近の手順だけを返す */
 const ACTIVE_LINES_IN_STATUS = 12;
 
-/** 最後の指示 (人間側の発言) の前にある時刻の区切りの文字。今日なら HH:MM、読めなければ null */
-async function lastConductorSentAt(page: Page): Promise<string | null> {
-  return page.evaluate((itemCss) => {
+/**
+ * すべての指示 (人間側の発言) について、その発言から前へたどって最初に見つかる
+ * 時刻の区切りの文字を集め、今日の時刻の並びで返す。
+ * 区切りから今日の時刻の並びを作る部分は sentAtsFromDividerTexts (純粋な関数) に分ける。
+ */
+async function conductorSentAts(page: Page): Promise<string[]> {
+  const dividers = await page.evaluate((itemCss) => {
+    const texts: string[] = [];
     const users = document.querySelectorAll(`${itemCss}[data-message-role="user"]`);
-    for (let n = users[users.length - 1]?.previousElementSibling; n; n = n.previousElementSibling) {
-      if (n.matches(itemCss)) continue;
-      const text = (n as HTMLElement).innerText.trim();
-      if (text) return text;
+    for (const user of users) {
+      for (let n = user.previousElementSibling; n; n = n.previousElementSibling) {
+        if (n.matches(itemCss)) continue;
+        const text = (n as HTMLElement).innerText.trim();
+        if (text) {
+          texts.push(text);
+          break;
+        }
+      }
     }
-    return null;
+    return texts;
   }, SELECTORS.messageItemCss);
+  return sentAtsFromDividerTexts(dividers);
 }
 
 /** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
@@ -683,7 +699,7 @@ export class MuseDriver {
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
       const sentAts = combineSentAts(
-        await lastConductorSentAt(page).catch(() => null),
+        await conductorSentAts(page).catch(() => [] as string[]),
         recordedSentAts(taskUrl),
       );
       const threadItems = new Set([
