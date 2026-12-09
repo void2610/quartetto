@@ -618,6 +618,22 @@ export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   );
 }
 
+// --- G-18: Conductor の裏のエージェントは、会話を引き継がず軽いモデルで走らせる ---
+const G18_MODELS = ["sonnet", "haiku"];
+export function checkG18(call: ToolCallLike): GuardDecision | null {
+  if (call.tool !== "Agent") return null;
+  if (inputString(call.input, "subagent_type") === "fork") {
+    return deny(
+      'Conductor の会話をまるごと引き継ぐ fork は、呼び出しのたびにその大きな会話を読み直して使用量を食うので使いません。subagent_type を外し（または general-purpose・Explore にし）、要る文脈だけを prompt に書いて、model: "sonnet"（軽い調べ物は "haiku"）で呼び直してください (G-18)',
+    );
+  }
+  const model = inputString(call.input, "model").toLowerCase();
+  if (G18_MODELS.some((m) => model.includes(m))) return null;
+  return deny(
+    '裏のエージェントは、model を省くと Conductor と同じ重いモデルで走ります。model: "sonnet"（軽い調べ物は "haiku"）を付けて呼び直してください (G-18)',
+  );
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -629,6 +645,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG15(call, ctx),
     checkG16(call),
     checkG17(call, ctx),
+    checkG18(call),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;
