@@ -322,6 +322,8 @@ export interface SidebarProject {
   emoji: string | null;
   href: string;
   taskCount: number;
+  /** 左の一覧から隠したか (Hub の projects の hidden_at) */
+  hidden: boolean;
 }
 
 /** FIX-58: プロジェクトの表示名。display_name があればそれ、無ければ name */
@@ -421,6 +423,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
       emoji: projectEmoji(p),
       href: routeHash({ kind: "project", projectId: p.id }),
       taskCount: own.length,
+      hidden: Boolean(p.hidden_at),
     };
   });
   const noneTasks = tasks.filter((t) => t.project_id === null);
@@ -430,6 +433,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     emoji: null,
     href: routeHash({ kind: "project-none" }),
     taskCount: noneTasks.length,
+    hidden: false,
   });
   return {
     counts: consoleCounts(snapshot),
