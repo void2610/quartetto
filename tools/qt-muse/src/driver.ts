@@ -74,8 +74,19 @@ export const DIAGNOSTICS_DIR =
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
 export const NEW_SIDE_CHAT_TIMEOUT_MS = 30_000;
 
-/** 送った文の最初の行 (先頭 40 文字) が、会話の末尾のバブルに現れたか */
-export function replyLanded(bubbleTexts: readonly string[], sent: string): boolean {
+/** 送信の要求が 2 秒続けて無くなるまで待つ。30 秒で諦める */
+async function waitSendsSettled(page: Page, pending: () => number): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  let quietSince = Date.now();
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(500);
+    if (pending() > 0) quietSince = Date.now();
+    else if (Date.now() - quietSince >= 2_000) return;
+  }
+}
+
+/** 送った文の最初の行 (先頭 40 文字) が、会話の末尾 tail 件のバブルに現れたか */
+export function replyLanded(bubbleTexts: readonly string[], sent: string, tail = 5): boolean {
   const head =
     sent
       .split("\n")
@@ -83,7 +94,7 @@ export function replyLanded(bubbleTexts: readonly string[], sent: string): boole
       .find(Boolean)
       ?.slice(0, 40) ?? "";
   if (!head) return false;
-  return bubbleTexts.slice(-5).some((t) => t.includes(head));
+  return bubbleTexts.slice(-tail).some((t) => t.includes(head));
 }
 
 /** archived が false のときの reason: 一覧に無い (アーカイブ済み・削除済み) か、メインのスレッド */
@@ -1368,6 +1379,27 @@ export class MuseDriver {
         await loc.waitFor({ state: "visible", timeout: 15_000 });
         return loc;
       });
+      // 送信の要求を記録し、終わるまで待ってから読み直す。残らなかったときの手がかりにもする
+      const sendLog: string[] = [];
+      let pendingSends = 0;
+      const sendPath = (url: string) => new URL(url).pathname;
+      page.on("request", (req) => {
+        if (req.method() !== "GET") pendingSends++;
+      });
+      page.on("requestfinished", (req) => {
+        if (req.method() === "GET") return;
+        pendingSends--;
+        void req.response().then((res) => {
+          sendLog.push(`${req.method()} ${sendPath(req.url())} ${res?.status() ?? "?"}`);
+        });
+      });
+      page.on("requestfailed", (req) => {
+        if (req.method() === "GET") return;
+        pendingSends--;
+        sendLog.push(
+          `${req.method()} ${sendPath(req.url())} 失敗: ${req.failure()?.errorText ?? "?"}`,
+        );
+      });
       await input.click();
       await page.keyboard.insertText(text);
       await page.waitForTimeout(500);
@@ -1377,8 +1409,19 @@ export class MuseDriver {
       while (Date.now() < deadline) {
         await page.waitForTimeout(1_000);
         if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text)) {
-          recordSentAt(taskUrl);
-          return { ok: true };
+          // 送った直後の吹き出しは画面だけの表示で、サーバーに残らず消えることがある (2026-12-10 に2回)
+          await waitSendsSettled(page, () => pendingSends);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(3_000);
+          if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text, 20)) {
+            recordSentAt(taskUrl);
+            return { ok: true };
+          }
+          const diagnostics = await saveDiagnostics(page, "reply-not-persisted");
+          throw new DriverError(
+            `送った文は画面に一度出ましたが、読み直すと会話に残っていません（送信の要求: ${sendLog.join(", ") || "なし"}）`,
+            diagnostics,
+          );
         }
       }
       const diagnostics = await saveDiagnostics(page, "reply-not-landed");

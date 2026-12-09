@@ -23,6 +23,12 @@ describe("replyLanded (reply が会話に届いたかの確認)", () => {
     expect(replyLanded([...older, "a", "b", "c", "d", "e"], sent)).toBe(false);
   });
 
+  it("読み直した後は、末尾の件数を広げて残ったかを見られる", () => {
+    const older = ["自分:\n\nConductor（Claude）からです。次の2点だけをしてください。"];
+    const after = [...older, "a", "b", "c", "d", "e"];
+    expect(replyLanded(after, sent, 20)).toBe(true);
+  });
+
   it("空の文は届いたとみなさない", () => {
     expect(replyLanded(["自分:\n\n"], "\n  \n")).toBe(false);
   });
