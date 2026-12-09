@@ -594,9 +594,12 @@ async function collectUi(page: Page, scopeCss?: string): Promise<CollectedUi> {
     if (!root) return { names: [], links: [] };
     const names: string[] = [];
     const links: { name: string; href: string }[] = [];
-    const els = root.querySelectorAll(
-      'button, a[href], [role="button"], [role="menuitem"], [role="tab"], [role="menuitemcheckbox"], input, textarea, select, [aria-label]',
-    );
+    // 長いスレッドなど要素が膨大な画面でも止まらないよう、先頭から数えて上限を設ける
+    const els = [
+      ...root.querySelectorAll(
+        'button, a[href], [role="button"], [role="menuitem"], [role="tab"], [role="menuitemcheckbox"], input, textarea, select, [aria-label]',
+      ),
+    ].slice(0, 500);
     for (const el of els) {
       const h = el as HTMLElement;
       const name = (
@@ -1837,7 +1840,8 @@ export class MuseDriver {
             ...(result.note ? { note: result.note } : {}),
           });
         } finally {
-          await this.close();
+          // 閉じる処理で詰まってもロックを持ち続けないよう上限を設ける
+          await Promise.race([this.close(), new Promise((resolve) => setTimeout(resolve, 15_000))]);
         }
       } catch (err) {
         screens.push({
@@ -1883,13 +1887,15 @@ export class MuseDriver {
         if (plan.id === "search" || plan.id === "side-chats") {
           await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
           await page.waitForTimeout(2_500);
-          // 検索とサイドチャットはホームの部品を開く (変更は起こさない)
-          for (const name of plan.names) {
-            const loc = page.getByRole("button", { name: new RegExp(name) }).first();
-            if ((await loc.count()) > 0 && isSafeAction(name)) {
+          // 検索とサイドチャットはホームの部品を開くだけにする (スレッド行は押さない。
+          // 長いスレッドを開くと名前の収集が膨大になるため)
+          if (plan.id === "search") {
+            const loc = page
+              .locator('button[aria-label="検索"], button[aria-label="Search"]')
+              .first();
+            if ((await loc.count()) > 0) {
               await loc.click({ timeout: 3_000 }).catch(() => {});
               await page.waitForTimeout(1_200);
-              break;
             }
           }
           const toggle = page.locator(`[aria-label="${SELECTORS.sideChatsLabel}"]`).first();
