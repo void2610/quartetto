@@ -30,6 +30,8 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** files cat の結果 */
+  content?: string;
   /** list の結果 */
   tasks?: { task_url: string; title: string }[];
   /** history の結果。role は human / muse / tool */
