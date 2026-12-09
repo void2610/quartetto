@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliverableUrls } from "../src/pure/deliverable.js";
+import { deliverableUrls, normalizeArtifactKind } from "../src/pure/deliverable.js";
 import { validateQtReport } from "../src/pure/report.js";
 
 const baseReport = {
@@ -9,6 +9,23 @@ const baseReport = {
   summary: "調べた",
   questions: [],
 };
+
+describe("normalizeArtifactKind", () => {
+  it("種類が url の GitHub のコミットの URL だけを commit にする", () => {
+    const commitUrl = "https://github.com/o/r/commit/0123abcd4567";
+    expect(normalizeArtifactKind("url", commitUrl)).toBe("commit");
+    expect(normalizeArtifactKind("", "https://github.com/o/r/commit/0123abcd")).toBe("");
+    expect(normalizeArtifactKind("doc", commitUrl)).toBe("doc");
+    expect(normalizeArtifactKind("url", "https://github.com/o/r/pull/3")).toBe("url");
+    expect(normalizeArtifactKind("url", "https://example.com/commit/0123abcd")).toBe("url");
+  });
+
+  it("報告の種類の無いコミットの URL も commit として数える", () => {
+    expect(
+      deliverableUrls({ artifacts: [{ ref: "https://github.com/o/r/commit/0123abcd4567" }] }),
+    ).toEqual([{ kind: "commit", ref: "https://github.com/o/r/commit/0123abcd4567" }]);
+  });
+});
 
 describe("deliverableUrls", () => {
   it("pr と http(s) の artifacts だけを返し、種類が無ければ url にする", () => {

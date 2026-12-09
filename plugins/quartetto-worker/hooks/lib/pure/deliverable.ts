@@ -11,6 +11,12 @@ export interface DeliverableReportLike {
 }
 
 const HTTP_REF = /^https?:\/\//;
+const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}\b/i;
+
+/** 種類が url の GitHub のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
+export function normalizeArtifactKind(kind: string, ref: string): string {
+  return kind === "url" && GITHUB_COMMIT_URL.test(ref) ? "commit" : kind;
+}
 
 /** 報告から成果物の URL を取り出す。種類が書かれていない URL は url として扱う */
 export function deliverableUrls(
@@ -24,7 +30,7 @@ export function deliverableUrls(
   for (const a of report.artifacts ?? []) {
     if (typeof a?.ref !== "string" || !HTTP_REF.test(a.ref)) continue;
     const kind = typeof a.kind === "string" && a.kind.length > 0 ? a.kind : "url";
-    out.push({ kind, ref: a.ref });
+    out.push({ kind: normalizeArtifactKind(kind, a.ref), ref: a.ref });
   }
   return out;
 }
