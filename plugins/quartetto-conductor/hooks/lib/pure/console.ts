@@ -1,5 +1,6 @@
 // Console (15節) の型と検証。外部依存なし (MR-02: mod へコピーされる)。
 // RPC の入出力の型は Hub と Console がここで共有する (CN-09)。
+import type { ArtifactGroup } from "./artifact-view.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage } from "./usage.js";
 
@@ -395,6 +396,50 @@ export interface ConsoleLeaseItem {
   activity_text: string | null;
   /** Worker が最後に動いた時刻 (mod の見回りが送る)。まだ送られていなければ null */
   last_activity_at: string | null;
+  /** タスクの人間向けの成果物の新しい順の先頭 (作業カードに出す)。snapshot の lease だけに付く */
+  artifacts?: ConsoleArtifactBrief[];
+  /** タスクの人間向けの成果物の総数。snapshot の lease だけに付く */
+  artifact_total?: number;
+}
+
+/** 作業カードと成果物の画面の行に出す成果物。data は題 (title か message の1行目) だけを渡す */
+export interface ConsoleArtifactBrief {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  kind: string;
+  ref: string;
+  state: string | null;
+  title: string | null;
+  created_at: string;
+}
+
+/** 成果物の画面の1行。タスクの題とプロジェクト、作った lease の実行先の名前を付ける */
+export interface ConsoleArtifactListItem extends ConsoleArtifactBrief {
+  task_title: string | null;
+  project_id: string | null;
+  executor_name: string | null;
+}
+
+/** 成果物の画面の続きの位置 (作った時刻と id) */
+export interface ConsoleArtifactCursor {
+  created_at: string;
+  id: string;
+}
+
+/** 成果物の画面の読み取り。project_id を渡すとそのプロジェクトのタスクの成果物だけにする */
+export interface ConsoleArtifactQuery {
+  group: ArtifactGroup;
+  project_id?: string | null;
+  cursor?: ConsoleArtifactCursor | null;
+  limit?: number;
+}
+
+/** 成果物の画面の1ページ。counts は最初のページ (cursor 無し) だけに付く */
+export interface ConsoleArtifactPage {
+  items: ConsoleArtifactListItem[];
+  counts: Record<ArtifactGroup, number> | null;
+  next_cursor: ConsoleArtifactCursor | null;
 }
 
 /** Worker の「いまの作業の1行」の上限 */
@@ -750,6 +795,8 @@ export interface ConsoleApiShape {
   deleteMemory(id: string): Promise<{ ok: boolean }>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
   cancelTask(id: string): Promise<{ ok: boolean }>;
+  /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
+  artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;
   /** Conductor の Mac の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
   conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }
