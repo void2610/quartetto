@@ -2,6 +2,7 @@
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type {
+  ConsoleArtifactQuery,
   ConsoleConversationCursor,
   ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
@@ -179,5 +180,10 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ) */
   async cancelTask(id: string) {
     return this.service().cancelTask(id);
+  }
+
+  /** 成果物の画面の1ページ */
+  async artifacts(query: ConsoleArtifactQuery) {
+    return this.service().artifacts(query);
   }
 }

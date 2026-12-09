@@ -5,6 +5,20 @@ import {
   consoleReplyCreateSchema,
   generateId,
 } from "@quartetto/core";
+// Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
+// ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
+// 読み取りは既存の Hub のクエリと同じ形を返し、書き込みは console_messages への追加だけ。
+import {
+  ARTIFACTS_PAGE_SIZE,
+  ARTIFACT_GROUPS,
+  ARTIFACT_GROUP_KINDS,
+  type ArtifactGroup,
+  HUMAN_ARTIFACT_KINDS,
+  LEASE_CARD_ARTIFACTS,
+  artifactGroupOf,
+  artifactOwnTitle,
+  isArtifactGroup,
+} from "@quartetto/core/pure/artifact-view";
 import {
   type ConductorState,
   type ConductorStateUpdate,
@@ -19,13 +33,14 @@ import {
   isAskAboutText,
   jstDayStart,
 } from "@quartetto/core/pure/console";
-// Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
-// ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
-// 読み取りは既存の Hub のクエリと同じ形を返し、書き込みは console_messages への追加だけ。
 import type {
   ConsoleAgendaItem,
   ConsoleApiShape,
+  ConsoleArtifactBrief,
   ConsoleArtifactItem,
+  ConsoleArtifactListItem,
+  ConsoleArtifactPage,
+  ConsoleArtifactQuery,
   ConsoleAttachmentData,
   ConsoleAttachmentMeta,
   ConsoleEventItem,
@@ -452,6 +467,37 @@ interface EventRow {
 
 const taskOut = (r: TaskRow): ConsoleTaskItem => ({ ...r, data: parseJson(r.data, {}) });
 
+/** 人間向けの成果物の kind (定数なので SQL に直に書く) */
+const HUMAN_KINDS_SQL = HUMAN_ARTIFACT_KINDS.map((k) => `'${k}'`).join(", ");
+
+// data は PR の本文などで大きいので、題に使う title と message だけを取り出す
+const ARTIFACT_BRIEF_COLUMNS = `a.id, a.task_id, a.lease_id, a.kind, a.ref, a.state, a.created_at,
+  CASE WHEN json_valid(a.data) THEN json_extract(a.data, '$.title') END AS data_title,
+  CASE WHEN json_valid(a.data) THEN json_extract(a.data, '$.message') END AS data_message`;
+
+interface ArtifactBriefRow {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  kind: string;
+  ref: string;
+  state: string | null;
+  created_at: string;
+  data_title: unknown;
+  data_message: unknown;
+}
+
+const artifactBriefOut = (r: ArtifactBriefRow): ConsoleArtifactBrief => ({
+  id: r.id,
+  task_id: r.task_id,
+  lease_id: r.lease_id,
+  kind: r.kind,
+  ref: r.ref,
+  state: r.state,
+  title: artifactOwnTitle({ title: r.data_title, message: r.data_message }),
+  created_at: r.created_at,
+});
+
 /** D1 は1つの文に100個までしか値を結べないため、IN (...) はこの件数ずつに分ける */
 const IN_CHUNK = 90;
 const eventOut = (r: EventRow): ConsoleEventItem => ({
@@ -625,11 +671,144 @@ export function createConsoleService(
     return leasesOut(results);
   };
 
+  // 作業カードの成果物: タスクごとの人間向けの成果物を artifacts_task の索引で読み、先頭と総数に分ける。
+  // kind の索引を選ぶと人間向けの成果物をすべて読むので、+ で kind の索引を外す
+  const artifactBriefsByTask = async (
+    taskIds: string[],
+  ): Promise<Map<string, ConsoleArtifactBrief[]>> => {
+    const map = new Map<string, ConsoleArtifactBrief[]>();
+    if (taskIds.length === 0) return map;
+    const { results } = await db
+      .prepare(
+        `SELECT ${ARTIFACT_BRIEF_COLUMNS} FROM artifacts a
+         WHERE a.task_id IN (SELECT value FROM json_each(?)) AND +a.kind IN (${HUMAN_KINDS_SQL})
+         ORDER BY a.created_at DESC, a.id DESC`,
+      )
+      .bind(JSON.stringify(taskIds))
+      .all<ArtifactBriefRow>();
+    for (const row of results) {
+      if (!row.task_id) continue;
+      const list = map.get(row.task_id) ?? [];
+      list.push(artifactBriefOut(row));
+      map.set(row.task_id, list);
+    }
+    return map;
+  };
+
   const leases = async (): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
       .prepare("SELECT * FROM leases WHERE status = 'active' ORDER BY acquired_at")
       .all<LeaseRow>();
-    return leasesOut(results);
+    const taskIds = [...new Set(results.flatMap((r) => (r.task_id ? [r.task_id] : [])))];
+    const [items, briefs] = await Promise.all([leasesOut(results), artifactBriefsByTask(taskIds)]);
+    return items.map((item) => {
+      const all = item.task_id ? (briefs.get(item.task_id) ?? []) : [];
+      return {
+        ...item,
+        artifacts: all.slice(0, LEASE_CARD_ARTIFACTS),
+        artifact_total: all.length,
+      };
+    });
+  };
+
+  // 成果物の画面: まとまりの kind で絞り、作った順の新しい順に1ページ。件数は最初のページだけ数える
+  const artifacts = async (query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage> => {
+    const group: ArtifactGroup = isArtifactGroup(query?.group) ? query.group : "report";
+    const kinds = ARTIFACT_GROUP_KINDS[group];
+    const rawLimit = Number(query?.limit ?? ARTIFACTS_PAGE_SIZE);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(Math.floor(rawLimit), 100))
+      : ARTIFACTS_PAGE_SIZE;
+    const projectId =
+      typeof query?.project_id === "string" && query.project_id.length > 0
+        ? query.project_id
+        : null;
+    const cursor =
+      query?.cursor &&
+      typeof query.cursor.created_at === "string" &&
+      typeof query.cursor.id === "string"
+        ? query.cursor
+        : null;
+    const conditions = [`a.kind IN (${kinds.map(() => "?").join(", ")})`];
+    const binds: unknown[] = [...kinds];
+    if (projectId) {
+      conditions.push("COALESCE(t.project_id, l.project_id) = ?");
+      binds.push(projectId);
+    }
+    if (cursor) {
+      conditions.push("(a.created_at < ? OR (a.created_at = ? AND a.id < ?))");
+      binds.push(cursor.created_at, cursor.created_at, cursor.id);
+    }
+    // プロジェクトで絞らないときは、先にページの行だけを選んでから結ぶ (結ぶ読み取りをページの行数に抑える)
+    const page = projectId
+      ? `SELECT a.* FROM artifacts a
+         LEFT JOIN tasks t ON t.id = a.task_id
+         LEFT JOIN leases l ON l.id = a.lease_id
+         WHERE ${conditions.join(" AND ")}
+         ORDER BY a.created_at DESC, a.id DESC LIMIT ?`
+      : `SELECT a.* FROM artifacts a WHERE ${conditions.join(" AND ")}
+         ORDER BY a.created_at DESC, a.id DESC LIMIT ?`;
+    const listStmt = db
+      .prepare(
+        `SELECT ${ARTIFACT_BRIEF_COLUMNS}, t.title AS task_title,
+           COALESCE(t.project_id, l.project_id) AS project_id, e.name AS executor_name
+         FROM (${page}) a
+         LEFT JOIN tasks t ON t.id = a.task_id
+         LEFT JOIN leases l ON l.id = a.lease_id
+         LEFT JOIN executors e ON e.id = l.executor_id
+         ORDER BY a.created_at DESC, a.id DESC`,
+      )
+      .bind(...binds, limit + 1);
+    const countStmt = cursor
+      ? null
+      : projectId
+        ? db
+            .prepare(
+              `SELECT a.kind AS kind, COUNT(*) AS n FROM artifacts a
+               LEFT JOIN tasks t ON t.id = a.task_id
+               LEFT JOIN leases l ON l.id = a.lease_id
+               WHERE a.kind IN (${HUMAN_KINDS_SQL}) AND COALESCE(t.project_id, l.project_id) = ?
+               GROUP BY a.kind`,
+            )
+            .bind(projectId)
+        : db.prepare(
+            `SELECT kind, COUNT(*) AS n FROM artifacts WHERE kind IN (${HUMAN_KINDS_SQL}) GROUP BY kind`,
+          );
+    const [{ results }, countResult] = await Promise.all([
+      listStmt.all<
+        ArtifactBriefRow & {
+          task_title: string | null;
+          project_id: string | null;
+          executor_name: string | null;
+        }
+      >(),
+      countStmt ? countStmt.all<{ kind: string; n: number }>() : Promise.resolve(null),
+    ]);
+    const rows = results.slice(0, limit);
+    const items: ConsoleArtifactListItem[] = rows.map((r) => ({
+      ...artifactBriefOut(r),
+      task_title: r.task_title ?? null,
+      project_id: r.project_id ?? null,
+      executor_name: r.executor_name ?? null,
+    }));
+    let counts: Record<ArtifactGroup, number> | null = null;
+    if (countResult) {
+      counts = Object.fromEntries(ARTIFACT_GROUPS.map((g) => [g, 0])) as Record<
+        ArtifactGroup,
+        number
+      >;
+      for (const c of countResult.results) {
+        const g = artifactGroupOf(c.kind);
+        if (g) counts[g] += c.n;
+      }
+    }
+    const last = rows.at(-1);
+    return {
+      items,
+      counts,
+      next_cursor:
+        results.length > limit && last ? { created_at: last.created_at, id: last.id } : null,
+    };
   };
 
   const projects = async (): Promise<ConsoleProjectItem[]> => {
@@ -1226,6 +1405,7 @@ export function createConsoleService(
     deleteMemory,
     cancelTask,
     conductorPower,
+    artifacts,
   };
 }
 

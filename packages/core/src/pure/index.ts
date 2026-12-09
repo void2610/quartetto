@@ -1,4 +1,5 @@
 // 外部依存なしの部分 (MR-02)。mod へはこのフォルダがコピーされる。
+export * from "./artifact-view.js";
 export * from "./brief.js";
 export * from "./console.js";
 export * from "./deliverable.js";
