@@ -158,6 +158,20 @@ export async function handleConsoleRequest(
         }),
       );
     }
+    // 左の一覧からプロジェクトを隠す・戻す
+    const hiddenMatch = /^\/api\/projects\/(.+)\/hidden$/.exec(url.pathname);
+    if (request.method === "POST" && hiddenMatch) {
+      const input = (await request.json()) as { hidden?: unknown };
+      if (typeof input.hidden !== "boolean") {
+        return Response.json(
+          { error: { code: "validation_failed", message: "hidden は true か false です" } },
+          { status: 400 },
+        );
+      }
+      return Response.json(
+        await env.HUB.setProjectHidden(decodeURIComponent(hiddenMatch[1] ?? ""), input.hidden),
+      );
+    }
     // FIX-58: プロジェクトの目印と表示名の変更
     const labelMatch = /^\/api\/projects\/(.+)\/label$/.exec(url.pathname);
     if (request.method === "POST" && labelMatch) {

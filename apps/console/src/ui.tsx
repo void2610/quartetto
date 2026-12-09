@@ -52,6 +52,11 @@ import {
 } from "@quartetto/core/pure/console";
 import { PR_REVIEW_LABELS, type PrReviewStatus } from "@quartetto/core/pure/pr-review";
 import {
+  mergeVisibleProjectOrder,
+  moveVisibleProject,
+  visibleProjectIds,
+} from "@quartetto/core/pure/project-order";
+import {
   type PoolUsage,
   claudePoolUsageOf,
   resetsInCompact,
@@ -88,6 +93,7 @@ import {
   CornerDownLeft,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   GitBranch,
   GitCommitHorizontal,
@@ -547,6 +553,31 @@ export function deletedTaskMessage(title: string): string {
   const base = title.includes("：") ? title.split("：").slice(1).join("：") : title;
   const short = base.length > 11 ? `${base.slice(0, 11)}…` : base;
   return `「${short}」を消しました`;
+}
+
+/** プロジェクトを左の一覧から隠した知らせの文 (ProjectHide.dc.html) */
+export function hiddenProjectMessage(name: string): string {
+  const short = name.length > 16 ? `${name.slice(0, 16)}…` : name;
+  return `「${short}」を一覧から隠しました`;
+}
+
+const HIDDEN_PROJECTS_OPEN_KEY = "qt-console:hidden-projects-open";
+
+/** 「隠したプロジェクト」の束を開いているか (端末ごと。読めなければ閉じた形) */
+function readHiddenProjectsOpen(): boolean {
+  try {
+    return window.localStorage.getItem(HIDDEN_PROJECTS_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHiddenProjectsOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(HIDDEN_PROJECTS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // 保存できない端末では、開き直すたびに閉じた形から始める
+  }
 }
 
 /** FIX-58: プロジェクトの「名前と目印を変える」画面を開く (AppView が受けて出す) */
@@ -4602,11 +4633,29 @@ function SidebarContent({
       ? localIds
       : serverIds;
   const projectById = new Map(realProjects.map((p) => [p.id as string, p] as const));
+  // 隠す・戻すは押したその場で手元に出し、Hub の値が追いつくまで手元の値を優先する
+  const [hiddenLocal, setHiddenLocal] = React.useState<Record<string, boolean>>({});
+  const serverHiddenKey = JSON.stringify(realProjects.map((p) => [p.id, p.hidden]));
+  React.useEffect(() => {
+    const server = new Map(JSON.parse(serverHiddenKey) as [string, boolean][]);
+    setHiddenLocal((prev) => {
+      const next = Object.fromEntries(
+        Object.entries(prev).filter(([id, hidden]) => server.get(id) !== hidden),
+      );
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }, [serverHiddenKey]);
+  const isHidden = (id: string) => hiddenLocal[id] ?? projectById.get(id)?.hidden ?? false;
+  const hiddenSet = new Set(orderedIds.filter(isHidden));
+  const visibleIds = visibleProjectIds(orderedIds, hiddenSet);
   const orderedProjects = orderedIds.flatMap((id) => {
     const found = projectById.get(id);
     return found ? [found] : [];
   });
-  const displayProjects = noneProject ? [...orderedProjects, noneProject] : orderedProjects;
+  const visibleProjects = orderedProjects.filter((p) => !hiddenSet.has(p.id as string));
+  const hiddenProjects = orderedProjects.filter((p) => hiddenSet.has(p.id as string));
+  const displayProjects = noneProject ? [...visibleProjects, noneProject] : visibleProjects;
+  const [hiddenOpen, setHiddenOpen] = React.useState(readHiddenProjectsOpen);
   const applyOrder = (next: string[]) => {
     const prev = orderedIds;
     setLocalIds(next);
@@ -4628,28 +4677,56 @@ function SidebarContent({
       }
     })();
   };
+  // 上へ・下へと引きずりは見えている行どうしで動かし、Hub へは隠したものも含めた全件の並びを送る
   const moveProject = (id: string, dir: -1 | 1) => {
-    const i = orderedIds.indexOf(id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= orderedIds.length) return;
-    const next = [...orderedIds];
-    const tmp = next[i] as string;
-    next[i] = next[j] as string;
-    next[j] = tmp;
-    applyOrder(next);
+    const next = moveVisibleProject(orderedIds, hiddenSet, id, dir);
+    if (next) applyOrder(next);
   };
   const commitDrop = () => {
     if (dragId === null || dropIndex === null) return;
-    const from = orderedIds.indexOf(dragId);
+    const from = visibleIds.indexOf(dragId);
     setDragId(null);
     setDropIndex(null);
     if (from < 0) return;
-    const next = [...orderedIds];
-    next.splice(from, 1);
-    next.splice(dropIndex > from ? dropIndex - 1 : dropIndex, 0, dragId);
+    const nextVisible = [...visibleIds];
+    nextVisible.splice(from, 1);
+    nextVisible.splice(dropIndex > from ? dropIndex - 1 : dropIndex, 0, dragId);
+    const next = mergeVisibleProjectOrder(orderedIds, hiddenSet, nextVisible);
     if (next.some((v, i) => v !== orderedIds[i])) applyOrder(next);
   };
-  const dragFrom = dragId !== null ? orderedIds.indexOf(dragId) : -1;
+  const setProjectHidden = (id: string, hidden: boolean) => {
+    setHiddenLocal((prev) => ({ ...prev, [id]: hidden }));
+    setSaveError(false);
+    void (async () => {
+      try {
+        const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}/hidden`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ hidden }),
+        });
+        if (!res.ok) throw new Error("保存できませんでした");
+        const body = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        if (body?.ok === false) throw new Error("保存できませんでした");
+      } catch {
+        // 送れなければ手元の値を捨てて Hub の値へ戻し、並びと同じ1行で知らせる
+        setHiddenLocal((prev) => {
+          const { [id]: _dropped, ...rest } = prev;
+          return rest;
+        });
+        setSaveError(true);
+      }
+    })();
+  };
+  const hideProject = (id: string, name: string) => {
+    setProjectHidden(id, true);
+    showUndoToast(hiddenProjectMessage(name), () => setProjectHidden(id, false));
+  };
+  const toggleHiddenOpen = () => {
+    const next = !hiddenOpen;
+    setHiddenOpen(next);
+    writeHiddenProjectsOpen(next);
+  };
+  const dragFrom = dragId !== null ? visibleIds.indexOf(dragId) : -1;
   const showLineAt = (k: number) =>
     dragId !== null && dropIndex === k && k !== dragFrom && k !== dragFrom + 1;
   // CN-28: 入れ替わりの動きは 200ms。reduced-motion では動かさない
@@ -4728,7 +4805,7 @@ function SidebarContent({
             : ((snapshot.projects ?? []).find((pr) => pr.id === p.id)?.repo ?? null);
         const items = projectMenuItems({ id: p.id, name, href: p.href, repo });
         // FIX-66: 先頭と末尾では出さない「上へ」「下へ」をメニューへ足す
-        const orderIndex = p.id === null ? -1 : orderedIds.indexOf(p.id);
+        const orderIndex = p.id === null ? -1 : visibleIds.indexOf(p.id);
         if (p.id !== null && orderIndex >= 0) {
           const reorderItems: CtxMenuItem[] = [];
           if (orderIndex > 0) {
@@ -4738,7 +4815,7 @@ function SidebarContent({
               onSelect: () => moveProject(p.id as string, -1),
             });
           }
-          if (orderIndex < orderedIds.length - 1) {
+          if (orderIndex < visibleIds.length - 1) {
             reorderItems.push({
               label: "下へ",
               icon: <ArrowDown size={18} />,
@@ -4746,6 +4823,12 @@ function SidebarContent({
             });
           }
           if (reorderItems.length > 0) items.splice(1, 0, ...reorderItems);
+          items.push({
+            label: "一覧から隠す",
+            icon: <EyeOff size={18} />,
+            separatorBefore: true,
+            onSelect: () => hideProject(p.id as string, name),
+          });
         }
         return (
           <React.Fragment key={p.href}>
@@ -4810,7 +4893,61 @@ function SidebarContent({
           </React.Fragment>
         );
       })}
-      {showLineAt(orderedIds.length) ? <div className="nav-drop-line" aria-hidden="true" /> : null}
+      {showLineAt(visibleIds.length) ? <div className="nav-drop-line" aria-hidden="true" /> : null}
+      {hiddenProjects.length > 0 ? (
+        <button
+          type="button"
+          className="nav-item thin nav-hidden-toggle"
+          aria-expanded={hiddenOpen}
+          onClick={toggleHiddenOpen}
+        >
+          <span className="lead">
+            <EyeOff size={18} />
+          </span>
+          <span style={{ flex: 1 }}>隠したプロジェクト {hiddenProjects.length}</span>
+          {hiddenOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </button>
+      ) : null}
+      {hiddenOpen
+        ? hiddenProjects.map((p) => {
+            const id = p.id as string;
+            const active = route.kind === "project" && route.projectId === id;
+            const repo = (snapshot.projects ?? []).find((pr) => pr.id === id)?.repo ?? null;
+            const items = projectMenuItems({ id, name: p.name, href: p.href, repo });
+            items.push({
+              label: "一覧に戻す",
+              icon: <Eye size={18} />,
+              separatorBefore: true,
+              onSelect: () => setProjectHidden(id, false),
+            });
+            return (
+              <CtxTarget key={p.href} label="プロジェクトのメニュー" excerpt={p.name} items={items}>
+                <a
+                  className={`nav-item thin is-hidden-project${active ? " is-active" : ""}`}
+                  data-nav="project"
+                  data-project-row={id}
+                  data-hidden-project="true"
+                  href={p.href}
+                >
+                  <ProjectMark project={{ id, emoji: p.emoji }} />
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {p.name}
+                  </span>
+                  {p.taskCount > 0 ? <span className="count-num">{p.taskCount}</span> : null}
+                  <NavMoreButton items={items} label="プロジェクトのメニュー" />
+                </a>
+              </CtxTarget>
+            );
+          })
+        : null}
       {saveError ? <output className="nav-save-error">保存できませんでした</output> : null}
       <div style={{ height: 12 }} />
       <a

@@ -5,7 +5,7 @@ import { artifactHref } from "@quartetto/core/pure/artifact-view";
 import type { ConsoleExecutorItem, ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppView,
   ExecutorDetailView,
@@ -2207,6 +2207,7 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
       "GitHub で開く",
       "名前をコピー",
       "リンクをコピー",
+      "一覧から隠す",
     ]);
     const waitingItem = Array.from(
       container.querySelectorAll("[data-panel] [data-waiting-task]"),
@@ -3209,6 +3210,178 @@ describe("プロジェクトの並び替え (FIX-66)", () => {
       await act(async () => {});
       await act(async () => {});
       expect(rowOrder(container)).toEqual(["p-b", "p-c", "p-a"]);
+      expect(container.querySelector(".nav-save-error")?.textContent).toContain(
+        "保存できませんでした",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("プロジェクトを左の一覧から隠す", () => {
+  const proj = (id: string, sort_order: number, hidden_at: string | null = null) => ({
+    id,
+    name: id,
+    repo: null,
+    config: {},
+    status: "active",
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    sort_order,
+    hidden_at,
+  });
+  const snapOf = (...projects: ReturnType<typeof proj>[]): ConsoleSnapshot => ({
+    ...snapshot,
+    projects,
+  });
+  const visibleRows = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-project-row]:not([data-hidden-project])")].map((el) =>
+      el.getAttribute("data-project-row"),
+    );
+  const hiddenRows = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-hidden-project]")].map((el) =>
+      el.getAttribute("data-project-row"),
+    );
+  const openMenu = (container: HTMLElement, id: string) => {
+    const row = container.querySelector(`[data-project-row="${id}"]`) as HTMLElement;
+    fireEvent.contextMenu(row);
+    return [...container.querySelectorAll("[data-ctx-item]")];
+  };
+  const clickMenu = (container: HTMLElement, id: string, label: string) => {
+    const item = openMenu(container, id).find((el) => el.textContent.includes(label));
+    expect(item, `${id} のメニューに「${label}」がある`).toBeDefined();
+    fireEvent.click(item as HTMLElement);
+  };
+  const toggle = (container: HTMLElement) =>
+    container.querySelector(".nav-hidden-toggle") as HTMLButtonElement | null;
+  const stubFetch = () => {
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        sent.push({ url, body: init?.body ?? "" });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    return sent;
+  };
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("メニューの最後が「一覧から隠す」で、未分類には出ない", () => {
+    const { container } = render(<AppView snapshot={snapOf(proj("p-a", 10))} now={now} />);
+    const labels = openMenu(container, "p-a").map((el) => el.textContent.trim());
+    expect(labels.at(-1)).toBe("一覧から隠す");
+    fireEvent.keyDown(document, { key: "Escape" });
+    const none = container.querySelector('a[data-nav="project"]:not([data-project-row])');
+    fireEvent.contextMenu(none as HTMLElement);
+    const noneLabels = [...container.querySelectorAll("[data-ctx-item]")].map((el) =>
+      el.textContent.trim(),
+    );
+    expect(noneLabels).not.toContain("一覧から隠す");
+  });
+
+  it("隠すとその場で行が消え、束に入り、Hub へ送って戻せる知らせが出る", async () => {
+    const sent = stubFetch();
+    try {
+      const { container } = render(
+        <AppView snapshot={snapOf(proj("p-a", 10), proj("p-b", 20))} now={now} />,
+      );
+      clickMenu(container, "p-a", "一覧から隠す");
+      expect(visibleRows(container)).toEqual(["p-b"]);
+      expect(toggle(container)?.textContent).toContain("隠したプロジェクト 1");
+      expect(toggle(container)?.getAttribute("aria-expanded")).toBe("false");
+      expect(container.textContent).toContain("「p-a」を一覧から隠しました");
+      await act(async () => {});
+      expect(sent).toEqual([
+        { url: "/api/projects/p-a/hidden", body: JSON.stringify({ hidden: true }) },
+      ]);
+      fireEvent.click(container.querySelector(".ctx-toast-undo-btn") as HTMLElement);
+      expect(visibleRows(container)).toEqual(["p-a", "p-b"]);
+      expect(toggle(container)).toBeNull();
+      await act(async () => {});
+      expect(sent.at(-1)).toEqual({
+        url: "/api/projects/p-a/hidden",
+        body: JSON.stringify({ hidden: false }),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("隠したものは束を開くと薄く並び、メニューは上へ・下へが無く最後が「一覧に戻す」", async () => {
+    const sent = stubFetch();
+    try {
+      const snap = snapOf(proj("p-a", 10), proj("p-h", 20, now.toISOString()), proj("p-b", 30));
+      const { container } = render(<AppView snapshot={snap} now={now} />);
+      expect(visibleRows(container)).toEqual(["p-a", "p-b"]);
+      expect(hiddenRows(container)).toEqual([]);
+      fireEvent.click(toggle(container) as HTMLElement);
+      expect(toggle(container)?.getAttribute("aria-expanded")).toBe("true");
+      expect(window.localStorage.getItem("qt-console:hidden-projects-open")).toBe("1");
+      expect(hiddenRows(container)).toEqual(["p-h"]);
+      expect(
+        container
+          .querySelector('[data-project-row="p-h"]')
+          ?.classList.contains("is-hidden-project"),
+      ).toBe(true);
+      const labels = openMenu(container, "p-h").map((el) => el.textContent.trim());
+      expect(labels).not.toContain("上へ");
+      expect(labels).not.toContain("下へ");
+      expect(labels.at(-1)).toBe("一覧に戻す");
+      fireEvent.keyDown(document, { key: "Escape" });
+      clickMenu(container, "p-h", "一覧に戻す");
+      // 戻すと元の並びの位置 (p-a と p-b の間) に出る
+      expect(visibleRows(container)).toEqual(["p-a", "p-h", "p-b"]);
+      await act(async () => {});
+      expect(sent).toEqual([
+        { url: "/api/projects/p-h/hidden", body: JSON.stringify({ hidden: false }) },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("隠したものを挟んでも上へ・下へは見えている隣と入れ替え、全件の並びを送る", async () => {
+    const sent = stubFetch();
+    try {
+      const snap = snapOf(proj("p-a", 10), proj("p-h", 20, now.toISOString()), proj("p-b", 30));
+      const { container } = render(<AppView snapshot={snap} now={now} />);
+      const labels = openMenu(container, "p-a").map((el) => el.textContent.trim());
+      expect(labels).toContain("下へ");
+      fireEvent.keyDown(document, { key: "Escape" });
+      clickMenu(container, "p-a", "下へ");
+      expect(visibleRows(container)).toEqual(["p-b", "p-a"]);
+      await act(async () => {});
+      expect(sent[0]?.url).toBe("/api/projects/reorder");
+      expect((JSON.parse(sent[0]?.body ?? "{}") as { ids: string[] }).ids).toEqual([
+        "p-b",
+        "p-h",
+        "p-a",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("隠せなかったら行が一覧へ戻り「保存できませんでした」が出る", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network");
+      }),
+    );
+    try {
+      const { container } = render(
+        <AppView snapshot={snapOf(proj("p-a", 10), proj("p-b", 20))} now={now} />,
+      );
+      clickMenu(container, "p-a", "一覧から隠す");
+      expect(visibleRows(container)).toEqual(["p-b"]);
+      await act(async () => {});
+      await act(async () => {});
+      expect(visibleRows(container)).toEqual(["p-a", "p-b"]);
       expect(container.querySelector(".nav-save-error")?.textContent).toContain(
         "保存できませんでした",
       );
