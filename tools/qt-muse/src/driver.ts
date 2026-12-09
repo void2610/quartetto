@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { parseQtReport } from "@quartetto/core/pure/report";
+import { latestSentAt, recordSentAt, recordedSentAt } from "./sent-at.js";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import {
   type PanelActive,
@@ -622,6 +623,7 @@ export class MuseDriver {
       await page.keyboard.press("Enter");
       // タスクの URL は /thread/<uuid> になる
       await page.waitForURL(/\/thread\/[0-9a-f-]+/, { timeout: 30_000 });
+      recordSentAt(page.url());
       return { task_url: page.url(), state: "running" };
     } finally {
       await this.close();
@@ -679,7 +681,10 @@ export class MuseDriver {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
-      const sentAt = await lastConductorSentAt(page).catch(() => null);
+      const sentAt = latestSentAt(
+        await lastConductorSentAt(page).catch(() => null),
+        recordedSentAt(taskUrl),
+      );
       const threadItems = new Set([
         ...selectThreadPanelItems(panelRaw?.items ?? [], taskUrl),
         ...selectThreadPanelItemsBySentAt(panelRaw?.items ?? [], sentAt),
@@ -1222,6 +1227,7 @@ export class MuseDriver {
       while (Date.now() < deadline) {
         await page.waitForTimeout(1_000);
         if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text)) {
+          recordSentAt(taskUrl);
           return { ok: true };
         }
       }
