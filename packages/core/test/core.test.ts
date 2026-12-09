@@ -370,7 +370,8 @@ describe("qt-report (8.1)", () => {
       "dv.commit.157",
       "sbs_hip_after_v1.mp4（本スレッド添付）",
     ]);
-    const fenced = "```qt-report\nlease_id: lse_0123456789abcdef\ntask_id: tsk_0123456789abcdef\nstatus: done\nsummary: 済み\npr: none\nquestions: []\n```";
+    const fenced =
+      "```qt-report\nlease_id: lse_0123456789abcdef\ntask_id: tsk_0123456789abcdef\nstatus: done\nsummary: 済み\npr: none\nquestions: []\n```";
     expect(parseQtReport(fenced)).toMatchObject({ status: "done", pr: null, questions: [] });
   });
   it("行の形でも lease・task・status が欠けていれば null", () => {
