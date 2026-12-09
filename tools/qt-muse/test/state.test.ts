@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approveBlockedReason,
+  approveSiteBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
@@ -114,6 +115,23 @@ describe("許可のカードの検出", () => {
     expect(
       pickPermissionCardText(["許可しない", buttons, card, `${"前の発言".repeat(300)}\n${card}`]),
     ).toBe(card);
+  });
+
+  it("approveSiteBlockedReason は、指定のドメインそのものの情報共有のカードだけを通す", () => {
+    const card = (d: string) =>
+      `Museに\u2068${d}\u2069との情報共有を許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない`;
+    expect(approveSiteBlockedReason(card("googlevideo.com"), "googlevideo.com")).toBeNull();
+    expect(
+      approveSiteBlockedReason(card("googlevideo.com.example.net"), "googlevideo.com"),
+    ).toContain("googlevideo.com.example.net");
+    expect(approveSiteBlockedReason(card("example.net"), "googlevideo.com")).not.toBeNull();
+    expect(
+      approveSiteBlockedReason(
+        "保存済みのログイン情報を使用して\u2068googlevideo.com\u2069にサインインすることをリクエストしています",
+        "googlevideo.com",
+      ),
+    ).toContain("サインイン");
+    expect(approveSiteBlockedReason(null, "googlevideo.com")).not.toBeNull();
   });
 
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {
