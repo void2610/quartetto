@@ -6,7 +6,6 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { parseQtReport } from "@quartetto/core/pure/report";
-import { latestSentAt, recordSentAt, recordedSentAt } from "./sent-at.js";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import {
   type PanelActive,
@@ -20,6 +19,7 @@ import {
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
+import { latestSentAt, recordSentAt, recordedSentAt } from "./sent-at.js";
 import {
   type MuseStatus,
   type RawObservation,
