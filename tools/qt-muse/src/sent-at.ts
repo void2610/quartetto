@@ -26,13 +26,39 @@ export function latestSentAt(fromPage: string | null, recorded: string | null): 
 }
 
 /**
- * 画面から読んだ最後の送信時刻を、控えの並びの 1 件として合わせた並びを返す。
- * 追記や急かしで控えが進んでも、最初の指示の時刻が並びに残るようにするため。
+ * 画面の区切りの文字の並びから、今日の時刻 (HH:MM) の並びを作る純粋な関数。
+ * 「昨日」など今日の HH:MM の形でないものは捨て、重なりは最初の 1 件だけ残す。
+ * DOM に頼らないため、driver の画面読み取りとは切り分けてテストできる。
  */
-export function combineSentAts(fromPage: string | null, recorded: readonly string[]): string[] {
+export function sentAtsFromDividerTexts(
+  dividerTexts: readonly (string | null | undefined)[],
+): string[] {
+  const list: string[] = [];
+  for (const raw of dividerTexts) {
+    const text = raw?.trim() ?? "";
+    if (/^\d{1,2}:\d{2}$/.test(text) && !list.includes(text)) {
+      list.push(text);
+    }
+  }
+  return list;
+}
+
+/**
+ * 画面から読んだ送信時刻 (1 件または並び) を、控えの並びに合わせた並びを返す。
+ * 追記や急かしで控えが進んでも、最初の指示の時刻が並びに残るようにするため。
+ * 控えが古い形式で最後の時刻しか無いスレッドでも、画面のすべての区切りを
+ * 合わせることで、作業を始めた指示の時刻が並びに入る。
+ */
+export function combineSentAts(
+  fromPage: string | readonly string[] | null,
+  recorded: readonly string[],
+): string[] {
+  const pageAts = sentAtsFromDividerTexts(
+    Array.isArray(fromPage) ? fromPage : [fromPage as string | null],
+  );
   const list = [...recorded];
-  if (fromPage && /^\d{1,2}:\d{2}$/.test(fromPage) && !list.includes(fromPage)) {
-    list.push(fromPage);
+  for (const time of pageAts) {
+    if (!list.includes(time)) list.push(time);
   }
   return list;
 }
