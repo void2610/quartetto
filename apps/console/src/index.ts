@@ -1,6 +1,7 @@
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
+import type { ArtifactGroup } from "@quartetto/core/pure/artifact-view";
 import type {
   ConsoleApiShape,
   ConsoleMemoryCreate,
@@ -108,6 +109,18 @@ export async function handleConsoleRequest(
           },
           Number(url.searchParams.get("limit") ?? ""),
         ),
+      );
+    }
+    // 成果物の画面: 開いたときとタブ・絞り込み・「もっと見る」のときだけ引く (値の検証は Hub が行う)
+    if (request.method === "GET" && url.pathname === "/api/artifacts") {
+      const createdAt = url.searchParams.get("created_at");
+      const id = url.searchParams.get("id");
+      return Response.json(
+        await env.HUB.artifacts({
+          group: (url.searchParams.get("group") ?? "report") as ArtifactGroup,
+          project_id: url.searchParams.get("project") || null,
+          cursor: createdAt && id ? { created_at: createdAt, id } : null,
+        }),
       );
     }
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す

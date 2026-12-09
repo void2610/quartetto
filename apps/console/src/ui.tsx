@@ -1,10 +1,16 @@
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
+  artifactOwnTitle,
+  artifactTitle as shownArtifactTitle,
+} from "@quartetto/core/pure/artifact-view";
+import {
   CONVERSATION_PAGE_SIZE,
   type ConductorState,
   type ConsoleAgendaItem,
   type ConsoleArtifactItem,
+  type ConsoleArtifactPage,
+  type ConsoleArtifactQuery,
   type ConsoleConversationCursor,
   type ConsoleConversationItem,
   type ConsoleConversationPage,
@@ -101,6 +107,7 @@ import {
   Minus,
   Moon,
   MoreHorizontal,
+  Package,
   PanelRight,
   Pencil,
   PencilLine,
@@ -124,6 +131,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
 import {
   Command,
   CommandEmpty,
@@ -155,7 +163,6 @@ import {
   type TaskWorkerSent,
   type WorkerAction,
   artifactRefLabel,
-  artifactUrl,
   buildViewModel,
   canInterruptLease,
   conductorPowerView,
@@ -239,6 +246,8 @@ export interface AppProps {
   onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
   /** 記憶の画面の中身を Hub から引く */
   onLoadMemory?: () => Promise<ConsoleMemoryData>;
+  /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
+  onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
   onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
   onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
@@ -260,6 +269,12 @@ export interface AppProps {
   onSidebarOpenChange?: (open: boolean) => void;
   onPanelOpenChange?: (open: boolean) => void;
 }
+
+const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
+  items: [],
+  counts: null,
+  next_cursor: null,
+});
 
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
@@ -565,7 +580,7 @@ export function ProjectMark({
   );
 }
 
-function isCoarsePointer(): boolean {
+export function isCoarsePointer(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 }
 
@@ -1520,8 +1535,12 @@ export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Da
   );
 }
 
-/** lease の開始を Conductor の返事の下に出すカード。lease があるときだけ描く */
-function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot }) {
+/** lease の開始を Conductor の返事の下に出すカード。lease があるときだけ描く。下にタスクの成果物を3件まで出す */
+function LeaseCard({
+  lease,
+  snapshot,
+  now,
+}: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
   if (!task) return null;
   const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
@@ -1530,51 +1549,64 @@ function LeaseCard({ lease, snapshot }: { lease: ConsoleLeaseItem; snapshot: Con
   const tone = avatarTone(lease.executor_id);
   const chip = leaseChip(lease);
   return (
-    <CtxTarget
-      label="タスクのメニュー"
-      excerpt={task.title}
-      items={taskMenuItems(snapshot, task, false)}
-    >
-      <a
-        className="lease-card"
-        href={routeHash({ kind: "task", taskId: task.id })}
-        aria-label={`${task.title} のスレッドを開く`}
+    <div className="lease-card-wrap">
+      <CtxTarget
+        label="タスクのメニュー"
+        excerpt={task.title}
+        items={taskMenuItems(snapshot, task, false)}
       >
-        {executor ? (
-          <span className="lease-avatar" aria-hidden="true" style={kindAvatarStyle(executor.kind)}>
-            <KindGlyph kind={executor.kind} size={18} />
-          </span>
-        ) : (
-          <span
-            className="lease-avatar"
-            aria-hidden="true"
-            style={{ background: tone.bg, color: tone.color }}
-          >
-            {executorName.slice(0, 1).toUpperCase()}
-          </span>
-        )}
-        <div className="lease-main">
-          <div className="lease-title">{task.title}</div>
-          <div className="lease-sub">
-            <span>
-              {executorName}
-              {project ? ` · ${projectDisplayName(project)}` : ""}
+        <a
+          className="lease-card"
+          href={routeHash({ kind: "task", taskId: task.id })}
+          aria-label={`${task.title} のスレッドを開く`}
+        >
+          {executor ? (
+            <span
+              className="lease-avatar"
+              aria-hidden="true"
+              style={kindAvatarStyle(executor.kind)}
+            >
+              <KindGlyph kind={executor.kind} size={18} />
             </span>
-            <span className={`chip chip-in-sub ${chip.tone}`}>
-              {chip.icon}
-              {chip.label}
+          ) : (
+            <span
+              className="lease-avatar"
+              aria-hidden="true"
+              style={{ background: tone.bg, color: tone.color }}
+            >
+              {executorName.slice(0, 1).toUpperCase()}
             </span>
+          )}
+          <div className="lease-main">
+            <div className="lease-title">{task.title}</div>
+            <div className="lease-sub">
+              <span>
+                {executorName}
+                {project ? ` · ${projectDisplayName(project)}` : ""}
+              </span>
+              <span className={`chip chip-in-sub ${chip.tone}`}>
+                {chip.icon}
+                {chip.label}
+              </span>
+            </div>
           </div>
-        </div>
-        <span className={`chip chip-outer ${chip.tone}`}>
-          {chip.icon}
-          {chip.label}
-        </span>
-        <span className="open-thread" aria-hidden="true">
-          <ExternalLink size={16} />
-        </span>
-      </a>
-    </CtxTarget>
+          <span className={`chip chip-outer ${chip.tone}`}>
+            {chip.icon}
+            {chip.label}
+          </span>
+          <span className="open-thread" aria-hidden="true">
+            <ChevronRight size={16} />
+          </span>
+        </a>
+      </CtxTarget>
+      <LeaseCardArtifacts
+        artifacts={lease.artifacts ?? []}
+        total={lease.artifact_total ?? 0}
+        taskId={task.id}
+        repo={project?.repo ?? null}
+        now={now}
+      />
+    </div>
   );
 }
 
@@ -1582,7 +1614,13 @@ function ReplyBubble({
   item,
   leases,
   snapshot,
-}: { item: ConsoleConversationItem; leases: ConsoleLeaseItem[]; snapshot: ConsoleSnapshot }) {
+  now,
+}: {
+  item: ConsoleConversationItem;
+  leases: ConsoleLeaseItem[];
+  snapshot: ConsoleSnapshot;
+  now: Date;
+}) {
   const [expanded, setExpanded] = React.useState(false);
   const full = item.text ?? "";
   const { text: head, truncated } = truncateLines(full, 20);
@@ -1621,7 +1659,7 @@ function ReplyBubble({
             ) : null}
             <AttachmentImages attachments={item.attachments} />
             {leases.map((lease) => (
-              <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} />
+              <LeaseCard key={lease.id} lease={lease} snapshot={snapshot} now={now} />
             ))}
           </div>
           <MessageActions item={item} />
@@ -1910,7 +1948,15 @@ function Conversation({
                 Date.parse(l.acquired_at) <= Date.parse(item.created_at) &&
                 (!prev || Date.parse(l.acquired_at) > Date.parse(prev.created_at)),
             );
-            return <ReplyBubble key={item.id} item={item} leases={leases} snapshot={snapshot} />;
+            return (
+              <ReplyBubble
+                key={item.id}
+                item={item}
+                leases={leases}
+                snapshot={snapshot}
+                now={now}
+              />
+            );
           })}
           {thinking ? (
             <div className="thinking-row">
@@ -2295,46 +2341,26 @@ function StatusChipLg({ status }: { status: string }) {
 }
 
 function artifactTitle(artifact: ConsoleArtifactItem): string {
-  const title = artifact.data?.title ?? artifact.data?.message;
-  if (typeof title === "string" && title.length > 0) return title;
-  return artifact.kind === "pr" ? `PR ${artifact.ref}` : artifact.ref;
+  return shownArtifactTitle({ ...artifact, title: artifactOwnTitle(artifact.data) });
 }
 
+/** タスクの詳細の成果物の1行。作業カードの行と同じ形で、機械の記録も kind の名前で出す */
 function ArtifactRow({
   artifact,
   snapshot,
-}: { artifact: ConsoleArtifactItem; snapshot: ConsoleSnapshot }) {
+  now,
+}: { artifact: ConsoleArtifactItem; snapshot: ConsoleSnapshot; now: Date }) {
   const branch = typeof artifact.data?.branch === "string" ? artifact.data.branch : null;
-  const sub = [artifactRefLabel(artifact.kind, artifact.ref), branch]
-    .filter((p) => p !== null)
-    .join(" · ");
   const project = (snapshot.projects ?? []).find(
     (p) => p.id === artifactProjectId(artifact, snapshot),
   );
-  const url = artifactUrl(artifact.kind, artifact.ref, project?.repo ?? null);
-  const body = (
-    <>
-      <span className="artifact-icon">
-        {artifact.kind === "pr" ? (
-          <GitPullRequest size={14} />
-        ) : artifact.kind === "commit" ? (
-          <GitCommitHorizontal size={14} />
-        ) : (
-          <FileText size={14} />
-        )}
-      </span>
-      <span className="artifact-main">
-        <span className="artifact-title">{artifactTitle(artifact)}</span>
-        <span className="artifact-sub">{sub}</span>
-      </span>
-    </>
-  );
-  return url ? (
-    <a className="artifact-row" href={url}>
-      {body}
-    </a>
-  ) : (
-    <div className="artifact-row">{body}</div>
+  return (
+    <ArtifactLine
+      artifact={{ ...artifact, title: artifactOwnTitle(artifact.data) }}
+      repo={project?.repo ?? null}
+      now={now}
+      extra={branch}
+    />
   );
 }
 
@@ -2841,7 +2867,7 @@ export function TaskDetailView({
                 </div>
               ) : (
                 detail.artifacts.map((a) => (
-                  <ArtifactRow key={a.id} artifact={a} snapshot={snapshot} />
+                  <ArtifactRow key={a.id} artifact={a} snapshot={snapshot} now={now} />
                 ))
               )}
             </section>
@@ -4681,6 +4707,15 @@ function SidebarContent({
           </span>
         ) : null}
       </a>
+      <a
+        className={`nav-item${route.kind === "artifacts" ? " is-active" : ""}`}
+        data-nav="artifacts"
+        href="#/artifacts"
+        aria-current={route.kind === "artifacts" ? "page" : undefined}
+      >
+        <Package size={18} />
+        <span style={{ flex: 1 }}>成果物</span>
+      </a>
       <p className="nav-label">プロジェクト</p>
       {displayProjects.map((p) => {
         const active =
@@ -4859,6 +4894,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
       return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
     case "memory":
       return "記憶";
+    case "artifacts":
+      return "成果物";
   }
 }
 
@@ -5464,7 +5501,10 @@ export function AppView(props: AppProps) {
     onSidebarOpenChange: props.onSidebarOpenChange,
     panelOpen: props.panelOpen ?? false,
     onPanelOpenChange: props.onPanelOpenChange,
-    panelAvailable: props.onPanelOpenChange !== undefined && route.kind !== "memory",
+    panelAvailable:
+      props.onPanelOpenChange !== undefined &&
+      route.kind !== "memory" &&
+      route.kind !== "artifacts",
     panelTab,
     onPanelTabChange: setPanelTab,
   });
@@ -5538,15 +5578,19 @@ export function AppView(props: AppProps) {
           {route.kind === "conductor" && conductor ? (
             <ConductorPowerButton power={power} phone onPower={props.onConductorPower} />
           ) : null}
-          <button
-            type="button"
-            className="icon-button"
-            data-panel-toggle
-            aria-label="作業パネルを開く"
-          >
-            <PanelRight size={20} />
-            {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
-          </button>
+          {route.kind === "artifacts" ? (
+            <span className="mh-spacer" aria-hidden="true" />
+          ) : (
+            <button
+              type="button"
+              className="icon-button"
+              data-panel-toggle
+              aria-label="作業パネルを開く"
+            >
+              <PanelRight size={20} />
+              {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
+            </button>
+          )}
         </div>
         <div className="columns">
           <aside className="sidebar" data-sidebar>
@@ -5566,7 +5610,7 @@ export function AppView(props: AppProps) {
                 <span>ここに落として画像を添付</span>
               </div>
             ) : null}
-            {route.kind === "memory" ? null : (
+            {route.kind === "memory" || route.kind === "artifacts" ? null : (
               <header className="center-header">
                 <h1 className="screen-title">{screenName(snapshot, route)}</h1>
                 {route.kind === "conductor" ? (
@@ -5593,7 +5637,13 @@ export function AppView(props: AppProps) {
             {route.kind === "conductor" && props.powerFailure ? (
               <output className="power-failed is-failed">{props.powerFailure}</output>
             ) : null}
-            {route.kind === "memory" ? (
+            {route.kind === "artifacts" ? (
+              <ArtifactsView
+                projects={snapshot.projects ?? []}
+                now={now}
+                onLoad={props.onLoadArtifacts ?? loadNoArtifacts}
+              />
+            ) : route.kind === "memory" ? (
               <MemoryView
                 projects={snapshot.projects ?? []}
                 reviewCount={snapshot.memory_review_count ?? 0}

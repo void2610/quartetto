@@ -1594,7 +1594,8 @@ export type ConsoleRoute =
   | { kind: "task"; taskId: string }
   | { kind: "resources" }
   | { kind: "resource"; executorId: string }
-  | { kind: "memory" };
+  | { kind: "memory" }
+  | { kind: "artifacts" };
 
 /** CN-23: # を読む。空と未知のものは最初に開く Conductor にする */
 export function parseRoute(hash: string): ConsoleRoute {
@@ -1608,6 +1609,7 @@ export function parseRoute(hash: string): ConsoleRoute {
   const resource = /^\/resources\/(.+)$/.exec(h);
   if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
   if (h === "/memory") return { kind: "memory" };
+  if (h === "/artifacts") return { kind: "artifacts" };
   const message = /^\/conductor\?(?:.*&)?message=([^&]+)/.exec(h);
   if (message) return { kind: "conductor", messageId: decodeURIComponent(message[1] ?? "") };
   return { kind: "conductor" };
@@ -1632,5 +1634,7 @@ export function routeHash(route: ConsoleRoute): string {
       return `#/resources/${encodeURIComponent(route.executorId)}`;
     case "memory":
       return "#/memory";
+    case "artifacts":
+      return "#/artifacts";
   }
 }

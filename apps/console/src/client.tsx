@@ -2,6 +2,8 @@
 // CN-14: note は送ったら読み直しを待たずに一覧へ足し、失敗したらその場で失敗と理由を出す。
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
+  ConsoleArtifactPage,
+  ConsoleArtifactQuery,
   ConsoleConversationCursor,
   ConsoleConversationPage,
   ConsoleExecutorDetail,
@@ -111,6 +113,19 @@ async function postJson(path: string, body: unknown): Promise<void> {
     const parsed = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
     throw new Error(parsed?.error?.message ?? `${res.status}`);
   }
+}
+
+/** 成果物の画面の1ページを引く。cursor が無ければ最初のページ (種類ごとの件数つき) */
+async function loadArtifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage> {
+  const q = new URLSearchParams({ group: query.group });
+  if (query.project_id) q.set("project", query.project_id);
+  if (query.cursor) {
+    q.set("created_at", query.cursor.created_at);
+    q.set("id", query.cursor.id);
+  }
+  const res = await apiFetch(`/api/artifacts?${q}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as ConsoleArtifactPage;
 }
 
 async function loadMemory(): Promise<ConsoleMemoryData> {
@@ -229,6 +244,7 @@ function renderApp(): void {
       onLoadOlderConversation={loadOlderConversation}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
       onLoadMemory={loadMemory}
+      onLoadArtifacts={loadArtifacts}
       onAnswerMemoryReview={answerMemoryReview}
       onMemoryInstruction={sendMemoryInstruction}
       onAddMemory={addMemory}

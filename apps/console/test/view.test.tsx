@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { artifactHref } from "@quartetto/core/pure/artifact-view";
 import type { ConsoleExecutorItem, ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
@@ -14,7 +15,6 @@ import {
 } from "../src/ui.js";
 import {
   artifactRefLabel,
-  artifactUrl,
   buildViewModel,
   canAddAttachments,
   canInterruptLease,
@@ -227,16 +227,16 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   });
   it("成果物は PR・コミット・URL の文書を開け、URL はホストだけを出す", () => {
     const doc = "https://claude.ai/artifact/WYCaj8Ys8VLzY99aTqVgob";
-    expect(artifactUrl("doc", doc, null)).toBe(doc);
+    expect(artifactHref("doc", doc, null)).toBe(doc);
     expect(artifactRefLabel("doc", doc)).toBe("claude.ai");
-    expect(artifactUrl("pr", "sample-team/demo#12", null)).toBe(
+    expect(artifactHref("pr", "sample-team/demo#12", null)).toBe(
       "https://github.com/sample-team/demo/pull/12",
     );
-    expect(artifactUrl("commit", "8962bf4abc", "sample-team/demo")).toBe(
-      "https://github.com/sample-team/demo/commit/8962bf4",
+    expect(artifactHref("commit", "8962bf4abc", "sample-team/demo")).toBe(
+      "https://github.com/sample-team/demo/commit/8962bf4abc",
     );
     expect(artifactRefLabel("commit", "8962bf4abc")).toBe("8962bf4");
-    expect(artifactUrl("file", "Source/A.cpp", "sample-team/demo")).toBeNull();
+    expect(artifactHref("file", "Source/A.cpp", "sample-team/demo")).toBeNull();
   });
 });
 
@@ -3998,5 +3998,210 @@ describe("会話を遡る", () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+});
+
+describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
+  const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+  const leaseWith = (
+    artifacts: NonNullable<ConsoleSnapshot["leases"][number]["artifacts"]>,
+    total: number,
+  ): ConsoleSnapshot => ({
+    ...snapshot,
+    leases: [
+      {
+        ...(snapshot.leases[0] as ConsoleSnapshot["leases"][number]),
+        acquired_at: "2026-11-29T02:59:00.000Z",
+        artifacts,
+        artifact_total: total,
+      },
+    ],
+    conversation: [
+      {
+        kind: "reply",
+        id: "cor_a",
+        text: "始めます",
+        created_at: "2026-11-29T03:00:00.000Z",
+        in_reply_to: null,
+        turn_id: "t9",
+      },
+    ],
+  });
+  const brief = (
+    id: string,
+    kind: string,
+    ref: string,
+    title: string | null,
+    minutes: number,
+    state: string | null = null,
+  ) => ({
+    id,
+    task_id: "tsk_0123456789abcdef",
+    lease_id: "lse_0123456789abcdef",
+    kind,
+    ref,
+    state,
+    title,
+    created_at: minutesAgo(minutes),
+  });
+
+  it("作業カードの下に成果物を3件まで出し、押すと成果物そのものを新しいタブで開く", () => {
+    const { container } = render(
+      <AppView
+        snapshot={leaseWith(
+          [
+            brief("a1", "pr", "sample-team/demo#12", "キーマップを足す", 5, "merged"),
+            brief("a2", "doc", "https://claude.ai/artifact/abc", "比べたレポート", 60),
+            brief("a3", "commit", "8962bf4abc", null, 1500),
+          ],
+          5,
+        )}
+        now={now}
+      />,
+    );
+    const card = container.querySelector(".lease-card");
+    // カードの本体のリンクの中に成果物のリンクを入れない
+    expect(card?.querySelectorAll("a")).toHaveLength(0);
+    const rows = [
+      ...container.querySelectorAll<HTMLAnchorElement>("[data-lease-artifacts] a.artifact-row"),
+    ];
+    expect(rows.map((r) => r.getAttribute("href"))).toEqual([
+      "https://github.com/sample-team/demo/pull/12",
+      "https://claude.ai/artifact/abc",
+      "https://github.com/sample-team/demo/commit/8962bf4abc",
+    ]);
+    expect(rows.every((r) => r.target === "_blank" && r.rel.includes("noopener"))).toBe(true);
+    expect(rows[0]?.querySelector(".artifact-sub")?.textContent).toBe("PR · マージ済み · 5分前");
+    expect(rows[1]?.querySelector(".artifact-sub")?.textContent).toBe(
+      "レポート · claude.ai · 1時間前",
+    );
+    // 題の無いコミットは ref を縮めて出し、2行目には題と同じ sha を重ねない
+    expect(rows[2]?.querySelector(".artifact-title")?.textContent).toBe("8962bf4");
+    expect(rows[2]?.querySelector(".artifact-sub")?.textContent).toBe("コミット · 1日前");
+    const more = container.querySelector<HTMLAnchorElement>(".lease-artifacts-more");
+    expect(more?.textContent).toBe("ほか 2 件をタスクで見る");
+    expect(more?.getAttribute("href")).toBe("#/tasks/tsk_0123456789abcdef");
+  });
+
+  it("成果物の無いカードは下の欄を出さず、開く先の作れないものはタスクへ移る", () => {
+    const none = render(<AppView snapshot={leaseWith([], 0)} now={now} />);
+    expect(none.container.querySelector("[data-lease-artifacts]")).toBeNull();
+    none.unmount();
+    const { container } = render(
+      <AppView snapshot={leaseWith([brief("a9", "file", "Source/A.cpp", null, 3)], 1)} now={now} />,
+    );
+    const row = container.querySelector<HTMLAnchorElement>("[data-lease-artifacts] a.artifact-row");
+    expect(row?.getAttribute("href")).toBe("#/tasks/tsk_0123456789abcdef");
+    expect(row?.target).toBe("");
+    expect(container.querySelector(".lease-artifacts-more")).toBeNull();
+  });
+
+  it("タスクの詳細の成果物も同じ行で出し、機械の記録とブランチも出したままにする", () => {
+    const { container } = render(
+      <TaskDetailView
+        snapshot={snapshot}
+        now={now}
+        detail={{
+          task: snapshot.tasks[0] as ConsoleSnapshot["tasks"][number],
+          leases: [],
+          events: [],
+          artifacts: [
+            {
+              id: "x1",
+              task_id: "tsk_0123456789abcdef",
+              lease_id: null,
+              kind: "pr",
+              ref: "sample-team/demo#12",
+              state: "open",
+              data: { title: "キーマップを足す", branch: "work/tsk_0123" },
+              created_at: minutesAgo(10),
+              updated_at: minutesAgo(10),
+            },
+            {
+              id: "x2",
+              task_id: "tsk_0123456789abcdef",
+              lease_id: null,
+              kind: "verify_check",
+              ref: "sample-team/demo@8962bf4",
+              state: "passed",
+              data: {},
+              created_at: minutesAgo(20),
+              updated_at: minutesAgo(20),
+            },
+          ],
+        }}
+      />,
+    );
+    const rows = [...container.querySelectorAll<HTMLElement>("[data-artifact-row]")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.getAttribute("target")).toBe("_blank");
+    expect(rows[0]?.querySelector(".artifact-sub")?.textContent).toBe(
+      "PR · レビュー待ち · work/tsk_0123 · 10分前",
+    );
+    expect(rows[1]?.querySelector(".artifact-title")?.textContent).toBe("demo@8962bf4");
+    expect(rows[1]?.querySelector(".artifact-sub")?.textContent).toBe("verify_check · 20分前");
+  });
+
+  it("左の一覧の「成果物」から開き、種類のタブ・日付の区切り・プロジェクトと出どころを出す", async () => {
+    const onLoad = vi.fn(async (q: { group: string; cursor?: unknown }) => ({
+      items: q.cursor
+        ? [
+            {
+              ...brief("r3", "doc", "https://claude.ai/artifact/c", "前の週のまとめ", 60 * 24 * 5),
+              task_title: "まとめ",
+              project_id: "demo",
+              executor_name: null,
+            },
+          ]
+        : [
+            {
+              ...brief("r1", "doc", "https://claude.ai/artifact/a", null, 5),
+              task_title: "シナリオの直し",
+              project_id: "demo",
+              executor_name: "Mac1",
+            },
+            {
+              ...brief("r2", "pr", "sample-team/demo#12", "キーマップを足す", 60 * 20, "merged"),
+              task_title: "シナリオの直し",
+              project_id: "demo",
+              executor_name: "Mac1",
+            },
+          ],
+      counts: q.cursor ? null : { report: 2, pr: 0, commit: 7 },
+      next_cursor: q.cursor ? null : { created_at: minutesAgo(60 * 20), id: "r2" },
+    }));
+    const { container, findByText } = render(
+      <AppView snapshot={snapshot} now={now} route="#/artifacts" onLoadArtifacts={onLoad} />,
+    );
+    expect(container.querySelector('[data-nav="artifacts"]')?.classList.contains("is-active")).toBe(
+      true,
+    );
+    expect(container.querySelector(".center-header")).toBeNull();
+    expect(container.querySelector(".mobile-header [data-panel-toggle]")).toBeNull();
+    await findByText("今日");
+    expect(onLoad).toHaveBeenCalledWith({ group: "report", project_id: null });
+    const tabs = [...container.querySelectorAll("[data-artifact-tab]")].map((t) => t.textContent);
+    // 0 件の種類は数を出さない
+    expect(tabs).toEqual(["レポート 2", "PR", "コミット 7"]);
+    const items = [...container.querySelectorAll<HTMLElement>("[data-artifact-item]")];
+    // 題の無い成果物はタスクの題で出す
+    expect(items[0]?.querySelector(".art-title")?.textContent).toBe("シナリオの直し");
+    expect(items[0]?.querySelector(".art-meta-text")?.textContent).toBe("Demo · Mac1 · 5分前");
+    expect(items[0]?.querySelector("a")?.getAttribute("target")).toBe("_blank");
+    expect(items[1]?.querySelector(".art-state")?.textContent).toBe("マージ済み");
+    expect([...container.querySelectorAll(".art-day-label")].map((d) => d.textContent)).toEqual([
+      "今日",
+      "昨日",
+    ]);
+    fireEvent.click(container.querySelector("[data-artifacts-more]") as HTMLElement);
+    await findByText("前の週のまとめ");
+    expect(onLoad).toHaveBeenLastCalledWith({
+      group: "report",
+      project_id: null,
+      cursor: { created_at: minutesAgo(60 * 20), id: "r2" },
+    });
+    expect(container.querySelector("[data-artifacts-more]")).toBeNull();
+    fireEvent.click(container.querySelector('[data-artifact-tab="pr"]') as HTMLElement);
+    expect(onLoad).toHaveBeenLastCalledWith({ group: "pr", project_id: null });
   });
 });
