@@ -29,21 +29,29 @@ const ALLOWED = /別の案[^。\n]{0,12}よければ[^。\n]*/g;
 
 export type TextAsk = { kind: "judgment" | "work"; hit: string };
 
+/** 「答えを待っている許可のカードもありません」のように、言い回しが後の名詞を修飾し、その名詞が無いと打ち消す文は求めていない */
+const NEGATED_NOUN_TAIL =
+  /^(?:[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9]|もの|こと)[^。、\n]*?[もは](ありません|ない|無い|いません)/u;
+
+function firstHit(text: string, patterns: readonly RegExp[]): string | null {
+  for (const re of patterns) {
+    for (const m of text.matchAll(new RegExp(re.source, `${re.flags}g`))) {
+      if (!NEGATED_NOUN_TAIL.test(text.slice(m.index + m[0].length))) return m[0];
+    }
+  }
+  return null;
+}
+
 /** ターンの文から、人間に判断か作業を求めた言い回しを返す。無ければ null。「」と `` の中は引用なので見ない */
 export function findTextAsk(answer: string): TextAsk | null {
   const text = answer
     .replace(/「[^「」\n]*」/g, "")
     .replace(/`[^`\n]*`/g, "")
     .replace(ALLOWED, "");
-  for (const re of ASK_PATTERNS) {
-    const m = re.exec(text);
-    if (m) return { kind: "judgment", hit: m[0] };
-  }
-  for (const re of WORK_PATTERNS) {
-    const m = re.exec(text);
-    if (m) return { kind: "work", hit: m[0] };
-  }
-  return null;
+  const judgment = firstHit(text, ASK_PATTERNS);
+  if (judgment) return { kind: "judgment", hit: judgment };
+  const work = firstHit(text, WORK_PATTERNS);
+  return work ? { kind: "work", hit: work } : null;
 }
 
 /** 判断や作業を文で求め、それを受ける開いたカードか人間待ちのタスクが無ければ、要対応として起こしに積む */

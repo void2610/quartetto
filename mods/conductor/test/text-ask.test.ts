@@ -19,6 +19,15 @@ describe("ターンの文で判断を求めたか", () => {
     expect(findTextAsk("人間は「どうしますか」と聞くなと言った。")).toBeNull();
     expect(findTextAsk("Worker を起こし、1つ目の条件を報告させました。")).toBeNull();
   });
+
+  it("待っている言い回しが後の名詞を修飾し、その名詞が無いと打ち消す文は拾わない", () => {
+    // 12/9 の実測: Muse の許可のカードが無いことを書いた文を、判断の求めとして拾った
+    expect(findTextAsk("止めて答えを待っている許可のカードもありません。")).toBeNull();
+    expect(findTextAsk("あなたの答えを待っているものはありません。")).toBeNull();
+    expect(findTextAsk("返事を待っていますが、カードはありません。")?.hit).toBe(
+      "返事を待っています",
+    );
+  });
 });
 
 describe("ターンの文で人の手の作業を求めたか", () => {
