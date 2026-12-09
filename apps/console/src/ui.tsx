@@ -630,6 +630,8 @@ export function CtxTarget({
   const api = useCtxMenu();
   const timerRef = React.useRef<number | null>(null);
   const sheetOpenedAtRef = React.useRef(0);
+  // 長押しで開いた後に指を離すと click が起き、行のリンクへ移ってしまう
+  const suppressClickRef = React.useRef(false);
   const clearTimer = () => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -638,6 +640,7 @@ export function CtxTarget({
   };
   const openSheet = () => {
     sheetOpenedAtRef.current = Date.now();
+    suppressClickRef.current = true;
     api.open({ items, label, excerpt, x: 0, y: 0, sheet: true });
   };
   return (
@@ -650,7 +653,14 @@ export function CtxTarget({
         if (Date.now() - sheetOpenedAtRef.current < 700) return;
         api.open({ items, label, excerpt, x: e.clientX, y: e.clientY, sheet: false });
       }}
+      onClickCapture={(e) => {
+        if (!suppressClickRef.current) return;
+        suppressClickRef.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onPointerDown={(e) => {
+        suppressClickRef.current = false;
         if (e.pointerType === "mouse" || !isCoarsePointer()) return;
         clearTimer();
         timerRef.current = window.setTimeout(openSheet, 500);

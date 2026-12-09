@@ -2167,6 +2167,36 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
   });
 
+  it("長押しでメニューを開いた後に指を離した click は、行のリンクへ渡さない", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q.includes("coarse"),
+      media: q,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<AppView snapshot={withConversation} now={now} />);
+      const target = container.querySelector(".bubble-reply") as HTMLElement;
+      fireEvent.pointerDown(target, { pointerType: "touch" });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.pointerUp(target, { pointerType: "touch" });
+      expect(fireEvent.click(target)).toBe(false);
+      fireEvent.pointerDown(target, { pointerType: "touch" });
+      fireEvent.pointerUp(target, { pointerType: "touch" });
+      expect(fireEvent.click(target)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = original;
+    }
+  });
   it("長押し (500ms) で下から出るメニューが開く", () => {
     const original = window.matchMedia;
     window.matchMedia = ((q: string) => ({
