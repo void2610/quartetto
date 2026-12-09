@@ -131,6 +131,9 @@ export interface MuseStatus {
   panel_active_last?: string | null;
   /** このスレッドのものと確定できた項目の最近の手順 (古い順)。会話にまだ出ていない作業中の動きを見るのに使う */
   panel_active_lines?: string[];
+  /** 項目の照合に使った、送った時刻の並び (画面の区切りと控えを合わせたもの)。
+   *  項目が拾えなかったときに、どの時刻で照合したかを外から見分けられるようにする */
+  sent_ats?: string[];
 }
 
 /** ページから読んだ生の観測 */
@@ -153,6 +156,8 @@ export interface RawObservation {
   panelActiveLines?: string[];
   /** WK-10 改: このスレッドのものと確定できた項目の最後の経過。確定できなければ null */
   panelActiveLast?: string | null;
+  /** 項目の照合に使った、送った時刻の並び。status の sent_ats としてそのまま返す */
+  sentAts?: string[];
 }
 
 /** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
@@ -169,6 +174,10 @@ export function reportSinceConductor(messages: readonly string[]): QtReport | nu
 
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
+  // 照合に使った時刻の並びは、どの状態でも返す (項目が拾えなかったときの見分けのため)
+  const sent = {
+    ...(obs.sentAts === undefined ? {} : { sent_ats: obs.sentAts }),
+  };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
   // Conductor がカードを閉じてから、エラーの続きの催促ができる
   if (obs.permissionText) {
@@ -177,6 +186,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       last_messages: obs.messages,
       approval_request: obs.permissionText,
       permission_request: obs.permissionText,
+      ...sent,
     };
   }
   if (obs.approvalText) {
@@ -184,12 +194,13 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       state: "needs_approval",
       last_messages: obs.messages,
       approval_request: obs.approvalText,
+      ...sent,
     };
   }
   // Muse 側の応答エラーは driver の失敗 (failed) と分ける。mod が自分で続きを頼める
   const museError = obs.errorText ?? museErrorInMessages(obs.messages);
   if (museError) {
-    return { state: "muse_error", last_messages: obs.messages, muse_error: museError };
+    return { state: "muse_error", last_messages: obs.messages, muse_error: museError, ...sent };
   }
   const panel = {
     ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
@@ -197,6 +208,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     ...(obs.panelActiveLines === undefined || obs.panelActiveLines.length === 0
       ? {}
       : { panel_active_lines: obs.panelActiveLines }),
+    ...sent,
   };
   if (obs.stopVisible) {
     return { state: "running", last_messages: obs.messages, ...panel };

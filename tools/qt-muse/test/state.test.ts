@@ -160,6 +160,32 @@ describe("許可のカードの検出", () => {
   });
 });
 
+describe("status の sent_ats", () => {
+  it("照合に使った時刻の並びを、どの状態でもそのまま返す", () => {
+    const base = {
+      stopVisible: false,
+      approvalText: null,
+      messages: ["作業中です"],
+      errorText: null,
+      sentAts: ["16:14", "15:50", "15:48"],
+    };
+    expect(toMuseStatus({ ...base, stopVisible: true }).sent_ats).toEqual([
+      "16:14",
+      "15:50",
+      "15:48",
+    ]);
+    expect(toMuseStatus(base).sent_ats).toEqual(["16:14", "15:50", "15:48"]);
+    expect(toMuseStatus({ ...base, permissionText: CARD_TEXT }).sent_ats).toEqual([
+      "16:14",
+      "15:50",
+      "15:48",
+    ]);
+    // 未指定なら付けない
+    const { sentAts: _unused, ...without } = base;
+    expect(toMuseStatus(without)).not.toHaveProperty("sent_ats");
+  });
+});
+
 describe("吹き出しに分かれた Muse の応答の報告", () => {
   const report = {
     lease_id: "lse_a9a897390b9c4aa8",
