@@ -5,6 +5,7 @@ import type { LeaseWithContext } from "./pure/executor.js";
 import type { Caps } from "./caps.js";
 import { archiveMuseThreadByUrl, listMuseThreads, museHostOf } from "./executors/muse.js";
 import { hubGet } from "./hub-client.js";
+import { waitsOutsideConductor } from "./task-waiting.js";
 import { unwrapToolResult } from "./tool-result.js";
 
 const REMOTE = "mcp__claude-code-remote__";
@@ -82,6 +83,7 @@ export function sessionRows(out: unknown): SessionRow[] {
 
 interface LeaseRef {
   id: string;
+  task_id?: string | null;
   external_ref?: Record<string, unknown> | null;
 }
 
@@ -129,6 +131,28 @@ export interface SessionSweepResult {
   museThreads: string[];
 }
 
+/** lease を閉じた後に人間が止めた・人間を待つタスクのスレッドか。人間がそこで直接続けるので片付けない。引けなければ残す */
+async function threadKeptForHuman(
+  caps: Caps,
+  hubUrl: string,
+  released: readonly LeaseRef[],
+  url: string,
+): Promise<boolean> {
+  const taskIds = new Set(
+    released
+      .filter((l) => refOf(l, "task_url") === url)
+      .map((l) => l.task_id)
+      .filter((id): id is string => typeof id === "string" && id !== ""),
+  );
+  for (const id of taskIds) {
+    const task = (await hubGet(caps.fetch, hubUrl, `/v1/tasks/${id}`).catch(() => null)) as {
+      data?: { waiting_on?: string | null } | null;
+    } | null;
+    if (!task || waitsOutsideConductor(task)) return true;
+  }
+  return false;
+}
+
 /** 動いている lease に結びつかない古い Quartetto のセッションと、閉じた lease の Muse のサブチャットを片付ける */
 export async function sweepStaleSessions(
   caps: Caps,
@@ -172,10 +196,12 @@ export async function sweepStaleSessions(
   );
   if (museHost && museUrls.size > 0) {
     const threads = await listMuseThreads(caps, museHost).catch(() => []);
-    const stale = threads
-      .filter((t) => museUrls.has(t.task_url) && !activeUrls.has(t.task_url))
-      .slice(0, SWEEP_ARCHIVE_LIMIT);
+    const stale = threads.filter((t) => museUrls.has(t.task_url) && !activeUrls.has(t.task_url));
+    let archived = 0;
     for (const t of stale) {
+      if (archived >= SWEEP_ARCHIVE_LIMIT) break;
+      if (await threadKeptForHuman(caps, hubUrl, released, t.task_url)) continue;
+      archived++;
       const ok = await archiveMuseThreadByUrl(caps, museHost, t.task_url).then(
         (r) => r.archived,
         () => false,

@@ -4,6 +4,7 @@ import type { Caps } from "./caps.js";
 import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import { type WakeEvent, type WakeRecheck, state } from "./state.js";
+import { waitsOutsideConductor } from "./task-waiting.js";
 
 /** keep: そのまま出す。info: 要対応をお知らせへ落とす。drop: 出さない */
 export type RecheckVerdict = "keep" | "info" | "drop";
@@ -73,14 +74,6 @@ export function applyRecheck(
     if (v === "info" && e.category === "attention") return [{ ...e, category: "info" as const }];
     return [e];
   });
-}
-
-/** 人間を待つもの (知らせが拾う) と人間が止めたもの (人間が言うまで触らない) は Conductor を起こさない */
-export function waitsOutsideConductor(task: {
-  data?: { waiting_on?: string | null } | null;
-}): boolean {
-  const waitingOn = task.data?.waiting_on;
-  return waitingOn === "human" || waitingOn === "hold";
 }
 
 /** Hub の一覧の id の集合。読めなければ null (確かめられないので残す) */
