@@ -19,7 +19,7 @@ import {
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
-import { latestSentAt, recordSentAt, recordedSentAt } from "./sent-at.js";
+import { combineSentAts, recordSentAt, recordedSentAts } from "./sent-at.js";
 import {
   type MuseStatus,
   type RawObservation,
@@ -682,13 +682,13 @@ export class MuseDriver {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
-      const sentAt = latestSentAt(
+      const sentAts = combineSentAts(
         await lastConductorSentAt(page).catch(() => null),
-        recordedSentAt(taskUrl),
+        recordedSentAts(taskUrl),
       );
       const threadItems = new Set([
         ...selectThreadPanelItems(panelRaw?.items ?? [], taskUrl),
-        ...selectThreadPanelItemsBySentAt(panelRaw?.items ?? [], sentAt),
+        ...selectThreadPanelItemsBySentAt(panelRaw?.items ?? [], sentAts),
       ]);
       const parsedPanel = (panelRaw?.items ?? []).flatMap((item, index) =>
         threadItems.has(item) ? [{ index, item: parsePanelItem(item) }] : [],
