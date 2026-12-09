@@ -817,6 +817,20 @@ export async function execStatusForLease(
 }
 
 /** FIX-11 用: 起床ループから Worker へ文章を送る */
+/** 作業中の Worker は送られた文を作業が終わるまで読まないので、いまの作業を止めてから送る */
+export async function execNudgeForLease(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string },
+  text: string,
+): Promise<void> {
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  const adapter = adapterFor(caps, ctx);
+  await adapter.interrupt?.(ctx);
+  await adapter.send(ctx, text);
+  forgetRestingPoll(lease.id);
+}
+
 export async function execSendForLease(
   caps: Caps,
   hubUrl: string,
