@@ -138,6 +138,35 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
     expect(selectThreadPanelItemsBySentAt([mine], "昨日 05:03")).toEqual([]);
   });
 
+  it("追記を送って最後の時刻が進んでも、最初の指示で始まった項目を拾い続ける", () => {
+    // 15:48 に指示を送って 15:48 の項目が始まり、作業中に 15:50 と 16:01 にも送った場合
+    const mine = {
+      lines: ["作業", "実行中", "15:48"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const earlier = { ...mine, lines: ["前の作業", "済み", "8:37"], iconPath: DONE_ICON };
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50", "15:48"])).toEqual([
+      mine,
+    ]);
+    // 最後の時刻 (16:01) だけでは拾えないことも確かめる
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], "16:01")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50"])).toEqual([]);
+  });
+
+  it("送った時刻の並びでも、同じ時刻の近くに他のスレッドの項目があれば選ばない", () => {
+    const mine = {
+      lines: ["作業", "実行中", "15:48"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const other = { ...mine, lines: ["別のスレッド", "実行中", "15:49"] };
+    expect(selectThreadPanelItemsBySentAt([mine, other], ["16:01", "15:50", "15:48"])).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, other], ["15:48"])).toEqual([]);
+  });
+
   it("印のない項目 (実画面の通常の形) は、どのスレッドのものとも確定できないので拾わない", () => {
     expect(selectThreadPanelItems([itemNoLink], urlA)).toEqual([]);
     expect(selectThreadPanelItems([itemB, itemNoLink], urlA)).toEqual([]);

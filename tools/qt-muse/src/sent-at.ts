@@ -7,6 +7,9 @@ import { minutesOfDay, threadIdFromUrl } from "./panel.js";
 const SENT_DIR =
   process.env.QT_MUSE_SENT_DIR ?? join(homedir(), ".local", "share", "qt-muse", "sent");
 
+/** 控えに残す、今日送った時刻の最大件数 (新しい順) */
+const MAX_SENT_ATS = 10;
+
 /** 控えた時刻 (ISO) が now と同じ日なら、パネルの項目と同じ H:MM の形で返す */
 export function sentAtOfDay(iso: string | null | undefined, now: Date): string | null {
   if (!iso) return null;
@@ -22,26 +25,68 @@ export function latestSentAt(fromPage: string | null, recorded: string | null): 
   return minutesOfDay(recorded) > minutesOfDay(fromPage) ? recorded : fromPage;
 }
 
+/**
+ * 画面から読んだ最後の送信時刻を、控えの並びの 1 件として合わせた並びを返す。
+ * 追記や急かしで控えが進んでも、最初の指示の時刻が並びに残るようにするため。
+ */
+export function combineSentAts(fromPage: string | null, recorded: readonly string[]): string[] {
+  const list = [...recorded];
+  if (fromPage && /^\d{1,2}:\d{2}$/.test(fromPage) && !list.includes(fromPage)) {
+    list.push(fromPage);
+  }
+  return list;
+}
+
+/** 控えの JSON (新しい形式 {sent_ats: ISO[]} と古い形式 {sent_at: ISO}) から ISO の並びを取り出す */
+export function sentAtIsosFromRecord(raw: unknown): string[] {
+  if (!raw || typeof raw !== "object") return [];
+  const record = raw as { sent_at?: unknown; sent_ats?: unknown };
+  if (Array.isArray(record.sent_ats)) {
+    return record.sent_ats.filter((v): v is string => typeof v === "string");
+  }
+  return typeof record.sent_at === "string" ? [record.sent_at] : [];
+}
+
+function readRecord(id: string): unknown {
+  try {
+    return JSON.parse(readFileSync(join(SENT_DIR, `${id}.json`), "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 export function recordSentAt(taskUrl: string, at: Date = new Date()): void {
   const id = threadIdFromUrl(taskUrl);
   if (!id) return;
   try {
     mkdirSync(SENT_DIR, { recursive: true });
-    writeFileSync(join(SENT_DIR, `${id}.json`), JSON.stringify({ sent_at: at.toISOString() }));
+    // 今日送った時刻だけを新しい順に残す。日付が変わった控えは捨てる
+    const kept = sentAtIsosFromRecord(readRecord(id)).filter((iso) => {
+      const prev = new Date(iso);
+      return !Number.isNaN(prev.getTime()) && prev.toDateString() === at.toDateString();
+    });
+    const next = [at.toISOString(), ...kept.filter((iso) => iso !== at.toISOString())].slice(
+      0,
+      MAX_SENT_ATS,
+    );
+    writeFileSync(join(SENT_DIR, `${id}.json`), JSON.stringify({ sent_ats: next }));
   } catch {
     // 控えは status で経過を拾う手がかりにすぎないので、書けなくても送ったことは失敗にしない
   }
 }
 
-export function recordedSentAt(taskUrl: string, now: Date = new Date()): string | null {
+/** 今日送った時刻の並び (新しい順) を、パネルの項目と同じ H:MM の形で返す */
+export function recordedSentAts(taskUrl: string, now: Date = new Date()): string[] {
   const id = threadIdFromUrl(taskUrl);
-  if (!id) return null;
-  try {
-    const raw = JSON.parse(readFileSync(join(SENT_DIR, `${id}.json`), "utf8")) as {
-      sent_at?: string;
-    };
-    return sentAtOfDay(raw.sent_at, now);
-  } catch {
-    return null;
+  if (!id) return [];
+  const list: string[] = [];
+  for (const iso of sentAtIsosFromRecord(readRecord(id))) {
+    const time = sentAtOfDay(iso, now);
+    if (time && !list.includes(time)) list.push(time);
   }
+  return list;
+}
+
+export function recordedSentAt(taskUrl: string, now: Date = new Date()): string | null {
+  return recordedSentAts(taskUrl, now)[0] ?? null;
 }

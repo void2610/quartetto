@@ -94,22 +94,30 @@ export function minutesOfDay(time: string): number {
 }
 
 /**
- * 最後の指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) から数分のうちに始まった今日の項目を返す。
- * その間に他のスレッドの項目もあれば、どちらのものか分からないので返さない。
+ * 指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) から数分のうちに始まった今日の項目を返す。
+ * 送った時刻が複数あるときは、時刻ごとに近くがちょうど 1 件のときだけその項目を採る。
+ * 追記で最後の時刻が進んでも、最初の指示で始まった項目を拾い続けるため。
+ * ある時刻の間に他のスレッドの項目もあれば、どちらのものか分からないのでその時刻では返さない。
  */
 export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
   items: readonly T[],
-  sentAt: string | null,
+  sentAt: string | null | readonly string[],
 ): T[] {
-  if (!sentAt || !TIME_RE.test(sentAt)) return [];
-  const sent = minutesOfDay(sentAt);
-  const near = items.filter((item) => {
-    const parsed = parsePanelItem(item);
-    if (parsed === null || !TODAY_DAYS.includes(parsed.day ?? "")) return false;
-    const lag = minutesOfDay(parsed.time) - sent;
-    return lag >= 0 && lag <= START_LAG_MINUTES;
-  });
-  return near.length === 1 ? near : [];
+  const sentAts = (Array.isArray(sentAt) ? sentAt : [sentAt]).filter(
+    (s): s is string => typeof s === "string" && TIME_RE.test(s),
+  );
+  const picked = new Set<T>();
+  for (const one of new Set(sentAts)) {
+    const sent = minutesOfDay(one);
+    const near = items.filter((item) => {
+      const parsed = parsePanelItem(item);
+      if (parsed === null || !TODAY_DAYS.includes(parsed.day ?? "")) return false;
+      const lag = minutesOfDay(parsed.time) - sent;
+      return lag >= 0 && lag <= START_LAG_MINUTES;
+    });
+    if (near.length === 1 && near[0]) picked.add(near[0]);
+  }
+  return items.filter((item) => picked.has(item));
 }
 
 /**
