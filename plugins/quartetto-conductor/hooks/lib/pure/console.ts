@@ -1237,6 +1237,12 @@ export function leaseReleaseReasonText(reason: string): string {
   return `理由: ${reason}`;
 }
 
+/** 手を止めた Worker の報告が済み以外 (needs_input・blocked) なら、完了ではなく返事待ちとして見せる */
+export function shownWorkerState(state: string, reportStatus: string | null | undefined): string {
+  if (state === "finished" && reportStatus && reportStatus !== "done") return "needs_input";
+  return state;
+}
+
 /** withinTask はタスクの画面の経過用。タスク名を繰り返さず、担当の名前で始める */
 export function describeRecentEvent(
   ev: ConsoleEventItem,
@@ -1261,7 +1267,10 @@ export function describeRecentEvent(
   const where = opts.withinTask ? null : executorName;
 
   if (ev.type === "worker.status") {
-    const state = payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "";
+    const state = shownWorkerState(
+      payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "",
+      payloadString(ev.payload, "report_status"),
+    );
     switch (state) {
       case "finished":
         return {
@@ -1478,7 +1487,9 @@ export function isMachineEvent(event: ConsoleEventItem): boolean {
 
 function workerStatusValue(event: ConsoleEventItem): string {
   const state = event.payload?.state;
-  return typeof state === "string" ? state : JSON.stringify(event.payload ?? {});
+  if (typeof state !== "string") return JSON.stringify(event.payload ?? {});
+  const report = event.payload?.report_status;
+  return shownWorkerState(state, typeof report === "string" ? report : null);
 }
 
 const STATUS_ROW_STATES = new Set(["review", "waiting", "done", "cancelled", "interrupted"]);
