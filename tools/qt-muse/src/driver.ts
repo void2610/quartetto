@@ -1582,12 +1582,72 @@ export class MuseDriver {
     );
   }
 
+  /** ファイルの行を押し、表示 (編集ダイアログかライトボックス) が開くまで待つ */
+  private async openFileViewer(page: Page, row: FileRow): Promise<void> {
+    await page.locator(SELECTORS.fileRowCss).nth(row.index).click({ timeout: 5_000 });
+    const viewer = page.locator(`${SELECTORS.dialogCss}, ${SELECTORS.mediaLightboxCss}`).first();
+    await viewer.waitFor({ state: "visible", timeout: 10_000 });
+    await page.waitForTimeout(1_800);
+  }
+
+  /** 表示のメニュー (編集ダイアログの「その他のアクション」/ ライトボックスの「その他のオプション」) を開く */
+  private async openViewerMenu(page: Page): Promise<void> {
+    for (const label of SELECTORS.fileMenuLabels) {
+      const btn = page.locator(`button[aria-label="${label}"]`).first();
+      if ((await btn.count()) > 0) {
+        await btn.click({ timeout: 5_000 });
+        await page.waitForTimeout(800);
+        return;
+      }
+    }
+    throw new DriverError(
+      "表示のメニューボタンが見つかりません",
+      await saveDiagnostics(page, "files-menu"),
+    );
+  }
+
+  /** 表示のメニューの項目を名前の候補から押す */
+  private async clickViewerMenuItem(page: Page, names: readonly string[]): Promise<void> {
+    for (const name of names) {
+      const item = page.getByRole("menuitem", { name, exact: true }).first();
+      if ((await item.count()) > 0) {
+        await item.click({ timeout: 5_000 });
+        return;
+      }
+    }
+    throw new DriverError(
+      `表示のメニューに項目が見つかりません: ${names.join(" / ")}`,
+      await saveDiagnostics(page, "files-menu-item"),
+    );
+  }
+
+  /**
+   * ファイルのバイトをダウンロードで取る。経路はファイルの種類によらず同じ:
+   * 行を押して表示を開き、表示のメニューから「ダウンロード」(ライトボックスでは「保存」) を押す。
+   * 編集ダイアログの書き出しには先頭に説明注記が付くことがある (除くのは cat の文字出力だけ)。
+   */
+  private async downloadFileBytes(page: Page, row: FileRow): Promise<Buffer> {
+    await this.openFileViewer(page, row);
+    await this.openViewerMenu(page);
+    const tmp = join(DIAGNOSTICS_DIR, "..", "files-tmp");
+    mkdirSync(tmp, { recursive: true });
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 30_000 }),
+      this.clickViewerMenuItem(page, [SELECTORS.downloadMenuName, SELECTORS.saveMenuName]),
+    ]);
+    const saved = join(tmp, download.suggestedFilename());
+    await download.saveAs(saved);
+    const bytes = readFileSync(saved);
+    await page.keyboard.press("Escape").catch(() => {});
+    return bytes;
+  }
+
   /**
    * ホームのファイルの読み書き (qt-muse files)。
    * ファイルの API は HTTP には無く (WebSocket の暗号化チャネルで届く)、画面を操作する。
-   * cat は表示ダイアログのダウンロードで正確なバイトを取り、書き出しの注記だけ除く。
+   * cat は表示のダウンロードで正確なバイトを取り、書き出しの注記だけ除く (--out のときは除かない)。
    */
-  async files(verb: string, path: string, from?: string): Promise<unknown> {
+  async files(verb: string, path: string, from?: string, out?: string): Promise<unknown> {
     const normalized = normalizeFilePath(path);
     const segments = pathSegments(path);
     const page = await this.open();
@@ -1627,32 +1687,19 @@ export class MuseDriver {
         case "cat": {
           const row = await this.locateFileRow(page, segments);
           if (row.is_dir) throw new DriverError(`フォルダです: ${normalized}`);
-          await page.locator(SELECTORS.fileRowCss).nth(row.index).click({ timeout: 5_000 });
-          const dialog = page.locator(SELECTORS.dialogCss).first();
-          await dialog.waitFor({ state: "visible", timeout: 10_000 });
-          await page.waitForTimeout(2_000);
-          await page
-            .locator(`${SELECTORS.dialogCss} button[aria-label="${SELECTORS.fileActionsLabel}"]`)
-            .first()
-            .click({ timeout: 5_000 });
-          await page.waitForTimeout(800);
-          const tmp = join(DIAGNOSTICS_DIR, "..", "files-tmp");
-          mkdirSync(tmp, { recursive: true });
-          const [download] = await Promise.all([
-            page.waitForEvent("download", { timeout: 15_000 }),
-            page
-              .getByRole("menuitem", { name: SELECTORS.downloadMenuName, exact: true })
-              .first()
-              .click({ timeout: 5_000 }),
-          ]);
-          const saved = join(tmp, download.suggestedFilename());
-          await download.saveAs(saved);
-          const content = stripExportNote(readFileSync(saved, "utf8"));
+          const bytes = await this.downloadFileBytes(page, row);
+          if (out) {
+            // --out のときはバイトをそのまま書き、注記も除かない
+            writeFileSync(out, bytes);
+            return { path: normalized, out, bytes: bytes.length };
+          }
+          const content = stripExportNote(bytes.toString("utf8"));
           return { path: normalized, content };
         }
         case "put": {
           if (!from) throw new Error("files put には --from が要ります");
-          const content = readFileSync(from, "utf8");
+          // バイナリでも壊れないよう、バイトのまま扱う
+          const content = readFileSync(from);
           const base = segments[segments.length - 1] ?? "";
           const parentSegments = segments.slice(0, -1);
           if (parentSegments.length > 0) {
@@ -1672,7 +1719,7 @@ export class MuseDriver {
             await page.waitForTimeout(1_000);
             const rows = await this.readFileRows(page);
             if (rows.some((r) => r.name === base)) {
-              return { ok: true, path: normalized, bytes: Buffer.byteLength(content) };
+              return { ok: true, path: normalized, bytes: content.length };
             }
           }
           throw new DriverError(
@@ -1682,22 +1729,13 @@ export class MuseDriver {
         }
         case "rm": {
           const row = await this.locateFileRow(page, segments);
-          await page.locator(SELECTORS.fileRowCss).nth(row.index).click({ timeout: 5_000 });
-          const dialog = page.locator(SELECTORS.dialogCss).first();
-          await dialog.waitFor({ state: "visible", timeout: 10_000 });
-          await page.waitForTimeout(1_500);
-          if (!row.is_dir) {
-            await page
-              .locator(`${SELECTORS.dialogCss} button[aria-label="${SELECTORS.fileActionsLabel}"]`)
-              .first()
-              .click({ timeout: 5_000 });
-            await page.waitForTimeout(800);
-            await page
-              .getByRole("menuitem", { name: SELECTORS.deleteMenuName, exact: true })
-              .first()
-              .click({ timeout: 5_000 });
-            await page.waitForTimeout(1_000);
+          if (row.is_dir) {
+            throw new DriverError(`フォルダの削除には対応していません: ${normalized}`);
           }
+          await this.openFileViewer(page, row);
+          await this.openViewerMenu(page);
+          await this.clickViewerMenuItem(page, [SELECTORS.deleteMenuName]);
+          await page.waitForTimeout(1_000);
           const confirm = page
             .locator("button")
             .filter({ hasText: new RegExp(`^${SELECTORS.deleteConfirmName}`) })
