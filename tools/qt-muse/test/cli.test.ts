@@ -86,6 +86,9 @@ const fakeDriver: DriverLike = {
   usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
   exportLogin: async (dir) => ({ ok: true, cookies: dir.length }),
   importLogin: async (dir) => ({ ok: true, cookies: dir.length }),
+  record: async (dir) => ({ ok: true, screens: 3, requests: 5, dir }),
+  api: async (method, path) => ({ status: 200, body: { method, path } }),
+  files: async (verb, path, from) => ({ verb, path, from: from ?? null }),
 };
 
 describe("qt-muse CLI (MU-03, MU-05)", () => {
@@ -195,6 +198,41 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     await expect(runCommand(fakeDriver, parseArgs(["list", "--limit", "0"]))).rejects.toThrow(
       UsageError,
     );
+  });
+
+  it("record は --dir を渡し、api は方式とパスを位置引数で取る", async () => {
+    expect(await runCommand(fakeDriver, parseArgs(["record", "--dir", "/tmp/r"]))).toEqual({
+      ok: true,
+      screens: 3,
+      requests: 5,
+      dir: "/tmp/r",
+    });
+    await expect(runCommand(fakeDriver, parseArgs(["record"]))).rejects.toThrow(UsageError);
+    expect(await runCommand(fakeDriver, parseArgs(["api", "GET", "/api/x"]))).toEqual({
+      status: 200,
+      body: { method: "GET", path: "/api/x" },
+    });
+    expect(() => parseArgs(["api", "GET"])).toThrow(UsageError);
+  });
+
+  it("files は動詞と --path / --from を渡す", async () => {
+    expect(
+      await runCommand(fakeDriver, parseArgs(["files", "cat", "--path", "~/MEMORY.md"])),
+    ).toEqual({
+      verb: "cat",
+      path: "~/MEMORY.md",
+      from: null,
+    });
+    expect(
+      await runCommand(
+        fakeDriver,
+        parseArgs(["files", "put", "--path", "/x.txt", "--from", "/tmp/x.txt"]),
+      ),
+    ).toEqual({ verb: "put", path: "/x.txt", from: "/tmp/x.txt" });
+    await expect(
+      runCommand(fakeDriver, parseArgs(["files", "put", "--path", "/x.txt"])),
+    ).rejects.toThrow(UsageError);
+    expect(() => parseArgs(["files", "bogus", "--path", "/x"])).toThrow(UsageError);
   });
 
   it("main の終了コード: 成功 0、引数誤り 2", async () => {

@@ -7,6 +7,18 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
+import { type ApiResult, callMuseApi } from "./api.js";
+import {
+  type FileEntry,
+  type FileRow,
+  childRange,
+  findChildRow,
+  isExpanded,
+  normalizeFilePath,
+  pathSegments,
+  stripExportNote,
+} from "./files.js";
+import { acquireLock } from "./lock.js";
 import {
   type PanelActive,
   type PanelItem,
@@ -18,6 +30,19 @@ import {
   selectThreadPanelItems,
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
+import {
+  PAGE_SCREENS,
+  PERMISSION_TAB_NAMES,
+  type RecordOutput,
+  type RecordedRequest,
+  SETTINGS_SCREENS,
+  type ScreenRecord,
+  dedupeNames,
+  dedupeRequests,
+  isSafeAction,
+  sanitizeUrlPath,
+  shapeOfBody,
+} from "./record.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
   combineSentAts,
@@ -504,6 +529,96 @@ export function mergeItemOrder(prev: string[], next: string[]): string[] {
   return out;
 }
 
+const RECORD_RESOURCE_TYPES = new Set(["fetch", "xhr", "websocket", "eventsource", "document"]);
+
+/** record 用: ページで起きる HTTP と WebSocket の要求を、値を含まない形で bucket へ集める */
+function attachCapture(page: Page, bucket: RecordedRequest[], pending: Set<Promise<void>>): void {
+  page.on("response", (res) => {
+    const req = res.request();
+    if (!RECORD_RESOURCE_TYPES.has(req.resourceType())) return;
+    const job = (async () => {
+      const ct = res.headers()["content-type"] ?? "";
+      let responseShape = null as ReturnType<typeof shapeOfBody>;
+      if (ct.includes("json")) {
+        responseShape = shapeOfBody(await res.text().catch(() => null), ct);
+      }
+      let requestShape = null as ReturnType<typeof shapeOfBody>;
+      try {
+        requestShape = shapeOfBody(req.postData(), req.headers()["content-type"]);
+      } catch {
+        requestShape = null;
+      }
+      bucket.push({
+        kind: "http",
+        method: req.method(),
+        path: sanitizeUrlPath(req.url()),
+        resource_type: req.resourceType(),
+        request_shape: requestShape,
+        status: res.status(),
+        response_shape: responseShape,
+      });
+    })();
+    pending.add(job);
+    void job.finally(() => pending.delete(job));
+  });
+  page.on("websocket", (ws) => {
+    const entry: RecordedRequest = {
+      kind: "websocket",
+      method: "WS",
+      path: sanitizeUrlPath(ws.url()),
+      frame_shapes: [],
+    };
+    bucket.push(entry);
+    const addFrame = (payload: string | Buffer) => {
+      if (typeof payload !== "string") return;
+      const shape = shapeOfBody(payload, "application/json");
+      if (!shape) return;
+      if (!entry.frame_shapes) entry.frame_shapes = [];
+      const shapes = entry.frame_shapes;
+      if (!shapes.some((s) => JSON.stringify(s) === JSON.stringify(shape))) shapes.push(shape);
+    };
+    ws.on("framereceived", (e) => addFrame(e.payload));
+    ws.on("framesent", (e) => addFrame(e.payload));
+  });
+}
+
+interface CollectedUi {
+  names: string[];
+  links: { name: string; href: string }[];
+}
+
+/** 画面 (scope があればその中) のボタン・メニュー・タブ・リンクの名前と、内部リンクを集める。押さない */
+async function collectUi(page: Page, scopeCss?: string): Promise<CollectedUi> {
+  return page.evaluate((scope) => {
+    const root = scope ? document.querySelector(scope) : document;
+    if (!root) return { names: [], links: [] };
+    const names: string[] = [];
+    const links: { name: string; href: string }[] = [];
+    const els = root.querySelectorAll(
+      'button, a[href], [role="button"], [role="menuitem"], [role="tab"], [role="menuitemcheckbox"], input, textarea, select, [aria-label]',
+    );
+    for (const el of els) {
+      const h = el as HTMLElement;
+      const name = (
+        h.getAttribute("aria-label") ??
+        h.innerText ??
+        h.getAttribute("title") ??
+        h.getAttribute("placeholder") ??
+        ""
+      )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
+      if (name) names.push(name);
+      if (el.tagName === "A") {
+        const href = (el as HTMLAnchorElement).href;
+        if (href) links.push({ name, href });
+      }
+    }
+    return { names, links };
+  }, scopeCss ?? null) as Promise<CollectedUi>;
+}
+
 export class MuseDriver {
   private context: BrowserContext | null = null;
 
@@ -512,6 +627,7 @@ export class MuseDriver {
     this.context = await chromium.launchPersistentContext(PROFILE_DIR, {
       ...resolveBrowser(),
       headless: resolveHeadless(),
+      acceptDownloads: true,
     });
     const page = this.context.pages()[0] ?? (await this.context.newPage());
     return page;
@@ -1365,5 +1481,507 @@ export class MuseDriver {
     } finally {
       await this.close();
     }
+  }
+
+  /** 画面と同じ認証で muse.ai の API を1回呼ぶ (qt-muse api) */
+  async api(method: string, path: string, body?: unknown): Promise<ApiResult> {
+    const page = await this.open();
+    try {
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(1_500);
+      return await callMuseApi(page, method, path, body);
+    } finally {
+      await this.close();
+    }
+  }
+
+  /** システムファイルのツリーの行を読む。名前の表示位置 (20px ごと) から深さを求める */
+  private async readFileRows(page: Page): Promise<FileRow[]> {
+    return page.evaluate((rowCss) => {
+      const els = [...document.querySelectorAll(rowCss)];
+      const raw = els.map((el, index) => {
+        const nameEl = el.querySelector("div.min-w-0") as HTMLElement | null;
+        const name = (nameEl?.innerText ?? "").trim();
+        const text = (el as HTMLElement).innerText ?? "";
+        return {
+          index,
+          name,
+          is_dir: text.replace(/\s+/g, " ").trim().endsWith("フォルダー"),
+          nameX: nameEl ? nameEl.getBoundingClientRect().x : 0,
+        };
+      });
+      const named = raw.filter((r) => r.name);
+      const baseX = named.length > 0 ? Math.min(...named.map((r) => r.nameX)) : 0;
+      return named.map((r) => ({
+        index: r.index,
+        name: r.name,
+        is_dir: r.is_dir,
+        depth: Math.max(0, Math.round((r.nameX - baseX) / 20)),
+      }));
+    }, SELECTORS.fileRowCss) as Promise<FileRow[]>;
+  }
+
+  /** パスの節ごとにフォルダを展開し、目的の行を返す。見つからなければ DriverError */
+  private async locateFileRow(page: Page, segments: string[]): Promise<FileRow> {
+    let rows = await this.readFileRows(page);
+    let start = 0;
+    let end = rows.length;
+    let current: FileRow | null = null;
+    for (let depth = 0; depth < segments.length; depth++) {
+      const name = segments[depth] as string;
+      current = findChildRow(rows, name, depth, start, end);
+      if (!current) {
+        throw new DriverError(
+          `ファイルが見つかりません: /${segments.slice(0, depth + 1).join("/")}`,
+          await saveDiagnostics(page, "files-locate"),
+        );
+      }
+      const isLast = depth === segments.length - 1;
+      if (!isLast) {
+        if (!current.is_dir) {
+          throw new DriverError(
+            `フォルダではありません: /${segments.slice(0, depth + 1).join("/")}`,
+            await saveDiagnostics(page, "files-locate"),
+          );
+        }
+        if (!isExpanded(rows, current)) {
+          await page.locator(SELECTORS.fileRowCss).nth(current.index).click({ timeout: 5_000 });
+          await page.waitForTimeout(2_000);
+          rows = await this.readFileRows(page);
+          // 展開で通し番号が変わるため、同じパスで探し直す
+          current = findChildRow(rows, name, depth, start, end);
+          if (!current) {
+            throw new DriverError(
+              `展開後に行が見つかりません: /${segments.slice(0, depth + 1).join("/")}`,
+              await saveDiagnostics(page, "files-locate"),
+            );
+          }
+        }
+        const range = childRange(rows, current);
+        start = range.start;
+        end = range.end;
+      }
+    }
+    if (!current) throw new DriverError("ファイルが見つかりません", undefined);
+    return current;
+  }
+
+  private async openFilesPage(page: Page): Promise<void> {
+    await page.goto(`${MUSE_BASE_URL}/library/files`, { waitUntil: "domcontentloaded" });
+    // 一覧は WebSocket の接続のあとに読み込まれる
+    for (let i = 0; i < 15; i++) {
+      await page.waitForTimeout(1_000);
+      if ((await this.readFileRows(page)).length > 0) return;
+    }
+    throw new DriverError(
+      "システムファイルの一覧が読み込まれません",
+      await saveDiagnostics(page, "files-list"),
+    );
+  }
+
+  /**
+   * ホームのファイルの読み書き (qt-muse files)。
+   * ファイルの API は HTTP には無く (WebSocket の暗号化チャネルで届く)、画面を操作する。
+   * cat は表示ダイアログのダウンロードで正確なバイトを取り、書き出しの注記だけ除く。
+   */
+  async files(verb: string, path: string, from?: string): Promise<unknown> {
+    const normalized = normalizeFilePath(path);
+    const segments = pathSegments(path);
+    const page = await this.open();
+    try {
+      await this.openFilesPage(page);
+      switch (verb) {
+        case "ls": {
+          let entries: FileEntry[];
+          if (segments.length === 0) {
+            const rows = await this.readFileRows(page);
+            entries = rows
+              .filter((r) => r.depth === 0)
+              .map((r) => ({ name: r.name, path: `/${r.name}`, is_dir: r.is_dir }));
+          } else {
+            const folder = await this.locateFileRow(page, segments);
+            if (!folder.is_dir) throw new DriverError(`フォルダではありません: ${normalized}`);
+            let rows = await this.readFileRows(page);
+            let target = findChildRow(rows, folder.name, folder.depth, 0, rows.length) ?? folder;
+            if (!isExpanded(rows, target)) {
+              await page.locator(SELECTORS.fileRowCss).nth(target.index).click({ timeout: 5_000 });
+              await page.waitForTimeout(2_000);
+              rows = await this.readFileRows(page);
+              target = findChildRow(rows, folder.name, folder.depth, 0, rows.length) ?? target;
+            }
+            const { start, end } = childRange(rows, target);
+            entries = rows
+              .slice(start, end)
+              .filter((r) => r.depth === target.depth + 1)
+              .map((r) => ({
+                name: r.name,
+                path: `${normalized}/${r.name}`,
+                is_dir: r.is_dir,
+              }));
+          }
+          return { path: normalized, entries };
+        }
+        case "cat": {
+          const row = await this.locateFileRow(page, segments);
+          if (row.is_dir) throw new DriverError(`フォルダです: ${normalized}`);
+          await page.locator(SELECTORS.fileRowCss).nth(row.index).click({ timeout: 5_000 });
+          const dialog = page.locator(SELECTORS.dialogCss).first();
+          await dialog.waitFor({ state: "visible", timeout: 10_000 });
+          await page.waitForTimeout(2_000);
+          await page
+            .locator(`${SELECTORS.dialogCss} button[aria-label="${SELECTORS.fileActionsLabel}"]`)
+            .first()
+            .click({ timeout: 5_000 });
+          await page.waitForTimeout(800);
+          const tmp = join(DIAGNOSTICS_DIR, "..", "files-tmp");
+          mkdirSync(tmp, { recursive: true });
+          const [download] = await Promise.all([
+            page.waitForEvent("download", { timeout: 15_000 }),
+            page
+              .getByRole("menuitem", { name: SELECTORS.downloadMenuName, exact: true })
+              .first()
+              .click({ timeout: 5_000 }),
+          ]);
+          const saved = join(tmp, download.suggestedFilename());
+          await download.saveAs(saved);
+          const content = stripExportNote(readFileSync(saved, "utf8"));
+          return { path: normalized, content };
+        }
+        case "put": {
+          if (!from) throw new Error("files put には --from が要ります");
+          const content = readFileSync(from, "utf8");
+          const base = segments[segments.length - 1] ?? "";
+          const parentSegments = segments.slice(0, -1);
+          if (parentSegments.length > 0) {
+            const parent = await this.locateFileRow(page, parentSegments);
+            if (!isExpanded(await this.readFileRows(page), parent)) {
+              await page.locator(SELECTORS.fileRowCss).nth(parent.index).click({ timeout: 5_000 });
+              await page.waitForTimeout(1_500);
+            }
+          }
+          const tmp = join(DIAGNOSTICS_DIR, "..", "files-tmp");
+          mkdirSync(tmp, { recursive: true });
+          const staging = join(tmp, base);
+          writeFileSync(staging, content);
+          await page.locator(SELECTORS.fileInputCss).first().setInputFiles(staging);
+          // 一覧に目的の行が出るまで待つ
+          for (let i = 0; i < 15; i++) {
+            await page.waitForTimeout(1_000);
+            const rows = await this.readFileRows(page);
+            if (rows.some((r) => r.name === base)) {
+              return { ok: true, path: normalized, bytes: Buffer.byteLength(content) };
+            }
+          }
+          throw new DriverError(
+            `アップロードしても一覧に出ません: ${normalized}`,
+            await saveDiagnostics(page, "files-put"),
+          );
+        }
+        case "rm": {
+          const row = await this.locateFileRow(page, segments);
+          await page.locator(SELECTORS.fileRowCss).nth(row.index).click({ timeout: 5_000 });
+          const dialog = page.locator(SELECTORS.dialogCss).first();
+          await dialog.waitFor({ state: "visible", timeout: 10_000 });
+          await page.waitForTimeout(1_500);
+          if (!row.is_dir) {
+            await page
+              .locator(`${SELECTORS.dialogCss} button[aria-label="${SELECTORS.fileActionsLabel}"]`)
+              .first()
+              .click({ timeout: 5_000 });
+            await page.waitForTimeout(800);
+            await page
+              .getByRole("menuitem", { name: SELECTORS.deleteMenuName, exact: true })
+              .first()
+              .click({ timeout: 5_000 });
+            await page.waitForTimeout(1_000);
+          }
+          const confirm = page
+            .locator("button")
+            .filter({ hasText: new RegExp(`^${SELECTORS.deleteConfirmName}`) })
+            .last();
+          if ((await confirm.count()) > 0) {
+            await confirm.click({ timeout: 5_000 });
+          }
+          for (let i = 0; i < 10; i++) {
+            await page.waitForTimeout(1_000);
+            const rows = await this.readFileRows(page);
+            if (!rows.some((r) => r.name === row.name && r.depth === row.depth)) {
+              return { ok: true, path: normalized };
+            }
+          }
+          throw new DriverError(
+            `削除しても一覧から消えません: ${normalized}`,
+            await saveDiagnostics(page, "files-rm"),
+          );
+        }
+        default:
+          throw new Error(`files の動詞が不正です: ${verb}`);
+      }
+    } finally {
+      await this.close();
+    }
+  }
+
+  /** 設定ダイアログを開く。開けなければ null */
+  private async openSettings(page: Page): Promise<Locator | null> {
+    const dock = page.locator(SELECTORS.dockMoreCss).first();
+    if ((await dock.count()) === 0) return null;
+    await dock.click().catch(() => {});
+    await page.waitForTimeout(1_000);
+    for (const name of SELECTORS.settingsNames) {
+      const item = page.getByRole("menuitem", { name: new RegExp(name) }).first();
+      if ((await item.count()) > 0) {
+        await item.click().catch(() => {});
+        break;
+      }
+    }
+    await page.waitForTimeout(2_000);
+    const dialog = page.locator(SELECTORS.dialogCss).first();
+    const visible = await dialog
+      .waitFor({ state: "visible", timeout: 8_000 })
+      .then(() => true)
+      .catch(() => false);
+    return visible ? dialog : null;
+  }
+
+  /** 変更を起こさない操作だけを行う: 安全なタブと、閉じている開閉部品を開く (最大数まで) */
+  private async exploreSafe(page: Page): Promise<void> {
+    const tabs = await page
+      .getByRole("tab")
+      .all()
+      .catch(() => []);
+    for (const tab of tabs.slice(0, 12)) {
+      const name =
+        (await tab.getAttribute("aria-label").catch(() => null)) ??
+        (await tab.textContent().catch(() => null)) ??
+        "";
+      if (!isSafeAction(name)) continue;
+      await tab.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(600);
+    }
+    const expanders = (
+      await page
+        .locator('[aria-expanded="false"]')
+        .all()
+        .catch(() => [])
+    ).slice(0, 12);
+    let opened = 0;
+    for (const el of expanders) {
+      if (opened >= 5) break;
+      const name =
+        (await el.getAttribute("aria-label").catch(() => null)) ??
+        (await el.textContent().catch(() => null)) ??
+        "";
+      if (!isSafeAction(name)) continue;
+      if (
+        await el
+          .click({ timeout: 2_000 })
+          .then(() => true)
+          .catch(() => false)
+      )
+        opened++;
+      await page.waitForTimeout(400);
+    }
+  }
+
+  /**
+   * qt-muse record: 画面とタブを1つずつ開き、起きた要求 (値を含まない形) と
+   * ボタン・メニューの名前を dir/record.json に書き出す。
+   * ロックは1画面ごとに取って放す (見回りの status を長く止めないため)。
+   * 押すのは変更を起こさない操作だけ (record.ts の isSafeAction)。
+   */
+  async record(
+    dir: string,
+    lockPath: string | null = null,
+  ): Promise<{ ok: true; screens: number; requests: number; dir: string }> {
+    const screens: ScreenRecord[] = [];
+    const discovered = new Map<string, string>();
+
+    const runSegment = async (
+      screen: string,
+      fn: (page: Page) => Promise<{ path: string | null; ui: CollectedUi; note?: string }>,
+    ): Promise<void> => {
+      const lock = lockPath ? await acquireLock(lockPath) : null;
+      const bucket: RecordedRequest[] = [];
+      const pending = new Set<Promise<void>>();
+      try {
+        const page = await this.open();
+        attachCapture(page, bucket, pending);
+        try {
+          // 1画面で詰まっても全体が止まらないよう、画面ごとに上限を設ける
+          const result = await Promise.race([
+            fn(page),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("segment_timeout")), 75_000),
+            ),
+          ]);
+          await page.waitForTimeout(600);
+          // 長く開いたままの応答 (ストリーミング等) は待たずに打ち切る
+          await Promise.race([
+            Promise.allSettled([...pending]),
+            new Promise((resolve) => setTimeout(resolve, 2_500)),
+          ]);
+          for (const link of result.ui.links) {
+            try {
+              const u = new URL(link.href);
+              if (u.origin === MUSE_BASE_URL && link.name) discovered.set(link.name, u.pathname);
+            } catch {
+              // 解釈できないリンクは使わない
+            }
+          }
+          screens.push({
+            screen,
+            path: result.path,
+            ui_names: dedupeNames(result.ui.names),
+            requests: dedupeRequests(bucket),
+            ...(result.note ? { note: result.note } : {}),
+          });
+        } finally {
+          await this.close();
+        }
+      } catch (err) {
+        screens.push({
+          screen,
+          path: null,
+          ui_names: [],
+          requests: dedupeRequests(bucket),
+          note: `failed: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      } finally {
+        lock?.release();
+        // 途中経過も残す (詰まった画面の次から再開しやすくするため)
+        try {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            join(dir, "record.json"),
+            `${JSON.stringify({ recorded_at: new Date().toISOString(), screens }, null, 2)}\n`,
+          );
+        } catch {
+          // 書き出しの失敗は次の画面で再試行する
+        }
+      }
+    };
+
+    const gotoCollect = async (
+      page: Page,
+      path: string,
+      explore = true,
+    ): Promise<{ path: string; ui: CollectedUi }> => {
+      await page.goto(`${MUSE_BASE_URL}${path}`, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(2_500);
+      if (explore) await this.exploreSafe(page);
+      const ui = await collectUi(page);
+      return { path: sanitizeUrlPath(page.url()), ui };
+    };
+
+    // ホーム (サイドバーのリンクの発見もここで行う)
+    await runSegment("home", async (page) => gotoCollect(page, "/"));
+
+    for (const plan of PAGE_SCREENS) {
+      if (plan.id === "home") continue;
+      await runSegment(plan.id, async (page) => {
+        if (plan.id === "search" || plan.id === "side-chats") {
+          await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(2_500);
+          // 検索とサイドチャットはホームの部品を開く (変更は起こさない)
+          for (const name of plan.names) {
+            const loc = page.getByRole("button", { name: new RegExp(name) }).first();
+            if ((await loc.count()) > 0 && isSafeAction(name)) {
+              await loc.click({ timeout: 3_000 }).catch(() => {});
+              await page.waitForTimeout(1_200);
+              break;
+            }
+          }
+          const toggle = page.locator(`[aria-label="${SELECTORS.sideChatsLabel}"]`).first();
+          if (plan.id === "side-chats" && (await toggle.count()) > 0) {
+            await toggle.click({ timeout: 3_000 }).catch(() => {});
+            await page.waitForTimeout(1_200);
+          }
+          return { path: sanitizeUrlPath(page.url()), ui: await collectUi(page) };
+        }
+        const found = plan.names
+          .map((n) => discovered.get(n))
+          .find((p): p is string => p !== undefined);
+        const target = found ?? plan.paths[0] ?? "/";
+        const result = await gotoCollect(page, target);
+        return { ...result, note: found ? undefined : "link_not_found_used_candidate_path" };
+      });
+    }
+
+    // ファイルや記憶が見える場所の探し: 発見したリンクの名前から探す
+    await runSegment("files", async (page) => {
+      const hit = [...discovered.entries()].find(([name]) =>
+        /ファイル|記憶|メモリ|file|memory/i.test(name),
+      );
+      if (!hit) {
+        await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2_000);
+        return {
+          path: sanitizeUrlPath(page.url()),
+          ui: await collectUi(page),
+          note: "no_file_or_memory_link_found",
+        };
+      }
+      const result = await gotoCollect(page, hit[1]);
+      return {
+        ...result,
+        note: `via_link_name_shape: ${/ファイル|記憶|メモリ/.test(hit[0]) ? "ja" : "en"}`,
+      };
+    });
+
+    for (const plan of SETTINGS_SCREENS) {
+      await runSegment(plan.id, async (page) => {
+        await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2_500);
+        const dialog = await this.openSettings(page);
+        if (!dialog) {
+          return { path: null, ui: await collectUi(page), note: "settings_dialog_not_found" };
+        }
+        // 設定の節の名前は、節を開けなくても一覧として集める
+        const sectionNames = await collectUi(page, SELECTORS.dialogCss);
+        let clicked = false;
+        for (const name of plan.names) {
+          const candidates = [
+            dialog.getByRole("tab", { name: new RegExp(name) }).first(),
+            dialog.getByRole("button", { name: new RegExp(name) }).first(),
+            dialog.getByRole("menuitem", { name: new RegExp(name) }).first(),
+          ];
+          for (const loc of candidates) {
+            if ((await loc.count()) > 0) {
+              await loc.click({ timeout: 3_000 }).catch(() => {});
+              clicked = true;
+              break;
+            }
+          }
+          if (clicked) break;
+        }
+        await page.waitForTimeout(1_500);
+        if (plan.id === "settings-permissions") {
+          for (const tabName of PERMISSION_TAB_NAMES) {
+            const tab = dialog.getByRole("tab", { name: new RegExp(tabName) }).first();
+            if ((await tab.count()) > 0 && isSafeAction(tabName)) {
+              await tab.click({ timeout: 2_000 }).catch(() => {});
+              await page.waitForTimeout(800);
+            }
+          }
+        }
+        const ui = await collectUi(page, SELECTORS.dialogCss);
+        return {
+          path: sanitizeUrlPath(page.url()),
+          ui: { names: [...sectionNames.names, ...ui.names], links: ui.links },
+          note: clicked ? undefined : "section_not_found",
+        };
+      });
+    }
+
+    const output: RecordOutput = { recorded_at: new Date().toISOString(), screens };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "record.json"), `${JSON.stringify(output, null, 2)}\n`);
+    return {
+      ok: true,
+      screens: screens.length,
+      requests: screens.reduce((n, s) => n + s.requests.length, 0),
+      dir,
+    };
   }
 }
