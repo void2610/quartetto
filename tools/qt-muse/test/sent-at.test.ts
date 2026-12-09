@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { latestSentAt, sentAtOfDay } from "../src/sent-at.js";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { combineSentAts, latestSentAt, sentAtOfDay } from "../src/sent-at.js";
+
+const THREAD_URL = "https://muse.ai/thread/aaaaaaaa-1111-4111-8111-111111111111";
+const THREAD_ID = "aaaaaaaa-1111-4111-8111-111111111111";
+
+async function loadSentAt(dir: string) {
+  process.env.QT_MUSE_SENT_DIR = dir;
+  vi.resetModules();
+  return import("../src/sent-at.js");
+}
 
 describe("送った時刻の控え", () => {
   it("今日の控えだけを、パネルと同じ H:MM で返す", () => {
@@ -18,5 +30,59 @@ describe("送った時刻の控え", () => {
     expect(latestSentAt(null, "12:08")).toBe("12:08");
     expect(latestSentAt("昨日 11:51", "12:08")).toBe("12:08");
     expect(latestSentAt("11:51", null)).toBe("11:51");
+  });
+
+  it("画面から読んだ時刻を、控えの並びの 1 件として扱う", () => {
+    expect(combineSentAts("15:48", ["15:50", "16:01"])).toEqual(["15:50", "16:01", "15:48"]);
+    expect(combineSentAts("15:50", ["15:50"])).toEqual(["15:50"]);
+    expect(combineSentAts(null, ["15:50"])).toEqual(["15:50"]);
+    expect(combineSentAts("昨日 15:48", ["15:50"])).toEqual(["15:50"]);
+    expect(combineSentAts("15:48", [])).toEqual(["15:48"]);
+  });
+
+  it("古い形式の控え {sent_at: ISO} を読める", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    writeFileSync(
+      join(dir, `${THREAD_ID}.json`),
+      JSON.stringify({ sent_at: new Date(2026, 11, 9, 15, 48).toISOString() }),
+    );
+    const mod = await loadSentAt(dir);
+    const now = new Date(2026, 11, 9, 16, 5);
+    expect(mod.recordedSentAts(THREAD_URL, now)).toEqual(["15:48"]);
+    expect(mod.recordedSentAt(THREAD_URL, now)).toBe("15:48");
+    // 日付が変われば捨てる
+    expect(mod.recordedSentAts(THREAD_URL, new Date(2026, 11, 10, 0, 1))).toEqual([]);
+  });
+
+  it("送るたびに今日の時刻が新しい順に積まれ、古い形式も新しい形式へ移る", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    writeFileSync(
+      join(dir, `${THREAD_ID}.json`),
+      JSON.stringify({ sent_at: new Date(2026, 11, 8, 23, 59).toISOString() }),
+    );
+    const mod = await loadSentAt(dir);
+    mod.recordSentAt(THREAD_URL, new Date(2026, 11, 9, 15, 48));
+    mod.recordSentAt(THREAD_URL, new Date(2026, 11, 9, 15, 50));
+    mod.recordSentAt(THREAD_URL, new Date(2026, 11, 9, 16, 1));
+    const now = new Date(2026, 11, 9, 16, 5);
+    // 前日の控えは捨てられ、今日の 3 件が新しい順に残る
+    expect(mod.recordedSentAts(THREAD_URL, now)).toEqual(["16:01", "15:50", "15:48"]);
+    const saved = JSON.parse(readFileSync(join(dir, `${THREAD_ID}.json`), "utf8")) as {
+      sent_ats?: string[];
+    };
+    expect(saved.sent_ats).toHaveLength(3);
+    expect(saved.sent_ats?.[0]).toBe(new Date(2026, 11, 9, 16, 1).toISOString());
+  });
+
+  it("控えは最大 10 件までで、古いものから落ちる", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    const mod = await loadSentAt(dir);
+    for (let minute = 0; minute < 12; minute++) {
+      mod.recordSentAt(THREAD_URL, new Date(2026, 11, 9, 10, minute));
+    }
+    const list = mod.recordedSentAts(THREAD_URL, new Date(2026, 11, 9, 12, 0));
+    expect(list).toHaveLength(10);
+    expect(list[0]).toBe("10:11");
+    expect(list).not.toContain("10:00");
   });
 });
