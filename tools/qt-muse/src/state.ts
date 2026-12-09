@@ -39,7 +39,12 @@ export function museErrorInMessages(messages: readonly string[]): string | null 
 }
 
 /** 許可のカードのボタンの文 (部分一致) */
-export const APPROVE_BUTTON_PARTS: readonly string[] = ["許可する", "承認する"];
+export const APPROVE_BUTTON_PARTS: readonly string[] = [
+  "許可する",
+  "承認する",
+  "一度だけ許可",
+  "このサイトで常に許可",
+];
 export const DENY_BUTTON_PARTS: readonly string[] = ["許可しない", "承認しない", "拒否する"];
 
 /** 承認で押さないサインインの先。見慣れないブラウザからのサインインでアカウントがロックされる (2026-12-08 apple.com で実測) */
@@ -80,7 +85,9 @@ export function pickPermissionCardText(ancestorTexts: readonly string[]): string
     if (!t) continue;
     fallback = t;
     if (t.length > PERMISSION_CARD_TEXT_MAX) break;
-    if (t.includes("許可する") && t.includes("許可しない") && !buttonsOnly(t)) return t;
+    const hasApprove = APPROVE_BUTTON_PARTS.some((part) => t.includes(part));
+    const hasDeny = DENY_BUTTON_PARTS.some((part) => t.includes(part));
+    if (hasApprove && hasDeny && !buttonsOnly(t)) return t;
   }
   return fallback ? fallback.slice(0, PERMISSION_CARD_TEXT_MAX) : null;
 }

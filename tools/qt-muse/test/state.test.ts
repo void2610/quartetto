@@ -108,6 +108,14 @@ describe("許可のカードの検出", () => {
     expect(approveBlockedReason(null)).toBeNull();
   });
 
+  it("pickPermissionCardText は「一度だけ許可／このサイトで常に許可」のカードの本文を選ぶ", () => {
+    const buttons = "一度だけ許可\nこのサイトで常に許可\n許可しない";
+    const card = `Museに\u2068googlevideo.com\u2069との情報共有を許可しますか？\n説明\n${buttons}`;
+    expect(
+      pickPermissionCardText(["許可しない", buttons, card, `${"前の発言".repeat(300)}\n${card}`]),
+    ).toBe(card);
+  });
+
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {
     expect(permissionCardPresent(["許可する", "許可しない"])).toBe(true);
     expect(permissionCardPresent(["許可しない"])).toBe(true);
