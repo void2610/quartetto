@@ -3,6 +3,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
+  MUSE_DONE_NO_REPORT_GRACE_MS,
   QT_MUSE_TIMEOUT_MS,
   createMuseAdapter,
   museHostOf,
@@ -34,12 +35,12 @@ const ctx: LeaseWithContext = {
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
 };
 
-function fakeCaps(stdout: string, seen?: string[][]): Caps {
+function fakeCaps(stdout: string | (() => string), seen?: string[][]): Caps {
   return {
     processRun: async (argv: readonly string[]) => {
       // ssh <host> <リモートのコマンド文字列> を [host, ...リモートの引数] に戻して控える
       seen?.push([argv[1] ?? "", ...remoteArgv(argv[2] ?? "")]);
-      return { exitCode: 0, stdout, stderr: "" };
+      return { exitCode: 0, stdout: typeof stdout === "function" ? stdout() : stdout, stderr: "" };
     },
     toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
   } as unknown as Caps;
@@ -303,10 +304,39 @@ describe("muse アダプター (9.4, MU-04)", () => {
         panel_status: "リンク済み",
       }),
     );
-    expect(await createMuseAdapter(idle).status(ctx)).toEqual({
+    let t = 0;
+    const idleAdapter = createMuseAdapter(idle, () => t);
+    expect(await idleAdapter.status(ctx)).toEqual({
+      state: "working",
+      note: "Muse の応答に報告が無く、続きを待っています",
+    });
+    t = MUSE_DONE_NO_REPORT_GRACE_MS;
+    expect(await idleAdapter.status(ctx)).toEqual({
       state: "needs_input",
       questions: ["Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み）"],
     });
+  });
+
+  it("受けた旨だけ返して一度終わり、作業に戻った Muse は起こさない", async () => {
+    let state = "done";
+    const caps = fakeCaps(() =>
+      JSON.stringify({
+        state,
+        report: null,
+        last_messages: ["自分:\n\n直し方", "決められた形で実装を開始しました"],
+        panel_status: "リンク済み",
+      }),
+    );
+    let t = 0;
+    const adapter = createMuseAdapter(caps, () => t);
+    expect((await adapter.status(ctx)).state).toBe("working");
+    t = 60_000;
+    state = "running";
+    expect((await adapter.status(ctx)).state).toBe("working");
+    // 作業に戻った後の終わりは、そこから猶予を数え直す
+    t = MUSE_DONE_NO_REPORT_GRACE_MS + 60_000;
+    state = "done";
+    expect((await adapter.status(ctx)).state).toBe("working");
   });
 
   it("急かしに何を待っているかを返して止まったものは、報告の抜けにせず working にする", async () => {

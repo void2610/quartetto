@@ -78,6 +78,8 @@ export const QT_MUSE_LOCK_WAIT_MS = 120_000;
 export const QT_MUSE_RUN_MS = 90_000;
 /** qt-muse の1回の呼び出しに待つ時間。ロック待ちの上限＋1回分を下回ると、順番待ちの間に Conductor の send・status・close が切れる */
 export const QT_MUSE_TIMEOUT_MS = QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS;
+/** 報告の無い応答の終わりを止まりと読むまでの猶予。Muse は受けた旨だけ返して一度終わり、続けて作業に戻ることがある */
+export const MUSE_DONE_NO_REPORT_GRACE_MS = 3 * 60_000;
 
 export function sshHost(lease: LeaseWithContext): string {
   // qt-muse を実行する Mac (= executor の config.ssh_host。登録で必須)
@@ -224,8 +226,10 @@ export async function archiveMuseThread(
   );
 }
 
-export function createMuseAdapter(caps: Caps): ExecutorAdapter {
+export function createMuseAdapter(caps: Caps, now: () => number = Date.now): ExecutorAdapter {
   const qtMuse = (lease: LeaseWithContext, args: string[]) => runQtMuse(caps, lease, args);
+  // lease ごとに、報告の無い終わりを最初に見た時刻とそのときの中身
+  const doneNoReportSince = new Map<string, { content: string; at: number }>();
 
   return {
     kind: "muse",
@@ -244,6 +248,7 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
 
     async status(lease): Promise<ExecStatus> {
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
+      if (out.state !== "done" || out.report) doneNoReportSince.delete(lease.lease.id);
       switch (out.state) {
         case "running": {
           // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
@@ -276,6 +281,18 @@ export function createMuseAdapter(caps: Caps): ExecutorAdapter {
             return { state: "working", note: `Muse は待っています: ${museThreadContent(out)}` };
           }
           if (!out.report) {
+            const content = museThreadContent(out);
+            const seen = doneNoReportSince.get(lease.lease.id);
+            if (!seen || seen.content !== content) {
+              doneNoReportSince.set(lease.lease.id, { content, at: now() });
+            }
+            const since = doneNoReportSince.get(lease.lease.id)?.at ?? now();
+            if (now() - since < MUSE_DONE_NO_REPORT_GRACE_MS) {
+              return {
+                state: "working",
+                note: `Muse の応答に報告が無く、続きを待っています${content ? `: ${content}` : ""}`,
+              };
+            }
             return {
               state: "needs_input",
               questions: [
