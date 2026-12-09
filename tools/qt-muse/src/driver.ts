@@ -24,6 +24,7 @@ import {
   type MuseStatus,
   type RawObservation,
   approveBlockedReason,
+  approveSiteBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   permissionCardPresent,
@@ -1186,6 +1187,18 @@ export class MuseDriver {
       "承認ボタンが見つかりません",
       SELECTORS.approvalExactNames,
       approveBlockedReason,
+    );
+  }
+
+  /** 指定のドメインの情報共有のカードで「このサイトで常に許可」を押す。動画を 1 本取るたびにカードが出て一度だけの許可では進まないため */
+  async approveSite(taskUrl: string, domain: string): Promise<{ ok: true }> {
+    return this.pressPermissionButton(
+      taskUrl,
+      [],
+      "approve-site",
+      "このサイトで常に許可のボタンが見つかりません",
+      SELECTORS.approvalSiteExactNames,
+      (cardText) => approveSiteBlockedReason(cardText, domain),
     );
   }
 
