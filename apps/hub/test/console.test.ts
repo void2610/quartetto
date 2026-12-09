@@ -660,6 +660,19 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(detail.leases[0]?.executor_id).toBe("m42");
     expect(detail.leases[0]?.latest_worker_status).toBe("working");
     expect(detail.leases[0]?.latest_worker_status_at).toBe(ts);
+    // 返事を待って手を止めた報告は、Console の作業カードに完了ではなく返事待ちとして出す
+    await env.DB.prepare(
+      "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (?, ?, 'worker.status', ?, ?)",
+    )
+      .bind(
+        taskId,
+        "lse_4242424242424242",
+        JSON.stringify({ state: "finished", report_status: "needs_input" }),
+        ts,
+      )
+      .run();
+    const waiting = await svc.task(taskId);
+    expect(waiting.leases[0]?.latest_worker_status).toBe("needs_input");
     expect(detail.leases[0]?.activity_text).toBe("画面を撮っています");
     expect(detail.leases[0]?.last_activity_at).toBe(ts);
     // snapshot (稼働中の一覧・実行先) にも同じ activity が出る

@@ -766,6 +766,19 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(describeRecentEvent(ev("worker.status", { state: "needs_input" }), s).title).toContain(
       "入力待ち",
     );
+    // 手を止めただけの報告 (needs_input・blocked) は、Worker の状態が finished でも完了と出さない
+    for (const report_status of ["needs_input", "blocked"]) {
+      const view = describeRecentEvent(
+        ev("worker.status", { state: "finished", report_status }),
+        s,
+      );
+      expect(view.title).toContain("入力待ち");
+      expect(view.tone).toBe("amber");
+    }
+    expect(
+      describeRecentEvent(ev("worker.status", { state: "finished", report_status: "done" }), s)
+        .title,
+    ).toBe("「請求書の確認」完了");
     expect(describeRecentEvent(ev("lease.acquired", { executor_id: "mac-a" }), s).title).toBe(
       "「請求書の確認」開始",
     );
