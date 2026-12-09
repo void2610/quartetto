@@ -331,14 +331,14 @@ export async function reportDeliverables(
 }
 
 /** 停滞した Muse を mod が自分で急かすまでの時間と、急かしても動かないとき Conductor を起こすまでの時間 */
-export const MUSE_NUDGE_MS = 10 * 60_000;
+export const MUSE_NUDGE_MS = 15 * 60_000;
 export const MUSE_AFTER_NUDGE_MS = 10 * 60_000;
 /** Muse は裏で走らせたコマンドの結果が自動で届くのを待ち続けて止まることがある */
 /** Muse 側の応答エラーが続いた回数の上限。これに達したら Conductor を起こす */
 export const MUSE_ERROR_WAKE_COUNT = 3;
 /** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
 export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
-export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}10分ほど動きが見えません。裏で走らせたコマンドの結果が自動で届くのを待たず、いまその出力と終了状態を直接見て、次の手順へ進んでください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も15分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
@@ -398,6 +398,8 @@ export interface WakeDeps {
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
+  /** 停滞した Worker の作業を止めてから送る急かし。無ければ sendExec で送る */
+  nudgeExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
 
 export interface WakeTickResult {
@@ -971,17 +973,17 @@ export async function wakeTick(
             [lease.id]: { content, since: now.toISOString(), woke: false },
           };
         } else if (
-          deps.sendExec &&
+          (deps.nudgeExec ?? deps.sendExec) &&
           !stall.nudgedAt &&
           t - Date.parse(stall.since) >= MUSE_NUDGE_MS
         ) {
-          // 人間や Conductor が気づくのを待たず、まず mod が急かす (急かせば中身が変わり数え直しになる)
-          await deps.sendExec(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
+          // 作業中の Muse は送られた文を読まないので、止めてから急かす (急かしの文は中身に数えない)
+          await (deps.nudgeExec ?? deps.sendExec)?.(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
           info(
             "mod",
             lease.id,
             "nudge",
-            `${lease.id}（muse）が10分動かないため、mod が急かしました`,
+            `${lease.id}（muse）が15分動かないため、mod が作業を止めて急かしました`,
             leaseOpen(lease.id),
           );
           state.museStall = {

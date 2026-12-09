@@ -28,6 +28,7 @@ import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from ".
 import { smokeAfterDeploy } from "./deploy-smoke.js";
 import {
   EXEC_TOOLS,
+  execNudgeForLease,
   execSendForLease,
   execStatusForLease,
   isExecToolName,
@@ -338,6 +339,8 @@ function ensureWake($: EngineInterface): void {
   const deps = {
     getExecStatus: (lease: ActiveLease) => execStatusForLease(caps, reg.hubUrl, lease),
     sendExec: (lease: ActiveLease, text: string) => execSendForLease(caps, reg.hubUrl, lease, text),
+    nudgeExec: (lease: ActiveLease, text: string) =>
+      execNudgeForLease(caps, reg.hubUrl, lease, text),
   };
   void wakeOnSessionStart(caps, reg.hubUrl, deps).catch(() => undefined);
   startWakeLoop(caps, reg.hubUrl, deps);

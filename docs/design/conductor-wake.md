@@ -40,7 +40,7 @@ B の理由 (wake.ts の `reasons`):
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
 | B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |
 | B7 | 報告の無いまま、やり直しの上限 2 回に達した | `worker:lease:noreport` |
-| B8 | Muse が mod に急かされても 10 分動かない | `muse-stall:lease:since` |
+| B8 | Muse の最後の発言（mod の急かしの文は数えない）・アバターの下の作業中の表示・このスレッドの作業の手順がどれも 15 分変わらないので、mod が作業を止めてから急かし（作業中の Muse は送られた文を作業が終わるまで読まない）、その後も 10 分動かない | `muse-stall:lease:since` |
 | B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
 | B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
 | B11 | gh の認証が切れて自動で直せない (API の上限は含めない。下の「GitHub の API の上限」) | `gh-auth:host:日付` |

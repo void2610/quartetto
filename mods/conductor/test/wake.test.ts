@@ -1457,36 +1457,41 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).not.toContain("proc_aaa");
     });
 
-    it("急かせるときは10分で mod が Muse を急かし、急かしても10分動かなければ Conductor を起こす", async () => {
+    it("急かせるときは15分で mod が Muse を止めて急かし、急かしても10分動かなければ Conductor を起こす", async () => {
       const { caps, submitted } = fakeCaps(routes);
       const sent: string[] = [];
+      const nudged: string[] = [];
       let note = "Muse のスレッド: ログ確認中";
       const deps = {
         getExecStatus: async () => ({ state: "working", note }),
         sendExec: async (_lease: unknown, text: string) => {
           sent.push(text);
         },
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
       };
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
-      await tick(9);
+      await tick(14);
+      expect(nudged).toHaveLength(0);
+      await tick(15);
+      expect(nudged).toHaveLength(1);
+      expect(nudged[0]).toContain("いまの作業を止めました");
       expect(sent).toHaveLength(0);
-      await tick(10);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]).toContain("結果が自動で届くのを待たず");
       expect(submitted).toHaveLength(0);
-      await tick(19);
+      await tick(24);
       expect(submitted).toHaveLength(0);
-      await tick(20);
+      await tick(25);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("20 分動いていません（mod が急かしても動きません）");
-      expect(sent).toHaveLength(1);
+      expect(submitted[0]).toContain("25 分動いていません（mod が急かしても動きません）");
+      expect(nudged).toHaveLength(1);
       // 急かして動き出せば数え直し、次の停滞でまた急かす
       note = "Muse のスレッド: テストを実行中";
-      await tick(21);
-      await tick(31);
-      expect(sent).toHaveLength(2);
+      await tick(26);
+      await tick(41);
+      expect(nudged).toHaveLength(2);
     });
 
     it("muse 以外と working 以外では起こさない", async () => {
