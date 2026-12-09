@@ -83,6 +83,7 @@ interface LifecycleStep {
 - **画面の操作。** 行のメニュー（ピン留め・名前を変更・アーカイブ・削除）を `contextmenu` の出来事だけで開き、「アーカイブ」を名前で押す。本物の右クリックは、画面の下端の行ではメニューが上へ開き、指を離した位置の「削除」を選んで削除の確認を出す（2026-12-03 に実測）。押したあとに削除の確認が出たら押さずに止める。
 - **消えたかの確かめ。** 同じ題名の行が1つ減ったかで見る（同じ題名のサブチャットが複数ありうる）。
 - **すでに一覧に無い・メインのスレッド**は `archived: false` を返し、段は失敗にしない。
+- **人間がそのまま使うサブチャットは残す。** lease のタスクが人間を待つ・人間が止めた（`data.waiting_on` が `human` か `hold`）ものは、閉じるときの段も見回りもアーカイブしない。人間が Muse に直接指示しているスレッドは、Conductor の見回りから外すために lease を閉じても、人間の作業の場として一覧に残す。
 
 ## 5. セッションとサブチャットが増え続けないようにする
 
@@ -93,7 +94,7 @@ interface LifecycleStep {
 - **Worker が自分で立てた確かめ用のセッション・サブチャット**は、Worker が確かめ終えたらアーカイブしてから報告する。指示書の既定の制約（`DEFAULT_BRIEF_CONSTRAINTS`）に載せている。
 - **見回りの取りこぼしの片付け**（`session-archive.ts` の `sweepStaleSessions`。`sweepStaleHosts` の30分おきの見回りの中で走り、1回あたり最大5件ずつ。結果は `staleSessions`）:
   - Claude のセッション: `list_sessions` のうち、Quartetto が立てたもの（題が `[qt]` で始まる・`quartetto` タグ・閉じた lease の `session_id`）で、動いている lease に結びつかず（`session_id`・`lease:<id>` タグ）、動作中でなく、1時間以上動いていないものだけをアーカイブする。人間が自分で開いたものは Quartetto の印が無いので触らない。
-  - Muse のサブチャット: 閉じた lease（`released`、新しい50件）の `task_url` が `qt-muse list` にあり、動いている lease の `task_url` でないものだけをアーカイブする。題では見分けられないので、lease に結びつくものだけを対象にする。
+  - Muse のサブチャット: 閉じた lease（`released`、新しい50件）の `task_url` が `qt-muse list` にあり、動いている lease の `task_url` でないものだけをアーカイブする。題では見分けられないので、lease に結びつくものだけを対象にする。lease のタスクが `human` か `hold` になったもの（閉じた後に付いたものを含む）と、タスクを引けなかったものは残す。
 
 ## 6. Remote Control が使っているフォルダ（served-folder）
 
