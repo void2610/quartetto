@@ -10,8 +10,10 @@ const ALLOW: GuardDecision = { action: "allow" };
 const deny = (reason: string): GuardDecision => ({ action: "deny", reason });
 
 export interface GuardContext {
-  /** G-11 で pnpm verify を実行する関数 */
-  runVerify?: () => Promise<{ ok: boolean; stage: string; tail: string; refusal?: string }>;
+  /** G-11 で rev (既定は HEAD) の CI verify を確かめる関数 */
+  runVerify?: (
+    rev?: string,
+  ) => Promise<{ ok: boolean; stage: string; tail: string; refusal?: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
@@ -303,6 +305,15 @@ export function isGitPushCommand(command: string): boolean {
   return splitCommandSegments(command).some((segment) => pushArgsOf(segment) !== null);
 }
 
+/** push で送るコミット。refspec の送り元を返し、refspec が無ければ HEAD (削除だけの refspec は除く) */
+function pushSources(args: string[]): string[] {
+  const refspecs = args.filter((w) => !w.startsWith("-")).slice(1);
+  if (refspecs.length === 0) return ["HEAD"];
+  return refspecs
+    .map((r) => (r.includes(":") ? (r.split(":")[0] ?? "") : r).replace(/^\+/, ""))
+    .filter((src) => src !== "");
+}
+
 function pushTarget(args: string[]): { branches: string[]; force: boolean } {
   // git push [remote] [refspec...]。+<refspec> も強制 push
   const refspecs = args.filter((w) => !w.startsWith("-")).slice(1);
@@ -454,12 +465,20 @@ export async function checkG11(
   if (!ctx.runVerify) {
     return deny("verify を実行できないため拒否します (G-11)");
   }
-  const result = await ctx.runVerify();
-  if (!result.ok) {
-    if (result.refusal) return deny(`${result.refusal} (G-11)`);
-    return deny(
-      `pnpm verify が ${result.stage} で失敗したため拒否します。出力の末尾: ${result.tail} (G-11)`,
-    );
+  // push は送るコミットを、デプロイは作業ツリーの HEAD を確かめる
+  const revs = new Set<string>();
+  for (const segment of deploys) {
+    const args = pushArgsOf(segment);
+    for (const rev of args === null ? ["HEAD"] : pushSources(args)) revs.add(rev);
+  }
+  for (const rev of revs) {
+    const result = await ctx.runVerify(rev);
+    if (!result.ok) {
+      if (result.refusal) return deny(`${result.refusal} (G-11)`);
+      return deny(
+        `pnpm verify が ${result.stage} で失敗したため拒否します。出力の末尾: ${result.tail} (G-11)`,
+      );
+    }
   }
   return ALLOW;
 }

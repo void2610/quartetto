@@ -298,6 +298,28 @@ describe("G-09 / G-11", () => {
       "allow",
     );
   });
+  it("push は refspec の送り元を、デプロイと refspec の無い push は HEAD を確かめる", async () => {
+    const seen: (string | undefined)[] = [];
+    const runVerify = async (rev?: string) => {
+      seen.push(rev);
+      return { ok: true, stage: "", tail: "" };
+    };
+    await checkG11(bash("git push origin 7c8e0f6:main"), ctx({ runVerify }));
+    await checkG11(bash("git push origin +abc123:refs/heads/main"), ctx({ runVerify }));
+    await checkG11(bash("git push origin main"), ctx({ runVerify }));
+    await checkG11(bash("git push"), ctx({ runVerify }));
+    await checkG11(bash("wrangler deploy"), ctx({ runVerify }));
+    expect(seen).toEqual(["7c8e0f6", "abc123", "main", "HEAD", "HEAD"]);
+  });
+  it("送り元の verify が通らなければ拒否", async () => {
+    const runVerify = async (rev?: string) =>
+      rev === "HEAD"
+        ? { ok: true, stage: "", tail: "" }
+        : { ok: false, stage: "", tail: "", refusal: `${rev} は走行中` };
+    const decision = await checkG11(bash("git push origin 7c8e0f6:main"), ctx({ runVerify }));
+    expect(decision?.action).toBe("deny");
+    if (decision?.action === "deny") expect(decision.reason).toContain("7c8e0f6");
+  });
   it("verify が落ちたら段階つきで拒否", async () => {
     const runVerify = async () => ({ ok: false, stage: "test", tail: "1 failed" });
     const decision = await checkG11(bash("git push origin main"), ctx({ runVerify }));
