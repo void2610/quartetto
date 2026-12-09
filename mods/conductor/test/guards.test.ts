@@ -10,6 +10,7 @@ import {
   checkG12,
   checkG16,
   checkG17,
+  checkG18,
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
@@ -526,5 +527,20 @@ describe("G-17: Claude の Worker は Muse にできない作業にだけ使う"
       ),
     ).toBeNull();
     expect(checkG17({ tool: "Bash", input: { command: "ls" } }, claude)).toBeNull();
+  });
+});
+
+describe("G-18: Conductor の裏のエージェントは会話を引き継がず軽いモデルで走らせる", () => {
+  const agent = (input: Record<string, unknown>) => ({ tool: "Agent", input });
+  it("fork と、model を省いた・重いモデルの呼び出しは拒否", () => {
+    expect(checkG18(agent({ subagent_type: "fork", prompt: "x" }))?.action).toBe("deny");
+    expect(checkG18(agent({ subagent_type: "fork", model: "sonnet" }))?.action).toBe("deny");
+    expect(checkG18(agent({ prompt: "x" }))?.action).toBe("deny");
+    expect(checkG18(agent({ model: "opus" }))?.action).toBe("deny");
+  });
+  it("sonnet・haiku の新しいエージェントと、Agent 以外は通す", () => {
+    expect(checkG18(agent({ subagent_type: "Explore", model: "sonnet" }))).toBeNull();
+    expect(checkG18(agent({ model: "haiku" }))).toBeNull();
+    expect(checkG18({ tool: "Bash", input: { command: "ls" } })).toBeNull();
   });
 });
