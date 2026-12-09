@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Conductor の起動と終了</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes spin { to { transform: rotate(360deg) } }
+</style>
+</helmet>
+<div style="width: {{width}}px; box-sizing: border-box; background: {{t.bg}}; color: {{t.text}}; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif">
+  <sc-if value="{{ !phone }}" hint-placeholder-val="{{ true }}">
+    <header style="height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 24px">
+      <h1 style="margin: 0; font-size: 16px; font-weight: 600">Conductor</h1>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: {{chipBg}}; color: {{chipFg}}; font-size: 12px; font-weight: 500; white-space: nowrap">
+        <sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; animation: spin 1s linear infinite"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span></sc-if>
+        <sc-if value="{{ !busy }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: {{dot}}"></span></sc-if>
+        {{chip}}
+      </span>
+      <span style="flex: 1"></span>
+      <button type="button" style="height: 36px; padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: {{btnBg}}; color: {{btnFg}}; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 500; opacity: {{btnOpacity}}">
+        <sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; animation: spin 1s linear infinite"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span></sc-if>
+        <sc-if value="{{ icon === 'power' }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg></sc-if>
+        <sc-if value="{{ icon === 'play' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></sc-if>
+        {{btn}}
+      </button>
+      <button type="button" aria-label="作業パネルを閉じる" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: {{t.surface}}; color: {{t.text}}; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+    </header>
+    <sc-if value="{{ failed }}" hint-placeholder-val="{{ false }}"><output style="display: block; padding: 0 24px 10px; font-size: 13px; line-height: 18px; color: {{t.redText}}">{{failure}}</output></sc-if>
+  </sc-if>
+  <sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+    <header style="height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-bottom: 1px solid {{t.line}}">
+      <button type="button" aria-label="メニューを開く" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: {{t.text}}; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 18px">
+        <span style="font-size: 16px; font-weight: 600; line-height: 22px">Conductor</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: {{t.muted}}; white-space: nowrap">
+          <sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; animation: spin 1s linear infinite"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span></sc-if>
+          <sc-if value="{{ !busy }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: {{dot}}"></span></sc-if>
+          {{phoneChip}}
+        </span>
+      </div>
+      <button type="button" aria-label="{{phoneLabel}}" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; display: flex; align-items: center; justify-content: center; opacity: {{btnOpacity}}">
+        <span style="width: 32px; height: 32px; border-radius: 999px; background: {{faceBg}}; color: {{btnFg}}; display: flex; align-items: center; justify-content: center">
+          <sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; animation: spin 1s linear infinite"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span></sc-if>
+          <sc-if value="{{ icon === 'power' }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg></sc-if>
+          <sc-if value="{{ icon === 'play' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></sc-if>
+        </span>
+      </button>
+      <button type="button" aria-label="作業パネルを開く" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: {{t.text}}; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+    </header>
+    <sc-if value="{{ failed }}" hint-placeholder-val="{{ false }}"><output style="display: block; padding: 10px 16px; font-size: 13px; line-height: 18px; color: {{t.redText}}">{{failure}}</output></sc-if>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["running","stopping","stopped","stale","starting","failed"],"default":"running"},"dark":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"$preview":{"width":720,"height":120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var dark = this.props.dark ?? false;
+    var phone = this.props.phone ?? false;
+    var state = this.props.state || 'running';
+    var light = {
+      bg: '#FCFCFC', surface: '#F3F4F5', text: '#111112', muted: '#5E6166', faint: '#9A9DA1', line: '#ECEDEE',
+      accent: '#0064D4', onAccent: '#FFFFFF', green: '#1A7F45', greenBg: '#E5F4EA',
+      red: '#D93A3F', redBg: '#FDECEC', redText: '#B42318'
+    };
+    var night = {
+      bg: '#111112', surface: '#1E1F21', text: '#F2F2F3', muted: 'rgba(255,255,255,0.6)', faint: 'rgba(255,255,255,0.38)', line: 'rgba(255,255,255,0.08)',
+      accent: '#4D9BFF', onAccent: '#0B1220', green: '#4CAF7D', greenBg: '#173325',
+      red: '#E5484D', redBg: '#3D1A1C', redText: '#FF9A9D'
+    };
+    var t = dark ? night : light;
+    // 状態ごとのチップとボタン。失敗の行は「止まっている」で起動を頼めなかった例
+    var s = {
+      running: { chip: '作業中 · 15:19 から', phoneChip: '作業中', chipBg: t.greenBg, chipFg: t.green, dot: t.green, btn: '終了', icon: 'power', start: false },
+      stopping: { chip: '終了しています', phoneChip: '終了しています', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '終了しています', icon: 'none', start: false, busy: true },
+      stopped: { chip: '終了中 · 15:40 にあなたが終了', phoneChip: '終了中 · 15:40', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '起動', icon: 'play', start: true },
+      stale: { chip: '止まっている · 14:30 から', phoneChip: '止まっている · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true },
+      starting: { chip: '起動しています', phoneChip: '起動しています', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '起動しています', icon: 'none', start: true, busy: true },
+      failed: { chip: '止まっている · 14:30 から', phoneChip: '止まっている · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true, failed: true }
+    }[state];
+    return {
+      t: t,
+      phone: phone,
+      width: phone ? 390 : 720,
+      busy: !!s.busy,
+      failed: !!s.failed,
+      failure: '起動できませんでした（m1 の中継エージェントにつながっていません）。もう一度押してください',
+      chip: s.chip,
+      phoneChip: s.phoneChip,
+      chipBg: s.chipBg,
+      chipFg: s.chipFg,
+      dot: s.dot,
+      btn: s.btn,
+      icon: s.icon,
+      phoneLabel: s.busy ? s.btn : 'Conductor を' + s.btn,
+      btnBg: s.start ? t.accent : t.surface,
+      btnFg: s.start ? t.onAccent : t.text,
+      faceBg: s.start ? t.accent : 'transparent',
+      btnOpacity: s.busy ? 0.6 : 1
+    };
+  }
+}
+</script>
+</body>
+</html>

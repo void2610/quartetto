@@ -68,6 +68,70 @@ export function conductorStatusText(conductor: ConductorState | null, now: Date)
     : "Conductor：待機中";
 }
 
+export type ConductorPowerAction = "start" | "stop";
+
+/** 起動・終了を押してから結果が出るまでの間の印 (押した時刻はブラウザの時計) */
+export interface ConductorPowerPending {
+  action: ConductorPowerAction;
+  at: string;
+}
+
+/** 見出し行の起動・終了の状態 (ConductorPower.dc.html の 6 つから「頼めなかった」を除いたもの) */
+export type ConductorPowerView =
+  | { kind: "running" }
+  | { kind: "stopped"; at: string }
+  | { kind: "stale"; since: string | null }
+  | { kind: "stopping" }
+  | { kind: "starting" };
+
+const POWER_STOP_TIMEOUT_MS = 60_000;
+const POWER_START_TIMEOUT_MS = 3 * 60_000;
+
+export function conductorPowerView(
+  conductor: ConductorState | null,
+  pending: ConductorPowerPending | null,
+  now: Date,
+): ConductorPowerView {
+  if (pending) return { kind: pending.action === "stop" ? "stopping" : "starting" };
+  if (conductor?.stopped_by_human_at) return { kind: "stopped", at: conductor.stopped_by_human_at };
+  if (isConductorStale(conductor, now))
+    return { kind: "stale", since: conductor?.heartbeat_at ?? null };
+  return { kind: "running" };
+}
+
+/** 押した後の待ちが終わったか。終わっていなければ null、終わったら失敗の文 (成功なら null) を持つ */
+export function settleConductorPower(
+  pending: ConductorPowerPending,
+  conductor: ConductorState | null,
+  events: ConsoleEventItem[],
+  now: Date,
+): { failure: string | null } | null {
+  const at = Date.parse(pending.at);
+  const resultType =
+    pending.action === "stop" ? "conductor.stop_result" : "conductor.revive_result";
+  const result = events.find((e) => e.type === resultType && Date.parse(e.created_at) > at);
+  if (result && result.payload?.ok === false) {
+    const lines = Array.isArray(result.payload.lines)
+      ? result.payload.lines.filter((l): l is string => typeof l === "string")
+      : [];
+    return { failure: conductorPowerFailureText(pending.action, lines.join("、")) };
+  }
+  if (pending.action === "stop") {
+    if (result) return { failure: null };
+    return now.getTime() - at > POWER_STOP_TIMEOUT_MS ? { failure: null } : null;
+  }
+  const heartbeat = conductor?.heartbeat_at ? Date.parse(conductor.heartbeat_at) : Number.NaN;
+  if (Number.isFinite(heartbeat) && heartbeat > at) return { failure: null };
+  return now.getTime() - at > POWER_START_TIMEOUT_MS ? { failure: null } : null;
+}
+
+/** 頼めなかった理由の 1 行。Hub の error が既に「〜できませんでした」で始まればそのまま使う */
+export function conductorPowerFailureText(action: ConductorPowerAction, reason: string): string {
+  const label = action === "stop" ? "終了できませんでした" : "起動できませんでした";
+  const head = reason.startsWith(label) ? reason : reason ? `${label}（${reason}）` : label;
+  return `${head}。もう一度押してください`;
+}
+
 /** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
 /** 送信直後の楽観的な吹き出し。添付は blob URL のサムネイルで出し、送信の成否を持つ */
 export interface LocalConversationItem extends ConsoleConversationItem {

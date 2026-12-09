@@ -2,6 +2,7 @@
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import {
   CONVERSATION_PAGE_SIZE,
+  type ConductorState,
   type ConsoleAgendaItem,
   type ConsoleArtifactItem,
   type ConsoleConversationCursor,
@@ -105,6 +106,7 @@ import {
   PencilLine,
   Play,
   Plus,
+  Power,
   Reply,
   RotateCcw,
   Search,
@@ -143,6 +145,9 @@ import { MemoryView } from "./memory.js";
 import { apiFetch } from "./session.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import {
+  type ConductorPowerAction,
+  type ConductorPowerPending,
+  type ConductorPowerView,
   type LocalConversationItem,
   type LocalSendState,
   type TaskGoSent,
@@ -153,6 +158,7 @@ import {
   artifactUrl,
   buildViewModel,
   canInterruptLease,
+  conductorPowerView,
   conversationTailKey,
   elapsedText,
   finishedTasksOf,
@@ -240,6 +246,11 @@ export interface AppProps {
   onDreamingRun?: () => Promise<void>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
   onCancelTask?: (id: string) => Promise<void>;
+  /** 起動・終了を押してから結果が出るまでの印 (client.tsx が持つ) */
+  powerPending?: ConductorPowerPending | null;
+  /** 起動・終了を頼めなかった理由の 1 行。次に押すまで出す */
+  powerFailure?: string | null;
+  onConductorPower?: (action: ConductorPowerAction) => void;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
   finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
@@ -4851,9 +4862,33 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
   }
 }
 
-function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
+function ConductorChip({
+  snapshot,
+  now,
+  power,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  power: ConductorPowerView;
+}) {
   const conductor = snapshot.conductor ?? null;
   if (!conductor) return null;
+  if (power.kind === "stopping" || power.kind === "starting") {
+    return (
+      <span className="chip chip-gray">
+        <LoaderCircle size={14} className="spin" />
+        {power.kind === "stopping" ? "終了しています" : "起動しています"}
+      </span>
+    );
+  }
+  if (power.kind === "stopped") {
+    return (
+      <span className="chip chip-gray">
+        <span className="dot" style={{ background: "var(--faint)" }} />
+        {`終了中 · ${formatHm(power.at)} にあなたが終了`}
+      </span>
+    );
+  }
   const limitUntil = conductorUsageLimitUntil(conductor, now);
   if (limitUntil) {
     return (
@@ -4863,11 +4898,12 @@ function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
       </span>
     );
   }
-  if (isConductorStale(conductor, now)) {
+  if (power.kind === "stale") {
     return (
       <span className="chip chip-red">
         <span className="dot" />
         止まっている
+        {power.since ? ` · ${formatHm(power.since)} から` : ""}
       </span>
     );
   }
@@ -4887,6 +4923,68 @@ function ConductorChip({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
       {conductor.turn_completed_at ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}` : ""}
     </span>
   );
+}
+
+/** 見出し行の起動・終了のボタン (ConductorPower.dc.html)。phone はスマホの見出しの 44px のアイコンボタン */
+function ConductorPowerButton({
+  power,
+  phone,
+  onPower,
+}: {
+  power: ConductorPowerView;
+  phone: boolean;
+  onPower?: (action: ConductorPowerAction) => void;
+}) {
+  const busy = power.kind === "stopping" || power.kind === "starting";
+  const start = power.kind !== "running" && power.kind !== "stopping";
+  const label =
+    power.kind === "stopping"
+      ? "終了しています"
+      : power.kind === "starting"
+        ? "起動しています"
+        : start
+          ? "起動"
+          : "終了";
+  const icon = busy ? (
+    <LoaderCircle size={14} strokeWidth={2.4} className="spin" />
+  ) : start ? (
+    <Play size={16} strokeWidth={2} />
+  ) : (
+    <Power size={16} strokeWidth={2} />
+  );
+  const tone = start ? " is-start" : "";
+  const onClick = busy ? undefined : () => onPower?.(start ? "start" : "stop");
+  if (phone) {
+    return (
+      <button
+        type="button"
+        className={`icon-button power-icon${tone}`}
+        aria-label={busy ? label : `Conductor を${label}`}
+        aria-disabled={busy || undefined}
+        onClick={onClick}
+      >
+        <span className="power-icon-face">{icon}</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`power-button${tone}`}
+      aria-disabled={busy || undefined}
+      onClick={onClick}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function powerStatusDot(power: ConductorPowerView, conductor: ConductorState, now: Date): string {
+  if (power.kind === "stopped") return "var(--faint)";
+  if (conductorUsageLimitUntil(conductor, now)) return "var(--amber)";
+  if (power.kind === "stale") return "var(--red)";
+  return conductor.state === "working" ? "var(--green)" : "var(--faint)";
 }
 
 /** 画面全体 (手本の形)。帯は置かない */
@@ -5372,6 +5470,7 @@ export function AppView(props: AppProps) {
   });
   const vm = buildViewModel(snapshot, now);
   const conductor = snapshot.conductor ?? null;
+  const power = conductorPowerView(conductor, props.powerPending ?? null, now);
   // CN-29: スマホでは判断を下から出る1枚で扱う
   const [decisionOpen, setDecisionOpen] = React.useState(false);
   // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
@@ -5408,30 +5507,37 @@ export function AppView(props: AppProps) {
             <span className="mh-name">{screenName(snapshot, route)}</span>
             {route.kind === "conductor" && conductor ? (
               <span className="mh-status">
-                <span
-                  className="status-dot"
-                  style={{
-                    width: 6,
-                    height: 6,
-                    background: conductorUsageLimitUntil(conductor, now)
-                      ? "var(--amber)"
-                      : vm.conductorStale
-                        ? "var(--red)"
-                        : conductor.state === "working"
-                          ? "var(--green)"
-                          : "var(--faint)",
-                  }}
-                />
-                {conductorUsageLimitUntil(conductor, now)
-                  ? `上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`
-                  : vm.conductorStale
-                    ? "止まっている"
-                    : conductor.state === "working"
-                      ? "作業中"
-                      : "待機中"}
+                {power.kind === "stopping" || power.kind === "starting" ? (
+                  <LoaderCircle size={14} strokeWidth={2.4} className="spin" />
+                ) : (
+                  <span
+                    className="status-dot"
+                    style={{
+                      width: 6,
+                      height: 6,
+                      background: powerStatusDot(power, conductor, now),
+                    }}
+                  />
+                )}
+                {power.kind === "stopping"
+                  ? "終了しています"
+                  : power.kind === "starting"
+                    ? "起動しています"
+                    : power.kind === "stopped"
+                      ? `終了中 · ${formatHm(power.at)}`
+                      : conductorUsageLimitUntil(conductor, now)
+                        ? `上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`
+                        : power.kind === "stale"
+                          ? `止まっている${power.since ? ` · ${formatHm(power.since)} から` : ""}`
+                          : conductor.state === "working"
+                            ? "作業中"
+                            : "待機中"}
               </span>
             ) : null}
           </div>
+          {route.kind === "conductor" && conductor ? (
+            <ConductorPowerButton power={power} phone onPower={props.onConductorPower} />
+          ) : null}
           <button
             type="button"
             className="icon-button"
@@ -5464,9 +5570,16 @@ export function AppView(props: AppProps) {
               <header className="center-header">
                 <h1 className="screen-title">{screenName(snapshot, route)}</h1>
                 {route.kind === "conductor" ? (
-                  <ConductorChip snapshot={snapshot} now={now} />
+                  <ConductorChip snapshot={snapshot} now={now} power={power} />
                 ) : null}
                 <span className="spacer" />
+                {route.kind === "conductor" && conductor ? (
+                  <ConductorPowerButton
+                    power={power}
+                    phone={false}
+                    onPower={props.onConductorPower}
+                  />
+                ) : null}
                 <button
                   type="button"
                   className="icon-button surface"
@@ -5477,6 +5590,9 @@ export function AppView(props: AppProps) {
                 </button>
               </header>
             )}
+            {route.kind === "conductor" && props.powerFailure ? (
+              <output className="power-failed is-failed">{props.powerFailure}</output>
+            ) : null}
             {route.kind === "memory" ? (
               <MemoryView
                 projects={snapshot.projects ?? []}

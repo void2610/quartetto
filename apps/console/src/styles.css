@@ -589,6 +589,56 @@ body,
 .icon-button.surface {
   background: var(--surface);
 }
+/* Conductor の起動・終了 (ConductorPower.dc.html) */
+.power-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.power-button.is-start {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.power-button[aria-disabled="true"],
+.power-icon[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+.power-icon-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+}
+.power-icon.is-start .power-icon-face {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.power-failed {
+  display: block;
+  padding: 0 24px 10px;
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  color: var(--red-text);
+}
+@media (max-width: 767px) {
+  .power-failed {
+    padding: 10px 16px;
+  }
+}
 .mobile-header .icon-button {
   width: 44px;
   height: 44px;
