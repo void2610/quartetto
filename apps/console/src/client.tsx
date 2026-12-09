@@ -24,16 +24,20 @@ import { processImageFile } from "./image.js";
 import { apiFetch } from "./session.js";
 import { AppView } from "./ui.js";
 import {
+  type ConductorPowerAction,
+  type ConductorPowerPending,
   type LocalSendState,
   type TaskGoSent,
   type TaskNoteSent,
   type TaskWorkerSent,
   type WorkerAction,
   canAddAttachments,
+  conductorPowerFailureText,
   createGoGuard,
   enterKeyAction,
   isSearchShortcut,
   optimisticMessage,
+  settleConductorPower,
 } from "./view.js";
 import "./styles.css";
 
@@ -48,6 +52,9 @@ let panelHidden = false;
 let dropActive = false;
 let composerKey = 0;
 const local: LocalSendState = { items: [], error: null };
+let powerPending: ConductorPowerPending | null = null;
+let powerFailure: string | null = null;
+let powerTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** CN-26: 送信前の添付。送る前に WebP へ変換した Blob とプレビューの URL を持つ */
 interface PendingAttachment {
@@ -141,8 +148,53 @@ async function cancelTask(id: string): Promise<void> {
   refreshAll();
 }
 
+/** 起動・終了を Hub に頼む。結果の到着 (または打ち切り) は renderApp の settleConductorPower で見る */
+async function requestConductorPower(action: ConductorPowerAction): Promise<void> {
+  powerFailure = null;
+  powerPending = { action, at: new Date().toISOString() };
+  renderApp();
+  // 結果が来ないままでも打ち切りの時刻に画面を描き直す
+  if (powerTimer !== null) clearTimeout(powerTimer);
+  powerTimer = setTimeout(renderApp, (action === "stop" ? 60 : 180) * 1000 + 1000);
+  try {
+    const res = await apiFetch("/api/conductor/power", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        error?: string | { message?: string };
+      } | null;
+      const reason =
+        typeof body?.error === "string" ? body.error : (body?.error?.message ?? `${res.status}`);
+      powerPending = null;
+      powerFailure = conductorPowerFailureText(action, reason);
+    }
+  } catch (err) {
+    powerPending = null;
+    powerFailure = conductorPowerFailureText(
+      action,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+  renderApp();
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
+  if (powerPending) {
+    const settled = settleConductorPower(
+      powerPending,
+      lastSnapshot.conductor ?? null,
+      lastSnapshot.events,
+      new Date(),
+    );
+    if (settled) {
+      powerPending = null;
+      powerFailure = settled.failure;
+    }
+  }
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
   // AppView はスケルトンにしない (スケルトンは詳細が無い間だけ)
   const route = parseRoute(window.location.hash);
@@ -183,6 +235,9 @@ function renderApp(): void {
       onDeleteMemory={deleteMemory}
       onDreamingRun={runDreaming}
       onCancelTask={cancelTask}
+      powerPending={powerPending}
+      powerFailure={powerFailure}
+      onConductorPower={(action) => void requestConductorPower(action)}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       panelHidden={panelHidden}
