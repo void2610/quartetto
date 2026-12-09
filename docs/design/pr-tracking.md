@@ -36,6 +36,10 @@ PR の artifact を作るとき、と PR の head のブランチが変わった
 
 Hub が結んだ task_id は `data.auto_linked_task` に残す。後で Conductor が qt_artifact_upsert で task_id を付け替えると、この値と食い違い、Hub はその PR を結び直さない。Conductor が先に作った artifact (task_id が入っているもの) も同じ。結び直すのは、未結合のものと、Hub が結んだままのものだけ。
 
+## 登録の無いリポジトリの PR
+
+Hub は projects に status: active で登録されたリポジトリの webhook だけを扱う (GH-02)。ただし共通のパッケージ (liminal-palette など) のように登録の無いリポジトリでも、タスクに結んだ PR (artifact がすでにあるもの) は、pull_request と pull_request_review の知らせで状態を追う。そうした PR の artifact を新しく作ることはせず、project_id も付けない。
+
 ## Conductor の役割
 
 Conductor は Worker の報告を確かめるとき、PR の artifact がタスクに結ばれているかを見る。結ばれていなければ (ブランチ名が上の形でない、など) artifact (kind: "pr") に task_id と lease_id を足す。報告の PR が Hub に無いままなら GitHub App の設定漏れを疑い、question_to_human を登録する。
