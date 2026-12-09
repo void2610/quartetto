@@ -69,4 +69,18 @@ export const SELECTORS = {
   usageHeadings: ["利用状況", "Usage"],
   /** 詳細の読み込み中に出る文字 */
   loadingTextParts: ["読み込み中", "Loading"],
+  /** ライブラリのシステムファイルのツリーの行 (2026-12-09 実測) */
+  fileRowCss: "div[role='button']",
+  /** ファイル行の名前の要素 (この要素の表示位置でツリーの深さが分かる) */
+  fileNameCss: "div.min-w-0",
+  /** ファイル表示ダイアログの「その他のアクション」ボタン */
+  fileActionsLabel: "その他のアクション",
+  /** その他のアクションのメニューのダウンロード (素の「ダウンロード」。PDF でない方) */
+  downloadMenuName: "ダウンロード",
+  /** その他のアクションのメニューの削除 */
+  deleteMenuName: "削除",
+  /** 削除の確認ダイアログの確定ボタン */
+  deleteConfirmName: "削除する",
+  /** システムファイル画面のアップロード用のファイル入力 */
+  fileInputCss: 'input[type="file"]',
 } as const;
