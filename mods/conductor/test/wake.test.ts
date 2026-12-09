@@ -570,6 +570,21 @@ describe("起床ループ (7.7)", () => {
     expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t7", "t1", "t9", "t3"]);
   });
 
+  it("unstartedTasks は先のタスクを待つ条件待ちを、先のタスクが済むまで返さず、済めば6時間を待たずに返す", () => {
+    const now = Date.parse("2026-12-04T04:00:00Z");
+    const waitFor = (id: string, after: string) => ({
+      id,
+      status: "open",
+      updated_at: "2026-12-04T03:50:00Z",
+      data: { waiting_on: "condition", condition: "左手の件の後", after_task: after },
+    });
+    const tasks = [waitFor("t1", "tsk_running"), waitFor("t2", "tsk_finished")];
+    expect(unstartedTasks(tasks, now, new Set(["tsk_running"])).map((t) => t.id)).toEqual(["t2"]);
+    expect(unstartedLabel(tasks[1] as Parameters<typeof unstartedLabel>[0])).toBe(
+      "t2（t2）［条件待ち（先の tsk_finished が済んだ）：左手の件の後］",
+    );
+  });
+
   it("unstartedLabel は条件待ちのタスクに見直す条件を添える", () => {
     expect(
       unstartedLabel({
