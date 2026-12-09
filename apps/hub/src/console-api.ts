@@ -124,6 +124,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().reorderProjects(ids);
   }
 
+  /** 左の一覧からプロジェクトを隠す・戻す */
+  async setProjectHidden(id: string, hidden: boolean) {
+    return this.service().setProjectHidden(id, hidden);
+  }
+
   /** 実行先の使う／使わない・同時に動かせる数を変える */
   async updateExecutorSettings(
     id: string,

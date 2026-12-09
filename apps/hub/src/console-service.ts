@@ -828,11 +828,13 @@ export function createConsoleService(
         emoji: string | null;
         display_name: string | null;
         sort_order: number | null;
+        hidden_at: string | null;
       }>();
     return results.map((r) => ({
       ...r,
       config: parseJson(r.config, {}),
       sort_order: r.sort_order ?? 0,
+      hidden_at: r.hidden_at ?? null,
     }));
   };
 
@@ -1155,6 +1157,19 @@ export function createConsoleService(
     return { ok: true };
   };
 
+  // 左の一覧から隠す・戻す。sort_order は触らないので、戻すと元の位置に出る
+  const setProjectHidden = async (id: string, hidden: boolean): Promise<{ ok: boolean }> => {
+    if (typeof hidden !== "boolean") throw new Error("hidden の指定が不正です");
+    const row = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first();
+    if (!row) return { ok: false };
+    await db
+      .prepare("UPDATE projects SET hidden_at = ?, updated_at = ? WHERE id = ?")
+      .bind(hidden ? now() : null, now(), id)
+      .run();
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
+
   // 実行先の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
   // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
@@ -1393,6 +1408,7 @@ export function createConsoleService(
     unanswer,
     updateProjectLabel,
     reorderProjects,
+    setProjectHidden,
     updateExecutorSettings,
     reorderExecutors,
     attachment,
