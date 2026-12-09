@@ -116,6 +116,20 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
     expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:40")).toEqual([]);
   });
 
+  it("指示の次の分に始まった項目も拾い、数分より後か、その間に他の項目もあれば拾わない", () => {
+    const started = {
+      lines: ["腰だめでの銃の動きを再現", "シナリオと移動を調査しています", "11:52"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const earlier = { ...started, lines: ["前の作業", "済み", "8:37"], iconPath: DONE_ICON };
+    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:51")).toEqual([started]);
+    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:48")).toEqual([]);
+    const other = { ...started, lines: ["別のスレッド", "実行中", "11:53"] };
+    expect(selectThreadPanelItemsBySentAt([started, other], "11:51")).toEqual([]);
+  });
+
   it("同じ時刻の項目が他にもあるか、昨日の項目か、時刻が読めなければ拾わない", () => {
     const mine = { lines: ["作業", "実行中", "05:03"], iconPath: null, day: "今日", link: null };
     expect(selectThreadPanelItemsBySentAt([mine, itemNoLink], "05:03")).toEqual([]);

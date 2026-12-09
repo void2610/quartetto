@@ -85,20 +85,31 @@ export function selectThreadPanelItems<T extends RawPanelItem>(
   return items.filter((item) => typeof item.link === "string" && item.link.includes(id));
 }
 
+/** 指示を送った分から、Muse が項目を始めた分までの遅れの上限。送った分の次の分に始まることがある */
+const START_LAG_MINUTES = 3;
+
+export function minutesOfDay(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
 /**
- * 最後の指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) と同じ時刻の今日の項目を返す。
- * 同じ分に他のスレッドの項目もあれば、どちらのものか分からないので返さない。
+ * 最後の指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) から数分のうちに始まった今日の項目を返す。
+ * その間に他のスレッドの項目もあれば、どちらのものか分からないので返さない。
  */
 export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
   items: readonly T[],
   sentAt: string | null,
 ): T[] {
   if (!sentAt || !TIME_RE.test(sentAt)) return [];
-  const same = items.filter((item) => {
+  const sent = minutesOfDay(sentAt);
+  const near = items.filter((item) => {
     const parsed = parsePanelItem(item);
-    return parsed !== null && TODAY_DAYS.includes(parsed.day ?? "") && parsed.time === sentAt;
+    if (parsed === null || !TODAY_DAYS.includes(parsed.day ?? "")) return false;
+    const lag = minutesOfDay(parsed.time) - sent;
+    return lag >= 0 && lag <= START_LAG_MINUTES;
   });
-  return same.length === 1 ? same : [];
+  return near.length === 1 ? near : [];
 }
 
 /**
