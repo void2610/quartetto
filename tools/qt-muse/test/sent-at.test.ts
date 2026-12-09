@@ -2,7 +2,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { combineSentAts, latestSentAt, sentAtOfDay } from "../src/sent-at.js";
+import { selectThreadPanelItemsBySentAt } from "../src/panel.js";
+import {
+  combineSentAts,
+  latestSentAt,
+  sentAtOfDay,
+  sentAtsFromDividerTexts,
+} from "../src/sent-at.js";
 
 const THREAD_URL = "https://muse.ai/thread/aaaaaaaa-1111-4111-8111-111111111111";
 const THREAD_ID = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -32,12 +38,65 @@ describe("送った時刻の控え", () => {
     expect(latestSentAt("11:51", null)).toBe("11:51");
   });
 
+  it("画面の区切りの文字の並びから、今日の時刻の並びを作る", () => {
+    expect(sentAtsFromDividerTexts(["15:48", "15:50", "16:12"])).toEqual([
+      "15:48",
+      "15:50",
+      "16:12",
+    ]);
+    // 重なりは 1 件だけ残す
+    expect(sentAtsFromDividerTexts(["15:48", "15:48", "15:50"])).toEqual(["15:48", "15:50"]);
+    expect(sentAtsFromDividerTexts([])).toEqual([]);
+    expect(sentAtsFromDividerTexts([null, undefined, ""])).toEqual([]);
+  });
+
+  it("「昨日」など今日の HH:MM でない区切りは並びに入らない", () => {
+    expect(sentAtsFromDividerTexts(["昨日", "15:48", "昨日 15:50", "16:12"])).toEqual([
+      "15:48",
+      "16:12",
+    ]);
+    expect(sentAtsFromDividerTexts(["昨日", "12月9日", "15:48"])).toEqual(["15:48"]);
+    expect(combineSentAts(["昨日", "15:48"], ["15:50"])).toEqual(["15:50", "15:48"]);
+  });
+
+  it("区切りの並びと控えを合わせると、控えが最後の時刻だけでも最初の指示の項目が選ばれる", () => {
+    // c740639 の前に始めたスレッド: 控えは古い形式で 16:12 だけ。
+    // 画面の区切りは 15:48・15:50・16:12 のすべてが読める
+    const sentAts = combineSentAts(sentAtsFromDividerTexts(["15:48", "15:50", "16:12"]), ["16:12"]);
+    expect(sentAts).toEqual(["16:12", "15:48", "15:50"]);
+    const mine = {
+      lines: ["作業", "実行中", "15:48"],
+      iconPath: null,
+      day: "今日",
+      link: null,
+    };
+    const earlier = {
+      lines: ["前の作業", "済み", "8:37"],
+      iconPath: null,
+      day: "今日",
+      link: null,
+    };
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], sentAts)).toEqual([mine]);
+    // 控えだけ (16:12) では選ばれないことも確かめる
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:12"])).toEqual([]);
+    // 同じ窓に他のスレッドの項目が近くにあれば選ばない守りは変わらない
+    const other = { ...mine, lines: ["別のスレッド", "実行中", "15:49"] };
+    expect(selectThreadPanelItemsBySentAt([mine, other], sentAts)).toEqual([]);
+  });
+
   it("画面から読んだ時刻を、控えの並びの 1 件として扱う", () => {
     expect(combineSentAts("15:48", ["15:50", "16:01"])).toEqual(["15:50", "16:01", "15:48"]);
     expect(combineSentAts("15:50", ["15:50"])).toEqual(["15:50"]);
     expect(combineSentAts(null, ["15:50"])).toEqual(["15:50"]);
     expect(combineSentAts("昨日 15:48", ["15:50"])).toEqual(["15:50"]);
     expect(combineSentAts("15:48", [])).toEqual(["15:48"]);
+    // 並びで渡しても、重ねずに合わせる
+    expect(combineSentAts(["15:48", "15:50", "16:12"], ["16:12"])).toEqual([
+      "16:12",
+      "15:48",
+      "15:50",
+    ]);
+    expect(combineSentAts([], ["15:50"])).toEqual(["15:50"]);
   });
 
   it("古い形式の控え {sent_at: ISO} を読める", async () => {
