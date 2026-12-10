@@ -2,7 +2,14 @@
 import { satisfiesAll } from "./labels.js";
 
 /** エージェントの働き方。アダプターはこの種類ごとに 1 つ */
-export const AGENT_KINDS = ["conductor", "claude", "claude-api", "muse"] as const;
+export const AGENT_KINDS = [
+  "conductor",
+  "claude",
+  "claude-api",
+  "muse",
+  "antigravity",
+  "codex",
+] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
 
 /** 台の起こし方。relay は中継の ssh でコマンドを走らせ、container は作業ごとに入れ物を作る */
@@ -24,6 +31,9 @@ const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
   "claude-api": { api_key_file: "string", cli_path: "string", model: "string|null" },
   /** control_host は Muse を操作するブラウザが動く台 */
   muse: { control_host: "string" },
+  /** model は null なら CLI の既定のモデル */
+  antigravity: { cli_path: "string", model: "string|null" },
+  codex: { cli_path: "string", model: "string|null" },
 };
 
 function configProblems(

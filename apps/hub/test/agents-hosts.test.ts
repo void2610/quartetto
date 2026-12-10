@@ -156,7 +156,11 @@ describe("エージェントと台の登録と lease", () => {
     });
     const db = await mf.getD1Database("DB");
     await applyMigrations(db);
-    env = { DB: db, HUB_TOKEN: TOKEN } as Env;
+    env = {
+      DB: db,
+      HUB_TOKEN: TOKEN,
+      RELAY_AGENT_TOKENS: JSON.stringify({ box: "box-token" }),
+    } as Env;
     expect((await put("/v1/projects/game", projectBody("Game", null))).status).toBe(200);
     expect(
       (
@@ -271,6 +275,37 @@ describe("エージェントと台の登録と lease", () => {
     });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("requirements_unmet");
+  });
+
+  it("台の報告は、その台の中継の鍵でだけ受け、ラベルと置き場所を書く", async () => {
+    const report = {
+      labels: ["os:linux", "tool:claude", "reach:ssh"],
+      tools: { claude: ["/bin/claude"] },
+    };
+    const send = (host: string, token: string) =>
+      app.request(
+        `/v1/relay/${host}/report`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(report),
+        },
+        env,
+      );
+    expect((await send("box", "wrong")).status).toBe(401);
+    expect((await send("box", "box-token")).status).toBe(200);
+    const host = await req("/v1/hosts/box");
+    expect(host.body.labels).toEqual(report.labels);
+    expect(host.body.tools).toEqual(report.tools);
+    expect(host.body.labels_reported_at).not.toBeNull();
+    const fits = await post("/v1/leases", {
+      project_id: "game",
+      executor_id: "muse",
+      host_id: "box",
+      requires: [],
+    });
+    expect(fits.status).toBe(201);
+    expect(fits.body.host_id).toBe("box");
   });
 
   it("host_id だけを渡したら断る", async () => {

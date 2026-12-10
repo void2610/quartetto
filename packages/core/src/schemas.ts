@@ -114,6 +114,12 @@ export const hostPutSchema = z.object({
   sort_order: z.number().int(),
 });
 
+/** POST /relay/:host/report。台の中継のエージェントが、調べた OS と入っている物を送る */
+export const hostReportSchema = z.object({
+  labels: labelsSchema,
+  tools: z.record(z.string(), z.array(z.string())),
+});
+
 // --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
 export const taskStatusLabelSchema = z.string().regex(TASK_STATUS_LABEL_RE);
 
