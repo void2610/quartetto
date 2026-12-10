@@ -13,6 +13,7 @@ import {
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { DEFAULT_HUB_URL } from "../hub-url.js";
+import { state } from "../state.js";
 import { waitsOutsideConductor } from "../task-waiting.js";
 import { verifyFinished } from "./verify.js";
 
@@ -228,10 +229,14 @@ export async function archiveMuseThread(
   );
 }
 
+function forgetDoneNoReport(leaseId: string): void {
+  if (!(leaseId in state.museDoneNoReport)) return;
+  const { [leaseId]: _, ...rest } = state.museDoneNoReport;
+  state.museDoneNoReport = rest;
+}
+
 export function createMuseAdapter(caps: Caps, now: () => number = Date.now): ExecutorAdapter {
   const qtMuse = (lease: LeaseWithContext, args: string[]) => runQtMuse(caps, lease, args);
-  // lease ごとに、報告の無い終わりを最初に見た時刻とそのときの中身
-  const doneNoReportSince = new Map<string, { content: string; at: number }>();
 
   return {
     kind: "muse",
@@ -258,7 +263,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           note: "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
         };
       }
-      if (out.state !== "done" || out.report) doneNoReportSince.delete(lease.lease.id);
+      if (out.state !== "done" || out.report) forgetDoneNoReport(lease.lease.id);
       switch (out.state) {
         case "running": {
           // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
@@ -292,11 +297,14 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           }
           if (!out.report) {
             const content = museThreadContent(out);
-            const seen = doneNoReportSince.get(lease.lease.id);
+            const seen = state.museDoneNoReport[lease.lease.id];
             if (!seen || seen.content !== content) {
-              doneNoReportSince.set(lease.lease.id, { content, at: now() });
+              state.museDoneNoReport = {
+                ...state.museDoneNoReport,
+                [lease.lease.id]: { content, at: now() },
+              };
             }
-            const since = doneNoReportSince.get(lease.lease.id)?.at ?? now();
+            const since = state.museDoneNoReport[lease.lease.id]?.at ?? now();
             if (now() - since < MUSE_DONE_NO_REPORT_GRACE_MS) {
               return {
                 state: "working",

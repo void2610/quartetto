@@ -125,6 +125,8 @@ export interface ConductorState {
   deliverableRetries: Record<string, number>;
   /** Muse 側の応答エラーが続けて見えた回数 (mod が続きを頼み、3回で Conductor を起こす) */
   museErrorRetries: Record<string, number>;
+  /** lease ごとに、Muse の報告の無い終わりを最初に見た時刻 (ms) とそのときの中身。アダプターは引くたびに作り直されるのでここに持つ */
+  museDoneNoReport: Record<string, { content: string; at: number }>;
   /** WK-08: lease ごとの status の連続の失敗。error は直近の文、wokeAt は最後に起こした時刻 (ISO) と、そのときの文 */
   statusFailures: Record<string, StatusFailure>;
   /** RL-07: SSH 準備を最後に行った時刻 (ISO)。未実施なら null */
@@ -228,6 +230,7 @@ export const state: ConductorState = {
   reportRetries: {},
   deliverableRetries: {},
   museErrorRetries: {},
+  museDoneNoReport: {},
   statusFailures: {},
   sshSetupLastAt: null,
   questionNotified: 0,
