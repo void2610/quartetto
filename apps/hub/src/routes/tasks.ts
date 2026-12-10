@@ -310,6 +310,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       symptom_id: row.id,
       message_id: row.message_id,
     });
+    await recomputeTaskState(db, task.id);
     return c.json(row, 201);
   });
 
@@ -333,6 +334,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       symptom_id: row.id,
       reason: input.reason,
     });
+    await recomputeTaskState(db, task.id);
     return c.json({ ...row, dropped_at: at, drop_reason: input.reason });
   });
 

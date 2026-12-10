@@ -40,6 +40,8 @@
 | `task.cancelled` | 取り消し |
 | `task.reopened` | 未着手（Worker が付いていれば進行中。報告して終えた後も lease を持つ Worker も付いているに数える） |
 | `task.state_seed` | 書かれた状態（状態機械を入れる前のタスクの引き継ぎ） |
+| `task.symptom_added`・`task.symptom_dropped` | 変えない。取り下げていない症状の数を数え、受け取りの関門に使う。すべて取り下げたら受け取り待ちを解く |
+| `task.accepted` | 受け取り待ちなら、待たなければ移っていた先（完了かレビュー） |
 
 - Worker が付いている間は、PR が開いてもマージされても進行中のままにする。
 - 済まずに外れても、開いた PR があればレビューにする。Worker のいないタスクの状態は PR で決める（`artifact` の行と同じ決まり）ので、ここで中断にしても PR が次に動けばレビューへ移るため。PR を閉じれば中断、マージすれば完了になる。
@@ -66,6 +68,9 @@
 - `GET /v1/tasks/:id` の `symptoms` に、取り下げていない症状を言われた順に返す。
 - 受け取りは `POST /v1/tasks/:id/acceptances`。`checks` に、開いた症状のすべてについて、判定（`fixed`・`remains`）・見た画像（`images`）・その場面のコマ（`frames`）を書く。開いた症状が1件でも抜けていれば、抜けた症状の原文を挙げて断る（`details.missing`）。このタスクの開いた症状でない id も断る。
 - 判定がすべて `fixed` なら経過に `task.accepted`、1件でも `remains` なら `task.acceptance_failed` を残し、残る症状の原文を `remaining` で返す。どちらも `checks` をそのまま残す。
+- 受け取りの関門：取り下げていない症状のあるタスクは、完了かレビューに移るところ（`finished` の `done`、`lease.released` の `closed` / `reassigned`、済まずに外れて開いた PR がある、関門の中断に URL が付く）で、受け取りが無ければ進行中に留める（`foldTaskStateDetail` の理由は `awaiting_acceptance`）。成果物の URL の関門が先にかかる。
+- 受け取りは、最後に作業を渡した後のものだけが効く。`lease.acquired`・終えた Worker の `working`・`task.reopened` で受け取りを消し、次の報告でまた受け取りを待つ。症状を足したときも消す。
+- 受け取り待ちの間に PR が開いても、レビューへは受け取ってから移す。人間が PR をマージしたら、受け取りを待たず完了にする。
 
 ## 3. Hub の作り
 

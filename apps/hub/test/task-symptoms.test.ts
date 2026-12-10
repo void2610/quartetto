@@ -2,6 +2,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
+import { executorBody, projectBody } from "./fixtures.js";
 import { applyMigrations } from "./read-cost.js";
 
 // 人間の言った症状 (docs/design/task-state.md の受け取りの関門)
@@ -179,5 +180,44 @@ describe("受け取り", () => {
     const task = await req(`/v1/tasks/${id}`);
     const ev = task.body.recent_events.find((e: { type: string }) => e.type === "task.accepted");
     expect(ev.payload.checks[0].frames).toBe("傾け f56・f72・f96・f108");
+  });
+});
+
+describe("受け取り待ちの状態", () => {
+  it("Worker の済みの報告の後も、受け取るまで進行中に留め、受け取ると完了にする", async () => {
+    const id = await makeTask();
+    const sym = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const put = (path: string, body: unknown) =>
+      req(path, { method: "PUT", body: JSON.stringify(body) });
+    expect((await put("/v1/projects/scope", projectBody("Scope", null))).status).toBe(200);
+    expect((await put("/v1/executors/muse-host", executorBody("muse", "muse-host"))).status).toBe(
+      200,
+    );
+    await req(`/v1/tasks/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ project_id: "scope" }),
+    });
+    const lease = await post("/v1/leases", {
+      executor_id: "muse-host",
+      project_id: "scope",
+      task_id: id,
+    });
+    expect(lease.status).toBe(201);
+    await put("/v1/artifacts", { kind: "url", ref: "https://example.com/commit/1", task_id: id });
+    const report = await post("/v1/events", {
+      type: "worker.status",
+      task_id: id,
+      lease_id: lease.body.id,
+      payload: { state: "finished", report_status: "done" },
+    });
+    expect(report.status).toBe(201);
+    expect((await req(`/v1/tasks/${id}`)).body.status).toBe("in_progress");
+    const check = (verdict: "fixed" | "remains") => ({
+      checks: [{ symptom_id: sym.body.id, verdict, images: ["/tmp/a.png"], frames: "傾け f56" }],
+    });
+    const failed = await post(`/v1/tasks/${id}/acceptances`, check("remains"));
+    expect(failed.body.task.status).toBe("in_progress");
+    const ok = await post(`/v1/tasks/${id}/acceptances`, check("fixed"));
+    expect(ok.body.task.status).toBe("done");
   });
 });
