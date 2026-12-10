@@ -420,6 +420,10 @@ export interface ConsoleTaskItem {
 export interface ConsoleLeaseItem {
   id: string;
   executor_id: string;
+  /** lease のエージェント (leases.agent_id)。古い Hub では届かない */
+  agent_id?: string | null;
+  /** lease の台 (leases.host_id)。台が決まらない lease と古い Hub では null / 無し */
+  host_id?: string | null;
   project_id: string;
   task_id: string | null;
   status: string;
@@ -565,6 +569,47 @@ export interface ConsoleExecutorItem {
   ssh_host: string | null;
   /** ssh_host を持たないものは null、持つものは接続中なら true、切れていれば false */
   agent_connected: boolean | null;
+  /** この実行先のエージェントと台 (executors.agent_id / host_id)。古い Hub では届かない */
+  agent_id?: string | null;
+  host_id?: string | null;
+}
+
+/** Hub の agents の1件 (docs/design/agents-hosts.md)。active は active な lease の数 */
+export interface ConsoleAgentItem {
+  id: string;
+  kind: string;
+  name: string;
+  pool_id: string | null;
+  needs: string[];
+  abilities: string[];
+  max_concurrency: number | null;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  sort_order: number;
+  active: number;
+  /** 組める台の id (agentFitHostIds の計算結果。台の並びのまま) */
+  fit_host_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (台の空きに数えない) */
+export interface ConsoleHostItem {
+  id: string;
+  name: string;
+  start: string;
+  labels: string[];
+  labels_reported_at: string | null;
+  max_concurrency: number | null;
+  one_lease_per_project: boolean;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  sort_order: number;
+  active: number;
+  /** 中継で入る台は接続中なら true、切れていれば false。入れ物を作る台は null */
+  connected: boolean | null;
+  created_at: string;
+  updated_at: string;
 }
 
 /** artifacts の1件 (CN-23 のタスク詳細) */
@@ -641,6 +686,9 @@ export interface ConsoleSnapshot {
   projects: ConsoleProjectItem[];
   executors: ConsoleExecutorItem[];
   pools: ConsolePoolItem[];
+  /** エージェントと台 (リソース画面)。古い Hub では届かない */
+  agents?: ConsoleAgentItem[];
+  hosts?: ConsoleHostItem[];
   /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
   conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
@@ -793,6 +841,8 @@ export interface ConsoleApiShape {
   projects(): Promise<ConsoleProjectItem[]>;
   executors(): Promise<ConsoleExecutorItem[]>;
   pools(): Promise<ConsolePoolItem[]>;
+  agents(): Promise<ConsoleAgentItem[]>;
+  hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
   executor(id: string): Promise<ConsoleExecutorDetail>;
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
@@ -822,6 +872,16 @@ export interface ConsoleApiShape {
   ): Promise<{ ok: boolean }>;
   /** 実行先の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
+  /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
+  updateAgentSettings(
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }>;
+  /** 台の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
+  updateHostSettings(
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */

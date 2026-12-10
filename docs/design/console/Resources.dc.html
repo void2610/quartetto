@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>実行先</title>
+<title>リソース</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -11,156 +11,226 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <style>
-body{margin:0}
-a{color:#0064D4}a:hover{color:#004FA8}
+:root{--bg:#fcfcfc;--card:#fff;--surface:#f3f4f5;--sel:#edeef0;--surface-strong:#e9eaeb;--text:#111112;--muted:#5e6166;--faint:#9a9da1;--line:#ecedee;--line-2:#e3e4e6;--accent:#0064d4;--accent-text:#0b5cbf;--blue-bg:#e6f0fb;--green:#1a7f45;--green-bg:#e5f4ea;--amber:#b45309;--amber-bg:#fdf1e3;--red:#d93a3f;--red-bg:#fdecec;--violet:#5b3fd1;--violet-bg:#eeeafd;--teal:#0f766e;--teal-bg:#e3f4f1;--shadow-card:0 2px 8px rgba(17,17,18,.04)}
+@media (prefers-color-scheme:dark){:root{--bg:#111112;--card:#1e1f21;--surface:#1e1f21;--sel:#2a2b2e;--surface-strong:#2a2b2e;--text:#f2f2f3;--muted:rgba(255,255,255,.6);--faint:rgba(255,255,255,.38);--line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.12);--accent:#4d9bff;--accent-text:#7fb6ff;--blue-bg:#1d3a5f;--green:#4caf7d;--green-bg:#173325;--amber:#e8a04c;--amber-bg:#3a2a12;--red:#e5484d;--red-bg:#3d1a1c;--violet:#a48ff2;--violet-bg:#2c2350;--teal:#4fd1c0;--teal-bg:#123330;--shadow-card:none;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:15px;line-height:1.7}
+a{color:#0064d4}a:hover{color:#004fa8}
+.boards{display:flex;flex-direction:column;gap:28px;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px}
+.board-title{font-size:13px;font-weight:600;color:var(--muted)}
+.desk{width:1440px;display:flex;background:var(--bg);overflow:hidden;text-align:left}
+nav.side{flex:0 0 248px;box-sizing:border-box;padding:14px 12px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;align-items:stretch;text-align:left}
+.logo{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:4px 8px 14px;font-weight:600;font-size:15px}
+.logo i{width:28px;height:28px;border-radius:8px;background:#111112;box-sizing:border-box;padding:7px;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.logo i span{border-radius:999px;background:#fff}.logo i span:last-child{background:#8ab8f0}
+.nav{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:8px 10px;border-radius:12px;font-size:14px;font-weight:500;color:var(--text);text-decoration:none}
+.nav.cur{background:var(--sel)}
+.nav .n{flex:1}
+.nav .count{font-size:12px;color:var(--muted)}
+.nav-sec{padding:18px 10px 6px;font-size:12px;font-weight:500;color:var(--muted)}
+.proj{display:flex;align-items:center;gap:10px;padding:7px 10px;font-size:14px;color:var(--text);text-decoration:none}
+.proj span.sw{width:10px;height:10px;border-radius:3px;margin:0 4px;background:#b45309}
+.proj .n{flex:1}
+.proj .count{font-size:12px;color:var(--muted)}
+.nav-res{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;background:var(--sel);color:var(--text);text-decoration:none;font-size:14px;font-weight:500}
+.nav-res .row{display:flex;align-items:center;gap:10px}
+.nav-res .n{flex:1}
+.nav-res .work-n{font-size:12px;font-weight:400;color:var(--muted)}
+.nav-chips{display:flex;flex-wrap:wrap;column-gap:10px;row-gap:2px;padding-left:28px;font-weight:400}
+.nav-chips span{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:18px;color:var(--muted)}
+.nav-chips i{width:6px;height:6px;border-radius:999px}
+main.m{flex:1;min-width:0;display:flex;flex-direction:column}
+.center-head{flex:0 0 64px;display:flex;align-items:center;gap:12px;padding:0 24px;box-sizing:border-box}
+.center-head .t{font-size:16px;font-weight:600}
+.center-head .sp{flex:1}
+.icon-btn{width:36px;height:36px;border-radius:999px;background:var(--surface);display:grid;place-items:center;color:var(--muted)}
+.scr{padding:20px 32px 32px;display:flex;flex-direction:column;gap:16px;max-width:1040px;width:100%;margin:0 auto}
+.phone{width:390px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden;text-align:left}
+.mhead{flex:0 0 56px;display:flex;align-items:center;gap:4px;padding:0 6px;border-bottom:1px solid var(--line)}
+.mhead .c{flex:1;text-align:center;font-size:16px;font-weight:600}
+.mhead .icon-btn{background:transparent}
+.phone .scr{padding:20px 16px 32px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:99px;font-size:12px;font-weight:500;white-space:nowrap;line-height:1}
+.chip i{width:6px;height:6px;border-radius:99px;background:currentColor}
+.chip.lg{height:26px;font-size:13px}
+.c-green{background:var(--green-bg);color:var(--green)}.c-blue{background:var(--blue-bg);color:var(--accent-text)}.c-amber{background:var(--amber-bg);color:var(--amber)}.c-gray{background:var(--surface);color:var(--muted)}.c-gray i{background:var(--faint)}
+.head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.head h4{margin:0;font-size:22px;line-height:1.3;font-weight:600}
+.lbl{font-size:13px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:-6px}.lbl span{font-weight:400}
+.pool{background:var(--card);border:1px solid var(--line-2);border-radius:18px;box-shadow:var(--shadow-card);overflow:hidden}
+.pool-h{display:flex;align-items:center;gap:10px;padding:12px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.pool-h .n{font-weight:600;font-size:14px;flex:1;min-width:0}
+.meters{display:flex;gap:16px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+.mt{flex:1;min-width:140px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.mt .row{display:flex;justify-content:space-between;gap:8px}.mt b{color:var(--text);font-weight:600}
+.bar{height:6px;border-radius:99px;background:var(--surface-strong);overflow:hidden}.bar>div{height:100%;border-radius:99px;background:var(--accent)}
+.bar.am>div{background:var(--amber)}
+.agent{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-bottom:1px solid var(--line)}
+.agent:last-child{border-bottom:0}
+.av{flex:0 0 36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:700;font-size:14px}
+.av.s{flex-basis:22px;height:22px;border-radius:7px;font-size:11px}
+.av-c{background:var(--blue-bg);color:var(--accent-text)}.av-m{background:var(--violet-bg);color:var(--violet)}.av-k{background:var(--surface-strong);color:var(--text)}.av-a{background:var(--teal-bg);color:var(--teal)}
+.agent .b{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.nm{font-weight:600;font-size:15px;line-height:1.3}
+.sub{font-size:12.5px;color:var(--muted);line-height:1.5}
+.hosts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hc{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;background:var(--surface);font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text)}
+.hc.on{background:var(--blue-bg);color:var(--accent-text)}.hc.on::before{content:"";width:6px;height:6px;border-radius:99px;background:currentColor}
+.side{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.more{width:32px;height:32px;border-radius:99px;display:grid;place-items:center;color:var(--muted);font-size:16px;letter-spacing:1px;background:transparent;border:0;cursor:pointer;font:inherit}
+.cnt{font-size:12px;color:var(--muted);white-space:nowrap}
+.hgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.phone .hgrid{grid-template-columns:minmax(0,1fr)}
+.host{background:var(--card);border:1px solid var(--line-2);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-card);min-width:0}
+.host-top{display:flex;gap:10px;align-items:flex-start}
+.host-top .b{flex:1;min-width:0}
+.mrow{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}.mrow b{color:var(--text);font-weight:500}
+.work{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--surface);min-width:0}
+.work .b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.work .t{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.work .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--faint);padding:6px 2px}
+.num{font-variant-numeric:tabular-nums}
 </style>
 </helmet>
-<div style="width: 100%; height: 900px; display: flex; flex-wrap: wrap; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px; overflow: hidden">
-
-<nav aria-label="メイン" style="flex: 0 0 248px; height: 900px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid #ECEDEE; display: flex; flex-direction: column; gap: 2px">
-  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px">
-    <div aria-hidden="true" style="width: 28px; height: 28px; border-radius: 8px; background: #111112; box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
-      <span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #FFFFFF"></span><span style="border-radius: 999px; background: #8AB8F0"></span>
-    </div>
-    <span style="flex: 1; font-size: 15px; font-weight: 600">Quartetto</span>
-  </div>
-  <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-    <span style="flex: 1">Conductor</span>
-    <span aria-label="判断待ち 2 件" style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center">2</span>
+<!-- リソース画面の手本。上の段に枠ごとのエージェント、下の段に台。エージェントの行の台の札は組める台（計算の結果）で、作業している台に点を付ける。作業の行は、どこで動いているかが分かる台のカードに出す。いまのカードにある情報（接続・同時に動かせる数・作業・最後の動き・「…」の設定）は減らさない。デスクトップ（1440px）とスマホ（390px） -->
+<div class="boards">
+  <section class="board" aria-label="デスクトップ">
+    <div class="board-title">1 デスクトップ（1440px）：上の段に枠ごとのエージェント、下の段に台</div>
+    <div class="desk" data-board="desktop">
+<nav class="side" aria-label="メイン">
+  <div class="logo"><i><span></span><span></span><span></span><span></span></i><span style="flex:1">Quartetto</span><span style="color:var(--muted);display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span></div>
+  <a class="nav" href="Main.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="n">Conductor</span></a>
+  <a class="nav" href="Artifacts.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span class="n">成果物</span></a>
+  <div class="nav-sec">プロジェクト</div>
+  <a class="proj" href="#"><span class="sw" style="background:#1a7f45"></span><span class="n">UE5</span><span class="count">2</span></a>
+  <a class="proj" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="MAC02.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span class="n">未分類</span></a>
+  <div style="height:12px"></div>
+  <a class="nav-res" href="#" aria-current="page">
+    <span class="row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span class="n">リソース</span><span class="work-n">2 件作業中</span></span>
+    <span class="nav-chips"><span><i style="background:#1a7f45"></i>mac-a</span><span><i style="background:#1a7f45"></i>mac-b</span><span><i style="background:#1a7f45"></i>win-a</span><span><i style="background:#c4c6c9"></i>クラウド</span></span>
   </a>
-  <div style="padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: #5E6166">プロジェクト</div>
-  <a href="Task.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
-    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #0064D4; margin: 0 4px"></span>
-    <span style="flex: 1">quartetto</span>
-    <span style="font-size: 12px; color: #5E6166">3</span>
-  </a>
-  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
-    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #1A7F45; margin: 0 4px"></span>
-    <span style="flex: 1">particle-lab</span>
-    <span style="font-size: 12px; color: #5E6166">3</span>
-  </a>
-  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
-    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #B45309; margin: 0 4px"></span>
-    <span style="flex: 1">SkyRacer</span>
-    <span style="font-size: 12px; color: #5E6166">1</span>
-  </a>
-  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
-    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #D93A3F; margin: 0 4px"></span>
-    <span style="flex: 1">color-journal</span>
-  </a>
-  <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; color: #111112; text-decoration: none; font-size: 14px">
-    <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: #5B3FD1; margin: 0 4px"></span>
-    <span style="flex: 1">strix</span>
-  </a>
-  <div style="height: 12px"></div>
-  <a href="#" aria-current="page" style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: #EDEEF0; color: #111112; text-decoration: none; font-size: 14px; font-weight: 500">
-    <span style="display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line></svg><span style="flex: 1">リソース</span><span style="font-size: 12px; font-weight: 400; color: #5E6166">1 件作業中</span></span>
-    <span role="status" aria-label="mac-a 接続中、mac-b 接続中、Muse 作業中、クラウド 待機" style="display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; padding-left: 28px; font-weight: 400"><span title="mac-a：接続中" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 18px; color: #5E6166"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>mac-a</span><span title="mac-b：接続中" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 18px; color: #5E6166"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>mac-b</span><span title="Muse：作業中" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 18px; color: #5E6166"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #0064D4"></span>Muse</span><span title="クラウド：待機" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 18px; color: #5E6166"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #C4C6C9"></span>クラウド</span></span>
-  </a>
+  <a class="nav" href="Memory.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="n">記憶</span></a>
+  <a class="nav" href="Agenda.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg><span class="n">控え</span></a>
 </nav>
+      <main class="m">
+        <div class="center-head"><span class="t">リソース</span><span class="sp"></span><span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></span></div>
+        <div class="scr">
+  <div class="head"><h4>リソース</h4><span class="chip lg c-green"><i></i>3 台が接続中</span><span class="chip lg c-blue"><i></i>2 件が作業中</span></div>
 
-<main style="flex: 999 1 560px; min-width: 0; height: 900px; overflow: auto; box-sizing: border-box; padding: 28px 32px 32px">
-  <div style="max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
-    <header style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
-      <h1 style="margin: 0; font-size: 24px; font-weight: 600; line-height: 32px">実行先</h1>
-      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 13px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>3 台が接続中</span>
-      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; font-size: 13px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #0B5CBF"></span>1 件が作業中</span>
-    </header>
+  <div class="lbl">エージェント <span>4</span></div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px">
-
-      <article style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <div style="display: flex; align-items: center; gap: 12px">
-          <span aria-hidden="true" style="flex: 0 0 44px; height: 44px; border-radius: 14px; background: #EEEAFD; color: #5B3FD1; font-size: 17px; font-weight: 600; line-height: 44px; text-align: center">M</span>
-          <div style="flex: 1; min-width: 0">
-            <div style="font-size: 16px; font-weight: 600; line-height: 22px">Muse</div>
-            <div style="font-size: 12px; line-height: 16px; color: #5E6166">Conductor の Mac から操作 · Web</div>
-          </div>
-          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>接続中</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: #5E6166"><span>同時に動かせる数</span><span style="color: #111112; font-weight: 500">1 / 1</span></div>
-          <div aria-hidden="true" style="height: 6px; border-radius: 999px; background: #E9EAEB; overflow: hidden"><div style="width: 100%; height: 6px; border-radius: 999px; background: #0064D4"></div></div>
-        </div>
-        <a href="Task.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #F3F4F5; color: #111112; text-decoration: none">
-          <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 999px; background: #E6F0FB; color: #0B5CBF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="font-size: 13px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Console を見やすくする</span>
-            <span style="font-size: 12px; line-height: 16px; color: #5E6166">quartetto · 18分前から</span>
-          </span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5E6166" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
-        </a>
-      </article>
-
-      <article style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <div style="display: flex; align-items: center; gap: 12px">
-          <span aria-hidden="true" style="flex: 0 0 44px; height: 44px; border-radius: 14px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"></path></svg></span>
-          <div style="flex: 1; min-width: 0">
-            <div style="font-size: 16px; font-weight: 600; line-height: 22px">mac-a</div>
-            <div style="font-size: 12px; line-height: 16px; color: #5E6166">Mac mini · Claude（ローカル）</div>
-          </div>
-          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>接続中</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: #5E6166"><span>同時に動かせる数</span><span style="color: #111112; font-weight: 500">0 / 2</span></div>
-          <div aria-hidden="true" style="height: 6px; border-radius: 999px; background: #E9EAEB"></div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #F7F8F9; color: #5E6166; font-size: 13px">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>作業はありません
-        </div>
-      </article>
-
-      <article style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <div style="display: flex; align-items: center; gap: 12px">
-          <span aria-hidden="true" style="flex: 0 0 44px; height: 44px; border-radius: 14px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"></path></svg></span>
-          <div style="flex: 1; min-width: 0">
-            <div style="font-size: 16px; font-weight: 600; line-height: 22px">mac-b</div>
-            <div style="font-size: 12px; line-height: 16px; color: #5E6166">MacBook Pro · Claude（ローカル）</div>
-          </div>
-          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>接続中</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: #5E6166"><span>同時に動かせる数</span><span style="color: #111112; font-weight: 500">0 / 2</span></div>
-          <div aria-hidden="true" style="height: 6px; border-radius: 999px; background: #E9EAEB"></div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #F7F8F9; color: #5E6166; font-size: 13px">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>作業はありません
-        </div>
-      </article>
-
-      <article style="background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <div style="display: flex; align-items: center; gap: 12px">
-          <span aria-hidden="true" style="flex: 0 0 44px; height: 44px; border-radius: 14px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path></svg></span>
-          <div style="flex: 1; min-width: 0">
-            <div style="font-size: 16px; font-weight: 600; line-height: 22px">クラウド</div>
-            <div style="font-size: 12px; line-height: 16px; color: #5E6166">Claude（クラウド）· Mac が使えないときの予備</div>
-          </div>
-          <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: #F3F4F5; color: #5E6166; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #9A9DA1"></span>待機</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: #5E6166"><span>同時に動かせる数</span><span style="color: #111112; font-weight: 500">0 / 上限なし</span></div>
-          <div aria-hidden="true" style="height: 6px; border-radius: 999px; background: #E9EAEB"></div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #F7F8F9; color: #5E6166; font-size: 13px">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>作業はありません
-        </div>
-      </article>
+  <div class="pool">
+    <div class="pool-h"><span class="n">Claude の契約枠</span><span class="chip c-green"><i></i>利用できます</span></div>
+    <div class="meters">
+      <div class="mt"><div class="row"><span>5 時間</span><b class="num">8%</b></div><div class="bar"><div style="width:8%"></div></div><span>0:00 に戻る</span></div>
+      <div class="mt"><div class="row"><span>7 日</span><b class="num">32%</b></div><div class="bar"><div style="width:32%"></div></div><span>12/16 に戻る</span></div>
     </div>
-
-    <section aria-labelledby="pools" style="background: #F3F4F5; border-radius: 20px; padding: 18px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
-      <span aria-hidden="true" style="flex: 0 0 40px; height: 40px; border-radius: 12px; background: #FFFFFF; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg></span>
-      <div style="flex: 1 1 240px; min-width: 0">
-        <h2 id="pools" style="margin: 0; font-size: 15px; font-weight: 600; line-height: 22px">Claude の契約枠</h2>
-        <div style="font-size: 12px; line-height: 16px; color: #5E6166">Conductor の Mac・2台目の Mac・クラウドが共有 · 使用中 1</div>
-      </div>
-      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 13px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>利用できます</span>
-    </section>
+    <div class="agent"><span class="av av-k">C</span><div class="b"><div class="nm">Conductor</div><div class="sub">配る・見る · 画像を見る</div><div class="hosts"><span class="hc on">mac-a</span></div></div><div class="side"><span class="chip c-green"><i></i>動作中</span></div></div>
+    <div class="agent"><span class="av av-c">C</span><div class="b"><div class="nm">Claude</div><div class="sub">台の上で claude を起こす · 作業中も指示を受け取る</div><div class="hosts"><span class="hc">mac-a</span><span class="hc">mac-b</span><span class="hc">win-a</span><span class="hc">クラウド</span></div></div><div class="side"><span class="cnt">作業はありません</span><button class="more" aria-label="Claude の設定">…</button></div></div>
   </div>
-</main>
+
+  <div class="pool">
+    <div class="pool-h"><span class="n">API の枠</span><span class="chip c-green"><i></i>利用できます</span></div>
+    <div class="agent"><span class="av av-a">A</span><div class="b"><div class="nm">Claude API</div><div class="sub">台の上で claude -p を起こす · 作業中は指示を送れない</div><div class="hosts"><span class="hc">mac-a</span><span class="hc">mac-b</span><span class="hc">win-a</span></div></div><div class="side"><span class="cnt num">0 / 1</span><button class="more" aria-label="Claude API の設定">…</button></div></div>
+  </div>
+
+  <div class="pool">
+    <div class="pool-h"><span class="n">Muse の契約枠</span><span class="chip c-amber"><i></i>節約中</span></div>
+    <div class="meters">
+      <div class="mt"><div class="row"><span>7 日</span><b class="num">89%</b></div><div class="bar am"><div style="width:89%"></div></div><span>0:00 に戻る</span></div>
+      <div class="mt"><div class="row"><span>追加の枠</span><b class="num">22%</b></div><div class="bar"><div style="width:22%"></div></div><span>&nbsp;</span></div>
+    </div>
+    <div class="agent"><span class="av av-m">M</span><div class="b"><div class="nm">Muse</div><div class="sub">mac-a のブラウザから操作 · 動画は見られない</div><div class="hosts"><span class="hc">mac-a</span><span class="hc on">mac-b</span><span class="hc on">win-a</span></div></div><div class="side"><span class="cnt num">2 / 上限なし</span><button class="more" aria-label="Muse の設定">…</button></div></div>
+  </div>
+
+  <div class="lbl">台 <span>4</span></div>
+  <div class="hgrid">
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">mac-a</div><div class="sub">macOS · Unity · Conductor の Mac</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="mac-a の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">0 / 4</b></div><div class="bar"><div style="width:0"></div></div>
+      <div class="empty"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>作業はありません</div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">mac-b</div><div class="sub">macOS · Unity · Xcode · Unreal</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="mac-b の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">1 / 2</b></div><div class="bar"><div style="width:50%"></div></div>
+      <div class="work"><span class="av s av-m">M</span><div class="b"><span class="t">SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す</span><span class="s">Muse · UE5 · 55分前から</span><span class="s">実装中 · 最後の動き 6分前</span></div></div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">win-a</div><div class="sub">Windows（WSL）· Unity · Unreal</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="win-a の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">1 / 3</b></div><div class="bar"><div style="width:33%"></div></div>
+      <div class="work"><span class="av s av-m">M</span><div class="b"><span class="t">SkyRacer：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）</span><span class="s">Muse · UE5 · 51分前から</span><span class="s">実装中 · 最後の動き 2分前</span></div></div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg></span><div class="b"><div class="nm">クラウド</div><div class="sub">Linux · 作業ごとに作る入れ物</div></div><button class="more" aria-label="クラウドの設定">…</button></div>
+      <div class="empty"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>作業はありません</div>
+    </article>
+  </div>
+</div>
+      </main>
+    </div>
+  </section>
+  <section class="board" aria-label="スマホ">
+    <div class="board-title">2 スマホ（390px）</div>
+    <div class="phone" data-board="phone">
+      <div class="mhead"><span class="icon-btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg></span><span class="c">リソース</span><span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></span></div>
+      <div class="scr">
+  <div class="head"><h4>リソース</h4><span class="chip lg c-green"><i></i>3 台が接続中</span><span class="chip lg c-blue"><i></i>2 件が作業中</span></div>
+
+  <div class="lbl">エージェント <span>4</span></div>
+
+  <div class="pool">
+    <div class="pool-h"><span class="n">Claude の契約枠</span><span class="chip c-green"><i></i>利用できます</span></div>
+    <div class="meters">
+      <div class="mt"><div class="row"><span>5 時間</span><b class="num">8%</b></div><div class="bar"><div style="width:8%"></div></div><span>0:00 に戻る</span></div>
+      <div class="mt"><div class="row"><span>7 日</span><b class="num">32%</b></div><div class="bar"><div style="width:32%"></div></div><span>12/16 に戻る</span></div>
+    </div>
+    <div class="agent"><span class="av av-k">C</span><div class="b"><div class="nm">Conductor</div><div class="sub">配る・見る · 画像を見る</div><div class="hosts"><span class="hc on">mac-a</span></div></div><div class="side"><span class="chip c-green"><i></i>動作中</span></div></div>
+    <div class="agent"><span class="av av-c">C</span><div class="b"><div class="nm">Claude</div><div class="sub">台の上で claude を起こす · 作業中も指示を受け取る</div><div class="hosts"><span class="hc">mac-a</span><span class="hc">mac-b</span><span class="hc">win-a</span><span class="hc">クラウド</span></div></div><div class="side"><span class="cnt">作業はありません</span><button class="more" aria-label="Claude の設定">…</button></div></div>
+  </div>
+
+  <div class="pool">
+    <div class="pool-h"><span class="n">API の枠</span><span class="chip c-green"><i></i>利用できます</span></div>
+    <div class="agent"><span class="av av-a">A</span><div class="b"><div class="nm">Claude API</div><div class="sub">台の上で claude -p を起こす · 作業中は指示を送れない</div><div class="hosts"><span class="hc">mac-a</span><span class="hc">mac-b</span><span class="hc">win-a</span></div></div><div class="side"><span class="cnt num">0 / 1</span><button class="more" aria-label="Claude API の設定">…</button></div></div>
+  </div>
+
+  <div class="pool">
+    <div class="pool-h"><span class="n">Muse の契約枠</span><span class="chip c-amber"><i></i>節約中</span></div>
+    <div class="meters">
+      <div class="mt"><div class="row"><span>7 日</span><b class="num">89%</b></div><div class="bar am"><div style="width:89%"></div></div><span>0:00 に戻る</span></div>
+      <div class="mt"><div class="row"><span>追加の枠</span><b class="num">22%</b></div><div class="bar"><div style="width:22%"></div></div><span>&nbsp;</span></div>
+    </div>
+    <div class="agent"><span class="av av-m">M</span><div class="b"><div class="nm">Muse</div><div class="sub">mac-a のブラウザから操作 · 動画は見られない</div><div class="hosts"><span class="hc">mac-a</span><span class="hc on">mac-b</span><span class="hc on">win-a</span></div></div><div class="side"><span class="cnt num">2 / 上限なし</span><button class="more" aria-label="Muse の設定">…</button></div></div>
+  </div>
+
+  <div class="lbl">台 <span>4</span></div>
+  <div class="hgrid">
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">mac-a</div><div class="sub">macOS · Unity · Conductor の Mac</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="mac-a の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">0 / 4</b></div><div class="bar"><div style="width:0"></div></div>
+      <div class="empty"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>作業はありません</div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">mac-b</div><div class="sub">macOS · Unity · Xcode · Unreal</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="mac-b の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">1 / 2</b></div><div class="bar"><div style="width:50%"></div></div>
+      <div class="work"><span class="av s av-m">M</span><div class="b"><span class="t">SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す</span><span class="s">Muse · UE5 · 55分前から</span><span class="s">実装中 · 最後の動き 6分前</span></div></div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span><div class="b"><div class="nm">win-a</div><div class="sub">Windows（WSL）· Unity · Unreal</div></div><span class="chip c-green"><i></i>接続中</span><button class="more" aria-label="win-a の設定">…</button></div>
+      <div class="mrow"><span>同時に動かせる数</span><b class="num">1 / 3</b></div><div class="bar"><div style="width:33%"></div></div>
+      <div class="work"><span class="av s av-m">M</span><div class="b"><span class="t">SkyRacer：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）</span><span class="s">Muse · UE5 · 51分前から</span><span class="s">実装中 · 最後の動き 2分前</span></div></div>
+    </article>
+    <article class="host">
+      <div class="host-top"><span class="av av-k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg></span><div class="b"><div class="nm">クラウド</div><div class="sub">Linux · 作業ごとに作る入れ物</div></div><button class="more" aria-label="クラウドの設定">…</button></div>
+      <div class="empty"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>作業はありません</div>
+    </article>
+  </div>
+</div>
+    </div>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
 class Component extends DCLogic {
   renderVals() {
     return {};
