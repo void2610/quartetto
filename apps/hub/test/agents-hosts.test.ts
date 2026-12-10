@@ -1,0 +1,280 @@
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import type { Env } from "../src/env.js";
+import { executorBody, projectBody } from "./fixtures.js";
+import { applyMigrations } from "./read-cost.js";
+
+// エージェントと台 (docs/design/agents-hosts.md)
+const TOKEN = "test-token";
+const TS = "2026-12-01T00:00:00.000Z";
+const app = createApp();
+
+// biome-ignore lint/suspicious/noExplicitAny: 応答の形をテストごとに読むため
+type Body = any;
+
+function client(env: () => Env) {
+  const req = async (
+    path: string,
+    init: RequestInit = {},
+  ): Promise<{ status: number; body: Body }> => {
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${TOKEN}`);
+    if (init.body) headers.set("Content-Type", "application/json");
+    const res = await app.request(path, { ...init, headers }, env());
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+  return {
+    req,
+    post: (path: string, body: unknown) =>
+      req(path, { method: "POST", body: JSON.stringify(body) }),
+    put: (path: string, body: unknown) => req(path, { method: "PUT", body: JSON.stringify(body) }),
+  };
+}
+
+describe("migration 0034 (実行先の行をエージェントと台に分ける)", () => {
+  let mf: Miniflare;
+  let db: D1Database;
+
+  beforeAll(async () => {
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { async fetch() { return new Response('ok'); } }",
+      d1Databases: { DB: "quartetto-migration-0034-test" },
+    });
+    db = await mf.getD1Database("DB");
+    await applyMigrations(db, (f) => f < "0034");
+    await db.prepare("PRAGMA foreign_keys = 1").run();
+    const local = (id: string, caps: string[], max: number, extra = "") =>
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('${id}', 'claude-local', '${id}', 'sub', '${JSON.stringify(caps)}', ${max}, '{"ssh_host":"${id}","ssh_user":"u","platform":"darwin","repo_root":"~/src","one_lease_per_project":true${extra}}', 1, 30, '${TS}', '${TS}')`;
+    const rows = [
+      `INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES ('game', 'Game', 'o/game', '{}', '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('sub', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('api', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('muse-subscription', NULL, '${TS}', '${TS}')`,
+      local("mac-a", ["coding", "os:macos", "unity"], 4, ',"bridge_environment_ids":["x"]'),
+      local("mac-b", ["coding", "os:macos", "unity", "xcode", "unreal"], 2),
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('cloud', 'claude-cloud', 'Cloud', 'sub', '["coding","os:linux"]', NULL, '{"environment_id":"env_x","one_lease_per_project":false}', 1, 50, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('mac-b-api', 'claude-api', 'API', 'api', '["coding","os:macos"]', 1, '{"ssh_host":"mac-b","api_key_file":"/k.json","cli_path":"/bin/claude","model":null,"platform":"darwin","repo_root":"~/src","one_lease_per_project":false}', 1, 70, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('muse', 'muse', 'Muse', NULL, '["coding","agent:muse","unity"]', NULL, '{"ssh_host":"mac-a","repo_root":"~/src","mac_access":"Unity と Xcode を使ってよい","one_lease_per_project":false}', 1, 10, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('conductor', 'conductor', 'Conductor', NULL, '["coding"]', NULL, '{"relay_host":"mac-a","one_lease_per_project":false}', 1, 60, '${TS}', '${TS}')`,
+      `INSERT INTO tasks (id, project_id, title, data, created_at, updated_at) VALUES ('tsk_0000000000000001', 'game', 't', '{"host":"mac-b"}', '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000001', 'mac-b-api', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000002', 'muse', 'game', 'tsk_0000000000000001', '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000003', 'muse', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000004', 'conductor', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000005', 'cloud', 'game', NULL, '${TS}', '${TS}')`,
+    ];
+    for (const sql of rows) await db.prepare(sql).run();
+    await applyMigrations(db, (f) => f.startsWith("0034"));
+  });
+
+  afterAll(async () => {
+    await mf.dispose();
+  });
+
+  const row = async (table: string, id: string) =>
+    db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+
+  it("claude-local の行を中継で入る台にし、ラベルを OS・入っている物・claude・中継の ssh に分ける", async () => {
+    const host = await row("hosts", "mac-b");
+    expect(host?.start).toBe("relay");
+    expect(JSON.parse(host?.labels as string).sort()).toEqual(
+      ["os:macos", "reach:ssh", "tool:claude", "tool:unity", "tool:unreal", "tool:xcode"].sort(),
+    );
+    expect(host?.max_concurrency).toBe(2);
+    expect(host?.one_lease_per_project).toBe(1);
+    expect(host?.access_policy).toBe("Unity と Xcode を使ってよい");
+    const config = JSON.parse((await row("hosts", "mac-a"))?.config as string);
+    expect(config).toEqual({
+      ssh_host: "mac-a",
+      ssh_user: "u",
+      platform: "darwin",
+      repo_root: "~/src",
+    });
+  });
+
+  it("claude-cloud の行は入れ物を作る台にする", async () => {
+    const host = await row("hosts", "cloud");
+    expect(host?.start).toBe("container");
+    expect(JSON.parse(host?.labels as string).sort()).toEqual(["os:linux", "tool:claude"]);
+    expect(JSON.parse(host?.config as string)).toEqual({ environment_id: "env_x" });
+  });
+
+  it("エージェントを 4 つ作り、Conductor は Claude の枠、Muse は Muse の枠に付ける", async () => {
+    const { results } = await db
+      .prepare("SELECT id, kind, pool_id, needs, config FROM agents ORDER BY id")
+      .all<{
+        id: string;
+        kind: string;
+        pool_id: string | null;
+        needs: string;
+        config: string;
+      }>();
+    expect(results.map((r) => [r.id, r.pool_id])).toEqual([
+      ["claude", "sub"],
+      ["claude-api", "api"],
+      ["conductor", "sub"],
+      ["muse", "muse-subscription"],
+    ]);
+    const muse = results.find((r) => r.id === "muse");
+    expect(JSON.parse(muse?.needs as string)).toEqual(["reach:ssh"]);
+    expect(JSON.parse(muse?.config as string)).toEqual({ control_host: "mac-a" });
+    const api = results.find((r) => r.id === "claude-api");
+    expect(JSON.parse(api?.config as string)).toEqual({
+      api_key_file: "/k.json",
+      cli_path: "/bin/claude",
+      model: null,
+    });
+  });
+
+  it("いまの lease を、エージェントと台に読み替える (Muse はタスクの台から)", async () => {
+    const { results } = await db
+      .prepare("SELECT id, agent_id, host_id FROM leases ORDER BY id")
+      .all<{ id: string; agent_id: string | null; host_id: string | null }>();
+    expect(results.map((r) => [r.agent_id, r.host_id])).toEqual([
+      ["claude-api", "mac-b"],
+      ["muse", "mac-b"],
+      ["muse", null],
+      ["conductor", "mac-a"],
+      ["claude", "cloud"],
+    ]);
+  });
+});
+
+describe("エージェントと台の登録と lease", () => {
+  let mf: Miniflare;
+  let env: Env;
+  const { req, post, put } = client(() => env);
+
+  beforeAll(async () => {
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { async fetch() { return new Response('ok'); } }",
+      d1Databases: { DB: "agents-hosts-test" },
+    });
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db);
+    env = { DB: db, HUB_TOKEN: TOKEN } as Env;
+    expect((await put("/v1/projects/game", projectBody("Game", null))).status).toBe(200);
+    expect(
+      (
+        await put("/v1/agents/muse", {
+          kind: "muse",
+          name: "Muse",
+          pool_id: null,
+          needs: ["reach:ssh"],
+          abilities: ["coding", "agent:muse"],
+          max_concurrency: null,
+          config: { control_host: "mac-a" },
+          enabled: true,
+          sort_order: 10,
+        })
+      ).status,
+    ).toBe(200);
+    const relay = { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" };
+    for (const id of ["mac-a", "box"]) {
+      const res = await put(`/v1/hosts/${id}`, {
+        name: id,
+        start: "relay",
+        max_concurrency: 2,
+        one_lease_per_project: true,
+        access_policy: null,
+        config: relay,
+        enabled: true,
+        sort_order: 10,
+      });
+      expect(res.status).toBe(200);
+    }
+    // 台のラベルは台の報告が書く。ここではテストのために直接書く
+    await db
+      .prepare("UPDATE hosts SET labels = ? WHERE id = 'mac-a'")
+      .bind(JSON.stringify(["os:macos", "tool:claude", "reach:ssh"]))
+      .run();
+    expect((await put("/v1/executors/muse", executorBody("muse", "Muse"))).status).toBe(200);
+    await db.prepare("UPDATE executors SET agent_id = 'muse' WHERE id = 'muse'").run();
+  });
+
+  afterAll(async () => {
+    await mf.dispose();
+  });
+
+  it("台の config の欠けとエージェントの config の欠けを鍵の名前で断る", async () => {
+    const host = await put("/v1/hosts/bad", {
+      name: "bad",
+      start: "relay",
+      max_concurrency: null,
+      one_lease_per_project: false,
+      access_policy: null,
+      config: { ssh_host: "x" },
+      enabled: true,
+      sort_order: 1,
+    });
+    expect(host.status).toBe(400);
+    expect(host.body.error.details.missing).toEqual(["platform", "repo_root"]);
+    const agent = await put("/v1/agents/bad", {
+      kind: "claude-api",
+      name: "bad",
+      pool_id: null,
+      needs: [],
+      abilities: [],
+      max_concurrency: null,
+      config: { api_key_file: "/k.json" },
+      enabled: true,
+      sort_order: 1,
+    });
+    expect(agent.status).toBe(400);
+    expect(agent.body.error.details.missing).toEqual(["cli_path", "model"]);
+  });
+
+  it("台を置き換えても、台の報告が書いたラベルは残す", async () => {
+    const res = await put("/v1/hosts/mac-a", {
+      name: "mac-a",
+      start: "relay",
+      max_concurrency: 3,
+      one_lease_per_project: true,
+      access_policy: "Unity を使ってよい",
+      config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" },
+      enabled: true,
+      sort_order: 10,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.labels).toEqual(["os:macos", "tool:claude", "reach:ssh"]);
+    expect(res.body.max_concurrency).toBe(3);
+  });
+
+  it("Muse の lease に台を渡すと、エージェントと台を lease に残し、台ごとの作業中の数に入れる", async () => {
+    const res = await post("/v1/leases", {
+      project_id: "game",
+      executor_id: "muse",
+      host_id: "mac-a",
+      requires: [],
+    });
+    expect(res.status).toBe(201);
+    expect([res.body.agent_id, res.body.host_id]).toEqual(["muse", "mac-a"]);
+    const hosts = await req("/v1/hosts");
+    const counts = Object.fromEntries(
+      hosts.body.items.map((h: { id: string; active: number }) => [h.id, h.active]),
+    );
+    expect(counts).toEqual({ "mac-a": 1, box: 0 });
+    const agent = await req("/v1/agents/muse");
+    expect(agent.body.active).toBe(1);
+  });
+
+  it("エージェントが台に要るものを台が出さなければ断る", async () => {
+    const res = await post("/v1/leases", {
+      project_id: "game",
+      executor_id: "muse",
+      host_id: "box",
+      requires: [],
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("requirements_unmet");
+  });
+
+  it("host_id だけを渡したら断る", async () => {
+    const res = await post("/v1/leases", { project_id: "game", host_id: "mac-a", requires: [] });
+    expect(res.status).toBe(400);
+  });
+});

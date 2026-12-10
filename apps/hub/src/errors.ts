@@ -6,6 +6,7 @@ export type ErrorCode =
   | "validation_failed"
   | "requirements_unmet"
   | "executor_disabled"
+  | "host_disabled"
   | "capacity_exceeded"
   | "pool_paused"
   | "project_busy"
@@ -28,6 +29,7 @@ const STATUS: Record<ErrorCode, number> = {
   validation_failed: 400,
   requirements_unmet: 409,
   executor_disabled: 409,
+  host_disabled: 409,
   capacity_exceeded: 409,
   pool_paused: 409,
   project_busy: 409,

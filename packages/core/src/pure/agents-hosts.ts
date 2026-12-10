@@ -1,0 +1,54 @@
+// エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
+import { satisfiesAll } from "./labels.js";
+
+/** エージェントの働き方。アダプターはこの種類ごとに 1 つ */
+export const AGENT_KINDS = ["conductor", "claude", "claude-api", "muse"] as const;
+export type AgentKind = (typeof AGENT_KINDS)[number];
+
+/** 台の起こし方。relay は中継の ssh でコマンドを走らせ、container は作業ごとに入れ物を作る */
+export const HOST_STARTS = ["relay", "container"] as const;
+export type HostStart = (typeof HOST_STARTS)[number];
+
+type ConfigKey = "string" | "string|null";
+
+const HOST_CONFIG_KEYS: Record<HostStart, Record<string, ConfigKey>> = {
+  relay: { ssh_host: "string", platform: "string", repo_root: "string" },
+  container: { environment_id: "string" },
+};
+
+const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
+  /** relay_host は Conductor がいま動いている台。起こし直しで変わる */
+  conductor: { relay_host: "string" },
+  claude: {},
+  /** api_key_file は枠の秘密のありか。model は null なら work_kind で決まる */
+  "claude-api": { api_key_file: "string", cli_path: "string", model: "string|null" },
+  /** control_host は Muse を操作するブラウザが動く台 */
+  muse: { control_host: "string" },
+};
+
+function configProblems(
+  keys: Record<string, ConfigKey>,
+  config: Record<string, unknown>,
+): string[] {
+  return Object.entries(keys).flatMap(([key, type]) => {
+    const value = config[key];
+    if (typeof value === "string" && value.length > 0) return [];
+    if (type === "string|null" && value === null) return [];
+    return [key];
+  });
+}
+
+/** 台の config の欠けを鍵の名前で返す */
+export function hostConfigProblems(start: HostStart, config: Record<string, unknown>): string[] {
+  return configProblems(HOST_CONFIG_KEYS[start], config);
+}
+
+/** エージェントの config の欠けを鍵の名前で返す */
+export function agentConfigProblems(kind: AgentKind, config: Record<string, unknown>): string[] {
+  return configProblems(AGENT_CONFIG_KEYS[kind], config);
+}
+
+/** エージェントがその台で動けるか。組ごとの行は持たず、台に要るものを台が出すものと突き合わせる */
+export function agentFitsHost(agent: { needs: string[] }, host: { labels: string[] }): boolean {
+  return satisfiesAll(host.labels, agent.needs);
+}

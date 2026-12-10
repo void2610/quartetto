@@ -1,5 +1,6 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
+import { AGENT_KINDS, HOST_STARTS } from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 
@@ -86,6 +87,33 @@ export const executorPutSchema = z.object({
   sort_order: z.number().int(),
 });
 
+/** PUT /agents/:id は行をまるごと置き換える (docs/design/agents-hosts.md) */
+export const agentPutSchema = z.object({
+  kind: z.enum(AGENT_KINDS),
+  name: z.string().min(1),
+  pool_id: slugSchema.nullable(),
+  /** 台に要るもの。台の labels がすべて満たす台とだけ組める */
+  needs: labelsSchema,
+  abilities: labelsSchema,
+  max_concurrency: z.number().int().min(1).nullable(),
+  config: jsonObjectSchema,
+  enabled: z.boolean(),
+  sort_order: z.number().int(),
+});
+
+/** PUT /hosts/:id は行をまるごと置き換える。labels は台の報告が書くので、人が書く項目だけを受ける */
+export const hostPutSchema = z.object({
+  name: z.string().min(1),
+  start: z.enum(HOST_STARTS),
+  max_concurrency: z.number().int().min(1).nullable(),
+  one_lease_per_project: z.boolean(),
+  /** 外から入るエージェント (Muse) に許す使い方。許していなければ null */
+  access_policy: z.string().nullable(),
+  config: jsonObjectSchema,
+  enabled: z.boolean(),
+  sort_order: z.number().int(),
+});
+
 // --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
 export const taskStatusLabelSchema = z.string().regex(TASK_STATUS_LABEL_RE);
 
@@ -169,6 +197,8 @@ export const leaseCreateSchema = z.object({
     .optional(),
   requires: labelsSchema.optional(),
   executor_id: slugSchema.optional(),
+  /** 台の決まっていないエージェント (Muse) がどの台で動くか。executor_id と一緒に渡す */
+  host_id: slugSchema.optional(),
 });
 
 export const leasePatchSchema = z.object({
