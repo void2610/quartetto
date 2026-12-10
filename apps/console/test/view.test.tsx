@@ -1035,7 +1035,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(nonePage).toContain("未分類");
     expect(nonePage).toContain("タスクはありません");
     const resourcesPage = html(snapshot, { route: "#/resources" });
-    expect(resourcesPage).toContain("Mac1");
+    expect(resourcesPage).toContain('class="res-title"');
     expect(resourcesPage).not.toContain("data-chat-list");
   });
   it("状態の値が日本語の名前で出る (CN-20)", () => {
@@ -1969,43 +1969,31 @@ describe("画像の添付 (CN-26)", () => {
   });
 });
 
-describe("サイドバーのリソース (Main.dc.html)", () => {
-  it("実行先へのリンクは無く、状態のチップが実行先の数だけあり、作業中の補足が出る", () => {
+describe("サイドバーのリソース (Resources.dc.html)", () => {
+  it("実行先へのリンクは無く、台のチップが台の数だけあり、Conductor を除いた作業中の数が出る", () => {
     const snap: ConsoleSnapshot = {
-      ...snapshot,
-      executors: [
-        ...(snapshot.executors ?? []),
-        {
-          id: "muse-web",
-          sort_order: 30,
-          kind: "muse",
-          name: "Muse",
-          pool_id: null,
-          capabilities: [],
-          max_concurrency: 1,
-          config: {},
-          enabled: true,
-          active: 0,
-          created_at: now.toISOString(),
-          updated_at: now.toISOString(),
-          ssh_host: null,
-          agent_connected: null,
-        },
-      ],
+      ...resourcesSnapshot,
+      hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
+        h.id === "win-a" ? { ...h, connected: false } : h,
+      ),
     };
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const nav = container.querySelector("nav");
     expect(nav?.querySelectorAll("[data-nav='executor']")).toHaveLength(0);
     expect(nav?.querySelectorAll("a[href^='#/resources/']")).toHaveLength(0);
-    const chips = container.querySelectorAll("[data-exec-chip]");
-    expect(chips).toHaveLength(2);
-    expect(chips[0]?.getAttribute("title")).toBe("Mac1：作業中");
-    expect(chips[1]?.getAttribute("title")).toBe("Muse：待機");
     const resources = nav?.querySelector("[data-nav='resources']");
-    expect(resources?.textContent).toContain("リソース");
-    expect(resources?.textContent).toContain("1 件作業中");
-    // FIX-59: 状態の行はリソースの項目の中 (地の色が2行をまとめて覆う)
-    expect(resources?.querySelectorAll("[data-exec-chip]")).toHaveLength(2);
+    const chips = resources?.querySelectorAll("[data-host-chip]") ?? [];
+    expect([...chips].map((c) => c.getAttribute("title"))).toEqual([
+      "mac-a：接続中",
+      "mac-b：接続中",
+      "win-a：切断",
+      "クラウド：待機",
+    ]);
+    expect(resources?.querySelector("[data-exec-chip]")).toBeNull();
+    const working = snap.leases.filter(
+      (l) => l.status === "active" && l.agent_id !== "conductor",
+    ).length;
+    expect(resources?.textContent).toContain(`${working} 件作業中`);
     expect(nav?.querySelector(".exec-avatar")).toBeNull();
   });
 });
