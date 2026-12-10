@@ -87,18 +87,28 @@ export function validateQtReport(value: unknown): QtReport | null {
 }
 
 /** 応答テキストから ```qt-report ブロックを取り出して検証する。JSON で読めなければ「キー: 値」の行として読む。無ければ null */
-export function parseQtReport(text: string): QtReport | null {
+/** 報告を読むスレッドやセッションの lease。分かっていれば Worker が書き落とした lease_id・task_id を補う */
+export interface QtReportOwner {
+  lease_id: string;
+  task_id: string;
+}
+
+function withOwner(value: unknown, owner?: QtReportOwner): unknown {
+  return owner && isRecord(value) ? { ...owner, ...value } : value;
+}
+
+export function parseQtReport(text: string, owner?: QtReportOwner): QtReport | null {
   const raw = extractQtReportRaw(text);
   if (raw !== null) {
     try {
-      const report = validateQtReport(JSON.parse(raw));
+      const report = validateQtReport(withOwner(JSON.parse(raw), owner));
       if (report) return report;
     } catch {
       // 行の形として読み直す
     }
   }
   const lines = parseLineReport(text);
-  return lines ? validateQtReport(lines) : null;
+  return lines ? validateQtReport(withOwner(lines, owner)) : null;
 }
 
 // Muse は指示書の JSON ではなく「task: tsk_…」のような短い名前で書くことがある
