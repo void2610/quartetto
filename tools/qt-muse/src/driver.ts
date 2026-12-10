@@ -17,7 +17,6 @@ import {
   normalizeFilePath,
   pathSegments,
   stripExportNote,
-  updateMuseMemoryBaseline,
 } from "./files.js";
 import { acquireLock } from "./lock.js";
 import {
@@ -1764,8 +1763,6 @@ export class MuseDriver {
             await page.waitForTimeout(1_000);
             const rows = await this.readFileRows(page);
             if (rows.some((r) => r.name === base)) {
-              // /MEMORY.md の put が成功したら、見比べの控えも put した中身にそろえる
-              updateMuseMemoryBaseline(PROFILE_DIR, normalized, content);
               return { ok: true, path: normalized, bytes: content.length };
             }
           }

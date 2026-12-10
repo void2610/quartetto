@@ -69,7 +69,6 @@ interface LifecycleStep {
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
 | `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は Conductor の Mac）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
-| `muse-memory` | muse | cleanup | Muse の `MEMORY.md` を `qt-muse files cat` で取り、qt-muse の Mac の控え（プロファイルの親の下の `muse-memory/MEMORY.md`）と行で比べる。控えが無ければ今の中身を控えにし、違えば見直しの agenda（`followup`、ref は `muse-memory` で固定）を1件足す。同じ見直しが開いている間は足さず、qt-muse が busy・失敗のときは段を失敗にせず note に理由を書く |
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | claude-local・claude-cloud | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 

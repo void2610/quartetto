@@ -2,8 +2,6 @@
 // ファイルの一覧と中身は WebSocket (暗号化されたチャネル) で届くため HTTP の API は無く、
 // files コマンドは画面 (ライブラリのシステムファイル) を操作する (FEATURES.md 参照)。
 // ここにはパスとツリーと書き出し文の整形だけを置く。
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 
 /** ファイルのパスを整える。～ と相対指定を絶対パスにする */
 export function normalizeFilePath(path: string): string {
@@ -70,38 +68,6 @@ export function childRange(rows: FileRow[], folder: FileRow): { start: number; e
 export function isExpanded(rows: FileRow[], folder: FileRow): boolean {
   const { start, end } = childRange(rows, folder);
   return end > start && rows[start]?.depth === folder.depth + 1;
-}
-
-/** Conductor が見直す Muse の記憶のパス (ホームの絶対パス) */
-export const MUSE_MEMORY_PATH = "/MEMORY.md";
-
-/** パスが Muse の記憶そのものか */
-export function isMuseMemoryPath(path: string): boolean {
-  return normalizeFilePath(path) === MUSE_MEMORY_PATH;
-}
-
-/**
- * 記憶の控えの置き場所。プロファイルの親の下の muse-memory/MEMORY.md で、
- * QT_MUSE_PROFILE を変えればプロファイルと一緒に移る (driver の PROFILE_DIR が追随する)。
- */
-export function museMemoryBaselinePath(profileDir: string): string {
-  return join(dirname(profileDir), "muse-memory", "MEMORY.md");
-}
-
-/**
- * files put が成功したときに控えを put した中身で書き換える (パスが /MEMORY.md のときだけ)。
- * Conductor が見直して置き直した版が、次の見比べの基準になる。書き換えたら true
- */
-export function updateMuseMemoryBaseline(
-  profileDir: string,
-  path: string,
-  content: Buffer | Uint8Array | string,
-): boolean {
-  if (!isMuseMemoryPath(path)) return false;
-  const target = museMemoryBaselinePath(profileDir);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-  return true;
 }
 
 const EXPORT_NOTE_MARKER = "This note is not part of the file.";

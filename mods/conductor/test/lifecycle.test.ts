@@ -180,12 +180,7 @@ describe("組み込みの段", () => {
       "companion-processes",
       "progress-artifact",
     ]);
-    expect(names("muse")).toEqual([
-      "symptom-acceptance",
-      "muse-thread",
-      "muse-memory",
-      "muse-unity",
-    ]);
+    expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity"]);
     expect(names("claude-cloud")).toEqual([
       "symptom-acceptance",
       "claude-session",
