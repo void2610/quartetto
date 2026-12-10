@@ -6,6 +6,7 @@ import {
   generateId,
   relayHostOf,
 } from "@quartetto/core";
+import { agentFitHostIds } from "@quartetto/core/pure/agents-hosts";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
 // 読み取りは既存の Hub のクエリと同じ形を返し、書き込みは console_messages への追加だけ。
@@ -39,6 +40,7 @@ import type {
   ConsoleAgendaListItem,
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
+  ConsoleAgentItem,
   ConsoleApiShape,
   ConsoleArtifactBrief,
   ConsoleArtifactItem,
@@ -51,6 +53,7 @@ import type {
   ConsoleExecutorDetail,
   ConsoleExecutorItem,
   ConsoleFinishedTasksPage,
+  ConsoleHostItem,
   ConsoleLeaseItem,
   ConsoleMemoryCreate,
   ConsoleMemoryData,
@@ -455,6 +458,8 @@ interface TaskRow {
 interface LeaseRow {
   id: string;
   executor_id: string;
+  agent_id?: string | null;
+  host_id?: string | null;
   project_id: string;
   task_id: string | null;
   status: string;
@@ -854,6 +859,8 @@ export function createConsoleService(
     return {
       id: r.id,
       executor_id: r.executor_id,
+      agent_id: r.agent_id ?? null,
+      host_id: r.host_id ?? null,
       project_id: r.project_id,
       task_id: r.task_id,
       status: r.status,
@@ -1107,6 +1114,8 @@ export function createConsoleService(
     sort_order: number;
     created_at: string;
     updated_at: string;
+    agent_id?: string | null;
+    host_id?: string | null;
   };
 
   const executorOut = async (r: ExecutorRow, active?: number): Promise<ConsoleExecutorItem> => {
@@ -1141,6 +1150,8 @@ export function createConsoleService(
           ? await relayStatus(relayHost).catch(() => false)
           : false
         : null,
+      agent_id: r.agent_id ?? null,
+      host_id: r.host_id ?? null,
     };
   };
 
@@ -1156,6 +1167,123 @@ export function createConsoleService(
     ]);
     const activeByExecutor = new Map(counts.map((c) => [c.executor_id, c.n]));
     return Promise.all(results.map((r) => executorOut(r, activeByExecutor.get(r.id) ?? 0)));
+  };
+
+  type AgentRow = {
+    id: string;
+    kind: string;
+    name: string;
+    pool_id: string | null;
+    needs: string;
+    abilities: string;
+    max_concurrency: number | null;
+    config: string;
+    enabled: number;
+    sort_order: number;
+    created_at: string;
+    updated_at: string;
+  };
+  type HostRow = {
+    id: string;
+    name: string;
+    start: string;
+    labels: string;
+    labels_reported_at: string | null;
+    max_concurrency: number | null;
+    one_lease_per_project: number;
+    config: string;
+    enabled: number;
+    sort_order: number;
+    created_at: string;
+    updated_at: string;
+  };
+
+  const hostRows = async (): Promise<HostRow[]> => {
+    const { results } = await db
+      .prepare("SELECT * FROM hosts ORDER BY sort_order, id")
+      .all<HostRow>();
+    return results;
+  };
+
+  const hostItem = async (r: HostRow, active: number): Promise<ConsoleHostItem> => {
+    const config = parseJson<Record<string, unknown>>(r.config, {});
+    // つながりは中継エージェントに聞く。入れ物を作る台は聞く先が無いので null
+    const relayHost = r.start === "relay" ? (relayHostOf(config) ?? r.id) : null;
+    return {
+      id: r.id,
+      name: r.name,
+      start: r.start,
+      labels: parseJson<string[]>(r.labels, []),
+      labels_reported_at: r.labels_reported_at,
+      max_concurrency: r.max_concurrency,
+      one_lease_per_project: r.one_lease_per_project === 1,
+      config,
+      enabled: r.enabled === 1,
+      sort_order: r.sort_order,
+      active,
+      connected: relayHost
+        ? relayStatus
+          ? await relayStatus(relayHost).catch(() => false)
+          : false
+        : null,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    };
+  };
+
+  const hosts = async (): Promise<ConsoleHostItem[]> => {
+    // 台の active は Conductor の lease を数えない (台で新しく何も起こさず、空きにも数えない)
+    const [rows, { results: counts }] = await Promise.all([
+      hostRows(),
+      db
+        .prepare(
+          `SELECT l.host_id AS id, COUNT(*) AS n FROM leases l
+           WHERE l.status = 'active' AND l.host_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')
+           GROUP BY l.host_id`,
+        )
+        .all<{ id: string; n: number }>(),
+    ]);
+    const activeByHost = new Map(counts.map((c) => [c.id, c.n]));
+    return Promise.all(rows.map((r) => hostItem(r, activeByHost.get(r.id) ?? 0)));
+  };
+
+  const agents = async (): Promise<ConsoleAgentItem[]> => {
+    const [{ results }, { results: counts }, hostList] = await Promise.all([
+      db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRow>(),
+      db
+        .prepare(
+          "SELECT agent_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND agent_id IS NOT NULL GROUP BY agent_id",
+        )
+        .all<{ id: string; n: number }>(),
+      hostRows(),
+    ]);
+    const activeByAgent = new Map(counts.map((c) => [c.id, c.n]));
+    const fitHosts = hostList.map((h) => ({
+      id: h.id,
+      labels: parseJson<string[]>(h.labels, []),
+      config: parseJson<Record<string, unknown>>(h.config, {}),
+    }));
+    return results.map((r) => {
+      const config = parseJson<Record<string, unknown>>(r.config, {});
+      const needs = parseJson<string[]>(r.needs, []);
+      return {
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        pool_id: r.pool_id,
+        needs,
+        abilities: parseJson<string[]>(r.abilities, []),
+        max_concurrency: r.max_concurrency,
+        config,
+        enabled: r.enabled === 1,
+        sort_order: r.sort_order,
+        active: activeByAgent.get(r.id) ?? 0,
+        fit_host_ids: agentFitHostIds({ kind: r.kind, needs, config }, fitHosts),
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      };
+    });
   };
 
   const task = async (id: string): Promise<ConsoleTaskDetail> => {
@@ -1402,10 +1530,11 @@ export function createConsoleService(
     return { ok: true };
   };
 
-  // 実行先の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
+  // 実行先・エージェント・台の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
   // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
-  const updateExecutorSettings = async (
+  const updateSettings = async (
+    table: "executors" | "agents" | "hosts",
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => {
@@ -1419,15 +1548,31 @@ export function createConsoleService(
     ) {
       throw new Error("同時に動かせる数の指定が不正です");
     }
-    const row = await db.prepare("SELECT id FROM executors WHERE id = ?").bind(id).first();
+    const row = await db.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(id).first();
     if (!row) return { ok: false };
     await db
-      .prepare("UPDATE executors SET enabled = ?, max_concurrency = ?, updated_at = ? WHERE id = ?")
+      .prepare(`UPDATE ${table} SET enabled = ?, max_concurrency = ?, updated_at = ? WHERE id = ?`)
       .bind(input.enabled ? 1 : 0, max, now(), id)
       .run();
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
+
+  const updateExecutorSettings = (
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => updateSettings("executors", id, input);
+
+  // エージェントと台の使う／使わない・同時に動かせる数 (リソース画面の「…」)
+  const updateAgentSettings = (
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => updateSettings("agents", id, input);
+
+  const updateHostSettings = (
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => updateSettings("hosts", id, input);
 
   // 実行先の優先の順をまとめて保存する (10, 20, 30… に振り直す)。
   // すべての実行先をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
@@ -1583,6 +1728,8 @@ export function createConsoleService(
       projectsR,
       executorsR,
       poolsR,
+      agentsR,
+      hostsR,
       wakesR,
       memoryReviewR,
       agendaOpenCountR,
@@ -1599,6 +1746,8 @@ export function createConsoleService(
       projects(),
       executors(),
       pools(),
+      agents(),
+      hosts(),
       conductorWakes(),
       memoryReviewCount(),
       agendaOpenCount(),
@@ -1616,6 +1765,8 @@ export function createConsoleService(
       projects: projectsR,
       executors: executorsR,
       pools: poolsR,
+      agents: agentsR,
+      hosts: hostsR,
       conductor_wakes: wakesR,
       memory_review_count: memoryReviewR,
       agenda_open_count: agendaOpenCountR,
@@ -1634,6 +1785,8 @@ export function createConsoleService(
     projects,
     executors,
     pools,
+    agents,
+    hosts,
     task,
     executor,
     searchTasks,
@@ -1647,6 +1800,8 @@ export function createConsoleService(
     setProjectHidden,
     updateExecutorSettings,
     reorderExecutors,
+    updateAgentSettings,
+    updateHostSettings,
     attachment,
     waitForChange,
     memoryData,
