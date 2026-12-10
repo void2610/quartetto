@@ -4488,10 +4488,14 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
         {
           ...brief("e1", "doc", "https://claude.ai/artifact/e", "絵文字あり", 5),
           project_id: "demo",
+          task_title: null,
+          executor_name: null,
         },
         {
           ...brief("e2", "doc", "https://claude.ai/artifact/f", "絵文字なし", 6),
           project_id: "plain",
+          task_title: null,
+          executor_name: null,
         },
       ],
       counts: null,
