@@ -14,6 +14,8 @@ import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.j
 export const CONSOLE_WAIT_TIMEOUT_S = 55;
 /** 失敗したときの間隔 (CN-12 (3)) */
 export const CONSOLE_WAIT_RETRY_MS = 5_000;
+/** 待ちがこれより早く空で返ったら、Hub が待たずに返したとみて失敗と同じ間を置く */
+export const CONSOLE_WAIT_MIN_MS = 2_000;
 
 export interface ConsoleWaitMessage {
   id: string;
@@ -185,6 +187,8 @@ export interface ConsoleWaitLoopOptions {
   iterations?: number;
   sleep?: (ms: number) => Promise<void>;
   timeoutS?: number;
+  /** テスト用: 待ち 1 回の長さを測る時計 */
+  now?: () => number;
 }
 
 /**
@@ -198,18 +202,25 @@ export async function consoleWaitLoop(
   options: ConsoleWaitLoopOptions = {},
 ): Promise<void> {
   const sleep = options.sleep ?? caps.clockSleep ?? (async () => undefined);
+  const now = options.now ?? (() => Date.now());
   let done = 0;
   while (options.iterations === undefined || done < options.iterations) {
     done += 1;
+    const started = now();
+    let pause: boolean;
     try {
-      await consoleWaitOnce(caps, hubUrl, options.timeoutS);
+      const out = await consoleWaitOnce(caps, hubUrl, options.timeoutS);
+      // Hub が待たずに空で返す間は、間を置かないと途切れなく呼び直して Hub の枠を使い切る
+      pause = out.received === 0 && now() - started < CONSOLE_WAIT_MIN_MS;
     } catch {
-      if (options.iterations !== undefined && done >= options.iterations) break;
-      try {
-        await sleep(CONSOLE_WAIT_RETRY_MS);
-      } catch {
-        // 待ちの失敗は吸って、次の待ち受けへ進む
-      }
+      pause = true;
+    }
+    if (!pause) continue;
+    if (options.iterations !== undefined && done >= options.iterations) break;
+    try {
+      await sleep(CONSOLE_WAIT_RETRY_MS);
+    } catch {
+      // 待ちの失敗は吸って、次の待ち受けへ進む
     }
   }
 }
