@@ -168,6 +168,27 @@ export async function handleConsoleRequest(
         }),
       );
     }
+    // エージェントと台の使う／使わない・同時に動かせる数の変更 (リソース画面の「…」)
+    const agentSettingsMatch = /^\/api\/agents\/([^/]+)\/settings$/.exec(url.pathname);
+    if (request.method === "POST" && agentSettingsMatch) {
+      const input = (await request.json()) as { enabled?: unknown; max_concurrency?: unknown };
+      return Response.json(
+        await env.HUB.updateAgentSettings(decodeURIComponent(agentSettingsMatch[1] as string), {
+          enabled: input.enabled,
+          max_concurrency: input.max_concurrency,
+        }),
+      );
+    }
+    const hostSettingsMatch = /^\/api\/hosts\/([^/]+)\/settings$/.exec(url.pathname);
+    if (request.method === "POST" && hostSettingsMatch) {
+      const input = (await request.json()) as { enabled?: unknown; max_concurrency?: unknown };
+      return Response.json(
+        await env.HUB.updateHostSettings(decodeURIComponent(hostSettingsMatch[1] as string), {
+          enabled: input.enabled,
+          max_concurrency: input.max_concurrency,
+        }),
+      );
+    }
     // 左の一覧からプロジェクトを隠す・戻す
     const hiddenMatch = /^\/api\/projects\/(.+)\/hidden$/.exec(url.pathname);
     if (request.method === "POST" && hiddenMatch) {

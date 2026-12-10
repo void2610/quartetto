@@ -1594,6 +1594,206 @@ describe("実行先の設定の変更", () => {
   });
 });
 
+describe("リソース画面のエージェントと台 (snapshot)", () => {
+  const TS = "2026-12-10T00:00:00.000Z";
+  const hostIds = ["mac-a", "mac-b", "win-a", "cloud"];
+  const agentIds = ["res-conductor", "res-claude", "res-claude-api", "res-muse"];
+  afterAll(async () => {
+    await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_res%'").run();
+    await env.DB.prepare("DELETE FROM executors WHERE id LIKE 'res-%'").run();
+    await env.DB.prepare("DELETE FROM agents WHERE id LIKE 'res-%'").run();
+    await env.DB.prepare(
+      "DELETE FROM hosts WHERE id IN ('mac-a', 'mac-b', 'win-a', 'cloud')",
+    ).run();
+    await env.DB.prepare("DELETE FROM projects WHERE id = 'res-proj'").run();
+  });
+  it("snapshot にエージェントと台・組める台・台ごとの active・接続・lease の agent_id/host_id が出る", async () => {
+    const db = env.DB;
+    await db
+      .prepare(
+        "INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES ('res-proj', 'UE5', 'o/ue5', '{}', ?, ?)",
+      )
+      .bind(TS, TS)
+      .run();
+    const host = (
+      id: string,
+      name: string,
+      start: string,
+      labels: string[],
+      max: number | null,
+      config: Record<string, unknown>,
+      sort: number,
+    ) =>
+      db
+        .prepare(
+          "INSERT INTO hosts (id, name, start, labels, max_concurrency, one_lease_per_project, config, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, 1, ?, ?, ?)",
+        )
+        .bind(id, name, start, JSON.stringify(labels), max, JSON.stringify(config), sort, TS, TS)
+        .run();
+    await host(
+      "mac-a",
+      "mac-a",
+      "relay",
+      ["os:macos", "tool:claude", "tool:unity", "reach:ssh"],
+      4,
+      { ssh_host: "mac-a" },
+      10,
+    );
+    await host(
+      "mac-b",
+      "mac-b",
+      "relay",
+      ["os:macos", "tool:claude", "tool:unity", "tool:xcode", "tool:unreal", "reach:ssh"],
+      2,
+      { ssh_host: "mac-b" },
+      20,
+    );
+    await host(
+      "win-a",
+      "win-a",
+      "relay",
+      ["os:windows", "os:linux", "tool:claude", "tool:unity", "tool:unreal", "reach:ssh"],
+      3,
+      { ssh_host: "win-a" },
+      30,
+    );
+    await host(
+      "cloud",
+      "クラウド",
+      "container",
+      ["os:linux", "tool:claude"],
+      null,
+      { environment_id: "env_x" },
+      40,
+    );
+    const agent = (
+      id: string,
+      kind: string,
+      name: string,
+      needs: string[],
+      max: number | null,
+      config: Record<string, unknown>,
+      sort: number,
+    ) =>
+      db
+        .prepare(
+          "INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, '[]', ?, ?, 1, ?, ?, ?)",
+        )
+        .bind(id, kind, name, JSON.stringify(needs), max, JSON.stringify(config), sort, TS, TS)
+        .run();
+    await agent(
+      "res-conductor",
+      "conductor",
+      "Conductor",
+      ["tool:claude"],
+      null,
+      { relay_host: "mac-a" },
+      10,
+    );
+    await agent("res-claude", "claude", "Claude", ["tool:claude"], null, {}, 20);
+    await agent(
+      "res-claude-api",
+      "claude-api",
+      "Claude API",
+      ["tool:claude", "reach:ssh"],
+      1,
+      {},
+      30,
+    );
+    await agent("res-muse", "muse", "Muse", ["reach:ssh"], null, { control_host: "mac-a" }, 40);
+    await db
+      .prepare(
+        "INSERT INTO executors (id, kind, name, capabilities, config, enabled, agent_id, host_id, created_at, updated_at) VALUES ('res-muse-exec', 'muse', 'Muse', '[]', '{}', 1, 'res-muse', NULL, ?, ?)",
+      )
+      .bind(TS, TS)
+      .run();
+    const lease = (id: string, agentId: string, hostId: string) =>
+      db
+        .prepare(
+          "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES (?, 'res-muse-exec', 'res-proj', NULL, 'active', '{}', ?, ?, ?, ?)",
+        )
+        .bind(id, agentId, hostId, TS, TS)
+        .run();
+    await lease("lse_res1", "res-muse", "mac-b");
+    await lease("lse_res2", "res-muse", "win-a");
+    await lease("lse_res3", "res-conductor", "mac-a");
+
+    // win-a だけ切れていることにする
+    const svc = createConsoleService(db, undefined, async (hostName) => hostName !== "win-a");
+    const snap = await svc.snapshot();
+    const agents = (snap.agents ?? []).filter((a) => agentIds.includes(a.id));
+    const hosts = (snap.hosts ?? []).filter((h) => hostIds.includes(h.id));
+    expect(agents.map((a) => a.id)).toEqual(agentIds);
+    expect(hosts.map((h) => h.id)).toEqual(hostIds);
+    const byAgent = new Map(agents.map((a) => [a.id, a] as const));
+    expect(byAgent.get("res-conductor")?.fit_host_ids).toEqual(["mac-a"]);
+    expect(byAgent.get("res-claude")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a", "cloud"]);
+    expect(byAgent.get("res-claude-api")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);
+    expect(byAgent.get("res-muse")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);
+    expect(byAgent.get("res-muse")?.active).toBe(2);
+    const byHost = new Map(hosts.map((h) => [h.id, h] as const));
+    // Conductor の lease は台の active に数えない
+    expect(byHost.get("mac-a")?.active).toBe(0);
+    expect(byHost.get("mac-b")?.active).toBe(1);
+    expect(byHost.get("win-a")?.active).toBe(1);
+    expect(byHost.get("cloud")?.active).toBe(0);
+    expect(byHost.get("mac-a")?.connected).toBe(true);
+    expect(byHost.get("win-a")?.connected).toBe(false);
+    expect(byHost.get("cloud")?.connected).toBeNull();
+    const leases = snap.leases
+      .filter((l) => l.id.startsWith("lse_res"))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    expect(leases.map((l) => [l.agent_id, l.host_id])).toEqual([
+      ["res-muse", "mac-b"],
+      ["res-muse", "win-a"],
+      ["res-conductor", "mac-a"],
+    ]);
+    const executor = snap.executors.find((e) => e.id === "res-muse-exec");
+    expect(executor?.agent_id).toBe("res-muse");
+    expect(executor?.host_id).toBeNull();
+  });
+  it("エージェントと台の使う／使わない・同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
+    const svc = createConsoleService(env.DB);
+    expect(
+      await svc.updateAgentSettings("res-claude-api", { enabled: false, max_concurrency: 2 }),
+    ).toEqual({ ok: true });
+    let agent = (await svc.agents()).find((a) => a.id === "res-claude-api");
+    expect(agent?.enabled).toBe(false);
+    expect(agent?.max_concurrency).toBe(2);
+    expect(
+      await svc.updateHostSettings("mac-b", { enabled: false, max_concurrency: null }),
+    ).toEqual({ ok: true });
+    let host = (await svc.hosts()).find((h) => h.id === "mac-b");
+    expect(host?.enabled).toBe(false);
+    expect(host?.max_concurrency).toBeNull();
+    // 元に戻す
+    await svc.updateAgentSettings("res-claude-api", { enabled: true, max_concurrency: 1 });
+    await svc.updateHostSettings("mac-b", { enabled: true, max_concurrency: 2 });
+    agent = (await svc.agents()).find((a) => a.id === "res-claude-api");
+    host = (await svc.hosts()).find((h) => h.id === "mac-b");
+    expect(agent?.enabled).toBe(true);
+    expect(host?.enabled).toBe(true);
+    expect(
+      await svc.updateAgentSettings("res-none", { enabled: false, max_concurrency: null }),
+    ).toEqual({ ok: false });
+    expect(
+      await svc.updateHostSettings("res-none", { enabled: false, max_concurrency: null }),
+    ).toEqual({ ok: false });
+    await expect(svc.updateAgentSettings("res-claude", {})).rejects.toThrow(
+      "指定がありません: enabled, max_concurrency",
+    );
+    await expect(svc.updateHostSettings("mac-a", { enabled: true })).rejects.toThrow(
+      "指定がありません: max_concurrency",
+    );
+    await expect(
+      svc.updateAgentSettings("res-claude", { enabled: "yes", max_concurrency: null }),
+    ).rejects.toThrow("不正");
+    await expect(
+      svc.updateHostSettings("mac-a", { enabled: true, max_concurrency: 0 }),
+    ).rejects.toThrow("不正");
+  });
+});
+
 describe("古い会話のページ (conversationBefore)", () => {
   it("snapshot の一番古い発言から遡ると、同じ created_at が並んでも抜けも重なりも無く先頭まで読める", async () => {
     const ts = (i: number) => new Date(Date.UTC(2025, 0, 1, 0, 0, Math.floor(i / 4))).toISOString();

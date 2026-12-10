@@ -37,6 +37,8 @@
   --red-text: #b42318;
   --violet: #5b3fd1;
   --violet-bg: #eeeafd;
+  --teal: #0f766e;
+  --teal-bg: #e3f4f1;
   --card: #ffffff;
   --tinted: #f7f8f9;
   --sk: #ecedef;
@@ -87,11 +89,14 @@
   --radius-3: 3px;
   --radius-5: 5px;
   --radius-6: 6px;
+  --radius-7: 7px;
   --radius-8: 8px;
   --radius-10: 10px;
+  --radius-11: 11px;
   --radius-12: 12px;
   --radius-14: 14px;
   --radius-16: 16px;
+  --radius-18: 18px;
   --radius-20: 20px;
   --radius-22: 22px;
   --radius-24: 24px;
@@ -99,7 +104,9 @@
   --radius-full: 999px;
   --fs-11: 11px;
   --fs-12: 12px;
+  --fs-12-5: 12.5px;
   --fs-13: 13px;
+  --fs-13-5: 13.5px;
   --fs-14: 14px;
   --fs-15: 15px;
   --fs-16: 16px;
@@ -191,6 +198,8 @@
     --red-text: #ff9a9d;
     --violet: #a48ff2;
     --violet-bg: #2c2350;
+    --teal: #4fd1c0;
+    --teal-bg: #123330;
     --card: #1e1f21;
     --tinted: #1e1f21;
     /* FIX-61 (3): ダークのスケルトンは地 #2A2B2E。明滅の明るい側はアニメ側で #34363A */
@@ -3457,22 +3466,283 @@ a.art-link:hover {
   justify-content: center;
 }
 
+/* リソース (Resources.dc.html の値)。上の段に枠ごとのエージェント、下の段に台 */
+.res-inner {
+  gap: var(--space-16);
+}
+.res-title {
+  margin: 0;
+  font-size: var(--fs-22);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-28);
+}
+.res-label {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+  margin-bottom: -6px;
+}
+.res-label span {
+  font-weight: var(--fw-regular);
+  margin-left: var(--space-6);
+}
+.res-pool {
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-18);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.res-pool-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.res-pool-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+}
+.res-meters {
+  display: flex;
+  gap: var(--space-16);
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.res-meter {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.res-meter-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+.res-meter-row b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.res-meter .pool-usage-bar {
+  border-radius: var(--radius-full);
+  background: var(--surface-strong);
+}
+.res-meter .pool-usage-bar > span {
+  border-radius: var(--radius-full);
+}
+.res-meter[data-tone="save"] .pool-usage-bar > span {
+  background: var(--amber);
+}
+.res-meter[data-tone="stop"] .pool-usage-bar > span {
+  background: var(--red);
+}
+.res-pool-note {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.res-agent {
+  display: flex;
+  gap: var(--space-12);
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.res-agent:last-child {
+  border-bottom: 0;
+}
+.res-avatar {
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: var(--radius-11);
+  display: grid;
+  place-items: center;
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-14);
+}
+.res-avatar-s {
+  flex-basis: 22px;
+  height: 22px;
+  border-radius: var(--radius-7);
+  font-size: var(--fs-11);
+}
+.res-av-c {
+  background: var(--blue-bg);
+  color: var(--accent-text);
+}
+.res-av-m {
+  background: var(--violet-bg);
+  color: var(--violet);
+}
+.res-av-k {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+.res-av-a {
+  background: var(--teal-bg);
+  color: var(--teal);
+}
+.res-agent-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.res-name {
+  font-size: var(--fs-15);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-20);
+  overflow-wrap: anywhere;
+}
+.res-name a {
+  color: inherit;
+  text-decoration: none;
+}
+.res-sub {
+  font-size: var(--fs-12-5);
+  color: var(--muted);
+  line-height: var(--lh-18);
+}
+.res-host-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: center;
+}
+.res-host-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-7);
+  background: var(--surface);
+  font-size: var(--fs-12);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text);
+}
+.res-host-tag.is-on {
+  background: var(--blue-bg);
+  color: var(--accent-text);
+}
+.res-host-tag.is-on::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+.res-side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+.res-count {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.res-agent.res-dim .res-avatar,
+.res-agent.res-dim .res-agent-main {
+  opacity: 0.55;
+}
+.res-host-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+@media (max-width: 767px) {
+  .res-host-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.res-host {
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-18);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+  animation: qt-item-in var(--dur-240) var(--ease-out) both;
+}
+.res-host-top {
+  display: flex;
+  gap: var(--space-10);
+  align-items: flex-start;
+}
+.res-host-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.res-host.res-dim .res-host-top > :not(.exec-mwrap),
+.res-host.res-dim .res-host-meter,
+.res-host.res-dim .res-empty {
+  opacity: 0.55;
+}
+.res-work {
+  display: flex;
+  gap: var(--space-10);
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius-14);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+.res-work-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.res-work-title {
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-13-5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.res-work-sub {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.res-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--fs-13);
+  color: var(--faint);
+  padding: 6px 2px;
+}
 /* 実行先 (Resources.dc.html の値) */
 .res-head {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   flex-wrap: wrap;
-}
-.res-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-  gap: var(--space-16);
-}
-@media (max-width: 480px) {
-  .res-grid {
-    grid-template-columns: 1fr;
-  }
 }
 .exec-card {
   background: var(--card);
@@ -3587,53 +3857,6 @@ a.art-link:hover {
   color: var(--muted);
   font-size: var(--fs-13);
 }
-.pool-card {
-  background: var(--surface);
-  border-radius: var(--radius-20);
-  padding: 18px 20px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-16);
-  flex-wrap: wrap;
-}
-.pool-icon {
-  flex: 0 0 40px;
-  height: 40px;
-  border-radius: var(--radius-12);
-  background: var(--card);
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pool-name {
-  margin: 0;
-  font-size: var(--fs-15);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-22);
-}
-.pool-sub {
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-  color: var(--muted);
-}
-/* Claude の契約枠の 5時間・1週間の使用率。カードの下に全幅で出す */
-.pool-usage {
-  flex: 1 1 100%;
-  display: grid;
-  gap: var(--space-10);
-}
-.pool-usage-row {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 40px;
-  align-items: center;
-  gap: var(--space-4) var(--space-10);
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-}
-.pool-usage-label {
-  color: var(--muted);
-}
 .pool-usage-bar {
   height: 6px;
   border-radius: var(--radius-3);
@@ -3645,26 +3868,6 @@ a.art-link:hover {
   height: 100%;
   border-radius: var(--radius-3);
   background: var(--accent);
-}
-.pool-usage-row[data-tone="save"] .pool-usage-bar > span {
-  background: var(--amber);
-}
-.pool-usage-row[data-tone="stop"] .pool-usage-bar > span {
-  background: var(--red);
-}
-.pool-usage-pct {
-  text-align: right;
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
-}
-.pool-usage-reset {
-  grid-column: 2 / 4;
-  color: var(--muted);
-}
-.pool-usage-at {
-  font-size: var(--fs-11);
-  line-height: var(--lh-14);
-  color: var(--muted);
 }
 
 /* サイドバーの下の Claude の使用量 (Main.dc.html)。帯は .pool-usage-bar を共有する */
@@ -4763,33 +4966,7 @@ button.decision-rest-item:active {
   background: var(--surface);
   color: var(--text);
 }
-/* 実行先の設定 (docs/design/console/ExecutorSettings.dc.html) */
-.exec-hint {
-  display: flex;
-  gap: var(--space-10);
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: var(--radius-14);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: var(--fs-13);
-  line-height: var(--lh-20);
-}
-.exec-hint svg {
-  flex: 0 0 18px;
-  margin-top: 1px;
-}
-.exec-group-label {
-  font-size: var(--fs-12);
-  font-weight: var(--fw-medium);
-  color: var(--muted);
-  margin-bottom: -8px;
-  padding: 0 4px;
-}
-.exec-group-label span {
-  margin-left: 4px;
-  font-weight: var(--fw-regular);
-}
+/* エージェントと台の設定 (Resources.dc.html の「…」) */
 .exec-dim .exec-top > :not(.exec-mwrap),
 .exec-dim .exec-meter,
 .exec-dim .exec-empty-dimmable {
@@ -5246,10 +5423,6 @@ button.decision-rest-item:active {
     align-items: center;
     gap: var(--space-8);
     flex-wrap: nowrap;
-  }
-  /* (15) 実行先のカードが右で切れない */
-  .res-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 /* (17) 状態の行き来をまとめた行 */
