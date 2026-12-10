@@ -36,8 +36,15 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import * as React from "react";
-import { type CtxMenuItem, CtxTarget, copyWithToast, isCoarsePointer, useCtxMenu } from "./ui.js";
-import { projectColor, projectDisplayName, relativeText } from "./view.js";
+import {
+  type CtxMenuItem,
+  CtxTarget,
+  ProjectMark,
+  copyWithToast,
+  isCoarsePointer,
+  useCtxMenu,
+} from "./ui.js";
+import { projectDisplayName, relativeText } from "./view.js";
 
 type ArtifactLike = Pick<ConsoleArtifactBrief, "kind" | "ref" | "state">;
 
@@ -387,7 +394,6 @@ function ArtifactsItem({
       onSelect: () => copyWithToast(link),
     });
   }
-  const swatchColor = projectColor(item.project_id ?? "");
   const content = (
     <>
       <span className={`art-icon ${tone}`} aria-hidden="true">
@@ -396,9 +402,7 @@ function ArtifactsItem({
       <span className="art-main">
         <span className="art-title">{title}</span>
         <span className="art-meta">
-          {item.project_id ? (
-            <span className="art-swatch" aria-hidden="true" style={{ background: swatchColor }} />
-          ) : null}
+          {item.project_id ? <ProjectMark project={project} seed={item.project_id} /> : null}
           <span className="art-meta-text">
             {meta}
             <span className="art-meta-time">
