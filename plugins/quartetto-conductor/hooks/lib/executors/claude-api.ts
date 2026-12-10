@@ -3,9 +3,9 @@ import { parseBriefHeaders } from "../pure/brief.js";
 import {
   type ExecutorAdapter,
   type LeaseWithContext,
-  executorConfigString,
   qtBranchName,
   requireBranchPolicy,
+  workerConfigString,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
@@ -94,7 +94,7 @@ export const claudeApiSpec: HeadlessCliSpec = {
   ],
   takesClaudeModel: true,
   runCommand(lease, opts) {
-    const keyFile = hostPath(executorConfigString(lease.executor, "api_key_file"));
+    const keyFile = hostPath(workerConfigString(lease, "api_key_file"));
     const promptFile = opts.resumeSessionId ? "followup.txt" : "brief.txt";
     const claude = [
       "env -u CLAUDE_CODE_OAUTH_TOKEN",
@@ -128,7 +128,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
     ...base,
 
     async start(lease, brief, options) {
-      const host = executorConfigString(lease.executor, "ssh_host");
+      const host = workerConfigString(lease, "ssh_host");
       const locals = projectLocalsOf(lease.project.config);
       if (locals.length > 0 && !locals.some((local) => local.host === host)) {
         throw new Error(

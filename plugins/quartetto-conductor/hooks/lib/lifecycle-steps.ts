@@ -1,5 +1,5 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
-import type { LeaseWithContext } from "./pure/executor.js";
+import { type LeaseWithContext, workerHostConfigOf } from "./pure/executor.js";
 import { acceptanceRefusal } from "./acceptance.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
@@ -19,7 +19,7 @@ const onHostFolder = (lease: LeaseWithContext): boolean =>
   lease.executor.kind === "claude-local" || lease.executor.kind === "claude-api";
 // Windows の実行先 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
-  onHostFolder(lease) && hostPlatformOf(lease.executor.config) === "darwin";
+  onHostFolder(lease) && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
 
 export const UNITY_SLOTS_STEP: LifecycleStep = {
   name: "unity-slots",

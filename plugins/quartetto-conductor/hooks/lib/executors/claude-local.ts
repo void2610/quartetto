@@ -22,9 +22,10 @@ import {
   type ExecutorAdapter,
   type LeaseWithContext,
   type PublishedArtifact,
-  executorConfigString,
   qtBranchName,
   requireBranchPolicy,
+  workerConfigString,
+  workerHostConfigOf,
 } from "../pure/executor.js";
 import { parseQtReport } from "../pure/report.js";
 import type { Caps } from "../caps.js";
@@ -76,7 +77,7 @@ export const RETRY_SCRIPT_TIMEOUT_MS = 90_000;
 const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sshHost(lease: LeaseWithContext): string {
-  return executorConfigString(lease.executor, "ssh_host");
+  return workerConfigString(lease, "ssh_host");
 }
 
 function sessionId(lease: LeaseWithContext): string {
@@ -114,7 +115,7 @@ export function projectLocalOf(
 }
 
 function executorHost(lease: LeaseWithContext): string {
-  return executorConfigString(lease.executor, "ssh_host");
+  return workerConfigString(lease, "ssh_host");
 }
 
 /** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
@@ -137,7 +138,7 @@ export function workDirShell(lease: LeaseWithContext): string {
 export function projectWorkDirShell(lease: LeaseWithContext): string {
   const local = projectLocalOf(lease.project.config, executorHost(lease));
   if (local) return localShellPath(local.path);
-  const root = executorConfigString(lease.executor, "repo_root");
+  const root = workerConfigString(lease, "repo_root");
   return `${localShellPath(root.replace(/\/+$/, ""))}/${repoDirName(lease.project.repo)}`;
 }
 
@@ -576,7 +577,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       const pointer = bridgePointer(absRepoDir);
       const absLog = `${home}/.local/share/quartetto/spawn-${lease.lease.id}.log`;
       const absSettings = `${home}/.local/share/quartetto/settings-${lease.lease.id}.json`;
-      const platform = hostPlatformOf(lease.executor.config);
+      const platform = hostPlatformOf(workerHostConfigOf(lease));
       const guiRun = residentStartShell(platform, {
         label: paths.label,
         workdir: absRepoDir,
@@ -865,7 +866,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       await ssh(
         lease,
         [
-          ...residentStopShell(hostPlatformOf(lease.executor.config), paths.label),
+          ...residentStopShell(hostPlatformOf(workerHostConfigOf(lease)), paths.label),
           `rm -f "${paths.settings}"`,
           "echo QT_CANCELLED",
         ].join("\n"),
@@ -882,7 +883,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
       // セッションのアーカイブは後片付けの段 (lifecycle-steps.ts の claude-session) が行う
       const pointer = bridgePointer(await leaseWorkdir(caps, lease));
       const script = [
-        ...residentStopShell(hostPlatformOf(lease.executor.config), paths.label),
+        ...residentStopShell(hostPlatformOf(workerHostConfigOf(lease)), paths.label),
         // FIX-30: lease ごとの settings は close で消す
         `rm -f "${paths.settings}"`,
         // 人間がこのフォルダで remote-control を起動したとき、アーカイブ済みのこのセッションへつなぎ直さないように (F-09)
