@@ -94,6 +94,14 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
 @keyframes in{from{opacity:0}to{opacity:1}}
 @keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.menu{animation-duration:100ms}.track,.knob{transition:none}}
+.pool-h{display:flex;align-items:center;gap:10px;padding:12px 14px;flex-wrap:wrap}
+.pool-h.has-meters{border-bottom:1px solid var(--line)}
+.pool-h .n{font-weight:600;font-size:14px;flex:1;min-width:0}
+.meters{display:flex;gap:16px;flex-wrap:wrap;padding:10px 14px}
+.mt{flex:1;min-width:140px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.mt .mrow{display:flex;justify-content:space-between;gap:8px}.mt b{color:var(--text);font-weight:600}
+.bar{height:6px;border-radius:99px;background:var(--surface-strong);overflow:hidden}.bar>div{height:100%;border-radius:99px;background:var(--accent)}
+.bar.am>div{background:var(--amber)}
 .row{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);min-width:0}
 .row:last-child{border-bottom:0}
 .row .b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -149,7 +157,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
   <a class="proj" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M 5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span class="n">未分類</span></a>
   <div style="height:12px"></div>
   <a class="nav-res" href="Resources.dc.html" aria-current="page">
-    <span class="row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span class="n">リソース</span><span class="work-n">4 件作業中</span></span>
+    <span class="row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span class="n">リソース</span><span class="work-n">5 件作業中</span></span>
     <span class="nav-chips"><span><i style="background:#1a7f45"></i>mac-a</span><span><i style="background:#1a7f45"></i>mac-b</span><span><i style="background:#1a7f45"></i>win-a</span><span><i style="background:#c4c6c9"></i>cloud</span></span>
   </a>
   <a class="nav" href="Memory.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="n">記憶</span></a>
@@ -193,6 +201,20 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
     </span>
     </sc-if>
   </div>
+
+  <sc-if value="{{ isAgent }}" hint-placeholder-val="{{ true }}">
+  <div class="lbl">枠</div>
+  <div class="card">
+    <div class="pool-h {{pool.headClass}}"><span class="n">{{pool.name}}</span><span class="chip {{pool.chipClass}}"><i></i>{{pool.chipLabel}}</span></div>
+    <sc-if value="{{ pool.hasMeters }}" hint-placeholder-val="{{ true }}">
+    <div class="meters">
+      <sc-for list="{{pool.meters}}" as="mt" hint-placeholder-count="2">
+      <div class="mt"><div class="mrow"><span>{{mt.label}}</span><b class="num">{{mt.pct}}</b></div><div class="bar {{mt.barClass}}"><div style="width:{{mt.width}}"></div></div><span>{{mt.note}}</span></div>
+      </sc-for>
+    </div>
+    </sc-if>
+  </div>
+  </sc-if>
 
   <sc-if value="{{ isHost }}" hint-placeholder-val="{{ false }}">
   <div class="lbl">ラベル<span class="sp"></span><sc-if value="{{ hasLabels }}" hint-placeholder-val="{{ true }}"><span class="rep">{{reportLabel}}</span></sc-if></div>
@@ -360,7 +382,7 @@ class Component extends DCLogic {
 
     // 台（ConsoleHostItem の形）。cloud は入れ物なので接続は出さない
     var hosts = [
-      { id: 'mac-a', name: 'mac-a', start: 'relay', connected: true, active: 1, max: 2, onePerProject: true,
+      { id: 'mac-a', name: 'mac-a', start: 'relay', connected: true, active: 2, max: 2, onePerProject: true,
         labels: ['os:macos', 'tool:claude', 'tool:unity', 'reach:ssh'], reported: '報告 3分前', order: 1 },
       { id: 'mac-b', name: 'mac-b', start: 'relay', connected: true, active: 2, max: 2, onePerProject: false,
         labels: ['os:macos', 'tool:claude', 'tool:unity', 'tool:xcode', 'tool:unreal', 'reach:ssh'], reported: '報告 5分前', order: 2 },
@@ -373,24 +395,33 @@ class Component extends DCLogic {
     var agents = [
       { id: 'claude', name: 'Claude', kind: 'Claude', avatar: 'C', avatarClass: 'av-c', enabled: true, active: 2,
         needs: ['tool:claude'], abilities: ['see:image', 'send:midway'], max: null, order: 1,
+        pool: { name: 'Claude の契約枠', chipLabel: '利用できます', chipClass: 'c-green', meters: [
+          { label: '5 時間', pct: '8%', width: '8%', note: '0:00 に戻る', barClass: '' },
+          { label: '7 日', pct: '32%', width: '32%', note: '12/16 に戻る', barClass: '' }
+        ] },
         settings: [
           { label: 'モデル', value: '作業の種類で決まる' },
           { label: '1 台に同じプロジェクトを 1 つ', value: 'はい' }
         ] },
       { id: 'claude-api', name: 'Claude API', kind: 'Claude API', avatar: 'A', avatarClass: 'av-a', enabled: true, active: 0,
         needs: ['tool:claude', 'reach:ssh', 'key:anthropic-api'], abilities: ['see:image'], max: 1, order: 2,
+        pool: { name: 'API の枠', chipLabel: '利用できます', chipClass: 'c-green', meters: [] },
         settings: [
           { label: 'モデル', value: '作業の種類で決まる' },
           { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
         ] },
       { id: 'muse', name: 'Muse', kind: 'Muse', avatar: 'M', avatarClass: 'av-m', enabled: true, active: 2,
         needs: ['reach:ssh'], abilities: ['send:midway'], max: null, order: 3,
+        pool: { name: 'Muse の契約枠', chipLabel: '節約中', chipClass: 'c-amber', meters: [
+          { label: '7 日', pct: '89%', width: '89%', note: '0:00 に戻る', barClass: 'am' },
+          { label: '追加の枠', pct: '22%', width: '22%', note: '\u00a0', barClass: '' }
+        ] },
         settings: [
           { label: '操作する台', value: 'mac-a', href: '#/resources/hosts/mac-a' },
           { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
         ] }
     ];
-    // active な lease（ConsoleLeaseItem の形）。Conductor の lease は台の数に入れない
+    // active な lease（ConsoleLeaseItem の形）。台の見出しの数は作業中の一覧の件数と合わせる
     var leases = [
       { agent: 'claude', host: 'mac-a', title: '控え画面の期限のチップを、残り時間で出し分ける', project: 'quartetto', projectColor: '#0064D4', status: 'あなた待ち', statusClass: 'c-amber', started: '18分前から' },
       { agent: 'claude', host: 'mac-b', title: 'Console：エージェントと台の詳細画面を描く', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '42分前から' },
@@ -418,6 +449,7 @@ class Component extends DCLogic {
 
     var head, fitRows, unfitRows, workRows, events, menuItems;
     var condRows = [], settingRows = [], labelGroups = [], hasLabels = false, reportLabel = '';
+    var pool = { name: '', chipLabel: '', chipClass: '', meters: [], hasMeters: false, headClass: '' };
     var title, fitTitle, fitEmpty;
 
     if (isAgent) {
@@ -433,15 +465,15 @@ class Component extends DCLogic {
           agent.enabled
             ? { label: '使う', cls: 'c-green', dot: true }
             : { label: '使わない', cls: 'c-gray', dot: true }
-        ].concat(agent.active > 0 ? [{ label: '作業中 ' + agent.active, cls: 'c-blue', dot: true }] : [])
+        ].concat([{ label: '作業中 ' + agent.active + ' / ' + (agent.max === null ? '上限なし' : agent.max), cls: 'c-blue', dot: true }])
       };
       fitRows = hosts.filter(function (h) { return missingOf(agent, h).length === 0; }).map(function (h) {
         return {
           showAvatar: false, name: h.name, href: '#/resources/hosts/' + h.id,
-          showConn: h.connected !== null,
-          connLabel: h.connected ? '接続中' : '切れている',
-          connClass: h.connected ? 'c-green' : 'c-red',
-          showCount: h.max !== null, count: h.active + ' / ' + h.max,
+          showConn: true,
+          connLabel: h.connected === null ? '未接続' : h.connected ? '接続中' : '切れている',
+          connClass: h.connected === null ? 'c-gray' : h.connected ? 'c-green' : 'c-red',
+          showCount: true, count: h.active + ' / ' + (h.max === null ? '上限なし' : h.max),
           tasks: leases.filter(function (l) { return l.agent === agent.id && l.host === h.id; })
             .map(function (l) { return { title: l.title, project: l.project, projectColor: l.projectColor }; })
         };
@@ -452,6 +484,9 @@ class Component extends DCLogic {
       if (agent.needs.length) condRows.push({ label: '要るもの', chips: agent.needs });
       if (agent.abilities.length) condRows.push({ label: 'できること', chips: agent.abilities });
       settingRows = agent.settings;
+      pool = { name: agent.pool.name, chipLabel: agent.pool.chipLabel, chipClass: agent.pool.chipClass,
+        meters: agent.pool.meters, hasMeters: agent.pool.meters.length > 0,
+        headClass: agent.pool.meters.length > 0 ? 'has-meters' : '' };
       workRows = leases.filter(function (l) { return l.agent === agent.id; })
         .map(function (l) { return workRow(l, false, true); });
       events = {
@@ -499,7 +534,15 @@ class Component extends DCLogic {
         var chips = host.labels.filter(function (l) { return l.split(':')[0] === headWord; });
         if (chips.length) labelGroups.push({ label: headWord, chips: chips });
       });
-      fitRows = agents.filter(function (a) { return missingOf(a, host).length === 0; }).map(function (a) {
+      fitRows = leases.filter(function (l) { return l.host === host.id && l.conductor; }).map(function () {
+        var n = leases.filter(function (l) { return l.host === host.id && l.conductor; }).length;
+        return {
+          showAvatar: true, avatar: 'C', avatarClass: 'av-k',
+          name: 'Conductor', href: '#/resources/agents/conductor',
+          showConn: false, connLabel: '', connClass: '',
+          showCount: true, count: '作業中 ' + n, tasks: []
+        };
+      }).concat(agents.filter(function (a) { return missingOf(a, host).length === 0; }).map(function (a) {
         var n = leases.filter(function (l) { return l.agent === a.id && l.host === host.id; }).length;
         return {
           showAvatar: true, avatar: a.avatar, avatarClass: a.avatarClass,
@@ -507,7 +550,7 @@ class Component extends DCLogic {
           showConn: false, connLabel: '', connClass: '',
           showCount: n > 0, count: '作業中 ' + n, tasks: []
         };
-      });
+      }));
       unfitRows = agents.filter(function (a) { return missingOf(a, host).length > 0; }).map(function (a) {
         return {
           showAvatar: true, avatar: a.avatar, avatarClass: a.avatarClass,
@@ -556,7 +599,7 @@ class Component extends DCLogic {
       fitRows: fitRows, hasFit: fitRows.length > 0,
       unfitRows: unfitRows, hasUnfit: unfitRows.length > 0,
       unfitLabel: (isAgent ? '組めない台 ' : '組めないエージェント ') + unfitRows.length,
-      condRows: condRows, settingRows: settingRows,
+      condRows: condRows, settingRows: settingRows, pool: pool,
       labelGroups: labelGroups, hasLabels: hasLabels, reportLabel: reportLabel,
       workRows: workRows, hasWork: workRows.length > 0,
       events: events
