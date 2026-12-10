@@ -4,6 +4,7 @@ import {
   consoleMessageCreateSchema,
   consoleReplyCreateSchema,
   generateId,
+  relayHostOf,
 } from "@quartetto/core";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
@@ -881,6 +882,7 @@ export function createConsoleService(
   const executorOut = async (r: ExecutorRow, active?: number): Promise<ConsoleExecutorItem> => {
     const config = parseJson<Record<string, unknown>>(r.config, {});
     const sshHost = typeof config.ssh_host === "string" ? config.ssh_host : null;
+    const relayHost = relayHostOf(config);
     let activeCount = active;
     if (activeCount === undefined) {
       const row = await db
@@ -904,9 +906,9 @@ export function createConsoleService(
       updated_at: r.updated_at,
       ssh_host: sshHost,
       // つながりは RelayHub に聞く。聞き手が無い環境では切れているものとして出す
-      agent_connected: sshHost
+      agent_connected: relayHost
         ? relayStatus
-          ? await relayStatus(sshHost).catch(() => false)
+          ? await relayStatus(relayHost).catch(() => false)
           : false
         : null,
     };
