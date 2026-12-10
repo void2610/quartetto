@@ -95,6 +95,13 @@ describe("collectSshHosts (RL-07)", () => {
     ]);
     expect(hosts).toEqual([{ host: "mac-a", user: "user", hostKey: "ssh-ed25519 AAAA" }]);
   });
+
+  it("URL の形の ssh_host は中継名 (ホストの部分) で集める", () => {
+    const hosts = collectSshHosts([
+      { config: { ssh_host: "ssh://user@win-a:2222", ssh_user: "user", ssh_host_key: "k" } },
+    ]);
+    expect(hosts).toEqual([{ host: "win-a", user: "user", hostKey: "k" }]);
+  });
 });
 
 describe("ssh config の区画 (RL-07)", () => {

@@ -1,4 +1,5 @@
 // SSH 証明書の発行 (6.8, 6.13, H-08)。CA の秘密鍵は Workers のシークレット (12.1)。
+import { relayHostOf } from "@quartetto/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addEvent, parseJson } from "../db/helpers.js";
@@ -36,7 +37,7 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
     let sshUser: string | null = null;
     for (const row of executors.results) {
       const config = parseJson<Record<string, unknown>>(row.config, {});
-      if (config.ssh_host === body.host && typeof config.ssh_user === "string") {
+      if (relayHostOf(config) === body.host && typeof config.ssh_user === "string") {
         sshUser = config.ssh_user;
         break;
       }
