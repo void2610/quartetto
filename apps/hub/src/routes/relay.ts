@@ -2,10 +2,12 @@
 // Conductor 側 (open / up / down / close) は通常の認証 (HUB_TOKEN か relay トークン) を通る。
 // エージェント側 (agent) は Mac ごとのトークンで認証するため、認証ミドルウェアの対象外にし、
 // index.ts がミドルウェアより前に agentRoutes() を登録する (RL-05)。
+import { hostReportSchema } from "@quartetto/core";
 import { Hono } from "hono";
 import { parseRelayAgentTokens, verifyBearer } from "../auth.js";
+import { now } from "../db/helpers.js";
 import type { Env } from "../env.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notFound } from "../errors.js";
 
 function relayStub(env: Env, host: string): DurableObjectStub {
   if (!env.RELAY_HUB) throw new ApiError("internal", "RELAY_HUB is not configured");
@@ -22,6 +24,23 @@ export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("unauthorized", "invalid or missing relay agent token");
     }
     return relayStub(c.env, host).fetch(c.req.raw);
+  });
+  // 台の報告 (docs/design/agents-hosts.md)。台の行は人が作るので、無い台の報告は受けない
+  app.post("/relay/:host/report", async (c) => {
+    const host = c.req.param("host");
+    const expected = parseRelayAgentTokens(c.env.RELAY_AGENT_TOKENS)[host];
+    if (!expected || !(await verifyBearer(c.req.header("Authorization"), expected))) {
+      throw new ApiError("unauthorized", "invalid or missing relay agent token");
+    }
+    const input = hostReportSchema.parse(await c.req.json());
+    const ts = now();
+    const result = await c.env.DB.prepare(
+      "UPDATE hosts SET labels = ?, labels_reported_at = ?, report = ?, updated_at = ? WHERE id = ?",
+    )
+      .bind(JSON.stringify(input.labels), ts, JSON.stringify(input.tools), ts, host)
+      .run();
+    if ((result.meta.changes ?? 0) === 0) throw notFound("host");
+    return c.json({ ok: true, labels: input.labels });
   });
   return app;
 }

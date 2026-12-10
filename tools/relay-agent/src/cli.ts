@@ -8,6 +8,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
+import { defaultProbeDeps, probeHost, sendHostReport } from "./host-report.js";
 import { defaultReviveDeps, reviveConductor, stopConductor } from "./power.js";
 
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
@@ -153,6 +154,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** つなぐたびに台の OS と入っている物を Hub へ送る。送れなくても中継は続ける */
+async function reportHost(config: AgentConfig): Promise<void> {
+  try {
+    const report = await probeHost(defaultProbeDeps());
+    await sendHostReport(config.hubUrl, config.host, config.token, report);
+    console.error(`relay-agent: 台の報告 ${report.labels.join(" ")}`);
+  } catch (err) {
+    console.error(
+      `relay-agent: 台の報告に失敗: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 /** 1回分の接続。WebSocket が閉じたら解決する */
 function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
   return new Promise((resolve) => {
@@ -193,6 +207,7 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
     ws.on("open", () => {
       onOpen();
       console.error(`relay-agent: connected for host ${config.host}`);
+      void reportHost(config);
     });
     ws.on("message", (data: Buffer) => {
       agent.handleFrame(new Uint8Array(data));
