@@ -4,6 +4,7 @@
 // nix-config の /etc/ssh/ssh_config.d/060-quartetto-relay.conf がこのファイルを Include する。
 // ホスト鍵は executor の config.ssh_host_key を known_hosts に固定する。
 // ssh_host_key が無い host は、初回接続で鍵を信用する方式を使わないため設定を書かず警告する。
+import { relayHostOf } from "./pure/relay.js";
 import type { Caps } from "./caps.js";
 import { NO_SELF_HOST, isSelfHost } from "./host-shell.js";
 import { hubGet, hubPost } from "./hub-client.js";
@@ -25,14 +26,14 @@ interface ExecutorLike {
   config?: Record<string, unknown>;
 }
 
-/** executor の一覧から、SSH の対象になる host を集める (config.ssh_host と ssh_user が要る) */
+/** executor の一覧から、SSH の対象になる host を中継名で集める (config.ssh_host と ssh_user が要る) */
 export function collectSshHosts(executors: ExecutorLike[]): SshHostConfig[] {
   const byHost = new Map<string, SshHostConfig>();
   for (const executor of executors) {
     const config = executor.config ?? {};
-    const host = config.ssh_host;
+    const host = relayHostOf(config);
     const user = config.ssh_user;
-    if (typeof host !== "string" || !host || typeof user !== "string" || !user) continue;
+    if (!host || typeof user !== "string" || !user) continue;
     if (byHost.has(host)) continue;
     const hostKey = config.ssh_host_key;
     byHost.set(host, {
