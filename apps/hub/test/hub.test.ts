@@ -1076,6 +1076,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["GET", "/v1/muse-keys"],
         ["POST", "/v1/muse-keys", { hosts: ["mac-a"] }],
         ["POST", `/v1/muse-keys/${id}/revoke`],
+        ["POST", `/v1/muse-keys/${id}/hosts`, { hosts: ["mac-a"] }],
         ["GET", "/v1/ssh/cert"],
       ];
       for (const [method, path, body] of denied) {
@@ -1101,6 +1102,25 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
       expect(res.status).toBe(200);
       expect(JSON.parse(res.text)).toEqual({
         items: [{ host: "mac-b", user: "user", host_key: "ssh-ed25519 AAAAm5" }],
+      });
+    });
+
+    it("URL の形の ssh_host は中継名で返し、鍵に後から足した host も返る", async () => {
+      await makeExecutor("local-w9", {
+        kind: "claude-local",
+        config: {
+          ssh_host: "ssh://user@w9:2222",
+          ssh_user: "user",
+          ssh_host_key: "ssh-ed25519 AAAAw9",
+        },
+      });
+      const { id, key } = await issue(["x9"]);
+      expect(JSON.parse((await museReq(key, "/v1/muse/hosts")).text)).toEqual({ items: [] });
+      const updated = await post(`/v1/muse-keys/${id}/hosts`, { hosts: ["w9"] });
+      expect(updated.status).toBe(200);
+      expect((updated.body as { hosts: string[] }).hosts).toEqual(["w9"]);
+      expect(JSON.parse((await museReq(key, "/v1/muse/hosts")).text)).toEqual({
+        items: [{ host: "w9", user: "user", host_key: "ssh-ed25519 AAAAw9" }],
       });
     });
 
