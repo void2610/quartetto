@@ -68,6 +68,7 @@ function resetState(): void {
   state.publishedArtifactRefs = {};
   state.restingPolledAt = {};
   state.leaseMotion = {};
+  state.leaseNudgedAt = {};
   state.pendingUtterances = [];
   state.summaryCache = null;
   state.prRework = {};
@@ -1458,7 +1459,7 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).not.toContain("proc_aaa");
     });
 
-    it("急かせるときは10分で mod が Muse を止めて急かし、急かしても5分動かなければ Conductor を起こす", async () => {
+    it("急かせるときは5分で mod が Muse を止めて急かし、急かしても5分動かなければ Conductor を起こす", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       const sent: string[] = [];
       const nudged: string[] = [];
@@ -1475,18 +1476,18 @@ describe("起床ループ (7.7)", () => {
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
-      await tick(9);
+      await tick(4);
       expect(nudged).toHaveLength(0);
-      await tick(10);
+      await tick(5);
       expect(nudged).toHaveLength(1);
-      expect(nudged[0]).toContain("10分変わらないので、いまの作業を止めました");
+      expect(nudged[0]).toContain("5分変わらないので、いまの作業を止めました");
       expect(sent).toHaveLength(0);
       expect(submitted).toHaveLength(0);
-      await tick(14);
+      await tick(9);
       expect(submitted).toHaveLength(0);
-      await tick(15);
+      await tick(10);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("15 分動いていません（working・mod が急かしても動きません）");
+      expect(submitted[0]).toContain("10 分動いていません（working・mod が急かしても動きません）");
       expect(nudged).toHaveLength(1);
       // 急かしと起こしは lease の出来事に残し、Console の経過に出す
       const watch = posted.filter((p) => p.body.type === "lease.watch");
@@ -1494,11 +1495,25 @@ describe("起床ループ (7.7)", () => {
         "nudge",
         "wake",
       ]);
-      // 急かして動き出せば数え直し、次の停滞でまた急かす
+      // 急かして動き出せば数え直し、次の停滞でまた急かす。30分のうちに2回止めたら Conductor を起こす
       note = "Muse のスレッド: テストを実行中";
+      await tick(11);
+      await tick(15);
+      expect(nudged).toHaveLength(1);
       await tick(16);
-      await tick(26);
       expect(nudged).toHaveLength(2);
+      expect(submitted).toHaveLength(2);
+      expect(submitted[1]).toContain("30分のうちに2回止めました");
+      const actions = posted
+        .filter((p) => p.body.type === "lease.watch")
+        .map((p) => (p.body.payload as { action: string }).action);
+      expect(actions.slice(-2)).toEqual(["nudge", "nudge_repeated"]);
+      // 30分あけて止めたものは繰り返しに数えない
+      note = "Muse のスレッド: 録画を実行中";
+      await tick(47);
+      await tick(52);
+      expect(nudged).toHaveLength(3);
+      expect(submitted).toHaveLength(2);
     });
 
     it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
@@ -1515,13 +1530,13 @@ describe("起床ループ (7.7)", () => {
       const tick = (atMin: number) =>
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
-      await tick(10);
+      await tick(5);
       expect(tries).toBe(1);
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain(
         "届きませんでした（qt-muse の返信が Muse に届きませんでした: busy）",
       );
-      await tick(11);
+      await tick(6);
       expect(tries).toBe(2);
       expect(submitted).toHaveLength(1);
       const watch = posted.filter((p) => p.body.type === "lease.watch");
