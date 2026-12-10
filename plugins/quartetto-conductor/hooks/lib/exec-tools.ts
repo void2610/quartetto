@@ -97,7 +97,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         project_id: { type: "string" },
         task_id: { type: "string" },
         executor_id: { type: "string" },
-        // Muse のように台の決まらない実行先が入る台。Hub が台の決まりで確かめて lease に残す
+        // エージェントの行 (Claude・Claude API・Muse) が入る台。Hub が台の決まりで確かめて lease に残す。省くと Hub が組める台を選ぶ (Muse は台なし)
         host_id: { type: "string" },
         requires: { type: "array", items: { type: "string" } },
         goal: { type: "string" },

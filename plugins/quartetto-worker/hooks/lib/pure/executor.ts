@@ -118,10 +118,22 @@ export const EXECUTOR_CONFIG_KEYS: Record<
   ]),
 );
 
+/** エージェントの行の config の欠け・誤り。つながりはエージェントと台の行が持つので共通の鍵だけを見る */
+export function agentExecutorConfigProblems(config: Record<string, unknown>): string[] {
+  return configProblemsFor(COMMON_EXECUTOR_CONFIG_KEYS, config);
+}
+
 /** executor の config の欠け・誤りを「鍵の名前」で返す。知らない kind は kind を返す */
 export function executorConfigProblems(kind: string, config: Record<string, unknown>): string[] {
   const keys = EXECUTOR_CONFIG_KEYS[kind];
   if (!keys) return ["kind"];
+  return configProblemsFor(keys, config);
+}
+
+function configProblemsFor(
+  keys: Record<string, ExecutorConfigKey>,
+  config: Record<string, unknown>,
+): string[] {
   const problems: string[] = [];
   for (const [key, spec] of Object.entries(keys)) {
     const value = config[key];
