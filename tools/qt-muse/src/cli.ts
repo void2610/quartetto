@@ -15,13 +15,14 @@ import {
 import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
 import type { PanelSnapshot } from "./panel.js";
 import { MUSE_BASE_URL } from "./selectors.js";
+import type { QtReportOwner } from "@quartetto/core/pure/report";
 import type { MuseStatus } from "./state.js";
 
 export type { ArchiveResult, ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
-  status(taskUrl: string): Promise<MuseStatus>;
+  status(taskUrl: string, owner?: QtReportOwner): Promise<MuseStatus>;
   history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
@@ -74,7 +75,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (!command || !(COMMANDS as readonly string[]).includes(command)) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
     );
   }
   const options: Record<string, string> = {};
@@ -114,6 +115,13 @@ function goalText(options: Record<string, string>): string {
   if (options["goal-file"]) return readFileSync(options["goal-file"], "utf8");
   if (options.goal) return options.goal;
   throw new UsageError("submit には --goal-file か --goal が要ります");
+}
+
+/** status の --lease-id と --task-id。両方あれば、報告に書き落とされた番号をこれで補う */
+export function reportOwner(options: Record<string, string>): QtReportOwner | undefined {
+  const lease = options["lease-id"];
+  const task = options["task-id"];
+  return lease && task ? { lease_id: lease, task_id: task } : undefined;
 }
 
 function taskUrl(options: Record<string, string>): string {
@@ -165,7 +173,7 @@ export async function runCommand(
     case "submit":
       return driver.submit(goalText(parsed.options));
     case "status":
-      return driver.status(taskUrl(parsed.options));
+      return driver.status(taskUrl(parsed.options), reportOwner(parsed.options));
     case "history":
       return driver.history(taskUrl(parsed.options), lastCount(parsed.options), parsed.options.dir);
     case "list":

@@ -1,5 +1,5 @@
 // qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した純粋な部分。
-import { type QtReport, parseQtReport } from "@quartetto/core/pure/report";
+import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
 export type MuseTaskState =
@@ -138,6 +138,8 @@ export interface MuseStatus {
 
 /** ページから読んだ生の観測 */
 export interface RawObservation {
+  /** このスレッドを担う lease。分かっていれば、報告に書き落とされた lease_id・task_id を補う */
+  owner?: QtReportOwner;
   /** 停止ボタンが見える = 実行中 */
   stopVisible: boolean;
   /** 承認依頼の文面。無ければ null */
@@ -162,11 +164,14 @@ export interface RawObservation {
 
 /** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
  *  Muse は1つの応答を吹き出しに分けて出すことがあり、報告が最後の吹き出しに無いことがある */
-export function reportSinceConductor(messages: readonly string[]): QtReport | null {
+export function reportSinceConductor(
+  messages: readonly string[],
+  owner?: QtReportOwner,
+): QtReport | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i] ?? "";
     if (isConductorMessage(message)) return null;
-    const report = parseQtReport(message);
+    const report = parseQtReport(message, owner);
     if (report) return report;
   }
   return null;
@@ -224,7 +229,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
-  const report = reportSinceConductor(obs.messages);
+  const report = reportSinceConductor(obs.messages, obs.owner);
   // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
   // 活動の項目は全スレッド分が混ざりスレッドと確定できないため、判定には使わない
   if (!report && isPanelBusy(obs.panelStatus ?? null)) {
