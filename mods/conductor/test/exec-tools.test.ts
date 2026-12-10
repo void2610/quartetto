@@ -430,6 +430,24 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(leasePost?.body.task_id).toBe("tsk_aaaaaaaaaaaaaaaa");
     expect(out.lease?.id).toBe("lse_bbbbbbbbbbbbbbbb");
   });
+
+  it("host_id を渡せば lease を取るときに Hub へ渡し、渡さなければ送らない", async () => {
+    const { caps, posts } = fakeCaps();
+    await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "muse",
+      host_id: "mac-b",
+      goal: "台を決めて始める",
+      acceptance: ["条件1"],
+    });
+    await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      goal: "台を決めずに始める",
+      acceptance: ["条件1"],
+    });
+    const leasePosts = posts.filter((p) => p.url.endsWith("/v1/leases"));
+    expect(leasePosts.map((p) => p.body.host_id)).toEqual(["mac-b", undefined]);
+  });
 });
 
 describe("qt_exec_send の deny (許可のカード)", () => {
