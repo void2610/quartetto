@@ -8,7 +8,7 @@ import {
   type ExecutorAdapter,
   type LeaseWithContext,
   executorConfigNullable,
-  executorConfigString,
+  workerConfigString,
 } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
@@ -86,8 +86,8 @@ export const QT_MUSE_TIMEOUT_MS = QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS;
 export const MUSE_DONE_NO_REPORT_GRACE_MS = 3 * 60_000;
 
 export function sshHost(lease: LeaseWithContext): string {
-  // qt-muse を実行する Mac (= executor の config.ssh_host。登録で必須)
-  return executorConfigString(lease.executor, "ssh_host");
+  // qt-muse を実行する Mac (Muse のエージェントの control_host の台の config.ssh_host)
+  return workerConfigString(lease, "ssh_host");
 }
 
 function macAccessOf(lease: LeaseWithContext): string | null {

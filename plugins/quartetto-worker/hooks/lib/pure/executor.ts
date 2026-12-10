@@ -191,12 +191,66 @@ export interface LeaseWithContext {
     requires?: string[];
     [key: string]: unknown;
   };
-  /** lease の台 (lease.host_id がある時だけ。docs/design/agents-hosts.md) */
-  host?: {
-    id: string;
+  /** lease のエージェント (lease.agent_id がある時だけ。docs/design/agents-hosts.md) */
+  agent?: ConfigRow & { kind: string };
+  /** lease の台 (lease.host_id がある時だけ) */
+  host?: ConfigRow & {
     access_policy: string | null;
-    [key: string]: unknown;
+    start?: string;
   };
+  /** Muse を操作するブラウザが動く台 (Muse のエージェントの config.control_host) */
+  controlHost?: ConfigRow;
+}
+
+interface ConfigRow {
+  id: string;
+  config?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+// エージェントの行が持つ鍵。ほかの鍵 (ssh_host・platform・repo_root・environment_id など) は台の行が持つ
+const AGENT_CONFIG_KEYS = new Set(["api_key_file", "cli_path", "model", "control_host"]);
+
+/** アダプターを選ぶ種類。エージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける */
+export function adapterKindOf(ctx: LeaseWithContext): string {
+  const kind = ctx.agent?.kind;
+  if (!kind) return ctx.executor.kind;
+  if (kind === "claude") return ctx.host?.start === "container" ? "claude-cloud" : "claude-local";
+  return kind;
+}
+
+/** Worker の設定の鍵を持つ行。Muse のつながりは操作するブラウザの台、エージェントの無い古い lease は実行先の行 */
+function configOwnerOf(
+  ctx: LeaseWithContext,
+  key: string,
+): { label: string; config: Record<string, unknown> } {
+  const { agent } = ctx;
+  if (!agent) return { label: `executor ${ctx.executor.id}`, config: ctx.executor.config };
+  if (AGENT_CONFIG_KEYS.has(key)) return { label: `agent ${agent.id}`, config: agent.config ?? {} };
+  const host = agent.kind === "muse" ? ctx.controlHost : ctx.host;
+  if (!host) return { label: `agent ${agent.id} の台`, config: {} };
+  return { label: `host ${host.id}`, config: host.config ?? {} };
+}
+
+/** Worker が動く台のつながりの設定 (platform などを読む) */
+export function workerHostConfigOf(ctx: LeaseWithContext): Record<string, unknown> {
+  return configOwnerOf(ctx, "platform").config;
+}
+
+/** null で「無し」を明示する Worker の設定の鍵を読む。鍵そのものが無いときは補わずに投げる */
+export function workerConfigNullable(ctx: LeaseWithContext, key: string): string | null {
+  if (configOwnerOf(ctx, key).config[key] === null) return null;
+  return workerConfigString(ctx, key);
+}
+
+/** アダプターが Worker の設定の文字列を読む。無ければ補わずに投げる */
+export function workerConfigString(ctx: LeaseWithContext, key: string): string {
+  const owner = configOwnerOf(ctx, key);
+  const value = owner.config[key];
+  if (typeof value !== "string" || !value) {
+    throw new Error(`${owner.label} の config.${key} がありません`);
+  }
+  return value;
 }
 
 /** Worker の作業の種類。種類ごとに Worker のモデルを選ぶ (agd_eac3a0beb9444473) */

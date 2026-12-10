@@ -1,5 +1,9 @@
 // Console の「現状確認」: Conductor のターンを待たず、mod がその場で status を引いて Console に返す
-import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/executor";
+import {
+  type ExecStatus,
+  type LeaseWithContext,
+  adapterKindOf,
+} from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
 import { createAdapter } from "./executors/registry.js";
@@ -99,8 +103,8 @@ export async function checkTaskWorkers(
     for (const row of listed.items ?? []) {
       try {
         const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
-        const adapter = createAdapter(caps, ctx.executor.kind);
-        if (!adapter) throw new Error(`知らない実行先の種類 ${ctx.executor.kind}`);
+        const adapter = createAdapter(caps, adapterKindOf(ctx));
+        if (!adapter) throw new Error(`知らない Worker の種類 ${adapterKindOf(ctx)}`);
         const status = await adapter.status(ctx);
         sections.push(leaseCheckText(ctx, status));
         states.push(`${row.id} ${STATE_LABEL[status.state] ?? status.state}`);

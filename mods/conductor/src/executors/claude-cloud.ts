@@ -1,7 +1,12 @@
 // claude-cloud アダプター (9.2)。mcp__claude-code-remote__* を $.tool.call で使う。
 // 実物の $.tool.call は引数を tool と同じ階層に並べ、結果は
 // { result: [{ type: "text", text: "<JSON>" }] } で返るため tool-result.ts でほどく。
-import type { ExecStatus, ExecutorAdapter, LeaseWithContext } from "@quartetto/core/pure/executor";
+import {
+  type ExecStatus,
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  workerHostConfigOf,
+} from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
 import type { Caps } from "../caps.js";
 import { unwrapToolResult } from "../tool-result.js";
@@ -84,7 +89,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
       const result = asRecord(
         await call("create_session", {
           ...(options?.model ? { model: options.model } : {}),
-          environment_id: lease.executor.config.environment_id,
+          environment_id: workerHostConfigOf(lease).environment_id,
           ...(lease.project.repo ? { source_url: repoUrl(lease.project.repo) } : {}),
           prompt: brief,
           title: `[qt] ${lease.task?.title ?? lease.lease.id}`,

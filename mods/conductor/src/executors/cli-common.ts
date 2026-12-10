@@ -9,8 +9,8 @@ import {
   type ExecStatus,
   type ExecutorAdapter,
   type LeaseWithContext,
-  executorConfigNullable,
-  executorConfigString,
+  workerConfigNullable,
+  workerConfigString,
 } from "@quartetto/core/pure/executor";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
@@ -60,16 +60,16 @@ function str(value: unknown): string | null {
 }
 
 function hostOf(lease: LeaseWithContext): string {
-  const executorHost = executorConfigString(lease.executor, "ssh_host");
+  const executorHost = workerConfigString(lease, "ssh_host");
   return projectLocalOf(lease.project.config, executorHost)?.host ?? executorHost;
 }
 
 function binaryOf(lease: LeaseWithContext): string {
-  return executorConfigString(lease.executor, "cli_path");
+  return workerConfigString(lease, "cli_path");
 }
 
 function modelOf(lease: LeaseWithContext): string | null {
-  return executorConfigNullable(lease.executor, "model");
+  return workerConfigNullable(lease, "model");
 }
 
 /** 前置きの節 (対話できない CLI への決まり)。指示書の「# 報告」の前に差し込む */
