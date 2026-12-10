@@ -585,6 +585,8 @@ class Component extends DCLogic {
         { label: '1 台に同じプロジェクトを 1 つ', isSwitch: true, checked: host.onePerProject ? 'true' : 'false' }
       ];
     }
+    // 上限なしのときは − / + を押しても何も起きないので、項目自体を出さない
+    menuItems = menuItems.filter(function (mi) { return !(mi.isCount && mi.sub === '上限なし'); });
     events = events.map(function (e, i) {
       return { icon: e.icon, toneClass: e.toneClass, title: e.title, desc: e.desc, time: e.time, last: i === events.length - 1 };
     });
