@@ -12,6 +12,7 @@ import {
   executorConfigNullable,
   executorConfigString,
 } from "../pure/executor.js";
+import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
 import { projectLocalOf, workDirShell } from "./claude-local.js";
@@ -116,7 +117,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
 
   /** ファイルを base64 で渡してホストに書く (引用符の事故を避ける) */
   const writeFileB64 = (path: string, content: string): string => {
-    const b64 = Buffer.from(content, "utf8").toString("base64");
+    const b64 = encodeBase64Utf8(content);
     return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
   };
 
