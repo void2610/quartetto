@@ -622,8 +622,19 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(
       (await put("/v1/executors/cloud42", executorBody("claude-cloud", "Cloud42"))).status,
     ).toBe(200);
+    expect(
+      (
+        await put(
+          "/v1/executors/w42",
+          executorBody("claude-local", "W42", {
+            pool_id: "pool42",
+            config: { ssh_host: "ssh://u@w42:2222" },
+          }),
+        )
+      ).status,
+    ).toBe(200);
 
-    const connected = new Set(["m42"]);
+    const connected = new Set(["m42", "w42"]);
     const svc = createConsoleService(env.DB, undefined, async (host) => connected.has(host));
     const projects = await svc.projects();
     expect(projects.map((p) => p.id)).toContain("demo42");
@@ -635,6 +646,7 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(m42?.max_concurrency).toBe(3);
     expect(m42?.enabled).toBe(true);
     expect(executors.find((e) => e.id === "cloud42")?.agent_connected).toBeNull();
+    expect(executors.find((e) => e.id === "w42")?.agent_connected).toBe(true);
     const disconnected = createConsoleService(env.DB, undefined, async () => false);
     expect((await disconnected.executors()).find((e) => e.id === "m42")?.agent_connected).toBe(
       false,

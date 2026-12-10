@@ -7,6 +7,7 @@ import {
   encodeRelayFrame,
   generateStreamId,
   isValidStreamId,
+  relayHostOf,
 } from "../src/pure/relay.js";
 
 describe("中継フレーム (RL-01)", () => {
@@ -41,5 +42,21 @@ describe("中継フレーム (RL-01)", () => {
     const bad = encodeRelayFrame(RELAY_FRAME_DATA, generateStreamId());
     bad[0] = 99;
     expect(decodeRelayFrame(bad)).toBeNull();
+  });
+});
+
+describe("relayHostOf", () => {
+  it("relay_host があればそれを使う", () => {
+    expect(relayHostOf({ relay_host: "h1", ssh_host: "h2" })).toBe("h1");
+  });
+  it("ssh_host の名前・ユーザー付き・URL の形からホスト部を取る", () => {
+    expect(relayHostOf({ ssh_host: "h2" })).toBe("h2");
+    expect(relayHostOf({ ssh_host: "u@h2" })).toBe("h2");
+    expect(relayHostOf({ ssh_host: "ssh://u@h2:2222" })).toBe("h2");
+    expect(relayHostOf({ ssh_host: "ssh://h2" })).toBe("h2");
+  });
+  it("どちらも無ければ null", () => {
+    expect(relayHostOf({})).toBeNull();
+    expect(relayHostOf({ ssh_host: "" })).toBeNull();
   });
 });
