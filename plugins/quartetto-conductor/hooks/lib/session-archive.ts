@@ -157,7 +157,7 @@ async function threadKeptForHuman(
 export async function sweepStaleSessions(
   caps: Caps,
   hubUrl: string,
-  executorsOut: unknown,
+  registry: { agents: unknown; hosts: unknown },
   activeLeases: readonly LeaseRef[],
   now: number,
 ): Promise<SessionSweepResult> {
@@ -187,7 +187,7 @@ export async function sweepStaleSessions(
   }
 
   // Muse の閉じた lease のサブチャット。使い回さず作業ごとに分けるので、閉じたものは残さない
-  const museHost = museHostOf(executorsOut);
+  const museHost = museHostOf(registry.agents, registry.hosts);
   const museUrls = new Set(
     released.map((l) => refOf(l, "task_url")).filter((u): u is string => u !== null),
   );

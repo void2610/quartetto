@@ -22,15 +22,15 @@ export interface SshHostConfig {
   hostKey?: string;
 }
 
-interface ExecutorLike {
+interface HostLike {
   config?: Record<string, unknown>;
 }
 
-/** executor の一覧から、SSH の対象になる host を中継名で集める (config.ssh_host と ssh_user が要る) */
-export function collectSshHosts(executors: ExecutorLike[]): SshHostConfig[] {
+/** 台の一覧から、SSH の対象になる台を中継名で集める (config.ssh_host と ssh_user が要る)。使わないにした台も入る道は残す */
+export function collectSshHosts(hosts: HostLike[]): SshHostConfig[] {
   const byHost = new Map<string, SshHostConfig>();
-  for (const executor of executors) {
-    const config = executor.config ?? {};
+  for (const row of hosts) {
+    const config = row.config ?? {};
     const host = relayHostOf(config);
     const user = config.ssh_user;
     if (!host || typeof user !== "string" || !user) continue;
@@ -122,12 +122,12 @@ export async function setupSsh(
   const publicKey = (await readFile(caps, `${keyPath}.pub`))?.trim() ?? "";
   if (!publicKey) return false;
 
-  const executorsOut = (await hubGet(caps.fetch, hubUrl, "/v1/executors")) as {
-    items?: ExecutorLike[];
+  const hostsOut = (await hubGet(caps.fetch, hubUrl, "/v1/hosts")) as {
+    items?: HostLike[];
   };
   // FIX-32 (5): 自ホストへはローカルで実行するため、証明書も Host の区画も要らない
   const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
-  const hosts = collectSshHosts(executorsOut.items ?? []).filter((h) => !isSelfHost(h.host, self));
+  const hosts = collectSshHosts(hostsOut.items ?? []).filter((h) => !isSelfHost(h.host, self));
 
   const ready: SshHostPaths[] = [];
   const knownHostsLines: string[] = [];

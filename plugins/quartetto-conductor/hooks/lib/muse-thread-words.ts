@@ -68,7 +68,11 @@ export async function museThreadWords(
   const url = museThreadOf(lease);
   if (!url) return null;
   if (!env.hubUrl) return { note: `Hub の URL が無く、${url} の人間の発言を載せられませんでした` };
-  const host = museHostOf(await hubGet(caps.fetch, env.hubUrl, "/v1/executors"));
+  const [agentsOut, hostsOut] = await Promise.all([
+    hubGet(caps.fetch, env.hubUrl, "/v1/agents"),
+    hubGet(caps.fetch, env.hubUrl, "/v1/hosts"),
+  ]);
+  const host = museHostOf(agentsOut, hostsOut);
   if (!host) return { note: `Muse の実行先が無く、${url} の人間の発言を載せられませんでした` };
   const out = await runQtMuseOnHost(
     caps,

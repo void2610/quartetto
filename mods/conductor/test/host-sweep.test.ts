@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import {
   HOST_SWEEP_EVERY_MS,
+  claudeLocalHosts,
   ghRepairCommand,
   inUseLeaseIds,
   planGhRepair,
@@ -19,30 +20,32 @@ function fakeCaps(listing: string) {
   const fetch = (async (url: string) => {
     const body = url.includes("/v1/leases")
       ? { items: [{ id: A }] }
-      : url.includes("/v1/executors")
+      : url.includes("/v1/hosts")
         ? {
             items: [
               {
                 id: "mac-a",
-                kind: "claude-local",
+                start: "relay",
                 enabled: true,
+                labels: ["os:macos", "tool:claude", "reach:ssh"],
                 config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
                 id: "mac-b",
-                kind: "claude-local",
+                start: "relay",
                 enabled: false,
+                labels: ["os:macos", "tool:claude", "reach:ssh"],
                 config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
-              },
-              {
-                id: "muse",
-                kind: "muse",
-                enabled: true,
-                config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-a" },
               },
             ],
           }
-        : {};
+        : url.includes("/v1/agents")
+          ? {
+              items: [
+                { id: "muse", kind: "muse", enabled: true, config: { control_host: "mac-a" } },
+              ],
+            }
+          : {};
     return { ok: true, status: 200, text: JSON.stringify(body) };
   }) as unknown as HubFetch;
   const caps = {
@@ -56,6 +59,38 @@ function fakeCaps(listing: string) {
   } as unknown as Caps;
   return { caps, scripts };
 }
+
+describe("見回る台は台の表から引く", () => {
+  it("Claude の入った使える中継の台だけを返す", () => {
+    const hosts = {
+      items: [
+        {
+          id: "a",
+          start: "relay",
+          enabled: true,
+          labels: ["tool:claude"],
+          config: { ssh_host: "a", platform: "darwin" },
+        },
+        {
+          id: "b",
+          start: "relay",
+          enabled: true,
+          labels: ["tool:unity"],
+          config: { ssh_host: "b", platform: "darwin" },
+        },
+        {
+          id: "c",
+          start: "relay",
+          enabled: false,
+          labels: ["tool:claude"],
+          config: { ssh_host: "c", platform: "darwin" },
+        },
+        { id: "cloud", start: "container", enabled: true, labels: ["tool:claude"], config: {} },
+      ],
+    };
+    expect(claudeLocalHosts(hosts)).toEqual(["a"]);
+  });
+});
 
 describe("閉じた lease の Worker の常駐を片付ける", () => {
   beforeEach(() => {
@@ -146,13 +181,15 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
             items: [
               {
                 id: "mac-a",
-                kind: "claude-local",
+                start: "relay",
+                labels: ["tool:claude"],
                 enabled: true,
                 config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
                 id: "mac-b",
-                kind: "claude-local",
+                start: "relay",
+                labels: ["tool:claude"],
                 enabled: true,
                 config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
               },

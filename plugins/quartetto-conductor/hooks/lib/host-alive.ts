@@ -26,10 +26,10 @@ export async function checkHostsAlive(
 ): Promise<HostAliveResult> {
   if (state.hostAliveAt && now - state.hostAliveAt < HOST_ALIVE_EVERY_MS) return EMPTY;
   state.hostAliveAt = now;
-  const executorsOut = await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null);
-  if (!executorsOut) return EMPTY;
+  const hostsOut = await hubGet(caps.fetch, hubUrl, "/v1/hosts").catch(() => null);
+  if (!hostsOut) return EMPTY;
   const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
-  const hosts = sshHostsOf(executorsOut).filter((h) => !isSelfHost(h, self));
+  const hosts = sshHostsOf(hostsOut).filter((h) => !isSelfHost(h, self));
   const result: HostAliveResult = { down: [], recovered: [] };
   const next: typeof state.hostAlive = {};
   for (const host of hosts) {
