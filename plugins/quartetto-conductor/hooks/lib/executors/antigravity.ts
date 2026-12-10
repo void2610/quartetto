@@ -67,6 +67,7 @@ export const antigravitySpec: HeadlessCliSpec = {
   extraRules: [
     "- 権限は事前に全て許可済み。確認を求める文を出しても返事は来ないので、そのまま進める",
   ],
+  macGuiSession: true,
   runCommand(_lease, opts) {
     const model = opts.model ? ` --model ${shellQuote(opts.model)}` : "";
     const promptFile = opts.resumeSessionId ? "followup.txt" : "brief.txt";

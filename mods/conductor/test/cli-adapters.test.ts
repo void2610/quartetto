@@ -20,7 +20,7 @@ const report = {
 };
 const reportText = `終わりました。\n\`\`\`qt-report\n${JSON.stringify(report)}\n\`\`\`\n`;
 
-function ctx(kind: string): LeaseWithContext {
+function ctx(kind: string, platform = "darwin"): LeaseWithContext {
   return {
     lease: {
       id: "lse_0123456789abcdef",
@@ -35,6 +35,7 @@ function ctx(kind: string): LeaseWithContext {
       config: {
         ...EXECUTOR_CONFIG[kind as "codex" | "antigravity"],
         ssh_host: "mac-b",
+        platform,
       },
     },
     project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },
@@ -248,6 +249,33 @@ describe("antigravity アダプター", () => {
     expect(decoded).toContain("stream-json");
     expect(decoded).toContain("--dangerously-skip-permissions");
     expect(decoded).toContain("# CLI 実行先への決まり (Antigravity)");
+  });
+
+  it("Mac の台では qt-gui-run で GUI のセッションに入れて起こし、取り消しで LaunchAgent も外す", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("antigravity");
+    lease.lease.external_ref = {};
+    const adapter = createAntigravityAdapter(caps);
+    const ref = await adapter.start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const launch = scripts.find((s) => s.includes("nohup")) ?? "";
+    expect(launch).toContain('nohup "$HOME/.local/bin/qt-gui-run"');
+    expect(launch).toContain("--label 'org.quartetto.antigravity-lse_0123456789abcdef'");
+    expect(launch).toContain("-- /bin/sh '/Users/test/.local/share/quartetto/antigravity/");
+    lease.lease.external_ref = ref.external_ref;
+    await adapter.cancel?.(lease);
+    expect(scripts.at(-1)).toContain(
+      'launchctl bootout "gui/$(id -u)/org.quartetto.antigravity-lse_0123456789abcdef"',
+    );
+  });
+
+  it("Linux の台では run.sh をそのまま nohup で起こす", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("antigravity", "linux");
+    lease.lease.external_ref = {};
+    await createAntigravityAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const launch = scripts.find((s) => s.includes("nohup")) ?? "";
+    expect(launch).toContain("nohup sh '/Users/test/.local/share/quartetto/antigravity/");
+    expect(launch).not.toContain("qt-gui-run");
   });
 
   it("WAITING で終わったら needs_input", async () => {

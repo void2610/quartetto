@@ -11,11 +11,13 @@ import {
   type LeaseWithContext,
   workerConfigNullable,
   workerConfigString,
+  workerHostConfigOf,
 } from "../pure/executor.js";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
 import { projectLocalOf, workDirShell } from "./claude-local.js";
+import { hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { verifyFinished } from "./verify.js";
 
 /** CLI のイベントログから取り出した状態の材料 */
@@ -49,6 +51,8 @@ export interface HeadlessCliSpec {
   runCommand(lease: LeaseWithContext, opts: CliRunOptions): string;
   /** start の model (work_kind から決まる Claude の別名 sonnet / opus) を受け付けるか。Claude 以外の CLI は config の model だけ */
   takesClaudeModel?: boolean;
+  /** Mac の台では GUI のセッションで動かす。ssh のセッションからはログインキーチェーンのサインインが見えない CLI (agy) に付ける */
+  macGuiSession?: boolean;
   parseEvents(text: string): CliEvents;
 }
 
@@ -118,6 +122,27 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return dir;
   };
 
+  const onMacGui = (lease: LeaseWithContext): boolean =>
+    spec.macGuiSession === true && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
+
+  const guiLabelOf = (lease: LeaseWithContext): string =>
+    `org.quartetto.${spec.kind}-${lease.lease.id}`;
+
+  /** run.sh を裏で起こす1行。pid は起こしたプロセス (GUI のセッションなら終わるまで待つ qt-gui-run) */
+  const startLine = (lease: LeaseWithContext, dir: string): string => {
+    const consoleLog = `> ${shellQuote(`${dir}/console.log`)} 2>&1 &`;
+    if (!onMacGui(lease)) return `nohup sh ${shellQuote(`${dir}/run.sh`)} ${consoleLog}`;
+    return [
+      `nohup "$HOME/.local/bin/qt-gui-run"`,
+      `--label ${shellQuote(guiLabelOf(lease))}`,
+      `--stdout ${shellQuote(`${dir}/gui.log`)}`,
+      `--stderr ${shellQuote(`${dir}/gui.log`)}`,
+      `--env "PATH=/opt/homebrew/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"`,
+      `-- /bin/sh ${shellQuote(`${dir}/run.sh`)}`,
+      consoleLog,
+    ].join(" ");
+  };
+
   /** ファイルを base64 で渡してホストに書く (引用符の事故を避ける) */
   const writeFileB64 = (path: string, content: string): string => {
     const b64 = encodeBase64Utf8(content);
@@ -164,7 +189,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId, model)),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
       `rm -f ${shellQuote(`${dir}/exit_code`)}`,
-      `nohup sh ${shellQuote(`${dir}/run.sh`)} > ${shellQuote(`${dir}/console.log`)} 2>&1 &`,
+      startLine(lease, dir),
       `echo $! > ${shellQuote(`${dir}/pid`)}`,
       `cat ${shellQuote(`${dir}/pid`)}`,
     ].join("\n");
@@ -279,6 +304,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       const script = [
         `PID=$(cat ${shellQuote(`${dir}/pid`)} 2>/dev/null || echo "")`,
         `if [ -n "$PID" ]; then pkill -TERM -P "$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; fi`,
+        ...(onMacGui(lease) ? residentStopShell("darwin", guiLabelOf(lease)) : []),
         "true",
       ].join("\n");
       await runShellOnHost(caps, hostOf(lease), script, { timeoutMs: 30_000 }).catch(() => null);
