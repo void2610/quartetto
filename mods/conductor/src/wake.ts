@@ -912,7 +912,7 @@ export async function wakeTick(
           taskText,
         ),
         dedupe,
-        recheck: leaseOpen(lease.id),
+        recheck: { check: "lease-still", refs: [lease.id], state: act.since },
       });
       await recordWatch(
         lease,
