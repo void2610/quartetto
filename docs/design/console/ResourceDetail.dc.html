@@ -551,12 +551,16 @@ class Component extends DCLogic {
           showCount: n > 0, count: '作業中 ' + n, tasks: []
         };
       }));
-      unfitRows = agents.filter(function (a) { return missingOf(a, host).length > 0; }).map(function (a) {
+      // Conductor は操作する台（mac-a）でだけ組める。ほかの台では組めない側に入れる
+      unfitRows = (leases.some(function (l) { return l.host === host.id && l.conductor; }) ? [] : [{
+        showAvatar: true, avatar: 'C', avatarClass: 'av-k',
+        name: 'Conductor', href: '#/resources/agents/conductor', missing: ['host:mac-a']
+      }]).concat(agents.filter(function (a) { return missingOf(a, host).length > 0; }).map(function (a) {
         return {
           showAvatar: true, avatar: a.avatar, avatarClass: a.avatarClass,
           name: a.name, href: '#/resources/agents/' + a.id, missing: missingOf(a, host)
         };
-      });
+      }));
       var mine = leases.filter(function (l) { return l.host === host.id && !l.conductor; });
       var cond = leases.filter(function (l) { return l.host === host.id && l.conductor; });
       workRows = mine.concat(cond).map(function (l) { return workRow(l, true, false); });
