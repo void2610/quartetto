@@ -13,6 +13,7 @@ import {
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { DEFAULT_HUB_URL } from "../hub-url.js";
+import { NUDGE_STILL_MS } from "../lease-motion.js";
 import { state } from "../state.js";
 import { waitsOutsideConductor } from "../task-waiting.js";
 import { verifyFinished } from "./verify.js";
@@ -119,6 +120,7 @@ export function museBriefSection(repo: string | null, macAccess: string | null =
     `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
     "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
     "- 裏で走らせたコマンドの結果が自動で届くのを待ち続けない。数分ごとに出力と終了状態を自分で見に行き、終わっていればすぐ次の手順へ進む",
+    `- 1分を超えそうなコマンド (ビルド、大きなデータの計算、録画) は、出力をファイルに書かせて裏で走らせ、数分おきにそのファイルを見て、進み具合を1行書く。大きなデータを処理する前に一部で試して長さを見積もり、長すぎれば作りを直してから走らせる。発言も作業も${NUDGE_STILL_MS / 60_000}分変わらなければ、見張りが作業を止める`,
     ...macRules,
     "- 止まるときは、試したコマンドと、その生の出力を貼る",
     "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",

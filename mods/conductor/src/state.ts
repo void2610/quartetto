@@ -118,6 +118,8 @@ export interface ConductorState {
   restingPolledAt: Record<string, string>;
   /** lease ごとの Worker 側の動き (lease-motion.ts)。key は最後に見た中身、since はそれが変わった時刻、sentAt は送った最後の時刻、nudgedAt は mod が急かした時刻 */
   leaseMotion: Record<string, { key: string; since: string; sentAt?: string; nudgedAt?: string }>;
+  /** lease ごとに mod が最後に急かした時刻。leaseMotion と違い、Worker が動いても消さない */
+  leaseNudgedAt: Record<string, string>;
   prRework: Record<string, number>;
   /** FIX-11: lease ごとに報告のやり直しを求めた回数 */
   reportRetries: Record<string, number>;
@@ -226,6 +228,7 @@ export const state: ConductorState = {
   publishedArtifactRefs: {},
   restingPolledAt: {},
   leaseMotion: {},
+  leaseNudgedAt: {},
   prRework: {},
   reportRetries: {},
   deliverableRetries: {},
