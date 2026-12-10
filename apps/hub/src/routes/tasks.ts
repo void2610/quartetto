@@ -41,6 +41,28 @@ function assertHumanAction(data: Record<string, unknown> | undefined): void {
   }
 }
 
+/** 人間が止めたタスクの後でやることは止めで取り消されるので、残すと期限切れとして出続ける */
+async function dropFollowupsOnHold(db: D1Database, taskId: string): Promise<void> {
+  const { results } = await db
+    .prepare("SELECT id FROM agenda WHERE ref = ? AND kind = 'followup' AND status = 'open'")
+    .bind(taskId)
+    .all<{ id: string }>();
+  if (results.length === 0) return;
+  const at = now();
+  await db.batch(
+    results.map((r) =>
+      db
+        .prepare(
+          "UPDATE agenda SET status = 'dropped', resolved_at = ?, updated_at = ? WHERE id = ? AND status = 'open'",
+        )
+        .bind(at, at, r.id),
+    ),
+  );
+  await addEvent(db, { taskId }, "agenda.dropped_by_hold", {
+    agenda_ids: results.map((r) => r.id),
+  });
+}
+
 export interface TaskRow {
   id: string;
   project_id: string | null;
@@ -246,6 +268,10 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         input.status === "cancelled" ? "task.cancelled" : "task.reopened",
         {},
       );
+    }
+    const before = parseJson<Record<string, unknown>>(task.data, {});
+    if (input.data?.waiting_on === "hold" && before.waiting_on !== "hold") {
+      await dropFollowupsOnHold(db, task.id);
     }
     await syncHumanWait(db, task.id);
     return c.json(taskOut(await getTask(db, task.id)));
