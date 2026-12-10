@@ -200,6 +200,43 @@ describe("待ち受け (CN-12)", () => {
     expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
     expect(CONSOLE_WAIT_RETRY_MS).toBe(5_000);
   });
+  it("待ちが一瞬で空のまま返ったら、間を置いてから呼び直す", async () => {
+    let attempts = 0;
+    const { fetch } = fakeFetch(() => {
+      attempts += 1;
+      return { items: [] };
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const sleeps: number[] = [];
+    let clock = 0;
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 3,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+    });
+    expect(attempts).toBe(3);
+    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS, CONSOLE_WAIT_RETRY_MS]);
+  });
+  it("待ちが時間をかけて返ったら、間を置かずに次を待つ", async () => {
+    let clock = 0;
+    const { fetch } = fakeFetch(() => {
+      clock += 55_000;
+      return { items: [] };
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const sleeps: number[] = [];
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 3,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    expect(sleeps).toEqual([]);
+  });
   it("2回続けて失敗しても、sleep を挟んで3回目を試す", async () => {
     let attempts = 0;
     const { fetch } = fakeFetch(() => {
