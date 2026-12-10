@@ -75,7 +75,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
                 <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                   <span style="font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{row.title}}</span>
                   <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166; white-space: nowrap; overflow: hidden">
-                    <span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 2px; background: {{row.color}}"></span>{{row.meta}}
+                    <sc-if value="{{ row.emoji }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="flex: none; width: 16px; text-align: center; font-size: 14px; line-height: 16px">{{row.emoji}}</span></sc-if><sc-if value="{{ row.swatch }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 2px; background: {{row.color}}"></span></sc-if>{{row.meta}}
                   </span>
                 </span>
                 <span style="flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: {{row.chipBg}}; color: {{row.chipFg}}; font-size: 12px; font-weight: 500">{{row.state}}</span>
@@ -101,13 +101,13 @@ class Component extends DCLogic {
     return {
       groups: [
         { label: '今日', rows: [
-          { ...merged, title: '#42 test: 自動化枠が上限まで埋まっていても Execute の記録テストが通るようにする', meta: 'color-lab · Windows', color: '#5E6166', time: '40分前' },
+          { ...merged, title: '#42 test: 自動化枠が上限まで埋まっていても Execute の記録テストが通るようにする', meta: 'color-lab · Windows', swatch: true, color: '#5E6166', time: '40分前' },
         ] },
         { label: '12月5日', rows: [
-          { ...review, title: 'スキップ中は演出も飛ばす', meta: 'color-journal · Muse', color: '#D93A3F', time: '4日前' },
+          { ...review, title: 'スキップ中は演出も飛ばす', meta: 'color-journal · Muse', emoji: '🎨', time: '4日前' },
         ] },
         { label: '12月4日', rows: [
-          { ...review, title: 'Windows の実行先 で Unity の作業を最後まで通すための詰まりを直す', meta: 'quartetto · Windows', color: '#0064D4', time: '5日前' },
+          { ...review, title: 'Windows の実行先 で Unity の作業を最後まで通すための詰まりを直す', meta: 'quartetto · Windows', emoji: '⚙️', time: '5日前' },
         ] },
       ],
     };

@@ -48,7 +48,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
             <span style="font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{item.title}}</span>
             <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166; white-space: nowrap; overflow: hidden">
-              <span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 2px; background: {{item.color}}"></span>{{item.meta}}
+              <span aria-hidden="true" style="flex: none; width: 16px; text-align: center; font-size: 14px; line-height: 16px">{{item.emoji}}</span>{{item.meta}}
             </span>
           </span>
         </a>
@@ -68,7 +68,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
             <span style="font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{item.title}}</span>
             <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166; white-space: nowrap; overflow: hidden">
-              <span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 2px; background: {{item.color}}"></span>{{item.meta}}
+              <span aria-hidden="true" style="flex: none; width: 16px; text-align: center; font-size: 14px; line-height: 16px">{{item.emoji}}</span>{{item.meta}}
             </span>
           </span>
         </a>
@@ -88,7 +88,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
             <span style="font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{item.title}}</span>
             <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #5E6166; white-space: nowrap; overflow: hidden">
-              <span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 2px; background: {{item.color}}"></span>{{item.meta}}
+              <span aria-hidden="true" style="flex: none; width: 16px; text-align: center; font-size: 14px; line-height: 16px">{{item.emoji}}</span>{{item.meta}}
             </span>
           </span>
         </a>
@@ -103,23 +103,23 @@ a{color:#0064D4}a:hover{color:#004FA8}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    const fps = '#B45309';
-    const qt = '#0064D4';
-    const tb = '#1A7F45';
+    const fps = '🎮';
+    const qt = '⚙️';
+    const tb = '🪴';
     return {
       today: [
-        { title: '腰だめの構えの比較（6 本の動画）', meta: 'SkyRacer · Muse · 5分前', color: fps },
-        { title: 'Console 成果物の開き方の案', meta: 'quartetto · Conductor · 10分前', color: qt },
-        { title: '森の庭：アルゴリズムの改善と検証', meta: '森の庭 · Windows · 3時間前', color: tb },
+        { title: '腰だめの構えの比較（6 本の動画）', meta: 'SkyRacer · Muse · 5分前', emoji: fps },
+        { title: 'Console 成果物の開き方の案', meta: 'quartetto · Conductor · 10分前', emoji: qt },
+        { title: '森の庭：アルゴリズムの改善と検証', meta: '森の庭 · Windows · 3時間前', emoji: tb },
       ],
       yesterday: [
-        { title: '銃の動きの比較（手本の実況動画といまの実装）', meta: 'SkyRacer · Muse · 1日前', color: fps },
-        { title: 'ゲーム実況の動きの手本（9 場面・時刻付き）', meta: 'SkyRacer · Muse · 1日前', color: fps },
-        { title: 'UE の動画のページ（新しい順）', meta: 'SkyRacer · Conductor · 1日前', color: fps },
+        { title: '銃の動きの比較（手本の実況動画といまの実装）', meta: 'SkyRacer · Muse · 1日前', emoji: fps },
+        { title: 'ゲーム実況の動きの手本（9 場面・時刻付き）', meta: 'SkyRacer · Muse · 1日前', emoji: fps },
+        { title: 'UE の動画のページ（新しい順）', meta: 'SkyRacer · Conductor · 1日前', emoji: fps },
       ],
       older: [
-        { title: 'Windows の実行先 で Unity の作業を通すための詰まりの調べ', meta: 'quartetto · Windows · 2日前', color: qt },
-        { title: '森の庭：TestFlight に 0.1.0 を出す', meta: '森の庭 · Muse · 2日前', color: tb },
+        { title: 'Windows の実行先 で Unity の作業を通すための詰まりの調べ', meta: 'quartetto · Windows · 2日前', emoji: qt },
+        { title: '森の庭：TestFlight に 0.1.0 を出す', meta: '森の庭 · Muse · 2日前', emoji: tb },
       ],
     };
   }
