@@ -1,5 +1,6 @@
 // leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)
 import {
+  agentFitsHost,
   generateId,
   leaseCreateSchema,
   leasePatchSchema,
@@ -27,6 +28,8 @@ export interface LeaseRow {
   release_reason: string | null;
   activity_text?: string | null;
   last_activity_at?: string | null;
+  agent_id?: string | null;
+  host_id?: string | null;
 }
 
 export const leaseOut = (r: LeaseRow) => ({
@@ -42,6 +45,8 @@ export const leaseOut = (r: LeaseRow) => ({
   release_reason: r.release_reason,
   activity_text: r.activity_text ?? null,
   last_activity_at: r.last_activity_at ?? null,
+  agent_id: r.agent_id ?? null,
+  host_id: r.host_id ?? null,
 });
 
 export async function getLease(db: D1Database, id: string): Promise<LeaseRow> {
@@ -60,6 +65,37 @@ interface ExecutorRowFull {
   config: string;
   enabled: number;
   sort_order: number;
+  agent_id?: string | null;
+  host_id?: string | null;
+}
+
+/** 台の決まっていないエージェントに台を渡すときは、台が使えて、エージェントが台に要るものを台が出すこと */
+async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: string): Promise<void> {
+  if (ex.host_id && ex.host_id !== hostId) {
+    throw new ApiError("validation_failed", `executor ${ex.id} は台 ${ex.host_id} に決まっている`, {
+      issues: ["host_id: 実行先の台と違う"],
+    });
+  }
+  const host = await db
+    .prepare("SELECT enabled, labels FROM hosts WHERE id = ?")
+    .bind(hostId)
+    .first<{ enabled: number; labels: string }>();
+  if (!host) throw notFound("host");
+  if (host.enabled !== 1) throw new ApiError("host_disabled", `host ${hostId} is disabled`);
+  const agent = ex.agent_id
+    ? await db
+        .prepare("SELECT needs FROM agents WHERE id = ?")
+        .bind(ex.agent_id)
+        .first<{ needs: string }>()
+    : null;
+  const needs = parseJson<string[]>(agent?.needs ?? "[]", []);
+  const labels = parseJson<string[]>(host.labels, []);
+  if (!agentFitsHost({ needs }, { labels })) {
+    throw new ApiError("requirements_unmet", `agent ${ex.agent_id} cannot run on host ${hostId}`, {
+      needs,
+      labels,
+    });
+  }
 }
 
 export interface Candidate {
@@ -153,12 +189,13 @@ async function tryAcquire(
   executorId: string,
   projectId: string,
   taskId: string | null,
+  hostId: string | null,
 ): Promise<boolean> {
   const ts = now();
   const result = await db
     .prepare(
-      `INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
-       SELECT ?, e.id, ?, ?, 'active', '{}', ?, ?
+      `INSERT INTO leases (id, executor_id, agent_id, host_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
+       SELECT ?, e.id, e.agent_id, COALESCE(e.host_id, ?), ?, ?, 'active', '{}', ?, ?
        FROM executors e
        WHERE e.id = ?
          AND e.enabled = 1
@@ -175,7 +212,7 @@ async function tryAcquire(
               OR NOT EXISTS (SELECT 1 FROM leases l
                              WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))`,
     )
-    .bind(leaseId, projectId, taskId, ts, ts, executorId, ts, projectId)
+    .bind(leaseId, hostId, projectId, taskId, ts, ts, executorId, ts, projectId)
     .run();
   return (result.meta.changes ?? 0) > 0;
 }
@@ -296,7 +333,14 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
 
     const acquireFor = async (executorId: string): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
-      const ok = await tryAcquire(db, leaseId, executorId, input.project_id, input.task_id ?? null);
+      const ok = await tryAcquire(
+        db,
+        leaseId,
+        executorId,
+        input.project_id,
+        input.task_id ?? null,
+        input.host_id ?? null,
+      );
       if (!ok) throw await diagnoseFailure(db, executorId, input.project_id);
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
@@ -306,6 +350,12 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       await recomputeTaskState(db, input.task_id);
       return getLease(db, leaseId);
     };
+
+    if (input.host_id && !input.executor_id) {
+      throw new ApiError("validation_failed", "host_id は executor_id と一緒に渡す", {
+        issues: ["host_id: executor_id が要る"],
+      });
+    }
 
     if (input.executor_id) {
       const ex = await db
@@ -324,6 +374,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
           capabilities,
         });
       }
+      if (input.host_id) await assertHostFits(db, ex, input.host_id);
       return c.json(leaseOut(await acquireFor(input.executor_id)), 201);
     }
 

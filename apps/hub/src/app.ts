@@ -6,6 +6,7 @@ import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
+import { agentHostRoutes } from "./routes/agents-hosts.js";
 import { consoleRoutes } from "./routes/console.js";
 import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
@@ -114,6 +115,7 @@ export function createApp(): HubApp {
 
   const v1 = new Hono<{ Bindings: Env }>();
   v1.route("/", registryRoutes());
+  v1.route("/", agentHostRoutes());
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
   v1.route("/", recordRoutes());

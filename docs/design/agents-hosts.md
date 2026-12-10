@@ -1,0 +1,56 @@
+# エージェントと台
+
+Worker のもとになるものは「誰が考えて手を動かすか（エージェント）」と「どこで動くか（台）」の 2 つで、Hub はこの 2 つを別々の表に持つ。エージェントと台の組の行は持たず、組めるかは両者のラベルから計算する。エージェントか台を 1 つ足すときに書くのはその 1 行だけで、ほかの行も決まりも書き直さない。
+
+## 表
+
+### agents
+
+| 列 | 意味 |
+|---|---|
+| `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`。アダプターは種類ごとに 1 つ |
+| `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
+| `needs` | 台に要るもの（ラベル）。`claude` の類は `tool:claude`、Muse は `reach:ssh` |
+| `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
+| `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
+| `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
+
+| `kind` | `config` の必須の鍵 |
+|---|---|
+| `conductor` | `relay_host`（Conductor がいま動いている台。起こし直しで変わる） |
+| `claude` | なし |
+| `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる） |
+| `muse` | `control_host`（Muse を操作するブラウザが動く台） |
+
+### hosts
+
+| 列 | 意味 |
+|---|---|
+| `start` | 起こし方。`relay` は中継の ssh でコマンドを走らせる、`container` は作業ごとに入れ物を作る |
+| `labels` | 台が出すもの（ラベル）。OS（`os:`）・入っている物（`tool:unity` など）・`tool:claude`・`reach:ssh`（外のエージェントが中継の ssh で入れる）。台の報告が書き、`PUT /v1/hosts/:id` では受けない |
+| `labels_reported_at` | 台の報告がラベルを書いた時刻 |
+| `max_concurrency` | エージェントをまたいで同時に動かせる数 |
+| `one_lease_per_project` | 1 台で同じプロジェクトを同時に 1 つだけ動かすか |
+| `access_policy` | 外から入るエージェント（Muse）に許す使い方。許していなければ `null` |
+| `config` | つながり。`relay` は `ssh_host`・`platform`・`repo_root`（ほかに `ssh_user`・`ssh_host_key`）、`container` は `environment_id` |
+
+人が書くのは、使う／使わない・同時に動かせる数・許す使い方・つながりだけ。
+
+## 組めるか
+
+エージェント `a` が台 `h` で動けるのは、`a.needs` のすべてを `h.labels` のどれかが満たすとき（`agentFitsHost`、ラベルの照合は `satisfiesAll` と同じ）。組の行を持たないので、台に Unreal を入れても、台を 1 台足しても、組める先は計算で増える。
+
+## lease
+
+lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
+
+- 配り先の判定（使う／使わない・同時に動かせる数・枠・同じプロジェクト）は `executors` の行で行う。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。
+- Muse の行は台が決まらないので `host_id` が無い。`POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。
+- `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
+
+## API
+
+- `GET /v1/agents`・`GET /v1/agents/:id`・`PUT /v1/agents/:id`（行をまるごと置き換える）
+- `GET /v1/hosts`・`GET /v1/hosts/:id`・`PUT /v1/hosts/:id`（`labels` は残す）
+
+欠けた `config` の鍵は 400 `validation_failed` の `details.missing` に名前で返す（[registration.md](registration.md) と同じ）。
