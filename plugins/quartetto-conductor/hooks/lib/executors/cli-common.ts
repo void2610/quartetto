@@ -35,6 +35,8 @@ export interface CliEvents {
 
 export interface CliRunOptions {
   binary: string;
+  /** CLI の本体を指すシェルの断片 (引用済み)。Mac の台で写しがあればそれを指す */
+  binaryShell: string;
   model: string | null;
   /** run.sh や出力ファイルの置き場所 (絶対パス) */
   dir: string;
@@ -53,6 +55,8 @@ export interface HeadlessCliSpec {
   takesClaudeModel?: boolean;
   /** Mac の台では GUI のセッションで動かす。ssh のセッションからはログインキーチェーンのサインインが見えない CLI (agy) に付ける */
   macGuiSession?: boolean;
+  /** Mac の台で優先する、版の番号を含まない本体の写し ($HOME から)。書類フォルダの許可は実行パスに付くため */
+  macFixedPath?: string;
   parseEvents(text: string): CliEvents;
 }
 
@@ -125,6 +129,13 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   const onMacGui = (lease: LeaseWithContext): boolean =>
     spec.macGuiSession === true && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
 
+  const binaryShellOf = (lease: LeaseWithContext): string => {
+    const binary = binaryOf(lease);
+    if (!spec.macFixedPath || !onMacGui(lease)) return shellQuote(binary);
+    const fixed = `$HOME/${spec.macFixedPath}`;
+    return `"$([ -x "${fixed}" ] && echo "${fixed}" || echo ${shellQuote(binary)})"`;
+  };
+
   const guiLabelOf = (lease: LeaseWithContext): string =>
     `org.quartetto.${spec.kind}-${lease.lease.id}`;
 
@@ -161,6 +172,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   ) => {
     const command = spec.runCommand(lease, {
       binary: binaryOf(lease),
+      binaryShell: binaryShellOf(lease),
       model,
       dir,
       resumeSessionId,
