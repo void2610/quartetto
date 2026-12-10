@@ -737,7 +737,7 @@ export async function runExecTool(
       }
       case "qt_exec_close": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx);
+        const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
         if (refusal) throw new HubRequestError(409, refusal.code, refusal.reason);
         // 済んだ報告の無いまま閉じたら、タスクを完了にせず中断にする (docs/design/task-state.md)
         const reason = (await reportedFinished(caps, ctx)) ? "closed" : "stopped";

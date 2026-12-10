@@ -174,12 +174,22 @@ describe("組み込みの段", () => {
       "served-folder",
       "leftover-work",
       "worker-plugin",
+      "symptom-acceptance",
       "unpushed-work",
       "claude-session",
       "companion-processes",
       "progress-artifact",
     ]);
-    expect(names("muse")).toEqual(["muse-thread", "muse-memory", "muse-unity"]);
-    expect(names("claude-cloud")).toEqual(["claude-session", "progress-artifact"]);
+    expect(names("muse")).toEqual([
+      "symptom-acceptance",
+      "muse-thread",
+      "muse-memory",
+      "muse-unity",
+    ]);
+    expect(names("claude-cloud")).toEqual([
+      "symptom-acceptance",
+      "claude-session",
+      "progress-artifact",
+    ]);
   });
 });

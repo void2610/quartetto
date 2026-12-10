@@ -70,6 +70,7 @@
 - 判定がすべて `fixed` なら経過に `task.accepted`、1件でも `remains` なら `task.acceptance_failed` を残し、残る症状の原文を `remaining` で返す。どちらも `checks` をそのまま残す。
 - Conductor は mod の `qt_task_accept` で受け取る。mod は、Conductor のメインのループが Read で開いた画像のパスと時刻を覚えておき、`images` のどれかが最後の Worker の済みの報告（見当たらなければ最後に作業を渡した時刻）より後に開いたものでなければ、Hub へ送らずに断る。動画とサブエージェントの Read は数えない。症状を言った発言への返事（`qt_console_reply`）に `symptom_task_id` を渡せば、返事と同時にその発言を症状に写す。
 - 受け取りの関門：取り下げていない症状のあるタスクは、完了かレビューに移るところ（`finished` の `done`、`lease.released` の `closed` / `reassigned`、済まずに外れて開いた PR がある、関門の中断に URL が付く）で、受け取りが無ければ進行中に留める（`foldTaskStateDetail` の理由は `awaiting_acceptance`）。成果物の URL の関門が先にかかる。
+- 閉じる関門：`qt_exec_close` は段 `symptom-acceptance`（worker-lifecycle.md）で、症状のあるタスクの済みを報告した Worker を、最後の報告の後に受け取らないまま閉じようとしたら断る。`qt_work_end`（finished）も、作業を始めた後の受け取りが無ければ断る。どちらも症状の原文を挙げる。
 - 受け取りは、最後に作業を渡した後のものだけが効く。`lease.acquired`・終えた Worker の `working`・`task.reopened` で受け取りを消し、次の報告でまた受け取りを待つ。症状を足したときも消す。
 - 受け取り待ちの間に PR が開いても、レビューへは受け取ってから移す。人間が PR をマージしたら、受け取りを待たず完了にする。
 
