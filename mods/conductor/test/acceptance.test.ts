@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  clearViewedForTest,
+  lastReportAt,
+  recordViewedRead,
+  runAcceptTool,
+} from "../src/acceptance.js";
+import type { Caps, HubFetch } from "../src/caps.js";
+
+const TASK = "tsk_0123456789abcdef";
+const SYM = "sym_0123456789abcdef";
+const REPORT_AT = "2026-12-10T05:00:00.000Z";
+const reportMs = Date.parse(REPORT_AT);
+
+const json = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: {},
+  text: JSON.stringify(body),
+});
+
+function capsWith(accepted: boolean): { caps: Caps; posts: unknown[] } {
+  const posts: unknown[] = [];
+  const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(init.body ?? "{}"));
+      return json(201, {
+        accepted,
+        remaining: accepted ? [] : [{ id: SYM, words: "レンズの向こうが見える", scene: null }],
+      });
+    }
+    if (url.endsWith(`/v1/tasks/${TASK}`)) {
+      return json(200, {
+        leases: [{ acquired_at: "2026-12-10T04:00:00.000Z" }],
+        recent_events: [
+          { type: "worker.status", created_at: REPORT_AT, payload: { state: "finished" } },
+        ],
+      });
+    }
+    return json(404, { error: { code: "not_found", message: url } });
+  }) as unknown as HubFetch;
+  return { caps: { fetch } as unknown as Caps, posts };
+}
+
+const input = (images: string[]) => ({
+  task_id: TASK,
+  checks: [{ symptom_id: SYM, verdict: "fixed", images, frames: "傾け f56・f72" }],
+});
+
+describe("症状の受け取りの道具", () => {
+  beforeEach(() => clearViewedForTest());
+
+  it("最後の報告より後に Read した画像だけを挙げれば、Hub の受け取りへ送る", async () => {
+    recordViewedRead({ file_path: "/tmp/qt-scope/fix/grid.png" }, reportMs + 1000);
+    const { caps, posts } = capsWith(true);
+    const out = await runAcceptTool(
+      caps,
+      "https://hub.example",
+      input(["/tmp/qt-scope/fix/grid.png"]),
+    );
+    expect(out).toMatchObject({ accepted: true });
+    expect(posts).toEqual([
+      { checks: input([]).checks.map((c) => ({ ...c, images: ["/tmp/qt-scope/fix/grid.png"] })) },
+    ]);
+  });
+
+  it("報告より前に見た画像・見ていない画像・動画は断り、Hub へ送らない", async () => {
+    recordViewedRead({ file_path: "/tmp/old.png" }, reportMs - 1000);
+    recordViewedRead({ file_path: "/tmp/clip.mp4" }, reportMs + 1000);
+    const { caps, posts } = capsWith(true);
+    const out = (await runAcceptTool(
+      caps,
+      "https://hub.example",
+      input(["/tmp/old.png", "/tmp/never.png", "/tmp/clip.mp4"]),
+    )) as { error: { message: string } };
+    expect(out.error.message).toContain("/tmp/old.png");
+    expect(out.error.message).toContain("/tmp/never.png");
+    expect(out.error.message).toContain("/tmp/clip.mp4");
+    expect(posts).toEqual([]);
+  });
+
+  it("残る症状があれば、受け取らずに差し戻しを促す", async () => {
+    recordViewedRead({ file_path: "/tmp/qt-scope/fix/grid.png" }, reportMs + 1000);
+    const { caps } = capsWith(false);
+    const out = (await runAcceptTool(
+      caps,
+      "https://hub.example",
+      input(["/tmp/qt-scope/fix/grid.png"]),
+    )) as { accepted: boolean; next: string };
+    expect(out.accepted).toBe(false);
+    expect(out.next).toContain("qt_exec_send");
+  });
+
+  it("報告が見当たらなければ、最後に作業を渡した時刻を基準にする", () => {
+    expect(lastReportAt({ leases: [{ acquired_at: "2026-12-10T04:00:00.000Z" }] })).toBe(
+      Date.parse("2026-12-10T04:00:00.000Z"),
+    );
+    expect(lastReportAt({})).toBe(0);
+  });
+});

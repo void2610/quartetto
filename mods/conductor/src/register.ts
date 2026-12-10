@@ -4,6 +4,7 @@
 import { requireBranchPolicy } from "@quartetto/core/pure/executor";
 import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "@quartetto/core/pure/usage";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
+import { ACCEPT_TOOLS, isAcceptToolName, recordViewedRead, runAcceptTool } from "./acceptance.js";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
 import { maybeCompact, onSessionCompacted, recordStepUsage } from "./compact.js";
@@ -291,7 +292,7 @@ async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void>
   state.projectPolicies = policies;
 }
 
-const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS];
+const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS, ...ACCEPT_TOOLS];
 const OWN_TOOL_NAMES = ownToolNames(
   PLUGIN_NAME,
   OWN_TOOL_SPECS.map((spec) => spec.name),
@@ -569,6 +570,8 @@ export const register: Register = (on, _options) => {
       state.lastToolCallAt = Date.now();
     }
     const result = await next(e);
+    // 受け取りの関門: Conductor が自分で開いた画像だけを、見た画像に数える
+    if (!e.agentId && e.tool === "Read") recordViewedRead(input, Date.now());
     // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
     const command = typeof input.command === "string" ? input.command : "";
     const targets = e.tool === "Bash" ? deployTargetsOf(command) : [];
@@ -604,6 +607,9 @@ export const register: Register = (on, _options) => {
     }
     if (isExecToolName(name)) {
       return { result: toToolResultText(await runExecTool(caps, reg.hubUrl, name, input)) };
+    }
+    if (isAcceptToolName(name)) {
+      return { result: toToolResultText(await runAcceptTool(caps, reg.hubUrl, input)) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
   });
