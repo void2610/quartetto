@@ -65,6 +65,8 @@ export function isAcceptToolName(name: string): boolean {
 }
 
 interface TaskView {
+  project_id?: string;
+  artifacts?: { kind?: string }[];
   symptoms?: { id: string; words: string }[];
   leases?: { acquired_at?: string }[];
   recent_events?: {
@@ -140,6 +142,21 @@ export async function symptomsDetail(
   return acceptanceDetail(task?.symptoms ?? []);
 }
 
+/** 人間が動画で見て判断するプロジェクト (config.deliverable_view が video) で、見られる成果物が無いまま受け取ろうとしたら理由を返す */
+export async function viewableDeliverableRefusal(
+  fetch: Caps["fetch"],
+  hubUrl: string,
+  task: TaskView,
+): Promise<string | null> {
+  if (!task.project_id) return null;
+  const project = (await hubGet(fetch, hubUrl, `/v1/projects/${task.project_id}`)) as {
+    config?: { deliverable_view?: unknown };
+  };
+  if (project.config?.deliverable_view !== "video") return null;
+  if ((task.artifacts ?? []).some((a) => a.kind === "doc" || a.kind === "video")) return null;
+  return "このプロジェクトの成果物は人間が動画で見て判断します。コミットの URL だけでは Console の成果物から動画が開けないので、その版の録画を載せたページ (進捗のページの #clip の位置) を qt_artifact_upsert で kind: doc としてこのタスクに付けてから呼び直してください";
+}
+
 export async function runAcceptTool(
   caps: Caps,
   hubUrl: string,
@@ -167,6 +184,9 @@ export async function runAcceptTool(
         `最後の報告の後に Read で開いていない画像があります。その症状の場面のコマの一覧画像を Read で見てから呼び直してください (動画は数えません): ${unseen.join(", ")}`,
       );
     }
+    const allFixed = (input.checks as { verdict?: string }[]).every((c) => c.verdict === "fixed");
+    const unviewable = allFixed ? await viewableDeliverableRefusal(caps.fetch, hubUrl, task) : null;
+    if (unviewable) throw new HubRequestError(400, "validation_failed", unviewable);
     const out = (await hubPost(
       caps.fetch,
       hubUrl,
