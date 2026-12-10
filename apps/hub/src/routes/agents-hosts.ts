@@ -1,0 +1,240 @@
+// エージェントと台の登録と取得 (docs/design/agents-hosts.md)
+import {
+  type AgentKind,
+  type HostStart,
+  agentConfigProblems,
+  agentPutSchema,
+  hostConfigProblems,
+  hostPutSchema,
+  slugSchema,
+} from "@quartetto/core";
+import { Hono } from "hono";
+import { now, parseJson, stringifyJson } from "../db/helpers.js";
+import type { Env } from "../env.js";
+import { ApiError, notFound } from "../errors.js";
+
+export interface AgentRow {
+  id: string;
+  kind: string;
+  name: string;
+  pool_id: string | null;
+  needs: string;
+  abilities: string;
+  max_concurrency: number | null;
+  config: string;
+  enabled: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HostRow {
+  id: string;
+  name: string;
+  start: string;
+  labels: string;
+  labels_reported_at: string | null;
+  max_concurrency: number | null;
+  one_lease_per_project: number;
+  access_policy: string | null;
+  config: string;
+  enabled: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const agentOut = (r: AgentRow, active = 0) => ({
+  id: r.id,
+  kind: r.kind,
+  name: r.name,
+  pool_id: r.pool_id,
+  needs: parseJson<string[]>(r.needs, []),
+  abilities: parseJson<string[]>(r.abilities, []),
+  max_concurrency: r.max_concurrency,
+  config: parseJson(r.config, {}),
+  enabled: r.enabled === 1,
+  sort_order: r.sort_order,
+  active,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+});
+
+export const hostOut = (r: HostRow, active = 0) => ({
+  id: r.id,
+  name: r.name,
+  start: r.start,
+  labels: parseJson<string[]>(r.labels, []),
+  labels_reported_at: r.labels_reported_at,
+  max_concurrency: r.max_concurrency,
+  one_lease_per_project: r.one_lease_per_project === 1,
+  access_policy: r.access_policy,
+  config: parseJson(r.config, {}),
+  enabled: r.enabled === 1,
+  sort_order: r.sort_order,
+  active,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+});
+
+async function activeCounts(
+  db: D1Database,
+  column: "agent_id" | "host_id",
+): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${column} AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND ${column} IS NOT NULL GROUP BY ${column}`,
+    )
+    .all<{ id: string; n: number }>();
+  return new Map(results.map((r) => [r.id, r.n]));
+}
+
+function assertSlug(id: string, what: string): void {
+  if (!slugSchema.safeParse(id).success)
+    throw new ApiError("validation_failed", `invalid ${what} id`);
+}
+
+function assertNoProblems(what: string, problems: string[]): void {
+  if (problems.length > 0) {
+    throw new ApiError("validation_failed", `${what} requires: ${problems.join(", ")}`, {
+      missing: problems,
+    });
+  }
+}
+
+export function agentHostRoutes(): Hono<{ Bindings: Env }> {
+  const app = new Hono<{ Bindings: Env }>();
+
+  app.get("/agents", async (c) => {
+    const db = c.env.DB;
+    const { results } = await db
+      .prepare("SELECT * FROM agents ORDER BY sort_order, id")
+      .all<AgentRow>();
+    const active = await activeCounts(db, "agent_id");
+    return c.json({
+      items: results.map((r) => agentOut(r, active.get(r.id) ?? 0)),
+      next_cursor: null,
+    });
+  });
+
+  app.get("/agents/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM agents WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<AgentRow>();
+    if (!row) throw notFound("agent");
+    const active = await activeCounts(db, "agent_id");
+    return c.json(agentOut(row, active.get(row.id) ?? 0));
+  });
+
+  app.put("/agents/:id", async (c) => {
+    const id = c.req.param("id");
+    assertSlug(id, "agent");
+    const input = agentPutSchema.parse(await c.req.json());
+    assertNoProblems(
+      `agent ${input.kind}`,
+      agentConfigProblems(input.kind as AgentKind, input.config),
+    );
+    const db = c.env.DB;
+    if (input.pool_id) {
+      const pool = await db
+        .prepare("SELECT id FROM pools WHERE id = ?")
+        .bind(input.pool_id)
+        .first();
+      if (!pool) throw notFound("pool");
+    }
+    const ts = now();
+    await db
+      .prepare(
+        `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+           pool_id = excluded.pool_id, needs = excluded.needs, abilities = excluded.abilities,
+           max_concurrency = excluded.max_concurrency, config = excluded.config,
+           enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
+      )
+      .bind(
+        id,
+        input.kind,
+        input.name,
+        input.pool_id,
+        JSON.stringify(input.needs),
+        JSON.stringify(input.abilities),
+        input.max_concurrency,
+        stringifyJson(input.config),
+        input.enabled ? 1 : 0,
+        input.sort_order,
+        ts,
+        ts,
+      )
+      .run();
+    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    const active = await activeCounts(db, "agent_id");
+    return c.json(agentOut(row as AgentRow, active.get(id) ?? 0));
+  });
+
+  app.get("/hosts", async (c) => {
+    const db = c.env.DB;
+    const { results } = await db
+      .prepare("SELECT * FROM hosts ORDER BY sort_order, id")
+      .all<HostRow>();
+    const active = await activeCounts(db, "host_id");
+    return c.json({
+      items: results.map((r) => hostOut(r, active.get(r.id) ?? 0)),
+      next_cursor: null,
+    });
+  });
+
+  app.get("/hosts/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM hosts WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<HostRow>();
+    if (!row) throw notFound("host");
+    const active = await activeCounts(db, "host_id");
+    return c.json(hostOut(row, active.get(row.id) ?? 0));
+  });
+
+  // 台のラベル (OS・入っている物) は台の報告が書くので、ここでは受けず今の値を残す
+  app.put("/hosts/:id", async (c) => {
+    const id = c.req.param("id");
+    assertSlug(id, "host");
+    const input = hostPutSchema.parse(await c.req.json());
+    assertNoProblems(
+      `host ${input.start}`,
+      hostConfigProblems(input.start as HostStart, input.config),
+    );
+    const db = c.env.DB;
+    const ts = now();
+    await db
+      .prepare(
+        `INSERT INTO hosts (id, name, start, labels, labels_reported_at, max_concurrency, one_lease_per_project, access_policy, config, enabled, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, '[]', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, start = excluded.start,
+           max_concurrency = excluded.max_concurrency, one_lease_per_project = excluded.one_lease_per_project,
+           access_policy = excluded.access_policy, config = excluded.config,
+           enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
+      )
+      .bind(
+        id,
+        input.name,
+        input.start,
+        input.max_concurrency,
+        input.one_lease_per_project ? 1 : 0,
+        input.access_policy,
+        stringifyJson(input.config),
+        input.enabled ? 1 : 0,
+        input.sort_order,
+        ts,
+        ts,
+      )
+      .run();
+    const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
+    const active = await activeCounts(db, "host_id");
+    return c.json(hostOut(row as HostRow, active.get(id) ?? 0));
+  });
+
+  return app;
+}
