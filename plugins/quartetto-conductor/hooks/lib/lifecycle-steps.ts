@@ -15,7 +15,9 @@ import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 
-const onHostFolder = (lease: LeaseWithContext): boolean => lease.executor.kind === "claude-local";
+// claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
+const onHostFolder = (lease: LeaseWithContext): boolean =>
+  lease.executor.kind === "claude-local" || lease.executor.kind === "claude-api";
 // Windows の実行先 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
   onHostFolder(lease) && hostPlatformOf(lease.executor.config) === "darwin";
