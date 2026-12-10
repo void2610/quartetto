@@ -367,6 +367,7 @@ export interface ActiveLease {
   project_id: string;
   task_id: string | null;
   acquired_at?: string;
+  host_id?: string | null;
 }
 
 export interface WakeDeps {
@@ -1529,7 +1530,8 @@ export async function resumeLines(
       )) as { title?: string } | null;
       title = task?.title ?? "";
     }
-    const executor = nameById.get(lease.executor_id) ?? lease.executor_id;
+    const name = nameById.get(lease.executor_id) ?? lease.executor_id;
+    const executor = lease.host_id ? `${name}・${lease.host_id}` : name;
     lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) lines.push(`  - agenda: ${d.content}`);

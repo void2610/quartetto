@@ -10,7 +10,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` の類は `tool:claude`、Muse は `reach:ssh` |
+| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに `key:anthropic-api`（鍵は台の claude-sdk-chat の設定から読む）、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
@@ -59,14 +59,15 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
-- 配り先の候補（`GET /v1/candidates`）は、`executors` の行を台ごとの Worker に開いて並べる。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。台の決まらないエージェント（Muse）の行は、台なしの 1 つと、エージェントが要るものを出す使える台ごとに 1 つずつ開き、候補の `host_id` にその台を載せる。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台を lease に残す。
+- `executors` はエージェントごとに 1 行（`agent_id` がそのエージェント、`host_id` は無い）で、使用量の枠と並び順を持つ。台はこの行に書かず、lease ごとに決める。Conductor の行だけは、いま動いている台（`relay_host`）を `host_id` に持つ。
+- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台を lease に残す。
 - エージェントの無い行（`agent_id` が null）は、行の `capabilities` で照らす。
 - lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
   - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
-- Muse の行は台が決まらないので `host_id` が無い。`POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。
-- Conductor は、台に入る作業を Muse に渡すとき `qt_exec_start` の `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
+- `POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。
+- Conductor は、台に入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 
 ## 台とエージェントの表から引くもの
