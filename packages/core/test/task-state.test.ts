@@ -281,3 +281,75 @@ describe("タスクの状態機械", () => {
     ).toEqual({ state: "done", reason: null });
   });
 });
+
+describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
+  const sym = (id: string) => ev("task.symptom_added", { symptom_id: id });
+  const drop = (id: string) => ev("task.symptom_dropped", { symptom_id: id });
+  const accepted = ev("task.accepted");
+
+  it("開いた症状のあるタスクは、Worker の済みの報告でも受け取るまで進行中に留める", () => {
+    const events = [sym("sym_a"), acquired("l1"), doc(), worker("l1", "finished")];
+    expect(foldTaskStateDetail(events)).toEqual({
+      state: "in_progress",
+      reason: "awaiting_acceptance",
+    });
+    expect(foldTaskState([...events, accepted])).toBe("done");
+  });
+
+  it("受け取りの後に作業を渡し直すと、次の報告でまた受け取りを待つ", () => {
+    const events = [
+      sym("sym_a"),
+      acquired("l1"),
+      doc(),
+      worker("l1", "finished"),
+      accepted,
+      worker("l1", "working"),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskState(events)).toBe("in_progress");
+    expect(foldTaskState([...events, accepted])).toBe("done");
+  });
+
+  it("済みで閉じたときも受け取りを待ち、開いた PR があればレビューは受け取ってから", () => {
+    expect(foldTaskState([sym("sym_a"), acquired("l1"), doc(), released("l1", "closed")])).toBe(
+      "in_progress",
+    );
+    const withPr = [sym("sym_a"), acquired("l1"), pr("o/r#1", "open"), worker("l1", "finished")];
+    expect(foldTaskState(withPr)).toBe("in_progress");
+    expect(foldTaskState([...withPr, accepted])).toBe("review");
+  });
+
+  it("受け取り待ちの間の人間のマージは通す", () => {
+    const events = [sym("sym_a"), acquired("l1"), pr("o/r#1", "open"), worker("l1", "finished")];
+    expect(foldTaskState([...events, pr("o/r#1", "merged")])).toBe("done");
+  });
+
+  it("症状をすべて取り下げたら、受け取り待ちを解く", () => {
+    const events = [sym("sym_a"), acquired("l1"), doc(), worker("l1", "finished"), drop("sym_a")];
+    expect(foldTaskState(events)).toBe("done");
+  });
+
+  it("成果物の URL が無ければ、受け取り待ちより先に URL の関門で中断にする", () => {
+    expect(foldTaskStateDetail([sym("sym_a"), acquired("l1"), worker("l1", "finished")])).toEqual({
+      state: "interrupted",
+      reason: "no_deliverable",
+    });
+  });
+
+  it("症状の無いタスクはいままでどおり報告で完了にする", () => {
+    expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
+  });
+
+  it("受け取り待ちの間に人間への頼みが入っても、答えの後は受け取り待ちに戻り、受け取りで完了", () => {
+    const events = [
+      sym("sym_a"),
+      acquired("l1"),
+      doc(),
+      worker("l1", "finished"),
+      ev("task.human_request"),
+      accepted,
+    ];
+    expect(foldTaskState(events)).toBe("waiting");
+    expect(foldTaskState([...events, ev("task.human_answered")])).toBe("done");
+  });
+});

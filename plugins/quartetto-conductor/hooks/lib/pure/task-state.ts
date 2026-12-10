@@ -20,6 +20,9 @@ export const TASK_STATE_EVENT_TYPES = [
   "task.cancelled",
   "task.reopened",
   "task.state_seed",
+  "task.symptom_added",
+  "task.symptom_dropped",
+  "task.accepted",
 ] as const;
 
 export interface TaskStateEvent {
@@ -37,7 +40,7 @@ function str(v: unknown): string | null {
 
 export interface FoldTaskStateResult {
   state: TaskState;
-  /** 完了の関門で中断にしたときだけ "no_deliverable" */
+  /** 完了の関門で中断にしたときは "no_deliverable"、症状の受け取り待ちで進行中に留めたときは "awaiting_acceptance" */
   reason: string | null;
 }
 
@@ -66,6 +69,31 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
     gated = true;
     return "interrupted";
   };
+  // 人間の言った症状のうち取り下げていないもの。残るうちは、Conductor の受け取りまで完了・レビューに移さない
+  const openSymptoms = new Set<string>();
+  let accepted = false;
+  // 受け取りを待って進行中に留めたとき、受け取ったら移る先
+  let awaiting: TaskState | null = null;
+  const gateAcceptance = (after: TaskState): TaskState => {
+    if ((after !== "done" && after !== "review") || openSymptoms.size === 0 || accepted) {
+      awaiting = null;
+      return after;
+    }
+    awaiting = after;
+    return "in_progress";
+  };
+  // 受け取り待ちを解く。待ちの間なら、答えの後に移る先を差し替える
+  const releaseAwaiting = () => {
+    if (awaiting === null || active.size > 0) return;
+    if (state === "in_progress") state = awaiting;
+    else if (state === "waiting" && beforeHuman === "in_progress") beforeHuman = awaiting;
+    awaiting = null;
+  };
+  // 新しい作業が始まったら、前の受け取りは次の報告に効かない
+  const resetAcceptance = () => {
+    accepted = false;
+    awaiting = null;
+  };
   const prValues = () => [...prs.values()];
   const hasOpenPr = () => prValues().some((s) => s !== "merged" && s !== "closed");
   const anyMerged = () => prValues().some((s) => s === "merged");
@@ -82,6 +110,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         if (ev.lease_id) active.add(ev.lease_id);
         state = "in_progress";
         beforeHuman = null;
+        resetAcceptance();
         break;
       }
       case "worker.status": {
@@ -95,7 +124,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           active.delete(lease);
           finishedOpen.add(lease);
           if (active.size > 0) break;
-          const after: TaskState = gateDone(hasOpenPr() ? "review" : "done");
+          const after: TaskState = gateAcceptance(gateDone(hasOpenPr() ? "review" : "done"));
           if (state === "waiting") {
             beforeHuman = after;
             break;
@@ -105,6 +134,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           // 終えた Worker にまた作業を渡すと、ふたたび作業中に戻る
           finishedOpen.delete(lease);
           active.add(lease);
+          resetAcceptance();
           if (state !== "waiting") state = "in_progress";
         }
         break;
@@ -118,9 +148,9 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         const finished = FINISHED_RELEASE.has(reason);
         // 済まずに外れても、開いた PR があれば Worker のいない PR の決まりと同じくレビューにする
         const after: TaskState = hasOpenPr()
-          ? "review"
+          ? gateAcceptance("review")
           : finished
-            ? gateDone("done")
+            ? gateAcceptance(gateDone("done"))
             : "interrupted";
         if (after === "interrupted" && !finished) gated = false;
         // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
@@ -142,7 +172,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           active.size === 0 &&
           state !== "cancelled"
         ) {
-          const after: TaskState = hasOpenPr() ? "review" : "done";
+          const after: TaskState = gateAcceptance(hasOpenPr() ? "review" : "done");
           if (state === "interrupted") {
             state = after;
             gated = false;
@@ -157,18 +187,23 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         if (!ref || !to) break;
         prs.set(ref, to);
         if (active.size > 0 || state === "cancelled") break;
+        // 受け取り待ちの間に PR が動いても、レビューへは受け取ってから移す。人間のマージは通す
         if (state === "waiting") {
           const fromPr = fromPrs();
-          if (fromPr) {
+          if (fromPr && awaiting !== null && fromPr === "review") awaiting = fromPr;
+          else if (fromPr) {
             beforeHuman = fromPr;
+            awaiting = null;
             gated = false;
           }
           break;
         }
         {
           const fromPr = fromPrs();
-          if (fromPr) {
+          if (fromPr && awaiting !== null && fromPr === "review") awaiting = fromPr;
+          else if (fromPr) {
             state = fromPr;
+            awaiting = null;
             gated = false;
           }
         }
@@ -195,7 +230,25 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         // 報告して終えた後も lease を持っている Worker は付いたままで、次の報告でまた状態を決める
         for (const lease of finishedOpen) active.add(lease);
         finishedOpen.clear();
+        resetAcceptance();
         state = active.size > 0 ? "in_progress" : "open";
+        break;
+      }
+      case "task.symptom_added": {
+        const id = str(ev.payload.symptom_id);
+        if (id) openSymptoms.add(id);
+        accepted = false;
+        break;
+      }
+      case "task.symptom_dropped": {
+        const id = str(ev.payload.symptom_id);
+        if (id) openSymptoms.delete(id);
+        if (openSymptoms.size === 0) releaseAwaiting();
+        break;
+      }
+      case "task.accepted": {
+        accepted = true;
+        releaseAwaiting();
         break;
       }
       case "task.state_seed": {
@@ -206,5 +259,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       }
     }
   }
-  return { state, reason: gated && state === "interrupted" ? "no_deliverable" : null };
+  if (gated && state === "interrupted") return { state, reason: "no_deliverable" };
+  if (awaiting !== null && state === "in_progress") return { state, reason: "awaiting_acceptance" };
+  return { state, reason: null };
 }
