@@ -1,0 +1,164 @@
+// 台の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export interface HostReport {
+  labels: string[];
+  /** 見つけた物の置き場所 (道具の名前ごと) */
+  tools: Record<string, string[]>;
+}
+
+export interface HostProbeDeps {
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  readText: (path: string) => string | null;
+  isExecutable: (path: string) => boolean;
+  /** "*" の段を含むパスを展開する */
+  glob: (pattern: string) => string[];
+  /** macOS の Spotlight でバンドル ID から .app を探す */
+  findBundles: (bundleId: string) => Promise<string[]>;
+}
+
+const MAC_BUNDLES: Record<string, string> = {
+  unity: "com.unity3d.UnityEditor5.x",
+  unreal: "com.epicgames.UnrealEditor",
+  xcode: "com.apple.dt.Xcode",
+};
+
+// WSL からは Windows の物がドライブの下に見える。ソースからビルドした Unreal はドライブの直下に置かれる
+const WINDOWS_GLOBS: Record<string, string[]> = {
+  unity: [
+    "/mnt/*/Program Files/Unity/Hub/Editor/*/Editor/Unity.exe",
+    "/mnt/*/Unity/Hub/Editor/*/Editor/Unity.exe",
+  ],
+  unreal: [
+    "/mnt/*/Program Files/Epic Games/*/Engine/Binaries/Win64/UnrealEditor.exe",
+    "/mnt/*/*/Engine/Binaries/Win64/UnrealEditor.exe",
+  ],
+};
+
+/** 台の上で起こすエージェントの CLI。見つかれば tool:<名前> を出す */
+const AGENT_CLIS = ["claude", "agy", "codex"] as const;
+
+function cliCandidates(deps: HostProbeDeps, cli: string): string[] {
+  const user = deps.env.USER ?? "";
+  const fromPath = (deps.env.PATH ?? "").split(":").filter(Boolean);
+  const known = [
+    join(deps.home, ".local/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    join(deps.home, ".nix-profile/bin"),
+    user ? `/etc/profiles/per-user/${user}/bin` : "",
+    "/run/current-system/sw/bin",
+  ].filter(Boolean);
+  return [...new Set([...fromPath, ...known])].map((dir) => join(dir, cli));
+}
+
+function isWsl(deps: HostProbeDeps): boolean {
+  return /microsoft/i.test(deps.readText("/proc/version") ?? "");
+}
+
+export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
+  const labels: string[] = [];
+  const tools: Record<string, string[]> = {};
+  if (deps.platform === "darwin") {
+    labels.push("os:macos");
+    for (const [tool, bundleId] of Object.entries(MAC_BUNDLES)) {
+      const found = await deps.findBundles(bundleId).catch(() => []);
+      if (found.length > 0) tools[tool] = found;
+    }
+  } else if (deps.platform === "linux") {
+    labels.push("os:linux");
+    if (isWsl(deps)) {
+      labels.push("os:windows");
+      for (const [tool, patterns] of Object.entries(WINDOWS_GLOBS)) {
+        const found = [...new Set(patterns.flatMap((p) => deps.glob(p)))];
+        if (found.length > 0) tools[tool] = found;
+      }
+    }
+  }
+  for (const cli of AGENT_CLIS) {
+    const found = cliCandidates(deps, cli).find((p) => deps.isExecutable(p));
+    if (found) tools[cli] = [found];
+  }
+  for (const tool of Object.keys(tools).sort()) labels.push(`tool:${tool}`);
+  // 中継のエージェントが動いていれば、外のエージェントは中継の ssh でこの台に入れる
+  labels.push("reach:ssh");
+  return { labels, tools };
+}
+
+function globSync(pattern: string): string[] {
+  const parts = pattern.split("/").filter(Boolean);
+  let paths = ["/"];
+  for (const part of parts) {
+    const next: string[] = [];
+    for (const base of paths) {
+      if (part === "*") {
+        let entries: string[] = [];
+        try {
+          entries = readdirSync(base);
+        } catch {
+          continue;
+        }
+        for (const entry of entries) next.push(join(base, entry));
+      } else {
+        const p = join(base, part);
+        if (existsSync(p)) next.push(p);
+      }
+    }
+    paths = next;
+  }
+  return paths;
+}
+
+export function defaultProbeDeps(env: NodeJS.ProcessEnv = process.env): HostProbeDeps {
+  return {
+    platform: process.platform,
+    env,
+    home: homedir(),
+    readText: (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return null;
+      }
+    },
+    isExecutable: (path) => {
+      try {
+        return statSync(path).isFile();
+      } catch {
+        return false;
+      }
+    },
+    glob: globSync,
+    findBundles: (bundleId) =>
+      new Promise((resolve) => {
+        execFile(
+          "/usr/bin/mdfind",
+          [`kMDItemCFBundleIdentifier == '${bundleId}'`],
+          { timeout: 15_000 },
+          (err, stdout) => resolve(err ? [] : stdout.split("\n").filter(Boolean)),
+        );
+      }),
+  };
+}
+
+/** Hub の台の報告の口。送れなくても中継は止めない */
+export async function sendHostReport(
+  hubUrl: string,
+  host: string,
+  token: string,
+  report: HostReport,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const url = `${hubUrl.replace(/\/+$/, "")}/v1/relay/${encodeURIComponent(host)}/report`;
+  const res = await fetchImpl(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(report),
+  });
+  if (!res.ok) throw new Error(`台の報告が断られました (${res.status})`);
+}

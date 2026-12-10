@@ -8,7 +8,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 | 列 | 意味 |
 |---|---|
-| `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`。アダプターは種類ごとに 1 つ |
+| `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
 | `needs` | 台に要るもの（ラベル）。`claude` の類は `tool:claude`、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
@@ -21,6 +21,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | `claude` | なし |
 | `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる） |
 | `muse` | `control_host`（Muse を操作するブラウザが動く台） |
+| `antigravity`・`codex` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
 
 ### hosts
 
@@ -35,6 +36,18 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | `config` | つながり。`relay` は `ssh_host`・`platform`・`repo_root`（ほかに `ssh_user`・`ssh_host_key`）、`container` は `environment_id` |
 
 人が書くのは、使う／使わない・同時に動かせる数・許す使い方・つながりだけ。
+
+## 台の報告
+
+台の中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびに台の OS と入っている物を調べ、`POST /v1/relay/:host/report`（その台の中継の鍵で認証）で送る。Hub はその台の行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）を書き換える。台の行は人が作るので、行の無い台の報告は 404 で断る。
+
+| 調べるもの | macOS | WSL |
+|---|---|---|
+| OS | `os:macos` | `os:linux` と `os:windows`（`/proc/version` に microsoft） |
+| Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`） |
+| `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
+
+見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。
 
 ## 組めるか
 
