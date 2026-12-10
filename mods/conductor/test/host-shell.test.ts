@@ -150,6 +150,17 @@ describe("muse アダプターの自ホスト (FIX-32 (5))", () => {
       JSON.stringify({ state: "running" }),
     );
     await createMuseAdapter(caps).status(ctx);
-    expect(runs).toEqual([["qt-muse", "status", "--task", "https://muse.ai/task/9"]]);
+    expect(runs).toEqual([
+      [
+        "qt-muse",
+        "status",
+        "--task",
+        "https://muse.ai/task/9",
+        "--lease-id",
+        "lse_0123456789abcdef",
+        "--task-id",
+        "tsk_0123456789abcdef",
+      ],
+    ]);
   });
 });
