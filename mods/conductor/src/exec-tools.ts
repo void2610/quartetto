@@ -44,6 +44,13 @@ export async function fetchLeaseContext(
       `/v1/tasks/${lease.task_id}`,
     )) as LeaseWithContext["task"];
   }
+  if (typeof lease.host_id === "string") {
+    ctx.host = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/hosts/${lease.host_id}`,
+    )) as LeaseWithContext["host"];
+  }
   return ctx;
 }
 
@@ -75,6 +82,8 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         project_id: { type: "string" },
         task_id: { type: "string" },
         executor_id: { type: "string" },
+        // Muse のように台の決まらない実行先が入る台。Hub が台の決まりで確かめて lease に残す
+        host_id: { type: "string" },
         requires: { type: "array", items: { type: "string" } },
         goal: { type: "string" },
         acceptance: { type: "array", items: { type: "string" } },
@@ -289,6 +298,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     project_id: input.project_id,
     task_id: taskId,
     executor_id: input.executor_id,
+    ...(typeof input.host_id === "string" && input.host_id ? { host_id: input.host_id } : {}),
     requires: input.requires,
   })) as Obj;
   const ctx = await fetchLeaseContext(fetch, hubUrl, String(lease.id));
@@ -442,10 +452,13 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
   const carriedRef: Obj = { ...(oldCtx.lease.external_ref ?? {}) };
   // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
+  // 同じ Worker は同じ台で続ける
+  const hostId = typeof oldCtx.lease.host_id === "string" ? oldCtx.lease.host_id : null;
   const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: projectId,
     task_id: taskId,
     executor_id: executorId,
+    ...(hostId ? { host_id: hostId } : {}),
     requires: input.requires,
   })) as Obj;
   const { branch, pr } = await briefBranchFor(

@@ -105,6 +105,33 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sent.endsWith("```\n")).toBe(true);
   });
 
+  it("lease に台があれば、その台だけに入ってよいことと、台の許す使い方を書く", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
+    const onHost = {
+      ...ctx,
+      executor: {
+        ...ctx.executor,
+        config: { ...ctx.executor.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
+      },
+      host: { id: "mac-b", access_policy: "Unity と Xcode を使ってよい" },
+    };
+    await createMuseAdapter(caps).start(onHost, "# 目的\nやる\n# 報告\n");
+    const sent = seen[0]?.[4] ?? "";
+    expect(sent).toContain(
+      "この作業で入ってよい台は mac-b だけで、次の範囲で許可されている：Unity と Xcode を使ってよい。ほかの台には入らない",
+    );
+    expect(sent).not.toContain("mac-a・mac-b に入って Unity を使う");
+  });
+
+  it("台が人の Mac への接続を許していなければ、入らないよう書く", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
+    const closed = { ...ctx, host: { id: "mac-b", access_policy: null } };
+    await createMuseAdapter(caps).start(closed, "# 目的\nやる\n# 報告\n");
+    expect(seen[0]?.[4] ?? "").toContain("人間の Mac へ SSH しない");
+  });
+
   it("executor の config.mac_access があれば、Mac の禁止の代わりに許可の範囲と qt-muse-ssh での入り方を書く", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);

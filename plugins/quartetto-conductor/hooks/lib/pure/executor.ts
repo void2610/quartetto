@@ -191,6 +191,12 @@ export interface LeaseWithContext {
     requires?: string[];
     [key: string]: unknown;
   };
+  /** lease の台 (lease.host_id がある時だけ。docs/design/agents-hosts.md) */
+  host?: {
+    id: string;
+    access_policy: string | null;
+    [key: string]: unknown;
+  };
 }
 
 /** Worker の作業の種類。種類ごとに Worker のモデルを選ぶ (agd_eac3a0beb9444473) */

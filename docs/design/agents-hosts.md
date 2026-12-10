@@ -63,6 +63,7 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
   - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
 - Muse の行は台が決まらないので `host_id` が無い。`POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。
+- Conductor は、台に入る作業を Muse に渡すとき `qt_exec_start` の `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 
 ## API
