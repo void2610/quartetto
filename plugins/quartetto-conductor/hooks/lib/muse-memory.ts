@@ -2,6 +2,7 @@
 // 控えは qt-muse の Mac の ~/.local/share/qt-muse/muse-memory/MEMORY.md (プロファイルの親の下)。
 // 仕組みは差分を Conductor に届けるところまでで、記憶の中身は自動で消したり書き換えたりしない。
 import type { LeaseWithContext } from "./pure/executor.js";
+import { decodeBase64Utf8, encodeBase64Utf8 } from "./base64.js";
 import type { Caps } from "./caps.js";
 import { sshHost as museHost, runQtMuseOnHost } from "./executors/muse.js";
 import { runShellOnHost, shellQuote } from "./host-shell.js";
@@ -168,7 +169,7 @@ export function baselineReadScript(): string {
 
 /** 控えを書くシェル。中身は base64 で渡す */
 export function baselineWriteScript(content: string): string {
-  const b64 = Buffer.from(content, "utf8").toString("base64");
+  const b64 = encodeBase64Utf8(content);
   return `${BASELINE_PATH_SHELL}; mkdir -p "$(dirname "$baseline")" && printf %s ${shellQuote(b64)} | base64 -d > "$baseline.tmp" && mv "$baseline.tmp" "$baseline"`;
 }
 
@@ -177,7 +178,7 @@ export function decodeBaseline(stdout: string): string | null {
   if (stdout.includes("__MUSE_MEMORY_MISSING__")) return null;
   const compact = stdout.replace(/\s/g, "");
   if (!compact) return "";
-  return Buffer.from(compact, "base64").toString("utf8");
+  return decodeBase64Utf8(compact);
 }
 
 /** cleanup の段の本体。Hub を引けないときは比べず、理由を note にする */
