@@ -789,6 +789,19 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       title: "「請求書の確認」閉じた",
       desc: "作業を終えて閉じました",
     });
+    // 見張りの手は、何をしたかと動かなかった長さ・届かなかった理由を出す
+    expect(
+      describeRecentEvent(ev("lease.watch", { action: "nudge", detail: "10 分動かず" }), s),
+    ).toMatchObject({
+      title: "「請求書の確認」見張りが急かした",
+      desc: "10 分動かず",
+      tone: "amber",
+    });
+    expect(
+      describeRecentEvent(ev("lease.watch", { action: "nudge_failed", detail: "busy" }), s, {
+        withinTask: true,
+      }),
+    ).toMatchObject({ title: "見張りの急かしが届かなかった", desc: "busy", tone: "red" });
     // タスクの画面の経過ではタスク名を繰り返さず、担当の名前で始める
     expect(
       describeRecentEvent(ev("worker.status", { state: "finished" }), s, { withinTask: true }),

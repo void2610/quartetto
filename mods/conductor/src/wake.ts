@@ -799,6 +799,25 @@ export async function wakeTick(
       }))) as { items?: { id: string; kind?: string }[] };
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
+    // 見張りの手を lease の出来事に残し、Console の経過に出す。書けなければ次の見回りで送り直す
+    const recordWatch = async (
+      lease: ActiveLease,
+      action: string,
+      detail: string,
+    ): Promise<void> => {
+      const body = {
+        type: "lease.watch",
+        lease_id: lease.id,
+        task_id: lease.task_id,
+        payload: { action, detail },
+      };
+      await hubPost(fetch, hubUrl, "/v1/events", body).catch(() => {
+        state.pendingHubWrites = [
+          ...state.pendingHubWrites,
+          { method: "POST", path: "/v1/events", body },
+        ];
+      });
+    };
     const watchStill = async (
       lease: ActiveLease,
       label: string,
@@ -819,18 +838,27 @@ export async function wakeTick(
         );
         // 届かなかった急かしは急かしたことにせず、次の見回りで送り直しつつ Conductor を起こす
         if (failed) {
-          add({
-            kind: "worker",
-            ref: `${lease.id}#still`,
-            action: "nudge_failed",
-            category: "attention",
-            text: `${label}が${LEASE_STILL_MS / 60_000}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
-            dedupe: `nudge-failed:${lease.id}:${state.leaseMotion[lease.id]?.since ?? ""}`,
-            recheck: leaseOpen(lease.id),
-          });
+          const dedupe = `nudge-failed:${lease.id}:${state.leaseMotion[lease.id]?.since ?? ""}`;
+          if (!hasSeen(dedupe)) {
+            await recordWatch(lease, "nudge_failed", failed);
+            add({
+              kind: "worker",
+              ref: `${lease.id}#still`,
+              action: "nudge_failed",
+              category: "attention",
+              text: `${label}が${LEASE_STILL_MS / 60_000}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
+              dedupe,
+              recheck: leaseOpen(lease.id),
+            });
+          }
           return;
         }
         noteNudged(lease.id, now);
+        await recordWatch(
+          lease,
+          "nudge",
+          `${LEASE_STILL_MS / 60_000} 分動かず、作業を止めて急かした`,
+        );
         info(
           "mod",
           lease.id,
@@ -870,6 +898,11 @@ export async function wakeTick(
         dedupe,
         recheck: leaseOpen(lease.id),
       });
+      await recordWatch(
+        lease,
+        "wake",
+        `${act.minutes} 分動かず${act.nudged ? "、急かしても動かない" : ""}`,
+      );
     };
     for (const lease of leasesOut.items ?? []) {
       const label = `${lease.id}（${lease.executor_id}）`;
