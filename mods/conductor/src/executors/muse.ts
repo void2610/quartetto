@@ -249,7 +249,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
     },
 
     async status(lease): Promise<ExecStatus> {
-      const out = await qtMuse(lease, ["status", "--task", taskUrl(lease)]);
+      const owner = lease.task ? ["--lease-id", lease.lease.id, "--task-id", lease.task.id] : [];
+      const out = await qtMuse(lease, ["status", "--task", taskUrl(lease), ...owner]);
       // ほかの qt-muse がプロファイルを使っていて読めなかっただけなので、Muse の状態は前のまま次の見回りで取り直す
       if (out.state === "busy") {
         return {

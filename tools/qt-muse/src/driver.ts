@@ -5,7 +5,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
-import { parseQtReport } from "@quartetto/core/pure/report";
+import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import { type ApiResult, callMuseApi } from "./api.js";
 import {
@@ -779,7 +779,7 @@ export class MuseDriver {
   }
 
   /** タスクの状態を読む */
-  async status(taskUrl: string): Promise<MuseStatus> {
+  async status(taskUrl: string, owner?: QtReportOwner): Promise<MuseStatus> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
@@ -819,7 +819,7 @@ export class MuseDriver {
       }
       // 報告が出ていれば、画面の別の場所にある停止ボタンに引きずられず done とみなす
       const last = messages[messages.length - 1] ?? "";
-      const hasReport = last.length > 0 && parseQtReport(last) !== null;
+      const hasReport = last.length > 0 && parseQtReport(last, owner) !== null;
       // WK-10 改: パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
       // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざるため、
       // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
@@ -846,6 +846,7 @@ export class MuseDriver {
           : [];
       const activeLines = active.flatMap((a) => a.lines);
       const obs: RawObservation = {
+        ...(owner ? { owner } : {}),
         stopVisible: stop !== null && !hasReport,
         approvalText,
         permissionText,
