@@ -117,6 +117,29 @@ export async function acceptanceRefusal(
     .join(" / ")}`;
 }
 
+/** Worker の済みの報告で起こすときに足す文。症状の原文を1件ずつ並べ、場面のコマを見て受け取るよう促す */
+export function acceptanceDetail(
+  symptoms: readonly { id: string; words: string; scene?: string | null }[],
+): string {
+  if (symptoms.length === 0) return "";
+  const items = symptoms.map(
+    (s, i) => `(${i + 1}) ${s.id}「${s.words}」${s.scene ? `（場面: ${s.scene}）` : ""}`,
+  );
+  return `：受け取る前に、人間の言った症状 ${symptoms.length} 件をそれぞれの場面のコマの一覧画像で見て、qt_task_accept で 1 件ずつ判定を付ける。${items.join(" ")}`;
+}
+
+/** タスクの症状を引いて acceptanceDetail を返す。引けなければ足さない (起こしそのものは止めない) */
+export async function symptomsDetail(
+  fetch: Caps["fetch"],
+  hubUrl: string,
+  taskId: string,
+): Promise<string> {
+  const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`).catch(() => null)) as
+    | (TaskView & { symptoms?: { id: string; words: string; scene?: string | null }[] })
+    | null;
+  return acceptanceDetail(task?.symptoms ?? []);
+}
+
 export async function runAcceptTool(
   caps: Caps,
   hubUrl: string,

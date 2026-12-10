@@ -1,5 +1,6 @@
 import { activityLine } from "./pure/console.js";
 import { deliverableUrls } from "./pure/deliverable.js";
+import { symptomsDetail } from "./acceptance.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
@@ -1111,7 +1112,12 @@ export async function wakeTick(
         },
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
-      enqueueWorkerState(lease.id, label, status.state, workerStateDetail(status), t);
+      // 受け取りの関門: 済みの報告で起こすとき、そのタスクの人間の言った症状を原文で並べる
+      const symptoms =
+        status.state === "finished" && status.report?.status === "done" && lease.task_id
+          ? await symptomsDetail(fetch, hubUrl, lease.task_id)
+          : "";
+      enqueueWorkerState(lease.id, label, status.state, workerStateDetail(status) + symptoms, t);
     }
   }
 
