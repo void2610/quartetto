@@ -435,6 +435,20 @@ describe("EX-05 検証", () => {
     const ng = await verifyFinished(fakeCaps(git).toolCall, noneCtx, missing);
     expect(ng.state).toBe("needs_input");
     if (ng.state === "needs_input") expect(ng.questions.join(" ")).toContain("EX-05");
+    // 種類 url で書かれたコミットの URL も、base に無ければ needs_input
+    const asUrl = (sha: string) =>
+      noneReport.replace(
+        '{"kind":"commit","ref":"bbbb2222"}',
+        `{"kind":"url","ref":"https://github.com/sample-team/demo/commit/${sha}"}`,
+      );
+    expect((await verifyFinished(fakeCaps(git).toolCall, noneCtx, asUrl("bbbb2222"))).state).toBe(
+      "finished",
+    );
+    const urlMissing = await verifyFinished(fakeCaps(git).toolCall, noneCtx, asUrl("cccc3333"));
+    expect(urlMissing.state).toBe("needs_input");
+    if (urlMissing.state === "needs_input") {
+      expect(urlMissing.questions.join(" ")).toContain("EX-05");
+    }
     // QT-PR: none で PR が報告されたら needs_input (EX-02)
     const withPr = noneReport.replace('"pr":null', '"pr":"sample-team/demo#7"');
     expect((await verifyFinished(fakeCaps(git).toolCall, noneCtx, withPr)).state).toBe(

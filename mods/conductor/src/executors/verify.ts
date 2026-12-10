@@ -4,6 +4,7 @@
 // FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
 // FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
+import { normalizeArtifactKind } from "@quartetto/core/pure/deliverable";
 import {
   type ExecStatus,
   type LeaseWithContext,
@@ -153,6 +154,11 @@ function rateLimitWait(now: number): ExecStatus | null {
   return waitingStatus(until);
 }
 
+// Worker はコミットの URL を種類 url で書くことがあるので、Hub が commit として数えるものはすべて確かめる
+function reportCommits(report: { artifacts?: { kind: string; ref: string }[] | null }) {
+  return (report.artifacts ?? []).filter((a) => normalizeArtifactKind(a.kind, a.ref) === "commit");
+}
+
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
   toolCall: ToolCall,
@@ -202,7 +208,7 @@ export async function verifyFinished(
         `repo の無いプロジェクトで PR (${report.pr}) が報告されています。PR は作れません`,
       );
     }
-    for (const a of (report.artifacts ?? []).filter((x) => x.kind === "commit")) {
+    for (const a of reportCommits(report)) {
       // Diversion のコミットはクラウドにあり、作業フォルダの git では引けないので形だけを見る
       if (diversionCommitOf(a.ref)) continue;
       const sha = commitShaOf(a.ref);
@@ -223,7 +229,7 @@ export async function verifyFinished(
     const target =
       expectedBranch ?? requireBranchPolicy(lease.project.config, lease.project.id).base;
     const repoFull = parseRepoFull(lease.project.repo);
-    const commits = (report.artifacts ?? []).filter((a) => a.kind === "commit").map((a) => a.ref);
+    const commits = reportCommits(report).map((a) => a.ref);
     // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)
     const waiting = commits.length > 0 && repoFull && target ? rateLimitWait(Date.now()) : null;
     if (waiting) return waiting;
