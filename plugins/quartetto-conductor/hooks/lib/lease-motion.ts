@@ -1,8 +1,12 @@
 // 送っても Worker に届かず止まったままのことがあるので、送ったことは動きに数えない
 import { state } from "./state.js";
 
-/** Worker 側の中身がこの長さ変わらなければ、作業中で急かせるなら急かし、それ以外は Conductor を起こす */
+/** Worker 側の中身がこの長さ変わらなければ Conductor を起こす */
 export const LEASE_STILL_MS = 10 * 60_000;
+/** 急かせる Worker (作業中の Muse) は、終わらない計算を黙って待つのを人間が手で止める前に止める */
+export const NUDGE_STILL_MS = 5 * 60_000;
+/** この間に同じ lease を2回止めたら、同じ待ち方の繰り返しなので Conductor を起こす */
+export const NUDGE_REPEAT_MS = 30 * 60_000;
 /** 急かしても動かないとき、Conductor を起こすまでの長さ */
 export const AFTER_NUDGE_MS = 5 * 60_000;
 /** 起こしても動かないままなら、この間隔で起こし直す */
@@ -61,10 +65,16 @@ export function awaitingReaction(leaseId: string): boolean {
   return Date.parse(m.sentAt) >= Date.parse(m.since);
 }
 
-export function noteNudged(leaseId: string, now: Date): void {
+/** 急かした時刻を残し、NUDGE_REPEAT_MS のうちに前にも急かしていればその時刻を返す */
+export function noteNudged(leaseId: string, now: Date): string | null {
+  const prevAt = state.leaseNudgedAt[leaseId];
+  const repeated = prevAt && now.getTime() - Date.parse(prevAt) < NUDGE_REPEAT_MS ? prevAt : null;
+  state.leaseNudgedAt = { ...state.leaseNudgedAt, [leaseId]: now.toISOString() };
   const m = state.leaseMotion[leaseId];
-  if (!m) return;
-  state.leaseMotion = { ...state.leaseMotion, [leaseId]: { ...m, nudgedAt: now.toISOString() } };
+  if (m) {
+    state.leaseMotion = { ...state.leaseMotion, [leaseId]: { ...m, nudgedAt: now.toISOString() } };
+  }
+  return repeated;
 }
 
 export type StillAction =
@@ -85,10 +95,10 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
   const since = Date.parse(m.since);
   if (!Number.isFinite(since)) return null;
   const still = now.getTime() - since;
-  if (still < LEASE_STILL_MS) return null;
   const nudgedAt = m.nudgedAt ? Date.parse(m.nudgedAt) : Number.NaN;
   const nudged = Number.isFinite(nudgedAt) && nudgedAt >= since;
-  if (canNudge && !nudged) return { kind: "nudge" };
+  if (canNudge && !nudged) return still >= NUDGE_STILL_MS ? { kind: "nudge" } : null;
+  if (still < LEASE_STILL_MS) return null;
   if (nudged && now.getTime() - nudgedAt < AFTER_NUDGE_MS) return null;
   const first = nudged ? nudgedAt + AFTER_NUDGE_MS : since + LEASE_STILL_MS;
   return {
