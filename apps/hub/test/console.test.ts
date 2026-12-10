@@ -256,6 +256,226 @@ describe("判断の束の決めたもの (FIX-59)", () => {
   });
 });
 
+describe("控えの画面の agendaList (Agenda.dc.html)", () => {
+  afterAll(async () => {
+    // ほかのテストの数え方へ漏らさない
+    await env.DB.prepare(
+      "DELETE FROM agenda WHERE id LIKE 'agd_aglist_%' OR id LIKE 'agd_agpage_%' OR id LIKE 'agd_agdone_%'",
+    ).run();
+  });
+  const seed = async (row: {
+    id: string;
+    kind: string;
+    status: string;
+    ref?: string | null;
+    dueAt?: string | null;
+    createdAt: string;
+    resolvedAt?: string | null;
+    content?: string;
+  }) => {
+    await env.DB.prepare(
+      "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)",
+    )
+      .bind(
+        row.id,
+        row.kind,
+        row.content ?? `控え：${row.id}`,
+        row.ref ?? null,
+        row.dueAt ?? null,
+        row.status,
+        row.createdAt,
+        row.createdAt,
+        row.resolvedAt ?? null,
+      )
+      .run();
+  };
+  // ほかのテストの控えと混ざるので、自分の行がそろうまでページを辿って相対の並びを見る
+  const collectMine = async (
+    svc: ReturnType<typeof createConsoleService>,
+    status: "open" | "done",
+    prefix: string,
+    want: number,
+  ) => {
+    const mine: Awaited<ReturnType<typeof svc.agendaList>>["items"] = [];
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20 && mine.length < want; page++) {
+      const result = await svc.agendaList({ status, cursor });
+      seen.push(...result.items.map((a) => a.id));
+      mine.push(...result.items.filter((a) => a.id.startsWith(prefix)));
+      cursor = result.next_cursor;
+      if (!cursor) break;
+    }
+    return { mine, seen };
+  };
+
+  it("open は判断のカードを含まず、期限が過ぎた→期限つき→期限なしの順で、ref が解決される", async () => {
+    const svc = createConsoleService(env.DB);
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_aglist1', NULL, NULL, '控えの関わるタスク', 'open', '', '{}', ?, ?)",
+    )
+      .bind(iso(now), iso(now))
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO console_messages (id, action, ref, text, created_at) VALUES ('con_aglist1', 'note', NULL, '会話の原文です', ?)",
+    )
+      .bind(iso(now))
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO utterances (id, session_id, text, classification, created_at, console_message_id) VALUES ('utt_aglist1', 's1', '発言の原文です', 'correction', ?, 'con_aglist1')",
+    )
+      .bind(iso(now))
+      .run();
+    // 判断のカードは一番古い期限でも入らない
+    await seed({
+      id: "agd_aglist_q",
+      kind: "question_to_human",
+      status: "open",
+      dueAt: "2019-01-01T00:00:00.000Z",
+      createdAt: iso(now),
+    });
+    await seed({
+      id: "agd_aglist_over2",
+      kind: "followup",
+      status: "open",
+      ref: "tsk_aglist1",
+      dueAt: "2020-01-02T00:00:00.000Z",
+      createdAt: iso(now),
+    });
+    await seed({
+      id: "agd_aglist_over1",
+      kind: "waiting_on",
+      status: "open",
+      ref: "tsk_missing",
+      dueAt: "2020-01-01T00:00:00.000Z",
+      createdAt: iso(now),
+    });
+    await seed({
+      id: "agd_aglist_up2",
+      kind: "followup",
+      status: "open",
+      dueAt: iso(now + 2 * 24 * 60 * 60_000),
+      createdAt: iso(now),
+    });
+    await seed({
+      id: "agd_aglist_up1",
+      kind: "followup",
+      status: "open",
+      ref: "con_aglist1",
+      dueAt: iso(now + 24 * 60 * 60_000),
+      createdAt: iso(now),
+    });
+    await seed({
+      id: "agd_aglist_none_old",
+      kind: "followup",
+      status: "open",
+      createdAt: iso(now - 60 * 60_000),
+    });
+    await seed({
+      id: "agd_aglist_none_new",
+      kind: "rule_candidate",
+      status: "open",
+      ref: "utt_aglist1",
+      createdAt: iso(now),
+      content: "直してほしい（要約: 要約の文）",
+    });
+    const { mine, seen } = await collectMine(svc, "open", "agd_aglist_", 6);
+    expect(seen).not.toContain("agd_aglist_q");
+    expect(mine.map((a) => a.id)).toEqual([
+      "agd_aglist_over1",
+      "agd_aglist_over2",
+      "agd_aglist_up1",
+      "agd_aglist_up2",
+      "agd_aglist_none_new",
+      "agd_aglist_none_old",
+    ]);
+    const byId = new Map(mine.map((a) => [a.id, a]));
+    expect(byId.get("agd_aglist_over2")?.ref_title).toBe("控えの関わるタスク");
+    expect(byId.get("agd_aglist_over1")?.ref_title).toBeNull();
+    expect(byId.get("agd_aglist_up1")?.ref_text).toBe("会話の原文です");
+    expect(byId.get("agd_aglist_up1")?.ref_message_id).toBe("con_aglist1");
+    // rule_candidate は本文の要約でなく、ref の発言の原文が返る
+    expect(byId.get("agd_aglist_none_new")?.ref_text).toBe("発言の原文です");
+    expect(byId.get("agd_aglist_none_new")?.ref_message_id).toBe("con_aglist1");
+    // snapshot の件数は判断のカード以外の open の数
+    const snap = await svc.snapshot();
+    const count = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind != 'question_to_human'",
+    ).first<{ n: number }>();
+    expect(snap.agenda_open_count).toBe(count?.n);
+  });
+
+  it("open は30件で切れて、next_cursor で続きが引ける", async () => {
+    const svc = createConsoleService(env.DB);
+    for (let i = 0; i < 35; i++) {
+      await seed({
+        id: `agd_agpage_${String(i).padStart(2, "0")}`,
+        kind: "followup",
+        status: "open",
+        dueAt: new Date(Date.UTC(2018, 0, 1 + i)).toISOString(),
+        createdAt: "2018-01-01T00:00:00.000Z",
+      });
+    }
+    const first = await svc.agendaList({ status: "open" });
+    expect(first.items).toHaveLength(30);
+    expect(first.items.map((a) => a.id)).toEqual(
+      Array.from({ length: 30 }, (_, i) => `agd_agpage_${String(i).padStart(2, "0")}`),
+    );
+    expect(first.next_cursor).toBeTruthy();
+    const second = await svc.agendaList({ status: "open", cursor: first.next_cursor });
+    expect(second.items.slice(0, 5).map((a) => a.id)).toEqual([
+      "agd_agpage_30",
+      "agd_agpage_31",
+      "agd_agpage_32",
+      "agd_agpage_33",
+      "agd_agpage_34",
+    ]);
+  });
+
+  it("done は直近7日だけで、resolved_at の新しい順。判断のカードは含まない", async () => {
+    const svc = createConsoleService(env.DB);
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    await seed({
+      id: "agd_agdone_q",
+      kind: "question_to_human",
+      status: "done",
+      createdAt: iso(now - 60 * 60_000),
+      resolvedAt: iso(now - 30 * 60_000),
+    });
+    await seed({
+      id: "agd_agdone_old",
+      kind: "followup",
+      status: "done",
+      createdAt: iso(now - 9 * 24 * 60 * 60_000),
+      resolvedAt: iso(now - 8 * 24 * 60 * 60_000),
+    });
+    await seed({
+      id: "agd_agdone_2",
+      kind: "waiting_on",
+      status: "done",
+      createdAt: iso(now - 3 * 24 * 60 * 60_000),
+      resolvedAt: iso(now - 2 * 24 * 60 * 60_000),
+    });
+    await seed({
+      id: "agd_agdone_1",
+      kind: "rule_candidate",
+      status: "done",
+      ref: "utt_missing",
+      createdAt: iso(now - 2 * 60 * 60_000),
+      resolvedAt: iso(now - 60 * 60_000),
+    });
+    const { mine, seen } = await collectMine(svc, "done", "agd_agdone_", 2);
+    expect(mine.map((a) => a.id)).toEqual(["agd_agdone_1", "agd_agdone_2"]);
+    expect(seen).not.toContain("agd_agdone_q");
+    expect(seen).not.toContain("agd_agdone_old");
+    expect(mine[0]?.ref_text).toBeNull();
+    expect(mine[0]?.ref_message_id).toBeNull();
+  });
+});
+
 describe("プロジェクトの目印と表示名 (FIX-58)", () => {
   afterAll(async () => {
     // ほかのテストの projects の数え方へ漏らさない

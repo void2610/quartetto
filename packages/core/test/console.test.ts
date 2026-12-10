@@ -913,6 +913,9 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       { kind: "task", taskId: "tsk_x" } as const,
       { kind: "resources" } as const,
       { kind: "resource", executorId: "mac-a" } as const,
+      { kind: "memory" } as const,
+      { kind: "agenda" } as const,
+      { kind: "artifacts" } as const,
     ]) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }

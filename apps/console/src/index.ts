@@ -3,6 +3,7 @@
 // Console は HUB_TOKEN を持たない。
 import type { ArtifactGroup } from "@quartetto/core/pure/artifact-view";
 import type {
+  ConsoleAgendaListStatus,
   ConsoleApiShape,
   ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
@@ -120,6 +121,15 @@ export async function handleConsoleRequest(
           group: (url.searchParams.get("group") ?? "report") as ArtifactGroup,
           project_id: url.searchParams.get("project") || null,
           cursor: createdAt && id ? { created_at: createdAt, id } : null,
+        }),
+      );
+    }
+    // 控えの画面: 開いたときとタブ・「もっと見る」のときだけ引く (値の検証は Hub が行う)
+    if (request.method === "GET" && url.pathname === "/api/agenda") {
+      return Response.json(
+        await env.HUB.agendaList({
+          status: (url.searchParams.get("status") ?? "open") as ConsoleAgendaListStatus,
+          cursor: url.searchParams.get("cursor"),
         }),
       );
     }
