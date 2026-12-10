@@ -334,7 +334,12 @@ describe("muse アダプター (9.4, MU-04)", () => {
 
   it("報告の無い終わりの猶予は、アダプターを作り直しても数え続ける", async () => {
     const idle = fakeCaps(
-      JSON.stringify({ state: "done", report: null, last_messages: [], panel_status: "リンク済み" }),
+      JSON.stringify({
+        state: "done",
+        report: null,
+        last_messages: [],
+        panel_status: "リンク済み",
+      }),
     );
     let t = 0;
     expect((await createMuseAdapter(idle, () => t).status(ctx)).state).toBe("working");
