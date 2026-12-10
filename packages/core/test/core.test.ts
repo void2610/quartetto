@@ -15,6 +15,7 @@ import {
   requireBranchPolicy,
   satisfies,
   satisfiesAll,
+  workerLabels,
   validateQtReport,
 } from "../src/index.js";
 
@@ -220,6 +221,16 @@ describe("labels (6.7 M-01)", () => {
     expect(satisfiesAll(["os:macos", "unity:6000.0"], ["os:macos", "unity"])).toBe(true);
     expect(satisfiesAll(["os:macos"], ["os:macos", "unity"])).toBe(false);
     expect(satisfiesAll([], [])).toBe(true);
+  });
+  it("Worker が出すものは、エージェントのできることと台のラベルを重ねずに合わせる", () => {
+    const agent = { abilities: ["coding", "agent:muse"] };
+    expect(workerLabels(agent, { labels: ["os:macos", "tool:unity", "coding"] })).toEqual([
+      "coding",
+      "agent:muse",
+      "os:macos",
+      "tool:unity",
+    ]);
+    expect(workerLabels(agent, null)).toEqual(["coding", "agent:muse"]);
   });
 });
 

@@ -53,11 +53,14 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 エージェント `a` が台 `h` で動けるのは、`a.needs` のすべてを `h.labels` のどれかが満たすとき（`agentFitsHost`、ラベルの照合は `satisfiesAll` と同じ）。組の行を持たないので、台に Unreal を入れても、台を 1 台足しても、組める先は計算で増える。
 
+作業の条件（`requires`）は、Worker が出すもの、つまりエージェントの `abilities` と台の `labels` を合わせたもの（`workerLabels`）に照らす。入っている物は台の報告と同じ `tool:<名前>` で書く（`tool:unity`・`tool:unreal`・`tool:xcode`）。台の決まらないエージェントは、台を渡されなければ `abilities` だけで照らすので、台の物を要る作業には台を渡す。
+
 ## lease
 
 lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
-- 配り先の候補は `executors` の行で並べる。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。
+- 配り先の候補（`GET /v1/candidates`）は、`executors` の行を台ごとの Worker に開いて並べる。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。台の決まらないエージェント（Muse）の行は、台なしの 1 つと、エージェントが要るものを出す使える台ごとに 1 つずつ開き、候補の `host_id` にその台を載せる。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台を lease に残す。
+- エージェントの無い行（`agent_id` が null）は、行の `capabilities` で照らす。
 - lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
