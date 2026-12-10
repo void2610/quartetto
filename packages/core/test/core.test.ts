@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  type LeaseWithContext,
+  adapterKindOf,
   branchPolicyOf,
   buildBrief,
   executorConfigNullable,
@@ -16,6 +18,9 @@ import {
   satisfies,
   satisfiesAll,
   validateQtReport,
+  workerConfigNullable,
+  workerConfigString,
+  workerHostConfigOf,
   workerLabels,
 } from "../src/index.js";
 
@@ -198,6 +203,70 @@ describe("executor の config の必須の鍵", () => {
     expect(executorConfigNullable(ex, "mac_access")).toBeNull();
     expect(() => executorConfigString(ex, "repo_root")).toThrow(/mac-a-muse の config.repo_root/);
     expect(() => executorConfigNullable(ex, "model")).toThrow(/config.model/);
+  });
+});
+
+describe("Worker の設定はエージェントと台の行から引く (docs/design/agents-hosts.md)", () => {
+  const base = {
+    lease: { id: "lse_x", executor_id: "old-row", task_id: null, external_ref: null },
+    executor: {
+      id: "old-row",
+      kind: "claude-local",
+      capabilities: [],
+      config: { ssh_host: "old" },
+    },
+    project: { id: "p", repo: null, config: {} },
+  };
+  const relay = {
+    id: "mac-b",
+    access_policy: null,
+    start: "relay",
+    config: { ssh_host: "mac-b", platform: "darwin", repo_root: "~/r" },
+  };
+  const withAgent = (
+    agent: { id: string; kind: string; config?: Record<string, unknown> },
+    host?: LeaseWithContext["host"],
+    controlHost?: LeaseWithContext["controlHost"],
+  ): LeaseWithContext => ({ ...base, agent, host, controlHost });
+
+  it("アダプターはエージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける", () => {
+    expect(adapterKindOf(withAgent({ id: "claude", kind: "claude" }, relay))).toBe("claude-local");
+    const container = { id: "cloud", access_policy: null, start: "container", config: {} };
+    expect(adapterKindOf(withAgent({ id: "claude", kind: "claude" }, container))).toBe(
+      "claude-cloud",
+    );
+    expect(adapterKindOf(withAgent({ id: "claude-api", kind: "claude-api" }, relay))).toBe(
+      "claude-api",
+    );
+    expect(adapterKindOf(base)).toBe("claude-local");
+  });
+
+  it("つながりは台の行、エージェントの設定はエージェントの行から読む", () => {
+    const ctx = withAgent(
+      { id: "claude-api", kind: "claude-api", config: { api_key_file: "~/k", model: null } },
+      relay,
+    );
+    expect(workerConfigString(ctx, "ssh_host")).toBe("mac-b");
+    expect(workerConfigString(ctx, "api_key_file")).toBe("~/k");
+    expect(workerConfigNullable(ctx, "model")).toBeNull();
+    expect(workerHostConfigOf(ctx).platform).toBe("darwin");
+    expect(() => workerConfigString(ctx, "cli_path")).toThrow(
+      /agent claude-api の config.cli_path/,
+    );
+  });
+
+  it("Muse のつながりは、入る台ではなく操作するブラウザの台から読む", () => {
+    const control = { id: "mac-a", config: { ssh_host: "mac-a" } };
+    const ctx = withAgent(
+      { id: "muse", kind: "muse", config: { control_host: "mac-a" } },
+      relay,
+      control,
+    );
+    expect(workerConfigString(ctx, "ssh_host")).toBe("mac-a");
+  });
+
+  it("エージェントの無い古い lease は実行先の行から読む", () => {
+    expect(workerConfigString(base, "ssh_host")).toBe("old");
   });
 });
 

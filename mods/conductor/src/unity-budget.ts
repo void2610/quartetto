@@ -1,5 +1,5 @@
 // Mac のメモリに収まる数まで Unity を同時に動かす。Worker の開始前の枠の確認と、1つのプロセスの膨張の検知
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import { type LeaseWithContext, workerHostConfigOf } from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { workDirShell } from "./executors/claude-local.js";
 import { runShellOnHost } from "./host-shell.js";
@@ -153,7 +153,7 @@ export function unitySlotRefusal(host: string, scan: UnityScan): string | null {
 /** claude-local の Worker を始める前の確認。断る理由を返す。読めなかったときは通す */
 export async function unitySlotCheck(caps: Caps, lease: LeaseWithContext): Promise<string | null> {
   if (lease.executor.kind !== "claude-local") return null;
-  const host = lease.executor.config.ssh_host;
+  const host = workerHostConfigOf(lease).ssh_host;
   if (typeof host !== "string" || !host) return null;
   const out = await runShellOnHost(
     caps,

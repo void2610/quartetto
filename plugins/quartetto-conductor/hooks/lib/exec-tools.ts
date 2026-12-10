@@ -5,6 +5,7 @@ import {
   type ExecutorAdapter,
   type LeaseWithContext,
   WORK_KINDS,
+  adapterKindOf,
   requireBranchPolicy,
   workerModelFor,
 } from "./pure/executor.js";
@@ -51,17 +52,31 @@ export async function fetchLeaseContext(
       `/v1/hosts/${lease.host_id}`,
     )) as LeaseWithContext["host"];
   }
+  if (typeof lease.agent_id === "string") {
+    ctx.agent = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/agents/${lease.agent_id}`,
+    )) as LeaseWithContext["agent"];
+    const control = ctx.agent?.config?.control_host;
+    if (typeof control === "string") {
+      ctx.controlHost =
+        control === ctx.host?.id
+          ? ctx.host
+          : ((await hubGet(
+              fetch,
+              hubUrl,
+              `/v1/hosts/${control}`,
+            )) as LeaseWithContext["controlHost"]);
+    }
+  }
   return ctx;
 }
 
 export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
-  const adapter = createAdapter(caps, ctx.executor.kind);
-  if (!adapter)
-    throw new HubRequestError(
-      0,
-      "no_adapter",
-      `executor kind ${ctx.executor.kind} のアダプターがありません`,
-    );
+  const kind = adapterKindOf(ctx);
+  const adapter = createAdapter(caps, kind);
+  if (!adapter) throw new HubRequestError(0, "no_adapter", `${kind} のアダプターがありません`);
   return adapter;
 }
 
@@ -341,9 +356,8 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
         .filter(Boolean)
         .join("\n\n") || undefined,
   });
-  const adapter = createAdapter(caps, ctx.executor.kind);
-  if (!adapter)
-    return { lease, error: `executor kind ${ctx.executor.kind} のアダプターがありません` };
+  const adapter = createAdapter(caps, adapterKindOf(ctx));
+  if (!adapter) return { lease, error: `${adapterKindOf(ctx)} のアダプターがありません` };
   try {
     const model = workerModelFor(
       input.work_kind as string | undefined,
@@ -811,7 +825,7 @@ export async function execStatusForLease(
   published_artifacts?: { ref: string; title?: string }[];
 } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
-  const adapter = createAdapter(caps, ctx.executor.kind);
+  const adapter = createAdapter(caps, adapterKindOf(ctx));
   if (!adapter) return null;
   const status = await adapter.status(ctx);
   await linkReportedPr(caps, hubUrl, ctx, status);
