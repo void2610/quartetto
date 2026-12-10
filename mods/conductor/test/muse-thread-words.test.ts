@@ -31,13 +31,20 @@ function fakeCaps(
 ): Caps {
   return {
     fetch: async (url: string) => {
-      if (String(url).includes("/v1/executors")) {
+      if (String(url).includes("/v1/agents")) {
         return {
           ok: true,
           status: 200,
           text: JSON.stringify({
-            items: [{ id: "muse", kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }],
+            items: [{ id: "muse", kind: "muse", enabled: true, config: { control_host: "mac-a" } }],
           }),
+        };
+      }
+      if (String(url).includes("/v1/hosts")) {
+        return {
+          ok: true,
+          status: 200,
+          text: JSON.stringify({ items: [{ id: "mac-a", config: { ssh_host: "mac-a" } }] }),
         };
       }
       throw new Error(`unexpected ${url}`);

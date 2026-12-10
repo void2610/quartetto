@@ -97,24 +97,35 @@ async function checkGhAuth(
   return { repaired, broken, rateLimitedUntil };
 }
 
-/** 使える claude-local の executor の ssh_host と OS (重複なし) */
-export function claudeLocalHostPlatforms(executorsOut: unknown): Map<string, HostPlatform> {
+interface HostRow {
+  start?: string;
+  enabled?: boolean;
+  labels?: string[];
+  config?: Record<string, unknown>;
+}
+
+function relayHostsOf(hostsOut: unknown): (HostRow & { sshHost: string })[] {
+  const out: (HostRow & { sshHost: string })[] = [];
+  for (const h of (hostsOut as { items?: HostRow[] }).items ?? []) {
+    const sshHost = h.config?.ssh_host;
+    if (h.start === "relay" && h.enabled !== false && typeof sshHost === "string" && sshHost)
+      out.push({ ...h, sshHost });
+  }
+  return out;
+}
+
+/** Claude が動ける (tool:claude の) 使える中継の台の ssh_host と OS (重複なし) */
+export function claudeLocalHostPlatforms(hostsOut: unknown): Map<string, HostPlatform> {
   const hosts = new Map<string, HostPlatform>();
-  for (const e of (
-    executorsOut as {
-      items?: { kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
-    }
-  ).items ?? []) {
-    const host = e.config?.ssh_host;
-    if (e.kind === "claude-local" && e.enabled !== false && typeof host === "string")
-      hosts.set(host, hostPlatformOf(e.config));
+  for (const h of relayHostsOf(hostsOut)) {
+    if (h.labels?.includes("tool:claude")) hosts.set(h.sshHost, hostPlatformOf(h.config));
   }
   return hosts;
 }
 
-/** 使える claude-local の executor の ssh_host (重複なし) */
-export function claudeLocalHosts(executorsOut: unknown): string[] {
-  return [...claudeLocalHostPlatforms(executorsOut).keys()];
+/** Claude が動ける使える中継の台の ssh_host (重複なし) */
+export function claudeLocalHosts(hostsOut: unknown): string[] {
+  return [...claudeLocalHostPlatforms(hostsOut).keys()];
 }
 
 export interface HostSweepResult {
@@ -127,16 +138,9 @@ export interface HostSweepResult {
   staleSessions: SessionSweepResult;
 }
 
-/** executors のうち ssh_host のあるもの (enabled なもの、重複なし)。種類は問わない */
-export function sshHostsOf(executorsOut: unknown): string[] {
-  const hosts = new Set<string>();
-  for (const e of (
-    executorsOut as { items?: { enabled?: boolean; config?: Record<string, unknown> }[] }
-  ).items ?? []) {
-    const host = e.config?.ssh_host;
-    if (e.enabled !== false && typeof host === "string" && host) hosts.add(host);
-  }
-  return [...hosts];
+/** 使える中継の台の ssh_host (重複なし)。入っている物は問わない */
+export function sshHostsOf(hostsOut: unknown): string[] {
+  return [...new Set(relayHostsOf(hostsOut).map((h) => h.sshHost))];
 }
 
 /** 常駐を使っている lease の ID。使い回した Worker (qt_exec_assign) の常駐は、最初の lease の名前のまま動き続ける */
@@ -170,16 +174,17 @@ export async function sweepStaleHosts(
   };
   if (state.hostSweptAt && now - state.hostSweptAt < HOST_SWEEP_EVERY_MS) return empty;
   state.hostSweptAt = now;
-  const [leasesOut, executorsOut] = await Promise.all([
+  const [leasesOut, hostsOut, agentsOut] = await Promise.all([
     hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
-    hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null),
+    hubGet(caps.fetch, hubUrl, "/v1/hosts").catch(() => null),
+    hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null),
   ]);
-  if (!leasesOut || !executorsOut) return empty;
+  if (!leasesOut || !hostsOut || !agentsOut) return empty;
   const activeIds = inUseLeaseIds(
     (leasesOut as { items?: { id: string; external_ref?: Record<string, unknown> | null }[] })
       .items ?? [],
   );
-  const hosts = claudeLocalHostPlatforms(executorsOut);
+  const hosts = claudeLocalHostPlatforms(hostsOut);
   const out: { host: string; removed: string[] }[] = [];
   for (const [host, platform] of hosts) {
     const listing = await runShellOnHost(
@@ -208,7 +213,7 @@ export async function sweepStaleHosts(
   const staleSessions = await sweepStaleSessions(
     caps,
     hubUrl,
-    executorsOut,
+    { agents: agentsOut, hosts: hostsOut },
     (leasesOut as { items?: { id: string; external_ref?: Record<string, unknown> | null }[] })
       .items ?? [],
     now,

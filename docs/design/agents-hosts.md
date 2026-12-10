@@ -74,6 +74,7 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 - アダプターは lease のエージェントの種類で選ぶ（`claude` は台の `start` が `container` なら入れ物、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease の台の行から、エージェントの設定（`api_key_file`・`cli_path`・`model`）はエージェントの行から引く（`workerConfigString`）。Muse のつながりは、入る台ではなく `control_host` の台から引く。エージェントの無い古い lease だけ、実行先の行から引く。
 - SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡された台の行の `config.ssh_user`。行の無い台は 404。
 - Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` の台のうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許した台だけ返す。
+- Conductor の見回り（台の生き死に・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、実行先の行ではなく台の表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継の台、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` の台。
 - Conductor の起こし直しと Console の起動・終了の頼み先は、kind が `conductor` のエージェントの `config.relay_host`。
 - どれも使わないにした台・行を外さない。使わないにするのは配り先から外すためで、台へ入る道は残す。
 

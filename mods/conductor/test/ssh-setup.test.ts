@@ -23,7 +23,7 @@ function fakeCaps(
         posts.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
       }
       let body: unknown = {};
-      if (url.includes("/v1/executors")) {
+      if (url.includes("/v1/hosts")) {
         body = {
           items: [
             {
@@ -36,8 +36,8 @@ function fakeCaps(
             },
             // ssh_host_key が無い host は書かずに警告する (RL-07)
             { id: "local-mac-b", config: { ssh_host: "mac-b", ssh_user: "user" } },
-            // ssh_user が無い executor (muse) は対象外
-            { id: "muse", config: { ssh_host: "mac-b" } },
+            // ssh_user が無い台は対象外
+            { id: "mac-c", config: { ssh_host: "mac-c" } },
             ...(opts.extraExecutors ?? []),
           ],
         };

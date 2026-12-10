@@ -3,10 +3,11 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import { HOST_ALIVE_EVERY_MS, checkHostsAlive } from "../src/host-alive.js";
 import { state } from "../src/state.js";
 
-const executors = [
-  { id: "win-a", kind: "claude-local", enabled: true, config: { ssh_host: "win-a" } },
-  { id: "mac-b", kind: "claude-local", enabled: false, config: { ssh_host: "mac-b" } },
-  { id: "mac-a", kind: "claude-local", enabled: true, config: { ssh_host: "mac-a" } },
+const hosts = [
+  { id: "win-a", start: "relay", enabled: true, config: { ssh_host: "win-a" } },
+  { id: "mac-b", start: "relay", enabled: false, config: { ssh_host: "mac-b" } },
+  { id: "mac-a", start: "relay", enabled: true, config: { ssh_host: "mac-a" } },
+  { id: "cloud", start: "container", enabled: true, config: { environment_id: "env_x" } },
 ];
 
 function fakeCaps(up: { winA: boolean }) {
@@ -14,7 +15,7 @@ function fakeCaps(up: { winA: boolean }) {
   const fetch = (async () => ({
     ok: true,
     status: 200,
-    text: JSON.stringify({ items: executors }),
+    text: JSON.stringify({ items: hosts }),
   })) as unknown as HubFetch;
   const caps = {
     fetch,

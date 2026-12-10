@@ -177,25 +177,25 @@ export async function runQtMuseOnHost(
  * 使える Muse の executor の ssh_host (見回りが qt-muse を動かす Mac)。Muse の executor が無ければ null。
  * ssh_host は登録で必須なので、無ければ補わずに投げる
  */
-export function museHostOf(executorsOut: unknown): string | null {
-  for (const e of (
-    executorsOut as {
-      items?: {
-        id?: string;
-        kind?: string;
-        enabled?: boolean;
-        config?: Record<string, unknown>;
-      }[];
-    }
-  ).items ?? []) {
-    if (e.kind !== "muse" || e.enabled === false) continue;
-    const host = e.config?.ssh_host;
-    if (typeof host !== "string" || !host) {
-      throw new Error(`executor ${String(e.id)} の config.ssh_host がありません`);
-    }
-    return host;
+type Rows = {
+  items?: { id?: string; kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
+};
+
+/** Muse を操作するブラウザが動く台の ssh_host (Muse のエージェントの control_host の台)。使える Muse が無ければ null */
+export function museHostOf(agentsOut: unknown, hostsOut: unknown): string | null {
+  const agent = ((agentsOut as Rows).items ?? []).find(
+    (a) => a.kind === "muse" && a.enabled !== false,
+  );
+  if (!agent) return null;
+  const control = agent.config?.control_host;
+  const host = ((hostsOut as Rows).items ?? []).find((h) => h.id === control);
+  const sshHost = host?.config?.ssh_host;
+  if (typeof sshHost !== "string" || !sshHost) {
+    throw new Error(
+      `agent ${String(agent.id)} の control_host の台 ${String(control)} に config.ssh_host がありません`,
+    );
   }
-  return null;
+  return sshHost;
 }
 
 export async function listMuseThreads(

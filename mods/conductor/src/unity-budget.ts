@@ -247,11 +247,11 @@ export async function scanUnityBloat(
 ): Promise<UnityBloat[]> {
   if (state.unityCheckedAt && now - state.unityCheckedAt < UNITY_CHECK_EVERY_MS) return [];
   state.unityCheckedAt = now;
-  const executors = await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null);
-  if (!executors) return [];
+  const hostsOut = await hubGet(caps.fetch, hubUrl, "/v1/hosts").catch(() => null);
+  if (!hostsOut) return [];
   const leases = await activeLeaseDirs(caps, hubUrl);
   const found: UnityBloat[] = [];
-  for (const host of claudeLocalHosts(executors)) {
+  for (const host of claudeLocalHosts(hostsOut)) {
     const out = await runShellOnHost(caps, host, unityScanScript({ footprint: true }), {
       timeoutMs: 60_000,
     }).catch(() => null);
