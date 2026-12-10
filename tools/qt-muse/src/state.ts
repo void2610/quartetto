@@ -134,6 +134,8 @@ export interface MuseStatus {
   /** 項目の照合に使った、送った時刻の並び (画面の区切りと控えを合わせたもの)。
    *  項目が拾えなかったときに、どの時刻で照合したかを外から見分けられるようにする */
   sent_ats?: string[];
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。報告なしの done の見分けに残す */
+  thread_open_items?: number;
 }
 
 /** ページから読んだ生の観測 */
@@ -160,6 +162,8 @@ export interface RawObservation {
   panelActiveLast?: string | null;
   /** 項目の照合に使った、送った時刻の並び。status の sent_ats としてそのまま返す */
   sentAts?: string[];
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。状態の判定には使わない */
+  threadOpenItems?: number;
 }
 
 /** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
@@ -213,6 +217,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     ...(obs.panelActiveLines === undefined || obs.panelActiveLines.length === 0
       ? {}
       : { panel_active_lines: obs.panelActiveLines }),
+    ...(obs.threadOpenItems === undefined ? {} : { thread_open_items: obs.threadOpenItems }),
     ...sent,
   };
   if (obs.stopVisible) {

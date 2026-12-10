@@ -357,6 +357,25 @@ describe("muse アダプター (9.4, MU-04)", () => {
       state: "needs_input",
       questions: ["Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み）"],
     });
+    // 済んでいない項目の数が返れば、作業中の取り違えを見分けられるよう問いに添える
+    const withItems = fakeCaps(
+      JSON.stringify({
+        state: "done",
+        report: null,
+        last_messages: [],
+        panel_status: "リンク済み",
+        thread_open_items: 1,
+      }),
+    );
+    const itemsAdapter = createMuseAdapter(withItems, () => t);
+    await itemsAdapter.status(ctx);
+    t += MUSE_DONE_NO_REPORT_GRACE_MS;
+    expect(await itemsAdapter.status(ctx)).toEqual({
+      state: "needs_input",
+      questions: [
+        "Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み・このスレッドの済んでいない項目: 1 件）",
+      ],
+    });
   });
 
   it("報告の無い終わりの猶予は、アダプターを作り直しても数え続ける", async () => {

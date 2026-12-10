@@ -223,6 +223,19 @@ describe("吹き出しに分かれた Muse の応答の報告", () => {
     expect(status.state).toBe("done");
     expect(status.report).toBeNull();
   });
+
+  it("このスレッドの済んでいない項目の数は、判定に使わず返す", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      messages: ["自分:\n指示書", "verify を待っています。"],
+      errorText: null,
+      panelStatus: "リンク済み",
+      threadOpenItems: 1,
+    });
+    expect(status.state).toBe("done");
+    expect(status.thread_open_items).toBe(1);
+  });
 });
 
 describe("番号を書き落とした Muse の報告", () => {
