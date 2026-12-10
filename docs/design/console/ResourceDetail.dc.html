@@ -192,7 +192,6 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
         <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
         <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
           <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
-          <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
           <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
         </div>
         </sc-for>
@@ -227,6 +226,15 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
     <sc-if value="{{ !hasLabels }}" hint-placeholder-val="{{ false }}">
     <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>台の報告はまだありません</span></div>
     </sc-if>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ isHost }}" hint-placeholder-val="{{ false }}">
+  <div class="lbl">設定</div>
+  <div class="card">
+    <sc-for list="{{settingRows}}" as="s" hint-placeholder-count="2">
+    <div class="kv"><span class="k">{{s.label}}</span><span class="v">{{s.value}}</span></div>
+    </sc-for>
   </div>
   </sc-if>
 
@@ -342,7 +350,6 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
   <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
   <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
     <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
-    <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
     <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
   </div>
   </sc-for>
@@ -400,15 +407,13 @@ class Component extends DCLogic {
           { label: '7 日', pct: '32%', width: '32%', note: '12/16 に戻る', barClass: '' }
         ] },
         settings: [
-          { label: 'モデル', value: '作業の種類で決まる' },
-          { label: '1 台に同じプロジェクトを 1 つ', value: 'はい' }
+          { label: 'モデル', value: '作業の種類で決まる' }
         ] },
       { id: 'claude-api', name: 'Claude API', kind: 'Claude API', avatar: 'A', avatarClass: 'av-a', enabled: true, active: 0,
         needs: ['tool:claude', 'reach:ssh', 'key:anthropic-api'], abilities: ['see:image'], max: 1, order: 2,
         pool: { name: 'API の枠', chipLabel: '利用できます', chipClass: 'c-green', meters: [] },
         settings: [
-          { label: 'モデル', value: '作業の種類で決まる' },
-          { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
+          { label: 'モデル', value: '作業の種類で決まる' }
         ] },
       { id: 'muse', name: 'Muse', kind: 'Muse', avatar: 'M', avatarClass: 'av-m', enabled: true, active: 2,
         needs: ['reach:ssh'], abilities: ['send:midway'], max: null, order: 3,
@@ -417,8 +422,7 @@ class Component extends DCLogic {
           { label: '追加の枠', pct: '22%', width: '22%', note: '\u00a0', barClass: '' }
         ] },
         settings: [
-          { label: '操作する台', value: 'mac-a', href: '#/resources/hosts/mac-a' },
-          { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
+          { label: '操作する台', value: 'mac-a', href: '#/resources/hosts/mac-a' }
         ] }
     ];
     // active な lease（ConsoleLeaseItem の形）。台の見出しの数は作業中の一覧の件数と合わせる
@@ -510,7 +514,6 @@ class Component extends DCLogic {
       }[agent.id];
       menuItems = [
         { label: '使う', isSwitch: true, checked: agent.enabled ? 'true' : 'false' },
-        { label: '優先の順', sub: '上から ' + agent.order + ' 番目', isOrder: true },
         { label: '同時に動かせる数', sub: agent.max === null ? '上限なし' : String(agent.max), isCount: true }
       ];
     } else {
@@ -582,11 +585,13 @@ class Component extends DCLogic {
           { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '検索の候補を、入力中にその場で出す', time: '昨日' }
         ]
       }[host.id];
+      settingRows = [
+        { label: '同時に動かせる数', value: host.max === null ? '上限なし' : String(host.max) },
+        { label: '1 台に同じプロジェクトを 1 つ', value: host.onePerProject ? 'はい' : 'いいえ' }
+      ];
       menuItems = [
         { label: '使う', isSwitch: true, checked: 'true' },
-        { label: '優先の順', sub: '上から ' + host.order + ' 番目', isOrder: true },
-        { label: '同時に動かせる数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true },
-        { label: '1 台に同じプロジェクトを 1 つ', isSwitch: true, checked: host.onePerProject ? 'true' : 'false' }
+        { label: '同時に動かせる数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true }
       ];
     }
     // 上限なしのときは − / + を押しても何も起きないので、項目自体を出さない
