@@ -109,6 +109,22 @@ export const ARCHIVE_GONE_TIMEOUT_MS = 10_000;
 export const PERMISSION_CARD_GONE_ATTEMPTS = 10;
 export const PERMISSION_CARD_GONE_INTERVAL_MS = 500;
 
+export const PERMISSION_CARD_APPEAR_ATTEMPTS = 10;
+
+/** 見つかるまで探し直す。attempts 回探しても無ければ null */
+export async function pollUntilFound<T>(
+  find: () => Promise<T | null>,
+  attempts: number,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T | null> {
+  for (let i = 0; i < attempts; i++) {
+    const found = await find();
+    if (found !== null) return found;
+    if (i + 1 < attempts) await sleep(PERMISSION_CARD_GONE_INTERVAL_MS);
+  }
+  return null;
+}
+
 /** 許可のカードが消えるまで確かめる。消えなければ false (押したのに閉じていない) */
 export async function pollUntilCardGone(
   isPresent: () => Promise<boolean>,
@@ -1292,40 +1308,50 @@ export class MuseDriver {
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
-      const blocked = blockedReason(await this.permissionCardText(page));
-      if (blocked) {
-        const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
-        throw new DriverError(blocked, diagnostics);
-      }
       const candidates = [
         ...parts.map((part) => ({ part, exact: false })),
         ...exactNames.map((part) => ({ part, exact: true })),
       ];
-      for (const { part, exact } of candidates) {
-        const button = await findButtonInConversation(page, part, exact);
-        if (button) {
-          const cardBefore = await this.permissionCardText(page);
-          await button.click();
-          // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
-          const gone = await pollUntilCardGone(
-            async () =>
-              (await this.permissionButtonPresent(page)) &&
-              (await this.permissionCardText(page)) === cardBefore,
-            PERMISSION_CARD_GONE_ATTEMPTS,
-            (ms) => page.waitForTimeout(ms),
-          );
-          if (!gone) {
-            const diagnostics = await saveDiagnostics(page, `${label}-card-remains`);
-            throw new DriverError(
-              `${label}ボタンを押しましたが、許可のカードが消えませんでした`,
-              diagnostics,
-            );
+      // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、ボタンが出るまで探し直す
+      const button = await pollUntilFound(
+        async () => {
+          for (const { part, exact } of candidates) {
+            const found = await findButtonInConversation(page, part, exact);
+            if (found) return found;
           }
-          return { ok: true };
-        }
+          return null;
+        },
+        PERMISSION_CARD_APPEAR_ATTEMPTS,
+        (ms) => page.waitForTimeout(ms),
+      );
+      if (!button) {
+        const diagnostics = await saveDiagnostics(page, label);
+        throw new DriverError(missingLabel, diagnostics);
       }
-      const diagnostics = await saveDiagnostics(page, label);
-      throw new DriverError(missingLabel, diagnostics);
+      // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
+      const cardBefore = await this.permissionCardText(page);
+      const blocked = blockedReason(cardBefore);
+      if (blocked) {
+        const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
+        throw new DriverError(blocked, diagnostics);
+      }
+      await button.click();
+      // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
+      const gone = await pollUntilCardGone(
+        async () =>
+          (await this.permissionButtonPresent(page)) &&
+          (await this.permissionCardText(page)) === cardBefore,
+        PERMISSION_CARD_GONE_ATTEMPTS,
+        (ms) => page.waitForTimeout(ms),
+      );
+      if (!gone) {
+        const diagnostics = await saveDiagnostics(page, `${label}-card-remains`);
+        throw new DriverError(
+          `${label}ボタンを押しましたが、許可のカードが消えませんでした`,
+          diagnostics,
+        );
+      }
+      return { ok: true };
     } finally {
       await this.close();
     }

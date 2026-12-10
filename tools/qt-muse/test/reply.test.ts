@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { pollUntilCardGone, replyBlockedByPermissionCard, replyLanded } from "../src/driver.js";
+import {
+  pollUntilCardGone,
+  pollUntilFound,
+  replyBlockedByPermissionCard,
+  replyLanded,
+} from "../src/driver.js";
 
 describe("replyLanded (reply が会話に届いたかの確認)", () => {
   const sent =
@@ -41,6 +46,16 @@ describe("許可のカードへの対応 (approve / deny / reply)", () => {
     await expect(pollUntilCardGone(async () => ++calls < 3, 10, noSleep)).resolves.toBe(true);
     await expect(pollUntilCardGone(async () => true, 3, noSleep)).resolves.toBe(false);
     await expect(pollUntilCardGone(async () => false, 3, noSleep)).resolves.toBe(true);
+  });
+
+  it("pollUntilFound は遅れて出たカードのボタンを見つけ、出なければ null を返す", async () => {
+    const noSleep = async () => {};
+    let calls = 0;
+    await expect(
+      pollUntilFound(async () => (++calls < 4 ? null : "許可する"), 10, noSleep),
+    ).resolves.toBe("許可する");
+    expect(calls).toBe(4);
+    await expect(pollUntilFound(async () => null, 3, noSleep)).resolves.toBeNull();
   });
 
   it("replyBlockedByPermissionCard はカードがあるときだけ理由を返す", () => {
