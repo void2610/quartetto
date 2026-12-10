@@ -15,8 +15,8 @@ import {
   requireBranchPolicy,
   satisfies,
   satisfiesAll,
-  workerLabels,
   validateQtReport,
+  workerLabels,
 } from "../src/index.js";
 
 describe("指示書 (9.1, FIX-11, FIX-22)", () => {
