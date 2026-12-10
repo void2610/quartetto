@@ -366,7 +366,11 @@ async function findButtonInConversation(
   }
   const buttons = await page.getByRole("button").all();
   for (const button of buttons) {
-    const label = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
+    // 押した後の読み直しでは、許可のカードが消えて .all() の nth が指す先が無くなるので、待たずに飛ばす
+    const label =
+      (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
+      (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
+      "";
     if (!buttonLabelMatches(label, part, exact)) continue;
     if (!(await button.isVisible().catch(() => false))) continue;
     if (column) {
