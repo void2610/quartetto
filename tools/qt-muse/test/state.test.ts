@@ -227,7 +227,8 @@ describe("吹き出しに分かれた Muse の応答の報告", () => {
 
 describe("番号を書き落とした Muse の報告", () => {
   // 12/10 の実測: 差し戻しへの報告に lease_id と task_id が無く、報告と読まれず作業中に見えた
-  const short = '親指を直しました\n\nqt-report\n{"status":"done","summary":"親指の目標点の直し：dv.commit.165"}';
+  const short =
+    '親指を直しました\n\nqt-report\n{"status":"done","summary":"親指の目標点の直し：dv.commit.165"}';
   const owner = { lease_id: "lse_169893db7aac4b4d", task_id: "tsk_6ba084c3f8ab40fd" };
 
   it("スレッドの lease が分かっていれば、その番号で補って報告を読む", () => {
