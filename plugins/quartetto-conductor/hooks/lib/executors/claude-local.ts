@@ -194,7 +194,7 @@ export function localPaths(lease: LeaseWithContext) {
 }
 
 /** Mac 側のシェルで $base を決める。プロジェクトの branch_policy の base をそのまま使う (推し量らない) */
-function baseShell(policyBase: string): string {
+export function baseShell(policyBase: string): string {
   return `base="${policyBase}"`;
 }
 
@@ -202,6 +202,79 @@ function baseShell(policyBase: string): string {
 function pullShell(git: string): string {
   // 親だけを進めると submodule が古い版のまま「未コミットの変更」に見え、閉じるときに止まる
   return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only && { ${git} submodule update --init --recursive || true; }; fi`;
+}
+
+/**
+ * R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない (QT_DIRTY を出して止める)。
+ * ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ ($resume=1)
+ */
+export function dirtyCheckShell(git: string, branch: string): string[] {
+  return [
+    `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
+    `cur=$(${git} rev-parse --abbrev-ref HEAD)`,
+    "resume=0",
+    `if [ "$changes" != 0 ]; then if [ "$cur" = "${branch}" ] && [ "${branch}" != "$base" ]; then resume=1; echo "QT_RESUME changes=$changes"; else echo "QT_DIRTY changes=$changes"; exit 0; fi; fi`,
+  ];
+}
+
+/** 続きでなければ base を最新にしてから作業ブランチ (QT-BRANCH) へ移る。$base と $resume を使う */
+export function branchSwitchShell(git: string, branch: string, makeBranch: boolean): string[] {
+  return [
+    'if [ "$resume" = 0 ]; then',
+    ...(makeBranch
+      ? [
+          `${git} switch "$base"`,
+          pullShell(git),
+          // FIX-67: origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
+          `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
+          `  ${git} fetch origin "${branch}"`,
+          `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
+          `  ${git} submodule update --init --recursive || true`,
+          "else",
+          `  ${git} switch -c "${branch}"`,
+          "fi",
+        ]
+      : [`${git} switch "${branch}"`, pullShell(git)]),
+    "fi",
+  ];
+}
+
+/** lease ごとの settings (禁止の一覧とモデル) を書く。$base を使う */
+export function workerSettingsShell(
+  paths: { stateDir: string; settings: string },
+  branch: string,
+  model: string,
+): string[] {
+  return [
+    `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
+    SETTINGS_PY,
+    "PYEOF",
+    `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}"`,
+  ];
+}
+
+/** 閉じるとき、作業ブランチを作った普段のフォルダを base に戻し、push 済みの作業ブランチを消す */
+export function restoreBaseShell(lease: LeaseWithContext, git: string): string[] {
+  // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
+  const workBranch = lease.lease.external_ref?.branch;
+  // 準備の段が用意した別の作業フォルダは、段の片付けがフォルダごと消すので base に戻さない
+  const preparedWorkdir = lease.lease.external_ref?.prepared_workdir;
+  if (
+    preparedWorkdir ||
+    typeof workBranch !== "string" ||
+    !workBranch ||
+    lease.lease.external_ref?.branch_created === false
+  ) {
+    return [];
+  }
+  return [
+    baseShell(requireBranchPolicy(lease.project.config, lease.project.id).base),
+    `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
+    // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
+    `${git} submodule update --init --recursive || true`,
+    // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
+    `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
+  ];
 }
 
 /** remote-control がフォルダごとに置く最後のセッションの記録 (F-09) */
@@ -523,12 +596,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         ["mkdir -p", `"${paths.stateDir}"`, ...residentDirsShell(platform)].join(" "),
         `if [ ! -d "${paths.repoDir}/.git" ]; then echo "${paths.repoDir} に ${paths.repo} の clone がありません" >&2; exit 4; fi`,
         baseShell(policy.base),
-        // R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない。
-        // ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ
-        `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
-        `cur=$(${git} rev-parse --abbrev-ref HEAD)`,
-        "resume=0",
-        `if [ "$changes" != 0 ]; then if [ "$cur" = "${branch}" ] && [ "${branch}" != "$base" ]; then resume=1; echo "QT_RESUME changes=$changes"; else echo "QT_DIRTY changes=$changes"; exit 0; fi; fi`,
+        ...dirtyCheckShell(git, branch),
         // FIX-64: 前の Worker の remote-control が終わりきる前に起動すると「already served」で失敗するので、空くまで待つ
         "busy=1",
         "for i in $(seq 1 45); do",
@@ -542,28 +610,10 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         "  sleep 2",
         "done",
         'if [ "$busy" = 1 ]; then echo "QT_FOLDER_BUSY"; exit 0; fi',
-        'if [ "$resume" = 0 ]; then',
-        ...(makeBranch
-          ? [
-              `${git} switch "$base"`,
-              pullShell(git),
-              // FIX-67: origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
-              `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
-              `  ${git} fetch origin "${branch}"`,
-              `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
-              `  ${git} submodule update --init --recursive || true`,
-              "else",
-              `  ${git} switch -c "${branch}"`,
-              "fi",
-            ]
-          : [`${git} switch "${branch}"`, pullShell(git)]),
-        "fi",
+        ...branchSwitchShell(git, branch, makeBranch),
         // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
-        `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
-        SETTINGS_PY,
-        "PYEOF",
-        `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}"`,
+        ...workerSettingsShell(paths, branch, model),
         `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
         TRUST_PY,
         "PYEOF",
@@ -842,26 +892,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
             ]
           : []),
       ];
-      // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
-      const workBranch = lease.lease.external_ref?.branch;
-      // 準備の段が用意した別の作業フォルダは、段の片付けがフォルダごと消すので base に戻さない
-      const preparedWorkdir = lease.lease.external_ref?.prepared_workdir;
-      if (
-        !preparedWorkdir &&
-        typeof workBranch === "string" &&
-        workBranch &&
-        lease.lease.external_ref?.branch_created !== false
-      ) {
-        script.push(
-          baseShell(requireBranchPolicy(lease.project.config, lease.project.id).base),
-          `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
-          // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
-          `${git} submodule update --init --recursive || true`,
-          // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
-          `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
-        );
-      }
-      script.push("echo QT_CLOSED");
+      script.push(...restoreBaseShell(lease, git), "echo QT_CLOSED");
       await ssh(lease, script.join("\n"));
     },
   };
