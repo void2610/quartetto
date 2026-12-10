@@ -1348,6 +1348,7 @@ describe("Linux の実行先 (win-a の WSL)", () => {
       "served-folder",
       "leftover-work",
       "worker-plugin",
+      "symptom-acceptance",
       "unpushed-work",
       "claude-session",
       "companion-processes",

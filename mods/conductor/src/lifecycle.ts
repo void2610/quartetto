@@ -53,7 +53,7 @@ export interface LifecycleStep {
     env: StepEnv,
   ): Promise<{ brief?: string; note?: string } | null>;
   /** 閉じる前の確かめ。理由を返すと、何も片付けずに close を断る */
-  closeCheck?(caps: Caps, lease: LeaseWithContext): Promise<string | null>;
+  closeCheck?(caps: Caps, lease: LeaseWithContext, env: StepEnv): Promise<string | null>;
   /** 後片付け。したことを1行で返す (何もしなければ null) */
   cleanup?(
     caps: Caps,
@@ -144,11 +144,12 @@ export async function runCloseChecks(
   steps: readonly LifecycleStep[],
   caps: Caps,
   lease: LeaseWithContext,
+  env: StepEnv = {},
 ): Promise<Refusal | null> {
   for (const step of steps) {
     if (!step.closeCheck || !step.appliesTo(lease, "closeCheck")) continue;
     const reason = await step
-      .closeCheck(caps, lease)
+      .closeCheck(caps, lease, env)
       .catch((err: unknown) => `${step.name} の確かめに失敗しました: ${message(err)}`);
     if (reason) return { step: step.name, code: step.refuseCode ?? "close_refused", reason };
   }

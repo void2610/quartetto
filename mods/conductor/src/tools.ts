@@ -8,6 +8,7 @@ import {
   validateJsonSchema,
 } from "@quartetto/core/pure/json-schemas";
 import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
+import { acceptanceRefusal } from "./acceptance.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
@@ -151,6 +152,8 @@ export const HUB_TOOLS: ToolSpec[] = [
             })
           : null;
         const refs = [...(task?.artifacts ?? []).map((a) => a.ref), ...passed.map((d) => d.ref)];
+        const notAccepted = taskId ? await acceptanceRefusal(fetch, hub, taskId) : null;
+        if (notAccepted) throw new HubRequestError(409, "needs_acceptance", notAccepted);
         if (!refs.some((r) => typeof r === "string" && /^https?:\/\//.test(r))) {
           throw new HubRequestError(
             400,

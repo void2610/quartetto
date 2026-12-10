@@ -65,8 +65,14 @@ export function isAcceptToolName(name: string): boolean {
 }
 
 interface TaskView {
+  symptoms?: { id: string; words: string }[];
   leases?: { acquired_at?: string }[];
-  recent_events?: { type?: string; created_at?: string; payload?: { state?: string } }[];
+  recent_events?: {
+    type?: string;
+    lease_id?: string | null;
+    created_at?: string;
+    payload?: { state?: string };
+  }[];
 }
 
 /** 最後に Worker が済みを報告した時刻。報告が見当たらなければ最後に作業を渡した時刻 (Conductor 自身の作業など) */
@@ -77,6 +83,38 @@ export function lastReportAt(task: TaskView): number {
   const acquired = (task.leases ?? []).map((l) => Date.parse(l.acquired_at ?? ""));
   const candidates = [...reports, ...acquired].filter((t) => Number.isFinite(t));
   return candidates.length > 0 ? Math.max(...candidates) : 0;
+}
+
+/**
+ * 症状のあるタスクを、最後の報告の後に受け取らないまま済みとして閉じようとしたら理由を返す。
+ * leaseId を渡したときは、その Worker が済みを報告した場合だけ見る (済む前に止めて閉じるのは完了にならないため)
+ */
+export async function acceptanceRefusal(
+  fetch: Caps["fetch"],
+  hubUrl: string,
+  taskId: string,
+  leaseId?: string,
+): Promise<string | null> {
+  const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`)) as TaskView;
+  const open = task.symptoms ?? [];
+  if (open.length === 0) return null;
+  const events = task.recent_events ?? [];
+  if (
+    leaseId !== undefined &&
+    !events.some(
+      (e) =>
+        e.type === "worker.status" && e.lease_id === leaseId && e.payload?.state === "finished",
+    )
+  ) {
+    return null;
+  }
+  const since = lastReportAt(task);
+  if (events.some((e) => e.type === "task.accepted" && Date.parse(e.created_at ?? "") >= since)) {
+    return null;
+  }
+  return `このタスクには人間の言った症状が ${open.length} 件あり、最後の報告の後に受け取っていません。それぞれの場面のコマを見て qt_task_accept で受け取ってから閉じてください: ${open
+    .map((s) => `${s.id}「${s.words}」`)
+    .join(" / ")}`;
 }
 
 export async function runAcceptTool(

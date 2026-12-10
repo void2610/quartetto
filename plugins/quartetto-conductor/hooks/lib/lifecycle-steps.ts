@@ -1,5 +1,6 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import type { LeaseWithContext } from "./pure/executor.js";
+import { acceptanceRefusal } from "./acceptance.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
 import { hostPlatformOf } from "./executors/host-platform.js";
@@ -51,6 +52,17 @@ export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
   appliesTo: onHostFolder,
   prepare: prepareWorkerPlugin,
+};
+
+// 人間の言った症状のあるタスクは、Conductor が場面のコマを見て受け取るまで、済みとして閉じさせない (task-state.md 2.2)
+export const SYMPTOM_ACCEPTANCE_STEP: LifecycleStep = {
+  name: "symptom-acceptance",
+  refuseCode: "needs_acceptance",
+  appliesTo: (lease) => lease.lease.task_id !== null,
+  closeCheck: async (caps, lease, env) =>
+    env.hubUrl && lease.lease.task_id
+      ? acceptanceRefusal(caps.fetch, env.hubUrl, lease.lease.task_id, lease.lease.id)
+      : null,
 };
 
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
@@ -132,6 +144,7 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   LEFTOVER_WORK_STEP,
   // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く
   WORKER_PLUGIN_STEP,
+  SYMPTOM_ACCEPTANCE_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
