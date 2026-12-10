@@ -1495,6 +1495,29 @@ describe("起床ループ (7.7)", () => {
       expect(nudged).toHaveLength(2);
     });
 
+    it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      let tries = 0;
+      const deps = {
+        getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: ログ確認中" }),
+        sendExec: async () => undefined,
+        nudgeExec: async () => {
+          tries++;
+          throw new Error("qt-muse の返信が Muse に届きませんでした: busy");
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(10);
+      expect(tries).toBe(1);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("届きませんでした（qt-muse の返信が Muse に届きませんでした: busy）");
+      await tick(11);
+      expect(tries).toBe(2);
+      expect(submitted).toHaveLength(1);
+    });
+
     it("muse 以外は急かさずに10分で起こし、working 以外 (finished) も10分で起こす", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
