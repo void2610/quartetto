@@ -21,7 +21,10 @@ const json = (status: number, body: unknown) => ({
   text: JSON.stringify(body),
 });
 
-function capsWith(accepted: boolean): { caps: Caps; posts: unknown[] } {
+function capsWith(
+  accepted: boolean,
+  taskExtra: Record<string, unknown> = {},
+): { caps: Caps; posts: unknown[] } {
   const posts: unknown[] = [];
   const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === "POST") {
@@ -33,11 +36,15 @@ function capsWith(accepted: boolean): { caps: Caps; posts: unknown[] } {
     }
     if (url.endsWith(`/v1/tasks/${TASK}`)) {
       return json(200, {
+        ...taskExtra,
         leases: [{ acquired_at: "2026-12-10T04:00:00.000Z" }],
         recent_events: [
           { type: "worker.status", created_at: REPORT_AT, payload: { state: "finished" } },
         ],
       });
+    }
+    if (url.endsWith("/v1/projects/game")) {
+      return json(200, { id: "game", config: { deliverable_view: "video" } });
     }
     return json(404, { error: { code: "not_found", message: url } });
   }) as unknown as HubFetch;
@@ -91,6 +98,33 @@ describe("症状の受け取りの道具", () => {
     )) as { accepted: boolean; next: string };
     expect(out.accepted).toBe(false);
     expect(out.next).toContain("qt_exec_send");
+  });
+
+  it("動画で見るプロジェクトは、doc か video の成果物が無ければ受け取らずに断る", async () => {
+    recordViewedRead({ file_path: "/tmp/qt-scope/fix/grid.png" }, reportMs + 1000);
+    const bare = capsWith(true, {
+      project_id: "game",
+      artifacts: [{ kind: "url", ref: "https://app.diversion.dev/x" }],
+    });
+    const refused = (await runAcceptTool(
+      bare.caps,
+      "https://hub.example",
+      input(["/tmp/qt-scope/fix/grid.png"]),
+    )) as { error: { message: string } };
+    expect(refused.error.message).toContain("kind: doc");
+    expect(bare.posts).toEqual([]);
+
+    const withPage = capsWith(true, {
+      project_id: "game",
+      artifacts: [{ kind: "doc", ref: "https://claude.ai/artifact/x#clip-1" }],
+    });
+    const out = await runAcceptTool(
+      withPage.caps,
+      "https://hub.example",
+      input(["/tmp/qt-scope/fix/grid.png"]),
+    );
+    expect(out).toMatchObject({ accepted: true });
+    expect(withPage.posts).toHaveLength(1);
   });
 
   it("報告が見当たらなければ、最後に作業を渡した時刻を基準にする", () => {
