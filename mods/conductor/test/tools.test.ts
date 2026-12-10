@@ -363,3 +363,70 @@ describe("qt_dreaming_run", () => {
     });
   });
 });
+
+describe("症状を写す道具 (docs/design/task-state.md 2.2)", () => {
+  const TASK = "tsk_0123456789abcdef";
+  const MSG = "con_0123456789abcdef";
+
+  function recordingFetch(): { fetch: HubFetch; calls: { url: string; body: unknown }[] } {
+    const calls: { url: string; body: unknown }[] = [];
+    const fetch = fakeFetch(async (url, init) => {
+      calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
+      if (url.includes("/symptoms")) return jsonResponse(201, { id: "sym_0123456789abcdef" });
+      return jsonResponse(201, { id: "cor_0123456789abcdef" });
+    });
+    return { fetch, calls };
+  }
+
+  it("qt_console_reply に symptom_task_id を渡すと、返事の前に発言をそのタスクの症状に写す", async () => {
+    const { fetch, calls } = recordingFetch();
+    const out = (await runHubTool(fetch, "https://hub.example", "qt_console_reply", {
+      text: "見ます",
+      in_reply_to: MSG,
+      symptom_task_id: TASK,
+      symptom_scene: "ADS の傾け",
+    })) as { symptom?: { id: string } };
+    expect(calls.map((c) => c.url)).toEqual([
+      `https://hub.example/v1/tasks/${TASK}/symptoms`,
+      "https://hub.example/v1/console/replies",
+    ]);
+    expect(calls[0]?.body).toEqual({ message_id: MSG, scene: "ADS の傾け" });
+    expect(calls[1]?.body).not.toHaveProperty("symptom_task_id");
+    expect(calls[1]?.body).not.toHaveProperty("symptom_scene");
+    expect(out.symptom?.id).toBe("sym_0123456789abcdef");
+  });
+
+  it("in_reply_to の無い symptom_task_id は、返事も症状も出さずに断る", async () => {
+    const { fetch, calls } = recordingFetch();
+    const out = await runHubTool(fetch, "https://hub.example", "qt_console_reply", {
+      text: "見ます",
+      symptom_task_id: TASK,
+    });
+    expect(out).toMatchObject({ error: { code: "validation_failed" } });
+    expect(calls).toEqual([]);
+  });
+
+  it("qt_task_symptom_add と qt_task_symptom_drop はタスクの口へ送る", async () => {
+    const { fetch, calls } = recordingFetch();
+    await runHubTool(fetch, "https://hub.example", "qt_task_symptom_add", {
+      task_id: TASK,
+      words: "レンズの向こうが見える",
+      source: "https://muse.ai/thread/x",
+    });
+    await runHubTool(fetch, "https://hub.example", "qt_task_symptom_drop", {
+      task_id: TASK,
+      symptom_id: "sym_0123456789abcdef",
+      reason: "写し違い",
+    });
+    expect(calls).toEqual([
+      {
+        url: `https://hub.example/v1/tasks/${TASK}/symptoms`,
+        body: { words: "レンズの向こうが見える", source: "https://muse.ai/thread/x" },
+      },
+      {
+        url: `https://hub.example/v1/tasks/${TASK}/symptoms/sym_0123456789abcdef/drop`,
+        body: { reason: "写し違い" },
+      },
+    ]);
+  });
+});
