@@ -44,7 +44,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | 調べるもの | macOS | WSL |
 |---|---|---|
 | OS | `os:macos` | `os:linux` と `os:windows`（`/proc/version` に microsoft） |
-| Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`） |
+| Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
 
 見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。
