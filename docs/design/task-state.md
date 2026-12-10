@@ -54,6 +54,17 @@
 - Worker の報告の関門は mod が持つ。`status: done` の報告で `deliverableUrls` が空なら、mod は完了として受けず、Worker の状態を `needs_input` にして（Hub の `worker.status` の `report_status` も `needs_input` で記録する）、「完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください」という文を Worker へ送り直す。URL のある報告は、pr と URL の artifacts を PUT /v1/artifacts でタスクの成果物に登録する（task_id・lease_id 付き。同じ URL は二重に登録しない）。
 - 関門で中断にしたタスクは、mod の起こしで Conductor に「成果物の URL が無いので完了にしていない」と出す（`task.status` の `reason: no_deliverable` を起こしの流れに載せる）。
 
+## 2.2 人間の言った症状
+
+人間の言葉: 「何度も同じこと言わせるな。museに言ったから終わりじゃねぇって。仕事しないmuseを監督することがお前の仕事だ。お前が忘れてて検証してなかったからまだ直ってないんだろ？」
+
+- 人間が言った症状は、タスクの notes の文とは別に、表 `task_symptoms` に1件ずつ持つ。受け取りのときに1件ずつ見るためである。
+- `POST /v1/tasks/:id/symptoms` で写す。Console の発言は `message_id`（`con_…`）を渡し、Hub が発言の原文と言われた時刻（`said_at`）をそのまま写す。Conductor の言い換えは入らない。Console 以外の出どころ（Muse のスレッドの人間の発言など）は `words` と `source` を渡す。場面（例：ADS の傾け）は Conductor の読みとして `scene` に書く。
+- 同じ発言を同じタスクに二度写しても1件のまま。文の無い発言（go・stop など）は断る。
+- 人間が取り下げた症状と写し違いは `POST /v1/tasks/:id/symptoms/:sid/drop`（`reason` が要る）で外す。行は消さず `dropped_at` と理由を残す。
+- 写す・外すは、経過に `task.symptom_added`・`task.symptom_dropped` として残る。状態は変えない。
+- `GET /v1/tasks/:id` の `symptoms` に、取り下げていない症状を言われた順に返す。
+
 ## 3. Hub の作り
 
 - 状態を動かす出来事を足したら、`apps/hub/src/task-state.ts` の `recomputeTaskState` が状態を決め直す。変わったときだけ `tasks.status` を書き、経過に `task.status`（from・to）を残す。

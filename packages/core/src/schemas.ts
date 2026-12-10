@@ -115,6 +115,27 @@ export const taskPatchSchema = z.object({
   project_id: slugSchema.nullable().optional(),
 });
 
+// --- 人間の言った症状。Console の発言なら Hub が原文を写し、ほかの出どころは words と source を渡す ---
+export const taskSymptomCreateSchema = z
+  .object({
+    message_id: z
+      .string()
+      .regex(/^con_[0-9a-f]{16}$/)
+      .optional(),
+    words: z.string().min(1).optional(),
+    source: z.string().min(1).optional(),
+    scene: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((v) => (v.message_id === undefined) !== (v.words === undefined), {
+    message: "message_id か words のどちらか一方を渡す",
+  })
+  .refine((v) => v.words === undefined || v.source !== undefined, {
+    message: "words を渡すときは出どころ (source) も渡す",
+  });
+
+export const taskSymptomDropSchema = z.object({ reason: z.string().min(1) }).strict();
+
 // --- Lease (6.5, 6.6) ---
 export const leaseCreateSchema = z.object({
   project_id: slugSchema,

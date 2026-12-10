@@ -3,6 +3,8 @@ import {
   generateId,
   taskCreateSchema,
   taskPatchSchema,
+  taskSymptomCreateSchema,
+  taskSymptomDropSchema,
   validateHumanAction,
   validateTaskWaitingSummary,
 } from "@quartetto/core";
@@ -77,6 +79,30 @@ async function assertRefExists(
   if (!id) return;
   const row = await db.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(id).first();
   if (!row) throw notFound(what);
+}
+
+export interface TaskSymptomRow {
+  id: string;
+  task_id: string;
+  message_id: string | null;
+  source: string | null;
+  words: string;
+  scene: string | null;
+  said_at: string;
+  created_at: string;
+  dropped_at: string | null;
+  drop_reason: string | null;
+}
+
+/** 取り下げていない症状を、言われた順に返す */
+export async function openSymptoms(db: D1Database, taskId: string): Promise<TaskSymptomRow[]> {
+  const rows = await db
+    .prepare(
+      "SELECT * FROM task_symptoms WHERE task_id = ? AND dropped_at IS NULL ORDER BY said_at, created_at",
+    )
+    .bind(taskId)
+    .all<TaskSymptomRow>();
+  return rows.results;
 }
 
 export function taskRoutes(): Hono<{ Bindings: Env }> {
@@ -165,8 +191,10 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 20")
       .bind(task.id)
       .all();
+    const symptoms = await openSymptoms(db, task.id);
     return c.json({
       ...taskOut(task),
+      symptoms,
       leases: leases.results.map((l) => ({
         ...l,
         external_ref: parseJson((l as { external_ref: string }).external_ref, {}),
@@ -220,6 +248,91 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     }
     await syncHumanWait(db, task.id);
     return c.json(taskOut(await getTask(db, task.id)));
+  });
+
+  // 人間の言った症状を写す。Console の発言は原文を Hub が写し、Conductor の言い換えを入れない
+  app.post("/tasks/:id/symptoms", async (c) => {
+    const db = c.env.DB;
+    const task = await getTask(db, c.req.param("id"));
+    const input = taskSymptomCreateSchema.parse(await c.req.json());
+    let words = input.words ?? "";
+    let saidAt = now();
+    if (input.message_id !== undefined) {
+      const msg = await db
+        .prepare("SELECT text, created_at FROM console_messages WHERE id = ?")
+        .bind(input.message_id)
+        .first<{ text: string | null; created_at: string }>();
+      if (!msg) throw notFound("console message");
+      if (!msg.text) {
+        throw new ApiError("validation_failed", "message_id: 文の無い発言は症状にできない", {
+          issues: ["message_id: 文の無い発言は症状にできない"],
+        });
+      }
+      const dup = await db
+        .prepare("SELECT * FROM task_symptoms WHERE task_id = ? AND message_id = ?")
+        .bind(task.id, input.message_id)
+        .first<TaskSymptomRow>();
+      if (dup) return c.json(dup, 200);
+      words = msg.text;
+      saidAt = msg.created_at;
+    }
+    const row: TaskSymptomRow = {
+      id: generateId("symptom"),
+      task_id: task.id,
+      message_id: input.message_id ?? null,
+      source: input.source ?? null,
+      words,
+      scene: input.scene ?? null,
+      said_at: saidAt,
+      created_at: now(),
+      dropped_at: null,
+      drop_reason: null,
+    };
+    await db
+      .prepare(
+        "INSERT INTO task_symptoms (id, task_id, message_id, source, words, scene, said_at, created_at, dropped_at, drop_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        row.id,
+        row.task_id,
+        row.message_id,
+        row.source,
+        row.words,
+        row.scene,
+        row.said_at,
+        row.created_at,
+        row.dropped_at,
+        row.drop_reason,
+      )
+      .run();
+    await addEvent(db, { taskId: task.id }, "task.symptom_added", {
+      symptom_id: row.id,
+      message_id: row.message_id,
+    });
+    return c.json(row, 201);
+  });
+
+  // 人間が取り下げた症状、または写し違いを外す。理由は経過に残す
+  app.post("/tasks/:id/symptoms/:sid/drop", async (c) => {
+    const db = c.env.DB;
+    const task = await getTask(db, c.req.param("id"));
+    const input = taskSymptomDropSchema.parse(await c.req.json());
+    const row = await db
+      .prepare("SELECT * FROM task_symptoms WHERE id = ? AND task_id = ?")
+      .bind(c.req.param("sid"), task.id)
+      .first<TaskSymptomRow>();
+    if (!row) throw notFound("symptom");
+    if (row.dropped_at) return c.json(row);
+    const at = now();
+    await db
+      .prepare("UPDATE task_symptoms SET dropped_at = ?, drop_reason = ? WHERE id = ?")
+      .bind(at, input.reason, row.id)
+      .run();
+    await addEvent(db, { taskId: task.id }, "task.symptom_dropped", {
+      symptom_id: row.id,
+      reason: input.reason,
+    });
+    return c.json({ ...row, dropped_at: at, drop_reason: input.reason });
   });
 
   return app;
