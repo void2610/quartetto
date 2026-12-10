@@ -173,6 +173,358 @@ const snapshot: ConsoleSnapshot = {
   conductor: null,
 };
 
+// リソース画面 (Resources.dc.html) の値。台の名前は mac-a・mac-b・win-a とクラウド
+const resourcesSnapshot: ConsoleSnapshot = {
+  ...snapshot,
+  agenda: [],
+  tasks: [
+    {
+      id: "tsk_res1",
+      project_id: "ue5",
+      parent_id: null,
+      title: "UltraRealFPS：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      status: "in_progress",
+      notes: "",
+      data: {},
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "tsk_res2",
+      project_id: "ue5",
+      parent_id: null,
+      title: "UltraRealFPS：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）",
+      status: "in_progress",
+      notes: "",
+      data: {},
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  leases: [
+    {
+      id: "lse_res1",
+      executor_id: "muse",
+      agent_id: "muse",
+      host_id: "mac-b",
+      project_id: "ue5",
+      task_id: "tsk_res1",
+      status: "active",
+      external_ref: {},
+      acquired_at: new Date(now.getTime() - 55 * 60_000).toISOString(),
+      updated_at: now.toISOString(),
+      latest_worker_status: "running",
+      latest_worker_status_at: new Date(now.getTime() - 6 * 60_000).toISOString(),
+      activity_text: "実装中",
+      last_activity_at: new Date(now.getTime() - 6 * 60_000).toISOString(),
+    },
+    {
+      id: "lse_res2",
+      executor_id: "muse",
+      agent_id: "muse",
+      host_id: "win-a",
+      project_id: "ue5",
+      task_id: "tsk_res2",
+      status: "active",
+      external_ref: {},
+      acquired_at: new Date(now.getTime() - 51 * 60_000).toISOString(),
+      updated_at: now.toISOString(),
+      latest_worker_status: "running",
+      latest_worker_status_at: new Date(now.getTime() - 2 * 60_000).toISOString(),
+      activity_text: "実装中",
+      last_activity_at: new Date(now.getTime() - 2 * 60_000).toISOString(),
+    },
+    {
+      id: "lse_res3",
+      executor_id: "conductor",
+      agent_id: "conductor",
+      host_id: "mac-a",
+      project_id: "ue5",
+      task_id: null,
+      status: "active",
+      external_ref: {},
+      acquired_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      latest_worker_status: "running",
+      latest_worker_status_at: now.toISOString(),
+      activity_text: null,
+      last_activity_at: null,
+    },
+  ],
+  projects: [
+    {
+      id: "ue5",
+      name: "UE5",
+      repo: "void2610/ue5",
+      config: {},
+      status: "active",
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  executors: [
+    {
+      id: "mac-a",
+      sort_order: 10,
+      kind: "claude-local",
+      name: "mac-a",
+      pool_id: "claude-pool",
+      capabilities: [],
+      max_concurrency: 4,
+      config: { ssh_host: "mac-a" },
+      enabled: true,
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: "mac-a",
+      agent_connected: true,
+      agent_id: "claude",
+      host_id: "mac-a",
+    },
+    {
+      id: "mac-b",
+      sort_order: 20,
+      kind: "claude-local",
+      name: "mac-b",
+      pool_id: "claude-pool",
+      capabilities: [],
+      max_concurrency: 2,
+      config: { ssh_host: "mac-b" },
+      enabled: true,
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: "mac-b",
+      agent_connected: true,
+      agent_id: "claude",
+      host_id: "mac-b",
+    },
+    {
+      id: "win-a",
+      sort_order: 30,
+      kind: "claude-local",
+      name: "win-a",
+      pool_id: "claude-pool",
+      capabilities: [],
+      max_concurrency: 3,
+      config: { ssh_host: "win-a" },
+      enabled: true,
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: "win-a",
+      agent_connected: true,
+      agent_id: "claude",
+      host_id: "win-a",
+    },
+    {
+      id: "cloud",
+      sort_order: 40,
+      kind: "claude-cloud",
+      name: "クラウド",
+      pool_id: "claude-pool",
+      capabilities: [],
+      max_concurrency: null,
+      config: {},
+      enabled: true,
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      ssh_host: null,
+      agent_connected: null,
+      agent_id: "claude",
+      host_id: "cloud",
+    },
+  ],
+  pools: [
+    {
+      id: "claude-pool",
+      capacity: null,
+      paused_until: null,
+      description: "Claude の契約枠",
+      active: 0,
+      usage: {
+        windows: [
+          { kind: "five_hour", percent_used: 8, resets_at: "2026-11-29T15:00:00.000Z" },
+          { kind: "seven_day", percent_used: 32, resets_at: "2026-12-15T15:00:00.000Z" },
+        ],
+        level: "ok",
+        measured_at: now.toISOString(),
+      },
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "api-pool",
+      capacity: null,
+      paused_until: null,
+      description: "API の枠",
+      active: 0,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "muse-pool",
+      capacity: null,
+      paused_until: null,
+      description: "Muse の契約枠",
+      active: 2,
+      usage: {
+        windows: [
+          { kind: "seven_day", percent_used: 89, resets_at: "2026-11-29T15:00:00.000Z" },
+          { kind: "extra_tokens", percent_used: 22, resets_at: null },
+        ],
+        level: "save",
+        measured_at: now.toISOString(),
+      },
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  agents: [
+    {
+      id: "conductor",
+      kind: "conductor",
+      name: "Conductor",
+      pool_id: "claude-pool",
+      needs: ["tool:claude"],
+      abilities: ["see:image", "send:midway"],
+      max_concurrency: null,
+      config: { relay_host: "mac-a" },
+      enabled: true,
+      sort_order: 10,
+      active: 1,
+      fit_host_ids: ["mac-a"],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "claude",
+      kind: "claude",
+      name: "Claude",
+      pool_id: "claude-pool",
+      needs: ["tool:claude"],
+      abilities: ["see:image", "send:midway"],
+      max_concurrency: null,
+      config: {},
+      enabled: true,
+      sort_order: 20,
+      active: 0,
+      fit_host_ids: ["mac-a", "mac-b", "win-a", "cloud"],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "claude-api",
+      kind: "claude-api",
+      name: "Claude API",
+      pool_id: "api-pool",
+      needs: ["tool:claude", "reach:ssh"],
+      abilities: ["see:image"],
+      max_concurrency: 1,
+      config: {},
+      enabled: true,
+      sort_order: 30,
+      active: 0,
+      fit_host_ids: ["mac-a", "mac-b", "win-a"],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "muse",
+      kind: "muse",
+      name: "Muse",
+      pool_id: "muse-pool",
+      needs: ["reach:ssh"],
+      abilities: ["send:midway"],
+      max_concurrency: null,
+      config: { control_host: "mac-a" },
+      enabled: true,
+      sort_order: 40,
+      active: 2,
+      fit_host_ids: ["mac-a", "mac-b", "win-a"],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  hosts: [
+    {
+      id: "mac-a",
+      name: "mac-a",
+      start: "relay",
+      labels: ["os:macos", "tool:claude", "tool:unity", "reach:ssh"],
+      labels_reported_at: now.toISOString(),
+      max_concurrency: 4,
+      one_lease_per_project: false,
+      config: { ssh_host: "mac-a" },
+      enabled: true,
+      sort_order: 10,
+      active: 0,
+      connected: true,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "mac-b",
+      name: "mac-b",
+      start: "relay",
+      labels: ["os:macos", "tool:claude", "tool:unity", "tool:xcode", "tool:unreal", "reach:ssh"],
+      labels_reported_at: now.toISOString(),
+      max_concurrency: 2,
+      one_lease_per_project: false,
+      config: { ssh_host: "mac-b" },
+      enabled: true,
+      sort_order: 20,
+      active: 1,
+      connected: true,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "win-a",
+      name: "win-a",
+      start: "relay",
+      labels: ["os:windows", "os:linux", "tool:claude", "tool:unity", "tool:unreal", "reach:ssh"],
+      labels_reported_at: now.toISOString(),
+      max_concurrency: 3,
+      one_lease_per_project: false,
+      config: { ssh_host: "win-a" },
+      enabled: true,
+      sort_order: 30,
+      active: 1,
+      connected: true,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    {
+      id: "cloud",
+      name: "クラウド",
+      start: "container",
+      labels: ["os:linux", "tool:claude"],
+      labels_reported_at: now.toISOString(),
+      max_concurrency: null,
+      one_lease_per_project: false,
+      config: { environment_id: "env_x" },
+      enabled: true,
+      sort_order: 40,
+      active: 0,
+      connected: null,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+  ],
+  conductor: {
+    id: "conductor",
+    state: "working",
+    session_id: "sess_res",
+    turn_started_at: now.toISOString(),
+    turn_completed_at: null,
+    heartbeat_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    stopped_by_human_at: null,
+  },
+};
+
 type AppExtra = React.ComponentProps<typeof AppView>;
 const html = (snap: ConsoleSnapshot, extra: Partial<AppExtra> = {}): string =>
   render(<AppView snapshot={snap} now={now} {...extra} />).container.innerHTML;
@@ -1151,43 +1503,119 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(owner).not.toContain("spin");
     expect(owner).not.toContain("続けさせる");
   });
-  it("リソースのカードと切断の赤いチップと pool のチップが出る (CN-23, 手本)", () => {
+  it("リソースは上の段に枠ごとのエージェント、下の段に台を出す (Resources.dc.html)", () => {
+    const { container } = render(
+      <AppView snapshot={resourcesSnapshot} now={now} route="#/resources" />,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("3 台が接続中");
+    expect(text).toContain("2 件が作業中");
+    const labels = [...container.querySelectorAll(".res-label")].map((el) =>
+      el.textContent?.replace(/\s+/g, ""),
+    );
+    expect(labels).toEqual(["エージェント4", "台4"]);
+    // 枠の並びと状態
+    const pools = [...container.querySelectorAll(".res-pool")];
+    expect(pools.map((el) => el.querySelector(".res-pool-name")?.textContent)).toEqual([
+      "Claude の契約枠",
+      "API の枠",
+      "Muse の契約枠",
+    ]);
+    expect(pools[0]?.textContent).toContain("利用できます");
+    expect(pools[0]?.textContent).toContain("5 時間");
+    expect(pools[0]?.textContent).toContain("8%");
+    expect(pools[0]?.textContent).toContain("0:00 に戻る");
+    expect(pools[0]?.textContent).toContain("7 日");
+    expect(pools[0]?.textContent).toContain("32%");
+    expect(pools[0]?.textContent).toContain("12/16 に戻る");
+    expect(pools[2]?.textContent).toContain("節約中");
+    expect(pools[2]?.textContent).toContain("89%");
+    expect(pools[2]?.textContent).toContain("追加の枠");
+    expect(pools[2]?.textContent).toContain("22%");
+    // エージェントの行: 組める台の札と、作業している台の点
+    const agent = (id: string) => container.querySelector(`[data-agent="${id}"]`);
+    const tags = (id: string) =>
+      [...(agent(id)?.querySelectorAll(".res-host-tag") ?? [])].map((el) => [
+        el.textContent,
+        el.classList.contains("is-on"),
+      ]);
+    expect(agent("conductor")?.textContent).toContain("配る・見る · 画像を見る");
+    expect(agent("conductor")?.textContent).toContain("動作中");
+    expect(agent("conductor")?.querySelector("button")).toBeNull();
+    expect(tags("conductor")).toEqual([["mac-a", true]]);
+    expect(agent("claude")?.textContent).toContain(
+      "台の上で claude を起こす · 作業中も指示を受け取る",
+    );
+    expect(agent("claude")?.textContent).toContain("作業はありません");
+    expect(tags("claude")).toEqual([
+      ["mac-a", false],
+      ["mac-b", false],
+      ["win-a", false],
+      ["クラウド", false],
+    ]);
+    expect(agent("claude-api")?.textContent).toContain(
+      "台の上で claude -p を起こす · 作業中は指示を送れない",
+    );
+    expect(agent("claude-api")?.textContent).toContain("0 / 1");
+    expect(tags("claude-api")).toEqual([
+      ["mac-a", false],
+      ["mac-b", false],
+      ["win-a", false],
+    ]);
+    expect(agent("muse")?.textContent).toContain("mac-a のブラウザから操作 · 動画は見られない");
+    expect(agent("muse")?.textContent).toContain("2 / 上限なし");
+    expect(tags("muse")).toEqual([
+      ["mac-a", false],
+      ["mac-b", true],
+      ["win-a", true],
+    ]);
+    // 台のカード: 接続・同時に動かせる数・作業の行・最後の動き
+    const host = (id: string) => container.querySelector(`[data-host="${id}"]`);
+    expect(host("mac-a")?.textContent).toContain("macOS · Unity · Conductor の Mac");
+    expect(host("mac-a")?.textContent).toContain("接続中");
+    expect(host("mac-a")?.textContent).toContain("0 / 4");
+    expect(host("mac-a")?.textContent).toContain("作業はありません");
+    expect(host("mac-b")?.textContent).toContain("macOS · Unity · Xcode · Unreal");
+    expect(host("mac-b")?.textContent).toContain("1 / 2");
+    expect(host("mac-b")?.textContent).toContain(
+      "UltraRealFPS：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+    );
+    expect(host("mac-b")?.textContent).toContain("Muse · UE5 · 55分前から");
+    expect(host("mac-b")?.textContent).toContain("実装中 · 最後の動き 6分前");
+    expect(host("win-a")?.textContent).toContain("Windows（WSL）· Unity · Unreal");
+    expect(host("win-a")?.textContent).toContain("1 / 3");
+    expect(host("win-a")?.textContent).toContain("Muse · UE5 · 51分前から");
+    expect(host("win-a")?.textContent).toContain("実装中 · 最後の動き 2分前");
+    expect(host("cloud")?.textContent).toContain("Linux · 作業ごとに作る入れ物");
+    expect(host("cloud")?.textContent).toContain("作業はありません");
+    expect(host("cloud")?.textContent).not.toContain("同時に動かせる数");
+    expect(host("cloud")?.querySelector(".chip")).toBeNull();
+    // 台の名前からいまの実行先の詳細へ行ける
+    expect(host("mac-b")?.querySelector("a")?.getAttribute("href")).toBe("#/resources/mac-b");
+  });
+  it("切れている台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
-      ...snapshot,
-      executors: snapshot.executors.map((e) => ({ ...e, agent_connected: false })),
-      pools: [
-        {
-          id: "claude-pool",
-          capacity: 4,
-          paused_until: null,
-          description: "Claude の契約枠",
-          active: 1,
-          created_at: now.toISOString(),
-          updated_at: now.toISOString(),
-        },
-      ],
+      ...resourcesSnapshot,
+      hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
+        h.id === "mac-b" ? { ...h, connected: false } : h,
+      ),
     };
     const { container } = render(<AppView snapshot={disconnected} now={now} route="#/resources" />);
-    const card = container.querySelector(".exec-card");
+    const card = container.querySelector('[data-host="mac-b"]');
     expect(card?.querySelector(".chip-red")?.textContent).toContain("切断");
-    expect(card?.textContent).toContain("1 / 2");
-    expect(card?.textContent).toContain("シナリオの直し");
-    expect(container.textContent).toContain("Claude の契約枠");
-    expect(container.textContent).toContain("使用中 1 / 4");
-    expect(container.textContent).toContain("利用できます");
-    const detail = html(disconnected, {
+    const detail = html(snapshot, {
       route: "#/resources/mac-a",
       executorDetail: {
-        executor: disconnected.executors[0] as ConsoleSnapshot["executors"][number],
-        leases: disconnected.leases,
-        events: disconnected.events,
+        executor: snapshot.executors[0] as ConsoleSnapshot["executors"][number],
+        leases: snapshot.leases,
+        events: snapshot.events,
       },
     });
     expect(detail).toContain("経過");
     expect(detail).toContain("作業中");
     expect(detail).not.toContain('"status":');
   });
-  it("Muse の pool は週間と追加トークン (残量) を Claude と同じメーターで出す", () => {
+  it("Muse の pool は 7 日と追加の枠 (残量) を Claude と同じメーターで出す", () => {
     const withMusePool: ConsoleSnapshot = {
       ...snapshot,
       pools: [
@@ -1217,8 +1645,8 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     };
     const { container } = render(<AppView snapshot={withMusePool} now={now} route="#/resources" />);
     expect(container.textContent).toContain("Muse の契約枠");
-    expect(container.textContent).toContain("1週間");
-    expect(container.textContent).toContain("追加トークン");
+    expect(container.textContent).toContain("7 日");
+    expect(container.textContent).toContain("追加の枠");
     expect(container.textContent).toContain("残り32億トークン");
     expect(container.textContent).toContain("上限の手前");
   });
@@ -1277,34 +1705,19 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} route="#/conductor" />);
     expect(container.querySelector("[data-sidebar-claude-usage]")).toBeNull();
   });
-  it("lease が無い実行先は空の状態、上限が無い実行先は「上限なし」と出る (手本)", () => {
+  it("作業の無い台は空の状態、上限が無い台は同時に動かせる数を出さない (手本)", () => {
     const idle: ConsoleSnapshot = {
-      ...snapshot,
-      executors: [
-        {
-          id: "cloud",
-          sort_order: 20,
-          kind: "claude-cloud",
-          name: "クラウド",
-          pool_id: null,
-          capabilities: [],
-          max_concurrency: null,
-          config: {},
-          enabled: true,
-          active: 0,
-          created_at: now.toISOString(),
-          updated_at: now.toISOString(),
-          ssh_host: null,
-          agent_connected: null,
-        },
-      ],
+      ...resourcesSnapshot,
       leases: [],
+      agents: [],
       pools: [],
+      hosts: (resourcesSnapshot.hosts ?? []).filter((h) => h.id === "cloud"),
     };
     const { container } = render(<AppView snapshot={idle} now={now} route="#/resources" />);
-    expect(container.textContent).toContain("作業はありません");
-    expect(container.textContent).toContain("上限なし");
-    expect(container.textContent).toContain("待機");
+    const card = container.querySelector('[data-host="cloud"]');
+    expect(card?.textContent).toContain("作業はありません");
+    expect(card?.textContent).not.toContain("同時に動かせる数");
+    expect(card?.querySelector(".chip")).toBeNull();
   });
   it("経過に relay.* と ssh.* と JSON が出ず、worker.status が日本語の文で出る (CN-22, 手本)", () => {
     const longPayload = { state: "working", note: "あ".repeat(200) };
@@ -1878,10 +2291,11 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(css.slice(0, start)).not.toContain("user-select: none");
   });
 
-  it("実行先グリッドは画面幅に収まる指定で、題名は1行で省略される", async () => {
+  it("台のグリッドは2段でスマホは1段、題名は1行で省略される", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = await readFile(join(here, "../src/styles.css"), "utf8");
-    expect(css).toContain("minmax(min(320px, 100%), 1fr)");
+    expect(css).toContain(".res-host-grid");
+    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
     const nameBlock = css.slice(css.indexOf(".exec-name {"), css.indexOf(".exec-name {") + 200);
     expect(nameBlock).toContain("text-overflow: ellipsis");
   });
@@ -2288,7 +2702,7 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
     }
   });
 
-  it("プロジェクト・実行先・判断待ちタスクの右クリックで正しい項目が出る", () => {
+  it("プロジェクト・台・判断待ちタスクの右クリックで正しい項目が出る", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     fireEvent.contextMenu(container.querySelector('[data-nav="project"]') as HTMLElement);
     // FIX-58: 先頭に「名前と目印を変える」が来る
@@ -2307,8 +2721,10 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
     expect(menuLabels(container)).toContain("済んだ");
     expect(menuLabels(container)).toContain("返事を書く");
     expect(menuLabels(container)).toContain("題名をコピー");
-    const resources = render(<AppView snapshot={snapshot} now={now} route="#/resources" />);
-    fireEvent.contextMenu(resources.container.querySelector(".exec-card") as HTMLElement);
+    const resources = render(
+      <AppView snapshot={resourcesSnapshot} now={now} route="#/resources" />,
+    );
+    fireEvent.contextMenu(resources.container.querySelector('[data-host="mac-b"]') as HTMLElement);
     expect(menuLabels(resources.container)).toEqual([
       "詳細を開く",
       "名前をコピー",
@@ -3048,6 +3464,26 @@ describe("FIX-61", () => {
         },
       ],
       leases: [],
+      pools: [],
+      agents: [],
+      hosts: [
+        {
+          id: "mac-b",
+          name: "mac-b",
+          start: "relay",
+          labels: ["os:macos", "tool:claude", "reach:ssh"],
+          labels_reported_at: now.toISOString(),
+          max_concurrency: 2,
+          one_lease_per_project: false,
+          config: { ssh_host: "mac-b" },
+          enabled: false,
+          sort_order: 10,
+          active: 0,
+          connected: true,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
     };
     const resources = html(snap, { route: "#/resources" });
     expect(resources).toContain("mac-b：使わない");
@@ -4035,48 +4471,29 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
   });
 });
 
-describe("実行先の設定 (ExecutorSettings 手本)", () => {
-  const mk = (id: string, order: number, over: Partial<ConsoleExecutorItem> = {}) =>
-    ({
-      id,
-      sort_order: order,
-      kind: "claude-local",
-      name: id,
-      pool_id: null,
-      capabilities: [],
-      max_concurrency: 2,
-      config: {},
-      enabled: true,
-      active: 0,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      ssh_host: null,
-      agent_connected: true,
-      ...over,
-    }) satisfies ConsoleExecutorItem;
+describe("エージェントと台の設定 (Resources.dc.html の「…」)", () => {
   const snap: ConsoleSnapshot = {
-    ...snapshot,
+    ...resourcesSnapshot,
     leases: [],
-    pools: [],
-    executors: [mk("e1", 10), mk("e2", 20), mk("e3", 30, { enabled: false })],
+    agents: (resourcesSnapshot.agents ?? []).map((a) =>
+      a.id === "claude-api" ? { ...a, enabled: false } : a,
+    ),
   };
-  const names = (container: HTMLElement, group: number) =>
-    [...(container.querySelectorAll(".res-grid")[group]?.querySelectorAll(".exec-name") ?? [])].map(
-      (el) => el.textContent,
-    );
 
-  it("使うと使わないに分かれ、使わないは薄く出る", () => {
+  it("使わないエージェントは薄く「使わない」と出て、優先の順の行は無い", () => {
     const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
-    const labels = [...container.querySelectorAll(".exec-group-label")].map((el) =>
-      el.textContent?.replace(/\s+/g, ""),
-    );
-    expect(labels).toEqual(["使う2", "使わない1"]);
-    expect(names(container, 0)).toEqual(["e1", "e2"]);
-    expect(names(container, 1)).toEqual(["e3"]);
-    expect(container.querySelectorAll(".exec-dim")).toHaveLength(1);
+    const row = container.querySelector('[data-agent="claude-api"]');
+    expect(row?.classList.contains("res-dim")).toBe(true);
+    expect(row?.textContent).toContain("使わない");
+    fireEvent.click(container.querySelector('button[aria-label="Claude の設定"]') as HTMLElement);
+    const menu = document.body.querySelector(".exec-menu");
+    expect(menu?.textContent).toContain("使う");
+    expect(menu?.textContent).toContain("同時に動かせる数");
+    expect(menu?.textContent).toContain("上限なし");
+    expect(menu?.textContent).not.toContain("優先");
   });
 
-  it("「…」で開いたメニューの優先の順で保存が呼ばれ、順が入れ替わる", async () => {
+  it("エージェントを使わないにすると保存が呼ばれ、「元に戻す」で戻る", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -4087,29 +4504,28 @@ describe("実行先の設定 (ExecutorSettings 手本)", () => {
     );
     try {
       const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
-      fireEvent.click(container.querySelector('button[aria-label="e1 の設定"]') as HTMLElement);
-      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 1 番目");
-      expect(
-        (document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLButtonElement)
-          .disabled,
-      ).toBe(true);
       fireEvent.click(
-        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+        container.querySelector('button[aria-label="Claude API の設定"]') as HTMLElement,
+      );
+      fireEvent.click(
+        document.body.querySelector('button[aria-label="Claude API を使う"]') as HTMLElement,
       );
       await act(async () => {});
-      expect(names(container, 0)).toEqual(["e2", "e1"]);
-      expect(sent[0]?.url).toBe("/api/executors/reorder");
-      expect((JSON.parse(sent[0]?.body ?? "{}") as { ids: string[] }).ids).toEqual([
-        "e2",
-        "e1",
-        "e3",
-      ]);
+      expect(sent[0]?.url).toBe("/api/agents/claude-api/settings");
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: true, max_concurrency: 1 });
+      expect(container.querySelector('[data-agent="claude-api"]')?.textContent).toContain("0 / 1");
+      fireEvent.click(screen.getByLabelText("元に戻す"));
+      await act(async () => {});
+      expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: false, max_concurrency: 1 });
+      expect(container.querySelector('[data-agent="claude-api"]')?.textContent).toContain(
+        "使わない",
+      );
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("使わないにすると保存が呼ばれ、使わないの組へ移り、「元に戻す」で戻る", async () => {
+  it("台の同時に動かせる数を増やすと、変えない enabled もいまの値で送られる", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -4120,37 +4536,12 @@ describe("実行先の設定 (ExecutorSettings 手本)", () => {
     );
     try {
       const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
-      fireEvent.click(container.querySelector('button[aria-label="e2 の設定"]') as HTMLElement);
-      fireEvent.click(document.body.querySelector('button[aria-label="e2 を使う"]') as HTMLElement);
-      await act(async () => {});
-      expect(sent[0]?.url).toBe("/api/executors/e2/settings");
-      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: false, max_concurrency: 2 });
-      expect(names(container, 0)).toEqual(["e1"]);
-      expect(names(container, 1)).toEqual(["e2", "e3"].sort());
-      fireEvent.click(screen.getByLabelText("元に戻す"));
-      await act(async () => {});
-      expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: true, max_concurrency: 2 });
-      expect(names(container, 0)).toEqual(["e1", "e2"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("同時に動かせる数を増やすと、変えない enabled もいまの値で送られる", async () => {
-    const sent: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: { body?: string }) => {
-        sent.push(init?.body ?? "");
-        return { ok: true, json: async () => ({ ok: true }) };
-      }),
-    );
-    try {
-      const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
-      fireEvent.click(container.querySelector('button[aria-label="e1 の設定"]') as HTMLElement);
+      fireEvent.click(container.querySelector('button[aria-label="mac-b の設定"]') as HTMLElement);
       fireEvent.click(document.body.querySelector('button[aria-label="増やす"]') as HTMLElement);
       await act(async () => {});
-      expect(JSON.parse(sent[0] ?? "{}")).toEqual({ enabled: true, max_concurrency: 3 });
+      expect(sent[0]?.url).toBe("/api/hosts/mac-b/settings");
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ enabled: true, max_concurrency: 3 });
+      expect(container.querySelector('[data-host="mac-b"]')?.textContent).toContain("1 / 3");
     } finally {
       vi.unstubAllGlobals();
     }
