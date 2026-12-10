@@ -57,7 +57,11 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
-- 配り先の判定（使う／使わない・同時に動かせる数・枠・同じプロジェクト）は `executors` の行で行う。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。
+- 配り先の候補は `executors` の行で並べる。`executors.agent_id`・`executors.host_id` が、その行がどのエージェントのどの台かを指し、lease を取るときに写す。
+- lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
+  - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
+  - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
+  - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
 - Muse の行は台が決まらないので `host_id` が無い。`POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 
