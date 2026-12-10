@@ -4467,4 +4467,44 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
     fireEvent.click(container.querySelector('[data-artifact-tab="pr"]') as HTMLElement);
     expect(onLoad).toHaveBeenLastCalledWith({ group: "pr", project_id: null });
   });
+
+  it("成果物の行のプロジェクトは、左の一覧と同じ目印 (絵文字、無ければ色の四角) で出す", async () => {
+    const withEmoji: ConsoleSnapshot = {
+      ...snapshot,
+      projects: [
+        { ...snapshot.projects[0], emoji: "🧪", display_name: null },
+        {
+          ...snapshot.projects[0],
+          id: "plain",
+          name: "Plain",
+          repo: null,
+          emoji: null,
+          display_name: null,
+        },
+      ],
+    } as ConsoleSnapshot;
+    const onLoad = vi.fn(async () => ({
+      items: [
+        {
+          ...brief("e1", "doc", "https://claude.ai/artifact/e", "絵文字あり", 5),
+          project_id: "demo",
+        },
+        {
+          ...brief("e2", "doc", "https://claude.ai/artifact/f", "絵文字なし", 6),
+          project_id: "plain",
+        },
+      ],
+      counts: null,
+      next_cursor: null,
+    }));
+    const { container, findByText } = render(
+      <AppView snapshot={withEmoji} now={now} route="#/artifacts" onLoadArtifacts={onLoad} />,
+    );
+    await findByText("絵文字あり");
+    const items = [...container.querySelectorAll<HTMLElement>("[data-artifact-item]")];
+    expect(items[0]?.querySelector(".art-meta .proj-mark-emoji")?.textContent).toBe("🧪");
+    expect(items[0]?.querySelector(".art-meta .proj-swatch")).toBeNull();
+    expect(items[1]?.querySelector(".art-meta .proj-mark-emoji")).toBeNull();
+    expect(items[1]?.querySelector(".art-meta .proj-swatch")).not.toBeNull();
+  });
 });

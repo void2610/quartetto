@@ -3082,11 +3082,20 @@ a.art-link:hover {
   white-space: nowrap;
   overflow: hidden;
 }
-.art-swatch {
-  flex: none;
+/* 説明の行 (12px・行高 16px) に収め、行の高さを変えない */
+.art-meta .proj-mark {
+  width: 16px;
+}
+.art-meta .proj-mark-emoji {
+  font-size: var(--fs-14);
+  line-height: var(--lh-16);
+}
+.art-meta .proj-mark:has(.proj-swatch) {
+  width: 8px;
+}
+.art-meta .proj-swatch {
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-3);
 }
 .art-meta-text {
   min-width: 0;
