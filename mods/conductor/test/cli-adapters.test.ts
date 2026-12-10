@@ -235,6 +235,12 @@ describe("CLI の実行先の config に既定を補わない", () => {
   });
 });
 
+/** 起こしの1行に base64 で埋めた run.sh などの中身 */
+function decodedScripts(launch: string): string {
+  const b64 = [...launch.matchAll(/printf %s '([A-Za-z0-9+/=]+)'/g)].map((m) => m[1] ?? "");
+  return b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
+}
+
 describe("antigravity アダプター", () => {
   it("start の run.sh は agy -p --output-format stream-json --dangerously-skip-permissions", async () => {
     const { caps, scripts } = fakeCaps();
@@ -261,6 +267,11 @@ describe("antigravity アダプター", () => {
     expect(launch).toContain('nohup "$HOME/.local/bin/qt-gui-run"');
     expect(launch).toContain("--label 'org.quartetto.antigravity-lse_0123456789abcdef'");
     expect(launch).toContain("-- /bin/sh '/Users/test/.local/share/quartetto/antigravity/");
+    const runSh = decodedScripts(launch);
+    expect(runSh).toContain(
+      `"$([ -x "$HOME/.local/libexec/antigravity-cli/antigravity" ] && echo "$HOME/.local/libexec/antigravity-cli/antigravity" || echo 'agy')"`,
+    );
+    expect(runSh).toContain("AGY_CLI_DISABLE_AUTO_UPDATE=true");
     lease.lease.external_ref = ref.external_ref;
     await adapter.cancel?.(lease);
     expect(scripts.at(-1)).toContain(
@@ -276,6 +287,7 @@ describe("antigravity アダプター", () => {
     const launch = scripts.find((s) => s.includes("nohup")) ?? "";
     expect(launch).toContain("nohup sh '/Users/test/.local/share/quartetto/antigravity/");
     expect(launch).not.toContain("qt-gui-run");
+    expect(decodedScripts(launch)).not.toContain("libexec");
   });
 
   it("WAITING で終わったら needs_input", async () => {
