@@ -294,6 +294,8 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`io.quartetto.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
+antigravity (agy) の Worker は、Mac の台では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。
+
 Windows の実行先の executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の Mac の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows の実行先の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
 
 Windows の実行先 に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
