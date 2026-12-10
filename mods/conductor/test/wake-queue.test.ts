@@ -40,7 +40,7 @@ interface World {
   setDrop: (drop: string | null) => void;
 }
 
-function world(options: { recent?: boolean } = {}): World {
+function world(options: { recent?: boolean; openLeases?: string[] } = {}): World {
   const submitted: string[] = [];
   const asUser: string[] = [];
   const posted: { url: string; body: Record<string, unknown> }[] = [];
@@ -58,6 +58,8 @@ function world(options: { recent?: boolean } = {}): World {
     let body: unknown = {};
     if (method === "GET" && url.includes("/v1/console/messages")) {
       body = { items: pending.filter((m) => !picked.has(m.id)) };
+    } else if (method === "GET" && url.includes("/v1/leases") && options.openLeases) {
+      body = { items: options.openLeases.map((id) => ({ id })) };
     } else if (method === "POST" && url.includes("/pick")) {
       const id = url.split("/v1/console/messages/")[1]?.split("/")[0] ?? "";
       if (picked.has(id)) return { ok: false, status: 409, text: "{}" };
@@ -558,6 +560,27 @@ describe("出来事のまとめ方", () => {
     const r = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
     expect(r).toEqual({ sent: false, reason: "only_info" });
     expect(state.wakeQueue.items[0]?.category).toBe("info");
+  });
+
+  it("Worker の状態の起こしは、届ける前に lease が閉じていれば出さない", async () => {
+    const w = world({ openLeases: ["lse_b"] });
+    for (const lease of ["lse_a", "lse_b"]) {
+      enqueue(
+        {
+          kind: "worker",
+          ref: lease,
+          action: "finished",
+          category: "attention",
+          text: `${lease} finished`,
+          recheck: { check: "worker-state", refs: [lease], state: "finished" },
+        },
+        T0,
+      );
+    }
+    state.execStatusCache = { lse_a: { state: "finished" }, lse_b: { state: "finished" } };
+    const r = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
+    expect(r.text).toContain("- lse_b finished");
+    expect(r.text).not.toContain("lse_a");
   });
 
   it("止まりの起こしは、控えに入れた後に Worker が動いていれば出さず、動いていなければ出す", async () => {
