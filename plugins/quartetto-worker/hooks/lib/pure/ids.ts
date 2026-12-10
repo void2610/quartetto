@@ -16,6 +16,7 @@ export const ID_PREFIXES = {
   attachment: "att_",
   museKey: "mky_",
   memoryReview: "mrv_",
+  symptom: "sym_",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
