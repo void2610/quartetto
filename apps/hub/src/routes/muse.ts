@@ -1,5 +1,4 @@
 // Muse 専用の鍵の発行・取り消しと、その鍵で Muse の VM が使う経路 (ホスト鍵・道具の取得)。
-import { relayHostOf } from "@quartetto/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { parseJson } from "../db/helpers.js";
@@ -65,21 +64,21 @@ export function museRoutes(): MuseApp {
   app.get("/muse/hosts", async (c) => {
     const principal = c.get("principal");
     const allowed = principal?.kind === "muse_key" ? new Set(principal.hosts) : null;
-    // 止めた executor も返す (止めるのは Worker の配り先から外すためで、鍵に許した Mac へ入る道は残す)
+    // 使わないにした台も返す (止めるのは配り先から外すためで、鍵に許した台へ入る道は残す)
     const { results } = await c.env.DB.prepare(
-      "SELECT config FROM executors ORDER BY enabled DESC, id",
-    ).all<{ config: string }>();
-    const byHost = new Map<string, HostOut>();
+      "SELECT id, config FROM hosts WHERE start = 'relay' ORDER BY id",
+    ).all<{ id: string; config: string }>();
+    const items: HostOut[] = [];
     for (const row of results) {
-      const config = parseJson<Record<string, unknown>>(row.config, {});
-      const host = relayHostOf(config);
-      const { ssh_user: user, ssh_host_key: hostKey } = config;
-      if (!host || typeof user !== "string" || typeof hostKey !== "string") continue;
-      if (!host || !user || !hostKey || byHost.has(host)) continue;
-      if (allowed && !allowed.has(host)) continue;
-      byHost.set(host, { host, user, host_key: hostKey });
+      const { ssh_user: user, ssh_host_key: hostKey } = parseJson<Record<string, unknown>>(
+        row.config,
+        {},
+      );
+      if (typeof user !== "string" || !user || typeof hostKey !== "string" || !hostKey) continue;
+      if (allowed && !allowed.has(row.id)) continue;
+      items.push({ host: row.id, user, host_key: hostKey });
     }
-    return c.json({ items: [...byHost.values()] });
+    return c.json({ items });
   });
 
   app.get("/muse/tool", (c) => {
