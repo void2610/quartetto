@@ -449,13 +449,14 @@ describe("Muse の ssh_host に既定 (mac-a) を補わない", () => {
     );
   });
 
-  it("見回りが使う museHostOf も、ssh_host の無い Muse の executor を誤りにする", () => {
+  it("見回りが使う museHostOf は、Muse の control_host の台の ssh_host を返し、無ければ誤りにする", () => {
+    const agents = { items: [{ id: "muse", kind: "muse", config: { control_host: "mac-b" } }] };
     expect(
-      museHostOf({ items: [{ id: "muse-mac-b", kind: "muse", config: { ssh_host: "mac-b" } }] }),
-    ).toBe("mac-b");
-    expect(() => museHostOf({ items: [{ id: "muse-mac-b", kind: "muse", config: {} }] })).toThrow(
-      "executor muse-mac-b の config.ssh_host がありません",
+      museHostOf(agents, { items: [{ id: "mac-b", config: { ssh_host: "mac-b.relay" } }] }),
+    ).toBe("mac-b.relay");
+    expect(() => museHostOf(agents, { items: [{ id: "mac-b", config: {} }] })).toThrow(
+      "agent muse の control_host の台 mac-b に config.ssh_host がありません",
     );
-    expect(museHostOf({ items: [] })).toBeNull();
+    expect(museHostOf({ items: [] }, { items: [] })).toBeNull();
   });
 });

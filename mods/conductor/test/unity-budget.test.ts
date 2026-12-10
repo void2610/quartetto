@@ -118,7 +118,8 @@ function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs:
       items: [
         {
           id: "mac-a",
-          kind: "claude-local",
+          start: "relay",
+          labels: ["tool:claude"],
           enabled: true,
           config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
         },

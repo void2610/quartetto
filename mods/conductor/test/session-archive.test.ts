@@ -221,7 +221,12 @@ describe("見回りの片付け", () => {
     const out = await sweepStaleSessions(
       caps,
       "https://hub",
-      { items: [{ kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }] },
+      {
+        agents: {
+          items: [{ id: "muse", kind: "muse", enabled: true, config: { control_host: "mac-a" } }],
+        },
+        hosts: { items: [{ id: "mac-a", config: { ssh_host: "mac-a" } }] },
+      },
       [{ id: "lse_active", external_ref: { task_url: "https://muse/t-active" } }],
       NOW,
     );
@@ -294,7 +299,12 @@ describe("見回りの片付け", () => {
     const out = await sweepStaleSessions(
       caps,
       "https://hub",
-      { items: [{ kind: "muse", enabled: true, config: { ssh_host: "mac-a" } }] },
+      {
+        agents: {
+          items: [{ id: "muse", kind: "muse", enabled: true, config: { control_host: "mac-a" } }],
+        },
+        hosts: { items: [{ id: "mac-a", config: { ssh_host: "mac-a" } }] },
+      },
       [],
       NOW,
     );

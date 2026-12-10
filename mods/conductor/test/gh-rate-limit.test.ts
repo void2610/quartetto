@@ -164,13 +164,15 @@ describe("見回りの認証の確かめ", () => {
               items: [
                 {
                   id: "mac-a",
-                  kind: "claude-local",
+                  start: "relay",
+                  labels: ["tool:claude"],
                   enabled: true,
                   config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
                 },
                 {
                   id: "mac-b",
-                  kind: "claude-local",
+                  start: "relay",
+                  labels: ["tool:claude"],
                   enabled: true,
                   config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
                 },

@@ -899,12 +899,13 @@ describe("起床ループ (7.7)", () => {
     const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
     const { caps } = fakeCaps([
       {
-        match: (u) => u.includes("/v1/executors"),
+        match: (u) => u.includes("/v1/hosts"),
         respond: () => ({
           items: [
             {
               id: "mac-a",
-              kind: "claude-local",
+              start: "relay",
+              labels: ["tool:claude"],
               enabled: true,
               config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
             },
