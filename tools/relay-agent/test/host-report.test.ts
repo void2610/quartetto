@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type HostProbeDeps, probeHost } from "../src/host-report.js";
+import { type HostProbeDeps, probeHost, windowsToWslPath } from "../src/host-report.js";
 
 function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
   return {
@@ -58,6 +58,35 @@ describe("台の報告", () => {
       "tool:unreal",
       "reach:ssh",
     ]);
+  });
+
+  it("WSL では Unity Hub で置き場所を変えた Editor も、Hub の設定から見つける", async () => {
+    const hubSetting = "/mnt/c/Users/u/AppData/Roaming/UnityHub/secondaryInstallPath.json";
+    const report = await probeHost(
+      deps({
+        platform: "linux",
+        readText: (p) =>
+          p === "/proc/version"
+            ? "Linux version 6.6 (microsoft-standard-WSL2)"
+            : p === hubSetting
+              ? JSON.stringify("C:\\Unity\\Editors")
+              : null,
+        glob: (p) =>
+          p === "/mnt/*/Users/*/AppData/Roaming/UnityHub/secondaryInstallPath.json"
+            ? [hubSetting]
+            : p === "/mnt/c/Unity/Editors/*/Editor/Unity.exe"
+              ? ["/mnt/c/Unity/Editors/6000.3.10f1/Editor/Unity.exe"]
+              : [],
+      }),
+    );
+    expect(report.labels).toEqual(["os:linux", "os:windows", "tool:unity", "reach:ssh"]);
+    expect(report.tools.unity).toEqual(["/mnt/c/Unity/Editors/6000.3.10f1/Editor/Unity.exe"]);
+  });
+
+  it("Windows のパスを WSL から見たパスにする", () => {
+    expect(windowsToWslPath("C:\\Unity\\Editors")).toBe("/mnt/c/Unity/Editors");
+    expect(windowsToWslPath("D:/Game Editors/")).toBe("/mnt/d/Game Editors");
+    expect(windowsToWslPath("relative\\path")).toBeNull();
   });
 
   it("WSL でない Linux では Windows の物を探さない", async () => {

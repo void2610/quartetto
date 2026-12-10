@@ -40,6 +40,36 @@ const WINDOWS_GLOBS: Record<string, string[]> = {
   ],
 };
 
+// Unity Hub で置き場所を変えた Editor は、Hub の設定 (secondaryInstallPath.json) にだけ置き場所が残る
+const UNITY_HUB_INSTALL_PATH = "/mnt/*/Users/*/AppData/Roaming/UnityHub/secondaryInstallPath.json";
+
+/** "C:\\Unity\\Editors" を WSL から見たパス (/mnt/c/Unity/Editors) にする */
+export function windowsToWslPath(path: string): string | null {
+  const m = /^([A-Za-z]):[\\/]*(.*)$/.exec(path.trim());
+  const [, drive, tail] = m ?? [];
+  if (drive === undefined) return null;
+  const rest = (tail ?? "")
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .join("/");
+  return `/mnt/${drive.toLowerCase()}${rest ? `/${rest}` : ""}`;
+}
+
+function unityHubEditors(deps: HostProbeDeps): string[] {
+  const found: string[] = [];
+  for (const file of deps.glob(UNITY_HUB_INSTALL_PATH)) {
+    let dir: unknown;
+    try {
+      dir = JSON.parse(deps.readText(file) ?? "null");
+    } catch {
+      continue;
+    }
+    const wsl = typeof dir === "string" ? windowsToWslPath(dir) : null;
+    if (wsl) found.push(...deps.glob(`${wsl}/*/Editor/Unity.exe`));
+  }
+  return found;
+}
+
 /** 台の上で起こすエージェントの CLI。見つかれば tool:<名前> を出す */
 const AGENT_CLIS = ["claude", "agy", "codex"] as const;
 
@@ -75,7 +105,8 @@ export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
     if (isWsl(deps)) {
       labels.push("os:windows");
       for (const [tool, patterns] of Object.entries(WINDOWS_GLOBS)) {
-        const found = [...new Set(patterns.flatMap((p) => deps.glob(p)))];
+        const extra = tool === "unity" ? unityHubEditors(deps) : [];
+        const found = [...new Set([...patterns.flatMap((p) => deps.glob(p)), ...extra])];
         if (found.length > 0) tools[tool] = found;
       }
     }
