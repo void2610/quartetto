@@ -20,7 +20,10 @@ DELETE FROM executors
 WHERE host_id IS NOT NULL
   AND agent_id IN (SELECT id FROM agents WHERE kind IN ('claude', 'claude-api'));
 
--- Claude API の鍵は台の claude-sdk-chat の設定から読むので、鍵のある台 (台の報告の key:anthropic-api) にだけ組む
+-- Claude API の鍵は台の claude-sdk-chat の設定から macOS の plutil で読むので、鍵のある Mac (台の報告の key:anthropic-api) にだけ組む
 UPDATE agents SET needs = json_insert(needs, '$[#]', 'key:anthropic-api')
 WHERE kind = 'claude-api'
   AND NOT EXISTS (SELECT 1 FROM json_each(agents.needs) WHERE value = 'key:anthropic-api');
+UPDATE agents SET needs = json_insert(needs, '$[#]', 'os:macos')
+WHERE kind = 'claude-api'
+  AND NOT EXISTS (SELECT 1 FROM json_each(agents.needs) WHERE value = 'os:macos');

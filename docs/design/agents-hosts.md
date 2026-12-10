@@ -10,7 +10,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに `key:anthropic-api`（鍵は台の claude-sdk-chat の設定から読む）、Muse は `reach:ssh` |
+| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに `key:anthropic-api` と `os:macos`（鍵は台の claude-sdk-chat の設定から plutil で読む）、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
@@ -47,7 +47,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
 
-見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。
+見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがある台には `key:anthropic-api` を付ける（鍵は有無だけを見て、値は報告に載せない）。
 
 ## 組めるか
 

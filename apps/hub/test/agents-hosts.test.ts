@@ -465,7 +465,11 @@ describe("migration 0037 (Claude と Claude API の組の行をエージェン�
     const row = await db
       .prepare("SELECT needs FROM agents WHERE id = 'claude-api'")
       .first<{ needs: string }>();
-    expect(JSON.parse(row?.needs ?? "[]")).toContain("key:anthropic-api");
+    expect(JSON.parse(row?.needs ?? "[]")).toEqual([
+      "tool:claude",
+      "key:anthropic-api",
+      "os:macos",
+    ]);
   });
 });
 
