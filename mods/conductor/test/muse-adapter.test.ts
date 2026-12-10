@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
   MUSE_DONE_NO_REPORT_GRACE_MS,
@@ -10,6 +10,7 @@ import {
   sshHost,
 } from "../src/executors/muse.js";
 import { shellJoin } from "../src/host-shell.js";
+import { state } from "../src/state.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 /** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
@@ -47,6 +48,10 @@ function fakeCaps(stdout: string | (() => string), seen?: string[][]): Caps {
 }
 
 describe("muse アダプター (9.4, MU-04)", () => {
+  beforeEach(() => {
+    state.museDoneNoReport = {};
+  });
+
   it("qt-muse は既定の30秒ではなく、操作の結果まで待てる時間で呼ぶ", async () => {
     const inits: unknown[] = [];
     const caps = {
@@ -325,6 +330,16 @@ describe("muse アダプター (9.4, MU-04)", () => {
       state: "needs_input",
       questions: ["Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み）"],
     });
+  });
+
+  it("報告の無い終わりの猶予は、アダプターを作り直しても数え続ける", async () => {
+    const idle = fakeCaps(
+      JSON.stringify({ state: "done", report: null, last_messages: [], panel_status: "リンク済み" }),
+    );
+    let t = 0;
+    expect((await createMuseAdapter(idle, () => t).status(ctx)).state).toBe("working");
+    t = MUSE_DONE_NO_REPORT_GRACE_MS;
+    expect((await createMuseAdapter(idle, () => t).status(ctx)).state).toBe("needs_input");
   });
 
   it("受けた旨だけ返して一度終わり、作業に戻った Muse は起こさない", async () => {
