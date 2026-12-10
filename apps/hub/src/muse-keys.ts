@@ -111,3 +111,20 @@ export function museKeyAllows(method: string, path: string, hosts: string[]): bo
   const action = path.split("/").pop() ?? "";
   return hosts.includes(decodeURIComponent(relay[1] ?? "")) && RELAY_METHODS[action] === method;
 }
+
+/** 鍵に許す host を置き換える。鍵の平文は変わらないので、Muse の側の設定は触らずに済む */
+export async function setMuseKeyHosts(
+  db: D1Database,
+  id: string,
+  hosts: string[],
+): Promise<MuseKeyRow | null> {
+  await db
+    .prepare("UPDATE muse_keys SET hosts = ? WHERE id = ? AND revoked_at IS NULL")
+    .bind(JSON.stringify(hosts), id)
+    .run();
+  const row = await db
+    .prepare("SELECT id, name, hosts, created_at, revoked_at FROM muse_keys WHERE id = ?")
+    .bind(id)
+    .first<MuseKeyDbRow>();
+  return row ? rowOut(row) : null;
+}

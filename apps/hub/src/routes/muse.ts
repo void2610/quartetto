@@ -1,20 +1,23 @@
 // Muse 専用の鍵の発行・取り消しと、その鍵で Muse の VM が使う経路 (ホスト鍵・道具の取得)。
+import { relayHostOf } from "@quartetto/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { parseJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { MUSE_TOOL_SOURCE } from "../generated/muse-tool.js";
-import { issueMuseKey, listMuseKeys, revokeMuseKey } from "../muse-keys.js";
+import { issueMuseKey, listMuseKeys, revokeMuseKey, setMuseKeyHosts } from "../muse-keys.js";
 
 type MuseApp = Hono<{ Bindings: Env; Variables: HubVariables }>;
 
+const hostsSchema = z
+  .array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/))
+  .min(1)
+  .max(20);
+
 const issueSchema = z.object({
   name: z.string().min(1).max(100),
-  hosts: z
-    .array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/))
-    .min(1)
-    .max(20),
+  hosts: hostsSchema,
 });
 
 /** 道具に焼き込む Hub の URL の置き場所。道具のソースにはこの文字列が1度だけ現れる */
@@ -32,6 +35,13 @@ export function museKeyRoutes(): MuseApp {
   });
 
   app.get("/muse-keys", async (c) => c.json({ items: await listMuseKeys(c.env.DB) }));
+
+  app.post("/muse-keys/:id/hosts", async (c) => {
+    const body = z.object({ hosts: hostsSchema }).parse(await c.req.json().catch(() => null));
+    const row = await setMuseKeyHosts(c.env.DB, c.req.param("id"), [...new Set(body.hosts)]);
+    if (!row) throw notFound("muse key");
+    return c.json(row);
+  });
 
   app.post("/muse-keys/:id/revoke", async (c) => {
     const row = await revokeMuseKey(c.env.DB, c.req.param("id"));
@@ -62,9 +72,9 @@ export function museRoutes(): MuseApp {
     const byHost = new Map<string, HostOut>();
     for (const row of results) {
       const config = parseJson<Record<string, unknown>>(row.config, {});
-      const { ssh_host: host, ssh_user: user, ssh_host_key: hostKey } = config;
-      if (typeof host !== "string" || typeof user !== "string" || typeof hostKey !== "string")
-        continue;
+      const host = relayHostOf(config);
+      const { ssh_user: user, ssh_host_key: hostKey } = config;
+      if (!host || typeof user !== "string" || typeof hostKey !== "string") continue;
       if (!host || !user || !hostKey || byHost.has(host)) continue;
       if (allowed && !allowed.has(host)) continue;
       byHost.set(host, { host, user, host_key: hostKey });

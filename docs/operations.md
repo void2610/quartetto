@@ -102,11 +102,14 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
   "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["<Conductor の Mac の名前>","<2台目の Mac の名前>"]}'
 # 一覧 (平文とハッシュは出ない)
 curl -s -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys"
+# 入れる host の置き換え。鍵の平文は変わらないので、Muse の秘密の設定は貼り替えない
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  "$HUB/v1/muse-keys/<id>/hosts" -d '{"hosts":["<Mac の名前>","<Windows の実行先の名前>"]}'
 # 取り消し。以後その鍵は 401
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke"
 ```
 
-入れる host を変えるときは、新しい鍵を発行して貼り替え、古い鍵を取り消します。
+host は中継名で書きます。executor の `ssh_host` が `ssh://ユーザー@ホスト:ポート` の形なら、そのホストの部分です。
 
 ### 人間が Muse の秘密の設定に貼る
 
