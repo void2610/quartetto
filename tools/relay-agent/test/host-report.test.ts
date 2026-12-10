@@ -15,6 +15,24 @@ function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
 }
 
 describe("台の報告", () => {
+  it("claude-sdk-chat の設定に API キーがあれば key:anthropic-api を付け、鍵の値は載せない", async () => {
+    const key = "sk-test-value";
+    const withKey = await probeHost(
+      deps({
+        readText: (p) =>
+          p === "/home/u/.config/claude-sdk-chat/config.json"
+            ? JSON.stringify({ apiKey: key })
+            : null,
+      }),
+    );
+    expect(withKey.labels).toEqual(["os:macos", "key:anthropic-api", "reach:ssh"]);
+    expect(JSON.stringify(withKey)).not.toContain(key);
+    const empty = await probeHost(
+      deps({ readText: (p) => (p.endsWith("config.json") ? '{"apiKey":""}' : null) }),
+    );
+    expect(empty.labels).not.toContain("key:anthropic-api");
+  });
+
   it("macOS では Spotlight で見つけた物を tool: のラベルにし、claude と中継の ssh を足す", async () => {
     const bundles: Record<string, string[]> = {
       "com.unity3d.UnityEditor5.x": ["/Applications/Unity/Hub/Editor/6000.0.0f1/Unity.app"],

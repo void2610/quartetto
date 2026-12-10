@@ -87,6 +87,20 @@ function cliCandidates(deps: HostProbeDeps, cli: string): string[] {
   return [...new Set([...fromPath, ...known])].map((dir) => join(dir, cli));
 }
 
+// Claude API の Worker は、この台の claude-sdk-chat の設定から鍵を読む。鍵は有無だけを見て、値は報告に載せない
+const ANTHROPIC_KEY_FILE = ".config/claude-sdk-chat/config.json";
+
+function hasAnthropicKey(deps: HostProbeDeps): boolean {
+  const text = deps.readText(join(deps.home, ANTHROPIC_KEY_FILE));
+  if (!text) return false;
+  try {
+    const key = (JSON.parse(text) as { apiKey?: unknown }).apiKey;
+    return typeof key === "string" && key.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function isWsl(deps: HostProbeDeps): boolean {
   return /microsoft/i.test(deps.readText("/proc/version") ?? "");
 }
@@ -116,6 +130,7 @@ export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
     if (found) tools[cli] = [found];
   }
   for (const tool of Object.keys(tools).sort()) labels.push(`tool:${tool}`);
+  if (hasAnthropicKey(deps)) labels.push("key:anthropic-api");
   // 中継のエージェントが動いていれば、外のエージェントは中継の ssh でこの台に入れる
   labels.push("reach:ssh");
   return { labels, tools };
