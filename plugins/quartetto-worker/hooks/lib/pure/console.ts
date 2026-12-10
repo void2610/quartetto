@@ -367,6 +367,43 @@ export interface ConsoleAgendaItem {
   attachments?: ConsoleAttachmentMeta[];
 }
 
+/** 控えの画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
+export type ConsoleAgendaListStatus = "open" | "done";
+
+/** 控えの画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
+export interface ConsoleAgendaListItem {
+  id: string;
+  kind: string;
+  content: string;
+  ref: string | null;
+  due_at: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  /** ref が tsk_… のときのタスクの題。引けなければ null */
+  ref_title: string | null;
+  /** ref が con_… / utt_… のときの、その発言の原文。引けなければ null */
+  ref_text: string | null;
+  /** 会話のその発言へ送るための発言の id (con_…)。utt_… は元の Console の発言。無ければ null */
+  ref_message_id: string | null;
+}
+
+/** 控えの画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
+export interface ConsoleAgendaListQuery {
+  status: ConsoleAgendaListStatus;
+  cursor?: string | null;
+}
+
+/** 控えの画面の1ページ (30件)。続きがあれば next_cursor が付く */
+export interface ConsoleAgendaListPage {
+  items: ConsoleAgendaListItem[];
+  next_cursor: string | null;
+}
+
+/** 控えの画面の1ページの件数 */
+export const AGENDA_LIST_PAGE_SIZE = 30;
+
 export interface ConsoleTaskItem {
   id: string;
   project_id: string | null;
@@ -608,6 +645,8 @@ export interface ConsoleSnapshot {
   conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
   memory_review_count?: number;
+  /** 開いている控え (判断のカード以外) の件数。左の一覧の「控え」に出す。古い Hub では届かない */
+  agenda_open_count?: number;
 }
 
 /** 記憶の画面の1件 (docs/design/memory-review.md)。deleted は出さない */
@@ -739,6 +778,8 @@ export const FINISHED_TASKS_PAGE_SIZE = 20;
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
+  /** 控えの画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
+  agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
   finishedTasks(
@@ -1619,6 +1660,7 @@ export type ConsoleRoute =
   | { kind: "resources" }
   | { kind: "resource"; executorId: string }
   | { kind: "memory" }
+  | { kind: "agenda" }
   | { kind: "artifacts" };
 
 /** CN-23: # を読む。空と未知のものは最初に開く Conductor にする */
@@ -1633,6 +1675,7 @@ export function parseRoute(hash: string): ConsoleRoute {
   const resource = /^\/resources\/(.+)$/.exec(h);
   if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
   if (h === "/memory") return { kind: "memory" };
+  if (h === "/agenda") return { kind: "agenda" };
   if (h === "/artifacts") return { kind: "artifacts" };
   const message = /^\/conductor\?(?:.*&)?message=([^&]+)/.exec(h);
   if (message) return { kind: "conductor", messageId: decodeURIComponent(message[1] ?? "") };
@@ -1658,6 +1701,8 @@ export function routeHash(route: ConsoleRoute): string {
       return `#/resources/${encodeURIComponent(route.executorId)}`;
     case "memory":
       return "#/memory";
+    case "agenda":
+      return "#/agenda";
     case "artifacts":
       return "#/artifacts";
   }

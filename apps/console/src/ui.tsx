@@ -8,6 +8,8 @@ import {
   CONVERSATION_PAGE_SIZE,
   type ConductorState,
   type ConsoleAgendaItem,
+  type ConsoleAgendaListPage,
+  type ConsoleAgendaListQuery,
   type ConsoleArtifactItem,
   type ConsoleArtifactPage,
   type ConsoleArtifactQuery,
@@ -86,6 +88,7 @@ import {
   CircleMinus,
   CirclePause,
   CircleX,
+  ClipboardList,
   Clock,
   Cloud,
   Code,
@@ -137,6 +140,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AgendaView } from "./agenda.js";
 import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
 import {
   Command,
@@ -254,6 +258,8 @@ export interface AppProps {
   onLoadMemory?: () => Promise<ConsoleMemoryData>;
   /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
   onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
+  /** 控えの画面の1ページを引く。無ければ空の画面を出す */
+  onLoadAgenda?: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
   onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
   onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
@@ -279,6 +285,11 @@ export interface AppProps {
 const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
   items: [],
   counts: null,
+  next_cursor: null,
+});
+
+const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
+  items: [],
   next_cursor: null,
 });
 
@@ -5046,6 +5057,18 @@ function SidebarContent({
           <span className="nav-memory-count">{snapshot.memory_review_count}</span>
         ) : null}
       </a>
+      <a
+        className={`nav-item${route.kind === "agenda" ? " is-active" : ""}`}
+        data-nav="agenda"
+        href="#/agenda"
+        aria-current={route.kind === "agenda" ? "page" : undefined}
+      >
+        <ClipboardList size={18} strokeWidth={1.8} />
+        <span style={{ flex: 1 }}>控え</span>
+        {(snapshot.agenda_open_count ?? 0) > 0 ? (
+          <span className="count-num">{snapshot.agenda_open_count}</span>
+        ) : null}
+      </a>
       <SidebarClaudeUsage snapshot={snapshot} now={now} />
     </nav>
   );
@@ -5069,6 +5092,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
       return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
     case "memory":
       return "記憶";
+    case "agenda":
+      return "控え";
     case "artifacts":
       return "成果物";
   }
@@ -5679,6 +5704,7 @@ export function AppView(props: AppProps) {
     panelAvailable:
       props.onPanelOpenChange !== undefined &&
       route.kind !== "memory" &&
+      route.kind !== "agenda" &&
       route.kind !== "artifacts",
     panelTab,
     onPanelTabChange: setPanelTab,
@@ -5753,7 +5779,7 @@ export function AppView(props: AppProps) {
           {route.kind === "conductor" && conductor ? (
             <ConductorPowerButton power={power} phone onPower={props.onConductorPower} />
           ) : null}
-          {route.kind === "artifacts" ? (
+          {route.kind === "artifacts" || route.kind === "agenda" ? (
             <span className="mh-spacer" aria-hidden="true" />
           ) : (
             <button
@@ -5789,7 +5815,9 @@ export function AppView(props: AppProps) {
                 <span>ここに落として画像を添付</span>
               </div>
             ) : null}
-            {route.kind === "memory" || route.kind === "artifacts" ? null : (
+            {route.kind === "memory" ||
+            route.kind === "agenda" ||
+            route.kind === "artifacts" ? null : (
               <header className="center-header">
                 <h1 className="screen-title">{screenName(snapshot, route)}</h1>
                 {route.kind === "conductor" ? (
@@ -5816,7 +5844,13 @@ export function AppView(props: AppProps) {
             {route.kind === "conductor" && props.powerFailure ? (
               <output className="power-failed is-failed">{props.powerFailure}</output>
             ) : null}
-            {route.kind === "artifacts" ? (
+            {route.kind === "agenda" ? (
+              <AgendaView
+                openCount={snapshot.agenda_open_count}
+                now={now}
+                onLoad={props.onLoadAgenda ?? loadNoAgenda}
+              />
+            ) : route.kind === "artifacts" ? (
               <ArtifactsView
                 projects={snapshot.projects ?? []}
                 now={now}
