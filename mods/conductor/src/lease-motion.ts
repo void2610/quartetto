@@ -124,5 +124,23 @@ export function stillText(
     act.sentAfter ? "送った後も変化なし" : "",
     act.nudged ? "mod が急かしても動きません" : "",
   ].filter(Boolean);
-  return `${label}が ${act.minutes} 分動いていません（${notes.join("・")}）${detail ? `：${detail}` : ""}。タスク：${task}。Worker の最新の発言を読み、送った文が届いたか、答え・次の指示・閉じのどれが要るかを決める`;
+  return `${label}が ${act.minutes} 分動いていません（${notes.join("・")}）${detail ? `：${detail}` : ""}。タスク：${task}。Worker の最新の発言を読み、送った文が届いたか、答え・次の指示・閉じのどれが要るかを決める。待つなら lease の ID を書いた followup を due_at 付きで置けば、その時刻まで起こし直さない`;
+}
+
+export interface FollowupLike {
+  kind: string;
+  ref?: string | null;
+  content?: string;
+  due_at?: string | null;
+}
+
+/** Conductor が lease かタスクの ID を書いた followup を先の時刻に置いていれば、その時刻まで待つと決めている */
+export function waitingByFollowup(agenda: FollowupLike[], ids: string[], now: Date): boolean {
+  return agenda.some((a) => {
+    if (a.kind !== "followup" || !a.due_at) return false;
+    const due = Date.parse(a.due_at);
+    if (!Number.isFinite(due) || due <= now.getTime()) return false;
+    const text = `${a.ref ?? ""} ${a.content ?? ""}`;
+    return ids.some((id) => id !== "" && text.includes(id));
+  });
 }

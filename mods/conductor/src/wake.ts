@@ -26,6 +26,7 @@ import {
   workflowRunText,
 } from "./infra-watch.js";
 import {
+  type FollowupLike,
   LEASE_STILL_MS,
   NUDGE_REPEAT_MS,
   NUDGE_STILL_MS,
@@ -34,6 +35,7 @@ import {
   stillAction,
   stillText,
   threadContent,
+  waitingByFollowup,
 } from "./lease-motion.js";
 import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
@@ -888,6 +890,10 @@ export async function wakeTick(
       if (act?.kind !== "wake") return;
       const dedupe = `still:${lease.id}:${act.since}:${act.round}`;
       if (hasSeen(dedupe)) return;
+      const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(
+        () => ({ items: [] as FollowupLike[] }),
+      )) as { items?: FollowupLike[] };
+      if (waitingByFollowup(agendaOut.items ?? [], [lease.id, lease.task_id ?? ""], now)) return;
       const task = lease.task_id
         ? ((await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(() => null)) as {
             title?: string;

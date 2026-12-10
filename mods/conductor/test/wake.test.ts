@@ -2551,6 +2551,34 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
     expect(stillWakes(submitted)[1]).toContain("71 分動いていません");
   });
 
+  it("lease の ID を書いた先の時刻の followup があれば、その時刻まで起こし直さない", async () => {
+    const due = new Date(base + 200 * min).toISOString();
+    const { caps, submitted } = fakeCaps([
+      {
+        match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+        respond: () => ({
+          items: [
+            {
+              kind: "followup",
+              ref: null,
+              content: `枠が戻ったら ${lease.id} に再開を送る`,
+              due_at: due,
+            },
+          ],
+        }),
+      },
+      ...routesWith(() => [lease]),
+    ]);
+    await tick(caps, finished, 0);
+    await tick(caps, finished, 11);
+    await tick(caps, finished, 71);
+    await tick(caps, finished, 131);
+    expect(stillWakes(submitted)).toHaveLength(0);
+    await tick(caps, finished, 201);
+    expect(stillWakes(submitted)).toHaveLength(1);
+    expect(stillWakes(submitted)[0]).toContain("201 分動いていません");
+  });
+
   it("閉じた lease には出さない", async () => {
     let open = true;
     const { caps, submitted } = fakeCaps(routesWith(() => (open ? [lease] : [])));
