@@ -1,6 +1,7 @@
 // tasks (6.4, 6.8)。Hub は状態ラベルや中身を検証せず、形式だけを見る (H-09, T-01〜T-03)
 import {
   generateId,
+  taskAcceptanceSchema,
   taskCreateSchema,
   taskPatchSchema,
   taskSymptomCreateSchema,
@@ -333,6 +334,48 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       reason: input.reason,
     });
     return c.json({ ...row, dropped_at: at, drop_reason: input.reason });
+  });
+
+  // 受け取り。開いた症状のすべてに判定が要る。1 件でも残れば受け取らず、残る症状の原文を返す
+  app.post("/tasks/:id/acceptances", async (c) => {
+    const db = c.env.DB;
+    const task = await getTask(db, c.req.param("id"));
+    const input = taskAcceptanceSchema.parse(await c.req.json());
+    const open = await openSymptoms(db, task.id);
+    const byId = new Map(open.map((s) => [s.id, s]));
+    const unknown = input.checks
+      .filter((ch) => !byId.has(ch.symptom_id))
+      .map((ch) => ch.symptom_id);
+    if (unknown.length > 0) {
+      const msg = `checks: このタスクの開いた症状ではない: ${unknown.join(", ")}`;
+      throw new ApiError("validation_failed", msg, { issues: [msg] });
+    }
+    const checked = new Set(input.checks.map((ch) => ch.symptom_id));
+    const missing = open.filter((s) => !checked.has(s.id));
+    if (missing.length > 0) {
+      const msg = `見ていない症状があります。それぞれの場面のコマを見てから判定を付けてください: ${missing
+        .map((s) => `${s.id}「${s.words}」`)
+        .join(" / ")}`;
+      throw new ApiError("validation_failed", msg, {
+        issues: [msg],
+        missing: missing.map((s) => ({ id: s.id, words: s.words, scene: s.scene })),
+      });
+    }
+    const remaining = input.checks
+      .filter((ch) => ch.verdict === "remains")
+      .map((ch) => {
+        const s = byId.get(ch.symptom_id) as TaskSymptomRow;
+        return { id: s.id, words: s.words, scene: s.scene };
+      });
+    const accepted = remaining.length === 0;
+    await addEvent(
+      db,
+      { taskId: task.id, leaseId: input.lease_id ?? null },
+      accepted ? "task.accepted" : "task.acceptance_failed",
+      { checks: input.checks },
+    );
+    await recomputeTaskState(db, task.id);
+    return c.json({ accepted, remaining, task: taskOut(await getTask(db, task.id)) }, 201);
   });
 
   return app;

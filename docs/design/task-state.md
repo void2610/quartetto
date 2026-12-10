@@ -64,6 +64,8 @@
 - 人間が取り下げた症状と写し違いは `POST /v1/tasks/:id/symptoms/:sid/drop`（`reason` が要る）で外す。行は消さず `dropped_at` と理由を残す。
 - 写す・外すは、経過に `task.symptom_added`・`task.symptom_dropped` として残る。状態は変えない。
 - `GET /v1/tasks/:id` の `symptoms` に、取り下げていない症状を言われた順に返す。
+- 受け取りは `POST /v1/tasks/:id/acceptances`。`checks` に、開いた症状のすべてについて、判定（`fixed`・`remains`）・見た画像（`images`）・その場面のコマ（`frames`）を書く。開いた症状が1件でも抜けていれば、抜けた症状の原文を挙げて断る（`details.missing`）。このタスクの開いた症状でない id も断る。
+- 判定がすべて `fixed` なら経過に `task.accepted`、1件でも `remains` なら `task.acceptance_failed` を残し、残る症状の原文を `remaining` で返す。どちらも `checks` をそのまま残す。
 
 ## 3. Hub の作り
 

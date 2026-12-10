@@ -127,3 +127,57 @@ describe("タスクの症状", () => {
     expect(ev.payload.reason).toBe("写し違い");
   });
 });
+
+describe("受け取り", () => {
+  const check = (symptom_id: string, verdict: "fixed" | "remains") => ({
+    symptom_id,
+    verdict,
+    images: ["/tmp/qt-scope/fix/grid_lean.png"],
+    frames: "傾け f56・f72・f96・f108",
+  });
+
+  it("開いた症状のどれかに判定が無ければ、その症状の原文を挙げて断る", async () => {
+    const id = await makeTask();
+    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    await post(`/v1/tasks/${id}/symptoms`, { words: "走りで黒い部品が浮く", source: "x" });
+    const res = await post(`/v1/tasks/${id}/acceptances`, { checks: [check(a.body.id, "fixed")] });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toContain("走りで黒い部品が浮く");
+    expect(res.body.error.details.missing.map((m: { words: string }) => m.words)).toEqual([
+      "走りで黒い部品が浮く",
+    ]);
+  });
+
+  it("このタスクの開いた症状でない id は断る", async () => {
+    const id = await makeTask();
+    const res = await post(`/v1/tasks/${id}/acceptances`, {
+      checks: [check("sym_00000000000000ff", "fixed")],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("1 件でも残れば受け取らず、残る症状の原文を返して経過に残す", async () => {
+    const id = await makeTask();
+    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const res = await post(`/v1/tasks/${id}/acceptances`, {
+      checks: [check(a.body.id, "remains")],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.accepted).toBe(false);
+    expect(res.body.remaining).toEqual([{ id: a.body.id, words: SAID, scene: null }]);
+    const task = await req(`/v1/tasks/${id}`);
+    expect(
+      task.body.recent_events.some((e: { type: string }) => e.type === "task.acceptance_failed"),
+    ).toBe(true);
+  });
+
+  it("全件直っていれば task.accepted を残す", async () => {
+    const id = await makeTask();
+    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const res = await post(`/v1/tasks/${id}/acceptances`, { checks: [check(a.body.id, "fixed")] });
+    expect(res.body.accepted).toBe(true);
+    const task = await req(`/v1/tasks/${id}`);
+    const ev = task.body.recent_events.find((e: { type: string }) => e.type === "task.accepted");
+    expect(ev.payload.checks[0].frames).toBe("傾け f56・f72・f96・f108");
+  });
+});

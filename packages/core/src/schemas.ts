@@ -136,6 +136,29 @@ export const taskSymptomCreateSchema = z
 
 export const taskSymptomDropSchema = z.object({ reason: z.string().min(1) }).strict();
 
+// --- 受け取り。開いた症状のすべてに、見た画像と場面のコマと判定を付ける ---
+export const taskAcceptanceSchema = z
+  .object({
+    lease_id: z
+      .string()
+      .regex(/^lse_[0-9a-f]{16}$/)
+      .optional(),
+    checks: z
+      .array(
+        z
+          .object({
+            symptom_id: z.string().regex(/^sym_[0-9a-f]{16}$/),
+            verdict: z.enum(["fixed", "remains"]),
+            images: z.array(z.string().min(1)).min(1),
+            frames: z.string().min(1),
+            note: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
 // --- Lease (6.5, 6.6) ---
 export const leaseCreateSchema = z.object({
   project_id: slugSchema,
