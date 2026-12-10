@@ -6,6 +6,7 @@ import {
   leasePatchSchema,
   leaseReleaseSchema,
   satisfiesAll,
+  workerLabels,
 } from "@quartetto/core";
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
@@ -98,6 +99,63 @@ async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: strin
   }
 }
 
+interface PlacementAgent {
+  needs: string[];
+  abilities: string[];
+}
+
+interface PlacementHost {
+  id: string;
+  labels: string[];
+}
+
+/** 実行先の行が、どの台で何を出す Worker になるか。台の決まらないエージェントは、台なしと、要るものを出す使える台ごと */
+function placementsFor(
+  ex: ExecutorRowFull,
+  agents: Map<string, PlacementAgent>,
+  hosts: PlacementHost[],
+): { hostId: string | null; labels: string[] }[] {
+  if (!ex.agent_id) {
+    return [{ hostId: ex.host_id ?? null, labels: parseJson<string[]>(ex.capabilities, []) }];
+  }
+  const agent = agents.get(ex.agent_id);
+  if (!agent) return [];
+  if (ex.host_id) {
+    const host = hosts.find((h) => h.id === ex.host_id) ?? null;
+    return [{ hostId: ex.host_id, labels: workerLabels(agent, host) }];
+  }
+  return [
+    { hostId: null, labels: workerLabels(agent, null) },
+    ...hosts
+      .filter((h) => agentFitsHost(agent, h))
+      .map((h) => ({ hostId: h.id, labels: workerLabels(agent, h) })),
+  ];
+}
+
+/** 配り先を計算するためのエージェントと使える台。どちらも数行なので 1 回ずつまとめて引く */
+async function loadPlacementTables(
+  db: D1Database,
+): Promise<{ agents: Map<string, PlacementAgent>; hosts: PlacementHost[] }> {
+  const { results: agentRows } = await db
+    .prepare("SELECT id, needs, abilities FROM agents")
+    .all<{ id: string; needs: string; abilities: string }>();
+  const { results: hostRows } = await db
+    .prepare("SELECT id, labels FROM hosts WHERE enabled = 1 ORDER BY sort_order, id")
+    .all<{ id: string; labels: string }>();
+  return {
+    agents: new Map(
+      agentRows.map((a) => [
+        a.id,
+        {
+          needs: parseJson<string[]>(a.needs, []),
+          abilities: parseJson<string[]>(a.abilities, []),
+        },
+      ]),
+    ),
+    hosts: hostRows.map((h) => ({ id: h.id, labels: parseJson<string[]>(h.labels, []) })),
+  };
+}
+
 export interface Candidate {
   executor_id: string;
   kind: string;
@@ -180,7 +238,7 @@ async function agentHostBlock(
   return null;
 }
 
-/** 6.7 の候補: enabled で requires をすべて満たす実行先に、空き状況と理由を付けて返す */
+/** 6.7 の候補: enabled の実行先の行を台ごとの Worker に開き、requires をすべて満たすものに空き状況と理由を付けて返す */
 export async function computeCandidates(
   db: D1Database,
   requires: string[],
@@ -189,10 +247,13 @@ export async function computeCandidates(
   const { results } = await db
     .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY sort_order, id")
     .all<ExecutorRowFull>();
+  const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
   for (const ex of results) {
-    const capabilities = parseJson<string[]>(ex.capabilities, []);
-    if (!satisfiesAll(capabilities, requires)) continue;
+    const placements = placementsFor(ex, tables.agents, tables.hosts).filter((p) =>
+      satisfiesAll(p.labels, requires),
+    );
+    if (placements.length === 0) continue;
     const executor_active = await executorActive(db, ex.id);
     let pool_active = 0;
     let pool_capacity: number | null = null;
@@ -223,34 +284,36 @@ export async function computeCandidates(
         .first();
       if (busy) reason = "project_busy";
     }
-    if (reason === null) {
-      reason =
-        (await agentHostBlock(db, ex.agent_id ?? null, ex.host_id ?? null, projectId))?.code ??
+    for (const placement of placements) {
+      const placementReason =
+        reason ??
+        (await agentHostBlock(db, ex.agent_id ?? null, placement.hostId, projectId))?.code ??
         null;
+      candidates.push({
+        executor_id: ex.id,
+        kind: ex.kind,
+        name: ex.name,
+        pool_id: ex.pool_id,
+        capabilities: placement.labels,
+        available: placementReason === null,
+        reason: placementReason,
+        executor_active,
+        executor_max: ex.max_concurrency,
+        sort_order: ex.sort_order,
+        pool_active,
+        pool_capacity,
+        pool_paused_until,
+        agent_id: ex.agent_id ?? null,
+        host_id: placement.hostId,
+      });
     }
-    candidates.push({
-      executor_id: ex.id,
-      kind: ex.kind,
-      name: ex.name,
-      pool_id: ex.pool_id,
-      capabilities,
-      available: reason === null,
-      reason,
-      executor_active,
-      executor_max: ex.max_concurrency,
-      sort_order: ex.sort_order,
-      pool_active,
-      pool_capacity,
-      pool_paused_until,
-      agent_id: ex.agent_id ?? null,
-      host_id: ex.host_id ?? null,
-    });
   }
   // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。登録で必須) (3) id 昇順
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
     if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-    return a.executor_id < b.executor_id ? -1 : 1;
+    if (a.executor_id !== b.executor_id) return a.executor_id < b.executor_id ? -1 : 1;
+    return (a.host_id ?? "") < (b.host_id ?? "") ? -1 : 1;
   });
   return candidates;
 }
@@ -434,7 +497,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     if (input.task_id) await getTask(db, input.task_id);
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
-    const acquireFor = async (executorId: string): Promise<LeaseRow> => {
+    const acquireFor = async (executorId: string, hostId: string | null): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
       const ok = await tryAcquire(
         db,
@@ -442,9 +505,9 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         executorId,
         input.project_id,
         input.task_id ?? null,
-        input.host_id ?? null,
+        hostId,
       );
-      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id, input.host_id ?? null);
+      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id, hostId);
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
         executor_id: executorId,
@@ -469,16 +532,21 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       if (ex.enabled !== 1) {
         throw new ApiError("executor_disabled", `executor ${input.executor_id} is disabled`);
       }
-      // C-01: 能力ラベルの条件は INSERT の前にアプリ側で確かめる (L-03)
-      const capabilities = parseJson<string[]>(ex.capabilities, []);
+      if (input.host_id) await assertHostFits(db, ex, input.host_id);
+      // C-01: 能力ラベルの条件は INSERT の前にアプリ側で確かめる (L-03)。台の決まらないエージェントは渡された台で照らす
+      const hostId = ex.host_id ?? input.host_id ?? null;
+      const tables = await loadPlacementTables(db);
+      const capabilities =
+        placementsFor(ex, tables.agents, tables.hosts).find((p) => p.hostId === hostId)?.labels ??
+        [];
       if (!satisfiesAll(capabilities, requires)) {
         throw new ApiError("requirements_unmet", "executor does not satisfy requires", {
           requires,
           capabilities,
+          host_id: hostId,
         });
       }
-      if (input.host_id) await assertHostFits(db, ex, input.host_id);
-      return c.json(leaseOut(await acquireFor(input.executor_id)), 201);
+      return c.json(leaseOut(await acquireFor(input.executor_id, input.host_id ?? null)), 201);
     }
 
     // executor_id を省くと候補を並び順に試す (L-02)。全滅なら C-03
@@ -486,10 +554,13 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const failures: Record<string, string> = {};
     for (const candidate of candidates) {
       try {
-        return c.json(leaseOut(await acquireFor(candidate.executor_id)), 201);
+        return c.json(leaseOut(await acquireFor(candidate.executor_id, candidate.host_id)), 201);
       } catch (err) {
         if (err instanceof ApiError) {
-          failures[candidate.executor_id] = err.code;
+          const key = candidate.host_id
+            ? `${candidate.executor_id}@${candidate.host_id}`
+            : candidate.executor_id;
+          failures[key] = err.code;
           continue;
         }
         throw err;

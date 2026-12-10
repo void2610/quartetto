@@ -62,3 +62,11 @@ export function agentConfigProblems(kind: AgentKind, config: Record<string, unkn
 export function agentFitsHost(agent: { needs: string[] }, host: { labels: string[] }): boolean {
   return satisfiesAll(host.labels, agent.needs);
 }
+
+/** Worker が出すもの。作業の条件 (requires) は、エージェントができることと台が出すものの両方に照らす */
+export function workerLabels(
+  agent: { abilities: string[] },
+  host: { labels: string[] } | null,
+): string[] {
+  return [...new Set([...agent.abilities, ...(host?.labels ?? [])])];
+}

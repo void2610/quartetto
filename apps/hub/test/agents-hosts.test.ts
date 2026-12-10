@@ -312,4 +312,91 @@ describe("エージェントと台の登録と lease", () => {
     const res = await post("/v1/leases", { project_id: "game", host_id: "mac-a", requires: [] });
     expect(res.status).toBe(400);
   });
+
+  it("候補は、台の決まらない Muse を、台なしと要るものを出す台ごとに開き、できることと台のラベルで照らす", async () => {
+    expect((await put("/v1/projects/lab", projectBody("Lab", null))).status).toBe(200);
+    await env.DB.prepare("UPDATE hosts SET labels = ? WHERE id = 'mac-a'")
+      .bind(JSON.stringify(["os:macos", "tool:claude", "tool:unity", "reach:ssh"]))
+      .run();
+    const muse = await req("/v1/candidates?project_id=lab&requires=agent:muse");
+    expect(muse.body.candidates.map((c: Body) => c.host_id)).toEqual([null, "box", "mac-a"]);
+    const unity = await req("/v1/candidates?project_id=lab&requires=tool:unity,agent:muse");
+    expect(unity.body.candidates.map((c: Body) => [c.executor_id, c.host_id])).toEqual([
+      ["muse", "mac-a"],
+    ]);
+    expect(unity.body.candidates[0].capabilities).toEqual([
+      "coding",
+      "agent:muse",
+      "os:macos",
+      "tool:claude",
+      "tool:unity",
+      "reach:ssh",
+    ]);
+  });
+
+  it("台の決まらないエージェントの lease は、渡された台のラベルで requires を照らす", async () => {
+    const lease = (host: string | null) =>
+      post("/v1/leases", {
+        project_id: "lab",
+        executor_id: "muse",
+        ...(host ? { host_id: host } : {}),
+        requires: ["tool:unity"],
+      });
+    const noHost = await lease(null);
+    expect([noHost.status, noHost.body.error.code]).toEqual([409, "requirements_unmet"]);
+    const box = await lease("box");
+    expect([box.status, box.body.error.code]).toEqual([409, "requirements_unmet"]);
+    const mac = await lease("mac-a");
+    expect([mac.status, mac.body.host_id]).toEqual([201, "mac-a"]);
+  });
+
+  it("executor_id を省くと、要るものを出す台の Worker を選んで台を lease に残す", async () => {
+    expect((await put("/v1/projects/lab2", projectBody("Lab2", null))).status).toBe(200);
+    const res = await post("/v1/leases", { project_id: "lab2", requires: ["os:linux"] });
+    expect([res.status, res.body.executor_id, res.body.host_id]).toEqual([201, "muse", "box"]);
+  });
+});
+
+describe("migration 0036 (作業の条件を tool: の言葉にする)", () => {
+  let mf: Miniflare;
+
+  afterAll(async () => {
+    await mf.dispose();
+  });
+
+  it("プロジェクトの既定の条件の unity・unreal・xcode を tool: にし、ほかの言葉は残す", async () => {
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { async fetch() { return new Response('ok'); } }",
+      d1Databases: { DB: "quartetto-migration-0036-test" },
+    });
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db, (f) => f < "0036");
+    const project = (id: string, config: unknown) =>
+      db
+        .prepare(
+          "INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?)",
+        )
+        .bind(id, id, JSON.stringify(config), TS, TS)
+        .run();
+    await project("game", { default_requires: ["unity", "os:macos"], branch_policy: "pr" });
+    await project("plain", { default_requires: [] });
+    await project("none", {});
+    await applyMigrations(db, (f) => f.startsWith("0036"));
+    const config = async (id: string) =>
+      JSON.parse(
+        (
+          await db
+            .prepare("SELECT config FROM projects WHERE id = ?")
+            .bind(id)
+            .first<{ config: string }>()
+        )?.config ?? "null",
+      );
+    expect(await config("game")).toEqual({
+      default_requires: ["tool:unity", "os:macos"],
+      branch_policy: "pr",
+    });
+    expect(await config("plain")).toEqual({ default_requires: [] });
+    expect(await config("none")).toEqual({});
+  });
 });
