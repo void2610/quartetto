@@ -91,6 +91,8 @@ export function sshHost(lease: LeaseWithContext): string {
 }
 
 function macAccessOf(lease: LeaseWithContext): string | null {
+  // 台の決まった lease は、その台が許す使い方だけを渡す
+  if (lease.host) return lease.host.access_policy?.trim() || null;
   // 許していなければ null を登録する (鍵が無いのは誤り)
   return executorConfigNullable(lease.executor, "mac_access")?.trim() || null;
 }
@@ -102,11 +104,17 @@ function taskUrl(lease: LeaseWithContext): string {
 }
 
 /** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
-export function museBriefSection(repo: string | null, macAccess: string | null = null): string {
-  // 人間が Mac の利用を許したときは executor の config.mac_access にその範囲を書く
+export function museBriefSection(
+  repo: string | null,
+  macAccess: string | null = null,
+  hostId: string | null = null,
+): string {
+  // 人間が Mac の利用を許したときは台の access_policy (台の決まらない lease は executor の config.mac_access) にその範囲を書く
   const macRules = macAccess
     ? [
-        `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`,
+        hostId
+          ? `- この作業で入ってよい台は ${hostId} だけで、次の範囲で許可されている：${macAccess}。ほかの台には入らない。接続や操作の承認が要るときは、そのまま求めてよい`
+          : `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`,
         "- Mac へは Tailscale の ssh を使わず、qt-muse-ssh で入る。鍵は環境変数 QT_MUSE_KEY にある。鍵の値を会話・出力・ファイルに書かない",
         `- 道具は \`curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" ${DEFAULT_HUB_URL}/v1/muse/tool -o ~/qt-muse-ssh.cjs\` で取る。リポジトリの clone は要らない`,
         "- 入るときは `node ~/qt-muse-ssh.cjs ssh <host> <コマンド>` (例: `node ~/qt-muse-ssh.cjs ssh <host> hostname`)。1時間で切れる証明書は道具が期限前に取り直す。ssh を直接使うときは先に `node ~/qt-muse-ssh.cjs setup <host>` を実行し、`ssh -F ~/.ssh/quartetto/config <host>` で入る",
@@ -133,8 +141,9 @@ export function withMuseSection(
   brief: string,
   repo: string | null,
   macAccess: string | null = null,
+  hostId: string | null = null,
 ): string {
-  const section = museBriefSection(repo, macAccess);
+  const section = museBriefSection(repo, macAccess, hostId);
   const at = brief.search(/^# 報告[ \t]*$/m);
   if (at < 0) return `${brief.replace(/\n*$/, "\n\n")}${section}`;
   return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
@@ -248,7 +257,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
       const out = await qtMuse(lease, [
         "submit",
         "--goal",
-        withMuseSection(brief, lease.project.repo, macAccessOf(lease)),
+        withMuseSection(brief, lease.project.repo, macAccessOf(lease), lease.host?.id ?? null),
       ]);
       if (!out.task_url)
         throw new Error(`qt-muse submit が task_url を返しませんでした: ${out.error ?? ""}`);
