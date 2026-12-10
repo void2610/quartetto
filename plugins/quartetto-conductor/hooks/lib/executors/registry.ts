@@ -3,6 +3,7 @@
 import type { ExecutorAdapter } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { createAntigravityAdapter } from "./antigravity.js";
+import { createClaudeApiAdapter } from "./claude-api.js";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
 import { createClaudeLocalAdapter } from "./claude-local.js";
 import { createCodexAdapter } from "./codex.js";
@@ -14,6 +15,8 @@ export function createAdapter(caps: Caps, kind: string): ExecutorAdapter | null 
       return createClaudeCloudAdapter(caps);
     case "claude-local":
       return createClaudeLocalAdapter(caps);
+    case "claude-api":
+      return createClaudeApiAdapter(caps);
     case "muse":
       return createMuseAdapter(caps);
     case "codex":
