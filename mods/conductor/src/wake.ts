@@ -813,7 +813,23 @@ export async function wakeTick(
         kind === "muse" && workerState === "working" && nudge !== undefined,
       );
       if (act?.kind === "nudge") {
-        await nudge?.(lease, MUSE_NUDGE_TEXT).catch(() => undefined);
+        const failed = await nudge?.(lease, MUSE_NUDGE_TEXT).then(
+          () => null,
+          (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD),
+        );
+        // 届かなかった急かしは急かしたことにせず、次の見回りで送り直しつつ Conductor を起こす
+        if (failed) {
+          add({
+            kind: "worker",
+            ref: `${lease.id}#still`,
+            action: "nudge_failed",
+            category: "attention",
+            text: `${label}が${LEASE_STILL_MS / 60_000}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
+            dedupe: `nudge-failed:${lease.id}:${state.leaseMotion[lease.id]?.since ?? ""}`,
+            recheck: leaseOpen(lease.id),
+          });
+          return;
+        }
         noteNudged(lease.id, now);
         info(
           "mod",
