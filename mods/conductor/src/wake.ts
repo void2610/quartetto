@@ -1598,8 +1598,19 @@ export async function wakeOnSessionStart(
             state: status.state,
             since: prev?.since ?? restartedSince(status),
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
+            reportKey: reportKeyOf(status.report) ?? prev?.reportKey,
           },
         };
+        // 起動し直す前に届いた報告は控えごと消えているので、起動し直しの起こしに Worker の項として載せる
+        if (WAKE_ATTENTION_STATES.includes(status.state)) {
+          enqueueWorkerState(
+            lease.id,
+            `${lease.id}（${lease.executor_id}）`,
+            status.state,
+            workerStateDetail(status),
+            Date.now(),
+          );
+        }
         await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
         await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
         if (status.state === "finished" && status.report?.status === "done") {
