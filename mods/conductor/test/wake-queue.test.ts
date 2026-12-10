@@ -133,6 +133,7 @@ beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.wakeQueue.fullBriefNext = false;
   state.execStatusCache = {};
+  state.leaseMotion = {};
   state.conductorWorking = false;
   state.lastToolCallAt = null;
   state.conductorUsageLimitUntil = null;
@@ -557,6 +558,32 @@ describe("出来事のまとめ方", () => {
     const r = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
     expect(r).toEqual({ sent: false, reason: "only_info" });
     expect(state.wakeQueue.items[0]?.category).toBe("info");
+  });
+
+  it("止まりの起こしは、控えに入れた後に Worker が動いていれば出さず、動いていなければ出す", async () => {
+    const w = world();
+    const still = (lease: string, since: string) =>
+      enqueue(
+        {
+          kind: "worker",
+          ref: `${lease}#still`,
+          action: "still",
+          category: "attention",
+          text: `${lease} still`,
+          recheck: { check: "lease-still", refs: [lease], state: since },
+        },
+        T0,
+      );
+    const since = new Date(T0 - 10 * 60_000).toISOString();
+    still("lse_a", since);
+    still("lse_b", since);
+    state.leaseMotion = {
+      lse_a: { key: "running", since: new Date(T0 + 1000).toISOString() },
+      lse_b: { key: "needs_input", since },
+    };
+    const r = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
+    expect(r.text).toContain("- lse_b still");
+    expect(r.text).not.toContain("lse_a");
   });
 
   it("2 時間より前のお知らせは本文を出さず数だけにする", async () => {
