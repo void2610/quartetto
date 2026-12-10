@@ -85,6 +85,8 @@ export const executorPutSchema = z.object({
   enabled: z.boolean(),
   /** 優先の順 (小さいほど先に配る。M-03) */
   sort_order: z.number().int(),
+  /** エージェントの行 (docs/design/agents-hosts.md)。つながりはエージェントと台の行が持つので、config は共通の鍵だけでよい */
+  agent_id: slugSchema.nullable().optional(),
 });
 
 /** PUT /agents/:id は行をまるごと置き換える (docs/design/agents-hosts.md) */

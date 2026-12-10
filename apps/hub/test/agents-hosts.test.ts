@@ -355,6 +355,118 @@ describe("エージェントと台の登録と lease", () => {
     const res = await post("/v1/leases", { project_id: "lab2", requires: ["os:linux"] });
     expect([res.status, res.body.executor_id, res.body.host_id]).toEqual([201, "muse", "box"]);
   });
+
+  it("台の要るエージェントの行は組める台ごとにだけ開き、台を渡されなければ組める台を選ぶ", async () => {
+    const agent = await put("/v1/agents/claude", {
+      kind: "claude",
+      name: "Claude",
+      pool_id: null,
+      needs: ["tool:claude"],
+      abilities: ["coding", "see:image"],
+      max_concurrency: null,
+      config: {},
+      enabled: true,
+      sort_order: 20,
+    });
+    expect(agent.status).toBe(200);
+    const row = await put(
+      "/v1/executors/claude",
+      executorBody("claude-local", "Claude", {
+        agent_id: "claude",
+        config: { one_lease_per_project: false },
+      }),
+    );
+    expect([row.status, row.body.agent_id, row.body.host_id]).toEqual([200, "claude", null]);
+    expect((await put("/v1/projects/lab3", projectBody("Lab3", null))).status).toBe(200);
+    // 台なしの候補は出さない (Muse と違い、Claude は台の上でしか動かない)
+    const cands = await req("/v1/candidates?project_id=lab3&requires=see:image");
+    expect(cands.body.candidates.map((c: Body) => `${c.executor_id}@${c.host_id}`).sort()).toEqual([
+      "claude@box",
+      "claude@mac-a",
+    ]);
+    const res = await post("/v1/leases", {
+      project_id: "lab3",
+      executor_id: "claude",
+      requires: ["tool:unity"],
+    });
+    expect([res.status, res.body.agent_id, res.body.host_id]).toEqual([201, "claude", "mac-a"]);
+    const xcode = await post("/v1/leases", {
+      project_id: "lab3",
+      executor_id: "claude",
+      requires: ["tool:xcode"],
+    });
+    expect([xcode.status, xcode.body.error.code]).toEqual([409, "requirements_unmet"]);
+  });
+});
+
+describe("migration 0037 (Claude と Claude API の組の行をエージェントの行にまとめる)", () => {
+  let mf: Miniflare;
+  let db: D1Database;
+
+  beforeAll(async () => {
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { async fetch() { return new Response('ok'); } }",
+      d1Databases: { DB: "quartetto-migration-0037-test" },
+    });
+    db = await mf.getD1Database("DB");
+    await applyMigrations(db, (f) => f < "0034");
+    await db.prepare("PRAGMA foreign_keys = 1").run();
+    const rows = [
+      `INSERT INTO projects (id, name, repo, config, created_at, updated_at) VALUES ('game', 'Game', 'o/game', '{}', '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('sub', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('api', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO pools (id, capacity, created_at, updated_at) VALUES ('muse-subscription', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('mac-a', 'claude-local', 'mac-a', 'sub', '["coding","os:macos"]', 2, '{"ssh_host":"mac-a","ssh_user":"u","platform":"darwin","repo_root":"~/src","one_lease_per_project":true}', 1, 30, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('cloud', 'claude-cloud', 'Cloud', 'sub', '["coding","os:linux"]', NULL, '{"environment_id":"env_x","one_lease_per_project":false}', 1, 50, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('mac-a-api', 'claude-api', 'API', 'api', '["coding","os:macos"]', 1, '{"ssh_host":"mac-a","api_key_file":"/k.json","cli_path":"/bin/claude","model":null,"platform":"darwin","repo_root":"~/src","one_lease_per_project":false}', 1, 70, '${TS}', '${TS}')`,
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('muse', 'muse', 'Muse', NULL, '["coding","agent:muse"]', NULL, '{"ssh_host":"mac-a","repo_root":"~/src","mac_access":null,"one_lease_per_project":false}', 1, 10, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000001', 'mac-a-api', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000002', 'mac-a', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000003', 'cloud', 'game', NULL, '${TS}', '${TS}')`,
+      `INSERT INTO leases (id, executor_id, project_id, task_id, acquired_at, updated_at) VALUES ('lse_0000000000000004', 'muse', 'game', NULL, '${TS}', '${TS}')`,
+    ];
+    for (const sql of rows) await db.prepare(sql).run();
+    await applyMigrations(db, (f) => f >= "0034" && f < "0038");
+  });
+
+  afterAll(async () => {
+    await mf.dispose();
+  });
+
+  it("組の行を消してエージェントごとの行にし、古い lease をその行へ読み替える", async () => {
+    const { results: executors } = await db
+      .prepare("SELECT id, agent_id, host_id, pool_id FROM executors ORDER BY id")
+      .all();
+    expect(executors).toEqual([
+      { id: "claude", agent_id: "claude", host_id: null, pool_id: "sub" },
+      { id: "claude-api", agent_id: "claude-api", host_id: null, pool_id: "api" },
+      { id: "muse", agent_id: "muse", host_id: null, pool_id: null },
+    ]);
+    const { results: leases } = await db
+      .prepare("SELECT id, executor_id, agent_id, host_id FROM leases ORDER BY id")
+      .all();
+    expect(leases).toEqual([
+      {
+        id: "lse_0000000000000001",
+        executor_id: "claude-api",
+        agent_id: "claude-api",
+        host_id: "mac-a",
+      },
+      { id: "lse_0000000000000002", executor_id: "claude", agent_id: "claude", host_id: "mac-a" },
+      { id: "lse_0000000000000003", executor_id: "claude", agent_id: "claude", host_id: "cloud" },
+      { id: "lse_0000000000000004", executor_id: "muse", agent_id: "muse", host_id: null },
+    ]);
+    const { results: broken } = await db.prepare("PRAGMA foreign_key_check").all();
+    expect(broken).toEqual([]);
+  });
+
+  it("Claude API は鍵のある台にだけ組む", async () => {
+    const row = await db
+      .prepare("SELECT needs FROM agents WHERE id = 'claude-api'")
+      .first<{ needs: string }>();
+    expect(JSON.parse(row?.needs ?? "[]")).toContain("key:anthropic-api");
+  });
 });
 
 describe("migration 0036 (作業の条件を tool: の言葉にする)", () => {

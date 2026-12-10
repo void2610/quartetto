@@ -102,6 +102,8 @@ async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: strin
 interface PlacementAgent {
   needs: string[];
   abilities: string[];
+  /** 台を渡されなくても動ける (操作する場所を自分で持つ Muse)。ほかのエージェントは組める台でだけ動く */
+  hostless: boolean;
 }
 
 interface PlacementHost {
@@ -109,7 +111,7 @@ interface PlacementHost {
   labels: string[];
 }
 
-/** 実行先の行が、どの台で何を出す Worker になるか。台の決まらないエージェントは、台なしと、要るものを出す使える台ごと */
+/** 実行先の行が、どの台で何を出す Worker になるか。エージェントの行は要るものを出す使える台ごとに開き、台なしで動けるエージェントは台なしも足す */
 function placementsFor(
   ex: ExecutorRowFull,
   agents: Map<string, PlacementAgent>,
@@ -125,7 +127,7 @@ function placementsFor(
     return [{ hostId: ex.host_id, labels: workerLabels(agent, host) }];
   }
   return [
-    { hostId: null, labels: workerLabels(agent, null) },
+    ...(agent.hostless ? [{ hostId: null, labels: workerLabels(agent, null) }] : []),
     ...hosts
       .filter((h) => agentFitsHost(agent, h))
       .map((h) => ({ hostId: h.id, labels: workerLabels(agent, h) })),
@@ -137,8 +139,8 @@ async function loadPlacementTables(
   db: D1Database,
 ): Promise<{ agents: Map<string, PlacementAgent>; hosts: PlacementHost[] }> {
   const { results: agentRows } = await db
-    .prepare("SELECT id, needs, abilities FROM agents")
-    .all<{ id: string; needs: string; abilities: string }>();
+    .prepare("SELECT id, needs, abilities, config FROM agents")
+    .all<{ id: string; needs: string; abilities: string; config: string }>();
   const { results: hostRows } = await db
     .prepare("SELECT id, labels FROM hosts WHERE enabled = 1 ORDER BY sort_order, id")
     .all<{ id: string; labels: string }>();
@@ -149,6 +151,8 @@ async function loadPlacementTables(
         {
           needs: parseJson<string[]>(a.needs, []),
           abilities: parseJson<string[]>(a.abilities, []),
+          hostless:
+            typeof parseJson<Record<string, unknown>>(a.config, {}).control_host === "string",
         },
       ]),
     ),
@@ -533,9 +537,34 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         throw new ApiError("executor_disabled", `executor ${input.executor_id} is disabled`);
       }
       if (input.host_id) await assertHostFits(db, ex, input.host_id);
+      const tables = await loadPlacementTables(db);
+      const agent = ex.agent_id ? tables.agents.get(ex.agent_id) : undefined;
+      if (agent && !agent.hostless && !ex.host_id && !input.host_id) {
+        // 台の要るエージェントに台を渡されなければ、条件を満たす組める台を並び順に試す
+        const placements = placementsFor(ex, tables.agents, tables.hosts).filter((p) =>
+          satisfiesAll(p.labels, requires),
+        );
+        if (placements.length === 0) {
+          throw new ApiError("requirements_unmet", "no host for this agent satisfies requires", {
+            requires,
+            agent_id: ex.agent_id,
+          });
+        }
+        const failures: Record<string, string> = {};
+        for (const placement of placements) {
+          try {
+            return c.json(leaseOut(await acquireFor(ex.id, placement.hostId)), 201);
+          } catch (err) {
+            if (!(err instanceof ApiError)) throw err;
+            failures[`${ex.id}@${placement.hostId}`] = err.code;
+          }
+        }
+        throw new ApiError("no_executor_available", "no host could take the lease", {
+          reasons: failures,
+        });
+      }
       // C-01: 能力ラベルの条件は INSERT の前にアプリ側で確かめる (L-03)。台の決まらないエージェントは渡された台で照らす
       const hostId = ex.host_id ?? input.host_id ?? null;
-      const tables = await loadPlacementTables(db);
       const capabilities =
         placementsFor(ex, tables.agents, tables.hosts).find((p) => p.hostId === hostId)?.labels ??
         [];
