@@ -112,6 +112,72 @@ export interface Candidate {
   pool_active: number;
   pool_capacity: number | null;
   pool_paused_until: string | null;
+  agent_id: string | null;
+  host_id: string | null;
+}
+
+// Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えない
+const HOLDS_HOST =
+  "l.host_id = h.id AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')";
+
+/** エージェントと台の決まり (使う／使わない・同時に動かせる数・1 台で同じプロジェクトを 1 つ) で断る理由。tryAcquire の条件と同じ */
+async function agentHostBlock(
+  db: D1Database,
+  agentId: string | null,
+  hostId: string | null,
+  projectId: string,
+): Promise<ApiError | null> {
+  const agent = agentId
+    ? await db
+        .prepare("SELECT kind, enabled, max_concurrency FROM agents WHERE id = ?")
+        .bind(agentId)
+        .first<{ kind: string; enabled: number; max_concurrency: number | null }>()
+    : null;
+  if (agent) {
+    if (agent.enabled !== 1) return new ApiError("agent_disabled", `agent ${agentId} is disabled`);
+    if (agent.max_concurrency !== null) {
+      const row = await db
+        .prepare("SELECT COUNT(*) AS n FROM leases WHERE agent_id = ? AND status = 'active'")
+        .bind(agentId)
+        .first<{ n: number }>();
+      const active = row?.n ?? 0;
+      if (active >= agent.max_concurrency) {
+        return new ApiError("capacity_exceeded", "agent is at capacity", {
+          agent: { id: agentId, active, max: agent.max_concurrency },
+        });
+      }
+    }
+    if (agent.kind === "conductor") return null;
+  }
+  if (!hostId) return null;
+  const host = await db
+    .prepare("SELECT id, enabled, max_concurrency, one_lease_per_project FROM hosts WHERE id = ?")
+    .bind(hostId)
+    .first<{
+      id: string;
+      enabled: number;
+      max_concurrency: number | null;
+      one_lease_per_project: number;
+    }>();
+  if (!host) return notFound("host");
+  if (host.enabled !== 1) return new ApiError("host_disabled", `host ${hostId} is disabled`);
+  const { results: holding } = await db
+    .prepare(`SELECT l.id, l.project_id FROM leases l, hosts h WHERE h.id = ? AND ${HOLDS_HOST}`)
+    .bind(hostId)
+    .all<{ id: string; project_id: string }>();
+  if (host.max_concurrency !== null && holding.length >= host.max_concurrency) {
+    return new ApiError("capacity_exceeded", "host is at capacity", {
+      host: { id: hostId, active: holding.length, max: host.max_concurrency },
+    });
+  }
+  const busy = host.one_lease_per_project === 1 && holding.find((l) => l.project_id === projectId);
+  if (busy) {
+    return new ApiError("project_busy", "this host already runs this project", {
+      lease_id: busy.id,
+      host_id: hostId,
+    });
+  }
+  return null;
 }
 
 /** 6.7 の候補: enabled で requires をすべて満たす実行先に、空き状況と理由を付けて返す */
@@ -157,6 +223,11 @@ export async function computeCandidates(
         .first();
       if (busy) reason = "project_busy";
     }
+    if (reason === null) {
+      reason =
+        (await agentHostBlock(db, ex.agent_id ?? null, ex.host_id ?? null, projectId))?.code ??
+        null;
+    }
     candidates.push({
       executor_id: ex.id,
       kind: ex.kind,
@@ -171,6 +242,8 @@ export async function computeCandidates(
       pool_active,
       pool_capacity,
       pool_paused_until,
+      agent_id: ex.agent_id ?? null,
+      host_id: ex.host_id ?? null,
     });
   }
   // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。登録で必須) (3) id 昇順
@@ -210,9 +283,36 @@ async function tryAcquire(
                          WHERE e2.pool_id = p.id AND l.status = 'active') < p.capacity)))
          AND (json_extract(e.config, '$.one_lease_per_project') = 0
               OR NOT EXISTS (SELECT 1 FROM leases l
-                             WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))`,
+                             WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))
+         AND (e.agent_id IS NULL OR EXISTS (
+              SELECT 1 FROM agents a
+              WHERE a.id = e.agent_id AND a.enabled = 1
+                AND (a.max_concurrency IS NULL
+                     OR (SELECT COUNT(*) FROM leases l WHERE l.agent_id = a.id AND l.status = 'active') < a.max_concurrency)))
+         AND (COALESCE(e.host_id, ?) IS NULL
+              OR EXISTS (SELECT 1 FROM agents ca WHERE ca.id = e.agent_id AND ca.kind = 'conductor')
+              OR EXISTS (
+                SELECT 1 FROM hosts h
+                WHERE h.id = COALESCE(e.host_id, ?) AND h.enabled = 1
+                  AND (h.max_concurrency IS NULL
+                       OR (SELECT COUNT(*) FROM leases l WHERE ${HOLDS_HOST}) < h.max_concurrency)
+                  AND (h.one_lease_per_project = 0
+                       OR NOT EXISTS (SELECT 1 FROM leases l WHERE ${HOLDS_HOST} AND l.project_id = ?))))`,
     )
-    .bind(leaseId, hostId, projectId, taskId, ts, ts, executorId, ts, projectId)
+    .bind(
+      leaseId,
+      hostId,
+      projectId,
+      taskId,
+      ts,
+      ts,
+      executorId,
+      ts,
+      projectId,
+      hostId,
+      hostId,
+      projectId,
+    )
     .run();
   return (result.meta.changes ?? 0) > 0;
 }
@@ -222,6 +322,7 @@ async function diagnoseFailure(
   db: D1Database,
   executorId: string,
   projectId: string,
+  hostId: string | null,
 ): Promise<ApiError> {
   const ex = await db
     .prepare("SELECT * FROM executors WHERE id = ?")
@@ -268,6 +369,8 @@ async function diagnoseFailure(
       });
     }
   }
+  const blocked = await agentHostBlock(db, ex.agent_id ?? null, ex.host_id ?? hostId, projectId);
+  if (blocked) return blocked;
   return new ApiError("capacity_exceeded", "no free slot", {});
 }
 
@@ -341,7 +444,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         input.task_id ?? null,
         input.host_id ?? null,
       );
-      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id);
+      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id, input.host_id ?? null);
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
         executor_id: executorId,
