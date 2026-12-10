@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  acceptanceDetail,
   acceptanceRefusal,
   clearViewedForTest,
   lastReportAt,
@@ -148,7 +149,12 @@ describe("受け取りの無い閉じを断る (acceptanceRefusal)", () => {
 
   it("済みを報告していない Worker を閉じるのは止めない (完了にならないため)", async () => {
     expect(
-      await acceptanceRefusal(fetchTask({ symptoms, recent_events: [] }), "https://hub.example", TASK, LEASE),
+      await acceptanceRefusal(
+        fetchTask({ symptoms, recent_events: [] }),
+        "https://hub.example",
+        TASK,
+        LEASE,
+      ),
     ).toBeNull();
   });
 
@@ -159,5 +165,22 @@ describe("受け取りの無い閉じを断る (acceptanceRefusal)", () => {
       TASK,
     );
     expect(reason).toContain(SYM);
+  });
+});
+
+describe("済みの報告の起こしに症状を並べる", () => {
+  it("症状の原文と場面を番号つきで並べ、qt_task_accept を促す", () => {
+    const text = acceptanceDetail([
+      { id: SYM, words: "レンズの向こうが見える", scene: "ADS の傾け" },
+      { id: "sym_00000000000000b2", words: "黒い部品が浮く", scene: null },
+    ]);
+    expect(text).toContain("症状 2 件");
+    expect(text).toContain(`(1) ${SYM}「レンズの向こうが見える」（場面: ADS の傾け）`);
+    expect(text).toContain("(2) sym_00000000000000b2「黒い部品が浮く」");
+    expect(text).toContain("qt_task_accept");
+  });
+
+  it("症状が無ければ何も足さない", () => {
+    expect(acceptanceDetail([])).toBe("");
   });
 });
