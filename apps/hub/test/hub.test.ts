@@ -44,6 +44,24 @@ async function makeExecutor(id: string, opts: Record<string, unknown> = {}): Pro
   expect(res.status).toBe(200);
 }
 
+async function makeHost(
+  id: string,
+  config: Record<string, unknown>,
+  enabled = true,
+): Promise<void> {
+  const res = await put(`/v1/hosts/${id}`, {
+    name: id,
+    start: "relay",
+    max_concurrency: 2,
+    one_lease_per_project: true,
+    access_policy: null,
+    config: { ssh_host: id, platform: "darwin", repo_root: "~/src", ...config },
+    enabled,
+    sort_order: 10,
+  });
+  expect(res.status).toBe(200);
+}
+
 async function makeProject(id: string, opts: Record<string, unknown> = {}): Promise<void> {
   const { repo, config, ...rest } = opts;
   const res = await put(
@@ -886,10 +904,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
   it("証明書の細部が FIX-14 に合う (シリアルは乱数、Key ID に発行時刻、拡張は permit-pty だけ)", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-mac-b", {
-      kind: "claude-local",
-      config: { ssh_host: "mac-b", ssh_user: "user" },
-    });
+    await makeHost("mac-b", { ssh_user: "user" });
     const user = await makeEd25519();
     const one = certFields(
       (
@@ -918,26 +933,10 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     }
   });
 
-  it("URL の形の ssh_host の executor には、中継名で証明書を発行する", async () => {
+  it("台の ssh_user を principal にした証明書を発行する", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-win-b", {
-      kind: "claude-local",
-      config: { ssh_host: "ssh://wuser@win-b:2222", ssh_user: "wuser" },
-    });
-    const user = await makeEd25519();
-    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "win-b" });
-    expect(res.status).toBe(200);
-    expect(certPrincipals((res.body as { certificate: string }).certificate)).toEqual(["wuser"]);
-  });
-
-  it("executor の ssh_user を principal にした証明書を発行する", async () => {
-    const ca = await makeEd25519();
-    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-mac-b", {
-      kind: "claude-local",
-      config: { ssh_host: "mac-b", ssh_user: "user" },
-    });
+    await makeHost("mac-b", { ssh_user: "user" });
     const user = await makeEd25519();
     const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
     expect(res.status).toBe(200);
@@ -949,14 +948,10 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     expect(validBefore).toBeLessThan(Date.now() + 3700_000);
   });
 
-  it("止めた executor の host にも証明書を発行する", async () => {
+  it("使わないにした台にも証明書を発行する", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-    await makeExecutor("local-mac-b", {
-      kind: "claude-local",
-      enabled: false,
-      config: { ssh_host: "mac-b", ssh_user: "user" },
-    });
+    await makeHost("mac-b", { ssh_user: "user" }, false);
     const user = await makeEd25519();
     const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "mac-b" });
     expect(res.status).toBe(200);
@@ -1022,14 +1017,8 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     it("鍵に許した host の証明書は出せ、それ以外の host は 403", async () => {
       const ca = await makeEd25519();
       (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
-      await makeExecutor("local-mac-b", {
-        kind: "claude-local",
-        config: { ssh_host: "mac-b", ssh_user: "user" },
-      });
-      await makeExecutor("local-m9", {
-        kind: "claude-local",
-        config: { ssh_host: "m9", ssh_user: "user" },
-      });
+      await makeHost("mac-b", { ssh_user: "user" });
+      await makeHost("m9", { ssh_user: "user" });
       await env.DB.prepare("DELETE FROM events WHERE type = 'ssh.cert_issued'").run();
       const { id, key } = await issue(["mac-b"]);
       const user = await makeEd25519();
@@ -1102,14 +1091,8 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     });
 
     it("ホスト鍵は鍵に許した host の分だけ返る", async () => {
-      await makeExecutor("local-mac-b", {
-        kind: "claude-local",
-        config: { ssh_host: "mac-b", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" },
-      });
-      await makeExecutor("local-m9", {
-        kind: "claude-local",
-        config: { ssh_host: "m9", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm9" },
-      });
+      await makeHost("mac-b", { ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" });
+      await makeHost("m9", { ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm9" });
       const { key } = await issue(["mac-b"]);
       const res = await museReq(key, "/v1/muse/hosts");
       expect(res.status).toBe(200);
@@ -1118,14 +1101,10 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
       });
     });
 
-    it("URL の形の ssh_host は中継名で返し、鍵に後から足した host も返る", async () => {
-      await makeExecutor("local-w9", {
-        kind: "claude-local",
-        config: {
-          ssh_host: "ssh://user@w9:2222",
-          ssh_user: "user",
-          ssh_host_key: "ssh-ed25519 AAAAw9",
-        },
+    it("鍵に後から足した台も返る", async () => {
+      await makeHost("w9", {
+        ssh_user: "user",
+        ssh_host_key: "ssh-ed25519 AAAAw9",
       });
       const { id, key } = await issue(["x9"]);
       expect(JSON.parse((await museReq(key, "/v1/muse/hosts")).text)).toEqual({ items: [] });
@@ -1137,12 +1116,8 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
       });
     });
 
-    it("止めた executor の host も、鍵に許していれば返る", async () => {
-      await makeExecutor("local-mac-b", {
-        kind: "claude-local",
-        enabled: false,
-        config: { ssh_host: "mac-b", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" },
-      });
+    it("使わないにした台も、鍵に許していれば返る", async () => {
+      await makeHost("mac-b", { ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAAm5" }, false);
       const { key } = await issue(["mac-b"]);
       const res = await museReq(key, "/v1/muse/hosts");
       expect(JSON.parse(res.text)).toEqual({

@@ -200,7 +200,7 @@ claude を新しいパスから初めて動かす当て（Conductor や Worker �
 
 ## Conductor の起動と終了（Console から）
 
-起動と終了は、Conductor と別の launchd の仕事である中継エージェントが行います。Conductor は自分を落とせないので（G-16）、見張りごと下りていても Console から戻せます。頼む先は、Hub の executors のうち kind が conductor のものの `config.relay_host` です。
+起動と終了は、Conductor と別の launchd の仕事である中継エージェントが行います。Conductor は自分を落とせないので（G-16）、見張りごと下りていても Console から戻せます。頼む先は、Hub の agents のうち kind が conductor のものの `config.relay_host` です。
 
 - 終了：`POST /v1/console/conductor/power` に `{"action":"stop"}`（Console の終了ボタンと同じ）。Hub は `conductor_state.stopped_by_human_at` に時刻を付けてから、中継エージェントに頼みます。中継エージェントは見張り 2 つ（`-watch`・`-claude-watch`）を先に、本体を最後に `launchctl bootout` します。動いている Worker はそのまま動きます。
 - 起動：同じ口に `{"action":"start"}`（Console の起動ボタン）。Hub は終了中の印を外し、中継エージェントは下りている本体・見張り 2 つを `launchctl bootstrap` で読み込み直します。本体が読み込まれたまま止まっていたら `kickstart -k` で起動し直します。

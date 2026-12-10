@@ -39,7 +39,7 @@ Console の実行先の設定（`/api/executors/:id/settings`）は `enabled` �
 | claude-api | `ssh_host`・`platform`（`darwin`）・`repo_root`・`cli_path`（`~/` から書ける）・`api_key_file`（`{"apiKey": …}` の JSON。claude-sdk-chat の設定を指す）・`model`（`null` なら work_kind で決まる） |
 | conductor | `relay_host`（Conductor が動く台の中継名。止まったとき Hub がその中継エージェントに起こし直させる） |
 
-`ssh_user`・`ssh_host_key` は SSH の準備（証明書・known_hosts）に入れる実行先だけが書く。無い実行先は準備の対象にしない。
+SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` は、実行先でなく台の行（[agents-hosts.md](agents-hosts.md)）から引く。
 
 ## pools
 

@@ -1,5 +1,4 @@
 // SSH 証明書の発行 (6.8, 6.13, H-08)。CA の秘密鍵は Workers のシークレット (12.1)。
-import { relayHostOf } from "@quartetto/core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addEvent, parseJson } from "../db/helpers.js";
@@ -28,22 +27,13 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
       throw new ApiError("forbidden", `この鍵では host ${body.host} の証明書を出せません`);
     }
 
-    // host の executor の ssh_user を principal にする (6.8)。止めた executor も引く (止めるのは Worker の配り先から外すためで、その Mac へ設定を当てる道は残す)
-    const executors = await c.env.DB.prepare(
-      "SELECT config FROM executors ORDER BY enabled DESC",
-    ).all<{
-      config: string;
-    }>();
-    let sshUser: string | null = null;
-    for (const row of executors.results) {
-      const config = parseJson<Record<string, unknown>>(row.config, {});
-      if (relayHostOf(config) === body.host && typeof config.ssh_user === "string") {
-        sshUser = config.ssh_user;
-        break;
-      }
-    }
-    if (!sshUser) {
-      throw new ApiError("not_found", `host ${body.host} の executor がありません`);
+    // 台の行の ssh_user を principal にする (6.8)。使わないにした台も引く (止めるのは配り先から外すためで、その台へ設定を当てる道は残す)
+    const host = await c.env.DB.prepare("SELECT config FROM hosts WHERE id = ?")
+      .bind(body.host)
+      .first<{ config: string }>();
+    const sshUser = parseJson<Record<string, unknown>>(host?.config, {}).ssh_user;
+    if (typeof sshUser !== "string" || !sshUser) {
+      throw new ApiError("not_found", `台 ${body.host} の ssh_user がありません`);
     }
 
     const windowStart = new Date(Date.now() - 60_000).toISOString();

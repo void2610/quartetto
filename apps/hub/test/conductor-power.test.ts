@@ -50,11 +50,11 @@ async function setHeartbeat(ms: number | null, usageLimitUntil: string | null = 
   });
 }
 
-async function setConductorExecutor(config: Record<string, unknown>) {
-  await db.prepare("DELETE FROM executors WHERE id = 'conductor'").run();
+async function setConductorAgent(config: Record<string, unknown>) {
+  await db.prepare("DELETE FROM agents WHERE id = 'conductor'").run();
   await db
     .prepare(
-      "INSERT INTO executors (id, kind, name, capabilities, config, enabled, created_at, updated_at) VALUES ('conductor', 'conductor', 'Conductor', '[]', ?, 1, ?, ?)",
+      "INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('conductor', 'conductor', 'Conductor', NULL, '[]', '[]', NULL, ?, 1, 0, ?, ?)",
     )
     .bind(JSON.stringify(config), iso(NOW), iso(NOW))
     .run();
@@ -85,7 +85,7 @@ beforeEach(async () => {
   await db.prepare("DELETE FROM events").run();
   await db.prepare("DELETE FROM console_replies").run();
   await db.prepare("UPDATE conductor_state SET stopped_by_human_at = NULL").run();
-  await setConductorExecutor({ relay_host: "mac-a" });
+  await setConductorAgent({ relay_host: "mac-a" });
 });
 
 describe("reviveConductorIfDown", () => {
@@ -142,7 +142,7 @@ describe("reviveConductorIfDown", () => {
   });
 
   it("relay_host が無ければ頼まない", async () => {
-    await setConductorExecutor({});
+    await setConductorAgent({});
     await setHeartbeat(NOW - 60 * 60_000);
     const decision = await reviveConductorIfDown(db, async () => true, NOW);
     expect(decision).toEqual({ requested: false, reason: "no_relay_host" });
