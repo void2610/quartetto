@@ -97,13 +97,17 @@ function byAny(
   return out;
 }
 
-// Worker の状態は見回りのキャッシュで見る。別の状態へ移っていればお知らせへ落とす
-registerRecheck("worker-state", async (items) => {
+// Worker の状態は見回りのキャッシュで見る。別の状態へ移っていればお知らせへ落とし、lease が閉じていれば落とす
+registerRecheck("worker-state", async (items, ctx) => {
   const out = new Map<string, RecheckVerdict>();
-  for (const { key, recheck } of items) {
-    const lease = recheck.refs[0] ?? "";
-    const cur = state.execStatusCache[lease]?.state;
-    if (cur && recheck.state && cur !== recheck.state) out.set(key, "info");
+  const same = items.filter(({ key, recheck }) => {
+    const cur = state.execStatusCache[recheck.refs[0] ?? ""]?.state;
+    if (!cur || !recheck.state || cur === recheck.state) return true;
+    out.set(key, "info");
+    return false;
+  });
+  if (same.length > 0) {
+    for (const [key, v] of await leaseOpenVerdicts(same, ctx)) out.set(key, v);
   }
   return out;
 });
