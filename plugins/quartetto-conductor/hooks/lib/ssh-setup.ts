@@ -20,6 +20,7 @@ export interface SshHostConfig {
   host: string;
   user: string;
   hostKey?: string;
+  direct?: boolean;
 }
 
 interface HostLike {
@@ -40,6 +41,7 @@ export function collectSshHosts(hosts: HostLike[]): SshHostConfig[] {
       host,
       user,
       hostKey: typeof hostKey === "string" && hostKey ? hostKey : undefined,
+      ...(config.direct_ssh === true ? { direct: true } : {}),
     });
   }
   return [...byHost.values()];
@@ -51,7 +53,11 @@ export interface SshHostPaths {
   keyPath: string;
   certPath: string;
   knownHostsPath: string;
+  direct?: boolean;
 }
+
+/** 中継 (Cloudflare) が落ちても、tailnet で sshd に直接届く台 (config.direct_ssh) へは直接つなぐ。Tailscale SSH の確認が要る台には付けない */
+const DIRECT_FALLBACK_PROXY = `  ProxyCommand sh -c 'qt-relay connect "$0" || exec nc "$0" "$1"' %h %p`;
 
 /** ~/.ssh/quartetto/config に書く quartetto の区画 */
 export function buildSshConfigSection(hosts: SshHostPaths[]): string {
@@ -63,7 +69,7 @@ export function buildSshConfigSection(hosts: SshHostPaths[]): string {
       `  User ${h.user}`,
       `  IdentityFile ${h.keyPath}`,
       `  CertificateFile ${h.certPath}`,
-      "  ProxyCommand qt-relay connect %h",
+      h.direct ? DIRECT_FALLBACK_PROXY : "  ProxyCommand qt-relay connect %h",
       `  UserKnownHostsFile ${h.knownHostsPath}`,
       "  StrictHostKeyChecking yes",
     );
@@ -154,7 +160,14 @@ export async function setupSsh(
     const certPath = `${keyPath}-${h.host}-cert.pub`;
     if (!(await writeFile(caps, certPath, `${certOut.certificate}\n`))) return false;
     knownHostsLines.push(`${h.host} ${h.hostKey}`);
-    ready.push({ host: h.host, user: h.user, keyPath, certPath, knownHostsPath });
+    ready.push({
+      host: h.host,
+      user: h.user,
+      keyPath,
+      certPath,
+      knownHostsPath,
+      ...(h.direct ? { direct: true } : {}),
+    });
   }
 
   if (

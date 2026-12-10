@@ -122,6 +122,34 @@ describe("ssh config の区画 (RL-07)", () => {
   });
 });
 
+describe("中継が落ちたときの直接の道", () => {
+  it("config.direct_ssh の台だけ、中継に失敗したら nc で直接つなぐ", () => {
+    const hosts = collectSshHosts([
+      {
+        config: {
+          ssh_host: "ssh://user@win-a:2222",
+          ssh_user: "user",
+          ssh_host_key: "k",
+          direct_ssh: true,
+        },
+      },
+      { config: { ssh_host: "ssh://user@mac-a", ssh_user: "user", ssh_host_key: "k" } },
+    ]);
+    const section = buildSshConfigSection(
+      hosts.map((h) => ({
+        ...h,
+        keyPath: KEY_PATH,
+        certPath: `${KEY_PATH}-${h.host}-cert.pub`,
+        knownHostsPath: `${HOME}/.ssh/quartetto_known_hosts`,
+      })),
+    );
+    const [win, mac] = section.split("Host mac-a");
+    expect(win).toContain(`ProxyCommand sh -c 'qt-relay connect "$0" || exec nc "$0" "$1"' %h %p`);
+    expect(mac).toContain("ProxyCommand qt-relay connect %h");
+    expect(mac).not.toContain("nc ");
+  });
+});
+
 describe("maybeSetupSsh (RL-07)", () => {
   it("鍵を作り、証明書を取り、config と known_hosts を書く。host key が無い host は警告して省く", async () => {
     const { caps, files, logs, runs, posts, keyGenCount } = fakeCaps();
