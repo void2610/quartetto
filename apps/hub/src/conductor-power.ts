@@ -48,10 +48,10 @@ function jstHhmm(ms: number): string {
   });
 }
 
-/** 頼む先は、kind が conductor の executor の config.relay_host (Mac の名前を repo に書かない) */
+/** 頼む先は、kind が conductor のエージェントの config.relay_host (Mac の名前を repo に書かない) */
 async function conductorRelayHost(db: D1Database): Promise<string | null> {
   const row = await db
-    .prepare("SELECT config FROM executors WHERE kind = 'conductor' AND enabled = 1 LIMIT 1")
+    .prepare("SELECT config FROM agents WHERE kind = 'conductor' AND enabled = 1 LIMIT 1")
     .first<{ config: string | null }>();
   try {
     const host = (JSON.parse(row?.config ?? "{}") as { relay_host?: unknown }).relay_host;
@@ -116,7 +116,10 @@ export async function requestConductorPower(
 ): Promise<PowerRequestResult> {
   const host = await conductorRelayHost(db);
   if (!host) {
-    return { ok: false, error: "Conductor の中継名（executor の relay_host）が登録されていません" };
+    return {
+      ok: false,
+      error: "Conductor の中継名（エージェント conductor の relay_host）が登録されていません",
+    };
   }
   const previous = (await getConductorState(db))?.stopped_by_human_at ?? null;
   // 頼む前に印を付け、終了で heartbeat が止まった直後の発言に起こし直させない

@@ -66,6 +66,13 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 - Conductor は、台に入る作業を Muse に渡すとき `qt_exec_start` の `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 
+## 台とエージェントの表から引くもの
+
+- SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡された台の行の `config.ssh_user`。行の無い台は 404。
+- Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` の台のうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許した台だけ返す。
+- Conductor の起こし直しと Console の起動・終了の頼み先は、kind が `conductor` のエージェントの `config.relay_host`。
+- どれも使わないにした台・行を外さない。使わないにするのは配り先から外すためで、台へ入る道は残す。
+
 ## API
 
 - `GET /v1/agents`・`GET /v1/agents/:id`・`PUT /v1/agents/:id`（行をまるごと置き換える）
