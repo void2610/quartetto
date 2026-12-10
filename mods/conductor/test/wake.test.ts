@@ -1459,7 +1459,7 @@ describe("起床ループ (7.7)", () => {
     });
 
     it("急かせるときは10分で mod が Muse を止めて急かし、急かしても5分動かなければ Conductor を起こす", async () => {
-      const { caps, submitted } = fakeCaps(routes);
+      const { caps, submitted, posted } = fakeCaps(routes);
       const sent: string[] = [];
       const nudged: string[] = [];
       let note = "Muse のスレッド: ログ確認中";
@@ -1488,6 +1488,12 @@ describe("起床ループ (7.7)", () => {
       expect(submitted).toHaveLength(1);
       expect(submitted[0]).toContain("15 分動いていません（working・mod が急かしても動きません）");
       expect(nudged).toHaveLength(1);
+      // 急かしと起こしは lease の出来事に残し、Console の経過に出す
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch.map((p) => (p.body.payload as { action: string }).action)).toEqual([
+        "nudge",
+        "wake",
+      ]);
       // 急かして動き出せば数え直し、次の停滞でまた急かす
       note = "Muse のスレッド: テストを実行中";
       await tick(16);
@@ -1496,7 +1502,7 @@ describe("起床ループ (7.7)", () => {
     });
 
     it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
-      const { caps, submitted } = fakeCaps(routes);
+      const { caps, submitted, posted } = fakeCaps(routes);
       let tries = 0;
       const deps = {
         getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: ログ確認中" }),
@@ -1512,10 +1518,16 @@ describe("起床ループ (7.7)", () => {
       await tick(10);
       expect(tries).toBe(1);
       expect(submitted).toHaveLength(1);
-      expect(submitted[0]).toContain("届きませんでした（qt-muse の返信が Muse に届きませんでした: busy）");
+      expect(submitted[0]).toContain(
+        "届きませんでした（qt-muse の返信が Muse に届きませんでした: busy）",
+      );
       await tick(11);
       expect(tries).toBe(2);
       expect(submitted).toHaveLength(1);
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch.map((p) => (p.body.payload as { action: string }).action)).toEqual([
+        "nudge_failed",
+      ]);
     });
 
     it("muse 以外は急かさずに10分で起こし、working 以外 (finished) も10分で起こす", async () => {
