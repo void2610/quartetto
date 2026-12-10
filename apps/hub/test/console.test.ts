@@ -789,6 +789,27 @@ describe("待ち受け (CN-12)", () => {
     expect((res.body as { items: unknown[] }).items).toEqual([]);
     expect(Date.now() - started).toBeGreaterThanOrEqual(900);
   });
+  it("ConsoleInbox が断っても、すぐ返さず時間いっぱい待つ", async () => {
+    env = {
+      ...env,
+      CONSOLE_INBOX: {
+        getByName: () => ({
+          fetch: async () => {
+            throw new Error("Exceeded allowed volume of requests in Durable Objects free tier.");
+          },
+        }),
+      } as unknown as DurableObjectNamespace,
+    };
+    const pending = await req("/v1/console/messages?pending=1");
+    for (const item of (pending.body as { items: { id: string }[] }).items) {
+      await post(`/v1/console/messages/${item.id}/pick`, {});
+    }
+    const started = Date.now();
+    const res = await req("/v1/console/messages/wait?timeout_s=1");
+    expect(res.status).toBe(200);
+    expect((res.body as { items: unknown[] }).items).toEqual([]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+  });
   it("timeout_s が範囲外なら 400", async () => {
     const res = await req("/v1/console/messages/wait?timeout_s=99");
     expect(res.status).toBe(400);
