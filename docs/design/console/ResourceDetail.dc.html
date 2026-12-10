@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>リソースの詳細</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+.root{background:var(--bg);color:var(--text);font-family:Inter,"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:15px;line-height:1.7;position:relative;text-align:left}
+.root a{color:var(--text);text-decoration:none}
+.root a:hover{color:var(--accent-text)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.root.desk{display:flex;overflow:hidden}
+nav.side{flex:0 0 248px;padding:14px 12px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.logo{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;font-weight:600;font-size:15px}
+.logo i{width:28px;height:28px;border-radius:8px;background:#111112;padding:7px;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.logo i span{border-radius:999px;background:#fff}.logo i span:last-child{background:#8ab8f0}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-size:14px;font-weight:500}
+.nav .n{flex:1}
+.nav-sec{padding:18px 10px 6px;font-size:12px;font-weight:500;color:var(--muted)}
+.proj{display:flex;align-items:center;gap:10px;padding:7px 10px;font-size:14px}
+.proj span.psw{width:10px;height:10px;border-radius:3px;margin:0 4px}
+.proj .n{flex:1}.proj .count{font-size:12px;color:var(--muted)}
+.nav-res{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;background:var(--sel);font-size:14px;font-weight:500}
+.nav-res .row{display:flex;align-items:center;gap:10px}
+.nav-res .n{flex:1}.nav-res .work-n{font-size:12px;font-weight:400;color:var(--muted)}
+.nav-chips{display:flex;flex-wrap:wrap;column-gap:10px;row-gap:2px;padding-left:28px;font-weight:400}
+.nav-chips span{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:18px;color:var(--muted)}
+.nav-chips i{width:6px;height:6px;border-radius:999px}
+main.m{flex:1;min-width:0;display:flex;flex-direction:column}
+.center-head{flex:0 0 64px;display:flex;align-items:center;gap:12px;padding:0 24px}
+.center-head .t{font-size:16px;font-weight:600}
+.center-head .sp{flex:1}
+.icon-btn{width:36px;height:36px;border-radius:999px;background:var(--surface);display:grid;place-items:center;color:var(--muted);border:0;padding:0}
+.scr{padding:20px 32px 40px;display:flex;flex-direction:column;gap:16px;width:816px;max-width:100%;margin:0 auto}
+.root.phone{display:flex;flex-direction:column;overflow:hidden}
+.mhead{flex:0 0 56px;display:flex;align-items:center;gap:4px;padding:0 6px;border-bottom:1px solid var(--line)}
+.mhead .c{flex:1;min-width:0;text-align:center;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mhead .icon-btn{width:44px;height:44px;background:transparent;color:var(--text)}
+.phone .scr{padding:16px 16px 40px;width:100%}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:99px;font-size:12px;font-weight:500;white-space:nowrap;line-height:1}
+.chip i{width:6px;height:6px;border-radius:99px;background:currentColor;flex:none}
+.c-green{background:var(--green-bg);color:var(--green)}
+.c-blue{background:var(--blue-bg);color:var(--accent-text)}
+.c-amber{background:var(--amber-bg);color:var(--amber)}
+.c-red{background:var(--red-bg);color:var(--red-text)}
+.c-gray{background:var(--surface);color:var(--muted)}.c-gray i{background:var(--faint)}
+.c-kind{background:var(--surface);color:var(--muted)}
+.lbl{font-size:13px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:-6px}
+.lbl .sp{flex:1}
+.lbl .rep{font-weight:400;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line-2);border-radius:18px;box-shadow:var(--shadow-card);overflow:hidden}
+.head-card{padding:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:relative;overflow:visible}
+.av{flex:0 0 36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:700;font-size:14px}
+.av.lg{flex-basis:44px;height:44px;border-radius:14px;font-size:17px}
+.av.s{flex-basis:22px;height:22px;border-radius:7px;font-size:11px}
+.av-c{background:var(--blue-bg);color:var(--accent-text)}
+.av-m{background:var(--violet-bg);color:var(--violet)}
+.av-k{background:var(--surface-strong);color:var(--text)}
+.av-a{background:var(--teal-bg);color:var(--teal)}
+.head-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.head-b h4{margin:0;font-size:22px;line-height:1.3;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.more{width:32px;height:32px;border-radius:99px;display:grid;place-items:center;color:var(--muted);background:transparent;border:0;padding:0;flex:none}
+.more:hover,.more[aria-expanded="true"]{background:var(--sel);color:var(--text)}
+.mwrap{position:relative;flex:none}
+.menu{position:absolute;top:38px;right:0;z-index:30;width:300px;padding:6px;border-radius:16px;background:var(--glass);border:1px solid var(--line);box-shadow:0 8px 32px rgba(17,17,18,.16);backdrop-filter:blur(12px);animation:in 200ms cubic-bezier(.2,.8,.2,1)}
+.grab{display:none}.mh{display:none}
+.mrw{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 8px 6px 12px;border-radius:12px}
+.mrw+.mrw{border-top:1px solid var(--line);border-radius:0}
+.ml{flex:1;font-size:14px;font-weight:500;line-height:20px;display:flex;flex-direction:column}
+.ms{font-size:12px;font-weight:400;color:var(--muted);line-height:16px}
+.step{display:inline-flex;gap:6px}
+.rb{width:36px;height:36px;border-radius:99px;border:0;background:var(--surface);display:flex;align-items:center;justify-content:center;padding:0}
+.rb:hover{background:var(--sel)}
+.sw{display:flex;align-items:center;min-height:40px;padding:0;border:0;background:none}
+.track{width:44px;height:26px;border-radius:99px;background:var(--surface-strong);position:relative;transition:background 120ms}
+.knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:99px;background:var(--knob);transition:transform 120ms;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.sw[aria-checked="true"] .track{background:var(--accent)}
+.sw[aria-checked="true"] .knob{transform:translateX(18px);background:var(--on-accent)}
+.scrim{position:absolute;inset:0;z-index:29;background:rgba(17,17,18,.32)}
+.phone .menu{position:absolute;top:auto;left:0;right:0;bottom:0;width:auto;border-radius:24px 24px 0 0;padding:8px 12px 28px;background:var(--card);animation:up 280ms cubic-bezier(.2,.8,.2,1)}
+.phone .grab{display:block;width:36px;height:4px;border-radius:99px;background:var(--faint);opacity:.5;margin:0 auto 8px}
+.phone .mh{display:block;padding:4px 12px 8px;font-size:16px;font-weight:600}
+.phone .mrw{min-height:56px}
+@keyframes in{from{opacity:0}to{opacity:1}}
+@keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.menu{animation-duration:100ms}.track,.knob{transition:none}}
+.row{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);min-width:0}
+.row:last-child{border-bottom:0}
+.row .b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.nm{font-weight:600;font-size:15px;line-height:1.3}
+.cnt{font-size:12px;color:var(--muted);white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+.sub-task{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;line-height:1.5;min-width:0}
+.sub-task a{font-weight:500;min-width:0}
+.pchip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:99px;background:var(--surface);color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;line-height:1}
+.pchip i{width:8px;height:8px;border-radius:3px;flex:none}
+.bundle{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--muted);font-size:13px;line-height:24px;text-align:left}
+.bundle .n{flex:1}
+.bundle svg{flex:none}
+.unfit .nm{color:var(--muted);font-weight:500}
+.hcs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.hc{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;background:var(--surface);font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);white-space:nowrap}
+.kv{display:grid;grid-template-columns:232px minmax(0,1fr);gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);align-items:center}
+.kv:last-child{border-bottom:0}
+.kv .k{font-size:13px;font-weight:500;color:var(--muted)}
+.kv .v{font-size:14px;min-width:0}
+.kv .v a{font-weight:500}
+.phone .kv{grid-template-columns:118px minmax(0,1fr)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px 16px;color:var(--muted);font-size:13px;text-align:center}
+.work-t{font-weight:600;font-size:14px;line-height:1.45;min-width:0}
+.work-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.host-name{font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.when{font-size:12px;color:var(--muted);white-space:nowrap}
+.tl{margin:0;padding:14px 14px 6px;list-style:none;display:flex;flex-direction:column}
+.tl li{display:flex;gap:14px}
+.tl-rail{display:flex;flex-direction:column;align-items:center}
+.tl-icon{flex:0 0 32px;width:32px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--surface);color:var(--muted)}
+.tl-icon.tone-blue{background:var(--blue-bg);color:var(--accent-text)}
+.tl-icon.tone-green{background:var(--green-bg);color:var(--green)}
+.tl-icon.tone-amber{background:var(--amber-bg);color:var(--amber)}
+.tl-icon.tone-violet{background:var(--violet-bg);color:var(--violet)}
+.tl-line{flex:1;width:2px;min-height:16px;background:var(--line)}
+.tl-body{flex:1;min-width:0;padding:4px 0 18px}
+.tl-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tl-title{font-size:14px;font-weight:600;line-height:1.45}
+.tl-time{font-size:12px;color:var(--muted);white-space:nowrap}
+.tl-desc{margin:2px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
+</style>
+</helmet>
+<!-- エージェントの詳細（#/resources/agents/〈id〉）と台の詳細（#/resources/hosts/〈id〉）の手本。リソースの一覧のエージェントの名前・台のカードの名前・台のカードの「…」の「詳細を開く」・エージェントの「組める台」の札から開く。部品は Resources.dc.html と ExecutorSettings.dc.html のものだけを使う -->
+<div class="root {{phoneClass}}" style="width:{{width}}px;--bg:{{t.bg}};--card:{{t.card}};--surface:{{t.surface}};--sel:{{t.sel}};--surface-strong:{{t.surfaceStrong}};--text:{{t.text}};--muted:{{t.muted}};--faint:{{t.faint}};--line:{{t.line}};--line-2:{{t.line2}};--accent:{{t.accent}};--accent-text:{{t.accentText}};--on-accent:{{t.onAccent}};--blue-bg:{{t.blueBg}};--green:{{t.green}};--green-bg:{{t.greenBg}};--amber:{{t.amber}};--amber-bg:{{t.amberBg}};--red:{{t.red}};--red-bg:{{t.redBg}};--red-text:{{t.redText}};--violet:{{t.violet}};--violet-bg:{{t.violetBg}};--teal:{{t.teal}};--teal-bg:{{t.tealBg}};--glass:{{t.glass}};--knob:{{t.knob}};--shadow-card:{{t.shadowCard}}">
+<sc-if value="{{ !phone }}" hint-placeholder-val="{{ true }}">
+<nav class="side" aria-label="メイン">
+  <div class="logo"><i><span></span><span></span><span></span><span></span></i><span style="flex:1">Quartetto</span><span style="color:var(--muted);display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span></div>
+  <a class="nav" href="Main.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="n">Conductor</span></a>
+  <a class="nav" href="Artifacts.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span class="n">成果物</span></a>
+  <div class="nav-sec">プロジェクト</div>
+  <a class="proj" href="#"><span class="psw" style="background:#1a7f45"></span><span class="n">UE5</span><span class="count">2</span></a>
+  <a class="proj" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M 5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span class="n">未分類</span></a>
+  <div style="height:12px"></div>
+  <a class="nav-res" href="Resources.dc.html" aria-current="page">
+    <span class="row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span class="n">リソース</span><span class="work-n">4 件作業中</span></span>
+    <span class="nav-chips"><span><i style="background:#1a7f45"></i>mac-a</span><span><i style="background:#1a7f45"></i>mac-b</span><span><i style="background:#1a7f45"></i>win-a</span><span><i style="background:#c4c6c9"></i>cloud</span></span>
+  </a>
+  <a class="nav" href="Memory.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="n">記憶</span></a>
+  <a class="nav" href="Agenda.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg><span class="n">控え</span></a>
+</nav>
+</sc-if>
+<main class="m">
+<sc-if value="{{ !phone }}" hint-placeholder-val="{{ true }}">
+<div class="center-head"><span class="t">リソース</span><span class="sp"></span><span class="icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></span></div>
+</sc-if>
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<div class="mhead"><button type="button" class="icon-btn" aria-label="リソースに戻る"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><span class="c">{{title}}</span><button type="button" class="icon-btn" aria-label="{{title}} の設定" aria-haspopup="menu" aria-expanded="{{menuExpanded}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button></div>
+</sc-if>
+
+<div class="scr">
+  <div class="card head-card">
+    <sc-if value="{{ head.showAvatar }}" hint-placeholder-val="{{ true }}"><span class="av lg {{head.avatarClass}}">{{head.avatar}}</span></sc-if>
+    <sc-if value="{{ head.showHostIcon }}" hint-placeholder-val="{{ false }}"><span class="av lg av-k"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></span></sc-if>
+    <sc-if value="{{ head.showCloudIcon }}" hint-placeholder-val="{{ false }}"><span class="av lg av-k"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg></span></sc-if>
+    <div class="head-b">
+      <h4>{{head.name}}</h4>
+      <div class="chips">
+        <sc-for list="{{head.chips}}" as="c" hint-placeholder-count="3"><span class="chip {{c.cls}}"><sc-if value="{{ c.dot }}" hint-placeholder-val="{{ true }}"><i></i></sc-if>{{c.label}}</span></sc-for>
+      </div>
+    </div>
+    <sc-if value="{{ !phone }}" hint-placeholder-val="{{ true }}">
+    <span class="mwrap">
+      <button type="button" class="more" aria-label="{{title}} の設定" aria-haspopup="menu" aria-expanded="{{menuExpanded}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+      <sc-if value="{{ menu }}" hint-placeholder-val="{{ false }}">
+      <div class="menu" role="menu" aria-label="{{title}} の設定">
+        <div class="grab"></div><div class="mh">{{title}}</div>
+        <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
+        <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
+          <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
+          <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
+          <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
+        </div>
+        </sc-for>
+      </div>
+      </sc-if>
+    </span>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{ isHost }}" hint-placeholder-val="{{ false }}">
+  <div class="lbl">ラベル<span class="sp"></span><sc-if value="{{ hasLabels }}" hint-placeholder-val="{{ true }}"><span class="rep">{{reportLabel}}</span></sc-if></div>
+  <div class="card">
+    <sc-if value="{{ hasLabels }}" hint-placeholder-val="{{ true }}">
+    <sc-for list="{{labelGroups}}" as="g" hint-placeholder-count="3">
+    <div class="kv"><span class="k">{{g.label}}</span><span class="hcs"><sc-for list="{{g.chips}}" as="chip" hint-placeholder-count="2"><span class="hc">{{chip}}</span></sc-for></span></div>
+    </sc-for>
+    </sc-if>
+    <sc-if value="{{ !hasLabels }}" hint-placeholder-val="{{ false }}">
+    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>台の報告はまだありません</span></div>
+    </sc-if>
+  </div>
+  </sc-if>
+
+  <div class="lbl">{{fitTitle}}</div>
+  <div class="card">
+    <sc-if value="{{ hasFit }}" hint-placeholder-val="{{ true }}">
+    <sc-for list="{{fitRows}}" as="r" hint-placeholder-count="3">
+    <div class="row">
+      <sc-if value="{{ r.showAvatar }}" hint-placeholder-val="{{ false }}"><span class="av {{r.avatarClass}}">{{r.avatar}}</span></sc-if>
+      <div class="b">
+        <div><a class="nm" href="{{r.href}}">{{r.name}}</a></div>
+        <sc-for list="{{r.tasks}}" as="tk" hint-placeholder-count="0">
+        <div class="sub-task"><a href="#">{{tk.title}}</a><span class="pchip"><i style="background:{{tk.projectColor}}"></i>{{tk.project}}</span></div>
+        </sc-for>
+      </div>
+      <sc-if value="{{ r.showConn }}" hint-placeholder-val="{{ false }}"><span class="chip {{r.connClass}}"><i></i>{{r.connLabel}}</span></sc-if>
+      <sc-if value="{{ r.showCount }}" hint-placeholder-val="{{ true }}"><span class="cnt num">{{r.count}}</span></sc-if>
+    </div>
+    </sc-for>
+    </sc-if>
+    <sc-if value="{{ !hasFit }}" hint-placeholder-val="{{ false }}">
+    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg><span>{{fitEmpty}}</span></div>
+    </sc-if>
+    <sc-if value="{{ hasUnfit }}" hint-placeholder-val="{{ true }}">
+    <button type="button" class="bundle" aria-expanded="{{groupExpanded}}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
+      <span class="n">{{unfitLabel}}</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:{{chevTransform}}"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+    <sc-if value="{{ groupOpen }}" hint-placeholder-val="{{ false }}">
+    <sc-for list="{{unfitRows}}" as="r" hint-placeholder-count="2">
+    <div class="row unfit">
+      <sc-if value="{{ r.showAvatar }}" hint-placeholder-val="{{ false }}"><span class="av {{r.avatarClass}}">{{r.avatar}}</span></sc-if>
+      <div class="b"><div><a class="nm" href="{{r.href}}">{{r.name}}</a></div></div>
+      <span class="hcs"><sc-for list="{{r.missing}}" as="chip" hint-placeholder-count="1"><span class="hc">{{chip}}</span></sc-for></span>
+    </div>
+    </sc-for>
+    </sc-if>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{ isAgent }}" hint-placeholder-val="{{ true }}">
+  <div class="lbl">条件</div>
+  <div class="card">
+    <sc-for list="{{condRows}}" as="g" hint-placeholder-count="2">
+    <div class="kv"><span class="k">{{g.label}}</span><span class="hcs"><sc-for list="{{g.chips}}" as="chip" hint-placeholder-count="2"><span class="hc">{{chip}}</span></sc-for></span></div>
+    </sc-for>
+  </div>
+
+  <div class="lbl">設定</div>
+  <div class="card">
+    <sc-for list="{{settingRows}}" as="s" hint-placeholder-count="2">
+    <div class="kv"><span class="k">{{s.label}}</span><span class="v"><sc-if value="{{ s.href }}" hint-placeholder-val="{{ false }}"><a href="{{s.href}}">{{s.value}}</a></sc-if><sc-if value="{{ !s.href }}" hint-placeholder-val="{{ true }}">{{s.value}}</sc-if></span></div>
+    </sc-for>
+  </div>
+  </sc-if>
+
+  <div class="lbl">作業中</div>
+  <div class="card">
+    <sc-if value="{{ hasWork }}" hint-placeholder-val="{{ true }}">
+    <sc-for list="{{workRows}}" as="w" hint-placeholder-count="2">
+    <div class="row">
+      <sc-if value="{{ w.showAvatar }}" hint-placeholder-val="{{ false }}"><span class="av s {{w.avatarClass}}">{{w.avatar}}</span></sc-if>
+      <div class="b">
+        <div><a class="work-t" href="#">{{w.title}}</a></div>
+        <div class="work-meta">
+          <span class="pchip"><i style="background:{{w.projectColor}}"></i>{{w.project}}</span>
+          <sc-if value="{{ w.showHost }}" hint-placeholder-val="{{ false }}"><a class="host-name" href="{{w.hostHref}}">{{w.hostName}}</a></sc-if>
+          <span class="chip {{w.statusClass}}"><i></i>{{w.statusLabel}}</span>
+          <sc-if value="{{ w.conductor }}" hint-placeholder-val="{{ false }}"><span class="chip c-gray"><i></i>Conductor</span></sc-if>
+          <span class="when">{{w.started}}</span>
+        </div>
+      </div>
+    </div>
+    </sc-for>
+    </sc-if>
+    <sc-if value="{{ !hasWork }}" hint-placeholder-val="{{ false }}">
+    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span>作業はありません</span></div>
+    </sc-if>
+  </div>
+
+  <div class="lbl">経過</div>
+  <div class="card">
+    <ol class="tl">
+      <sc-for list="{{events}}" as="e" hint-placeholder-count="3">
+      <li>
+        <div class="tl-rail">
+          <span class="tl-icon {{e.toneClass}}" aria-hidden="true">
+            <sc-if value="{{ e.icon === 'activity' }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></sc-if>
+            <sc-if value="{{ e.icon === 'play' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg></sc-if>
+            <sc-if value="{{ e.icon === 'check' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></sc-if>
+            <sc-if value="{{ e.icon === 'input' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></sc-if>
+            <sc-if value="{{ e.icon === 'square' }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg></sc-if>
+          </span>
+          <sc-if value="{{ !e.last }}" hint-placeholder-val="{{ true }}"><span class="tl-line" aria-hidden="true"></span></sc-if>
+        </div>
+        <div class="tl-body">
+          <div class="tl-head"><span class="tl-title">{{e.title}}</span><span class="tl-time">{{e.time}}</span></div>
+          <sc-if value="{{ e.desc }}" hint-placeholder-val="{{ false }}"><p class="tl-desc">{{e.desc}}</p></sc-if>
+        </div>
+      </li>
+      </sc-for>
+    </ol>
+  </div>
+</div>
+
+</main>
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<sc-if value="{{ menu }}" hint-placeholder-val="{{ false }}">
+<div class="scrim"></div>
+<div class="menu" role="menu" aria-label="{{title}} の設定">
+  <div class="grab"></div><div class="mh">{{title}}</div>
+  <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
+  <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
+    <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
+    <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
+    <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
+  </div>
+  </sc-for>
+</div>
+</sc-if>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","options":["agent","host"],"default":"agent"},"agent":{"editor":"enum","options":["claude","claude-api","muse"],"default":"claude"},"host":{"editor":"enum","options":["mac-a","mac-b","cloud"],"default":"mac-a"},"menu":{"editor":"boolean","default":false},"groupOpen":{"editor":"boolean","default":false},"phone":{"editor":"boolean","default":false},"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var dark = this.props.dark ?? false;
+    var phone = this.props.phone ?? false;
+    var menu = this.props.menu ?? false;
+    var groupOpen = this.props.groupOpen ?? false;
+    var isAgent = (this.props.view || 'agent') === 'agent';
+    var light = {
+      bg: '#FCFCFC', card: '#FFFFFF', surface: '#F3F4F5', sel: '#EDEEF0', surfaceStrong: '#E9EAEB',
+      text: '#111112', muted: '#5E6166', faint: '#9A9DA1', line: '#ECEDEE', line2: '#E3E4E6',
+      accent: '#0064D4', accentText: '#0B5CBF', onAccent: '#FFFFFF', blueBg: '#E6F0FB',
+      green: '#1A7F45', greenBg: '#E5F4EA', amber: '#B45309', amberBg: '#FDF1E3',
+      red: '#D93A3F', redBg: '#FDECEC', redText: '#B42318',
+      violet: '#5B3FD1', violetBg: '#EEEAFD', teal: '#0F766E', tealBg: '#E3F4F1',
+      glass: 'rgba(255,255,255,0.92)', knob: '#FFFFFF', shadowCard: '0 2px 8px rgba(17,17,18,0.04)'
+    };
+    var night = {
+      bg: '#111112', card: '#1E1F21', surface: '#1E1F21', sel: '#2A2B2E', surfaceStrong: '#2A2B2E',
+      text: '#F2F2F3', muted: 'rgba(255,255,255,0.6)', faint: 'rgba(255,255,255,0.38)',
+      line: 'rgba(255,255,255,0.08)', line2: 'rgba(255,255,255,0.12)',
+      accent: '#4D9BFF', accentText: '#7FB6FF', onAccent: '#0B1220', blueBg: '#1D3A5F',
+      green: '#4CAF7D', greenBg: '#173325', amber: '#E8A04C', amberBg: '#3A2A12',
+      red: '#E5484D', redBg: '#3D1A1C', redText: '#FF9A9D',
+      violet: '#A48FF2', violetBg: '#2C2350', teal: '#4FD1C0', tealBg: '#123330',
+      glass: 'rgba(30,31,33,0.92)', knob: '#111112', shadowCard: 'none'
+    };
+    var t = dark ? night : light;
+
+    // 台（ConsoleHostItem の形）。cloud は入れ物なので接続は出さない
+    var hosts = [
+      { id: 'mac-a', name: 'mac-a', start: 'relay', connected: true, active: 1, max: 2, onePerProject: true,
+        labels: ['os:macos', 'tool:claude', 'tool:unity', 'reach:ssh'], reported: '報告 3分前', order: 1 },
+      { id: 'mac-b', name: 'mac-b', start: 'relay', connected: true, active: 2, max: 2, onePerProject: false,
+        labels: ['os:macos', 'tool:claude', 'tool:unity', 'tool:xcode', 'tool:unreal', 'reach:ssh'], reported: '報告 5分前', order: 2 },
+      { id: 'win-a', name: 'win-a', start: 'relay', connected: true, active: 1, max: 3, onePerProject: false,
+        labels: ['os:windows', 'os:linux', 'tool:claude', 'tool:unity', 'tool:unreal', 'reach:ssh'], reported: '報告 2分前', order: 3 },
+      { id: 'cloud', name: 'cloud', start: 'container', connected: null, active: 0, max: null, onePerProject: false,
+        labels: ['os:linux', 'tool:claude'], reported: '報告 26分前', order: 4 }
+    ];
+    // エージェント（ConsoleAgentItem の形）。Claude API は鍵のある台が無いので組める台が 0
+    var agents = [
+      { id: 'claude', name: 'Claude', kind: 'Claude', avatar: 'C', avatarClass: 'av-c', enabled: true, active: 2,
+        needs: ['tool:claude'], abilities: ['see:image', 'send:midway'], max: null, order: 1,
+        settings: [
+          { label: 'モデル', value: '作業の種類で決まる' },
+          { label: '1 台に同じプロジェクトを 1 つ', value: 'はい' }
+        ] },
+      { id: 'claude-api', name: 'Claude API', kind: 'Claude API', avatar: 'A', avatarClass: 'av-a', enabled: true, active: 0,
+        needs: ['tool:claude', 'reach:ssh', 'key:anthropic-api'], abilities: ['see:image'], max: 1, order: 2,
+        settings: [
+          { label: 'モデル', value: '作業の種類で決まる' },
+          { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
+        ] },
+      { id: 'muse', name: 'Muse', kind: 'Muse', avatar: 'M', avatarClass: 'av-m', enabled: true, active: 2,
+        needs: ['reach:ssh'], abilities: ['send:midway'], max: null, order: 3,
+        settings: [
+          { label: '操作する台', value: 'mac-a', href: '#/resources/hosts/mac-a' },
+          { label: '1 台に同じプロジェクトを 1 つ', value: 'いいえ' }
+        ] }
+    ];
+    // active な lease（ConsoleLeaseItem の形）。Conductor の lease は台の数に入れない
+    var leases = [
+      { agent: 'claude', host: 'mac-a', title: '控え画面の期限のチップを、残り時間で出し分ける', project: 'quartetto', projectColor: '#0064D4', status: 'あなた待ち', statusClass: 'c-amber', started: '18分前から' },
+      { agent: 'claude', host: 'mac-b', title: 'Console：エージェントと台の詳細画面を描く', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '42分前から' },
+      { agent: 'muse', host: 'mac-b', title: 'SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す', project: 'UE5', projectColor: '#1A7F45', status: '作業中', statusClass: 'c-blue', started: '55分前から' },
+      { agent: 'muse', host: 'win-a', title: 'SkyRacer：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）', project: 'UE5', projectColor: '#1A7F45', status: '作業中', statusClass: 'c-blue', started: '51分前から' },
+      { agent: 'conductor', host: 'mac-a', title: '作業の配り方を見直す', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '1時間前から', conductor: true }
+    ];
+    var hostOf = function (id) { return hosts.filter(function (h) { return h.id === id; })[0]; };
+    var agentOf = function (id) { return agents.filter(function (a) { return a.id === id; })[0]; };
+    var missingOf = function (agent, host) {
+      return agent.needs.filter(function (n) { return host.labels.indexOf(n) < 0; });
+    };
+    var workRow = function (l, withAvatar, withHost) {
+      var a = agentOf(l.agent);
+      return {
+        showAvatar: withAvatar,
+        avatar: l.conductor ? 'C' : a.avatar,
+        avatarClass: l.conductor ? 'av-k' : a.avatarClass,
+        title: l.title, project: l.project, projectColor: l.projectColor,
+        showHost: withHost, hostName: l.host, hostHref: '#/resources/hosts/' + l.host,
+        statusLabel: l.status, statusClass: l.statusClass, started: l.started,
+        conductor: !!l.conductor
+      };
+    };
+
+    var head, fitRows, unfitRows, workRows, events, menuItems;
+    var condRows = [], settingRows = [], labelGroups = [], hasLabels = false, reportLabel = '';
+    var title, fitTitle, fitEmpty;
+
+    if (isAgent) {
+      var agent = agentOf(this.props.agent || 'claude') || agents[0];
+      title = agent.name;
+      fitTitle = '組める台';
+      fitEmpty = '組める台はありません';
+      head = {
+        name: agent.name, showAvatar: true, avatar: agent.avatar, avatarClass: agent.avatarClass,
+        showHostIcon: false, showCloudIcon: false,
+        chips: [
+          { label: agent.kind, cls: 'c-kind', dot: false },
+          agent.enabled
+            ? { label: '使う', cls: 'c-green', dot: true }
+            : { label: '使わない', cls: 'c-gray', dot: true }
+        ].concat(agent.active > 0 ? [{ label: '作業中 ' + agent.active, cls: 'c-blue', dot: true }] : [])
+      };
+      fitRows = hosts.filter(function (h) { return missingOf(agent, h).length === 0; }).map(function (h) {
+        return {
+          showAvatar: false, name: h.name, href: '#/resources/hosts/' + h.id,
+          showConn: h.connected !== null,
+          connLabel: h.connected ? '接続中' : '切れている',
+          connClass: h.connected ? 'c-green' : 'c-red',
+          showCount: h.max !== null, count: h.active + ' / ' + h.max,
+          tasks: leases.filter(function (l) { return l.agent === agent.id && l.host === h.id; })
+            .map(function (l) { return { title: l.title, project: l.project, projectColor: l.projectColor }; })
+        };
+      });
+      unfitRows = hosts.filter(function (h) { return missingOf(agent, h).length > 0; }).map(function (h) {
+        return { showAvatar: false, name: h.name, href: '#/resources/hosts/' + h.id, missing: missingOf(agent, h) };
+      });
+      if (agent.needs.length) condRows.push({ label: '要るもの', chips: agent.needs });
+      if (agent.abilities.length) condRows.push({ label: 'できること', chips: agent.abilities });
+      settingRows = agent.settings;
+      workRows = leases.filter(function (l) { return l.agent === agent.id; })
+        .map(function (l) { return workRow(l, false, true); });
+      events = {
+        'claude': [
+          { icon: 'input', toneClass: 'tone-amber', title: 'Claude があなた待ちになりました', desc: '控え画面の期限のチップを、残り時間で出し分ける · mac-a', time: '6分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントと台の詳細画面を描く · mac-b', time: '12分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '控え画面の期限のチップを、残り時間で出し分ける · mac-a', time: '18分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントと台の詳細画面を描く · mac-b', time: '42分前' }
+        ],
+        'claude-api': [
+          { icon: 'check', toneClass: 'tone-green', title: 'Claude API が作業を終えました', desc: '判断のカードの選択肢を、押した直後に押せなくする · mac-a', time: '2時間前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude API が作業中です', desc: '判断のカードの選択肢を、押した直後に押せなくする · mac-a', time: '3時間前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude API が作業を始めました', desc: '判断のカードの選択肢を、押した直後に押せなくする · mac-a', time: '3時間前' }
+        ],
+        'muse': [
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Muse が作業中です', desc: 'SkyRacer：発砲まわり · win-a', time: '2分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Muse が作業中です', desc: 'SkyRacer：左腕の前腕のねじれ · mac-b', time: '6分前' },
+          { icon: 'play', toneClass: 'tone-violet', title: 'Muse が作業を始めました', desc: 'SkyRacer：発砲まわり · win-a', time: '51分前' },
+          { icon: 'play', toneClass: 'tone-violet', title: 'Muse が作業を始めました', desc: 'SkyRacer：左腕の前腕のねじれ · mac-b', time: '55分前' }
+        ]
+      }[agent.id];
+      menuItems = [
+        { label: '使う', isSwitch: true, checked: agent.enabled ? 'true' : 'false' },
+        { label: '優先の順', sub: '上から ' + agent.order + ' 番目', isOrder: true },
+        { label: '同時に動かせる数', sub: agent.max === null ? '上限なし' : String(agent.max), isCount: true }
+      ];
+    } else {
+      var host = hostOf(this.props.host || 'mac-a') || hosts[0];
+      title = host.name;
+      fitTitle = '組めるエージェント';
+      fitEmpty = '組めるエージェントはありません';
+      head = {
+        name: host.name, showAvatar: false, avatar: '', avatarClass: '',
+        showHostIcon: host.start === 'relay', showCloudIcon: host.start === 'container',
+        chips: [{ label: host.start === 'relay' ? '中継の ssh' : '入れ物', cls: 'c-kind', dot: false }]
+          .concat(host.connected === null ? [] : [{
+            label: host.connected ? '接続中' : '切れている',
+            cls: host.connected ? 'c-green' : 'c-red', dot: true
+          }])
+          .concat([{ label: '作業中 ' + host.active + (host.max === null ? '' : ' / ' + host.max), cls: 'c-blue', dot: true }])
+      };
+      hasLabels = host.labels.length > 0;
+      reportLabel = host.reported;
+      ['os', 'tool', 'key', 'reach'].forEach(function (headWord) {
+        var chips = host.labels.filter(function (l) { return l.split(':')[0] === headWord; });
+        if (chips.length) labelGroups.push({ label: headWord, chips: chips });
+      });
+      fitRows = agents.filter(function (a) { return missingOf(a, host).length === 0; }).map(function (a) {
+        var n = leases.filter(function (l) { return l.agent === a.id && l.host === host.id; }).length;
+        return {
+          showAvatar: true, avatar: a.avatar, avatarClass: a.avatarClass,
+          name: a.name, href: '#/resources/agents/' + a.id,
+          showConn: false, connLabel: '', connClass: '',
+          showCount: n > 0, count: '作業中 ' + n, tasks: []
+        };
+      });
+      unfitRows = agents.filter(function (a) { return missingOf(a, host).length > 0; }).map(function (a) {
+        return {
+          showAvatar: true, avatar: a.avatar, avatarClass: a.avatarClass,
+          name: a.name, href: '#/resources/agents/' + a.id, missing: missingOf(a, host)
+        };
+      });
+      var mine = leases.filter(function (l) { return l.host === host.id && !l.conductor; });
+      var cond = leases.filter(function (l) { return l.host === host.id && l.conductor; });
+      workRows = mine.concat(cond).map(function (l) { return workRow(l, true, false); });
+      events = {
+        'mac-a': [
+          { icon: 'input', toneClass: 'tone-amber', title: 'Claude があなた待ちになりました', desc: '控え画面の期限のチップを、残り時間で出し分ける', time: '6分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Conductor が作業中です', desc: '作業の配り方を見直す', time: '9分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '控え画面の期限のチップを、残り時間で出し分ける', time: '18分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Conductor が作業を始めました', desc: '作業の配り方を見直す', time: '1時間前' }
+        ],
+        'mac-b': [
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Muse が作業中です', desc: 'SkyRacer：左腕の前腕のねじれ', time: '6分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントと台の詳細画面を描く', time: '12分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントと台の詳細画面を描く', time: '42分前' },
+          { icon: 'play', toneClass: 'tone-violet', title: 'Muse が作業を始めました', desc: 'SkyRacer：左腕の前腕のねじれ', time: '55分前' }
+        ],
+        'cloud': [
+          { icon: 'check', toneClass: 'tone-green', title: 'Claude が作業を終えました', desc: '検索の候補を、入力中にその場で出す', time: '昨日' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '検索の候補を、入力中にその場で出す', time: '昨日' }
+        ]
+      }[host.id];
+      menuItems = [
+        { label: '使う', isSwitch: true, checked: 'true' },
+        { label: '優先の順', sub: '上から ' + host.order + ' 番目', isOrder: true },
+        { label: '同時に動かせる数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true },
+        { label: '1 台に同じプロジェクトを 1 つ', isSwitch: true, checked: host.onePerProject ? 'true' : 'false' }
+      ];
+    }
+    events = events.map(function (e, i) {
+      return { icon: e.icon, toneClass: e.toneClass, title: e.title, desc: e.desc, time: e.time, last: i === events.length - 1 };
+    });
+
+    return {
+      t: t, phone: phone, phoneClass: phone ? 'phone' : 'desk', width: phone ? 390 : 1440,
+      isAgent: isAgent, isHost: !isAgent, title: title,
+      menu: menu, menuExpanded: menu ? 'true' : 'false', menuItems: menuItems,
+      groupOpen: groupOpen, groupExpanded: groupOpen ? 'true' : 'false',
+      chevTransform: groupOpen ? 'rotate(90deg)' : 'none',
+      head: head, fitTitle: fitTitle, fitEmpty: fitEmpty,
+      fitRows: fitRows, hasFit: fitRows.length > 0,
+      unfitRows: unfitRows, hasUnfit: unfitRows.length > 0,
+      unfitLabel: (isAgent ? '組めない台 ' : '組めないエージェント ') + unfitRows.length,
+      condRows: condRows, settingRows: settingRows,
+      labelGroups: labelGroups, hasLabels: hasLabels, reportLabel: reportLabel,
+      workRows: workRows, hasWork: workRows.length > 0,
+      events: events
+    };
+  }
+}
+</script>
+</body>
+</html>
