@@ -3412,6 +3412,28 @@ function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
   );
 }
 
+function isConductorLeaseOf(snapshot: ConsoleSnapshot, lease: ConsoleLeaseItem): boolean {
+  if (lease.agent_id) {
+    return (snapshot.agents ?? []).find((a) => a.id === lease.agent_id)?.kind === "conductor";
+  }
+  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+  return executor?.kind === "conductor";
+}
+
+/** 作業中の数。Conductor の lease は台で何も起こさないので数えない (agents-hosts.md) */
+function workingLeaseCount(snapshot: ConsoleSnapshot): number {
+  return snapshot.leases.filter((l) => l.status === "active" && !isConductorLeaseOf(snapshot, l))
+    .length;
+}
+
+/** サイドバーの台のチップの色と文 (Resources.dc.html)。接続中は緑、切断は赤、それ以外は灰 */
+function hostStateOf(host: ConsoleHostItem): { label: string; color: string } {
+  if (!host.enabled) return { label: "使わない", color: "var(--faint)" };
+  if (host.connected === true) return { label: "接続中", color: "var(--green)" };
+  if (host.connected === false) return { label: "切断", color: "var(--red)" };
+  return { label: "待機", color: "var(--faint)" };
+}
+
 function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const agentControls = useSettingsControls(
     snapshot.agents ?? [],
@@ -3426,14 +3448,11 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
   const pools = snapshot.pools ?? [];
   const agentById = new Map(agents.map((a) => [a.id, a] as const));
   const hostById = new Map(hosts.map((h) => [h.id, h] as const));
-  const isConductorLease = (lease: ConsoleLeaseItem): boolean => {
-    if (lease.agent_id) return agentById.get(lease.agent_id)?.kind === "conductor";
-    const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
-    return executor?.kind === "conductor";
-  };
+  const isConductorLease = (lease: ConsoleLeaseItem): boolean =>
+    isConductorLeaseOf(snapshot, lease);
   const activeLeases = snapshot.leases.filter((l) => l.status === "active");
   const connected = hosts.filter((h) => h.enabled && h.connected === true).length;
-  const working = activeLeases.filter((l) => !isConductorLease(l)).length;
+  const working = workingLeaseCount(snapshot);
   const conductorAgent = agents.find((a) => a.kind === "conductor");
   const conductorHostId =
     conductorAgent?.fit_host_ids[0] ??
@@ -4933,28 +4952,14 @@ function RightPanelContent({
   );
 }
 
-/** サイドバーの状態チップの色と文 (Main.dc.html)。作業中は青、接続中は緑、切断は赤、待機は灰 */
-function executorStateOf(
-  executor: ConsoleExecutorItem,
-  active: boolean,
-): { label: string; color: string } {
-  // FIX-61 (追加): enabled が false の実行先は接続の有無ではなく「使わない」を出す
-  if (!executor.enabled) return { label: "使わない", color: "var(--faint)" };
-  if (active) return { label: "作業中", color: "var(--accent)" };
-  if (executor.agent_connected === false) return { label: "切断", color: "var(--red)" };
-  if (executor.agent_connected === null) return { label: "待機", color: "var(--faint)" };
-  return { label: "接続中", color: "var(--green)" };
-}
-
 function SidebarContent({
   snapshot,
   now,
   route,
 }: { snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
   const vm = buildViewModel(snapshot, now);
-  const activeLeaseCount = snapshot.leases.filter((l) => l.status === "active").length;
-  const hasActiveLease = (executorId: string) =>
-    snapshot.leases.some((l) => l.executor_id === executorId && l.status === "active");
+  const activeLeaseCount = workingLeaseCount(snapshot);
+  const hosts = snapshot.hosts ?? [];
   // FIX-66: プロジェクトの並び替え。表示の順はまず Hub の sort_order (vm の順) で、
   // 並び替えた直後は保存の成否が分かるまで手元の順 (localIds) で出す。
   // 「プロジェクト無し」は常に対象外で末尾に置く
@@ -5306,31 +5311,23 @@ function SidebarContent({
         </span>
         <output
           className="exec-chips"
-          aria-label={(snapshot.executors ?? [])
-            .map((e) => `${e.name} ${executorStateOf(e, hasActiveLease(e.id)).label}`)
-            .join("、")}
+          aria-label={hosts.map((h) => `${h.name} ${hostStateOf(h).label}`).join("、")}
         >
-          {(snapshot.executors ?? []).map((executor) => {
-            const chipState = executorStateOf(executor, hasActiveLease(executor.id));
+          {hosts.map((host) => {
+            const chipState = hostStateOf(host);
             return (
-              <CtxTarget
-                key={executor.id}
-                label="実行先のメニュー"
-                excerpt={executor.name}
-                items={executorMenuItems(snapshot, executor)}
+              <span
+                key={host.id}
+                className="exec-state-chip"
+                data-host-chip={host.id}
+                title={`${host.name}：${chipState.label}`}
               >
                 <span
-                  className="exec-state-chip"
-                  data-exec-chip={executor.id}
-                  title={`${executor.name}：${chipState.label}`}
-                >
-                  <span
-                    className="status-dot"
-                    style={{ width: 6, height: 6, background: chipState.color }}
-                  />
-                  {executor.name}
-                </span>
-              </CtxTarget>
+                  className="status-dot"
+                  style={{ width: 6, height: 6, background: chipState.color }}
+                />
+                {host.name}
+              </span>
             );
           })}
         </output>
