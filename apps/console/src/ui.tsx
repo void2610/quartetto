@@ -10,6 +10,7 @@ import {
   type ConsoleAgendaItem,
   type ConsoleAgendaListPage,
   type ConsoleAgendaListQuery,
+  type ConsoleAgentItem,
   type ConsoleArtifactItem,
   type ConsoleArtifactPage,
   type ConsoleArtifactQuery,
@@ -20,6 +21,7 @@ import {
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
+  type ConsoleHostItem,
   type ConsoleLeaseItem,
   type ConsoleMemoryCreate,
   type ConsoleMemoryData,
@@ -62,7 +64,6 @@ import {
   type PoolUsage,
   claudePoolUsageOf,
   resetsInCompact,
-  resetsInLabel,
   sidebarUsageWindows,
   usagePercentOf,
   usageWindowLabel,
@@ -83,7 +84,6 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
-  CircleDollarSign,
   CircleHelp,
   CircleMinus,
   CirclePause,
@@ -105,7 +105,6 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Inbox,
-  Info,
   Laptop,
   Link as LinkIcon,
   LoaderCircle,
@@ -3018,30 +3017,28 @@ function ExecutorAvatar({ executor }: { executor: ConsoleExecutorItem }) {
   );
 }
 
-/** 実行先カードの「…」から変えられる設定 (ExecutorSettings.dc.html)。一覧だけが渡す */
-interface ExecutorControls {
-  /** 使う実行先の中で上から何番目か (使わないは null) */
-  position: number | null;
-  canUp: boolean;
-  canDown: boolean;
+/** リソース画面の「…」から変えられる設定 (使う／使わない・同時に動かせる数) */
+interface SettingsControls {
   onToggle: () => void;
-  onMove: (dir: -1 | 1) => void;
   onStep: (dir: -1 | 1) => void;
 }
 
-const EXECUTOR_MAX_CONCURRENCY = 99;
+const SETTINGS_MAX_CONCURRENCY = 99;
 
-function ExecutorMenu({
-  executor,
+function SettingsMenu({
+  name,
+  enabled,
+  max,
   controls,
 }: {
-  executor: ConsoleExecutorItem;
-  controls: ExecutorControls;
+  name: string;
+  enabled: boolean;
+  max: number | null;
+  controls: SettingsControls;
 }) {
   const [open, setOpen] = React.useState(false);
   const [anchor, setAnchor] = React.useState<{ top: number; left: number } | null>(null);
-  const max = executor.max_concurrency;
-  const dis = !executor.enabled;
+  const dis = !enabled;
   React.useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -3057,7 +3054,7 @@ function ExecutorMenu({
         className="exec-more"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${executor.name} の設定`}
+        aria-label={`${name} の設定`}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAnchor({ top: r.bottom + 6, left: Math.max(8, r.right - 300) });
@@ -3079,53 +3076,25 @@ function ExecutorMenu({
               <div
                 className="exec-menu"
                 role="menu"
-                aria-label={`${executor.name} の設定`}
+                aria-label={`${name} の設定`}
                 style={{ top: anchor?.top, left: anchor?.left }}
               >
                 <div className="exec-grab" />
-                <div className="exec-menu-head">{executor.name}</div>
+                <div className="exec-menu-head">{name}</div>
                 <div className="exec-mrw">
                   <span className="exec-ml">使う</span>
                   <button
                     type="button"
                     className="exec-sw"
                     role="switch"
-                    aria-checked={executor.enabled}
-                    aria-label={`${executor.name} を使う`}
+                    aria-checked={enabled}
+                    aria-label={`${name} を使う`}
                     onClick={controls.onToggle}
                   >
                     <span className="exec-track">
                       <span className="exec-knob" />
                     </span>
                   </button>
-                </div>
-                <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
-                  <span className="exec-ml">
-                    優先の順
-                    <span className="exec-ms">
-                      {controls.position === null ? "使わない" : `上から ${controls.position} 番目`}
-                    </span>
-                  </span>
-                  <span className="exec-step">
-                    <button
-                      type="button"
-                      className="exec-rb"
-                      aria-label="優先を上げる"
-                      disabled={dis || !controls.canUp}
-                      onClick={() => controls.onMove(-1)}
-                    >
-                      <ChevronUp size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      className="exec-rb"
-                      aria-label="優先を下げる"
-                      disabled={dis || !controls.canDown}
-                      onClick={() => controls.onMove(1)}
-                    >
-                      <ChevronDown size={18} />
-                    </button>
-                  </span>
                 </div>
                 <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
                   <span className="exec-ml">
@@ -3146,7 +3115,7 @@ function ExecutorMenu({
                       type="button"
                       className="exec-rb"
                       aria-label="増やす"
-                      disabled={dis || max === null || max >= EXECUTOR_MAX_CONCURRENCY}
+                      disabled={dis || max === null || max >= SETTINGS_MAX_CONCURRENCY}
                       onClick={() => controls.onStep(1)}
                     >
                       <Plus size={18} />
@@ -3162,34 +3131,27 @@ function ExecutorMenu({
   );
 }
 
-/** 実行先の使う／使わない・優先の順・同時に動かせる数の変更。すぐ画面に出し、保存できなければ戻す */
-function useExecutorControls(executors: ConsoleExecutorItem[]) {
+type SettingsItem = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  max_concurrency: number | null;
+};
+
+/** エージェントと台の使う／使わない・同時に動かせる数の変更。すぐ画面に出し、保存できなければ戻す */
+function useSettingsControls<T extends SettingsItem>(items: T[], urlFor: (id: string) => string) {
   type Patch = { enabled?: boolean; max_concurrency?: number | null };
   const [overrides, setOverrides] = React.useState<Record<string, Patch>>({});
-  const [localIds, setLocalIds] = React.useState<string[] | null>(null);
-  const serverIds = executors.map((e) => e.id);
-  const orderedIds =
-    localIds !== null &&
-    localIds.length === serverIds.length &&
-    localIds.every((id) => serverIds.includes(id))
-      ? localIds
-      : serverIds;
-  const byId = new Map(executors.map((e) => [e.id, e] as const));
-  const view = orderedIds.flatMap((id) => {
-    const found = byId.get(id);
-    return found ? [{ ...found, ...overrides[id] }] : [];
-  });
+  const view = items.map((item) => ({ ...item, ...overrides[item.id] }));
   const viewRef = React.useRef(view);
   viewRef.current = view;
-  const orderRef = React.useRef(orderedIds);
-  orderRef.current = orderedIds;
   // Hub の値が追いついたら手元の上書きは外す
   React.useEffect(() => {
     setOverrides((cur) => {
       let changed = false;
       const next: Record<string, Patch> = {};
       for (const [id, patch] of Object.entries(cur)) {
-        const server = executors.find((e) => e.id === id);
+        const server = items.find((e) => e.id === id);
         const stale =
           !server ||
           ((patch.enabled === undefined || patch.enabled === server.enabled) &&
@@ -3200,26 +3162,7 @@ function useExecutorControls(executors: ConsoleExecutorItem[]) {
       }
       return changed ? next : cur;
     });
-    setLocalIds((cur) =>
-      cur !== null && cur.length === serverIds.length && cur.every((id, i) => id === serverIds[i])
-        ? null
-        : cur,
-    );
-  }, [executors, serverIds]);
-  const post = async (url: string, body: unknown): Promise<boolean> => {
-    try {
-      const res = await apiFetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) return false;
-      const out = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-      return out?.ok !== false;
-    } catch {
-      return false;
-    }
-  };
+  }, [items]);
   const changeSettings = async (id: string, patch: Patch, message: string | null) => {
     const current = viewRef.current.find((e) => e.id === id);
     if (!current) return;
@@ -3227,12 +3170,24 @@ function useExecutorControls(executors: ConsoleExecutorItem[]) {
     if (patch.enabled !== undefined) prev.enabled = current.enabled;
     if (patch.max_concurrency !== undefined) prev.max_concurrency = current.max_concurrency;
     setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...patch } }));
-    // Hub は指定の無い項目を補わないので、変えない項目もいまの値で送る
-    const ok = await post(`/api/executors/${encodeURIComponent(id)}/settings`, {
-      enabled: patch.enabled !== undefined ? patch.enabled : current.enabled,
-      max_concurrency:
-        patch.max_concurrency !== undefined ? patch.max_concurrency : current.max_concurrency,
-    });
+    let ok = false;
+    try {
+      const res = await apiFetch(urlFor(id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enabled: patch.enabled !== undefined ? patch.enabled : current.enabled,
+          max_concurrency:
+            patch.max_concurrency !== undefined ? patch.max_concurrency : current.max_concurrency,
+        }),
+      });
+      if (res.ok) {
+        const out = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        ok = out?.ok !== false;
+      }
+    } catch {
+      ok = false;
+    }
     if (!ok) {
       setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...prev } }));
       showToast("変えられませんでした");
@@ -3240,71 +3195,39 @@ function useExecutorControls(executors: ConsoleExecutorItem[]) {
     }
     if (message) showUndoToast(message, () => void changeSettings(id, prev, null));
   };
-  const applyOrder = async (next: string[], message: string | null) => {
-    const prev = orderRef.current;
-    setLocalIds(next);
-    const ok = await post("/api/executors/reorder", { ids: next });
-    if (!ok) {
-      setLocalIds(prev);
-      showToast("優先の順を保存できませんでした");
-      return;
-    }
-    if (message) showUndoToast(message, () => void applyOrder(prev, null));
-  };
-  const enabledIds = view.filter((e) => e.enabled).map((e) => e.id);
-  const controlsFor = (executor: ConsoleExecutorItem): ExecutorControls => {
-    const idx = enabledIds.indexOf(executor.id);
-    return {
-      position: idx >= 0 ? idx + 1 : null,
-      canUp: idx > 0,
-      canDown: idx >= 0 && idx < enabledIds.length - 1,
-      onToggle: () =>
-        void changeSettings(
-          executor.id,
-          { enabled: !executor.enabled },
-          `${executor.name} を${executor.enabled ? "使わない" : "使う"}にしました`,
-        ),
-      onMove: (dir) => {
-        const neighbor = enabledIds[idx + dir];
-        if (idx < 0 || neighbor === undefined) return;
-        const next = [...orderRef.current];
-        const a = next.indexOf(executor.id);
-        const b = next.indexOf(neighbor);
-        next[a] = neighbor;
-        next[b] = executor.id;
-        void applyOrder(next, `${executor.name} を上から ${idx + dir + 1} 番目にしました`);
-      },
-      onStep: (dir) => {
-        const cur = executor.max_concurrency;
-        if (cur === null) return;
-        const to = Math.min(EXECUTOR_MAX_CONCURRENCY, Math.max(1, cur + dir));
-        if (to === cur) return;
-        void changeSettings(
-          executor.id,
-          { max_concurrency: to },
-          `${executor.name} の同時に動かせる数を ${to} にしました`,
-        );
-      },
-    };
-  };
+  const controlsFor = (item: T): SettingsControls => ({
+    onToggle: () =>
+      void changeSettings(
+        item.id,
+        { enabled: !item.enabled },
+        `${item.name} を${item.enabled ? "使わない" : "使う"}にしました`,
+      ),
+    onStep: (dir) => {
+      const cur = item.max_concurrency;
+      if (cur === null) return;
+      const to = Math.min(SETTINGS_MAX_CONCURRENCY, Math.max(1, cur + dir));
+      if (to === cur) return;
+      void changeSettings(
+        item.id,
+        { max_concurrency: to },
+        `${item.name} の同時に動かせる数を ${to} にしました`,
+      );
+    },
+  });
   return { view, controlsFor };
 }
 
-/** 実行先のカード (Resources.dc.html の値)。一覧と詳細で共通 */
+/** 実行先のカード (ExecutorDetailView で使う) */
 function ExecutorCard({
   snapshot,
   executor,
   leases,
   now,
-  linkName,
-  controls,
 }: {
   snapshot: ConsoleSnapshot;
   executor: ConsoleExecutorItem;
   leases: ConsoleLeaseItem[];
   now: Date;
-  linkName?: boolean;
-  controls?: ExecutorControls;
 }) {
   const desc =
     typeof executor.config?.description === "string" ? executor.config.description : null;
@@ -3327,19 +3250,10 @@ function ExecutorCard({
         <div className="exec-top">
           <ExecutorAvatar executor={executor} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="exec-name">
-              {linkName ? (
-                <a href={routeHash({ kind: "resource", executorId: executor.id })}>
-                  {executor.name}
-                </a>
-              ) : (
-                executor.name
-              )}
-            </div>
+            <div className="exec-name">{executor.name}</div>
             <div className="exec-sub">{sub}</div>
           </div>
           {connectionChip(executor)}
-          {controls ? <ExecutorMenu executor={executor} controls={controls} /> : null}
         </div>
         <div className="exec-meter" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="meter-row">
@@ -3391,16 +3305,399 @@ function ExecutorCard({
   );
 }
 
+/** エージェントの印 (Resources.dc.html の値)。小さい印は台の作業の行で使う */
+function AgentAvatar({ agent, small }: { agent: ConsoleAgentItem; small?: boolean }) {
+  const tone =
+    agent.kind === "claude"
+      ? "res-av-c"
+      : agent.kind === "claude-api" || agent.kind === "antigravity"
+        ? "res-av-a"
+        : agent.kind === "muse"
+          ? "res-av-m"
+          : "res-av-k";
+  const letter =
+    agent.kind === "claude-api" || agent.kind === "antigravity"
+      ? "A"
+      : agent.kind === "muse"
+        ? "M"
+        : agent.kind === "conductor" || agent.kind === "claude" || agent.kind === "codex"
+          ? "C"
+          : agent.name.slice(0, 1).toUpperCase();
+  return (
+    <span className={`res-avatar ${tone}${small ? " res-avatar-s" : ""}`} aria-hidden="true">
+      {letter}
+    </span>
+  );
+}
+
+function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
+  const send = agent.abilities.includes("send:midway")
+    ? "作業中も指示を受け取る"
+    : "作業中は指示を送れない";
+  switch (agent.kind) {
+    case "conductor":
+      return ["配る・見る", agent.abilities.includes("see:image") ? "画像を見る" : null]
+        .filter((p) => p !== null)
+        .join(" · ");
+    case "claude":
+      return `台の上で claude を起こす · ${send}`;
+    case "claude-api":
+      return `台の上で claude -p を起こす · ${send}`;
+    case "muse": {
+      const control = hosts.find((h) => h.id === agent.config?.control_host);
+      const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
+      return `${where} · 動画は見られない`;
+    }
+    default: {
+      const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;
+      const command = cli ? (cli.split("/").pop() ?? agent.name) : agent.name;
+      return `台の上で ${command} を起こす · ${send}`;
+    }
+  }
+}
+
+function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string {
+  const labels = host.labels ?? [];
+  const parts: string[] = [];
+  if (labels.includes("os:macos")) parts.push("macOS");
+  else if (labels.includes("os:windows"))
+    parts.push(labels.includes("os:linux") ? "Windows（WSL）" : "Windows");
+  else if (labels.includes("os:linux")) parts.push("Linux");
+  for (const [label, name] of [
+    ["tool:unity", "Unity"],
+    ["tool:xcode", "Xcode"],
+    ["tool:unreal", "Unreal"],
+  ] as const) {
+    if (labels.includes(label)) parts.push(name);
+  }
+  const desc = typeof host.config?.description === "string" ? host.config.description : null;
+  if (desc) parts.push(desc);
+  else if (host.id === conductorHostId)
+    parts.push(labels.includes("os:macos") ? "Conductor の Mac" : "Conductor の台");
+  if (host.start === "container") parts.push("作業ごとに作る入れ物");
+  return parts.reduce(
+    (out, part) => (out === "" ? part : `${out}${out.endsWith("）") ? "· " : " · "}${part}`),
+    "",
+  );
+}
+
+function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
+  const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
+  if (paused)
+    return (
+      <span className="chip chip-amber">
+        <span className="dot" />
+        一時停止中
+      </span>
+    );
+  if (pool.usage?.level === "stop")
+    return (
+      <span className="chip chip-red">
+        <span className="dot" />
+        上限の手前
+      </span>
+    );
+  if (pool.usage?.level === "save")
+    return (
+      <span className="chip chip-amber">
+        <span className="dot" />
+        節約中
+      </span>
+    );
+  return (
+    <span className="chip chip-green">
+      <span className="dot" />
+      利用できます
+    </span>
+  );
+}
+
 function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const { view: shown, controlsFor } = useExecutorControls(snapshot.executors ?? []);
-  const executors = shown;
-  const connected = executors.filter((e) => e.enabled && e.agent_connected === true).length;
-  const working = executors.reduce((sum, e) => sum + e.active, 0);
+  const agentControls = useSettingsControls(
+    snapshot.agents ?? [],
+    (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
+  );
+  const hostControls = useSettingsControls(
+    snapshot.hosts ?? [],
+    (id) => `/api/hosts/${encodeURIComponent(id)}/settings`,
+  );
+  const agents = agentControls.view;
+  const hosts = hostControls.view;
+  const pools = snapshot.pools ?? [];
+  const agentById = new Map(agents.map((a) => [a.id, a] as const));
+  const hostById = new Map(hosts.map((h) => [h.id, h] as const));
+  const isConductorLease = (lease: ConsoleLeaseItem): boolean => {
+    if (lease.agent_id) return agentById.get(lease.agent_id)?.kind === "conductor";
+    const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+    return executor?.kind === "conductor";
+  };
+  const activeLeases = snapshot.leases.filter((l) => l.status === "active");
+  const connected = hosts.filter((h) => h.enabled && h.connected === true).length;
+  const working = activeLeases.filter((l) => !isConductorLease(l)).length;
+  const conductorAgent = agents.find((a) => a.kind === "conductor");
+  const conductorHostId =
+    conductorAgent?.fit_host_ids[0] ??
+    (typeof conductorAgent?.config?.relay_host === "string"
+      ? conductorAgent.config.relay_host
+      : null);
+  const conductorRunning =
+    snapshot.conductor !== null &&
+    snapshot.conductor !== undefined &&
+    !snapshot.conductor.stopped_by_human_at &&
+    !isConductorStale(snapshot.conductor, now);
+
+  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
+  const poolOrder = (pool: ConsoleSnapshot["pools"][number]): number => {
+    const orders = agents.filter((a) => a.pool_id === pool.id).map((a) => a.sort_order);
+    return orders.length > 0 ? Math.min(...orders) : Number.POSITIVE_INFINITY;
+  };
+  const shownPools = [...pools].sort(
+    (a, b) => poolOrder(a) - poolOrder(b) || a.id.localeCompare(b.id),
+  );
+  const poolLessAgents = agents.filter(
+    (a) => a.pool_id === null || !pools.some((p) => p.id === a.pool_id),
+  );
+
+  const agentRow = (agent: ConsoleAgentItem) => {
+    const workingHostIds = new Set(
+      activeLeases
+        .filter((l) => l.agent_id === agent.id && l.host_id)
+        .map((l) => l.host_id as string),
+    );
+    if (agent.kind === "conductor" && conductorRunning && conductorHostId)
+      workingHostIds.add(conductorHostId);
+    return (
+      <div
+        key={agent.id}
+        className={agent.enabled ? "res-agent" : "res-agent res-dim"}
+        data-agent={agent.id}
+      >
+        <AgentAvatar agent={agent} />
+        <div className="res-agent-main">
+          <div className="res-name">{agent.name}</div>
+          <div className="res-sub">{agentSub(agent, hosts)}</div>
+          {agent.fit_host_ids.length > 0 ? (
+            <div className="res-host-tags">
+              {agent.fit_host_ids.map((hostId) => {
+                const host = hostById.get(hostId);
+                const on = workingHostIds.has(hostId);
+                return (
+                  <span
+                    key={hostId}
+                    className={on ? "res-host-tag is-on" : "res-host-tag"}
+                    title={on ? `${host?.name ?? hostId}で作業中` : (host?.name ?? hostId)}
+                  >
+                    {host?.name ?? hostId}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        <div className="res-side">
+          {agent.kind === "conductor" ? (
+            conductorRunning ? (
+              <span className="chip chip-green">
+                <span className="dot" />
+                動作中
+              </span>
+            ) : snapshot.conductor?.stopped_by_human_at ? (
+              <span className="chip chip-gray">
+                <span className="dot" />
+                終了中
+              </span>
+            ) : (
+              <span className="chip chip-amber">
+                <span className="dot" />
+                止まっている
+              </span>
+            )
+          ) : (
+            <>
+              {!agent.enabled ? (
+                <span className="chip chip-gray">
+                  <span className="dot" />
+                  使わない
+                </span>
+              ) : (
+                <span className="res-count">
+                  {agent.active === 0 && agent.max_concurrency === null
+                    ? "作業はありません"
+                    : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
+                </span>
+              )}
+              <SettingsMenu
+                name={agent.name}
+                enabled={agent.enabled}
+                max={agent.max_concurrency}
+                controls={agentControls.controlsFor(agent)}
+              />
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const hostCard = (host: ConsoleHostItem) => {
+    const leases = activeLeases.filter((l) => l.host_id === host.id && !isConductorLease(l));
+    const executor =
+      (snapshot.executors ?? [])
+        .filter((e) => e.host_id === host.id)
+        .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.sort_order - b.sort_order)[0] ??
+      (snapshot.executors ?? []).find((e) => e.id === host.id);
+    const menuItems: CtxMenuItem[] = [];
+    if (executor) {
+      menuItems.push({
+        label: "詳細を開く",
+        icon: <Eye size={18} />,
+        onSelect: () => {
+          window.location.hash = routeHash({ kind: "resource", executorId: executor.id });
+        },
+      });
+    }
+    menuItems.push({
+      label: "名前をコピー",
+      icon: <Copy size={18} />,
+      onSelect: () => copyWithToast(host.name),
+    });
+    const activeTask = leases.find((l) => l.task_id);
+    if (activeTask?.task_id) {
+      menuItems.push({
+        label: "作業中のタスクを開く",
+        icon: <ArrowRight size={18} />,
+        onSelect: () => {
+          window.location.hash = routeHash({
+            kind: "task",
+            taskId: activeTask.task_id as string,
+          });
+        },
+      });
+    }
+    const max = host.max_concurrency;
+    const pct = max !== null && max > 0 ? Math.min(100, Math.round((host.active / max) * 100)) : 0;
+    return (
+      <CtxTarget key={host.id} label="台のメニュー" excerpt={host.name} items={menuItems}>
+        <article className={host.enabled ? "res-host" : "res-host res-dim"} data-host={host.id}>
+          <div className="res-host-top">
+            <span className="res-avatar res-av-k" aria-hidden="true">
+              {host.start === "container" ? <Cloud size={20} /> : <Laptop size={20} />}
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="res-name">
+                {executor ? (
+                  <a href={routeHash({ kind: "resource", executorId: executor.id })}>{host.name}</a>
+                ) : (
+                  host.name
+                )}
+              </div>
+              <div className="res-sub">{hostSub(host, conductorHostId)}</div>
+            </div>
+            {!host.enabled ? (
+              <span className="chip chip-gray">
+                <span className="dot" />
+                使わない
+              </span>
+            ) : host.connected === true ? (
+              <span className="chip chip-green">
+                <span className="dot" />
+                接続中
+              </span>
+            ) : host.connected === false ? (
+              <span className="chip chip-red">
+                <span className="dot" />
+                切断
+              </span>
+            ) : null}
+            <SettingsMenu
+              name={host.name}
+              enabled={host.enabled}
+              max={host.max_concurrency}
+              controls={hostControls.controlsFor(host)}
+            />
+          </div>
+          {max !== null ? (
+            <div className="res-host-meter">
+              <div className="meter-row">
+                <span>同時に動かせる数</span>
+                <span className="meter-value">
+                  {host.active} / {max}
+                </span>
+              </div>
+              <div className="meter" aria-hidden="true">
+                <div className="meter-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ) : null}
+          {leases.length === 0 ? (
+            <div className="res-empty">
+              <Moon size={16} />
+              作業はありません
+            </div>
+          ) : (
+            leases.map((lease) => {
+              const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+              const project = (snapshot.projects ?? []).find((p) => p.id === lease.project_id);
+              const agent = lease.agent_id ? agentById.get(lease.agent_id) : undefined;
+              const activity = [
+                lease.activity_text,
+                lease.last_activity_at
+                  ? `最後の動き ${relativeText(lease.last_activity_at, now)}`
+                  : null,
+              ]
+                .filter((p) => p !== null)
+                .join(" · ");
+              return (
+                <a
+                  key={lease.id}
+                  className="res-work"
+                  href={
+                    lease.task_id
+                      ? routeHash({ kind: "task", taskId: lease.task_id })
+                      : "#/resources"
+                  }
+                >
+                  {agent ? (
+                    <AgentAvatar agent={agent} small />
+                  ) : (
+                    <span className="res-avatar res-avatar-s res-av-k" aria-hidden="true">
+                      {(snapshot.executors ?? [])
+                        .find((e) => e.id === lease.executor_id)
+                        ?.name.slice(0, 1)
+                        .toUpperCase() ?? "?"}
+                    </span>
+                  )}
+                  <span className="res-work-main">
+                    <span className="res-work-title">{task?.title ?? lease.task_id}</span>
+                    <span className="res-work-sub">
+                      {[
+                        agent?.name,
+                        project ? projectDisplayName(project) : lease.project_id,
+                        `${relativeText(lease.acquired_at, now)}から`,
+                      ]
+                        .filter((p) => p)
+                        .join(" · ")}
+                    </span>
+                    {activity ? (
+                      <span className="res-work-sub" data-lease-activity={lease.id}>
+                        {activity}
+                      </span>
+                    ) : null}
+                  </span>
+                </a>
+              );
+            })
+          )}
+        </article>
+      </CtxTarget>
+    );
+  };
+
   return (
     <div className="page-wrap">
-      <div className="page-inner">
+      <div className="page-inner res-inner">
         <header className="res-head">
-          <h1 className="task-title">実行先</h1>
+          <h1 className="res-title">リソース</h1>
           {connected > 0 ? (
             <span className="chip chip-lg chip-green">
               <span className="dot" />
@@ -3414,138 +3711,131 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
             </span>
           ) : null}
         </header>
-        {executors.length === 0 ? (
+        {agents.length === 0 && hosts.length === 0 && pools.length === 0 ? (
           <div className="empty-state">
             <Inbox size={24} />
-            <span>実行先はありません</span>
+            <span>エージェントと台はありません</span>
           </div>
         ) : (
           <>
-            <div className="exec-hint">
-              <Info size={18} />
-              <span>
-                上から順に優先して作業を配ります。埋まっているときは次の実行先へ回します。使わない実行先には新しい作業を配らず、動いている作業は最後まで続きます。
-              </span>
-            </div>
-            {[
-              { label: "使う", list: shown.filter((e) => e.enabled) },
-              { label: "使わない", list: shown.filter((e) => !e.enabled) },
-            ]
-              .filter((g) => g.list.length > 0)
-              .map((g) => (
-                <React.Fragment key={g.label}>
-                  <div className="exec-group-label">
-                    {g.label} <span>{g.list.length}</span>
-                  </div>
-                  <div className="res-grid">
-                    {g.list.map((executor) => (
-                      <ExecutorCard
-                        key={executor.id}
-                        snapshot={snapshot}
-                        executor={executor}
-                        leases={snapshot.leases.filter(
-                          (l) => l.executor_id === executor.id && l.status === "active",
-                        )}
-                        now={now}
-                        linkName
-                        controls={controlsFor(executor)}
-                      />
-                    ))}
-                  </div>
-                </React.Fragment>
-              ))}
+            {agents.length > 0 || pools.length > 0 ? (
+              <>
+                <div className="res-label">
+                  エージェント <span>{agents.length}</span>
+                </div>
+                {shownPools.map((pool) => {
+                  const members = agents.filter((a) => a.pool_id === pool.id);
+                  const paused =
+                    pool.paused_until !== null && new Date(pool.paused_until) > now
+                      ? pool.paused_until
+                      : null;
+                  return (
+                    <section
+                      key={pool.id}
+                      className="res-pool"
+                      aria-label={pool.description || pool.id}
+                    >
+                      <div className="res-pool-head">
+                        <span className="res-pool-name">{pool.description || pool.id}</span>
+                        {poolStatusChip(pool, now)}
+                      </div>
+                      {pool.usage && pool.usage.windows.length > 0 ? (
+                        <PoolUsageMeters usage={pool.usage} paused={paused} now={now} />
+                      ) : null}
+                      {members.map(agentRow)}
+                    </section>
+                  );
+                })}
+                {poolLessAgents.length > 0 ? (
+                  <section className="res-pool" aria-label="エージェント">
+                    {poolLessAgents.map(agentRow)}
+                  </section>
+                ) : null}
+              </>
+            ) : null}
+            {hosts.length > 0 ? (
+              <>
+                <div className="res-label">
+                  台 <span>{hosts.length}</span>
+                </div>
+                <div className="res-host-grid">{hosts.map(hostCard)}</div>
+              </>
+            ) : null}
           </>
         )}
-        {(snapshot.pools ?? []).map((pool) => {
-          const members = executors.filter((e) => e.pool_id === pool.id).map((e) => e.name);
-          const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
-          return (
-            <section key={pool.id} className="pool-card" aria-label={pool.description || pool.id}>
-              <span className="pool-icon">
-                <CircleDollarSign size={20} />
-              </span>
-              <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-                <h2 className="pool-name">{pool.description || pool.id}</h2>
-                <div className="pool-sub">
-                  {members.length > 0 ? `${members.join("・")}が共有 · ` : ""}使用中 {pool.active}
-                  {pool.capacity !== null ? ` / ${pool.capacity}` : ""}
-                </div>
-              </div>
-              {paused ? (
-                <span className="chip chip-lg chip-amber">
-                  <span className="dot" />
-                  一時停止中
-                </span>
-              ) : pool.usage?.level === "stop" ? (
-                <span className="chip chip-lg chip-red">
-                  <span className="dot" />
-                  上限の手前
-                </span>
-              ) : pool.usage?.level === "save" ? (
-                <span className="chip chip-lg chip-amber">
-                  <span className="dot" />
-                  節約中
-                </span>
-              ) : (
-                <span className="chip chip-lg chip-green">
-                  <span className="dot" />
-                  利用できます
-                </span>
-              )}
-              {pool.usage && pool.usage.windows.length > 0 ? (
-                <PoolUsageMeters
-                  usage={pool.usage}
-                  paused={paused ? pool.paused_until : null}
-                  now={now}
-                />
-              ) : null}
-            </section>
-          );
-        })}
       </div>
     </div>
   );
 }
 
-/** Claude の契約枠の 5時間・1週間の使用率。色は窓ごとの節約・上限の手前の水準 */
+/** 契約枠の使用量 (Resources.dc.html の値)。窓ごとに割合の帯と、戻る時刻か残量を出す */
 function PoolUsageMeters({
   usage,
   paused,
   now,
 }: { usage: PoolUsage; paused: string | null; now: Date }) {
+  const labelOf = (kind: string): string =>
+    kind === "five_hour"
+      ? "5 時間"
+      : kind === "seven_day"
+        ? "7 日"
+        : kind === "extra_tokens"
+          ? "追加の枠"
+          : usageWindowLabel(kind);
+  const resetText = (resetsAt: string | null): string | null => {
+    if (!resetsAt) return null;
+    const t = Date.parse(resetsAt);
+    if (!Number.isFinite(t)) return null;
+    // 24時間以内に戻る窓は時刻、それより先は日付で出す
+    const when =
+      t - now.getTime() < 24 * 60 * 60_000
+        ? new Intl.DateTimeFormat("ja-JP", {
+            timeZone: "Asia/Tokyo",
+            hour: "numeric",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).format(new Date(t))
+        : new Intl.DateTimeFormat("ja-JP", {
+            timeZone: "Asia/Tokyo",
+            month: "numeric",
+            day: "numeric",
+          }).format(new Date(t));
+    return `${when} に戻る`;
+  };
   return (
-    <div className="pool-usage">
-      {usage.windows.map((w) => {
-        const pct = usagePercentOf(w);
-        const label = usageWindowLabel(w.kind);
-        const reset = resetsInLabel(w.resets_at, now);
-        return (
-          <div key={w.kind} className="pool-usage-row" data-tone={windowLevelOf(w)}>
-            <span className="pool-usage-label">{label}</span>
-            <div
-              className="pool-usage-bar"
-              role="meter"
-              aria-label={`${label}の使用率`}
-              aria-valuenow={Math.round(pct)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <span style={{ width: `${pct}%` }} />
+    <>
+      <div className="res-meters" title={`${formatHm(usage.measured_at)} 時点`}>
+        {usage.windows.map((w) => {
+          const pct = usagePercentOf(w);
+          const label = labelOf(w.kind);
+          const note = w.remaining ?? resetText(w.resets_at);
+          return (
+            <div key={w.kind} className="res-meter" data-tone={windowLevelOf(w)}>
+              <div className="res-meter-row">
+                <span>{label}</span>
+                <b>{Math.round(pct)}%</b>
+              </div>
+              <div
+                className="pool-usage-bar"
+                role="meter"
+                aria-label={`${label}の使用率`}
+                aria-valuenow={Math.round(pct)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ width: `${pct}%` }} />
+              </div>
+              <span className="res-meter-note">{note ?? "\u00a0"}</span>
             </div>
-            <span className="pool-usage-pct">{Math.round(pct)}%</span>
-            {w.remaining ? (
-              <span className="pool-usage-reset">{w.remaining}</span>
-            ) : reset ? (
-              <span className="pool-usage-reset">{reset}に戻る</span>
-            ) : null}
-          </div>
-        );
-      })}
-      <div className="pool-usage-at">
-        {formatHm(usage.measured_at)} 時点
-        {paused ? ` · ${formatJst(paused)} まで新しい Claude の作業を止めています` : ""}
+          );
+        })}
       </div>
-    </div>
+      {paused ? (
+        <div className="res-pool-note">
+          {formatJst(paused)} まで新しい Claude の作業を止めています
+        </div>
+      ) : null}
+    </>
   );
 }
 

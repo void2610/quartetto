@@ -62,3 +62,34 @@ export function agentConfigProblems(kind: AgentKind, config: Record<string, unkn
 export function agentFitsHost(agent: { needs: string[] }, host: { labels: string[] }): boolean {
   return satisfiesAll(host.labels, agent.needs);
 }
+
+/** 台の config から中継名を引く (ssh://ユーザー@ホスト:ポート の形も解く) */
+function relayNameOf(config: Record<string, unknown> | undefined): string | null {
+  const ssh = config?.ssh_host;
+  if (typeof ssh !== "string" || !ssh) return null;
+  const host = ssh
+    .replace(/^ssh:\/\//, "")
+    .replace(/^[^@/]*@/, "")
+    .replace(/[:/].*$/, "");
+  return host || null;
+}
+
+/**
+ * エージェントが組める台の id を、台の並びのまま返す。
+ * Conductor は config.relay_host の台でだけ動くので、その台だけを返す
+ * (relay_host は中継名なので、台の id と config.ssh_host のどちらに合ってもよい)。
+ * それ以外は needs ⊆ labels の計算 (agentFitsHost) だけで決める。
+ */
+export function agentFitHostIds(
+  agent: { kind: string; needs: string[]; config?: Record<string, unknown> },
+  hosts: readonly { id: string; labels: string[]; config?: Record<string, unknown> }[],
+): string[] {
+  if (agent.kind === "conductor") {
+    const relayHost = agent.config?.relay_host;
+    if (typeof relayHost !== "string" || !relayHost) return [];
+    return hosts
+      .filter((h) => h.id === relayHost || relayNameOf(h.config) === relayHost)
+      .map((h) => h.id);
+  }
+  return hosts.filter((h) => agentFitsHost(agent, h)).map((h) => h.id);
+}
