@@ -877,6 +877,7 @@ export class MuseDriver {
         panelActiveLast:
           activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,
         sentAts,
+        threadOpenItems: parsedPanel.filter((p) => p.item && !p.item.done).length,
       };
       return toMuseStatus(obs);
     } catch (err) {

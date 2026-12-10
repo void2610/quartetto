@@ -43,6 +43,8 @@ interface QtMuseOutput {
   reason?: string;
   /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過 */
   panel_active_lines?: string[];
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
+  thread_open_items?: number;
   panel_active_last?: string | null;
 }
 
@@ -51,6 +53,17 @@ const ACTIVE_LINES_IN_CONTENT = 3;
 
 /** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言、アバターの下の表示、このスレッドのものと確定できた経過)。
  *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、表示や経過の手順が進めば動いているとみなす */
+/** 報告なしの done と読んだときの手がかり。作業中を取り違えたときに、どの信号が外れたかを Hub の記録から見分ける */
+export function museDoneSignals(out: QtMuseOutput): string {
+  const parts = [
+    ...(out.panel_status ? [`Muse のパネル: ${out.panel_status}`] : []),
+    ...(out.thread_open_items === undefined
+      ? []
+      : [`このスレッドの済んでいない項目: ${out.thread_open_items} 件`]),
+  ];
+  return parts.length > 0 ? `（${parts.join("・")}）` : "";
+}
+
 export function museThreadContent(out: QtMuseOutput): string {
   // mod の急かしは Muse の動きではないので、数え直しの元にしない
   const last =
@@ -325,7 +338,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
             return {
               state: "needs_input",
               questions: [
-                `Muse の最後の応答に qt-report がありませんでした${out.panel_status ? `（Muse のパネル: ${out.panel_status}）` : ""}`,
+                `Muse の最後の応答に qt-report がありませんでした${museDoneSignals(out)}`,
               ],
             };
           }
