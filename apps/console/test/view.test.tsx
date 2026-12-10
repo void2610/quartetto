@@ -4512,3 +4512,147 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
     expect(items[1]?.querySelector(".art-meta .proj-swatch")).not.toBeNull();
   });
 });
+
+describe("控えの画面 (Agenda.dc.html)", () => {
+  const item = (over: Record<string, unknown>) => ({
+    id: "agd_x",
+    kind: "followup",
+    content: "確かめることの本文",
+    ref: null,
+    due_at: null,
+    status: "open",
+    created_at: new Date(now.getTime() - 20 * 60_000).toISOString(),
+    updated_at: now.toISOString(),
+    resolved_at: null,
+    ref_title: null,
+    ref_text: null,
+    ref_message_id: null,
+    ...over,
+  });
+  it("左の一覧の「記憶」の下の「控え」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
+    const onLoad = vi.fn(async (q: { status: string; cursor?: string | null }) => ({
+      items:
+        q.status === "done"
+          ? [
+              item({
+                id: "agd_done1",
+                kind: "waiting_on",
+                content: "済んだ控え",
+                status: "done",
+                resolved_at: new Date(now.getTime() - 60 * 60_000).toISOString(),
+              }),
+            ]
+          : q.cursor
+            ? [item({ id: "agd_more", content: "続きの控え" })]
+            : [
+                item({
+                  id: "agd_over",
+                  content: "期限が過ぎた控え",
+                  ref: "tsk_0123456789abcdef",
+                  ref_title: "シナリオの直し",
+                  due_at: new Date(now.getTime() - 36 * 60 * 60_000).toISOString(),
+                  created_at: new Date(now.getTime() - 2 * 24 * 60 * 60_000).toISOString(),
+                }),
+                item({
+                  id: "agd_soon",
+                  content: "期限が近い控え",
+                  due_at: new Date(now.getTime() + 12 * 60 * 60_000).toISOString(),
+                }),
+                item({
+                  id: "agd_rule",
+                  kind: "rule_candidate",
+                  content: "直して（要約: 要約の文）",
+                  ref: "utt_0123456789abcdef",
+                  ref_text: "hubにあるならコンソールでも見れるようにしろ",
+                  ref_message_id: "con_0123456789abcdef",
+                }),
+              ],
+      next_cursor: q.status === "open" && !q.cursor ? "cursor-1" : null,
+    }));
+    const withCount: ConsoleSnapshot = { ...snapshot, agenda_open_count: 7 };
+    const { container, findByText } = render(
+      <AppView snapshot={withCount} now={now} route="#/agenda" onLoadAgenda={onLoad} />,
+    );
+    const nav = container.querySelector('[data-nav="agenda"]');
+    expect(nav?.classList.contains("is-active")).toBe(true);
+    expect(nav?.textContent).toContain("控え");
+    expect(nav?.textContent).toContain("7");
+    // 「記憶」のすぐ下に置く
+    expect(container.querySelector('[data-nav="memory"]')?.nextElementSibling).toBe(nav);
+    expect(container.querySelector(".center-header")).toBeNull();
+    expect(container.querySelector(".mobile-header [data-panel-toggle]")).toBeNull();
+    await findByText("期限が過ぎた控え");
+    expect(onLoad).toHaveBeenCalledWith({ status: "open" });
+    expect(
+      [...container.querySelectorAll(".agenda-group-label")].map((g) => g.textContent),
+    ).toEqual(["期限が過ぎた", "期限つき", "期限なし"]);
+    expect([...container.querySelectorAll("[data-agenda-tab]")].map((t) => t.textContent)).toEqual([
+      "開いている 7",
+      "済んだ",
+    ]);
+    const rows = [...container.querySelectorAll<HTMLElement>("[data-agenda-item]")];
+    // 期限のチップは日本時間で、過ぎたものは赤・24時間を切るものは琥珀
+    expect(rows[0]?.querySelector(".agenda-chip")?.textContent).toContain("1日過ぎ");
+    expect(rows[0]?.querySelector(".agenda-chip")?.classList.contains("chip-red")).toBe(true);
+    expect(rows[0]?.querySelector(".agenda-meta-desktop a")?.getAttribute("href")).toBe(
+      "#/tasks/tsk_0123456789abcdef",
+    );
+    expect(rows[0]?.querySelector(".agenda-meta-desktop a")?.textContent).toBe("シナリオの直し");
+    expect(rows[0]?.querySelector(".agenda-time")?.textContent).toBe("2日前");
+    expect(rows[1]?.querySelector(".agenda-chip")?.textContent).toContain("あと12時間");
+    expect(rows[1]?.querySelector(".agenda-chip")?.classList.contains("chip-amber")).toBe(true);
+    // rule_candidate は原文をかぎ括弧で出し、会話のその発言へ送る
+    expect(rows[2]?.querySelector(".agenda-body")?.textContent).toBe(
+      "「hubにあるならコンソールでも見れるようにしろ」",
+    );
+    expect(rows[2]?.querySelector(".agenda-meta-desktop")?.textContent).toContain("あなたの発言");
+    expect(rows[2]?.querySelector(".agenda-meta-desktop a")?.getAttribute("href")).toBe(
+      "#/conductor?message=con_0123456789abcdef",
+    );
+    // 行を押すと全文が開き、もう一度押すと閉じる
+    fireEvent.click(rows[2] as HTMLElement);
+    expect(rows[2]?.classList.contains("is-open")).toBe(true);
+    expect(rows[2]?.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(rows[2] as HTMLElement);
+    expect(rows[2]?.classList.contains("is-open")).toBe(false);
+    // 続きは cursor で引く
+    fireEvent.click(container.querySelector("[data-agenda-more]") as HTMLElement);
+    await findByText("続きの控え");
+    expect(onLoad).toHaveBeenLastCalledWith({ status: "open", cursor: "cursor-1" });
+    expect(container.querySelector("[data-agenda-more]")).toBeNull();
+    // 「済んだ」は区切らず、チップを出さず、閉じた時刻を出す
+    fireEvent.click(container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
+    await findByText("済んだ控え");
+    expect(onLoad).toHaveBeenLastCalledWith({ status: "done" });
+    expect(container.querySelector(".agenda-group-label")).toBeNull();
+    const doneRow = container.querySelector("[data-agenda-item]");
+    expect(doneRow?.querySelector(".agenda-chip")).toBeNull();
+    expect(doneRow?.querySelector(".agenda-time")?.textContent).toBe("1時間前");
+    expect(doneRow?.querySelector(".agenda-meta-desktop")?.textContent).toContain("待っていること");
+  });
+  it("空と読み込みの失敗を出す。0件なら左の一覧に数を出さない", async () => {
+    const empty = render(
+      <AppView
+        snapshot={{ ...snapshot, agenda_open_count: 0 }}
+        now={now}
+        route="#/agenda"
+        onLoadAgenda={async () => ({ items: [], next_cursor: null })}
+      />,
+    );
+    await empty.findByText("開いている控えはありません");
+    expect(empty.container.querySelector('[data-nav="agenda"]')?.textContent).not.toContain("0");
+    fireEvent.click(empty.container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
+    await empty.findByText("直近 7 日に済んだ控えはありません");
+    const failed = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/agenda"
+        onLoadAgenda={async () => {
+          throw new Error("HTTP 500");
+        }}
+      />,
+    );
+    await failed.findByText("読み込めませんでした（HTTP 500）");
+  });
+});
