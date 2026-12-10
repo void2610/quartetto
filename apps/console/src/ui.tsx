@@ -2949,6 +2949,7 @@ export function TaskDetailView({
 function kindLabel(kind: string): string {
   if (kind === "claude-local") return "Claude（ローカル）";
   if (kind === "claude-cloud") return "Claude（クラウド）";
+  if (kind === "claude-api") return "Claude（API）";
   if (kind === "muse") return "Web";
   return kind;
 }

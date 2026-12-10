@@ -81,6 +81,15 @@ const KIND_EXECUTOR_CONFIG_KEYS: Record<string, Record<string, ExecutorConfigKey
     repo_root: "string",
   },
   "claude-cloud": { environment_id: "string" },
+  /** api_key_file は {"apiKey": ...} の JSON (claude-sdk-chat の設定)。model は null なら work_kind で決まる */
+  "claude-api": {
+    ssh_host: "string",
+    platform: ["darwin"],
+    repo_root: "string",
+    cli_path: "string",
+    api_key_file: "string",
+    model: "string|null",
+  },
   muse: {
     ssh_host: "string",
     /** Mac 側の作業フォルダの親 (Unity の片付けなどで使う) */

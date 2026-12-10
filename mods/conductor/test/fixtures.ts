@@ -41,4 +41,13 @@ export const EXECUTOR_CONFIG = {
     cli_path: "agy",
     model: null,
   },
+  "claude-api": {
+    one_lease_per_project: true,
+    ssh_host: "mac-a",
+    platform: "darwin",
+    repo_root: "~/Documents/GitHub",
+    cli_path: "~/.local/libexec/claude-code/claude",
+    api_key_file: "~/.config/claude-sdk-chat/config.json",
+    model: null,
+  },
 } as const satisfies Record<string, Record<string, unknown>>;

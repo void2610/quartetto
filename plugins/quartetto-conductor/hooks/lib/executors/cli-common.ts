@@ -47,10 +47,13 @@ export interface HeadlessCliSpec {
   extraRules: readonly string[];
   /** 実行コマンドのシェル断片。作業フォルダへ cd 済みの場所で走る */
   runCommand(lease: LeaseWithContext, opts: CliRunOptions): string;
+  /** start の model (work_kind から決まる Claude の別名 sonnet / opus) を受け付けるか。Claude 以外の CLI は config の model だけ */
+  takesClaudeModel?: boolean;
   parseEvents(text: string): CliEvents;
 }
 
-const USAGE_LIMIT_RE = /usage limit|rate.?limit|quota|429|too many requests/i;
+// credit balance は API キーの実行先 (claude-api) で、前払いの残高が尽きたときの文
+const USAGE_LIMIT_RE = /usage limit|rate.?limit|quota|429|too many requests|credit balance/i;
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value ? value : null;
@@ -121,10 +124,19 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
   };
 
-  const runScript = (lease: LeaseWithContext, dir: string, resumeSessionId: string | null) => {
+  /** start で選んだモデル (work_kind の別名) があればそれ、無ければ executor の config の model */
+  const leaseModel = (lease: LeaseWithContext): string | null =>
+    str(lease.lease.external_ref?.model) ?? modelOf(lease);
+
+  const runScript = (
+    lease: LeaseWithContext,
+    dir: string,
+    resumeSessionId: string | null,
+    model: string | null,
+  ) => {
     const command = spec.runCommand(lease, {
       binary: binaryOf(lease),
-      model: modelOf(lease),
+      model,
       dir,
       resumeSessionId,
     });
@@ -143,12 +155,13 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     promptFile: string,
     prompt: string,
     resumeSessionId: string | null,
+    model: string | null,
   ): Promise<void> => {
     const host = hostOf(lease);
     const script = [
       `mkdir -p ${shellQuote(dir)}`,
       writeFileB64(`${dir}/${promptFile}`, prompt),
-      writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId)),
+      writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId, model)),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
       `rm -f ${shellQuote(`${dir}/exit_code`)}`,
       `nohup sh ${shellQuote(`${dir}/run.sh`)} > ${shellQuote(`${dir}/console.log`)} 2>&1 &`,
@@ -200,7 +213,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   return {
     kind: spec.kind,
 
-    async start(lease, brief) {
+    async start(lease, brief, options) {
       const host = hostOf(lease);
       const { result } = await runShellOnHost(caps, host, 'printf %s "$HOME"', {
         timeoutMs: 30_000,
@@ -208,8 +221,9 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       const home = result.stdout.trim();
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
-      await launch(lease, dir, "brief.txt", withCliSection(brief, spec), null);
-      return { external_ref: { run_dir: dir } };
+      const model = (spec.takesClaudeModel ? options?.model : null) || modelOf(lease);
+      await launch(lease, dir, "brief.txt", withCliSection(brief, spec), null, model);
+      return { external_ref: { run_dir: dir, ...(model ? { model } : {}) } };
     },
 
     async status(lease) {
@@ -257,7 +271,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       if (!events.sessionId) {
         throw new Error(`${spec.label} のセッション ID が分からず、続きを送れません`);
       }
-      await launch(lease, refOf(lease), "followup.txt", text, events.sessionId);
+      await launch(lease, refOf(lease), "followup.txt", text, events.sessionId, leaseModel(lease));
     },
 
     async cancel(lease) {
