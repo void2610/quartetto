@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>控え</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#F3F4F5; --bg:#FCFCFC; --fg:#111112; --muted:#5E6166; --line:#ECEDEE; --hover:#EDEEF0;
+  --accent:#0064D4; --red:#C9302C; --redbg:#FBEAEA; --amber:#A15C07; --amberbg:#FDF3E3;
+  --green:#1A7F45; --greenbg:#E5F4EA; --grey:#5E6166; --greybg:#EDEEF0; --bluebg:#E6F0FB; --blue:#0B5CBF;
+  --note:#FFF8DC; --notefg:#3D3420;
+}
+body{margin:0;background:var(--page);color:var(--fg);font-family:Inter,'Noto Sans JP',system-ui,sans-serif;font-size:15px;line-height:24px}
+.wrap{padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:28px;max-width:1500px;margin:0 auto}
+.boards{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px;min-width:0}
+.board-title{font-size:13px;font-weight:600;color:var(--muted)}
+.scroll{overflow-x:auto;max-width:100%;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.06)}
+
+/* Console の画面（手本の中身。Console は明るい面で描く） */
+.desk{width:1040px;height:700px;display:flex;background:var(--bg);overflow:hidden}
+nav.side{flex:0 0 232px;box-sizing:border-box;padding:14px 12px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.logo{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;font-weight:600}
+.logo i{width:28px;height:28px;border-radius:8px;background:#111112;box-sizing:border-box;padding:7px;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.logo i span{border-radius:999px;background:#fff}.logo i span:last-child{background:#8AB8F0}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-size:14px;font-weight:500}
+.nav.cur{background:var(--hover)}
+.nav .n{flex:1}
+.nav .count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav-sec{padding:18px 10px 6px;font-size:12px;font-weight:500;color:var(--muted)}
+.proj{display:flex;align-items:center;gap:10px;padding:7px 10px;font-size:14px}
+.proj span.sw{width:10px;height:10px;border-radius:3px;margin:0 4px}
+main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
+.col{width:100%;max-width:760px;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:14px}
+.col h2{margin:0;font-size:22px;line-height:28px;font-weight:600}
+.tabs{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--hover);align-self:flex-start}
+.tabs span{height:32px;padding:0 16px;border-radius:999px;display:flex;align-items:center;font-size:13px;font-weight:500;color:var(--muted)}
+.tabs span.on{background:#fff;color:var(--fg);font-weight:600}
+.grp{padding:12px 12px 2px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted)}
+.row{display:flex;align-items:flex-start;gap:14px;padding:10px 12px;border-radius:14px}
+.row.open{background:#F6F7F8}
+.ic{flex:0 0 36px;height:36px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.t{font-size:14px;line-height:20px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row.open .t{display:block;-webkit-line-clamp:unset;font-weight:500}
+.meta{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;font-size:12px;line-height:16px;color:var(--muted)}
+.meta a{color:var(--accent);text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;margin-top:6px}
+.chip::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.time{flex:0 0 52px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:8px}
+.red{background:var(--redbg);color:var(--red)} .amber{background:var(--amberbg);color:var(--amber)}
+.grey{background:var(--greybg);color:var(--grey)} .green{background:var(--greenbg);color:var(--green)} .blue{background:var(--bluebg);color:var(--blue)}
+
+.phone{width:390px;height:780px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+.ph-head{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;border-bottom:1px solid var(--line)}
+.ph-head b{font-size:16px;font-weight:600}
+.ph-btn{width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.ph-body{padding:12px 8px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.ph-body .tabs{margin-left:8px}
+.phone .row{gap:12px;padding:10px 8px}
+.phone .time{display:none}
+.phone .chip{margin-top:0}
+.phone .meta .chip{height:20px;padding:0 8px;font-size:11px}
+</style>
+</helmet>
+<div class="wrap">
+<div class="boards">
+    <section class="board" aria-label="デスクトップ">
+      <div class="board-title">1 デスクトップ：左の一覧の「記憶」の下に「控え」。開いている 4 件（いまの Hub の中身）</div>
+      <div class="scroll"><div class="desk">
+        <nav class="side" aria-label="メイン">
+          <div class="logo"><i aria-hidden="true"><span></span><span></span><span></span><span></span></i>Quartetto</div>
+          <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="n">Conductor</span></div>
+          <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.7 4.7a2 2 0 0 0 2 0L20.7 7"/></svg><span class="n">成果物</span></div>
+          <div class="nav-sec">プロジェクト</div>
+          <div class="proj"><span class="sw" style="background:#0064D4"></span>quartetto</div>
+          <div class="proj"><span class="sw" style="background:#B45309"></span>UltraRealFPS</div>
+          <div class="proj"><span class="sw" style="background:#1A7F45"></span>森の庭</div>
+          <div style="height:12px"></div>
+          <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/></svg><span class="n">実行先</span></div>
+          <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg><span class="n">記憶</span></div>
+          <div class="nav cur"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span class="n">控え</span><span class="count">4</span></div>
+        </nav>
+        <main class="m"><div class="col">
+          <h2>控え</h2>
+          <div class="tabs" role="tablist"><span class="on">開いている 4</span><span>済んだ</span></div>
+
+          <div class="grp">期限が過ぎた</div>
+          <div class="row">
+            <span class="ic red" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+            <span class="body">
+              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows の台の再起動で消えた UE と森の庭の Worker を Windows の台・opus で付け直す。人間が「Claude で進めろ」と言えばその場で付け直す。</span>
+              <span class="meta">確かめること · <a href="#">UltraRealFPS：動き全体をリアルにする（揺れ・遅れて付いてくる動き・ノイズ）…</a></span>
+            </span>
+            <span class="chip red">期限 12/9 7:10・1日過ぎ</span>
+            <span class="time">2日前</span>
+          </div>
+
+          <div class="grp">期限つき</div>
+          <div class="row">
+            <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+            <span class="body">
+              <span class="t">claude-sdk-chat のキーの組織の Claude Platform の使用量は 12/14 から受け取れる。2 台目の Mac で API キーの claude -p を 1 回流し、「Credit balance is too low」が解けたかを見る。解けていれば API キーの実行先 を使えるようにする。</span>
+              <span class="meta">確かめること · <a href="#">claude-sdk-chat の API キーの実行先 API キーの実行先 を作る</a></span>
+            </span>
+            <span class="chip grey">期限 12/14 10:00・あと3日</span>
+            <span class="time">3時間前</span>
+          </div>
+
+          <div class="grp">期限なし</div>
+          <div class="row">
+            <span class="ic blue" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/></svg></span>
+            <span class="body">
+              <span class="t">「hubにあるならコンソールでも見れるようにしろ」</span>
+              <span class="meta">あなたの発言 · <a href="#">会話のこの発言へ</a></span>
+            </span>
+            <span class="time">20分前</span>
+          </div>
+          <div class="row">
+            <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+            <span class="body">
+              <span class="t">見張りの直しを入れた後に続けること：(1) 腰だめの受け取り (2) 前腕のねじれと発砲まわりの最初の段を見る (3) Console のデプロイ (4) 接眼レンズを 2 台目の Mac が空いたら回す</span>
+              <span class="meta">確かめること · <a href="#">UltraRealFPS：銃の動きの比較レポートをもとに、銃の動きを手本に寄せて直す</a></span>
+            </span>
+            <span class="time">25分前</span>
+          </div>
+        </div></main>
+      </div></div>
+    </section>
+
+    <section class="board" aria-label="スマホ">
+      <div class="board-title">2 スマホ：メニューの「控え」から。行を押すと全文が開く</div>
+      <div class="scroll"><div class="phone">
+        <div class="ph-head">
+          <span class="ph-btn" aria-label="メニュー"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+          <b>控え</b><span style="width:40px"></span>
+        </div>
+        <div class="ph-body">
+          <div class="tabs" role="tablist"><span class="on">開いている 4</span><span>済んだ</span></div>
+          <div class="grp">期限が過ぎた</div>
+          <div class="row">
+            <span class="ic red" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+            <span class="body">
+              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows の台の再起動で消えた UE と森の庭の Worker を Windows の台・opus で付け直す…</span>
+              <span class="meta"><span class="chip red">1日過ぎ</span> 確かめること · 2日前</span>
+            </span>
+          </div>
+          <div class="grp">期限つき</div>
+          <div class="row open">
+            <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+            <span class="body">
+              <span class="t">claude-sdk-chat のキーの組織の Claude Platform の使用量は 12/14 から受け取れる。2 台目の Mac で API キーの claude -p を 1 回流し、「Credit balance is too low」が解けたかを見る。解けていれば API キーの実行先 を使えるようにし、調べ物で 1 回流して確かめる。解けていなければ、受け取りの人の手の作業を出し直す。</span>
+              <span class="meta"><span class="chip grey">12/14 10:00・あと3日</span> 確かめること · 3時間前</span>
+              <span class="meta"><a href="#">claude-sdk-chat の API キーの実行先 API キーの実行先 を作る</a></span>
+            </span>
+          </div>
+          <div class="grp">期限なし</div>
+          <div class="row">
+            <span class="ic blue" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+            <span class="body">
+              <span class="t">「hubにあるならコンソールでも見れるようにしろ」</span>
+              <span class="meta">あなたの発言 · 20分前</span>
+            </span>
+          </div>
+          <div class="row">
+            <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+            <span class="body">
+              <span class="t">見張りの直しを入れた後に続けること：(1) 腰だめの受け取り (2) 前腕のねじれと発砲まわりの最初の段を見る…</span>
+              <span class="meta">確かめること · 25分前</span>
+            </span>
+          </div>
+        </div>
+      </div></div>
+    </section>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
