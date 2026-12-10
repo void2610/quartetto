@@ -19,6 +19,9 @@ import {
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 
+/** ConsoleInbox が断ったときに、待ちの間に DB を見直す間隔 (ミリ秒) */
+export const CONSOLE_WAIT_FALLBACK_POLL_MS = 3_000;
+
 /** timeout_s は 1〜55 (CN-12)。無ければ 25 */
 export function parseWaitTimeoutS(raw: string | null): number {
   if (raw === null || raw === "") return 25;
@@ -44,16 +47,21 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     const timeoutS = parseWaitTimeoutS(new URL(c.req.url).searchParams.get("timeout_s"));
     const pending = await listConsoleMessages(c.env.DB, true);
     if (pending.length > 0) return c.json({ items: pending });
-    if (c.env.CONSOLE_INBOX) {
-      await consoleInboxClient(c.env)
-        .wait(timeoutS * 1000)
-        .catch(() => false);
-      return c.json({ items: await listConsoleMessages(c.env.DB, true) });
-    }
-    // バインディングが無い環境では、DB を短い間隔で見直して待つ (本番は ConsoleInbox が起こす)
     const deadline = Date.now() + timeoutS * 1000;
+    if (c.env.CONSOLE_INBOX) {
+      const waited = await consoleInboxClient(c.env)
+        .wait(timeoutS * 1000)
+        .then(
+          () => true,
+          () => false,
+        );
+      if (waited) return c.json({ items: await listConsoleMessages(c.env.DB, true) });
+    }
+    // ConsoleInbox が断ったとき (Durable Objects の枠切れなど) にすぐ返すと、呼ぶ側が間を置かず呼び直すので DB を見直して待つ
+    const intervalMs = c.env.CONSOLE_INBOX ? CONSOLE_WAIT_FALLBACK_POLL_MS : 25;
     while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      const waitMs = Math.min(intervalMs, deadline - Date.now());
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
       const items = await listConsoleMessages(c.env.DB, true);
       if (items.length > 0) return c.json({ items });
     }
