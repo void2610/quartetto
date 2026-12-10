@@ -81,6 +81,12 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async pools() {
     return this.service().pools();
   }
+  async agents() {
+    return this.service().agents();
+  }
+  async hosts() {
+    return this.service().hosts();
+  }
   async task(id: string) {
     return this.service().task(id);
   }
@@ -140,6 +146,16 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     input: { enabled?: unknown; max_concurrency?: unknown },
   ) {
     return this.service().updateExecutorSettings(id, input);
+  }
+
+  /** エージェントの使う／使わない・同時に動かせる数を変える */
+  async updateAgentSettings(id: string, input: { enabled?: unknown; max_concurrency?: unknown }) {
+    return this.service().updateAgentSettings(id, input);
+  }
+
+  /** 台の使う／使わない・同時に動かせる数を変える */
+  async updateHostSettings(id: string, input: { enabled?: unknown; max_concurrency?: unknown }) {
+    return this.service().updateHostSettings(id, input);
   }
 
   /** 実行先の優先の順をまとめて保存する */
