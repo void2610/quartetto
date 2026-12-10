@@ -1387,6 +1387,26 @@ export function describeRecentEvent(
       desc: from ? `${taskStatusLabel(from)} → ${label}` : null,
     };
   }
+  if (ev.type === "lease.watch") {
+    // mod の見張りが Worker の止まりに取った手。detail は動かなかった長さや届かなかった理由
+    const look: Record<string, [RecentEventTone, RecentEventIcon, string]> = {
+      nudge: ["amber", "send", "見張りが急かした"],
+      nudge_failed: ["red", "x", "見張りの急かしが届かなかった"],
+      wake: ["amber", "info", "見張りが Conductor を起こした"],
+    };
+    const [tone, icon, label] = look[payloadString(ev.payload, "action") ?? ""] ?? [
+      "gray",
+      "info",
+      "見張りが動いた",
+    ];
+    return {
+      ...base,
+      tone,
+      icon,
+      title: opts.withinTask ? label : `${taskName}${label}`,
+      desc: payloadString(ev.payload, "detail") ?? where,
+    };
+  }
   if (ev.type === "lease.acquired") {
     return {
       ...base,
