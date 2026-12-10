@@ -918,6 +918,19 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     }
   });
 
+  it("URL の形の ssh_host の executor には、中継名で証明書を発行する", async () => {
+    const ca = await makeEd25519();
+    (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
+    await makeExecutor("local-win-b", {
+      kind: "claude-local",
+      config: { ssh_host: "ssh://wuser@win-b:2222", ssh_user: "wuser" },
+    });
+    const user = await makeEd25519();
+    const res = await post("/v1/ssh/cert", { public_key: user.publicLine, host: "win-b" });
+    expect(res.status).toBe(200);
+    expect(certPrincipals((res.body as { certificate: string }).certificate)).toEqual(["wuser"]);
+  });
+
   it("executor の ssh_user を principal にした証明書を発行する", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
