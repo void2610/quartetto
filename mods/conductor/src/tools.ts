@@ -384,12 +384,14 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_console_reply",
     description:
-      "Console の会話に返事を足す (POST /v1/console/replies)。ターンの文は自動で Console に出るので、ここには人間の発言への先の一言かターン途中の急ぎだけを書き、同じことをターンの文で繰り返さない。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く",
+      "Console の会話に返事を足す (POST /v1/console/replies)。ターンの文は自動で Console に出るので、ここには人間の発言への先の一言かターン途中の急ぎだけを書き、同じことをターンの文で繰り返さない。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く。in_reply_to の発言が作業の症状・不具合・直してほしい点なら、symptom_task_id にそのタスクの id (場面は symptom_scene) を渡すと、発言の原文がそのタスクの症状に写り、受け取りで1件ずつ見ることになる",
     schema: {
       type: "object",
       properties: {
         text: { type: "string", minLength: 1 },
         in_reply_to: { type: "string" },
+        symptom_task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" },
+        symptom_scene: { type: "string", minLength: 1 },
         turn_id: { type: "string" },
         image_paths: { type: "array", items: { type: "string", minLength: 1 } },
         attachments: {
@@ -408,7 +410,19 @@ export const HUB_TOOLS: ToolSpec[] = [
       additionalProperties: false,
     },
     run: async (fetch, hub, input, toolUseId, processRun) => {
-      const { image_paths: _paths, ...rest } = input;
+      const {
+        image_paths: _paths,
+        symptom_task_id: symptomTaskId,
+        symptom_scene: symptomScene,
+        ...rest
+      } = input;
+      if (symptomTaskId !== undefined && typeof input.in_reply_to !== "string") {
+        throw new HubRequestError(
+          400,
+          "validation_failed",
+          "symptom_task_id は in_reply_to (症状を言った発言の id) と一緒に渡す",
+        );
+      }
       // 本文の [qt-image: パス] の印も、ターン終わりの返事と同じく画像にする
       const extracted = extractImageMarkers(typeof rest.text === "string" ? rest.text : "");
       const paths = [
@@ -425,12 +439,64 @@ export const HUB_TOOLS: ToolSpec[] = [
         finalized: true,
         ...(attachments.length > 0 ? { attachments } : {}),
       };
+      // 返事より先に症状を写す。発言やタスクが違えばここで断り、返事を二重に出さない
+      const symptom =
+        typeof symptomTaskId === "string"
+          ? await hubPost(fetch, hub, `/v1/tasks/${symptomTaskId}/symptoms`, {
+              message_id: input.in_reply_to,
+              ...(typeof symptomScene === "string" ? { scene: symptomScene } : {}),
+            })
+          : undefined;
       const out = (await hubPost(fetch, hub, "/v1/console/replies", body, toolUseId)) as Record<
         string,
         unknown
       >;
-      return warnings.length > 0 ? { ...out, image_warnings: warnings } : out;
+      const withSymptom = symptom === undefined ? out : { ...out, symptom };
+      return warnings.length > 0 ? { ...withSymptom, image_warnings: warnings } : withSymptom;
     },
+  },
+  {
+    name: "qt_task_symptom_add",
+    description:
+      "人間の言った症状をタスクに写す (POST /v1/tasks/:id/symptoms)。Console の発言は message_id (con_…) を渡すと Hub が原文をそのまま写す。Console 以外 (Muse のスレッドの人間の発言など) は words に原文、source に出どころの URL を渡す。scene に場面 (Conductor の読み) を書く。写した症状は、Worker の済みの報告を受け取るときに1件ずつ見る",
+    schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" },
+        message_id: { type: "string", pattern: "^con_[0-9a-f]{16}$" },
+        words: { type: "string", minLength: 1 },
+        source: { type: "string", minLength: 1 },
+        scene: { type: "string", minLength: 1 },
+      },
+      required: ["task_id"],
+      additionalProperties: false,
+    },
+    run: (fetch, hub, input) => {
+      const { task_id: taskId, ...body } = input;
+      return hubPost(fetch, hub, `/v1/tasks/${String(taskId)}/symptoms`, body);
+    },
+  },
+  {
+    name: "qt_task_symptom_drop",
+    description:
+      "タスクの症状を外す (POST /v1/tasks/:id/symptoms/:sid/drop)。人間が取り下げたときと写し違いだけに使い、reason に理由を書く。直ったものは外さず、受け取りで直ったと記録する",
+    schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" },
+        symptom_id: { type: "string", pattern: "^sym_[0-9a-f]{16}$" },
+        reason: { type: "string", minLength: 1 },
+      },
+      required: ["task_id", "symptom_id", "reason"],
+      additionalProperties: false,
+    },
+    run: (fetch, hub, input) =>
+      hubPost(
+        fetch,
+        hub,
+        `/v1/tasks/${String(input.task_id)}/symptoms/${String(input.symptom_id)}/drop`,
+        { reason: input.reason },
+      ),
   },
   {
     name: "qt_agenda_update",
