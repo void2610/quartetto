@@ -18,7 +18,7 @@ interface LifecycleStep {
   refuseCode?: string;                              // 断ったときの code
   prepare?(caps, lease, env): Promise<string | null | { external_ref?, note?, brief? }>; // 始める前。理由を返すと始めない
   brief?(caps, lease, env): Promise<{ brief?, note? } | null>; // 指示書に足す文。始めるときも使い回しで渡すときも走る
-  closeCheck?(caps, lease): Promise<string | null>; // 閉じる前。理由を返すと閉じない
+  closeCheck?(caps, lease, env): Promise<string | null>; // 閉じる前。理由を返すと閉じない (env.hubUrl で Hub を引ける)
   cleanup?(caps, lease, reason): Promise<string | null>; // 後片付け。したことを1行で返す
 }
 ```
@@ -63,6 +63,7 @@ interface LifecycleStep {
 | `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local | prepare | 実行先の marketplace `quartetto` を update し、入っている `quartetto-worker` の `gitCommitSha` が marketplace の HEAD と違えば user スコープで uninstall / install する。同じ実行先でほかの Worker が動いていれば入れ直さない。失敗しても断らない（8節） |
+| `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
