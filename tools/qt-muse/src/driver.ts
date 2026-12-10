@@ -72,6 +72,7 @@ export const DIAGNOSTICS_DIR =
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
 export const NEW_SIDE_CHAT_TIMEOUT_MS = 30_000;
+const REPLY_PERSISTED_WAIT_MS = 10_000;
 
 /** 送信の要求が 2 秒続けて無くなるまで待つ。30 秒で諦める */
 async function waitSendsSettled(page: Page, pending: () => number): Promise<void> {
@@ -1360,6 +1361,21 @@ export class MuseDriver {
     );
   }
 
+  /** 読み直した会話に送った文が残っているか。読み込みに 3 秒以上かかることがある (2026-12-10 実測) ので、2 回読み直して待つ */
+  private async persistedAfterReload(page: Page, text: string): Promise<boolean> {
+    for (let reload = 0; reload < 2; reload++) {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const deadline = Date.now() + REPLY_PERSISTED_WAIT_MS;
+      while (Date.now() < deadline) {
+        await page.waitForTimeout(1_000);
+        if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text, 20)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** 承認や追加指示への返信を送る */
   async reply(taskUrl: string, text: string): Promise<{ ok: true }> {
     const page = await this.open();
@@ -1411,9 +1427,7 @@ export class MuseDriver {
         if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text)) {
           // 送った直後の吹き出しは画面だけの表示で、サーバーに残らず消えることがある (2026-12-10 に2回)
           await waitSendsSettled(page, () => pendingSends);
-          await page.reload({ waitUntil: "domcontentloaded" });
-          await page.waitForTimeout(3_000);
-          if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text, 20)) {
+          if (await this.persistedAfterReload(page, text)) {
             recordSentAt(taskUrl);
             return { ok: true };
           }
