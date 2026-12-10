@@ -1628,6 +1628,43 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain("判断をお願いします");
     });
 
+    it("起動し直す前に報告して止まっている Worker を、起動し直しの起こしに Worker の項として載せる", async () => {
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+      ]);
+      const woke = await wakeOnSessionStart(caps, "https://hub.example", {
+        getExecStatus: async () => ({
+          state: "needs_input",
+          questions: ["サインインを待っています"],
+        }),
+      });
+      expect(woke).toBe(true);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("■ Worker");
+      expect(submitted[0]).toContain(
+        "lse_0123456789abcdef（muse-web） needs_input：サインインを待っています",
+      );
+    });
+
+    it("起動し直したとき作業中の Worker は、Worker の項に載せない", async () => {
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: [lease] }),
+        },
+      ]);
+      await wakeOnSessionStart(caps, "https://hub.example", {
+        getExecStatus: async () => ({ state: "working" }),
+      });
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).not.toContain("■ Worker");
+    });
+
     it("どのホストで起きたかを知らせに入れる", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
