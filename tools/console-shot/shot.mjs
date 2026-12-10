@@ -63,7 +63,22 @@ async function shot(ctx, hash, name, after) {
     return hits;
   });
   await page.screenshot({ path: `${outDir}/${name}.png` });
+  // 中身はページの中の囲みで送るので、囲みの送れる分だけ画面を縦に伸ばして全体を撮る
+  const hidden = await page.evaluate(() => {
+    let most = 0;
+    for (const el of document.querySelectorAll("main *, .page-wrap")) {
+      if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+      most = Math.max(most, el.scrollHeight - el.clientHeight);
+    }
+    return Math.min(most, 6000);
+  });
+  const viewport = page.viewportSize();
+  if (viewport && hidden > 0) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height + hidden });
+    await page.waitForTimeout(200);
+  }
   await page.screenshot({ path: `${outDir}/${name}-full.png`, fullPage: true });
+  if (viewport && hidden > 0) await page.setViewportSize(viewport);
   console.log(
     name,
     "横のはみ出し(px):",
