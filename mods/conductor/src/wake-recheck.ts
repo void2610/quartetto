@@ -145,10 +145,30 @@ registerRecheck("task-status", async (items, ctx) => {
   });
 });
 
-// lease がまだ開いているか。開いた lease の一覧を1回だけ引く (leases_active の索引が効く)
-registerRecheck("lease-open", async (items, ctx) => {
+/** lease がまだ開いているか。開いた lease の一覧を1回だけ引く (leases_active の索引が効く) */
+async function leaseOpenVerdicts(
+  items: readonly { key: string; recheck: WakeRecheck }[],
+  ctx: RecheckContext,
+): Promise<Map<string, RecheckVerdict>> {
   const open = await hubIds(ctx, "/v1/leases", { status: "active" }).catch(() => null);
   return byAny(items, (ref) => (open ? open.has(ref) : null));
+}
+
+registerRecheck("lease-open", leaseOpenVerdicts);
+
+// 止まりの起こしは、控えに入れた後に Worker が動いていれば (動きの起点が変われば) もう成り立たない
+registerRecheck("lease-still", async (items, ctx) => {
+  const out = new Map<string, RecheckVerdict>();
+  const unmoved = items.filter(({ key, recheck }) => {
+    const since = state.leaseMotion[recheck.refs[0] ?? ""]?.since;
+    if (!since || !recheck.state || since === recheck.state) return true;
+    out.set(key, "drop");
+    return false;
+  });
+  if (unmoved.length > 0) {
+    for (const [key, v] of await leaseOpenVerdicts(unmoved, ctx)) out.set(key, v);
+  }
+  return out;
 });
 
 // agenda がまだ開いているか。開いた agenda の一覧を1回だけ引く
