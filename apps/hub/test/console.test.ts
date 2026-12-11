@@ -1129,6 +1129,14 @@ describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
       (conv.body as { items: { source?: string }[] }).items.some((i) => i.source === "chat"),
     ).toBe(true);
   });
+  it("GET /v1/console/messages/:id は人間の発言を 1 件返し、無い id は 404 (Worker を付ける前の確かめ)", async () => {
+    const created = await post("/v1/console/messages", { source: "chat", text: "直して" });
+    const id = (created.body as { id: string }).id;
+    const got = await req(`/v1/console/messages/${id}`);
+    expect(got.status).toBe(200);
+    expect((got.body as { id: string; text: string }).text).toBe("直して");
+    expect((await req("/v1/console/messages/con_00000000000000ff")).status).toBe(404);
+  });
 });
 
 describe("画像の添付 (CN-26)", () => {
