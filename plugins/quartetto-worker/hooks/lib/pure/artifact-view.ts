@@ -59,7 +59,8 @@ const REPO_SHA = /^([^/\s#@]+)\/([^/\s#@]+)@([0-9a-f]{7,40})$/i;
 const BARE_SHA = /^[0-9a-f]{7,40}$/i;
 const GITHUB_PR_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/;
 const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/commit\/([0-9a-f]{7,40})/i;
-const DIVERSION_COMMIT_URL = /^https:\/\/app\.diversion\.dev\/repo\/[^/\s]+\/commit\/(dv\.commit\.\d+)/i;
+const DIVERSION_COMMIT_URL =
+  /^https:\/\/app\.diversion\.dev\/repo\/[^/\s]+\/commit\/(dv\.commit\.\d+)/i;
 
 /**
  * 成果物そのものを開く URL。http(s) の ref はそのまま、「owner/repo#n」は GitHub の PR、
