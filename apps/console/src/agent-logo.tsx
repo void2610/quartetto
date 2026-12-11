@@ -217,7 +217,12 @@ export function AgentAvatar({
   ) : kind === "antigravity" ? (
     <AntigravityLogo size={size} />
   ) : kind === "codex" ? (
-    <svg width={Math.round(size * 1.35)} height={Math.round(size * 1.35)} viewBox="0 0 24 24" aria-hidden="true">
+    <svg
+      width={Math.round(size * 1.35)}
+      height={Math.round(size * 1.35)}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
       <defs>
         <linearGradient
           id={codexGradientId}
