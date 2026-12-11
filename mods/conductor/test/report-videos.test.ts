@@ -4,6 +4,7 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import {
   hostPathShell,
   linkReportedVideos,
+  reportKeyOf,
   uploadScript,
   videoMimeOf,
 } from "../src/report-videos.js";
@@ -60,7 +61,7 @@ describe("報告の録画を Hub に上げる", () => {
     expect(s).toContain('"$QT_HUB_TOKEN_FILE"');
   });
 
-  it("上げた録画を kind: video の成果物にし、同じ元のパスは上げ直さない", async () => {
+  it("上げた録画を kind: video の成果物にし、同じ報告の同じ元のパスは上げ直さない", async () => {
     const { caps, scripts, puts } = fakeCaps(JSON.stringify({ id: "med_00000000000000cc" }));
     const n = await linkReportedVideos(
       caps,
@@ -75,9 +76,10 @@ describe("報告の録画を Hub に上げる", () => {
         {
           kind: "video",
           ref: "https://hub.example/v1/media/med_x",
-          data: { host_path: "C:\\P\\Saved\\old.mp4" },
+          data: { host_path: "C:\\P\\Saved\\old.mp4", report_key: "r1" },
         },
       ],
+      "r1",
     );
     expect(n).toBe(1);
     expect(scripts).toHaveLength(1);
@@ -85,8 +87,44 @@ describe("報告の録画を Hub に上げる", () => {
       kind: "video",
       ref: "https://hub.example/v1/media/med_00000000000000cc",
       task_id: "tsk_00000000000000bb",
-      data: { title: "new.mp4", host_path: "C:\\P\\Saved\\new.mp4" },
+      data: { title: "new.mp4", host_path: "C:\\P\\Saved\\new.mp4", report_key: "r1" },
     });
+  });
+
+  it("次の報告で同じパスに撮り直した録画は上げ直す", async () => {
+    const { caps, puts } = fakeCaps(JSON.stringify({ id: "med_00000000000000dd" }));
+    const linked = [
+      {
+        kind: "video",
+        ref: "https://hub.example/v1/media/med_x",
+        data: {
+          host_path: "C:\\P\\Saved\\after.mp4",
+          report_key: reportKeyOf({ summary: "1 回目" }),
+        },
+      },
+    ];
+    const reported = [{ kind: "video", ref: "C:\\P\\Saved\\after.mp4" }];
+    expect(
+      await linkReportedVideos(
+        caps,
+        "https://hub.example",
+        ctx,
+        reported,
+        linked,
+        reportKeyOf({ summary: "1 回目" }),
+      ),
+    ).toBe(0);
+    expect(
+      await linkReportedVideos(
+        caps,
+        "https://hub.example",
+        ctx,
+        reported,
+        linked,
+        reportKeyOf({ summary: "2 回目" }),
+      ),
+    ).toBe(1);
+    expect(puts[0]).toMatchObject({ data: { host_path: "C:\\P\\Saved\\after.mp4" } });
   });
 
   it("取れなかった録画は成果物にせず、ほかを止めない", async () => {
@@ -98,6 +136,7 @@ describe("報告の録画を Hub に上げる", () => {
         ctx,
         [{ kind: "video", ref: "/x/a.mp4" }],
         [],
+        "r1",
       ),
     ).toBe(0);
     expect(puts).toHaveLength(0);

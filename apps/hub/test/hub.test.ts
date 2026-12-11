@@ -405,6 +405,50 @@ describe("Muse のファイルの成果物の重なり", () => {
   });
 });
 
+describe("撮り直した録画の成果物", () => {
+  it("同じタスクに同じ元のパスの録画を上げ直したら、最新の 1 件だけを残す", async () => {
+    const task = await makeTask({ title: "録画の上げ直し" });
+    const other = await makeTask({ title: "別のタスクの録画" });
+    const hub = "https://quartetto-hub.example/v1/media/";
+    const hostPath = "C:\\P\\Saved\\fire_hip_after.mp4";
+    const first = `${hub}med_00000000000000a1`;
+    const keep = `${hub}med_00000000000000a2`;
+    const retake = `${hub}med_00000000000000a3`;
+    await put("/v1/artifacts", {
+      kind: "video",
+      ref: first,
+      task_id: task,
+      data: { host_path: hostPath },
+    });
+    await put("/v1/artifacts", {
+      kind: "video",
+      ref: keep,
+      task_id: task,
+      data: { host_path: "C:\\P\\Saved\\fire_ads_after.mp4" },
+    });
+    await put("/v1/artifacts", {
+      kind: "video",
+      ref: `${hub}med_00000000000000a4`,
+      task_id: other,
+      data: { host_path: hostPath },
+    });
+    await put("/v1/artifacts", {
+      kind: "video",
+      ref: retake,
+      task_id: task,
+      data: { host_path: hostPath },
+    });
+    const refs = async (taskId: string) =>
+      (
+        (await req(`/v1/artifacts?task_id=${taskId}&limit=50`)).body as { items: { ref: string }[] }
+      ).items
+        .map((a) => a.ref)
+        .sort();
+    expect(await refs(task)).toEqual([keep, retake].sort());
+    expect(await refs(other)).toHaveLength(1);
+  });
+});
+
 describe("人間の訂正 (rule_candidate) の閉じ方", () => {
   const rule = async () => {
     const res = await post("/v1/agenda", {
