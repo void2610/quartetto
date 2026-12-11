@@ -7,6 +7,7 @@ import {
   QT_MUSE_TIMEOUT_MS,
   createMuseAdapter,
   museHostOf,
+  sentInHistory,
   sshHost,
 } from "../src/executors/muse.js";
 import { shellJoin } from "../src/host-shell.js";
@@ -220,6 +221,25 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect((await adapter.status(ctx)).state).toBe("working");
     await expect(adapter.send(ctx, "続けてください")).rejects.toThrow("届きませんでした");
     await createMuseAdapter(fakeCaps(JSON.stringify({ ok: true }))).send(ctx, "続けてください");
+  });
+
+  it("返信が時間切れで返っても、スレッドの履歴の最後の自分の発言にあれば届いたとみなす", async () => {
+    const outputs = (history: unknown) => {
+      let n = 0;
+      return fakeCaps(() => (n++ === 0 ? "" : JSON.stringify(history)));
+    };
+    const sent = {
+      messages: [
+        { role: "human", text: "続けて\nください" },
+        { role: "muse", text: "了解" },
+      ],
+    };
+    await createMuseAdapter(outputs(sent)).send(ctx, "続けてください");
+    const missing = { messages: [{ role: "human", text: "前の指示" }] };
+    await expect(createMuseAdapter(outputs(missing)).send(ctx, "続けてください")).rejects.toThrow(
+      "スレッドの履歴に無い",
+    );
+    expect(sentInHistory([{ role: "human", text: "a" }], "")).toBe(false);
   });
 
   it("muse_error は専用の文面で needs_input へ、許可のカードは内容の文ごと渡す", async () => {
