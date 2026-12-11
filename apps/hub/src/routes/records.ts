@@ -75,7 +75,38 @@ interface AgendaRow {
 const RULE_FIX_COMMIT =
   /^https:\/\/(github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}|app\.diversion\.dev\/repo\/[^/\s]+\/commit\/dv\.commit\.\d+)\b/i;
 const TASK_ID = /^tsk_[0-9a-f]{16}$/;
+const UTTERANCE_ID = /^utt_[0-9a-f]{16}$/;
+const REPLY_ID = /^cor_[0-9a-f]{16}$/;
 const MUSE_FILE_PREFIX = "https://muse.ai/files/";
+
+/** Console の人間の発言から作った followup は、その発言より後のターンの文の返事を fix に示さないと done にしない */
+async function humanFollowupResolution(
+  db: D1Database,
+  ref: string | null,
+  status: string,
+  fix: string | undefined,
+): Promise<Record<string, string> | null> {
+  if (status !== "done" || !ref || !UTTERANCE_ID.test(ref)) return null;
+  const said = await db
+    .prepare(
+      "SELECT m.id, m.created_at FROM utterances u JOIN console_messages m ON m.id = u.console_message_id WHERE u.id = ?",
+    )
+    .bind(ref)
+    .first<{ id: string; created_at: string }>();
+  if (!said) return null;
+  const reply =
+    fix && REPLY_ID.test(fix)
+      ? await db
+          .prepare("SELECT turn_id, created_at FROM console_replies WHERE id = ?")
+          .bind(fix)
+          .first<{ turn_id: string | null; created_at: string }>()
+      : null;
+  if (reply?.turn_id && reply.created_at >= said.created_at) return { fix: fix as string };
+  throw new ApiError(
+    "validation_failed",
+    `人間の発言 (${said.id}) から作った followup を done にするには、その発言より後に答えを書いたターンの文の返事の id (cor_…) を fix に要ります。先の一言 (qt_console_reply) は数えません。Console の会話で答えがあるかを確かめ、無ければ先に答えを書いてください`,
+  );
+}
 
 /** 人間の訂正は記憶に書くだけでは閉じさせない。done は直しのコミットかタスク、dropped は理由が要る */
 async function ruleCandidateResolution(
@@ -480,7 +511,9 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const resolution =
       row.kind === "rule_candidate"
         ? await ruleCandidateResolution(db, input.status, input.fix, input.reason)
-        : null;
+        : row.kind === "followup"
+          ? await humanFollowupResolution(db, row.ref, input.status, input.fix)
+          : null;
     await db
       .prepare(
         "UPDATE agenda SET status = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE id = ?",
