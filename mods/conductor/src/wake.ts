@@ -329,6 +329,10 @@ export function museNudgeText(minutes: number): string {
   return `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${minutes}分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 }
 export const MUSE_NUDGE_TEXT = museNudgeText(NUDGE_STILL_MS / 60_000);
+/** 実行中のコマンドを止めずに送る急かし。Muse はコマンドの区切りで読む */
+export function museRunningNudgeText(minutes: number): string {
+  return `${MUSE_NUDGE_HEAD}コマンドの実行が${minutes}分続いていますが、止めていません。このコマンドが終わったら、出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+}
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
@@ -838,7 +842,10 @@ export async function wakeTick(
       if (act?.kind === "nudge") {
         const running = state.leaseMotion[lease.id]?.running;
         const waited = (running ? COMMAND_STILL_MS : NUDGE_STILL_MS) / 60_000;
-        const failed = await nudge?.(lease, museNudgeText(waited)).then(
+        // 止めると UE のビルドなどを途中で殺すので、コマンドの実行中は止めずに送る
+        const send = (running ? deps.sendExec : undefined) ?? nudge;
+        const text = running ? museRunningNudgeText(waited) : museNudgeText(waited);
+        const failed = await send?.(lease, text).then(
           () => null,
           (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD),
         );
@@ -863,7 +870,9 @@ export async function wakeTick(
         await recordWatch(
           lease,
           "nudge",
-          `${waited} 分動かず、作業を止めて急かした${running ? `（実行中: ${running}）` : ""}`,
+          running
+            ? `${waited} 分動かず、コマンドを止めずに急かした（実行中: ${running}）`
+            : `${waited} 分動かず、作業を止めて急かした`,
         );
         // 止めても同じ待ち方を繰り返すなら、急かしでは直らないので Conductor にやり方を指示し直させる
         if (repeatedSince) {
@@ -873,7 +882,7 @@ export async function wakeTick(
             ref: `${lease.id}#still`,
             action: "nudge_repeated",
             category: "attention",
-            text: `${label}を${NUDGE_REPEAT_MS / 60_000}分のうちに2回止めました（前回 ${repeatedSince}）。長い処理を黙って待つのを繰り返しています。スレッドを読み、処理の作りか走らせ方を指示し直す`,
+            text: `${label}を${NUDGE_REPEAT_MS / 60_000}分のうちに2回急かしました（前回 ${repeatedSince}）。長い処理を黙って待つのを繰り返しています。スレッドを読み、処理の作りか走らせ方を指示し直す`,
             dedupe: `nudge-repeated:${lease.id}:${now.toISOString()}`,
             recheck: leaseOpen(lease.id),
           });
@@ -883,7 +892,7 @@ export async function wakeTick(
           "mod",
           lease.id,
           "nudge",
-          `${label}が${waited}分動かないため、mod が作業を止めて急かしました`,
+          `${label}が${waited}分動かないため、mod が${running ? "コマンドを止めずに" : "作業を止めて"}急かしました`,
           leaseOpen(lease.id),
         );
         return;

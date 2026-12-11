@@ -1535,7 +1535,7 @@ describe("起床ループ (7.7)", () => {
       await tick(16);
       expect(nudged).toHaveLength(2);
       expect(submitted).toHaveLength(2);
-      expect(submitted[1]).toContain("30分のうちに2回止めました");
+      expect(submitted[1]).toContain("30分のうちに2回急かしました");
       const actions = posted
         .filter((p) => p.body.type === "lease.watch")
         .map((p) => (p.body.payload as { action: string }).action);
@@ -1548,16 +1548,19 @@ describe("起床ループ (7.7)", () => {
       expect(submitted).toHaveLength(2);
     });
 
-    it("経過がコマンドの実行中を示す間は、5分では止めず20分で止め、止めたコマンドを記録に残す", async () => {
+    it("経過がコマンドの実行中を示す間は、5分では急かさず20分でコマンドを止めずに急かし、そのコマンドを記録に残す", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       const nudged: string[] = [];
+      const interrupted: string[] = [];
       const note =
         "Muse のスレッド: ビルドを流します / 表示: ビルド確認を実行中 / 経過: 作業中… → \u2068\u2068Build.bat SkyRacerEditor Win64 Development\u2069を実行しています\u2069は実行中です。";
       const deps = {
         getExecStatus: async () => ({ state: "working", note }),
-        sendExec: async () => undefined,
-        nudgeExec: async (_lease: unknown, text: string) => {
+        sendExec: async (_lease: unknown, text: string) => {
           nudged.push(text);
+        },
+        nudgeExec: async (_lease: unknown, text: string) => {
+          interrupted.push(text);
         },
       };
       const tick = (atMin: number) =>
@@ -1570,11 +1573,19 @@ describe("起床ループ (7.7)", () => {
       expect(submitted).toHaveLength(0);
       await tick(20);
       expect(nudged).toHaveLength(1);
-      expect(nudged[0]).toContain("20分変わらないので");
+      expect(nudged[0]).toContain("コマンドの実行が20分続いていますが、止めていません");
+      expect(interrupted).toHaveLength(0);
       const watch = posted.filter((p) => p.body.type === "lease.watch");
       expect((watch[0]?.body.payload as { detail: string }).detail).toBe(
-        "20 分動かず、作業を止めて急かした（実行中: Build.bat SkyRacerEditor Win64 Development）",
+        "20 分動かず、コマンドを止めずに急かした（実行中: Build.bat SkyRacerEditor Win64 Development）",
       );
+      // 急かしてもコマンドが続けば、止めるかどうかは Conductor が決める
+      await tick(24);
+      expect(submitted).toHaveLength(0);
+      await tick(25);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("mod が急かしても動きません");
+      expect(interrupted).toHaveLength(0);
     });
 
     it("runningCommand は経過の最後の行が実行中のときだけコマンドを返す", () => {
