@@ -504,7 +504,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_agenda_update",
     description:
-      "agenda の状態を変える (PATCH /v1/agenda/:id)。人間の訂正 (rule_candidate) は記憶に書くだけでは閉じない。done には fix に仕組みの直しのコミットの URL か直すタスクの id、仕組みにしないときは dropped と reason に理由が要る",
+      "agenda の状態を変える (PATCH /v1/agenda/:id)。人間の訂正 (rule_candidate) は記憶に書くだけでは閉じない。done には fix に仕組みの直しのコミットの URL か直すタスクの id、仕組みにしないときは dropped と reason に理由が要る。Console の人間の発言から作った followup の done には、fix にその発言より後の、答えを書いたターンの文の返事の id (cor_…) が要る (先の一言は数えない)",
     schema: withId({
       type: "object",
       properties: {
