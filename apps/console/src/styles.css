@@ -3585,17 +3585,18 @@ a.art-link:hover {
   border-radius: var(--radius-7);
   font-size: var(--fs-11);
 }
-.res-av-claude {
+/* 地の色は大きさの class (.exec-avatar・.search-avatar など) の地の色に勝つよう、class を重ねて強くする */
+.res-av-claude.res-av-claude {
   background: var(--claude-bg);
   color: var(--claude);
 }
-.res-av-muse {
+.res-av-muse.res-av-muse {
   background: var(--muse-bg);
 }
-.res-av-agy {
+.res-av-agy.res-av-agy {
   background: var(--agy-bg);
 }
-.res-av-k {
+.res-av-k.res-av-k {
   background: var(--surface-strong);
   color: var(--text);
 }
