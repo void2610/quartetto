@@ -354,6 +354,8 @@ export function reportRetryText(question: string | undefined): string {
   return detail ? `${REPORT_RETRY_TEXT}\n${detail}` : REPORT_RETRY_TEXT;
 }
 
+/** 成果物を求める前に Hub へ残す報告の長さの上限 */
+export const REPORT_SUMMARY_MAX = 4000;
 /** 完了の関門: 済んだ報告に成果物の URL が無いときの問いと、Worker へ送り直す文 (同じ文を使う) */
 export const NO_DELIVERABLE_MESSAGE =
   "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください";
@@ -812,12 +814,13 @@ export async function wakeTick(
       lease: ActiveLease,
       action: string,
       detail: string,
+      extra: Record<string, unknown> = {},
     ): Promise<void> => {
       const body = {
         type: "lease.watch",
         lease_id: lease.id,
         task_id: lease.task_id,
-        payload: { action, detail },
+        payload: { action, detail, ...extra },
       };
       await hubPost(fetch, hubUrl, "/v1/events", body).catch(() => {
         state.pendingHubWrites = [
@@ -996,6 +999,11 @@ export async function wakeTick(
               ...state.deliverableRetries,
               [lease.id]: retries + 1,
             };
+            // 続きを送ると実行先の控えが上書きされ報告が消えるので、送る前に中身を Hub に残す
+            const summary = status.report.summary ?? "";
+            await recordWatch(lease, "ask_deliverable", summary.split("\n")[0].slice(0, 120), {
+              report_summary: summary.slice(0, REPORT_SUMMARY_MAX),
+            });
             await deps.sendExec(lease, NO_DELIVERABLE_MESSAGE).catch(() => undefined);
           }
           status = {

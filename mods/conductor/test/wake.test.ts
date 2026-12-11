@@ -301,18 +301,24 @@ describe("起床ループ (7.7)", () => {
     ];
     const { caps, posted } = fakeCaps(routes);
     const sent: string[] = [];
+    const watchBeforeSend: unknown[] = [];
     const deps = {
       getExecStatus: async () => ({
         state: "finished",
         report: { status: "done", summary: "済んだ", pr: null, artifacts: [] },
       }),
       sendExec: async (_lease: unknown, text: string) => {
+        watchBeforeSend.push(posted.find((p) => p.body.type === "lease.watch")?.body.payload);
         sent.push(text);
       },
     };
     const base = Date.parse("2026-12-07T00:00:00.000Z");
     await wakeTick(caps, "https://hub.example", deps, new Date(base));
     expect(sent).toEqual([NO_DELIVERABLE_MESSAGE]);
+    // 送った続きで実行先の控えが上書きされても、報告の中身は Hub に残っている
+    expect(watchBeforeSend[0]).toEqual(
+      expect.objectContaining({ action: "ask_deliverable", report_summary: "済んだ" }),
+    );
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
     expect(sent).toEqual([NO_DELIVERABLE_MESSAGE, NO_DELIVERABLE_MESSAGE]);
     const workerEvents = posted
