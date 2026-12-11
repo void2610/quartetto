@@ -572,6 +572,34 @@ export function isOwnSendingItem(item: { id: string; send_state?: string } | und
   return !!item && (item.send_state === "sending" || item.id.startsWith("local_"));
 }
 
+/** 新しいメッセージの札の件数の変化 (ChatNewMessages.dc.html) */
+export type NewMessageCountChange =
+  | {
+      kind: "tail";
+      /** 最後の項目が別の項目に替わったか。同じ項目の本文が伸びただけなら false */
+      isNewItem: boolean;
+      /** 新しい最後の項目が Conductor の発言 (reply) か */
+      isConductor: boolean;
+      /** 下の方 (一番下から NEAR_BOTTOM_PX 以内) にいるか */
+      nearBottom: boolean;
+      /** 自分が送った直後の項目か */
+      ownSending: boolean;
+    }
+  | { kind: "returned-to-bottom" };
+
+/**
+ * 札に出す件数。N は一番下を離れてから届いた Conductor のメッセージの数。
+ * 下の方で届けば自動で送るので数えず、同じ項目が伸びただけでも数えない。
+ * 自分が送ったときと一番下に戻ったときは 0 に戻す。
+ */
+export function nextNewMessageCount(count: number, change: NewMessageCountChange): number {
+  if (change.kind === "returned-to-bottom") return 0;
+  if (change.ownSending) return 0;
+  if (!change.isNewItem) return count;
+  if (change.nearBottom) return 0;
+  return change.isConductor ? count + 1 : count;
+}
+
 /** Enter の扱い (CN-24 (6)): 変換の確定は無視し、細かいポインタの端末だけ Enter で送る */
 export function enterKeyAction(
   e: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number },
