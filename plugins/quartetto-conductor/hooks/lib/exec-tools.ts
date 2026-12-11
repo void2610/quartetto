@@ -16,6 +16,7 @@ import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client
 import { noteSent } from "./lease-motion.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
+import { recordReportSeen } from "./report-seen.js";
 import { linkReportedVideos } from "./report-videos.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
@@ -681,6 +682,9 @@ export async function runExecTool(
       case "qt_exec_status": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
         const status = await adapterFor(caps, ctx).status(ctx);
+        if (!isReleased(ctx)) {
+          await recordReportSeen(fetch, hubUrl, ctx.lease, status).catch(() => false);
+        }
         await linkReportedPr(caps, hubUrl, ctx, status);
         await linkReportedArtifacts(caps, hubUrl, ctx, status);
         if (isReleased(ctx)) {
