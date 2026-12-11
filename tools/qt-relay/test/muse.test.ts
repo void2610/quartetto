@@ -70,6 +70,8 @@ describe("buildMuseSshConfig", () => {
     );
     expect(text).toContain("ControlMaster no\n");
     expect(text).toContain('ControlPath "/home/muse user/.ssh/quartetto/cm-%C"');
+    expect(text).toContain("ServerAliveInterval 30\n");
+    expect(text).toContain("ServerAliveCountMax 3\n");
   });
 });
 
