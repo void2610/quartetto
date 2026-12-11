@@ -6,6 +6,7 @@ import { handleScheduled } from "./routes/github.js";
 
 export { RelayHub } from "./relay.js";
 export { ConsoleInbox } from "./console-inbox.js";
+export { MediaStore } from "./media-store.js";
 export { ConsoleApi } from "./console-api.js";
 const scheduled = async (
   event: unknown,
