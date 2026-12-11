@@ -524,7 +524,7 @@ export const register: Register = (on, _options) => {
     return { value: res.value.filter((t) => kept.has(t.name)) };
   });
 
-  // G-06〜G-12: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
+  // G-06〜G-20: ツール実行そのものの判定。自前ツールの実行はこの下で受ける
   on("tool.call", async ($, e, next) => {
     await ensureActivated($);
     if (!reg.active) return next(e);
@@ -533,6 +533,8 @@ export const register: Register = (on, _options) => {
     const call = { tool: e.tool, input };
     if (/qt_exec_start$/.test(call.tool)) await ensureClaudeExecutorIds(caps, reg.hubUrl);
     const ctx: GuardContext = {
+      // G-20: repo の根からの相対パスで対象を決める
+      sessionRoot: reg.sessionRoot,
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
       usageLevel: currentUsage(CLAUDE_USAGE_POOL_ID)?.level,
