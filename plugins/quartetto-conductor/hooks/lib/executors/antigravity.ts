@@ -40,7 +40,9 @@ export function parseAntigravityEvents(text: string): CliEvents {
       const result = ev.result as
         | { status?: unknown; response?: unknown; error?: unknown; conversation_id?: unknown }
         | undefined;
-      if (typeof result?.conversation_id === "string") out.sessionId = result.conversation_id;
+      if (typeof result?.conversation_id === "string" && result.conversation_id) {
+        out.sessionId = result.conversation_id;
+      }
       const status = typeof result?.status === "string" ? result.status : "";
       const response = typeof result?.response === "string" ? result.response : null;
       if (status === "SUCCESS") {
