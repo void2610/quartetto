@@ -33,10 +33,14 @@ export type TextAsk = { kind: "judgment" | "work"; hit: string };
 const NEGATED_NOUN_TAIL =
   /^(?:[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9]|もの|こと)[^。、\n]*?[もは](ありません|ない|無い|いません)/u;
 
+/** 「Muse は返事を待っているという報告を出した」のように、ほかの者の様子を伝える文は求めていない */
+const REPORTED_TAIL = /^と(いう|いった|の|書|報告)/;
+
 function firstHit(text: string, patterns: readonly RegExp[]): string | null {
   for (const re of patterns) {
     for (const m of text.matchAll(new RegExp(re.source, `${re.flags}g`))) {
-      if (!NEGATED_NOUN_TAIL.test(text.slice(m.index + m[0].length))) return m[0];
+      const tail = text.slice(m.index + m[0].length);
+      if (!NEGATED_NOUN_TAIL.test(tail) && !REPORTED_TAIL.test(tail)) return m[0];
     }
   }
   return null;
