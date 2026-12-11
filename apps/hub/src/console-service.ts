@@ -1931,6 +1931,20 @@ export async function listConsoleMessages(
   return results.map((r) => consoleMessageOut(r, metas.get(r.id) ?? []));
 }
 
+/** 人間の発言を id で1件読む。無ければ null */
+export async function getConsoleMessage(
+  db: D1Database,
+  id: string,
+): Promise<ConsoleMessage | null> {
+  const row = await db
+    .prepare("SELECT * FROM console_messages WHERE id = ?")
+    .bind(id)
+    .first<ConsoleMessageRow>();
+  if (!row) return null;
+  const metas = await attachmentMetasFor(db, [row.id]);
+  return consoleMessageOut(row, metas.get(row.id) ?? []);
+}
+
 /** pick は1回だけ効く (CN-07, CN-08)。すでに pick 済みなら already_exists (409) */
 export async function pickConsoleMessage(db: D1Database, id: string): Promise<ConsoleMessage> {
   const row = await db
