@@ -86,6 +86,9 @@ export function buildMuseSshConfig(
       // 親の接続は ensureMaster だけが張る。ssh が自分で張ると ProxyCommand が呼び出し元の標準エラーを握ったまま残るため
       "  ControlMaster no",
       `  ControlPath ${quote(controlPath(paths))}`,
+      // 中継の先で接続が消えても ssh は気づかず待ち続けるので、90 秒で切って呼び出し元に失敗を返す
+      "  ServerAliveInterval 30",
+      "  ServerAliveCountMax 3",
       `  UserKnownHostsFile ${quote(paths.knownHostsPath)}`,
       "  GlobalKnownHostsFile /dev/null",
       "  StrictHostKeyChecking yes",
