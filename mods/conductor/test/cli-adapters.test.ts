@@ -300,6 +300,21 @@ describe("antigravity アダプター", () => {
     expect(decodedScripts(launch)).not.toContain("libexec");
   });
 
+  it("cli_path の場所に本体が無い台では、PATH の同じ名前の本体で動かす", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("antigravity", "linux");
+    lease.lease.external_ref = {};
+    lease.executor.config = { ...lease.executor.config, cli_path: "/opt/homebrew/bin/agy" };
+    await createAntigravityAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(runSh).toContain("qt_bin='/opt/homebrew/bin/agy'");
+    expect(runSh).toContain(
+      `[ -x "$qt_bin" ] || qt_bin=$(command -v 'agy' || printf %s "$qt_bin")`,
+    );
+    expect(runSh).toContain('"$qt_bin" -p');
+    expect(runSh).not.toContain("'/opt/homebrew/bin/agy' -p");
+  });
+
   it("lease に控えた Claude の別名は、続きを送るときも --model に渡さない", async () => {
     const events = JSON.stringify({ event: "init", conversation_id: "c-7" });
     const { caps, scripts } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
