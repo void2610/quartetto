@@ -33,6 +33,24 @@ describe("normalizeArtifactKind", () => {
     ).toBe("url");
   });
 
+  it("Diversion の API の道で書かれたコミットの URL を、画面で開ける道に直して commit として数える", () => {
+    expect(
+      deliverableUrls({
+        artifacts: [
+          {
+            kind: "commit",
+            ref: "https://app.diversion.dev/repos/dv.repo.86b4dde2-29ad/commits/dv.commit.192",
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        kind: "commit",
+        ref: "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/commit/dv.commit.192/view",
+      },
+    ]);
+  });
+
   it("報告の種類の無いコミットの URL も commit として数える", () => {
     expect(
       deliverableUrls({ artifacts: [{ ref: "https://github.com/o/r/commit/0123abcd4567" }] }),
