@@ -5,6 +5,8 @@ import { state } from "./state.js";
 export const LEASE_STILL_MS = 10 * 60_000;
 /** 急かせる Worker (作業中の Muse) は、終わらない計算を黙って待つのを人間が手で止める前に止める */
 export const NUDGE_STILL_MS = 5 * 60_000;
+/** スレッドの経過がコマンドの実行中を示す間は、UE のビルドや焼き込みを途中で殺さないよう長く待ってから止める */
+export const COMMAND_STILL_MS = 20 * 60_000;
 /** この間に同じ lease を2回止めたら、同じ待ち方の繰り返しなので Conductor を起こす */
 export const NUDGE_REPEAT_MS = 30 * 60_000;
 /** 急かしても動かないとき、Conductor を起こすまでの長さ */
@@ -25,6 +27,16 @@ export function threadContent(note: string | undefined): string {
   return note.startsWith("Muse のスレッド:") ? note : "";
 }
 
+/** 経過の最後の行がコマンドの実行中なら、そのコマンドの文 (Muse の画面で切れた頭) を返す */
+export function runningCommand(content: string): string | null {
+  const steps = content.split(" / 経過: ")[1];
+  if (!steps) return null;
+  const last = steps.split(" → ").at(-1) ?? "";
+  if (!/を実行しています|は実行中です/.test(last)) return null;
+  const quoted = last.match(/\u2068+([^\u2068\u2069]+)\u2069/)?.[1];
+  return (quoted ?? last).trim().slice(0, 120) || null;
+}
+
 /** Worker 側の動きの見分け。状態・最後の動きの時刻・スレッドの最後の発言・報告のどれかが変われば動いた */
 export function motionKey(status: MotionStatus): string {
   const report = status.report
@@ -41,7 +53,11 @@ export function observeMotion(leaseId: string, status: MotionStatus, now: Date):
   const prev = state.leaseMotion[leaseId];
   if (prev?.key === key) return;
   const since = prev ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
-  state.leaseMotion = { ...state.leaseMotion, [leaseId]: { key, since } };
+  const running = runningCommand(threadContent(status.note));
+  state.leaseMotion = {
+    ...state.leaseMotion,
+    [leaseId]: { key, since, ...(running ? { running } : {}) },
+  };
 }
 
 /** Worker へ送った (文・承認・拒否・止める) 時刻を残す。動きには数えない */
@@ -97,7 +113,9 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
   const still = now.getTime() - since;
   const nudgedAt = m.nudgedAt ? Date.parse(m.nudgedAt) : Number.NaN;
   const nudged = Number.isFinite(nudgedAt) && nudgedAt >= since;
-  if (canNudge && !nudged) return still >= NUDGE_STILL_MS ? { kind: "nudge" } : null;
+  if (canNudge && !nudged) {
+    return still >= (m.running ? COMMAND_STILL_MS : NUDGE_STILL_MS) ? { kind: "nudge" } : null;
+  }
   if (still < LEASE_STILL_MS) return null;
   if (nudged && now.getTime() - nudgedAt < AFTER_NUDGE_MS) return null;
   const first = nudged ? nudgedAt + AFTER_NUDGE_MS : since + LEASE_STILL_MS;
