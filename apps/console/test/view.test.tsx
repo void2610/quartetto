@@ -1590,8 +1590,14 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(host("cloud")?.textContent).toContain("作業はありません");
     expect(host("cloud")?.textContent).not.toContain("同時に動かせる数");
     expect(host("cloud")?.querySelector(".chip")).toBeNull();
-    // 台の名前からいまの実行先の詳細へ行ける
-    expect(host("mac-b")?.querySelector("a")?.getAttribute("href")).toBe("#/resources/mac-b");
+    // 台の名前から台の詳細へ行ける。エージェントの名前と組める台の札も詳細へのリンク
+    expect(host("mac-b")?.querySelector("a")?.getAttribute("href")).toBe("#/resources/hosts/mac-b");
+    expect(agent("claude")?.querySelector(".res-name a")?.getAttribute("href")).toBe(
+      "#/resources/agents/claude",
+    );
+    expect(agent("muse")?.querySelector(".res-host-tag")?.getAttribute("href")).toBe(
+      "#/resources/hosts/mac-a",
+    );
   });
   it("切れている台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
@@ -2239,6 +2245,472 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(card?.tagName).toBe("A");
     expect(card?.getAttribute("href")).toBe("#/tasks/tsk_0123456789abcdef");
     expect(card?.querySelectorAll("a")).toHaveLength(0);
+  });
+});
+
+describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", () => {
+  const minsAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+  const task = (id: string, project_id: string, title: string) => ({
+    id,
+    project_id,
+    parent_id: null,
+    title,
+    status: "in_progress",
+    notes: "",
+    data: {},
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  const lease = (
+    id: string,
+    agent_id: string,
+    host_id: string,
+    project_id: string,
+    task_id: string,
+    mins: number,
+    state: string,
+  ) => ({
+    id,
+    executor_id: agent_id,
+    agent_id,
+    host_id,
+    project_id,
+    task_id,
+    status: "active",
+    external_ref: {},
+    acquired_at: minsAgo(mins),
+    updated_at: now.toISOString(),
+    latest_worker_status: state,
+    latest_worker_status_at: now.toISOString(),
+    activity_text: null,
+    last_activity_at: null,
+  });
+  const detailSnapshot: ConsoleSnapshot = {
+    ...resourcesSnapshot,
+    tasks: [
+      ...resourcesSnapshot.tasks,
+      task("tsk_rd1", "quartetto", "控え画面の期限のチップを、残り時間で出し分ける"),
+      task("tsk_rd2", "quartetto", "Console：エージェントと台の詳細画面を描く"),
+      task("tsk_rd3", "quartetto", "作業の配り方を見直す"),
+    ],
+    projects: [
+      ...(resourcesSnapshot.projects ?? []),
+      {
+        id: "quartetto",
+        name: "quartetto",
+        repo: "sample-team/quartetto",
+        config: {},
+        status: "active",
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+      },
+    ],
+    leases: [
+      lease("lse_rd1", "claude", "mac-a", "quartetto", "tsk_rd1", 18, "needs_input"),
+      lease("lse_rd2", "claude", "mac-b", "quartetto", "tsk_rd2", 42, "working"),
+      lease("lse_rd3", "muse", "mac-b", "ue5", "tsk_res1", 55, "working"),
+      lease("lse_rd4", "muse", "win-a", "ue5", "tsk_res2", 51, "working"),
+      lease("lse_rd5", "conductor", "mac-a", "quartetto", "tsk_rd3", 60, "working"),
+    ],
+    agents: (resourcesSnapshot.agents ?? []).map((a) =>
+      a.id === "claude"
+        ? { ...a, active: 2 }
+        : a.id === "claude-api"
+          ? { ...a, needs: ["tool:claude", "reach:ssh", "key:anthropic-api"], fit_host_ids: [] }
+          : a,
+    ),
+    hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
+      h.id === "mac-a"
+        ? {
+            ...h,
+            max_concurrency: 2,
+            one_lease_per_project: true,
+            active: 1,
+            labels_reported_at: minsAgo(3),
+          }
+        : h.id === "mac-b"
+          ? { ...h, active: 2, labels_reported_at: minsAgo(5) }
+          : h.id === "win-a"
+            ? { ...h, labels_reported_at: minsAgo(2) }
+            : { ...h, name: "cloud", labels_reported_at: minsAgo(26) },
+    ),
+  };
+  const event = (
+    seq: number,
+    agent_id: string,
+    host_id: string,
+    type: string,
+    payload: Record<string, unknown>,
+    task_title: string,
+    mins: number,
+  ) => ({
+    seq,
+    task_id: null,
+    lease_id: `lse_rd${seq}`,
+    type,
+    payload,
+    created_at: minsAgo(mins),
+    task_title,
+    agent_id,
+    host_id,
+    executor_id: agent_id,
+  });
+  const allEvents = [
+    event(
+      100,
+      "claude",
+      "mac-a",
+      "worker.status",
+      { state: "needs_input" },
+      "控え画面の期限のチップを、残り時間で出し分ける",
+      3,
+    ),
+    event(
+      99,
+      "claude",
+      "mac-b",
+      "worker.status",
+      { state: "working" },
+      "Console：エージェントと台の詳細画面を描く",
+      12,
+    ),
+    event(
+      98,
+      "muse",
+      "mac-b",
+      "worker.status",
+      { state: "working" },
+      "UltraRealFPS：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      6,
+    ),
+    event(
+      97,
+      "muse",
+      "mac-b",
+      "lease.acquired",
+      {},
+      "UltraRealFPS：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      55,
+    ),
+    event(96, "claude-api", "cloud", "worker.status", { state: "finished" }, "終わった作業", 20),
+    event(95, "claude-api", "cloud", "lease.acquired", {}, "終わった作業", 80),
+    event(
+      94,
+      "conductor",
+      "mac-a",
+      "worker.status",
+      { state: "working" },
+      "作業の配り方を見直す",
+      30,
+    ),
+  ];
+  const agentDetail = (id: string) => ({
+    agent: (detailSnapshot.agents ?? []).find((a) => a.id === id) as NonNullable<
+      ConsoleSnapshot["agents"]
+    >[number],
+    leases: detailSnapshot.leases.filter((l) => l.agent_id === id),
+    events: allEvents.filter((e) => e.agent_id === id),
+  });
+  const hostDetail = (id: string) => ({
+    host: (detailSnapshot.hosts ?? []).find((h) => h.id === id) as NonNullable<
+      ConsoleSnapshot["hosts"]
+    >[number],
+    leases: detailSnapshot.leases.filter((l) => l.host_id === id),
+    events: allEvents.filter((e) => e.host_id === id),
+  });
+  const section = (container: HTMLElement, title: string) =>
+    container.querySelector(`section[aria-label="${title}"]`);
+
+  it("Claude: 見出し・枠の帯・組める台・条件・設定・作業中・経過", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/agents/claude"
+        agentDetail={agentDetail("claude")}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(container.querySelector(".rd-head-name")?.textContent).toBe("Claude");
+    expect(text).toContain("使う");
+    expect(text).toContain("作業中 2 / 上限なし");
+    const pool = section(container, "枠");
+    expect(pool?.textContent).toContain("Claude の契約枠");
+    expect(pool?.textContent).toContain("利用できます");
+    expect(pool?.textContent).toContain("5 時間");
+    expect(pool?.textContent).toContain("8%");
+    expect(pool?.textContent).toContain("0:00 に戻る");
+    expect(pool?.textContent).toContain("7 日");
+    expect(pool?.textContent).toContain("32%");
+    expect(pool?.textContent).toContain("12/16 に戻る");
+    const fit = section(container, "組める台");
+    // 台の数は Conductor を数えない空きの数 (mac-a は Claude の1件だけ)
+    expect(fit?.textContent).toContain("mac-a");
+    expect(fit?.textContent).toContain("1 / 2");
+    expect(fit?.textContent).toContain("2 / 2");
+    expect(fit?.textContent).toContain("未接続");
+    expect(fit?.textContent).toContain("0 / 上限なし");
+    expect(fit?.textContent).toContain("控え画面の期限のチップを、残り時間で出し分ける");
+    expect(fit?.textContent).not.toContain("組めない台");
+    const cond = section(container, "条件");
+    expect(cond?.textContent).toContain("要るもの");
+    expect(cond?.textContent).toContain("tool:claude");
+    expect(cond?.textContent).toContain("できること");
+    expect(cond?.textContent).toContain("see:image");
+    expect(cond?.textContent).toContain("send:midway");
+    expect(section(container, "設定")?.textContent).toContain("作業の種類で決まる");
+    const work = section(container, "作業中");
+    expect(work?.textContent).toContain("あなた待ち");
+    expect(work?.textContent).toContain("18分前から");
+    expect(work?.textContent).toContain("42分前から");
+    expect(work?.textContent).toContain("quartetto");
+    // あなた待ちが先
+    expect((work?.textContent ?? "").indexOf("控え画面")).toBeLessThan(
+      (work?.textContent ?? "").indexOf("Console："),
+    );
+    const timeline = section(container, "経過");
+    expect(timeline?.textContent).toContain("Claude があなた待ちになりました");
+    expect(timeline?.textContent).toContain("3分前");
+    expect(timeline?.textContent).toContain(
+      "控え画面の期限のチップを、残り時間で出し分ける · mac-a",
+    );
+    expect(timeline?.textContent).toContain("Claude が作業中です");
+  });
+
+  it("Claude API: 帯の無い枠・組める台なし・組めない束の足りないもの", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/agents/claude-api"
+        agentDetail={agentDetail("claude-api")}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("作業中 0 / 1");
+    const pool = section(container, "枠");
+    expect(pool?.textContent).toContain("API の枠");
+    expect(pool?.textContent).toContain("利用できます");
+    expect(pool?.querySelector(".res-meter")).toBeNull();
+    const fit = section(container, "組める台");
+    expect(fit?.textContent).toContain("組める台はありません");
+    const bundle = fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement;
+    expect(bundle.textContent).toContain("組めない台 4");
+    expect(bundle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(bundle);
+    expect(bundle.getAttribute("aria-expanded")).toBe("true");
+    const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
+    expect(rows[0]).toContain("mac-a");
+    expect(rows[0]).toContain("key:anthropic-api");
+    expect(rows[3]).toContain("cloud");
+    expect(rows[3]).toContain("reach:ssh");
+    expect(rows[3]).toContain("key:anthropic-api");
+    expect(section(container, "作業中")?.textContent).toContain("作業はありません");
+    expect(section(container, "経過")?.textContent).toContain("Claude API が作業を終えました");
+    expect(section(container, "経過")?.textContent).toContain("終わった作業 · cloud");
+  });
+
+  it("Muse: 節約中の枠は5時間と7日だけ・操作する台・組めない束", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/agents/muse"
+        agentDetail={agentDetail("muse")}
+      />,
+    );
+    const pool = section(container, "枠");
+    expect(pool?.textContent).toContain("Muse の契約枠");
+    expect(pool?.textContent).toContain("節約中");
+    expect(pool?.textContent).toContain("7 日");
+    expect(pool?.textContent).toContain("89%");
+    expect(pool?.textContent).not.toContain("追加の枠");
+    const fit = section(container, "組める台");
+    expect(fit?.textContent).toContain("組めない台 1");
+    fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
+    expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("cloud");
+    expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("reach:ssh");
+    const setting = section(container, "設定");
+    expect(setting?.textContent).toContain("操作する台");
+    expect(setting?.querySelector("a")?.getAttribute("href")).toBe("#/resources/hosts/mac-a");
+    expect(section(container, "作業中")?.textContent).toContain("55分前から");
+    expect(section(container, "作業中")?.textContent).toContain("51分前から");
+    expect(section(container, "経過")?.textContent).toContain("Muse が作業を始めました");
+  });
+
+  it("mac-a: ラベル・設定・Conductor を含む組めるエージェントと作業中", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/hosts/mac-a"
+        hostDetail={hostDetail("mac-a")}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(container.querySelector(".rd-head-name")?.textContent).toBe("mac-a");
+    expect(text).toContain("中継の ssh");
+    expect(text).toContain("接続中");
+    expect(text).toContain("作業中 2 / 2");
+    const labels = section(container, "ラベル");
+    expect(labels?.textContent).toContain("報告 3分前");
+    expect(labels?.textContent).toContain("os:macos");
+    expect(labels?.textContent).toContain("tool:unity");
+    expect(labels?.textContent).toContain("reach:ssh");
+    const setting = section(container, "設定");
+    expect(setting?.textContent).toContain("同時に動かせる数");
+    expect(setting?.textContent).toContain("1 台に同じプロジェクトを 1 つ");
+    expect(setting?.textContent).toContain("はい");
+    const fit = section(container, "組めるエージェント");
+    expect(fit?.textContent).toContain("Conductor");
+    expect(fit?.textContent).toContain("作業中 1");
+    expect(fit?.textContent).toContain("Claude");
+    expect(fit?.textContent).toContain("Muse");
+    expect(fit?.textContent).toContain("組めないエージェント 1");
+    fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
+    expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("Claude API");
+    expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("key:anthropic-api");
+    const work = section(container, "作業中");
+    // Conductor の作業は最後に灰のチップつき
+    expect((work?.textContent ?? "").indexOf("控え画面")).toBeLessThan(
+      (work?.textContent ?? "").indexOf("作業の配り方を見直す"),
+    );
+    expect(work?.querySelector(".chip-gray")?.textContent).toContain("Conductor");
+    expect(section(container, "経過")?.textContent).toContain("Conductor が作業中です");
+  });
+
+  it("mac-b: 組めない束に Conductor の host:mac-a が出る", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/hosts/mac-b"
+        hostDetail={hostDetail("mac-b")}
+      />,
+    );
+    expect(section(container, "ラベル")?.textContent).toContain("報告 5分前");
+    expect(section(container, "ラベル")?.textContent).toContain("tool:xcode");
+    expect(section(container, "ラベル")?.textContent).toContain("tool:unreal");
+    expect(section(container, "設定")?.textContent).toContain("いいえ");
+    const fit = section(container, "組めるエージェント");
+    expect(fit?.textContent).toContain("組めないエージェント 2");
+    fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
+    const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
+    expect(rows[0]).toContain("Conductor");
+    expect(rows[0]).toContain("host:mac-a");
+    expect(rows[1]).toContain("Claude API");
+    const work = section(container, "作業中");
+    expect((work?.textContent ?? "").indexOf("UltraRealFPS：左腕")).toBeLessThan(
+      (work?.textContent ?? "").indexOf("Console："),
+    );
+  });
+
+  it("cloud: 入れ物・接続チップなし・上限なし・組めるのは Claude だけ", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/hosts/cloud"
+        hostDetail={hostDetail("cloud")}
+      />,
+    );
+    const head = container.querySelector(".rd-head");
+    expect(head?.textContent).toContain("入れ物");
+    expect(head?.textContent).not.toContain("接続中");
+    expect(head?.textContent).not.toContain("切れている");
+    expect(head?.textContent).toContain("作業中 0");
+    expect(head?.textContent).not.toContain("上限なし");
+    expect(section(container, "ラベル")?.textContent).toContain("報告 26分前");
+    expect(section(container, "ラベル")?.textContent).toContain("os:linux");
+    expect(section(container, "設定")?.textContent).toContain("上限なし");
+    const fit = section(container, "組めるエージェント");
+    expect(fit?.textContent).toContain("Claude");
+    expect(fit?.textContent).toContain("組めないエージェント 3");
+    fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
+    const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
+    expect(rows[0]).toContain("host:mac-a");
+    expect(rows[2]).toContain("Muse");
+    expect(rows[2]).toContain("reach:ssh");
+    expect(section(container, "作業中")?.textContent).toContain("作業はありません");
+    // 台の経過の説明はタスク名だけ
+    expect(section(container, "経過")?.textContent).toContain("Claude API が作業を終えました");
+    expect(section(container, "経過")?.textContent).not.toContain("終わった作業 ·");
+  });
+
+  it("「…」の設定: 上限なしでは数を出す項目自体が無く、上限ありでは − / + が出る", () => {
+    render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/agents/claude"
+        agentDetail={agentDetail("claude")}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("Claude の設定"));
+    expect(screen.getByLabelText("Claude を使う")).toBeTruthy();
+    expect(screen.queryByText("同時に動かせる数")).toBeNull();
+  });
+
+  it("「…」の設定: 上限ありのエージェントと台は数を変えられる", () => {
+    render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/hosts/mac-a"
+        hostDetail={hostDetail("mac-a")}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("mac-a の設定"));
+    expect(screen.getByLabelText("mac-a を使う")).toBeTruthy();
+    expect(document.querySelector(".exec-menu")?.textContent).toContain("同時に動かせる数");
+    expect(screen.getByLabelText("減らす")).toBeTruthy();
+    expect(screen.getByLabelText("増やす")).toBeTruthy();
+  });
+
+  it("詳細を直接開いても出て、中央の見出しはリソース、ナビが光る", () => {
+    const { container } = render(
+      <AppView snapshot={detailSnapshot} now={now} route="#/resources/agents/muse" />,
+    );
+    expect(container.querySelector(".rd-head-name")?.textContent).toBe("Muse");
+    expect(container.querySelector(".screen-title")?.textContent).toBe("リソース");
+    expect(container.querySelector(".nav-item-resources")?.classList.contains("is-active")).toBe(
+      true,
+    );
+    const host = render(
+      <AppView snapshot={detailSnapshot} now={now} route="#/resources/hosts/mac-b" />,
+    );
+    expect(host.container.querySelector(".rd-head-name")?.textContent).toBe("mac-b");
+  });
+
+  it("スマホ390pxとダーク: 狭い幅の組みと色トークンで出す (CSS)", async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = await readFile(join(here, "../src/styles.css"), "utf8");
+    expect(css).toContain(".page-inner.rd-inner");
+    expect(css).toContain("max-width: 816px");
+    const phone = css.slice(css.indexOf("@media (max-width: 480px) {\n  .rd-head"));
+    expect(phone).toContain(".rd-kv");
+    expect(phone).toContain("118px");
+    // 「…」はスマホで下から出るシートになる (既存の exec-menu)
+    expect(css).toContain(".exec-menu");
+    // 詳細の色はトークン経由なのでダークでも同じ部品で出る
+    const dark = css.slice(
+      css.indexOf("@media (prefers-color-scheme: dark)"),
+      css.indexOf(".status-circle"),
+    );
+    expect(dark).toContain("--card:");
+    const rd = css.slice(css.indexOf(".rd-head {"), css.indexOf("/* 実行先"));
+    expect(rd).toContain("background: var(--card)");
+    expect(rd.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/hosts/mac-a"
+        hostDetail={hostDetail("mac-a")}
+      />,
+    );
+    expect(container.querySelector(".rd-head-name")?.textContent).toBe("mac-a");
+    expect(section(container, "ラベル")?.textContent).toContain("報告 3分前");
   });
 });
 

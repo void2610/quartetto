@@ -1,5 +1,5 @@
 // エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
-import { satisfiesAll } from "./labels.js";
+import { satisfies, satisfiesAll } from "./labels.js";
 
 /** エージェントの働き方。アダプターはこの種類ごとに 1 つ */
 export const AGENT_KINDS = [
@@ -61,6 +61,14 @@ export function agentConfigProblems(kind: AgentKind, config: Record<string, unkn
 /** エージェントがその台で動けるか。組ごとの行は持たず、台に要るものを台が出すものと突き合わせる */
 export function agentFitsHost(agent: { needs: string[] }, host: { labels: string[] }): boolean {
   return satisfiesAll(host.labels, agent.needs);
+}
+
+/** その台に足りないもの。組めるかの突き合わせ (agentFitsHost) と同じ照合で出す */
+export function agentMissingLabels(
+  agent: { needs: string[] },
+  host: { labels: string[] },
+): string[] {
+  return agent.needs.filter((need) => !host.labels.some((label) => satisfies(label, need)));
 }
 
 /** Worker が出すもの。作業の条件 (requires) は、エージェントができることと台が出すものの両方に照らす */
