@@ -278,6 +278,12 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 - 窓 (5時間・1週間) が 100% になったら、mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
+## agy の使用量
+
+- mod が見回りで5分ごとに、Conductor の台で `agy usage --json` を流し、Hub の pool `google-pro`（agy の executor の pool）の `usage` に書く。枠はアカウントごとなので、どの台で測っても同じ値になる。
+- agy の枠はモデルの組（Gemini と、Claude・GPT）ごとに 5時間・1週間の窓を持つ。executor の `config.model` が Claude か GPT ならその組を、無ければ既定のモデルが使う Gemini の組を、`five_hour`・`seven_day` の窓として書く。Console はリソースの画面の pool のカードと、agy のエージェントの詳しい画面に出す。
+- pool を止めることも、水準の変化で Conductor を起こすこともしない。
+
 ## 人間が頼んだ作業にだけ Worker を付ける
 
 Conductor が人間の許可なく始めてよいのは quartetto の改善だけ。quartetto 以外のプロジェクトでは、`qt_exec_start`・`qt_exec_assign` の前に mod（`mods/conductor/src/human-origin.ts`）がタスクを読み、notes の `con_…`・`data.human_message_id`・症状の出どころのどれかが Hub にある人間の発言（`GET /v1/console/messages/:id`）でなければ、タスクも lease も作らずに `not_asked_by_human` で断る。task_id を省いた開始も断る。人間が頼んでいない作業は、始めずに判断のカードで聞く。

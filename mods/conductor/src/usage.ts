@@ -202,6 +202,51 @@ async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow
   return parseQtMuseUsage(result.stdout);
 }
 
+/** agy の executor の pool (Google の Pro プラン) */
+export const ANTIGRAVITY_POOL_ID = "google-pro";
+const ANTIGRAVITY_USAGE_TIMEOUT_MS = 60_000;
+/** agy usage の窓の名前を、Console と水準の境目が読む窓の種類へ */
+const AGY_WINDOW_KINDS: Record<string, string> = { "5h": "five_hour", weekly: "seven_day" };
+
+/** agy usage --json の出力から、Worker のモデルが使う組の窓を 5時間・1週間の順で取り出す */
+export function parseAgyUsage(stdout: string, model: string | null): UsageWindow[] {
+  // 組ごとに枠が別で、既定のモデルは Gemini の組を使う
+  const group = model && /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
+  try {
+    const out = JSON.parse(stdout.trim()) as { command?: { data?: { groups?: unknown } } };
+    const groups = out.command?.data?.groups;
+    if (!Array.isArray(groups)) return [];
+    const windows: UsageWindow[] = [];
+    for (const g of groups as { name?: unknown; buckets?: unknown }[]) {
+      if (typeof g?.name !== "string" || !group.test(g.name) || !Array.isArray(g.buckets)) continue;
+      for (const b of g.buckets as Record<string, unknown>[]) {
+        const kind = typeof b?.window === "string" ? AGY_WINDOW_KINDS[b.window] : undefined;
+        if (!kind || typeof b.remaining_fraction !== "number") continue;
+        windows.push({
+          kind,
+          percent_used: Math.round((1 - b.remaining_fraction) * 1000) / 10,
+          resets_at: isoOrNull(b.reset_time),
+        });
+      }
+    }
+    const order = ["five_hour", "seven_day"];
+    return windows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  } catch {
+    return [];
+  }
+}
+
+/** Conductor の台の agy で測る。枠はアカウントごとなので、どの台で測っても同じ値になる */
+async function measureAgyWindows(caps: Caps, model: string | null): Promise<UsageWindow[]> {
+  const r = await caps
+    .processRun(["sh", "-c", 'PATH="/opt/homebrew/bin:$PATH" exec agy usage --json'], {
+      timeoutMs: ANTIGRAVITY_USAGE_TIMEOUT_MS,
+    })
+    .catch(() => null);
+  if (!r || r.exitCode !== 0) return [];
+  return parseAgyUsage(r.stdout, model);
+}
+
 // --- 使用量の測り方の抽象 (UsageSource) ---
 // pool ごとに「何を・どうやって測るか」「止める水準で pool を止めるか」「水準変化で
 // Conductor を起こすか」だけが違う。測る周期・Hub への書き込み・変化の検知は
@@ -212,7 +257,7 @@ export interface ExecutorSummary {
   id: string;
   kind?: string;
   pool_id?: string | null;
-  config?: { ssh_host?: unknown };
+  config?: { ssh_host?: unknown; model?: unknown };
 }
 
 export interface UsageSource {
@@ -270,6 +315,20 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
       return measureMuseWindows(caps, host);
     },
     briefTag: (level) => (level === "stop" ? "（週間の上限に到達）" : ""),
+  },
+  {
+    poolId: ANTIGRAVITY_POOL_ID,
+    label: "agy",
+    description: "Google の Pro プラン（agy の Gemini）",
+    measureEveryMs: USAGE_MEASURE_EVERY_MS,
+    pauseOnStop: false,
+    measure: (caps, executors) => {
+      const agy = executors.find((e) => e.kind === "antigravity");
+      if (!agy) return Promise.resolve([]);
+      const model = typeof agy.config?.model === "string" ? agy.config.model : null;
+      return measureAgyWindows(caps, model);
+    },
+    briefTag: (level) => (level === "stop" ? "（上限の手前）" : ""),
   },
 ];
 

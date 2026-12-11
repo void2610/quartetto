@@ -5,12 +5,14 @@ import { checkG15 } from "../src/guards.js";
 import { USAGE_GRANT_MS, USAGE_WAIVER_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
 import {
+  ANTIGRAVITY_POOL_ID,
   MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
   USAGE_SOURCES,
   ensureClaudeExecutorIds,
   formatHmJst,
   parseAccountUsage,
+  parseAgyUsage,
   parseQtMuseUsage,
   poolUsageEntry,
   poolUsageTick,
@@ -273,6 +275,7 @@ describe("Claude の契約枠の使用量", () => {
     const out = await usageTicks(caps, "https://hub", new Date("2026-11-30T01:00:00.000Z"), {
       [CLAUDE_USAGE_POOL_ID]: async () => windows(3, 88),
       [MUSE_POOL_ID]: async () => [],
+      [ANTIGRAVITY_POOL_ID]: async () => [],
     });
     expect(state.claudeExecutorIds).toEqual(["mac-a"]);
     expect(out.wakes).toHaveLength(1);
@@ -450,8 +453,96 @@ describe("Muse の契約枠の使用量", () => {
     const { caps, calls } = fakeCaps();
     const out = await usageTicks(caps, "https://hub", new Date("2026-12-01T02:00:00.000Z"), {
       [CLAUDE_USAGE_POOL_ID]: async () => [],
+      [ANTIGRAVITY_POOL_ID]: async () => [],
     });
     expect(out.wakes).toEqual([]);
     expect(puts(calls).filter((c) => c.url.includes("muse-subscription"))).toHaveLength(0);
+  });
+});
+
+describe("agy の契約枠の使用量", () => {
+  beforeEach(() => {
+    state.poolUsage = {};
+  });
+
+  const agyOut = JSON.stringify({
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                window: "weekly",
+                remaining_fraction: 0.92,
+                reset_time: "2026-12-17T14:20:23Z",
+              },
+              {
+                id: "gemini-5h",
+                window: "5h",
+                remaining_fraction: 0.7336,
+                reset_time: "2026-12-11T11:03:33Z",
+              },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            buckets: [
+              { id: "3p-weekly", window: "weekly", remaining_fraction: 1 },
+              {
+                id: "3p-5h",
+                window: "5h",
+                remaining_fraction: 0.5,
+                reset_time: "2026-12-11T09:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  it("既定のモデルでは Gemini の組の窓を 5時間・1週間の順で取り出す", () => {
+    expect(parseAgyUsage(agyOut, null)).toEqual([
+      { kind: "five_hour", percent_used: 26.6, resets_at: "2026-12-11T11:03:33.000Z" },
+      { kind: "seven_day", percent_used: 8, resets_at: "2026-12-17T14:20:23.000Z" },
+    ]);
+  });
+
+  it("Claude か GPT のモデルを選んでいれば、その組の窓を取り出す", () => {
+    expect(parseAgyUsage(agyOut, "Claude Opus 5.5")).toEqual([
+      { kind: "five_hour", percent_used: 50, resets_at: "2026-12-11T09:00:00.000Z" },
+      { kind: "seven_day", percent_used: 0, resets_at: null },
+    ]);
+  });
+
+  it("サインインしていないなどで形が違えば空を返す", () => {
+    expect(parseAgyUsage("Error: Please sign in to view account usage.", null)).toEqual([]);
+    expect(parseAgyUsage(JSON.stringify({ status: "SUCCESS" }), null)).toEqual([]);
+  });
+
+  it("agy の executor が居なければ既定の測り方は空を返す", async () => {
+    const source = sourceOf(ANTIGRAVITY_POOL_ID);
+    await expect(
+      source.measure({} as Caps, [{ id: "claude", kind: "claude-local" }]),
+    ).resolves.toEqual([]);
+  });
+
+  it("既定の測り方は Conductor の台で agy usage を流し、executor のモデルの組を読む", async () => {
+    const argvs: string[][] = [];
+    const caps = {
+      processRun: async (argv: string[]) => {
+        argvs.push(argv);
+        return { exitCode: 0, stdout: agyOut, stderr: "" };
+      },
+    } as unknown as Caps;
+    const out = await sourceOf(ANTIGRAVITY_POOL_ID).measure(caps, [
+      { id: "antigravity", kind: "antigravity", config: { model: "gpt-6" } },
+    ]);
+    expect(argvs[0]?.join(" ")).toContain("agy usage --json");
+    expect(out.map((w) => w.percent_used)).toEqual([50, 0]);
   });
 });
