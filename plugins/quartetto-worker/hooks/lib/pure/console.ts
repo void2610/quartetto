@@ -1204,6 +1204,14 @@ export function validateTaskWaitingSummary(task: {
   return [];
 }
 
+/** data.after_task は条件待ち (waiting_on: condition) の中でしか読まれないので、それ以外に付けたら断る。問題があれば理由を返す */
+export function validateAfterTask(data: Record<string, unknown> | null | undefined): string[] {
+  if (!data?.after_task || data.waiting_on === "condition") return [];
+  return [
+    "data.after_task: 別のタスクの済みを待つなら data.waiting_on を condition にし、data.condition に条件を書く (condition でないと after_task は読まれず、未着手として配るよう起こされる)",
+  ];
+}
+
 /** 判断待ちで人間にしてほしいことの1行 (data.human_action)。文字列でなければ null */
 export function taskHumanAction(data: Record<string, unknown> | null | undefined): string | null {
   const action = data?.human_action;
