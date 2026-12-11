@@ -4,12 +4,14 @@
 import type {
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
+  ConsoleAgentDetail,
   ConsoleArtifactPage,
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
   ConsoleConversationPage,
   ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
+  ConsoleHostDetail,
   ConsoleMemoryCreate,
   ConsoleMemoryData,
   ConsoleMemoryReviewAnswer,
@@ -49,6 +51,8 @@ let lastSnapshot: ConsoleSnapshot | null = null;
 // FIX-60: 詳細は id ごとに覚えておく。読み直しで消さないので画面がスケルトンに戻らない
 const taskStore = new DetailStore<ConsoleTaskDetail>();
 const executorStore = new DetailStore<ConsoleExecutorDetail>();
+const agentStore = new DetailStore<ConsoleAgentDetail>();
+const hostStore = new DetailStore<ConsoleHostDetail>();
 let searchOpen = false;
 let sidebarOpen = false;
 let panelOpen = false;
@@ -229,12 +233,18 @@ function renderApp(): void {
   const route = parseRoute(window.location.hash);
   const taskDetail = route.kind === "task" ? taskStore.get(route.taskId) : null;
   const executorDetail = route.kind === "resource" ? executorStore.get(route.executorId) : null;
+  const agentDetail = route.kind === "agent" ? agentStore.get(route.agentId) : null;
+  const hostDetail = route.kind === "host" ? hostStore.get(route.hostId) : null;
   const detailLoading =
     route.kind === "task"
       ? taskStore.isLoading(route.taskId)
       : route.kind === "resource"
         ? executorStore.isLoading(route.executorId)
-        : false;
+        : route.kind === "agent"
+          ? agentStore.isLoading(route.agentId)
+          : route.kind === "host"
+            ? hostStore.isLoading(route.hostId)
+            : false;
   root.render(
     <AppView
       snapshot={lastSnapshot}
@@ -243,6 +253,8 @@ function renderApp(): void {
       route={window.location.hash}
       taskDetail={taskDetail}
       executorDetail={executorDetail}
+      agentDetail={agentDetail}
+      hostDetail={hostDetail}
       detailLoading={detailLoading}
       searchOpen={searchOpen}
       onSearchOpenChange={(open) => {
@@ -308,6 +320,24 @@ async function loadDetail(): Promise<void> {
     const pending = executorStore.load(id, async () => {
       const res = await apiFetch(`/api/executors/${encodeURIComponent(id)}`);
       return res.ok ? ((await res.json()) as ConsoleExecutorDetail) : null;
+    });
+    renderApp();
+    await pending;
+    renderApp();
+  } else if (route.kind === "agent") {
+    const id = route.agentId;
+    const pending = agentStore.load(id, async () => {
+      const res = await apiFetch(`/api/agents/${encodeURIComponent(id)}`);
+      return res.ok ? ((await res.json()) as ConsoleAgentDetail) : null;
+    });
+    renderApp();
+    await pending;
+    renderApp();
+  } else if (route.kind === "host") {
+    const id = route.hostId;
+    const pending = hostStore.load(id, async () => {
+      const res = await apiFetch(`/api/hosts/${encodeURIComponent(id)}`);
+      return res.ok ? ((await res.json()) as ConsoleHostDetail) : null;
     });
     renderApp();
     await pending;

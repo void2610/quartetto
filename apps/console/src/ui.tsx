@@ -1,5 +1,6 @@
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
+import { agentMissingLabels } from "@quartetto/core/pure/agents-hosts";
 import {
   artifactOwnTitle,
   artifactTitle as shownArtifactTitle,
@@ -10,6 +11,7 @@ import {
   type ConsoleAgendaItem,
   type ConsoleAgendaListPage,
   type ConsoleAgendaListQuery,
+  type ConsoleAgentDetail,
   type ConsoleAgentItem,
   type ConsoleArtifactItem,
   type ConsoleArtifactPage,
@@ -21,6 +23,7 @@ import {
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
+  type ConsoleHostDetail,
   type ConsoleHostItem,
   type ConsoleLeaseItem,
   type ConsoleMemoryCreate,
@@ -28,6 +31,7 @@ import {
   type ConsoleMemoryReviewAnswer,
   type ConsolePrItem,
   type ConsoleProjectItem,
+  type ConsoleResourceEventItem,
   type ConsoleRoute,
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
@@ -42,10 +46,12 @@ import {
   filterConsoleEvents,
   isConductorStale,
   joinConversation,
+  leaseReleaseReasonText,
   mergeConversationById,
   parseRoute,
   pendingAskRefs,
   routeHash,
+  shownWorkerState,
   taskHumanAction,
   taskNowLine,
   taskStatusLabel,
@@ -98,6 +104,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Gauge,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -129,6 +136,7 @@ import {
   Send,
   Server,
   Square,
+  Tag,
   Trash2,
   TriangleAlert,
   Undo2,
@@ -234,6 +242,8 @@ export interface AppProps {
   route?: ConsoleRoute | string;
   taskDetail?: ConsoleTaskDetail | null;
   executorDetail?: ConsoleExecutorDetail | null;
+  agentDetail?: ConsoleAgentDetail | null;
+  hostDetail?: ConsoleHostDetail | null;
   /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */
   detailLoading?: boolean;
   /** CN-26: 送信前の添付 (オブジェクト URL) */
@@ -3031,11 +3041,14 @@ function SettingsMenu({
   enabled,
   max,
   controls,
+  hideUnlimitedCount,
 }: {
   name: string;
   enabled: boolean;
   max: number | null;
   controls: SettingsControls;
+  /** 詳細画面では上限なしのとき数を出す項目自体を置かない (ResourceDetail.dc.html) */
+  hideUnlimitedCount?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const [anchor, setAnchor] = React.useState<{ top: number; left: number } | null>(null);
@@ -3097,32 +3110,34 @@ function SettingsMenu({
                     </span>
                   </button>
                 </div>
-                <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
-                  <span className="exec-ml">
-                    同時に動かせる数
-                    <span className="exec-ms">{max === null ? "上限なし" : max}</span>
-                  </span>
-                  <span className="exec-step">
-                    <button
-                      type="button"
-                      className="exec-rb"
-                      aria-label="減らす"
-                      disabled={dis || max === null || max <= 1}
-                      onClick={() => controls.onStep(-1)}
-                    >
-                      <Minus size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      className="exec-rb"
-                      aria-label="増やす"
-                      disabled={dis || max === null || max >= SETTINGS_MAX_CONCURRENCY}
-                      onClick={() => controls.onStep(1)}
-                    >
-                      <Plus size={18} />
-                    </button>
-                  </span>
-                </div>
+                {hideUnlimitedCount && max === null ? null : (
+                  <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+                    <span className="exec-ml">
+                      同時に動かせる数
+                      <span className="exec-ms">{max === null ? "上限なし" : max}</span>
+                    </span>
+                    <span className="exec-step">
+                      <button
+                        type="button"
+                        className="exec-rb"
+                        aria-label="減らす"
+                        disabled={dis || max === null || max <= 1}
+                        onClick={() => controls.onStep(-1)}
+                      >
+                        <Minus size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exec-rb"
+                        aria-label="増やす"
+                        disabled={dis || max === null || max >= SETTINGS_MAX_CONCURRENCY}
+                        onClick={() => controls.onStep(1)}
+                      >
+                        <Plus size={18} />
+                      </button>
+                    </span>
+                  </div>
+                )}
               </div>
             </>,
             document.body,
@@ -3307,7 +3322,11 @@ function ExecutorCard({
 }
 
 /** エージェントの印 (Resources.dc.html の値)。小さい印は台の作業の行で使う */
-function AgentAvatar({ agent, small }: { agent: ConsoleAgentItem; small?: boolean }) {
+function AgentAvatar({
+  agent,
+  small,
+  large,
+}: { agent: ConsoleAgentItem; small?: boolean; large?: boolean }) {
   const tone =
     agent.kind === "claude"
       ? "res-av-c"
@@ -3325,7 +3344,10 @@ function AgentAvatar({ agent, small }: { agent: ConsoleAgentItem; small?: boolea
           ? "C"
           : agent.name.slice(0, 1).toUpperCase();
   return (
-    <span className={`res-avatar ${tone}${small ? " res-avatar-s" : ""}`} aria-hidden="true">
+    <span
+      className={`res-avatar ${tone}${small ? " res-avatar-s" : ""}${large ? " res-avatar-lg" : ""}`}
+      aria-hidden="true"
+    >
       {letter}
     </span>
   );
@@ -3494,7 +3516,9 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
       >
         <AgentAvatar agent={agent} />
         <div className="res-agent-main">
-          <div className="res-name">{agent.name}</div>
+          <div className="res-name">
+            <a href={routeHash({ kind: "agent", agentId: agent.id })}>{agent.name}</a>
+          </div>
           <div className="res-sub">{agentSub(agent, hosts)}</div>
           {agent.fit_host_ids.length > 0 ? (
             <div className="res-host-tags">
@@ -3502,13 +3526,14 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
                 const host = hostById.get(hostId);
                 const on = workingHostIds.has(hostId);
                 return (
-                  <span
+                  <a
                     key={hostId}
                     className={on ? "res-host-tag is-on" : "res-host-tag"}
+                    href={routeHash({ kind: "host", hostId })}
                     title={on ? `${host?.name ?? hostId}で作業中` : (host?.name ?? hostId)}
                   >
                     {host?.name ?? hostId}
-                  </span>
+                  </a>
                 );
               })}
             </div>
@@ -3561,21 +3586,15 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
 
   const hostCard = (host: ConsoleHostItem) => {
     const leases = activeLeases.filter((l) => l.host_id === host.id && !isConductorLease(l));
-    const executor =
-      (snapshot.executors ?? [])
-        .filter((e) => e.host_id === host.id)
-        .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.sort_order - b.sort_order)[0] ??
-      (snapshot.executors ?? []).find((e) => e.id === host.id);
-    const menuItems: CtxMenuItem[] = [];
-    if (executor) {
-      menuItems.push({
+    const menuItems: CtxMenuItem[] = [
+      {
         label: "詳細を開く",
         icon: <Eye size={18} />,
         onSelect: () => {
-          window.location.hash = routeHash({ kind: "resource", executorId: executor.id });
+          window.location.hash = routeHash({ kind: "host", hostId: host.id });
         },
-      });
-    }
+      },
+    ];
     menuItems.push({
       label: "名前をコピー",
       icon: <Copy size={18} />,
@@ -3605,11 +3624,7 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="res-name">
-                {executor ? (
-                  <a href={routeHash({ kind: "resource", executorId: executor.id })}>{host.name}</a>
-                ) : (
-                  host.name
-                )}
+                <a href={routeHash({ kind: "host", hostId: host.id })}>{host.name}</a>
               </div>
               <div className="res-sub">{hostSub(host, conductorHostId)}</div>
             </div>
@@ -3945,6 +3960,713 @@ export function ExecutorDetailView({
             <TimelineList events={events} leases={detail.leases} snapshot={snapshot} />
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * エージェントと台の詳細 (ResourceDetail.dc.html)。
+ * 見出し → 枠／ラベル・設定 → 組める相手 (組めない束を含む) → 条件・設定 → 作業中 → 経過。
+ */
+
+function agentKindLabel(kind: string): string {
+  switch (kind) {
+    case "claude":
+      return "Claude";
+    case "claude-api":
+      return "Claude API";
+    case "muse":
+      return "Muse";
+    case "conductor":
+      return "Conductor";
+    case "antigravity":
+      return "Antigravity";
+    case "codex":
+      return "Codex";
+    default:
+      return kind;
+  }
+}
+
+/** 点なしの灰チップ (種類・起こし方) */
+function RdPlainChip({ children }: { children: React.ReactNode }) {
+  return <span className="chip chip-plain">{children}</span>;
+}
+
+function RdSection({
+  title,
+  right,
+  children,
+}: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rd-card" aria-label={title}>
+      <div className="rd-card-head">
+        <h2 className="rd-card-title">{title}</h2>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function RdEmpty({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="rd-empty">
+      {icon}
+      {children}
+    </div>
+  );
+}
+
+/** 等幅のチップの並び (足りないもの・ラベル・条件) */
+function RdMonoChips({ items }: { items: string[] }) {
+  return (
+    <span className="rd-mono-chips">
+      {items.map((item) => (
+        <span key={item} className="rd-mono-chip">
+          {item}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** キーと値の行 (ラベル・条件・設定) */
+function RdKvRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rd-kv">
+      <span className="rd-kv-key">{label}</span>
+      <span className="rd-kv-val">{children}</span>
+    </div>
+  );
+}
+
+/** 組めないものの束。開くと相手の名前と足りないものを出す */
+function RdUnfitBundle({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="rd-bundle">
+      <button
+        type="button"
+        className="rd-bundle-btn"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <EyeOff size={16} />
+        <span className="rd-bundle-label">{label}</span>
+        <ChevronDown size={16} className={open ? "rd-chev rd-chev-open" : "rd-chev"} />
+      </button>
+      {open ? <div className="rd-bundle-rows">{children}</div> : null}
+    </div>
+  );
+}
+
+function RdProjectChip({ snapshot, projectId }: { snapshot: ConsoleSnapshot; projectId: string }) {
+  const project = (snapshot.projects ?? []).find((p) => p.id === projectId);
+  return (
+    <span className="rd-pchip">
+      <span
+        className="rd-pchip-swatch"
+        style={{ background: projectColor(projectId) }}
+        aria-hidden="true"
+      />
+      {project ? projectDisplayName(project) : projectId}
+    </span>
+  );
+}
+
+function leaseTaskTitle(snapshot: ConsoleSnapshot, lease: ConsoleLeaseItem): string {
+  const task = snapshot.tasks.find((t) => t.id === lease.task_id);
+  return task?.title ?? lease.activity_text ?? "作業";
+}
+
+/** 作業中の状態チップ。手本の文言 (あなた待ち) で出す */
+function RdWorkerChip({ lease }: { lease: ConsoleLeaseItem }) {
+  const state = lease.latest_worker_status;
+  if (state === "needs_input")
+    return (
+      <span className="chip chip-amber">
+        <span className="dot" />
+        あなた待ち
+      </span>
+    );
+  if (state === "failed")
+    return (
+      <span className="chip chip-red">
+        <span className="dot" />
+        失敗
+      </span>
+    );
+  if (state === "finished")
+    return (
+      <span className="chip chip-green">
+        <span className="dot" />
+        完了
+      </span>
+    );
+  if (state === "usage_limited")
+    return (
+      <span className="chip chip-amber">
+        <span className="dot" />
+        使用量の上限
+      </span>
+    );
+  return (
+    <span className="chip chip-blue">
+      <span className="dot" />
+      作業中
+    </span>
+  );
+}
+
+/** 作業中の一覧。Conductor は最後、あなた待ちを先に、あとは始めた順 */
+function RdWorkList({
+  snapshot,
+  leases,
+  now,
+  side,
+}: {
+  snapshot: ConsoleSnapshot;
+  leases: ConsoleLeaseItem[];
+  now: Date;
+  /** agent は台名、host はエージェントのアバターを出す */
+  side: "agent" | "host";
+}) {
+  const sorted = [...leases].sort((a, b) => {
+    const ca = isConductorLeaseOf(snapshot, a) ? 1 : 0;
+    const cb = isConductorLeaseOf(snapshot, b) ? 1 : 0;
+    if (ca !== cb) return ca - cb;
+    const wa = a.latest_worker_status === "needs_input" ? 0 : 1;
+    const wb = b.latest_worker_status === "needs_input" ? 0 : 1;
+    if (wa !== wb) return wa - wb;
+    return a.acquired_at.localeCompare(b.acquired_at);
+  });
+  return (
+    <RdSection title="作業中">
+      {sorted.length === 0 ? (
+        <RdEmpty icon={<Moon size={16} />}>作業はありません</RdEmpty>
+      ) : (
+        sorted.map((lease) => {
+          const agent = (snapshot.agents ?? []).find((a) => a.id === lease.agent_id);
+          const host = (snapshot.hosts ?? []).find((h) => h.id === lease.host_id);
+          const title = leaseTaskTitle(snapshot, lease);
+          return (
+            <div key={lease.id} className="rd-row">
+              {side === "host" && agent ? <AgentAvatar agent={agent} small /> : null}
+              <span className="rd-row-main">
+                {lease.task_id ? (
+                  <a
+                    className="rd-row-name"
+                    href={routeHash({ kind: "task", taskId: lease.task_id })}
+                  >
+                    {title}
+                  </a>
+                ) : (
+                  <span className="rd-row-name">{title}</span>
+                )}
+                <RdProjectChip snapshot={snapshot} projectId={lease.project_id} />
+                {isConductorLeaseOf(snapshot, lease) ? (
+                  <span className="chip chip-gray">Conductor</span>
+                ) : null}
+              </span>
+              {side === "agent" && lease.host_id ? (
+                <a
+                  className="rd-mono-link"
+                  href={routeHash({ kind: "host", hostId: lease.host_id })}
+                >
+                  {host?.name ?? lease.host_id}
+                </a>
+              ) : null}
+              <RdWorkerChip lease={lease} />
+              <span className="rd-row-time">{relativeText(lease.acquired_at, now)}から</span>
+            </div>
+          );
+        })
+      )}
+    </RdSection>
+  );
+}
+
+/** 経過の1件の題とアイコン。題はエージェントを主語にする */
+function resourceEventLine(
+  snapshot: ConsoleSnapshot,
+  ev: ConsoleResourceEventItem,
+): { title: string; icon: React.ReactNode; tone: string } {
+  const agent = (snapshot.agents ?? []).find((a) => a.id === ev.agent_id);
+  const executor = (snapshot.executors ?? []).find((e) => e.id === ev.executor_id);
+  const name = agent?.name ?? executor?.name ?? "Worker";
+  if (ev.type === "worker.status") {
+    const state = shownWorkerState(
+      typeof ev.payload.state === "string" ? ev.payload.state : "",
+      typeof ev.payload.report_status === "string" ? ev.payload.report_status : null,
+    );
+    switch (state) {
+      case "needs_input":
+        return {
+          title: `${name} があなた待ちになりました`,
+          icon: <MessageCircle size={16} />,
+          tone: "amber",
+        };
+      case "finished":
+        return {
+          title: `${name} が作業を終えました`,
+          icon: <Check size={16} />,
+          tone: "green",
+        };
+      case "failed":
+        return { title: `${name} が失敗しました`, icon: <X size={16} />, tone: "red" };
+      case "usage_limited":
+        return {
+          title: `${name} が使用量の上限で止まっています`,
+          icon: <Gauge size={16} />,
+          tone: "amber",
+        };
+      default:
+        return { title: `${name} が作業中です`, icon: <Activity size={16} />, tone: "blue" };
+    }
+  }
+  if (ev.type === "lease.acquired")
+    return {
+      title: `${name} が作業を始めました`,
+      icon: <Play size={16} />,
+      tone: agent?.kind === "muse" ? "violet" : "blue",
+    };
+  if (ev.type === "lease.released") {
+    const reason =
+      typeof ev.payload.reason === "string" ? leaseReleaseReasonText(ev.payload.reason) : null;
+    return {
+      title: reason ? `${name} を閉じました（${reason}）` : `${name} を閉じました`,
+      icon: <Square size={16} />,
+      tone: "gray",
+    };
+  }
+  if (ev.type === "lease.watch")
+    return { title: `${name} に見張りが声をかけました`, icon: <Send size={16} />, tone: "gray" };
+  return { title: `${name} の出来事`, icon: <Activity size={16} />, tone: "gray" };
+}
+
+/** 経過。同じ lease で続く同じ状態は1件にまとめる */
+function RdTimeline({
+  snapshot,
+  events,
+  now,
+  side,
+}: {
+  snapshot: ConsoleSnapshot;
+  events: ConsoleResourceEventItem[];
+  now: Date;
+  side: "agent" | "host";
+}) {
+  const shown: ConsoleResourceEventItem[] = [];
+  const lastStateByLease = new Map<string, string>();
+  for (const ev of events) {
+    if (ev.type === "worker.status" && ev.lease_id) {
+      const state = shownWorkerState(
+        typeof ev.payload.state === "string" ? ev.payload.state : "",
+        typeof ev.payload.report_status === "string" ? ev.payload.report_status : null,
+      );
+      if (lastStateByLease.get(ev.lease_id) === state) continue;
+      lastStateByLease.set(ev.lease_id, state);
+    }
+    shown.push(ev);
+  }
+  return (
+    <RdSection title="経過">
+      {shown.length === 0 ? (
+        <RdEmpty icon={<Inbox size={16} />}>経過はまだありません</RdEmpty>
+      ) : (
+        <div className="rd-timeline">
+          {shown.map((ev, i) => {
+            const line = resourceEventLine(snapshot, ev);
+            const host = (snapshot.hosts ?? []).find((h) => h.id === ev.host_id);
+            const desc = [
+              ev.task_title ?? snapshot.tasks.find((t) => t.id === ev.task_id)?.title ?? null,
+              side === "agent" && host ? host.name : null,
+            ]
+              .filter((p) => p !== null)
+              .join(" · ");
+            return (
+              <div key={ev.seq} className="rd-tl-row">
+                <span className="rd-tl-rail">
+                  <span className={`rd-tl-icon rd-tl-${line.tone}`}>{line.icon}</span>
+                  {i < shown.length - 1 ? <span className="rd-tl-line" /> : null}
+                </span>
+                <span className="rd-tl-body">
+                  <span className="rd-tl-head">
+                    <span className="rd-tl-title">{line.title}</span>
+                    <span className="rd-tl-time">{relativeText(ev.created_at, now)}</span>
+                  </span>
+                  {desc ? <span className="rd-tl-desc">{desc}</span> : null}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </RdSection>
+  );
+}
+
+/** 組めない相手の足りないもの。Conductor は中継の台そのものが要る */
+function missingFor(agent: ConsoleAgentItem, host: ConsoleHostItem): string[] {
+  if (agent.kind === "conductor") {
+    const fit = agent.fit_host_ids[0];
+    return fit ? [`host:${fit}`] : agentMissingLabels(agent, host);
+  }
+  return agentMissingLabels(agent, host);
+}
+
+export function AgentDetailView({
+  detail,
+  snapshot,
+  now,
+}: { detail: ConsoleAgentDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const controls = useSettingsControls(
+    [detail.agent],
+    (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
+  );
+  const agent = controls.view[0] as ConsoleAgentItem;
+  const hosts = snapshot.hosts ?? [];
+  const fitHosts = hosts.filter((h) => agent.fit_host_ids.includes(h.id));
+  const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
+  const pool = (snapshot.pools ?? []).find((p) => p.id === agent.pool_id) ?? null;
+  const poolWindows = (pool?.usage?.windows ?? []).filter(
+    (w) => w.kind === "five_hour" || w.kind === "seven_day",
+  );
+  const conductorRunning =
+    snapshot.conductor !== null &&
+    snapshot.conductor !== undefined &&
+    !snapshot.conductor.stopped_by_human_at &&
+    !isConductorStale(snapshot.conductor, now);
+  const controlHostId =
+    agent.kind === "muse"
+      ? typeof agent.config?.control_host === "string"
+        ? agent.config.control_host
+        : null
+      : agent.kind === "conductor"
+        ? (agent.fit_host_ids[0] ?? null)
+        : null;
+  const controlHost = hosts.find((h) => h.id === controlHostId) ?? null;
+  const model =
+    typeof agent.config?.model === "string" && agent.config.model
+      ? agent.config.model
+      : agent.kind === "antigravity" || agent.kind === "codex"
+        ? "CLI の既定"
+        : "作業の種類で決まる";
+  return (
+    <div className="page-wrap">
+      <div className="page-inner rd-inner">
+        <div className="rd-head">
+          <AgentAvatar agent={agent} large />
+          <div className="rd-head-main">
+            <h2 className="rd-head-name">{agent.name}</h2>
+            <div className="rd-head-chips">
+              <RdPlainChip>{agentKindLabel(agent.kind)}</RdPlainChip>
+              {agent.kind === "conductor" ? (
+                conductorRunning ? (
+                  <span className="chip chip-green">
+                    <span className="dot" />
+                    動作中
+                  </span>
+                ) : snapshot.conductor?.stopped_by_human_at ? (
+                  <span className="chip chip-gray">
+                    <span className="dot" />
+                    終了中
+                  </span>
+                ) : (
+                  <span className="chip chip-amber">
+                    <span className="dot" />
+                    止まっている
+                  </span>
+                )
+              ) : agent.enabled ? (
+                <span className="chip chip-green">
+                  <span className="dot" />
+                  使う
+                </span>
+              ) : (
+                <span className="chip chip-gray">
+                  <span className="dot" />
+                  使わない
+                </span>
+              )}
+              <span className="chip chip-blue">
+                <span className="dot" />
+                作業中 {agent.active} /{" "}
+                {agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}
+              </span>
+            </div>
+          </div>
+          {agent.kind === "conductor" ? null : (
+            <SettingsMenu
+              name={agent.name}
+              enabled={agent.enabled}
+              max={agent.max_concurrency}
+              controls={controls.controlsFor(agent)}
+              hideUnlimitedCount
+            />
+          )}
+        </div>
+
+        {pool ? (
+          <section className="rd-card rd-pool" aria-label="枠">
+            <div
+              className={
+                poolWindows.length > 0 ? "res-pool-head" : "res-pool-head rd-pool-head-flat"
+              }
+            >
+              <span className="res-pool-name">{pool.description || pool.id}</span>
+              {poolStatusChip(pool, now)}
+            </div>
+            {poolWindows.length > 0 && pool.usage ? (
+              <PoolUsageMeters
+                usage={{ ...pool.usage, windows: poolWindows }}
+                now={now}
+                paused={null}
+              />
+            ) : null}
+          </section>
+        ) : null}
+
+        <RdSection title="組める台">
+          {fitHosts.length === 0 ? (
+            <RdEmpty icon={<Server size={16} />}>組める台はありません</RdEmpty>
+          ) : (
+            fitHosts.map((host) => {
+              const leases = detail.leases.filter((l) => l.host_id === host.id);
+              return (
+                <div key={host.id} className="rd-fit">
+                  <div className="rd-row">
+                    <a className="rd-row-name" href={routeHash({ kind: "host", hostId: host.id })}>
+                      {host.name}
+                    </a>
+                    {host.connected === true ? (
+                      <span className="chip chip-green">
+                        <span className="dot" />
+                        接続中
+                      </span>
+                    ) : host.connected === false ? (
+                      <span className="chip chip-red">
+                        <span className="dot" />
+                        切れている
+                      </span>
+                    ) : (
+                      <span className="chip chip-gray">
+                        <span className="dot" />
+                        未接続
+                      </span>
+                    )}
+                    <span className="rd-row-count">
+                      {host.active} /{" "}
+                      {host.max_concurrency === null ? "上限なし" : host.max_concurrency}
+                    </span>
+                  </div>
+                  {leases.map((lease) => (
+                    <div key={lease.id} className="rd-subrow">
+                      {lease.task_id ? (
+                        <a href={routeHash({ kind: "task", taskId: lease.task_id })}>
+                          {leaseTaskTitle(snapshot, lease)}
+                        </a>
+                      ) : (
+                        <span>{leaseTaskTitle(snapshot, lease)}</span>
+                      )}
+                      <RdProjectChip snapshot={snapshot} projectId={lease.project_id} />
+                    </div>
+                  ))}
+                </div>
+              );
+            })
+          )}
+          {unfitHosts.length > 0 ? (
+            <RdUnfitBundle label={`組めない台 ${unfitHosts.length}`}>
+              {unfitHosts.map((host) => (
+                <div key={host.id} className="rd-row rd-row-unfit">
+                  <a className="rd-row-name" href={routeHash({ kind: "host", hostId: host.id })}>
+                    {host.name}
+                  </a>
+                  <RdMonoChips items={missingFor(agent, host)} />
+                </div>
+              ))}
+            </RdUnfitBundle>
+          ) : null}
+        </RdSection>
+
+        {agent.needs.length > 0 || agent.abilities.length > 0 ? (
+          <RdSection title="条件">
+            {agent.needs.length > 0 ? (
+              <RdKvRow label="要るもの">
+                <RdMonoChips items={agent.needs} />
+              </RdKvRow>
+            ) : null}
+            {agent.abilities.length > 0 ? (
+              <RdKvRow label="できること">
+                <RdMonoChips items={agent.abilities} />
+              </RdKvRow>
+            ) : null}
+          </RdSection>
+        ) : null}
+
+        <RdSection title="設定">
+          {agent.kind === "muse" || agent.kind === "conductor" ? (
+            <RdKvRow label={agent.kind === "muse" ? "操作する台" : "動いている台"}>
+              {controlHost ? (
+                <a
+                  className="rd-kv-link"
+                  href={routeHash({ kind: "host", hostId: controlHost.id })}
+                >
+                  {controlHost.name}
+                </a>
+              ) : (
+                (controlHostId ?? "—")
+              )}
+            </RdKvRow>
+          ) : (
+            <RdKvRow label="モデル">{model}</RdKvRow>
+          )}
+        </RdSection>
+
+        <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="agent" />
+        <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="agent" />
+      </div>
+    </div>
+  );
+}
+
+export function HostDetailView({
+  detail,
+  snapshot,
+  now,
+}: { detail: ConsoleHostDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const controls = useSettingsControls(
+    [detail.host],
+    (id) => `/api/hosts/${encodeURIComponent(id)}/settings`,
+  );
+  const host = controls.view[0] as ConsoleHostItem;
+  const agents = snapshot.agents ?? [];
+  const conductorFirst = (list: ConsoleAgentItem[]) =>
+    [...list].sort((a, b) => Number(b.kind === "conductor") - Number(a.kind === "conductor"));
+  const fitAgents = conductorFirst(agents.filter((a) => a.fit_host_ids.includes(host.id)));
+  const unfitAgents = conductorFirst(agents.filter((a) => !a.fit_host_ids.includes(host.id)));
+  const labelGroups: { head: string; labels: string[] }[] = [];
+  for (const head of ["os", "tool", "key", "reach"]) {
+    const labels = (host.labels ?? []).filter((l) => l.split(":")[0] === head);
+    if (labels.length > 0) labelGroups.push({ head, labels });
+  }
+  for (const label of host.labels ?? []) {
+    const head = label.split(":")[0] as string;
+    if (["os", "tool", "key", "reach"].includes(head)) continue;
+    const group = labelGroups.find((g) => g.head === head);
+    if (group) group.labels.push(label);
+    else labelGroups.push({ head, labels: [label] });
+  }
+  return (
+    <div className="page-wrap">
+      <div className="page-inner rd-inner">
+        <div className="rd-head">
+          <span className="res-avatar res-av-k res-avatar-lg" aria-hidden="true">
+            {host.start === "container" ? <Cloud size={22} /> : <Laptop size={22} />}
+          </span>
+          <div className="rd-head-main">
+            <h2 className="rd-head-name">{host.name}</h2>
+            <div className="rd-head-chips">
+              <RdPlainChip>{host.start === "container" ? "入れ物" : "中継の ssh"}</RdPlainChip>
+              {!host.enabled ? (
+                <span className="chip chip-gray">
+                  <span className="dot" />
+                  使わない
+                </span>
+              ) : host.connected === true ? (
+                <span className="chip chip-green">
+                  <span className="dot" />
+                  接続中
+                </span>
+              ) : host.connected === false ? (
+                <span className="chip chip-red">
+                  <span className="dot" />
+                  切れている
+                </span>
+              ) : null}
+              <span className="chip chip-blue">
+                <span className="dot" />
+                作業中 {detail.leases.length}
+                {host.max_concurrency === null ? "" : ` / ${host.max_concurrency}`}
+              </span>
+            </div>
+          </div>
+          <SettingsMenu
+            name={host.name}
+            enabled={host.enabled}
+            max={host.max_concurrency}
+            controls={controls.controlsFor(host)}
+            hideUnlimitedCount
+          />
+        </div>
+
+        <RdSection
+          title="ラベル"
+          right={
+            labelGroups.length > 0 && host.labels_reported_at ? (
+              <span className="rd-card-note">
+                報告 {relativeText(host.labels_reported_at, now)}
+              </span>
+            ) : null
+          }
+        >
+          {labelGroups.length === 0 ? (
+            <RdEmpty icon={<Tag size={16} />}>台の報告はまだありません</RdEmpty>
+          ) : (
+            labelGroups.map((group) => (
+              <RdKvRow key={group.head} label={group.head}>
+                <RdMonoChips items={group.labels} />
+              </RdKvRow>
+            ))
+          )}
+        </RdSection>
+
+        <RdSection title="設定">
+          <RdKvRow label="同時に動かせる数">
+            {host.max_concurrency === null ? "上限なし" : host.max_concurrency}
+          </RdKvRow>
+          <RdKvRow label="1 台に同じプロジェクトを 1 つ">
+            {host.one_lease_per_project ? "はい" : "いいえ"}
+          </RdKvRow>
+        </RdSection>
+
+        <RdSection title="組めるエージェント">
+          {fitAgents.length === 0 ? (
+            <RdEmpty icon={<Server size={16} />}>組めるエージェントはありません</RdEmpty>
+          ) : (
+            fitAgents.map((agent) => {
+              const count = detail.leases.filter((l) => l.agent_id === agent.id).length;
+              return (
+                <div key={agent.id} className="rd-row">
+                  <AgentAvatar agent={agent} />
+                  <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
+                    {agent.name}
+                  </a>
+                  {count > 0 ? <span className="rd-row-count">作業中 {count}</span> : null}
+                </div>
+              );
+            })
+          )}
+          {unfitAgents.length > 0 ? (
+            <RdUnfitBundle label={`組めないエージェント ${unfitAgents.length}`}>
+              {unfitAgents.map((agent) => (
+                <div key={agent.id} className="rd-row rd-row-unfit">
+                  <AgentAvatar agent={agent} />
+                  <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
+                    {agent.name}
+                  </a>
+                  <RdMonoChips items={missingFor(agent, host)} />
+                </div>
+              ))}
+            </RdUnfitBundle>
+          ) : null}
+        </RdSection>
+
+        <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="host" />
+        <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="host" />
       </div>
     </div>
   );
@@ -5298,7 +6020,14 @@ function SidebarContent({
       {saveError ? <output className="nav-save-error">保存できませんでした</output> : null}
       <div style={{ height: 12 }} />
       <a
-        className={`nav-item nav-item-resources${route.kind === "resources" || route.kind === "resource" ? " is-active" : ""}`}
+        className={`nav-item nav-item-resources${
+          route.kind === "resources" ||
+          route.kind === "resource" ||
+          route.kind === "agent" ||
+          route.kind === "host"
+            ? " is-active"
+            : ""
+        }`}
         data-nav="resources"
         href="#/resources"
         style={{ fontWeight: 500 }}
@@ -5377,6 +6106,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
     case "task":
       return "タスク";
     case "resources":
+    case "agent":
+    case "host":
       return "リソース";
     case "resource":
       return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
@@ -6025,7 +6756,11 @@ export function AppView(props: AppProps) {
         ? `project:${route.projectId}`
         : route.kind === "resource"
           ? `resource:${route.executorId}`
-          : route.kind;
+          : route.kind === "agent"
+            ? `agent:${route.agentId}`
+            : route.kind === "host"
+              ? `host:${route.hostId}`
+              : route.kind;
   return (
     <CtxMenuHost>
       <ImageViewerHost />
@@ -6217,6 +6952,88 @@ export function AppView(props: AppProps) {
               )
             ) : route.kind === "resources" ? (
               <ResourcesView snapshot={snapshot} now={now} />
+            ) : route.kind === "agent" ? (
+              props.detailLoading && !props.agentDetail ? (
+                <ResourceSkeleton />
+              ) : props.agentDetail ? (
+                <AgentDetailView detail={props.agentDetail} snapshot={snapshot} now={now} />
+              ) : (
+                (() => {
+                  const agent = (snapshot.agents ?? []).find((a) => a.id === route.agentId);
+                  if (!agent)
+                    return (
+                      <section className="p-3">
+                        <h2 className="t-heading">リソース</h2>
+                        <p className="empty">エージェントが見つかりません</p>
+                      </section>
+                    );
+                  const leases = snapshot.leases.filter(
+                    (l) => l.agent_id === agent.id && l.status === "active",
+                  );
+                  return (
+                    <AgentDetailView
+                      snapshot={snapshot}
+                      now={now}
+                      detail={{
+                        agent,
+                        leases,
+                        events: snapshot.events
+                          .filter((e) => leases.some((l) => l.id === e.lease_id))
+                          .map((e) => ({
+                            ...e,
+                            task_title:
+                              snapshot.tasks.find((t) => t.id === e.task_id)?.title ?? null,
+                            agent_id: agent.id,
+                            host_id: leases.find((l) => l.id === e.lease_id)?.host_id ?? null,
+                            executor_id:
+                              leases.find((l) => l.id === e.lease_id)?.executor_id ?? null,
+                          })),
+                      }}
+                    />
+                  );
+                })()
+              )
+            ) : route.kind === "host" ? (
+              props.detailLoading && !props.hostDetail ? (
+                <ResourceSkeleton />
+              ) : props.hostDetail ? (
+                <HostDetailView detail={props.hostDetail} snapshot={snapshot} now={now} />
+              ) : (
+                (() => {
+                  const host = (snapshot.hosts ?? []).find((h) => h.id === route.hostId);
+                  if (!host)
+                    return (
+                      <section className="p-3">
+                        <h2 className="t-heading">リソース</h2>
+                        <p className="empty">台が見つかりません</p>
+                      </section>
+                    );
+                  const leases = snapshot.leases.filter(
+                    (l) => l.host_id === host.id && l.status === "active",
+                  );
+                  return (
+                    <HostDetailView
+                      snapshot={snapshot}
+                      now={now}
+                      detail={{
+                        host,
+                        leases,
+                        events: snapshot.events
+                          .filter((e) => leases.some((l) => l.id === e.lease_id))
+                          .map((e) => ({
+                            ...e,
+                            task_title:
+                              snapshot.tasks.find((t) => t.id === e.task_id)?.title ?? null,
+                            agent_id: leases.find((l) => l.id === e.lease_id)?.agent_id ?? null,
+                            host_id: host.id,
+                            executor_id:
+                              leases.find((l) => l.id === e.lease_id)?.executor_id ?? null,
+                          })),
+                      }}
+                    />
+                  );
+                })()
+              )
             ) : props.detailLoading && !props.executorDetail ? (
               <ResourceSkeleton />
             ) : props.executorDetail ? (
