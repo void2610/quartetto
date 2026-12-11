@@ -179,12 +179,14 @@ describe("組み込みの段", () => {
       "claude-session",
       "companion-processes",
       "progress-artifact",
+      "recording",
     ]);
-    expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity"]);
+    expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity", "recording"]);
     expect(names("claude-cloud")).toEqual([
       "symptom-acceptance",
       "claude-session",
       "progress-artifact",
+      "recording",
     ]);
   });
 });
