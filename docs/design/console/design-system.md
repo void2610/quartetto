@@ -21,6 +21,8 @@ Console の見た目の値は、すべて `apps/console/src/styles.css` 冒頭�
 - 強調: `--accent` `--accent-text` `--accent-dark-text` `--blue-bg` `--bubble`
 - 状態: `--green` / `--green-bg`、`--amber` / `--amber-bg` / `--amber-label`、
   `--red` / `--red-bg` / `--red-strong`、`--violet` / `--violet-bg`
+- エージェントのロゴ（リソースのアイコン。サービスの実物の色）: `--claude` / `--claude-bg`（Conductor・Claude・Claude API）、
+  `--muse-bg`（Muse。ロゴは自前の青のグラデーション）、`--agy-bg`（Antigravity。ロゴは自前の 4 色の塗り）
 - セグメント（タブの帯）: `--segment-track`（帯）と `--segment-active`（選択中のピル）。
   選択中は帯より一段明るいピル + 太字 + 濃い文字で示し、未選択同士の間にだけ
   薄い仕切りを置く

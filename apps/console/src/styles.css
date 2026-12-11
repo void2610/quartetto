@@ -39,6 +39,10 @@
   --violet-bg: #eeeafd;
   --teal: #0f766e;
   --teal-bg: #e3f4f1;
+  --claude: #d97757;
+  --claude-bg: #fbefe9;
+  --muse-bg: #e9f2ff;
+  --agy-bg: #f0f2f7;
   --card: #ffffff;
   --tinted: #f7f8f9;
   --sk: #ecedef;
@@ -200,6 +204,10 @@
     --violet-bg: #2c2350;
     --teal: #4fd1c0;
     --teal-bg: #123330;
+    --claude: #e08664;
+    --claude-bg: #3a241b;
+    --muse-bg: #182540;
+    --agy-bg: #2a2d36;
     --card: #1e1f21;
     --tinted: #1e1f21;
     /* FIX-61 (3): ダークのスケルトンは地 #2A2B2E。明滅の明るい側はアニメ側で #34363A */
@@ -3577,21 +3585,19 @@ a.art-link:hover {
   border-radius: var(--radius-7);
   font-size: var(--fs-11);
 }
-.res-av-c {
-  background: var(--blue-bg);
-  color: var(--accent-text);
+.res-av-claude {
+  background: var(--claude-bg);
+  color: var(--claude);
 }
-.res-av-m {
-  background: var(--violet-bg);
-  color: var(--violet);
+.res-av-muse {
+  background: var(--muse-bg);
+}
+.res-av-agy {
+  background: var(--agy-bg);
 }
 .res-av-k {
   background: var(--surface-strong);
   color: var(--text);
-}
-.res-av-a {
-  background: var(--teal-bg);
-  color: var(--teal);
 }
 .res-agent-main {
   flex: 1;

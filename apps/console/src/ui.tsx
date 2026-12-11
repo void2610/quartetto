@@ -148,6 +148,7 @@ import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgendaView } from "./agenda.js";
+import { AntigravityLogo, ClaudeLogo, MuseLogo } from "./agent-logo.js";
 import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
 import {
   Command,
@@ -3301,28 +3302,33 @@ function AgentAvatar({
   small,
   large,
 }: { agent: ConsoleAgentItem; small?: boolean; large?: boolean }) {
-  const tone =
-    agent.kind === "claude"
-      ? "res-av-c"
-      : agent.kind === "claude-api" || agent.kind === "antigravity"
-        ? "res-av-a"
-        : agent.kind === "muse"
-          ? "res-av-m"
-          : "res-av-k";
-  const letter =
-    agent.kind === "claude-api" || agent.kind === "antigravity"
-      ? "A"
-      : agent.kind === "muse"
-        ? "M"
-        : agent.kind === "conductor" || agent.kind === "claude" || agent.kind === "codex"
-          ? "C"
-          : agent.name.slice(0, 1).toUpperCase();
+  const size = small ? 13 : large ? 24 : 20;
+  const claude =
+    agent.kind === "conductor" || agent.kind === "claude" || agent.kind === "claude-api";
+  const tone = claude
+    ? "res-av-claude"
+    : agent.kind === "muse"
+      ? "res-av-muse"
+      : agent.kind === "antigravity"
+        ? "res-av-agy"
+        : "res-av-k";
+  const logo = claude ? (
+    <ClaudeLogo size={size} />
+  ) : agent.kind === "muse" ? (
+    <MuseLogo size={size} />
+  ) : agent.kind === "antigravity" ? (
+    <AntigravityLogo size={size} />
+  ) : agent.kind === "codex" ? (
+    <Code size={size - 2} />
+  ) : (
+    agent.name.slice(0, 1).toUpperCase()
+  );
   return (
     <span
       className={`res-avatar ${tone}${small ? " res-avatar-s" : ""}${large ? " res-avatar-lg" : ""}`}
       aria-hidden="true"
     >
-      {letter}
+      {logo}
     </span>
   );
 }
