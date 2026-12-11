@@ -162,6 +162,18 @@ export function withMuseSection(
   return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
 }
 
+/** 送った文がスレッドの最後の自分の発言として載っているか (空白の違いは見ない) */
+export function sentInHistory(
+  messages: readonly { role: string; text: string }[],
+  text: string,
+): boolean {
+  const flat = (v: string) => v.replace(/\s+/g, "");
+  const head = flat(text).slice(0, 80);
+  if (!head) return false;
+  const last = [...messages].reverse().find((m) => m.role === "human");
+  return last !== undefined && flat(last.text).includes(head);
+}
+
 export async function runQtMuse(
   caps: Caps,
   lease: LeaseWithContext,
@@ -357,7 +369,20 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
 
     async send(lease, text) {
       // MU-07: 承認への返信は G-02 / G-03 の許可を経た qt_exec_send からのみ呼ばれる
-      const out = await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
+      let out: QtMuseOutput;
+      try {
+        out = await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
+      } catch (err) {
+        // 時間切れや出力の崩れでも送れていることがあるので、スレッドの履歴で届いたかを決める
+        const history = await qtMuse(lease, ["history", "--task", taskUrl(lease)]).catch(
+          () => null,
+        );
+        if (history && sentInHistory(history.messages ?? [], text)) return;
+        const why = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `qt-muse の返信が Muse に届きませんでした (${history ? "スレッドの履歴に無い" : "履歴も読めない"}): ${why}`,
+        );
+      }
       if (out.state === "busy" || out.state === "failed" || out.state === "driver_error") {
         throw new Error(`qt-muse の返信が Muse に届きませんでした: ${out.error ?? out.state}`);
       }
