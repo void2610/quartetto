@@ -19,6 +19,7 @@
     "hub:dev": "pnpm --filter @quartetto/hub dev",
     "hub:migrate:local": "pnpm --filter @quartetto/hub migrate:local",
     "lint": "biome check .",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "verify": "pnpm typecheck && pnpm lint && pnpm test:verify && pnpm check:generated && pnpm check:private",

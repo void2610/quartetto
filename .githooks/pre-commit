@@ -1,0 +1,4 @@
+#!/bin/sh
+# CI の verify で落ちてから直すと push が一往復遅れるので、速い段だけコミットの前に流す
+pnpm -s exec biome check --staged --no-errors-on-unmatched || exit 1
+pnpm -s check:private || exit 1
