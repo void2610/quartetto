@@ -18,6 +18,8 @@ export const repoSchema = z.string().regex(REPO_RE);
 export const branchPolicySchema = z.object({
   mode: z.enum(["pr", "direct"]),
   base: z.string().min(1),
+  /** direct で枝を名指ししないときの Worker の push 先。省略時は "base" */
+  worker_push: z.enum(["base", "task"]).optional(),
 });
 
 /**
