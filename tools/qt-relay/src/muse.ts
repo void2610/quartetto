@@ -1,6 +1,6 @@
 // qt-muse-ssh の本体。Muse の VM の OS や道具が分からないため、ssh と ssh-keygen のほかには頼らない
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,12 @@ const BAKED_HUB_URL = "__QUARTETTO_HUB_URL__";
 
 /** 証明書 (1時間) の残りがこれを切ったら取り直す */
 export const CERT_RENEW_MARGIN_MS = 10 * 60_000;
+
+/** 親の接続を残す時間。中継が無通信の stream を閉じる 10 分 (RL-06) より先に、親が自分で抜けるようにする */
+export const MUSE_CONTROL_PERSIST = "5m";
+
+/** 親の接続を張る間のロック。これより古いロックは、落ちた呼び出しの残りとして外す */
+const MASTER_LOCK_STALE_MS = 60_000;
 
 export class MuseUsageError extends Error {}
 
@@ -77,6 +83,9 @@ export function buildMuseSshConfig(
       "  IdentitiesOnly yes",
       "  IdentityAgent none",
       `  ProxyCommand ${[...proxyArgv.map(quote), "%h"].join(" ")}`,
+      // 親の接続は ensureMaster だけが張る。ssh が自分で張ると ProxyCommand が呼び出し元の標準エラーを握ったまま残るため
+      "  ControlMaster no",
+      `  ControlPath ${quote(controlPath(paths))}`,
       `  UserKnownHostsFile ${quote(paths.knownHostsPath)}`,
       "  GlobalKnownHostsFile /dev/null",
       "  StrictHostKeyChecking yes",
@@ -84,6 +93,93 @@ export function buildMuseSshConfig(
     );
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** %C (接続の条件のハッシュ) で、UNIX ソケットの長さの上限に収める */
+export function controlPath(paths: MusePaths): string {
+  return join(paths.dir, "cm-%C");
+}
+
+export type SpawnSyncLike = (
+  command: string,
+  args: string[],
+  options: { stdio: "ignore"; timeout: number },
+) => { status: number | null };
+
+/** その host への親の接続が生きているか (ソケットを見るだけで、中継には出ない) */
+export function masterAlive(
+  paths: MusePaths,
+  host: string,
+  run: SpawnSyncLike = spawnSync,
+): boolean {
+  const r = run("ssh", ["-F", paths.configPath, "-O", "check", host], {
+    stdio: "ignore",
+    timeout: 10_000,
+  });
+  return r.status === 0;
+}
+
+function withLock<T>(dir: string, fn: () => T, now: () => number): T {
+  const lock = join(dir, "cm.lock");
+  const deadline = now() + 30_000;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch {
+      try {
+        if (now() - statSync(lock).mtimeMs > MASTER_LOCK_STALE_MS) rmdirSync(lock);
+      } catch {
+        // 外し合いで消えていれば、次の mkdir で取れる
+      }
+      if (now() > deadline) return fn();
+      spawnSync("sleep", ["0.2"]);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      rmdirSync(lock);
+    } catch {
+      // 外し済みなら何もしない
+    }
+  }
+}
+
+/**
+ * 1 コマンドごとの ssh の張り直しが中継の上りの大半を占めるため、host ごとに親の接続を 1 本張って使い回す。
+ * 親と ProxyCommand は標準入出力を捨てて起動し、呼び出し元のパイプを握らせない
+ */
+export function ensureMaster(
+  paths: MusePaths,
+  host: string,
+  run: SpawnSyncLike = spawnSync,
+  now: () => number = Date.now,
+): boolean {
+  return withLock(
+    paths.dir,
+    () => {
+      if (masterAlive(paths, host, run)) return true;
+      const r = run(
+        "ssh",
+        [
+          "-F",
+          paths.configPath,
+          "-f",
+          "-N",
+          "-o",
+          "ControlMaster=yes",
+          "-o",
+          `ControlPersist=${MUSE_CONTROL_PERSIST}`,
+          host,
+        ],
+        { stdio: "ignore", timeout: 60_000 },
+      );
+      return r.status === 0;
+    },
+    now,
+  );
 }
 
 export function needsRenewal(validBefore: string | undefined, now: number): boolean {

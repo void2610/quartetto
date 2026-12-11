@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import {
   CERT_RENEW_MARGIN_MS,
   MuseUsageError,
   buildMuseSshConfig,
+  ensureMaster,
   musePaths,
   needsRenewal,
   prepareHost,
@@ -66,6 +68,68 @@ describe("buildMuseSshConfig", () => {
     expect(text).toContain(
       'ProxyCommand "/usr/bin/node" "/tmp/qt-muse-ssh.cjs" "proxy" "--hub" "https://hub" %h',
     );
+    expect(text).toContain("ControlMaster no\n");
+    expect(text).toContain('ControlPath "/home/muse user/.ssh/quartetto/cm-%C"');
+  });
+});
+
+describe("ensureMaster", () => {
+  let home = "";
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "qt-muse-ssh-"));
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("親が生きていれば張らない", () => {
+    const paths = musePaths(home);
+    mkdirSync(paths.dir, { recursive: true });
+    const calls: string[][] = [];
+    const ok = ensureMaster(paths, "mac-b", (_cmd, args) => {
+      calls.push(args);
+      return { status: 0 };
+    });
+    expect(ok).toBe(true);
+    expect(calls).toEqual([["-F", paths.configPath, "-O", "check", "mac-b"]]);
+  });
+
+  it("親が無ければ、標準入出力を捨てて -f -N の親を張り、ロックを残さない", () => {
+    const paths = musePaths(home);
+    mkdirSync(paths.dir, { recursive: true });
+    const calls: { args: string[]; stdio: string }[] = [];
+    const ok = ensureMaster(paths, "mac-b", (_cmd, args, options) => {
+      calls.push({ args, stdio: options.stdio });
+      return { status: args.includes("check") ? 255 : 0 };
+    });
+    expect(ok).toBe(true);
+    expect(calls[1]?.args).toEqual([
+      "-F",
+      paths.configPath,
+      "-f",
+      "-N",
+      "-o",
+      "ControlMaster=yes",
+      "-o",
+      "ControlPersist=5m",
+      "mac-b",
+    ]);
+    expect(calls.every((c) => c.stdio === "ignore")).toBe(true);
+    expect(existsSync(join(paths.dir, "cm.lock"))).toBe(false);
+  });
+
+  it("古いロックは外して進む", () => {
+    const paths = musePaths(home);
+    mkdirSync(join(paths.dir, "cm.lock"), { recursive: true });
+    let t = Date.now() + 120_000;
+    const ok = ensureMaster(
+      paths,
+      "mac-b",
+      () => ({ status: 0 }),
+      () => t++,
+    );
+    expect(ok).toBe(true);
+    expect(existsSync(join(paths.dir, "cm.lock"))).toBe(false);
   });
 });
 
