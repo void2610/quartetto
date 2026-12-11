@@ -117,7 +117,10 @@ export interface ConductorState {
   /** lease ごとに status を最後に引いた時刻 (ISO)。休んでいる Worker を毎回引かないため (resting-poll.ts) */
   restingPolledAt: Record<string, string>;
   /** lease ごとの Worker 側の動き (lease-motion.ts)。key は最後に見た中身、since はそれが変わった時刻、sentAt は送った最後の時刻、nudgedAt は mod が急かした時刻 */
-  leaseMotion: Record<string, { key: string; since: string; sentAt?: string; nudgedAt?: string }>;
+  leaseMotion: Record<
+    string,
+    { key: string; since: string; sentAt?: string; nudgedAt?: string; running?: string }
+  >;
   /** lease ごとに mod が最後に急かした時刻。leaseMotion と違い、Worker が動いても消さない */
   leaseNudgedAt: Record<string, string>;
   prRework: Record<string, number>;
