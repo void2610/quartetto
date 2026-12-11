@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFitHostIds, agentFitsHost } from "../src/pure/agents-hosts.js";
+import { agentFitHostIds, agentFitsHost, agentMissingLabels } from "../src/pure/agents-hosts.js";
 
 // 組める台の計算 (docs/design/agents-hosts.md)。台の名前は mac-a・mac-b・win-a とクラウド
 const hosts = [
@@ -59,5 +59,16 @@ describe("agentFitsHost / agentFitHostIds", () => {
     expect(
       agentFitHostIds({ kind: "conductor", needs: ["tool:claude"], config: {} }, hosts),
     ).toEqual([]);
+  });
+  it("足りないものは、台が出していない要るものだけを出す", () => {
+    const api = { needs: ["tool:claude", "reach:ssh", "key:anthropic-api"] };
+    expect(agentMissingLabels(api, hosts[0] as (typeof hosts)[number])).toEqual([
+      "key:anthropic-api",
+    ]);
+    expect(agentMissingLabels(api, hosts[3] as (typeof hosts)[number])).toEqual([
+      "reach:ssh",
+      "key:anthropic-api",
+    ]);
+    expect(agentMissingLabels({ needs: ["tool"] }, hosts[0] as (typeof hosts)[number])).toEqual([]);
   });
 });

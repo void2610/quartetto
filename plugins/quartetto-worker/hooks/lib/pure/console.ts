@@ -668,6 +668,28 @@ export interface ConsoleExecutorDetail {
   events: ConsoleEventItem[];
 }
 
+/** エージェントと台の詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
+export interface ConsoleResourceEventItem extends ConsoleEventItem {
+  task_title: string | null;
+  agent_id: string | null;
+  host_id: string | null;
+  executor_id: string | null;
+}
+
+/** agent(id) の中身。エージェント本体と active な lease・経過 (新しい順、上限50件) */
+export interface ConsoleAgentDetail {
+  agent: ConsoleAgentItem;
+  leases: ConsoleLeaseItem[];
+  events: ConsoleResourceEventItem[];
+}
+
+/** host(id) の中身。台本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
+export interface ConsoleHostDetail {
+  host: ConsoleHostItem;
+  leases: ConsoleLeaseItem[];
+  events: ConsoleResourceEventItem[];
+}
+
 export interface ConsolePrItem {
   id: string;
   ref: string;
@@ -873,6 +895,10 @@ export interface ConsoleApiShape {
   hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
   executor(id: string): Promise<ConsoleExecutorDetail>;
+  /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
+  agent(id: string): Promise<ConsoleAgentDetail>;
+  /** 台の詳細: 本体・active な lease・経過 (新しい順、上限50件) */
+  host(id: string): Promise<ConsoleHostDetail>;
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
@@ -1746,6 +1772,8 @@ export type ConsoleRoute =
   | { kind: "project-none" }
   | { kind: "task"; taskId: string }
   | { kind: "resources" }
+  | { kind: "agent"; agentId: string }
+  | { kind: "host"; hostId: string }
   | { kind: "resource"; executorId: string }
   | { kind: "memory" }
   | { kind: "agenda" }
@@ -1760,6 +1788,10 @@ export function parseRoute(hash: string): ConsoleRoute {
   const task = /^\/tasks\/(.+)$/.exec(h);
   if (task) return { kind: "task", taskId: decodeURIComponent(task[1] ?? "") };
   if (h === "/resources") return { kind: "resources" };
+  const agent = /^\/resources\/agents\/(.+)$/.exec(h);
+  if (agent) return { kind: "agent", agentId: decodeURIComponent(agent[1] ?? "") };
+  const host = /^\/resources\/hosts\/(.+)$/.exec(h);
+  if (host) return { kind: "host", hostId: decodeURIComponent(host[1] ?? "") };
   const resource = /^\/resources\/(.+)$/.exec(h);
   if (resource) return { kind: "resource", executorId: decodeURIComponent(resource[1] ?? "") };
   if (h === "/memory") return { kind: "memory" };
@@ -1785,6 +1817,10 @@ export function routeHash(route: ConsoleRoute): string {
       return `#/tasks/${encodeURIComponent(route.taskId)}`;
     case "resources":
       return "#/resources";
+    case "agent":
+      return `#/resources/agents/${encodeURIComponent(route.agentId)}`;
+    case "host":
+      return `#/resources/hosts/${encodeURIComponent(route.hostId)}`;
     case "resource":
       return `#/resources/${encodeURIComponent(route.executorId)}`;
     case "memory":
