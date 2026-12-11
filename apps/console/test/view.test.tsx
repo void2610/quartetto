@@ -28,6 +28,7 @@ import {
   isNearBottom,
   isOwnSendingItem,
   mergeFinishedTasks,
+  nextNewMessageCount,
   optimisticMessage,
   parseDecisionContent,
   parseDecisionOption,
@@ -3039,6 +3040,184 @@ describe("Console の不具合の直し (FIX-52)", () => {
       <AppView snapshot={snapWith("短いけれど伸びた本文です。さらに伸びました")} now={now} />,
     );
     expect(viewport.scrollTop).toBe(0);
+  });
+
+  it("新しいメッセージの件数: 下で届いた・上で届いた・同じ項目が伸びた・一番下に戻った・自分の送信", () => {
+    const tail = {
+      kind: "tail" as const,
+      isNewItem: true,
+      isConductor: true,
+      nearBottom: false,
+      ownSending: false,
+    };
+    // 下の方で届いたら自動で送るので数えない
+    expect(nextNewMessageCount(0, { ...tail, nearBottom: true })).toBe(0);
+    // 上にいるときに Conductor の新しい項目が届いたら 1 足す
+    expect(nextNewMessageCount(0, tail)).toBe(1);
+    expect(nextNewMessageCount(1, tail)).toBe(2);
+    // 同じ項目の本文が伸びただけでは足さない
+    expect(nextNewMessageCount(2, { ...tail, isNewItem: false })).toBe(2);
+    // Conductor でない新しい項目は数えない
+    expect(nextNewMessageCount(2, { ...tail, isConductor: false })).toBe(2);
+    // 一番下に戻ったら 0 に戻す
+    expect(nextNewMessageCount(2, { kind: "returned-to-bottom" })).toBe(0);
+    // 自分が送ったら 0 に戻す
+    expect(nextNewMessageCount(2, { ...tail, isConductor: false, ownSending: true })).toBe(0);
+  });
+
+  it("上にいるときに Conductor の新しいメッセージが届くと札が出て、押すと一番下へ滑らかに送って消える", () => {
+    const reply = (id: string, text: string) => ({
+      kind: "reply" as const,
+      id,
+      text,
+      created_at: now.toISOString(),
+      in_reply_to: null,
+      turn_id: "t1",
+    });
+    const snapWith = (items: ReturnType<typeof reply>[]): ConsoleSnapshot => ({
+      ...snapshot,
+      conversation: items,
+    });
+    const { container, rerender } = render(
+      <AppView snapshot={snapWith([reply("cor_0000000000000001", "最初の返事")])} now={now} />,
+    );
+    const viewport = container.querySelector(
+      "[data-radix-scroll-area-viewport]",
+    ) as HTMLElement | null;
+    expect(viewport).not.toBeNull();
+    if (!viewport) return;
+    Object.defineProperty(viewport, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(viewport, "clientHeight", { value: 200, configurable: true });
+    // 上に読み戻している
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    // 同じ項目が伸びただけでは札は出ない
+    rerender(
+      <AppView
+        snapshot={snapWith([reply("cor_0000000000000001", "最初の返事が伸びました")])}
+        now={now}
+      />,
+    );
+    expect(container.querySelector(".new-messages-pill")).toBeNull();
+    expect(viewport.scrollTop).toBe(0);
+    // 新しい Conductor のメッセージで札が出る (送らない)
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000001", "最初の返事が伸びました"),
+          reply("cor_0000000000000002", "新しい返事"),
+        ])}
+        now={now}
+      />,
+    );
+    expect(container.querySelector(".new-messages-pill")?.textContent).toContain(
+      "↓ 新しいメッセージ 1 件",
+    );
+    expect(viewport.scrollTop).toBe(0);
+    // もう 1 件届くと件数が増える
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000001", "最初の返事が伸びました"),
+          reply("cor_0000000000000002", "新しい返事"),
+          reply("cor_0000000000000003", "さらに新しい返事"),
+        ])}
+        now={now}
+      />,
+    );
+    expect(container.querySelector(".new-messages-pill")?.textContent).toContain(
+      "↓ 新しいメッセージ 2 件",
+    );
+    // 自分で一番下まで送ると札が消える
+    viewport.scrollTop = 800;
+    fireEvent.scroll(viewport);
+    expect(container.querySelector(".new-messages-pill")).toBeNull();
+    // 上に戻ってまた届いたら札が出て、押すと滑らかに一番下へ送って消える
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000001", "最初の返事が伸びました"),
+          reply("cor_0000000000000002", "新しい返事"),
+          reply("cor_0000000000000003", "さらに新しい返事"),
+          reply("cor_0000000000000004", "押して見る返事"),
+        ])}
+        now={now}
+      />,
+    );
+    const pill = container.querySelector(".new-messages-pill") as HTMLElement | null;
+    expect(pill?.textContent).toContain("↓ 新しいメッセージ 1 件");
+    const scrollTo = vi.fn();
+    Object.defineProperty(viewport, "scrollTo", { value: scrollTo, configurable: true });
+    if (pill) fireEvent.click(pill);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+    expect(container.querySelector(".new-messages-pill")).toBeNull();
+  });
+
+  it("下の方にいるときに新しいメッセージが届くと一番下まで送り、札は出ない。自分の送信でも札は消える", () => {
+    const reply = (id: string, text: string) => ({
+      kind: "reply" as const,
+      id,
+      text,
+      created_at: now.toISOString(),
+      in_reply_to: null,
+      turn_id: "t1",
+    });
+    const snapWith = (items: ReturnType<typeof reply>[]): ConsoleSnapshot => ({
+      ...snapshot,
+      conversation: items,
+    });
+    const { container, rerender } = render(
+      <AppView snapshot={snapWith([reply("cor_0000000000000011", "最初の返事")])} now={now} />,
+    );
+    const viewport = container.querySelector(
+      "[data-radix-scroll-area-viewport]",
+    ) as HTMLElement | null;
+    expect(viewport).not.toBeNull();
+    if (!viewport) return;
+    Object.defineProperty(viewport, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(viewport, "clientHeight", { value: 200, configurable: true });
+    viewport.scrollTop = 800;
+    fireEvent.scroll(viewport);
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000011", "最初の返事"),
+          reply("cor_0000000000000012", "新しい返事"),
+        ])}
+        now={now}
+      />,
+    );
+    expect(viewport.scrollTop).toBe(1000);
+    expect(container.querySelector(".new-messages-pill")).toBeNull();
+    // 上にいて札が出た後、自分が送ると一番下へ送って札が消える
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000011", "最初の返事"),
+          reply("cor_0000000000000012", "新しい返事"),
+          reply("cor_0000000000000013", "読んでいない返事"),
+        ])}
+        now={now}
+      />,
+    );
+    expect(container.querySelector(".new-messages-pill")).not.toBeNull();
+    rerender(
+      <AppView
+        snapshot={snapWith([
+          reply("cor_0000000000000011", "最初の返事"),
+          reply("cor_0000000000000012", "新しい返事"),
+          reply("cor_0000000000000013", "読んでいない返事"),
+        ])}
+        now={now}
+        local={{ items: [optimisticMessage("自分の送信", now)], error: null }}
+      />,
+    );
+    expect(viewport.scrollTop).toBe(1000);
+    expect(container.querySelector(".new-messages-pill")).toBeNull();
   });
 
   it("(3) 送信のあと入力欄にフォーカスを戻す実装になっている", async () => {
