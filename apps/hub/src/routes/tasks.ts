@@ -128,6 +128,17 @@ export async function openSymptoms(db: D1Database, taskId: string): Promise<Task
   return rows.results;
 }
 
+/** タスクに結ばれた PR のうち、マージも閉じもされていないものの ref */
+async function openPrRefs(db: D1Database, taskId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      "SELECT ref FROM artifacts WHERE task_id = ? AND kind = 'pr' AND (state IS NULL OR state NOT IN ('merged', 'closed'))",
+    )
+    .bind(taskId)
+    .all<{ ref: string }>();
+  return results.map((r) => r.ref);
+}
+
 export function taskRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
@@ -238,6 +249,17 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     const task = await getTask(db, c.req.param("id"));
     const input = taskPatchSchema.parse(await c.req.json());
     if (input.status !== task.status) assertDirectStatus(input.status, ["cancelled", "open"]);
+    const openPrs =
+      input.status === "cancelled" && task.status !== "cancelled"
+        ? await openPrRefs(db, task.id)
+        : [];
+    if (openPrs.length > 0 && !input.pr_action) {
+      throw new ApiError(
+        "validation_failed",
+        `pr_action: 開いた PR (${openPrs.join("、")}) があります。閉じるか残すかを pr_action ({"action": "close" | "keep", "reason": "..."}) で決めてから取り消してください。close なら PR も閉じます`,
+        { issues: ["pr_action: 開いた PR のあるタスクの取り消しに要る"], open_prs: openPrs },
+      );
+    }
     assertHumanAction(input.data);
     // CN-21: 部分更新でも更新後の data で判定する
     assertWaitingSummary(
@@ -266,7 +288,9 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
         db,
         { taskId: task.id },
         input.status === "cancelled" ? "task.cancelled" : "task.reopened",
-        {},
+        openPrs.length > 0 && input.pr_action
+          ? { open_prs: openPrs, pr_action: input.pr_action }
+          : {},
       );
     }
     const before = parseJson<Record<string, unknown>>(task.data, {});
