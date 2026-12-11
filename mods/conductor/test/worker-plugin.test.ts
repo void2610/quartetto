@@ -9,7 +9,7 @@ import { runExecTool } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
 import { parseWorkerPlugin, workerPluginScript } from "../src/worker-plugin.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 
@@ -191,7 +191,10 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
       if (script.includes("grep -o")) return ok(`https://claude.ai/code/${SESSION}\n`);
       return ok("");
     };
-    return { caps: { fetch, toolCall, processRun } as unknown as Caps, scripts };
+    return {
+      caps: { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps,
+      scripts,
+    };
   }
 
   const start = (caps: Caps) =>

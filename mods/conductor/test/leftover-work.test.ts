@@ -4,7 +4,7 @@ import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
 import { leftoverSalvageScript } from "../src/leftover-work.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -102,7 +102,7 @@ function fakeCaps(opts: Opts = {}) {
     if (script.includes("grep -o")) return ok(`https://claude.ai/code/${SESSION}\n`);
     return ok("");
   };
-  const caps = { fetch, toolCall, processRun } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
   return { caps, scripts, messages };
 }
 

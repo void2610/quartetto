@@ -9,7 +9,7 @@ import { runExecTool } from "../src/exec-tools.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { servedFolderCleanupScript, servedFolderPrepareScript } from "../src/served-folder.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -105,7 +105,7 @@ function fakeCaps(opts: Opts = {}) {
     if (script.includes("status --porcelain")) return ok("dirty=0 unpushed=0\n");
     return ok("");
   };
-  const caps = { fetch, toolCall, processRun } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
   return { caps, scripts, patches };
 }
 
