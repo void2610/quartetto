@@ -5237,7 +5237,7 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
     ),
   };
 
-  it("使わないエージェントは薄く「使わない」と出て、優先の順の行は無い", () => {
+  it("使わないエージェントは薄く「使わない」と出て、一覧の「…」にも優先の順の行がある", () => {
     const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
     const row = container.querySelector('[data-agent="claude-api"]');
     expect(row?.classList.contains("res-dim")).toBe(true);
@@ -5247,7 +5247,8 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
     expect(menu?.textContent).toContain("使う");
     expect(menu?.textContent).toContain("同時に動かせる数");
     expect(menu?.textContent).toContain("上限なし");
-    expect(menu?.textContent).not.toContain("優先");
+    expect(menu?.textContent).toContain("優先の順");
+    expect(menu?.textContent).toContain("上から 1 番目");
   });
 
   it("エージェントと台の一覧は sort_order の順に並ぶ", () => {
