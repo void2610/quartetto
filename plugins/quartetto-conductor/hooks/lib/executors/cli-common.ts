@@ -60,6 +60,9 @@ export interface HeadlessCliSpec {
   parseEvents(text: string): CliEvents;
 }
 
+/** 写しの起動を試す回数 (0.5 秒ごと、計 10 秒) */
+const FIXED_PATH_PROBE_TICKS = 20;
+
 // credit balance は API キーの実行先 (claude-api) で、前払いの残高が尽きたときの文
 const USAGE_LIMIT_RE = /usage limit|rate.?limit|quota|429|too many requests|credit balance/i;
 
@@ -132,9 +135,23 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   const binaryShellOf = (lease: LeaseWithContext): string => {
     const binary = binaryOf(lease);
     if (!spec.macFixedPath || !onMacGui(lease)) return shellQuote(binary);
-    const fixed = `$HOME/${spec.macFixedPath}`;
-    return `"$([ -x "${fixed}" ] && echo "${fixed}" || echo ${shellQuote(binary)})"`;
+    return '"$qt_bin"';
   };
+
+  /** 写しを短く起動してみて、終われば写し、止まれば cli_path を qt_bin に入れる run.sh の行 */
+  const fixedPathProbe = (lease: LeaseWithContext, fixed: string): string[] => [
+    // 写しにダウンロードの印が残ると、GUI のセッションでの初回の起動が確認の画面で起動の手前に止まる
+    `xattr -d com.apple.quarantine ${fixed} 2>/dev/null`,
+    `qt_bin=${shellQuote(binaryOf(lease))}`,
+    // 印を外しても、その場所の写しだけが起動の手前 (_dyld_start) に止まり続けることがあるので、止まれば本体で動かす
+    `if [ -x ${fixed} ]; then`,
+    `  ${fixed} --help </dev/null >/dev/null 2>&1 &`,
+    "  qt_probe=$!",
+    "  qt_i=0",
+    `  while kill -0 "$qt_probe" 2>/dev/null && [ "$qt_i" -lt ${FIXED_PATH_PROBE_TICKS} ]; do sleep 0.5; qt_i=$((qt_i + 1)); done`,
+    `  if kill -0 "$qt_probe" 2>/dev/null; then kill -9 "$qt_probe"; echo "写しが起動しないので cli_path で動かす: ${fixed.replaceAll('"', "")}" >&2; else qt_bin=${fixed}; fi`,
+    "fi",
+  ];
 
   const guiLabelOf = (lease: LeaseWithContext): string =>
     `org.quartetto.${spec.kind}-${lease.lease.id}`;
@@ -181,8 +198,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return [
       "#!/bin/sh",
       `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
-      // 写しにダウンロードの印が残ると、GUI のセッションでの初回の起動が確認の画面で起動の手前に止まる
-      ...(fixedPath ? [`xattr -d com.apple.quarantine ${fixedPath} 2>/dev/null`] : []),
+      ...(fixedPath ? fixedPathProbe(lease, fixedPath) : []),
       `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
       `echo $? > ${shellQuote(`${dir}/exit_code`)}`,
       "",
