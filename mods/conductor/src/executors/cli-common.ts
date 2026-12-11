@@ -279,6 +279,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
 
   return {
     kind: spec.kind,
+    takesModel: spec.takesClaudeModel === true,
 
     async start(lease, brief, options) {
       const host = hostOf(lease);

@@ -293,6 +293,8 @@ export interface StartOptions {
 /** EX-03: すべての実行先が実装する操作 */
 export interface ExecutorAdapter {
   kind: string;
+  /** start・assign の options.model (work_kind から決まる Claude の別名) で動かすか。false のアダプターの lease には model を控えない */
+  takesModel: boolean;
   start(
     lease: LeaseWithContext,
     brief: string,
