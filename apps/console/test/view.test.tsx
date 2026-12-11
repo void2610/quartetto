@@ -2764,6 +2764,21 @@ describe("判断のカード (CN-29, FIX-55)", () => {
       question: "進めてよいですか",
       supplement: null,
     });
+    expect(
+      parseDecisionContent(
+        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。詳しくは下の通り",
+      ),
+    ).toEqual({
+      projectName: null,
+      question:
+        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。",
+      supplement: "詳しくは下の通り",
+    });
+    expect(parseDecisionContent("https://example.com/a.html を出してよいですか")).toEqual({
+      projectName: null,
+      question: "https://example.com/a.html を出してよいですか",
+      supplement: null,
+    });
     expect(parseDecisionOption("デプロイする（おすすめ）")).toEqual({
       label: "デプロイする",
       text: "デプロイする",
