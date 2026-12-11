@@ -14,6 +14,7 @@ import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-s
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
+import { humanOriginRefusal } from "./human-origin.js";
 import { noteSent } from "./lease-motion.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
@@ -306,6 +307,8 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const fetch = caps.fetch;
   // FIX-08: task_id が無い場合は goal からタスクを自動で作る
   let taskId = typeof input.task_id === "string" && input.task_id ? input.task_id : null;
+  const notAsked = await humanOriginRefusal(fetch, hubUrl, String(input.project_id), taskId);
+  if (notAsked) throw new HubRequestError(409, "not_asked_by_human", notAsked);
   if (!taskId) {
     const title =
       String(input.goal ?? "")
@@ -459,6 +462,9 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
   const executorId = String(oldCtx.lease.executor_id);
   // task_id が無い場合は goal からタスクを作る (FIX-08 と同じ)
   let taskId = typeof input.task_id === "string" && input.task_id ? input.task_id : null;
+  // 人間が頼んでいない作業は、タスクを作る前・旧 lease を返す前に止める
+  const notAsked = await humanOriginRefusal(fetch, hubUrl, projectId, taskId);
+  if (notAsked) throw new HubRequestError(409, "not_asked_by_human", notAsked);
   if (!taskId) {
     const title =
       String(input.goal ?? "")

@@ -10,7 +10,7 @@ import {
   settleFinished,
 } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -61,7 +61,7 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
       return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
-  const caps = { fetch } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch) } as unknown as Caps;
   return { caps, posts };
 }
 
@@ -143,7 +143,7 @@ function fakeCapsWithPolicy(
     stdout: argv[2] === "printenv HOME" ? "/Users/user\n" : (local?.stdout ?? ""),
     stderr: "",
   });
-  const caps = { fetch, toolCall, processRun } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
   return { caps, patches, prompts, models };
 }
 
@@ -417,10 +417,10 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(String(patches[0]?.body.reason)).toMatch(/^unity_slots_full: /);
   });
 
-  it("task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {
+  it("quartetto の改善は、task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {
     const { caps, posts } = fakeCaps();
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
-      project_id: "demo",
+      project_id: "quartetto",
       goal: "一行目のタイトル\n詳細の説明",
       acceptance: ["条件1"],
     })) as { lease?: { id: string }; error?: unknown };
@@ -431,10 +431,24 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(out.lease?.id).toBe("lse_bbbbbbbbbbbbbbbb");
   });
 
+  it("quartetto 以外は、人間の発言に結びつかない作業に Worker を付けず、タスクも lease も作らない", async () => {
+    const { caps, posts } = fakeCaps();
+    const noTask = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      goal: "頼まれていない作業",
+      acceptance: ["条件1"],
+    })) as { error?: { code?: string; message?: string } };
+    expect(noTask.error?.code).toBe("not_asked_by_human");
+    expect(posts.some((p) => p.url.endsWith("/v1/tasks") || p.url.endsWith("/v1/leases"))).toBe(
+      false,
+    );
+  });
+
   it("host_id を渡せば lease を取るときに Hub へ渡し、渡さなければ送らない", async () => {
     const { caps, posts } = fakeCaps();
     await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
       executor_id: "muse",
       host_id: "mac-b",
       goal: "台を決めて始める",
@@ -442,6 +456,7 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "台を決めずに始める",
       acceptance: ["条件1"],
     });
@@ -488,7 +503,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
       return jsonResponse(404, { error: { code: "not_found", message: url } });
     };
     const caps = {
-      fetch,
+      fetch: askedByHuman(fetch),
       processRun: async (argv: readonly string[]) => {
         calls.push([...argv]);
         return { exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
@@ -631,7 +646,11 @@ function fakeLifecycleCaps(opts: {
     if (script.includes("echo QT_CLOSED")) log.push("restore-folder");
     return { exitCode: 0, stdout: "", stderr: "" };
   };
-  return { caps: { fetch, toolCall, processRun } as unknown as Caps, log, releases };
+  return {
+    caps: { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps,
+    log,
+    releases,
+  };
 }
 
 describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
@@ -919,7 +938,7 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
       return jsonResponse(404, { error: { code: "not_found", message: url } });
     };
     const caps = {
-      fetch,
+      fetch: askedByHuman(fetch),
       processRun: async (argv: readonly string[]) => {
         sent.push(argv.join(" "));
         return { exitCode: 0, stdout: JSON.stringify({ ok: true, state: "running" }), stderr: "" };

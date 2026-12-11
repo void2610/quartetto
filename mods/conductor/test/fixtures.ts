@@ -51,3 +51,31 @@ export const EXECUTOR_CONFIG = {
     model: null,
   },
 } as const satisfies Record<string, Record<string, unknown>>;
+
+/** Worker を付けるテストのタスクが結びつく、人間の Console の発言 (human-origin の関門) */
+export const ASKED_MESSAGE_ID = "con_0123456789abcdef";
+
+interface FakeResponse {
+  ok: boolean;
+  status: number;
+  headers: Record<string, string>;
+  text: string;
+}
+
+/** 偽の Hub を、タスクが人間の発言に結びつき、その発言が Hub にある形に包む */
+export function askedByHuman<F extends (url: string, init?: never) => Promise<unknown>>(
+  fetch: F,
+): F {
+  return (async (url: string, init?: { method?: string }) => {
+    const method = init?.method ?? "GET";
+    const path = url.split("?")[0] ?? url;
+    if (method === "GET" && path.endsWith(`/v1/console/messages/${ASKED_MESSAGE_ID}`)) {
+      return { ok: true, status: 200, headers: {}, text: JSON.stringify({ id: ASKED_MESSAGE_ID }) };
+    }
+    const res = (await fetch(url, init as never)) as FakeResponse;
+    if (method !== "GET" || !/\/v1\/tasks\/tsk_[0-9a-z]+$/.test(path)) return res;
+    const body = res.ok ? (JSON.parse(res.text) as Record<string, unknown>) : {};
+    const notes = `${typeof body.notes === "string" ? body.notes : ""} 人間の言葉（${ASKED_MESSAGE_ID}）`;
+    return { ok: true, status: 200, headers: {}, text: JSON.stringify({ ...body, notes }) };
+  }) as unknown as F;
+}
