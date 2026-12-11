@@ -2,8 +2,15 @@
 // 返事の記録・様子の更新・chat 発言の記録・最初のターンへの会話の差し込み。
 import type { ConsoleConversationItem } from "./pure/console.js";
 import { truncateLines } from "./pure/console.js";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "./pure/console.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
-import { extractImageMarkers, loadImages, makeImageLoader } from "./console-images.js";
+import {
+  extractImageMarkers,
+  forgetViewedImagesForConsole,
+  loadImages,
+  makeImageLoader,
+  takeViewedImagesForConsole,
+} from "./console-images.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
 
@@ -57,15 +64,26 @@ export async function recordTurnStart(
 export async function prepareReplyText(
   text: string,
   processRun?: ProcessRun,
+  opts: { withViewed?: boolean; viewed?: string[] } = {},
 ): Promise<{ text: string; attachments: { mime: string; data_base64: string }[] }> {
   const extracted = extractImageMarkers(text);
-  if (extracted.paths.length === 0 || !processRun) return { text, attachments: [] };
-  const loaded = await loadImages(extracted.paths, makeImageLoader(processRun)).catch(() => ({
+  if (!processRun) return { text, attachments: [] };
+  forgetViewedImagesForConsole(extracted.paths);
+  const room = MAX_ATTACHMENTS_PER_MESSAGE - extracted.paths.length;
+  const viewed = opts.withViewed
+    ? takeViewedImagesForConsole(room)
+    : (opts.viewed ?? []).filter((p) => !extracted.paths.includes(p)).slice(0, Math.max(0, room));
+  const paths = [...extracted.paths, ...viewed];
+  if (paths.length === 0) return { text, attachments: [] };
+  const loaded = await loadImages(paths, makeImageLoader(processRun)).catch(() => ({
     attachments: [],
     warnings: [],
   }));
   // 印は Hub の本文には残さない (Console には添付として出る)
-  return { text: extracted.text || text, attachments: loaded.attachments };
+  return {
+    text: extracted.paths.length > 0 ? extracted.text || text : text,
+    attachments: loaded.attachments,
+  };
 }
 
 /**
@@ -82,7 +100,7 @@ export async function recordTurnStepReply(
   if (input.agentId) return false;
   if (!input.turnId) return false;
   if (!input.text || input.text.trim().length === 0) return false;
-  const prepared = await prepareReplyText(input.text, processRun);
+  const prepared = await prepareReplyText(input.text, processRun, { withViewed: true });
   if (prepared.text.trim().length === 0 && prepared.attachments.length === 0) return false;
   await hubPost(fetch, hubUrl, "/v1/console/replies", {
     text: prepared.text || input.text,
@@ -106,6 +124,8 @@ export async function recordTurnComplete(
   processRun?: ProcessRun,
 ): Promise<boolean> {
   if (input.agentId) return false;
+  // 最後の文の後に開いた画像は、step の返事に付かなかった分。次のターンへ持ち越さない
+  const leftover = takeViewedImagesForConsole(Number.POSITIVE_INFINITY);
   const hasAnswer = !!input.answer && input.answer.trim().length > 0;
   const turnId = input.turnId ?? null;
   if (!turnId && !hasAnswer) return false;
@@ -118,7 +138,9 @@ export async function recordTurnComplete(
     recorded = fin?.finalized === true;
   }
   if (!recorded && hasAnswer) {
-    const prepared = await prepareReplyText(input.answer as string, processRun);
+    const prepared = await prepareReplyText(input.answer as string, processRun, {
+      viewed: leftover,
+    });
     await hubPost(fetch, hubUrl, "/v1/console/replies", {
       text: prepared.text || (input.answer as string),
       in_reply_to: state.pendingConsoleReplyTo,
