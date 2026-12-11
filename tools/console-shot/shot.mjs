@@ -297,6 +297,14 @@ await shot(desk, "#/conductor", "desk-panel-go-sent", showGoSent);
 await shot(desk, "#/conductor", "desk-reply-open", openReply);
 await shot(desk, "#/conductor", "desk-image-viewer", openImage);
 await shot(desk, "#/resources", "desk-resources");
+// 一覧の「…」の設定 (使う・優先の順・同時に動かせる数) を開いた形
+await shot(desk, "#/resources", "desk-resources-menu", async (p) => {
+  await p
+    .click('[data-agent] button[aria-label$="の設定"]', { timeout: 5000 })
+    .catch(() => undefined);
+  // 開く動きが終わってから撮る
+  await p.waitForTimeout(800);
+});
 await shot(desk, "#/memory", "desk-memory");
 if (projectId) await shot(desk, `#/projects/${projectId}`, "desk-project");
 if (taskId) await shot(desk, `#/tasks/${taskId}`, "desk-task");
