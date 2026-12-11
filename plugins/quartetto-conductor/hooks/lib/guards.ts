@@ -634,6 +634,25 @@ export function checkG18(call: ToolCallLike): GuardDecision | null {
   );
 }
 
+// --- G-19: ssh のセッションではログインキーチェーンが使えず署名が errSecInternalComponent で落ちるので、qt-gui-run で流す ---
+// 署名を伴わない問い合わせ (版・一覧・設定の表示) と、署名を切ったビルドは通す
+const XCODEBUILD_UNSIGNED =
+  /(^|\s)(-version|-list|-showBuildSettings|-showsdks|-showdestinations|-help)(\s|$)|CODE_SIGNING_ALLOWED=NO/;
+
+export function checkG19(call: ToolCallLike): GuardDecision | null {
+  const command = bashCommand(call);
+  if (!command || !/\bssh\b/.test(command) || !/\bxcodebuild\b/.test(command)) return null;
+  if (/\bqt-gui-run\b/.test(command)) return null;
+  const invocations = command.split(/\bxcodebuild\b/).slice(1);
+  const signs = invocations.some(
+    (rest) => !XCODEBUILD_UNSIGNED.test(rest.split(/[;&|\n'"]/)[0] ?? ""),
+  );
+  if (!signs) return null;
+  return deny(
+    "ssh のセッションではログインキーチェーンが使えず、xcodebuild の署名が errSecInternalComponent で落ちます。署名を伴う xcodebuild（archive・-exportArchive・署名を切らない build や test）は、その Mac の GUI セッションで qt-gui-run -- xcodebuild … の形で流してください (G-19)",
+  );
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -646,6 +665,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG16(call),
     checkG17(call, ctx),
     checkG18(call),
+    checkG19(call),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;

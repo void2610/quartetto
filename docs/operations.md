@@ -327,6 +327,10 @@ mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 
 - `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (Conductor の Mac を優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
 - 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは Conductor の Mac で `gh auth login` をやり直す必要がある。
 
+## Mac で署名を伴うビルド
+
+ssh のセッションではログインキーチェーンが使えず、xcodebuild の署名が errSecInternalComponent で落ちる。署名を伴う xcodebuild（archive・-exportArchive・CODE_SIGNING_ALLOWED=NO の無い build や test）は、その Mac で `qt-gui-run -- xcodebuild …` の形で GUI のセッションから流す。G-19 は、ssh の先でこれを qt-gui-run を介さずに流す Conductor の Bash の呼び出しを止める。
+
 ## Conductor から画像を送る
 
 Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断のカードに付けられます。画像は Hub の `console_attachments` に返事・判断の持ち主付きで保存され、Console ではサムネイルが出て、押すと大きく開きます。1件に4枚まで、1枚は Hub の上限 (1.5MB) までで、大きい画像は mod が大きさだけを縮めてから送ります (中身は加工しません)。
