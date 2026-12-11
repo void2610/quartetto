@@ -1,3 +1,4 @@
+import { limitHandoffOf } from "./pure/agents-hosts.js";
 import { activityLine } from "./pure/console.js";
 import { deliverableUrls } from "./pure/deliverable.js";
 import { symptomsDetail } from "./acceptance.js";
@@ -408,15 +409,22 @@ export interface WakeTickResult {
 
 /** Worker の状態の変化を控えに入れる。同じ状態を2度は起こさない (起動し直しをまたいでも) */
 /** 起こしの Worker の節の1行に添える中身。判断材料の問いと、落ちた理由 (実行先に届かないなど) を文ごと入れる */
-export function workerStateDetail(status: {
-  state: string;
-  questions?: string[];
-  reason?: string;
-}): string {
+export function workerStateDetail(
+  status: {
+    state: string;
+    questions?: string[];
+    reason?: string;
+  },
+  agentKind?: string,
+): string {
   if (status.state === "needs_input" && (status.questions ?? []).length > 0) {
     return `：${(status.questions ?? []).join(" / ")}`;
   }
   if (status.state === "failed" && status.reason) return `：${status.reason}`;
+  const handoff = status.state === "usage_limited" && agentKind ? limitHandoffOf(agentKind) : null;
+  if (handoff) {
+    return `：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じ台の ${handoff} に渡す（人間の決まり）`;
+  }
   return "";
 }
 
@@ -1212,7 +1220,13 @@ export async function wakeTick(
         status.state === "finished" && status.report?.status === "done" && lease.task_id
           ? await symptomsDetail(fetch, hubUrl, lease.task_id)
           : "";
-      enqueueWorkerState(lease.id, label, status.state, workerStateDetail(status) + symptoms, t);
+      enqueueWorkerState(
+        lease.id,
+        label,
+        status.state,
+        workerStateDetail(status, lease.executor_id) + symptoms,
+        t,
+      );
     }
   }
 
@@ -1640,7 +1654,7 @@ export async function wakeOnSessionStart(
             lease.id,
             `${lease.id}（${lease.executor_id}）`,
             status.state,
-            workerStateDetail(status),
+            workerStateDetail(status, lease.executor_id),
             Date.now(),
           );
         }
