@@ -110,6 +110,7 @@ interface RunSnapshot {
   eventsText: string;
   lastText: string;
   stderrTail: string;
+  savedSessionId: string;
 }
 
 function section(text: string, begin: string, end: string): string {
@@ -218,6 +219,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       `mkdir -p ${shellQuote(dir)}`,
       writeFileB64(`${dir}/${promptFile}`, prompt),
       writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId, model)),
+      // 続きの実行は events.jsonl を上書きするので、続きが失敗しても会話を見失わないよう控える
+      ...(resumeSessionId ? [writeFileB64(`${dir}/session_id`, resumeSessionId)] : []),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
       `rm -f ${shellQuote(`${dir}/exit_code`)}`,
       startLine(lease, dir),
@@ -250,6 +253,9 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       "echo QT_ERR_BEGIN",
       `tail -c 4096 "$DIR/stderr.log" 2>/dev/null`,
       "echo QT_ERR_END",
+      "echo QT_SID_BEGIN",
+      `cat "$DIR/session_id" 2>/dev/null`,
+      "echo QT_SID_END",
     ].join("\n");
     const { result } = await runShellOnHost(caps, hostOf(lease), script, { timeoutMs: 60_000 });
     const out = result.stdout;
@@ -263,6 +269,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       eventsText: section(out, "QT_EVENTS_BEGIN", "QT_EVENTS_END"),
       lastText: section(out, "QT_LAST_BEGIN", "QT_LAST_END"),
       stderrTail: section(out, "QT_ERR_BEGIN", "QT_ERR_END"),
+      savedSessionId: section(out, "QT_SID_BEGIN", "QT_SID_END"),
     };
   };
 
@@ -323,11 +330,11 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       if (run.alive) {
         throw new Error(`${spec.label} の実行中は送れません (終わってから送ってください)`);
       }
-      const events = spec.parseEvents(run.eventsText);
-      if (!events.sessionId) {
+      const sessionId = spec.parseEvents(run.eventsText).sessionId || run.savedSessionId;
+      if (!sessionId) {
         throw new Error(`${spec.label} のセッション ID が分からず、続きを送れません`);
       }
-      await launch(lease, refOf(lease), "followup.txt", text, events.sessionId, leaseModel(lease));
+      await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
     },
 
     async cancel(lease) {
