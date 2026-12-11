@@ -272,6 +272,9 @@ describe("antigravity アダプター", () => {
       `"$([ -x "$HOME/.local/libexec/antigravity-cli/antigravity" ] && echo "$HOME/.local/libexec/antigravity-cli/antigravity" || echo 'agy')"`,
     );
     expect(runSh).toContain("AGY_CLI_DISABLE_AUTO_UPDATE=true");
+    expect(runSh).toContain(
+      'xattr -d com.apple.quarantine "$HOME/.local/libexec/antigravity-cli/antigravity"',
+    );
     lease.lease.external_ref = ref.external_ref;
     await adapter.cancel?.(lease);
     expect(scripts.at(-1)).toContain(
