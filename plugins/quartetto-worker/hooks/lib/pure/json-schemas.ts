@@ -69,6 +69,7 @@ export const toolInputSchemas = {
       config: jsonObject,
       enabled: { type: "boolean" },
       sort_order: { type: "integer" },
+      agent_id: { type: ["string", "null"], pattern: slug.pattern },
     },
     [
       "kind",
@@ -113,6 +114,7 @@ export const toolInputSchemas = {
       task_id: taskId,
       requires: labels,
       executor_id: slug,
+      host_id: slug,
     },
     ["project_id"],
   ),
@@ -120,6 +122,8 @@ export const toolInputSchemas = {
     {
       type: { type: "string", pattern: "^[a-z][a-z0-9_.-]*$" },
       payload: jsonObject,
+      task_id: taskId,
+      lease_id: { type: "string", pattern: "^lse_[0-9a-f]{16}$" },
     },
     ["type"],
   ),
@@ -138,6 +142,7 @@ export const toolInputSchemas = {
     {
       session_id: { type: "string", minLength: 1 },
       text: { type: "string" },
+      console_message_id: { type: "string", minLength: 1 },
     },
     ["session_id", "text"],
   ),
