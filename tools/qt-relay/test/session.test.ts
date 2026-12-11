@@ -1,7 +1,13 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { parseArgs, resolveConfig, wireTermination } from "../src/cli.js";
-import { DownTracker, UP_CHUNK_BYTES, UpSender, runRelaySession } from "../src/session.js";
+import {
+  DownTracker,
+  type RelayWebSocket,
+  UP_CHUNK_BYTES,
+  UpSender,
+  runRelaySession,
+} from "../src/session.js";
 
 const STREAM = "a".repeat(32);
 
@@ -167,6 +173,7 @@ describe("runRelaySession (RL-03)", () => {
     const written: Uint8Array[] = [];
     const big = new Uint8Array(UP_CHUNK_BYTES + 5).fill(7);
     const session = runRelaySession({
+      webSocket: null,
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example/",
       token: "token",
@@ -193,6 +200,7 @@ describe("runRelaySession (RL-03)", () => {
     relay.pushDown(new TextEncoder().encode("hello"));
     const written: Uint8Array[] = [];
     const result = await runRelaySession({
+      webSocket: null,
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
@@ -210,6 +218,7 @@ describe("runRelaySession (RL-03)", () => {
     const failing = async () => new Response("agent offline", { status: 503 });
     await expect(
       runRelaySession({
+        webSocket: null,
         fetchFn: failing as typeof fetch,
         hubUrl: "https://hub.example",
         token: "token",
@@ -232,6 +241,7 @@ describe("runRelaySession (RL-03)", () => {
     const relay = new FakeRelay();
     const controller = new AbortController();
     const session = runRelaySession({
+      webSocket: null,
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
@@ -251,6 +261,7 @@ describe("runRelaySession (RL-03)", () => {
   it("FIX-29: 標準出力への書き込みが失敗 (EPIPE) したら /close が送られる", async () => {
     const relay = new FakeRelay();
     const session = runRelaySession({
+      webSocket: null,
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
@@ -275,6 +286,7 @@ describe("runRelaySession (RL-03)", () => {
     relay.hangClose = true;
     const started = Date.now();
     const result = await runRelaySession({
+      webSocket: null,
       fetchFn: relay.fetch as typeof fetch,
       hubUrl: "https://hub.example",
       token: "token",
@@ -363,5 +375,93 @@ describe("cli の引数と環境変数", () => {
     ).toThrow(/QT_HUB_TOKEN_FILE \(\/run\/secrets\/t\) を読めませんでした/);
     expect(() => resolveConfig(env, () => "\n")).toThrow(/有効なトークンがありません/);
     expect(() => resolveConfig(env, () => "two words")).toThrow(/有効なトークンがありません/);
+  });
+});
+
+class FakeWs {
+  binaryType = "blob";
+  bufferedAmount = 0;
+  sent: string[] = [];
+  url = "";
+  headers: Record<string, string> = {};
+  closedByClient: number | null = null;
+  private listeners: Record<string, ((event: { code?: number; data?: unknown }) => void)[]> = {};
+
+  addEventListener(type: string, listener: (event: { code?: number; data?: unknown }) => void) {
+    this.listeners[type] ??= [];
+    this.listeners[type].push(listener);
+  }
+  emit(type: string, event: { code?: number; data?: unknown } = {}) {
+    for (const l of this.listeners[type] ?? []) l(event);
+  }
+  send(data: Uint8Array) {
+    this.sent.push(new TextDecoder().decode(data));
+  }
+  close(code = 1000) {
+    this.closedByClient = code;
+    queueMicrotask(() => this.emit("close", { code }));
+  }
+}
+
+describe("中継の WebSocket", () => {
+  it("1 本の WebSocket で送り受けし、HTTP の口を呼ばない", async () => {
+    const relay = new FakeRelay();
+    const ws = new FakeWs();
+    const written: string[] = [];
+    let releaseInput: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseInput = resolve;
+    });
+    async function* input(): AsyncIterable<Uint8Array> {
+      yield new TextEncoder().encode("ls\n");
+      await held;
+    }
+    const session = runRelaySession({
+      webSocket: (url, headers) => {
+        ws.url = url;
+        ws.headers = headers;
+        queueMicrotask(() => ws.emit("open"));
+        return ws as unknown as RelayWebSocket;
+      },
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example/",
+      token: "token",
+      host: "mac-b",
+      input: input(),
+      output: { write: (c) => written.push(new TextDecoder().decode(c)) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    ws.emit("message", { data: new TextEncoder().encode("file.txt\n").buffer });
+    ws.emit("close", { code: 1000 });
+    releaseInput();
+    const result = await session;
+    expect(ws.url).toBe("wss://hub.example/v1/relay/mac-b/ws");
+    expect(ws.headers.Authorization).toBe("Bearer token");
+    expect(ws.binaryType).toBe("arraybuffer");
+    expect(ws.sent).toEqual(["ls\n"]);
+    expect(written).toEqual(["file.txt\n"]);
+    expect(result).toMatchObject({ stream: "ws", bytesUp: 3, bytesDown: 9, terminated: false });
+    expect(relay.upPosts).toHaveLength(0);
+  });
+
+  it("開けなければ HTTP の口に戻り、入力を失わない", async () => {
+    const relay = new FakeRelay();
+    const session = runRelaySession({
+      webSocket: () => {
+        const ws = new FakeWs();
+        queueMicrotask(() => ws.emit("error"));
+        return ws as unknown as RelayWebSocket;
+      },
+      fetchFn: relay.fetch as typeof fetch,
+      hubUrl: "https://hub.example",
+      token: "token",
+      host: "mac-b",
+      input: inputOf([new TextEncoder().encode("ls\n")]),
+      output: { write: () => undefined },
+      reopenMs: 60_000,
+    });
+    await session;
+    expect(relay.upPosts.map((p) => new TextDecoder().decode(p.data))).toEqual(["ls\n"]);
+    expect(relay.closeCount).toBe(1);
   });
 });
