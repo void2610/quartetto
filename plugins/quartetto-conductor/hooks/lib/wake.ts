@@ -26,6 +26,7 @@ import {
   workflowRunText,
 } from "./infra-watch.js";
 import {
+  COMMAND_STILL_MS,
   type FollowupLike,
   LEASE_STILL_MS,
   NUDGE_REPEAT_MS,
@@ -324,7 +325,10 @@ export async function reportDeliverables(
 export const MUSE_ERROR_WAKE_COUNT = 3;
 /** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
 export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
-export const MUSE_NUDGE_TEXT = `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${NUDGE_STILL_MS / 60_000}分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+export function museNudgeText(minutes: number): string {
+  return `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${minutes}分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+}
+export const MUSE_NUDGE_TEXT = museNudgeText(NUDGE_STILL_MS / 60_000);
 /** WK-08: status の失敗がこの回数続いたら起こす */
 export const STATUS_FAILURE_LIMIT = 2;
 /** FIX-62: needs_input / failed への変化は、この回数続けて同じ状態を見てから記録・通知する (見回り2分間隔で最大4分の遅れ) */
@@ -832,7 +836,9 @@ export async function wakeTick(
         kind === "muse" && workerState === "working" && nudge !== undefined,
       );
       if (act?.kind === "nudge") {
-        const failed = await nudge?.(lease, MUSE_NUDGE_TEXT).then(
+        const running = state.leaseMotion[lease.id]?.running;
+        const waited = (running ? COMMAND_STILL_MS : NUDGE_STILL_MS) / 60_000;
+        const failed = await nudge?.(lease, museNudgeText(waited)).then(
           () => null,
           (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD),
         );
@@ -846,7 +852,7 @@ export async function wakeTick(
               ref: `${lease.id}#still`,
               action: "nudge_failed",
               category: "attention",
-              text: `${label}が${NUDGE_STILL_MS / 60_000}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
+              text: `${label}が${waited}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
               dedupe,
               recheck: leaseOpen(lease.id),
             });
@@ -857,7 +863,7 @@ export async function wakeTick(
         await recordWatch(
           lease,
           "nudge",
-          `${NUDGE_STILL_MS / 60_000} 分動かず、作業を止めて急かした`,
+          `${waited} 分動かず、作業を止めて急かした${running ? `（実行中: ${running}）` : ""}`,
         );
         // 止めても同じ待ち方を繰り返すなら、急かしでは直らないので Conductor にやり方を指示し直させる
         if (repeatedSince) {
@@ -877,7 +883,7 @@ export async function wakeTick(
           "mod",
           lease.id,
           "nudge",
-          `${label}が${NUDGE_STILL_MS / 60_000}分動かないため、mod が作業を止めて急かしました`,
+          `${label}が${waited}分動かないため、mod が作業を止めて急かしました`,
           leaseOpen(lease.id),
         );
         return;

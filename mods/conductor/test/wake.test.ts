@@ -4,7 +4,7 @@ import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
-import { LEASE_STILL_MS, STILL_REWAKE_MS, noteSent } from "../src/lease-motion.js";
+import { LEASE_STILL_MS, STILL_REWAKE_MS, noteSent, runningCommand } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -1546,6 +1546,49 @@ describe("起床ループ (7.7)", () => {
       await tick(52);
       expect(nudged).toHaveLength(3);
       expect(submitted).toHaveLength(2);
+    });
+
+    it("経過がコマンドの実行中を示す間は、5分では止めず20分で止め、止めたコマンドを記録に残す", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const note =
+        "Muse のスレッド: ビルドを流します / 表示: ビルド確認を実行中 / 経過: 作業中… → \u2068\u2068Build.bat UltraRealFPSEditor Win64 Development\u2069を実行しています\u2069は実行中です。";
+      const deps = {
+        getExecStatus: async () => ({ state: "working", note }),
+        sendExec: async () => undefined,
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(5);
+      await tick(10);
+      await tick(19);
+      expect(nudged).toHaveLength(0);
+      expect(submitted).toHaveLength(0);
+      await tick(20);
+      expect(nudged).toHaveLength(1);
+      expect(nudged[0]).toContain("20分変わらないので");
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect((watch[0]?.body.payload as { detail: string }).detail).toBe(
+        "20 分動かず、作業を止めて急かした（実行中: Build.bat UltraRealFPSEditor Win64 Development）",
+      );
+    });
+
+    it("runningCommand は経過の最後の行が実行中のときだけコマンドを返す", () => {
+      expect(
+        runningCommand(
+          "Muse のスレッド: x / 経過: 作業中… → \u2068\u2068sleep 110; tail log\u2069を実行しています\u2069は実行中です。",
+        ),
+      ).toBe("sleep 110; tail log");
+      expect(
+        runningCommand(
+          "Muse のスレッド: x / 経過: \u2068\u2068sleep 110\u2069を実行しています\u2069は実行中です。 → ログを読んでいます",
+        ),
+      ).toBeNull();
+      expect(runningCommand("Muse のスレッド: x / 表示: 編集中")).toBeNull();
     });
 
     it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
