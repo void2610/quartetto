@@ -423,7 +423,7 @@ export function workerStateDetail(
   if (status.state === "failed" && status.reason) return `：${status.reason}`;
   const handoff = status.state === "usage_limited" && agentKind ? limitHandoffOf(agentKind) : null;
   if (handoff) {
-    return `：枠が戻るのを待たず、進み具合を書き添えて続きを同じ台の ${handoff} に渡す（人間の決まり）`;
+    return `：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じ台の ${handoff} に渡す（人間の決まり）`;
   }
   return "";
 }

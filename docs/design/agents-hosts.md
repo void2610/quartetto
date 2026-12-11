@@ -69,7 +69,7 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 - `POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。
 - Conductor は、台に入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
-- 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を閉じて進み具合を書き添えた指示書で同じ台の渡し先に続きを渡す。
+- 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を `qt_exec_cancel` で閉じ（タスクの受け取りは渡し先の報告で行うので、受け取りを求める `qt_exec_close` は使わない）、進み具合を書き添えた指示書で同じ台の渡し先に続きを渡す。
 
 ## 台とエージェントの表から引くもの
 
