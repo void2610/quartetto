@@ -67,6 +67,39 @@ interface AgendaRow {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  resolution?: string | null;
+}
+
+const RULE_FIX_COMMIT =
+  /^https:\/\/(github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}|app\.diversion\.dev\/repo\/[^/\s]+\/commit\/dv\.commit\.\d+)\b/i;
+const TASK_ID = /^tsk_[0-9a-f]{16}$/;
+
+/** 人間の訂正は記憶に書くだけでは閉じさせない。done は直しのコミットかタスク、dropped は理由が要る */
+async function ruleCandidateResolution(
+  db: D1Database,
+  status: string,
+  fix: string | undefined,
+  reason: string | undefined,
+): Promise<Record<string, string> | null> {
+  if (status === "done") {
+    if (fix && RULE_FIX_COMMIT.test(fix)) return { fix };
+    if (fix && TASK_ID.test(fix)) {
+      const task = await db.prepare("SELECT id FROM tasks WHERE id = ?").bind(fix).first();
+      if (task) return { fix };
+    }
+    throw new ApiError(
+      "validation_failed",
+      "人間の訂正 (rule_candidate) を done にするには、fix に仕組みの直しのコミットの URL か、直すタスクの id が要ります。記憶に書いただけでは閉じません。仕組みにしないなら dropped と reason で閉じてください",
+    );
+  }
+  if (status === "dropped") {
+    if (reason?.trim()) return { reason: reason.trim() };
+    throw new ApiError(
+      "validation_failed",
+      "人間の訂正 (rule_candidate) を dropped にするには、仕組みにしない理由を reason に書いてください",
+    );
+  }
+  return null;
 }
 
 /** 記憶を足す (POST /v1/memories。Console の RPC からも呼ぶ) */
@@ -144,6 +177,7 @@ export const agendaOut = (
   created_at: r.created_at,
   updated_at: r.updated_at,
   resolved_at: r.resolved_at,
+  resolution: r.resolution ? parseJson<Record<string, string> | null>(r.resolution, null) : null,
   attachments,
 });
 
@@ -440,9 +474,15 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     if (!row) throw notFound("agenda");
     const input = agendaPatchSchema.parse(await c.req.json());
     const resolvedAt = input.status === "done" || input.status === "dropped" ? now() : null;
+    const resolution =
+      row.kind === "rule_candidate"
+        ? await ruleCandidateResolution(db, input.status, input.fix, input.reason)
+        : null;
     await db
-      .prepare("UPDATE agenda SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?")
-      .bind(input.status, resolvedAt, now(), row.id)
+      .prepare(
+        "UPDATE agenda SET status = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE id = ?",
+      )
+      .bind(input.status, resolvedAt, resolution ? stringifyJson(resolution) : null, now(), row.id)
       .run();
     await syncHumanWait(db, row.ref);
     const updated = await db

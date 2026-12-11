@@ -450,6 +450,10 @@ export const conductorStateUpdateSchema = z.object({
 
 export const agendaPatchSchema = z.object({
   status: z.enum(["open", "done", "dropped"]),
+  /** 人間の訂正 (rule_candidate) を done にするときの、仕組みの直しのコミットの URL か、直すタスクの id */
+  fix: z.string().min(1).optional(),
+  /** 人間の訂正を仕組みにせず dropped にするときの理由 */
+  reason: z.string().min(1).optional(),
 });
 
 // --- Journal ---

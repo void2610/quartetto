@@ -503,10 +503,15 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_agenda_update",
-    description: "agenda の状態を変える (PATCH /v1/agenda/:id)",
+    description:
+      "agenda の状態を変える (PATCH /v1/agenda/:id)。人間の訂正 (rule_candidate) は記憶に書くだけでは閉じない。done には fix に仕組みの直しのコミットの URL か直すタスクの id、仕組みにしないときは dropped と reason に理由が要る",
     schema: withId({
       type: "object",
-      properties: { status: { type: "string", enum: ["open", "done", "dropped"] } },
+      properties: {
+        status: { type: "string", enum: ["open", "done", "dropped"] },
+        fix: { type: "string" },
+        reason: { type: "string" },
+      },
       required: ["status"],
     }),
     run: (fetch, hub, input) =>
