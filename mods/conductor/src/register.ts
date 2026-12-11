@@ -5,6 +5,12 @@ import { requireBranchPolicy } from "@quartetto/core/pure/executor";
 import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "@quartetto/core/pure/usage";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { ACCEPT_TOOLS, isAcceptToolName, recordViewedRead, runAcceptTool } from "./acceptance.js";
+import {
+  checkPublishedArtifactsRegistered,
+  isArtifactPublishCall,
+  notePublishedArtifacts,
+  takePublishedArtifacts,
+} from "./artifact-register.js";
 import { deployTargetsOf, recordDeployed } from "./brief.js";
 import type { Caps } from "./caps.js";
 import { maybeCompact, onSessionCompacted, recordStepUsage } from "./compact.js";
@@ -434,6 +440,7 @@ export const register: Register = (on, _options) => {
     if (!e.agentId) clearUnanswered();
     // Hub への記録を待つ間に送り出しが「ターンの途中」と見誤らないよう、先に待機中にする
     if (!e.agentId) state.conductorWorking = false;
+    const published = e.agentId ? [] : takePublishedArtifacts();
     if (reg.active && reg.hubUrl) {
       const caps = makeCaps($);
       const hubUrl = reg.hubUrl;
@@ -452,6 +459,8 @@ export const register: Register = (on, _options) => {
         .then(() =>
           e.agentId ? undefined : checkTextAsk(caps, hubUrl, e.answer, e.turnId).catch(() => false),
         )
+        // publish した Artifact をタスクの成果物に登録しないまま終えたら、次の起こしで直させる
+        .then(() => checkPublishedArtifactsRegistered(caps, hubUrl, published).catch(() => []))
         // 文脈が大きければ、次の起こしより先にターンの切れ目で縮める
         .then(() => (e.agentId ? undefined : maybeCompact(caps, hubUrl)))
         .catch(() => undefined)
@@ -582,6 +591,7 @@ export const register: Register = (on, _options) => {
       // 人間が Console で同じ画像を見られるよう、開いた画像はそのターンの返事に付ける
       noteViewedImageForConsole(input.file_path);
     }
+    if (!e.agentId && isArtifactPublishCall(e.tool, input)) notePublishedArtifacts(result);
     // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
     const command = typeof input.command === "string" ? input.command : "";
     const targets = e.tool === "Bash" ? deployTargetsOf(command) : [];
