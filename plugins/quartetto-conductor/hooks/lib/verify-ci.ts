@@ -47,6 +47,47 @@ export interface RunCiVerifyDeps {
   rev?: string;
 }
 
+/**
+ * ほかの sha の一時ブランチのうち、もう要らないもの。今回のコミットに含まれる (main に入る) ものと、
+ * コミットから VERIFY_STALE_MS を過ぎたもの (push し直しで捨てられた sha) を返す。
+ * 一時ブランチは同じ sha をもう一度確かめない限り消えないため、決まるたびに残りもまとめて消す
+ */
+export async function leftoverVerifyShas(
+  run: ProcessRun,
+  init: { cwd?: string },
+  sha: string,
+  nowMs: number,
+): Promise<string[]> {
+  const listed = await run(["git", "ls-remote", "--heads", "origin", "refs/heads/verify/*"], init);
+  if (listed.exitCode !== 0) return [];
+  const others = [...listed.stdout.matchAll(/refs\/heads\/verify\/([0-9a-f]{40})$/gm)]
+    .map((m) => m[1] ?? "")
+    .filter((other) => other !== sha);
+  if (others.length === 0) return [];
+  // フックの持ち時間に収めるため、1 本ずつ git を呼ばず、履歴とコミットの時刻をまとめて読む
+  const history = await run(["git", "rev-list", `--max-count=${HISTORY_DEPTH}`, sha], init);
+  const inMain = new Set(history.exitCode === 0 ? history.stdout.split("\n") : []);
+  // 手元に無いコミットは別の台の Conductor が確かめている途中かもしれないので、時刻が読めず残る
+  const made = await run(
+    ["git", "log", "--no-walk", "--ignore-missing", "--format=%H %ct", ...others],
+    init,
+  );
+  const madeAt = new Map(
+    (made.exitCode === 0 ? made.stdout.split("\n") : []).map((line) => {
+      const [hash, ct] = line.trim().split(" ");
+      return [hash ?? "", Number(ct) * 1000] as const;
+    }),
+  );
+  return others.filter((other) => {
+    if (inMain.has(other)) return true;
+    const at = madeAt.get(other) ?? 0;
+    return at > 0 && nowMs - at > VERIFY_STALE_MS;
+  });
+}
+
+/** 今回のコミットに含まれるかを見る履歴の深さ。これより古いものはコミットの時刻で消える */
+const HISTORY_DEPTH = 2000;
+
 function retryHint(sha: string): string {
   return `Hub の記録 (GET /v1/ci/verify?repo=${VERIFY_REPO}&sha=${sha}) が passed になってから、同じコマンドをやり直してください`;
 }
@@ -100,8 +141,10 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
   const decided = record ? resultFromRecord(record) : null;
   if (decided) {
     started.delete(sha);
-    // 消し損ねても判定は変えない (残った verify/* は同じ sha の次の確かめで上書きされる)
-    await deps.run(["git", "push", "origin", "--delete", branch], init).catch(() => null);
+    // 消し損ねても判定は変えない
+    const leftovers = await leftoverVerifyShas(deps.run, init, sha, now()).catch(() => []);
+    const branches = [sha, ...leftovers].map(verifyBranchForSha);
+    await deps.run(["git", "push", "origin", "--delete", ...branches], init).catch(() => null);
     return decided;
   }
 

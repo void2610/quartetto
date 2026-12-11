@@ -133,6 +133,45 @@ describe("runCiVerify", () => {
     expect(started.has(SHA)).toBe(false);
   });
 
+  it("決まったら、main に入った一時ブランチと時間の過ぎた一時ブランチもまとめて消す", async () => {
+    const inMain = "a".repeat(40);
+    const old = "b".repeat(40);
+    const fresh = "c".repeat(40);
+    const elsewhere = "d".repeat(40);
+    const now = 10 * VERIFY_STALE_MS;
+    const calls: string[][] = [];
+    const run = (async (argv: string[]) => {
+      calls.push(argv);
+      const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
+      if (argv[1] === "rev-parse") return ok(`${SHA}\n`);
+      if (argv[1] === "ls-remote") {
+        return ok(
+          [SHA, inMain, old, fresh, elsewhere]
+            .map((s) => `${s}\trefs/heads/verify/${s}`)
+            .join("\n"),
+        );
+      }
+      if (argv[1] === "rev-list") return ok(`${SHA}\n${inMain}\n`);
+      if (argv[1] === "log") {
+        // --ignore-missing で手元に無い elsewhere は出てこない
+        return ok(
+          `${old} ${(now - VERIFY_STALE_MS - 1000) / 1000}\n${fresh} ${(now - 60_000) / 1000}\n`,
+        );
+      }
+      return ok();
+    }) as never;
+    const r = await runCiVerify({
+      run,
+      fetch: fetchStatus({ status: "passed", stage: "", tail: "" }),
+      hubUrl: HUB,
+      now: () => now,
+    });
+    expect(r.ok).toBe(true);
+    expect(pushes(calls)).toEqual([
+      ["git", "push", "origin", "--delete", `verify/${SHA}`, `verify/${inMain}`, `verify/${old}`],
+    ]);
+  });
+
   it("失敗の記録は段と末尾を返し、一時ブランチは消す", async () => {
     const { run, calls } = fakeRun();
     const r = await runCiVerify({
