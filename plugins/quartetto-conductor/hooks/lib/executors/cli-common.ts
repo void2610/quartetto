@@ -177,9 +177,9 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
   };
 
-  /** start で選んだモデル (work_kind の別名) があればそれ、無ければ executor の config の model */
+  /** start と同じく、Claude の別名を受け付ける CLI だけが lease に控えた model を使う */
   const leaseModel = (lease: LeaseWithContext): string | null =>
-    str(lease.lease.external_ref?.model) ?? modelOf(lease);
+    (spec.takesClaudeModel ? str(lease.lease.external_ref?.model) : null) ?? modelOf(lease);
 
   const runScript = (
     lease: LeaseWithContext,

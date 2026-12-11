@@ -296,6 +296,17 @@ describe("antigravity アダプター", () => {
     expect(decodedScripts(launch)).not.toContain("libexec");
   });
 
+  it("lease に控えた Claude の別名は、続きを送るときも --model に渡さない", async () => {
+    const events = JSON.stringify({ event: "init", conversation_id: "c-7" });
+    const { caps, scripts } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
+    const lease = ctx("antigravity");
+    lease.lease.external_ref = { ...lease.lease.external_ref, model: "sonnet", work_kind: "code" };
+    await createAntigravityAdapter(caps).send(lease, "続けて");
+    const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(runSh).toContain("--conversation 'c-7'");
+    expect(runSh).not.toContain("--model");
+  });
+
   it("WAITING で終わったら needs_input", async () => {
     const events = JSON.stringify({
       event: "result",
