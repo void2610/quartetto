@@ -66,6 +66,8 @@ export interface Caps {
   /** FIX-32 (5): この Conductor が動いている Mac。無ければ自ホストは無いものとして ssh を使う */
   selfHost?: () => Promise<SelfHost>;
   fetch: HubFetch;
+  /** Hub の token。curl で本文以外 (録画など) を取るときだけ使う */
+  hubToken?: () => Promise<string | null>;
   processRun: ProcessRun;
   toolCall: ToolCall;
   modelComplete: ModelComplete;
