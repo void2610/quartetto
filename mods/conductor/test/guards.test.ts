@@ -618,10 +618,77 @@ describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
     }
   });
 
-  it("対象の道具以外 (Read・Bash) は止めない", () => {
+  it("対象の道具以外 (Read) は止めない", () => {
     expect(
       checkG20({ tool: "Read", input: { file_path: "/repo/apps/console/src/App.tsx" } }, root),
     ).toBeNull();
-    expect(checkG20(bash("sed -i '' s/a/b/ apps/console/src/App.tsx"), root)).toBeNull();
+  });
+
+  it("Bash で apps/console/ と tools/ の下へ書くコマンドは拒否し、渡し先を示す", () => {
+    for (const command of [
+      "sed -i 's/a/b/' apps/console/src/x.tsx",
+      "sed -i '' s/a/b/ apps/console/src/App.tsx",
+      "perl -i -pe 's/a/b/' tools/qt-muse/src/a.ts",
+      "echo x > tools/qt-muse/src/a.ts",
+      "echo x >> apps/console/src/x.tsx",
+      "echo x 2> tools/log.txt",
+      "cp /tmp/a apps/console/b",
+      "mv /tmp/a tools/b",
+      "rsync -a /tmp/a/ apps/console/b/",
+      "install -m 755 /tmp/a tools/b",
+      "cd /repo && tee tools/x < /tmp/y",
+      "tee -a apps/console/x < /tmp/y",
+      "rm -rf tools/qt-muse",
+      "touch apps/console/src/new.ts",
+      "truncate -s 0 tools/x",
+      "patch tools/x < /tmp/y.patch",
+      "echo x > 'tools/with space.ts'",
+    ]) {
+      const decision = checkG20(bash(command), root);
+      expect(decision?.action, command).toBe("deny");
+      if (decision?.action === "deny") {
+        expect(decision.reason).toContain("qt_exec_start（executor muse）で Muse に渡す");
+      }
+      expect(checkToolCallSync(bash(command), root).action, command).toBe("deny");
+    }
+    const userRoot = ctx({ sessionRoot: "/Users/u/repo" });
+    for (const command of [
+      "cat <<'EOF' > /Users/u/repo/apps/console/a.ts\nx\nEOF",
+      "cd /Users/u/repo && tee tools/x < /tmp/y",
+    ]) {
+      expect(checkG20(bash(command), userRoot)?.action, command).toBe("deny");
+    }
+  });
+
+  it("読むだけの Bash コマンドは止めない", () => {
+    for (const command of [
+      "cat apps/console/x > /tmp/y",
+      "grep -r foo tools/",
+      "git diff -- apps/console/",
+      "pnpm -s deploy:console",
+      "pnpm -s build:mods",
+      "cd apps/console && pnpm test",
+      "grep foo tools/x 2>&1",
+      "echo x > /dev/null",
+      "sed 's/a/b/' apps/console/src/x.tsx > /tmp/y",
+      "cp apps/console/x /tmp/y",
+      "echo 'x > tools/y'",
+      "cat <<'EOF' > /tmp/y\necho x > tools/z\nEOF",
+    ]) {
+      expect(checkG20(bash(command), root), command).toBeNull();
+      expect(checkToolCallSync(bash(command), root).action, command).toBe("allow");
+    }
+  });
+
+  it("sessionRoot の外への Bash の書き込みは通す", () => {
+    for (const command of [
+      "echo x > /other/apps/console/a.ts",
+      "sed -i 's/a/b/' /other/tools/x",
+      "cp /tmp/a /other/tools/b",
+      "cd /other/repo && tee apps/console/x < /tmp/y",
+      "cd /other/repo && echo x > tools/y",
+    ]) {
+      expect(checkG20(bash(command), root), command).toBeNull();
+    }
   });
 });
