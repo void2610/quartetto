@@ -12,10 +12,14 @@ export interface DeliverableReportLike {
 
 const HTTP_REF = /^https?:\/\//;
 const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}\b/i;
+const DIVERSION_COMMIT_URL =
+  /^https:\/\/app\.diversion\.dev\/repo\/dv\.repo\.[0-9a-f-]+\/commit\/dv\.commit\.\d+(?:[/?#]|$)/i;
 
-/** 種類が url の GitHub のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
+/** 種類が url の GitHub と Diversion のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
 export function normalizeArtifactKind(kind: string, ref: string): string {
-  return kind === "url" && GITHUB_COMMIT_URL.test(ref) ? "commit" : kind;
+  return kind === "url" && (GITHUB_COMMIT_URL.test(ref) || DIVERSION_COMMIT_URL.test(ref))
+    ? "commit"
+    : kind;
 }
 
 /** 報告から成果物の URL を取り出す。種類が書かれていない URL は url として扱う */

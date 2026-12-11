@@ -78,6 +78,12 @@ describe("成果物の題", () => {
     expect(artifactRefText("pr", "void2610/quartetto#12")).toBe("PR void2610/quartetto#12");
     expect(artifactRefText("file", "void2610/nix-config@923848cabc")).toBe("nix-config@923848c");
     expect(artifactRefText("commit", "8962bf4abc")).toBe("8962bf4");
+    expect(
+      artifactRefText(
+        "commit",
+        "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/commit/dv.commit.181/view",
+      ),
+    ).toBe("Diversion dv.commit.181");
   });
 
   it("data の title が無ければ message の最初の行を題にする", () => {
