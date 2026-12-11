@@ -873,6 +873,12 @@ export interface ConsoleFinishedTasksPage {
 export const FINISHED_TASKS_PAGE_SIZE = 20;
 
 /** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06, CN-23) */
+export interface ConsoleMediaRead {
+  status: number;
+  headers: Record<string, string>;
+  body: Uint8Array | null;
+}
+
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
@@ -938,6 +944,8 @@ export interface ConsoleApiShape {
   ): Promise<{ ok: boolean }>;
   /** CN-26: 添付の実体を取る。無ければ null */
   attachment(id: string): Promise<ConsoleAttachmentData | null>;
+  /** Worker の録画を Range に応えて取る (docs/design/worker-recordings.md)。無ければ status 404 */
+  media(id: string, range: string | null): Promise<ConsoleMediaRead>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
   waitForChange(timeoutMs: number): Promise<boolean>;
   /** 記憶の画面: active と置き換え済みの記憶と、答え待ちの見直し */

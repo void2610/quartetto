@@ -62,11 +62,16 @@ const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/commit\
 const DIVERSION_COMMIT_URL =
   /^https:\/\/app\.diversion\.dev\/repo\/[^/\s]+\/commit\/(dv\.commit\.\d+)/i;
 
+const HUB_MEDIA = /\/v1\/media\/(med_[0-9a-f]{16})$/;
+
 /**
  * 成果物そのものを開く URL。http(s) の ref はそのまま、「owner/repo#n」は GitHub の PR、
  * 「owner/repo@sha」は GitHub のコミット。sha だけのコミットはプロジェクトの repo で補う。作れなければ null
  */
 export function artifactHref(kind: string, ref: string, repo?: string | null): string | null {
+  // Hub の録画は認証が要るので、Console の口から開く
+  const media = kind === "video" ? HUB_MEDIA.exec(ref) : null;
+  if (media) return `/api/media/${media[1]}`;
   if (HTTP_REF.test(ref)) return ref;
   const pr = REPO_PR.exec(ref);
   if (pr) return `https://github.com/${pr[1]}/${pr[2]}/pull/${pr[3]}`;
