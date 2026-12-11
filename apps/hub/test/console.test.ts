@@ -1620,7 +1620,9 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
   const hostIds = ["mac-a", "mac-b", "win-a", "cloud"];
   const agentIds = ["res-conductor", "res-claude", "res-claude-api", "res-muse"];
   afterAll(async () => {
+    await env.DB.prepare("DELETE FROM events WHERE lease_id LIKE 'lse_res%'").run();
     await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_res%'").run();
+    await env.DB.prepare("DELETE FROM tasks WHERE id = 'res-task'").run();
     await env.DB.prepare("DELETE FROM executors WHERE id LIKE 'res-%'").run();
     await env.DB.prepare("DELETE FROM agents WHERE id LIKE 'res-%'").run();
     await env.DB.prepare(
@@ -1812,6 +1814,126 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     await expect(
       svc.updateHostSettings("mac-a", { enabled: true, max_concurrency: 0 }),
     ).rejects.toThrow("不正");
+  });
+  it("agent(id)・host(id) は本体・active な lease・経過 (新しい順、上限50件) を返し、索引で引く", async () => {
+    const db = env.DB;
+    await db
+      .prepare(
+        "INSERT INTO tasks (id, project_id, title, status, notes, data, created_at, updated_at) VALUES ('res-task', 'res-proj', '終わった作業', 'done', '', '{}', ?, ?)",
+      )
+      .bind(TS, TS)
+      .run();
+    // 閉じた lease の経過も詳細に出る (cloud で終わった Claude API の作業)
+    await db
+      .prepare(
+        "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES ('lse_res9', 'res-muse-exec', 'res-proj', 'res-task', 'released', '{}', 'res-claude-api', 'cloud', ?, ?)",
+      )
+      .bind(TS, TS)
+      .run();
+    const event = (leaseId: string, taskId: string | null, type: string, payload: object) =>
+      db
+        .prepare(
+          "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(taskId, leaseId, type, JSON.stringify(payload), TS)
+        .run();
+    await event("lse_res9", "res-task", "lease.acquired", {});
+    await event("lse_res9", "res-task", "worker.status", { state: "finished" });
+    await event("lse_res9", "res-task", "lease.released", { reason: "closed" });
+    await event("lse_res3", null, "worker.status", { state: "working" });
+    // 上限50件の確かめに、Muse の lease へ出来事を55件入れる
+    await db.batch(
+      Array.from({ length: 55 }, () =>
+        db
+          .prepare(
+            "INSERT INTO events (task_id, lease_id, type, payload, created_at) VALUES (NULL, 'lse_res1', 'worker.status', ?, ?)",
+          )
+          .bind(JSON.stringify({ state: "working" }), TS),
+      ),
+    );
+    const svc = createConsoleService(db, undefined, async () => true);
+
+    const muse = await svc.agent("res-muse");
+    expect(muse.agent.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);
+    expect(muse.agent.active).toBe(2);
+    expect(muse.leases.map((l) => l.id).sort()).toEqual(["lse_res1", "lse_res2"]);
+    expect(muse.events).toHaveLength(50);
+    expect(muse.events.every((e) => e.agent_id === "res-muse")).toBe(true);
+    const seqs = muse.events.map((e) => e.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => b - a));
+
+    const api = await svc.agent("res-claude-api");
+    expect(api.leases).toEqual([]);
+    expect(api.events.map((e) => e.type)).toEqual([
+      "lease.released",
+      "worker.status",
+      "lease.acquired",
+    ]);
+    expect(api.events[0]?.task_title).toBe("終わった作業");
+    expect(api.events[0]?.host_id).toBe("cloud");
+
+    const macA = await svc.host("mac-a");
+    // 作業中の一覧には Conductor の lease も出すが、台の active には数えない
+    expect(macA.leases.map((l) => l.id)).toEqual(["lse_res3"]);
+    expect(macA.host.active).toBe(0);
+    expect(macA.host.connected).toBe(true);
+    expect(macA.events.map((e) => e.agent_id)).toEqual(["res-conductor"]);
+
+    const cloud = await svc.host("cloud");
+    expect(cloud.leases).toEqual([]);
+    expect(cloud.host.connected).toBeNull();
+    expect(cloud.events.map((e) => e.type)).toEqual([
+      "lease.released",
+      "worker.status",
+      "lease.acquired",
+    ]);
+    await expect(svc.agent("res-none")).rejects.toBeTruthy();
+    await expect(svc.host("res-none")).rejects.toBeTruthy();
+
+    // lease と出来事の引き方が索引を使うこと (EXPLAIN QUERY PLAN)
+    const plan = async (sql: string, bind: string): Promise<string> => {
+      const { results } = await db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .bind(bind)
+        .all<{ detail: string }>();
+      return results.map((r) => r.detail).join("\n");
+    };
+    expect(
+      await plan(
+        "SELECT * FROM leases WHERE status = 'active' AND agent_id = ? ORDER BY acquired_at",
+        "res-muse",
+      ),
+    ).toContain("leases_agent_active");
+    expect(
+      await plan(
+        "SELECT * FROM leases WHERE status = 'active' AND host_id = ? ORDER BY acquired_at",
+        "mac-a",
+      ),
+    ).toContain("leases_host_active");
+    expect(
+      await plan(
+        "SELECT id FROM leases WHERE status IN ('active', 'released') AND agent_id = ?",
+        "res-muse",
+      ),
+    ).toContain("leases_agent_active");
+    expect(
+      await plan(
+        "SELECT id FROM leases WHERE status IN ('active', 'released') AND host_id = ?",
+        "mac-a",
+      ),
+    ).toContain("leases_host_active");
+    expect(
+      await plan(
+        `SELECT e.*, t.title AS task_title, l.agent_id AS agent_id, l.host_id AS host_id,
+                l.executor_id AS executor_id
+         FROM events AS e INDEXED BY events_lease
+         JOIN leases l ON l.id = e.lease_id
+         LEFT JOIN tasks t ON t.id = COALESCE(e.task_id, l.task_id)
+         WHERE e.lease_id IN (?) AND (e.type LIKE 'lease.%' OR e.type = 'worker.status')
+         ORDER BY e.seq DESC LIMIT 50`,
+        "lse_res1",
+      ),
+    ).toContain("events_lease");
   });
 });
 
