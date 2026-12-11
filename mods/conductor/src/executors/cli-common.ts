@@ -177,10 +177,14 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       dir,
       resumeSessionId,
     });
+    const fixedPath =
+      spec.macFixedPath && onMacGui(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
     return [
       "#!/bin/sh",
       `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
-      `${command} > ${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
+      // 写しにダウンロードの印が残ると、GUI のセッションでの初回の起動が確認の画面で起動の手前に止まる
+      ...(fixedPath ? [`xattr -d com.apple.quarantine ${fixedPath} 2>/dev/null`] : []),
+      `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
       `echo $? > ${shellQuote(`${dir}/exit_code`)}`,
       "",
     ].join("\n");
