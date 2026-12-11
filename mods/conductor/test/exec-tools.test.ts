@@ -209,6 +209,58 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(patches).toHaveLength(1);
   });
 
+  it("direct + worker_push: task で枝を名指ししないときは work/<taskId>、QT-PR は none", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main", worker_push: "task" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa");
+    expect(out.external_ref?.brief_pr).toBe("none");
+    expect(prompts[0]).toContain("QT-BRANCH: work/tsk_aaaaaaaaaaaaaaaa");
+    expect(prompts[0]).toContain("QT-PR: none");
+  });
+
+  it("direct + worker_push 省略で枝を名指ししないときは base、QT-PR は none", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("main");
+    expect(out.external_ref?.brief_pr).toBe("none");
+    expect(prompts[0]).toContain("QT-BRANCH: main");
+    expect(prompts[0]).toContain("QT-PR: none");
+  });
+
+  it("direct + worker_push: task で枝を名指ししたときは名指しの枝を使う", async () => {
+    const { caps, prompts } = fakeCapsWithPolicy({
+      branch_policy: { mode: "direct", base: "main", worker_push: "task" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+      branch: "feat/named",
+    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+    expect(out.external_ref?.brief_branch).toBe("feat/named");
+    expect(out.external_ref?.brief_pr).toBe("none");
+    expect(prompts[0]).toContain("QT-BRANCH: feat/named");
+    expect(prompts[0]).toContain("QT-PR: none");
+  });
+
   it("direct で base 以外のブランチを明示し、そのタスクの PR がその枝を使っていれば PR の続きにする (QT-PR は open)", async () => {
     const { caps, prompts } = fakeCapsWithPolicy(
       { branch_policy: { mode: "direct", base: "main" } },
