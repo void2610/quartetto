@@ -7,6 +7,8 @@ export const UNANSWERED_FREE_CALLS = 1;
 export const UNANSWERED_HEAD_CHARS = 40;
 
 const REPLY_TOOL_RE = /qt_console_reply$/;
+// 縮めた後は返事の道具の定義が外れていて、読み込む ToolSearch を止めると返事ができない
+const SCHEMA_LOAD_TOOL = "ToolSearch";
 
 export function isConsoleReplyTool(tool: string): boolean {
   return REPLY_TOOL_RE.test(tool);
@@ -45,6 +47,7 @@ export function checkUnansweredConsole(tool: string): { deny: string } | null {
     clearUnanswered();
     return null;
   }
+  if (tool === SCHEMA_LOAD_TOOL) return null;
   const { items, callsSince } = state.unansweredConsole;
   if (items.length === 0) return null;
   const next = callsSince + 1;
