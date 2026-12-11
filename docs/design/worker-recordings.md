@@ -1,6 +1,6 @@
 # Worker の録画
 
-人間は Worker の録画を、Conductor の手を通らずに Console のタスクから再生する。Conductor は動画を見られないので、録画の受け渡しに Conductor の呼び出しを使わない。
+人間は Worker の録画を、Conductor の手を通らずに Console のタスクから再生する。録画の受け渡しに Conductor の呼び出しは使わないが、届いた録画は Conductor が自分でコマを抜いて見る（Worker が選んだコマだけでは崩れが抜け落ちる）。
 
 ## 置き場
 
@@ -22,3 +22,6 @@
 1. Worker は録画を実行先に mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` を書く。
 2. mod は済みの報告を受けたとき、`video` の成果物を実行先から取り、`POST /v1/media` で上げ、タスクの成果物（`kind: video`、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス、`data.report_key` に報告の鍵）にする。同じ報告の同じ元のパスは上げ直さない。Worker は撮り直した録画を同じパスに置くので、次の報告では同じパスでも上げ直し、Hub は同じタスクの同じ元のパスの録画を最新の 1 件だけ残す。
 3. Console の成果物の行は `kind: video` にフィルムの印を付け、押すと Console の `/api/media/:id` を新しいタブで開く。Console の Worker は `Range` を付けたまま Hub の RPC（`media`）へ渡すので、ブラウザの再生画面が少しずつ読んで再生する。Hub の URL を直に開くと認証で断られる。
+4. Conductor は `qt_video_frames`（media の id か URL、`from_frame`・`to_frame`、`crop`）で録画からコマを抜く。mod は録画を `~/.cache/quartetto/video-frames` に取り、選んだコマ（16 コマを超えると等間隔に間引く）を全体のまま 4 列に並べた一覧画像を作ってパスを返す。
+5. Conductor がその一覧画像を Read で開くと、mod は録画の成果物の `data.conductor_viewed_at` に時刻を書く。Hub に置くので、起動し直しても見直しを求めない。
+6. mod は `qt_exec_send`・`qt_exec_close`・`qt_exec_assign`・`qt_task_accept` の前に、そのタスクの録画で `conductor_viewed_at` の無いものを数え、あれば題と id を挙げて断る。承認のボタンを押すだけの送りは止めない。関門を入れる前に届いた録画は数えない。
