@@ -59,6 +59,8 @@ const REPO_SHA = /^([^/\s#@]+)\/([^/\s#@]+)@([0-9a-f]{7,40})$/i;
 const BARE_SHA = /^[0-9a-f]{7,40}$/i;
 const GITHUB_PR_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/;
 const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/commit\/([0-9a-f]{7,40})/i;
+const DIVERSION_COMMIT_URL =
+  /^https:\/\/app\.diversion\.dev\/repo\/[^/\s]+\/commit\/(dv\.commit\.\d+)/i;
 
 /**
  * 成果物そのものを開く URL。http(s) の ref はそのまま、「owner/repo#n」は GitHub の PR、
@@ -85,6 +87,8 @@ export function artifactRefText(kind: string, ref: string): string {
   if (pull) return `PR ${pull[1]}/${pull[2]}#${pull[3]}`;
   const commit = GITHUB_COMMIT_URL.exec(ref);
   if (commit) return `${commit[2]}@${commit[3]?.slice(0, 7)}`;
+  const dv = DIVERSION_COMMIT_URL.exec(ref);
+  if (dv) return `Diversion ${dv[1]}`;
   if (HTTP_REF.test(ref)) {
     try {
       const url = new URL(ref);
