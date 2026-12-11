@@ -19,7 +19,7 @@ if [ "${1:-}" = "--run" ]; then
     sudo -n /run/current-system/sw/bin/darwin-rebuild switch --flake ".#$target" || rc=$?
   fi
   # 当てが途中で落ちても Conductor が下りたままにならないよう、読み込まれていなければ読み込む
-  if ! launchctl print "gui/$uid/$conductor" >/dev/null 2>&1; then
+  if [ -f "$HOME/Library/LaunchAgents/$conductor.plist" ] && ! launchctl print "gui/$uid/$conductor" >/dev/null 2>&1; then
     launchctl bootstrap "gui/$uid" "$HOME/Library/LaunchAgents/$conductor.plist" || rc=$?
   fi
   echo "$(date '+%F %T') 当て終わり: rc=$rc"
@@ -27,7 +27,10 @@ if [ "${1:-}" = "--run" ]; then
 fi
 
 target="${1:?flake の target (例: server) を渡す}"
-self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+# launchd の sh には書類フォルダを読む許しが無い台があるので、書類フォルダの外に写したものを流す
+self="$HOME/.local/share/qt-apply-nix/apply-nix-config.sh"
+mkdir -p "$(dirname "$self")"
+cp "$0" "$self"
 job="${TMPDIR:-/tmp}/$label.plist"
 cat >"$job" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
