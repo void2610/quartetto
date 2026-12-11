@@ -689,6 +689,23 @@ describe("Artifact の種類の正し", () => {
   });
 });
 
+describe("サービスの入口の URL", () => {
+  it("Diversion の入口やコミット以外の URL は成果物として受け付けない", async () => {
+    for (const ref of [
+      "https://app.diversion.dev",
+      "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/files",
+      "https://github.com/",
+    ]) {
+      const res = await put("/v1/artifacts", { kind: "url", ref, task_id: taskId });
+      expect(res.status).toBe(400);
+    }
+    const commit = "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/commit/dv.commit.183/view";
+    const ok = await put("/v1/artifacts", { kind: "url", ref: commit, task_id: taskId });
+    expect(ok.status).toBe(200);
+    expect((ok.body as { kind: string }).kind).toBe("commit");
+  });
+});
+
 describe("Artifact の data の上書き", () => {
   it("data は渡した鍵だけを上書きし、ほかの鍵は残す", async () => {
     await put("/v1/artifacts", {

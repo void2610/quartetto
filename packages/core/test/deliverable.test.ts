@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { deliverableUrls, normalizeArtifactKind } from "../src/pure/deliverable.js";
+import {
+  deliverableUrls,
+  isServiceOnlyUrl,
+  normalizeArtifactKind,
+} from "../src/pure/deliverable.js";
 import { validateQtReport } from "../src/pure/report.js";
 
 const baseReport = {
@@ -33,6 +37,43 @@ describe("normalizeArtifactKind", () => {
     expect(
       deliverableUrls({ artifacts: [{ ref: "https://github.com/o/r/commit/0123abcd4567" }] }),
     ).toEqual([{ kind: "commit", ref: "https://github.com/o/r/commit/0123abcd4567" }]);
+  });
+});
+
+describe("isServiceOnlyUrl", () => {
+  it("サービスの入口とコミット以外の Diversion の URL を成果物にしない", () => {
+    expect(isServiceOnlyUrl("https://app.diversion.dev")).toBe(true);
+    expect(isServiceOnlyUrl("https://app.diversion.dev/")).toBe(true);
+    expect(isServiceOnlyUrl("https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/files")).toBe(
+      true,
+    );
+    expect(isServiceOnlyUrl("https://muse.ai/")).toBe(true);
+    expect(isServiceOnlyUrl("https://github.com")).toBe(true);
+    expect(isServiceOnlyUrl("https://claude.ai")).toBe(true);
+  });
+
+  it("コミット・文書・ファイルそのものの URL と、ほかのサイトの入口は成果物のまま", () => {
+    expect(
+      isServiceOnlyUrl(
+        "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/commit/dv.commit.183/view",
+      ),
+    ).toBe(false);
+    expect(isServiceOnlyUrl("https://github.com/o/r/commit/0123abcd")).toBe(false);
+    expect(isServiceOnlyUrl("https://claude.ai/artifact/BEArRQ2Poec1u8UTxXoh5F")).toBe(false);
+    expect(isServiceOnlyUrl("https://muse.ai/files/abc/strip.jpg")).toBe(false);
+    expect(isServiceOnlyUrl("https://my-game.pages.dev")).toBe(false);
+    expect(isServiceOnlyUrl("not a url")).toBe(false);
+  });
+
+  it("報告の成果物の URL から外す", () => {
+    expect(
+      deliverableUrls({
+        artifacts: [
+          { kind: "url", ref: "https://app.diversion.dev" },
+          { kind: "doc", ref: "https://claude.ai/artifact/abc" },
+        ],
+      }),
+    ).toEqual([{ kind: "doc", ref: "https://claude.ai/artifact/abc" }]);
   });
 });
 
