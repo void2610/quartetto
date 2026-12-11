@@ -753,9 +753,9 @@ describe("候補選び (6.7)", () => {
   });
 });
 
-describe("候補の並び (M-03: 今すぐ取れる → 優先の順 → id)", () => {
-  it("稼働数ではなく sort_order の順に並び、塞がったものは後ろへ回る", async () => {
-    // ord-z を最優先、ord-full はその次、ord-a は最後 (sort_order は登録で必須)
+describe("候補の並び (M-03: 今すぐ取れる → エージェントの順 → 台の順 → id)", () => {
+  it("executors.sort_order では並ばず、塞がったものは後ろへ回る", async () => {
+    // エージェントの無い行は id の順。executors.sort_order は並びに使わない
     await makeExecutor("ord-z", { capabilities: ["ord"], sort_order: 10 });
     await makeExecutor("ord-a", { capabilities: ["ord"], sort_order: 30 });
     await makeExecutor("ord-full", { capabilities: ["ord"], max_concurrency: 1, sort_order: 20 });
@@ -776,8 +776,8 @@ describe("候補の並び (M-03: 今すぐ取れる → 優先の順 → id)", (
     const ids = (res.body as { candidates: { executor_id: string }[] }).candidates.map(
       (c) => c.executor_id,
     );
-    expect(ids).toEqual(["ord-z", "ord-a", "ord-full"]);
-    await env.DB.prepare("UPDATE executors SET sort_order = 5 WHERE id = 'ord-a'").run();
+    expect(ids).toEqual(["ord-a", "ord-z", "ord-full"]);
+    await env.DB.prepare("UPDATE executors SET sort_order = 5 WHERE id = 'ord-z'").run();
     const res2 = await req("/v1/candidates?project_id=demo&requires=ord");
     expect(
       (res2.body as { candidates: { executor_id: string }[] }).candidates.map((c) => c.executor_id),

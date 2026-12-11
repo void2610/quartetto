@@ -102,6 +102,7 @@ async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: strin
 interface PlacementAgent {
   needs: string[];
   abilities: string[];
+  sort_order: number;
   /** 台を渡されなくても動ける (操作する場所を自分で持つ Muse)。ほかのエージェントは組める台でだけ動く */
   hostless: boolean;
 }
@@ -109,6 +110,7 @@ interface PlacementAgent {
 interface PlacementHost {
   id: string;
   labels: string[];
+  sort_order: number;
 }
 
 /** 実行先の行が、どの台で何を出す Worker になるか。エージェントの行は要るものを出す使える台ごとに開き、台なしで動けるエージェントは台なしも足す */
@@ -116,21 +118,36 @@ function placementsFor(
   ex: ExecutorRowFull,
   agents: Map<string, PlacementAgent>,
   hosts: PlacementHost[],
-): { hostId: string | null; labels: string[] }[] {
+): { hostId: string | null; labels: string[]; hostSortOrder: number | null }[] {
   if (!ex.agent_id) {
-    return [{ hostId: ex.host_id ?? null, labels: parseJson<string[]>(ex.capabilities, []) }];
+    const host = ex.host_id ? (hosts.find((h) => h.id === ex.host_id) ?? null) : null;
+    return [
+      {
+        hostId: ex.host_id ?? null,
+        labels: parseJson<string[]>(ex.capabilities, []),
+        hostSortOrder: host?.sort_order ?? null,
+      },
+    ];
   }
   const agent = agents.get(ex.agent_id);
   if (!agent) return [];
   if (ex.host_id) {
     const host = hosts.find((h) => h.id === ex.host_id) ?? null;
-    return [{ hostId: ex.host_id, labels: workerLabels(agent, host) }];
+    return [
+      {
+        hostId: ex.host_id,
+        labels: workerLabels(agent, host),
+        hostSortOrder: host?.sort_order ?? null,
+      },
+    ];
   }
   return [
-    ...(agent.hostless ? [{ hostId: null, labels: workerLabels(agent, null) }] : []),
+    ...(agent.hostless
+      ? [{ hostId: null, labels: workerLabels(agent, null), hostSortOrder: null }]
+      : []),
     ...hosts
       .filter((h) => agentFitsHost(agent, h))
-      .map((h) => ({ hostId: h.id, labels: workerLabels(agent, h) })),
+      .map((h) => ({ hostId: h.id, labels: workerLabels(agent, h), hostSortOrder: h.sort_order })),
   ];
 }
 
@@ -139,11 +156,11 @@ async function loadPlacementTables(
   db: D1Database,
 ): Promise<{ agents: Map<string, PlacementAgent>; hosts: PlacementHost[] }> {
   const { results: agentRows } = await db
-    .prepare("SELECT id, needs, abilities, config FROM agents")
-    .all<{ id: string; needs: string; abilities: string; config: string }>();
+    .prepare("SELECT id, needs, abilities, config, sort_order FROM agents")
+    .all<{ id: string; needs: string; abilities: string; config: string; sort_order: number }>();
   const { results: hostRows } = await db
-    .prepare("SELECT id, labels FROM hosts WHERE enabled = 1 ORDER BY sort_order, id")
-    .all<{ id: string; labels: string }>();
+    .prepare("SELECT id, labels, sort_order FROM hosts WHERE enabled = 1 ORDER BY sort_order, id")
+    .all<{ id: string; labels: string; sort_order: number }>();
   return {
     agents: new Map(
       agentRows.map((a) => [
@@ -151,12 +168,17 @@ async function loadPlacementTables(
         {
           needs: parseJson<string[]>(a.needs, []),
           abilities: parseJson<string[]>(a.abilities, []),
+          sort_order: a.sort_order,
           hostless:
             typeof parseJson<Record<string, unknown>>(a.config, {}).control_host === "string",
         },
       ]),
     ),
-    hosts: hostRows.map((h) => ({ id: h.id, labels: parseJson<string[]>(h.labels, []) })),
+    hosts: hostRows.map((h) => ({
+      id: h.id,
+      labels: parseJson<string[]>(h.labels, []),
+      sort_order: h.sort_order,
+    })),
   };
 }
 
@@ -171,6 +193,10 @@ export interface Candidate {
   executor_active: number;
   executor_max: number | null;
   sort_order: number;
+  /** 優先の順: エージェントの sort_order (エージェントの無い行は null で後ろ) */
+  agent_sort_order: number | null;
+  /** 優先の順: 台の sort_order (台なしは null で、同じエージェントの中では先) */
+  host_sort_order: number | null;
   pool_active: number;
   pool_capacity: number | null;
   pool_paused_until: string | null;
@@ -249,7 +275,7 @@ export async function computeCandidates(
   projectId: string,
 ): Promise<Candidate[]> {
   const { results } = await db
-    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY sort_order, id")
+    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY id")
     .all<ExecutorRowFull>();
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
@@ -304,6 +330,8 @@ export async function computeCandidates(
         executor_active,
         executor_max: ex.max_concurrency,
         sort_order: ex.sort_order,
+        agent_sort_order: ex.agent_id ? (tables.agents.get(ex.agent_id)?.sort_order ?? null) : null,
+        host_sort_order: placement.hostSortOrder,
         pool_active,
         pool_capacity,
         pool_paused_until,
@@ -312,11 +340,19 @@ export async function computeCandidates(
       });
     }
   }
-  // M-03: (1) 今すぐ取れるもの (2) 優先の順 (sort_order。登録で必須) (3) id 昇順
+  // M-03: (1) 今すぐ取れるもの (2) エージェントの優先の順 (agents.sort_order)
+  // (3) 台の優先の順 (hosts.sort_order。台なしは同じエージェントの中で先) (4) id 昇順。
+  // executors.sort_order は並びに使わない。エージェントの無い行はエージェントの順の後ろに置く
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
-    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    const agentA = a.agent_sort_order ?? Number.POSITIVE_INFINITY;
+    const agentB = b.agent_sort_order ?? Number.POSITIVE_INFINITY;
+    if (agentA !== agentB) return agentA - agentB;
+    const hostA = a.host_sort_order ?? Number.NEGATIVE_INFINITY;
+    const hostB = b.host_sort_order ?? Number.NEGATIVE_INFINITY;
+    if (hostA !== hostB) return hostA - hostB;
     if (a.executor_id !== b.executor_id) return a.executor_id < b.executor_id ? -1 : 1;
+    if ((a.host_id ?? "") === (b.host_id ?? "")) return 0;
     return (a.host_id ?? "") < (b.host_id ?? "") ? -1 : 1;
   });
   return candidates;

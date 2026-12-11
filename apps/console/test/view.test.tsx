@@ -2667,6 +2667,96 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(screen.getByLabelText("増やす")).toBeTruthy();
   });
 
+  it("エージェント詳細の「…」で優先を下げると隣と入れ替えて保存し、位置がすぐ変わる", async () => {
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        sent.push({ url, body: init?.body ?? "" });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    try {
+      render(
+        <AppView
+          snapshot={detailSnapshot}
+          now={now}
+          route="#/resources/agents/claude"
+          agentDetail={agentDetail("claude")}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText("Claude の設定"));
+      const menu = document.body.querySelector(".exec-menu");
+      // Conductor は数えず、Claude が上から 1 番目
+      expect(menu?.textContent).toContain("優先の順");
+      expect(menu?.textContent).toContain("上から 1 番目");
+      expect(
+        (document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+      fireEvent.click(
+        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+      );
+      await act(async () => {});
+      expect(sent[0]?.url).toBe("/api/agents/reorder");
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({
+        ids: ["conductor", "claude-api", "claude", "muse"],
+      });
+      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 2 番目");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("台詳細の「…」で優先を上げると隣と入れ替えて保存し、保存できなければ戻して知らせる", async () => {
+    const sent: { url: string; body: string }[] = [];
+    let fail = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        sent.push({ url, body: init?.body ?? "" });
+        return fail
+          ? { ok: false, json: async () => ({ ok: false }) }
+          : { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    const toasts: string[] = [];
+    const onToast = (e: Event) => toasts.push((e as CustomEvent<string>).detail);
+    window.addEventListener("qt-toast", onToast);
+    try {
+      render(
+        <AppView
+          snapshot={detailSnapshot}
+          now={now}
+          route="#/resources/hosts/mac-b"
+          hostDetail={hostDetail("mac-b")}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText("mac-b の設定"));
+      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 2 番目");
+      fireEvent.click(
+        document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLElement,
+      );
+      await act(async () => {});
+      expect(sent[0]?.url).toBe("/api/hosts/reorder");
+      expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({
+        ids: ["mac-b", "mac-a", "win-a", "cloud"],
+      });
+      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 1 番目");
+      // 保存に失敗したら元の位置に戻り、トーストが出る
+      fail = true;
+      fireEvent.click(
+        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+      );
+      await act(async () => {});
+      expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 1 番目");
+      expect(toasts).toContain("優先の順を保存できませんでした");
+    } finally {
+      window.removeEventListener("qt-toast", onToast);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("詳細を直接開いても出て、中央の見出しはリソース、ナビが光る", () => {
     const { container } = render(
       <AppView snapshot={detailSnapshot} now={now} route="#/resources/agents/muse" />,
@@ -4979,6 +5069,23 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
     expect(menu?.textContent).toContain("同時に動かせる数");
     expect(menu?.textContent).toContain("上限なし");
     expect(menu?.textContent).not.toContain("優先");
+  });
+
+  it("エージェントと台の一覧は sort_order の順に並ぶ", () => {
+    const shuffled: ConsoleSnapshot = {
+      ...snap,
+      agents: [...(snap.agents ?? [])].reverse(),
+      hosts: [...(snap.hosts ?? [])].reverse(),
+    };
+    const { container } = render(<AppView snapshot={shuffled} now={now} route="#/resources" />);
+    expect(
+      [...container.querySelectorAll("[data-host]")].map((el) => el.getAttribute("data-host")),
+    ).toEqual(["mac-a", "mac-b", "win-a", "cloud"]);
+    const agentIds = [...container.querySelectorAll("[data-agent]")].map((el) =>
+      el.getAttribute("data-agent"),
+    );
+    // 枠ごとに分かれるが、枠の中と枠の並びは優先の順
+    expect(agentIds).toEqual(["conductor", "claude", "claude-api", "muse"]);
   });
 
   it("エージェントを使わないにすると保存が呼ばれ、「元に戻す」で戻る", async () => {

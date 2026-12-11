@@ -192,6 +192,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
         <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
         <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
           <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
+          <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
           <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
         </div>
         </sc-for>
@@ -350,6 +351,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
   <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
   <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
     <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
+    <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
     <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
   </div>
   </sc-for>
@@ -514,6 +516,7 @@ class Component extends DCLogic {
       }[agent.id];
       menuItems = [
         { label: '使う', isSwitch: true, checked: agent.enabled ? 'true' : 'false' },
+        { label: '優先の順', sub: '上から ' + agent.order + ' 番目', isOrder: true },
         { label: '同時に動かせる数', sub: agent.max === null ? '上限なし' : String(agent.max), isCount: true }
       ];
     } else {
@@ -591,6 +594,7 @@ class Component extends DCLogic {
       ];
       menuItems = [
         { label: '使う', isSwitch: true, checked: 'true' },
+        { label: '優先の順', sub: '上から ' + host.order + ' 番目', isOrder: true },
         { label: '同時に動かせる数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true }
       ];
     }
