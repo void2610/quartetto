@@ -527,6 +527,84 @@ export class HistoryAccumulator {
   }
 }
 
+/** 画面のいまの窓から読んだ、発言の並びとバブルの生の読み取り */
+export interface RawWindow {
+  order: string[];
+  raw: RawBubble[];
+}
+
+/**
+ * 1回分の窓の発言を、history と同じ組み立て (発言ごとにまとめて並べる) で返す。
+ * status の last_messages もこれを通し、status だけの読み方を持たない
+ */
+export function messagesFromWindow(
+  order: string[],
+  raw: RawBubble[],
+  withImages = false,
+): ChatMessage[] {
+  const acc = new HistoryAccumulator();
+  acc.add(order, raw, withImages);
+  return acc.messages();
+}
+
+/**
+ * 画面のいまの窓から発言を読む唯一の読み手。status と history の両方がこれを通る。
+ * コードの枠は content-visibility: auto で、画面の外にある間は中身の innerText が
+ * 空になる (2026-12-11 実測: 新しい発言に押されて画面の上へ出た qt-report の JSON が
+ * status の innerText から抜け、textContent にはあった。history はスクロールで
+ * 画面へ入れるため読めていた)。読む間だけ visible にし、読み終わったら戻す
+ */
+export async function readRawWindow(page: Page): Promise<RawWindow> {
+  return page.evaluate(
+    (markers) => {
+      const items = [...document.querySelectorAll(markers.item)];
+      const bubbleEls = [...document.querySelectorAll(markers.bubble)];
+      const forced: [HTMLElement, string][] = [];
+      for (const bubble of bubbleEls) {
+        for (const el of [bubble, ...bubble.querySelectorAll("*")]) {
+          const htmlEl = el as HTMLElement;
+          if (getComputedStyle(htmlEl).contentVisibility === "auto") {
+            forced.push([htmlEl, htmlEl.style.contentVisibility]);
+            htmlEl.style.contentVisibility = "visible";
+          }
+        }
+      }
+      try {
+        const raw = bubbleEls.map((el) => {
+          const item = el.closest(markers.item);
+          const itemId = item?.getAttribute("data-message-id") ?? null;
+          let imageId: string | null = null;
+          if (el.matches(markers.media) && el.querySelector("img")) {
+            const medias = item ? [...item.querySelectorAll(markers.media)] : [el];
+            imageId = `${itemId ?? "unknown"}-${medias.indexOf(el)}`;
+          }
+          return {
+            text: (el as HTMLElement).innerText ?? "",
+            messageRole: item?.getAttribute("data-message-role") ?? null,
+            userMarker: (el.getAttribute("class") ?? "").includes(markers.user),
+            hasProse: el.querySelector(markers.prose) !== null,
+            imageId,
+            itemId,
+          };
+        });
+        return {
+          order: items.map((it) => it.getAttribute("data-message-id") ?? "").filter((id) => id),
+          raw,
+        };
+      } finally {
+        for (const [el, saved] of forced) el.style.contentVisibility = saved;
+      }
+    },
+    {
+      bubble: SELECTORS.bubbleCss,
+      user: SELECTORS.userBubbleMarker,
+      prose: SELECTORS.proseSelector,
+      item: SELECTORS.messageItemCss,
+      media: SELECTORS.mediaBubbleCss,
+    },
+  );
+}
+
 /**
  * 発言の ID の並びを、新しく読んだ並びで更新する。新しい並びに無い ID は、
  * 元の並びで後ろに続いていた ID の手前へ残す (描画から外れた発言を落とさない)
@@ -796,11 +874,11 @@ export class MuseDriver {
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(3_000);
-      const texts = await page.locator(SELECTORS.bubbleCss).allInnerTexts();
-      const messages = texts
-        .map((t) => t.trim())
-        .filter(Boolean)
-        .slice(-3);
+      // 発言の読み取りは history と同じ読み手を通す。吹き出しの innerText を直接取ると、
+      // 画面の外へ出たコードの枠 (qt-report の JSON) が抜ける (readRawWindow の注記)
+      const window = await readRawWindow(page);
+      const texts = messagesFromWindow(window.order, window.raw).map((m) => m.text);
+      const messages = texts.slice(-3);
       // 生成中は markdown 要素の属性が直接の信号になる。停止・承認は会話の列の中だけ探す
       const streaming = (await page.locator(SELECTORS.streamingSelector).count()) > 0;
       const stopButton = await findButtonInConversation(page, SELECTORS.stopNamePart);
@@ -1016,39 +1094,7 @@ export class MuseDriver {
       const saved = new Map<string, string>();
       const history = new HistoryAccumulator();
       const readWindow = async (): Promise<number> => {
-        const { order, raw } = await page.evaluate(
-          (markers) => {
-            const items = [...document.querySelectorAll(markers.item)];
-            const bubbles = [...document.querySelectorAll(markers.bubble)].map((el) => {
-              const item = el.closest(markers.item);
-              const itemId = item?.getAttribute("data-message-id") ?? null;
-              let imageId: string | null = null;
-              if (el.matches(markers.media) && el.querySelector("img")) {
-                const medias = item ? [...item.querySelectorAll(markers.media)] : [el];
-                imageId = `${itemId ?? "unknown"}-${medias.indexOf(el)}`;
-              }
-              return {
-                text: (el as HTMLElement).innerText ?? "",
-                messageRole: item?.getAttribute("data-message-role") ?? null,
-                userMarker: (el.getAttribute("class") ?? "").includes(markers.user),
-                hasProse: el.querySelector(markers.prose) !== null,
-                imageId,
-                itemId,
-              };
-            });
-            return {
-              order: items.map((it) => it.getAttribute("data-message-id") ?? "").filter((id) => id),
-              raw: bubbles,
-            };
-          },
-          {
-            bubble: SELECTORS.bubbleCss,
-            user: SELECTORS.userBubbleMarker,
-            prose: SELECTORS.proseSelector,
-            item: SELECTORS.messageItemCss,
-            media: SELECTORS.mediaBubbleCss,
-          },
-        );
+        const { order, raw } = await readRawWindow(page);
         // 仮想化で描画から外れると押せなくなるため、見えた窓のうちに保存する
         if (dir !== undefined) {
           for (const m of buildWindow(raw, true)) {
