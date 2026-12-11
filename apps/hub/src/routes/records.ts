@@ -718,7 +718,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     return c.json(artifactOut(row as ArtifactRow));
   });
 
-  // --- artifacts 一覧 (conductor-memory 4節)。kind / task_id で絞れる ---
+  // --- artifacts 一覧 (conductor-memory 4節)。kind / task_id / ref_prefix で絞れる ---
   app.get("/artifacts", async (c) => {
     const url = new URL(c.req.url);
     const conditions: string[] = [];
@@ -732,6 +732,12 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     if (taskId) {
       conditions.push("task_id = ?");
       binds.push(taskId);
+    }
+    // LIKE の型は 50 バイトまでなので、前方一致は substr で比べる
+    const refPrefix = url.searchParams.get("ref_prefix");
+    if (refPrefix) {
+      conditions.push("substr(ref, 1, ?) = ?");
+      binds.push(refPrefix.length, refPrefix);
     }
     const limit = Math.min(Number(url.searchParams.get("limit") ?? "50") || 50, 200);
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
