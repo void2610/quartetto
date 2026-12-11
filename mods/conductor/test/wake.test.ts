@@ -1391,6 +1391,37 @@ describe("起床ループ (7.7)", () => {
       await wakeTick(caps, "https://hub.example", {}, new Date(base + 10 * 60_000));
       expect(submitted).toHaveLength(1);
     });
+
+    it("控えに積んだ後に閉じた訂正は、次に届けるときに出さない", async () => {
+      let open = true;
+      const { caps, submitted } = fakeCaps([
+        ...emptyRoutes,
+        {
+          match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+          respond: () => ({
+            items: open
+              ? [{ id: "agd_3333333333333333", kind: "rule_candidate", content: "閉じた" }]
+              : [],
+          }),
+        },
+      ]);
+      // 1 回目は送れず控えに残る (Conductor が受け取れなかった)
+      let busy = true;
+      const busyCaps = {
+        ...caps,
+        promptSubmit: async (text: string) => {
+          if (busy) throw new Error("busy");
+          submitted.push(text);
+        },
+      } as Caps;
+      const base = Date.parse("2026-11-30T00:00:00.000Z");
+      await wakeTick(busyCaps, "https://hub.example", {}, new Date(base)).catch(() => undefined);
+      expect(submitted).toHaveLength(0);
+      open = false;
+      busy = false;
+      await wakeTick(busyCaps, "https://hub.example", {}, new Date(base + 10 * 60_000));
+      expect(submitted.join("\n")).not.toContain("agd_3333333333333333");
+    });
   });
 
   describe("動かない lease (状態・実行先を問わず 10 分)", () => {
