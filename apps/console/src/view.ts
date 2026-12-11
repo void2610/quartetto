@@ -16,6 +16,7 @@ import {
   isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
+  splitBareUrls,
 } from "@quartetto/core/pure/console";
 import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
@@ -600,18 +601,28 @@ export interface DecisionContent {
 export function parseDecisionContent(content: string): DecisionContent {
   let rest = content.trim();
   let projectName: string | null = null;
-  const prefix = /^([^\s：:。．.？?！!]{1,16})[：:]\s*/.exec(rest);
+  const prefix = /^([^\s：:。．.？?！!]{1,16})[：:](?!\/\/)\s*/.exec(rest);
   if (prefix) {
     projectName = prefix[1] ?? null;
     rest = rest.slice(prefix[0].length);
   }
-  const sentenceEnd = rest.search(/[。．.？?！!]/);
+  const sentenceEnd = sentenceEndOutsideUrls(rest);
   if (sentenceEnd >= 0 && sentenceEnd < rest.length - 1) {
     const question = rest.slice(0, sentenceEnd + 1).trim();
     const supplement = rest.slice(sentenceEnd + 1).trim();
     return { projectName, question, supplement: supplement === "" ? null : supplement };
   }
   return { projectName, question: rest, supplement: null };
+}
+
+/** 文の終わりの記号の位置。URL の中の「.」「?」「!」は文の終わりにしない */
+function sentenceEndOutsideUrls(text: string): number {
+  for (const piece of splitBareUrls(text)) {
+    if (piece.kind === "url") continue;
+    const at = piece.text.search(/[。．.？?！!]/);
+    if (at >= 0) return piece.start + at;
+  }
+  return -1;
 }
 
 export interface DecisionOption {
