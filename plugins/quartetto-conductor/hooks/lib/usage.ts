@@ -202,7 +202,7 @@ async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow
   return parseQtMuseUsage(result.stdout);
 }
 
-/** agy の executor の pool (Google の Pro プラン) */
+/** agy の executor の pool (Antigravity の枠) */
 export const ANTIGRAVITY_POOL_ID = "google-pro";
 const ANTIGRAVITY_USAGE_TIMEOUT_MS = 60_000;
 /** agy usage の窓の名前を、Console と水準の境目が読む窓の種類へ */
@@ -319,7 +319,7 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
   {
     poolId: ANTIGRAVITY_POOL_ID,
     label: "agy",
-    description: "Google の Pro プラン（agy の Gemini）",
+    description: "Antigravity の枠（Gemini アプリの枠とは別）",
     measureEveryMs: USAGE_MEASURE_EVERY_MS,
     pauseOnStop: false,
     measure: (caps, executors) => {
