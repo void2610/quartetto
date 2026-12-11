@@ -38,6 +38,7 @@ export const toolInputSchemas = {
             {
               mode: { type: "string", enum: ["pr", "direct"] },
               base: { type: "string", minLength: 1 },
+              worker_push: { type: "string", enum: ["base", "task"] },
             },
             ["mode", "base"],
           ),

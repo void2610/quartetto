@@ -247,7 +247,11 @@ async function briefBranchFor(
     if (!directBase) return { branch: named, pr: "open" };
     return { branch: named, pr: await directBranchPr(caps, hubUrl, taskId, named) };
   }
-  if (directBase) return { branch: directBase, pr: "none" };
+  if (directBase) {
+    // direct + worker_push: "task" で枝を名指ししないときは、作業の枝に push させる
+    if (!named && policy.worker_push === "task") return { branch: `work/${taskId}`, pr: "none" };
+    return { branch: directBase, pr: "none" };
+  }
   const pr = "open" as const;
   // 既定名は、そのタスクの PR がすでに使っているなら lease ごとの名前にする (前の PR の上書きを防ぐ)
   const base = `work/${taskId}`;
