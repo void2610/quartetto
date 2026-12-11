@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
@@ -18,6 +22,17 @@ const report = {
   questions: [],
   artifacts: [],
 };
+// GNU の stat -f はファイルシステムの表示を出し、"%m" をファイル名と取って失敗する
+const GNU_STAT = `#!/bin/sh
+if [ "$1" = "-f" ]; then printf '  File: "x"\\n    ID: 0 Namelen: 255\\n'; exit 1; fi
+if [ "$1" = "-c" ]; then echo 1796978304; exit 0; fi
+exit 1
+`;
+const BSD_STAT = `#!/bin/sh
+if [ "$1" = "-c" ]; then echo "stat: illegal option -- c" >&2; exit 1; fi
+if [ "$1" = "-f" ]; then echo 1796978304; exit 0; fi
+exit 1
+`;
 const reportText = `終わりました。\n\`\`\`qt-report\n${JSON.stringify(report)}\n\`\`\`\n`;
 
 function ctx(kind: string, platform = "darwin"): LeaseWithContext {
@@ -358,6 +373,23 @@ describe("antigravity アダプター", () => {
     const { caps } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });
     const status = await createAntigravityAdapter(caps).status(ctx("antigravity"));
     expect(status.state).toBe("finished");
+  });
+
+  it.each([
+    ["GNU (Linux の実行先)", GNU_STAT],
+    ["BSD (Mac の実行先)", BSD_STAT],
+  ])("出力の更新時刻を %s の stat で数として読む", async (_label, fakeStat) => {
+    const { caps, scripts } = fakeCaps({ snapshot: snapshot({ alive: true }) });
+    await createAntigravityAdapter(caps).status(ctx("antigravity"));
+    const read = scripts.find((s) => s.includes("QT_EVENTS_BEGIN")) ?? "";
+    const lines = read.split("\n").filter((l) => l.startsWith("MT=") || l.includes("QT_MTIME"));
+    const bin = mkdtempSync(join(tmpdir(), "qt-stat-"));
+    writeFileSync(join(bin, "stat"), fakeStat, { mode: 0o755 });
+    const out = execFileSync("/bin/sh", ["-c", `DIR=${bin}\n${lines.join("\n")}`], {
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+      encoding: "utf8",
+    });
+    expect(out.trim()).toBe("QT_MTIME:1796978304");
   });
 
   it("共通基盤は spec だけで作れる (antigravitySpec)", async () => {
