@@ -122,11 +122,14 @@ export async function runGuiCommand(
   if (options.command.length === 0) throw new Error("コマンドが指定されていません");
   const label = options.label ?? defaultLabel(options.command, deps.randomSuffix());
   const resultsDir = `${deps.home}/.local/share/qt-gui-run/${label}`;
-  const plistPath = `${deps.home}/Library/LaunchAgents/${label}.plist`;
+  const keep = options.keep === true;
+  // one-shot を LaunchAgents に置くと、待つ側が後片付けの前に落ちたとき次のログインで走り直す
+  const plistPath = keep
+    ? `${deps.home}/Library/LaunchAgents/${label}.plist`
+    : `${resultsDir}/job.plist`;
   const exitPath = `${resultsDir}/exit`;
   const stdoutPath = options.stdoutPath ?? `${resultsDir}/out.log`;
   const stderrPath = options.stderrPath ?? `${resultsDir}/err.log`;
-  const keep = options.keep === true;
 
   // 二重起動の防止: one-shot は同じラベルの plist が残っていたら起動しない。
   // keep は常駐エージェントの登録し直しのため、先に bootout して置き換える
@@ -140,7 +143,7 @@ export async function runGuiCommand(
   const uid = await deps.uid();
   const domain = `gui/${uid}`;
   await deps.mkdirp(resultsDir);
-  await deps.mkdirp(`${deps.home}/Library/LaunchAgents`);
+  if (keep) await deps.mkdirp(`${deps.home}/Library/LaunchAgents`);
   if (!keep) await deps.remove(exitPath).catch(() => {});
 
   const plist = buildPlist({

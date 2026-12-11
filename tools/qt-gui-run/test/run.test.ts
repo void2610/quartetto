@@ -55,7 +55,8 @@ function fakeDeps(opts: { exitAfterPolls?: number; exitCode?: number } = {}): {
   return { deps, files, execs };
 }
 
-const PLIST_PATH = "/Users/test/Library/LaunchAgents/io.quartetto.test.plist";
+const PLIST_PATH = "/Users/test/.local/share/qt-gui-run/io.quartetto.test/job.plist";
+const AGENT_PLIST_PATH = "/Users/test/Library/LaunchAgents/io.quartetto.test.plist";
 
 describe("qt-gui-run (FIX-27)", () => {
   it("plist の生成: ラベル・引数・終了コードのラッパー・出力先が入る", () => {
@@ -100,6 +101,13 @@ describe("qt-gui-run (FIX-27)", () => {
     expect(files.get(result.exitPath)).toBe("7\n");
   });
 
+  it("one-shot: plist を LaunchAgents に置かず、待つ側が落ちて残ってもログインで走り直さない", async () => {
+    const { deps, execs } = fakeDeps();
+    await runGuiCommand(deps, { command: ["/bin/echo"], label: "io.quartetto.test" });
+    const boot = execs.find((a) => a[1] === "bootstrap");
+    expect(boot?.[3]).not.toContain("/Library/LaunchAgents/");
+  });
+
   it("二重起動の防止: 同じラベルの plist が残っていたら起動しない", async () => {
     const { deps, files, execs } = fakeDeps();
     files.set(PLIST_PATH, "既存");
@@ -122,8 +130,8 @@ describe("qt-gui-run (FIX-27)", () => {
     expect(result.exitCode).toBeNull();
     expect(execs.some((a) => a[1] === "kickstart")).toBe(true);
     expect(execs.filter((a) => a[1] === "bootout")).toHaveLength(1); // 登録し直しの前の bootout だけ
-    expect(files.has(PLIST_PATH)).toBe(true); // plist は残る
-    const plist = files.get(PLIST_PATH) ?? "";
+    expect(files.has(AGENT_PLIST_PATH)).toBe(true); // plist は残る
+    const plist = files.get(AGENT_PLIST_PATH) ?? "";
     expect(plist).toContain("<key>RunAtLoad</key><false/>");
     expect(plist).not.toContain('"$@"'); // 終了コードのラッパーは付けない
   });
