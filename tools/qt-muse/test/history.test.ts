@@ -5,7 +5,9 @@ import {
   buildWindow,
   imageExtension,
   mergeItemOrder,
+  messagesFromWindow,
 } from "../src/driver.js";
+import { toMuseStatus } from "../src/state.js";
 
 const bubble = (over: Partial<RawBubble>): RawBubble => ({
   text: "",
@@ -155,6 +157,56 @@ describe("HistoryAccumulator (発言ごとの控えと並び)", () => {
     const h = new HistoryAccumulator();
     h.add(["a", "b"], [muse("a", "一"), bubble({ text: "カード" }), muse("b", "二")], false);
     expect(h.messages().map((m) => m.text)).toEqual(["一", "カード", "二"]);
+  });
+});
+
+describe("messagesFromWindow (status の last_messages の読み取り)", () => {
+  it("本文の吹き出しと qt-report のコードの枠に分かれた発言から、status が report を返す", () => {
+    const report = {
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      status: "needs_input",
+      summary: "候補の選択を待っています。",
+      questions: ["候補 6a・6b・6c のうち、どれを当てますか。"],
+      artifacts: [],
+    };
+    // 実画面の形: 指示書の吹き出しの後に、本文とコードの枠が同じ発言の吹き出しに分かれて出る
+    const raw: RawBubble[] = [
+      bubble({
+        itemId: "u1",
+        text: "自分:\n\nQT-LEASE: lse_0123456789abcdef",
+        messageRole: "user",
+        userMarker: true,
+      }),
+      bubble({
+        itemId: "a1",
+        text: "段 6 の表と一覧画像を出して needs_input で止まっています。候補の選択を待っています。",
+        messageRole: "assistant",
+        hasProse: true,
+      }),
+      bubble({
+        itemId: "a1",
+        text: `qt-report\n${JSON.stringify(report, null, 2)}`,
+        messageRole: "assistant",
+        hasProse: true,
+      }),
+    ];
+    const messages = messagesFromWindow(["u1", "a1"], raw)
+      .map((m) => m.text)
+      .slice(-3);
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      messages,
+      errorText: null,
+    });
+    expect(status.state).toBe("done");
+    expect(status.report).toMatchObject({
+      lease_id: report.lease_id,
+      task_id: report.task_id,
+      status: "needs_input",
+      questions: report.questions,
+    });
   });
 });
 
