@@ -71,6 +71,7 @@ interface LifecycleStep {
 | `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は Conductor の Mac）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | claude-local・claude-cloud | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
+| `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 で実行先に置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画を実行先から Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
 
 段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
 

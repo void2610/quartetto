@@ -130,6 +130,20 @@ export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
   brief: async () => ({ brief: PROGRESS_ARTIFACT_BRIEF }),
 };
 
+export const RECORDING_BRIEF = [
+  "# 録画の渡し方",
+  "人間は録画を Console のタスクから再生する。録画（前後の比べ・動きの確かめ）を作ったら、mp4（H.264・yuv420p・-movflags +faststart、64MB 以下）で実行先に置く。",
+  '- qt-report の artifacts に {"kind": "video", "ref": "<実行先での mp4 の絶対パス>"} で書く。Quartetto が実行先から取ってタスクの成果物にする。',
+  "- コマの連番のままにせず、報告の前に mp4 にまとめる。",
+].join("\n");
+
+// 人間は録画を Console のタスクから再生するので、mp4 を実行先に置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
+export const RECORDING_STEP: LifecycleStep = {
+  name: "recording",
+  appliesTo: () => true,
+  brief: async () => ({ brief: RECORDING_BRIEF }),
+};
+
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNITY_SLOTS_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
@@ -146,4 +160,5 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   MUSE_UNITY_STEP,
   MUSE_THREAD_WORDS_STEP,
   PROGRESS_ARTIFACT_STEP,
+  RECORDING_STEP,
 ];
