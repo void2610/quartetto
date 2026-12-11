@@ -691,6 +691,16 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         )
         .run();
     }
+    const hostPath = (input.data as { host_path?: unknown } | undefined)?.host_path;
+    if (input.task_id && input.kind === "video" && typeof hostPath === "string" && hostPath) {
+      // Worker は撮り直した録画を同じパスに置くので、同じタスクの同じ元のパスの録画は最新だけを残す
+      await db
+        .prepare(
+          "DELETE FROM artifacts WHERE task_id = ? AND kind = 'video' AND ref <> ? AND json_extract(data, '$.host_path') = ?",
+        )
+        .bind(input.task_id, input.ref, hostPath)
+        .run();
+    }
     const id = generateId("artifact");
     await db
       .prepare(

@@ -19,7 +19,7 @@ import { noteSent } from "./lease-motion.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
 import { recordReportSeen } from "./report-seen.js";
-import { linkReportedVideos } from "./report-videos.js";
+import { linkReportedVideos, reportKeyOf } from "./report-videos.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
@@ -629,7 +629,16 @@ export async function linkReportedArtifacts(
     items?: { kind: string; ref: string; data?: Record<string, unknown> | null }[];
   } | null;
   if (!linked) return;
-  if (hasVideo) await linkReportedVideos(caps, hubUrl, ctx, reported, linked.items ?? []);
+  if (hasVideo) {
+    await linkReportedVideos(
+      caps,
+      hubUrl,
+      ctx,
+      reported,
+      linked.items ?? [],
+      reportKeyOf(status.report),
+    );
+  }
   const have = new Set((linked.items ?? []).map((a) => `${a.kind} ${a.ref}`));
   for (const a of wanted) {
     if (have.has(`${a.kind} ${a.ref}`)) continue;

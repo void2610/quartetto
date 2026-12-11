@@ -50,29 +50,43 @@ export function uploadScript(input: {
   ].join("\n");
 }
 
-/** 報告の artifacts のうち、まだ上げていない実行先の録画を上げて成果物にする。上げた数を返す */
+/** 報告ごとの鍵。Worker は撮り直した録画を同じパスに置くので、パスではなく報告で上げ直しを決める */
+export function reportKeyOf(report: unknown): string {
+  let h = 0x811c9dc5;
+  for (const ch of JSON.stringify(report ?? null)) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** 報告の artifacts のうち、その報告でまだ上げていない実行先の録画を上げて成果物にする。上げた数を返す */
 export async function linkReportedVideos(
   caps: Caps,
   hubUrl: string,
   ctx: LeaseWithContext,
   artifacts: readonly { kind: string; ref: string }[],
   linked: readonly { kind: string; ref: string; data?: Record<string, unknown> | null }[],
+  reportKey: string,
 ): Promise<number> {
   const taskId = ctx.lease.task_id;
   if (!taskId) return 0;
   const have = new Set(
     linked
       .filter((a) => a.kind === "video")
-      .map((a) => String((a.data as { host_path?: unknown } | null)?.host_path ?? "")),
+      .map((a) => {
+        const data = (a.data ?? {}) as { host_path?: unknown; report_key?: unknown };
+        return `${String(data.host_path ?? "")} ${String(data.report_key ?? "")}`;
+      }),
   );
   const sshHost = ctx.host?.config?.ssh_host;
   let uploaded = 0;
   for (const a of artifacts) {
-    if (a.kind !== "video" || have.has(a.ref)) continue;
+    if (a.kind !== "video" || have.has(`${a.ref} ${reportKey}`)) continue;
     const mime = videoMimeOf(a.ref);
     const pathShell = hostPathShell(a.ref);
     if (!mime || !pathShell) continue;
-    const key = `${taskId} ${a.ref}`;
+    const key = `${taskId} ${a.ref} ${reportKey}`;
     if (inFlight.has(key)) continue;
     inFlight.add(key);
     try {
@@ -96,7 +110,7 @@ export async function linkReportedVideos(
         ref: `${hubUrl}/v1/media/${out.id}`,
         task_id: taskId,
         lease_id: ctx.lease.id,
-        data: { title: name, host_path: a.ref },
+        data: { title: name, host_path: a.ref, report_key: reportKey },
       });
       uploaded++;
     } catch {
