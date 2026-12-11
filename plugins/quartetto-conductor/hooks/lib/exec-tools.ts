@@ -384,7 +384,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       ...external_ref,
       brief_branch: branch,
       brief_pr: pr,
-      model,
+      ...(adapter.takesModel ? { model } : {}),
       work_kind: workKindOf(input),
       ...(input.claude_reason ? { claude_reason: String(input.claude_reason) } : {}),
     };
@@ -532,7 +532,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
       ...carriedRef,
       brief_branch: branch,
       brief_pr: pr,
-      model,
+      ...(adapter.takesModel ? { model } : {}),
       work_kind: workKindOf(input),
       assigned_from_lease_id: fromLeaseId,
     };
