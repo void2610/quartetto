@@ -26,7 +26,7 @@ export interface DriverLike {
   history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
-  reply(taskUrl: string, text: string): Promise<{ ok: true }>;
+  reply(taskUrl: string, text: string): Promise<{ ok: true; queued?: true }>;
   approve(taskUrl: string): Promise<{ ok: true }>;
   approveSite(taskUrl: string, domain: string): Promise<{ ok: true }>;
   deny(taskUrl: string): Promise<{ ok: true }>;
