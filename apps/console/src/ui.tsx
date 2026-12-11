@@ -148,7 +148,7 @@ import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgendaView } from "./agenda.js";
-import { AntigravityLogo, ClaudeLogo, MuseLogo } from "./agent-logo.js";
+import { AgentAvatar } from "./agent-logo.js";
 import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
 import {
   Command,
@@ -1504,35 +1504,6 @@ function Markdown({ children }: { children: string }) {
   );
 }
 
-const AVATAR_TONES = [
-  { bg: "var(--violet-bg)", color: "var(--violet)" },
-  { bg: "var(--blue-bg)", color: "var(--accent-text)" },
-  { bg: "var(--green-bg)", color: "var(--green)" },
-  { bg: "var(--amber-bg)", color: "var(--amber)" },
-];
-
-/** 実行先の種類の印 (claude-local はノート PC、muse は M、claude-cloud は雲) */
-function KindGlyph({ kind, size = 18 }: { kind: string; size?: number }) {
-  if (kind === "muse") return <>M</>;
-  if (kind.includes("cloud")) return <Cloud size={size} />;
-  return <Laptop size={size} />;
-}
-
-/** 種類でアバターの色を決める (muse だけ紫) */
-function kindAvatarStyle(kind: string): { background: string; color: string } {
-  return kind === "muse"
-    ? { background: "var(--violet-bg)", color: "var(--violet)" }
-    : { background: "var(--surface)", color: "var(--text)" };
-}
-
-function avatarTone(key: string): { bg: string; color: string } {
-  let h = 0;
-  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return (
-    AVATAR_TONES[h % AVATAR_TONES.length] ?? { bg: "var(--violet-bg)", color: "var(--violet)" }
-  );
-}
-
 function workerChip(status: string | null): { tone: string; icon: React.ReactNode; label: string } {
   switch (status) {
     case "working":
@@ -1610,7 +1581,6 @@ function LeaseCard({
   const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
   const executorName = executor?.name ?? lease.executor_id;
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
-  const tone = avatarTone(lease.executor_id);
   const chip = leaseChip(lease);
   return (
     <div className="lease-card-wrap">
@@ -1624,23 +1594,12 @@ function LeaseCard({
           href={routeHash({ kind: "task", taskId: task.id })}
           aria-label={`${task.title} のスレッドを開く`}
         >
-          {executor ? (
-            <span
-              className="lease-avatar"
-              aria-hidden="true"
-              style={kindAvatarStyle(executor.kind)}
-            >
-              <KindGlyph kind={executor.kind} size={18} />
-            </span>
-          ) : (
-            <span
-              className="lease-avatar"
-              aria-hidden="true"
-              style={{ background: tone.bg, color: tone.color }}
-            >
-              {executorName.slice(0, 1).toUpperCase()}
-            </span>
-          )}
+          <AgentAvatar
+            kind={executor?.kind ?? ""}
+            name={executorName}
+            className="lease-avatar"
+            size={18}
+          />
           <div className="lease-main">
             <div className="lease-title">{task.title}</div>
             <div className="lease-sub">
@@ -2879,13 +2838,12 @@ export function TaskDetailView({
               {primaryLease && owner ? (
                 <>
                   <div className="owner-row">
-                    <span
+                    <AgentAvatar
+                      kind={owner.kind}
+                      name={owner.name}
                       className="owner-avatar"
-                      aria-hidden="true"
-                      style={kindAvatarStyle(owner.kind)}
-                    >
-                      <KindGlyph kind={owner.kind} size={20} />
-                    </span>
+                      size={20}
+                    />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="owner-name">{owner.name}</div>
                       <div className="owner-sub">
@@ -2975,30 +2933,6 @@ function connectionChip(executor: ConsoleExecutorItem) {
     <span className="chip chip-red">
       <span className="dot" />
       切断
-    </span>
-  );
-}
-
-function ExecutorAvatar({ executor }: { executor: ConsoleExecutorItem }) {
-  if (executor.kind === "muse")
-    return (
-      <span
-        className="exec-avatar"
-        aria-hidden="true"
-        style={{ background: "var(--violet-bg)", color: "var(--violet)" }}
-      >
-        M
-      </span>
-    );
-  if (executor.kind.includes("cloud"))
-    return (
-      <span className="exec-avatar" aria-hidden="true">
-        <Cloud size={22} />
-      </span>
-    );
-  return (
-    <span className="exec-avatar" aria-hidden="true">
-      <Laptop size={22} />
     </span>
   );
 }
@@ -3239,7 +3173,12 @@ function ExecutorCard({
     >
       <article className={executor.enabled ? "exec-card" : "exec-card exec-dim"}>
         <div className="exec-top">
-          <ExecutorAvatar executor={executor} />
+          <AgentAvatar
+            kind={executor.kind}
+            name={executor.name}
+            className="exec-avatar"
+            size={22}
+          />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="exec-name">{executor.name}</div>
             <div className="exec-sub">{sub}</div>
@@ -3293,43 +3232,6 @@ function ExecutorCard({
         )}
       </article>
     </CtxTarget>
-  );
-}
-
-/** エージェントの印 (Resources.dc.html の値)。小さい印は台の作業の行で使う */
-function AgentAvatar({
-  agent,
-  small,
-  large,
-}: { agent: ConsoleAgentItem; small?: boolean; large?: boolean }) {
-  const size = small ? 13 : large ? 24 : 20;
-  const claude =
-    agent.kind === "conductor" || agent.kind === "claude" || agent.kind === "claude-api";
-  const tone = claude
-    ? "res-av-claude"
-    : agent.kind === "muse"
-      ? "res-av-muse"
-      : agent.kind === "antigravity"
-        ? "res-av-agy"
-        : "res-av-k";
-  const logo = claude ? (
-    <ClaudeLogo size={size} />
-  ) : agent.kind === "muse" ? (
-    <MuseLogo size={size} />
-  ) : agent.kind === "antigravity" ? (
-    <AntigravityLogo size={size} />
-  ) : agent.kind === "codex" ? (
-    <Code size={size - 2} />
-  ) : (
-    agent.name.slice(0, 1).toUpperCase()
-  );
-  return (
-    <span
-      className={`res-avatar ${tone}${small ? " res-avatar-s" : ""}${large ? " res-avatar-lg" : ""}`}
-      aria-hidden="true"
-    >
-      {logo}
-    </span>
   );
 }
 
@@ -3494,7 +3396,7 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
         className={agent.enabled ? "res-agent" : "res-agent res-dim"}
         data-agent={agent.id}
       >
-        <AgentAvatar agent={agent} />
+        <AgentAvatar kind={agent.kind} name={agent.name} className="res-avatar" size={20} />
         <div className="res-agent-main">
           <div className="res-name">
             <a href={routeHash({ kind: "agent", agentId: agent.id })}>{agent.name}</a>
@@ -3673,14 +3575,25 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
                   }
                 >
                   {agent ? (
-                    <AgentAvatar agent={agent} small />
+                    <AgentAvatar
+                      kind={agent.kind}
+                      name={agent.name}
+                      className="res-avatar res-avatar-s"
+                      size={13}
+                    />
                   ) : (
-                    <span className="res-avatar res-avatar-s res-av-k" aria-hidden="true">
-                      {(snapshot.executors ?? [])
-                        .find((e) => e.id === lease.executor_id)
-                        ?.name.slice(0, 1)
-                        .toUpperCase() ?? "?"}
-                    </span>
+                    <AgentAvatar
+                      kind={
+                        (snapshot.executors ?? []).find((e) => e.id === lease.executor_id)?.kind ??
+                        ""
+                      }
+                      name={
+                        (snapshot.executors ?? []).find((e) => e.id === lease.executor_id)?.name ??
+                        "?"
+                      }
+                      className="res-avatar res-avatar-s"
+                      size={13}
+                    />
                   )}
                   <span className="res-work-main">
                     <span className="res-work-title">{task?.title ?? lease.task_id}</span>
@@ -4129,7 +4042,14 @@ function RdWorkList({
           const title = leaseTaskTitle(snapshot, lease);
           return (
             <div key={lease.id} className="rd-row">
-              {side === "host" && agent ? <AgentAvatar agent={agent} small /> : null}
+              {side === "host" && agent ? (
+                <AgentAvatar
+                  kind={agent.kind}
+                  name={agent.name}
+                  className="res-avatar res-avatar-s"
+                  size={13}
+                />
+              ) : null}
               <span className="rd-row-main">
                 {lease.task_id ? (
                   <a
@@ -4334,7 +4254,12 @@ export function AgentDetailView({
     <div className="page-wrap">
       <div className="page-inner rd-inner">
         <div className="rd-head">
-          <AgentAvatar agent={agent} large />
+          <AgentAvatar
+            kind={agent.kind}
+            name={agent.name}
+            className="res-avatar res-avatar-lg"
+            size={24}
+          />
           <div className="rd-head-main">
             <h2 className="rd-head-name">{agent.name}</h2>
             <div className="rd-head-chips">
@@ -4617,7 +4542,12 @@ export function HostDetailView({
               const count = detail.leases.filter((l) => l.agent_id === agent.id).length;
               return (
                 <div key={agent.id} className="rd-row">
-                  <AgentAvatar agent={agent} />
+                  <AgentAvatar
+                    kind={agent.kind}
+                    name={agent.name}
+                    className="res-avatar"
+                    size={20}
+                  />
                   <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
                     {agent.name}
                   </a>
@@ -4630,7 +4560,12 @@ export function HostDetailView({
             <RdUnfitBundle label={`組めないエージェント ${unfitAgents.length}`}>
               {unfitAgents.map((agent) => (
                 <div key={agent.id} className="rd-row rd-row-unfit">
-                  <AgentAvatar agent={agent} />
+                  <AgentAvatar
+                    kind={agent.kind}
+                    name={agent.name}
+                    className="res-avatar"
+                    size={20}
+                  />
                   <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
                     {agent.name}
                   </a>
@@ -6263,24 +6198,6 @@ function SearchStatusChip({ status }: { status: string }) {
   );
 }
 
-function SearchAvatar({ executor }: { executor: ConsoleExecutorItem }) {
-  if (executor.kind === "muse")
-    return (
-      <span
-        className="search-avatar"
-        aria-hidden="true"
-        style={{ background: "var(--violet-bg)", color: "var(--violet)", fontWeight: 600 }}
-      >
-        M
-      </span>
-    );
-  return (
-    <span className="search-avatar" aria-hidden="true">
-      {executor.kind.includes("cloud") ? <Cloud size={16} /> : <Laptop size={16} />}
-    </span>
-  );
-}
-
 /** 検索のコマンドパレット (Search.dc.html)。⌘K・Ctrl+K・検索ボタンで開く */
 function SearchPalette({
   snapshot,
@@ -6441,7 +6358,12 @@ function SearchPalette({
                       className="search-item"
                       onSelect={() => go(`#/resources/${executor.id}`)}
                     >
-                      <SearchAvatar executor={executor} />
+                      <AgentAvatar
+                        kind={executor.kind}
+                        name={executor.name}
+                        className="search-avatar"
+                        size={16}
+                      />
                       <span className="search-item-main">
                         <span className="search-item-title">
                           <Highlight text={executor.name} query={q} />
