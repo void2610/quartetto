@@ -18,7 +18,11 @@ console.log("行き先:", { projectId, taskId, executorId });
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 
+// SHOT_ONLY=desk-resources,phone-resources のように渡すと、その名前の画面だけを撮る
+const only = process.env.SHOT_ONLY ? new Set(process.env.SHOT_ONLY.split(",")) : null;
+
 async function shot(ctx, hash, name, after) {
+  if (only && !only.has(name)) return;
   const page = await ctx.newPage();
   // 会話の long-poll が開いたままなので networkidle を待たない
   await page.goto(`${BASE}/${hash}`, { waitUntil: "domcontentloaded" });
