@@ -35,6 +35,8 @@ export interface BranchPolicy {
   mode: "pr" | "direct";
   /** 既定のブランチ */
   base: string;
+  /** direct で枝を名指ししないときの Worker の push 先。省略時は "base" */
+  worker_push?: "base" | "task";
 }
 
 /** project.config から branch_policy を取り出す。形が合わなければ null (PJ-04) */
@@ -42,10 +44,12 @@ export function branchPolicyOf(config: unknown): BranchPolicy | null {
   if (typeof config !== "object" || config === null) return null;
   const bp = (config as Record<string, unknown>).branch_policy;
   if (typeof bp !== "object" || bp === null) return null;
-  const { mode, base } = bp as Record<string, unknown>;
+  const { mode, base, worker_push } = bp as Record<string, unknown>;
   if (mode !== "pr" && mode !== "direct") return null;
   if (typeof base !== "string" || !base) return null;
-  return { mode, base };
+  if (worker_push === undefined) return { mode, base };
+  if (worker_push !== "base" && worker_push !== "task") return null;
+  return { mode, base, worker_push };
 }
 
 /**
