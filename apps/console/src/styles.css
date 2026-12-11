@@ -3902,11 +3902,20 @@ a.rd-row-name:hover {
   color: var(--muted);
   white-space: nowrap;
 }
-.rd-pchip-swatch {
+/* チップ (12px・高さ 22px) に収める。色の四角は 8px のまま */
+.rd-pchip .proj-mark {
+  width: 16px;
+}
+.rd-pchip .proj-mark-emoji {
+  font-size: var(--fs-14);
+  line-height: var(--lh-16);
+}
+.rd-pchip .proj-mark:has(.proj-swatch) {
+  width: 8px;
+}
+.rd-pchip .proj-swatch {
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-3);
-  flex: none;
 }
 .rd-mono-chips {
   display: inline-flex;

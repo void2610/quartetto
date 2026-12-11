@@ -37,14 +37,8 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import * as React from "react";
-import {
-  type CtxMenuItem,
-  CtxTarget,
-  ProjectMark,
-  copyWithToast,
-  isCoarsePointer,
-  useCtxMenu,
-} from "./ui.js";
+import { ProjectMark } from "./project-mark.js";
+import { type CtxMenuItem, CtxTarget, copyWithToast, isCoarsePointer, useCtxMenu } from "./ui.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 type ArtifactLike = Pick<ConsoleArtifactBrief, "kind" | "ref" | "state">;

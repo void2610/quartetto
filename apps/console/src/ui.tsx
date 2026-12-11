@@ -168,6 +168,7 @@ import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { LinkedText } from "./linked-text.js";
 import { MemoryView } from "./memory.js";
+import { ProjectMark, ProjectTileMark } from "./project-mark.js";
 import { apiFetch } from "./session.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import {
@@ -202,7 +203,6 @@ import {
   parseDecisionOption,
   prNumber,
   prUrl,
-  projectColor,
   projectDisplayName,
   projectEmoji,
   projectsInOrder,
@@ -604,32 +604,6 @@ function writeHiddenProjectsOpen(open: boolean): void {
 /** FIX-58: プロジェクトの「名前と目印を変える」画面を開く (AppView が受けて出す) */
 export function openProjectLabelEditor(projectId: string): void {
   window.dispatchEvent(new CustomEvent<string>("qt-project-label", { detail: projectId }));
-}
-
-/**
- * FIX-58: プロジェクトの目印。絵文字があれば 16px を幅 20px の枠の中央に、
- * 無ければ今の色の四角 (10px、角丸 3px) を同じ枠に出す
- */
-export function ProjectMark({
-  project,
-  seed,
-}: {
-  project?: { id: string; emoji?: string | null } | null;
-  seed?: string;
-}) {
-  const emoji = project ? projectEmoji(project) : null;
-  return (
-    <span className="proj-mark" aria-hidden="true">
-      {emoji ? (
-        <span className="proj-mark-emoji">{emoji}</span>
-      ) : (
-        <span
-          className="proj-swatch"
-          style={{ margin: 0, background: projectColor(project?.id ?? seed ?? "") }}
-        />
-      )}
-    </span>
-  );
 }
 
 export function isCoarsePointer(): boolean {
@@ -4066,11 +4040,7 @@ function RdProjectChip({ snapshot, projectId }: { snapshot: ConsoleSnapshot; pro
   const project = (snapshot.projects ?? []).find((p) => p.id === projectId);
   return (
     <span className="rd-pchip">
-      <span
-        className="rd-pchip-swatch"
-        style={{ background: projectColor(projectId) }}
-        aria-hidden="true"
-      />
+      <ProjectMark project={project} seed={projectId} />
       {project ? projectDisplayName(project) : projectId}
     </span>
   );
@@ -6611,13 +6581,7 @@ export function ProjectLabelDialog({
       >
         <div className="ctx-grab pl-grab" aria-hidden="true" />
         <div className="pl-head">
-          <span className="pl-tile" aria-hidden="true">
-            {emoji ? (
-              <span className="pl-tile-emoji">{emoji}</span>
-            ) : (
-              <span className="pl-tile-swatch" style={{ background: projectColor(project.id) }} />
-            )}
-          </span>
+          <ProjectTileMark projectId={project.id} emoji={emoji} />
           <div className="pl-head-main">
             <div className="pl-title">名前と目印</div>
             <div className="pl-sub">

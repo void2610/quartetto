@@ -3725,7 +3725,7 @@ describe("デザインシステム (トークン)", () => {
     const token = (name: string) =>
       new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(lightRoot)?.[1]?.toLowerCase();
     const view = await readFile(
-      join(dirname(fileURLToPath(import.meta.url)), "../src/view.ts"),
+      join(dirname(fileURLToPath(import.meta.url)), "../src/project-mark.tsx"),
       "utf8",
     );
     const palette = /PROJECT_COLORS = \[([^\]]+)\]/.exec(view)?.[1] ?? "";
