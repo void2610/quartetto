@@ -30,6 +30,7 @@ import {
   selectThreadPanelItems,
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
+import { recordQueuedReply, settleQueuedReplies } from "./queued-reply.js";
 import {
   PAGE_SCREENS,
   PERMISSION_TAB_NAMES,
@@ -43,6 +44,7 @@ import {
   sanitizeUrlPath,
   shapeOfBody,
 } from "./record.js";
+import { replyLanded } from "./reply-landed.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
   combineSentAts,
@@ -62,6 +64,8 @@ import {
   toMuseStatus,
 } from "./state.js";
 import { parseUsageText } from "./usage-parse.js";
+
+export { replyLanded };
 
 export const PROFILE_DIR =
   process.env.QT_MUSE_PROFILE ?? join(homedir(), ".local", "share", "qt-muse", "profile");
@@ -83,18 +87,6 @@ async function waitSendsSettled(page: Page, pending: () => number): Promise<void
     if (pending() > 0) quietSince = Date.now();
     else if (Date.now() - quietSince >= 2_000) return;
   }
-}
-
-/** 送った文の最初の行 (先頭 40 文字) が、会話の末尾 tail 件のバブルに現れたか */
-export function replyLanded(bubbleTexts: readonly string[], sent: string, tail = 5): boolean {
-  const head =
-    sent
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean)
-      ?.slice(0, 40) ?? "";
-  if (!head) return false;
-  return bubbleTexts.slice(-tail).some((t) => t.includes(head));
 }
 
 /** archived が false のときの reason: 一覧に無い (アーカイブ済み・削除済み) か、メインのスレッド */
@@ -865,8 +857,10 @@ export class MuseDriver {
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
           : [];
       const activeLines = active.flatMap((a) => a.lines);
+      const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null);
       const obs: RawObservation = {
         ...(owner ? { owner } : {}),
+        ...(queuedLost.length > 0 ? { queuedLost } : {}),
         stopVisible: stop !== null && !hasReport,
         approvalText,
         permissionText,
@@ -1407,8 +1401,14 @@ export class MuseDriver {
     return false;
   }
 
-  /** 承認や追加指示への返信を送る */
-  async reply(taskUrl: string, text: string): Promise<{ ok: true }> {
+  /** スレッドが実行中か (生成中か、会話の列に停止ボタンがある) */
+  private async threadRunning(page: Page): Promise<boolean> {
+    if ((await page.locator(SELECTORS.streamingSelector).count()) > 0) return true;
+    return (await findButtonInConversation(page, SELECTORS.stopNamePart)) !== null;
+  }
+
+  /** 承認や追加指示への返信を送る。実行中の Muse へ送って区切りまで会話に出ないときは queued を返す */
+  async reply(taskUrl: string, text: string): Promise<{ ok: true; queued?: true }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
@@ -1447,6 +1447,7 @@ export class MuseDriver {
           `${req.method()} ${sendPath(req.url())} 失敗: ${req.failure()?.errorText ?? "?"}`,
         );
       });
+      const runningAtSend = await this.threadRunning(page);
       await input.click();
       await page.keyboard.insertText(text);
       await page.waitForTimeout(500);
@@ -1461,6 +1462,11 @@ export class MuseDriver {
           if (await this.persistedAfterReload(page, text)) {
             recordSentAt(taskUrl);
             return { ok: true };
+          }
+          if (runningAtSend || (await this.threadRunning(page))) {
+            recordSentAt(taskUrl);
+            recordQueuedReply(taskUrl, text);
+            return { ok: true, queued: true };
           }
           const diagnostics = await saveDiagnostics(page, "reply-not-persisted");
           throw new DriverError(

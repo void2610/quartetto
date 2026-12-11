@@ -136,6 +136,8 @@ export interface MuseStatus {
   sent_ats?: string[];
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。報告なしの done の見分けに残す */
   thread_open_items?: number;
+  /** 実行中に送って控えた文のうち、実行が終わっても会話に入らなかったものの頭 */
+  queued_reply_lost?: string[];
 }
 
 /** ページから読んだ生の観測 */
@@ -164,6 +166,8 @@ export interface RawObservation {
   sentAts?: string[];
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。状態の判定には使わない */
   threadOpenItems?: number;
+  /** 実行中に送って控えた文のうち、会話に入らずに消えたものの頭 */
+  queuedLost?: string[];
 }
 
 /** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
@@ -186,6 +190,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   // 照合に使った時刻の並びは、どの状態でも返す (項目が拾えなかったときの見分けのため)
   const sent = {
     ...(obs.sentAts === undefined ? {} : { sent_ats: obs.sentAts }),
+    ...(obs.queuedLost?.length ? { queued_reply_lost: obs.queuedLost } : {}),
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
   // Conductor がカードを閉じてから、エラーの続きの催促ができる

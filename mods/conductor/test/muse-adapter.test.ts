@@ -242,6 +242,22 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sentInHistory([{ role: "human", text: "a" }], "")).toBe(false);
   });
 
+  it("実行中に送って会話に入らなかった文は、送り直しを求める needs_input にする", async () => {
+    const lost = fakeCaps(
+      JSON.stringify({
+        state: "done",
+        last_messages: ["報告です"],
+        queued_reply_lost: ["追加の指示です。眩しさの候補を作ってください"],
+      }),
+    );
+    const status = await createMuseAdapter(lost).status(ctx);
+    expect(status.state).toBe("needs_input");
+    if (status.state === "needs_input") {
+      expect(status.questions[0]).toContain("送り直してください");
+      expect(status.questions[0]).toContain("追加の指示です。眩しさの候補を作ってください");
+    }
+  });
+
   it("muse_error は専用の文面で needs_input へ、許可のカードは内容の文ごと渡す", async () => {
     const err = fakeCaps(
       JSON.stringify({
