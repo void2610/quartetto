@@ -1337,6 +1337,25 @@ describe("conductor-memory の文脈と summary", () => {
     expect(items.length).toBeGreaterThanOrEqual(1);
     expect(items.every((i) => i.kind === "url")).toBe(true);
   });
+  it("/v1/artifacts は ref_prefix で、50 バイトを超える前方一致でも絞れる", async () => {
+    await put("/v1/artifacts", {
+      kind: "doc",
+      ref: "https://claude.ai/artifact/AbCdEfGhIjKlMnOpQrStUv#clip-1",
+    });
+    await put("/v1/artifacts", {
+      kind: "doc",
+      ref: "https://claude.ai/artifact/ZzZzEfGhIjKlMnOpQrStUv",
+    });
+    const hit = await req(
+      `/v1/artifacts?kind=doc&ref_prefix=${encodeURIComponent("https://claude.ai/artifact/AbCdEfGhIjKlMnOpQrStUv")}`,
+    );
+    const refs = (hit.body as { items: { ref: string }[] }).items.map((i) => i.ref);
+    expect(refs).toEqual(["https://claude.ai/artifact/AbCdEfGhIjKlMnOpQrStUv#clip-1"]);
+    const miss = await req(
+      `/v1/artifacts?kind=doc&ref_prefix=${encodeURIComponent("https://claude.ai/artifact/NoSuchArtifact0000000")}`,
+    );
+    expect((miss.body as { items: unknown[] }).items).toHaveLength(0);
+  });
 });
 
 describe("dreaming (conductor-memory)", () => {
