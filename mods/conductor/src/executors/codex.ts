@@ -62,7 +62,7 @@ export const codexSpec: HeadlessCliSpec = {
     const model = opts.model ? ` --model ${shellQuote(opts.model)}` : "";
     if (opts.resumeSessionId) {
       return [
-        shellQuote(opts.binary),
+        opts.binaryShell,
         "exec",
         "resume",
         shellQuote(opts.resumeSessionId),
@@ -72,7 +72,7 @@ export const codexSpec: HeadlessCliSpec = {
       ].join(" ");
     }
     return [
-      shellQuote(opts.binary),
+      opts.binaryShell,
       "exec",
       "--json",
       "--sandbox",
