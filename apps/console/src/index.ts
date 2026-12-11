@@ -175,6 +175,21 @@ export async function handleConsoleRequest(
         : [];
       return Response.json(await env.HUB.reorderExecutors(ids));
     }
+    // エージェントと台の優先の順の保存 (詳細の「…」)
+    if (request.method === "POST" && url.pathname === "/api/agents/reorder") {
+      const input = (await request.json()) as { ids?: unknown };
+      const ids = Array.isArray(input.ids)
+        ? input.ids.filter((x): x is string => typeof x === "string")
+        : [];
+      return Response.json(await env.HUB.reorderAgents(ids));
+    }
+    if (request.method === "POST" && url.pathname === "/api/hosts/reorder") {
+      const input = (await request.json()) as { ids?: unknown };
+      const ids = Array.isArray(input.ids)
+        ? input.ids.filter((x): x is string => typeof x === "string")
+        : [];
+      return Response.json(await env.HUB.reorderHosts(ids));
+    }
     // 実行先の使う／使わない・同時に動かせる数の変更
     const execSettingsMatch = /^\/api\/executors\/([^/]+)\/settings$/.exec(url.pathname);
     if (request.method === "POST" && execSettingsMatch) {

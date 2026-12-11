@@ -1823,6 +1823,43 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
       svc.updateHostSettings("mac-a", { enabled: true, max_concurrency: 0 }),
     ).rejects.toThrow("不正");
   });
+  it("エージェントと台の優先の順を保存すると隣と sort_order が入れ替わり、一覧の並びが変わる", async () => {
+    const svc = createConsoleService(env.DB);
+    const swapNeighbor = async (
+      list: () => Promise<{ id: string; sort_order: number }[]>,
+      reorder: (ids: string[]) => Promise<{ ok: boolean }>,
+      id: string,
+    ) => {
+      // いまの並びで振り直してから、隣と入れ替える
+      const before = await list();
+      expect(await reorder(before.map((x) => x.id))).toEqual({ ok: true });
+      const normalized = await list();
+      const i = normalized.findIndex((x) => x.id === id);
+      const neighbor = normalized[i + 1] as { id: string; sort_order: number };
+      const ids = normalized.map((x) => x.id);
+      ids[i] = neighbor.id;
+      ids[i + 1] = id;
+      expect(await reorder(ids)).toEqual({ ok: true });
+      const after = await list();
+      expect(after.map((x) => x.id)).toEqual(ids);
+      expect(after.find((x) => x.id === id)?.sort_order).toBe(neighbor.sort_order);
+      expect(after.find((x) => x.id === neighbor.id)?.sort_order).toBe(normalized[i]?.sort_order);
+      // 元の並びに戻す (あとのテストの fit_host_ids の順を変えない)
+      expect(await reorder(normalized.map((x) => x.id))).toEqual({ ok: true });
+    };
+    await swapNeighbor(
+      () => svc.agents(),
+      (ids) => svc.reorderAgents(ids),
+      "res-claude",
+    );
+    await swapNeighbor(
+      () => svc.hosts(),
+      (ids) => svc.reorderHosts(ids),
+      "mac-a",
+    );
+    await expect(svc.reorderAgents([])).rejects.toThrow("並びの指定が不正");
+    await expect(svc.reorderHosts(["mac-a"])).rejects.toThrow("抜け:");
+  });
   it("agent(id)・host(id) は本体・active な lease・経過 (新しい順、上限50件) を返し、索引で引く", async () => {
     const db = env.DB;
     await db
