@@ -97,14 +97,24 @@ async function humanFollowupResolution(
   const reply =
     fix && REPLY_ID.test(fix)
       ? await db
-          .prepare("SELECT turn_id, created_at FROM console_replies WHERE id = ?")
+          .prepare("SELECT id, turn_id, created_at FROM console_replies WHERE id = ?")
           .bind(fix)
-          .first<{ turn_id: string | null; created_at: string }>()
+          .first<{ id: string; turn_id: string | null; created_at: string }>()
       : null;
-  if (reply?.turn_id && reply.created_at >= said.created_at) return { fix: fix as string };
+  if (reply && reply.created_at >= said.created_at) {
+    if (reply.turn_id) return { fix: reply.id };
+    // 先の一言は、その発言への最初の qt_console_reply。created_at の索引で発言の後だけを読む
+    const first = await db
+      .prepare(
+        "SELECT id FROM console_replies WHERE created_at >= ? AND in_reply_to = ? ORDER BY created_at, id LIMIT 1",
+      )
+      .bind(said.created_at, said.id)
+      .first<{ id: string }>();
+    if (first?.id !== reply.id) return { fix: reply.id };
+  }
   throw new ApiError(
     "validation_failed",
-    `人間の発言 (${said.id}) から作った followup を done にするには、その発言より後に答えを書いたターンの文の返事の id (cor_…) を fix に要ります。先の一言 (qt_console_reply) は数えません。Console の会話で答えがあるかを確かめ、無ければ先に答えを書いてください`,
+    `人間の発言 (${said.id}) から作った followup を done にするには、その発言より後に答えを書いた返事の id (cor_…) を fix に要ります。その発言への先の一言 (最初の qt_console_reply) は数えません。Console の会話で答えがあるかを確かめ、無ければ先に答えを書いてください`,
   );
 }
 

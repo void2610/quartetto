@@ -496,7 +496,7 @@ describe("人間の訂正 (rule_candidate) の閉じ方", () => {
 });
 
 describe("人間の発言の followup の閉じ方", () => {
-  it("発言より後の答えのターンの文の返事が fix に無ければ done にできない", async () => {
+  it("発言より後の答えの返事が fix に無ければ done にできない", async () => {
     const said = await post("/v1/console/messages", { source: "chat", text: "残りタスクは？" });
     const conId = (said.body as { id: string }).id;
     const utt = await post("/v1/utterances", {
@@ -522,6 +522,32 @@ describe("人間の発言の followup の閉じ方", () => {
       turn_id: "turn-answer",
     });
     const answerId = (answer.body as { id: string }).id;
+    const res = await patch(`/v1/agenda/${id}`, { status: "done", fix: answerId });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: "done", resolution: { fix: answerId } });
+  });
+
+  it("先の一言の後の qt_console_reply に書いた答えでも閉じられる", async () => {
+    const said = await post("/v1/console/messages", { source: "chat", text: "残りは？" });
+    const conId = (said.body as { id: string }).id;
+    const utt = await post("/v1/utterances", {
+      session_id: "console",
+      text: "残りは？",
+      console_message_id: conId,
+    });
+    const uttId = (utt.body as { id: string }).id;
+    const follow = await post("/v1/agenda", { kind: "followup", content: "残り", ref: uttId });
+    const id = (follow.body as { id: string }).id;
+    const ack = await post("/v1/console/replies", { text: "すぐに書きます", in_reply_to: conId });
+    const ackId = (ack.body as { id: string }).id;
+    const again = await post("/v1/console/messages", { source: "chat", text: "「残りは？」" });
+    const answer = await post("/v1/console/replies", {
+      text: "残りは 3 点です",
+      in_reply_to: (again.body as { id: string }).id,
+    });
+    const answerId = (answer.body as { id: string }).id;
+
+    expect((await patch(`/v1/agenda/${id}`, { status: "done", fix: ackId })).status).toBe(400);
     const res = await patch(`/v1/agenda/${id}`, { status: "done", fix: answerId });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ status: "done", resolution: { fix: answerId } });
