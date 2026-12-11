@@ -337,6 +337,52 @@ describe("判断のカードとタスクの待ち (docs/design/task-state.md)", 
   });
 });
 
+describe("人間の訂正 (rule_candidate) の閉じ方", () => {
+  const rule = async () => {
+    const res = await post("/v1/agenda", {
+      kind: "rule_candidate",
+      content: "前も言ったよね",
+      ref: "utt_0123456789abcdef",
+    });
+    expect(res.status).toBe(201);
+    return (res.body as { id: string }).id;
+  };
+
+  it("fix が無ければ done にできず、記憶に書いただけでは閉じない", async () => {
+    const id = await rule();
+    expect((await patch(`/v1/agenda/${id}`, { status: "done" })).status).toBe(400);
+    expect(
+      (await patch(`/v1/agenda/${id}`, { status: "done", fix: "mem_0123456789abcdef" })).status,
+    ).toBe(400);
+    expect(
+      (await patch(`/v1/agenda/${id}`, { status: "done", fix: "tsk_ffffffffffffffff" })).status,
+    ).toBe(400);
+  });
+
+  it("直しのコミットの URL か、ある タスクの id があれば done にでき、fix が残る", async () => {
+    const a = await rule();
+    const commit = "https://github.com/o/r/commit/e7177a6d340e59ee";
+    const res = await patch(`/v1/agenda/${a}`, { status: "done", fix: commit });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: "done", resolution: { fix: commit } });
+
+    const b = await rule();
+    const task = await makeTask({ title: "仕組みで直す" });
+    expect((await patch(`/v1/agenda/${b}`, { status: "done", fix: task })).status).toBe(200);
+  });
+
+  it("dropped は理由が要り、ほかの種類の控えは今までどおり閉じられる", async () => {
+    const id = await rule();
+    expect((await patch(`/v1/agenda/${id}`, { status: "dropped" })).status).toBe(400);
+    const res = await patch(`/v1/agenda/${id}`, { status: "dropped", reason: "事実の訂正だけ" });
+    expect(res.body).toMatchObject({ status: "dropped", resolution: { reason: "事実の訂正だけ" } });
+
+    const follow = await post("/v1/agenda", { kind: "followup", content: "後で" });
+    const fid = (follow.body as { id: string }).id;
+    expect((await patch(`/v1/agenda/${fid}`, { status: "done" })).status).toBe(200);
+  });
+});
+
 describe("Lease の取得 (6.5, 6.6)", () => {
   it("executor を指定して取得でき、lease.acquired イベントが付く", async () => {
     await makeExecutor("ex-a", { capabilities: ["coding"] });
