@@ -9,6 +9,7 @@ import {
   finalizeConsoleReply,
   getConductorState,
   getConsoleAttachment,
+  getConsoleMessage,
   getConversation,
   listConsoleMessages,
   markConsoleMessageDelivered,
@@ -40,6 +41,13 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   app.get("/console/messages", async (c) => {
     const pending = new URL(c.req.url).searchParams.get("pending") === "1";
     return c.json({ items: await listConsoleMessages(c.env.DB, pending) });
+  });
+
+  // Worker を付けるタスクが人間の発言に結びつくかを mod が確かめる (human-origin)
+  app.get("/console/messages/:id{con_[0-9a-f]{16}}", async (c) => {
+    const message = await getConsoleMessage(c.env.DB, c.req.param("id"));
+    if (!message) throw notFound("console_message");
+    return c.json(message);
   });
 
   // CN-12 (2): 未読があればすぐ返し、無ければ ConsoleInbox で次の伝言を待ち、来た時点で返す
