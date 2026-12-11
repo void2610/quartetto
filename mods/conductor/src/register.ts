@@ -67,6 +67,13 @@ import { paneLines, refreshSummaryUi } from "./ui.js";
 import { currentUsage, ensureClaudeExecutorIds } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { runCiVerify } from "./verify-ci.js";
+import {
+  VIDEO_TOOLS,
+  isVideoToolName,
+  recordVideoSheetRead,
+  runVideoFramesTool,
+  videoGuardRefusal,
+} from "./video-frames.js";
 import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./wake-queue.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./wake.js";
 
@@ -81,6 +88,7 @@ function makeCaps($: EngineInterface): Caps {
       (argv, init) => $.process.run(argv, init),
       () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
     ),
+    hubToken: () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
     processRun: (argv, init) => $.process.run(argv, init),
     // FIX-32 (5): 環境変数と hostname はプロセスの間変わらないため、1回だけ調べる
     selfHost: () => {
@@ -299,7 +307,7 @@ async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void>
   state.projectPolicies = policies;
 }
 
-const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS, ...ACCEPT_TOOLS];
+const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS, ...ACCEPT_TOOLS, ...VIDEO_TOOLS];
 const OWN_TOOL_NAMES = ownToolNames(
   PLUGIN_NAME,
   OWN_TOOL_SPECS.map((spec) => spec.name),
@@ -570,6 +578,11 @@ export const register: Register = (on, _options) => {
     if (syncDecision.action !== "allow") return finish({ deny: syncDecision.reason });
     const g11 = await checkG11(call, ctx);
     if (g11 && g11.action !== "allow") return finish({ deny: g11.reason });
+    // 届いた録画を Conductor が見ないまま Worker へ返す・受け取るのを止める
+    if (!e.agentId) {
+      const unseenVideos = await videoGuardRefusal(caps, reg.hubUrl, call).catch(() => null);
+      if (unseenVideos) return finish({ deny: unseenVideos });
+    }
     // サブエージェントの呼び出しは Conductor の返事と関係なく進むので止めない
     if (!e.agentId) {
       if (isConsoleReplyTool(e.tool) && reg.hubUrl) {
@@ -590,6 +603,9 @@ export const register: Register = (on, _options) => {
     // 受け取りの関門: Conductor が自分で開いた画像だけを、見た画像に数える
     if (!e.agentId && e.tool === "Read") {
       recordViewedRead(input, Date.now());
+      if (reg.hubUrl) {
+        await recordVideoSheetRead(caps, reg.hubUrl, input, new Date()).catch(() => undefined);
+      }
       // 人間が Console で同じ画像を見られるよう、開いた画像はそのターンの返事に付ける
       noteViewedImageForConsole(input.file_path);
     }
@@ -632,6 +648,9 @@ export const register: Register = (on, _options) => {
     }
     if (isAcceptToolName(name)) {
       return { result: toToolResultText(await runAcceptTool(caps, reg.hubUrl, input)) };
+    }
+    if (isVideoToolName(name)) {
+      return { result: toToolResultText(await runVideoFramesTool(caps, reg.hubUrl, input)) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
   });
