@@ -111,8 +111,11 @@ export async function acceptanceRefusal(
     return null;
   }
   const since = lastReportAt(task);
-  if (events.some((e) => e.type === "task.accepted" && Date.parse(e.created_at ?? "") >= since)) {
-    return null;
+  const judgedAfter = (type: string) =>
+    events.some((e) => e.type === type && Date.parse(e.created_at ?? "") >= since);
+  if (judgedAfter("task.accepted")) return null;
+  if (judgedAfter("task.acceptance_failed")) {
+    return "最後の報告は qt_task_accept で差し戻し済みで、症状が残っているので済みとして閉じられません。同じ Worker に続けさせるなら qt_exec_send で残る点を送り、Worker を替えるなら qt_exec_cancel で返してから別の Worker を付けてください";
   }
   return `このタスクには人間の言った症状が ${open.length} 件あり、最後の報告の後に受け取っていません。それぞれの場面のコマを見て qt_task_accept で受け取ってから閉じてください: ${open
     .map((s) => `${s.id}「${s.words}」`)

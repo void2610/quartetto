@@ -181,6 +181,23 @@ describe("受け取りの無い閉じを断る (acceptanceRefusal)", () => {
     ).toBeNull();
   });
 
+  it("最後の報告を差し戻した後に閉じようとしたら、続けさせる道と Worker を替える道を案内して断る", async () => {
+    const failed = {
+      type: "task.acceptance_failed",
+      created_at: "2026-12-10T05:10:00.000Z",
+      payload: {},
+    };
+    const reason = await acceptanceRefusal(
+      fetchTask({ symptoms, recent_events: [failed, finished] }),
+      "https://hub.example",
+      TASK,
+      LEASE,
+    );
+    expect(reason).toContain("差し戻し済み");
+    expect(reason).toContain("qt_exec_send");
+    expect(reason).toContain("qt_exec_cancel");
+  });
+
   it("済みを報告していない Worker を閉じるのは止めない (完了にならないため)", async () => {
     expect(
       await acceptanceRefusal(
