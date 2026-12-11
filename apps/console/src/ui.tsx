@@ -2994,7 +2994,7 @@ function connectionChip(executor: ConsoleExecutorItem) {
 }
 
 /** リソース画面の「…」から変えられる設定 (使う／使わない・同時に動かせる数)。
- * 詳細画面では優先の順 (上から N 番目・上げる／下げる) も付く */
+ * 優先の順 (上から N 番目・上げる／下げる) も付く */
 interface SettingsControls {
   onToggle: () => void;
   onStep: (dir: -1 | 1) => void;
@@ -3167,7 +3167,7 @@ function inPriorityOrder<T extends { id: string; sort_order: number }>(items: T[
 
 /** エージェントと台の使う／使わない・同時に動かせる数・優先の順の変更。
  * すぐ画面に出し、保存できなければ戻す。並びは sort_order の順。
- * reorderUrl を渡した画面 (詳細) だけ優先の順の行を出す。
+ * reorderUrl を渡すと優先の順の行を出す。
  * excludeFromOrder のもの (Conductor) は位置の数え方と隣の選び方から外すが、
  * 保存する並び全体にはそのまま入れる */
 function useSettingsControls<T extends SettingsItem>(
@@ -3525,10 +3525,12 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
   const agentControls = useSettingsControls(
     snapshot.agents ?? [],
     (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
+    { reorderUrl: "/api/agents/reorder", excludeFromOrder: (a) => a.kind === "conductor" },
   );
   const hostControls = useSettingsControls(
     snapshot.hosts ?? [],
     (id) => `/api/hosts/${encodeURIComponent(id)}/settings`,
+    { reorderUrl: "/api/hosts/reorder" },
   );
   const agents = agentControls.view;
   const hosts = hostControls.view;
