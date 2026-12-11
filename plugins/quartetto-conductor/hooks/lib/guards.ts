@@ -31,6 +31,8 @@ export interface GuardContext {
   usageGrantedUntil?: number | null;
   /** G-08 の時刻の比べに使ういまの時刻 (ms)。省略時は Date.now() */
   nowMs?: number;
+  /** G-20: セッションの作業コピーの root (register.ts が session.start で記録したもの) */
+  sessionRoot?: string | null;
 }
 
 export interface ToolCallLike {
@@ -653,6 +655,68 @@ export function checkG19(call: ToolCallLike): GuardDecision | null {
   );
 }
 
+// --- G-20: Console の画面と道具の直しは Conductor が書かず、Muse に渡す ---
+// Conductor かどうかは register.ts の reg.active で見分ける (Worker の指示書を受けたセッションでは
+// tool.call のガード自体が働かない)。ここでは対象の道具とパスだけを見る
+const G20_TOOLS = ["Edit", "Write", "NotebookEdit"];
+const G20_DIRS = ["apps/console/", "tools/"];
+
+/** "." と ".." を字面で畳む。根より上へ出たら null */
+function normalizePath(path: string): string | null {
+  const out: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (out.length === 0) return null;
+      out.pop();
+      continue;
+    }
+    out.push(segment);
+  }
+  return out.join("/");
+}
+
+/** repo の根からの相対パス。repo の外・決められないときは null */
+function repoRelativePath(path: string, sessionRoot: string | null | undefined): string | null {
+  const written = path.replaceAll("\\", "/");
+  const absolute = written.startsWith("/") || /^[A-Za-z]:\//.test(written);
+  if (!absolute) {
+    // 相対パスは repo の根からの相対として読む ("../" で外へ出るものは外)
+    return written.startsWith("~/") || written === "~" ? null : normalizePath(written);
+  }
+  const normalized = normalizePath(written);
+  if (normalized === null) return null;
+  if (sessionRoot) {
+    const root = normalizePath(sessionRoot.replaceAll("\\", "/"));
+    if (root === null) return null;
+    if (root === "") return normalized;
+    if (normalized === root) return "";
+    return normalized.startsWith(`${root}/`) ? normalized.slice(root.length + 1) : null;
+  }
+  // root が分からないときは、対象のフォルダを含むパスを対象とみなす (決められないまま通さない)
+  const segments = normalized.split("/");
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i] === "apps" && segments[i + 1] === "console" && segments[i + 2]) {
+      return `apps/console/${segments.slice(i + 2).join("/")}`;
+    }
+    if (segments[i] === "tools" && segments[i + 1]) {
+      return `tools/${segments.slice(i + 1).join("/")}`;
+    }
+  }
+  return null;
+}
+
+export function checkG20(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
+  if (!G20_TOOLS.includes(call.tool)) return null;
+  const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
+  if (!path) return null;
+  const relative = repoRelativePath(path, ctx.sessionRoot);
+  if (relative === null || !G20_DIRS.some((dir) => relative.startsWith(dir))) return null;
+  return deny(
+    "Console の画面と道具の直しは Conductor が書かない。qt_exec_start（executor muse）で Muse に渡すこと (G-20)",
+  );
+}
+
 /** tool.call の入口: 同期ガードを順に適用する (G-11 は非同期のため別) */
 export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
   const checks: (GuardDecision | null)[] = [
@@ -666,6 +730,7 @@ export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardD
     checkG17(call, ctx),
     checkG18(call),
     checkG19(call),
+    checkG20(call, ctx),
   ];
   for (const decision of checks) {
     if (decision && decision.action !== "allow") return decision;

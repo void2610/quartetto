@@ -125,6 +125,28 @@ test("機械で決まる規律は止める (G-08 のマージ、G-10 の生成�
   expect((generated as { deny?: string }).deny).toBeTruthy();
 });
 
+test("Conductor は Console の画面と道具を書かず (G-20)、ほかの場所と repo の外は書ける", async ($, on) => {
+  setup(on as On);
+  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+  for (const file_path of ["/repo/apps/console/src/App.tsx", "/repo/tools/qt-muse/run.sh"]) {
+    const denied = await $.tool.call({ tool: "Write", file_path, content: "x" });
+    expect((denied as { deny?: string }).deny, file_path).toContain(
+      "qt_exec_start（executor muse）で Muse に渡す",
+    );
+  }
+  for (const file_path of [
+    "/repo/packages/core/src/pure/usage.ts",
+    "/repo/mods/conductor/src/guards.ts",
+    "/repo/apps/hub/src/index.ts",
+    "/repo/docs/operations.md",
+    "/other/apps/console/src/App.tsx",
+    "/other/tools/qt-muse/run.sh",
+  ]) {
+    const allowed = await $.tool.call({ tool: "Write", file_path, content: "x" });
+    expect((allowed as { deny?: string }).deny, file_path).toBeFalsy();
+  }
+});
+
 test("指示書 (QT-LEASE) を受けた Worker のセッションでは Conductor の道具も規律も働かせない", async ($, on) => {
   setup(on as On);
   await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
@@ -140,6 +162,11 @@ test("指示書 (QT-LEASE) を受けた Worker のセッションでは Conducto
     content: "x",
   });
   expect((generated as { deny?: string }).deny).toBeFalsy();
+  // G-20 も Worker では働かない (Console と道具の直しを受ける側のため)
+  for (const file_path of ["/repo/apps/console/src/App.tsx", "/repo/tools/qt-muse/run.sh"]) {
+    const written = await $.tool.call({ tool: "Write", file_path, content: "x" });
+    expect((written as { deny?: string }).deny, file_path).toBeFalsy();
+  }
 });
 
 test("Hub ツールの結果は JSON の文字列で返す (実物のエンジンの出力の形)", async ($, on) => {

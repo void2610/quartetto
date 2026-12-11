@@ -12,6 +12,7 @@ import {
   checkG17,
   checkG18,
   checkG19,
+  checkG20,
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
@@ -567,5 +568,60 @@ describe("G-19: ssh 越しの署名を伴う xcodebuild は qt-gui-run で流す
       checkG19(bash("ssh mac2 'xcodebuild -scheme App build CODE_SIGNING_ALLOWED=NO'")),
     ).toBeNull();
     expect(checkG19(bash("xcodebuild -scheme App archive"))).toBeNull();
+  });
+});
+
+describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
+  const root = ctx({ sessionRoot: "/repo" });
+  const write = (file_path: string) => ({ tool: "Write", input: { file_path } });
+
+  it("apps/console/ と tools/ の下への Edit・Write・NotebookEdit は拒否し、渡し先を示す", () => {
+    for (const call of [
+      { tool: "Edit", input: { file_path: "/repo/apps/console/src/App.tsx" } },
+      write("/repo/apps/console/src/App.tsx"),
+      write("/repo/tools/qt-muse/run.sh"),
+      { tool: "Edit", input: { file_path: "/repo/tools/console-smoke/run.sh" } },
+      { tool: "NotebookEdit", input: { notebook_path: "/repo/apps/console/note.ipynb" } },
+      { tool: "NotebookEdit", input: { notebook_path: "/repo/tools/note.ipynb" } },
+      // repo の根からの相対パスと、".." で対象へ入るパスも見る
+      write("apps/console/src/App.tsx"),
+      write("tools/qt-muse/run.sh"),
+      write("/repo/docs/../tools/qt-muse/run.sh"),
+      write("/repo/apps/console/../console/src/App.tsx"),
+    ]) {
+      const decision = checkG20(call, root);
+      expect(decision?.action, JSON.stringify(call)).toBe("deny");
+      if (decision?.action === "deny") {
+        expect(decision.reason).toContain("qt_exec_start（executor muse）で Muse に渡す");
+      }
+      expect(checkToolCallSync(call, root).action, JSON.stringify(call)).toBe("deny");
+    }
+  });
+
+  it("packages/core・mods・apps/hub・docs の下と repo の外への Edit・Write は通す", () => {
+    for (const call of [
+      write("/repo/packages/core/src/pure/usage.ts"),
+      { tool: "Edit", input: { file_path: "/repo/mods/conductor/src/guards.ts" } },
+      write("/repo/apps/hub/src/index.ts"),
+      write("/repo/docs/operations.md"),
+      write("/other/apps/console/src/App.tsx"),
+      write("/other/tools/qt-muse/run.sh"),
+      write("/tmp/tools/x.sh"),
+      write("../outside/apps/console/src/App.tsx"),
+      // 対象のフォルダから ".." で出るものと、名前が似ただけのフォルダは対象外
+      write("/repo/apps/console/../hub/src/index.ts"),
+      write("/repo/apps/console-tools/x.ts"),
+      write("/repo/toolshed/x.sh"),
+    ]) {
+      expect(checkG20(call, root), JSON.stringify(call)).toBeNull();
+      expect(checkToolCallSync(call, root).action, JSON.stringify(call)).toBe("allow");
+    }
+  });
+
+  it("対象の道具以外 (Read・Bash) は止めない", () => {
+    expect(
+      checkG20({ tool: "Read", input: { file_path: "/repo/apps/console/src/App.tsx" } }, root),
+    ).toBeNull();
+    expect(checkG20(bash("sed -i '' s/a/b/ apps/console/src/App.tsx"), root)).toBeNull();
   });
 });
