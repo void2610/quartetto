@@ -2769,18 +2769,21 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     turn_id: "t1",
   } as const;
 
-  it("作業カードのアバターは実行先の種類どおり (claude-local はアイコン、muse は M)", () => {
+  it("作業カードのアバターは実行先の種類どおり実物のロゴと地の色で出る", () => {
     const local = html({ ...snapshot, conversation: [replyWithLease] });
     const avatarOf = (page: string) =>
-      page.match(/lease-avatar[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "";
+      page.match(/lease-avatar[^>]*>([\s\S]*?)<\/span>/)?.[0] ?? "";
+    expect(avatarOf(local)).toContain("res-av-claude");
     expect(avatarOf(local)).toContain("<svg");
-    expect(avatarOf(local)).not.toContain(">M<");
     const museSnap: ConsoleSnapshot = {
       ...snapshot,
       executors: snapshot.executors.map((e) => ({ ...e, kind: "muse" })),
       conversation: [replyWithLease],
     };
-    expect(avatarOf(html(museSnap))).toContain("M");
+    const museAvatar = avatarOf(html(museSnap));
+    expect(museAvatar).toContain("res-av-muse");
+    expect(museAvatar).toContain("<svg");
+    expect(museAvatar).not.toContain(">M<");
   });
 
   it("タスク詳細: 番号が無い題名ではチップを出さず、tsk_ の ID も出ない", () => {

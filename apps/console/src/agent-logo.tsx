@@ -1,3 +1,4 @@
+import { Code } from "lucide-react";
 import * as React from "react";
 
 // エージェントのアイコンはサービスの実物のロゴと色にする (Resources.dc.html)。パスは Simple Icons (Claude)、muse.ai と antigravity.google の favicon から写した
@@ -172,5 +173,54 @@ export function AntigravityLogo({ size }: { size: number }) {
         ))}
       </g>
     </svg>
+  );
+}
+
+/**
+ * エージェントのアイコンはこの部品だけで描く。種類はエージェントの種類
+ * (conductor・claude・claude-api・muse・antigravity・codex) と実行先の種類
+ * (claude-local・claude-cloud・claude-api・muse) の両方を受ける。
+ * className は各画面の大きさの class (lease-avatar など)、地の色は種類で決まる。
+ * 名前は、ロゴの無い種類で頭文字を出すために使う。
+ */
+export function AgentAvatar({
+  kind,
+  name,
+  className,
+  size,
+}: {
+  kind: string;
+  name?: string;
+  className: string;
+  size: number;
+}) {
+  const claude =
+    kind === "conductor" ||
+    kind === "claude" ||
+    kind === "claude-local" ||
+    kind === "claude-cloud" ||
+    kind === "claude-api";
+  const tone = claude
+    ? "res-av-claude"
+    : kind === "muse"
+      ? "res-av-muse"
+      : kind === "antigravity"
+        ? "res-av-agy"
+        : "res-av-k";
+  const logo = claude ? (
+    <ClaudeLogo size={size} />
+  ) : kind === "muse" ? (
+    <MuseLogo size={size} />
+  ) : kind === "antigravity" ? (
+    <AntigravityLogo size={size} />
+  ) : kind === "codex" ? (
+    <Code size={size - 2} />
+  ) : (
+    (name ?? kind).slice(0, 1).toUpperCase() || "?"
+  );
+  return (
+    <span className={`${className} ${tone}`} aria-hidden="true">
+      {logo}
+    </span>
   );
 }
