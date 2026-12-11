@@ -116,8 +116,26 @@ export function artifactOwnTitle(data: Record<string, unknown> | null | undefine
   return null;
 }
 
+const FILE_SEGMENT = /^https?:\/\/[^/?#]+\/(?:[^?#]*\/)?([^/?#]+\.[A-Za-z0-9]{1,8})(?:[?#].*)?$/;
+
+/** http(s) の ref の最後の、拡張子のあるファイル名 (URL のまま)。無ければ null */
+export function artifactFileSegment(ref: string): string | null {
+  return FILE_SEGMENT.exec(ref)?.[1] ?? null;
+}
+
+function decodedFileName(ref: string): string | null {
+  const seg = artifactFileSegment(ref);
+  if (!seg) return null;
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
 /**
- * 行の題。成果物の題 → タスクの題 → ref を縮めたもの の順。
+ * 行の題。成果物の題 → URL のファイル名 → タスクの題 → ref を縮めたもの の順。
+ * 題の無い画像や動画がどれもタスクの題になって見分けられなくなるので、ファイル名をタスクの題より先にする。
  * タスクの中 (作業カード・タスクの詳細) ではタスクの題はもう出ているので、taskTitle を渡さない
  */
 export function artifactTitle(
@@ -125,6 +143,8 @@ export function artifactTitle(
   taskTitle?: string | null,
 ): string {
   if (artifact.title) return artifact.title;
+  const file = decodedFileName(artifact.ref);
+  if (file) return file;
   if (taskTitle) return taskTitle;
   return artifactRefText(artifact.kind, artifact.ref);
 }

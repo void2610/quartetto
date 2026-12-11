@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   HUMAN_ARTIFACT_KINDS,
   artifactDayLabel,
+  artifactFileSegment,
   artifactGroupOf,
   artifactHref,
   artifactOwnTitle,
@@ -66,6 +67,19 @@ describe("成果物の題", () => {
     expect(
       artifactTitle({ kind: "commit", ref: "https://github.com/a/b/commit/709f0af2", title: null }),
     ).toBe("b@709f0af");
+  });
+
+  it("題の無い成果物は、タスクの題より先に URL のファイル名を題にする", () => {
+    const mp4 = "https://muse.ai/files/1/2/abc/qt_twist_after.mp4";
+    expect(artifactTitle({ kind: "url", ref: mp4, title: null }, "タスク")).toBe(
+      "qt_twist_after.mp4",
+    );
+    expect(artifactTitle({ kind: "url", ref: mp4, title: "題" }, "タスク")).toBe("題");
+    expect(
+      artifactTitle({ kind: "url", ref: "https://example.com/a/%E5%9B%B3.png?x=1" }, "タスク"),
+    ).toBe("図.png");
+    expect(artifactFileSegment("https://claude.ai/artifact/QvU2x#clip-1")).toBeNull();
+    expect(artifactFileSegment("https://example.com/")).toBeNull();
   });
 
   it("ref は GitHub の PR なら owner/repo#n、コミットなら持ち主を外した repo@sha7 に縮める", () => {
