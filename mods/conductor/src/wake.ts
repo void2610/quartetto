@@ -38,6 +38,7 @@ import {
   waitingByFollowup,
 } from "./lease-motion.js";
 import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
+import { reportKeyOf } from "./report-seen.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
@@ -190,13 +191,7 @@ export function restartedSince(status: {
   return status.state === "finished" ? (status.last_activity_at ?? undefined) : undefined;
 }
 
-/** 報告の見分け。見回りの間に Worker が動いて報告し直すと、状態は finished のままでも変わる */
-export function reportKeyOf(
-  report: { status?: string; summary?: string } | undefined,
-): string | undefined {
-  if (!report) return undefined;
-  return `${report.status ?? ""}:${(report.summary ?? "").slice(0, 200)}`;
-}
+export { reportKeyOf } from "./report-seen.js";
 
 export interface LeaseActivity {
   activity_text: string | null;
