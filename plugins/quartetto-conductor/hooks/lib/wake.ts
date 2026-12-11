@@ -40,7 +40,7 @@ import {
   waitingByFollowup,
 } from "./lease-motion.js";
 import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
-import { reportKeyOf } from "./report-seen.js";
+import { reportKeyOf, reportPayload } from "./report-seen.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
@@ -1211,7 +1211,7 @@ export async function wakeTick(
         payload: {
           state: status.state,
           source: "mod",
-          ...(status.report?.status ? { report_status: status.report.status } : {}),
+          ...reportPayload(status.state, status.report),
         },
       }).catch(() => undefined);
       appendLines.push(`Worker の状態が変わりました: ${lease.id} → ${status.state}`);
