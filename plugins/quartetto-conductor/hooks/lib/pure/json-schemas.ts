@@ -99,6 +99,13 @@ export const toolInputSchemas = {
     data: jsonObject,
     parent_id: taskId,
     project_id: slug,
+    pr_action: obj(
+      {
+        action: { type: "string", enum: ["close", "keep"] },
+        reason: { type: "string", minLength: 1 },
+      },
+      ["action", "reason"],
+    ),
   }),
   leaseCreate: obj(
     {

@@ -149,6 +149,8 @@ export const taskPatchSchema = z.object({
     .nullable()
     .optional(),
   project_id: slugSchema.nullable().optional(),
+  // 取り消すタスクに開いた PR があるときの扱い。その場で決めさせ、PR だけを開いたまま残さない
+  pr_action: z.object({ action: z.enum(["close", "keep"]), reason: z.string().min(1) }).optional(),
 });
 
 // --- 人間の言った症状。Console の発言なら Hub が原文を写し、ほかの出どころは words と source を渡す ---

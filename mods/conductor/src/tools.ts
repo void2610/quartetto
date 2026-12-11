@@ -186,7 +186,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_task_update",
     description:
-      "タスクを更新する (PATCH /v1/tasks/:id)。data は渡したキーだけを今の data に重ね、null のキーは消す。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書き、ブラウザか SSH だけでできるなら data.human_where に browser を書く (マシンの前の作業は日本時間19〜24時にしか出せない)。人間が着手を止めたものは data.waiting_on に hold、条件を待つものは condition と data.condition に条件を書く (condition は6時間ごとに見直しの起こしが来る。条件が別のタスクの済みなら data.after_task にその id を書くと、済むまで起こさず、済んだらすぐ起こす)",
+      "タスクを更新する (PATCH /v1/tasks/:id)。data は渡したキーだけを今の data に重ね、null のキーは消す。状態は出来事 (Worker の付け外し・PR・あなたへの頼み) から Hub が決める。status で直接変えられるのは取り消し (cancelled) と開き直し (open) だけ。開いた PR のあるタスクを取り消すときは pr_action ({action: close か keep, reason}) が要り、close なら gh pr close でその PR も閉じる。Conductor が自分で作業するときは qt_work_begin / qt_work_end を使う。data.waiting_on を human にするなら data.human_action と data.why_human を書き、ブラウザか SSH だけでできるなら data.human_where に browser を書く (マシンの前の作業は日本時間19〜24時にしか出せない)。人間が着手を止めたものは data.waiting_on に hold、条件を待つものは condition と data.condition に条件を書く (condition は6時間ごとに見直しの起こしが来る。条件が別のタスクの済みなら data.after_task にその id を書くと、済むまで起こさず、済んだらすぐ起こす)",
     schema: withId(toolInputSchemas.taskPatch),
     run: async (fetch, hub, input) => {
       assertHumanAction(input);
