@@ -216,18 +216,22 @@ export function acceptanceBranchLines(acceptance: string[]): string[] {
   return acceptance.filter((line) => pattern.test(line));
 }
 
+/**
+ * コミットの前に pre-commit を手で流させる行。repo やタスクを問わず常に入れる。
+ * Worker の環境の git が core.hooksPath=/dev/null を差し込むことがあり、その場合
+ * repo の .githooks/pre-commit が走らず、整形の誤りが GitHub の検査まで残るため
+ */
+export const PRE_COMMIT_BRIEF_CONSTRAINT =
+  "コミットの前に（git add の後に）、`git config --local --get core.hooksPath` のディレクトリ（無ければ .git/hooks）に pre-commit があれば `sh <そのパス>` で手で流す。通らなければ直してからコミットする。報告の summary に、流したことと結果を 1 行で書く。環境が git のフックを切っていることがあるため";
+
 /** プロジェクトの config.brief_rules を、そのプロジェクトのどの指示書にも制約として載せる (呼ぶたびに書き忘れないため) */
-export function briefConstraintsFor(
-  project: LeaseWithContext["project"],
-  input: Obj,
-): string[] | undefined {
+export function briefConstraintsFor(project: LeaseWithContext["project"], input: Obj): string[] {
   const rules = (project.config as { brief_rules?: unknown } | null)?.brief_rules;
   const fromProject = Array.isArray(rules)
     ? rules.filter((r): r is string => typeof r === "string" && r.trim() !== "")
     : [];
   const fromInput = (input.constraints as string[] | undefined) ?? [];
-  const all = [...fromProject, ...fromInput];
-  return all.length > 0 ? all : undefined;
+  return [PRE_COMMIT_BRIEF_CONSTRAINT, ...fromProject, ...fromInput];
 }
 
 /** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */

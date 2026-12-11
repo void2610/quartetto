@@ -1,9 +1,11 @@
+import { buildBrief } from "@quartetto/core/pure/brief";
 import { beforeEach, describe, expect, it } from "vitest";
 import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import {
   EXEC_TOOLS,
+  PRE_COMMIT_BRIEF_CONSTRAINT,
   acceptanceBranchLines,
   briefConstraintsFor,
   runExecTool,
@@ -979,11 +981,27 @@ describe("briefConstraintsFor", () => {
       briefConstraintsFor(project({ brief_rules: ["共通の作りは共通の仕組みへ", ""] }), {
         constraints: ["シナリオは変えない"],
       }),
-    ).toEqual(["共通の作りは共通の仕組みへ", "シナリオは変えない"]);
+    ).toEqual([PRE_COMMIT_BRIEF_CONSTRAINT, "共通の作りは共通の仕組みへ", "シナリオは変えない"]);
   });
 
-  it("どちらも無ければ undefined", () => {
-    expect(briefConstraintsFor(project({}), {})).toBeUndefined();
+  it("brief_rules も呼んだ側の制約も無くても、pre-commit の行だけは常に入る", () => {
+    expect(briefConstraintsFor(project({}), {})).toEqual([PRE_COMMIT_BRIEF_CONSTRAINT]);
+  });
+
+  it("組み立てた指示書の制約に、pre-commit を手で流す行が入る", () => {
+    const brief = buildBrief({
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      branch: "work/tsk_aaaaaaaaaaaaaaaa",
+      pr: "none",
+      goal: "目的",
+      acceptance: ["条件"],
+      constraints: briefConstraintsFor(project({}), {}),
+    });
+    expect(brief).toContain(`- ${PRE_COMMIT_BRIEF_CONSTRAINT}`);
+    expect(brief).toContain("`git config --local --get core.hooksPath`");
+    expect(brief).toContain("pre-commit があれば `sh <そのパス>` で手で流す");
+    expect(brief).toContain("報告の summary に、流したことと結果を 1 行で書く");
   });
 });
 
