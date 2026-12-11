@@ -84,6 +84,7 @@ export function createClaudeCloudAdapter(caps: Caps): ExecutorAdapter {
 
   return {
     kind: "claude-cloud",
+    takesModel: true,
 
     async start(lease, brief, options) {
       const result = asRecord(

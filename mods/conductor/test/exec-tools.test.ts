@@ -70,6 +70,7 @@ function fakeCapsWithPolicy(
   config: Record<string, unknown>,
   local?: { stdout: string },
   prArtifacts: { data: Record<string, unknown> }[] = [],
+  executor?: Record<string, unknown>,
 ): {
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
@@ -108,19 +109,20 @@ function fakeCapsWithPolicy(
     if (url.includes("/v1/executors/"))
       return jsonResponse(
         200,
-        local
-          ? {
-              id: "ex1",
-              kind: "claude-local",
-              capabilities: [],
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
-            }
-          : {
-              id: "ex1",
-              kind: "claude-cloud",
-              capabilities: [],
-              config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
-            },
+        executor ??
+          (local
+            ? {
+                id: "ex1",
+                kind: "claude-local",
+                capabilities: [],
+                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+              }
+            : {
+                id: "ex1",
+                kind: "claude-cloud",
+                capabilities: [],
+                config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
+              }),
       );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
@@ -140,7 +142,12 @@ function fakeCapsWithPolicy(
   };
   const processRun = async (argv: readonly string[]) => ({
     exitCode: 0,
-    stdout: argv[2] === "printenv HOME" ? "/Users/user\n" : (local?.stdout ?? ""),
+    stdout:
+      argv[2] === "printenv HOME"
+        ? "/Users/user\n"
+        : String(argv.at(-1)).includes('printf %s "$HOME"')
+          ? "/Users/user"
+          : (local?.stdout ?? ""),
     stderr: "",
   });
   const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
@@ -362,6 +369,25 @@ describe("qt_exec_start (FIX-08)", () => {
       expect(out.external_ref?.model).toBe(want);
     },
   );
+
+  it("Claude の別名を受けないアダプターの lease には work_kind のモデルを控えず、動かすモデルを残す", async () => {
+    const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [], {
+      id: "ex1",
+      kind: "antigravity",
+      capabilities: [],
+      config: { ...EXECUTOR_CONFIG.antigravity, platform: "linux", model: "gemini-4-neon-high" },
+    });
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    })) as { external_ref?: { model?: string; work_kind?: string }; error?: unknown };
+    expect(out.error).toBeUndefined();
+    expect(out.external_ref?.model).toBe("gemini-4-neon-high");
+    expect(out.external_ref?.work_kind).toBe("code");
+  });
 
   it("未知の work_kind は検証で弾く", async () => {
     const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG);

@@ -278,6 +278,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
 
   return {
     kind: "muse",
+    takesModel: false,
 
     async start(lease, brief) {
       // MU-03 の submit は --goal-file が正。ファイルが要らない --goal で指示書を渡す
