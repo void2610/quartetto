@@ -48,6 +48,14 @@ describe("人間の発言への返事を先にさせるガード", () => {
     expect(checkUnansweredConsole("Bash")).toBeNull();
   });
 
+  it("返事の道具を読み込む ToolSearch は止めず、数えもしない", () => {
+    markUnanswered([MSG]);
+    checkUnansweredConsole("Bash");
+    expect(checkUnansweredConsole("ToolSearch")).toBeNull();
+    expect(checkUnansweredConsole(REPLY)).toBeNull();
+    expect(state.unansweredConsole.items).toEqual([]);
+  });
+
   it("新しい発言を渡したら数え直し、両方の id を出す", () => {
     markUnanswered([MSG]);
     checkUnansweredConsole("Bash");
