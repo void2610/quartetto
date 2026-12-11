@@ -222,6 +222,28 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     // summary を消す更新は拒む
     expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
   });
+  it("開いた PR のあるタスクは、PR の扱い (pr_action) を決めないと取り消せない", async () => {
+    const id = await makeTask({ title: "PR の残る取り消し" });
+    await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#1", task_id: id, state: "open" });
+    await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#2", task_id: id, state: "merged" });
+    const refused = await patch(`/v1/tasks/${id}`, { status: "cancelled" });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain("sample-team/x#1");
+    expect(JSON.stringify(refused.body)).not.toContain("sample-team/x#2");
+    const ok = await patch(`/v1/tasks/${id}`, {
+      status: "cancelled",
+      pr_action: { action: "close", reason: "人間が取り消した作業の PR" },
+    });
+    expect((ok.body as { status: string }).status).toBe("cancelled");
+    const detail = (await req(`/v1/tasks/${id}`)).body as {
+      recent_events: { type: string; payload: Record<string, unknown> }[];
+    };
+    const ev = detail.recent_events.find((e) => e.type === "task.cancelled");
+    expect(ev?.payload).toMatchObject({
+      open_prs: ["sample-team/x#1"],
+      pr_action: { action: "close" },
+    });
+  });
   it("状態は直接変えられず、取り消しと開き直しだけが出来事になって状態が移る", async () => {
     const id = await makeTask({ title: "状態の変化" });
     expect((await patch(`/v1/tasks/${id}`, { status: "review" })).status).toBe(400);
