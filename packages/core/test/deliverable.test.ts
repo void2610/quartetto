@@ -20,6 +20,15 @@ describe("normalizeArtifactKind", () => {
     expect(normalizeArtifactKind("url", "https://example.com/commit/0123abcd")).toBe("url");
   });
 
+  it("種類が url の Diversion のコミットの URL も commit にし、レポートに並べない", () => {
+    const dv = "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/commit/dv.commit.181/view";
+    expect(normalizeArtifactKind("url", dv)).toBe("commit");
+    expect(normalizeArtifactKind("doc", dv)).toBe("doc");
+    expect(
+      normalizeArtifactKind("url", "https://app.diversion.dev/repo/dv.repo.86b4dde2-29ad/files"),
+    ).toBe("url");
+  });
+
   it("報告の種類の無いコミットの URL も commit として数える", () => {
     expect(
       deliverableUrls({ artifacts: [{ ref: "https://github.com/o/r/commit/0123abcd4567" }] }),
