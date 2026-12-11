@@ -7,3 +7,5 @@ filters=$(git diff --cached --name-only --diff-filter=ACMR | sed -nE 's#^((apps|
 [ -z "$filters" ] && exit 0
 # shellcheck disable=SC2086
 pnpm -s --workspace-concurrency=2 $filters run --if-present typecheck || exit 1
+# 成功は何も出さないので、型の段が流れたことをコミットの出力で分かるようにする
+echo "typecheck: $filters" | sed 's/--filter //g'
