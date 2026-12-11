@@ -11,6 +11,7 @@ import {
   checkG16,
   checkG17,
   checkG18,
+  checkG19,
   checkToolCallSync,
   pushDeployDirs,
 } from "../src/guards.js";
@@ -542,5 +543,29 @@ describe("G-18: Conductor の裏のエージェントは会話を引き継がず
     expect(checkG18(agent({ subagent_type: "Explore", model: "sonnet" }))).toBeNull();
     expect(checkG18(agent({ model: "haiku" }))).toBeNull();
     expect(checkG18({ tool: "Bash", input: { command: "ls" } })).toBeNull();
+  });
+});
+
+describe("G-19: ssh 越しの署名を伴う xcodebuild は qt-gui-run で流す", () => {
+  it("ssh で archive・署名を切らない build を直接流すのは拒否", () => {
+    expect(
+      checkG19(bash("ssh mac2 'cd app && xcodebuild -scheme App archive -archivePath out'"))
+        ?.action,
+    ).toBe("deny");
+    expect(checkG19(bash('ssh mac2 "xcodebuild -exportArchive -archivePath a"'))?.action).toBe(
+      "deny",
+    );
+    expect(checkG19(bash("ssh mac2 xcodebuild -scheme App build"))?.action).toBe("deny");
+  });
+  it("qt-gui-run を介すもの・署名を伴わない問い合わせ・手元の xcodebuild は通す", () => {
+    expect(
+      checkG19(bash("ssh mac2 'qt-gui-run -- xcodebuild -scheme App archive -archivePath out'")),
+    ).toBeNull();
+    expect(checkG19(bash("ssh mac2 'xcodebuild -version'"))).toBeNull();
+    expect(checkG19(bash("ssh mac2 'xcodebuild -list -project App.xcodeproj'"))).toBeNull();
+    expect(
+      checkG19(bash("ssh mac2 'xcodebuild -scheme App build CODE_SIGNING_ALLOWED=NO'")),
+    ).toBeNull();
+    expect(checkG19(bash("xcodebuild -scheme App archive"))).toBeNull();
   });
 });
