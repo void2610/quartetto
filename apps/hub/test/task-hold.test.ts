@@ -97,3 +97,41 @@ describe("タスクを止めたときの控え", () => {
     expect(await agendaStatus(later)).toBe("open");
   });
 });
+
+describe("先のタスクを待つ印", () => {
+  it("条件待ちでないタスクに after_task を付けると断る", async () => {
+    const res = await post("/v1/tasks", {
+      title: "マップを直す",
+      data: { after_task: "tsk_0000000000000001" },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toContain("data.after_task");
+  });
+
+  it("条件待ちなら after_task を付けられ、後から印を外さずに waiting_on だけ消すと断る", async () => {
+    const id = await makeTask();
+    const set = await patch(`/v1/tasks/${id}`, {
+      data: {
+        waiting_on: "condition",
+        condition: "発砲まわりが済むこと",
+        after_task: "tsk_0000000000000001",
+      },
+    });
+    expect(set.status).toBe(200);
+    const drop = await patch(`/v1/tasks/${id}`, {
+      data: { after_task: "tsk_0000000000000001" },
+    });
+    expect(drop.status).toBe(400);
+  });
+
+  it("待ちの印を変えない書き込みは、前からの after_task をそのまま通す", async () => {
+    const id = await makeTask();
+    await env.DB.prepare("UPDATE tasks SET data = ? WHERE id = ?")
+      .bind(JSON.stringify({ after_task: "tsk_0000000000000001" }), id)
+      .run();
+    const res = await patch(`/v1/tasks/${id}`, {
+      data: { after_task: "tsk_0000000000000001", executor_hint: "muse" },
+    });
+    expect(res.status).toBe(200);
+  });
+});
