@@ -81,6 +81,7 @@
 - 状態を動かす出来事を足したら、`apps/hub/src/task-state.ts` の `recomputeTaskState` が状態を決め直す。変わったときだけ `tasks.status` を書き、経過に `task.status`（from・to）を残す。
 - 決め直すのは、lease の取得と返却、PR の artifact の状態の変化とタスクへの結びつけ、タスクの更新（取り消し・開き直し・頼みの出し入れ）、Console での頼みへの答えのとき。
 - `status` を直接変えられるのは、取り消し（`cancelled`）と開き直し（`open`）だけ。ほかの値は 400 で断る。作るときも未着手で作る。
+- 中断（`interrupted`）のタスクに `status` を付けずに `data.waiting_on` を `condition` か `hold` で書くと、Hub が開き直す。中断のままでは起こしが止まらず、待つ印が効かないため。
 - 人間の返事を待つ出どころは2つ。`data.waiting_on` が `human` のタスクと、`ref` がそのタスク（`tsk_…`）の開いた `question_to_human`（判断のカード）。`syncHumanWait` が、どちらかが残っているかと、出来事の最後（`task.human_request` / `task.human_answered`）を突き合わせ、食い違うときだけ足して決め直す。
 - 判断のカードを開く・done / dropped にする・Console で答える・答えを取り消すと、そのカードの `ref` のタスクに `syncHumanWait` を呼ぶ。出どころが複数あっても、最後の1つが無くなるまで待ちのままにする。
 - 未着手のタスクの `data.waiting_on` は、状態を変えずに Conductor の起こし（mod の `unstartedTasks`）だけを変える。中断のタスクの「続けるか取り消すか」の起こしも、`human` と `hold` のものは出さない（控えた後に付いたものも、届ける前の見直しで落とす）。`human` は人間への知らせが拾うので起こさない。`hold` は人間が着手を止めたもので、人間が言うまで起こさない。タスクを `hold` にすると、Hub はそのタスクを `ref` に持つ open の followup の控えを閉じ（`dropped`）、出来事 `agenda.dropped_by_hold` に残す。止めで取り消された後でやることが、期限切れとして控えの画面と起こしに出続けないようにするため。`condition` は `data.condition` の条件が後の発言で消えていないかを見直させるため、6時間を過ぎたら起こす。ただし条件が別のタスクの済みなら `data.after_task` にその id を書き、そのタスクが済むまで（open・in_progress・waiting・review・interrupted の間）は起こさず、済んだら6時間を待たずに起こす。ほか（`conductor` など）と無しは2時間で起こす。起こしは同じ顔ぶれが残る間、2時間おきに出し直す。

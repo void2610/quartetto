@@ -129,6 +129,16 @@ export async function openSymptoms(db: D1Database, taskId: string): Promise<Task
 }
 
 /** タスクに結ばれた PR のうち、マージも閉じもされていないものの ref */
+/** 中断のタスクに待つ条件を書いたら開き直す。interrupted のままでは起こしが止まらず、待つ印が効かない */
+export function reopenWhenWaiting<T extends { status?: string; data?: Record<string, unknown> }>(
+  current: string,
+  input: T,
+): T {
+  const waiting = input.data?.waiting_on;
+  if (current !== "interrupted" || input.status !== undefined) return input;
+  return waiting === "condition" || waiting === "hold" ? { ...input, status: "open" } : input;
+}
+
 async function openPrRefs(db: D1Database, taskId: string): Promise<string[]> {
   const { results } = await db
     .prepare(
@@ -247,7 +257,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
   app.patch("/tasks/:id", async (c) => {
     const db = c.env.DB;
     const task = await getTask(db, c.req.param("id"));
-    const input = taskPatchSchema.parse(await c.req.json());
+    const input = reopenWhenWaiting(task.status, taskPatchSchema.parse(await c.req.json()));
     if (input.status !== task.status) assertDirectStatus(input.status, ["cancelled", "open"]);
     const openPrs =
       input.status === "cancelled" && task.status !== "cancelled"

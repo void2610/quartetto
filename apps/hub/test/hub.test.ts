@@ -287,6 +287,29 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     );
   });
 
+  it("中断のタスクに待つ条件を書いたら、開き直して待つ印を効かせる", async () => {
+    await makeExecutor("ex-wait", { capabilities: ["coding"] });
+    const task = await makeTask({ project_id: "demo", title: "後で続ける" });
+    const lease = (await makeLease({ project_id: "demo", task_id: task, executor_id: "ex-wait" }))
+      .body as { id: string };
+    await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
+    expect(((await req(`/v1/tasks/${task}`)).body as { status: string }).status).toBe(
+      "interrupted",
+    );
+    const res = await patch(`/v1/tasks/${task}`, {
+      data: { waiting_on: "condition", condition: "前の作業の後", after_task: null },
+    });
+    expect(res.status).toBe(200);
+    expect((res.body as { status: string }).status).toBe("open");
+
+    const other = await makeTask({ project_id: "demo", title: "メモだけ書く" });
+    const l2 = (await makeLease({ project_id: "demo", task_id: other, executor_id: "ex-wait" }))
+      .body as { id: string };
+    await post(`/v1/leases/${l2.id}/release`, { reason: "stopped" });
+    const noted = await patch(`/v1/tasks/${other}`, { data: { note: "x" } });
+    expect((noted.body as { status: string }).status).toBe("interrupted");
+  });
+
   it("済んだ報告の無いまま止めて閉じた (stopped) ら、PR が無ければ中断、開いた PR があればレビュー", async () => {
     await makeExecutor("ex-stop", { capabilities: ["coding"] });
     const plain = await makeTask({ project_id: "demo", title: "途中で止めた" });
