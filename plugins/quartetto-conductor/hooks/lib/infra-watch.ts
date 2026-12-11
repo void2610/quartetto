@@ -118,7 +118,19 @@ interface WorkflowRunLike {
   event?: string;
   status?: string;
   created_at: string;
+  run_started_at?: string | null;
   pull_requests?: { number: number }[];
+}
+
+/** 同じリポジトリの run がこの長さ以内に走り出していれば、待ちはランナーが埋まっている順番待ちとみなす */
+export const CI_BUSY_MS = 90 * 60_000;
+
+/** 走っている run のどれかが CI_BUSY_MS 以内に走り出したか。そうなら足場は落ちておらず、待ちは前の run の後ろに並んでいるだけ */
+export function runnersBusy(inProgress: readonly WorkflowRunLike[], now: number): boolean {
+  return inProgress.some((r) => {
+    const started = Date.parse(r.run_started_at ?? r.created_at);
+    return Number.isFinite(started) && now - started < CI_BUSY_MS;
+  });
 }
 
 export interface StuckWorkflowRun {
@@ -176,7 +188,7 @@ export function stuckWorkflowRuns(
   return stuck.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
 }
 
-/** Hub に status: active で登録された各リポジトリの、走り出さない workflow run (状態ごとに1回、1リポジトリあたり4回) */
+/** Hub に status: active で登録された各リポジトリの、走り出さない workflow run (状態ごとに1回、1リポジトリあたり4回。待ちがあれば走っている run を1回) */
 export async function stuckWorkflowRunsOfProjects(
   caps: Caps,
   hubUrl: string,
@@ -200,7 +212,15 @@ export async function stuckWorkflowRunsOfProjects(
       for (const run of r?.workflow_runs ?? [])
         seen.set(run.id, { ...run, status: run.status ?? status });
     }
-    out.push(...stuckWorkflowRuns(p.repo, [...seen.values()], openPrRefs, now));
+    const stuck = stuckWorkflowRuns(p.repo, [...seen.values()], openPrRefs, now);
+    if (stuck.length === 0) continue;
+    const running = await ghJson<{ workflow_runs?: WorkflowRunLike[] }>(
+      caps,
+      `repos/${p.repo}/actions/runs?status=in_progress&per_page=20`,
+    );
+    const busy = running !== null && runnersBusy(running.workflow_runs ?? [], now);
+    // 順番待ちでも、古い重複やマージ済みの PR の待ちは取り消しの候補として出す
+    out.push(...(busy ? stuck.filter((r) => r.cancelReason) : stuck));
   }
   return out;
 }
