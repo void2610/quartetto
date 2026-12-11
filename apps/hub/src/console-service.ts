@@ -40,6 +40,7 @@ import type {
   ConsoleAgendaListItem,
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
+  ConsoleAgentDetail,
   ConsoleAgentItem,
   ConsoleApiShape,
   ConsoleArtifactBrief,
@@ -53,6 +54,7 @@ import type {
   ConsoleExecutorDetail,
   ConsoleExecutorItem,
   ConsoleFinishedTasksPage,
+  ConsoleHostDetail,
   ConsoleHostItem,
   ConsoleLeaseItem,
   ConsoleMemoryCreate,
@@ -66,6 +68,7 @@ import type {
   ConsolePoolItem,
   ConsolePrItem,
   ConsoleProjectItem,
+  ConsoleResourceEventItem,
   ConsoleSnapshot,
   ConsoleTaskDetail,
   ConsoleTaskItem,
@@ -1248,6 +1251,38 @@ export function createConsoleService(
     return Promise.all(rows.map((r) => hostItem(r, activeByHost.get(r.id) ?? 0)));
   };
 
+  const fitHostList = (rows: HostRow[]) =>
+    rows.map((h) => ({
+      id: h.id,
+      labels: parseJson<string[]>(h.labels, []),
+      config: parseJson<Record<string, unknown>>(h.config, {}),
+    }));
+
+  const agentItem = (
+    r: AgentRow,
+    active: number,
+    fitHosts: ReturnType<typeof fitHostList>,
+  ): ConsoleAgentItem => {
+    const config = parseJson<Record<string, unknown>>(r.config, {});
+    const needs = parseJson<string[]>(r.needs, []);
+    return {
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      pool_id: r.pool_id,
+      needs,
+      abilities: parseJson<string[]>(r.abilities, []),
+      max_concurrency: r.max_concurrency,
+      config,
+      enabled: r.enabled === 1,
+      sort_order: r.sort_order,
+      active,
+      fit_host_ids: agentFitHostIds({ kind: r.kind, needs, config }, fitHosts),
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    };
+  };
+
   const agents = async (): Promise<ConsoleAgentItem[]> => {
     const [{ results }, { results: counts }, hostList] = await Promise.all([
       db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRow>(),
@@ -1259,31 +1294,89 @@ export function createConsoleService(
       hostRows(),
     ]);
     const activeByAgent = new Map(counts.map((c) => [c.id, c.n]));
-    const fitHosts = hostList.map((h) => ({
-      id: h.id,
-      labels: parseJson<string[]>(h.labels, []),
-      config: parseJson<Record<string, unknown>>(h.config, {}),
+    const fitHosts = fitHostList(hostList);
+    return results.map((r) => agentItem(r, activeByAgent.get(r.id) ?? 0, fitHosts));
+  };
+
+  // 詳細の経過: そのエージェント／台の lease (閉じたものを含む) の lease.* と worker.status を新しい順に50件。
+  // lease は leases_agent_active / leases_host_active (status が先頭) で、出来事は events_lease で引く
+  const resourceEvents = async (
+    column: "agent_id" | "host_id",
+    id: string,
+  ): Promise<ConsoleResourceEventItem[]> => {
+    const { results: leaseRows } = await db
+      .prepare(`SELECT id FROM leases WHERE status IN ('active', 'released') AND ${column} = ?`)
+      .bind(id)
+      .all<{ id: string }>();
+    if (leaseRows.length === 0) return [];
+    type ResourceEventRow = EventRow & {
+      task_title: string | null;
+      agent_id: string | null;
+      host_id: string | null;
+      executor_id: string | null;
+    };
+    const allEventRows: ResourceEventRow[] = [];
+    const leaseIds = leaseRows.map((l) => l.id);
+    for (let i = 0; i < leaseIds.length; i += IN_CHUNK) {
+      const chunk = leaseIds.slice(i, i + IN_CHUNK);
+      const marks = chunk.map(() => "?").join(",");
+      const { results: eventRows } = await db
+        .prepare(
+          // 索引を任せると events_lease_type を選び、読む行が増える (executor の詳細と同じ)
+          `SELECT e.*, t.title AS task_title, l.agent_id AS agent_id, l.host_id AS host_id,
+                  l.executor_id AS executor_id
+           FROM events AS e INDEXED BY events_lease
+           JOIN leases l ON l.id = e.lease_id
+           LEFT JOIN tasks t ON t.id = COALESCE(e.task_id, l.task_id)
+           WHERE e.lease_id IN (${marks}) AND (e.type LIKE 'lease.%' OR e.type = 'worker.status')
+           ORDER BY e.seq DESC LIMIT 50`,
+        )
+        .bind(...chunk)
+        .all<ResourceEventRow>();
+      allEventRows.push(...eventRows);
+    }
+    allEventRows.sort((a, b) => b.seq - a.seq);
+    return allEventRows.slice(0, 50).map((r) => ({
+      seq: r.seq,
+      task_id: r.task_id,
+      lease_id: r.lease_id,
+      type: r.type,
+      payload: parseJson(r.payload, {}),
+      created_at: r.created_at,
+      task_title: r.task_title ?? null,
+      agent_id: r.agent_id ?? null,
+      host_id: r.host_id ?? null,
+      executor_id: r.executor_id ?? null,
     }));
-    return results.map((r) => {
-      const config = parseJson<Record<string, unknown>>(r.config, {});
-      const needs = parseJson<string[]>(r.needs, []);
-      return {
-        id: r.id,
-        kind: r.kind,
-        name: r.name,
-        pool_id: r.pool_id,
-        needs,
-        abilities: parseJson<string[]>(r.abilities, []),
-        max_concurrency: r.max_concurrency,
-        config,
-        enabled: r.enabled === 1,
-        sort_order: r.sort_order,
-        active: activeByAgent.get(r.id) ?? 0,
-        fit_host_ids: agentFitHostIds({ kind: r.kind, needs, config }, fitHosts),
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-      };
-    });
+  };
+
+  const agent = async (id: string): Promise<ConsoleAgentDetail> => {
+    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    if (!row) throw notFound("agent");
+    const [activeLeases, hostList, detailEvents] = await Promise.all([
+      leasesFor("status = 'active' AND agent_id = ?", id),
+      hostRows(),
+      resourceEvents("agent_id", id),
+    ]);
+    return {
+      agent: agentItem(row, activeLeases.length, fitHostList(hostList)),
+      leases: activeLeases,
+      events: detailEvents,
+    };
+  };
+
+  const host = async (id: string): Promise<ConsoleHostDetail> => {
+    const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
+    if (!row) throw notFound("host");
+    const [activeLeases, { results: conductorRows }, detailEvents] = await Promise.all([
+      leasesFor("status = 'active' AND host_id = ?", id),
+      db.prepare("SELECT id FROM agents WHERE kind = 'conductor'").all<{ id: string }>(),
+      resourceEvents("host_id", id),
+    ]);
+    // 台の active は一覧と同じく Conductor の lease を数えない (作業中の一覧には出す)
+    const conductorIds = new Set(conductorRows.map((r) => r.id));
+    const active = activeLeases.filter((l) => !(l.agent_id && conductorIds.has(l.agent_id))).length;
+    return { host: await hostItem(row, active), leases: activeLeases, events: detailEvents };
   };
 
   const task = async (id: string): Promise<ConsoleTaskDetail> => {
@@ -1789,6 +1882,8 @@ export function createConsoleService(
     hosts,
     task,
     executor,
+    agent,
+    host,
     searchTasks,
     snapshot,
     conversationBefore: (before: ConsoleConversationCursor, limit: number) =>
