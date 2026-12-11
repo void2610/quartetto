@@ -93,6 +93,12 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async executor(id: string) {
     return this.service().executor(id);
   }
+  async agent(id: string) {
+    return this.service().agent(id);
+  }
+  async host(id: string) {
+    return this.service().host(id);
+  }
   async searchTasks(q: string) {
     return this.service().searchTasks(q);
   }

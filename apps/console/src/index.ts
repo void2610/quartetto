@@ -67,6 +67,15 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && executorMatch) {
       return Response.json(await env.HUB.executor(decodeURIComponent(executorMatch[1] ?? "")));
     }
+    // エージェントと台の詳細は agent(id) / host(id) の RPC で引く
+    const agentMatch = /^\/api\/agents\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "GET" && agentMatch) {
+      return Response.json(await env.HUB.agent(decodeURIComponent(agentMatch[1] ?? "")));
+    }
+    const hostMatch = /^\/api\/hosts\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "GET" && hostMatch) {
+      return Response.json(await env.HUB.host(decodeURIComponent(hostMatch[1] ?? "")));
+    }
     // CN-26: 添付の画像をバイナリで返す (会話のサムネイルと拡大表示)
     const attachmentMatch = /^\/api\/attachments\/(.+)$/.exec(url.pathname);
     if (request.method === "GET" && attachmentMatch) {

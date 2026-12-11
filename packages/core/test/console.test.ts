@@ -902,6 +902,11 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
     expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "resource", executorId: "mac-a" });
+    expect(parseRoute("#/resources/agents/claude")).toEqual({
+      kind: "agent",
+      agentId: "claude",
+    });
+    expect(parseRoute("#/resources/hosts/mac-a")).toEqual({ kind: "host", hostId: "mac-a" });
     expect(parseRoute("#/conductor?message=cor_a8609d1557084b1f")).toEqual({
       kind: "conductor",
       messageId: "cor_a8609d1557084b1f",
@@ -914,6 +919,8 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       { kind: "task", taskId: "tsk_x" } as const,
       { kind: "resources" } as const,
       { kind: "resource", executorId: "mac-a" } as const,
+      { kind: "agent", agentId: "claude" } as const,
+      { kind: "host", hostId: "mac-a" } as const,
       { kind: "memory" } as const,
       { kind: "agenda" } as const,
       { kind: "artifacts" } as const,
