@@ -268,9 +268,12 @@ describe("antigravity アダプター", () => {
     expect(launch).toContain("--label 'org.quartetto.antigravity-lse_0123456789abcdef'");
     expect(launch).toContain("-- /bin/sh '/Users/test/.local/share/quartetto/antigravity/");
     const runSh = decodedScripts(launch);
+    expect(runSh).toContain("qt_bin='agy'");
     expect(runSh).toContain(
-      `"$([ -x "$HOME/.local/libexec/antigravity-cli/antigravity" ] && echo "$HOME/.local/libexec/antigravity-cli/antigravity" || echo 'agy')"`,
+      '"$HOME/.local/libexec/antigravity-cli/antigravity" --help </dev/null >/dev/null 2>&1 &',
     );
+    expect(runSh).toContain('else qt_bin="$HOME/.local/libexec/antigravity-cli/antigravity"; fi');
+    expect(runSh).toContain('"$qt_bin"');
     expect(runSh).toContain("AGY_CLI_DISABLE_AUTO_UPDATE=true");
     expect(runSh).toContain(
       'xattr -d com.apple.quarantine "$HOME/.local/libexec/antigravity-cli/antigravity"',
