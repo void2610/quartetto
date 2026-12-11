@@ -10,7 +10,7 @@ import {
 import { EXEC_TOOLS, runExecTool } from "../src/exec-tools.js";
 import { createClaudeLocalAdapter } from "../src/executors/claude-local.js";
 import { HubRequestError } from "../src/hub-client.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -97,7 +97,7 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
     }
     return { result: [{ type: "text", text: JSON.stringify({ ccr: {} }) }] };
   };
-  const caps = { fetch, toolCall } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch), toolCall } as unknown as Caps;
   return { caps, calls, sent, leases };
 }
 
@@ -147,18 +147,16 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(String(sent[0]?.message)).toContain("QT-BRANCH: work/next");
   });
 
-  it("task_id が無ければ goal からタスクを作る", async () => {
+  it("quartetto 以外で task_id が無ければ、タスクを作らず旧 lease も返さずに断る", async () => {
     const { caps, calls } = fakeHub();
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_assign", {
       from_lease_id: OLD_LEASE,
-      goal: "自動で作るタスク\n詳細",
+      goal: "人間が頼んでいない作業\n詳細",
       acceptance: ["条件"],
-    })) as { lease?: { id?: string } };
-    expect(out.lease?.id).toBe(NEW_LEASE);
-    const taskPost = calls.find((c) => c.url.endsWith("/v1/tasks"));
-    expect(taskPost?.body.title).toBe("自動で作るタスク");
-    const create = calls.find((c) => c.method === "POST" && c.url.endsWith("/v1/leases"));
-    expect(create?.body.task_id).toBe("tsk_0000000000000002");
+    })) as { error?: { code?: string } };
+    expect(out.error?.code).toBe("not_asked_by_human");
+    expect(calls.some((c) => c.url.endsWith("/v1/tasks") && c.method === "POST")).toBe(false);
+    expect(calls.some((c) => c.url.endsWith("/release"))).toBe(false);
   });
 
   it("別のプロジェクトを指定したら、旧 lease を返さずにエラーにする", async () => {
