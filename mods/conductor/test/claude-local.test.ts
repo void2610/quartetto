@@ -1353,6 +1353,7 @@ describe("Linux の実行先 (win-a の WSL)", () => {
       "claude-session",
       "companion-processes",
       "progress-artifact",
+      "recording",
     ]);
   });
 });
