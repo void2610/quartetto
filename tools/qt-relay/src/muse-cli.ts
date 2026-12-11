@@ -1,6 +1,14 @@
 // qt-muse-ssh: Muse の VM で使う。Hub から1ファイルで配り、環境変数 QT_MUSE_KEY の鍵だけで動く。
 import { realpathSync } from "node:fs";
-import { MuseUsageError, musePaths, prepareHost, resolveMuseConfig, runSsh } from "./muse.js";
+import {
+  MuseUsageError,
+  ensureMaster,
+  masterAlive,
+  musePaths,
+  prepareHost,
+  resolveMuseConfig,
+  runSsh,
+} from "./muse.js";
 import { runRelaySession } from "./session.js";
 
 const USAGE = [
@@ -45,6 +53,8 @@ async function main(argv: string[]): Promise<number> {
   const [host, ...remote] = rest;
   if ((command !== "ssh" && command !== "setup") || !host) throw new MuseUsageError(USAGE);
   const paths = musePaths();
+  // 親の接続が生きていれば、証明書も config もそのまま使えるので Hub に問わない
+  if (command === "ssh" && masterAlive(paths, host)) return runSsh(paths, host, remote);
   const self = process.argv[1] ? realpathSync(process.argv[1]) : "";
   await prepareHost(
     {
@@ -57,9 +67,12 @@ async function main(argv: string[]): Promise<number> {
     host,
   );
   if (command === "setup") {
+    ensureMaster(paths, host);
     console.log(`ssh -F ${paths.configPath} ${host}`);
     return 0;
   }
+  // 親を張れなくても、ControlMaster no の config で 1 本ずつつなげば動く
+  ensureMaster(paths, host);
   return runSsh(paths, host, remote);
 }
 
