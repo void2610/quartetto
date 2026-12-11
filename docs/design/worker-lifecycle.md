@@ -64,6 +64,7 @@ interface LifecycleStep {
 | `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local | prepare | 実行先の marketplace `quartetto` を update し、入っている `quartetto-worker` の `gitCommitSha` が marketplace の HEAD と違えば user スコープで uninstall / install する。同じ実行先でほかの Worker が動いていれば入れ直さない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
+| `research-follow-up` | work_kind research で始めた lease（lease の `external_ref.work_kind`） | closeCheck | タスクに doc の成果物があるのに、`data.research_follow_up` に取り入れる実装のタスク（`impl_task_id`。その notes にレポートのリンクがあること）も取り入れない理由（`no_adopt_reason`）も無ければ閉じない（`needs_follow_up`） |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |

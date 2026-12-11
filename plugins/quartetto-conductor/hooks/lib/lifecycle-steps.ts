@@ -9,6 +9,7 @@ import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
 import { closeMuseUnity } from "./muse-unity.js";
+import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
@@ -63,6 +64,17 @@ export const SYMPTOM_ACCEPTANCE_STEP: LifecycleStep = {
   closeCheck: async (caps, lease, env) =>
     env.hubUrl && lease.lease.task_id
       ? acceptanceRefusal(caps.fetch, env.hubUrl, lease.lease.task_id, lease.lease.id)
+      : null,
+};
+
+// 調べ物のレポートは閉じて終わりにせず、取り入れる実装のタスクに渡すか取り入れない理由を残してから閉じる
+export const RESEARCH_FOLLOW_UP_STEP: LifecycleStep = {
+  name: "research-follow-up",
+  refuseCode: "needs_follow_up",
+  appliesTo: (lease) => lease.lease.task_id !== null && isResearchLease(lease),
+  closeCheck: async (caps, lease, env) =>
+    env.hubUrl && lease.lease.task_id
+      ? researchFollowUpRefusal(caps.fetch, env.hubUrl, lease.lease.task_id)
       : null,
 };
 
@@ -153,6 +165,7 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く
   WORKER_PLUGIN_STEP,
   SYMPTOM_ACCEPTANCE_STEP,
+  RESEARCH_FOLLOW_UP_STEP,
   UNPUSHED_WORK_STEP,
   CLAUDE_SESSION_STEP,
   COMPANION_PROCESSES_STEP,
