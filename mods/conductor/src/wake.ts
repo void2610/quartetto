@@ -1310,6 +1310,8 @@ export async function wakeTick(
       category: "attention",
       text: `人間の訂正・苦情 ${a.id}：${a.content}`,
       dedupe: `rule:${a.id}`,
+      // 控えに積んだ後に閉じた訂正 (起動し直しをまたいだものを含む) は届けない
+      recheck: { check: "agenda-open", refs: [a.id] },
     });
   }
 
