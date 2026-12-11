@@ -44,6 +44,8 @@ async function shot(ctx, hash, name, after) {
       }
       // 横に送る作りのコードの囲みと表は、中身が幅を越えてよい
       if (el.closest("pre, .table-scroll")) continue;
+      // svg は中の図形を自分の枠で切るので、svg の中は数えない
+      if (el.parentElement?.closest("svg")) continue;
       let parent = el.parentElement;
       while (parent && parent !== document.body && parent.getBoundingClientRect().width === 0) {
         parent = parent.parentElement;
