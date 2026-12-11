@@ -59,4 +59,22 @@ describe("qt_exec_status で先に読んだ報告の記録", () => {
     ).toBe(true);
     expect(events.map((e) => (e.payload as { state: string }).state)).toEqual(["finished"]);
   });
+
+  it("済みの出来事に報告の成果物を写す", async () => {
+    const { fetch, events } = fakeFetch();
+    state.execStatusCache = {};
+    await recordReportSeen(fetch, "https://hub.example", lease, {
+      state: "finished",
+      report: {
+        status: "needs_input",
+        summary: "表だけ",
+        artifacts: [{ kind: "commit", ref: "https://vcs.example/commit/199" }],
+      },
+    });
+    expect(events[0]?.payload).toMatchObject({
+      state: "finished",
+      report_status: "needs_input",
+      deliverables: [{ kind: "commit", ref: "https://vcs.example/commit/199" }],
+    });
+  });
 });

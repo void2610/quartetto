@@ -73,15 +73,35 @@ interface TaskView {
     type?: string;
     lease_id?: string | null;
     created_at?: string;
-    payload?: { state?: string };
+    payload?: { state?: string; deliverables?: unknown };
   }[];
 }
 
-/** 最後に Worker が済みを報告した時刻。報告が見当たらなければ最後に作業を渡した時刻 (Conductor 自身の作業など) */
+/** 済みの報告の成果物。写していない古い出来事は null (見る物があったものとして扱う) */
+function deliverablesOf(payload: { deliverables?: unknown } | undefined) {
+  const d = payload?.deliverables;
+  return Array.isArray(d) ? (d as { kind?: unknown; ref?: unknown }[]) : null;
+}
+
+/**
+ * 最後に Worker が済みを報告した時刻。報告が見当たらなければ最後に作業を渡した時刻 (Conductor 自身の作業など)。
+ * 成果物がコミット・PR だけで、どれも前の報告に出ていた報告 (表だけの報告など) は、見る物が変わらないので数えない
+ */
 export function lastReportAt(task: TaskView): number {
-  const reports = (task.recent_events ?? [])
+  const finished = (task.recent_events ?? [])
     .filter((e) => e.type === "worker.status" && e.payload?.state === "finished")
-    .map((e) => Date.parse(e.created_at ?? ""));
+    .map((e) => ({ at: Date.parse(e.created_at ?? ""), deliverables: deliverablesOf(e.payload) }))
+    .sort((a, b) => a.at - b.at);
+  const seenRefs = new Set<unknown>();
+  const reports: number[] = [];
+  for (const r of finished) {
+    const nothingNew =
+      r.deliverables !== null &&
+      r.deliverables.length > 0 &&
+      r.deliverables.every((d) => (d.kind === "commit" || d.kind === "pr") && seenRefs.has(d.ref));
+    if (!nothingNew) reports.push(r.at);
+    for (const d of r.deliverables ?? []) seenRefs.add(d.ref);
+  }
   const acquired = (task.leases ?? []).map((l) => Date.parse(l.acquired_at ?? ""));
   const candidates = [...reports, ...acquired].filter((t) => Number.isFinite(t));
   return candidates.length > 0 ? Math.max(...candidates) : 0;
