@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Conductor の新しいメッセージの送り方</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+JP:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0064D4}a:hover{color:#004FA8}
+</style>
+</helmet>
+<!-- Conductor の新しいメッセージが来たときの送り方。場面は (a) PC・下にいて自動で送られた後（札なし）、(b) PC・上にいて 1 件届いた、(c) スマホ・上にいて 3 件届いた。下の方（一番下から既存の閾値 80px 以内）にいるときは一番下まで自動で送り、印は出さない。上にいるときは送らず、チャットの列の下の中央・入力欄のすぐ上（下から 12px）に浮いた丸い札「↓ 新しいメッセージ N 件」を 1 つ出す。N は一番下を離れてから届いた Conductor のメッセージの数。札は地がアクセント色 #0064D4、文字は白、薄い影（0 6px 16px rgba(17, 17, 18, 0.16)）、高さ PC 36px・スマホ 40px、13px・太さ 600、点滅や揺れは付けない。札を押すと一番下まで滑らかに送って札は消え、自分で一番下まで送ったときも消える（件数は戻す）。 -->
+<div style="display: flex; gap: 32px; width: 2086px; box-sizing: border-box; padding: 32px; background: #FFFFFF; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 24px">
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 12px">
+  <figcaption style="align-self: flex-start; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #F3F4F5; color: #111112; font-size: 13px; line-height: 18px; font-weight: 600">(a) PC・下にいて自動で送られた後</figcaption>
+  <div style="width: 800px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #FCFCFC; border: 1px solid #E3E4E6; border-radius: 16px; overflow: hidden">
+    <header style="flex: 0 0 64px; display: flex; align-items: center; gap: 12px; padding: 0 24px; box-sizing: border-box">
+      <h1 style="margin: 0; font-size: 16px; font-weight: 600">Conductor</h1>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>作業中 · 20:41 から</span>
+      <span style="flex: 1"></span>
+      <button type="button" aria-label="作業パネルを閉じる" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+    </header>
+    <div style="position: relative; flex: 1; min-height: 0">
+      <div style="height: 100%; box-sizing: border-box; overflow: hidden; padding: 4px 24px 24px">
+        <div style="max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">20:36</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">作業パネルの下の行の状態のアイコンを、レビュー待ちの並び順に合わせて直しました。</p></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">ありがとう。次は会話の送り方を見直したい</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">20:38 · 既読</div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">あと、Conductor からの新しいメッセージが来たら、下の方にいるときは自動スクロールして。上にいるときは下に新規があるというマークを出して</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">20:40 · 既読</div>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">20:41</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">分かりました。いまの送り方を確かめて、まず手本を描きます。</p></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">はい</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">20:41 · 既読</div>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">20:42</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">手本を描きました。下の方にいるときは、このように一番下まで自動で送られて、新しいメッセージがそのまま見えます。印は出しません。</p></div>
+        </div>
+      </div>
+        </div>
+      </div>
+      <div aria-hidden="true" style="position: absolute; top: 500px; right: 3px; width: 6px; height: 190px; border-radius: 999px; background: #D7D9DC"></div>
+      
+    </div>
+    <div style="flex: 0 0 auto; padding: 0 24px 20px">
+      <form style="max-width: 880px; margin: 0 auto; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E6E7E9; border-radius: 26px; box-shadow: 0 4px 16px rgba(17, 17, 18, 0.06); padding: 8px 8px 8px 20px; display: flex; align-items: center; gap: 10px">
+        <span style="flex: 1; font-size: 15px; line-height: 24px; padding: 6px 0; color: #9A9DA1">Conductor にメッセージ</span>
+        <button type="button" aria-label="送信" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 999px; border: 0; background: #0064D4; color: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m 5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button>
+      </form>
+    </div>
+  </div>
+</figure>
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 12px">
+  <figcaption style="align-self: flex-start; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #F3F4F5; color: #111112; font-size: 13px; line-height: 18px; font-weight: 600">(b) PC・上にいて 1 件届いた</figcaption>
+  <div style="width: 800px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #FCFCFC; border: 1px solid #E3E4E6; border-radius: 16px; overflow: hidden">
+    <header style="flex: 0 0 64px; display: flex; align-items: center; gap: 12px; padding: 0 24px; box-sizing: border-box">
+      <h1 style="margin: 0; font-size: 16px; font-weight: 600">Conductor</h1>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: #E5F4EA; color: #1A7F45; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>作業中 · 20:41 から</span>
+      <span style="flex: 1"></span>
+      <button type="button" aria-label="作業パネルを閉じる" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: #F3F4F5; color: #111112; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+    </header>
+    <div style="position: relative; flex: 1; min-height: 0">
+      <div style="height: 100%; box-sizing: border-box; overflow: hidden; padding: 4px 24px 24px">
+        <div style="max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:04</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">根拠は正典 CN-09 の1行だけで、理由は書かれていませんでした。比べるべき点は、配る大きさ・部品・エージェントの書き慣れの3つです。</p></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">はい</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:05 · 既読</div>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:06</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">勧めは React + Vite + Tailwind + shadcn/ui です。1人用の画面では大きさの差は効きません。</p></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">ではそれで進めて</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:07 · 既読</div>
+      </div>
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: baseline; gap: 8px; line-height: 20px"><span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:09</span></div>
+          <div style="background: #F3F4F5; border-radius: 20px; padding: 16px 20px"><p style="margin: 0">Muse に作り直しを頼みました。終わったら検証とデプロイをして、画面をお見せします。左の一覧、中央の会話、右の作業パネルの並びは手本のままです。</p></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+        <div style="max-width: 75%; background: #B8DBFE; border-radius: 22px; padding: 12px 18px">作業パネルのカードは3つともタブのままにして</div>
+        <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:10 · 既読</div>
+      </div>
+        </div>
+      </div>
+      <div aria-hidden="true" style="position: absolute; top: 110px; right: 3px; width: 6px; height: 190px; border-radius: 999px; background: #D7D9DC"></div>
+      <button type="button" aria-label="新しいメッセージ 1 件へ移動" style="position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16); font-family: inherit; font-size: 13px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer">↓ 新しいメッセージ 1 件</button>
+    </div>
+    <div style="flex: 0 0 auto; padding: 0 24px 20px">
+      <form style="max-width: 880px; margin: 0 auto; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E6E7E9; border-radius: 26px; box-shadow: 0 4px 16px rgba(17, 17, 18, 0.06); padding: 8px 8px 8px 20px; display: flex; align-items: center; gap: 10px">
+        <span style="flex: 1; font-size: 15px; line-height: 24px; padding: 6px 0; color: #9A9DA1">Conductor にメッセージ</span>
+        <button type="button" aria-label="送信" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 999px; border: 0; background: #0064D4; color: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m 5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button>
+      </form>
+    </div>
+  </div>
+</figure>
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 12px">
+  <figcaption style="align-self: flex-start; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #F3F4F5; color: #111112; font-size: 13px; line-height: 18px; font-weight: 600">(c) スマホ・上にいて 3 件届いた</figcaption>
+  <div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #FCFCFC; border: 1px solid #E3E4E6; border-radius: 16px; overflow: hidden">
+    <header style="flex: 0 0 56px; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-bottom: 1px solid #ECEDEE">
+      <button type="button" aria-label="メニューを開く" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button>
+      <div style="flex: 1; display: flex; flex-direction: column; align-items: center; line-height: 18px">
+        <span style="font-size: 16px; font-weight: 600; line-height: 22px">Conductor</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #5E6166"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 999px; background: #1A7F45"></span>作業中</span>
+      </div>
+      <button type="button" aria-label="作業パネルを開く（判断待ち 2 件）" style="position: relative; width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: #111112; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg><span aria-hidden="true" style="position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 999px; background: #0064D4; box-shadow: 0 0 0 2px #FCFCFC"></span></button>
+    </header>
+    <div style="position: relative; flex: 1; min-height: 0">
+      <div style="height: 100%; box-sizing: border-box; overflow: hidden; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+      <div style="max-width: 82%; background: #B8DBFE; border-radius: 22px; padding: 11px 16px">腰だめの構え、どうなった？</div>
+      <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:03 · 既読</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 8px; line-height: 20px">
+        <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></span>
+        <span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:09</span>
+      </div>
+      <div style="background: #F3F4F5; border-radius: 20px; padding: 14px 16px"><p style="margin: 0">6 本の実況動画で構えを測り、目標の値を決めました。いま Muse が直しています。</p></div>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+      <div style="max-width: 82%; background: #B8DBFE; border-radius: 22px; padding: 11px 16px">はい</div>
+      <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:10 · 既読</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 8px; line-height: 20px">
+        <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></span>
+        <span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:11</span>
+      </div>
+      <div style="background: #F3F4F5; border-radius: 20px; padding: 14px 16px"><p style="margin: 0">終わったら、前後の動画を並べてお見せします。</p></div>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+      <div style="max-width: 82%; background: #B8DBFE; border-radius: 22px; padding: 11px 16px">左手の握りはそのまま壊さないで</div>
+      <div style="font-size: 12px; line-height: 16px; color: #5E6166">15:12 · 既読</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 8px; line-height: 20px">
+        <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 999px; background: #111112; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg></span>
+        <span style="font-size: 14px; font-weight: 600">Conductor</span><span style="font-size: 12px; color: #5E6166">15:13</span>
+      </div>
+      <div style="background: #F3F4F5; border-radius: 20px; padding: 14px 16px"><p style="margin: 0">分かりました。握りは変えません。</p></div>
+    </div>
+      </div>
+      <div aria-hidden="true" style="position: absolute; top: 120px; right: 3px; width: 6px; height: 170px; border-radius: 999px; background: #D7D9DC"></div>
+      <button type="button" aria-label="新しいメッセージ 3 件へ移動" style="position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; box-shadow: 0 6px 16px rgba(17, 17, 18, 0.16); font-family: inherit; font-size: 13px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer">↓ 新しいメッセージ 3 件</button>
+    </div>
+    <div style="flex: 0 0 auto; padding: 8px 12px 30px">
+      <form style="box-sizing: border-box; background: #FFFFFF; border: 1px solid #E6E7E9; border-radius: 26px; box-shadow: 0 4px 16px rgba(17, 17, 18, 0.06); padding: 6px 6px 6px 18px; display: flex; align-items: center; gap: 8px">
+        <span style="flex: 1; font-size: 16px; line-height: 24px; padding: 8px 0; color: #9A9DA1">Conductor にメッセージ</span>
+        <button type="button" aria-label="送信" style="flex: 0 0 40px; width: 40px; height: 40px; border-radius: 999px; border: 0; background: #E9EAEB; color: #9A9DA1; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m 5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button>
+      </form>
+    </div>
+  </div>
+</figure>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2086,"height":948}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
