@@ -81,7 +81,7 @@ const fakeDriver: DriverLike = {
   approve: async () => ({ ok: true }),
   approveSite: async (_url, domain) => ({ ok: true, site: domain }) as { ok: true },
   deny: async () => ({ ok: true }),
-  cancel: async () => ({ ok: true }),
+  cancel: async () => ({ ok: true, diagnostics: "d" }),
   archive: async () => ({ ok: true, archived: true }),
   usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
   exportLogin: async (dir) => ({ ok: true, cookies: dir.length }),
@@ -176,6 +176,7 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     ).toEqual({ ok: true });
     expect(await runCommand(fakeDriver, parseArgs(["cancel", "--task", "u"]))).toEqual({
       ok: true,
+      diagnostics: "d",
     });
   });
 

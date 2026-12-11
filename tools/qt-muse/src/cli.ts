@@ -30,7 +30,7 @@ export interface DriverLike {
   approve(taskUrl: string): Promise<{ ok: true }>;
   approveSite(taskUrl: string, domain: string): Promise<{ ok: true }>;
   deny(taskUrl: string): Promise<{ ok: true }>;
-  cancel(taskUrl: string): Promise<{ ok: true }>;
+  cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
   exportLogin(dir: string): Promise<{ ok: true; cookies: number }>;

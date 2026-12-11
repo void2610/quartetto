@@ -1562,14 +1562,16 @@ export class MuseDriver {
   }
 
   /** 実行を取り消す (停止ボタン)。実行中でなければ何もしない */
-  async cancel(taskUrl: string): Promise<{ ok: true }> {
+  async cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
+      // 見張りの急かしは status が作業中と読んだ画面を止めるので、許可のカードの見落としを後で確かめられるよう押す前の画面を残す
+      const diagnostics = await saveDiagnostics(page, "cancel");
       const stop = await findButtonInConversation(page, SELECTORS.stopNamePart);
       if (stop) await stop.click();
-      return { ok: true };
+      return { ok: true, diagnostics };
     } finally {
       await this.close();
     }
