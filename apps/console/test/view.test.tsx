@@ -2784,6 +2784,16 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(museAvatar).toContain("res-av-muse");
     expect(museAvatar).toContain("<svg");
     expect(museAvatar).not.toContain(">M<");
+    const codexSnap: ConsoleSnapshot = {
+      ...snapshot,
+      executors: snapshot.executors.map((e) => ({ ...e, kind: "codex" })),
+      conversation: [replyWithLease],
+    };
+    const codexAvatar = avatarOf(html(codexSnap));
+    expect(codexAvatar).toContain("<svg");
+    expect(codexAvatar).toContain("#B1A7FF");
+    expect(codexAvatar).toContain("#7A9DFF");
+    expect(codexAvatar).toContain("#3941FF");
   });
 
   it("タスク詳細: 番号が無い題名ではチップを出さず、tsk_ の ID も出ない", () => {
