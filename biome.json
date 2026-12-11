@@ -27,5 +27,22 @@
   },
   "organizeImports": {
     "enabled": true
-  }
+  },
+  "overrides": [
+    {
+      "include": ["mods/conductor/src/**", "mods/worker/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": ["Buffer", "btoa", "atob", "TextEncoder", "TextDecoder"]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
