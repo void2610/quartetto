@@ -32,6 +32,8 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** 実行中に送った文のうち、実行が終わっても会話に入らなかったものの頭 */
+  queued_reply_lost?: string[];
   /** files cat の結果 */
   content?: string;
   /** list の結果 */
@@ -300,6 +302,15 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
         };
       }
       if (out.state !== "done" || out.report) forgetDoneNoReport(lease.lease.id);
+      if (out.queued_reply_lost?.length) {
+        return {
+          state: "needs_input",
+          questions: out.queued_reply_lost.map(
+            (head) =>
+              `実行中の Muse に送った文が、実行が終わっても会話に入っていません。送り直してください: ${head}`,
+          ),
+        };
+      }
       switch (out.state) {
         case "running": {
           // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
