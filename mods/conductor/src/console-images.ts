@@ -158,3 +158,32 @@ export async function attachmentsFromToolInput(
     warnings: loaded.warnings,
   };
 }
+
+// Muse の画面の診断や設定の画像には、アカウントや鍵が写るので Console へ出さない
+const PRIVATE_IMAGE_DIR_RE = /\/(?:\.local\/share\/qt-muse|\.config|\.ssh)\//;
+const pendingViewed: string[] = [];
+
+/** Conductor が Read で開いた画像を、そのターンの返事に付ける控えに積む (人間も同じ画像を見られるように) */
+export function noteViewedImageForConsole(path: unknown): void {
+  if (typeof path !== "string" || !path.startsWith("/")) return;
+  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+  if (!(ext in IMAGE_EXTENSIONS) || PRIVATE_IMAGE_DIR_RE.test(path)) return;
+  if (!pendingViewed.includes(path)) pendingViewed.push(path);
+}
+
+/** 返事に別の形で付けた画像は、控えから外して二重に付けない */
+export function forgetViewedImagesForConsole(paths: readonly string[]): void {
+  for (const p of paths) {
+    const i = pendingViewed.indexOf(p);
+    if (i >= 0) pendingViewed.splice(i, 1);
+  }
+}
+
+/** 控えから最大 max 枚を取り出す。残りは次の返事に回る */
+export function takeViewedImagesForConsole(max: number): string[] {
+  return max > 0 ? pendingViewed.splice(0, max) : [];
+}
+
+export function clearViewedImagesForConsole(): void {
+  pendingViewed.length = 0;
+}

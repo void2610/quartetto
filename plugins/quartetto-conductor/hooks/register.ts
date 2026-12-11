@@ -9,6 +9,7 @@ import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
 import { maybeCompact, onSessionCompacted, recordStepUsage } from "./lib/compact.js";
 import { deliverPendingConsoleMessages, withToolContext } from "./lib/console-deliver.js";
+import { forgetViewedImagesForConsole, noteViewedImageForConsole } from "./lib/console-images.js";
 import {
   checkUnansweredConsole,
   clearUnanswered,
@@ -563,6 +564,11 @@ export const register: Register = (on, _options) => {
       if (isConsoleReplyTool(e.tool) && reg.hubUrl) {
         const replyTo = typeof input.in_reply_to === "string" ? [input.in_reply_to] : [];
         const shown = state.unansweredConsole.items.map((m) => m.id);
+        if (Array.isArray(input.image_paths)) {
+          forgetViewedImagesForConsole(
+            input.image_paths.filter((p): p is string => typeof p === "string"),
+          );
+        }
         await confirmByReply(caps, reg.hubUrl, [...shown, ...replyTo]).catch(() => 0);
       }
       const unanswered = checkUnansweredConsole(e.tool);
@@ -571,7 +577,11 @@ export const register: Register = (on, _options) => {
     }
     const result = await next(e);
     // 受け取りの関門: Conductor が自分で開いた画像だけを、見た画像に数える
-    if (!e.agentId && e.tool === "Read") recordViewedRead(input, Date.now());
+    if (!e.agentId && e.tool === "Read") {
+      recordViewedRead(input, Date.now());
+      // 人間が Console で同じ画像を見られるよう、開いた画像はそのターンの返事に付ける
+      noteViewedImageForConsole(input.file_path);
+    }
     // FIX-68: デプロイが通ったら、その対象を出した版として記録する (ブリーフの「未デプロイ」の基準)
     const command = typeof input.command === "string" ? input.command : "";
     const targets = e.tool === "Bash" ? deployTargetsOf(command) : [];

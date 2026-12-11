@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { HubFetch, ProcessRun } from "../src/caps.js";
-import { extractImageMarkers, loadImages, makeImageLoader } from "../src/console-images.js";
-import { recordTurnComplete } from "../src/console-sync.js";
+import {
+  clearViewedImagesForConsole,
+  extractImageMarkers,
+  forgetViewedImagesForConsole,
+  loadImages,
+  makeImageLoader,
+  noteViewedImageForConsole,
+} from "../src/console-images.js";
+import { recordTurnComplete, recordTurnStepReply } from "../src/console-sync.js";
 import { state } from "../src/state.js";
 import { runHubTool } from "../src/tools.js";
 
@@ -152,5 +159,110 @@ describe("返事の印の同期", () => {
     );
     expect(replyCall?.body.text).toBe("画面はこれです");
     expect(replyCall?.body.attachments).toEqual([{ mime: "image/png", data_base64: "AQIDBAU=" }]);
+  });
+});
+
+describe("Conductor が開いた画像を返事に付ける", () => {
+  const replyPosts = (calls: { url: string; body: Record<string, unknown> }[]) =>
+    calls.filter((c) => c.url.includes("/v1/console/replies") && !c.url.includes("finalize"));
+  const loadedPaths: string[] = [];
+  const recordingRun = (async (argv: readonly string[]) => {
+    loadedPaths.push(String(argv[3]));
+    return {
+      stdout: JSON.stringify({ mime: "image/jpeg", data_base64: "AQIDBAU=" }),
+      stderr: "",
+      exitCode: 0,
+    };
+  }) as unknown as ProcessRun;
+
+  it("Read で開いた画像は、次の文のある step の返事に付き、同じ画像は二重に付かない", async () => {
+    clearViewedImagesForConsole();
+    loadedPaths.length = 0;
+    noteViewedImageForConsole("/tmp/sp/fire_hip.jpg");
+    noteViewedImageForConsole("/tmp/sp/fire_hip.jpg");
+    noteViewedImageForConsole("/tmp/sp/curve.png");
+    const { fetch, calls } = fakeFetch(() => ({}));
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "帯を見ました", turnId: "turn-v1" },
+      recordingRun,
+    );
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "続けます", turnId: "turn-v1" },
+      recordingRun,
+    );
+    const posts = replyPosts(calls);
+    expect(posts[0]?.body.attachments).toHaveLength(2);
+    expect(loadedPaths).toEqual(["/tmp/sp/fire_hip.jpg", "/tmp/sp/curve.png"]);
+    expect(posts[1]?.body.attachments).toBeUndefined();
+  });
+
+  it("Muse の診断・設定の画像と、画像でないファイルは付けない", async () => {
+    clearViewedImagesForConsole();
+    loadedPaths.length = 0;
+    noteViewedImageForConsole("/Users/x/.local/share/qt-muse/diagnostics/a-cancel.png");
+    noteViewedImageForConsole("/Users/x/.config/quartetto/shot.png");
+    noteViewedImageForConsole("/tmp/sp/notes.md");
+    noteViewedImageForConsole("relative.png");
+    const { fetch, calls } = fakeFetch(() => ({}));
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "見ました", turnId: "turn-v2" },
+      recordingRun,
+    );
+    expect(replyPosts(calls)[0]?.body.attachments).toBeUndefined();
+    expect(loadedPaths).toEqual([]);
+  });
+
+  it("qt_console_reply で付けた画像は外し、印で付けた画像は重ねない", async () => {
+    clearViewedImagesForConsole();
+    loadedPaths.length = 0;
+    noteViewedImageForConsole("/tmp/sp/a.jpg");
+    noteViewedImageForConsole("/tmp/sp/b.jpg");
+    noteViewedImageForConsole("/tmp/sp/c.jpg");
+    forgetViewedImagesForConsole(["/tmp/sp/a.jpg"]);
+    const { fetch, calls } = fakeFetch(() => ({}));
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "比べます\n[qt-image: /tmp/sp/b.jpg]", turnId: "turn-v3" },
+      recordingRun,
+    );
+    expect(loadedPaths).toEqual(["/tmp/sp/b.jpg", "/tmp/sp/c.jpg"]);
+    expect(replyPosts(calls)[0]?.body.attachments).toHaveLength(2);
+  });
+
+  it("1 件の返事は 4 枚までで、残りは次の返事に回り、ターンの終わりで持ち越さない", async () => {
+    clearViewedImagesForConsole();
+    loadedPaths.length = 0;
+    for (const n of [1, 2, 3, 4, 5]) noteViewedImageForConsole(`/tmp/sp/${n}.png`);
+    const { fetch, calls } = fakeFetch((url) =>
+      url.includes("/finalize") ? { finalized: true } : {},
+    );
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "一つ目", turnId: "turn-v4" },
+      recordingRun,
+    );
+    expect(replyPosts(calls)[0]?.body.attachments).toHaveLength(4);
+    noteViewedImageForConsole("/tmp/sp/6.png");
+    await recordTurnComplete(
+      fetch,
+      "https://hub.example",
+      { answer: "終わり", turnId: "turn-v4" },
+      recordingRun,
+    );
+    await recordTurnStepReply(
+      fetch,
+      "https://hub.example",
+      { text: "次のターン", turnId: "turn-v5" },
+      recordingRun,
+    );
+    expect(replyPosts(calls).at(-1)?.body.attachments).toBeUndefined();
   });
 });

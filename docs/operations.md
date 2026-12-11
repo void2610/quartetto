@@ -332,6 +332,7 @@ mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 
 Conductor は手元の画像 (png・jpg・webp) を Console の返事と判断のカードに付けられます。画像は Hub の `console_attachments` に返事・判断の持ち主付きで保存され、Console ではサムネイルが出て、押すと大きく開きます。1件に4枚まで、1枚は Hub の上限 (1.5MB) までで、大きい画像は mod が大きさだけを縮めてから送ります (中身は加工しません)。
 
 - 返事に付ける: 返事の本文に1行で `[qt-image: /絶対パス/画像.png]` と書くか、Markdown の画像で絶対パスを指します。mod が印を読んで画像を Hub へ上げ、印は本文から除きます。直接送る場合は `qt_console_reply` に `text` と `image_paths` (絶対パスの配列) を渡します。
+- 開いた画像は自動で付く: Conductor が Read で開いた画像 (Worker の帯・グラフ・画面の撮影など) は、そのターンの次の文のある返事に mod が付けます。人間は Conductor が判定に使ったのと同じ画像を Console で見られます。同じ画像は二重に付けず、Muse の診断と設定のディレクトリ (`~/.local/share/qt-muse`・`~/.config`・`~/.ssh`) の画像は付けません。
 - 判断のカードに付ける: `qt_agenda_add` に `image_paths` (絶対パスの配列) を一緒に渡します。カードの本文と「このあと」の一覧の両方に画像が出ます。
 - 読めないパスや対応外の形式は、その画像だけを落として返事・判断自体は送ります。道具の結果に `image_warnings` が付いたときは、その画像は届いていません。
 
