@@ -6,7 +6,7 @@ export type ArtifactGroup = "report" | "pr" | "commit";
 export const ARTIFACT_GROUPS: readonly ArtifactGroup[] = ["report", "pr", "commit"];
 
 export const ARTIFACT_GROUP_KINDS: Readonly<Record<ArtifactGroup, readonly string[]>> = {
-  report: ["doc", "url", "file"],
+  report: ["doc", "url", "file", "video"],
   pr: ["pr"],
   commit: ["commit"],
 };
@@ -34,6 +34,7 @@ export function artifactGroupOf(kind: string): ArtifactGroup | null {
 
 /** 行の2行目に出す種類の名前。人間向けでないものは kind をそのまま出す */
 export function artifactKindLabel(kind: string): string {
+  if (kind === "video") return "録画";
   const group = artifactGroupOf(kind);
   return group ? ARTIFACT_GROUP_LABELS[group] : kind;
 }
@@ -170,6 +171,8 @@ export function artifactPlaceText(
 
 function placeOf(kind: string, ref: string, state: string | null | undefined): string | null {
   if (kind === "pr") return PR_STATE_LABELS[prStateOf(state)];
+  // Hub に置いた録画のホストは、どの録画でも同じで見分けに使えない
+  if (kind === "video" && HUB_MEDIA.test(ref)) return null;
   const commit = GITHUB_COMMIT_URL.exec(ref);
   if (commit) return commit[3]?.slice(0, 7) ?? null;
   if (HTTP_REF.test(ref)) {
