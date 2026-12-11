@@ -932,6 +932,10 @@ export interface ConsoleApiShape {
   ): Promise<{ ok: boolean }>;
   /** 実行先の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
+  /** エージェントの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
+  reorderAgents(ids: string[]): Promise<{ ok: boolean }>;
+  /** 台の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
+  reorderHosts(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateAgentSettings(
     id: string,

@@ -397,6 +397,75 @@ describe("エージェントと台の登録と lease", () => {
     });
     expect([xcode.status, xcode.body.error.code]).toEqual([409, "requirements_unmet"]);
   });
+
+  it("候補はエージェントの優先の順 → 台の優先の順に並び、executors.sort_order は使わない", async () => {
+    // 台: box を mac-a より先にする (いまはどちらも 10 で id の順)
+    await env.DB.prepare("UPDATE hosts SET sort_order = 5 WHERE id = 'box'").run();
+    await env.DB.prepare("UPDATE hosts SET sort_order = 15 WHERE id = 'mac-a'").run();
+    // エージェント: ord-b (20) を ord-a (30) より先にし、実行先の sort_order は逆に付ける
+    for (const [id, sort] of [
+      ["ord-a", 30],
+      ["ord-b", 20],
+    ] as const) {
+      const agent = await put(`/v1/agents/${id}`, {
+        kind: "claude",
+        name: id,
+        pool_id: null,
+        needs: ["tool:claude"],
+        abilities: ["coding", "ordtest"],
+        max_concurrency: null,
+        config: {},
+        enabled: true,
+        sort_order: sort,
+      });
+      expect(agent.status).toBe(200);
+      const row = await put(
+        `/v1/executors/${id}`,
+        executorBody("claude-local", id, {
+          agent_id: id,
+          sort_order: id === "ord-a" ? 1 : 99,
+          config: { one_lease_per_project: false },
+        }),
+      );
+      expect(row.status).toBe(200);
+    }
+    expect((await put("/v1/projects/lab4", projectBody("Lab4", null))).status).toBe(200);
+    const res = await req("/v1/candidates?project_id=lab4&requires=ordtest");
+    expect(res.body.candidates.map((c: Body) => `${c.agent_id}@${c.host_id}`)).toEqual([
+      "ord-b@box",
+      "ord-b@mac-a",
+      "ord-a@box",
+      "ord-a@mac-a",
+    ]);
+    expect(res.body.candidates.map((c: Body) => [c.agent_sort_order, c.host_sort_order])).toEqual([
+      [20, 5],
+      [20, 15],
+      [30, 5],
+      [30, 15],
+    ]);
+    // 台の順を入れ替えると、同じエージェントの中の並びが変わる
+    await env.DB.prepare("UPDATE hosts SET sort_order = 25 WHERE id = 'box'").run();
+    const res2 = await req("/v1/candidates?project_id=lab4&requires=ordtest");
+    expect(res2.body.candidates.map((c: Body) => `${c.agent_id}@${c.host_id}`)).toEqual([
+      "ord-b@mac-a",
+      "ord-b@box",
+      "ord-a@mac-a",
+      "ord-a@box",
+    ]);
+  });
+
+  it("PATCH は sort_order だけを変え、不正な値と無い行を断る", async () => {
+    const patch = (path: string, body: unknown) =>
+      req(path, { method: "PATCH", body: JSON.stringify(body) });
+    const agent = await patch("/v1/agents/ord-a", { sort_order: 7 });
+    expect([agent.status, agent.body.sort_order, agent.body.name]).toEqual([200, 7, "ord-a"]);
+    const host = await patch("/v1/hosts/box", { sort_order: 3 });
+    expect([host.status, host.body.sort_order, host.body.name]).toEqual([200, 3, "box"]);
+    expect((await patch("/v1/agents/ord-a", { sort_order: 1.5 })).status).toBe(400);
+    expect((await patch("/v1/hosts/box", {})).status).toBe(400);
+    expect((await patch("/v1/agents/none", { sort_order: 1 })).status).toBe(404);
+    expect((await patch("/v1/hosts/none", { sort_order: 1 })).status).toBe(404);
+  });
 });
 
 describe("migration 0037 (Claude と Claude API の組の行をエージェントの行にまとめる)", () => {
