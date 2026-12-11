@@ -246,7 +246,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       `PID=$(cat "$DIR/pid" 2>/dev/null || echo "")`,
       `if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then echo QT_ALIVE; else echo QT_DEAD; fi`,
       `if [ -f "$DIR/exit_code" ]; then echo "QT_EXIT:$(cat "$DIR/exit_code")"; fi`,
-      `MT=$(stat -f %m "$DIR/events.jsonl" 2>/dev/null || stat -c %Y "$DIR/events.jsonl" 2>/dev/null || echo 0)`,
+      // GNU の stat は -f をファイルシステムの表示と取り、数でない行を出すので、GNU の書き方を先に試す
+      `MT=$(stat -c %Y "$DIR/events.jsonl" 2>/dev/null || stat -f %m "$DIR/events.jsonl" 2>/dev/null || echo 0)`,
       `echo "QT_MTIME:$MT"`,
       "echo QT_EVENTS_BEGIN",
       `tail -c 262144 "$DIR/events.jsonl" 2>/dev/null`,
