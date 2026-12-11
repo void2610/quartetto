@@ -1001,9 +1001,14 @@ export async function wakeTick(
             };
             // 続きを送ると実行先の控えが上書きされ報告が消えるので、送る前に中身を Hub に残す
             const summary = status.report.summary ?? "";
-            await recordWatch(lease, "ask_deliverable", summary.split("\n")[0].slice(0, 120), {
-              report_summary: summary.slice(0, REPORT_SUMMARY_MAX),
-            });
+            await recordWatch(
+              lease,
+              "ask_deliverable",
+              (summary.split("\n")[0] ?? "").slice(0, 120),
+              {
+                report_summary: summary.slice(0, REPORT_SUMMARY_MAX),
+              },
+            );
             await deps.sendExec(lease, NO_DELIVERABLE_MESSAGE).catch(() => undefined);
           }
           status = {
