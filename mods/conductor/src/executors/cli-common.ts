@@ -35,7 +35,7 @@ export interface CliEvents {
 
 export interface CliRunOptions {
   binary: string;
-  /** CLI の本体を指すシェルの断片 (引用済み)。Mac の台で写しがあればそれを指す */
+  /** CLI の本体を指すシェルの断片 (引用済み)。台で解決した本体か、Mac の台で動く写しを指す */
   binaryShell: string;
   model: string | null;
   /** run.sh や出力ファイルの置き場所 (絶対パス) */
@@ -133,17 +133,20 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   const onMacGui = (lease: LeaseWithContext): boolean =>
     spec.macGuiSession === true && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
 
-  const binaryShellOf = (lease: LeaseWithContext): string => {
+  /** cli_path を qt_bin に入れる run.sh の行。エージェントの行は台をまたいで1つなので、その場所に本体が無い台では PATH の同じ名前を使う */
+  const binaryResolve = (lease: LeaseWithContext): string[] => {
     const binary = binaryOf(lease);
-    if (!spec.macFixedPath || !onMacGui(lease)) return shellQuote(binary);
-    return '"$qt_bin"';
+    const name = binary.split("/").pop() || binary;
+    return [
+      `qt_bin=${shellQuote(binary)}`,
+      `[ -x "$qt_bin" ] || qt_bin=$(command -v ${shellQuote(name)} || printf %s "$qt_bin")`,
+    ];
   };
 
-  /** 写しを短く起動してみて、終われば写し、止まれば cli_path を qt_bin に入れる run.sh の行 */
-  const fixedPathProbe = (lease: LeaseWithContext, fixed: string): string[] => [
+  /** 写しを短く起動してみて、終われば写しを qt_bin に入れ、止まれば解決した本体のままにする run.sh の行 */
+  const fixedPathProbe = (fixed: string): string[] => [
     // 写しにダウンロードの印が残ると、GUI のセッションでの初回の起動が確認の画面で起動の手前に止まる
     `xattr -d com.apple.quarantine ${fixed} 2>/dev/null`,
-    `qt_bin=${shellQuote(binaryOf(lease))}`,
     // 印を外しても、その場所の写しだけが起動の手前 (_dyld_start) に止まり続けることがあるので、止まれば本体で動かす
     `if [ -x ${fixed} ]; then`,
     `  ${fixed} --help </dev/null >/dev/null 2>&1 &`,
@@ -190,7 +193,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
   ) => {
     const command = spec.runCommand(lease, {
       binary: binaryOf(lease),
-      binaryShell: binaryShellOf(lease),
+      binaryShell: '"$qt_bin"',
       model,
       dir,
       resumeSessionId,
@@ -199,7 +202,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return [
       "#!/bin/sh",
       `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
-      ...(fixedPath ? fixedPathProbe(lease, fixedPath) : []),
+      ...binaryResolve(lease),
+      ...(fixedPath ? fixedPathProbe(fixedPath) : []),
       `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
       `echo $? > ${shellQuote(`${dir}/exit_code`)}`,
       "",
