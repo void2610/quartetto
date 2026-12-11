@@ -1277,9 +1277,45 @@ a.chip-project-link:hover {
   flex: 1;
   min-height: 0;
 }
+.chat-list-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .chat-list {
   flex: 1;
   min-height: 0;
+}
+/* 新しいメッセージの札 (ChatNewMessages.dc.html): 列の下の中央、表示域の下から 12px */
+.new-messages-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: var(--z-pop);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-pop);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  line-height: var(--lh-18);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (max-width: 767px) {
+  .new-messages-pill {
+    height: 40px;
+  }
 }
 .chat-inner {
   max-width: 880px;
