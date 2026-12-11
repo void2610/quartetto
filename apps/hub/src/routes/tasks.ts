@@ -6,6 +6,7 @@ import {
   taskPatchSchema,
   taskSymptomCreateSchema,
   taskSymptomDropSchema,
+  validateAfterTask,
   validateHumanAction,
   validateTaskWaitingSummary,
 } from "@quartetto/core";
@@ -36,6 +37,14 @@ function assertWaitingSummary(data: Record<string, unknown>): void {
 function assertHumanAction(data: Record<string, unknown> | undefined): void {
   if (data === undefined) return;
   const errors = validateHumanAction(data);
+  if (errors.length > 0) {
+    throw new ApiError("validation_failed", errors.join("; "), { issues: errors });
+  }
+}
+
+/** 先のタスクを待つ印 (after_task) が読まれないまま未着手として起こされ続けないよう、条件待ちの外では断る */
+function assertAfterTask(data: Record<string, unknown> | undefined): void {
+  const errors = validateAfterTask(data);
   if (errors.length > 0) {
     throw new ApiError("validation_failed", errors.join("; "), { issues: errors });
   }
@@ -156,6 +165,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     const input = taskCreateSchema.parse(await c.req.json());
     assertWaitingSummary(input.data ?? {});
     assertHumanAction(input.data);
+    assertAfterTask(input.data);
     const db = c.env.DB;
     assertDirectStatus(input.status, ["open"]);
     await assertRefExists(db, "projects", input.project_id, "project");
@@ -271,6 +281,14 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       );
     }
     assertHumanAction(input.data);
+    const prior = parseJson<Record<string, unknown>>(task.data, {});
+    // 古い data を運ぶだけの書き込みは通し、待ちの印を書き換えるときだけ判定する
+    if (
+      input.data !== undefined &&
+      (input.data.after_task !== prior.after_task || input.data.waiting_on !== prior.waiting_on)
+    ) {
+      assertAfterTask(input.data);
+    }
     // CN-21: 部分更新でも更新後の data で判定する
     assertWaitingSummary(
       input.data !== undefined ? input.data : parseJson<Record<string, unknown>>(task.data, {}),
