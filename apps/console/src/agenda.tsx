@@ -9,6 +9,7 @@ import type {
 import { routeHash } from "@quartetto/core/pure/console";
 import { ClipboardList, Clock, Hourglass, MessageCircle, SquareCheckBig } from "lucide-react";
 import * as React from "react";
+import { LinkedText } from "./linked-text.js";
 import { formatJst, relativeText } from "./view.js";
 
 export interface AgendaViewProps {
@@ -341,7 +342,9 @@ function AgendaRow({
         {icon}
       </span>
       <span className="agenda-main">
-        <span className="agenda-body">{bodyText(item)}</span>
+        <span className="agenda-body">
+          <LinkedText text={bodyText(item)} />
+        </span>
         <span className="agenda-meta agenda-meta-desktop">
           {kindLabel}
           {linkEl ? (
