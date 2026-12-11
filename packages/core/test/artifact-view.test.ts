@@ -5,6 +5,7 @@ import {
   artifactFileSegment,
   artifactGroupOf,
   artifactHref,
+  artifactKindLabel,
   artifactOwnTitle,
   artifactPlaceText,
   artifactRefText,
@@ -16,8 +17,9 @@ import {
 import { parseRoute, routeHash } from "../src/pure/console.js";
 
 describe("成果物のまとまり", () => {
-  it("レポートは doc・url・file、PR は pr、コミットは commit。機械の記録はどれにも入らない", () => {
+  it("レポートは doc・url・file・video、PR は pr、コミットは commit。機械の記録はどれにも入らない", () => {
     expect(artifactGroupOf("doc")).toBe("report");
+    expect(artifactGroupOf("video")).toBe("report");
     expect(artifactGroupOf("url")).toBe("report");
     expect(artifactGroupOf("file")).toBe("report");
     expect(artifactGroupOf("pr")).toBe("pr");
@@ -129,6 +131,21 @@ describe("行の2行目の真ん中", () => {
       "claude.ai",
     );
     expect(prStateOf(undefined)).toBe("open");
+  });
+
+  it("Hub に置いた録画は種類を「録画」とし、ホストを出さない", () => {
+    expect(artifactKindLabel("video")).toBe("録画");
+    expect(
+      artifactPlaceText(
+        "video",
+        "https://hub.example/v1/media/med_0123456789abcdef",
+        null,
+        "a.mp4",
+      ),
+    ).toBeNull();
+    expect(artifactPlaceText("video", "https://example.com/a.mp4", null, "a.mp4")).toBe(
+      "example.com",
+    );
   });
 
   it("題にもう出ている語は重ねない", () => {
