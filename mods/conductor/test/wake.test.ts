@@ -2754,7 +2754,7 @@ describe("起こしの Worker の節の1行", () => {
   });
   it("上限で止まったエージェントに渡し先の決まりがあれば、待たずに渡すよう添える", () => {
     expect(workerStateDetail({ state: "usage_limited" }, "antigravity")).toBe(
-      "：枠が戻るのを待たず、進み具合を書き添えて続きを同じ台の muse に渡す（人間の決まり）",
+      "：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じ台の muse に渡す（人間の決まり）",
     );
     expect(workerStateDetail({ state: "usage_limited" }, "claude-local")).toBe("");
     expect(workerStateDetail({ state: "usage_limited" })).toBe("");
