@@ -69,6 +69,7 @@ describe("途中経過の画や動きを Console のタスクから見られる�
             { kind: "doc", ref: "https://claude.ai/artifact/old" },
             { kind: "pr", ref: "https://github.com/o/r/pull/1" },
             { kind: "file", ref: "C:\\Users\\me\\video.mp4" },
+            { kind: "url", ref: "https://app.diversion.dev" },
           ],
         },
       },

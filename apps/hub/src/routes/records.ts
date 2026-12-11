@@ -6,6 +6,7 @@ import {
   artifactPutSchema,
   eventCreateSchema,
   generateId,
+  isServiceOnlyUrl,
   journalPutSchema,
   memoryCreateSchema,
   memoryPatchSchema,
@@ -617,6 +618,13 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
   app.put("/artifacts", async (c) => {
     const db = c.env.DB;
     const parsed = artifactPutSchema.parse(await c.req.json());
+    if (isServiceOnlyUrl(parsed.ref)) {
+      throw new ApiError(
+        "validation_failed",
+        `ref: ${parsed.ref} は成果物そのものを指さず、押してもサービスの入口が開くだけです。コミット・文書・ファイルそのものの URL を付けてください`,
+        { issues: ["ref: サービスの入口や、コミット以外の Diversion の URL は成果物にしない"] },
+      );
+    }
     const input = { ...parsed, kind: normalizeArtifactKind(parsed.kind, parsed.ref) };
     const existing = await db
       .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")

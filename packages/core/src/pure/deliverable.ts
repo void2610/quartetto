@@ -15,6 +15,28 @@ const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-
 const DIVERSION_COMMIT_URL =
   /^https:\/\/app\.diversion\.dev\/repo\/dv\.repo\.[0-9a-f-]+\/commit\/dv\.commit\.\d+(?:[/?#]|$)/i;
 
+// 開いてもサービスの入口が出るだけで、成果物そのものを指さない URL の host
+const SERVICE_HOME_HOSTS = new Set([
+  "muse.ai",
+  "github.com",
+  "claude.ai",
+  "diversion.dev",
+  "www.diversion.dev",
+]);
+
+/** 成果物を指さないサービスの URL か (入口のパスの無い URL と、押すと Diversion が開くだけのコミット以外の URL) */
+export function isServiceOnlyUrl(ref: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(ref);
+  } catch {
+    return false;
+  }
+  const host = url.host.toLowerCase();
+  if (host === "app.diversion.dev") return !DIVERSION_COMMIT_URL.test(ref);
+  return SERVICE_HOME_HOSTS.has(host) && url.pathname === "/" && !url.search && !url.hash;
+}
+
 /** 種類が url の GitHub と Diversion のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
 export function normalizeArtifactKind(kind: string, ref: string): string {
   return kind === "url" && (GITHUB_COMMIT_URL.test(ref) || DIVERSION_COMMIT_URL.test(ref))
@@ -32,7 +54,7 @@ export function deliverableUrls(
     out.push({ kind: "pr", ref: report.pr });
   }
   for (const a of report.artifacts ?? []) {
-    if (typeof a?.ref !== "string" || !HTTP_REF.test(a.ref)) continue;
+    if (typeof a?.ref !== "string" || !HTTP_REF.test(a.ref) || isServiceOnlyUrl(a.ref)) continue;
     const kind = typeof a.kind === "string" && a.kind.length > 0 ? a.kind : "url";
     out.push({ kind: normalizeArtifactKind(kind, a.ref), ref: a.ref });
   }

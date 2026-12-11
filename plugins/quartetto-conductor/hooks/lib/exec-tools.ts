@@ -1,6 +1,7 @@
 import { buildBrief } from "./pure/brief.js";
 // qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
+import { isServiceOnlyUrl } from "./pure/deliverable.js";
 import {
   type ExecutorAdapter,
   type LeaseWithContext,
@@ -598,7 +599,9 @@ export async function linkReportedArtifacts(
 ): Promise<void> {
   if (status.state !== "finished") return;
   const reported = status.report?.artifacts ?? [];
-  const wanted = reported.filter((a) => a.kind !== "pr" && /^https:\/\//.test(a.ref));
+  const wanted = reported.filter(
+    (a) => a.kind !== "pr" && /^https:\/\//.test(a.ref) && !isServiceOnlyUrl(a.ref),
+  );
   const hasVideo = reported.some((a) => a.kind === "video");
   const taskId = ctx.lease.task_id;
   if ((wanted.length === 0 && !hasVideo) || !taskId) return;
