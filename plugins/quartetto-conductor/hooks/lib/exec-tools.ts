@@ -16,6 +16,7 @@ import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client
 import { noteSent } from "./lease-motion.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runBrief, runCleanup, runCloseChecks, runPrepare } from "./lifecycle.js";
+import { linkReportedVideos } from "./report-videos.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
@@ -595,18 +596,21 @@ export async function linkReportedArtifacts(
   status: { state: string; report?: { artifacts?: readonly { kind: string; ref: string }[] } },
 ): Promise<void> {
   if (status.state !== "finished") return;
-  const wanted = (status.report?.artifacts ?? []).filter(
-    (a) => a.kind !== "pr" && /^https:\/\//.test(a.ref),
-  );
+  const reported = status.report?.artifacts ?? [];
+  const wanted = reported.filter((a) => a.kind !== "pr" && /^https:\/\//.test(a.ref));
+  const hasVideo = reported.some((a) => a.kind === "video");
   const taskId = ctx.lease.task_id;
-  if (wanted.length === 0 || !taskId) return;
+  if ((wanted.length === 0 && !hasVideo) || !taskId) return;
   const fetch = caps.fetch;
   // 見回りのたびに書き直さないよう、もう結んだものは飛ばす
   const linked = (await hubGet(fetch, hubUrl, "/v1/artifacts", {
     task_id: taskId,
     limit: "200",
-  }).catch(() => null)) as { items?: { kind: string; ref: string }[] } | null;
+  }).catch(() => null)) as {
+    items?: { kind: string; ref: string; data?: Record<string, unknown> | null }[];
+  } | null;
   if (!linked) return;
+  if (hasVideo) await linkReportedVideos(caps, hubUrl, ctx, reported, linked.items ?? []);
   const have = new Set((linked.items ?? []).map((a) => `${a.kind} ${a.ref}`));
   for (const a of wanted) {
     if (have.has(`${a.kind} ${a.ref}`)) continue;
