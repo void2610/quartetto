@@ -197,6 +197,13 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   },
 ];
 
+/** 調べ物の閉じの確かめ (research-follow-up) が読めるよう、lease に作業の種類を残す */
+function workKindOf(input: Record<string, unknown>): string {
+  return WORK_KINDS.includes(input.work_kind as (typeof WORK_KINDS)[number])
+    ? String(input.work_kind)
+    : "code";
+}
+
 export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
 }
@@ -375,6 +382,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
       brief_branch: branch,
       brief_pr: pr,
       model,
+      work_kind: workKindOf(input),
       ...(input.claude_reason ? { claude_reason: String(input.claude_reason) } : {}),
     };
     const updated = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
@@ -519,6 +527,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
       brief_branch: branch,
       brief_pr: pr,
       model,
+      work_kind: workKindOf(input),
       assigned_from_lease_id: fromLeaseId,
     };
     const patched = (await hubPatch(fetch, hubUrl, `/v1/leases/${String(lease.id)}`, {
