@@ -158,6 +158,7 @@ import {
 } from "./components/ui/dialog.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
+import { LinkedText } from "./linked-text.js";
 import { MemoryView } from "./memory.js";
 import { apiFetch } from "./session.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
@@ -4376,7 +4377,9 @@ function DecisionStack({
             return <span key={id} className={cls} />;
           })}
         </div>
-        <h3 className="decision-q">{parsed.question}</h3>
+        <h3 className="decision-q">
+          <LinkedText text={parsed.question} />
+        </h3>
         {parsed.supplement ? (
           <div className="decision-sup">
             <Markdown>{parsed.supplement}</Markdown>

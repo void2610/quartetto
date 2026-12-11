@@ -287,15 +287,43 @@ export function closeBareUrls(text: string): string {
       i % 2 === 1
         ? part
         : part.replace(/(?<!\]\(|<)https?:\/\/[!-~]+(?=[^\s!-~])/g, (url) => {
-            let end = url.length;
-            while (end > 0 && /[.,;:!?'"*]/.test(url.charAt(end - 1))) end--;
-            const open = (url.match(/\(/g) ?? []).length;
-            const close = (url.match(/\)/g) ?? []).length;
-            if (url.charAt(end - 1) === ")" && close > open) end--;
+            const end = urlEnd(url);
             return `<${url.slice(0, end)}>${url.slice(end)}`;
           }),
     )
     .join("");
+}
+
+/** URL の後ろに付いた句読点と、対の無い閉じ括弧を外した長さ */
+function urlEnd(url: string): number {
+  let end = url.length;
+  while (end > 0 && /[.,;:!?'"*]/.test(url.charAt(end - 1))) end--;
+  const open = (url.match(/\(/g) ?? []).length;
+  const close = (url.match(/\)/g) ?? []).length;
+  if (url.charAt(end - 1) === ")" && close > open) end--;
+  return end;
+}
+
+export interface TextPiece {
+  kind: "text" | "url";
+  text: string;
+  start: number;
+}
+
+/** Markdown で描かない文の裸の URL を切り出す。URL の終わりは closeBareUrls と同じ */
+export function splitBareUrls(text: string): TextPiece[] {
+  const pieces: TextPiece[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[!-~]+/g)) {
+    const start = m.index ?? 0;
+    const url = m[0].slice(0, urlEnd(m[0]));
+    if (url.length <= "https://".length) continue;
+    if (start > last) pieces.push({ kind: "text", text: text.slice(last, start), start: last });
+    pieces.push({ kind: "url", text: url, start });
+    last = start + url.length;
+  }
+  if (last < text.length) pieces.push({ kind: "text", text: text.slice(last), start: last });
+  return pieces;
 }
 
 /** 先頭 maxLines 行だけを返す。超えたら truncated が true (CN-14, CN-17) */

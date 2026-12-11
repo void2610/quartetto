@@ -35,6 +35,7 @@ import {
   parseRoute,
   pendingAskRefs,
   routeHash,
+  splitBareUrls,
   taskHumanAction,
   taskNowLine,
   taskStatusLabel,
@@ -1085,6 +1086,27 @@ describe("closeBareUrls", () => {
       "```\nhttps://a.example/です\n```",
     ];
     for (const t of same) expect(closeBareUrls(t)).toBe(t);
+  });
+});
+
+describe("splitBareUrls", () => {
+  it("文の中の URL を切り出し、後ろの全角の文字・句読点・対の無い括弧は文に残す", () => {
+    expect(splitBareUrls("手本（https://a.example/x 、9 枚）でよいですか。")).toEqual([
+      { kind: "text", text: "手本（", start: 0 },
+      { kind: "url", text: "https://a.example/x", start: 3 },
+      { kind: "text", text: " 、9 枚）でよいですか。", start: 22 },
+    ]);
+    expect(splitBareUrls("(see https://a.example/p).")).toEqual([
+      { kind: "text", text: "(see ", start: 0 },
+      { kind: "url", text: "https://a.example/p", start: 5 },
+      { kind: "text", text: ").", start: 24 },
+    ]);
+  });
+
+  it("URL が無ければ文を 1 つだけ返す", () => {
+    expect(splitBareUrls("決めてください")).toEqual([
+      { kind: "text", text: "決めてください", start: 0 },
+    ]);
   });
 });
 
