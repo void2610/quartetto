@@ -70,6 +70,7 @@ function snapshot(parts: {
   events?: string;
   last?: string;
   err?: string;
+  sid?: string;
 }): string {
   return [
     parts.alive ? "QT_ALIVE" : "QT_DEAD",
@@ -84,6 +85,9 @@ function snapshot(parts: {
     "QT_ERR_BEGIN",
     parts.err ?? "",
     "QT_ERR_END",
+    "QT_SID_BEGIN",
+    parts.sid ?? "",
+    "QT_SID_END",
   ].join("\n");
 }
 
@@ -305,6 +309,20 @@ describe("antigravity アダプター", () => {
     const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
     expect(runSh).toContain("--conversation 'c-7'");
     expect(runSh).not.toContain("--model");
+  });
+
+  it("続きが失敗して events.jsonl から会話が消えても、控えた会話へ送り、送るたびに控え直す", async () => {
+    const events = JSON.stringify({
+      event: "result",
+      result: { conversation_id: "", status: "ERROR", error: "invalid model selection" },
+    });
+    const { caps, scripts } = fakeCaps({
+      snapshot: snapshot({ alive: false, exit: 1, events, sid: "c-7" }),
+    });
+    await createAntigravityAdapter(caps).send(ctx("antigravity"), "出し直して");
+    const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(runSh).toContain("--conversation 'c-7'");
+    expect(scripts.find((s) => s.includes("nohup"))).toContain("/session_id");
   });
 
   it("WAITING で終わったら needs_input", async () => {
