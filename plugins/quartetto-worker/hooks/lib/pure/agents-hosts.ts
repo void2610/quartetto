@@ -16,6 +16,14 @@ export type AgentKind = (typeof AGENT_KINDS)[number];
 export const HOST_STARTS = ["relay", "container"] as const;
 export type HostStart = (typeof HOST_STARTS)[number];
 
+/** 使用量の上限で止まったとき、枠が戻るのを待たずに同じ台で続きを渡すエージェント (人間の決まり) */
+const LIMIT_HANDOFF: Partial<Record<AgentKind, AgentKind>> = { antigravity: "muse" };
+
+/** 上限で止まったエージェントの続きを渡す先。決まりが無ければ null で、枠が戻るのを待つ */
+export function limitHandoffOf(kind: string): AgentKind | null {
+  return LIMIT_HANDOFF[kind as AgentKind] ?? null;
+}
+
 type ConfigKey = "string" | "string|null";
 
 const HOST_CONFIG_KEYS: Record<HostStart, Record<string, ConfigKey>> = {
