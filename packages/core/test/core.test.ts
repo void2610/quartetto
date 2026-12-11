@@ -386,6 +386,24 @@ describe("qt-report (8.1)", () => {
       { kind: "url", ref: "https://example.com/a" },
     ]);
   });
+  it("成果物が ref ではなく path で書かれていても報告を捨てず、path を ref として読む", () => {
+    // Muse が実際に書いた形 (録画と画像を path で書く)
+    const report = validateQtReport({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      status: "needs_input",
+      summary: "計測しました",
+      artifacts: [
+        { kind: "commit", url: "https://example.com/commit/198" },
+        { kind: "video", path: "/Users/u/Saved/after.mp4" },
+      ],
+      questions: ["次の段の指示を待っています"],
+    });
+    expect(report?.artifacts).toEqual([
+      { kind: "commit", ref: "https://example.com/commit/198" },
+      { kind: "video", ref: "/Users/u/Saved/after.mp4" },
+    ]);
+  });
   it("FIX-44: 画面の形 (囲みが崩れ、キーの間に空行) からも取り出す", () => {
     const text = [
       "作業が終わりました。",

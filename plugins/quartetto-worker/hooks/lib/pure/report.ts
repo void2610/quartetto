@@ -31,6 +31,8 @@ function isStringOrNull(value: unknown): value is string | null {
   return typeof value === "string" || value === null;
 }
 
+const REF_ALIASES = ["url", "path"] as const;
+
 function artifactKindOf(ref: string): string {
   return /^https?:\/\//.test(ref) ? "url" : "file";
 }
@@ -58,11 +60,12 @@ export function validateQtReport(value: unknown): QtReport | null {
   const artifactsValue = rawArtifacts.map((a: unknown) => {
     if (typeof a === "string") return { kind: artifactKindOf(a), ref: a };
     if (!isRecord(a)) return a;
-    // ref ではなく url で書かれた要素も、url を ref として受ける (報告全体を捨てないため)
+    // ref ではなく url や path で書かれた要素も、それを ref として受ける (報告全体を捨てないため)
     let item: Record<string, unknown> = a;
-    if (typeof a.ref !== "string" && typeof a.url === "string") {
-      const { url, ...rest } = a;
-      item = { ...rest, ref: url };
+    const alias = REF_ALIASES.find((key) => typeof a[key] === "string");
+    if (typeof a.ref !== "string" && alias !== undefined) {
+      const { [alias]: ref, ...rest } = a;
+      item = { ...rest, ref };
     }
     // kind を書き忘れた要素も、文字列だけの要素と同じく ref から種類を決めて受ける
     if ((typeof item.kind !== "string" || item.kind.length < 1) && typeof item.ref === "string") {
