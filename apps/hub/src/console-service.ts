@@ -1668,29 +1668,39 @@ export function createConsoleService(
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => updateSettings("hosts", id, input);
 
-  // 実行先の優先の順をまとめて保存する (10, 20, 30… に振り直す)。
-  // すべての実行先をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
-  const reorderExecutors = async (ids: string[]): Promise<{ ok: boolean }> => {
+  // 優先の順をまとめて保存する (10, 20, 30… に振り直す)。
+  // すべての行をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
+  const reorderRows = async (
+    table: "executors" | "agents" | "hosts",
+    label: string,
+    ids: string[],
+  ): Promise<{ ok: boolean }> => {
     if (!Array.isArray(ids) || ids.length === 0 || ids.some((x) => typeof x !== "string")) {
       throw new Error("並びの指定が不正です");
     }
-    const { results: all } = await db.prepare("SELECT id FROM executors").all<{ id: string }>();
+    const { results: all } = await db.prepare(`SELECT id FROM ${table}`).all<{ id: string }>();
     const known = new Set(all.map((r) => r.id));
     const unique = [...new Set(ids)];
     const missing = [...known].filter((id) => !unique.includes(id));
     const unknown = unique.filter((id) => !known.has(id));
     if (unique.length !== ids.length || missing.length > 0 || unknown.length > 0) {
       throw new Error(
-        `並びの指定が不正です (すべての実行先を1回ずつ並べる。抜け: ${missing.join(", ") || "なし"}、知らない: ${unknown.join(", ") || "なし"})`,
+        `並びの指定が不正です (すべての${label}を1回ずつ並べる。抜け: ${missing.join(", ") || "なし"}、知らない: ${unknown.join(", ") || "なし"})`,
       );
     }
     const statements = unique.map((id, i) =>
-      db.prepare("UPDATE executors SET sort_order = ? WHERE id = ?").bind((i + 1) * 10, id),
+      db.prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ?`).bind((i + 1) * 10, id),
     );
     await db.batch(statements);
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
+
+  const reorderExecutors = (ids: string[]): Promise<{ ok: boolean }> =>
+    reorderRows("executors", "実行先", ids);
+  const reorderAgents = (ids: string[]): Promise<{ ok: boolean }> =>
+    reorderRows("agents", "エージェント", ids);
+  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> => reorderRows("hosts", "台", ids);
 
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
@@ -1896,6 +1906,8 @@ export function createConsoleService(
     setProjectHidden,
     updateExecutorSettings,
     reorderExecutors,
+    reorderAgents,
+    reorderHosts,
     updateAgentSettings,
     updateHostSettings,
     attachment,

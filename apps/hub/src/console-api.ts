@@ -169,6 +169,16 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().reorderExecutors(ids);
   }
 
+  /** エージェントの優先の順をまとめて保存する */
+  async reorderAgents(ids: string[]) {
+    return this.service().reorderAgents(ids);
+  }
+
+  /** 台の優先の順をまとめて保存する */
+  async reorderHosts(ids: string[]) {
+    return this.service().reorderHosts(ids);
+  }
+
   /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
   async attachment(id: string) {
     return this.service().attachment(id);

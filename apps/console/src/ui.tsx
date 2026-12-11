@@ -2937,10 +2937,18 @@ function connectionChip(executor: ConsoleExecutorItem) {
   );
 }
 
-/** リソース画面の「…」から変えられる設定 (使う／使わない・同時に動かせる数) */
+/** リソース画面の「…」から変えられる設定 (使う／使わない・同時に動かせる数)。
+ * 詳細画面では優先の順 (上から N 番目・上げる／下げる) も付く */
 interface SettingsControls {
   onToggle: () => void;
   onStep: (dir: -1 | 1) => void;
+  order?: {
+    /** 使うものの中での位置 (1 始まり)。使わないものは null */
+    position: number | null;
+    canUp: boolean;
+    canDown: boolean;
+    onMove: (dir: -1 | 1) => void;
+  };
 }
 
 const SETTINGS_MAX_CONCURRENCY = 99;
@@ -3019,6 +3027,38 @@ function SettingsMenu({
                     </span>
                   </button>
                 </div>
+                {controls.order ? (
+                  <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+                    <span className="exec-ml">
+                      優先の順
+                      <span className="exec-ms">
+                        {controls.order.position === null
+                          ? "使わない"
+                          : `上から ${controls.order.position} 番目`}
+                      </span>
+                    </span>
+                    <span className="exec-step">
+                      <button
+                        type="button"
+                        className="exec-rb"
+                        aria-label="優先を上げる"
+                        disabled={dis || !controls.order.canUp}
+                        onClick={() => controls.order?.onMove(-1)}
+                      >
+                        <ChevronUp size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exec-rb"
+                        aria-label="優先を下げる"
+                        disabled={dis || !controls.order.canDown}
+                        onClick={() => controls.order?.onMove(1)}
+                      >
+                        <ChevronDown size={18} />
+                      </button>
+                    </span>
+                  </div>
+                ) : null}
                 {hideUnlimitedCount && max === null ? null : (
                   <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
                     <span className="exec-ml">
@@ -3061,15 +3101,43 @@ type SettingsItem = {
   name: string;
   enabled: boolean;
   max_concurrency: number | null;
+  sort_order: number;
 };
 
-/** エージェントと台の使う／使わない・同時に動かせる数の変更。すぐ画面に出し、保存できなければ戻す */
-function useSettingsControls<T extends SettingsItem>(items: T[], urlFor: (id: string) => string) {
+/** 優先の順 (sort_order、同点は id) に並べる */
+function inPriorityOrder<T extends { id: string; sort_order: number }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id));
+}
+
+/** エージェントと台の使う／使わない・同時に動かせる数・優先の順の変更。
+ * すぐ画面に出し、保存できなければ戻す。並びは sort_order の順。
+ * reorderUrl を渡した画面 (詳細) だけ優先の順の行を出す。
+ * excludeFromOrder のもの (Conductor) は位置の数え方と隣の選び方から外すが、
+ * 保存する並び全体にはそのまま入れる */
+function useSettingsControls<T extends SettingsItem>(
+  items: T[],
+  urlFor: (id: string) => string,
+  order?: { reorderUrl: string; excludeFromOrder?: (item: T) => boolean },
+) {
   type Patch = { enabled?: boolean; max_concurrency?: number | null };
   const [overrides, setOverrides] = React.useState<Record<string, Patch>>({});
-  const view = items.map((item) => ({ ...item, ...overrides[item.id] }));
+  const [localIds, setLocalIds] = React.useState<string[] | null>(null);
+  const serverIds = inPriorityOrder(items).map((e) => e.id);
+  const orderedIds =
+    localIds !== null &&
+    localIds.length === serverIds.length &&
+    localIds.every((id) => serverIds.includes(id))
+      ? localIds
+      : serverIds;
+  const byId = new Map(items.map((e) => [e.id, e] as const));
+  const view = orderedIds.flatMap((id) => {
+    const found = byId.get(id);
+    return found ? [{ ...found, ...overrides[id] }] : [];
+  });
   const viewRef = React.useRef(view);
   viewRef.current = view;
+  const orderRef = React.useRef(orderedIds);
+  orderRef.current = orderedIds;
   // Hub の値が追いついたら手元の上書きは外す
   React.useEffect(() => {
     setOverrides((cur) => {
@@ -3087,6 +3155,10 @@ function useSettingsControls<T extends SettingsItem>(items: T[], urlFor: (id: st
       }
       return changed ? next : cur;
     });
+    const ids = inPriorityOrder(items).map((e) => e.id);
+    setLocalIds((cur) =>
+      cur !== null && cur.length === ids.length && cur.every((id, i) => id === ids[i]) ? null : cur,
+    );
   }, [items]);
   const changeSettings = async (id: string, patch: Patch, message: string | null) => {
     const current = viewRef.current.find((e) => e.id === id);
@@ -3120,7 +3192,61 @@ function useSettingsControls<T extends SettingsItem>(items: T[], urlFor: (id: st
     }
     if (message) showUndoToast(message, () => void changeSettings(id, prev, null));
   };
+  const applyOrder = async (next: string[], message: string | null) => {
+    if (!order) return;
+    const prev = orderRef.current;
+    setLocalIds(next);
+    let ok = false;
+    try {
+      const res = await apiFetch(order.reorderUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: next }),
+      });
+      if (res.ok) {
+        const out = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        ok = out?.ok !== false;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      setLocalIds(prev);
+      showToast("優先の順を保存できませんでした");
+      return;
+    }
+    if (message) showUndoToast(message, () => void applyOrder(prev, null));
+  };
+  const orderedIdsFor = () =>
+    viewRef.current
+      .filter((e) => e.enabled && !(order?.excludeFromOrder?.(e as T) ?? false))
+      .map((e) => e.id);
   const controlsFor = (item: T): SettingsControls => ({
+    ...(order
+      ? {
+          order: (() => {
+            const ids = orderedIdsFor();
+            const idx = ids.indexOf(item.id);
+            return {
+              position: idx >= 0 ? idx + 1 : null,
+              canUp: idx > 0,
+              canDown: idx >= 0 && idx < ids.length - 1,
+              onMove: (dir: -1 | 1) => {
+                const curIds = orderedIdsFor();
+                const curIdx = curIds.indexOf(item.id);
+                const neighbor = curIds[curIdx + dir];
+                if (curIdx < 0 || neighbor === undefined) return;
+                const next = [...orderRef.current];
+                const a = next.indexOf(item.id);
+                const b = next.indexOf(neighbor);
+                next[a] = neighbor;
+                next[b] = item.id;
+                void applyOrder(next, `${item.name} を上から ${curIdx + dir + 1} 番目にしました`);
+              },
+            };
+          })(),
+        }
+      : {}),
     onToggle: () =>
       void changeSettings(
         item.id,
@@ -4218,12 +4344,15 @@ export function AgentDetailView({
   snapshot,
   now,
 }: { detail: ConsoleAgentDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const allAgents = snapshot.agents ?? [];
   const controls = useSettingsControls(
-    [detail.agent],
+    allAgents.some((a) => a.id === detail.agent.id) ? allAgents : [...allAgents, detail.agent],
     (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
+    { reorderUrl: "/api/agents/reorder", excludeFromOrder: (a) => a.kind === "conductor" },
   );
-  const agent = controls.view[0] as ConsoleAgentItem;
-  const hosts = snapshot.hosts ?? [];
+  const agent = (controls.view.find((a) => a.id === detail.agent.id) ??
+    detail.agent) as ConsoleAgentItem;
+  const hosts = inPriorityOrder(snapshot.hosts ?? []);
   const fitHosts = hosts.filter((h) => agent.fit_host_ids.includes(h.id));
   const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
   const pool = (snapshot.pools ?? []).find((p) => p.id === agent.pool_id) ?? null;
@@ -4439,12 +4568,15 @@ export function HostDetailView({
   snapshot,
   now,
 }: { detail: ConsoleHostDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  const allHosts = snapshot.hosts ?? [];
   const controls = useSettingsControls(
-    [detail.host],
+    allHosts.some((h) => h.id === detail.host.id) ? allHosts : [...allHosts, detail.host],
     (id) => `/api/hosts/${encodeURIComponent(id)}/settings`,
+    { reorderUrl: "/api/hosts/reorder" },
   );
-  const host = controls.view[0] as ConsoleHostItem;
-  const agents = snapshot.agents ?? [];
+  const host = (controls.view.find((h) => h.id === detail.host.id) ??
+    detail.host) as ConsoleHostItem;
+  const agents = inPriorityOrder(snapshot.agents ?? []);
   const conductorFirst = (list: ConsoleAgentItem[]) =>
     [...list].sort((a, b) => Number(b.kind === "conductor") - Number(a.kind === "conductor"));
   const fitAgents = conductorFirst(agents.filter((a) => a.fit_host_ids.includes(host.id)));

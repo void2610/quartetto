@@ -176,6 +176,31 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
     return c.json(agentOut(row as AgentRow, active.get(id) ?? 0));
   });
 
+  // 優先の順だけを変える口 (PUT は行の全体が要る)。Console の「…」は並び全体を
+  // Console の RPC で保存するが、こちらは 1 件の sort_order だけを入れ替えるために置く
+  app.patch("/agents/:id", async (c) => {
+    const id = c.req.param("id");
+    const input = (await c.req.json().catch(() => null)) as { sort_order?: unknown } | null;
+    if (!input || typeof input.sort_order !== "number" || !Number.isInteger(input.sort_order)) {
+      throw new ApiError("validation_failed", "sort_order は整数で指定する", {
+        issues: ["sort_order: 整数が要る"],
+      });
+    }
+    const db = c.env.DB;
+    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    if (!row) throw notFound("agent");
+    await db
+      .prepare("UPDATE agents SET sort_order = ?, updated_at = ? WHERE id = ?")
+      .bind(input.sort_order, now(), id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM agents WHERE id = ?")
+      .bind(id)
+      .first<AgentRow>();
+    const active = await activeCounts(db, "agent_id");
+    return c.json(agentOut(updated as AgentRow, active.get(id) ?? 0));
+  });
+
   app.get("/hosts", async (c) => {
     const db = c.env.DB;
     const { results } = await db
@@ -236,6 +261,26 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
     const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
     const active = await activeCounts(db, "host_id");
     return c.json(hostOut(row as HostRow, active.get(id) ?? 0));
+  });
+
+  app.patch("/hosts/:id", async (c) => {
+    const id = c.req.param("id");
+    const input = (await c.req.json().catch(() => null)) as { sort_order?: unknown } | null;
+    if (!input || typeof input.sort_order !== "number" || !Number.isInteger(input.sort_order)) {
+      throw new ApiError("validation_failed", "sort_order は整数で指定する", {
+        issues: ["sort_order: 整数が要る"],
+      });
+    }
+    const db = c.env.DB;
+    const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
+    if (!row) throw notFound("host");
+    await db
+      .prepare("UPDATE hosts SET sort_order = ?, updated_at = ? WHERE id = ?")
+      .bind(input.sort_order, now(), id)
+      .run();
+    const updated = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
+    const active = await activeCounts(db, "host_id");
+    return c.json(hostOut(updated as HostRow, active.get(id) ?? 0));
   });
 
   return app;
