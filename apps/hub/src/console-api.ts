@@ -174,6 +174,29 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().attachment(id);
   }
 
+  async media(id: string, range: string | null) {
+    if (!/^med_[0-9a-f]{16}$/.test(id) || !this.env.MEDIA_STORE) {
+      return { status: 404, headers: {}, body: null };
+    }
+    const res = await this.env.MEDIA_STORE.getByName("media").fetch(`https://media/${id}`, {
+      headers: range ? { Range: range } : {},
+    });
+    const headers: Record<string, string> = {};
+    for (const key of [
+      "Content-Type",
+      "Content-Length",
+      "Content-Range",
+      "Accept-Ranges",
+      "Cache-Control",
+    ]) {
+      const v = res.headers.get(key);
+      if (v) headers[key] = v;
+    }
+    const body =
+      res.status === 200 || res.status === 206 ? new Uint8Array(await res.arrayBuffer()) : null;
+    return { status: res.status, headers, body };
+  }
+
   /** CN-25: 返事・伝言・様子の変化を待つ (最大25秒) */
   async waitForChange(timeoutMs: number) {
     return this.service().waitForChange(timeoutMs);

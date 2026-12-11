@@ -54,6 +54,15 @@ describe("成果物を開く URL", () => {
     expect(artifactHref("commit", "709f0af262", null)).toBeNull();
     expect(artifactHref("doc", "doc-1")).toBeNull();
   });
+
+  it("Hub の録画は認証の要らない Console の口から開く", () => {
+    expect(artifactHref("video", "https://hub.example/v1/media/med_0123456789abcdef")).toBe(
+      "/api/media/med_0123456789abcdef",
+    );
+    expect(artifactHref("url", "https://hub.example/v1/media/med_0123456789abcdef")).toBe(
+      "https://hub.example/v1/media/med_0123456789abcdef",
+    );
+  });
 });
 
 describe("成果物の題", () => {

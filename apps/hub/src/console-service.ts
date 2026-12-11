@@ -530,7 +530,8 @@ export function createConsoleService(
     ok: false,
     error: "中継の口 (RELAY_HUB) がありません",
   }),
-): ConsoleApiShape {
+  // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
+): Omit<ConsoleApiShape, "media"> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
   const agenda = async (): Promise<ConsoleAgendaItem[]> => {

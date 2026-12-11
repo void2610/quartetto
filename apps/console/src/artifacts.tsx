@@ -27,6 +27,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileText,
+  Film,
   GitCommitHorizontal,
   GitMerge,
   GitPullRequest,
@@ -57,6 +58,7 @@ function artifactIcon(a: ArtifactLike, size: number): { tone: string; icon: Reac
     return { tone: "is-blue", icon: <GitPullRequest size={size} /> };
   }
   if (a.kind === "commit") return { tone: "", icon: <GitCommitHorizontal size={size} /> };
+  if (a.kind === "video") return { tone: "", icon: <Film size={size} /> };
   return { tone: "", icon: <FileText size={size} /> };
 }
 

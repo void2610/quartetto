@@ -90,6 +90,15 @@ export async function handleConsoleRequest(
         headers: { "Content-Type": found.mime, "Cache-Control": "private, max-age=3600" },
       });
     }
+    // Worker の録画: ブラウザの再生画面が Range で少しずつ読むので、そのまま Hub へ渡す
+    const mediaMatch = /^\/api\/media\/(med_[0-9a-f]{16})$/.exec(url.pathname);
+    if (request.method === "GET" && mediaMatch) {
+      const read = await env.HUB.media(mediaMatch[1] as string, request.headers.get("Range"));
+      return new Response(read.body ? new Uint8Array(read.body) : null, {
+        status: read.status,
+        headers: read.headers,
+      });
+    }
     // 終わったタスク: プロジェクト画面が開いたときにだけ引く (snapshot には入れない)。
     // /api/projects/none/finished-tasks はプロジェクト無し (project_id が NULL)
     const finishedMatch = /^\/api\/projects\/(.+)\/finished-tasks$/.exec(url.pathname);

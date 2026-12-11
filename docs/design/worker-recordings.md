@@ -21,4 +21,4 @@
 
 1. Worker は録画を実行先に mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` を書く。
 2. mod は済みの報告を受けたとき、`video` の成果物を実行先から取り、`POST /v1/media` で上げ、タスクの成果物（`kind: video`、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス）にする。同じ元のパスは上げ直さない。
-3. Console はタスクの成果物と報告の行で、`kind: video` をその場で再生する。
+3. Console の成果物の行は `kind: video` にフィルムの印を付け、押すと Console の `/api/media/:id` を新しいタブで開く。Console の Worker は `Range` を付けたまま Hub の RPC（`media`）へ渡すので、ブラウザの再生画面が少しずつ読んで再生する。Hub の URL を直に開くと認証で断られる。
