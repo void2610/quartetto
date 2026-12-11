@@ -1,0 +1,24 @@
+# Worker の録画
+
+人間は Worker の録画を、Conductor の手を通らずに Console のタスクから再生する。Conductor は動画を見られないので、録画の受け渡しに Conductor の呼び出しを使わない。
+
+## 置き場
+
+- Hub の Durable Object `MediaStore`（SQLite）1 インスタンスに置く。D1 は 1 つあたり 500MB が上限で Hub の本体のデータと取り合うため、録画は D1 に置かない。
+- 録画は 1MB ずつの塊（`media_chunks`）と、形式・大きさ・題・task_id の行（`media`）で持つ。塊を置き終えてから行を置くので、途中で落ちた録画は見えない。
+- 受ける形式は mp4・webm・mov、1 本 64MB まで。14 日たった録画は DO の alarm が 1 日 1 回消す。
+
+## 口
+
+| 口 | 中身 |
+| --- | --- |
+| `POST /v1/media?task_id=&name=` | 本体は録画のバイト列。`Content-Type` に形式。`med_` の id と大きさを返す |
+| `GET /v1/media/:id` | `Range` に応えて 206 と `Content-Range` を返す。Safari は `bytes=0-1` から少しずつ読むので、要る塊だけを読む |
+
+認証は Hub のほかの口と同じ。Muse の鍵では使えない（Muse は録画を実行先に置き、mod が上げる）。
+
+## 流れ
+
+1. Worker は録画を実行先に mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` を書く。
+2. mod は済みの報告を受けたとき、`video` の成果物を実行先から取り、`POST /v1/media` で上げ、タスクの成果物（`kind: video`、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス）にする。同じ元のパスは上げ直さない。
+3. Console はタスクの成果物と報告の行で、`kind: video` をその場で再生する。

@@ -14,7 +14,8 @@ migrations_dir = "migrations"
 [durable_objects]
 bindings = [
   { name = "RELAY_HUB", class_name = "RelayHub" },
-  { name = "CONSOLE_INBOX", class_name = "ConsoleInbox" }
+  { name = "CONSOLE_INBOX", class_name = "ConsoleInbox" },
+  { name = "MEDIA_STORE", class_name = "MediaStore" }
 ]
 
 [[migrations]]
@@ -24,6 +25,11 @@ new_sqlite_classes = ["RelayHub"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["ConsoleInbox"]
+
+# MediaStore: Worker の録画の置き場。D1 と容量を取り合わないよう分ける
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["MediaStore"]
 
 # GitHub webhook の失敗配信の再送 (GH-06)
 [triggers]

@@ -11,6 +11,7 @@ import { consoleRoutes } from "./routes/console.js";
 import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
+import { mediaRoutes } from "./routes/media.js";
 import { memoryReviewRoutes } from "./routes/memory-reviews.js";
 import { museKeyRoutes, museRoutes } from "./routes/muse.js";
 import { recordRoutes } from "./routes/records.js";
@@ -127,6 +128,7 @@ export function createApp(): HubApp {
   v1.route("/", consoleRoutes());
   v1.route("/", museKeyRoutes());
   v1.route("/", museRoutes());
+  v1.route("/", mediaRoutes());
   app.route("/v1", v1);
 
   return app;

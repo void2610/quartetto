@@ -18,6 +18,8 @@ export interface Env {
   RELAY_HUB?: DurableObjectNamespace;
   /** ConsoleInbox Durable Object (CN-12)。1インスタンスで伝言の待ち受けを解く */
   CONSOLE_INBOX?: DurableObjectNamespace;
+  /** MediaStore Durable Object。Worker の録画を 1 インスタンスに置く */
+  MEDIA_STORE?: DurableObjectNamespace;
 }
 
 /** 認証のミドルウェアが経路へ渡す値 */
