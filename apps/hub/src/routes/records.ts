@@ -2,6 +2,7 @@
 import {
   agendaCreateSchema,
   agendaPatchSchema,
+  artifactFileSegment,
   artifactPutSchema,
   eventCreateSchema,
   generateId,
@@ -73,6 +74,7 @@ interface AgendaRow {
 const RULE_FIX_COMMIT =
   /^https:\/\/(github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}|app\.diversion\.dev\/repo\/[^/\s]+\/commit\/dv\.commit\.\d+)\b/i;
 const TASK_ID = /^tsk_[0-9a-f]{16}$/;
+const MUSE_FILE_PREFIX = "https://muse.ai/files/";
 
 /** 人間の訂正は記憶に書くだけでは閉じさせない。done は直しのコミットかタスク、dropped は理由が要る */
 async function ruleCandidateResolution(
@@ -662,6 +664,24 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         .bind(existing.id)
         .first<ArtifactRow>();
       return c.json(artifactOut(row as ArtifactRow));
+    }
+    const museFile = input.ref.startsWith(MUSE_FILE_PREFIX) ? artifactFileSegment(input.ref) : null;
+    if (input.task_id && museFile) {
+      // Muse は報告のたびに同じファイルを別の URL で上げ直すので、同じタスクの同じファイル名は最新だけを残す
+      await db
+        .prepare(
+          "DELETE FROM artifacts WHERE task_id = ? AND kind = ? AND ref <> ? AND substr(ref, 1, ?) = ? AND substr(ref, -?) = ?",
+        )
+        .bind(
+          input.task_id,
+          input.kind,
+          input.ref,
+          MUSE_FILE_PREFIX.length,
+          MUSE_FILE_PREFIX,
+          museFile.length + 1,
+          `/${museFile}`,
+        )
+        .run();
     }
     const id = generateId("artifact");
     await db

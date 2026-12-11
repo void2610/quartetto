@@ -337,6 +337,29 @@ describe("判断のカードとタスクの待ち (docs/design/task-state.md)", 
   });
 });
 
+describe("Muse のファイルの成果物の重なり", () => {
+  const listRefs = async (taskId: string) =>
+    (
+      (await req(`/v1/artifacts?task_id=${taskId}&limit=50`)).body as { items: { ref: string }[] }
+    ).items
+      .map((a) => a.ref)
+      .sort();
+
+  it("同じタスクに同じファイル名を上げ直したら、最新の 1 件だけを残す", async () => {
+    const task = await makeTask({ title: "上げ直し" });
+    const other = await makeTask({ title: "別のタスク" });
+    const v1 = "https://muse.ai/files/1/2/aaa/phone-claude.png";
+    const v2 = "https://muse.ai/files/1/3/bbb/phone-claude.png";
+    const keep = "https://muse.ai/files/1/4/ccc/desk-mac-a.png";
+    await put("/v1/artifacts", { kind: "url", ref: v1, task_id: task });
+    await put("/v1/artifacts", { kind: "url", ref: keep, task_id: task });
+    await put("/v1/artifacts", { kind: "url", ref: v1.replace("aaa", "zzz"), task_id: other });
+    await put("/v1/artifacts", { kind: "url", ref: v2, task_id: task });
+    expect(await listRefs(task)).toEqual([keep, v2].sort());
+    expect(await listRefs(other)).toHaveLength(1);
+  });
+});
+
 describe("人間の訂正 (rule_candidate) の閉じ方", () => {
   const rule = async () => {
     const res = await post("/v1/agenda", {
