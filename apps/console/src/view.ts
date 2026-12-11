@@ -487,15 +487,6 @@ export function relativeText(isoStr: string, now: Date): string {
   return `${Math.floor(hours / 24)}日前`;
 }
 
-const PROJECT_COLORS = ["#0064D4", "#1A7F45", "#B45309", "#D93A3F", "#5B3FD1"];
-
-/** プロジェクトの色は手本のパレットから id のハッシュで決める */
-export function projectColor(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PROJECT_COLORS[h % PROJECT_COLORS.length] ?? "#5E6166";
-}
-
 export interface MatchSegment {
   text: string;
   hit: boolean;
