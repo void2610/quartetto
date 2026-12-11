@@ -52,6 +52,7 @@ export function relayRoutes(): Hono<{ Bindings: Env }> {
     relayStub(c.env, c.req.param("host")).fetch(c.req.raw);
   app.get("/relay/:host/status", (c) => forward(c));
   app.post("/relay/:host/open", (c) => forward(c));
+  app.get("/relay/:host/ws", (c) => forward(c));
   app.post("/relay/:host/revive", (c) => forward(c));
   app.post("/relay/:host/stop", (c) => forward(c));
   app.get("/relay/:host/:stream/down", (c) => forward(c));

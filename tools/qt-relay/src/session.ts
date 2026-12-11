@@ -121,6 +121,8 @@ export interface RelaySessionDeps {
   signal?: AbortSignal;
   /** /close のタイムアウト (ミリ秒)。既定は CLOSE_TIMEOUT_MS */
   closeTimeoutMs?: number;
+  /** 中継の WebSocket の作り方。null なら HTTP の口だけを使う。省くと Node の組み込みを使う */
+  webSocket?: RelayWebSocketFactory | null;
 }
 
 export interface RelaySessionResult {
@@ -133,7 +135,168 @@ export interface RelaySessionResult {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** WebSocket のうち、中継で使う部分 (Node の組み込みの WebSocket。テストでは代役を渡す) */
+export interface RelayWebSocket {
+  binaryType: string;
+  readonly bufferedAmount: number;
+  send(data: Uint8Array): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(
+    type: "open" | "close" | "error",
+    listener: (event: { code?: number }) => void,
+  ): void;
+  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+}
+
+export type RelayWebSocketFactory = (
+  url: string,
+  headers: Record<string, string>,
+) => RelayWebSocket;
+
+/** Node の組み込みの WebSocket (undici) は headers を受ける。無い Node では null を返し HTTP の口を使う */
+export function defaultWebSocketFactory(): RelayWebSocketFactory | null {
+  const Ctor = (globalThis as { WebSocket?: new (url: string, init: unknown) => RelayWebSocket })
+    .WebSocket;
+  if (!Ctor) return null;
+  return (url, headers) => new Ctor(url, { headers });
+}
+
+export const WS_OPEN_TIMEOUT_MS = 15_000;
+/** 送り待ちがこれを超えたら標準入力を読むのを待つ (背圧) */
+export const WS_MAX_BUFFERED_BYTES = 1024 * 1024;
+
+function openWebSocket(
+  factory: RelayWebSocketFactory,
+  url: string,
+  headers: Record<string, string>,
+): Promise<RelayWebSocket | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let ws: RelayWebSocket;
+    const settle = (value: RelayWebSocket | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        ws?.close();
+      } catch {
+        // 開く前の close の失敗は無視する
+      }
+      settle(null);
+    }, WS_OPEN_TIMEOUT_MS);
+    try {
+      ws = factory(url, headers);
+      ws.binaryType = "arraybuffer";
+    } catch {
+      settle(null);
+      return;
+    }
+    ws.addEventListener("open", () => settle(ws));
+    ws.addEventListener("error", () => settle(null));
+    ws.addEventListener("close", () => settle(null));
+  });
+}
+
+function bytesOf(data: unknown): Uint8Array | null {
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data))
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return null;
+}
+
+/**
+ * 中継に 1 本の WebSocket でつなぐ (open・up・down・close を HTTP で呼ぶと 1 接続で 18 回前後の呼び出しになる)。
+ * 開けなければ HTTP の口に戻る。開く前は標準入力を読まないので、戻っても失うバイトは無い
+ */
 export async function runRelaySession(deps: RelaySessionDeps): Promise<RelaySessionResult> {
+  const factory = deps.webSocket === undefined ? defaultWebSocketFactory() : deps.webSocket;
+  if (factory) {
+    const base = `${deps.hubUrl.replace(/\/+$/, "")}/v1/relay/${encodeURIComponent(deps.host)}`;
+    const ws = await openWebSocket(factory, `${base.replace(/^http/, "ws")}/ws`, {
+      Authorization: `Bearer ${deps.token}`,
+    });
+    if (ws) return runOverWebSocket(deps, ws);
+  }
+  return runRelaySessionHttp(deps);
+}
+
+async function runOverWebSocket(
+  deps: RelaySessionDeps,
+  ws: RelayWebSocket,
+): Promise<RelaySessionResult> {
+  const closeTimeoutMs = deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
+  let terminated = false;
+  let closedCode: number | null = null;
+  let closedByUs = false;
+  let wakeStop: () => void = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    wakeStop = resolve;
+  });
+  const terminate = (): void => {
+    if (terminated) return;
+    terminated = true;
+    wakeStop();
+  };
+  if (deps.signal) {
+    if (deps.signal.aborted) terminate();
+    else deps.signal.addEventListener("abort", terminate, { once: true });
+  }
+  let bytesDown = 0;
+  ws.addEventListener("message", (event) => {
+    const bytes = bytesOf(event.data);
+    if (!bytes || bytes.length === 0) return;
+    try {
+      deps.output.write(bytes);
+    } catch {
+      // 標準出力が壊れた (EPIPE)。読み手はもういないので終了する
+      terminate();
+      return;
+    }
+    bytesDown += bytes.length;
+  });
+  let wakeClosed: () => void = () => {};
+  const closed = new Promise<void>((resolve) => {
+    wakeClosed = resolve;
+  });
+  const onClosed = (event: { code?: number }): void => {
+    closedCode ??= event.code ?? 1006;
+    wakeClosed();
+  };
+  ws.addEventListener("close", onClosed);
+  ws.addEventListener("error", onClosed);
+
+  let bytesUp = 0;
+  const pump = (async () => {
+    for await (const chunk of deps.input) {
+      if (terminated || closedCode !== null) break;
+      if (chunk.length === 0) continue;
+      ws.send(chunk);
+      bytesUp += chunk.length;
+      while (ws.bufferedAmount > WS_MAX_BUFFERED_BYTES && closedCode === null && !terminated) {
+        await sleep(10);
+      }
+    }
+  })();
+  await Promise.race([pump, stopped, closed]);
+  if (closedCode === null) {
+    closedByUs = true;
+    try {
+      ws.close(1000, "done");
+    } catch {
+      // もう閉じている
+    }
+    await Promise.race([closed, sleep(closeTimeoutMs)]);
+  }
+  if (!terminated && !closedByUs && closedCode !== 1000) {
+    throw new Error(`qt-relay: 中継の WebSocket が閉じました (${closedCode})`);
+  }
+  return { stream: "ws", bytesUp, bytesDown, terminated };
+}
+
+async function runRelaySessionHttp(deps: RelaySessionDeps): Promise<RelaySessionResult> {
   const now = deps.now ?? (() => Date.now());
   const reopenMs = deps.reopenMs ?? DOWN_REOPEN_MS;
   const base = `${deps.hubUrl.replace(/\/+$/, "")}/v1/relay/${encodeURIComponent(deps.host)}`;

@@ -18,6 +18,7 @@ import { addConsoleReply } from "./console-service.js";
 import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
+import { type ClientSocketLike, bridgeClientSocket } from "./relay-client-socket.js";
 import { RelayCore } from "./relay-core.js";
 
 const SWEEP_INTERVAL_MS = 30_000;
@@ -95,6 +96,10 @@ export class RelayHub {
         const sent = core.isAgentConnected() && this.sendToAgent(encodeRelayFrame(type, requestId));
         return Response.json({ sent, request_id: requestId });
       }
+      // GET /relay/:host/ws: open・up・down・close を 1 本の WebSocket にまとめる
+      if (parts[2] === "ws" && request.method === "GET") {
+        return await this.acceptClient(request, core);
+      }
       // POST /relay/:host/open
       if (parts[2] === "open" && request.method === "POST") {
         const { stream } = await core.openStream();
@@ -149,6 +154,20 @@ export class RelayHub {
     this.ctx.acceptWebSocket(server);
     this.agentSocket = server;
     core.setAgentConnected(true);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async acceptClient(request: Request, core: RelayCore): Promise<Response> {
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("expected websocket", { status: 426 });
+    }
+    const { stream } = await core.openStream();
+    await this.ensureAlarm();
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
+    // acceptWebSocket (休止の API) に渡すとエージェントの接続と区別できず、休止で stream の状態も消えるので accept で受ける
+    server.accept();
+    void bridgeClientSocket(core, stream, server as unknown as ClientSocketLike);
     return new Response(null, { status: 101, webSocket: client });
   }
 

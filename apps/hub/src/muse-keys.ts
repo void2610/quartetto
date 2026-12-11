@@ -93,10 +93,11 @@ export function d1MuseKeyLookup(
   };
 }
 
-const RELAY_PATH = /^\/v1\/relay\/([^/]+)\/(?:status|open|[^/]+\/(?:up|down|close))$/;
+const RELAY_PATH = /^\/v1\/relay\/([^/]+)\/(?:status|open|ws|[^/]+\/(?:up|down|close))$/;
 const RELAY_METHODS: Record<string, string> = {
   status: "GET",
   open: "POST",
+  ws: "GET",
   up: "POST",
   down: "GET",
   close: "POST",

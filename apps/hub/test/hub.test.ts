@@ -1110,11 +1110,12 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
       expect(ng.status).toBe(403);
     });
 
-    it("中継は鍵に許した host の open/up/down/close/status だけを通す", async () => {
+    it("中継は鍵に許した host の open/ws/up/down/close/status だけを通す", async () => {
       const { key } = await issue(["mac-b"]);
       const allowed: [string, string][] = [
         ["GET", "/v1/relay/mac-b/status"],
         ["POST", "/v1/relay/mac-b/open"],
+        ["GET", "/v1/relay/mac-b/ws"],
         ["POST", "/v1/relay/mac-b/s1/up?seq=0"],
         ["GET", "/v1/relay/mac-b/s1/down?from=0"],
         ["POST", "/v1/relay/mac-b/s1/close"],
@@ -1128,6 +1129,8 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["GET", "/v1/relay/mac-a/status"],
         ["POST", "/v1/relay/mac-a/open"],
         ["GET", "/v1/relay/mac-b/open"],
+        ["GET", "/v1/relay/mac-a/ws"],
+        ["POST", "/v1/relay/mac-b/ws"],
         ["POST", "/v1/relay/mac-b/s1/down"],
       ];
       for (const [method, path] of denied) {
