@@ -37,6 +37,16 @@ export function isServiceOnlyUrl(ref: string): boolean {
   return SERVICE_HOME_HOSTS.has(host) && url.pathname === "/" && !url.search && !url.hash;
 }
 
+// Worker が Diversion の API の道 (repos/…/commits/…) で書くことがあり、そのままでは画面で開けない
+const DIVERSION_API_COMMIT_URL =
+  /^https:\/\/app\.diversion\.dev\/repos\/(dv\.repo\.[0-9a-f-]+)\/commits\/(dv\.commit\.\d+)\/?$/i;
+
+/** 成果物の URL を、押して成果物そのものが開く形にそろえる */
+export function canonicalDeliverableRef(ref: string): string {
+  const m = DIVERSION_API_COMMIT_URL.exec(ref);
+  return m ? `https://app.diversion.dev/repo/${m[1]}/commit/${m[2]}/view` : ref;
+}
+
 /** 種類が url の GitHub と Diversion のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
 export function normalizeArtifactKind(kind: string, ref: string): string {
   return kind === "url" && (GITHUB_COMMIT_URL.test(ref) || DIVERSION_COMMIT_URL.test(ref))
@@ -54,9 +64,11 @@ export function deliverableUrls(
     out.push({ kind: "pr", ref: report.pr });
   }
   for (const a of report.artifacts ?? []) {
-    if (typeof a?.ref !== "string" || !HTTP_REF.test(a.ref) || isServiceOnlyUrl(a.ref)) continue;
+    if (typeof a?.ref !== "string") continue;
+    const ref = canonicalDeliverableRef(a.ref);
+    if (!HTTP_REF.test(ref) || isServiceOnlyUrl(ref)) continue;
     const kind = typeof a.kind === "string" && a.kind.length > 0 ? a.kind : "url";
-    out.push({ kind: normalizeArtifactKind(kind, a.ref), ref: a.ref });
+    out.push({ kind: normalizeArtifactKind(kind, ref), ref });
   }
   return out;
 }

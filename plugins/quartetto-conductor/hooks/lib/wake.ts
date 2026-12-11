@@ -358,7 +358,7 @@ export function reportRetryText(question: string | undefined): string {
 export const REPORT_SUMMARY_MAX = 4000;
 /** 完了の関門: 済んだ報告に成果物の URL が無いときの問いと、Worker へ送り直す文 (同じ文を使う) */
 export const NO_DELIVERABLE_MESSAGE =
-  "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください";
+  "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください。押してもサービスの入口が開くだけの URL は数えません。Diversion のコミットは https://app.diversion.dev/repo/<dv.repo.…>/commit/<dv.commit.N>/view の形で書いてください";
 
 interface HubEvent {
   seq: number;
