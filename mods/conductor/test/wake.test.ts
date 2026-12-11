@@ -1246,9 +1246,9 @@ describe("起床ループ (7.7)", () => {
       report = { status: "needs_input", summary: "8 本そろった。2 本が絶えた" };
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
-        { state: "finished", source: "mod", report_status: "needs_input" },
+        { state: "finished", source: "mod", report_status: "needs_input", deliverables: [] },
         { state: "working", source: "mod" },
-        { state: "finished", source: "mod", report_status: "needs_input" },
+        { state: "finished", source: "mod", report_status: "needs_input", deliverables: [] },
       ]);
       // 2回目の報告も起こしに積む (finished は同じ状態でも、見た報告の印を外して積み直す)
       expect(appended.filter((l) => l.includes("→ finished"))).toHaveLength(2);

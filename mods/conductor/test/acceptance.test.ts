@@ -133,6 +133,27 @@ describe("症状の受け取りの道具", () => {
     );
     expect(lastReportAt({})).toBe(0);
   });
+
+  it("前の報告と同じコミットだけを載せた報告は起点にせず、新しいコミットや画像の報告は起点にする", () => {
+    const commit = { kind: "commit", ref: "https://vcs.example/commit/199" };
+    const finished = (at: string, deliverables?: unknown[]) => ({
+      type: "worker.status",
+      created_at: at,
+      payload: { state: "finished", ...(deliverables ? { deliverables } : {}) },
+    });
+    const v6 = finished("2026-12-11T12:12:00.000Z", [commit, { kind: "video", ref: "a.mp4" }]);
+    const table = finished("2026-12-11T12:18:00.000Z", [commit]);
+    expect(lastReportAt({ recent_events: [table, v6] })).toBe(Date.parse(v6.created_at));
+    const next = finished("2026-12-11T12:30:00.000Z", [
+      { kind: "commit", ref: "https://vcs.example/commit/200" },
+    ]);
+    expect(lastReportAt({ recent_events: [next, table, v6] })).toBe(Date.parse(next.created_at));
+    // 成果物の無い報告と、成果物を写していない古い出来事は、見る物があったものとして起点にする
+    const empty = finished("2026-12-11T12:40:00.000Z", []);
+    expect(lastReportAt({ recent_events: [empty, v6] })).toBe(Date.parse(empty.created_at));
+    const old = finished("2026-12-11T12:50:00.000Z");
+    expect(lastReportAt({ recent_events: [old, v6] })).toBe(Date.parse(old.created_at));
+  });
 });
 
 describe("受け取りの無い閉じを断る (acceptanceRefusal)", () => {
