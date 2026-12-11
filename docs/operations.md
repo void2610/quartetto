@@ -9,14 +9,13 @@ Node 24 を PATH に足してから行います (Conductor の Mac の既定の 
 
 ```sh
 export PATH="$(nix build --no-link --print-out-paths nixpkgs#nodejs_24)/bin:$PATH"
-export CLOUDFLARE_API_TOKEN="$(cat /run/secrets/cloudflare_api_token)"
 pnpm verify
 pnpm run deploy:hub      # D1 のマイグレーションがあれば先に当てる
 pnpm run deploy:console
 pnpm smoke:console       # デプロイ後のスモーク (下記)
 ```
 
-`deploy:hub` と `deploy:console` は、通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の Mac でデプロイしても記録が残ります。終わったら `qt_event_add` で `hub.deployed` を記録します。
+`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の Mac でデプロイしても記録が残ります。終わったら `qt_event_add` で `hub.deployed` を記録します。
 
 ### デプロイ後のスモーク
 
