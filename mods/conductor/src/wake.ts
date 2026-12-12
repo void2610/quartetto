@@ -54,7 +54,6 @@ import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
 import { type SummaryShape, statusLineText } from "./ui.js";
-import { scanUnityBloat, unityBloatText } from "./unity-budget.js";
 import { usageTicks } from "./usage.js";
 import {
   type UnprocessedRequest,
@@ -76,6 +75,7 @@ import {
   persistWakeQueue,
   registerRestartRefresher,
 } from "./wake-queue.js";
+import { memoryAlertText, scanMemoryAlerts } from "./workload-budget.js";
 
 /** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
 export const MEMORY_INDEX_MAX_ITEMS = 30;
@@ -1753,15 +1753,15 @@ export async function wakeTick(
     });
   }
 
-  // Unity の1つのプロセスがメモリを食い過ぎていれば、プロジェクトと量を添えてお知らせする
-  for (const b of await scanUnityBloat(caps, hubUrl, t).catch(() => [])) {
+  // 重い作業の1つのプロセスがメモリを食い過ぎていれば、プロジェクトと量を添えてお知らせする
+  for (const b of await scanMemoryAlerts(caps, hubUrl, t).catch(() => [])) {
     add({
-      kind: "unity",
+      kind: b.workload.id,
       ref: `${b.host}:${b.pid}`,
       action: "memory",
       category: "info",
-      text: unityBloatText(b),
-      dedupe: `unity-mem:${b.host}:${b.pid}`,
+      text: memoryAlertText(b),
+      dedupe: `${b.workload.id}-mem:${b.host}:${b.pid}`,
       recheck: { check: "process", refs: [`${b.host}:${b.pid}`] },
     });
   }

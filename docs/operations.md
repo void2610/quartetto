@@ -306,7 +306,7 @@ claude-local の executor は、`config.platform` が `linux` なら Worker の�
 
 antigravity (agy) の Worker は、Mac の台では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
 
-Windows の台の executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の台の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows の台の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`unity-slots`) は当てない。
+Windows の台の executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の台の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows の台の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
 
 Windows の台に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
@@ -379,11 +379,21 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 
 ### 始める前の確認 (`qt_exec_start`)
 
-claude-local の executor で、作業フォルダに `ProjectSettings/ProjectVersion.txt` がある (Unity のプロジェクト) とき、lease を取った直後に ssh でその Mac の `ps` と `hw.memsize` を読み、動いているエディターが枠以上なら Worker を始めず lease を返す。結果は `code: "unity_slots_full"` と、動いている Unity の pid・量・プロジェクトを並べた理由。Unity のプロジェクトでなければ、また ssh で読めなければ、確認せずに通す。
+Mac のローカル Worker と CLI は、開始前に作業フォルダとプロセスを調べる。Unity は ProjectSettings/ProjectVersion.txt、Unreal Editor は直下の *.uproject で検出する。タスクの data.workload でも unity、unreal、xcodebuild を指定できる。独自の重い作業は data.memory_mb に正の整数を指定する。明示した値は既定の見積もりに優先する。通常のタスクと接続できない台は止めない。
+
+OS 等に 6 GiB を残し、起動中の各対象プロセスには見積もりと RSS の大きい方を充てる。新しい作業の分が残らなければ lease を返す。Unity は unity_slots_full、それ以外は workload_memory_full。これは開始時の観測による判定で、並行起動のための予約ではない。作業を増やすときは mods/conductor/src/workloads.ts の WORKLOADS に実行ファイル、見積もり、通知しきい値、必要ならフォルダや子プロセスの判定を書く。
+
+| 作業 | 見積もり | 通知しきい値 |
+|---|---:|---:|
+| Unity | 4 GiB | 8 GiB |
+| Unreal Editor | 8 GiB | 16 GiB |
+| Xcode ビルド | 4 GiB | 8 GiB |
+
+Unreal Editor と Xcode ビルドの値は仮の初期値。実機の計測に応じて調整する。
 
 ### 膨張の知らせ
 
-mod は 5 分おきに、使える claude-local の Mac で Unity のプロセスごとに `footprint` を測る。**1 つのプロセスが 8GB を超えたら**、その `pid` 1 つにつき 1 回、お知らせ (`unity:<host>:<pid>:memory`、起こさず次の起こしに添える) を立てる。文には Mac・pid・量・`-projectPath` が入る。しきい値は `UNITY_BIG_MB`。
+mod は 5 分おきに、有効な中継の Mac で対象プロセスごとに `footprint` を測る。**作業ごとの通知しきい値を超えたら**、その `pid` 1 つにつき 1 回、お知らせ (`unity:<host>:<pid>:memory`、起こさず次の起こしに添える) を立てる。文には Mac・pid・量・`-projectPath` が入る。しきい値は `UNITY_BIG_MB`。
 
 知らせを受けたら、そのエディターがいま作業に使われているかで決める (誰が開いたかでは決めない)。知らせの文が「作業中」(人間の最後の操作が30分以内、または Worker の lease がそのフォルダで動いている) なら閉じない・閉じさせない。
 
