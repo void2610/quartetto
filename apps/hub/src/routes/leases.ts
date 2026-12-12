@@ -140,9 +140,16 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
       db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
       db
         .prepare(
-          "SELECT id, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
+          "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
         )
-        .all<{ id: string; labels: string; config: string; enabled: number; sort_order: number }>(),
+        .all<{
+          id: string;
+          start: string;
+          labels: string;
+          config: string;
+          enabled: number;
+          sort_order: number;
+        }>(),
       db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
       db
         .prepare("SELECT id, capacity, paused_until FROM pools")
@@ -169,6 +176,7 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
   return {
     agents: agentRows.results.map(toPlacementAgent),
     hosts: hostRows.results.map((h) => ({
+      start: h.start,
       id: h.id,
       labels: parseJson<string[]>(h.labels, []),
       config: parseJson<Record<string, unknown>>(h.config, {}),
@@ -627,12 +635,13 @@ async function assertHostFits(
   hostId: string,
 ): Promise<void> {
   const host = await db
-    .prepare("SELECT id, enabled, labels, config FROM hosts WHERE id = ?")
+    .prepare("SELECT id, start, enabled, labels, config FROM hosts WHERE id = ?")
     .bind(hostId)
-    .first<{ id: string; enabled: number; labels: string; config: string }>();
+    .first<{ id: string; start: string; enabled: number; labels: string; config: string }>();
   if (!host) throw notFound("host");
   if (host.enabled !== 1) throw new ApiError("host_disabled", `host ${hostId} is disabled`);
   const placementHost: PlacementHost = {
+    start: host.start,
     id: host.id,
     labels: parseJson<string[]>(host.labels, []),
     config: parseJson<Record<string, unknown>>(host.config, {}),
