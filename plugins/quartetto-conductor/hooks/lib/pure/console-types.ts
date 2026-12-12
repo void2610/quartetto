@@ -32,6 +32,12 @@ export interface ConsoleAgendaItem {
 /** 確認事項の画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
 export type ConsoleAgendaListStatus = "open" | "done";
 
+export type ConsoleAgendaChange = { id: string; updated_at: string } & (
+  | { action: "delete"; status: ConsoleAgendaListStatus }
+  | { action: "remind"; at: string }
+  | { action: "clear" }
+);
+
 /** 確認事項の画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
 export interface ConsoleAgendaListItem {
   id: string;
@@ -518,6 +524,7 @@ export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
   /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
+  changeAgenda(change: ConsoleAgendaChange): Promise<{ ok: true }>;
   agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */

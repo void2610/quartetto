@@ -182,8 +182,13 @@ registerRecheck("lease-still", async (items, ctx) => {
 
 // agenda がまだ開いているか。開いた agenda の一覧を1回だけ引く
 registerRecheck("agenda-open", async (items, ctx) => {
-  const open = await hubIds(ctx, "/v1/agenda", { status: "open" }).catch(() => null);
-  return byAny(items, (ref) => (open ? open.has(ref) : null));
+  const out = (await hubGet(ctx.caps.fetch, ctx.hubUrl, "/v1/agenda", { status: "open" })) as {
+    items?: { id: string; due_at?: string | null }[];
+  };
+  if (!Array.isArray(out?.items)) return new Map();
+  const open = new Map(out.items.map((row) => [row.id, row.due_at]));
+  // キューに入った後に延期・解除されたリマインドを送らない
+  return byAny(items, (ref, r) => open.has(ref) && (!r.state || r.state === open.get(ref)));
 });
 
 // プロセス (host:pid) がまだあるか。Mac ごとに1回の ps で見る

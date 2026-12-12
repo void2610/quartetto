@@ -2,6 +2,7 @@
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type {
+  ConsoleAgendaChange,
   ConsoleAgendaListQuery,
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
@@ -41,9 +42,12 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async agenda() {
     return this.service().agenda();
   }
-  /** 控えの画面の1ページ (判断のカード以外、30件ずつ) */
+  /** 確認事項の画面の1ページ (判断のカード以外、30件ずつ) */
   async agendaList(query: ConsoleAgendaListQuery) {
     return this.service().agendaList(query);
+  }
+  async changeAgenda(change: ConsoleAgendaChange) {
+    return this.service().changeAgenda(change);
   }
   async tasks() {
     return this.service().tasks();

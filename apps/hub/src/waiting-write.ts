@@ -11,8 +11,18 @@ import type { Env } from "./env.js";
  * (Console の内側では、各操作の最後の notifyInbox が1回知らせる) */
 export type WaitingWriteEnv = Pick<Env, "DB" | "CONSOLE_INBOX">;
 
-/** あなた待ちに出る行への書き込み。SQL は writeWaiting の中だけが持つ */
+export const AGENDA_LIST_KINDS_SQL = "('followup', 'rule_candidate', 'waiting_on')";
+
+/** 要対応と確認事項への書き込み。SQL は writeWaiting の中だけが持つ */
 export type WaitingRowWrite =
+  | {
+      kind: "agenda-manage";
+      id: string;
+      version: string;
+      updatedAt: string;
+      expected: "open" | "done";
+      change: { action: "delete" } | { action: "remind"; dueAt: string | null };
+    }
   | {
       kind: "agenda-insert";
       id: string;
@@ -88,6 +98,29 @@ export async function writeWaiting<T>(
           )
           .run();
         break;
+      case "agenda-manage": {
+        const drop = write.change.action === "delete";
+        // 一覧を開いてから解決・再設定された項目や判断カードは変更しない
+        const result = await env.DB.prepare(
+          `UPDATE agenda SET updated_at = ?, status = ?, resolved_at = ?,
+           due_at = CASE WHEN ? THEN due_at ELSE ? END
+           WHERE id = ? AND kind IN ${AGENDA_LIST_KINDS_SQL} AND status = ? AND updated_at = ?`,
+        )
+          .bind(
+            write.updatedAt,
+            drop ? "dropped" : "open",
+            drop ? write.updatedAt : null,
+            drop ? 1 : 0,
+            write.change.action === "remind" ? write.change.dueAt : null,
+            write.id,
+            write.expected,
+            write.version,
+          )
+          .run();
+        if (result.meta.changes !== 1)
+          throw new Error("確認事項が更新または削除されています。一覧を再読み込みしてください。");
+        break;
+      }
       case "agenda-update":
         await env.DB.prepare(
           `UPDATE agenda SET status = ?, resolved_at = ?,
