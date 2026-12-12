@@ -17,9 +17,10 @@ import {
 import { parseRoute, routeHash } from "../src/pure/console.js";
 
 describe("成果物のまとまり", () => {
-  it("レポートは doc・url・file・video、PR は pr、コミットは commit。機械の記録はどれにも入らない", () => {
+  it("レポートは doc・url・file・video・image、PR は pr、コミットは commit。機械の記録はどれにも入らない", () => {
     expect(artifactGroupOf("doc")).toBe("report");
     expect(artifactGroupOf("video")).toBe("report");
+    expect(artifactGroupOf("image")).toBe("report");
     expect(artifactGroupOf("url")).toBe("report");
     expect(artifactGroupOf("file")).toBe("report");
     expect(artifactGroupOf("pr")).toBe("pr");
@@ -57,10 +58,14 @@ describe("成果物を開く URL", () => {
     expect(artifactHref("doc", "doc-1")).toBeNull();
   });
 
-  it("Hub の録画は認証の要らない Console の口から開く", () => {
+  it("Hub の録画・画像は認証の要らない Console の口から開く", () => {
     expect(artifactHref("video", "https://hub.example/v1/media/med_0123456789abcdef")).toBe(
       "/api/media/med_0123456789abcdef",
     );
+    expect(artifactHref("image", "https://hub.example/v1/media/med_0123456789abcdef")).toBe(
+      "/api/media/med_0123456789abcdef",
+    );
+    expect(artifactKindLabel("image")).toBe("画像");
     expect(artifactHref("url", "https://hub.example/v1/media/med_0123456789abcdef")).toBe(
       "https://hub.example/v1/media/med_0123456789abcdef",
     );
