@@ -703,9 +703,12 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         )
         .run();
       const taskId = input.task_id ?? existing.task_id;
-      // PR をタスクに結びつけたことも、そのタスクの状態を動かす出来事にする
+      // PR や http(s) 成果物をタスクに結びつけたことも、状態の判定に使う出来事にする
       const linked = input.task_id != null && input.task_id !== existing.task_id;
-      if (nextState !== existing.state || (linked && nextState)) {
+      if (
+        nextState !== existing.state ||
+        (linked && (nextState || /^https?:\/\//.test(input.ref)))
+      ) {
         await addEvent(db, { taskId, leaseId: input.lease_id ?? existing.lease_id }, "artifact", {
           kind: input.kind,
           ref: input.ref,
@@ -773,15 +776,14 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         ts,
       )
       .run();
-    if (input.state) {
+    // http(s) 成果物がタスクに付いた時刻も、閉じたときの状態の判定に使う出来事にする
+    if (input.state || (input.task_id && /^https?:\/\//.test(input.ref))) {
       await addEvent(
         db,
         { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null },
         "artifact",
-        { kind: input.kind, ref: input.ref, from: null, to: input.state },
+        { kind: input.kind, ref: input.ref, from: null, to: input.state ?? null },
       );
-      await recomputeTaskState(db, input.task_id);
-    } else if (input.task_id && /^https?:\/\//.test(input.ref)) {
       await recomputeTaskState(db, input.task_id);
     }
     const row = await db
