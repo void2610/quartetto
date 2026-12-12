@@ -270,17 +270,38 @@ describe("panel (MU-20)", () => {
 });
 
 describe("状態の整形 (MU-04)", () => {
-  it("承認があれば needs_approval、停止ボタンがあれば running", () => {
+  it("本物の承認カードがあれば needs_approval、停止ボタンがあれば running", () => {
     expect(
       toMuseStatus({
         stopVisible: false,
         approvalText: "許可しますか",
+        approvalButtonPresent: true,
         messages: ["a"],
         errorText: null,
       }).state,
     ).toBe("needs_approval");
     expect(
       toMuseStatus({ stopVisible: true, approvalText: null, messages: [], errorText: null }).state,
+    ).toBe("running");
+  });
+
+  it("承認の文だけでボタンが無ければ needs_approval にせず running", () => {
+    expect(
+      toMuseStatus({
+        stopVisible: true,
+        approvalText: "許可しますか",
+        messages: ["a"],
+        errorText: null,
+      }).state,
+    ).toBe("running");
+    expect(
+      toMuseStatus({
+        stopVisible: true,
+        approvalText: "許可しますか",
+        approvalButtonPresent: false,
+        messages: ["a"],
+        errorText: null,
+      }).state,
     ).toBe("running");
   });
 
