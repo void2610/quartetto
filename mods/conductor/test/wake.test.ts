@@ -1536,7 +1536,7 @@ describe("起床ループ (7.7)", () => {
     const base = Date.parse("2026-11-29T00:00:00.000Z");
     const min = 60_000;
 
-    it("working の中身が10分変わらなければ起こし、同じ停滞で1時間は重ねず、変われば数え直す", async () => {
+    it("急かせない working は30分まで待ってから起こし、同じ停滞で1時間は重ねず、変われば数え直す", async () => {
       expect(LEASE_STILL_MS).toBe(10 * min);
       const { caps, submitted } = fakeCaps(routes);
       let note = "Muse のスレッド: ビルドを実行中";
@@ -1545,20 +1545,42 @@ describe("起床ループ (7.7)", () => {
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
       await tick(9);
-      expect(submitted.length).toBe(0);
       await tick(10);
+      expect(submitted.length).toBe(0);
+      await tick(31);
       expect(submitted.length).toBe(1);
       expect(submitted[0]).toContain(
-        "lse_0123456789abcdef（muse-web）が 10 分動いていません（working）：ビルドを実行中",
+        "lse_0123456789abcdef（muse-web）が 31 分動いていません（working）：ビルドを実行中",
       );
-      await tick(30);
+      await tick(50);
       expect(submitted.length).toBe(1);
       note = "Muse のスレッド: テストを実行中";
-      await tick(31);
-      await tick(40);
+      await tick(51);
+      await tick(81);
       expect(submitted.length).toBe(1);
-      await tick(41);
+      await tick(82);
       expect(submitted.length).toBe(2);
+    });
+
+    it("初めて見た Muse の working は古い最後の動きでもすぐ急かさない", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: 作業中です",
+          last_activity_at: new Date(base - 40 * min).toISOString(),
+          stop_visible: false,
+          busy: false,
+          thread_open_items: 0,
+        }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      expect(nudged).toHaveLength(0);
+      expect(submitted).toHaveLength(0);
     });
 
     it("パネル由来の note は他のスレッドの動きで変わっても数え直しにならず、起こす文にも混ざらない", async () => {
@@ -1574,10 +1596,11 @@ describe("起床ループ (7.7)", () => {
       await tick(5);
       await tick(9);
       expect(submitted.length).toBe(0);
-      // 自分のスレッドの中身は変わっていないので、最初の観測から10分で起こす
       await tick(10);
+      expect(submitted.length).toBe(0);
+      await tick(31);
       expect(submitted.length).toBe(1);
-      expect(submitted[0]).toContain("10 分動いていません");
+      expect(submitted[0]).toContain("31 分動いていません");
       expect(submitted[0]).not.toContain("cd ~/workspace/other");
       expect(submitted[0]).not.toContain("proc_aaa");
     });
