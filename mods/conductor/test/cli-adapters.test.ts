@@ -185,9 +185,12 @@ describe("codex アダプター", () => {
     expect(decoded).toContain("# CLI 実行先への決まり (Codex)");
     expect(decoded.indexOf("# CLI 実行先への決まり")).toBeLessThan(decoded.indexOf("# 報告"));
     expect(decoded).toContain("codex");
-    expect(decoded).toContain("exec");
-    expect(decoded).toContain("--json");
-    expect(decoded).toContain("workspace-write");
+    // 非対話実行の形。モデルは config が null なので既定を -m で渡す
+    expect(decoded).toContain(
+      "exec -C . -m 'gpt-6.2-sol' -s workspace-write -c 'approval_policy=\"never\"' --json",
+    );
+    expect(decoded).toContain("--ephemeral");
+    expect(decoded).toMatch(/-o '[^']*\/last\.txt'/);
   });
 
   it("実行中は working で、イベントの更新時刻を活動時刻として返す", async () => {

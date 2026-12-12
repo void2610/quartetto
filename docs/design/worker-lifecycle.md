@@ -59,19 +59,19 @@ interface LifecycleStep {
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
-| `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
-| `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
-| `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
+| `unity-slots` | 台のフォルダで動くもの（claude-local・claude-api・codex・antigravity）のうち Mac の台 | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
+| `served-folder` | 台のフォルダで動くもの（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
+| `leftover-work` | 台のフォルダで動くもの | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local・claude-api | prepare | 実行先に `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
 | `research-follow-up` | work_kind research で始めた lease（lease の `external_ref.work_kind`） | closeCheck | タスクに doc の成果物があるのに、`data.research_follow_up` に取り入れる実装のタスク（`impl_task_id`。その notes にレポートのリンクがあること）も取り入れない理由（`no_adopt_reason`）も無ければ閉じない（`needs_follow_up`） |
-| `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
-| `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
+| `unpushed-work` | 台のフォルダで動くもの | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
+| `companion-processes` | 台のフォルダで動くもの | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
 | `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は Conductor の台）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
-| `progress-artifact` | claude-local・claude-cloud | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
+| `progress-artifact` | abilities に `out:artifact` のあるエージェント | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 | `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 で実行先に置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画を実行先から Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
 
 段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。

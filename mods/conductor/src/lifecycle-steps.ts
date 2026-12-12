@@ -1,5 +1,9 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
-import { type LeaseWithContext, workerHostConfigOf } from "@quartetto/core/pure/executor";
+import {
+  type LeaseWithContext,
+  adapterKindOf,
+  workerHostConfigOf,
+} from "@quartetto/core/pure/executor";
 import { acceptanceRefusal } from "./acceptance.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
@@ -15,9 +19,14 @@ import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 
-// claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
+// 台の作業フォルダで動くアダプターは、フォルダの準備と片付けの段を通す。
+// 新しいエージェントを足すときは、台のフォルダで動くならここに種類を1つ足すだけにする
+const HOST_FOLDER_KINDS = new Set(["claude-local", "claude-api", "codex", "antigravity"]);
 const onHostFolder = (lease: LeaseWithContext): boolean =>
-  lease.executor.kind === "claude-local" || lease.executor.kind === "claude-api";
+  HOST_FOLDER_KINDS.has(adapterKindOf(lease));
+// quartetto-worker のプラグインは claude の Worker だけに渡す
+const onClaude = (lease: LeaseWithContext): boolean =>
+  adapterKindOf(lease) === "claude-local" || adapterKindOf(lease) === "claude-api";
 // Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
   onHostFolder(lease) && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
@@ -53,7 +62,7 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
 // --plugin-dir でその Worker の claude だけに読み込ませる (user スコープには入れない)。失敗しても起こす
 export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
-  appliesTo: onHostFolder,
+  appliesTo: onClaude,
   prepare: prepareWorkerPlugin,
 };
 
@@ -104,7 +113,7 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
 export const CLAUDE_SESSION_STEP: LifecycleStep = {
   name: "claude-session",
   appliesTo: (lease) =>
-    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+    adapterKindOf(lease) === "claude-local" || adapterKindOf(lease) === "claude-cloud",
   cleanup: archiveLeaseSession,
 };
 
@@ -138,8 +147,13 @@ export const PROGRESS_ARTIFACT_BRIEF = [
 // 人間は途中経過を Console のタスクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
 export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
   name: "progress-artifact",
+  // Artifact を出せるかどうかはエージェントの abilities で決める (Codex・Muse には無い)
   appliesTo: (lease) =>
-    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+    (
+      (lease.agent?.abilities as string[] | undefined) ??
+      lease.executor.capabilities ??
+      []
+    ).includes("out:artifact"),
   brief: async () => ({ brief: PROGRESS_ARTIFACT_BRIEF }),
 };
 

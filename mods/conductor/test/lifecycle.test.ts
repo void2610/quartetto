@@ -19,9 +19,17 @@ function lease(kind: string): LeaseWithContext {
     executor: {
       id: "ex1",
       kind,
+      capabilities: kind.startsWith("claude") ? ["out:artifact"] : [],
       config: { ...(EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] },
     },
     project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
+    agent: { id: kind, kind: kind === "claude-local" ? "claude" : kind, config: {} },
+    host: {
+      id: "mac-a",
+      access_policy: null,
+      start: "relay",
+      config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/Documents/GitHub" },
+    },
   } as unknown as LeaseWithContext;
 }
 
@@ -182,6 +190,16 @@ describe("組み込みの段", () => {
       "recording",
     ]);
     expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity", "recording"]);
+    // Codex も台のフォルダで動くので同じ段が当たる。プラグインと Artifact の段は当たらない
+    expect(names("codex")).toEqual([
+      "unity-slots",
+      "served-folder",
+      "leftover-work",
+      "symptom-acceptance",
+      "unpushed-work",
+      "companion-processes",
+      "recording",
+    ]);
     expect(names("claude-cloud")).toEqual([
       "symptom-acceptance",
       "claude-session",
