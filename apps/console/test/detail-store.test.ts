@@ -71,3 +71,14 @@ describe("詳細の保持 (FIX-60)", () => {
     expect(store.get("c")).toBeNull();
   });
 });
+
+it("同じ詳細の読み直しが重なっても、古い応答で新しい結果を上書きしない", async () => {
+  const store = new DetailStore<FakeDetail>();
+  const previous = deferred<FakeDetail>();
+  const pending = store.load("a", () => previous.promise);
+  await store.load("a", async () => ({ id: "a", text: "新" }));
+  previous.resolve({ id: "a", text: "旧" });
+  await pending;
+  expect(store.get("a")?.text).toBe("新");
+  expect(store.isLoading("a")).toBe(false);
+});

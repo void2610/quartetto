@@ -6,7 +6,7 @@
  */
 export class DetailStore<D> {
   private cache = new Map<string, D>();
-  private loading = new Set<string>();
+  private loading = new Map<string, symbol>();
 
   /** 覚えている詳細。無ければ null (まだ一度も取れていない) */
   get(id: string): D | null {
@@ -28,14 +28,16 @@ export class DetailStore<D> {
    * 取れなかった (null) ときは前の詳細をそのまま残す。
    */
   async load(id: string, fetcher: () => Promise<D | null>): Promise<void> {
-    this.loading.add(id);
+    // ページの再表示と変更通知が重なっても、古い応答で表示を巻き戻さない
+    const request = Symbol();
+    this.loading.set(id, request);
     try {
       const detail = await fetcher();
-      if (detail) this.cache.set(id, detail);
+      if (detail && this.loading.get(id) === request) this.cache.set(id, detail);
     } catch {
       // 取れなければ前の詳細のまま
     } finally {
-      this.loading.delete(id);
+      if (this.loading.get(id) === request) this.loading.delete(id);
     }
   }
 }
