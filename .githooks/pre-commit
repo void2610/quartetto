@@ -2,7 +2,7 @@
 # CI の verify で落ちてから直すと push が一往復遅れるので、速い段だけコミットの前に流す
 pnpm -s exec biome check --staged --no-errors-on-unmatched || exit 1
 pnpm -s check:private || exit 1
-# 型は触ったパッケージと、それに頼るパッケージだけを見る（全部を流すと Conductor の Mac に重い）
+# 型は触ったパッケージと、それに頼るパッケージだけを見る（全部を流すと mac01 に重い）
 filters=$(git diff --cached --name-only --diff-filter=ACMR | sed -nE 's#^((apps|mods|packages|tools)/[^/]+)/.*#\1#p' | sort -u | while read -r d; do [ -f "$d/package.json" ] && printf -- '--filter ...{./%s} ' "$d"; done)
 [ -z "$filters" ] && exit 0
 # shellcheck disable=SC2086

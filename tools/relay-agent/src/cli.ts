@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// relay-agent (6.13, RL-01, RL-02)。Conductor の Mac / 2台目の Mac で launchd 常駐する。
+// relay-agent (6.13, RL-01, RL-02)。mac01 / mac02 で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
 // 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、
