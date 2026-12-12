@@ -271,6 +271,54 @@ describe("MU-20 状態の変換", () => {
     ).toBe("needs_input");
   });
 
+  it("照合できた未完了項目があれば、停止ボタンも busy も無くても running (長いコマンドの実行中)", () => {
+    // 2026-12-12 実測: sleep 実行中は stop_visible:false、panel は「リンク済み」、
+    // 最後の発言は Conductor の指示で、照合できた項目だけが実行中を示した
+    const status = toMuseStatus({
+      ...base,
+      messages: ["自分:\n\nsleep を実行してください。"],
+      panelStatus: "リンク済み",
+      panelActiveLines: ["進行中", "sleep 360 を実行していますは実行中です。"],
+      panelActiveLast: "sleep 360 を実行していますは実行中です。",
+      threadOpenItems: 1,
+    });
+    expect(status.state).toBe("running");
+    expect(status.thread_item_running).toBe(true);
+    expect(status.thread_open_items).toBe(1);
+    // Muse の発言の後でも、報告が無ければ running
+    expect(
+      toMuseStatus({
+        ...base,
+        messages: ["コマンドを流します"],
+        panelStatus: "リンク済み",
+        panelActiveLast: "sleep 360 を実行していますは実行中です。",
+        threadOpenItems: 1,
+      }).state,
+    ).toBe("running");
+    // 照合できた項目が済んでいれば (0 件) running にしない
+    expect(
+      toMuseStatus({
+        ...base,
+        messages: ["自分:\n\nsleep を実行してください。"],
+        panelStatus: "リンク済み",
+        threadOpenItems: 0,
+      }).state,
+    ).toBe("needs_input");
+  });
+
+  it("報告が出ていれば、照合できた未完了項目が残っていても done", () => {
+    const report =
+      '```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
+    const status = toMuseStatus({
+      ...base,
+      messages: [report],
+      panelStatus: "リンク済み",
+      threadOpenItems: 1,
+    });
+    expect(status.state).toBe("done");
+    expect(status.report?.status).toBe("done");
+  });
+
   it("FIX-51: 最後の発言が Conductor の指示書 (見本の qt-report を含む) なら done にならない", () => {
     const brief =
       '自分:\n\n次の作業をしてください。\n\n# 報告\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"やったことの要約","questions":[],"artifacts":[]}\n```';
