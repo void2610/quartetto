@@ -388,3 +388,30 @@ describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
     expect(foldTaskState([...events, ev("task.human_answered")])).toBe("done");
   });
 });
+
+describe("human_done (人の手の作業の済みの記録)", () => {
+  const humanDone = (ref = "con_0123456789abcdef"): TaskStateEvent => ({
+    type: "artifact",
+    lease_id: null,
+    payload: { kind: "human_done", ref },
+  });
+
+  it("human_done が付いたら、待ち・未着手・条件待ちの途中でも完了にする", () => {
+    expect(foldTaskState([ev("task.human_request"), humanDone()])).toBe("done");
+    expect(foldTaskState([humanDone("evt_42")])).toBe("done");
+    // 人間が済んだと伝えてボールが移った後 (human_answered の後) でも完了にする
+    expect(foldTaskState([ev("task.human_request"), ev("task.human_answered"), humanDone()])).toBe(
+      "done",
+    );
+  });
+
+  it("human_done は完了の関門の成果物として数え、開いた PR があればレビューにする", () => {
+    expect(foldTaskState([acquired("l1"), humanDone(), released("l1", "closed")])).toBe("done");
+    expect(foldTaskState([pr("o/r#1", "open"), humanDone()])).toBe("review");
+  });
+
+  it("取り消したタスクは human_done で戻さない。開き直したら未着手に戻る", () => {
+    expect(foldTaskState([ev("task.cancelled"), humanDone()])).toBe("cancelled");
+    expect(foldTaskState([humanDone(), ev("task.reopened")])).toBe("open");
+  });
+});

@@ -251,6 +251,38 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     taskArtifacts = [{ kind: "doc", ref: "https://example.com/report" }];
   });
 
+  it("qt_work_end は人の手の作業を human_done の deliverables で閉じられる", async () => {
+    const seen: { url: string; method: string; body: Record<string, unknown> }[] = [];
+    const fetch = fakeFetch(async (url, init) => {
+      const method = init?.method ?? "GET";
+      seen.push({ url, method, body: init?.body ? JSON.parse(init.body) : {} });
+      if (method === "GET" && url.includes("/v1/leases/"))
+        return jsonResponse(200, { id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" });
+      if (method === "GET") return jsonResponse(200, { id: "tsk_0123456789abcdef", artifacts: [] });
+      return jsonResponse(200, { ok: true });
+    });
+    const ok = await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_work_end",
+      {
+        lease_id: "lse_0123456789abcdef",
+        finished: true,
+        deliverables: [{ kind: "human_done", ref: "evt_42" }],
+      },
+      "tu_e3",
+    );
+    expect(ok).toEqual({ ok: true });
+    const put = seen.find((x) => x.method === "PUT" && x.url.includes("/v1/artifacts"));
+    expect(put?.body).toEqual({
+      kind: "human_done",
+      ref: "evt_42",
+      task_id: "tsk_0123456789abcdef",
+      lease_id: "lse_0123456789abcdef",
+    });
+    expect(seen.some((x) => x.url.includes("/release"))).toBe(true);
+  });
+
   it("waiting_on を human にするのに human_action が無い・マージ待ちだけなら Hub を呼ばずに止める", async () => {
     let called = 0;
     const fetch = fakeFetch(async () => {
