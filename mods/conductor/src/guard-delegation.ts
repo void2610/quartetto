@@ -1,4 +1,9 @@
 import {
+  DELEGATE,
+  SUBAGENT_MODELS as G18_MODELS,
+  DELEGATED_DIRS as G20_DIRS,
+} from "@quartetto/core/pure/guard-rules";
+import {
   type GuardContext,
   type GuardDecision,
   type ToolCallLike,
@@ -27,7 +32,7 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (ctx.usageGrantedUntil && (ctx.nowMs ?? Date.now()) < ctx.usageGrantedUntil) return null;
   const where = level === "stop" ? "上限の手前" : "節約の水準";
   return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（executor_id: "muse"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は ${DELEGATE.label}（executor_id: "${DELEGATE.id}"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
   );
 }
 
@@ -36,12 +41,11 @@ export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (!usesSharedPool(call, ctx)) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    'まず Muse（executor_id: "muse"）に渡します。ほかの実行先は qt_candidates の operations で選び、executor_id を指定してください。Claude の契約枠を使うときは、Muse で進められない理由を claude_reason に書いてください。executor_id の省略時も契約枠を使う可能性があります (G-17)',
+    `まず ${DELEGATE.label}（executor_id: "${DELEGATE.id}"）に渡します。ほかの実行先は qt_candidates の operations で選び、executor_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。executor_id の省略時も契約枠を使う可能性があります (G-17)`,
   );
 }
 
 // --- G-18: Conductor の裏のエージェントは、会話を引き継がず軽いモデルで走らせる ---
-const G18_MODELS = ["sonnet", "haiku"];
 export function checkG18(call: ToolCallLike): GuardDecision | null {
   if (call.tool !== "Agent") return null;
   if (inputString(call.input, "subagent_type") === "fork") {
@@ -60,7 +64,6 @@ export function checkG18(call: ToolCallLike): GuardDecision | null {
 // Conductor かどうかは register.ts の reg.active で見分ける (Worker の指示書を受けたセッションでは
 // tool.call のガード自体が働かない)。ここでは対象の道具とパスだけを見る
 const G20_TOOLS = ["Edit", "Write", "NotebookEdit"];
-const G20_DIRS = ["apps/console/", "tools/"];
 
 /** "." と ".." を字面で畳む。根より上へ出たら null */
 function normalizePath(path: string): string | null {
@@ -107,8 +110,7 @@ function repoRelativePath(path: string, sessionRoot: string | null | undefined):
   return null;
 }
 
-const G20_REASON =
-  "Console の画面と道具の直しは Conductor が書かない。qt_exec_start（executor muse）で Muse に渡すこと (G-20)";
+const G20_REASON = `Console の画面と道具の直しは Conductor が書かない。qt_exec_start（executor ${DELEGATE.id}）で ${DELEGATE.label} に渡すこと (G-20)`;
 
 export function checkG20(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
   if (G20_TOOLS.includes(call.tool)) {
@@ -124,11 +126,7 @@ export function checkG20(call: ToolCallLike, ctx: GuardContext = {}): GuardDecis
     const relative = repoRelativePath(target, ctx.sessionRoot);
     if (relative === null) continue;
     // フォルダそのもの (rm -rf tools など) も対象にする
-    if (
-      relative === "apps/console" ||
-      relative === "tools" ||
-      G20_DIRS.some((dir) => relative.startsWith(dir))
-    ) {
+    if (G20_DIRS.some((dir) => relative === dir.slice(0, -1) || relative.startsWith(dir))) {
       return deny(G20_REASON);
     }
   }

@@ -1,8 +1,9 @@
+import { SEARCH_FREE_CALLS } from "@quartetto/core/pure/guard-rules";
 // Conductor が Worker に渡さず自分で探し続けるのを止めるガード。数は state に持ち、見回りには頼らない
 import { state } from "./state.js";
 
 /** Worker に渡すまでに通す探しの呼び出しの数 */
-export const SEARCH_FREE_CALLS = 3;
+export { SEARCH_FREE_CALLS };
 
 const EXEC_TOOL_RE = /(^|__)qt_exec_(start|assign|send)$/;
 const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;

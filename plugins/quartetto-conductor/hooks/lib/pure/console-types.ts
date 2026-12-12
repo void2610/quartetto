@@ -9,6 +9,7 @@ import type {
   ConsoleMessage,
   ConsoleMessageCreate,
 } from "./console-conversation.js";
+import type { GuardId } from "./guard-rules.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage } from "./usage.js";
 
@@ -311,6 +312,7 @@ export interface ConsoleResourceEventItem extends ConsoleEventItem {
 
 /** agent(id) の中身。エージェント本体と active な lease・経過 (新しい順、上限50件) */
 export interface ConsoleAgentDetail {
+  guard_history?: { rule: GuardId; created_at: string }[];
   agent: ConsoleAgentItem;
   leases: ConsoleLeaseItem[];
   events: ConsoleResourceEventItem[];

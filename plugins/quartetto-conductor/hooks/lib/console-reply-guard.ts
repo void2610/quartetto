@@ -1,8 +1,9 @@
+import { UNANSWERED_FREE_CALLS } from "./pure/guard-rules.js";
 // ターンの途中に渡した人間の発言へ、Conductor が作業を続ける前に返事をさせるガード
 import { state } from "./state.js";
 
 /** 返事を待たずに通すツールの呼び出しの数。渡した時点で並べて出していた呼び出しを止めないため */
-export const UNANSWERED_FREE_CALLS = 1;
+export { UNANSWERED_FREE_CALLS };
 /** 理由の文に出す本文の頭の長さ */
 export const UNANSWERED_HEAD_CHARS = 40;
 

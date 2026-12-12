@@ -12,6 +12,7 @@ import type {
   ConsoleProjectItem,
   ConsoleResourceEventItem,
 } from "@quartetto/core/pure/console";
+import { GUARD_EVENT, GUARD_HISTORY_LIMIT, isGuardId } from "@quartetto/core/pure/guard-rules";
 import type { PoolUsage } from "@quartetto/core/pure/usage";
 import { type EventRow, eventOut } from "./console-events.js";
 import type { taskQueries } from "./console-tasks.js";
@@ -318,15 +319,30 @@ export function resourceQueries(
     }));
   };
 
+  const guardHistory = async () => {
+    const { results } = await db
+      .prepare(
+        "SELECT payload, created_at FROM events WHERE type = ? ORDER BY created_at DESC, seq DESC LIMIT ?",
+      )
+      .bind(GUARD_EVENT, GUARD_HISTORY_LIMIT)
+      .all<{ payload: string; created_at: string }>();
+    return results.flatMap(({ payload, created_at }) => {
+      const rule = parseJson<{ rule?: unknown } | null>(payload, null)?.rule;
+      return isGuardId(rule) ? [{ rule, created_at }] : [];
+    });
+  };
+
   const agent = async (id: string): Promise<ConsoleAgentDetail> => {
     const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
     if (!row) throw notFound("agent");
-    const [activeLeases, hostList, detailEvents] = await Promise.all([
+    const [activeLeases, hostList, detailEvents, history] = await Promise.all([
       leasesFor("status = 'active' AND agent_id = ?", id),
       hostRows(),
       resourceEvents("agent_id", id),
+      row.kind === "conductor" ? guardHistory() : undefined,
     ]);
     return {
+      ...(history ? { guard_history: history } : {}),
       agent: agentItem(row, activeLeases.length, fitHostList(hostList)),
       leases: activeLeases,
       events: detailEvents,
