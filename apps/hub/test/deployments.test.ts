@@ -2,7 +2,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
-import { executorBody, projectBody } from "./fixtures.js";
+import { projectBody } from "./fixtures.js";
 import { applyMigrations, queryPlan, recordReads } from "./read-cost.js";
 
 // デプロイ待ちと本番のデプロイの記録 (docs/design/task-state.md 2.3)
@@ -42,7 +42,31 @@ beforeAll(async () => {
   await applyMigrations(db);
   env = { DB: db, HUB_TOKEN: TOKEN } as Env;
   await put("/v1/projects/demo", projectBody("demo", null));
-  await put("/v1/executors/ex-deploy", executorBody("claude-cloud", "ex-deploy"));
+  await put("/v1/hosts/cloud", {
+    name: "cloud",
+    start: "container",
+    max_concurrency: null,
+    one_lease_per_project: false,
+    access_policy: null,
+    config: { environment_id: "env_x" },
+    enabled: true,
+    sort_order: 10,
+  });
+  await db
+    .prepare("UPDATE hosts SET labels = ? WHERE id = 'cloud'")
+    .bind(JSON.stringify(["os:linux", "tool:claude"]))
+    .run();
+  await put("/v1/agents/claude", {
+    kind: "claude",
+    name: "Claude",
+    pool_id: null,
+    needs: ["tool:claude"],
+    abilities: ["coding"],
+    max_concurrency: null,
+    config: {},
+    enabled: true,
+    sort_order: 10,
+  });
 });
 
 afterAll(async () => {
@@ -78,7 +102,8 @@ async function finishedTaskStatus(id: string): Promise<string> {
   const lease = await post("/v1/leases", {
     project_id: "demo",
     task_id: id,
-    executor_id: "ex-deploy",
+    agent_id: "claude",
+    host_id: "cloud",
   });
   expect(lease.status).toBe(201);
   const res = await post("/v1/events", {
