@@ -142,3 +142,7 @@ interface LifecycleStep {
 - `mods/conductor/test/leftover-work.test.ts`: 同じタスクの前の lease の変更をパッチに写して戻してから起動し、指示書と結果の `prepare` にパッチの場所が出ること、別のタスク・分からない変更（lease が無い、閉じた lease、別の作業フォルダ）では触らずに断ること、写せなかったら起動しないこと、作業ブランチのままの書きかけは写さないこと。
 - `mods/conductor/test/worker-plugin.test.ts`: 一時フォルダを HOME にして実物のシェルで、置き場が無ければ clone してコミットごとの置き場へ写すこと、同じ版なら置き直さないこと、新しいコミットでは別の置き場に置くこと、更新に失敗したら前に置いた版を渡すこと、置けなければ「ガードが効きません」を出すこと、`~/.claude` に何も書かないこと。`qt_exec_start` で置き場を用意してから `--plugin-dir` 付きで起こし、失敗しても起こして `prepare` と起こしに出すこと。claude-api の起動の引数にも `--plugin-dir` が入ること。
 - `mods/conductor/test/served-folder.test.ts`: Remote Control が使っているフォルダでは別の clone で起こし元のフォルダで git を走らせないこと、使っていないフォルダは変わらないこと、起動の失敗・close・cancel で clone を消して `cleanup` に出すこと、書きかけの clone を残して `ok: false` にすること、置き場の外を消さないこと。
+
+## 起動と再利用の共通処理
+
+`exec-dispatch.ts` で依頼元の確認、タスク作成、lease の取得、指示書の組み立て、記録の保存と失敗時の返却を共有する。作業ブランチの扱いは `exec-branches.ts`、実行先の解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
