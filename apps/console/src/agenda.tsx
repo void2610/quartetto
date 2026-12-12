@@ -39,7 +39,7 @@ const GROUP_LABELS: Record<AgendaGroup, string> = {
 
 function groupOf(item: ConsoleAgendaListItem, now: Date): AgendaGroup {
   if (!item.due_at) return "none";
-  return Date.parse(item.due_at) < now.getTime() ? "overdue" : "upcoming";
+  return Date.parse(item.due_at) <= now.getTime() ? "overdue" : "upcoming";
 }
 
 /** 行の丸のアイコンと色。期限のある行は時計 (過ぎたものは赤)、無い行は種類で決める */
@@ -49,7 +49,7 @@ function agendaIcon(
   now: Date,
 ): { tone: string; icon: React.ReactNode } {
   if (status === "open" && item.due_at) {
-    const overdue = Date.parse(item.due_at) < now.getTime();
+    const overdue = Date.parse(item.due_at) <= now.getTime();
     return { tone: overdue ? "is-red" : "", icon: <Clock size={16} /> };
   }
   if (item.kind === "rule_candidate") return { tone: "is-blue", icon: <MessageCircle size={16} /> };
@@ -72,21 +72,21 @@ function dueChip(item: ConsoleAgendaListItem, now: Date): DueChip | null {
   if (!Number.isFinite(due)) return null;
   const at = formatJst(item.due_at);
   const diff = due - now.getTime();
-  if (diff < 0) {
-    const days = Math.max(1, Math.floor(-diff / (24 * 60 * 60_000)));
-    return {
-      tone: "chip-red",
-      text: `期限 ${at}・${days}日超過`,
-      phoneText: `${days}日超過`,
-    };
+  if (diff <= 0) {
+    const elapsed = -diff;
+    const amount =
+      elapsed >= 86400000
+        ? `${Math.floor(elapsed / 86400000)}日`
+        : elapsed >= 3600000
+          ? `${Math.floor(elapsed / 3600000)}時間`
+          : `${Math.floor(elapsed / 60000)}分`;
+    const label = elapsed < 60000 ? "期限到来" : `${amount}超過`;
+    return { tone: "chip-red", text: `期限 ${at}・${label}`, phoneText: label };
   }
-  if (diff < 24 * 60 * 60_000) {
-    const hours = Math.max(1, Math.floor(diff / (60 * 60_000)));
-    return {
-      tone: "chip-amber",
-      text: `期限 ${at}・あと${hours}時間`,
-      phoneText: `${at}・あと${hours}時間`,
-    };
+  if (diff < 86400000) {
+    const left =
+      diff < 3600000 ? `あと${Math.ceil(diff / 60000)}分` : `あと${Math.floor(diff / 3600000)}時間`;
+    return { tone: "chip-amber", text: `期限 ${at}・${left}`, phoneText: `${at}・${left}` };
   }
   const days = Math.floor(diff / (24 * 60 * 60_000));
   return {
