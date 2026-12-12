@@ -28,14 +28,12 @@ import { createRoot } from "react-dom/client";
 import { DetailStore } from "./detail-store.js";
 import { processImageFile } from "./image.js";
 import { apiFetch } from "./session.js";
+import { notifyTaskResult } from "./task-results.js";
 import { AppView } from "./ui.js";
 import {
   type ConductorPowerAction,
   type ConductorPowerPending,
   type LocalSendState,
-  type TaskGoSent,
-  type TaskNoteSent,
-  type TaskWorkerSent,
   type WorkerAction,
   canAddAttachments,
   conductorPowerFailureText,
@@ -475,11 +473,6 @@ async function sendNote(text: string): Promise<void> {
   }
 }
 
-/** 判断待ちのカードへ送った結果をカードに返す (WaitingTaskActions が受ける) */
-function notifyTaskNote(ref: string, detail: TaskNoteSent): void {
-  window.dispatchEvent(new CustomEvent("qt-task-note-sent", { detail: { ...detail, ref } }));
-}
-
 /** 判断待ちのカードの返信。送った直後に入力欄を空けて会話に出し、カードにも送れたかを出す (二重送信を防ぐ) */
 async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<void> {
   const text = input.value;
@@ -487,43 +480,33 @@ async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<vo
   local.error = null;
   const item = { ...optimisticMessage(text, new Date()), ref };
   local.items = [...local.items, item];
-  notifyTaskNote(ref, { state: "sending", text });
+  notifyTaskResult("note", ref, { state: "sending", text });
   renderApp();
   try {
     await postMessage("note", ref, text);
-    notifyTaskNote(ref, { state: "sent", text });
+    notifyTaskResult("note", ref, { state: "sent", text });
     refreshAll();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     item.send_state = "failed";
     item.send_error = message;
     local.error = message;
-    notifyTaskNote(ref, { state: "failed", text, error: message });
+    notifyTaskResult("note", ref, { state: "failed", text, error: message });
     renderApp();
   }
 }
 
 const goGuard = createGoGuard();
 
-/** 判断待ちのカードへ「完了にする」の結果を返す (WaitingTaskActions が受ける) */
-function notifyTaskGo(ref: string, detail: TaskGoSent): void {
-  window.dispatchEvent(new CustomEvent("qt-task-go-sent", { detail: { ...detail, ref } }));
-}
-
-/** 「止める」「現状確認」を押した結果を担当の欄に返す (TaskWorkerButtons が受ける) */
-function notifyTaskWorker(ref: string, detail: TaskWorkerSent): void {
-  window.dispatchEvent(new CustomEvent("qt-task-worker-sent", { detail: { ...detail, ref } }));
-}
-
 /** 「止める」「現状確認」は mod が拾った場で処理する。何度でも押せ、押せない間はボタンが mod の返事を待つ */
 async function sendWorkerAction(action: WorkerAction, ref: string): Promise<void> {
-  notifyTaskWorker(ref, { action, state: "sending" });
+  notifyTaskResult("worker", ref, { action, state: "sending" });
   try {
     const messageId = await postMessage(action, ref);
-    notifyTaskWorker(ref, { action, state: "sent", messageId });
+    notifyTaskResult("worker", ref, { action, state: "sent", messageId });
     refreshAll();
   } catch (err) {
-    notifyTaskWorker(ref, {
+    notifyTaskResult("worker", ref, {
       action,
       state: "failed",
       error: err instanceof Error ? err.message : String(err),
@@ -534,14 +517,14 @@ async function sendWorkerAction(action: WorkerAction, ref: string): Promise<void
 /** go は同じタスクへ一度だけ送る。押しても変わらないと人間が何度も押してしまう */
 async function sendGo(ref: string, text: string | undefined): Promise<void> {
   if (!goGuard.begin(ref)) return;
-  notifyTaskGo(ref, { state: "sending" });
+  notifyTaskResult("go", ref, { state: "sending" });
   try {
     await postMessage("go", ref, text);
-    notifyTaskGo(ref, { state: "sent" });
+    notifyTaskResult("go", ref, { state: "sent" });
     refreshAll();
   } catch (err) {
     goGuard.fail(ref);
-    notifyTaskGo(ref, {
+    notifyTaskResult("go", ref, {
       state: "failed",
       error: err instanceof Error ? err.message : String(err),
     });
