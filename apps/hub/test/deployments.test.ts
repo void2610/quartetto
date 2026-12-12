@@ -364,4 +364,93 @@ describe("デプロイ待ちとデプロイの記録", () => {
       .first<{ n: number }>();
     expect(eventsAfter?.n).toBe(eventsBefore?.n);
   });
+
+  it("載せ直しで置き換わったコミットは superseded で待ちから外れ、登録し直しても戻らない", async () => {
+    const id = await makeTask("載せ直した変更");
+    const oldSha = "ab".repeat(20);
+    const newSha = "cd".repeat(20);
+    await commitArtifact(id, oldSha, ["hub"]);
+    await commitArtifact(id, newSha, ["hub"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+
+    // 新しいコミットだけデプロイしても、置き換わった前のコミットが残って待ちから抜けない
+    await post("/v1/deploys", { surface: "hub", sha: HEAD, includes: [newSha] });
+    expect(await statusOf(id)).toBe("deploy_waiting");
+
+    const supersede = await put("/v1/artifacts", {
+      kind: "commit",
+      ref: `https://github.com/void2610/quartetto/commit/${oldSha}`,
+      task_id: id,
+      state: "superseded",
+    });
+    expect(supersede.status).toBe(200);
+    expect(supersede.body.state).toBe("superseded");
+    expect(await statusOf(id)).toBe("done");
+    expect((await req("/v1/deploys")).body.waiting).toEqual([]);
+
+    // qt_artifact_upsert と同じく state 無しで deploy だけ送り直しても、state が保たれて待ちに戻らない
+    const reregister = await put("/v1/artifacts", {
+      kind: "commit",
+      ref: `https://github.com/void2610/quartetto/commit/${oldSha}`,
+      task_id: id,
+      data: { deploy: { sha: oldSha, surfaces: ["hub"] } },
+    });
+    expect(reregister.status).toBe(200);
+    expect(reregister.body.state).toBe("superseded");
+    expect(reregister.body.data.deploy.surfaces).toEqual(["hub"]);
+    expect(await statusOf(id)).toBe("done");
+    expect((await req("/v1/deploys")).body.waiting).toEqual([]);
+    const artifacts = (await req(`/v1/artifacts?task_id=${id}&limit=200`)).body.items;
+    expect(artifacts.find((a: Body) => a.ref.endsWith(oldSha))?.state).toBe("superseded");
+  });
+
+  it("superseded のコミットは待ちの一覧に出ず、積み上げの前のコミットは待つ", async () => {
+    const id = await makeTask("積み上げた変更");
+    const oldSha = "ef".repeat(20);
+    const newSha = "12".repeat(20);
+    await commitArtifact(id, oldSha, ["hub"]);
+    await commitArtifact(id, newSha, ["hub"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+
+    // 祖先の前のコミットは superseded にならないので、新しい方だけのデプロイでは済まない
+    await post("/v1/deploys", { surface: "hub", sha: HEAD, includes: [newSha] });
+    expect(await statusOf(id)).toBe("deploy_waiting");
+    const waiting = (await req("/v1/deploys")).body.waiting;
+    expect(waiting).toEqual([
+      {
+        task_id: id,
+        title: "積み上げた変更",
+        surfaces: ["hub"],
+        commits: [
+          { sha: oldSha, surfaces: ["hub"] },
+          { sha: newSha, surfaces: [] },
+        ],
+      },
+    ]);
+
+    await post("/v1/deploys", { surface: "hub", sha: HEAD, includes: [oldSha, newSha] });
+    expect(await statusOf(id)).toBe("done");
+
+    // superseded のコミットは、まだ待っているタスクの待ちの一覧にも出ない
+    const replaced = await makeTask("置き換わった変更");
+    const replacedSha = "34".repeat(20);
+    const currentSha = "56".repeat(20);
+    await commitArtifact(replaced, replacedSha, ["hub"]);
+    await commitArtifact(replaced, currentSha, ["hub"]);
+    await put("/v1/artifacts", {
+      kind: "commit",
+      ref: `https://github.com/void2610/quartetto/commit/${replacedSha}`,
+      task_id: replaced,
+      state: "superseded",
+    });
+    expect(await finishedTaskStatus(replaced)).toBe("deploy_waiting");
+    expect((await req("/v1/deploys")).body.waiting).toEqual([
+      {
+        task_id: replaced,
+        title: "置き換わった変更",
+        surfaces: ["hub"],
+        commits: [{ sha: currentSha, surfaces: ["hub"] }],
+      },
+    ]);
+  });
 });

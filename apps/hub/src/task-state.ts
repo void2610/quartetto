@@ -236,12 +236,24 @@ async function foldFor(db: D1Database, taskId: string) {
   // human_done も同じく数えるが、人の手の作業のタスクに付いたものだけにする
   const artifacts = await db
     .prepare(
-      "SELECT kind, ref, lease_id, data FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%' OR kind = 'human_done')",
+      "SELECT kind, ref, lease_id, state, data FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%' OR kind = 'human_done')",
     )
     .bind(taskId)
-    .all<{ kind: string; ref: string; lease_id: string | null; data: string }>()
+    .all<{
+      kind: string;
+      ref: string;
+      lease_id: string | null;
+      state: string | null;
+      data: string;
+    }>()
     .catch(() => ({
-      results: [] as { kind: string; ref: string; lease_id: string | null; data: string }[],
+      results: [] as {
+        kind: string;
+        ref: string;
+        lease_id: string | null;
+        state: string | null;
+        data: string;
+      }[],
     }));
   const humanData = artifacts.results.some((a) => isHumanDoneArtifact(a))
     ? await humanActionTaskData(db, taskId)
@@ -254,6 +266,7 @@ async function foldFor(db: D1Database, taskId: string) {
       payload: {
         kind: a.kind,
         ref: a.ref,
+        state: a.state,
         // デプロイの面の判定は登録した側が data.deploy に書く。fold の関門にそのまま渡す
         deploy: parseJson<Record<string, unknown>>(a.data, {}).deploy,
       },
