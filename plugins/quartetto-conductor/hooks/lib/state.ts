@@ -38,6 +38,8 @@ export interface WakeEvent {
   messageIds?: string[];
   /** 送る前に確かめ直す条件。確かめは種類 (check) ごとに wake-recheck.ts へ登録する */
   recheck?: WakeRecheck;
+  /** 送り出し直前に本文を作り直す種類 */
+  refresh?: "restart";
   /** ターンの途中にツールの結果の context で載せた連番 (会話に目印が出たら届いたとみなす) */
   carriedSeqs?: number[];
 }
@@ -108,6 +110,8 @@ export interface ConductorState {
       activityText?: string;
       /** 最後に見た報告の見分け (reportKeyOf)。状態が finished のままでも、変われば新しい報告として扱う */
       reportKey?: string;
+      /** この状態を観測した時刻 (ms)。送信で無効化したときは送信時刻 */
+      observedAt?: number;
     }
   >;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */

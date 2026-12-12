@@ -70,6 +70,7 @@ export interface EnqueueInput {
   dedupe?: string;
   messageId?: string;
   recheck?: WakeEvent["recheck"];
+  refresh?: WakeEvent["refresh"];
   /** 同じ kind・ref の別の action を消して新しい方だけ残す (Worker・PR の状態) */
   replaceRef?: boolean;
 }
@@ -104,6 +105,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
             text: input.text,
             category: rankMax(e.category, input.category),
             recheck: input.recheck ?? e.recheck,
+            refresh: input.refresh ?? e.refresh,
             ...(input.messageId
               ? {
                   messageId: input.messageId,
@@ -128,6 +130,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
         lastAt: now,
         ...(input.messageId ? { messageId: input.messageId } : {}),
         ...(input.recheck ? { recheck: input.recheck } : {}),
+        ...(input.refresh ? { refresh: input.refresh } : {}),
       },
     ];
   }
@@ -149,6 +152,19 @@ export function forgetSeen(prefix: string): void {
 
 export function hasSeen(key: string): boolean {
   return wq().seen.includes(key);
+}
+
+/** 起動し直しの文を送り出し直前に作り直す関数。wake.ts が登録する */
+export type RestartTextRefresher = (caps: Caps, hubUrl: string) => Promise<string | null>;
+let restartRefresher: RestartTextRefresher | null = null;
+export function registerRestartRefresher(fn: RestartTextRefresher | null): void {
+  restartRefresher = fn;
+}
+
+/** 控えにあるその lease の Worker 状態の出来事を消す (いまの状態が作業中なら古い注意を残さない) */
+export function dropQueuedWorkerState(lease: string): void {
+  const q = wq();
+  q.items = q.items.filter((e) => !(e.kind === "worker" && e.ref === lease));
 }
 
 /** 次に送るべき時刻 (ms)。送るものが無ければ null */
@@ -339,10 +355,15 @@ export function resetBriefCache(): void {
   briefCache = null;
 }
 
-async function currentBrief(caps: Caps, hubUrl: string, now: number): Promise<BriefItem[] | null> {
+async function currentBrief(
+  caps: Caps,
+  hubUrl: string,
+  now: number,
+  force = false,
+): Promise<BriefItem[] | null> {
   const root = caps.sessionRoot?.() ?? null;
   if (!root || !hubUrl) return null;
-  if (briefCache && now - briefCache.at < BRIEF_CACHE_MS) return briefCache.items;
+  if (!force && briefCache && now - briefCache.at < BRIEF_CACHE_MS) return briefCache.items;
   const items = await briefItems(caps, hubUrl, root, new Date(now)).catch(() => null);
   if (items) briefCache = { at: now, items };
   return items;
@@ -394,7 +415,18 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   const due = nextFlushAt(now);
   if (due === null || due > now) return { sent: false, reason: "not_due" };
 
-  const brief = await currentBrief(caps, hubUrl, now);
+  if (restartRefresher && q.items.some((e) => e.refresh === "restart")) {
+    const fresh = await restartRefresher(caps, hubUrl).catch(() => null);
+    if (fresh) {
+      q.items = q.items.map((e) => (e.refresh === "restart" ? { ...e, text: fresh } : e));
+    }
+  }
+  const brief = await currentBrief(
+    caps,
+    hubUrl,
+    now,
+    q.items.some((e) => e.kind === "restart"),
+  );
   // 確かめの間に控えへ入った項目を失わないよう、判定は確かめ終えた時点の控えに当てる
   const verdicts = await recheckVerdicts(q.items, { caps, hubUrl, brief });
   const events = applyRecheck(q.items, verdicts);

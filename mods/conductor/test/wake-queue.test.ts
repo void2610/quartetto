@@ -19,6 +19,7 @@ import {
   enqueue,
   flushWake,
   nextFlushAt,
+  registerRestartRefresher,
   resetBriefCache,
   resetFlushTimer,
   restoreWakeQueue,
@@ -144,6 +145,7 @@ beforeEach(() => {
   clearUnanswered();
   resetBriefCache();
   resetFlushTimer();
+  registerRestartRefresher(null);
 });
 
 describe("間隔の内に見つけた理由を捨てない", () => {
@@ -683,6 +685,27 @@ describe("起こした回数を数える", () => {
       .filter((p) => p.url.endsWith("/v1/events"))
       .map((p) => (p.body.payload as { route: string }).route);
     expect(routes).toEqual(["submit", "context"]);
+  });
+});
+
+describe("起動し直しの文は送り出し直前に作り直す", () => {
+  it("控えに残った古い lease 一覧ではなく、送る時点の一覧で送る", async () => {
+    const w = world();
+    enqueue(
+      {
+        kind: "restart",
+        ref: "session",
+        action: "start",
+        category: "attention",
+        text: "起動し直しました\n  - lease lse_old",
+        refresh: "restart",
+      },
+      T0,
+    );
+    registerRestartRefresher(async () => "起動し直しました\n  - lease lse_new");
+    const r = await flushWake(w.caps, HUB, { now: T0 });
+    expect(r.text).toContain("lse_new");
+    expect(r.text).not.toContain("lse_old");
   });
 });
 
