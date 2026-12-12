@@ -12,6 +12,7 @@ import { Hono } from "hono";
 import { addEvent, now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { writeWaiting } from "../waiting-write.js";
 
 interface ReviewRow {
   id: string;
@@ -246,22 +247,24 @@ export function memoryReviewRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", `整理役を待つ見直しではない (${review.status})`);
     }
     const ts = now();
-    const statements = [
-      db
+    await writeWaiting(c.env, async (writeRow) => {
+      // agenda を先に閉じる。後段で失敗しても、もう一度 applied を呼べば続きから済ませられる
+      if (review.agenda_id) {
+        await writeRow({
+          kind: "agenda-update",
+          id: review.agenda_id,
+          status: "done",
+          resolvedAt: ts,
+          updatedAt: ts,
+          onlyIfOpen: true,
+        });
+      }
+      await db
         .prepare("UPDATE memory_reviews SET status = 'applied', applied_at = ? WHERE id = ?")
-        .bind(ts, review.id),
-    ];
-    if (review.agenda_id) {
-      statements.push(
-        db
-          .prepare(
-            "UPDATE agenda SET status = 'done', resolved_at = ?, updated_at = ? WHERE id = ? AND status = 'open'",
-          )
-          .bind(ts, ts, review.agenda_id),
-      );
-    }
-    await db.batch(statements);
-    await addEvent(db, {}, "memory_review.applied", { id: review.id });
+        .bind(ts, review.id)
+        .run();
+      await addEvent(db, {}, "memory_review.applied", { id: review.id });
+    });
     return c.json(reviewOut(await getReview(db, review.id)));
   });
 
