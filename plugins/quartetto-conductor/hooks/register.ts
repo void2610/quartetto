@@ -54,6 +54,7 @@ import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
 import { createCurlHubFetch, hubGet, hubPost } from "./lib/hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./lib/hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
+import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
 import { fetchMergeGrant, fetchUsageGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import { checkSearchGuard, resetSearchCount } from "./lib/search-guard.js";
@@ -419,6 +420,8 @@ export const register: Register = (on, _options) => {
       )
       .catch(() => undefined);
     if (e.text && isHumanUtterance(e.origin.kind, e.text)) {
+      // 人間の新しい発言が来たら、止まりの差し戻しを再び出せるようにする (idle-stop.ts)
+      resetIdleStopBounce();
       if (reg.hubUrl) {
         const caps = makeCaps($);
         recordUtteranceAsync(caps.fetch, caps.modelComplete, reg.sessionModel, reg.hubUrl, {
@@ -471,6 +474,10 @@ export const register: Register = (on, _options) => {
         )
         // publish した Artifact をタスクの成果物に登録しないまま終えたら、次の起こしで直させる
         .then(() => checkPublishedArtifactsRegistered(caps, hubUrl, published).catch(() => []))
+        // 動いている Worker も「あなた待ち」も無いまま終えたら、1回だけ差し戻す
+        .then(() =>
+          e.agentId ? undefined : checkIdleStop(caps, hubUrl, e.turnId).catch(() => "skipped"),
+        )
         // 文脈が大きければ、次の起こしより先にターンの切れ目で縮める
         .then(() => (e.agentId ? undefined : maybeCompact(caps, hubUrl)))
         .catch(() => undefined)

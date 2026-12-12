@@ -5,6 +5,7 @@ import { checkTaskWorkers } from "./console-check.js";
 import { noticeStaleHumans } from "./console-stale.js";
 import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost } from "./hub-client.js";
+import { resetIdleStopBounce } from "./idle-stop.js";
 import { noteConversation } from "./organizer.js";
 import { state } from "./state.js";
 import { consoleUtterance, recordUtteranceAsync } from "./utterances.js";
@@ -158,7 +159,11 @@ export async function pickConsoleMessages(
     );
     picked.push(msg.id);
   }
-  if (picked.length > 0) await persistWakeQueue(caps);
+  if (picked.length > 0) {
+    // 人間の新しい発言が来たら、止まりの差し戻しを再び出せるようにする (idle-stop.ts)
+    resetIdleStopBounce();
+    await persistWakeQueue(caps);
+  }
   return picked;
 }
 
