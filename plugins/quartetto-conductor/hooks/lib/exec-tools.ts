@@ -1,7 +1,7 @@
 import { buildBrief } from "./pure/brief.js";
 // qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
-import { isServiceOnlyUrl } from "./pure/deliverable.js";
+import { isServiceOnlyUrl, normalizeArtifactKind } from "./pure/deliverable.js";
 import {
   type ExecutorAdapter,
   type LeaseWithContext,
@@ -14,6 +14,7 @@ import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { AutoPermissionApproval } from "./pure/permission-approval.js";
 import { WORKER_PROFILES } from "./pure/worker-profile.js";
 import type { Caps, HubFetch } from "./caps.js";
+import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { createAdapter } from "./executors/registry.js";
 import { isAcceptedReportBranch } from "./executors/verify.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
@@ -685,14 +686,25 @@ export async function linkReportedArtifacts(
       reportKeyOf(status.report),
     );
   }
-  const have = new Set((linked.items ?? []).map((a) => `${a.kind} ${a.ref}`));
+  const have = new Map((linked.items ?? []).map((a) => [`${a.kind} ${a.ref}`, a]));
   for (const a of wanted) {
-    if (have.has(`${a.kind} ${a.ref}`)) continue;
+    const kind = normalizeArtifactKind(a.kind, a.ref);
+    const existing = have.get(`${kind} ${a.ref}`);
+    // もう結んであるものは飛ばす。ただし面の判定の無いコミットは、判定を付けて上書き登録する
+    if (existing && (kind !== "commit" || existing.data?.deploy)) continue;
+    const data = await artifactDataWithDeploy(
+      caps.processRun,
+      caps.sessionRoot?.() ?? null,
+      a.kind,
+      a.ref,
+    );
+    if (existing && !data) continue;
     await hubPut(fetch, hubUrl, "/v1/artifacts", {
       kind: a.kind,
       ref: a.ref,
       task_id: taskId,
       lease_id: ctx.lease.id,
+      ...(data ? { data } : {}),
     }).catch(() => undefined);
   }
 }
