@@ -7,6 +7,7 @@ import { adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-co
 import { createAdapter } from "./executors/registry.js";
 import { noteSent } from "./lease-motion.js";
 import { gateFinishedReport } from "./report-ci.js";
+import { recordReportSeen, staleObservation } from "./report-seen.js";
 import { state } from "./state.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
@@ -35,54 +36,44 @@ export async function settleFinished(
   }
 }
 
-/** WK-03 用: 起床ループからアダプターの status を引く */
-export async function execStatusForLease(
+/** lease が返却済みか。Hub の lease に status が無い (古い形) ときは生きているとみなす */
+export function isReleased(ctx: LeaseWithContext): boolean {
+  return (ctx.lease as { status?: string }).status === "released";
+}
+
+export async function observeWorker(
   caps: Caps,
   hubUrl: string,
-  lease: { id: string },
-): Promise<{
-  state: string;
-  questions?: string[];
-  note?: string;
-  last_activity_at?: string;
-  published_artifacts?: { ref: string; title?: string }[];
-  stop_visible?: boolean | null;
-  busy?: boolean | null;
-  panel_status?: string | null;
-  panel_state?: "unknown";
-  last_message_head?: string | null;
-  thread_open_items?: number | null;
-  panel_active_last?: string | null;
-  observed_epoch?: number;
-  observed_at?: number;
-} | null> {
-  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
-  const adapter = createAdapter(caps, adapterKindOf(ctx));
-  if (!adapter) return null;
-  const observedEpoch = state.leaseEpoch[lease.id] ?? 0;
-  const observedAt = Date.now();
-  const rawStatus = await adapter.status(ctx);
-  // 見回りでも qt_exec_status と同じ受け取りの関門を通す (CI の間は finished にしない)
-  const status = await gateFinishedReport(caps, hubUrl, ctx, rawStatus);
-  await adoptReportedBranch(caps, hubUrl, ctx, status);
-  await linkReportedPr(caps, hubUrl, ctx, status);
-  await linkReportedArtifacts(caps, hubUrl, ctx, status);
-  return { ...status, observed_epoch: observedEpoch, observed_at: observedAt } as {
-    state: string;
-    questions?: string[];
-    note?: string;
-    last_activity_at?: string;
-    published_artifacts?: { ref: string; title?: string }[];
-    stop_visible?: boolean | null;
-    busy?: boolean | null;
-    panel_status?: string | null;
-    panel_state?: "unknown";
-    last_message_head?: string | null;
-    thread_open_items?: number | null;
-    panel_active_last?: string | null;
-    observed_epoch?: number;
-    observed_at?: number;
-  };
+  id: string,
+  mode: "manual" | "poll",
+) {
+  const observed_epoch = state.leaseEpoch[id] ?? 0;
+  const observed_at = Date.now();
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, id);
+  const adapter =
+    mode === "manual" ? adapterFor(caps, ctx) : createAdapter(caps, adapterKindOf(ctx));
+  if (!adapter || (mode === "poll" && isReleased(ctx))) return null;
+  const raw = await adapter.status(ctx);
+  const observation = { ...raw, observed_epoch, observed_at };
+  const stale = () => staleObservation(id, observation);
+  // 照会や CI を待つ間に次の指示が届くため、古い報告を登録する前に再確認する
+  if (stale()) return null;
+  const gated = isReleased(ctx) ? raw : await gateFinishedReport(caps, hubUrl, ctx, raw);
+  if (stale()) return null;
+  const status = { ...gated, observed_epoch, observed_at };
+  // 定期監視は起床側で記録し、手動の確認だけはここで見た時刻を確定する
+  if (mode === "manual" && !isReleased(ctx))
+    await recordReportSeen(caps.fetch, hubUrl, ctx.lease, status).catch(() => false);
+  for (const apply of [adoptReportedBranch, linkReportedPr, linkReportedArtifacts]) {
+    if (stale()) return null;
+    await apply(caps, hubUrl, ctx, status);
+  }
+  return stale() ? null : { ctx, status };
+}
+
+/** WK-03 用: 起床ループからアダプターの status を引く */
+export async function execStatusForLease(caps: Caps, hubUrl: string, lease: { id: string }) {
+  return (await observeWorker(caps, hubUrl, lease.id, "poll"))?.status ?? null;
 }
 
 /** FIX-11 用: 起床ループから Worker へ文章を送る */
