@@ -4,18 +4,28 @@ import type {
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
-import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
+import { CLAUDE_USAGE_POOL_ID, USAGE_REPORT_EVERY_MS } from "@quartetto/core/pure/usage";
 
 export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export { agentPoolId as displayedPoolId } from "@quartetto/core/pure/agent-catalog";
 
-export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
-  const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
-  if (paused)
+type Pool = ConsoleSnapshot["pools"][number];
+
+export function poolStatus(pool: Pool, now: Date) {
+  const paused = pool.paused_until && new Date(pool.paused_until) > now ? pool.paused_until : null;
+  // 変化がなくても定期報告がある。通信断で失敗時刻も届かない場合は2回分待つ。
+  const stale =
+    pool.usage && +now - Date.parse(pool.usage.measured_at) >= 2 * USAGE_REPORT_EVERY_MS;
+  const warning = pool.usage_failed_at ? "使用量の取得に失敗" : stale ? "使用量の更新なし" : null;
+  return { paused, warning };
+}
+
+export function poolStatusChip(pool: Pool, { paused, warning }: ReturnType<typeof poolStatus>) {
+  if (paused || warning)
     return (
       <span className="chip chip-amber">
         <span className="dot" />
-        一時停止中
+        {paused ? "一時停止中" : warning}
       </span>
     );
   if (pool.usage?.level === "stop")

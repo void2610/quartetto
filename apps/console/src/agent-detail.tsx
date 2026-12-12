@@ -24,8 +24,8 @@ import {
   missingFor,
 } from "./resource-parts.js";
 import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-settings.js";
-import { displayedPoolId, poolStatusChip } from "./resource-status.js";
-import { PoolUsageMeters } from "./usage-meters.js";
+import { displayedPoolId } from "./resource-status.js";
+import { PoolHeader } from "./usage-meters.js";
 
 export function AgentDetailView({
   detail,
@@ -45,9 +45,6 @@ export function AgentDetailView({
   const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
   const poolId = displayedPoolId(agent);
   const pool = (snapshot.pools ?? []).find((p) => p.id === poolId) ?? null;
-  const poolWindows = (pool?.usage?.windows ?? []).filter(
-    (w) => w.kind !== "extra_tokens" && w.kind !== "spend_limit",
-  );
   const conductorRunning =
     snapshot.conductor !== null &&
     snapshot.conductor !== undefined &&
@@ -139,21 +136,7 @@ export function AgentDetailView({
 
         {pool ? (
           <section className="rd-card rd-pool" aria-label="枠">
-            <div
-              className={
-                poolWindows.length > 0 ? "res-pool-head" : "res-pool-head rd-pool-head-flat"
-              }
-            >
-              <span className="res-pool-name">{pool.description || pool.id}</span>
-              {poolStatusChip(pool, now)}
-            </div>
-            {poolWindows.length > 0 && pool.usage ? (
-              <PoolUsageMeters
-                usage={{ ...pool.usage, windows: poolWindows }}
-                now={now}
-                paused={null}
-              />
-            ) : null}
+            <PoolHeader pool={pool} now={now} detail />
           </section>
         ) : null}
 
