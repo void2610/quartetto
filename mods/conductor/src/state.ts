@@ -145,6 +145,7 @@ export interface ConductorState {
       stopVisible?: boolean | null;
       busy?: boolean | null;
       panelStatus?: string | null;
+      panelState?: "unknown";
       lastMessageHead?: string | null;
       threadOpenItems?: number | null;
       panelActiveLast?: string | null;

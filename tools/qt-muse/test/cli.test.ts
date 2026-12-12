@@ -180,6 +180,30 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     });
   });
 
+  it("status の --identity-token は複数渡せてドライバへ届く", async () => {
+    let seen: readonly string[] | undefined;
+    const driver: DriverLike = {
+      ...fakeDriver,
+      status: async (_taskUrl, _owner, identityTokens) => {
+        seen = identityTokens;
+        return { state: "running", last_messages: [] };
+      },
+    };
+    await runCommand(
+      driver,
+      parseArgs([
+        "status",
+        "--task",
+        "u",
+        "--identity-token",
+        "tsk_0123456789abcdef",
+        "--identity-token",
+        "work/tsk_0123456789abcdef",
+      ]),
+    );
+    expect(seen).toEqual(["tsk_0123456789abcdef", "work/tsk_0123456789abcdef"]);
+  });
+
   it("list は --limit を解釈し、既定は20、出力は tasks の形 (FIX-21)", async () => {
     const five = (await runCommand(fakeDriver, parseArgs(["list", "--limit", "5"]))) as {
       tasks: { task_url: string; title: string; updated_at: string | null }[];
