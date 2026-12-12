@@ -1,4 +1,5 @@
 // ExecutorAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
+import { LEGACY_CONFIG } from "./agent-catalog.js";
 import { isAgentConfigKey } from "./agents-hosts.js";
 import type { AutoPermissionApproval } from "./permission-approval.js";
 import type { QtReport } from "./report.js";
@@ -105,49 +106,11 @@ const COMMON_EXECUTOR_CONFIG_KEYS: Record<string, ExecutorConfigKey> = {
   /** true なら同じプロジェクトの lease を同時に1つまでにする (Hub の lease の取得が見る) */
   one_lease_per_project: "boolean",
 };
-const KIND_EXECUTOR_CONFIG_KEYS: Record<
-  WorkerKind | "conductor",
-  Record<string, ExecutorConfigKey>
-> = {
-  "claude-local": {
-    ssh_host: "string",
-    platform: ["darwin", "linux"],
-    /** 作業フォルダの親 (例: ~/Documents/GitHub)。projects.config.local があればそちらが先 */
-    repo_root: "string",
-  },
-  "claude-cloud": { environment_id: "string" },
-  /** api_key_file は claude-sdk-chat の設定か鍵そのもののファイル。base_url・auth_env は省略できる追加の鍵 */
-  "claude-api": {
-    ssh_host: "string",
-    platform: ["darwin"],
-    repo_root: "string",
-    cli_path: "string",
-    api_key_file: "string",
-    model: "string|null",
-  },
-  muse: {
-    ssh_host: "string",
-    /** Mac 側の作業フォルダの親 (Unity の片付けなどで使う) */
-    repo_root: "string",
-    /** 人間が許した Mac の利用の範囲。許していなければ null */
-    mac_access: "string|null",
-  },
-  codex: { ssh_host: "string", repo_root: "string", cli_path: "string", model: "string|null" },
-  antigravity: {
-    ssh_host: "string",
-    repo_root: "string",
-    cli_path: "string",
-    model: "string|null",
-  },
-  /** relay_host は Conductor が動く台の中継名。止まったとき Hub がその中継エージェントに起こし直させる */
-  conductor: { relay_host: "string" },
-};
-
 export const EXECUTOR_CONFIG_KEYS: Record<
   string,
   Record<string, ExecutorConfigKey>
 > = Object.fromEntries(
-  Object.entries(KIND_EXECUTOR_CONFIG_KEYS).map(([kind, keys]) => [
+  Object.entries(LEGACY_CONFIG).map(([kind, keys]) => [
     kind,
     { ...COMMON_EXECUTOR_CONFIG_KEYS, ...keys },
   ]),

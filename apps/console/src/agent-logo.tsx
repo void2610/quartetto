@@ -1,3 +1,4 @@
+import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import * as React from "react";
 
 // エージェントのアイコンはサービスの実物のロゴと色にする (Resources.dc.html)。パスは Simple Icons (Claude)、muse.ai と antigravity.google の favicon、OpenAI Codex の公式アプリアイコンから写した
@@ -197,26 +198,22 @@ export function AgentAvatar({
   size: number;
 }) {
   const codexGradientId = useGradientId();
-  const claude =
-    kind === "conductor" ||
-    kind === "claude" ||
-    kind === "claude-local" ||
-    kind === "claude-cloud" ||
-    kind === "claude-api";
+  const icon = agentDefinition(kind)?.logo;
+  const claude = icon === "claude";
   const tone = claude
     ? "res-av-claude"
-    : kind === "muse"
+    : icon === "muse"
       ? "res-av-muse"
-      : kind === "antigravity"
+      : icon === "antigravity"
         ? "res-av-agy"
         : "res-av-k";
   const logo = claude ? (
     <ClaudeLogo size={size} />
-  ) : kind === "muse" ? (
+  ) : icon === "muse" ? (
     <MuseLogo size={size} />
-  ) : kind === "antigravity" ? (
+  ) : icon === "antigravity" ? (
     <AntigravityLogo size={size} />
-  ) : kind === "codex" ? (
+  ) : icon === "codex" ? (
     <svg
       width={Math.round(size * 1.35)}
       height={Math.round(size * 1.35)}

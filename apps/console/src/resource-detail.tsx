@@ -1,3 +1,4 @@
+import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import { agentMissingLabels } from "@quartetto/core/pure/agents-hosts";
 import {
   type ConsoleAgentDetail,
@@ -72,25 +73,6 @@ export function ResourceSkeleton() {
  * エージェントと台の詳細 (ResourceDetail.dc.html)。
  * 見出し → 枠／ラベル・設定 → 組める相手 (組めない束を含む) → 条件・設定 → 作業中 → 経過。
  */
-
-function agentKindLabel(kind: string): string {
-  switch (kind) {
-    case "claude":
-      return "Claude";
-    case "claude-api":
-      return "Claude API";
-    case "muse":
-      return "Muse";
-    case "conductor":
-      return "Conductor";
-    case "antigravity":
-      return "Antigravity";
-    case "codex":
-      return "Codex";
-    default:
-      return kind;
-  }
-}
 
 /** 点なしの灰チップ (種類・起こし方) */
 function RdPlainChip({ children }: { children: React.ReactNode }) {
@@ -336,7 +318,7 @@ function resourceEventLine(
     return {
       title: `${name} が作業を始めました`,
       icon: <Play size={16} />,
-      tone: agent?.kind === "muse" ? "violet" : "blue",
+      tone: agentDefinition(agent?.kind ?? "")?.logo === "muse" ? "violet" : "blue",
     };
   if (ev.type === "lease.released") {
     const reason =
@@ -448,14 +430,14 @@ export function AgentDetailView({
     snapshot.conductor !== undefined &&
     !snapshot.conductor.stopped_by_human_at &&
     !isConductorStale(snapshot.conductor, now);
-  const controlHostId =
-    agent.kind === "muse"
-      ? typeof agent.config?.control_host === "string"
-        ? agent.config.control_host
-        : null
-      : agent.kind === "conductor"
-        ? (agent.fit_host_ids[0] ?? null)
-        : null;
+  const usesBrowser = agentDefinition(agent.kind)?.profile?.session === "muse";
+  const controlHostId = usesBrowser
+    ? typeof agent.config?.control_host === "string"
+      ? agent.config.control_host
+      : null
+    : agent.kind === "conductor"
+      ? (agent.fit_host_ids[0] ?? null)
+      : null;
   const controlHost = hosts.find((h) => h.id === controlHostId) ?? null;
   const operations = workerOperations(
     resolveAdapterKind(agent.kind, agent.kind),
@@ -477,7 +459,7 @@ export function AgentDetailView({
           <div className="rd-head-main">
             <h2 className="rd-head-name">{agent.name}</h2>
             <div className="rd-head-chips">
-              <RdPlainChip>{agentKindLabel(agent.kind)}</RdPlainChip>
+              <RdPlainChip>{agentDefinition(agent.kind)?.label ?? agent.kind}</RdPlainChip>
               {agent.kind === "conductor" ? (
                 conductorRunning ? (
                   <span className="chip chip-green">
@@ -623,8 +605,8 @@ export function AgentDetailView({
         ) : null}
 
         <RdSection title="設定">
-          {agent.kind === "muse" || agent.kind === "conductor" ? (
-            <RdKvRow label={agent.kind === "muse" ? "操作する台" : "動いている台"}>
+          {usesBrowser || agent.kind === "conductor" ? (
+            <RdKvRow label={usesBrowser ? "操作する台" : "動いている台"}>
               {controlHost ? (
                 <a
                   className="rd-kv-link"
