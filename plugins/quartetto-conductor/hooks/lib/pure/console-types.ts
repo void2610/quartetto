@@ -210,6 +210,8 @@ export interface ConsolePoolItem {
   id: string;
   capacity: number | null;
   paused_until: string | null;
+  manual_paused_until?: string | null;
+  usage_paused_until?: string | null;
   description: string;
   /** Claude の契約枠の使用量 (mod が測って書く)。測っていなければ null */
   usage?: PoolUsage | null;

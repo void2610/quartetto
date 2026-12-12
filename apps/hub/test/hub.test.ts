@@ -834,6 +834,38 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await put("/v1/pools/pool-x", { paused_until: null });
   });
 
+  it("手動停止と使用量による停止は互いを解除せず、遅い方の期限まで取得できない", async () => {
+    const id = "independent-pauses";
+    const path = `/v1/pools/${id}`;
+    const early = "2098-01-01T00:00:00.000Z";
+    const late = "2099-01-01T00:00:00.000Z";
+    await put(path, { capacity: null, paused_until: late, description: id });
+    await makeAgent("pause-agent", { pool_id: id });
+    const acquire = () => makeLease({ project_id: "demo", agent_id: "pause-agent" });
+    expect((await put(path, { usage_paused_until: early })).body).toMatchObject({
+      manual_paused_until: late,
+      usage_paused_until: early,
+      paused_until: late,
+    });
+    expect((await put(path, { usage_paused_until: null })).body).toMatchObject({
+      paused_until: late,
+    });
+    expect((await acquire()).body).toMatchObject({ error: { code: "pool_paused" } });
+    await put(path, { usage_paused_until: late });
+    await put(path, { paused_until: early });
+    expect((await put(path, { paused_until: null })).body).toMatchObject({
+      paused_until: late,
+      manual_paused_until: null,
+    });
+    expect((await acquire()).body).toMatchObject({ error: { code: "pool_paused" } });
+    expect((await put(path, { usage_paused_until: null })).body).toMatchObject({
+      paused_until: null,
+    });
+    const acquired = await acquire();
+    expect(acquired.status).toBe(201);
+    await post(`/v1/leases/${(acquired.body as { id: string }).id}/release`, { reason: "done" });
+  });
+
   it("契約枠の使用率と残量を書き、ほかの項目を変えずに読み戻す", async () => {
     await put("/v1/pools/pool-u", { capacity: 3, paused_until: null, description: "契約枠" });
     const usage = {

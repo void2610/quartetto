@@ -103,7 +103,8 @@ export async function poolUsageTick(
   const isClaude = source.kind === "claude";
   const grant = isClaude && level === "stop" ? await waiver().catch(() => null) : null;
   const decision = usageDecision(source.kind, prev, usage, entry.waived === true, grant, now);
-  const body = decision.pausedUntil === undefined ? {} : { paused_until: decision.pausedUntil };
+  const body =
+    decision.pausedUntil === undefined ? {} : { usage_paused_until: decision.pausedUntil };
   if (
     decision.pausedUntil ||
     (isClaude && prev?.paused_by_usage && decision.pausedUntil === undefined)
@@ -128,7 +129,7 @@ export async function poolUsageTick(
     !prev ||
     level !== prevLevel ||
     windowsMoved(prev.windows, windows) ||
-    "paused_until" in body ||
+    "usage_paused_until" in body ||
     now.getTime() - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
   if (changed) {
     const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
@@ -139,7 +140,7 @@ export async function poolUsageTick(
         : {
             description: `${source.label} の契約枠`,
             capacity: null,
-            paused_until: body.paused_until ?? null,
+            paused_until: null,
           }),
       usage,
     }).catch(() => null);

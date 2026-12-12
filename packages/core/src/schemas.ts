@@ -66,12 +66,13 @@ export const poolUsageSchema = z.object({
 /**
  * PUT /pools/:id。新しく作る pool では capacity・paused_until・description が要る (無しは null を書く。
  * Hub が POOL_CREATE_REQUIRED で確かめる)。usage は測った値なので、作るときに無ければ未計測 (null)。
- * 既にある pool では渡した項目だけを変える (使用量の報告が usage と paused_until だけを書き、
+ * 既にある pool では渡した項目だけを変える (使用量の報告が usage と usage_paused_until だけを書き、
  * 容量の設定を上書きしないため)
  */
 export const poolPutSchema = z.object({
   capacity: z.number().int().min(1).nullable().optional(),
   paused_until: z.string().nullable().optional(),
+  usage_paused_until: z.string().nullable().optional(),
   description: z.string().optional(),
   usage: poolUsageSchema.nullable().optional(),
 });
