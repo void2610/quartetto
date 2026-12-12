@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -13,6 +10,7 @@ import {
 import type { Env } from "../src/env.js";
 import { ApiError } from "../src/errors.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { applyMigrations } from "./read-cost.js";
 
 const HUB_TOKEN = "hub-token";
 const MAC_A_TOKEN = "relay-token-mac-a";
@@ -168,30 +166,7 @@ describe("Hub の認証ミドルウェア (H-03, FIX-32)", () => {
       d1Databases: { DB: "quartetto-auth-test" },
     });
     const db = wrapD1Database(await mf.getD1Database("DB"));
-    const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-    const sql = [
-      await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0014_muse_keys.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0020_read_cost.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0022_executor_sort_order.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0034_agents_hosts.sql"), "utf8"),
-      await readFile(join(migrationsDir, "0043_providers.sql"), "utf8"),
-    ].join("\n");
-    const statements: string[] = [];
-    let current = "";
-    let inTrigger = false;
-    for (const line of sql.split("\n")) {
-      current += `${line}\n`;
-      if (/CREATE TRIGGER/i.test(line)) inTrigger = true;
-      if (line.trimEnd().endsWith(";")) {
-        if (inTrigger && !/^\s*END;/.test(line)) continue;
-        inTrigger = false;
-        statements.push(current.trim().replace(/;$/, ""));
-        current = "";
-      }
-    }
-    await db.batch(statements.filter((s) => s.length > 0).map((s) => db.prepare(s)));
+    await applyMigrations(db);
     env = { DB: db, HUB_TOKEN, RELAY_AGENT_TOKENS };
   });
 
