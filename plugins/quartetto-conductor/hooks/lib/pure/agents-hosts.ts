@@ -39,13 +39,8 @@ const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
   /** relay_host は Conductor がいま動いている台。起こし直しで変わる */
   conductor: { relay_host: "string" },
   claude: {},
-  /** api_key_file は鍵のありか。base_url は提供元の接続先 (ある行では model 必須)、auth_env は鍵の環境変数 */
-  "claude-api": {
-    api_key_file: "string",
-    ...CLI_CONFIG,
-    base_url: "string?",
-    auth_env: API_AUTH_ENVS,
-  },
+  /** 提供元の違いは providers の行が持つ。エージェントに残るのは CLI のありかだけ */
+  "claude-api": { cli_path: "string" },
   /** control_host は Muse を操作するブラウザが動く台 */
   muse: { control_host: "string" },
   /** model は null なら CLI の既定のモデル */
@@ -79,17 +74,47 @@ function configProblems(
   });
 }
 
-/** base_url の形。http(s) の URL でなければ、その鍵の名前を問題として返す */
-function baseUrlProblems(config: Record<string, unknown>): string[] {
-  const value = config.base_url;
-  if (value === undefined) return [];
-  if (typeof value !== "string" || !value) return ["base_url"];
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? [] : ["base_url"];
-  } catch {
-    return ["base_url"];
+/** 鍵を渡す環境変数。提供先 (providers) の行が選ぶ */
+export const PROVIDER_AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+export type ProviderAuthEnv = (typeof PROVIDER_AUTH_ENVS)[number];
+
+/** API 提供先の行の形。base_url があれば model が要る (work_kind の別名は提供元に通らない) */
+export interface ProviderShape {
+  base_url: string | null;
+  auth_env: string;
+  api_key_file: string;
+  model: string | null;
+}
+
+/** 提供先の行の欠けを鍵の名前で返す */
+export function providerConfigProblems(provider: ProviderShape): string[] {
+  const problems: string[] = [];
+  if (!provider.api_key_file) problems.push("api_key_file");
+  if (!(PROVIDER_AUTH_ENVS as readonly string[]).includes(provider.auth_env)) {
+    problems.push("auth_env");
   }
+  if (provider.base_url !== null) {
+    let ok = false;
+    try {
+      const url = new URL(provider.base_url);
+      ok = url.protocol === "https:" || url.protocol === "http:";
+    } catch {
+      ok = false;
+    }
+    if (!ok) problems.push("base_url");
+    if (!provider.model) problems.push("model");
+  }
+  return problems;
+}
+
+/**
+ * 提供先の鍵を台が出すラベル。claude-sdk-chat の設定の鍵は key:anthropic-api、
+ * 鍵の置き場のファイルは key:<ファイル名> (台の報告と同じ規則)
+ */
+export function providerKeyLabel(apiKeyFile: string): string {
+  if (apiKeyFile.includes("claude-sdk-chat")) return "key:anthropic-api";
+  const name = apiKeyFile.replace(/\/+$/, "").split("/").pop() ?? "";
+  return `key:${name}`;
 }
 
 /** 台の config の欠けを鍵の名前で返す */
@@ -99,23 +124,7 @@ export function hostConfigProblems(start: HostStart, config: Record<string, unkn
 
 /** エージェントの config の欠けを鍵の名前で返す */
 export function agentConfigProblems(kind: AgentKind, config: Record<string, unknown>): string[] {
-  const problems = configProblems(AGENT_CONFIG_KEYS[kind], config);
-  if (kind !== "claude-api") return problems;
-  for (const problem of baseUrlProblems(config)) {
-    if (!problems.includes(problem)) problems.push(problem);
-  }
-  // 提供元の行では、work_kind の別名 (sonnet など) が提供元に通らないので model を必須にする
-  const baseUrl = config.base_url;
-  const model = config.model;
-  if (
-    typeof baseUrl === "string" &&
-    baseUrl.length > 0 &&
-    !(typeof model === "string" && model.length > 0) &&
-    !problems.includes("model")
-  ) {
-    problems.push("model");
-  }
-  return problems;
+  return configProblems(AGENT_CONFIG_KEYS[kind], config);
 }
 
 /** エージェントがその台で動けるか。組ごとの行は持たず、台に要るものを台が出すものと突き合わせる */

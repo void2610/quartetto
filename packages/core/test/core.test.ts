@@ -241,13 +241,19 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
     expect(adapterKindOf(base)).toBe("claude-local");
   });
 
-  it("つながりは台の行、エージェントの設定はエージェントの行から読む", () => {
-    const ctx = withAgent(
-      { id: "claude-api", kind: "claude-api", config: { api_key_file: "~/k", model: null } },
-      relay,
-    );
+  it("つながりは台の行、鍵とモデルは提供先の行から読む", () => {
+    const ctx: LeaseWithContext = {
+      ...withAgent({ id: "claude-api", kind: "claude-api", config: {} }, relay),
+      provider: {
+        id: "anthropic",
+        base_url: null,
+        auth_env: "ANTHROPIC_API_KEY",
+        api_key_file: "anthropic-api",
+        model: null,
+      },
+    };
     expect(workerConfigString(ctx, "ssh_host")).toBe("mac-b");
-    expect(workerConfigString(ctx, "api_key_file")).toBe("~/k");
+    expect(workerConfigString(ctx, "api_key_file")).toBe("anthropic-api");
     expect(workerConfigNullable(ctx, "model")).toBeNull();
     expect(workerHostConfigOf(ctx).platform).toBe("darwin");
     expect(() => workerConfigString(ctx, "cli_path")).toThrow(
