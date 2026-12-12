@@ -57,7 +57,7 @@ export function resourceQueries(
   const pools = async (): Promise<ConsolePoolItem[]> => {
     // FIX-60: 使用数は pool ごとに数えず、GROUP BY の1回でまとめて数える
     const [{ results }, { results: counts }] = await Promise.all([
-      db.prepare("SELECT * FROM pools ORDER BY id").all<{
+      db.prepare("SELECT * FROM pool_state ORDER BY id").all<{
         id: string;
         capacity: number | null;
         paused_until: string | null;

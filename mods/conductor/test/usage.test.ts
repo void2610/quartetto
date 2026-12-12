@@ -131,13 +131,13 @@ describe("Claude の契約枠の使用量", () => {
     expect(stop.wake?.reason).toContain("上限の手前です");
     expect(stop.wake?.reason).toContain(WEEK);
     expect(puts(calls).at(-1)?.body).toMatchObject({
-      paused_until: WEEK,
+      usage_paused_until: WEEK,
       usage: { level: "stop", paused_by_usage: true },
     });
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
     const back = await tick(caps, now, async () => windows(3, 90));
     expect(back.wake?.reason).toContain("上限の手前を抜けました");
-    expect(puts(calls).at(-1)?.body.paused_until).toBeNull();
+    expect(puts(calls).at(-1)?.body.usage_paused_until).toBeNull();
     expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
   });
 
@@ -158,7 +158,7 @@ describe("Claude の契約枠の使用量", () => {
       async () => windows(3, 97.5),
       async () => waivedUntil,
     );
-    expect(puts(calls).at(-1)?.body.paused_until).toBeNull();
+    expect(puts(calls).at(-1)?.body.usage_paused_until).toBeNull();
     expect(puts(calls).at(-1)?.body.usage).not.toHaveProperty("paused_by_usage");
     expect(waived.wake?.reason).toContain("契約枠は止めず");
     expect(waived.wake?.attention).toBe(false);
@@ -172,7 +172,7 @@ describe("Claude の契約枠の使用量", () => {
       async () => windows(3, 97.5),
       async () => waivedUntil,
     );
-    expect(puts(calls).at(-1)?.body).toMatchObject({ paused_until: WEEK });
+    expect(puts(calls).at(-1)?.body).toMatchObject({ usage_paused_until: WEEK });
     expect(expired.wake?.reason).toContain("上限の手前です");
     expect(expired.wake?.attention).toBe(true);
   });

@@ -69,8 +69,8 @@ const CAPACITY = `WITH requested AS (
  (SELECT l.id FROM leases l WHERE ${HOLDS_HOST} AND l.project_id=r.project_id LIMIT 1) END AS host_busy
  FROM requested r JOIN agents a ON a.id=r.agent_id
  LEFT JOIN providers pr ON pr.id=r.provider_id
- LEFT JOIN pools pp ON pp.id=pr.pool_id
- LEFT JOIN pools ap ON ap.id=${agentPoolSql("a")}
+ LEFT JOIN pool_state pp ON pp.id=pr.pool_id
+ LEFT JOIN pool_state ap ON ap.id=${agentPoolSql("a")}
  LEFT JOIN hosts h ON h.id=r.host_id
 ), decisions AS (
  SELECT *, CASE
