@@ -16,6 +16,8 @@ export interface HostProbeDeps {
   home: string;
   readText: (path: string) => string | null;
   isExecutable: (path: string) => boolean;
+  /** ディレクトリ直下のファイルの名前。無ければ空 */
+  listFiles: (dir: string) => string[];
   /** "*" の段を含むパスを展開する */
   glob: (pattern: string) => string[];
   /** macOS の Spotlight でバンドル ID から .app を探す */
@@ -101,6 +103,24 @@ function hasAnthropicKey(deps: HostProbeDeps): boolean {
   }
 }
 
+// 提供元の鍵の置き場。ファイルごとに key:<ファイル名> を付ける。見るのは有無だけで、値は報告に載せない
+const KEYS_DIR = ".config/quartetto/keys";
+// ラベルの形 (LABEL_RE) に合う名前だけを出す。合わない名前を出すと報告全体が断られる
+const KEY_NAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
+
+function keyLabels(deps: HostProbeDeps): string[] {
+  const names = deps
+    .listFiles(join(deps.home, KEYS_DIR))
+    .filter((name) => KEY_NAME_RE.test(name))
+    .sort();
+  const labels = names.map((name) => `key:${name}`);
+  if (hasAnthropicKey(deps) && !labels.includes("key:anthropic-api")) {
+    labels.push("key:anthropic-api");
+    labels.sort();
+  }
+  return labels;
+}
+
 function isWsl(deps: HostProbeDeps): boolean {
   return /microsoft/i.test(deps.readText("/proc/version") ?? "");
 }
@@ -130,7 +150,7 @@ export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
     if (found) tools[cli] = [found];
   }
   for (const tool of Object.keys(tools).sort()) labels.push(`tool:${tool}`);
-  if (hasAnthropicKey(deps)) labels.push("key:anthropic-api");
+  labels.push(...keyLabels(deps));
   // 中継のエージェントが動いていれば、外のエージェントは中継の ssh でこの台に入れる
   labels.push("reach:ssh");
   return { labels, tools };
@@ -177,6 +197,15 @@ export function defaultProbeDeps(env: NodeJS.ProcessEnv = process.env): HostProb
         return statSync(path).isFile();
       } catch {
         return false;
+      }
+    },
+    listFiles: (dir) => {
+      try {
+        return readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => entry.name);
+      } catch {
+        return [];
       }
     },
     glob: globSync,

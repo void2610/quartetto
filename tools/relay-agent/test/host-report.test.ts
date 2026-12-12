@@ -8,6 +8,7 @@ function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
     home: "/home/u",
     readText: () => null,
     isExecutable: () => false,
+    listFiles: () => [],
     glob: () => [],
     findBundles: async () => [],
     ...over,
@@ -31,6 +32,37 @@ describe("台の報告", () => {
       deps({ readText: (p) => (p.endsWith("config.json") ? '{"apiKey":""}' : null) }),
     );
     expect(empty.labels).not.toContain("key:anthropic-api");
+  });
+
+  it("鍵の置き場のファイル名から key:<名前> のラベルを作り、鍵の値は載せない", async () => {
+    const read: string[] = [];
+    const report = await probeHost(
+      deps({
+        listFiles: (dir) =>
+          dir === "/home/u/.config/quartetto/keys"
+            ? ["provider-b", "provider-a", ".DS_Store", "Bad Name"]
+            : [],
+        readText: (p) => {
+          read.push(p);
+          return p.includes("/keys/") ? "sk-test-value" : null;
+        },
+      }),
+    );
+    // 鍵のファイルの中身は読まない (有無だけを見る)
+    expect(read.filter((p) => p.includes("/keys/"))).toEqual([]);
+    expect(report.labels).toEqual(["os:macos", "key:provider-a", "key:provider-b", "reach:ssh"]);
+    expect(JSON.stringify(report)).not.toContain("sk-test-value");
+    // claude-sdk-chat の鍵と同名のファイルがあっても、ラベルは 1 つだけ
+    const both = await probeHost(
+      deps({
+        listFiles: () => ["anthropic-api"],
+        readText: (p) =>
+          p === "/home/u/.config/claude-sdk-chat/config.json"
+            ? JSON.stringify({ apiKey: "sk-test-value" })
+            : null,
+      }),
+    );
+    expect(both.labels).toEqual(["os:macos", "key:anthropic-api", "reach:ssh"]);
   });
 
   it("macOS では Spotlight で見つけた物を tool: のラベルにし、claude と中継の ssh を足す", async () => {
