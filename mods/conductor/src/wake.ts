@@ -403,8 +403,12 @@ export interface WakeDeps {
       status?: string;
       summary?: string;
       pr?: string | null;
+      branch?: string | null;
+      questions?: string[];
       artifacts?: { kind: string; ref: string }[];
     };
+    observed_epoch?: number;
+    observed_at?: number;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -426,6 +430,7 @@ export function workerStateDetail(
     state: string;
     questions?: string[];
     reason?: string;
+    report?: { status?: string; summary?: string };
   },
   agentKind?: string,
 ): string {
@@ -433,6 +438,10 @@ export function workerStateDetail(
     return `：${(status.questions ?? []).join(" / ")}`;
   }
   if (status.state === "failed" && status.reason) return `：${status.reason}`;
+  if (status.state === "finished" && status.report) {
+    const head = (status.report.summary ?? "").split("\n")[0]?.slice(0, 120) ?? "";
+    return `（報告 ${status.report.status ?? ""}${head ? `：${head}` : ""}）`;
+  }
   const handoff = status.state === "usage_limited" && agentKind ? limitHandoffOf(agentKind) : null;
   if (handoff) {
     return `：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じ台の ${handoff} に渡す（人間の決まり）`;
@@ -446,20 +455,28 @@ function enqueueWorkerState(
   st: string,
   detail: string,
   now: number,
+  options: { reportKey?: string; action?: string } = {},
 ): void {
-  const seen = `wstate:${lease}:${st}`;
+  const seen = options.reportKey
+    ? `wstate:${lease}:${st}:${options.reportKey}`
+    : `wstate:${lease}:${st}`;
   if (hasSeen(seen)) return;
   forgetSeen(`wstate:${lease}:`);
   enqueue(
     {
       kind: "worker",
       ref: lease,
-      action: st,
+      action: options.action ?? st,
       category: WAKE_ATTENTION_STATES.includes(st) ? "attention" : "info",
       text: `${label} ${st}${detail}`,
       dedupe: seen,
       replaceRef: true,
-      recheck: { check: "worker-state", refs: [lease], state: st },
+      recheck: {
+        check: "worker-state",
+        refs: [lease],
+        state: st,
+        ...(options.reportKey ? { reportKey: options.reportKey } : {}),
+      },
     },
     now,
   );
@@ -1035,6 +1052,19 @@ export async function wakeTick(
         state.statusFailures = rest;
       }
       if (!status) continue;
+      const epoch = state.leaseEpoch[lease.id] ?? 0;
+      const cachedBefore = state.execStatusCache[lease.id];
+      const staleObservation =
+        (status.observed_epoch !== undefined && status.observed_epoch < epoch) ||
+        (status.state === "finished" &&
+          cachedBefore?.state === "working" &&
+          cachedBefore.epoch === epoch &&
+          reportKeyOf(status.report) !== undefined &&
+          reportKeyOf(status.report) === cachedBefore.reportKey);
+      if (staleObservation) {
+        await watchStill(lease, label, kind, cachedBefore?.state ?? "working", "");
+        continue;
+      }
       observeMotion(lease.id, status, now);
       await watchStill(lease, label, kind, status.state, threadContent(status.note));
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
@@ -1194,7 +1224,6 @@ export async function wakeTick(
         prev?.state === "finished" &&
         status.state === "finished" &&
         reportKey !== undefined &&
-        prev.reportKey !== undefined &&
         reportKey !== prev.reportKey;
       if (prev?.state === status.state && !reportedAgain) {
         state.execStatusCache = {
@@ -1204,6 +1233,7 @@ export async function wakeTick(
             lastActivityAt,
             reportKey: reportKey ?? prev.reportKey,
             observedAt: now.getTime(),
+            epoch: state.leaseEpoch[lease.id] ?? 0,
           },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
@@ -1255,6 +1285,7 @@ export async function wakeTick(
           activityText: prev?.activityText,
           reportKey,
           observedAt: now.getTime(),
+          epoch: state.leaseEpoch[lease.id] ?? 0,
         },
       };
       if (reportedAgain) {
@@ -1289,6 +1320,7 @@ export async function wakeTick(
         status.state,
         workerStateDetail(status, lease.executor_id) + symptoms,
         t,
+        { reportKey: status.state === "finished" ? reportKey : undefined },
       );
     }
   }
@@ -1717,6 +1749,7 @@ export async function wakeOnSessionStart(
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
             reportKey: reportKeyOf(status.report) ?? prev?.reportKey,
             observedAt: Date.now(),
+            epoch: state.leaseEpoch[lease.id] ?? 0,
           },
         };
         if (WAKE_ATTENTION_STATES.includes(status.state)) {
@@ -1726,6 +1759,9 @@ export async function wakeOnSessionStart(
             status.state,
             workerStateDetail(status, lease.executor_id),
             Date.now(),
+            {
+              reportKey: status.state === "finished" ? reportKeyOf(status.report) : undefined,
+            },
           );
         } else {
           dropQueuedWorkerState(lease.id);

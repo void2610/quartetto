@@ -74,6 +74,7 @@ function resetState(): void {
   resetBriefCache();
   state.contextCache = null;
   state.execStatusCache = {};
+  state.leaseEpoch = {};
   state.execStatusPending = {};
   state.publishedArtifactRefs = {};
   state.restingPolledAt = {};
@@ -1292,14 +1293,15 @@ describe("起床ループ (7.7)", () => {
 
     it("見回りの間に動いて報告し直した finished は、working と新しい報告を記録して起こす", async () => {
       const { caps, appended, posted, patched } = fakeCaps(routes);
-      let report = { status: "needs_input", summary: "8 本のうち 5 本まで済んだ" };
+      const head = "あ".repeat(200);
+      let report = { status: "needs_input", summary: `${head}前の段` };
       const deps = { getExecStatus: async () => ({ state: "finished", report }) };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
       expect(statusPosts(posted)).toHaveLength(1);
       // 同じ報告のままなら何も積まない
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
       expect(statusPosts(posted)).toHaveLength(1);
-      report = { status: "needs_input", summary: "8 本そろった。2 本が絶えた" };
+      report = { status: "needs_input", summary: `${head}新しい段` };
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
         { state: "finished", source: "mod", report_status: "needs_input", deliverables: [] },
@@ -1311,11 +1313,11 @@ describe("起床ループ (7.7)", () => {
       // Console の最後の動きは、working を見なくても新しい報告を見た時に進む
       const activity = patched.filter((p) => p.url.includes(`/v1/leases/${lease.id}`));
       expect(activity.at(-1)?.body.last_activity_at).toBe(new Date(base + 4 * min).toISOString());
-      expect(
-        state.wakeQueue.items.some(
-          (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
-        ),
-      ).toBe(true);
+      const queued = state.wakeQueue.items.find(
+        (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
+      );
+      expect(queued?.text).toContain("報告 needs_input");
+      expect(queued?.recheck?.reportKey).toBeDefined();
     });
 
     it("finished は1回見ただけで記録・通知する", async () => {

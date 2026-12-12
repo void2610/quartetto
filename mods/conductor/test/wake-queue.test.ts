@@ -137,6 +137,7 @@ beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.wakeQueue.fullBriefNext = false;
   state.execStatusCache = {};
+  state.leaseEpoch = {};
   state.leaseMotion = {};
   state.conductorWorking = false;
   state.lastToolCallAt = null;

@@ -716,7 +716,17 @@ export async function runExecTool(
         return await execSetBranch(caps, hubUrl, input);
       case "qt_exec_status": {
         const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        const status = await adapterFor(caps, ctx).status(ctx);
+        const observedEpoch = state.leaseEpoch[ctx.lease.id] ?? 0;
+        const observedAt = Date.now();
+        const rawStatus = await adapterFor(caps, ctx).status(ctx);
+        const status = {
+          ...rawStatus,
+          observed_epoch: observedEpoch,
+          observed_at: observedAt,
+        } as typeof rawStatus & { observed_epoch: number; observed_at: number };
+        if (observedEpoch < (state.leaseEpoch[ctx.lease.id] ?? 0)) {
+          return { state: "working", note: "送った後の新しい段の報告はまだありません" };
+        }
         if (!isReleased(ctx)) {
           await recordReportSeen(fetch, hubUrl, ctx.lease, status).catch(() => false);
         }
@@ -872,14 +882,18 @@ export async function execStatusForLease(
   last_message_head?: string | null;
   thread_open_items?: number | null;
   panel_active_last?: string | null;
+  observed_epoch?: number;
+  observed_at?: number;
 } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, adapterKindOf(ctx));
   if (!adapter) return null;
+  const observedEpoch = state.leaseEpoch[lease.id] ?? 0;
+  const observedAt = Date.now();
   const status = await adapter.status(ctx);
   await linkReportedPr(caps, hubUrl, ctx, status);
   await linkReportedArtifacts(caps, hubUrl, ctx, status);
-  return status as {
+  return { ...status, observed_epoch: observedEpoch, observed_at: observedAt } as {
     state: string;
     questions?: string[];
     note?: string;
@@ -891,6 +905,8 @@ export async function execStatusForLease(
     last_message_head?: string | null;
     thread_open_items?: number | null;
     panel_active_last?: string | null;
+    observed_epoch?: number;
+    observed_at?: number;
   };
 }
 
@@ -905,7 +921,7 @@ export async function execNudgeForLease(
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   await adapterFor(caps, ctx).send(ctx, text);
-  noteSent(lease.id, new Date());
+  noteSent(lease.id, new Date(), { stage: false });
 }
 
 export async function execSendForLease(
