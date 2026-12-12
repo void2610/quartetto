@@ -3,6 +3,7 @@ import { type BriefItem, briefItems, briefLines, briefRecord } from "./brief.js"
 import type { Caps } from "./caps.js";
 import { markUnanswered } from "./console-reply-guard.js";
 import { hubPost } from "./hub-client.js";
+import { noteHandled } from "./lease-motion.js";
 import { type WakeCategory, type WakeEvent, type WakeQueueState, state } from "./state.js";
 import { applyRecheck, recheckVerdicts } from "./wake-recheck.js";
 
@@ -28,8 +29,8 @@ export const INFO_STALE_MS = 2 * 60 * 60_000;
 export const BRIEF_CACHE_MS = 30_000;
 /** 確かめに読む直近の発言の数 */
 export const WAKE_CHECK_MESSAGES = 40;
-/** 最後のツールの呼び出しからこの時間内なら、ターンの途中とみなす (1回の Bash の上限 10 分に合わせる) */
-export const MID_TURN_WINDOW_MS = 10 * 60_000;
+/** ターンがこの長さを超えたら、終わりの知らせを取り逃がしたものとして途中でないとみなす */
+export const MID_TURN_WINDOW_MS = 30 * 60_000;
 /** 1回あたりに Conductor が読み直す文脈の推定 (トークン)。Console の統計の推定に使う */
 export const TOKENS_PER_WAKE = 420_000;
 const SEEN_LIMIT = 500;
@@ -48,11 +49,16 @@ export function wakeMarker(seq: number): string {
 
 /** ターンの途中に $.prompt.submit で渡した文はターンが終わるまで届かない (古い文がたまる) */
 export function isMidTurn(now: number = Date.now()): boolean {
-  return (
-    state.conductorWorking &&
-    state.lastToolCallAt !== null &&
-    now - state.lastToolCallAt < MID_TURN_WINDOW_MS
-  );
+  if (!state.conductorWorking) return false;
+  const started = state.turnStartedAt ? Date.parse(state.turnStartedAt) : Number.NaN;
+  return !Number.isFinite(started) || now - started < MID_TURN_WINDOW_MS;
+}
+
+/** 届いた起こしに載った lease を、Conductor が処理中として残す */
+function markHandled(events: WakeEvent[], now: number): void {
+  for (const e of events) {
+    if (e.kind === "worker") noteHandled(e.ref.replace(/#still$/, ""), new Date(now));
+  }
 }
 
 export function isUsageLimited(now: number): boolean {
@@ -521,6 +527,7 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   }
   q.seq = seq;
   q.items = [];
+  markHandled(events, now);
   q.lastWakeAt = now;
   q.heldByLimit = false;
   q.stopped = false;
@@ -586,6 +593,7 @@ export async function confirmWake(
   }
   if (recent && markerSeen(recent, inflight.seq)) {
     q.inflight = null;
+    markHandled(inflight.events, now);
     for (const e of inflight.events) {
       for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
     }

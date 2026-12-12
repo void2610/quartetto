@@ -128,6 +128,8 @@ export interface ConductorState {
       since: string;
       sentAt?: string;
       nudgedAt?: string;
+      /** この状態の起こしが Conductor に届いた時刻 */
+      handledAt?: string;
       running?: string;
       /** 最後に読んだ Muse の信号。読めなければ null、まだ読んでいなければ無い */
       stopVisible?: boolean | null;
