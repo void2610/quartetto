@@ -1,4 +1,4 @@
-import { workerProfile } from "./pure/worker-profile.js";
+import { resolveAdapterKind, workerProfile } from "./pure/worker-profile.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NUDGE_STILL_MS } from "./lease-motion.js";
 import { state } from "./state.js";
@@ -109,5 +109,5 @@ const policies: Record<"passive" | "thread", RecoveryPolicy> = {
 };
 
 export function recoveryFor(kind: string | undefined): RecoveryPolicy {
-  return policies[workerProfile(kind ?? "")?.recovery ?? "passive"];
+  return policies[workerProfile(resolveAdapterKind(kind ?? "", kind))?.recovery ?? "passive"];
 }
