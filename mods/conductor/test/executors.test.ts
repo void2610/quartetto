@@ -372,11 +372,12 @@ describe("EX-05 検証", () => {
       ...ctx,
       lease: { ...ctx.lease, external_ref: { session_id: "sess-1", brief_branch } },
     });
+    // `<QT-BRANCH>-` で始まる別名は自動で受け入れるので、ここは前が合わない名前で確かめる
     const text = reportText.replace(
       "qt/tsk_0123456789abcdef-work",
-      "work/tsk_0123456789abcdef-cause",
+      "qt/tsk_0123456789abcdef-cause",
     );
-    const caps = fakeCaps(() => ({ head: { ref: "work/tsk_0123456789abcdef-cause" } }));
+    const caps = fakeCaps(() => ({ head: { ref: "qt/tsk_0123456789abcdef-cause" } }));
     const before = await verifyFinished(
       caps.toolCall,
       withBranch("work/tsk_0123456789abcdef"),
@@ -385,10 +386,40 @@ describe("EX-05 検証", () => {
     expect(before.state).toBe("needs_input");
     const after = await verifyFinished(
       caps.toolCall,
-      withBranch("work/tsk_0123456789abcdef-cause"),
+      withBranch("qt/tsk_0123456789abcdef-cause"),
       text,
     );
     expect(after.state).toBe("finished");
+  });
+
+  it("(b) 報告のブランチが QT-BRANCH と同じ名前なら、今までどおり finished", async () => {
+    const branchCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: { session_id: "sess-1", brief_branch: "work/tsk_0123456789abcdef" },
+      },
+    };
+    const text = reportText.replace("qt/tsk_0123456789abcdef-work", "work/tsk_0123456789abcdef");
+    const caps = fakeCaps(() => ({ head: { ref: "work/tsk_0123456789abcdef" } }));
+    expect((await verifyFinished(caps.toolCall, branchCtx, text)).state).toBe("finished");
+  });
+
+  it("(c) 報告のブランチの前が QT-BRANCH と合わない別の名前なら needs_input のまま", async () => {
+    const branchCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: { session_id: "sess-1", brief_branch: "work/tsk_0123456789abcdef" },
+      },
+    };
+    const text = reportText.replace("qt/tsk_0123456789abcdef-work", "work/tsk_other");
+    const caps = fakeCaps(() => ({ head: { ref: "work/tsk_other" } }));
+    const ng = await verifyFinished(caps.toolCall, branchCtx, text);
+    expect(ng.state).toBe("needs_input");
+    if (ng.state === "needs_input") {
+      expect(ng.questions.join(" ")).toContain("QT-BRANCH");
+    }
   });
 
   it("FIX-26 (EX-05): QT-PR: none では報告のコミットが base に実在すれば finished", async () => {
