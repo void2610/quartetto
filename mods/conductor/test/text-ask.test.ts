@@ -8,8 +8,12 @@ describe("ターンの文で判断を求めたか", () => {
       hit: "言っていただければ",
     });
     expect(findTextAsk("**あなたの返事を待っているもの**\n- #440 のマージ")?.hit).toBe(
-      "返事を待っている",
+      "あなたの返事を待っている",
     );
+    expect(findTextAsk("お返事をお待ちしています。")).toEqual({
+      kind: "judgment",
+      hit: "お返事をお待ちしています",
+    });
     expect(findTextAsk("この形で入れてよいですか？")?.hit).toBe("てよいですか");
     expect(findTextAsk("A と B のどちらにしますか。")?.hit).toBe("どちらにしますか");
   });
@@ -23,16 +27,25 @@ describe("ターンの文で判断を求めたか", () => {
     // 12/9 の実測: Muse の許可のカードが無いことを書いた文を、判断の求めとして拾った
     expect(findTextAsk("止めて答えを待っている許可のカードもありません。")).toBeNull();
     expect(findTextAsk("あなたの答えを待っているものはありません。")).toBeNull();
-    expect(findTextAsk("返事を待っていますが、カードはありません。")?.hit).toBe(
-      "返事を待っています",
+    expect(findTextAsk("あなたの返事を待っていますが、カードはありません。")?.hit).toBe(
+      "あなたの返事を待っています",
     );
+  });
+
+  it("Muse の返事を待つ文は判断の求めと数えない", () => {
+    // 起こし #1223 の実測: 待っているのは Muse の返事で、人間に判断は求めていない
+    expect(
+      findTextAsk("キーの用意と、Claude Code から答えが返るかの確かめ（返事を待っています）"),
+    ).toBeNull();
+    expect(findTextAsk("返事を待っています。")).toBeNull();
+    expect(findTextAsk("判断を待っています。")).toBeNull();
   });
 
   it("ほかの者が待っている様子を伝える文は拾わない", () => {
     // 12/11 の実測: Muse が返事を待っていたことを伝えた文を、判断の求めとして拾った
     expect(findTextAsk("Muse は、返事を待っているという報告を出していました。")).toBeNull();
     expect(findTextAsk("Muse は判断を待っていると書いていました。")).toBeNull();
-    expect(findTextAsk("返事を待っています。")?.hit).toBe("返事を待っています");
+    expect(findTextAsk("あなたの判断を待っています。")?.hit).toBe("あなたの判断を待っています");
   });
 });
 
