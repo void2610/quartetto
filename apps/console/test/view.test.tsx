@@ -6,6 +6,7 @@ import type { ConsoleExecutorItem, ConsoleSnapshot } from "@quartetto/core/pure/
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { agentFromSnapshot, hostFromSnapshot } from "../src/snapshot-details.js";
 import {
   AppView,
   ExecutorDetailView,
@@ -2437,6 +2438,25 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     host_id,
     executor_id: agent_id,
   });
+  it("取得済みの一覧からエージェントと台の経過を補うときは、該当する作業だけを新しい順に出す", () => {
+    const data = {
+      ...detailSnapshot,
+      events: [3, 2, 1].map((seq) => ({
+        ...event(seq, "", "", "lease.acquired", {}, "", seq),
+        task_id: `tsk_rd${seq}`,
+      })),
+    };
+    const agent = agentFromSnapshot(data, "claude");
+    const host = hostFromSnapshot(data, "mac-b");
+    expect(agent?.events.map((e) => e.seq)).toEqual([2, 1]);
+    expect(host?.events.map((e) => e.seq)).toEqual([3, 2]);
+    expect(host?.events[1]).toMatchObject({
+      task_title: "Console：エージェントと台の詳細画面を描く",
+      agent_id: "claude",
+      host_id: "mac-b",
+    });
+  });
+
   const allEvents = [
     event(
       100,
