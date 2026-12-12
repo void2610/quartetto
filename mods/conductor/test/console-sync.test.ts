@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Caps, HubFetch } from "../src/caps.js";
+import type { Caps, ConsoleSocket, HubFetch } from "../src/caps.js";
 import {
   recordChatMessage,
   recordTurnComplete,
@@ -8,7 +8,9 @@ import {
   takeFirstTurnConsoleContext,
 } from "../src/console-sync.js";
 import {
-  CONSOLE_WAIT_RETRY_MS,
+  CONSOLE_SOCKET_PING_MS,
+  CONSOLE_SOCKET_RETRY_MAX_MS,
+  consoleSocketUrl,
   consoleWaitLoop,
   consoleWaitOnce,
   humanEventText,
@@ -68,7 +70,7 @@ describe("待ち受け (CN-12)", () => {
   const msg = { id: "con_0123456789abcdef", action: "note", ref: null, text: "様子を見て" };
   it("伝言の投稿で待ちが解け、pick して控えに入れる。起こすのは 2 秒集めた後の送り出し", async () => {
     const { fetch, calls } = fakeFetch((call) => {
-      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      if (call.url.includes("pending=1")) return { items: [msg] };
       if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
       return {};
     });
@@ -88,17 +90,16 @@ describe("待ち受け (CN-12)", () => {
     const now = (state.wakeQueue.items[0]?.firstAt ?? 0) + HUMAN_GATHER_MS;
     await flushWake(caps, "https://hub.example", { now });
     expect(submitted).toEqual(["[qt-wake] #1 人間 1\n■ 人間\n- (con_0123456789abcdef) 様子を見て"]);
-    // CM-02: curl は timeout_s + 10、process.run はそれより長い timeoutMs
-    const waitCall = calls.find((c) => c.url.includes("/wait"));
-    expect(waitCall?.url).toContain("timeout_s=55");
-    expect(waitCall?.init?.maxTimeSeconds).toBe(65);
-    expect(waitCall?.init?.timeoutMs).toBeGreaterThan(65_000);
+    // 未読の取り込みは長い待ち受けではなく pending=1 の1回だけ
+    const pendingCalls = calls.filter((c) => c.url.includes("pending=1"));
+    expect(pendingCalls).toHaveLength(1);
+    expect(calls.some((c) => c.url.includes("/wait"))).toBe(false);
     // CN-13: in_reply_to の控えが残る
     expect(state.pendingConsoleReplyTo).toBe(msg.id);
   });
   it("ターンの途中でも pick して控えに入れ、prompt.submit はしない (ツールの結果に載せる)", async () => {
     const { fetch } = fakeFetch((call) => {
-      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      if (call.url.includes("pending=1")) return { items: [msg] };
       if (call.url.includes("/pick")) return { id: msg.id };
       return {};
     });
@@ -145,7 +146,7 @@ describe("待ち受け (CN-12)", () => {
       attachments: [{ id: "att_0123456789abcdef", mime: "image/webp", size: 5 }],
     };
     const { fetch } = fakeFetch((call) => {
-      if (call.url.includes("/v1/console/messages/wait")) return { items: [withImage] };
+      if (call.url.includes("pending=1")) return { items: [withImage] };
       if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
       if (call.url.includes("/v1/console/attachments/att_0123456789abcdef"))
         return { id: "att_0123456789abcdef", mime: "image/webp", size: 5, data_base64: "AQIDBAU=" };
@@ -172,7 +173,7 @@ describe("待ち受け (CN-12)", () => {
   });
   it("pick に失敗した伝言は控えに入れない", async () => {
     const { fetch } = fakeFetch((call) => {
-      if (call.url.includes("/v1/console/messages/wait")) return { items: [msg] };
+      if (call.url.includes("pending=1")) return { items: [msg] };
       throw new Error("409 already picked");
     });
     const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
@@ -180,116 +181,195 @@ describe("待ち受け (CN-12)", () => {
     expect(result).toEqual({ received: 1, picked: 0 });
     expect(state.wakeQueue.items).toEqual([]);
   });
-  it("失敗したら5秒あけてやり直す", async () => {
-    let attempts = 0;
-    const { fetch } = fakeFetch(() => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("hub unreachable");
-      return { items: [] };
-    });
+  /** 長命の接続の代役。ping には pong を返し、指定回数で閉じる */
+  class FakeSocket implements ConsoleSocket {
+    private readonly listeners = new Map<string, ((event: { data?: unknown }) => void)[]>();
+    pings = 0;
+    closed = false;
+    constructor(private readonly closeAfterPings = Number.POSITIVE_INFINITY) {}
+    addEventListener(
+      type: "open" | "message" | "close" | "error",
+      listener: (event: { data?: unknown }) => void,
+    ): void {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    }
+    emit(type: string, data?: unknown): void {
+      for (const listener of this.listeners.get(type) ?? []) listener({ data });
+    }
+    send(data: string): void {
+      if (data !== "ping") return;
+      this.pings += 1;
+      this.emit("message", "pong");
+      if (this.pings >= this.closeAfterPings) this.emit("close");
+    }
+    close(): void {
+      this.closed = true;
+      this.emit("close");
+    }
+  }
+
+  it("時間を進めて 55 秒を何度越えても、接続は1本のまま張り直されない", async () => {
+    const { fetch, calls } = fakeFetch(() => ({ items: [] }));
     const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
-    const sleeps: number[] = [];
-    await consoleWaitLoop(caps, "https://hub.example", {
-      iterations: 2,
-      sleep: async (ms) => {
-        sleeps.push(ms);
-      },
-    });
-    expect(attempts).toBe(2);
-    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
-    expect(CONSOLE_WAIT_RETRY_MS).toBe(5_000);
-  });
-  it("待ちが一瞬で空のまま返ったら、間を置いてから呼び直す", async () => {
-    let attempts = 0;
-    const { fetch } = fakeFetch(() => {
-      attempts += 1;
-      return { items: [] };
-    });
-    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const sockets: FakeSocket[] = [];
     const sleeps: number[] = [];
     let clock = 0;
     await consoleWaitLoop(caps, "https://hub.example", {
-      iterations: 3,
+      iterations: 1,
       now: () => clock,
       sleep: async (ms) => {
         sleeps.push(ms);
         clock += ms;
       },
-    });
-    expect(attempts).toBe(3);
-    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS, CONSOLE_WAIT_RETRY_MS]);
-  });
-  it("待ちが時間をかけて返ったら、間を置かずに次を待つ", async () => {
-    let clock = 0;
-    const { fetch } = fakeFetch(() => {
-      clock += 55_000;
-      return { items: [] };
-    });
-    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
-    const sleeps: number[] = [];
-    await consoleWaitLoop(caps, "https://hub.example", {
-      iterations: 3,
-      now: () => clock,
-      sleep: async (ms) => {
-        sleeps.push(ms);
+      connect: (url, headers) => {
+        expect(url).toBe("wss://hub.example/v1/console/messages/socket");
+        expect(headers).toEqual({});
+        const socket = new FakeSocket(12);
+        sockets.push(socket);
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
       },
     });
-    expect(sleeps).toEqual([]);
+    expect(consoleSocketUrl("http://hub.example/")).toBe(
+      "ws://hub.example/v1/console/messages/socket",
+    );
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.pings).toBe(12);
+    expect(clock).toBeGreaterThanOrEqual(55_000 * 6);
+    expect(sleeps.every((ms) => ms === CONSOLE_SOCKET_PING_MS)).toBe(true);
+    // 未読の取り込みは接続直後の1回だけ (pong では取り直さない)
+    expect(calls.filter((c) => c.url.includes("pending=1"))).toHaveLength(1);
   });
-  it("2回続けて失敗しても、sleep を挟んで3回目を試す", async () => {
-    let attempts = 0;
-    const { fetch } = fakeFetch(() => {
-      attempts += 1;
-      if (attempts <= 2) throw new Error("hub unreachable");
-      return { items: [] };
-    });
-    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
-    const sleeps: number[] = [];
-    await consoleWaitLoop(caps, "https://hub.example", {
-      iterations: 3,
-      sleep: async (ms) => {
-        sleeps.push(ms);
-      },
-    });
-    expect(attempts).toBe(3);
-    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS, CONSOLE_WAIT_RETRY_MS]);
-  });
-  it("sleep が例外を投げても、ループは止まらず次の待ち受けを試す", async () => {
-    let attempts = 0;
-    const { fetch } = fakeFetch(() => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("hub unreachable");
-      return { items: [] };
-    });
-    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
-    await expect(
-      consoleWaitLoop(caps, "https://hub.example", {
-        iterations: 2,
-        sleep: async () => {
-          throw new Error("clock unavailable");
-        },
-      }),
-    ).resolves.toBeUndefined();
-    expect(attempts).toBe(2);
-  });
-  it("既定の待ちは Caps.clockSleep ($.clock.sleep) を使う", async () => {
-    let attempts = 0;
-    const { fetch } = fakeFetch(() => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("hub unreachable");
-      return { items: [] };
-    });
-    const sleeps: number[] = [];
+
+  it("close と error の後は指数の待ちで張り直し、直後に未読を1回取る", async () => {
+    const { fetch, calls } = fakeFetch(() => ({ items: [] }));
+    let tokenSeq = 0;
     const caps = {
       fetch,
       promptSubmit: async () => undefined,
-      clockSleep: async (ms: number) => {
-        sleeps.push(ms);
-      },
+      hubToken: async () => `token-${++tokenSeq}`,
     } as unknown as Caps;
-    await consoleWaitLoop(caps, "https://hub.example", { iterations: 2 });
-    expect(attempts).toBe(2);
-    expect(sleeps).toEqual([CONSOLE_WAIT_RETRY_MS]);
+    const headersSeen: Record<string, string>[] = [];
+    const endings = ["close", "error", "close", "close"];
+    const backoffs: number[] = [];
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: endings.length,
+      sleep: async (ms) => {
+        // ping の待ちは時間が進まないものとして止め、張り直しの待ちだけ記録する
+        if (ms === CONSOLE_SOCKET_PING_MS) return new Promise<void>(() => undefined);
+        backoffs.push(ms);
+      },
+      connect: (_url, headers) => {
+        headersSeen.push(headers);
+        const socket = new FakeSocket();
+        const ending = endings[headersSeen.length - 1] as string;
+        queueMicrotask(() => {
+          socket.emit("open");
+          socket.emit(ending);
+          // error の後に close が来ても、張り直しは1回だけ
+          if (ending === "error") socket.emit("close");
+        });
+        return socket;
+      },
+    });
+    expect(backoffs).toEqual([1_000, 2_000, 4_000]);
+    // 張り直すたびに今の認証で接続する
+    expect(headersSeen).toEqual([
+      { Authorization: "Bearer token-1" },
+      { Authorization: "Bearer token-2" },
+      { Authorization: "Bearer token-3" },
+      { Authorization: "Bearer token-4" },
+    ]);
+    // 未読の取り込みは接続ごとに直後の1回ずつ
+    expect(calls.filter((c) => c.url.includes("pending=1"))).toHaveLength(endings.length);
+    // 切れたことと張り直したことは Hub の記録に残る
+    const eventTypes = calls.filter((c) => c.url.includes("/v1/events")).map((c) => c.body.type);
+    expect(eventTypes).toContain("conductor.console_socket_disconnected");
+    expect(eventTypes).toContain("conductor.console_socket_reconnected");
+  });
+
+  it("張り直しの待ちは上限で止まる", async () => {
+    const { fetch } = fakeFetch(() => ({ items: [] }));
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const backoffs: number[] = [];
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 9,
+      sleep: async (ms) => {
+        if (ms === CONSOLE_SOCKET_PING_MS) return new Promise<void>(() => undefined);
+        backoffs.push(ms);
+      },
+      connect: () => {
+        const socket = new FakeSocket();
+        queueMicrotask(() => {
+          socket.emit("open");
+          socket.emit("close");
+        });
+        return socket;
+      },
+    });
+    expect(backoffs).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    expect(CONSOLE_SOCKET_RETRY_MAX_MS).toBe(60_000);
+  });
+
+  it("接続そのものに失敗しても指数の待ちで張り直し、未読は開いた直後だけ取る", async () => {
+    const { fetch, calls } = fakeFetch(() => ({ items: [] }));
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const backoffs: number[] = [];
+    let attempts = 0;
+    await consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 2,
+      sleep: async (ms) => {
+        if (ms === CONSOLE_SOCKET_PING_MS) return new Promise<void>(() => undefined);
+        backoffs.push(ms);
+      },
+      connect: () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("connect failed");
+        const socket = new FakeSocket();
+        queueMicrotask(() => {
+          socket.emit("open");
+          socket.emit("close");
+        });
+        return socket;
+      },
+    });
+    expect(backoffs).toEqual([1_000]);
+    expect(calls.filter((c) => c.url.includes("pending=1"))).toHaveLength(1);
+  });
+
+  it("知らせが届いたら未読を取り、pick して控えに入れる。接続は閉じない", async () => {
+    let pendingFetches = 0;
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.includes("pending=1")) {
+        pendingFetches += 1;
+        return { items: pendingFetches === 1 ? [] : [msg] };
+      }
+      if (call.url.includes("/pick")) return { id: msg.id };
+      return {};
+    });
+    const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;
+    const socket = new FakeSocket();
+    const loop = consoleWaitLoop(caps, "https://hub.example", {
+      iterations: 1,
+      sleep: async (ms) => {
+        if (ms === CONSOLE_SOCKET_PING_MS) return new Promise<void>(() => undefined);
+      },
+      connect: () => {
+        queueMicrotask(() => socket.emit("open"));
+        return socket;
+      },
+    });
+    // 接続直後の未読の取り込みが終わるまで待つ
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pendingFetches).toBe(1);
+    socket.emit("message", "notify");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pendingFetches).toBe(2);
+    expect(state.wakeQueue.items.map((e) => e.text)).toEqual(["(con_0123456789abcdef) 様子を見て"]);
+    expect(socket.closed).toBe(false);
+    expect(calls.some((c) => c.url.includes("/wait"))).toBe(false);
+    socket.emit("close");
+    await loop;
   });
 });
 
