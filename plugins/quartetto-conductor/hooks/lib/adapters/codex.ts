@@ -6,13 +6,14 @@
 // - exec では承認は聞かれない (-a never は効かない)。approval_policy="never" と sandbox を明示する
 import type { AgentAdapter } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
-import { shellQuote } from "../host-shell.js";
+import { runShellOnHost, shellQuote } from "../host-shell.js";
 import {
   type CliEvents,
   type HeadlessCliSpec,
   createHeadlessCliAdapter,
   parseCliEvents,
 } from "./cli-common.js";
+import { workDirShell } from "./workspace.js";
 
 export function parseCodexEvents(text: string): CliEvents {
   return parseCliEvents(text, (out, ev) => {
@@ -45,13 +46,44 @@ export const codexSpec: HeadlessCliSpec = {
   kind: "codex",
   label: "Codex",
   extraRules: [
-    "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。外への書き込みは失敗するので、要る場合は報告に残す",
+    "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。作業フォルダの .git はブランチの作成とコミットのために書き込める。外への書き込みは失敗するので、要る場合は報告に残す",
   ],
+  async extraRunArgs(caps, lease, host, resumeSessionId) {
+    // 続きは最初の実行の書き込める範囲を引き継ぐので、確かめもしない
+    if (resumeSessionId) return "";
+    // sandbox (workspace-write) は書き込める範囲の中でも .git を読み取り専用にするため、
+    // git dir を --add-dir で書き込める範囲に足す。worktree では共通の git dir が別にあるので、
+    // 違う場所ならそれも足す。共通の git dir は相対パスで返ることがあるので、
+    // 作業フォルダ基準で絶対パスに直してから git dir と比べる
+    const script = [
+      `cd ${workDirShell(lease)} || exit 1`,
+      "git rev-parse --absolute-git-dir || exit 1",
+      "qt_common=$(git rev-parse --git-common-dir) || exit 1",
+      `case "$qt_common" in /*) printf '%s\\n' "$qt_common" ;; *) (cd "$qt_common" && pwd -P) ;; esac`,
+    ].join("\n");
+    let result: Awaited<ReturnType<typeof runShellOnHost>>["result"];
+    try {
+      ({ result } = await runShellOnHost(caps, host, script, { timeoutMs: 30_000 }));
+    } catch {
+      return "";
+    }
+    // git のリポジトリでない作業フォルダでは足さず、従来どおり起こす
+    if (result.exitCode !== 0) return "";
+    const [gitDir, commonDir] = result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (!gitDir) return "";
+    const dirs = commonDir && commonDir !== gitDir ? [gitDir, commonDir] : [gitDir];
+    return dirs.map((dir) => `--add-dir ${shellQuote(dir)}`).join(" ");
+  },
   runCommand(_lease, opts) {
     // モデルはエージェントの行の config.model。null なら既定 (ChatGPT の枠で使えるもの)。
     // 台の ~/.codex/config.toml の既定は書き換えないので、-m で毎回渡す
     const model = opts.model ?? "gpt-6.2-sol";
     if (opts.resumeSessionId) {
+      // 続きは最初の実行の sandbox (書き込める範囲) を引き継ぐので --add-dir は足さない
+      // (codex exec resume は --add-dir を受け付けない)
       return [
         opts.binaryShell,
         "exec",
@@ -79,6 +111,7 @@ export const codexSpec: HeadlessCliSpec = {
       shellQuote(model),
       "-s",
       "workspace-write",
+      opts.extraArgs,
       "-c",
       shellQuote('approval_policy="never"'),
       "--json",
@@ -88,7 +121,9 @@ export const codexSpec: HeadlessCliSpec = {
       "-",
       "<",
       shellQuote(`${opts.dir}/brief.txt`),
-    ].join(" ");
+    ]
+      .filter(Boolean)
+      .join(" ");
   },
   parseEvents: parseCodexEvents,
 };
