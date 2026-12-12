@@ -1,5 +1,4 @@
 import {
-  type ConsoleExecutorItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   activeLeaseForTask,
@@ -177,7 +176,7 @@ export function taskMenuItems(
       },
     });
   }
-  // 現状確認は status を引くだけなので、active な lease があれば実行先を問わずに出す
+  // 現状確認は status を引くだけなので、active な lease があればエージェントを問わずに出す
   if (lease) {
     items.push({
       label: "現状確認",
@@ -188,8 +187,8 @@ export function taskMenuItems(
       },
     });
   }
-  // 止め方 (アダプターの interrupt) の無い実行先の lease には出さない
-  if (lease && !waiting && canInterruptLease(lease, snapshot.executors)) {
+  // 止め方 (アダプターの interrupt) の無いエージェントの lease には出さない
+  if (lease && !waiting && canInterruptLease(lease, snapshot.agents)) {
     items.push({
       label: "止めて",
       icon: <Square size={18} />,
@@ -296,39 +295,5 @@ export function projectMenuItems(input: {
         copyWithToast(`${window.location.origin}${window.location.pathname}${input.href}`),
     },
   );
-  return items;
-}
-
-/** 実行先のメニューの項目 (CN-27 (3)) */
-export function executorMenuItems(
-  snapshot: ConsoleSnapshot,
-  executor: ConsoleExecutorItem,
-): CtxMenuItem[] {
-  const items: CtxMenuItem[] = [
-    {
-      label: "詳細を開く",
-      icon: <Eye size={18} />,
-      onSelect: () => {
-        window.location.hash = routeHash({ kind: "resource", executorId: executor.id });
-      },
-    },
-    {
-      label: "名前をコピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(executor.name),
-    },
-  ];
-  const active = snapshot.leases.find(
-    (l) => l.executor_id === executor.id && l.status === "active" && l.task_id,
-  );
-  if (active?.task_id) {
-    items.push({
-      label: "作業中のタスクを開く",
-      icon: <ArrowRight size={18} />,
-      onSelect: () => {
-        window.location.hash = routeHash({ kind: "task", taskId: active.task_id as string });
-      },
-    });
-  }
   return items;
 }

@@ -1,8 +1,8 @@
 // quartetto-worker は user スコープに入れず、台の置き場から --plugin-dir でその Worker の claude だけに
 // 読み込ませる (docs/design/worker-lifecycle.md の8節)。人間も Claude を使う台で人間のセッションに効かせないため
-import type { LeaseWithContext } from "./pure/executor.js";
+import type { LeaseWithContext } from "./pure/worker.js";
+import { runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { runOnLeaseHost } from "./executors/workspace.js";
 import { shellQuote } from "./host-shell.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 import { armFlush, enqueue, persistWakeQueue } from "./wake-queue.js";
@@ -135,10 +135,10 @@ export async function prepareWorkerPlugin(
     enqueue(
       {
         kind: "worker-plugin",
-        ref: lease.executor.id,
+        ref: lease.worker.id,
         action: "failed",
         category: "attention",
-        text: `${lease.executor.id} の ${note} (lease ${lease.lease.id})`,
+        text: `${lease.worker.id} の ${note} (lease ${lease.lease.id})`,
       },
       now,
     );

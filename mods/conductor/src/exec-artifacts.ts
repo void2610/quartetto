@@ -1,5 +1,5 @@
 import { isServiceOnlyUrl, normalizeArtifactKind } from "@quartetto/core/pure/deliverable";
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
 import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";

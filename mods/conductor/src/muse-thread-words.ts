@@ -1,7 +1,7 @@
 // Muse のスレッドから引き継いだ作業で、スレッドで人間が繰り返した要求を Worker が知らずに作り直さないよう、人間の発言を原文で指示書に載せる
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { QT_MUSE_LOCK_WAIT_MS, museHostOf, runQtMuseOnHost } from "./adapters/muse.js";
 import type { Caps } from "./caps.js";
-import { QT_MUSE_LOCK_WAIT_MS, museHostOf, runQtMuseOnHost } from "./executors/muse.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
 
@@ -73,7 +73,8 @@ export async function museThreadWords(
     hubGet(caps.fetch, env.hubUrl, "/v1/hosts"),
   ]);
   const host = museHostOf(agentsOut, hostsOut);
-  if (!host) return { note: `Muse の実行先が無く、${url} の人間の発言を載せられませんでした` };
+  if (!host)
+    return { note: `Muse のエージェントが無く、${url} の人間の発言を載せられませんでした` };
   const out = await runQtMuseOnHost(
     caps,
     host,

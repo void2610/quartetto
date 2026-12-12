@@ -198,10 +198,11 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     await post(`/v1/leases/${res.body.id}/release`, {});
   });
 
-  it("旧い executor_id (提供元エージェントの id) でも同じ lease が取れる", async () => {
+  it("provider_id で提供元を指定して lease が取れる", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "claude-api-zai",
+      agent_id: "claude-api",
+      provider_id: "zai",
       requires: ["coding"],
     });
     expect(res.status).toBe(201);
@@ -209,7 +210,7 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     await post(`/v1/leases/${res.body.id}/release`, {});
     const anthropic = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "claude-api",
+      agent_id: "claude-api",
       requires: ["coding"],
     });
     expect(anthropic.status).toBe(201);

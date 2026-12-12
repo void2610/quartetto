@@ -1,40 +1,10 @@
 import type {
-  ConsoleExecutorItem,
   ConsoleHostItem,
   ConsoleLeaseItem,
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
-export { executorLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
-export function connectionChip(executor: ConsoleExecutorItem) {
-  // FIX-61 (追加): enabled が false の実行先は灰の丸で「無効」
-  if (!executor.enabled)
-    return (
-      <span className="chip chip-gray">
-        <span className="dot" />
-        無効
-      </span>
-    );
-  if (executor.agent_connected === null)
-    return (
-      <span className="chip chip-gray">
-        <span className="dot" />
-        待機
-      </span>
-    );
-  return executor.agent_connected ? (
-    <span className="chip chip-green">
-      <span className="dot" />
-      接続中
-    </span>
-  ) : (
-    <span className="chip chip-red">
-      <span className="dot" />
-      切断
-    </span>
-  );
-}
-
+export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
   const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
   if (paused)
@@ -67,11 +37,7 @@ export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date
 }
 
 export function isConductorLeaseOf(snapshot: ConsoleSnapshot, lease: ConsoleLeaseItem): boolean {
-  if (lease.agent_id) {
-    return (snapshot.agents ?? []).find((a) => a.id === lease.agent_id)?.kind === "conductor";
-  }
-  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
-  return executor?.kind === "conductor";
+  return (snapshot.agents ?? []).find((a) => a.id === lease.agent_id)?.kind === "conductor";
 }
 
 /** 作業中の数。Conductor の lease は台で何も起こさないので数えない (agents-hosts.md) */

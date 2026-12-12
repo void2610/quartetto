@@ -4325,7 +4325,7 @@ a.rd-row-name:hover {
     gap: var(--space-8);
   }
 }
-/* 実行先 (Resources.dc.html の値) */
+/* エージェント (Resources.dc.html の値) */
 .res-head {
   display: flex;
   align-items: center;
@@ -4732,7 +4732,7 @@ a.rd-row-name:hover {
   }
 }
 
-/* サイドバーの実行先の状態チップ (Main.dc.html の値)。
+/* サイドバーのエージェントの状態チップ (Main.dc.html の値)。
    FIX-59: 状態の行はリソースの項目の中の2行目。負の margin で詰めると
    項目の地の色に食い込むので、項目ごと覆う形にする */
 .nav-item-resources {
@@ -5978,7 +5978,7 @@ button.decision-rest-title::after {
 .task-row .t-meta {
   display: contents;
 }
-/* (15) 実行先のカードと中の行は縮める余地を持つ */
+/* (15) エージェントのカードと中の行は縮める余地を持つ */
 .exec-card,
 .exec-top,
 .meter-row,

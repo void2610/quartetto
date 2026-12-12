@@ -44,7 +44,7 @@ interface Definition {
   command?: string;
   config: Record<string, ConfigKey>;
   legacy: RequiredKeys;
-  executorLabel?: string;
+  agentKindLabel?: string;
   handoff?: string;
   usage?: "muse" | "antigravity" | "claude";
   profile?: WorkerProfile;
@@ -74,7 +74,7 @@ export const AGENT_CATALOG = {
   },
   "claude-api": {
     label: "Claude API",
-    executorLabel: "Claude（API）",
+    agentKindLabel: "Claude（API）",
     logo: "claude",
     command: "claude -p",
     config: { cli_path: "string" },
@@ -88,7 +88,7 @@ export const AGENT_CATALOG = {
   },
   muse: {
     label: "Muse",
-    executorLabel: "Web",
+    agentKindLabel: "Web",
     logo: "muse",
     usage: "muse",
     config: { control_host: "string" },
@@ -134,10 +134,10 @@ export function agentDefinition(kind: string): Definition | undefined {
   return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
 }
 
-export function executorLabel(kind: string): string {
+export function agentKindLabel(kind: string): string {
   if (kind === "claude-local") return "Claude（ローカル）";
   if (kind === "claude-cloud") return "Claude（クラウド）";
-  return agentDefinition(kind)?.executorLabel ?? kind;
+  return agentDefinition(kind)?.agentKindLabel ?? kind;
 }
 
 export function limitHandoffOf(kind: string): AgentKind | null {

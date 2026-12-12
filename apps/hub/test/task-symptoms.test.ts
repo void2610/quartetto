@@ -2,7 +2,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
-import { executorBody, projectBody } from "./fixtures.js";
+import { projectBody } from "./fixtures.js";
 import { applyMigrations } from "./read-cost.js";
 
 // 人間の言った症状 (docs/design/task-state.md の受け取りの関門)
@@ -190,9 +190,21 @@ describe("受け取り待ちの状態", () => {
     const put = (path: string, body: unknown) =>
       req(path, { method: "PUT", body: JSON.stringify(body) });
     expect((await put("/v1/projects/scope", projectBody("Scope", null))).status).toBe(200);
-    expect((await put("/v1/executors/muse-host", executorBody("muse", "muse-host"))).status).toBe(
-      200,
-    );
+    expect(
+      (
+        await put("/v1/agents/muse-host", {
+          kind: "muse",
+          name: "muse-host",
+          pool_id: null,
+          needs: ["reach:ssh"],
+          abilities: ["coding"],
+          max_concurrency: null,
+          config: { control_host: "mac-a" },
+          enabled: true,
+          sort_order: 10,
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (
         await put("/v1/hosts/mac-a", {
@@ -227,7 +239,7 @@ describe("受け取り待ちの状態", () => {
       body: JSON.stringify({ project_id: "scope" }),
     });
     const lease = await post("/v1/leases", {
-      executor_id: "muse-host",
+      agent_id: "muse-host",
       project_id: "scope",
       task_id: id,
     });

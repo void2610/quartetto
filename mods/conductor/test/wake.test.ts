@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { MUSE_ERROR_MESSAGE } from "../src/adapters/muse.js";
+import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/adapters/muse.js";
+import { NO_REPORT_MESSAGE } from "../src/adapters/verify.js";
 import type { Caps } from "../src/caps.js";
-import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
-import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
-import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import {
   LEASE_STILL_MS,
@@ -44,7 +44,7 @@ import {
   wakeOnSessionStart,
   workerStateDetail,
 } from "../src/wake.js";
-import { EXECUTOR_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG } from "./fixtures.js";
 
 /** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
 async function wakeTick(
@@ -266,7 +266,7 @@ describe("起床ループ (7.7)", () => {
   it("報告が無い Worker へは最大2回までやり直しを求め、上限で起こす (FIX-11)", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -301,7 +301,7 @@ describe("起床ループ (7.7)", () => {
   it("成果物の URL の無い済み報告は成果物待ちとして分け、報告は done のまま記録する", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -328,7 +328,7 @@ describe("起床ループ (7.7)", () => {
     const base = Date.parse("2026-12-07T00:00:00.000Z");
     await wakeTick(caps, "https://hub.example", deps, new Date(base));
     expect(sent).toEqual([NO_DELIVERABLE_MESSAGE]);
-    // 送った続きで実行先の控えが上書きされても、報告の中身は Hub に残っている
+    // 送った続きでエージェントの控えが上書きされても、報告の中身は Hub に残っている
     expect(watchBeforeSend[0]).toEqual(
       expect.objectContaining({ action: "ask_deliverable", report_summary: "済んだ" }),
     );
@@ -355,7 +355,7 @@ describe("起床ループ (7.7)", () => {
   it("調べ物の済み報告に URL が無ければ Worker へ送り返さず、済みのまま Artifact を作るよう Conductor を起こす", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "muse",
+      agent_id: "muse",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
       external_ref: { work_kind: "research" },
@@ -401,7 +401,7 @@ describe("起床ループ (7.7)", () => {
   it("成果物の URL のある済み報告は finished のまま、成果物を1回だけ Hub へ登録する", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -462,7 +462,7 @@ describe("起床ループ (7.7)", () => {
   it("見回りは公開した Artifact の新しい URL だけを1回、タスクの成果物へ載せる", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "mac-a",
+      agent_id: "mac-a",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -668,7 +668,7 @@ describe("起床ループ (7.7)", () => {
     it("動かない Worker と中断のタスクを要対応で起こし、同じものでは2度起こさない", async () => {
       const lease = {
         id: "lse_00000000000000aa",
-        executor_id: "mac-a",
+        agent_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_00000000000000aa",
         acquired_at: new Date(base).toISOString(),
@@ -680,7 +680,7 @@ describe("起床ループ (7.7)", () => {
           respond: () => ({ items: [lease] }),
         },
         {
-          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          match: (u, m) => u.includes("/v1/agents") && m === "GET",
           respond: () => ({ items: [{ id: "mac-a", kind: "claude-local" }] }),
         },
         {
@@ -721,7 +721,7 @@ describe("起床ループ (7.7)", () => {
   describe("取り消したタスクに付いたままの Worker", () => {
     const lease = {
       id: "lse_00000000000000cc",
-      executor_id: "muse",
+      agent_id: "muse",
       project_id: "demo",
       task_id: "tsk_00000000000000cc",
       acquired_at: "2026-12-04T00:00:00.000Z",
@@ -768,7 +768,7 @@ describe("起床ループ (7.7)", () => {
   describe("状態が取れない Worker (WK-08)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "muse",
+      agent_id: "muse",
       project_id: "demo",
       task_id: null,
     };
@@ -977,7 +977,7 @@ describe("起床ループ (7.7)", () => {
               start: "relay",
               labels: ["tool:claude"],
               enabled: true,
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+              config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
             },
           ],
         }),
@@ -1050,7 +1050,7 @@ describe("起床ループ (7.7)", () => {
   it("見回り: 作業の1行と最後の動きは変わったときだけ lease へ PATCH する", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -1061,7 +1061,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
       },
     ];
@@ -1119,7 +1119,7 @@ describe("起床ループ (7.7)", () => {
   it("FIX-43: 同じ lease が working → needs_input を2回繰り返したら2回とも起こす", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -1130,7 +1130,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
       },
     ];
@@ -1164,11 +1164,11 @@ describe("起床ループ (7.7)", () => {
   it("終わった Muse の status は送るまで引かず、送ったら動くのを見るまで毎回引く。Muse 以外は毎回引く", async () => {
     const muse = {
       id: "lse_00000000000000aa",
-      executor_id: "muse",
+      agent_id: "muse",
       project_id: "demo",
       task_id: "tsk_00000000000000aa",
     };
-    const cloud = { ...muse, id: "lse_00000000000000bb", executor_id: "cloud" };
+    const cloud = { ...muse, id: "lse_00000000000000bb", agent_id: "cloud" };
     const routes: Route[] = [
       ...emptyRoutes,
       {
@@ -1176,7 +1176,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [muse, cloud] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({
           items: [
             { id: "muse", kind: "muse" },
@@ -1211,7 +1211,7 @@ describe("起床ループ (7.7)", () => {
   describe("FIX-62: needs_input / failed は2回続けて見てから記録・通知する", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       project_id: "demo",
       task_id: "tsk_2b29a3cc636c4178",
     };
@@ -1222,7 +1222,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
       },
     ];
@@ -1491,7 +1491,7 @@ describe("起床ループ (7.7)", () => {
   describe("Muse 側の応答エラー (mod が自分で続きを頼む)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "muse-web",
+      agent_id: "muse-web",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -1502,7 +1502,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({ items: [{ id: "muse-web", kind: "muse" }] }),
       },
     ];
@@ -1640,10 +1640,10 @@ describe("起床ループ (7.7)", () => {
     });
   });
 
-  describe("動かない lease (状態・実行先を問わず 10 分)", () => {
+  describe("動かない lease (状態・エージェントを問わず 10 分)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "muse-web",
+      agent_id: "muse-web",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
@@ -1654,7 +1654,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
       {
-        match: (u, m) => u.includes("/v1/executors") && m === "GET",
+        match: (u, m) => u.includes("/v1/agents") && m === "GET",
         respond: () => ({ items: [{ id: "muse-web", kind: "muse" }] }),
       },
     ];
@@ -2168,10 +2168,10 @@ describe("起床ループ (7.7)", () => {
         ...emptyRoutes,
         {
           match: (u, m) => u.includes("/v1/leases") && m === "GET",
-          respond: () => ({ items: [{ ...lease, executor_id: "cloud" }] }),
+          respond: () => ({ items: [{ ...lease, agent_id: "cloud" }] }),
         },
         {
-          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          match: (u, m) => u.includes("/v1/agents") && m === "GET",
           respond: () => ({ items: [{ id: "cloud", kind: "claude-cloud" }] }),
         },
       ]);
@@ -2203,18 +2203,18 @@ describe("起床ループ (7.7)", () => {
   describe("WK-09: セッション開始時の起床", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "muse-web",
+      agent_id: "muse-web",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
-    it("active な lease があれば1回だけ起こし、id・executor・題名が入る。5分の間隔は掛けない", async () => {
+    it("active な lease があれば1回だけ起こし、id・agent・題名が入る。5分の間隔は掛けない", async () => {
       const { caps, submitted } = fakeCaps([
         {
           match: (u, m) => u.includes("/v1/leases") && m === "GET",
           respond: () => ({ items: [lease] }),
         },
         {
-          match: (u, m) => u.includes("/v1/executors") && m === "GET",
+          match: (u, m) => u.includes("/v1/agents") && m === "GET",
           respond: () => ({ items: [{ id: "muse-web", name: "Muse (Web)" }] }),
         },
         {
@@ -2362,7 +2362,7 @@ describe("起床ループ (7.7)", () => {
   describe("同じ変化を2つの出どころから拾わない", () => {
     const lease = {
       id: "lse_0123456789abcdef",
-      executor_id: "mac-a",
+      agent_id: "mac-a",
       project_id: "demo",
       task_id: null,
     };
@@ -3043,7 +3043,7 @@ describe("起動し直しの記憶の索引", () => {
   });
 });
 
-describe("CI の足場の落ち (ランナー・実行先)", () => {
+describe("CI の足場の落ち (ランナー・エージェント)", () => {
   const hub = "https://hub.example";
   const now = Date.parse("2026-12-04T02:00:00Z");
   const old = "2026-12-04T01:30:00Z";
@@ -3057,7 +3057,7 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
   function setup(opts: {
     checkRuns?: unknown[];
     runners?: unknown[];
-    executors?: unknown[];
+    agents?: unknown[];
     ssh?: (argv: string[]) => number;
   }) {
     const routes: Route[] = [
@@ -3066,8 +3066,8 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
       { match: (u) => u.includes("/v1/leases"), respond: () => ({ items: [] }) },
       { match: (u) => u.includes("/v1/projects"), respond: () => ({ items: [] }) },
       {
-        match: (u) => u.includes("/v1/executors"),
-        respond: () => ({ items: opts.executors ?? [] }),
+        match: (u) => u.includes("/v1/agents"),
+        respond: () => ({ items: opts.agents ?? [] }),
       },
     ];
     const fake = fakeCaps(routes);
@@ -3257,7 +3257,7 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
   const min = 60_000;
   const lease = {
     id: "lse_f68b6d6b899e43ef",
-    executor_id: "mac-a-muse",
+    agent_id: "mac-a-muse",
     project_id: "demo",
     task_id: "tsk_1111111111111111",
     acquired_at: new Date(base).toISOString(),
@@ -3270,7 +3270,7 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
       respond: () => ({ items: leases() }),
     },
     {
-      match: (u, m) => u.includes("/v1/executors") && m === "GET",
+      match: (u, m) => u.includes("/v1/agents") && m === "GET",
       respond: () => ({ items: [{ id: "mac-a-muse", kind: "muse" }] }),
     },
     {
@@ -3330,7 +3330,7 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
     });
   });
 
-  it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
+  it("finished のまま 10 分で1回だけ、lease・エージェント・タスクの題と決めることを書いて要対応で起こす", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
     // Muse の休みは2回目から status を引かないが、記録した動きで見張る
@@ -3455,15 +3455,15 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
 });
 
 describe("起こしの Worker の節の1行", () => {
-  it("failed には落ちた理由 (実行先に届かない) を添える", () => {
+  it("failed には落ちた理由 (エージェントに届かない) を添える", () => {
     expect(
       workerStateDetail({
         state: "failed",
         reason:
-          "実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+          "エージェント win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
       }),
     ).toBe(
-      "：実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+      "：エージェント win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
     );
     expect(workerStateDetail({ state: "needs_input", questions: ["a", "b"] })).toBe("：a / b");
     expect(workerStateDetail({ state: "working" })).toBe("");

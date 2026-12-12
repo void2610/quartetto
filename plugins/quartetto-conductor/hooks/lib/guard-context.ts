@@ -22,8 +22,8 @@ export interface GuardContext {
   /** G-15: Claude の契約枠の使用量の水準と、その数字 */
   usageLevel?: "ok" | "save" | "stop";
   usageText?: string;
-  /** G-15: Claude の契約枠を使う executor の id */
-  claudeExecutorIds?: readonly string[];
+  /** G-15: Claude の契約枠を使う agent の id */
+  claudeAgentIds?: readonly string[];
   /** G-08: 人間が「マージしろ」と言いつけた PR (register.ts がマージのときだけ Hub の Console の会話から求める) */
   mergeGrant?: MergeGrant | null;
   /** G-15: 人間が Claude の Worker を言いつけてから、この時刻 (ms) までは G-15 を通す */

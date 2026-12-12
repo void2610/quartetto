@@ -97,11 +97,7 @@ describe("Console Worker の 403 (CN-02)", () => {
       snapshot: async () =>
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
-      executor: async (id: string) => ({ executor: { id } }) as never,
-      changeAgenda: async (input: unknown) => {
-        rpcCalls.push({ agenda: input });
-        return { ok: true };
-      },
+      agent: async (id: string) => ({ agent: { id } }) as never,
       postMessage: async (input: unknown) => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
@@ -163,34 +159,6 @@ describe("Console Worker の 403 (CN-02)", () => {
     } as unknown as ConsoleEnv["HUB"],
   };
 
-  it("確認事項の変更は認証したリクエストだけを Hub に渡す", async () => {
-    const input = {
-      id: "agd_test",
-      action: "remind",
-      updated_at: "2026-01-01T00:00:00.000Z",
-      at: "now",
-    };
-    const request = () =>
-      new Request("https://console.example/api/agenda", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
-    const count = rpcCalls.length;
-    expect(
-      (
-        await handleConsoleRequest(request(), env, {
-          verify: async () => {
-            throw new Error("missing");
-          },
-        })
-      ).status,
-    ).toBe(403);
-    expect(rpcCalls).toHaveLength(count);
-    expect((await handleConsoleRequest(request(), env, { verify: async () => ({}) })).status).toBe(
-      200,
-    );
-    expect(rpcCalls.pop()).toEqual({ agenda: input });
-  });
   it("JWT が無ければ /api/snapshot は 403", async () => {
     const res = await handleConsoleRequest(new Request("https://console.example/api/snapshot"), {
       ...env,
@@ -324,7 +292,7 @@ describe("Console Worker の 403 (CN-02)", () => {
       { finished: "demo", limit: 0, offset: undefined },
     ]);
   });
-  it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
+  it("タスクとエージェントの詳細は task(id) / agent(id) の RPC へ届く (CN-23)", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };
@@ -334,12 +302,12 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(task.status).toBe(200);
     expect(await task.json()).toEqual({ task: { id: "tsk_0123456789abcdef" } });
-    const executor = await handleConsoleRequest(
-      new Request("https://console.example/api/executors/mac-a", { headers }),
+    const agent = await handleConsoleRequest(
+      new Request("https://console.example/api/agents/mac-a", { headers }),
       e,
     );
-    expect(executor.status).toBe(200);
-    expect(await executor.json()).toEqual({ executor: { id: "mac-a" } });
+    expect(agent.status).toBe(200);
+    expect(await agent.json()).toEqual({ agent: { id: "mac-a" } });
   });
   it("記憶の画面: 中身は memoryData、答えと指示はそれぞれの RPC へ届く", async () => {
     const token = await sign(validPayload);

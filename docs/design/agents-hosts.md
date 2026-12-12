@@ -60,9 +60,9 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 
 提供先の枠の停止・枠の上限・同時に動かせる数は、エージェントのものと同じように候補の理由（`pool_paused`・`capacity_exceeded`・`provider_disabled`）として効かせる。429 で止まったときに次の提供先へ自動で切り替えることはしない（`usage_limited` として起こしに出す）。
 
-## 実行先の選び方と操作
+## エージェントとホストの選び方と操作
 
-`packages/core/src/pure/worker-profile.ts` の `resolveAdapterKind` がエージェントとホストの起動方式からアダプターを決める。エージェントのない lease だけは実行先の種類を使う。配置条件は各行のラベルで表し、途中送信・中断・再利用・承認・成果物の公開といった操作の制約は `WORKER_PROFILES` に置く。準備や後片付け、Console の中断表示はこの定義を参照する。
+`packages/core/src/pure/worker-profile.ts` の `resolveAdapterKind` がエージェントとホストの起動方式からアダプターを決める。配置条件は各行のラベルで表し、途中送信・中断・再利用・承認・成果物の公開といった操作の制約は `WORKER_PROFILES` に置く。準備や後片付け、Console の中断表示はこの定義を参照する。
 
 - Anthropic 互換の提供元で接続先・モデル・認証方法だけが違う場合は providers の行で表す。提供元ごとの分岐は要らない。
 - 新しい非対話 CLI は `HeadlessCliSpec` に固有のコマンドとイベントの解釈を書く。起動、再開、行単位の JSON 読み取り、完了と失敗の扱いは `cli-common.ts` が担う。
@@ -74,7 +74,7 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 
 ## Worker のモデル
 
-`external_ref.model` は実行先が選んだモデルを示す。Claude の起動では明示したモデルか作業種別に対応する別名を使う。互換 API では起動時も再割り当て時も提供先の行の `model` が優先される。既存の Claude セッションに次の指示を送るときはモデルを切り替えられないため、作業種別だけを更新し、起動時のモデルを引き継ぐ。
+`external_ref.model` はエージェントが選んだモデルを示す。Claude の起動では明示したモデルか作業種別に対応する別名を使う。互換 API では起動時も再割り当て時も提供先の行の `model` が優先される。既存の Claude セッションに次の指示を送るときはモデルを切り替えられないため、作業種別だけを更新し、起動時のモデルを引き継ぐ。
 
 ## ホスト情報の報告
 
@@ -106,22 +106,22 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 lease は、タスク 1 件を、あるエージェントが、あるホストで行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
 - 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。Claude API は提供先ごとに開き、候補の `provider_id` に提供先を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。指定を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台と提供先を lease に残す。
-- `POST /v1/leases` の指定は `agent_id`（と Claude API では `provider_id`）が正で、旧い `executor_id` も互換として受ける。提供元エージェントの旧い id（`claude-api-tokenharbor` など）は `agent_id: "claude-api"` と `provider_id` に読み替える。
-- lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
+- `POST /v1/leases` の指定は `agent_id`（Claude API では `provider_id` も）で渡す。
+- lease を取れるのは、エージェント・提供先・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
   - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
 - `POST /v1/leases` に `agent_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェント（と提供先の鍵）がホストに必要な機能を台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。台なしで動ける Muse は、台を渡されなければ台なしで照らす。
-- Conductor は、台に入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
+- Conductor は、台に入る作業を渡すとき `qt_exec_start` の `agent_id`と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 - 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を `qt_exec_cancel` で閉じ（タスクの受け取りは渡し先の報告で行うので、受け取りを求める `qt_exec_close` は使わない）、進み具合を書き添えた指示書で同じ台の渡し先に続きを渡す。
 
 ## ホストとエージェントの表から引くもの
 
-- アダプターは lease のエージェントの種類で選ぶ（`claude` はホストの `start` が `container` ならコンテナ、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease のホストの行から、エージェントの設定（`api_key_file`・`cli_path`・`model`・`base_url`・`auth_env`）はエージェントの行から引く（`workerConfigString`・`workerConfigOptional`）。Muse のつながりは、入るホストではなく `control_host` のホストから引く。エージェントの無い古い lease だけ、実行先の行から引く。
+- アダプターは lease のエージェントの種類で選ぶ（`claude` はホストの `start` が `container` ならコンテナ、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease のホストの行から、エージェントの設定（`api_key_file`・`cli_path`・`model`・`base_url`・`auth_env`）はエージェントの行から引く（`workerConfigString`・`workerConfigOptional`）。Muse のつながりは、入るホストではなく `control_host` のホストから引く。
 - SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡されたホストの行の `config.ssh_user`。行の無いホストは 404。
 - Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` のホストのうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許したホストだけ返す。
-- Conductor の見回り（ホストの稼働状況・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、実行先の行ではなくホストの表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継のホスト、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` のホスト。
+- Conductor の見回り（ホストの稼働状況・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、ホストの表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継のホスト、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` のホスト。
 - Conductor の起こし直しと Console の起動・終了の頼み先は、kind が `conductor` のエージェントの `config.relay_host`。
 - どれも使わないにしたホスト・行を外さない。使わないにするのは配り先から外すためで、ホストへ入る道は残す。
 
@@ -135,7 +135,7 @@ lease は、タスク 1 件を、あるエージェントが、あるホスト�
 
 ## Worker の復旧
 
-WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。実行先の種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。使用枠の測定周期・停止は利用契約ごとの UsageSource が扱う。
+WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。エージェントの種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。使用枠の測定周期・停止は利用契約ごとの UsageSource が扱う。
 
 ## 空き判定と取得
 

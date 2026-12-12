@@ -53,14 +53,14 @@ async function buildContext(
     sections.push(`## 記憶の索引\n${lines.join("\n")}`);
   }
 
-  // 2. 有効な lease (実行先、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
+  // 2. 有効な lease (エージェント、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
   const leases = await db
     .prepare(
-      `SELECT l.executor_id, l.project_id, l.acquired_at, t.title FROM leases l
+      `SELECT l.agent_id, l.project_id, l.acquired_at, t.title FROM leases l
        LEFT JOIN tasks t ON t.id = l.task_id
        WHERE l.status = 'active' ORDER BY l.acquired_at`,
     )
-    .all<{ executor_id: string; project_id: string; acquired_at: string; title: string | null }>();
+    .all<{ agent_id: string; project_id: string; acquired_at: string; title: string | null }>();
   const pausedPools = await db
     .prepare(
       "SELECT id, paused_until FROM pools WHERE paused_until IS NOT NULL AND paused_until > ?",
@@ -69,8 +69,7 @@ async function buildContext(
     .all<{ id: string; paused_until: string }>();
   if (leases.results.length || pausedPools.results.length) {
     const lines = leases.results.map(
-      (l) =>
-        `- ${l.title ?? "(タスクなし)"} — ${l.executor_id} / ${l.project_id} / ${l.acquired_at}`,
+      (l) => `- ${l.title ?? "(タスクなし)"} — ${l.agent_id} / ${l.project_id} / ${l.acquired_at}`,
     );
     for (const p of pausedPools.results)
       lines.push(`- pool ${p.id} は ${p.paused_until} まで停止中`);
@@ -177,12 +176,12 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
       db.prepare("SELECT status, n FROM task_status_counts").all<{ status: string; n: number }>(),
       db
         .prepare(
-          `SELECT id, executor_id, project_id, task_id, acquired_at, external_ref FROM leases
+          `SELECT id, agent_id, project_id, task_id, acquired_at, external_ref FROM leases
          WHERE status = 'active' ORDER BY acquired_at`,
         )
         .all<{
           id: string;
-          executor_id: string;
+          agent_id: string;
           project_id: string;
           task_id: string | null;
           acquired_at: string;
@@ -241,7 +240,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
   for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
   const active_leases: SummaryResponse["active_leases"] = leaseRows.results.map((row) => ({
     id: row.id,
-    executor_id: row.executor_id,
+    agent_id: row.agent_id,
     project_id: row.project_id,
     task_id: row.task_id,
     acquired_at: row.acquired_at,

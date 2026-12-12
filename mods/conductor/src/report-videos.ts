@@ -1,5 +1,5 @@
 // 人間は録画を Console のタスクから再生し、Conductor は画像を qt_video_frames で開くので、受け渡しに Conductor の呼び出しを使わない (docs/design/worker-recordings.md)
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
 import { shellQuote } from "./host-shell.js";
 import { hubPut } from "./hub-client.js";
@@ -29,7 +29,7 @@ export function videoMimeOf(path: string): string | null {
   return mediaMimeOf("video", path);
 }
 
-/** 報告のパスを実行先のシェルで読める形にする。Windows のパスは WSL の /mnt/<ドライブ> に、~ は $HOME に直す */
+/** 報告のパスをホストのシェルで読める形にする。Windows のパスは WSL の /mnt/<ドライブ> に、~ は $HOME に直す */
 export function hostPathShell(ref: string): string | null {
   const win = /^([A-Za-z]):[\\/](.*)$/.exec(ref);
   if (win) {
@@ -41,7 +41,7 @@ export function hostPathShell(ref: string): string | null {
   return null;
 }
 
-/** 実行先の cat を Hub の POST /v1/media へそのまま流す。録画・画像のバイト列を mod の文字列に通さない */
+/** ホストの cat を Hub の POST /v1/media へそのまま流す。録画・画像のバイト列を mod の文字列に通さない */
 export function uploadScript(input: {
   sshHost: string | null;
   pathShell: string;
@@ -72,7 +72,7 @@ export function reportKeyOf(report: unknown): string {
   return h.toString(16).padStart(8, "0");
 }
 
-/** 報告の artifacts のうち、その報告でまだ上げていない実行先の録画・画像を上げて成果物にする。上げた数を返す */
+/** 報告の artifacts のうち、その報告でまだ上げていないホストの録画・画像を上げて成果物にする。上げた数を返す */
 export async function linkReportedVideos(
   caps: Caps,
   hubUrl: string,

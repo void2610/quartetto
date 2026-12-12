@@ -119,7 +119,7 @@
 
 ## 5. Conductor 自身の作業
 
-Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。`qt_work_end` は、タスクに http(s) の成果物も `human_done` も無ければ断って成果物の登録を求める。引数 `deliverables`（{kind, ref} の配列）を渡せば、先に登録してから外す。
+Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。エージェント `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。`qt_work_end` は、タスクに http(s) の成果物も `human_done` も無ければ断って成果物の登録を求める。引数 `deliverables`（{kind, ref} の配列）を渡せば、先に登録してから外す。
 
 ## 6. 引き継ぎ
 

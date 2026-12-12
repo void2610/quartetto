@@ -1,5 +1,5 @@
 import { isServiceOnlyUrl, normalizeArtifactKind } from "./pure/deliverable.js";
-import type { LeaseWithContext } from "./pure/executor.js";
+import type { LeaseWithContext } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
 import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";

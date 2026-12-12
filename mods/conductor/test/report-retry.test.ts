@@ -1,8 +1,8 @@
 // 報告が読めないとき、Worker が指示書を見失っていても出し直せるよう、理由と JSON の形を返す
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { NO_REPORT_MESSAGE, verifyFinished } from "../src/adapters/verify.js";
 import type { ToolCall } from "../src/caps.js";
-import { NO_REPORT_MESSAGE, verifyFinished } from "../src/executors/verify.js";
 import { REPORT_RETRY_TEXT, reportRetryText } from "../src/wake.js";
 
 const noMcp: ToolCall = async (input) => {
@@ -12,11 +12,11 @@ const noMcp: ToolCall = async (input) => {
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "cloud",
+    agent_id: "cloud",
     task_id: "tsk_0123456789abcdef",
     external_ref: { session_id: "s", brief_branch: "main", brief_pr: "none" },
   },
-  executor: { id: "cloud", kind: "claude-cloud", capabilities: [], config: {} },
+  worker: { id: "cloud", kind: "claude-cloud", capabilities: [], config: {} },
   project: { id: "demo", repo: null, config: {} },
   task: { id: "tsk_0123456789abcdef", title: "直す" },
 };

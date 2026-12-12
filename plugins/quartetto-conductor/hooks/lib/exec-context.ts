@@ -1,10 +1,10 @@
 import {
-  type ExecutorAdapter,
+  type AgentAdapter,
   type LeaseWithContext,
   adapterKindOf,
-} from "./pure/executor.js";
+} from "./pure/worker.js";
+import { createAdapter } from "./adapters/registry.js";
 import type { Caps, HubFetch } from "./caps.js";
-import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
 import { state } from "./state.js";
@@ -20,9 +20,9 @@ export async function fetchLeaseContext(
   const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
   const ctx: LeaseWithContext = {
     lease: lease as LeaseWithContext["lease"],
-    // 互換の置き場。値はエージェント・台・提供先の行から組み立て、実行先の行は読まない (段6で外す)
-    executor: {
-      id: String(lease.agent_id ?? lease.executor_id),
+    // 値はエージェント・台・提供先の行から組み立てる
+    worker: {
+      id: String(lease.agent_id),
       kind: "",
       capabilities: [],
       config: {},
@@ -68,8 +68,8 @@ export async function fetchLeaseContext(
       `/v1/providers/${lease.provider_id}`,
     )) as LeaseWithContext["provider"];
   }
-  ctx.executor = {
-    id: ctx.agent?.id ?? String(lease.executor_id),
+  ctx.worker = {
+    id: ctx.agent?.id ?? String(lease.agent_id),
     kind: adapterKindOf(ctx),
     capabilities: (ctx.agent?.abilities as string[] | undefined) ?? [],
     config: {
@@ -88,7 +88,7 @@ export async function fetchLeaseContext(
   return ctx;
 }
 
-export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
+export function adapterFor(caps: Caps, ctx: LeaseWithContext): AgentAdapter {
   const kind = adapterKindOf(ctx);
   const adapter = createAdapter(caps, kind);
   if (!adapter) throw new HubRequestError(0, "no_adapter", `${kind} のアダプターがありません`);

@@ -27,17 +27,17 @@
 
 入力は `from_lease_id`（使い回す Worker の lease）と、`qt_exec_start` と同じタスクの内容（`goal` / `acceptance` / `constraints` / `extra` / `branch` / `work_kind` / `model`、任意の `task_id`）。
 
-1. 旧 lease の文脈（lease・executor・project・task）を Hub から読む。プロジェクトと実行先は旧 lease のものに固定する。入力で別の `project_id` / `executor_id` を指定したら検証エラーにする（使い回しは同じプロジェクトの次のタスク専用）。
+1. 旧 lease の文脈（lease・agent・host・project・task）を Hub から読む。プロジェクトとエージェントは旧 lease のものに固定する。入力で別の `project_id` / `agent_id` を指定したら検証エラーにする（使い回しは同じプロジェクトの次のタスク専用）。
 2. `task_id` が無ければ `qt_exec_start` と同じく goal からタスクを作る。
-3. 旧 lease を理由 `reassigned` で返却する。先に返さないと、同じフォルダに Worker は1つという制約（Hub の `one_lease_per_project` と実行先の同時実行数）に新しい lease が引っかかる。
-4. 同じ project・executor で新しい lease を取得する。取得そのものが上の2.の制約の強制点であり、使い回しでも迂回しない。
+3. 旧 lease を理由 `reassigned` で返却する。先に返さないと、同じフォルダに Worker は1つという制約（Hub の `one_lease_per_project` とエージェントの同時実行数）に新しい lease が引っかかる。
+4. 同じ project・agent・host で新しい lease を取得する。取得そのものが上の2.の制約の強制点であり、使い回しでも迂回しない。
 5. 新しい lease の `external_ref` に、旧 lease の `external_ref`（`session_id`・`workdir`・`host_label` など、生きているセッションへの手がかり）を引き継ぎ、`assigned_from_lease_id` に旧 lease の id、`brief_branch` / `brief_pr` / `model` に新しいタスクのものを書く。
 6. 指示書（9.1）を新しい lease id・task id・ブランチで組み立て、アダプターの `assign` で同じセッションへ送る。`assign` が無いアダプターでは `send` で送る（cli 系は終わったセッションへの followup 起動、muse はタスクへの返信がそのまま続きの指示になる）。
 7. 失敗したら、新しい lease を理由 `assign_failed: …` で返却してエラーを返す（`qt_exec_start` の起動失敗と同じ扱い）。旧 lease は返却済みなので、その Worker をさらに使うなら `qt_exec_start` からやり直す。
 
 ### 3.2 アダプターの `assign`
 
-`ExecutorAdapter` に任意の `assign(lease, brief, options)` を足す（`packages/core/src/pure/executor.ts`）。`lease` は新しい lease の文脈で、`external_ref` には旧セッションの手がかりが入っている。
+`AgentAdapter` に任意の `assign(lease, brief, options)` を足す（`packages/core/src/pure/worker.ts`）。`lease` は新しい lease の文脈で、`external_ref` には旧セッションの手がかりが入っている。
 
 - **claude-local**: セッションは閉じられていないので生きている。まず作業フォルダの汚れを確認し、未コミットの変更があれば `needs_input` で止める（前のタスクの書きかけを切り替えで巻き込まない。`start` の QT_DIRTY と同じ考え方）。汚れが無ければ base を最新にして新しい QT-BRANCH へ切り替え、`send_message` で同じセッションへ指示書を送る。spawn はしないので LaunchAgent も Unity もそのまま。
 - **claude-cloud**: `send_message` で同じセッションへ指示書を送るだけ。
@@ -45,7 +45,7 @@
 
 ### 3.3 Console の見え方
 
-タスク1件に lease 1つ、という見え方は保つ。使い回しても lease はタスクごとに新しく取り直すので、Console のタスク画面には新しいタスクの担当（同じ executor）と経過がこれまでどおり出る。旧タスクの lease は `reassigned` で返却されたものとして残り、新しい lease の `external_ref.assigned_from_lease_id` でたどれる。
+タスク1件に lease 1つ、という見え方は保つ。使い回しても lease はタスクごとに新しく取り直すので、Console のタスク画面には新しいタスクの担当（同じエージェント）と経過がこれまでどおり出る。旧タスクの lease は `reassigned` で返却されたものとして残り、新しい lease の `external_ref.assigned_from_lease_id` でたどれる。
 
 ### 3.4 Unity の枠を確認しない理由
 
@@ -88,6 +88,6 @@ CLAUDE.md の Conductor の判断指針に1行足す: Worker を使い続ける�
 ## 6. テスト
 
 - `mods/conductor/test/worker-reuse.test.ts`
-  - `qt_exec_assign`: 旧 lease の返却、新しい lease の取得と担当（executor）の一致、`external_ref` へセッションの引き継ぎと `assigned_from_lease_id` の記録、同じセッションへ新しい QT-LEASE / QT-TASK の指示書が送られること、別のプロジェクトの指定はエラー、assign の失敗で新しい lease が返却されること。
+  - `qt_exec_assign`: 旧 lease の返却、新しい lease の取得と担当（agent）の一致、`external_ref` へセッションの引き継ぎと `assigned_from_lease_id` の記録、同じセッションへ新しい QT-LEASE / QT-TASK の指示書が送られること、別のプロジェクトの指定はエラー、assign の失敗で新しい lease が返却されること。
   - companion: Unity・開発用サーバー・iOS シミュレーターの根と子の検出、人間の Unity を拾わないこと、種類の定義を足すと検出と後片付けに効くこと、TERM → KILL の順序。
 - 既存の `unity-close.test.ts` は委譲後もそのまま通ること。

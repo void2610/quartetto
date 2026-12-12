@@ -2,7 +2,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
-import { executorBody, projectBody } from "./fixtures.js";
+import { projectBody } from "./fixtures.js";
 import { applyMigrations } from "./read-cost.js";
 
 // エージェントと台 (docs/design/agents-hosts.md)
@@ -33,7 +33,7 @@ function client(env: () => Env) {
   };
 }
 
-describe("migration 0034 (実行先の行をエージェントと台に分ける)", () => {
+describe("migration 0034 (エージェントの行をエージェントと台に分ける)", () => {
   let mf: Miniflare;
   let db: D1Database;
 
@@ -196,8 +196,6 @@ describe("エージェントと台の登録と lease", () => {
       .prepare("UPDATE hosts SET labels = ? WHERE id = 'mac-a'")
       .bind(JSON.stringify(["os:macos", "tool:claude", "reach:ssh"]))
       .run();
-    expect((await put("/v1/executors/muse", executorBody("muse", "Muse"))).status).toBe(200);
-    await db.prepare("UPDATE executors SET agent_id = 'muse' WHERE id = 'muse'").run();
   });
 
   afterAll(async () => {
@@ -279,7 +277,7 @@ describe("エージェントと台の登録と lease", () => {
   it("Muse の lease に台を渡すと、エージェントと台を lease に残し、台ごとの作業中の数に入れる", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "muse",
+      agent_id: "muse",
       host_id: "mac-a",
       requires: [],
     });
@@ -297,7 +295,7 @@ describe("エージェントと台の登録と lease", () => {
   it("エージェントが台に要るものを台が出さなければ断る", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "muse",
+      agent_id: "muse",
       host_id: "box",
       requires: [],
     });
@@ -328,7 +326,7 @@ describe("エージェントと台の登録と lease", () => {
     expect(host.body.labels_reported_at).not.toBeNull();
     const fits = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "muse",
+      agent_id: "muse",
       host_id: "box",
       requires: [],
     });
@@ -358,7 +356,7 @@ describe("エージェントと台の登録と lease", () => {
     });
     expect(muse.body.candidates.map((c: Body) => c.host_id)).toEqual([null, "box", "mac-a"]);
     const unity = await req("/v1/candidates?project_id=lab&requires=tool:unity,agent:muse");
-    expect(unity.body.candidates.map((c: Body) => [c.executor_id, c.host_id])).toEqual([
+    expect(unity.body.candidates.map((c: Body) => [c.agent_id, c.host_id])).toEqual([
       ["muse", "mac-a"],
     ]);
     expect(unity.body.candidates[0].capabilities).toEqual([
@@ -375,7 +373,7 @@ describe("エージェントと台の登録と lease", () => {
     const lease = (host: string | null) =>
       post("/v1/leases", {
         project_id: "lab",
-        executor_id: "muse",
+        agent_id: "muse",
         ...(host ? { host_id: host } : {}),
         requires: ["tool:unity"],
       });
@@ -387,10 +385,10 @@ describe("エージェントと台の登録と lease", () => {
     expect([mac.status, mac.body.host_id]).toEqual([201, "mac-a"]);
   });
 
-  it("executor_id を省くと、要るものを出す台の Worker を選んで台を lease に残す", async () => {
+  it("agent_id を省くと、要るものを出す台の Worker を選んで台を lease に残す", async () => {
     expect((await put("/v1/projects/lab2", projectBody("Lab2", null))).status).toBe(200);
     const res = await post("/v1/leases", { project_id: "lab2", requires: ["os:linux"] });
-    expect([res.status, res.body.executor_id, res.body.host_id]).toEqual([201, "muse", "box"]);
+    expect([res.status, res.body.agent_id, res.body.host_id]).toEqual([201, "muse", "box"]);
   });
 
   it("候補に互換 API のモデルと操作だけを載せ、接続設定を返さない", async () => {
@@ -449,40 +447,32 @@ describe("エージェントと台の登録と lease", () => {
       sort_order: 20,
     });
     expect(agent.status).toBe(200);
-    const row = await put(
-      "/v1/executors/claude",
-      executorBody("claude-local", "Claude", {
-        agent_id: "claude",
-        config: { one_lease_per_project: false },
-      }),
-    );
-    expect([row.status, row.body.agent_id, row.body.host_id]).toEqual([200, "claude", null]);
     expect((await put("/v1/projects/lab3", projectBody("Lab3", null))).status).toBe(200);
     // 台なしの候補は出さない (Muse と違い、Claude は台の上でしか動かない)
     const cands = await req("/v1/candidates?project_id=lab3&requires=see:image");
-    expect(cands.body.candidates.map((c: Body) => `${c.executor_id}@${c.host_id}`).sort()).toEqual([
+    expect(cands.body.candidates.map((c: Body) => `${c.agent_id}@${c.host_id}`).sort()).toEqual([
       "claude@box",
       "claude@mac-a",
     ]);
     const res = await post("/v1/leases", {
       project_id: "lab3",
-      executor_id: "claude",
+      agent_id: "claude",
       requires: ["tool:unity"],
     });
     expect([res.status, res.body.agent_id, res.body.host_id]).toEqual([201, "claude", "mac-a"]);
     const xcode = await post("/v1/leases", {
       project_id: "lab3",
-      executor_id: "claude",
+      agent_id: "claude",
       requires: ["tool:xcode"],
     });
     expect([xcode.status, xcode.body.error.code]).toEqual([409, "requirements_unmet"]);
   });
 
-  it("候補はエージェントの優先の順 → 台の優先の順に並び、executors.sort_order は使わない", async () => {
+  it("候補はエージェントの優先の順 → 台の優先の順に並ぶ", async () => {
     // 台: box を mac-a より先にする (いまはどちらも 10 で id の順)
     await env.DB.prepare("UPDATE hosts SET sort_order = 5 WHERE id = 'box'").run();
     await env.DB.prepare("UPDATE hosts SET sort_order = 15 WHERE id = 'mac-a'").run();
-    // エージェント: ord-b (20) を ord-a (30) より先にし、実行先の sort_order は逆に付ける
+    // エージェント: ord-b (20) を ord-a (30) より先にする
     for (const [id, sort] of [
       ["ord-a", 30],
       ["ord-b", 20],
@@ -499,15 +489,6 @@ describe("エージェントと台の登録と lease", () => {
         sort_order: sort,
       });
       expect(agent.status).toBe(200);
-      const row = await put(
-        `/v1/executors/${id}`,
-        executorBody("claude-local", id, {
-          agent_id: id,
-          sort_order: id === "ord-a" ? 1 : 99,
-          config: { one_lease_per_project: false },
-        }),
-      );
-      expect(row.status).toBe(200);
     }
     expect((await put("/v1/projects/lab4", projectBody("Lab4", null))).status).toBe(200);
     const res = await req("/v1/candidates?project_id=lab4&requires=ordtest");

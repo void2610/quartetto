@@ -1,5 +1,6 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { createClaudeLocalAdapter } from "../src/adapters/claude-local.js";
 import type { Caps } from "../src/caps.js";
 import {
   type CompanionKindDef,
@@ -8,9 +9,8 @@ import {
   registerCompanionKind,
 } from "../src/companion-processes.js";
 import { EXEC_TOOLS, runExecTool } from "../src/exec-tools.js";
-import { createClaudeLocalAdapter } from "../src/executors/claude-local.js";
 import { HubRequestError } from "../src/hub-client.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -29,7 +29,8 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
       OLD_LEASE,
       {
         id: OLD_LEASE,
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_0000000000000001",
         external_ref: { session_id: "sess-1", workdir: "/tmp/demo", model: "opus" },
@@ -47,7 +48,7 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
     if (method === "POST" && url.endsWith("/v1/leases")) {
       const lease = {
         id: NEW_LEASE,
-        executor_id: body.executor_id,
+        agent_id: body.agent_id,
         project_id: body.project_id,
         task_id: body.task_id,
         external_ref: {},
@@ -73,13 +74,16 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
       }
       return jsonResponse(200, lease);
     }
-    if (url.includes("/v1/executors/"))
-      return jsonResponse(200, {
-        id: "ex1",
-        kind: "claude-cloud",
-        capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
-      });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return jsonResponse(
+        200,
+        resourceBody(url, {
+          id: "ex1",
+          kind: "claude-cloud",
+          capabilities: [],
+          config: { ...AGENT_CONFIG["claude-cloud"], environment_id: "env-1" },
+        }),
+      );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
@@ -127,10 +131,11 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(calls[createAt]?.body).toMatchObject({
       project_id: "demo",
       agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_0000000000000002",
     });
 
-    // 新しい lease に担当 (executor) とセッションと引き継ぎ元が残る
+    // 新しい lease に担当 (agent) とセッションと引き継ぎ元が残る
     expect(out.lease?.id).toBe(NEW_LEASE);
     expect(out.external_ref).toMatchObject({
       session_id: "sess-1",
@@ -190,7 +195,7 @@ describe("claude-local の assign", () => {
   const newCtx: LeaseWithContext = {
     lease: {
       id: NEW_LEASE,
-      executor_id: "mac-b",
+      agent_id: "mac-b",
       task_id: "tsk_0000000000000002",
       external_ref: {
         session_id: "session_abc",
@@ -200,11 +205,11 @@ describe("claude-local の assign", () => {
         host_label: "io.quartetto.qt-host-lse_1111111111111111",
       },
     },
-    executor: {
+    worker: {
       id: "mac-b",
       kind: "claude-local",
       capabilities: [],
-      config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+      config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
     },
     project: {
       id: "demo",

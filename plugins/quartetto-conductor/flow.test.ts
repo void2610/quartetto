@@ -31,7 +31,7 @@ function setup(on: On, remoteUrl = "git@github.com:sample-team/quartetto.git") {
       ? SUMMARY
       : url.includes("/v1/context")
         ? { text: "文脈ダイジェスト" }
-        : url.includes("/v1/executors")
+        : url.includes("/v1/hosts")
           ? {
               items: [
                 {
@@ -131,7 +131,7 @@ test("Conductor は Console の画面と道具を書かず (G-20)、ほかの場
   for (const file_path of ["/repo/apps/console/src/App.tsx", "/repo/tools/qt-muse/run.sh"]) {
     const denied = await $.tool.call({ tool: "Write", file_path, content: "x" });
     expect((denied as { deny?: string }).deny, file_path).toContain(
-      "qt_exec_start（executor muse）で Muse に渡す",
+      "qt_exec_start（agent muse）で Muse に渡す",
     );
   }
   for (const file_path of [

@@ -1,5 +1,5 @@
 import { type ConsoleConversationItem, messageDeliveryState } from "@quartetto/core/pure/console";
-import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
+import { INTERRUPTIBLE_AGENT_KINDS } from "@quartetto/core/pure/worker";
 import { formatHm } from "./view-format.js";
 
 /** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
@@ -38,17 +38,15 @@ export function taskGoSentLabel(sent: TaskGoSent): string {
   return "Conductor に完了を伝えました";
 }
 
-/**
- * Console の「止める」を出してよい lease か。lease の実行先の kind が、今の動きだけを止める口
- * (アダプターの interrupt) を持つときだけ出す。実行先が分からなければ出さない
- */
+/** Console の「止める」を出してよい lease か。エージェントの kind で決める */
 export function canInterruptLease(
-  lease: { executor_id: string } | null | undefined,
-  executors: readonly { id: string; kind: string }[] | undefined,
+  lease: { agent_id: string | null } | null | undefined,
+  agents: readonly { id: string; kind: string }[] | undefined,
 ): boolean {
   if (!lease) return false;
-  const kind = (executors ?? []).find((e) => e.id === lease.executor_id)?.kind;
-  return kind !== undefined && INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind);
+  const kind = (agents ?? []).find((a) => a.id === lease.agent_id)?.kind;
+  const adapter = kind === "claude" ? "claude-local" : kind;
+  return adapter !== undefined && INTERRUPTIBLE_AGENT_KINDS.includes(adapter);
 }
 
 /** 担当の欄の「止める」「現状確認」。どちらも mod がその場で処理し、押した発言への返事を会話に出す */

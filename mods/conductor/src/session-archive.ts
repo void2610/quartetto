@@ -1,9 +1,9 @@
 // Claude のセッション (claude-local の Remote Control の Worker・claude-cloud のクラウドのセッション) と
 // Muse のサブチャットを片付ける。閉じる・取り消す・起動に失敗したときは後片付けの段が、
 // 取りこぼしは見回り (sweepStaleSessions) が拾う (docs/design/worker-lifecycle.md の5節)
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { archiveMuseThreadByUrl, listMuseThreads, museHostOf } from "./adapters/muse.js";
 import type { Caps } from "./caps.js";
-import { archiveMuseThreadByUrl, listMuseThreads, museHostOf } from "./executors/muse.js";
 import { hubGet } from "./hub-client.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
 import { unwrapToolResult } from "./tool-result.js";
