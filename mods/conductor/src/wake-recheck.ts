@@ -101,7 +101,12 @@ function byAny(
 registerRecheck("worker-state", async (items, ctx) => {
   const out = new Map<string, RecheckVerdict>();
   const same = items.filter(({ key, recheck }) => {
-    const cur = state.execStatusCache[recheck.refs[0] ?? ""]?.state;
+    const cached = state.execStatusCache[recheck.refs[0] ?? ""];
+    const cur = cached?.state;
+    if (recheck.reportKey && cached?.reportKey && cached.reportKey !== recheck.reportKey) {
+      out.set(key, "info");
+      return false;
+    }
     if (!cur || !recheck.state || cur === recheck.state) return true;
     out.set(key, "info");
     return false;

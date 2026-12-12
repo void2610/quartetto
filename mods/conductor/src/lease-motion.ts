@@ -105,7 +105,15 @@ export function watchSignalPayload(
 }
 
 /** Worker へ送った (文・承認・拒否・止める) 時刻を残す。動きには数えず、状態の控えは古いものとして無効化する */
-export function noteSent(leaseId: string, now: Date, nextState = "working"): void {
+export function noteSent(
+  leaseId: string,
+  now: Date,
+  options: { nextState?: string; stage?: boolean } = {},
+): void {
+  const nextState = options.nextState ?? "working";
+  if (options.stage !== false) {
+    state.leaseEpoch = { ...state.leaseEpoch, [leaseId]: (state.leaseEpoch[leaseId] ?? 0) + 1 };
+  }
   const prev = state.leaseMotion[leaseId];
   state.leaseMotion = {
     ...state.leaseMotion,
@@ -120,7 +128,13 @@ export function noteSent(leaseId: string, now: Date, nextState = "working"): voi
   const cached = state.execStatusCache[leaseId];
   state.execStatusCache = {
     ...state.execStatusCache,
-    [leaseId]: { ...cached, state: nextState, since: now.toISOString(), observedAt: now.getTime() },
+    [leaseId]: {
+      ...cached,
+      state: nextState,
+      since: now.toISOString(),
+      observedAt: now.getTime(),
+      epoch: state.leaseEpoch[leaseId] ?? 0,
+    },
   };
 }
 
