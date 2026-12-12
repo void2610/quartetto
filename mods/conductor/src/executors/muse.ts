@@ -1,4 +1,4 @@
-// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の Mac にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
+// muse アダプター (9.4)。qt-muse は Conductor と同じ mac01 にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
 // 別の Mac を指すときの経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
@@ -159,7 +159,7 @@ export function museBriefSection(
         "- QT_MUSE_KEY や node が無いなどで入れないときは、試したコマンドと生の出力を貼って needs_input で止まる",
       ]
     : [
-        "- Conductor の Mac・2台目の Mac・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
+        "- mac01・mac02・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
       ];
   return [
     "# Muse への決まり",

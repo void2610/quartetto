@@ -69,7 +69,7 @@ interface LifecycleStep {
 | `companion-processes` | claude-local | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
-| `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は Conductor の Mac）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
+| `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は mac01）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | claude-local・claude-cloud | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 | `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 で実行先に置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画を実行先から Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
@@ -101,7 +101,7 @@ interface LifecycleStep {
 
 ## 6. Remote Control が使っているフォルダ（served-folder）
 
-起きていたこと: Conductor の Mac で Conductor の `~/Documents/GitHub/quartetto` や `~/nix-config` のプロジェクトの Worker を始めると、Worker の `claude remote-control --spawn session` が「This folder is already served by a terminal `claude remote-control` on this device」「already served by the Claude app」で断られ、`start_failed` になった。同じフォルダは端末1台につき1つの Remote Control しか使えない（判定は claude.ai 側）。
+起きていたこと: mac01 で Conductor の `~/Documents/GitHub/quartetto` や `~/nix-config` のプロジェクトの Worker を始めると、Worker の `claude remote-control --spawn session` が「This folder is already served by a terminal `claude remote-control` on this device」「already served by the Claude app」で断られ、`start_failed` になった。同じフォルダは端末1台につき1つの Remote Control しか使えない（判定は claude.ai 側）。
 
 - **見分け方。** 端末の `claude remote-control` は、作業フォルダ（cwd、Linux は `/proc`、Mac は `lsof`）がプロジェクトのフォルダのプロセスのうち、Quartetto の Worker（`--name "qt-lse_…"`）でないもの。Claude アプリは、Remote Control の daemon が `~/.claude/daemon.status.json`（`CLAUDE_CONFIG_DIR` があればその下）の `workers[].servedFolder.dir` に書く使用中のフォルダで、`supervisorPid` が生きているときだけ信じる。デスクトップの Claude アプリは、`~/Library/Application Support/Claude/remote-control-state.json` の `identities[].folders` のうち `serve` が `on` のもの（キーと `keys[]`）。アプリは Worker が閉じた後のフォルダも受け持ちに入れるので、一度 Worker が使ったフォルダはこれで見分ける。Quartetto の前の Worker が残っているだけなら、いままでどおりアダプターの start が空くまで待つ（FIX-64）。
 - **別の clone で、worktree ではない。** worktree は base（Conductor が `main` のまま使う）を二重に checkout できず、アダプターの `git switch "$base"` が断られる。手元の clone から写し（オブジェクトはハードリンク）、`origin` を本物の URL へ向け直して `fetch --prune` する。`.gitignore` のもの（`node_modules`・`.env` など）は写らないので、Worker が入れ直す。
@@ -112,7 +112,7 @@ interface LifecycleStep {
 
 ## 7. 落ちた Worker が残した変更（leftover-work）
 
-起きていたこと: Windows の実行先の WSL が落ちて Worker が消え、作業フォルダに未コミットの変更が残った。`qt_exec_close` は未 push の変更で断り、`qt_exec_cancel` で lease を返した後の同じタスクの `qt_exec_start` は、アダプターの「未コミットの変更が 1 件あるため起動しませんでした」で断られた。
+起きていたこと: win01 の WSL が落ちて Worker が消え、作業フォルダに未コミットの変更が残った。`qt_exec_close` は未 push の変更で断り、`qt_exec_cancel` で lease を返した後の同じタスクの `qt_exec_start` は、アダプターの「未コミットの変更が 1 件あるため起動しませんでした」で断られた。
 
 - **誰の変更かは Hub の lease で決める。** 同じ実行先・同じプロジェクトの lease を新しい順に引き、今の lease を除く直近の1件を作業フォルダを最後に使った lease とする（1台の実行先では同じプロジェクトは1つしか動かない）。その lease の `external_ref.workdir` が今の作業フォルダで、返却済みで、`release_reason` が `closed`・`stopped`・`reassigned` でなく、`task_id` が今のタスクと同じときだけ、前の Worker が報告を出さずに残したものとみなす。`closed`・`stopped` は close が未コミットの変更を断った後に閉じたので、その後の変更は人間のものかもしれない。`reassigned` は同じ Worker が次の lease で続けている。
 - **写す先は実行先の `~/.local/share/quartetto/salvage/<前の lease>-<日時>.patch`。** 追跡していないファイルも含める（写しの index に `git add --all --intent-to-add` してから `git diff --binary HEAD`。本物の index は変えない）。`.gitignore` のものは写さず、消さない。
@@ -120,17 +120,17 @@ interface LifecycleStep {
 - **当てるか捨てるかは新しい Worker が決める。** 指示書の末尾にパッチの場所と前の lease を書き、どちらにしたかを報告に書かせる。写した場所は lease の `external_ref.salvaged_patch`・`salvaged_from_lease` と `qt_exec_start` の結果の `prepare` に残る。
 - **作業ブランチのままの書きかけは写さない。** 今のブランチが base でなく前の lease の `brief_branch` と同じなら、アダプターの start が止めた Worker の続きとしてその場で引き継ぐ（`QT_RESUME`）。base 以外のブランチで誰の変更か決められないときも、今までどおりアダプターに任せる。
 - **別のタスクの lease・どの lease か分からない変更・Hub を読めないとき**は、base のブランチなら理由（どの lease か、なぜ決められないか）を付けて断り、作業フォルダに触らない。
-- **Mac と Windows の実行先の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
+- **Mac と win01 の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
 
 ## 8. Worker の mod を最新にする（worker-plugin）
 
-起きていたこと: 12/5 の時点で、Conductor の Mac の `quartetto-worker` は 4dec25b（12/4）、Windows の実行先 は 067e871（12/3）のままで、W-05 の直し（11b18bb）が Worker に効いていなかった（`~/.claude/plugins/installed_plugins.json` の `gitCommitSha`）。`plugin.json` の version が 0.1.0 のまま変わらないので `claude plugin update` は新しいコミットを取らず、Conductor の起動スクリプトは `quartetto-conductor` だけを入れ直す。
+起きていたこと: 12/5 の時点で、mac01 の `quartetto-worker` は 4dec25b（12/4）、win01 は 067e871（12/3）のままで、W-05 の直し（11b18bb）が Worker に効いていなかった（`~/.claude/plugins/installed_plugins.json` の `gitCommitSha`）。`plugin.json` の version が 0.1.0 のまま変わらないので `claude plugin update` は新しいコミットを取らず、Conductor の起動スクリプトは `quartetto-conductor` だけを入れ直す。
 
 - **起こす前に実行先でそろえる。** `claude plugin marketplace update quartetto` の後、`installed_plugins.json` の `quartetto-worker@quartetto`（user スコープ）の `gitCommitSha` と、`known_marketplaces.json` の `installLocation` の `git rev-parse HEAD` を比べる。違えば `claude plugin uninstall … --scope user` と `claude plugin install … --scope user` で入れ直し（起動スクリプトと同じ）、入れ直した後の `gitCommitSha` が HEAD になったことを確かめる。同じなら何もせず、結果の `prepare` にも出さない。
-- **同じ実行先でほかの Worker が動いていれば入れ直さない。** 入れ直しは、動いているセッションも読む `~/.claude/settings.json` の `enabledPlugins` から外して戻し、同じ版（0.1.0）の `plugins/cache` のフォルダを消して書き直す。動いているセッションの hooks がそれで外れたり読めなくなったりしないことを確かめられていない（2026-12-05、Windows の実行先で Worker のセッションから試せなかった）ので、古い mod のまま動かすより悪い「ガードが外れる」を避ける。ほかの Worker は `--name "qt-lse_…"` の `claude remote-control` で見分け、起こそうとしている lease 自身は数えない。飛ばしたときは版と pid を `prepare` に出し、その Worker を閉じた後の起動で入れ直す。使い回し（`qt_exec_assign`）の Worker は remote-control が残るので、閉じるまで入れ直されない。
+- **同じ実行先でほかの Worker が動いていれば入れ直さない。** 入れ直しは、動いているセッションも読む `~/.claude/settings.json` の `enabledPlugins` から外して戻し、同じ版（0.1.0）の `plugins/cache` のフォルダを消して書き直す。動いているセッションの hooks がそれで外れたり読めなくなったりしないことを確かめられていない（2026-12-05、win01 で Worker のセッションから試せなかった）ので、古い mod のまま動かすより悪い「ガードが外れる」を避ける。ほかの Worker は `--name "qt-lse_…"` の `claude remote-control` で見分け、起こそうとしている lease 自身は数えない。飛ばしたときは版と pid を `prepare` に出し、その Worker を閉じた後の起動で入れ直す。使い回し（`qt_exec_assign`）の Worker は remote-control が残るので、閉じるまで入れ直されない。
 - **失敗しても Worker は起こす。** marketplace の update・入れ直し・ssh の失敗、`quartetto-worker` が入っていないときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。古い mod でも Worker は動き、入っていない mod を勝手に入れることはしない。uninstall の後の install に失敗したときは入っていない状態になるので、その旨を出す。
 - **準備の最後に置く。** 前の段（`unity-slots`・`served-folder`・`leftover-work`）が断ったときに無駄に入れ直さない。片付けの口は持たない。
-- **Mac と Windows の実行先の両方で動く。** `/bin/sh` で動く形だけを使い、launchd や ssh の非対話のシェルで `claude` が PATH に無いときのために、NixOS の profile・`/opt/homebrew/bin`・`~/.local/bin` を PATH に足す。`CLAUDE_CONFIG_DIR` があればその下を読む。
+- **Mac と win01 の両方で動く。** `/bin/sh` で動く形だけを使い、launchd や ssh の非対話のシェルで `claude` が PATH に無いときのために、NixOS の profile・`/opt/homebrew/bin`・`~/.local/bin` を PATH に足す。`CLAUDE_CONFIG_DIR` があればその下を読む。
 
 ## 9. テスト
 
