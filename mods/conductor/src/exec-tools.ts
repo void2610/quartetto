@@ -681,6 +681,24 @@ export function releasedNote(ctx: LeaseWithContext): string {
 }
 
 /** tool.call で届いた qt_exec_* の呼び出しを実行する */
+/** 送ったことを Hub の Worker 状態にも残し、済み・返事待ちのままにしない */
+async function noteSentAndPostWorking(
+  fetch: HubFetch,
+  hubUrl: string,
+  lease: { id: string; task_id: string | null },
+): Promise<void> {
+  const wasWorking = state.execStatusCache[lease.id]?.state === "working";
+  noteSent(lease.id, new Date());
+  if (!wasWorking) {
+    await hubPost(fetch, hubUrl, "/v1/events", {
+      type: "worker.status",
+      lease_id: lease.id,
+      task_id: lease.task_id,
+      payload: { state: "working", source: "mod", epoch: state.leaseEpoch[lease.id] ?? 0 },
+    }).catch(() => undefined);
+  }
+}
+
 export async function runExecTool(
   caps: Caps,
   hubUrl: string,
@@ -774,7 +792,7 @@ export async function runExecTool(
             };
           }
           await adapter.approve(ctx);
-          noteSent(ctx.lease.id, new Date());
+          await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
           return { ok: true };
         }
         if (input.deny === true) {
@@ -787,7 +805,7 @@ export async function runExecTool(
             };
           }
           await adapter.deny(ctx);
-          noteSent(ctx.lease.id, new Date());
+          await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
           return { ok: true };
         }
         if (typeof input.text !== "string" || !input.text) {
@@ -799,7 +817,7 @@ export async function runExecTool(
           };
         }
         await adapter.send(ctx, input.text);
-        noteSent(ctx.lease.id, new Date());
+        await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
         return { ok: true };
       }
       case "qt_exec_cancel": {
@@ -932,5 +950,5 @@ export async function execSendForLease(
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   await adapterFor(caps, ctx).send(ctx, text);
-  noteSent(lease.id, new Date());
+  await noteSentAndPostWorking(caps.fetch, hubUrl, ctx.lease);
 }

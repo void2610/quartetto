@@ -116,6 +116,8 @@ export interface ConductorState {
       observedAt?: number;
       /** この状態が属する段。送信で段が進む */
       epoch?: number;
+      /** 済み報告はあるが成果物の URL が無く、関門で止めている */
+      deliverableWaiting?: boolean;
     }
   >;
   /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */
