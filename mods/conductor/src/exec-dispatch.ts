@@ -48,13 +48,13 @@ async function acquireLease(
   input: Obj,
   projectId: string,
   taskId: string,
-  executorId: unknown,
+  selection: Obj,
   hostId: unknown,
 ) {
   const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: projectId,
     task_id: taskId,
-    executor_id: executorId,
+    ...selection,
     ...(typeof hostId === "string" && hostId ? { host_id: hostId } : {}),
     requires: input.requires,
   })) as Obj;
@@ -133,7 +133,15 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
     input,
     projectId,
     taskId,
-    input.executor_id,
+    {
+      ...(typeof input.agent_id === "string" && input.agent_id ? { agent_id: input.agent_id } : {}),
+      ...(typeof input.provider_id === "string" && input.provider_id
+        ? { provider_id: input.provider_id }
+        : {}),
+      ...(typeof input.executor_id === "string" && input.executor_id
+        ? { executor_id: input.executor_id }
+        : {}),
+    },
     input.host_id,
   );
   let ctx: LeaseWithContext;
@@ -225,16 +233,31 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
       },
     };
   }
+  const wantedAgent =
+    typeof input.agent_id === "string" && input.agent_id
+      ? input.agent_id
+      : typeof input.executor_id === "string" && input.executor_id
+        ? input.executor_id
+        : null;
+  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id)) {
+    return {
+      error: {
+        code: "validation_failed",
+        message:
+          "qt_exec_assign は同じエージェントの Worker 専用です (agent_id が旧 lease と違います)",
+      },
+    };
+  }
   if (
-    typeof input.executor_id === "string" &&
-    input.executor_id &&
-    input.executor_id !== String(oldCtx.lease.executor_id)
+    typeof input.provider_id === "string" &&
+    input.provider_id &&
+    input.provider_id !== String(oldCtx.lease.provider_id ?? "")
   ) {
     return {
       error: {
         code: "validation_failed",
         message:
-          "qt_exec_assign は同じ実行先の Worker 専用です (executor_id が旧 lease と違います)",
+          "qt_exec_assign は同じ提供先の Worker 専用です (provider_id が旧 lease と違います)",
       },
     };
   }
@@ -249,7 +272,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
     };
   }
   const projectId = String(oldCtx.project.id);
-  const executorId = String(oldCtx.lease.executor_id);
+  const agentId = String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id);
   const taskId = await taskForDispatch(fetch, hubUrl, projectId, input);
   // branch_policy の無いプロジェクトは、旧 lease を返す前に補わずに止める
   requireBranchPolicy(oldCtx.project.config, oldCtx.project.id);
@@ -263,7 +286,20 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
   // 同じ Worker は同じ台で続ける
   const hostId = typeof oldCtx.lease.host_id === "string" ? oldCtx.lease.host_id : null;
-  const lease = await acquireLease(fetch, hubUrl, input, projectId, taskId, executorId, hostId);
+  const lease = await acquireLease(
+    fetch,
+    hubUrl,
+    input,
+    projectId,
+    taskId,
+    {
+      agent_id: agentId,
+      ...(typeof oldCtx.lease.provider_id === "string"
+        ? { provider_id: oldCtx.lease.provider_id }
+        : {}),
+    },
+    hostId,
+  );
   try {
     // 指示書の段は新しいタスクを見る。タスクを読めなければ旧タスクの文を載せないよう、タスク無しで走らせる
     const briefCtx: LeaseWithContext = {
