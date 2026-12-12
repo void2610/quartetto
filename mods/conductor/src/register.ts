@@ -675,7 +675,15 @@ export const register: Register = (on, _options) => {
     if (isHubToolName(name)) {
       return {
         result: toToolResultText(
-          await runHubTool(caps.fetch, reg.hubUrl, name, input, toolUseId, caps.processRun),
+          await runHubTool(
+            caps.fetch,
+            reg.hubUrl,
+            name,
+            input,
+            toolUseId,
+            caps.processRun,
+            caps.sessionRoot,
+          ),
         ),
       };
     }

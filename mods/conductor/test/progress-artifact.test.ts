@@ -113,3 +113,61 @@ describe("途中経過の画や動きを Console のタスクから見られる�
     expect(puts).toEqual([]);
   });
 });
+
+describe("コミットの成果物の面判定", () => {
+  const SHA = "a".repeat(40);
+  const REF = `https://github.com/sample-team/quartetto/commit/${SHA}`;
+
+  function gitCaps(
+    linked: { kind: string; ref: string; data?: Record<string, unknown> }[],
+    puts: unknown[],
+  ): Caps {
+    return {
+      fetch: async (_url: string, init: { method: string; body?: string }) => {
+        if (init.method === "GET") {
+          return { ok: true, status: 200, text: JSON.stringify({ items: linked }) };
+        }
+        puts.push(JSON.parse(init.body ?? "{}"));
+        return { ok: true, status: 200, text: "{}" };
+      },
+      processRun: async (argv: string[]) => {
+        if (argv.includes("rev-parse")) return { exitCode: 0, stdout: `${SHA}\n`, stderr: "" };
+        if (argv.includes("diff-tree"))
+          return { exitCode: 0, stdout: "apps/console/src/ui.tsx\n", stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+      sessionRoot: () => "/repo",
+    } as unknown as Caps;
+  }
+
+  it("面の判定の無い既存のコミットは、判定を付けて上書き登録する", async () => {
+    const puts: unknown[] = [];
+    await linkReportedArtifacts(gitCaps([{ kind: "commit", ref: REF }], puts), HUB, lease("muse"), {
+      state: "finished",
+      report: { artifacts: [{ kind: "commit", ref: REF }] },
+    });
+    expect(puts).toEqual([
+      {
+        kind: "commit",
+        ref: REF,
+        task_id: "tsk_0123456789abcdef",
+        lease_id: "lse_0123456789abcdef",
+        data: { deploy: { sha: SHA, surfaces: ["console"] } },
+      },
+    ]);
+  });
+
+  it("判定のある既存のコミットは登録し直さない", async () => {
+    const puts: unknown[] = [];
+    await linkReportedArtifacts(
+      gitCaps(
+        [{ kind: "commit", ref: REF, data: { deploy: { sha: SHA, surfaces: ["console"] } } }],
+        puts,
+      ),
+      HUB,
+      lease("muse"),
+      { state: "finished", report: { artifacts: [{ kind: "commit", ref: REF }] } },
+    );
+    expect(puts).toEqual([]);
+  });
+});
