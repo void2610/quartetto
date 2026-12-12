@@ -1,6 +1,7 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import {
   type LeaseWithContext,
+  adapterKindOf,
   profileOf,
   workerHostConfigOf,
 } from "@quartetto/core/pure/executor";
@@ -22,6 +23,9 @@ import { prepareWorkerPlugin } from "./worker-plugin.js";
 
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
 const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
+// quartetto-worker のプラグインは claude の Worker だけに渡す
+const onClaude = (lease: LeaseWithContext): boolean =>
+  adapterKindOf(lease) === "claude-local" || adapterKindOf(lease) === "claude-api";
 // Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const checksUnitySlots = (lease: LeaseWithContext): boolean => {
   const profile = profileOf(lease);
@@ -63,7 +67,7 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
 // --plugin-dir でその Worker の claude だけに読み込ませる (user スコープには入れない)。失敗しても起こす
 export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
-  appliesTo: onHostFolder,
+  appliesTo: onClaude,
   prepare: prepareWorkerPlugin,
 };
 

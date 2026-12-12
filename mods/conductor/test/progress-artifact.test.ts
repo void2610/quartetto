@@ -16,7 +16,12 @@ function lease(kind: string): LeaseWithContext {
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },
-    executor: { id: "win-a", kind, capabilities: [], config: {} },
+    executor: {
+      id: "win-a",
+      kind,
+      capabilities: kind.startsWith("claude") ? ["out:artifact"] : [],
+      config: {},
+    },
     project: { id: "demo", repo: null, config: {} },
   } as unknown as LeaseWithContext;
 }
