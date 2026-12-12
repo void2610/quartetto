@@ -27,6 +27,7 @@ describe("配り先の特性 (案A の段1)", () => {
   let db: D1Database;
   let env: Env;
   let hasProviders = false;
+  let legacyProviderAgents = false;
 
   const req = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -62,13 +63,22 @@ describe("配り先の特性 (案A の段1)", () => {
       "claude-api-zai": "zai",
     };
     const provider = providerOf[executorId];
-    if (hasProviders && provider) {
+    if (hasProviders && provider && !legacyProviderAgents) {
       await db
         .prepare(
           `INSERT INTO leases (id, executor_id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
            VALUES (?, 'claude-api', 'claude-api', ?, ?, ?, 'active', ?, ?)`,
         )
         .bind(id, provider, hostId, projectId, TS, TS)
+        .run();
+    } else if (hasProviders && provider) {
+      // 段2: 読む側はまだ提供元エージェントで数えるので、旧い形に provider_id も添える
+      await db
+        .prepare(
+          `INSERT INTO leases (id, executor_id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+        )
+        .bind(id, executorId, executorId, provider, hostId, projectId, TS, TS)
         .run();
     } else {
       await db
@@ -274,6 +284,9 @@ describe("配り先の特性 (案A の段1)", () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'providers'")
       .first();
     hasProviders = providers !== null;
+    legacyProviderAgents =
+      (await db.prepare("SELECT id FROM agents WHERE id = 'claude-api-tokenharbor'").first()) !==
+      null;
     env = { DB: db, HUB_TOKEN: TOKEN } as Env;
   });
 
