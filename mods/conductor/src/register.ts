@@ -51,11 +51,12 @@ import {
   pushDeployDirs,
 } from "./guards.js";
 import { type SelfHost, detectSelfHost } from "./host-shell.js";
-import { createCurlHubFetch, hubGet } from "./hub-client.js";
+import { createCurlHubFetch, hubGet, hubPost } from "./hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
 import { fetchMergeGrant, fetchUsageGrant } from "./merge-grant.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
+import { checkSearchGuard, resetSearchCount } from "./search-guard.js";
 import { isQuartettoRemote, isWorkerBrief } from "./session-gate.js";
 import { maybeSetupSsh } from "./ssh-setup.js";
 import { state } from "./state.js";
@@ -446,6 +447,7 @@ export const register: Register = (on, _options) => {
   on("turn.complete", ($, e, next) => {
     // ターンの終わりの文は返事として記録されるので、次のターンへ未返事を持ち越さない
     if (!e.agentId) clearUnanswered();
+    if (!e.agentId) resetSearchCount();
     // Hub への記録を待つ間に送り出しが「ターンの途中」と見誤らないよう、先に待機中にする
     if (!e.agentId) state.conductorWorking = false;
     const published = e.agentId ? [] : takePublishedArtifacts();
@@ -597,6 +599,17 @@ export const register: Register = (on, _options) => {
       }
       const unanswered = checkUnansweredConsole(e.tool);
       if (unanswered) return finish(unanswered);
+      const search = checkSearchGuard(e.tool, input);
+      if (search) {
+        // 止めた跡を Hub の出来事に残す。記録に失敗しても止めることは変えない
+        if (reg.hubUrl) {
+          void hubPost(caps.fetch, reg.hubUrl, "/v1/events", {
+            type: "conductor.search_denied",
+            payload: { tool: e.tool, count: state.searchCalls },
+          }).catch(() => undefined);
+        }
+        return finish(search);
+      }
       state.lastToolCallAt = Date.now();
     }
     const result = await next(e);

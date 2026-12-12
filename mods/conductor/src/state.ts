@@ -170,6 +170,8 @@ export interface ConductorState {
   lastToolCallAt: number | null;
   /** ターンの途中に渡してまだ返事をしていない人間の発言と、渡してからのツールの呼び出しの数 */
   unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
+  /** Worker へ渡すまでに Conductor が自分でした探しの呼び出しの数 (search-guard.ts) */
+  searchCalls: number;
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
@@ -257,6 +259,7 @@ export const state: ConductorState = {
   staleNoticed: [],
   lastToolCallAt: null,
   unansweredConsole: { items: [], callsSince: 0 },
+  searchCalls: 0,
   briefTitles: {},
   consoleContextCache: null,
   consoleContextInjected: false,
