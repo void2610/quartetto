@@ -2,8 +2,8 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { UNITY_EDITOR_KIND, closeCompanionProcesses } from "./companion-processes.js";
-import { workDirShell } from "./executors/claude-local.js";
 import { sshHost as museHost } from "./executors/muse.js";
+import { workDirShell } from "./executors/workspace.js";
 import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
