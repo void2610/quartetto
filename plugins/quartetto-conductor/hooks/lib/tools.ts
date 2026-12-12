@@ -303,9 +303,20 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_event_add",
-    description: "全体イベントを足す (POST /v1/events)",
+    description:
+      "全体イベントを足す (POST /v1/events)。判断のカードは作れないので、type に question_to_human は渡さず、qt_agenda_add の kind question_to_human を使う",
     schema: toolInputSchemas.eventCreate,
-    run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/events", input, toolUseId),
+    run: (fetch, hub, input, toolUseId) => {
+      // type question_to_human はイベントとして記録されるだけで判断のカードにならないので断る
+      if (input.type === "question_to_human") {
+        throw new HubRequestError(
+          400,
+          "validation_failed",
+          "qt_event_add の type question_to_human では判断のカードは作られません。判断は qt_agenda_add の kind question_to_human で出してください",
+        );
+      }
+      return hubPost(fetch, hub, "/v1/events", input, toolUseId);
+    },
   },
   {
     name: "qt_memory_add",
