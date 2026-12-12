@@ -1,6 +1,6 @@
 -- 案A の段2: executors の影の行の値を agents へ寄せ、API 提供先 (providers) の表を作る。
 -- 読む側のコードはまだ executors と提供元エージェントを読むので、配り先の結果は変わらない。
--- 提供元エージェントと影の行を消すのは段3 (0043)。
+-- 提供元エージェントと影の行を消すのは段3 (0044)。
 PRAGMA defer_foreign_keys = true;
 
 -- (a) 影の行の値を agents へ寄せる (enabled は AND、上限は小さい方、pool は影の行が正)。
