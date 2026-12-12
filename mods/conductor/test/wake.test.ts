@@ -15,6 +15,7 @@ import {
   resetFlushTimer,
 } from "../src/wake-queue.js";
 import {
+  CONDUCTOR_PUBLISH_MESSAGE,
   MEMORY_INDEX_LINE_CHARS,
   MEMORY_INDEX_MAX_CHARS,
   MUSE_ERROR_RETRY_TEXT,
@@ -332,6 +333,52 @@ describe("起床ループ (7.7)", () => {
     ]);
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
+  });
+
+  it("調べ物の済み報告に URL が無ければ Worker へ送り返さず、済みのまま Artifact を作るよう Conductor を起こす", async () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      executor_id: "muse",
+      project_id: "demo",
+      task_id: "tsk_0123456789abcdef",
+      external_ref: { work_kind: "research" },
+    };
+    const routes: Route[] = [
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/leases") && m === "GET",
+        respond: () => ({ items: [lease] }),
+      },
+    ];
+    const { caps, posted, submitted } = fakeCaps(routes);
+    const sent: string[] = [];
+    const deps = {
+      getExecStatus: async () => ({
+        state: "finished",
+        report: { status: "done", summary: "調べた", pr: null, artifacts: [] },
+      }),
+      sendExec: async (_lease: unknown, text: string) => {
+        sent.push(text);
+      },
+    };
+    const base = Date.parse("2026-12-07T00:00:00.000Z");
+    const first = await wakeTick(caps, "https://hub.example", deps, new Date(base));
+    expect(sent).toEqual([]);
+    expect(first.woke).toBe(true);
+    expect(submitted[0]).toContain(CONDUCTOR_PUBLISH_MESSAGE);
+    // 済んだ報告のまま記録するので、Artifact を付けた時点で Hub が完了にできる
+    const workerEvents = posted
+      .filter((p) => p.url.includes("/v1/events"))
+      .map((p) => p.body)
+      .filter((b) => b.type === "worker.status");
+    expect(workerEvents).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ state: "finished", report_status: "done" }),
+      }),
+    ]);
+    await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * 60_000));
+    expect(sent).toEqual([]);
+    expect(submitted.filter((t) => t.includes(CONDUCTOR_PUBLISH_MESSAGE)).length).toBe(1);
   });
 
   it("成果物の URL のある済み報告は finished のまま、成果物を1回だけ Hub へ登録する", async () => {

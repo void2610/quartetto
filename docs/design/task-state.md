@@ -54,6 +54,7 @@
 - 「完了」に移るところ（`finished` の `done` と、`lease.released` の `closed` / `reassigned`）では、タスクに ref が http(s) の成果物が1つも無ければ完了にせず中断にし、経過の `task.status` に `reason: "no_deliverable"` を残す。PR のマージで完了になるときは、PR そのものが成果物なのでそのまま完了にする。
 - Hub の `recomputeTaskState` は、出来事に加えてタスクに付いた成果物（artifacts の行）も関門に数える。state の無い登録では出来事にならないためである。
 - Worker の報告の関門は mod が持つ。`status: done` の報告で `deliverableUrls` が空なら、mod は完了として受けず、Worker の状態を `needs_input` にして（Hub の `worker.status` の `report_status` も `needs_input` で記録する）、「完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください」という文を Worker へ送り直す。URL のある報告は、pr と URL の artifacts を PUT /v1/artifacts でタスクの成果物に登録する（task_id・lease_id 付き。同じ URL は二重に登録しない）。
+- 調べ物と文書（lease の `external_ref.work_kind` が `research` か `docs`）は、報告の本文を Conductor が Artifact にする決まりなので、`status: done` の報告に URL が無くても Worker へ送り直さない。mod は済んだ報告のまま `worker.status` を記録し（タスクはいったん `no_deliverable` の中断になる）、Conductor を「報告を Artifact にして kind: doc で付ける」で起こす。Conductor が成果物を登録すると、Hub が計算し直して完了にする。
 - 関門で中断にしたタスクは、mod の起こしで Conductor に「成果物の URL が無いので完了にしていない」と出す（`task.status` の `reason: no_deliverable` を起こしの流れに載せる）。
 
 ## 2.2 人間の言った症状
