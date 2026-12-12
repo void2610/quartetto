@@ -2,6 +2,7 @@
 // ここは定義表と、名前を受けて Hub を叩く実行だけを持つ。
 // 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
 import { validateHumanAction } from "./pure/console.js";
+import { isHumanDoneArtifact } from "./pure/deliverable.js";
 import {
   type JsonSchema,
   toolInputSchemas,
@@ -107,7 +108,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_work_end",
     description:
-      "qt_work_begin で始めた Conductor の作業を終える。finished: true なら済み (開いた PR があればレビュー、無ければ完了)、false なら中断になる。完了には成果物の URL が要る。タスクに http(s) の成果物が無ければ断るので、deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で登録する",
+      'qt_work_begin で始めた Conductor の作業を終える。finished: true なら済み (開いた PR があればレビュー、無ければ完了)、false なら中断になる。完了には成果物の URL が要る。タスクに http(s) の成果物が無ければ断るので、deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で登録する。人の手の作業は、deliverables に {kind: "human_done", ref: 人間の発言 con_… か、そのタスクの出来事 evt_…} を渡して閉じる',
     schema: {
       type: "object",
       properties: {
@@ -152,14 +153,19 @@ export const HUB_TOOLS: ToolSpec[] = [
               artifacts?: { kind?: string; ref?: string }[];
             })
           : null;
-        const refs = [...(task?.artifacts ?? []).map((a) => a.ref), ...passed.map((d) => d.ref)];
+        const artifacts = [...(task?.artifacts ?? []), ...passed];
         const notAccepted = taskId ? await acceptanceRefusal(fetch, hub, taskId) : null;
         if (notAccepted) throw new HubRequestError(409, "needs_acceptance", notAccepted);
-        if (!refs.some((r) => typeof r === "string" && /^https?:\/\//.test(r))) {
+        // 人の手の作業は human_done (Hub が記録を確かめて登録したもの) でも完了にできる
+        const hasDeliverable = artifacts.some(
+          (a) =>
+            (typeof a.ref === "string" && /^https?:\/\//.test(a.ref)) || isHumanDoneArtifact(a),
+        );
+        if (!hasDeliverable) {
           throw new HubRequestError(
             400,
             "validation_failed",
-            "完了には成果物の URL が必要です。タスクに http(s) の成果物がありません。qt_work_end の deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で成果物の URL を登録してから呼び直してください",
+            '完了には成果物の URL が必要です。タスクに http(s) の成果物がありません。qt_work_end の deliverables に {kind, ref} を渡して登録するか、先に qt_artifact_upsert で成果物の URL を登録してから呼び直してください。人の手の作業は {kind: "human_done", ref: 人間の発言 con_… か、そのタスクの出来事 evt_…} で閉じます',
           );
         }
       }
@@ -265,7 +271,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_artifact_upsert",
-    description: "artifact の作成または上書き (PUT /v1/artifacts)",
+    description:
+      'artifact の作成または上書き (PUT /v1/artifacts)。人の手の作業は {kind: "human_done", ref: 人間の発言 con_… か、そのタスクの出来事 evt_…, task_id} で閉じる',
     schema: toolInputSchemas.artifactPut,
     run: (fetch, hub, input) => hubPut(fetch, hub, "/v1/artifacts", input),
   },
@@ -305,7 +312,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_event_add",
     description:
-      "全体イベントを足す (POST /v1/events)。判断のカードは作れないので、type に question_to_human は渡さず、qt_agenda_add の kind question_to_human を使う",
+      "全体イベントを足す (POST /v1/events)。判断のカードは作れないので、type に question_to_human は渡さず、qt_agenda_add の kind question_to_human を使う。人の手の作業を確かめた結果を task_id 付きで残せば、返る id (evt_…) を human_done の ref にしてそのタスクを閉じられる",
     schema: toolInputSchemas.eventCreate,
     run: (fetch, hub, input, toolUseId) => {
       // type question_to_human はイベントとして記録されるだけで判断のカードにならないので断る

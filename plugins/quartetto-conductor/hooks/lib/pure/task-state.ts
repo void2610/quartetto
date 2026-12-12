@@ -1,4 +1,5 @@
 // タスクの状態は Conductor が手で付けず、出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
+import { isHumanDoneArtifact } from "./deliverable.js";
 
 export type TaskState =
   | "open"
@@ -175,6 +176,18 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       }
       case "artifact": {
         const anyRef = str(ev.payload.ref);
+        // 人の手の作業の済みの記録 (human_done) は、Hub が人の手の作業のタスクにだけ
+        // 登録を認める。付いた時点で完了にする (条件待ちの間でも。開いた PR があればレビュー)
+        if (isHumanDoneArtifact({ kind: ev.payload.kind, ref: anyRef })) {
+          hasDeliverable = true;
+          deliverableAt = index;
+          if (state !== "cancelled") {
+            state = gateAcceptance(hasOpenPr() ? "review" : "done");
+            beforeHuman = null;
+            gated = false;
+          }
+          break;
+        }
         if (anyRef && /^https?:\/\//.test(anyRef)) {
           hasDeliverable = true;
           deliverableAt = index;
