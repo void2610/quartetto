@@ -1,4 +1,9 @@
-// qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した純粋な部分。
+// qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した部分。
+// サイドチャット走査の控え (前回の表示と走査結果) の読み書きもここに置く。
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
@@ -204,7 +209,7 @@ export function reportSinceConductor(
   return null;
 }
 
-/** 別のサイドチャットを走査すべきか。ボタン付きカードが会話にあればせず、ボタン無しカードや作業中の信号があるときだけする */
+/** 別のサイドチャット走査の候補か。ボタン付きカードが会話にあれば候補でなく、ボタン無しカードや作業中の信号があるときだけ候補になる。実際に走査するかは decideSideChatScan が変わっていない時間と控えで決める */
 export function shouldScanSideChats(
   obs: Pick<
     RawObservation,
@@ -220,6 +225,140 @@ export function shouldScanSideChats(
   if (cardInConversation && obs.approvalButtonPresent !== false) return false;
   if (cardInConversation) return true;
   return obs.stopVisible || (obs.threadOpenItems ?? 0) >= 1 || isPanelBusy(obs.panelStatus ?? null);
+}
+
+/** 最後の発言と表示がこれだけ変わらなければ、別のサイドチャットを走査してよい */
+export const SIDE_CHAT_SCAN_STALE_MS = 5 * 60_000;
+/** 同じ lease で一度走査したら、これだけ走査し直さない (見つけた承認待ちは控えから返す) */
+export const SIDE_CHAT_SCAN_CACHE_MS = 10 * 60_000;
+/** 走査1回の時間の上限。超えたらそこまでの結果で返してプロファイルを放す */
+export const SIDE_CHAT_SCAN_TIMEOUT_MS = 30_000;
+
+/** 走査で見つけた許可の求め */
+export interface SideChatScanFound {
+  title: string;
+  text: string;
+}
+
+/** lease ごとの控え。前回の表示の指紋と、それが変わっていない始まり、最後の走査とその結果 */
+export interface SideChatScanRecord {
+  fingerprint: string;
+  unchanged_since: string;
+  last_scan_at?: string;
+  found?: SideChatScanFound | null;
+}
+
+/** 最後の発言と表示から指紋を作る。本文そのものは控えに残さない */
+export function sideChatScanFingerprint(parts: {
+  messages: readonly string[];
+  panelStatus?: string | null;
+  panelActiveLines?: readonly string[];
+  threadOpenItems?: number;
+  stopVisible?: boolean;
+}): string {
+  const raw = JSON.stringify([
+    parts.messages,
+    parts.panelStatus ?? null,
+    parts.panelActiveLines ?? [],
+    parts.threadOpenItems ?? 0,
+    parts.stopVisible ?? false,
+  ]);
+  return createHash("sha256").update(raw).digest("hex").slice(0, 16);
+}
+
+export interface SideChatScanDecision {
+  /** いま走査するか */
+  scan: boolean;
+  /** 走査せず控えから返す許可の求め。無ければ null */
+  cached: SideChatScanFound | null;
+  /** 控えに書き戻す値。走査したときは結果を足してから書き戻す */
+  record: SideChatScanRecord;
+}
+
+/**
+ * 走査してよいかを決める。走査するのは、作業中の信号があるのにカードが見えず
+ * (candidate)、最後の発言と表示が5分以上変わっておらず、同じ lease の前回の
+ * 走査から10分以上たっているときだけ。前回が無い・表示が変わったときは、
+ * その時刻から変わっていない時間を数え直す。
+ */
+export function decideSideChatScan(input: {
+  candidate: boolean;
+  fingerprint: string;
+  previous: SideChatScanRecord | null;
+  now: Date;
+}): SideChatScanDecision {
+  const { candidate, fingerprint, previous, now } = input;
+  const unchanged =
+    previous !== null &&
+    previous.fingerprint === fingerprint &&
+    !Number.isNaN(new Date(previous.unchanged_since).getTime());
+  const record: SideChatScanRecord = {
+    fingerprint,
+    unchanged_since: unchanged ? previous.unchanged_since : now.toISOString(),
+    ...(previous?.last_scan_at ? { last_scan_at: previous.last_scan_at } : {}),
+    // 表示が変わったら、前に見つけた承認待ちはもう古いので返さない。
+    // ただし走査した時刻は残し、10分は走査し直さない
+    found: unchanged ? (previous.found ?? null) : null,
+  };
+  if (!candidate || !unchanged) return { scan: false, cached: null, record };
+  const staleFor = now.getTime() - new Date(record.unchanged_since).getTime();
+  if (staleFor < SIDE_CHAT_SCAN_STALE_MS) return { scan: false, cached: null, record };
+  const lastScanAt = record.last_scan_at ? new Date(record.last_scan_at).getTime() : Number.NaN;
+  if (!Number.isNaN(lastScanAt) && now.getTime() - lastScanAt < SIDE_CHAT_SCAN_CACHE_MS) {
+    return { scan: false, cached: record.found ?? null, record };
+  }
+  return { scan: true, cached: null, record };
+}
+
+const SIDE_CHAT_SCAN_DIR =
+  process.env.QT_MUSE_SCAN_DIR ?? join(homedir(), ".local", "share", "qt-muse", "side-chat-scan");
+
+function sideChatScanPath(key: string, dir: string): string {
+  const safe = /^[A-Za-z0-9_-]+$/.test(key)
+    ? key
+    : createHash("sha256").update(key).digest("hex").slice(0, 16);
+  return join(dir, `${safe}.json`);
+}
+
+/** lease ごとの走査の控えを読む。無ければ・読めなければ null */
+export function readSideChatScanRecord(
+  key: string,
+  dir: string = SIDE_CHAT_SCAN_DIR,
+): SideChatScanRecord | null {
+  try {
+    const raw = JSON.parse(
+      readFileSync(sideChatScanPath(key, dir), "utf8"),
+    ) as Partial<SideChatScanRecord>;
+    if (typeof raw.fingerprint !== "string" || typeof raw.unchanged_since !== "string") {
+      return null;
+    }
+    const found =
+      raw.found && typeof raw.found.title === "string" && typeof raw.found.text === "string"
+        ? { title: raw.found.title, text: raw.found.text }
+        : null;
+    return {
+      fingerprint: raw.fingerprint,
+      unchanged_since: raw.unchanged_since,
+      ...(typeof raw.last_scan_at === "string" ? { last_scan_at: raw.last_scan_at } : {}),
+      found,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** lease ごとの走査の控えを書く。書けなくても状態の読み取りは失敗にしない */
+export function writeSideChatScanRecord(
+  key: string,
+  record: SideChatScanRecord,
+  dir: string = SIDE_CHAT_SCAN_DIR,
+): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(sideChatScanPath(key, dir), JSON.stringify(record));
+  } catch {
+    // 控えは走査を絞るためのものにすぎない
+  }
 }
 
 /** 照合できた未完了項目から、このスレッドが作業中と読めるか。
