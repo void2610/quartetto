@@ -27,6 +27,14 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import {
+  type CtxMenuItem,
+  CtxTarget,
+  copyWithToast,
+  showToast,
+  useCtxMenu,
+  useUndoableDelete,
+} from "./context-menu.js";
+import {
   MEMORY_ADD_KINDS,
   type MemoryFilter,
   type MemoryTab,
@@ -48,14 +56,6 @@ import {
   reviewWhy,
   waitingKindLabel,
 } from "./memory-view.js";
-import {
-  type CtxMenuItem,
-  CtxTarget,
-  copyWithToast,
-  showToast,
-  useCtxMenu,
-  useUndoableDelete,
-} from "./ui.js";
 import { projectDisplayName } from "./view.js";
 
 export interface MemoryViewProps {
