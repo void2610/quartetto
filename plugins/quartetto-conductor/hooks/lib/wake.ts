@@ -7,6 +7,7 @@ import {
 } from "./pure/permission-approval.js";
 import { symptomsDetail } from "./acceptance.js";
 import { type AgendaStaleRef, staleAgendaNote } from "./agenda-stale.js";
+import { readDeployed } from "./brief.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
@@ -15,7 +16,7 @@ import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
 import { refreshContextCache } from "./context.js";
-import { artifactDataWithDeploy } from "./deploy-gate.js";
+import { artifactDataWithDeploy, deployWaitingText, syncDeployments } from "./deploy-gate.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { checkHostsAlive } from "./host-alive.js";
@@ -850,6 +851,33 @@ export async function wakeTick(
     });
   }
 
+  // デプロイ待ちのタスクは、出すまで完了にならない。手元の記録と Hub を突き合わせてから要対応に出す
+  const deployRoot = caps.sessionRoot?.() ?? null;
+  if (deployRoot) {
+    const waiting = await syncDeployments(
+      caps,
+      hubUrl,
+      deployRoot,
+      await readDeployed(caps).catch(() => ({})),
+    ).catch(() => []);
+    if (waiting.length > 0) {
+      add({
+        kind: "task",
+        ref: "tasks#deploy-waiting",
+        action: "deploy_waiting",
+        category: "attention",
+        text: `デプロイ待ちのタスクが ${waiting.length} 件：${deployWaitingText(waiting)}。面のデプロイ (deploy:hub / deploy:console) で出す`,
+        dedupe: `tasks-deploy-waiting:${waiting.map((task) => `${task.task_id}:${task.surfaces.join("+")}`).join(",")}:${Math.floor(t / UNSTARTED_REPEAT_MS)}`,
+        replaceRef: true,
+        recheck: {
+          check: "task-status",
+          refs: waiting.map((task) => task.task_id),
+          state: "deploy_waiting",
+        },
+      });
+    }
+  }
+
   // 依存の無い作業を1台に積んで放っておかないよう、Worker の付いていない未着手のタスクを Conductor に配らせる
   if (!state.unstartedCheckedAt || t - state.unstartedCheckedAt >= UNSTARTED_CHECK_EVERY_MS) {
     state.unstartedCheckedAt = t;
@@ -861,7 +889,7 @@ export async function wakeTick(
     );
     // 先のタスクを待つ条件待ちがあるときだけ、動いているタスクも引く
     if ((openOut.items ?? []).some((task) => task.data?.after_task)) {
-      for (const status of ["in_progress", "waiting", "review"]) {
+      for (const status of ["in_progress", "waiting", "review", "deploy_waiting"]) {
         const out = (await hubGet(fetch, hubUrl, "/v1/tasks", { status }).catch(() => ({
           items: [],
         }))) as { items?: { id: string }[] };
