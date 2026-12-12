@@ -36,7 +36,7 @@ export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (!usesSharedPool(call, ctx)) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    'Worker はまず Muse（executor_id: "muse"）に渡します。Mac や Windows の上でしかできない（Unity・UE・実機・その台の手元の道具）、人間が Claude の Worker を名指しした、のように Muse にできない理由があるときだけ、claude_reason にその理由を書いて呼び直してください。executor_id を省くと Claude の Worker が選ばれうるので、Muse なら executor_id: "muse" を書いてください (G-17)',
+    'まず Muse（executor_id: "muse"）に渡します。ほかの実行先は qt_candidates の operations で選び、executor_id を指定してください。Claude の契約枠を使うときは、Muse で進められない理由を claude_reason に書いてください。executor_id の省略時も契約枠を使う可能性があります (G-17)',
   );
 }
 
