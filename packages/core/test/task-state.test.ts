@@ -127,6 +127,41 @@ describe("タスクの状態機械", () => {
     ).toBe("done");
   });
 
+  it("最後の working の後に http(s) 成果物が付いてから閉じたら (stopped)、済みと同じ扱いにする", () => {
+    const commit: TaskStateEvent = {
+      type: "artifact",
+      lease_id: null,
+      payload: { kind: "commit", ref: "https://github.com/o/r/commit/0123abcd" },
+    };
+    // 済み報告の後に続きを送り (working)、成果物を付けてから閉じた場合
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        worker("l1", "finished"),
+        worker("l1", "working"),
+        commit,
+        released("l1", "stopped"),
+      ]),
+    ).toBe("done");
+    // working より前に付いた成果物だけでは、閉じても中断のまま
+    expect(
+      foldTaskState([acquired("l1"), commit, worker("l1", "working"), released("l1", "stopped")]),
+    ).toBe("interrupted");
+    // 開いた PR の成果物が付いていればレビュー
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        worker("l1", "working"),
+        pr("https://github.com/o/r/pull/1", "open"),
+        released("l1", "stopped"),
+      ]),
+    ).toBe("review");
+    // 取り消しで閉じたものは、成果物が付いていても中断のまま
+    expect(
+      foldTaskState([acquired("l1"), worker("l1", "working"), commit, released("l1", "cancelled")]),
+    ).toBe("interrupted");
+  });
+
   it("Worker が付いている間は PR が動いても進行中、外れた後は PR で決まる", () => {
     const base = [acquired("l1"), pr("r#1", "open"), pr("r#1", "merged")];
     expect(foldTaskState(base)).toBe("in_progress");
