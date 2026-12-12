@@ -6,6 +6,8 @@ import { DriverError, saveDiagnosticsTo } from "../src/driver.js";
 import { SELECTORS } from "../src/selectors.js";
 import {
   permissionButtonMissingMessage,
+  permissionCardBelongsTo,
+  permissionCardOriginTitle,
   permissionCardPaired,
   permissionCardPresent,
   pickPermissionCardText,
@@ -39,6 +41,33 @@ describe("入力欄の上の承認カード (2026-12-12 実測の形)", () => {
     expect(pickPermissionCardText([REAL_BUTTON_LABELS.join("\n"), REAL_CARD_TEXT])).toBe(
       REAL_CARD_TEXT,
     );
+  });
+
+  it("A のカードは B のものとして扱わず、B の status は needs_approval にならない", () => {
+    expect(permissionCardOriginTitle(REAL_CARD_TEXT)).toBe("Claude Codeの無料API接続設定");
+    expect(permissionCardBelongsTo(REAL_CARD_TEXT, "別のスレッド")).toBe(false);
+    expect(permissionCardBelongsTo(REAL_CARD_TEXT, "Claude Codeの無料API接続設定")).toBe(true);
+    // driver はほかのスレッドのカードを permissionText に入れないため、B は通常の判定になる
+    const status = toMuseStatus({
+      stopVisible: true,
+      approvalText: null,
+      permissionText: permissionCardBelongsTo(REAL_CARD_TEXT, "別のスレッド")
+        ? REAL_CARD_TEXT
+        : null,
+      approvalButtonPresent: true,
+      messages: ["作業中です。"],
+      errorText: null,
+      panelStatus: "編集中",
+      threadOpenItems: 1,
+    });
+    expect(status.state).not.toBe("needs_approval");
+    expect(status.permission_request).toBeUndefined();
+  });
+
+  it("見出しの行が無いカードは宛先のものとして扱う", () => {
+    const card = "許可しますか？\n許可する\n許可しない";
+    expect(permissionCardOriginTitle(card)).toBeNull();
+    expect(permissionCardBelongsTo(card, "別のスレッド")).toBe(true);
   });
 
   it("カードと主ボタンがあれば、パネルが「承認が必要です」でも running でなく needs_approval", () => {
