@@ -138,8 +138,10 @@ export interface MuseStatus {
   /** 項目の照合に使った、送った時刻の並び (画面の区切りと控えを合わせたもの)。
    *  項目が拾えなかったときに、どの時刻で照合したかを外から見分けられるようにする */
   sent_ats?: string[];
-  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。報告なしの done の見分けに残す */
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
   thread_open_items?: number;
+  /** 照合できた未完了項目があり、このスレッドが作業中と読めるか。照合できない項目では true にならない */
+  thread_item_running?: boolean;
   /** 実行中に送って控えた文のうち、実行が終わっても会話に入らなかったものの頭 */
   queued_reply_lost?: string[];
 }
@@ -158,17 +160,22 @@ export interface RawObservation {
   errorText: string | null;
   /** 許可のカードの本文。カードが無ければ null (未指定なら approvalText で代用) */
   permissionText?: string | null;
+  /** 会話の列に承認側のボタン (許可する等) が実際に見えるか。false なら needs_approval にしない
+   *  (2026-12-12: 承認ボタンが無いのに needs_approval を返し、承認に失敗して running に戻った)。
+   *  未指定は従来どおり approvalText / permissionText を信じる */
+  approvalButtonPresent?: boolean;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
   /** このスレッドのものと確定できた項目の経過の行だけ (driver が照合して入れる)。
-   *  状態の判定には使わない (判定はアバターの下の表示とスレッドの中の信号だけ)。
-   *  確定できない項目の行をここへ入れてはいけない */
+   *  確定できない項目の行をここへ入れてはいけない (ほかのスレッドの実行中で running にしないため) */
   panelActiveLines?: string[];
   /** WK-10 改: このスレッドのものと確定できた項目の最後の経過。確定できなければ null */
   panelActiveLast?: string | null;
   /** 項目の照合に使った、送った時刻の並び。status の sent_ats としてそのまま返す */
   sentAts?: string[];
-  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。状態の判定には使わない */
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。
+   *  1 以上なら、停止ボタンも panel の作業中表示も出ない長いコマンドの実行中でも running と読む
+   *  (2026-12-12 実測: ツール実行中は停止ボタン自体が DOM に無く、アバターの下は「リンク済み」) */
   threadOpenItems?: number;
   /** 実行中に送って控えた文のうち、会話に入らずに消えたものの頭 */
   queuedLost?: string[];
@@ -189,6 +196,12 @@ export function reportSinceConductor(
   return null;
 }
 
+/** 照合できた未完了項目から、このスレッドが作業中と読めるか。
+ *  経過の行だけ (threadOpenItems 無し) では作業中としない: 行が照合を通った証拠にならないため */
+export function threadItemRunning(obs: RawObservation): boolean {
+  return (obs.threadOpenItems ?? 0) >= 1;
+}
+
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
   // 照合に使った時刻の並びは、どの状態でも返す (項目が拾えなかったときの見分けのため)
@@ -201,10 +214,12 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       ? null
       : isPanelBusy(obs.panelStatus ?? null),
     ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
+    ...(obs.threadOpenItems === undefined ? {} : { thread_open_items: obs.threadOpenItems }),
+    thread_item_running: threadItemRunning(obs),
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
   // Conductor がカードを閉じてから、エラーの続きの催促ができる
-  if (obs.permissionText) {
+  if (obs.permissionText && obs.approvalButtonPresent !== false) {
     return {
       state: "needs_approval",
       last_messages: obs.messages,
@@ -213,7 +228,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       ...sent,
     };
   }
-  if (obs.approvalText) {
+  if (obs.approvalText && obs.approvalButtonPresent !== false) {
     return {
       state: "needs_approval",
       last_messages: obs.messages,
@@ -238,6 +253,10 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   if (obs.stopVisible) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
+  // 照合できた未完了項目があれば作業中。報告が出ていれば報告を優先する (項目の完了表示は遅れる)
+  if (threadItemRunning(obs) && !reportSinceConductor(obs.messages, obs.owner)) {
+    return { state: "running", last_messages: obs.messages, ...panel };
+  }
   const last = obs.messages[obs.messages.length - 1] ?? "";
   // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Conductor の指示書なら、
   // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
@@ -251,7 +270,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   }
   const report = reportSinceConductor(obs.messages, obs.owner);
   // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
-  // 活動の項目は全スレッド分が混ざりスレッドと確定できないため、判定には使わない
+  // 活動の項目は照合できたものだけを上の threadItemRunning で使う
   if (!report && isPanelBusy(obs.panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }

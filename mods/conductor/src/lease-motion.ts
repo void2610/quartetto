@@ -7,7 +7,7 @@ export const LEASE_STILL_MS = 10 * 60_000;
 export const NUDGE_STILL_MS = 5 * 60_000;
 /** スレッドの経過がコマンドの実行中を示す間は、UE のビルドや焼き込みを途中で殺さないよう長く待ってから止める */
 export const COMMAND_STILL_MS = 20 * 60_000;
-/** 停止ボタンか panel の作業中表示が見える間は、この長さを超えるまで急かさずに待つ */
+/** 作業中と読める信号が見える間・作業中か判定できない間は、この長さを超えるまで急かさずに待つ */
 export const ACTIVE_DEFER_MS = 30 * 60_000;
 /** この間に同じ lease を2回止めたら、同じ待ち方の繰り返しなので Conductor を起こす */
 export const NUDGE_REPEAT_MS = 30 * 60_000;
@@ -25,6 +25,8 @@ export interface MotionStatus {
   busy?: boolean | null;
   panel_status?: string | null;
   last_message_head?: string | null;
+  thread_open_items?: number | null;
+  panel_active_last?: string | null;
 }
 
 /** パネル由来の note は他のスレッドの項目の文が混ざるので数えず、"Muse のスレッド: …" の note だけを中身にする */
@@ -33,14 +35,14 @@ export function threadContent(note: string | undefined): string {
   return note.startsWith("Muse のスレッド:") ? note : "";
 }
 
-/** 経過の最後の行がコマンドの実行中なら、そのコマンドの文 (Muse の画面で切れた頭) を返す */
+/** 経過の最後の行がコマンドの実行中なら、そのコマンドの文 (Muse の画面で切れた頭) を返す。
+ *  content が経過の行そのもの (panel_active_last) のときも同じ形で読める */
 export function runningCommand(content: string): string | null {
-  const steps = content.split(" / 経過: ")[1];
-  if (!steps) return null;
-  const last = steps.split(" → ").at(-1) ?? "";
-  if (!/を実行しています|は実行中です/.test(last)) return null;
-  const quoted = last.match(/\u2068+([^\u2068\u2069]+)\u2069/)?.[1];
-  return (quoted ?? last).trim().slice(0, 120) || null;
+  const steps = content.split(" / 経過: ")[1] ?? content;
+  const hit = steps.split(" → ").at(-1) ?? "";
+  if (!/を実行しています|は実行中です/.test(hit)) return null;
+  const quoted = hit.match(/\u2068+([^\u2068\u2069]+)\u2069/)?.[1];
+  return (quoted ?? hit).trim().slice(0, 120) || null;
 }
 
 /** Worker 側の動きの見分け。状態・最後の動きの時刻・スレッドの最後の発言・報告のどれかが変われば動いた */
@@ -62,14 +64,21 @@ export function observeMotion(leaseId: string, status: MotionStatus, now: Date):
     busy: status.busy ?? null,
     panelStatus: status.panel_status ?? null,
     lastMessageHead: status.last_message_head ?? null,
+    threadOpenItems: status.thread_open_items ?? null,
+    panelActiveLast: status.panel_active_last ?? null,
   };
-  // 中身が同じでも信号は変わるので、停滞の数え直しをせずに信号だけ合わせる
+  const running =
+    runningCommand(threadContent(status.note)) ??
+    (status.panel_active_last ? runningCommand(status.panel_active_last) : null);
+  // 中身が同じでも信号は変わるので、停滞の数え直しをせずに信号と実行中だけ合わせる
   if (prev?.key === key) {
-    state.leaseMotion = { ...state.leaseMotion, [leaseId]: { ...prev, ...signals } };
+    const next = { ...prev, ...signals };
+    if (running) next.running = running;
+    else next.running = undefined;
+    state.leaseMotion = { ...state.leaseMotion, [leaseId]: next };
     return;
   }
   const since = prev ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
-  const running = runningCommand(threadContent(status.note));
   state.leaseMotion = {
     ...state.leaseMotion,
     [leaseId]: { key, since, ...(running ? { running } : {}), ...signals },
@@ -87,6 +96,8 @@ export function watchSignalPayload(
     busy: m?.busy ?? null,
     panel_status: m?.panelStatus ?? null,
     last_message_head: m?.lastMessageHead ?? null,
+    thread_open_items: m?.threadOpenItems ?? null,
+    panel_active_last: m?.panelActiveLast ?? null,
     silent_minutes: silentMinutes,
   };
 }
@@ -148,8 +159,13 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
   if (canNudge && !nudged) {
     if (still < (m.running ? COMMAND_STILL_MS : NUDGE_STILL_MS)) return null;
     const silentMinutes = Math.floor(still / 60_000);
-    // 長いコマンドの最中は発言が出ないので、動いている信号が見える間は止めずに待つ
-    if ((m.stopVisible === true || m.busy === true) && still <= ACTIVE_DEFER_MS) {
+    // 長いコマンドの最中は発言が出ず、停止ボタンも panel の作業中表示も出ない (2026-12-12 実測)。
+    // 照合できた未完了項目がある間と、作業中か判定できない間 (信号が読めない) は急かさずに待つ。
+    // コマンドの実行中と分かっている場合は上の COMMAND_STILL_MS で急かす (止めずに送る)
+    const active = m.stopVisible === true || m.busy === true || (m.threadOpenItems ?? 0) >= 1;
+    const unknown =
+      !m.running && (m.threadOpenItems == null || (m.stopVisible == null && m.busy == null));
+    if ((active || unknown) && still <= ACTIVE_DEFER_MS) {
       return { kind: "defer", silentMinutes, since: m.since };
     }
     return { kind: "nudge", silentMinutes };

@@ -130,6 +130,8 @@ export interface ConductorState {
       busy?: boolean | null;
       panelStatus?: string | null;
       lastMessageHead?: string | null;
+      threadOpenItems?: number | null;
+      panelActiveLast?: string | null;
       /** worker.urge_deferred を送った停滞の since。同じ停滞では二度送らない */
       urgeDeferredFor?: string;
     }

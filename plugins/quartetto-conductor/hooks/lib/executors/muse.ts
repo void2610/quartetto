@@ -91,6 +91,8 @@ export function museWatchSignals(out: QtMuseOutput): {
   busy: boolean | null;
   panel_status: string | null;
   last_message_head: string | null;
+  thread_open_items: number | null;
+  panel_active_last: string | null;
 } {
   const last =
     [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
@@ -101,6 +103,9 @@ export function museWatchSignals(out: QtMuseOutput): {
     busy: out.busy ?? null,
     panel_status: out.panel_status ?? null,
     last_message_head: head || null,
+    thread_open_items: out.thread_open_items ?? null,
+    // 経過の行は照合できた項目のものと分かるときだけ運ぶ (ほかのスレッドの行を混ぜない)
+    panel_active_last: (out.thread_open_items ?? 0) >= 1 ? (out.panel_active_last ?? null) : null,
   };
 }
 
@@ -327,6 +332,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           busy: null,
           panel_status: null,
           last_message_head: null,
+          thread_open_items: null,
+          panel_active_last: null,
         };
       }
       if (out.state !== "done" || out.report) forgetDoneNoReport(lease.lease.id);
@@ -361,13 +368,20 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
             state: "needs_input",
             questions: [`${MUSE_ERROR_MESSAGE}: ${out.muse_error ?? "回答中に問題が発生しました"}`],
           };
-        case "needs_input":
-          // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる
+        case "needs_input": {
+          // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる。
+          // 照合できた項目の経過は捨てない: 長いコマンドの実行中はこの形で来ることがあり、
+          // 経過を捨てると見張りが実行中と読めずに急かす (2026-12-12)
+          const content = museThreadContent(out);
           return {
             state: "working",
-            note: "Muse の返事待ち (最後の発言は Conductor)",
+            note:
+              content && (out.panel_active_lines?.length ?? 0) > 0
+                ? `Muse のスレッド: ${content}`
+                : "Muse の返事待ち (最後の発言は Conductor)",
             ...museWatchSignals(out),
           };
+        }
         case "done": {
           const msgs = out.last_messages ?? [];
           if (!out.report && (msgs[msgs.length - 2] ?? "").includes(MUSE_NUDGE_HEAD)) {

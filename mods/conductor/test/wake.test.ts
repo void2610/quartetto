@@ -1544,13 +1544,20 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).not.toContain("proc_aaa");
     });
 
-    it("急かせるときは5分で mod が Muse を止めて急かし、急かしても5分動かなければ Conductor を起こす", async () => {
+    it("急かせるときは5分で mod が作業を止めずに急かし、急かしても5分動かなければ Conductor を起こす", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       const sent: string[] = [];
       const nudged: string[] = [];
       let note = "Muse のスレッド: ログ確認中";
       const deps = {
-        getExecStatus: async () => ({ state: "working", note }),
+        // 作業中でないと判定できる信号 (照合できた未完了項目も無い) ときだけ5分で急かす
+        getExecStatus: async () => ({
+          state: "working",
+          note,
+          stop_visible: false,
+          busy: false,
+          thread_open_items: 0,
+        }),
         sendExec: async (_lease: unknown, text: string) => {
           sent.push(text);
         },
@@ -1565,7 +1572,7 @@ describe("起床ループ (7.7)", () => {
       expect(nudged).toHaveLength(0);
       await tick(5);
       expect(nudged).toHaveLength(1);
-      expect(nudged[0]).toContain("5分変わらないので、いまの作業を止めました");
+      expect(nudged[0]).toContain("5分変わらないので、見回りに来ました。作業は止めていません");
       expect(sent).toHaveLength(0);
       expect(submitted).toHaveLength(0);
       await tick(9);
@@ -1580,7 +1587,7 @@ describe("起床ループ (7.7)", () => {
         "nudge",
         "wake",
       ]);
-      // 急かして動き出せば数え直し、次の停滞でまた急かす。30分のうちに2回止めたら Conductor を起こす
+      // 急かして動き出せば数え直し、次の停滞でまた急かす。30分のうちに2回急かしたら Conductor を起こす
       note = "Muse のスレッド: テストを実行中";
       await tick(11);
       await tick(15);
@@ -1593,7 +1600,7 @@ describe("起床ループ (7.7)", () => {
         .filter((p) => p.body.type === "lease.watch")
         .map((p) => (p.body.payload as { action: string }).action);
       expect(actions.slice(-2)).toEqual(["nudge", "nudge_repeated"]);
-      // 30分あけて止めたものは繰り返しに数えない
+      // 30分あけて急かしたものは繰り返しに数えない
       note = "Muse のスレッド: 録画を実行中";
       await tick(47);
       await tick(52);
@@ -1691,6 +1698,8 @@ describe("起床ループ (7.7)", () => {
         busy: false,
         panel_status: "リンク済み",
         last_message_head: "検証の終わりを待っています",
+        thread_open_items: null,
+        panel_active_last: null,
         silent_minutes: 12,
       });
       await tick(14);
@@ -1743,7 +1752,7 @@ describe("起床ループ (7.7)", () => {
       });
     });
 
-    it("停止ボタンも busy も false なら今までどおり止めて急かし、nudge に信号を残す", async () => {
+    it("停止ボタンも busy も false で照合できた未完了項目も無ければ、止めずに急かし nudge に信号を残す", async () => {
       const { caps, posted } = fakeCaps(routes);
       const nudged: string[] = [];
       const deps = {
@@ -1754,6 +1763,8 @@ describe("起床ループ (7.7)", () => {
           busy: false,
           panel_status: "リンク済み",
           last_message_head: "ログ確認中",
+          thread_open_items: 0,
+          panel_active_last: null,
         }),
         nudgeExec: async (_lease: unknown, text: string) => {
           nudged.push(text);
@@ -1776,7 +1787,7 @@ describe("起床ループ (7.7)", () => {
       });
     });
 
-    it("信号がどちらも読めなければ今までどおり止めて急かし、読めなかった値は null で残す", async () => {
+    it("作業中か判定できなければ30分まで急かさずに待ち、超えたら止めずに急かして信号を null で残す", async () => {
       const { caps, posted } = fakeCaps(routes);
       const nudged: string[] = [];
       const deps = {
@@ -1796,8 +1807,11 @@ describe("起床ループ (7.7)", () => {
         wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
       await tick(0);
       await tick(12);
+      await tick(30);
+      expect(nudged).toHaveLength(0);
+      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(1);
+      await tick(31);
       expect(nudged).toHaveLength(1);
-      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(0);
       const watch = posted.filter((p) => p.body.type === "lease.watch");
       expect(watch[0]?.body.payload).toMatchObject({
         action: "nudge",
@@ -1805,15 +1819,65 @@ describe("起床ループ (7.7)", () => {
         busy: null,
         panel_status: null,
         last_message_head: null,
-        silent_minutes: 12,
+        thread_open_items: null,
+        panel_active_last: null,
+        silent_minutes: 31,
       });
+    });
+
+    it("照合できた未完了項目がある間は、停止ボタンも busy も false でも30分まで急かさない", async () => {
+      const { caps, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const deps = {
+        // 2026-12-12 実測の形: 長いコマンド実行中は stop_visible:false、busy:false、
+        // panel は「リンク済み」で、照合できた項目だけが実行中を示す
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: 自分: sleep を実行してください / 表示: リンク済み / 経過: 進行中 → sleep 360 を実行していますは実行中です。",
+          stop_visible: false,
+          busy: false,
+          panel_status: "リンク済み",
+          last_message_head: "自分: sleep を実行してください",
+          thread_open_items: 1,
+          panel_active_last: "sleep 360 を実行していますは実行中です。",
+        }),
+        sendExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(6);
+      await tick(12);
+      await tick(30);
+      expect(nudged).toHaveLength(0);
+      const deferred = posted.filter((p) => p.body.type === "worker.urge_deferred");
+      expect(deferred).toHaveLength(1);
+      expect(deferred[0]?.body.payload).toMatchObject({
+        stop_visible: false,
+        busy: false,
+        thread_open_items: 1,
+        panel_active_last: "sleep 360 を実行していますは実行中です。",
+      });
+      await tick(31);
+      expect(nudged).toHaveLength(1);
     });
 
     it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       let tries = 0;
       const deps = {
-        getExecStatus: async () => ({ state: "working", note: "Muse のスレッド: ログ確認中" }),
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: ログ確認中",
+          stop_visible: false,
+          busy: false,
+          thread_open_items: 0,
+        }),
         sendExec: async () => undefined,
         nudgeExec: async () => {
           tries++;
