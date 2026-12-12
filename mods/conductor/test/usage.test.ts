@@ -430,6 +430,34 @@ describe("Muse の契約枠の使用量", () => {
     expect(commands[0]?.slice(0, 2)).toEqual(["ssh", "mac-b"]);
   });
 
+  it("control_host が指すホストで使用量を測り、取得できないときは別のホストで代用しない", async () => {
+    const { caps } = museCaps();
+    const commands: string[][] = [];
+    caps.fetch = async (url) => {
+      expect(url).toBe("https://hub/v1/hosts");
+      return {
+        status: 200,
+        ok: true,
+        text: JSON.stringify({ items: [{ id: "mac-b", config: { ssh_host: "mac-b.relay" } }] }),
+      };
+    };
+    caps.processRun = (async (argv: string[]) => {
+      commands.push(argv);
+      return { exitCode: 0, stdout: JSON.stringify({ windows: museWindows }), stderr: "" };
+    }) as Caps["processRun"];
+    const agent = { id: "muse", kind: "muse", config: { control_host: "mac-b" } };
+    expect(await museSource.measure(caps, agent, "https://hub")).toEqual(museWindows);
+    expect(commands[0]?.slice(0, 2)).toEqual(["ssh", "mac-b.relay"]);
+    await expect(
+      museSource.measure(
+        caps,
+        { ...agent, config: { control_host: "missing", ssh_host: "mac-a" } },
+        "https://hub",
+      ),
+    ).rejects.toThrow("missing");
+    expect(commands).toHaveLength(1);
+  });
+
   it("muse agent の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
     await expect(
       museSource.measure({} as Caps, { id: "muse-browser", kind: "muse", config: {} }, "https://hub"),
