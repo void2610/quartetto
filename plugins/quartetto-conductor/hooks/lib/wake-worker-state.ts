@@ -157,6 +157,14 @@ export async function recordWorkerStatus(
           approvalKey && prev.autoApprovedRequest === approvalKey
             ? prev.autoApprovedRequest
             : undefined,
+        autoApprovalFailedRequest:
+          approvalKey && prev.autoApprovalFailedRequest === approvalKey
+            ? prev.autoApprovalFailedRequest
+            : undefined,
+        autoApprovalFailedAt:
+          approvalKey && prev.autoApprovalFailedRequest === approvalKey
+            ? prev.autoApprovalFailedAt
+            : undefined,
       },
     };
     if (state.execStatusPending[lease.id]) {
@@ -217,6 +225,14 @@ export async function recordWorkerStatus(
       autoApprovedRequest:
         approvalKey && prev?.autoApprovedRequest === approvalKey
           ? prev.autoApprovedRequest
+          : undefined,
+      autoApprovalFailedRequest:
+        approvalKey && prev?.autoApprovalFailedRequest === approvalKey
+          ? prev.autoApprovalFailedRequest
+          : undefined,
+      autoApprovalFailedAt:
+        approvalKey && prev?.autoApprovalFailedRequest === approvalKey
+          ? prev.autoApprovalFailedAt
           : undefined,
     },
   };

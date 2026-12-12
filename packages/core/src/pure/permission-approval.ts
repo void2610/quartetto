@@ -3,11 +3,13 @@
 // いまどおり Conductor の起こしに出す。
 // mod はこの表で押すかどうかを決め、qt-muse は押す直前に実際のカードの文で
 // もう一度照らす (求めが入れ替わっていたら押さない)。
+// Conductor の手動の approve でも qt-muse がこの表を引き、合えば表のボタンを押す
+// (合わなければいまどおり一度だけの許可を押す)。
 
 export interface AutoPermissionApproval {
   /** 表の行の名前 (Hub の記録に入れる) */
   id: string;
-  /** 承認カードの求めの文 (1行)。空白の有無は照合で見ない */
+  /** 承認カードの求めの文。改行と空白の有無は照合で見ない */
   request: string;
   /** 押すボタン */
   button: string;
@@ -23,22 +25,41 @@ export const AUTO_PERMISSION_APPROVALS: readonly AutoPermissionApproval[] = [
   },
 ];
 
-/** 照合用に文をそろえる。双方向制御文字 (⁨ ⁩ 等) と空白の違いは見ない */
-function normalizeLine(line: string): string {
-  return line.replace(/[\u2066-\u2069\u200e\u200f]/g, "").replace(/\s+/g, "");
+/**
+ * 照合用に文をそろえる。双方向制御文字 (⁨ ⁩ 等) は除き、改行と連続する
+ * 空白は 1 つの空白に畳む。日本語の文字に隣り合う空白は、空白の無い形
+ * (「MuseにSSH経由で…」) でも合うように除く。英数字どうしの空白は残すので、
+ * 宛先やポートが改行で割れた文 (「git\nhub」「2\n2」) は合わない。
+ */
+function normalizeForMatch(text: string): string {
+  return text
+    .replace(/[\u2066-\u2069\u200e\u200f]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[^ -~])|(?<=[^ -~]) /g, "")
+    .trim();
 }
 
 /**
  * 承認カードの文が表の行に合えばその行を返し、合わなければ null。
- * カードの文にはボタンや説明の行も混ざるため、求めの文の行がそのまま
- * あるときだけ合うとする (説明の中の引用や、似た宛先・ポートの求めでは合わない)。
+ * カードの文にはボタンや説明の行も混ざるため、求めの文が行の頭から
+ * 始まるときだけ合うとする。見出しと説明が改行で分かれていても、
+ * 改行を畳んで全体で照らすので合う。説明の行の途中にある引用や、
+ * 似た宛先・ポートの求めでは合わない (求めの文全体の一致で見るため)。
  */
 export function autoPermissionApproval(
   cardText: string | null | undefined,
 ): AutoPermissionApproval | null {
   if (!cardText) return null;
-  const lines = cardText.split("\n").map(normalizeLine);
+  // 行の頭の位置。求めがそこから始まる形だけを見る
+  const lineStarts = [0];
+  for (let i = 0; i < cardText.length; i++) {
+    if (cardText[i] === "\n") lineStarts.push(i + 1);
+  }
+  const tails = lineStarts.map((start) => normalizeForMatch(cardText.slice(start)));
   return (
-    AUTO_PERMISSION_APPROVALS.find((row) => lines.includes(normalizeLine(row.request))) ?? null
+    AUTO_PERMISSION_APPROVALS.find((row) => {
+      const request = normalizeForMatch(row.request);
+      return tails.some((tail) => tail.startsWith(request));
+    }) ?? null
   );
 }

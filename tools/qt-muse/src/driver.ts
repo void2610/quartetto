@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import { type ApiResult, callMuseApi } from "./api.js";
+import { type ApproveButtonCandidate, manualApproveCandidates } from "./approve-choice.js";
 import {
   type FileEntry,
   type FileRow,
@@ -1696,6 +1697,9 @@ export class MuseDriver {
     missingName: string,
     exactNames: readonly string[] = [],
     blockedReason: (cardText: string | null) => string | null = () => null,
+    // 手動の approve だけ、押す直前のカード本文で候補を決める
+    // (表に合えば「このサイトで常に許可」、合わなければ一度だけの許可)
+    candidatesForCard?: (cardText: string | null) => readonly ApproveButtonCandidate[],
   ): Promise<{ ok: true; chat_title?: string }> {
     const page = await this.open();
     try {
@@ -1705,11 +1709,14 @@ export class MuseDriver {
         ...parts.map((part) => ({ part, exact: false })),
         ...exactNames.map((part) => ({ part, exact: true })),
       ];
+      const findButton = async (): Promise<Locator | null> =>
+        this.findPermissionButton(
+          page,
+          candidatesForCard ? candidatesForCard(await this.permissionCardText(page)) : candidates,
+        );
       // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、ボタンが出るまで探し直す
-      const button = await pollUntilFound(
-        () => this.findPermissionButton(page, candidates),
-        PERMISSION_CARD_APPEAR_ATTEMPTS,
-        (ms) => page.waitForTimeout(ms),
+      const button = await pollUntilFound(findButton, PERMISSION_CARD_APPEAR_ATTEMPTS, (ms) =>
+        page.waitForTimeout(ms),
       );
       const press = async (found: Locator): Promise<void> => {
         // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
@@ -1719,7 +1726,20 @@ export class MuseDriver {
           const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
           throw new DriverError(blocked, diagnostics);
         }
-        await found.click();
+        // 探した後にカードが入れ替わっていたら、押す直前の本文で候補を決め直す
+        let target = found;
+        if (candidatesForCard) {
+          const resolved = await this.findPermissionButton(page, candidatesForCard(cardBefore));
+          if (!resolved) {
+            const diagnostics = await saveDiagnostics(page, label);
+            throw new DriverError(
+              `${missingName}ボタンが見つかりません。押す直前のカード: ${(cardBefore ?? "").replace(/\s+/g, " ").trim().slice(0, 160)}`,
+              diagnostics,
+            );
+          }
+          target = resolved;
+        }
+        await target.click();
         // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
         const gone = await pollUntilCardGone(
           async () =>
@@ -1747,11 +1767,7 @@ export class MuseDriver {
       // 本流にボタンが無ければ、許可の求めが出ているサイドチャットを開いて押し、元の表示に戻す (2026-12-12)
       let otherThreadCard: { title: string; text: string } | null = null;
       const pressed = await this.scanOtherThreads(page, taskUrl, async (title) => {
-        const sideButton = await pollUntilFound(
-          () => this.findPermissionButton(page, candidates),
-          3,
-          (ms) => page.waitForTimeout(ms),
-        );
+        const sideButton = await pollUntilFound(findButton, 3, (ms) => page.waitForTimeout(ms));
         if (!sideButton) {
           const cardText = await this.permissionCardText(page);
           if (cardText && !otherThreadCard) otherThreadCard = { title, text: cardText };
@@ -1778,7 +1794,11 @@ export class MuseDriver {
     }
   }
 
-  /** 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す */
+  /**
+   * 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す。
+   * 手動の approve でも自動で押してよい表を引き、合えば自動承認と同じく
+   * 「このサイトで常に許可」を押し、合わなければいまどおり一度だけの許可を押す
+   */
   async approve(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
     return this.pressPermissionButton(
       taskUrl,
@@ -1787,6 +1807,7 @@ export class MuseDriver {
       "承認",
       SELECTORS.approvalExactNames,
       approveBlockedReason,
+      manualApproveCandidates,
     );
   }
 
