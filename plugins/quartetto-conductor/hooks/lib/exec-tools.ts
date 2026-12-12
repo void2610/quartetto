@@ -228,14 +228,11 @@ export function acceptanceBranchLines(acceptance: string[]): string[] {
 export const PRE_COMMIT_BRIEF_CONSTRAINT =
   "コミットの前に（git add の後に）、`git config --local --get core.hooksPath` のディレクトリ（無ければ .git/hooks）に pre-commit があれば `sh <そのパス>` で手で流す。通らなければ直してからコミットする。報告の summary に、流したことと結果を 1 行で書く。環境が git のフックを切っていることがあるため";
 
-/** プロジェクトの config.brief_rules を、そのプロジェクトのどの指示書にも制約として載せる (呼ぶたびに書き忘れないため) */
-export function briefConstraintsFor(project: LeaseWithContext["project"], input: Obj): string[] {
-  const rules = (project.config as { brief_rules?: unknown } | null)?.brief_rules;
-  const fromProject = Array.isArray(rules)
-    ? rules.filter((r): r is string => typeof r === "string" && r.trim() !== "")
-    : [];
+/** どの指示書にも入る制約 (pre-commit の行) と、呼んだ側が渡した制約。
+ *  プロジェクトごとの決まりは段 (brief-rules) が指示書の末尾に載せる */
+export function briefConstraintsFor(input: Obj): string[] {
   const fromInput = (input.constraints as string[] | undefined) ?? [];
-  return [PRE_COMMIT_BRIEF_CONSTRAINT, ...fromProject, ...fromInput];
+  return [PRE_COMMIT_BRIEF_CONSTRAINT, ...fromInput];
 }
 
 /** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */
@@ -409,7 +406,7 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: briefConstraintsFor(ctx.project, input),
+    constraints: briefConstraintsFor(input),
     extra:
       [input.extra as string | undefined, ...prepared.brief, ...briefed.brief]
         .filter(Boolean)
@@ -566,7 +563,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: briefConstraintsFor(oldCtx.project, input),
+    constraints: briefConstraintsFor(input),
     extra:
       [input.extra as string | undefined, ...briefed.brief].filter(Boolean).join("\n\n") ||
       undefined,

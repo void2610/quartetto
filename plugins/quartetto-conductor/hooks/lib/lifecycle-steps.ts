@@ -1,6 +1,7 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import { type LeaseWithContext, workerHostConfigOf } from "./pure/executor.js";
 import { acceptanceRefusal } from "./acceptance.js";
+import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
 import { hostPlatformOf } from "./executors/host-platform.js";
@@ -13,7 +14,6 @@ import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.j
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
 import { unitySlotCheck } from "./unity-budget.js";
-import { workerChecksBrief, workerChecksOf } from "./worker-checks.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
@@ -158,13 +158,13 @@ export const RECORDING_STEP: LifecycleStep = {
   brief: async () => ({ brief: RECORDING_BRIEF }),
 };
 
-// プロジェクトごとの軽い確かめ (Hub のプロジェクトの行の config.worker_checks) を、
-// 指示書の末尾の「コミットの前に行う確かめ」の節に載せる。行に無ければ何も足さない
-export const WORKER_CHECKS_STEP: LifecycleStep = {
-  name: "worker-checks",
-  appliesTo: (lease) => workerChecksOf(lease.project).length > 0,
+// プロジェクトごとの決まり (Hub のプロジェクトの行の config.brief_rules) を、
+// 指示書の末尾の「プロジェクトの決まり」の節に載せる。行に無ければ何も足さない
+export const BRIEF_RULES_STEP: LifecycleStep = {
+  name: "brief-rules",
+  appliesTo: (lease) => briefRulesOf(lease.project).length > 0,
   brief: async (_caps, lease) => {
-    const brief = workerChecksBrief(lease.project);
+    const brief = briefRulesBrief(lease.project);
     return brief ? { brief } : null;
   },
 };
@@ -187,6 +187,6 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   MUSE_THREAD_WORDS_STEP,
   PROGRESS_ARTIFACT_STEP,
   RECORDING_STEP,
-  // 確かめの節は指示書の末尾に置く
-  WORKER_CHECKS_STEP,
+  // プロジェクトの決まりの節は指示書の末尾に置く
+  BRIEF_RULES_STEP,
 ];
