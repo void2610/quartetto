@@ -8,6 +8,7 @@ import { parseRelayAgentTokens, verifyBearer } from "../auth.js";
 import { now } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { readRelayAgentConnected, writeRelayAgentStatus } from "../relay-status.js";
 
 function relayStub(env: Env, host: string): DurableObjectStub {
   if (!env.RELAY_HUB) throw new ApiError("internal", "RELAY_HUB is not configured");
@@ -40,6 +41,8 @@ export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
       .bind(JSON.stringify(input.labels), ts, JSON.stringify(input.tools), ts, host)
       .run();
     if ((result.meta.changes ?? 0) === 0) throw notFound("host");
+    // 報告が来た台はつながっている。接続の有無の時刻もここで新しくする
+    await writeRelayAgentStatus(c.env.DB, host, true);
     return c.json({ ok: true, labels: input.labels });
   });
   return app;
@@ -50,7 +53,10 @@ export function relayRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   const forward = (c: { req: { raw: Request; param: (n: string) => string }; env: Env }) =>
     relayStub(c.env, c.req.param("host")).fetch(c.req.raw);
-  app.get("/relay/:host/status", (c) => forward(c));
+  // 接続の有無は D1 の relay_agent_status を読む。RelayHub (Durable Object) は呼ばない
+  app.get("/relay/:host/status", async (c) =>
+    c.json({ agent_connected: await readRelayAgentConnected(c.env.DB, c.req.param("host")) }),
+  );
   app.post("/relay/:host/open", (c) => forward(c));
   app.get("/relay/:host/ws", (c) => forward(c));
   app.post("/relay/:host/revive", (c) => forward(c));
