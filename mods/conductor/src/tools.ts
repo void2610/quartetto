@@ -102,7 +102,7 @@ export const HUB_TOOLS: ToolSpec[] = [
       return hubPost(fetch, hub, "/v1/leases", {
         project_id: task.project_id,
         task_id: input.task_id,
-        executor_id: "conductor",
+        agent_id: "conductor",
         requires: [],
       });
     },
@@ -241,7 +241,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_candidates",
     description:
-      "実行先の候補。available と capabilities を確認し、operations で途中送信 (send: midway / after_turn)、再利用 (reuse)、中断 (interrupt)、承認 (approval)、Artifact 公開 (publish)、モデルの選び方 (model_source) を比較する",
+      "エージェント×台（Claude API は提供先ごと）の候補 (GET /v1/candidates, 6.7)。並びはエージェントの優先、提供先の優先、台の優先。available と capabilities を確認し、operations で途中送信 (send: midway / after_turn)、再利用 (reuse)、中断 (interrupt)、承認 (approval)、Artifact 公開 (publish)、モデルの選び方 (model_source) を比較する",
     schema: {
       type: "object",
       properties: { project_id: { type: "string" }, requires: { type: "string" } },
@@ -261,6 +261,9 @@ export const HUB_TOOLS: ToolSpec[] = [
       type: "object",
       properties: {
         status: { type: "string" },
+        agent_id: { type: "string" },
+        provider_id: { type: "string" },
+        host_id: { type: "string" },
         executor_id: { type: "string" },
         project_id: { type: "string" },
         task_id: { type: "string" },
@@ -270,6 +273,9 @@ export const HUB_TOOLS: ToolSpec[] = [
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/leases", {
         status: leaseListStatus(input),
+        agent_id: input.agent_id as string | undefined,
+        provider_id: input.provider_id as string | undefined,
+        host_id: input.host_id as string | undefined,
         executor_id: input.executor_id as string | undefined,
         project_id: input.project_id as string | undefined,
         task_id: input.task_id as string | undefined,
@@ -615,15 +621,32 @@ export const HUB_TOOLS: ToolSpec[] = [
       hubPut(fetch, hub, `/v1/pools/${idOf(input)}`, withoutId(toolInputSchemas.poolPut, input)),
   },
   {
-    name: "qt_executor_put",
-    description: "実行先を登録する (PUT /v1/executors/:id)",
-    schema: withId(toolInputSchemas.executorPut),
+    name: "qt_agent_put",
+    description:
+      "エージェントを登録する (PUT /v1/agents/:id)。行をまるごと置き換える。エージェントを1つ足すのはこの1行だけで、組める台は needs と台の labels の計算で決まる (Codex なら kind: codex・needs: [tool:codex]・abilities: [coding]・config: {cli_path, model})",
+    schema: withId(toolInputSchemas.agentPut),
+    run: (fetch, hub, input) =>
+      hubPut(fetch, hub, `/v1/agents/${idOf(input)}`, withoutId(toolInputSchemas.agentPut, input)),
+  },
+  {
+    name: "qt_host_put",
+    description:
+      "台を登録する (PUT /v1/hosts/:id)。行をまるごと置き換える。labels は台の報告が書くので渡さない",
+    schema: withId(toolInputSchemas.hostPut),
+    run: (fetch, hub, input) =>
+      hubPut(fetch, hub, `/v1/hosts/${idOf(input)}`, withoutId(toolInputSchemas.hostPut, input)),
+  },
+  {
+    name: "qt_provider_put",
+    description:
+      "API 提供先を登録する (PUT /v1/providers/:id)。Claude API エージェントの下に1行足すだけ。鍵は台の ~/.config/quartetto/keys/<api_key_file> に置く (値は渡さない)。base_url がある行は model 必須",
+    schema: withId(toolInputSchemas.providerPut),
     run: (fetch, hub, input) =>
       hubPut(
         fetch,
         hub,
-        `/v1/executors/${idOf(input)}`,
-        withoutId(toolInputSchemas.executorPut, input),
+        `/v1/providers/${idOf(input)}`,
+        withoutId(toolInputSchemas.providerPut, input),
       ),
   },
 ];

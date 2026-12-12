@@ -126,7 +126,7 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(createAt).toBeGreaterThan(releaseAt);
     expect(calls[createAt]?.body).toMatchObject({
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
       task_id: "tsk_0000000000000002",
     });
 
