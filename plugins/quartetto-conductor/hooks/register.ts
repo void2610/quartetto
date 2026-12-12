@@ -440,6 +440,10 @@ export const register: Register = (on, _options) => {
   on("turn.start", ($, e, next) => {
     // ターンが始まったなら、人間がアプリで止めた状態は解けている
     if (!e.agentId) state.wakeQueue.stopped = false;
+    if (!e.agentId) {
+      state.conductorWorking = true;
+      state.turnStartedAt = new Date().toISOString();
+    }
     if (reg.active && reg.hubUrl && !e.agentId) {
       const caps = makeCaps($);
       void recordTurnStart(caps.fetch, reg.hubUrl, { agentId: e.agentId }).catch(() => undefined);
@@ -453,7 +457,10 @@ export const register: Register = (on, _options) => {
     if (!e.agentId) clearUnanswered();
     if (!e.agentId) resetSearchCount();
     // Hub への記録を待つ間に送り出しが「ターンの途中」と見誤らないよう、先に待機中にする
-    if (!e.agentId) state.conductorWorking = false;
+    if (!e.agentId) {
+      state.conductorWorking = false;
+      state.turnCompletedAt = new Date().toISOString();
+    }
     const published = e.agentId ? [] : takePublishedArtifacts();
     if (reg.active && reg.hubUrl) {
       const caps = makeCaps($);
