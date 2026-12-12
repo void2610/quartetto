@@ -42,6 +42,7 @@ import {
   isExecToolName,
   runExecTool,
 } from "./lib/exec-tools.js";
+import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
 import {
   type GuardContext,
   applyG01,
@@ -481,6 +482,8 @@ export const register: Register = (on, _options) => {
         )
         // publish した Artifact をタスクの成果物に登録しないまま終えたら、次の起こしで直させる
         .then(() => checkPublishedArtifactsRegistered(caps, hubUrl, published).catch(() => []))
+        // ターンの文に人間に出す文の禁じ語があれば、1回だけ差し戻す
+        .then(() => (e.agentId ? undefined : checkForbiddenHumanWords(e.answer, e.turnId)))
         // 動いている Worker も「あなた待ち」も無いまま終えたら、1回だけ差し戻す
         .then(() =>
           e.agentId ? undefined : checkIdleStop(caps, hubUrl, e.turnId).catch(() => "skipped"),

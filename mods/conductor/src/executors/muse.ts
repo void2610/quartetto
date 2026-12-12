@@ -1,4 +1,4 @@
-// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の Mac にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
+// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の台にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
 // 別の Mac を指すときの経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
@@ -25,6 +25,8 @@ interface QtMuseOutput {
   approval_request?: string;
   /** 許可のカードが求めている内容の文 */
   permission_request?: string;
+  /** 許可の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
+  permission_chat_title?: string;
   /** Muse 側の応答エラーの文 */
   muse_error?: string;
   report?: Record<string, unknown> | null;
@@ -163,9 +165,7 @@ export function museBriefSection(
         "- 入るときは `node ~/qt-muse-ssh.cjs ssh <host> <コマンド>` (例: `node ~/qt-muse-ssh.cjs ssh <host> hostname`)。1時間で切れる証明書は道具が期限前に取り直す。ssh を直接使うときは先に `node ~/qt-muse-ssh.cjs setup <host>` を実行し、`ssh -F ~/.ssh/quartetto/config <host>` で入る",
         "- QT_MUSE_KEY や node が無いなどで入れないときは、試したコマンドと生の出力を貼って needs_input で止まる",
       ]
-    : [
-        "- Conductor の Mac・2台目の Mac・MBP など人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる",
-      ];
+    : ["- 人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる"];
   return [
     "# Muse への決まり",
     `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
@@ -360,7 +360,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           return {
             state: "needs_input",
             questions: [
-              out.permission_request ?? out.approval_request ?? "Muse が承認を求めています",
+              `${out.permission_chat_title ? `サイドチャット「${out.permission_chat_title}」で` : ""}${
+                out.permission_request ?? out.approval_request ?? "Muse が承認を求めています"
+              }`,
             ],
           };
         case "muse_error":

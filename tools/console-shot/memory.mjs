@@ -80,7 +80,7 @@ const memories = [
     "mem_win01",
     "12/3 12:32",
     "fact",
-    "人間は日中、Windows の実行先の前にいないので触れない。Windows の実行先での人の手が要る作業は夜にまとめて頼む。",
+    "人間は日中、win-a の前にいないので触れない。win-a での人の手が要る作業は夜にまとめて頼む。",
   ),
   mem(
     "mem_unity",
@@ -224,8 +224,8 @@ const memoryData = {
     review(
       "mrv_stale",
       "stale",
-      "Windows の実行先にだけ当てはめていた日中の決まり",
-      "12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は Windows の実行先だけに限った古い形です。",
+      "win-a にだけ当てはめていた日中の決まり",
+      "12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は win-a だけに限った古い形です。",
       ["mem_win01"],
       null,
       13,
@@ -245,7 +245,7 @@ const memoryData = {
       id: "mrv_wait_inst",
       kind: "instruction",
       title: "記憶への指示",
-      instruction: "Windows の実行先の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて",
+      instruction: "win-a の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて",
       memory_ids: ["mem_win01"],
       answered_at: jst("12/3 17:20"),
     },
@@ -520,7 +520,7 @@ const cases = [
     after: pickRest("判断のカードについての教訓"),
   },
   { name: "split-empty", props: { card: "empty" }, after: pickRest("自動の記録") },
-  { name: "split-stale", props: { card: "stale" }, after: pickRest("Windows の実行先にだけ") },
+  { name: "split-stale", props: { card: "stale" }, after: pickRest("win-a にだけ") },
   {
     name: "split-merge",
     props: { card: "conflict" },
@@ -586,7 +586,7 @@ const cases = [
     name: "phone-stale",
     props: { card: "stale" },
     phone: true,
-    after: pickRest("Windows の実行先にだけ"),
+    after: pickRest("win-a にだけ"),
   },
   { name: "phone-all", props: { tab: "all" }, phone: true, after: pickTab("all") },
   {

@@ -387,7 +387,7 @@ export interface ActiveLease {
 }
 
 export interface WakeDeps {
-  /** WK-03: アダプターの status 取得 (2台目の Mac で差し込む)。未設定なら Hub イベントだけで回す */
+  /** WK-03: アダプターの status 取得 (もう1台の Mac で差し込む)。未設定なら Hub イベントだけで回す */
   getExecStatus?: (lease: ActiveLease) => Promise<{
     state: string;
     questions?: string[];
