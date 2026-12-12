@@ -188,7 +188,7 @@ export type StillAction =
       sentAfter: boolean;
     };
 
-/** 動かない長さから、いま取る手を決める。canNudge は作業中で mod が急かせる実行先のとき */
+/** 動かない長さから、いま取る手を決める。canNudge は作業中で mod が急かせるエージェントのとき */
 export function stillAction(
   leaseId: string,
   now: Date,

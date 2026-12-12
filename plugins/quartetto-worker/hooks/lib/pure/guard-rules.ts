@@ -11,7 +11,7 @@ export const GUARD_EVENT = "conductor.guard_denied";
 export const DELEGATED_DIRS = ["apps/console/", "tools/"] as const;
 export const SUBAGENT_MODELS = ["sonnet", "haiku"] as const;
 const hours = (ms: number) => ms / 3600000;
-const shared = "Claude の共有枠を使うか、実行先を省略した起動";
+const shared = "Claude の共有枠を使うか、エージェントを省略した起動";
 const quartetto = "quartetto（別のリポジトリと判明した操作を除く）";
 
 export const SYNC_RULES = [
@@ -92,7 +92,7 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
     condition: "使用量が節約水準または上限手前に達している。",
     reason: "Conductor の実行枠を確保するため。",
     exception: `Claude を指定してから ${hours(USAGE_GRANT_MS)} 時間、使用量制限の解除指示から ${hours(USAGE_WAIVER_MS)} 時間。`,
-    alternative: `${DELEGATE.label} など別の枠の実行先を指定する。`,
+    alternative: `${DELEGATE.label} など別の枠のエージェントを指定する。`,
     action: "deny",
   },
   "G-16": {
@@ -108,7 +108,7 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
     scope: shared,
     condition: "claude_reason が空のまま作業を開始する。",
     reason: "Conductor と Worker が同じ契約枠を消費するため。",
-    alternative: `qt_candidates で別の実行先を選ぶか、${DELEGATE.label} で進められない理由を claude_reason に書く。`,
+    alternative: `qt_candidates で別のエージェントを選ぶか、${DELEGATE.label} で進められない理由を claude_reason に書く。`,
     action: "deny",
   },
   "G-18": {

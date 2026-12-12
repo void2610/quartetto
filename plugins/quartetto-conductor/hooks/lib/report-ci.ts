@@ -5,9 +5,9 @@
 // 始められない・読めないときは受け取りを止めず finished に理由を添える。
 // 差し戻しは Conductor が決めるため、ここから Worker へは送らない。
 import { normalizeArtifactKind } from "./pure/deliverable.js";
-import type { ExecStatus, LeaseWithContext } from "./pure/executor.js";
+import type { ExecStatus, LeaseWithContext } from "./pure/worker.js";
+import { commitShaOf, parseCommitUrl, parseRepoFull } from "./adapters/verify.js";
 import type { Caps, ProcessRun } from "./caps.js";
-import { commitShaOf, parseCommitUrl, parseRepoFull } from "./executors/verify.js";
 import { VERIFY_REPO, type VerifyResult, runCiVerify, verifyBranchForSha } from "./verify-ci.js";
 
 /** CI の結果を sha ごとに覚える。同じ sha の CI は始め直さず、決まった結果をそのまま返す */

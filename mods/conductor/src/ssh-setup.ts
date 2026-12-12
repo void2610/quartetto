@@ -2,7 +2,7 @@
 // 一時鍵を作り、Hub から host ごとの証明書を取り、~/.ssh/quartetto/config に中継経由の Host を書く。
 // ~/.ssh/config は sops の管理下で darwin-rebuild のたびに上書きされるため触らない (FIX-37)。
 // nix-config の /etc/ssh/ssh_config.d/060-quartetto-relay.conf がこのファイルを Include する。
-// ホスト鍵は executor の config.ssh_host_key を known_hosts に固定する。
+// ホスト鍵は agent の config.ssh_host_key を known_hosts に固定する。
 // ssh_host_key が無い host は、初回接続で鍵を信用する方式を使わないため設定を書かず警告する。
 import { relayHostOf } from "@quartetto/core/pure/relay";
 import type { Caps } from "./caps.js";
@@ -141,7 +141,7 @@ export async function setupSsh(
   for (const h of hosts) {
     if (!h.hostKey) {
       caps.uiLog(
-        `quartetto: host ${h.host} の executor に ssh_host_key が無いため、SSH 設定を書きません (RL-07)`,
+        `quartetto: host ${h.host} の agent に ssh_host_key が無いため、SSH 設定を書きません (RL-07)`,
       );
       continue;
     }

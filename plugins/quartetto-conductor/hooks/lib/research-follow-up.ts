@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "./pure/executor.js";
+import type { LeaseWithContext } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 

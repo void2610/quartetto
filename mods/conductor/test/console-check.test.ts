@@ -1,4 +1,4 @@
-import type { ExecStatus } from "@quartetto/core/pure/executor";
+import type { ExecStatus } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { CHECK_TEXT_MAX, formatJstMinute, withoutQtReport } from "../src/console-check.js";
@@ -6,10 +6,10 @@ import { checkUnansweredConsole } from "../src/console-reply-guard.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wake-queue.js";
-import { askedByHuman } from "./fixtures.js";
+import { askedByHuman, resourceBody } from "./fixtures.js";
 
 let currentStatus: ExecStatus = { state: "working" };
-vi.mock("../src/executors/registry.js", () => ({
+vi.mock("../src/adapters/registry.js", () => ({
   createAdapter: () => ({ status: async () => currentStatus }),
 }));
 
@@ -34,7 +34,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
   const calls: Call[] = [];
   const lease = {
     id: LEASE,
-    executor_id: "mac-a-muse",
+    agent_id: "mac-a-muse",
     project_id: "demo",
     task_id: TASK,
     status: "active",
@@ -49,7 +49,8 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
     if (url.includes("/v1/console/replies")) return json({ id: "con_reply" });
     if (method === "GET" && url.includes("/v1/leases?")) return json({ items: leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
-    if (url.includes("/v1/executors/")) return json({ id: "mac-a-muse", kind: "muse", config: {} });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return json(resourceBody(url, { id: "mac-a-muse", kind: "muse", config: {} }));
     if (url.includes("/v1/projects/")) return json({ id: "demo", repo: null, config: {} });
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });
     return json({});
@@ -69,7 +70,7 @@ beforeEach(() => {
 });
 
 describe("Console の「現状確認」を mod がその場で返す", () => {
-  it("status を引き、lease・実行先・状態・最後に動いた時刻 (日本時間)・最新の発言を、押した発言への返事として出す", async () => {
+  it("status を引き、lease・エージェント・状態・最後に動いた時刻 (日本時間)・最新の発言を、押した発言への返事として出す", async () => {
     currentStatus = {
       state: "working",
       note: 'テストを直しています\n```qt-report\n{"status":"done"}\n```',

@@ -76,7 +76,7 @@ export async function resumeLines(
   const due = summary?.agenda?.due ?? [];
   const nameById = new Map<string, string>();
   if (leases.length > 0) {
-    const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
+    const execOut = (await hubGet(fetch, hubUrl, "/v1/agents").catch(() => ({
       items: [] as { id: string; name?: string }[],
     }))) as { items?: { id: string; name?: string }[] };
     for (const e of execOut.items ?? []) if (e.name) nameById.set(e.id, e.name);
@@ -96,9 +96,9 @@ export async function resumeLines(
       )) as { title?: string } | null;
       title = task?.title ?? "";
     }
-    const name = nameById.get(lease.executor_id) ?? lease.executor_id;
-    const executor = lease.host_id ? `${name}・${lease.host_id}` : name;
-    lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
+    const name = nameById.get(lease.agent_id) ?? lease.agent_id;
+    const agent = lease.host_id ? `${name}・${lease.host_id}` : name;
+    lines.push(`  - lease ${lease.id}（${agent}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) {
     const note = staleAgendaNote(d.stale_refs);
@@ -187,9 +187,9 @@ export async function wakeOnSessionStart(
         if (WAKE_ATTENTION_STATES.includes(status.state)) {
           enqueueWorkerState(
             lease.id,
-            `${lease.id}（${lease.executor_id}）`,
+            `${lease.id}（${lease.agent_id}）`,
             status.state,
-            workerStateDetail(status, lease.executor_id),
+            workerStateDetail(status, lease.agent_id),
             Date.now(),
             {
               reportKey: status.state === "finished" ? reportKeyOf(status.report) : undefined,

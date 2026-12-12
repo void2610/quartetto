@@ -1,8 +1,8 @@
-// FIX-32 (5): executor の ssh_host が自ホストなら、中継を通さずローカルで実行する
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+// FIX-32 (5): agent の ssh_host が自ホストなら、中継を通さずローカルで実行する
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { createMuseAdapter } from "../src/adapters/muse.js";
 import type { Caps, ProcessRun } from "../src/caps.js";
-import { createMuseAdapter } from "../src/executors/muse.js";
 import {
   type SelfHost,
   detectSelfHost,
@@ -135,11 +135,11 @@ describe("muse アダプターの自ホスト (FIX-32 (5))", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "muse-mac-b",
+      agent_id: "muse-mac-b",
       task_id: "tsk_0123456789abcdef",
       external_ref: { task_url: "https://muse.ai/task/9" },
     },
-    executor: { id: "muse-mac-b", kind: "muse", capabilities: [], config: { ssh_host: "mac-b" } },
+    worker: { id: "muse-mac-b", kind: "muse", capabilities: [], config: { ssh_host: "mac-b" } },
     project: { id: "demo", repo: null, config: {} },
     task: { id: "tsk_0123456789abcdef", title: "タスク" },
   };

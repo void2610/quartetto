@@ -292,7 +292,7 @@ const snapshot = {
     project("quartetto", "quartetto", "sample-team/quartetto", null),
     project("garden", "garden", "sample-team/garden", "庭小人"),
   ],
-  executors: [],
+  agents: [],
   pools: [],
   memory_review_count: memoryData.reviews.length,
 };

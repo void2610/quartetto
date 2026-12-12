@@ -2,7 +2,7 @@
 
 Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わない。書き込みでは値をすべて明示させ、欠けていれば 400 `validation_failed` で断る。メッセージと `details`（`issues` または `missing`）に欠けた項目の名前を載せる。「無し」は `null` や `[]` で明示する。読む側（アダプター・mod）も、値が無いときに補わず誤りとして扱う。
 
-型の本体は `packages/core/src/schemas.ts`（zod）と `packages/core/src/pure/json-schemas.ts`（道具の引数）、executor の config の鍵は `packages/core/src/pure/executor.ts` の `EXECUTOR_CONFIG_KEYS`。
+型の本体は `packages/core/src/schemas.ts`（zod）と `packages/core/src/pure/json-schemas.ts`（道具の引数）、エージェントの config の鍵は `packages/core/src/pure/worker.ts` の `WORKER_CONFIG_KEYS`。
 
 ## projects
 
@@ -52,4 +52,4 @@ Worker のもとはエージェントと台の2つで、組の行は持たない
 - 一覧の大きさ・並び・絞り込みの既定（`limit`・`offset`・`status` の既定の絞り込みなど）。読むだけで状態を変えない。
 - Worker の qt-report の `questions` / `artifacts`（無ければ空の配列として読む）。Hub への登録ではなく報告の読み取り。
 - 「無し」の意味しか持たない任意の項目：タスクの `project_id` / `parent_id` / `notes` / `data`、イベントの `payload`、artifact の `state` / `data`、agenda の `ref` / `due_at`、lease の `task_id`・返却の `reason`、記憶の `utterance_id` / `quote`、journal の `refs`。
-- D1 の projects・executors の列の DEFAULT（`config`・`status`・`capabilities`・`enabled`）。子の表から参照される親の表は D1 で作り直せないため残す。Hub の INSERT はこれらの列をすべて明示するので、DEFAULT が効くことはない。memories の DEFAULT は 0023 で外した。
+- D1 の projects の列の DEFAULT（`config`・`status`・`capabilities`・`enabled`）。子の表から参照される親の表は D1 で作り直せないため残す。Hub の INSERT はこれらの列をすべて明示するので、DEFAULT が効くことはない。memories の DEFAULT は 0023 で外した。

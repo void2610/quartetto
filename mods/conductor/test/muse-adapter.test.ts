@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Caps } from "../src/caps.js";
 import {
   MUSE_DONE_NO_REPORT_GRACE_MS,
   QT_MUSE_TIMEOUT_MS,
@@ -10,10 +9,11 @@ import {
   musePanelIdentityTokens,
   sentInHistory,
   sshHost,
-} from "../src/executors/muse.js";
+} from "../src/adapters/muse.js";
+import type { Caps } from "../src/caps.js";
 import { shellJoin } from "../src/host-shell.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 /** ssh の相手側と同じく、リモートのコマンド文字列を本物の sh に解釈させて引数に戻す */
 function remoteArgv(command: string): string[] {
@@ -24,15 +24,15 @@ function remoteArgv(command: string): string[] {
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "muse-mac-b",
+    agent_id: "muse-mac-b",
     task_id: "tsk_0123456789abcdef",
     external_ref: { task_url: "https://muse.ai/task/9" },
   },
-  executor: {
+  worker: {
     id: "muse-mac-b",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
+    config: { ...AGENT_CONFIG.muse, ssh_host: "mac-b" },
   },
   project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },
@@ -112,9 +112,9 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
     const onHost = {
       ...ctx,
-      executor: {
-        ...ctx.executor,
-        config: { ...ctx.executor.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
+      worker: {
+        ...ctx.worker,
+        config: { ...ctx.worker.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
       },
       host: { id: "mac-b", access_policy: "Unity と Xcode を使ってよい" },
     };
@@ -134,14 +134,14 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[4] ?? "").toContain("人間の Mac へ SSH しない");
   });
 
-  it("executor の config.mac_access があれば、Mac の禁止の代わりに許可の範囲と qt-muse-ssh での入り方を書く", async () => {
+  it("agent の config.mac_access があれば、Mac の禁止の代わりに許可の範囲と qt-muse-ssh での入り方を書く", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
     const allowed = {
       ...ctx,
-      executor: {
-        ...ctx.executor,
-        config: { ...ctx.executor.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
+      worker: {
+        ...ctx.worker,
+        config: { ...ctx.worker.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
       },
     };
     await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n");
@@ -671,9 +671,9 @@ describe("muse アダプター (9.4, MU-04)", () => {
 });
 
 describe("Muse の ssh_host に既定 (mac-a) を補わない", () => {
-  it("lease の executor に ssh_host が無ければ誤りにする", () => {
-    const { ssh_host: _omit, ...config } = ctx.executor.config;
-    expect(() => sshHost({ ...ctx, executor: { ...ctx.executor, config } })).toThrow(
+  it("lease の agent に ssh_host が無ければ誤りにする", () => {
+    const { ssh_host: _omit, ...config } = ctx.worker.config;
+    expect(() => sshHost({ ...ctx, worker: { ...ctx.worker, config } })).toThrow(
       "config.ssh_host がありません",
     );
   });

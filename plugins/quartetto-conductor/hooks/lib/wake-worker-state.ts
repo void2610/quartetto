@@ -29,7 +29,7 @@ export const STATUS_CONFIRM_COUNT = 2;
 export const STATUS_FAILURE_REWAKE_MS = 30 * 60_000;
 
 /** Worker の状態の変化を控えに入れる。同じ状態を2度は起こさない (起動し直しをまたいでも) */
-/** 起こしの Worker の節の1行に添える中身。判断材料の問いと、落ちた理由 (実行先に届かないなど) を文ごと入れる */
+/** 起こしの Worker の節の1行に添える中身。判断材料の問いと、落ちた理由 (エージェントに届かないなど) を文ごと入れる */
 export function workerStateDetail(
   status: {
     state: string;
@@ -250,7 +250,7 @@ export async function recordWorkerStatus(
     lease.id,
     label,
     status.state,
-    workerStateDetail(status, lease.executor_id) + symptoms,
+    workerStateDetail(status, lease.agent_id) + symptoms,
     t,
     {
       reportKey: status.state === "finished" ? reportKey : undefined,

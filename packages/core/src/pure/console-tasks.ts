@@ -96,7 +96,7 @@ function prNumberOf(ref: string): string | null {
 
 /**
  * タスクがいま何を待っているかの1行。状態のラベル (レビュー・待ち) だけでは誰の何を待つのか分からないため、
- * 担当の Worker と PR から言葉にする。workerName は動いている lease の実行先の名前
+ * 担当の Worker と PR から言葉にする。workerName は動いている lease のエージェントの名前
  */
 export function taskNowLine(
   task: Pick<ConsoleTaskItem, "status" | "data">,

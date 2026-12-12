@@ -120,12 +120,12 @@ export function SearchPalette({
   const projects = projectsInOrder(snapshot.projects ?? []).filter(
     (p) => includesQuery(p.name, q) || includesQuery(projectDisplayName(p), q),
   );
-  const executors = (snapshot.executors ?? []).filter(
+  const agents = (snapshot.agents ?? []).filter(
     (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
   );
   const navItems = [
     { hash: "#/conductor", label: "Conductor との会話", icon: <MessageSquare size={16} /> },
-    { hash: "#/resources", label: "すべての実行先", icon: <Server size={16} /> },
+    { hash: "#/resources", label: "すべてのリソース", icon: <Server size={16} /> },
   ].filter((n) => includesQuery(n.label, q));
   const go = (hash: string) => {
     window.location.hash = hash;
@@ -147,7 +147,7 @@ export function SearchPalette({
           <Command shouldFilter={false} className="search-command" label="検索">
             <div className="search-input-row">
               <CommandInput
-                placeholder="タスク・プロジェクト・実行先を探す"
+                placeholder="タスク・プロジェクト・エージェントを探す"
                 value={query}
                 onValueChange={setQuery}
                 autoFocus
@@ -219,32 +219,27 @@ export function SearchPalette({
                   })}
                 </CommandGroup>
               ) : null}
-              {executors.length > 0 ? (
-                <CommandGroup heading="実行先" className="search-group">
-                  {executors.map((executor) => (
+              {agents.length > 0 ? (
+                <CommandGroup heading="エージェント" className="search-group">
+                  {agents.map((agent) => (
                     <CommandItem
-                      key={executor.id}
-                      value={`executor:${executor.id}`}
+                      key={agent.id}
+                      value={`agent:${agent.id}`}
                       className="search-item"
-                      onSelect={() => go(`#/resources/${executor.id}`)}
+                      onSelect={() => go(`#/resources/agents/${agent.id}`)}
                     >
                       <AgentAvatar
-                        kind={executor.kind}
-                        name={executor.name}
+                        kind={agent.kind}
+                        name={agent.name}
                         className="search-avatar"
                         size={16}
                       />
                       <span className="search-item-main">
                         <span className="search-item-title">
-                          <Highlight text={executor.name} query={q} />
+                          <Highlight text={agent.name} query={q} />
                         </span>
                         <span className="search-item-sub">
-                          {kindLabel(executor.kind)} ·{" "}
-                          {executor.agent_connected === null
-                            ? "待機"
-                            : executor.agent_connected
-                              ? "接続中"
-                              : "切断"}
+                          {kindLabel(agent.kind)} · {agent.enabled ? "待機" : "使わない"}
                         </span>
                       </span>
                       <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />

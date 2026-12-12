@@ -81,7 +81,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_work_begin",
     description:
-      "Conductor が自分でタスクの作業を始める。実行先「Conductor」の lease を取り、タスクは進行中になる。終わったら qt_work_end で外す",
+      "Conductor が自分でタスクの作業を始める。エージェント「Conductor」の lease を取り、タスクは進行中になる。終わったら qt_work_end で外す",
     schema: {
       type: "object",
       properties: { task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" } },
@@ -273,7 +273,6 @@ export const HUB_TOOLS: ToolSpec[] = [
         agent_id: { type: "string" },
         provider_id: { type: "string" },
         host_id: { type: "string" },
-        executor_id: { type: "string" },
         project_id: { type: "string" },
         task_id: { type: "string" },
       },
@@ -285,7 +284,6 @@ export const HUB_TOOLS: ToolSpec[] = [
         agent_id: input.agent_id as string | undefined,
         provider_id: input.provider_id as string | undefined,
         host_id: input.host_id as string | undefined,
-        executor_id: input.executor_id as string | undefined,
         project_id: input.project_id as string | undefined,
         task_id: input.task_id as string | undefined,
       }),

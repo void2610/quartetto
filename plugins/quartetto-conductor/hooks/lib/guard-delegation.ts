@@ -17,11 +17,11 @@ export function isWorkerStart(call: ToolCallLike): boolean {
   return /qt_exec_start$/.test(call.tool);
 }
 
-// executor を省くと候補順に Claude の Worker が選ばれうる
+// agent を省くと候補順に Claude の Worker が選ばれうる
 export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   if (!isWorkerStart(call)) return false;
-  const executor = inputString(call.input, "agent_id") || inputString(call.input, "executor_id");
-  return !executor || (ctx.claudeExecutorIds ?? []).includes(executor);
+  const agent = inputString(call.input, "agent_id");
+  return !agent || (ctx.claudeAgentIds ?? []).includes(agent);
 }
 
 // --- G-15: 使用量が節約の水準なら、新しい Claude の Worker を立てない ---
@@ -41,7 +41,7 @@ export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (!usesSharedPool(call, ctx)) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    `まず ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡します。ほかの実行先は qt_candidates の operations で選び、agent_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。agent_id の省略時も契約枠を使う可能性があります (G-17)`,
+    `まず ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡します。ほかのエージェントは qt_candidates の operations で選び、agent_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。agent_id の省略時も契約枠を使う可能性があります (G-17)`,
   );
 }
 
@@ -110,7 +110,7 @@ function repoRelativePath(path: string, sessionRoot: string | null | undefined):
   return null;
 }
 
-const G20_REASON = `Console の画面と道具の直しは Conductor が書かない。qt_exec_start（executor ${DELEGATE.id}）で ${DELEGATE.label} に渡すこと (G-20)`;
+const G20_REASON = `Console の画面と道具の直しは Conductor が書かない。qt_exec_start（agent ${DELEGATE.id}）で ${DELEGATE.label} に渡すこと (G-20)`;
 
 export function checkG20(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
   if (G20_TOOLS.includes(call.tool)) {

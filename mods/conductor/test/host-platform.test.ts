@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXED_CLAUDE, residentStartShell } from "../src/executors/host-platform.js";
+import { FIXED_CLAUDE, residentStartShell } from "../src/adapters/host-platform.js";
 
 const start = residentStartShell("darwin", {
   label: "io.quartetto.qt-host-lse_0123456789abcdef",

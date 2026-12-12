@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { HubFetch } from "../src/caps.js";
 import { RESEARCH_FOLLOW_UP_STEP } from "../src/lifecycle-steps.js";
@@ -33,7 +33,7 @@ const research = (data: Record<string, unknown> = {}) => ({
 const leaseOf = (ref: Record<string, unknown>) =>
   ({
     lease: { id: "lse_0123456789abcdef", task_id: TASK, external_ref: ref },
-    executor: { kind: "muse" },
+    worker: { kind: "muse" },
   }) as unknown as LeaseWithContext;
 
 describe("調べ物のレポートを閉じて終わりにさせない (research-follow-up)", () => {

@@ -6,7 +6,7 @@ export * from "./console.js";
 export * from "./deliverable.js";
 export * from "./deploy.js";
 export * from "./dreaming.js";
-export * from "./executor.js";
+export * from "./worker.js";
 export * from "./ids.js";
 export * from "./json-schemas.js";
 export * from "./labels.js";

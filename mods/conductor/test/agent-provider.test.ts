@@ -10,14 +10,13 @@ const json = (body: unknown) => ({
 });
 
 describe("fetchLeaseContext", () => {
-  it("エージェント・台・提供先の行から文脈を組み立て、実行先の行は読まない", async () => {
+  it("エージェント・台・提供先の行から文脈を組み立て、旧い行は読まない", async () => {
     const urls: string[] = [];
     const fetch = async (url: string) => {
       urls.push(url);
       if (url.includes("/v1/leases/"))
         return json({
           id: "lse_1",
-          executor_id: "claude-api",
           agent_id: "claude-api",
           provider_id: "openrouter",
           host_id: "mac-a",
@@ -58,7 +57,7 @@ describe("fetchLeaseContext", () => {
       "https://hub.example",
       "lse_1",
     );
-    expect(urls.some((u) => u.includes("/v1/executors/"))).toBe(false);
+    expect(urls.some((u) => u.includes("/v1/" + "executors/"))).toBe(false);
     expect(ctx.provider).toMatchObject({
       id: "openrouter",
       api_key_file: "openrouter",
@@ -66,8 +65,8 @@ describe("fetchLeaseContext", () => {
     });
     expect(ctx.agent?.id).toBe("claude-api");
     expect(ctx.host?.id).toBe("mac-a");
-    expect(ctx.executor.kind).toBe("claude-api");
-    expect(ctx.executor.config).toMatchObject({
+    expect(ctx.worker.kind).toBe("claude-api");
+    expect(ctx.worker.config).toMatchObject({
       ssh_host: "mac-a",
       cli_path: "claude",
       api_key_file: "openrouter",

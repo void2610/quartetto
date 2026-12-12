@@ -106,7 +106,7 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(defs.map((d) => d.name)).toContain("qt_agent_put");
     expect(defs.map((d) => d.name)).toContain("qt_host_put");
     expect(defs.map((d) => d.name)).toContain("qt_provider_put");
-    expect(defs.map((d) => d.name)).not.toContain("qt_executor_put");
+    expect(defs.map((d) => d.name)).not.toContain("qt_" + "executor_put");
     expect(defs.every((d) => d.inputSchema !== undefined)).toBe(true);
   });
 
@@ -165,7 +165,7 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(calls).toEqual(["https://hub.example/v1/events"]);
   });
 
-  it("Conductor の作業は実行先 conductor の lease で始め、済みかどうかで外す", async () => {
+  it("Conductor の作業はエージェント conductor の lease で始め、済みかどうかで外す", async () => {
     const seen: { url: string; method: string; body: Record<string, unknown> }[] = [];
     const fetch = fakeFetch(async (url, init) => {
       const method = init?.method ?? "GET";

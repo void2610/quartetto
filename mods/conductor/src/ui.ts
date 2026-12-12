@@ -12,7 +12,7 @@ export interface PaneModel {
   title: "Quartetto";
   questions: string[];
   prs: { ref: string; state: string }[];
-  leases: { id: string; executor_id: string; project_id: string }[];
+  leases: { id: string; agent_id: string; project_id: string }[];
   open_tasks: Record<string, number>;
 }
 
@@ -29,7 +29,7 @@ export function buildPaneModel(summary: SummaryShape): PaneModel {
     prs: (summary.prs_needing_attention ?? []).map((p) => ({ ref: p.ref, state: p.state })),
     leases: (summary.active_leases ?? []).map((l) => ({
       id: l.id,
-      executor_id: l.executor_id,
+      agent_id: l.agent_id,
       project_id: l.project_id,
     })),
     open_tasks: openTasks,
@@ -67,7 +67,7 @@ export function paneLines(): string[] {
   for (const q of model.questions) lines.push(`質問: ${q}`);
   for (const pr of model.prs) lines.push(`PR ${pr.ref}: ${pr.state}`);
   for (const lease of model.leases) {
-    lines.push(`lease ${lease.id}: ${lease.executor_id} / ${lease.project_id}`);
+    lines.push(`lease ${lease.id}: ${lease.agent_id} / ${lease.project_id}`);
   }
   const tasks = Object.entries(model.open_tasks)
     .map(([status, n]) => `${status} ${n}`)

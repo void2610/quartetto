@@ -181,7 +181,7 @@ export function AntigravityLogo({ size }: { size: number }) {
 
 /**
  * エージェントのアイコンはこの部品だけで描く。種類はエージェントの種類
- * (conductor・claude・claude-api・muse・antigravity・codex) と実行先の種類
+ * (conductor・claude・claude-api・muse・antigravity・codex) とエージェントの種類
  * (claude-local・claude-cloud・claude-api・muse) の両方を受ける。
  * className は各画面の大きさの class (lease-avatar など)、地の色は種類で決まる。
  * 名前は、ロゴの無い種類で頭文字を出すために使う。

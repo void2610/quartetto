@@ -1,13 +1,13 @@
 // 誰の変更か Hub の lease から決められないときは、人間の書きかけかもしれないので触らない (docs/design/worker-lifecycle.md の7節)
-import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/executor";
+import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
+import { runOnLeaseHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { runOnLeaseHost, workDirShell } from "./executors/workspace.js";
 import { hubGet } from "./hub-client.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 
 /** パッチの置き場 ($HOME 基準)。作業フォルダの外に置き、戻した後も残す */
 export const SALVAGE_DIR = "$HOME/.local/share/quartetto/salvage";
-/** 前の lease を探す件数。1台の実行先では同じプロジェクトは1つしか動かないので、直前の1件が分かれば足りる */
+/** 前の lease を探す件数。1台のエージェントでは同じプロジェクトは1つしか動かないので、直前の1件が分かれば足りる */
 const RECENT_LEASES = "10";
 // close は未コミットの変更があれば断るので閉じた lease は汚したまま終わらず、reassigned は同じ Worker が次の lease で続ける
 const CLEAN_RELEASE = /^(closed|stopped|reassigned)\b/;

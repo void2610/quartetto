@@ -1,6 +1,6 @@
 /**
- * テストの実行先とプロジェクトの config。暗黙の既定を外したので、以前の既定と同じ値を
- * 明示して渡す (packages/core/src/pure/executor.ts の EXECUTOR_CONFIG_KEYS・requireBranchPolicy)
+ * テストのエージェントとプロジェクトの config。暗黙の既定を外したので、以前の既定と同じ値を
+ * 明示して渡す (packages/core/src/pure/worker.ts の WORKER_CONFIG_KEYS・requireBranchPolicy)
  */
 
 /** 以前の既定 (PR を作る・base は main) と同じブランチの方針 */
@@ -12,8 +12,8 @@ export const PROJECT_CONFIG = {
   default_requires: [] as string[],
 };
 
-/** kind ごとの executor の config の必須の鍵 (以前の既定と同じ値) */
-export const EXECUTOR_CONFIG = {
+/** kind ごとの agent の config の必須の鍵 (以前の既定と同じ値) */
+export const AGENT_CONFIG = {
   "claude-local": {
     one_lease_per_project: false,
     ssh_host: "mac-a",
@@ -72,27 +72,7 @@ export function askedByHuman<F extends (url: string, init?: never) => Promise<un
     if (method === "GET" && path.endsWith(`/v1/console/messages/${ASKED_MESSAGE_ID}`)) {
       return { ok: true, status: 200, headers: {}, text: JSON.stringify({ id: ASKED_MESSAGE_ID }) };
     }
-    // 偽 Hub の実行先の形を、エージェント・台・提供先の行の返事に変換する
-    const ah = /\/v1\/(agents|hosts|providers)\/([^/?]+)$/.exec(path);
-    if (method === "GET" && ah) {
-      const ex = (await fetch(
-        url.replace(`/v1/${ah[1]}/${ah[2]}`, `/v1/executors/${ah[2]}`),
-        init as never,
-      )) as FakeResponse;
-      if (!ex.ok) return ex;
-      const body = agentHostBody(url, JSON.parse(ex.text));
-      return body ? { ok: true, status: 200, headers: {}, text: JSON.stringify(body) } : ex;
-    }
     const res = (await fetch(url, init as never)) as FakeResponse;
-    if (method === "GET" && res.ok && /\/v1\/leases\/[^/?]+$/.test(path)) {
-      const body = JSON.parse(res.text) as Record<string, unknown>;
-      if (typeof body.executor_id === "string" && !body.agent_id) {
-        body.agent_id = body.executor_id;
-        body.host_id ??= "mac-a";
-        return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
-      }
-      return res;
-    }
     if (method !== "GET" || !/\/v1\/tasks\/tsk_[0-9a-z]+$/.test(path)) return res;
     const body = res.ok ? (JSON.parse(res.text) as Record<string, unknown>) : {};
     const notes = `${typeof body.notes === "string" ? body.notes : ""} 人間の言葉（${ASKED_MESSAGE_ID}）`;
@@ -100,24 +80,22 @@ export function askedByHuman<F extends (url: string, init?: never) => Promise<un
   }) as unknown as F;
 }
 
-/** 偽 Hub 用: 旧い実行先の形から、エージェント・台・提供先の行の返事を作る */
-export function agentHostBody(
+/** 偽 Hub 用: Worker の仕様から、エージェント・台・提供先の行の返事を作る */
+export function resourceBody(
   url: string,
-  executor: { id: string; kind: string; capabilities?: string[]; config?: Record<string, unknown> },
+  worker: { id: string; kind: string; capabilities?: string[]; config?: Record<string, unknown> },
 ): Record<string, unknown> | null {
-  const config = executor.config ?? {};
+  const config = worker.config ?? {};
   const pick = (keys: string[]) =>
     Object.fromEntries(keys.filter((k) => k in config).map((k) => [k, config[k]]));
   if (url.includes("/v1/agents/")) {
     const kind =
-      executor.kind === "claude-local" || executor.kind === "claude-cloud"
-        ? "claude"
-        : executor.kind;
+      worker.kind === "claude-local" || worker.kind === "claude-cloud" ? "claude" : worker.kind;
     return {
-      id: executor.id,
+      id: worker.id,
       kind,
-      name: executor.id,
-      abilities: executor.capabilities ?? [],
+      name: worker.id,
+      abilities: worker.capabilities ?? [],
       config: {
         ...pick(["cli_path", "model"]),
         ...(kind === "muse" ? { control_host: "mac-a" } : {}),
@@ -128,7 +106,7 @@ export function agentHostBody(
     return {
       id: url.split("/v1/hosts/")[1]?.split(/[/?]/)[0] ?? "mac-a",
       name: "mac-a",
-      start: executor.kind === "claude-cloud" ? "container" : "relay",
+      start: worker.kind === "claude-cloud" ? "container" : "relay",
       access_policy: (config.mac_access as string | null | undefined) ?? null,
       labels: [],
       config: pick(["ssh_host", "platform", "repo_root", "environment_id"]),

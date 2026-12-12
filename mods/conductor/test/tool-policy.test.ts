@@ -13,12 +13,12 @@ describe("Conductor の判定順", () => {
   });
 
   it("共有枠の節約と委任理由の両方に該当する場合は節約を優先する", () => {
-    const ctx = { usageLevel: "save" as const, claudeExecutorIds: ["shared"] };
+    const ctx = { usageLevel: "save" as const, claudeAgentIds: ["shared"] };
     const start = (input: Record<string, unknown>) => ({
       tool: "mcp__quartetto-conductor__qt_exec_start",
       input,
     });
-    for (const input of [{}, { executor_id: "shared" }]) {
+    for (const input of [{}, { agent_id: "shared" }]) {
       expect(checkToolCallSync(start(input), ctx)).toMatchObject({
         action: "deny",
         reason: expect.stringContaining("G-15"),
@@ -27,7 +27,7 @@ describe("Conductor の判定順", () => {
         checkToolCallSync(start(input), { ...ctx, nowMs: 1, usageGrantedUntil: 2 }),
       ).toMatchObject({ action: "deny", reason: expect.stringContaining("G-17") });
     }
-    expect(checkToolCallSync(start({ executor_id: "provider-a" }), ctx).action).toBe("allow");
+    expect(checkToolCallSync(start({ agent_id: "provider-a" }), ctx).action).toBe("allow");
   });
 
   it("同期判定で断る push では検証を起動しない", async () => {
