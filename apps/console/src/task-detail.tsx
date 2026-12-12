@@ -1,3 +1,4 @@
+import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
@@ -98,7 +99,9 @@ export function TaskDetailView({
     ? ((snapshot.executors ?? []).find((e) => e.id === primaryLease.executor_id) ?? null)
     : null;
   const museUrl =
-    activeLease && owner?.kind === "muse" ? activeLease.external_ref?.task_url : undefined;
+    activeLease && agentDefinition(owner?.kind ?? "")?.profile?.session === "muse"
+      ? activeLease.external_ref?.task_url
+      : undefined;
   // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
   const events = withCurrentStatusRow(task, filterConsoleEvents(detail.events));
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");

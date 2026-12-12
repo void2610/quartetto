@@ -1,3 +1,4 @@
+import { agentDefinition } from "./pure/agent-catalog.js";
 // Conductor は画面の無い Remote Control で動くため、使用量はステータスラインに頼らず mod が測る
 import {
   CLAUDE_USAGE_POOL_ID,
@@ -305,7 +306,7 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
     measureEveryMs: MUSE_USAGE_MEASURE_EVERY_MS,
     pauseOnStop: false,
     measure: (caps, executors) => {
-      const muse = executors.find((e) => e.kind === "muse");
+      const muse = executors.find((e) => agentDefinition(e.kind ?? "")?.usage === "muse");
       if (!muse) return Promise.resolve([]);
       const host = muse.config?.ssh_host;
       // ssh_host は登録で必須。無ければ補わずに誤りにする
@@ -323,7 +324,7 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
     measureEveryMs: USAGE_MEASURE_EVERY_MS,
     pauseOnStop: false,
     measure: (caps, executors) => {
-      const agy = executors.find((e) => e.kind === "antigravity");
+      const agy = executors.find((e) => agentDefinition(e.kind ?? "")?.usage === "antigravity");
       if (!agy) return Promise.resolve([]);
       const model = typeof agy.config?.model === "string" ? agy.config.model : null;
       return measureAgyWindows(caps, model);

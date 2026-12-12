@@ -1,0 +1,154 @@
+// Hub・Conductor・Console が共有する宣言。実行に必要な関数は各アダプターで実装する。
+export interface WorkerProfile {
+  recovery: "passive" | "thread";
+  session: "claude" | "muse" | "cli";
+  hostFolder: boolean;
+  model: "work_kind" | "api" | "config" | "none";
+  reuse: boolean;
+  interrupt: boolean;
+  send: "midway" | "after_turn";
+  approval: boolean;
+  publish: boolean;
+}
+
+const claudeSession = {
+  recovery: "passive",
+  session: "claude",
+  hostFolder: false,
+  model: "work_kind",
+  reuse: true,
+  interrupt: true,
+  send: "midway",
+  approval: false,
+  publish: true,
+} as const;
+
+const headless = {
+  recovery: "passive",
+  session: "cli",
+  hostFolder: false,
+  model: "config",
+  reuse: true,
+  interrupt: false,
+  send: "after_turn",
+  approval: false,
+  publish: false,
+} as const;
+
+export const API_AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+export type ConfigKey = "string" | "string|null" | "string?" | readonly string[];
+type RequiredKeys = Record<string, Exclude<ConfigKey, "string?">>;
+interface Definition {
+  label: string;
+  logo?: "claude" | "muse" | "antigravity" | "codex";
+  command?: string;
+  config: Record<string, ConfigKey>;
+  legacy: RequiredKeys;
+  executorLabel?: string;
+  handoff?: string;
+  usage?: "muse" | "antigravity" | "claude";
+  profile?: WorkerProfile;
+}
+
+const cli = { cli_path: "string", model: "string|null" } as const;
+const host = { ssh_host: "string", repo_root: "string" } as const;
+const platformHost = (platform: readonly string[]) => ({
+  ssh_host: host.ssh_host,
+  platform,
+  repo_root: host.repo_root,
+});
+const relay = { relay_host: "string" } as const;
+const api = { api_key_file: "string", ...cli } as const;
+const commandLine = { config: cli, legacy: { ...host, ...cli }, profile: headless };
+
+export const AGENT_CATALOG = {
+  conductor: { label: "Conductor", logo: "claude", config: relay, legacy: relay },
+  claude: {
+    label: "Claude",
+    logo: "claude",
+    command: "claude",
+    config: {},
+    legacy: platformHost(["darwin", "linux"]),
+    usage: "claude",
+    profile: { ...claudeSession, hostFolder: true },
+  },
+  "claude-api": {
+    label: "Claude API",
+    executorLabel: "Claude（API）",
+    logo: "claude",
+    command: "claude -p",
+    config: { ...api, base_url: "string?", auth_env: API_AUTH_ENVS },
+    legacy: {
+      ...platformHost(["darwin"]),
+      cli_path: cli.cli_path,
+      api_key_file: api.api_key_file,
+      model: cli.model,
+    },
+    profile: { ...headless, hostFolder: true, model: "api" },
+  },
+  muse: {
+    label: "Muse",
+    executorLabel: "Web",
+    logo: "muse",
+    usage: "muse",
+    config: { control_host: "string" },
+    legacy: { ...host, mac_access: "string|null" },
+    profile: {
+      recovery: "thread",
+      session: "muse",
+      hostFolder: false,
+      model: "none",
+      reuse: false,
+      interrupt: true,
+      send: "midway",
+      approval: true,
+      publish: false,
+    },
+  },
+  antigravity: {
+    ...commandLine,
+    label: "Antigravity",
+    logo: "antigravity",
+    usage: "antigravity",
+    handoff: "muse",
+  },
+  codex: { ...commandLine, label: "Codex", logo: "codex" },
+} as const satisfies Record<string, Definition>;
+
+export type AgentKind = keyof typeof AGENT_CATALOG;
+export const AGENT_KINDS = Object.keys(AGENT_CATALOG) as [AgentKind, ...AgentKind[]];
+export type WorkerKind =
+  | Exclude<AgentKind, "conductor" | "claude">
+  | "claude-local"
+  | "claude-cloud";
+const definitions: Record<AgentKind, Definition> = AGENT_CATALOG;
+
+export function agentDefinition(kind: string): Definition | undefined {
+  const agent = kind === "claude-local" || kind === "claude-cloud" ? "claude" : kind;
+  return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
+}
+
+export function executorLabel(kind: string): string {
+  if (kind === "claude-local") return "Claude（ローカル）";
+  if (kind === "claude-cloud") return "Claude（クラウド）";
+  return agentDefinition(kind)?.executorLabel ?? kind;
+}
+
+export function limitHandoffOf(kind: string): AgentKind | null {
+  const handoff = agentDefinition(kind)?.handoff;
+  return handoff && Object.hasOwn(definitions, handoff) ? (handoff as AgentKind) : null;
+}
+
+// Claude の起動先は台によって決まる。台とエージェントを別々に持たない旧形式の設定もここから導出する。
+const { claude, conductor, ...others } = AGENT_CATALOG;
+const adapters = {
+  ...others,
+  "claude-local": claude,
+  "claude-cloud": { legacy: { environment_id: "string" }, profile: claudeSession },
+} as const;
+export const WORKER_PROFILES = Object.fromEntries(
+  Object.entries(adapters).map(([k, v]) => [k, v.profile]),
+) as Readonly<Record<WorkerKind, WorkerProfile>>;
+export const LEGACY_CONFIG = Object.fromEntries<RequiredKeys>(
+  Object.entries({ ...adapters, conductor }).map(([k, v]) => [k, v.legacy]),
+);

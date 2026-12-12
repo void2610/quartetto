@@ -5,14 +5,7 @@ import type {
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
-export function kindLabel(kind: string): string {
-  if (kind === "claude-local") return "Claude（ローカル）";
-  if (kind === "claude-cloud") return "Claude（クラウド）";
-  if (kind === "claude-api") return "Claude（API）";
-  if (kind === "muse") return "Web";
-  return kind;
-}
-
+export { executorLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function connectionChip(executor: ConsoleExecutorItem) {
   // FIX-61 (追加): enabled が false の実行先は灰の丸で「使わない」
   if (!executor.enabled)
