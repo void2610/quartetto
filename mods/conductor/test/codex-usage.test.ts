@@ -120,8 +120,21 @@ it("100%でも通知・自動停止をせず、手動の停止や直前の測定
   expect(processRun).toHaveBeenCalledTimes(1);
   await tick(measureEveryMs);
   expect(processRun).toHaveBeenCalledTimes(2);
-  expect(writes).toHaveLength(1);
+  expect(writes[1]).toEqual({
+    url: `https://hub/v1/pools/${poolId}`,
+    body: { usage_failed_at: new Date(+now + measureEveryMs).toISOString() },
+  });
   expect(state.poolUsage[poolId]?.usage?.measured_at).toBe(now.toISOString());
+  processRun.mockResolvedValueOnce({
+    exitCode: 0,
+    stdout: JSON.stringify({ rateLimits: { primary: { ...week, usedPercent: 100 } } }),
+  });
+  await tick(2 * measureEveryMs);
+  expect(writes[2]).toMatchObject({
+    body: {
+      usage: { measured_at: new Date(+now + 2 * measureEveryMs).toISOString(), level: "stop" },
+    },
+  });
 });
 
 it("実際の標準入出力で初期化後に上限だけを問い合わせ、途中の通知を読み飛ばす", async () => {

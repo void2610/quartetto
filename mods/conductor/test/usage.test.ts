@@ -240,11 +240,20 @@ describe("Claude の契約枠の使用量", () => {
     expect(calls.filter((c) => c.url.includes("/v1/console/conductor"))).toHaveLength(0);
   });
 
-  it("測れなければ何も書かず、水準も変えない", async () => {
-    const { caps, calls } = fakeCaps();
-    const out = await tick(caps, new Date(), async () => []);
+  it("連続して測れなければ最初の失敗時刻だけを書き、停止中の水準を保つ", async () => {
+    const now = new Date();
+    const usage = {
+      level: "stop",
+      windows: windows(99, 20),
+      measured_at: FIVE,
+      paused_by_usage: true,
+    };
+    const { caps, calls } = fakeCaps(usage);
+    const out = await tick(caps, now, async () => []);
     expect(out).toEqual({ wake: null, reported: false });
-    expect(puts(calls)).toHaveLength(0);
+    await tick(caps, new Date(+now + claudeSource.measureEveryMs), async () => []);
+    expect(puts(calls).map((c) => c.body)).toEqual([{ usage_failed_at: now.toISOString() }]);
+    expect(poolUsageEntry(CLAUDE_USAGE_POOL_ID).usage).toEqual(usage);
   });
 
   it("ブリーフに使用量と節約中を出す", () => {

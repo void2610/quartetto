@@ -14,6 +14,8 @@ export interface UsageWindow {
 /** 水準は各契約で共通。作業を止めるかどうかは Conductor が決める。 */
 export type UsageLevel = "ok" | "save" | "stop";
 
+export const USAGE_REPORT_EVERY_MS = 15 * 60_000;
+
 export interface PoolUsage {
   windows: UsageWindow[];
   level: UsageLevel;

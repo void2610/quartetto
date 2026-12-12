@@ -2,6 +2,7 @@ import { AGENT_CATALOG, type MeteredKind, agentPoolId } from "@quartetto/core/pu
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
+  USAGE_REPORT_EVERY_MS,
   type UsageLevel,
   type UsageWindow,
   usageLevelOf,
@@ -24,8 +25,6 @@ import {
   workerUsagePolicy,
 } from "./usage-policy.js";
 
-/** 変化が無くても、この間隔で Hub の測った時刻を更新する */
-const USAGE_REPORT_EVERY_MS = 15 * 60_000;
 function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boolean {
   if (a.length !== b.length) return true;
   return a.some((w, i) => {
@@ -43,6 +42,7 @@ function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boo
 export interface PoolUsageEntry {
   kind?: MeteredKind;
   measuring?: boolean;
+  failed?: boolean;
   usage: PoolUsage | null;
   loaded: boolean;
   poolKnown: boolean;
@@ -95,15 +95,26 @@ export async function poolUsageTick(
   }
   entry.measuredAt = now.getTime();
   const windows = await measure(caps, source.agent, hubUrl).catch(() => [] as UsageWindow[]);
-  if (windows.length === 0) return result;
   if (!entry.loaded) {
     const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
-      items?: { id: string; usage?: PoolUsage | null }[];
+      items?: { id: string; usage?: PoolUsage | null; usage_failed_at?: string | null }[];
     } | null;
     if (!pools) return result;
-    entry.poolKnown = (pools.items ?? []).some((p) => p.id === source.poolId);
-    entry.usage = pools.items?.find((p) => p.id === source.poolId)?.usage ?? null;
-    entry.loaded = true;
+    const pool = pools.items?.find((p) => p.id === source.poolId);
+    entry.poolKnown = !!pool;
+    entry.usage = pool?.usage ?? null;
+    entry.failed = !!pool?.usage_failed_at;
+    entry.loaded = entry.poolKnown || windows.length > 0;
+  }
+  if (windows.length === 0) {
+    // 連続失敗の開始時刻だけを残し、直近の測定値と停止期限を保つ。
+    if (entry.poolKnown && !entry.failed) {
+      const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
+        usage_failed_at: now.toISOString(),
+      }).catch(() => null);
+      entry.failed = !!put;
+    }
+    return result;
   }
   const prev = entry.usage;
   const prevLevel = prev?.level ?? "ok";
@@ -129,6 +140,7 @@ export async function poolUsageTick(
     result.limitNotified = true;
   }
   const changed =
+    entry.failed ||
     !prev ||
     level !== prevLevel ||
     windowsMoved(prev.windows, windows) ||
@@ -150,6 +162,7 @@ export async function poolUsageTick(
     // Hub に書けなければ水準も前のままにし、次の回でやり直す
     if (!put) return result;
     entry.poolKnown = true;
+    entry.failed = false;
     entry.reportedAt = now.getTime();
     result.reported = true;
   }

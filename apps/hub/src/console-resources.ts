@@ -61,6 +61,9 @@ export function resourceQueries(
         id: string;
         capacity: number | null;
         paused_until: string | null;
+        manual_paused_until: string | null;
+        usage_paused_until: string | null;
+        usage_failed_at: string | null;
         description: string;
         usage: string | null;
         created_at: string;

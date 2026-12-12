@@ -73,6 +73,7 @@ export const poolPutSchema = z.object({
   capacity: z.number().int().min(1).nullable().optional(),
   paused_until: z.string().nullable().optional(),
   usage_paused_until: z.string().nullable().optional(),
+  usage_failed_at: z.string().nullable().optional(),
   description: z.string().optional(),
   usage: poolUsageSchema.nullable().optional(),
 });
