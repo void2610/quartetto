@@ -74,12 +74,11 @@ describe("許可のカードへの対応 (approve / deny / reply)", () => {
   });
 
   it("replyBlockedByPermissionCard はカードがあるときだけ理由を返す", () => {
+    const card = "ファイルを公開を許可しますか？\n一度だけ許可\n許可しない";
     expect(replyBlockedByPermissionCard(null)).toBeNull();
-    expect(replyBlockedByPermissionCard("ファイルを公開を許可しますか？")).toContain(
+    expect(replyBlockedByPermissionCard(card)).toContain(
       "許可のカードが出ているため返信できません",
     );
-    expect(replyBlockedByPermissionCard("ファイルを公開を許可しますか？")).toContain(
-      "許可しますか？",
-    );
+    expect(replyBlockedByPermissionCard(card)).toContain("許可しますか？");
   });
 });
