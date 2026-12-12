@@ -1380,8 +1380,8 @@ describe("起床ループ (7.7)", () => {
         ).toHaveLength(0);
       });
 
-      it("表に合っても押せなければ、いまどおり起こしに出し、同じ求めは押し直さない", async () => {
-        const { caps, submitted } = fakeCaps(routes);
+      it("自動承認の失敗で理由つきのイベントが Hub に送られ、同じ求めを 10 分後の見回りで再び試す", async () => {
+        const { caps, submitted, posted } = fakeCaps(routes);
         let approval = false;
         let presses = 0;
         const deps = {
@@ -1397,9 +1397,69 @@ describe("起床ループ (7.7)", () => {
         expect(presses).toBe(1);
         expect(submitted).toHaveLength(1);
         expect(submitted[0]).toContain("SSH 経由で github");
+        const failedEvents = () =>
+          posted.filter(
+            (p) =>
+              (p.body.payload as { action?: string } | undefined)?.action ===
+              "permission_auto_approval_failed",
+          );
+        expect(failedEvents()).toHaveLength(1);
+        expect(failedEvents()[0]?.body).toMatchObject({
+          type: "lease.watch",
+          lease_id: lease.id,
+          task_id: lease.task_id,
+          payload: {
+            action: "permission_auto_approval_failed",
+            rule: "ssh-github-port-22",
+            button: "このサイトで常に許可",
+            reason: "このサイトで常に許可のボタンが見つかりません",
+            permission_request: githubCard,
+            permission_chat_title: "許可待ちのサイドチャット",
+          },
+        });
+        expect((failedEvents()[0]?.body.payload as { detail: string }).detail).toContain(
+          "このサイトで常に許可のボタンが見つかりません",
+        );
+        // 10 分たつまでは押し直さない
         await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 10 * min));
         expect(presses).toBe(1);
         expect(submitted).toHaveLength(1);
+        expect(failedEvents()).toHaveLength(1);
+        // 失敗から 10 分後の見回りで再び試し、失敗の理由もまた残す
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 12 * min));
+        expect(presses).toBe(2);
+        expect(submitted).toHaveLength(1);
+        expect(failedEvents()).toHaveLength(2);
+      });
+
+      it("自動承認の再試行で押せれば、許可のイベントを書いて起こし直さない", async () => {
+        const { caps, submitted, posted } = fakeCaps(routes);
+        let approval = false;
+        let presses = 0;
+        const deps = {
+          getExecStatus: async () => (approval ? approvalStatus(githubCard) : { state: "working" }),
+          approveAutoExec: async (): Promise<{ chat_title: string | null }> => {
+            presses += 1;
+            if (presses === 1) {
+              throw new Error("自動で押してよい表に無い承認なので押しません");
+            }
+            return { chat_title: "許可待ちのサイドチャット" };
+          },
+        };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        approval = true;
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(presses).toBe(1);
+        expect(submitted).toHaveLength(1);
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 12 * min));
+        expect(presses).toBe(2);
+        expect(submitted).toHaveLength(1);
+        const actions = posted
+          .filter((p) => p.url.includes("/v1/events"))
+          .map((p) => (p.body.payload as { action?: string } | undefined)?.action);
+        expect(actions).toContain("permission_auto_approval_failed");
+        expect(actions).toContain("permission_auto_approved");
       });
     });
 

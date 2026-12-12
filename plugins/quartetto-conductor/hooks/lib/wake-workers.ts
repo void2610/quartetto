@@ -14,6 +14,8 @@ import {
   recordWorkerStatus,
 } from "./wake-worker-state.js";
 
+export const AUTO_APPROVAL_RETRY_MS = 10 * 60_000;
+
 async function pollWorker(
   ctx: WakeContext,
   lease: ActiveLease,
@@ -74,10 +76,7 @@ async function pollWorker(
   if ((status.note ?? "").includes("状態を読めませんでした")) return;
   observeMotion(lease.id, status, now);
   // 自動で押してよい表に合う承認 (いまは SSH 経由で github・ポート 22 の1行) は、
-  // Conductor を起こさずに見張りが「このサイトで常に許可」を押す。
-  // 表に無い求めは「一度だけ許可」も押さず、いまどおり起こしに出す。
-  // 押せなかったときもいまどおり起こしに出し、同じ求めは押し直さない
-  // (控えの approvalRequest で見分ける)
+  // 表に無い求めや押せなかった求めは起こしに出し、失敗は 10 分後に再び試す
   const approvalKey = status.approval_waiting
     ? `${status.permission_chat_title ?? ""}\n${status.permission_request ?? ""}`
     : undefined;
@@ -89,21 +88,36 @@ async function pollWorker(
   if (autoApproval && state.execStatusCache[lease.id]?.autoApprovedRequest === approvalKey) {
     return;
   }
+  const cached = state.execStatusCache[lease.id];
+  const retryDue =
+    approvalKey !== undefined &&
+    cached?.autoApprovalFailedRequest === approvalKey &&
+    cached.autoApprovalFailedAt !== undefined &&
+    t - cached.autoApprovalFailedAt >= AUTO_APPROVAL_RETRY_MS;
   if (
     autoApproval &&
     deps.approveAutoExec &&
-    state.execStatusCache[lease.id]?.approvalRequest !== approvalKey
+    (cached?.approvalRequest !== approvalKey || retryDue)
   ) {
-    const pressed = await deps.approveAutoExec(lease, autoApproval).catch(() => null);
-    if (pressed) {
+    const pressed = await deps.approveAutoExec(lease, autoApproval).then(
+      (result) => ({ result, reason: null as string | null }),
+      (e: unknown) => ({
+        result: null,
+        // 照合が合わない・ボタンが無いなどの理由を握りつぶさず残す
+        reason: e instanceof Error ? e.message : String(e),
+      }),
+    );
+    if (pressed.result) {
       state.execStatusCache = {
         ...state.execStatusCache,
         [lease.id]: {
           ...state.execStatusCache[lease.id],
           autoApprovedRequest: approvalKey,
+          autoApprovalFailedRequest: undefined,
+          autoApprovalFailedAt: undefined,
         },
       };
-      const chatTitle = pressed.chat_title ?? status.permission_chat_title ?? null;
+      const chatTitle = pressed.result.chat_title ?? status.permission_chat_title ?? null;
       await recordWatch(
         lease,
         "permission_auto_approved",
@@ -117,6 +131,27 @@ async function pollWorker(
       );
       return;
     }
+    const reason = pressed.reason ?? "理由が返りませんでした";
+    state.execStatusCache = {
+      ...state.execStatusCache,
+      [lease.id]: {
+        ...state.execStatusCache[lease.id],
+        autoApprovalFailedRequest: approvalKey,
+        autoApprovalFailedAt: t,
+      },
+    };
+    await recordWatch(
+      lease,
+      "permission_auto_approval_failed",
+      `承認「${autoApproval.request}」の自動承認に失敗しました: ${reason}（10 分後の見回りで再び試します）`,
+      {
+        rule: autoApproval.id,
+        button: autoApproval.button,
+        reason,
+        permission_request: status.permission_request ?? autoApproval.request,
+        permission_chat_title: status.permission_chat_title ?? null,
+      },
+    );
   }
 
   const checked = await checkWorkerReport(ctx, lease, label, status, kind, recordWatch);
