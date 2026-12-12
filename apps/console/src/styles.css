@@ -4947,10 +4947,27 @@ a.rd-row-name:hover {
   transition: background var(--dur-120), transform var(--dur-120);
   min-width: 0;
 }
-button.decision-rest-item:hover {
+.decision-rest-item:not(.decided) {
+  position: relative;
+  isolation: isolate;
+}
+/* 行の余白からも選べるようにし、画像の拡大ボタンはその手前に置く */
+button.decision-rest-title {
+  text-align: inherit;
+}
+button.decision-rest-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.decision-rest-item .decision-rest-thumb {
+  position: relative;
+  z-index: var(--z-raised);
+}
+.decision-rest-item:not(.decided):hover {
   background: var(--tint-hover);
 }
-button.decision-rest-item:active {
+.decision-rest-item:not(.decided):active {
   transform: scale(0.98);
 }
 .decision-rest-item.decided {

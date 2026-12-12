@@ -1973,6 +1973,14 @@ describe("画像の添付 (CN-26)", () => {
     );
     const thumb = container.querySelector(".decision-rest-thumb img");
     expect(thumb?.getAttribute("src")).toBe("/api/attachments/att_bbbbbbbbbbbbbbbb");
+    expect(container.querySelector(".decision-rest-item button button")).toBeNull();
+    fireEvent.click(thumb as HTMLElement);
+    expect(container.querySelector(".decision-card")?.textContent).toContain(
+      "この説明欄で合っていますか",
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(container.querySelector("[data-decision-rest]") as HTMLElement);
+    expect(container.querySelector(".decision-card")?.textContent).toContain("次の判断です");
   });
 });
 
@@ -3765,7 +3773,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     // このあと = 束の中でまだ済ませていないもの (あとでの1件目は入らない)
     const rest = [...container.querySelectorAll(".decision-rest-item")];
     expect(rest.map((el) => el.textContent)).toEqual(["名前を決めてください"]);
-    fireEvent.click(rest[0] as HTMLElement);
+    fireEvent.click(rest[0]?.querySelector("[data-decision-rest]") as HTMLElement);
     expect(card().textContent).toContain("名前を決めてください");
     // i は済ませた数で決まるので、飛んでも変わらない
     expect(card().textContent).toContain("2 / 3");
