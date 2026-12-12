@@ -333,6 +333,24 @@ describe("antigravity アダプター", () => {
     expect(runSh).not.toContain("'/opt/homebrew/bin/agy' -p");
   });
 
+  it("cli_path が ~/ で始まれば、run.sh の qt_bin は $HOME を展開する形で書く", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("antigravity", "linux");
+    lease.lease.external_ref = {};
+    lease.worker.config = {
+      ...lease.worker.config,
+      cli_path: "~/.local/libexec/antigravity-cli/antigravity",
+    };
+    await createAntigravityAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(runSh).toContain(`qt_bin="$HOME"/'.local/libexec/antigravity-cli/antigravity'`);
+    expect(runSh).not.toContain("qt_bin='~/");
+    // 本体が無い台では PATH の同じ名前へ落とす流れはそのまま
+    expect(runSh).toContain(
+      `[ -x "$qt_bin" ] || qt_bin=$(command -v 'antigravity' || printf %s "$qt_bin")`,
+    );
+  });
+
   it("lease に控えた Claude の別名は、続きを送るときも --model に渡さない", async () => {
     const events = JSON.stringify({ event: "init", conversation_id: "c-7" });
     const { caps, scripts } = fakeCaps({ snapshot: snapshot({ alive: false, exit: 0, events }) });

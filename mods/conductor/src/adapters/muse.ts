@@ -7,8 +7,8 @@ import {
   type AgentAdapter,
   type ExecStatus,
   type LeaseWithContext,
+  leaseConfigNullable,
   leaseConfigString,
-  workerConfigNullable,
 } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
@@ -153,10 +153,11 @@ export function sshHost(lease: LeaseWithContext): string {
 }
 
 function macAccessOf(lease: LeaseWithContext): string | null {
-  // 台の決まった lease は、そのホストが許す使い方だけを渡す
+  // 台の決まった lease は、そのホストが許す使い方 (access_policy) だけを渡す
   if (lease.host) return lease.host.access_policy?.trim() || null;
-  // 許していなければ null を登録する (鍵が無いのは誤り)
-  return workerConfigNullable(lease.worker, "mac_access")?.trim() || null;
+  // 台の決まらない lease は、エージェントの行の config.mac_access が許可の範囲。
+  // 許していなければ null を登録する (鍵が無いのは誤り。旧 executors の行は読まない)
+  return leaseConfigNullable(lease, "mac_access")?.trim() || null;
 }
 
 function taskUrl(lease: LeaseWithContext): string {
@@ -213,7 +214,7 @@ export function museBriefSection(
   macAccess: string | null = null,
   hostId: string | null = null,
 ): string {
-  // 人間が Mac の利用を許したときは台の access_policy (台の決まらない lease は agent の config.mac_access) にその範囲を書く
+  // 人間が Mac の利用を許したときは台の access_policy (台の決まらない lease はエージェントの config.mac_access) にその範囲を書く
   const macRules = macAccess
     ? [
         hostId
