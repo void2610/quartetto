@@ -327,6 +327,63 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     await post(`/v1/leases/${l2.id}/release`, { reason: "stopped" });
     expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe("review");
   });
+
+  const statusOf = async (id: string) =>
+    ((await req(`/v1/tasks/${id}`)).body as { status: string }).status;
+  const working = async (task: string, lease: string) => {
+    const res = await post("/v1/events", {
+      type: "worker.status",
+      task_id: task,
+      lease_id: lease,
+      payload: { state: "working" },
+    });
+    expect(res.status).toBe(201);
+  };
+
+  it("working の後にコミットの成果物が付いてから lease を閉じたら (stopped)、完了になる", async () => {
+    await makeExecutor("ex-stop-artifact", { capabilities: ["coding"] });
+    const task = await makeTask({ project_id: "demo", title: "成果物を付けて閉じた" });
+    const lease = (
+      await makeLease({ project_id: "demo", task_id: task, executor_id: "ex-stop-artifact" })
+    ).body as { id: string };
+    await working(task, lease.id);
+    await put("/v1/artifacts", {
+      kind: "commit",
+      ref: "https://github.com/sample-team/quartetto/commit/638d5600000000000000000000000000000000",
+      task_id: task,
+    });
+    expect(await statusOf(task)).toBe("in_progress");
+    await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
+    expect(await statusOf(task)).toBe("done");
+  });
+
+  it("working の後に成果物が無いまま lease を閉じたら (stopped)、中断のまま", async () => {
+    await makeExecutor("ex-stop-no-artifact", { capabilities: ["coding"] });
+    const task = await makeTask({ project_id: "demo", title: "成果物なしで閉じた" });
+    const lease = (
+      await makeLease({ project_id: "demo", task_id: task, executor_id: "ex-stop-no-artifact" })
+    ).body as { id: string };
+    await working(task, lease.id);
+    await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
+    expect(await statusOf(task)).toBe("interrupted");
+  });
+
+  it("working の後に開いた PR の成果物が付いてから lease を閉じたら (stopped)、レビューになる", async () => {
+    await makeExecutor("ex-stop-pr", { capabilities: ["coding"] });
+    const task = await makeTask({ project_id: "demo", title: "PR を付けて閉じた" });
+    const lease = (
+      await makeLease({ project_id: "demo", task_id: task, executor_id: "ex-stop-pr" })
+    ).body as { id: string };
+    await working(task, lease.id);
+    await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "https://github.com/sample-team/quartetto/pull/109109",
+      state: "open",
+      task_id: task,
+    });
+    await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
+    expect(await statusOf(task)).toBe("review");
+  });
 });
 
 describe("判断のカードとタスクの待ち (docs/design/task-state.md)", () => {
