@@ -20,22 +20,33 @@ import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { type ClientSocketLike, bridgeClientSocket } from "./relay-client-socket.js";
 import { RelayCore } from "./relay-core.js";
+import { readRelayAgentConnected, writeRelayAgentStatus } from "./relay-status.js";
 
 const SWEEP_INTERVAL_MS = 30_000;
+// つながっている間、D1 の接続の時刻を新しくし直す間隔。無通信の期限 (10分) より短くする。
+// エージェントの ping は休止中の DO を起こさないので、通信が無くても時刻が古くならないよう
+// alarm で確かめる (stream の掃除の周期は変えない)
+const STATUS_HEARTBEAT_MS = 5 * 60_000;
+// 通信のたびに D1 へ書かないための間引き
+const STATUS_WRITE_THROTTLE_MS = 60_000;
 
 /** DurableObjectState のうち RelayHub が使う部分 */
 export interface RelayHubState {
+  /** DO の名前 = 中継名。休止から起きたとき (core が無いとき) の台の特定に使う */
+  id?: { name?: string };
   acceptWebSocket: (ws: WebSocket) => void;
   getWebSockets: () => WebSocket[];
   storage: {
     getAlarm: () => Promise<number | null>;
     setAlarm: (time: number) => Promise<void>;
+    deleteAlarm: () => Promise<void>;
   };
 }
 
 export class RelayHub {
   private core: RelayCore | null = null;
   private agentSocket: WebSocket | null = null;
+  private lastStatusWriteAt = 0;
 
   constructor(
     private readonly ctx: RelayHubState,
@@ -61,6 +72,28 @@ export class RelayHub {
     return this.core;
   }
 
+  private hostName(): string | null {
+    return this.core?.host ?? this.ctx.id?.name ?? null;
+  }
+
+  /** 接続の有無を D1 に書く。書けなくても中継そのものは止めない */
+  private async writeStatus(connected: boolean): Promise<void> {
+    const host = this.hostName();
+    if (!host) return;
+    try {
+      await writeRelayAgentStatus(this.env.DB, host, connected);
+      this.lastStatusWriteAt = Date.now();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  /** 通信があったことを、間引いて D1 の時刻に反映する */
+  private async refreshStatus(): Promise<void> {
+    if (Date.now() - this.lastStatusWriteAt < STATUS_WRITE_THROTTLE_MS) return;
+    await this.writeStatus(true);
+  }
+
   private sendToAgent(frame: Uint8Array): boolean {
     const ws = this.agentSocket ?? this.ctx.getWebSockets()[0] ?? null;
     if (!ws) return false;
@@ -83,11 +116,14 @@ export class RelayHub {
     try {
       // GET /relay/:host/agent: エージェントの WebSocket (認証は index.ts で済ませてから渡される)
       if (parts[2] === "agent" && request.method === "GET") {
-        return this.acceptAgent(request, core);
+        return await this.acceptAgent(request, core);
       }
-      // GET /relay/:host/status: エージェントの接続の有無 (CN-23)
+      // GET /relay/:host/status: エージェントの接続の有無 (CN-23)。
+      // 入口 (routes/relay.ts) は DO を呼ばず D1 を読む。ここに来ても同じ D1 の値を返す
       if (parts[2] === "status" && request.method === "GET") {
-        return Response.json({ agent_connected: core.isAgentConnected() });
+        return Response.json({
+          agent_connected: await readRelayAgentConnected(this.env.DB, host),
+        });
       }
       // POST /relay/:host/revive・stop: その Mac の Conductor の起動・終了をエージェントに頼む。結果は Console の返事に出す
       if ((parts[2] === "revive" || parts[2] === "stop") && request.method === "POST") {
@@ -136,7 +172,7 @@ export class RelayHub {
     }
   }
 
-  private acceptAgent(request: Request, core: RelayCore): Response {
+  private async acceptAgent(request: Request, core: RelayCore): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
@@ -154,6 +190,8 @@ export class RelayHub {
     this.ctx.acceptWebSocket(server);
     this.agentSocket = server;
     core.setAgentConnected(true);
+    await this.writeStatus(true);
+    await this.scheduleAlarm(STATUS_HEARTBEAT_MS);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -213,9 +251,10 @@ export class RelayHub {
     const frame = decodeRelayFrame(new Uint8Array(message));
     if (!frame) return;
     if (ws !== this.agentSocket && ws !== this.ctx.getWebSockets()[0]) return;
+    await this.refreshStatus();
     // 起動・終了の結果は、DO が休んで core を失っていても Console に届ける
     if (frame.type === RELAY_FRAME_REVIVE_RESULT || frame.type === RELAY_FRAME_STOP_RESULT) {
-      const host = this.core?.host ?? null;
+      const host = this.hostName();
       const revive = frame.type === RELAY_FRAME_REVIVE_RESULT;
       const result = decodePowerResult(frame.payload) ?? {
         ok: false,
@@ -244,22 +283,63 @@ export class RelayHub {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    if (ws === this.agentSocket) {
-      this.agentSocket = null;
-      this.core?.setAgentConnected(false);
+    await this.agentGone(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.agentGone(ws);
+  }
+
+  /** エージェントの接続が切れた。置き換えで閉じた古い接続では、新しい接続が残るので書かない */
+  private async agentGone(ws: WebSocket): Promise<void> {
+    const remaining = this.ctx.getWebSockets().filter((s) => s !== ws);
+    if (remaining.length > 0) {
+      this.agentSocket = remaining[0] ?? null;
+      return;
+    }
+    if (this.agentSocket !== null && ws !== this.agentSocket) return;
+    this.agentSocket = null;
+    this.core?.setAgentConnected(false);
+    await this.writeStatus(false);
+    if (!this.core || this.core.streamCount === 0) {
+      await this.ctx.storage.deleteAlarm().catch(() => undefined);
     }
   }
 
   async alarm(): Promise<void> {
-    if (!this.core) return;
-    await this.core.sweep(Date.now());
-    if (this.core.streamCount > 0) await this.ensureAlarm();
+    const host = this.hostName();
+    if (!host) return;
+    // 休止から起きたときは core が無い。接続が残っていれば ensureCore がつながっているものにする
+    const core = this.ensureCore(host);
+    await core.sweep(Date.now());
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length > 0) {
+      this.agentSocket = sockets[0] ?? null;
+      core.setAgentConnected(true);
+      await this.refreshStatus();
+    } else {
+      // 掃除の時点で接続が無い。close・error の書き込みを取りこぼしていてもここで切れているにする
+      this.agentSocket = null;
+      core.setAgentConnected(false);
+      await this.writeStatus(false);
+    }
+    if (core.streamCount > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    } else if (sockets.length > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + STATUS_HEARTBEAT_MS);
+    }
   }
 
   private async ensureAlarm(): Promise<void> {
+    await this.scheduleAlarm(SWEEP_INTERVAL_MS);
+  }
+
+  /** いまの alarm より早いときだけ寄せる (掃除の alarm を接続の時刻更新の alarm で遅らせない) */
+  private async scheduleAlarm(delayMs: number): Promise<void> {
+    const target = Date.now() + delayMs;
     const current = await this.ctx.storage.getAlarm();
-    if (current === null) {
-      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    if (current === null || current > target) {
+      await this.ctx.storage.setAlarm(target);
     }
   }
 }
