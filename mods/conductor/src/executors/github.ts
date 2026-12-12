@@ -11,6 +11,8 @@ export type GithubRead =
 
 export interface GithubReader {
   getPullRequest(owner: string, repo: string, number: number): Promise<GithubRead>;
+  /** リポジトリそのもの (既定のブランチ名 default_branch を読むため) */
+  getRepository(owner: string, repo: string): Promise<GithubRead>;
   /** base の先端のコミット1件 (list_commits の per_page: 1 と同じ形の配列) */
   listCommits(owner: string, repo: string, base: string): Promise<GithubRead>;
   getCommit(owner: string, repo: string, sha: string): Promise<GithubRead>;
@@ -81,6 +83,13 @@ export function createGithubReader(toolCall: ToolCall, processRun?: ProcessRun):
         { tool: "mcp__github__get_pull_request", owner, repo, pull_number: number },
         `repos/${owner}/${repo}/pulls/${number}`,
       );
+    },
+    async getRepository(owner, repo) {
+      if (!NAME_RE.test(owner) || !NAME_RE.test(repo)) {
+        return invalid(`リポジトリの参照が不正です: ${owner}/${repo}`);
+      }
+      // GitHub の MCP にこの口が無い環境では、呼び出しが拒否・例外になり gh へ回る
+      return read({ tool: "mcp__github__get_repository", owner, repo }, `repos/${owner}/${repo}`);
     },
     async listCommits(owner, repo, base) {
       if (!NAME_RE.test(owner) || !NAME_RE.test(repo) || !REF_RE.test(base)) {
