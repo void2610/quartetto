@@ -238,6 +238,8 @@ export interface ConsoleProviderItem {
   enabled: boolean;
   sort_order: number;
   max_concurrency: number | null;
+  /** 提供先の行のモデル。null は作業の種類で決まる */
+  model: string | null;
   active: number;
   /** 鍵のある台の数 (鍵のラベルを持つ台) */
   key_host_count: number;
