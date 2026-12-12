@@ -25,12 +25,30 @@ describe("MU-20 パネルの状態", () => {
     expect(panelStatus(["Muse"])).toBeNull();
   });
 
-  it("パネルの名前が宛先の見出しと違えば panel_status は unknown になる", () => {
-    const lines = ["スレッドA", "テストを編集中", "今日"];
-    expect(panelStatusForThread(lines, "スレッドA")).toBe("テストを編集中");
-    expect(panelStatusForThread(lines, "スレッドB")).toBe("unknown");
-    expect(panelStatusForThread(lines, null)).toBe("unknown");
-    expect(panelStatusForThread(["スレッドA", "今日"], "スレッドB")).toBeNull();
+  it("1 行目がアバター名でも、活動項目に自分の作業名があれば自分のパネルとして返す", () => {
+    const lines = ["Muse", "テストを編集中", "今日", "自分の作業", "ほかの作業"];
+    const names = { own: ["スレッドA", "自分の作業"], other: ["スレッドB", "ほかの作業"] };
+    expect(panelStatusForThread(lines, ["自分の作業", "ほかの作業"], names)).toBe("テストを編集中");
+    expect(panelStatusForThread(lines, ["スレッドA"], names)).toBe("テストを編集中");
+  });
+
+  it("活動項目が他のスレッドの作業名だけなら panel_status は unknown になる", () => {
+    const lines = ["Muse", "テストを編集中", "今日", "ほかの作業"];
+    const names = { own: ["スレッドA", "自分の作業"], other: ["スレッドB", "ほかの作業"] };
+    expect(panelStatusForThread(lines, ["ほかの作業"], names)).toBe("unknown");
+    expect(panelStatusForThread(lines, ["ほかの作業", "スレッドB"], names)).toBe("unknown");
+    expect(panelStatusForThread(["Muse", "今日"], ["ほかの作業"], names)).toBeNull();
+  });
+
+  it("他のスレッドの項目だと確かめられなければ、アバター名を理由に unknown にしない", () => {
+    const lines = ["Muse", "テストを編集中", "今日"];
+    const names = { own: ["スレッドA", "自分の作業"], other: ["スレッドB", "ほかの作業"] };
+    expect(panelStatusForThread(lines, [], names)).toBe("テストを編集中");
+    expect(panelStatusForThread(lines, ["ほかの作業", "帰属不明の作業"], names)).toBe(
+      "テストを編集中",
+    );
+    expect(panelStatusForThread(lines, ["ほかの作業", null], names)).toBe("テストを編集中");
+    expect(panelStatusForThread(["スレッドB", "テストを編集中"], [], names)).toBe("テストを編集中");
   });
 
   it("作業が無いときの表示 (リンク済み) と空は busy ではない", () => {

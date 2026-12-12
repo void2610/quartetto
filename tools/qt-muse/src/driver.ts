@@ -995,10 +995,6 @@ export class MuseDriver {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
-      // パネルは前に出ているスレッドの表示のままのことがあるため、名前が宛先と合うときだけ表示を返す
-      const effectivePanelStatus = panelRaw
-        ? panelStatusForThread(panelRaw.lines, targetTitle)
-        : null;
       const entries = await conversationEntries(page).catch(() => [] as ConversationEntry[]);
       const sentAts = combineSentAts(
         sentAtsFromDividerTexts(
@@ -1065,6 +1061,14 @@ export class MuseDriver {
           return title ? [title] : [];
         }),
       });
+      // パネルの持ち主も同じ名前の集まりで照らすため、項目の帰属が確定してから状態を決める
+      const effectivePanelStatus = panelRaw
+        ? panelStatusForThread(
+            panelRaw.lines,
+            panelItems.map((item) => parsePanelItem(item)?.title ?? null),
+            names,
+          )
+        : null;
       let classified = classifyApprovalSurfaces(surfaces, names);
       if (!classified.ownCardText && !classified.otherCardText) {
         const fallback = await this.permissionCardFallbackText(page);

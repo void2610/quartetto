@@ -74,21 +74,26 @@ const TIME_RE = /^\d{1,2}:\d{2}$/;
 const DAY_RE = /^(今日|昨日|Today|Yesterday|\d{1,2}月\d{1,2}日|.*曜日)$/;
 const TODAY_DAYS = ["今日", "Today"];
 
-/** パネルの文字の 1 行目は名前、2 行目がスレッドの状態。2 行目が日の見出しなら状態なし */
+/** パネルの文字の 1 行目はアバター名、2 行目がスレッドの状態。2 行目が日の見出しなら状態なし */
 export function panelStatus(lines: readonly string[]): string | null {
   const second = lines[1]?.trim();
   if (!second || DAY_RE.test(second) || TIME_RE.test(second)) return null;
   return second;
 }
 
-/** パネルは前に出ているスレッドの表示のままのことがあるため、名前が宛先と合うときだけ状態を返す */
+/** 1 行目はアバター名で持ち主を示さないため、活動項目の作業名を自分の名前と他人の名前の集まりで照らす */
 export function panelStatusForThread(
   lines: readonly string[],
-  targetTitle: string | null | undefined,
+  itemTitles: readonly (string | null | undefined)[],
+  names: { own: readonly string[]; other: readonly string[] },
 ): string | null {
   const status = panelStatus(lines);
   if (status === null) return null;
-  return targetTitle?.trim() && lines[0]?.trim() === targetTitle.trim() ? status : "unknown";
+  const own = new Set(names.own.map((name) => name.trim()).filter(Boolean));
+  const other = new Set(names.other.map((name) => name.trim()).filter(Boolean));
+  const titles = itemTitles.map((title) => title?.trim() ?? "");
+  if (titles.some((title) => own.has(title))) return status;
+  return titles.length > 0 && titles.every((title) => other.has(title)) ? "unknown" : status;
 }
 
 /** 作業場所や task id から取り出した、タスクの見分けの断片 (tsk_ の後ろ) */
