@@ -120,8 +120,6 @@ export interface MuseStatus {
   approval_request?: string;
   /** 許可のカードが求めている内容の文 (カードの本文そのもの) */
   permission_request?: string;
-  /** 許可の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
-  permission_chat_title?: string;
   /** Muse 側の応答エラーの文 (state が muse_error のとき) */
   muse_error?: string;
   report?: QtReport | null;
@@ -166,12 +164,6 @@ export interface RawObservation {
    *  (2026-12-12: 承認ボタンが無いのに needs_approval を返し、承認に失敗して running に戻った)。
    *  未指定は従来どおり approvalText / permissionText を信じる */
   approvalButtonPresent?: boolean;
-  /** 別のサイドチャットで見つけた許可の求め。approvalButtonPresent が false なら needs_approval にしない */
-  sideChatPermission?: {
-    title: string;
-    text: string;
-    approvalButtonPresent: boolean;
-  } | null;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
   /** このスレッドのものと確定できた項目の経過の行だけ (driver が照合して入れる)。
@@ -202,24 +194,6 @@ export function reportSinceConductor(
     if (report) return report;
   }
   return null;
-}
-
-/** 別のサイドチャットを走査すべきか。ボタン付きカードが会話にあればせず、ボタン無しカードや作業中の信号があるときだけする */
-export function shouldScanSideChats(
-  obs: Pick<
-    RawObservation,
-    | "permissionText"
-    | "approvalText"
-    | "approvalButtonPresent"
-    | "stopVisible"
-    | "threadOpenItems"
-    | "panelStatus"
-  >,
-): boolean {
-  const cardInConversation = Boolean(obs.permissionText || obs.approvalText);
-  if (cardInConversation && obs.approvalButtonPresent !== false) return false;
-  if (cardInConversation) return true;
-  return obs.stopVisible || (obs.threadOpenItems ?? 0) >= 1 || isPanelBusy(obs.panelStatus ?? null);
 }
 
 /** 照合できた未完了項目から、このスレッドが作業中と読めるか。
@@ -259,17 +233,6 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       state: "needs_approval",
       last_messages: obs.messages,
       approval_request: obs.approvalText,
-      ...sent,
-    };
-  }
-  // 別のサイドチャットにボタン付きの許可の求めがあれば、見出しを添えて needs_approval とする (2026-12-12)
-  if (obs.sideChatPermission?.approvalButtonPresent) {
-    return {
-      state: "needs_approval",
-      last_messages: obs.messages,
-      approval_request: obs.sideChatPermission.text,
-      permission_request: obs.sideChatPermission.text,
-      permission_chat_title: obs.sideChatPermission.title,
       ...sent,
     };
   }
