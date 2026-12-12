@@ -1616,7 +1616,9 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         },
       ],
       agents: [
-        ...(resourcesSnapshot.agents ?? []),
+        ...(resourcesSnapshot.agents ?? []).map((a) =>
+          a.kind === "claude-api" ? { ...a, pool_id: null } : a,
+        ),
         {
           id: "codex",
           kind: "codex",
@@ -1679,6 +1681,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(
       <AppView snapshot={withProviders} now={now} route="#/resources" />,
     );
+    const apiCard = container.querySelector('[data-agent="claude-api"]')?.closest(".res-pool");
+    expect(apiCard?.querySelector(".res-pool-name")?.textContent).toBe("API の枠");
+    expect(apiCard?.querySelectorAll("[data-provider]")).toHaveLength(3);
+    expect(apiCard?.querySelectorAll("[data-agent]")).toHaveLength(1);
+    expect(container.querySelectorAll('[aria-label="API の枠"]')).toHaveLength(1);
     const rows = [...container.querySelectorAll(".res-prov")];
     expect(rows.map((el) => el.querySelector(".res-prov-name")?.textContent)).toEqual([
       "Anthropic",
