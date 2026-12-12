@@ -106,7 +106,7 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 lease は、タスク 1 件を、あるエージェントが、あるホストで行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
 - プライマリは Worker のうち1件。初期値は Muse、未登録なら優先順位が先の Worker。Console で選んだ ID を `primary_agent` に1件だけ保存し、`dispatch_agents` で各エージェントの `is_primary` を求める。優先順位と選択を分け、切り替えたときに元の担当がセカンダリの元の順位に戻るようにする。無効にしても選択は保つ。
-- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。Claude API は提供先ごとに開き、候補の `provider_id` に提供先を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。指定を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台と提供先を lease に残す。
+- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。Claude API は提供先ごとに開き、候補の `provider_id` に提供先を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。自動選択は Conductor 自身を除き、プライマリを先に試す。無効・要件不一致・一時停止・使用率100%のときはセカンダリを優先順に試す。同時実行数や同一プロジェクトの制約だけで埋まっていれば、別の契約を消費せず `primary_busy` とタスク ID を返す。`parallel: true` なら空いているセカンダリを使える。明示指定はその担当に限定し、既存の停止・同時実行制限に従う。候補の `wait_for` と `recommended_agent_id` は取得時と同じ判定を使う。
 - `POST /v1/leases` の指定は `agent_id`（Claude API では `provider_id` も）で渡す。
 - lease を取れるのは、エージェント・提供先・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。

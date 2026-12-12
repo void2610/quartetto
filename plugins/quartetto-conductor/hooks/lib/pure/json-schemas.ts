@@ -163,6 +163,8 @@ export const toolInputSchemas = {
       project_id: slug,
       task_id: taskId,
       requires: labels,
+      parallel: { type: "boolean" },
+      exclude_pool_id: slug,
       agent_id: slug,
       provider_id: slug,
       host_id: slug,
