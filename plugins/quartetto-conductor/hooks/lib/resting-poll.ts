@@ -13,6 +13,7 @@ export function skipRestingPoll(leaseId: string, kind: string | undefined): bool
   const cached = state.execStatusCache[leaseId];
   const recorded = cached?.state;
   if (!recorded || !RESTING_STATES.has(recorded)) return false;
+  if (cached.approvalWaiting) return false;
   if (cached.epoch !== undefined && cached.epoch < (state.leaseEpoch[leaseId] ?? 0)) return false;
   const polledAt = state.restingPolledAt[leaseId];
   if (!polledAt) return false;

@@ -5,6 +5,7 @@ import {
   buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
+  permissionCardPaired,
   permissionCardPresent,
   pickPermissionCardText,
   toMuseStatus,
@@ -66,6 +67,7 @@ describe("許可のカードの検出", () => {
       stopVisible: false,
       approvalText: null,
       permissionText: CARD_TEXT,
+      approvalButtonPresent: true,
       messages: [ERROR_TEXT],
       errorText: null,
     });
@@ -79,6 +81,7 @@ describe("許可のカードの検出", () => {
     const status = toMuseStatus({
       stopVisible: false,
       approvalText: "承認を求められています (承認する)",
+      approvalButtonPresent: true,
       messages: ["a"],
       errorText: null,
     });
@@ -189,6 +192,24 @@ describe("承認ボタンの実在の確かめ", () => {
     expect(status.state).toBe("needs_approval");
     expect(status.permission_request).toBe(CARD_TEXT);
   });
+
+  it("ボタンの実在が未確認なら needs_approval を返さない", () => {
+    const status = toMuseStatus({
+      stopVisible: true,
+      approvalText: null,
+      permissionText: CARD_TEXT,
+      messages: ["作業中です"],
+      errorText: null,
+    });
+    expect(status.state).toBe("running");
+  });
+
+  it("許可と拒否が同じ枠に対であるときだけカードと読む", () => {
+    expect(permissionCardPaired([["許可しない"], ["許可する", "許可しない"]])).toBe(true);
+    expect(permissionCardPaired([["許可する"], ["許可しない"]])).toBe(false);
+    expect(permissionCardPaired([["許可", "拒否する"]])).toBe(true);
+    expect(permissionCardPaired([["許可しない"]])).toBe(false);
+  });
 });
 
 describe("status の sent_ats", () => {
@@ -206,11 +227,9 @@ describe("status の sent_ats", () => {
       "15:48",
     ]);
     expect(toMuseStatus(base).sent_ats).toEqual(["16:14", "15:50", "15:48"]);
-    expect(toMuseStatus({ ...base, permissionText: CARD_TEXT }).sent_ats).toEqual([
-      "16:14",
-      "15:50",
-      "15:48",
-    ]);
+    expect(
+      toMuseStatus({ ...base, permissionText: CARD_TEXT, approvalButtonPresent: true }).sent_ats,
+    ).toEqual(["16:14", "15:50", "15:48"]);
     // 未指定なら付けない
     const { sentAts: _unused, ...without } = base;
     expect(toMuseStatus(without)).not.toHaveProperty("sent_ats");

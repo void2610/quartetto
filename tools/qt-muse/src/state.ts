@@ -95,6 +95,20 @@ export function permissionCardPresent(buttonLabels: readonly string[]): boolean 
 
 const PERMISSION_CARD_TEXT_MAX = 1000;
 
+/** 許可と拒否のボタンが同じ枠の中に対であるか。別の場所のボタンを組み合わせない */
+export function permissionCardPaired(labelsByAncestor: readonly (readonly string[])[]): boolean {
+  return labelsByAncestor.some((labels) => {
+    const approve = labels.some(
+      (l) =>
+        APPROVE_BUTTON_PARTS.some((p) => l.includes(p)) ||
+        l.trim() === "許可" ||
+        l.trim() === "Allow",
+    );
+    const deny = labels.some((l) => DENY_BUTTON_PARTS.some((p) => l.includes(p)));
+    return approve && deny;
+  });
+}
+
 /** 許可しないボタンから外へたどった祖先の文の並びから、カードの本文を選ぶ。ボタン2つだけを包む枠は本文を持たないので飛ばす */
 export function pickPermissionCardText(ancestorTexts: readonly string[]): string | null {
   const buttonsOnly = (t: string) =>
@@ -167,9 +181,7 @@ export interface RawObservation {
   errorText: string | null;
   /** 許可のカードの本文。カードが無ければ null (未指定なら approvalText で代用) */
   permissionText?: string | null;
-  /** 会話の列に承認側のボタン (許可する等) が実際に見えるか。false なら needs_approval にしない
-   *  (2026-12-12: 承認ボタンが無いのに needs_approval を返し、承認に失敗して running に戻った)。
-   *  未指定は従来どおり approvalText / permissionText を信じる */
+  /** 会話の列に承認側のボタン (許可する等) が実際に見えるか。true のときだけ needs_approval にする */
   approvalButtonPresent?: boolean;
   /** 別のサイドチャットで見つけた許可の求め。approvalButtonPresent が false なら needs_approval にしない */
   sideChatPermission?: {
@@ -222,7 +234,7 @@ export function shouldScanSideChats(
   >,
 ): boolean {
   const cardInConversation = Boolean(obs.permissionText || obs.approvalText);
-  if (cardInConversation && obs.approvalButtonPresent !== false) return false;
+  if (cardInConversation && obs.approvalButtonPresent === true) return false;
   if (cardInConversation) return true;
   return obs.stopVisible || (obs.threadOpenItems ?? 0) >= 1 || isPanelBusy(obs.panelStatus ?? null);
 }
@@ -384,7 +396,8 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
   // Conductor がカードを閉じてから、エラーの続きの催促ができる
-  if (obs.permissionText && obs.approvalButtonPresent !== false) {
+  const hasReport = reportSinceConductor(obs.messages, obs.owner) !== null;
+  if (obs.permissionText && obs.approvalButtonPresent === true && !hasReport) {
     return {
       state: "needs_approval",
       last_messages: obs.messages,
@@ -393,7 +406,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       ...sent,
     };
   }
-  if (obs.approvalText && obs.approvalButtonPresent !== false) {
+  if (obs.approvalText && obs.approvalButtonPresent === true && !hasReport) {
     return {
       state: "needs_approval",
       last_messages: obs.messages,
