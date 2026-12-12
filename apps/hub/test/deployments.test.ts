@@ -1,0 +1,267 @@
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import type { Env } from "../src/env.js";
+import { executorBody, projectBody } from "./fixtures.js";
+import { applyMigrations, queryPlan, recordReads } from "./read-cost.js";
+
+// デプロイ待ちと本番のデプロイの記録 (docs/design/task-state.md 2.3)
+const TOKEN = "test-token";
+let mf: Miniflare;
+let env: Env;
+let db: D1Database;
+const app = createApp();
+
+// biome-ignore lint/suspicious/noExplicitAny: 応答の形をテストごとに読むため
+type Body = any;
+
+async function req(path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> {
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${TOKEN}`);
+  if (init.body) headers.set("Content-Type", "application/json");
+  const res = await app.request(path, { ...init, headers }, env);
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+const post = (path: string, body: unknown) =>
+  req(path, { method: "POST", body: JSON.stringify(body) });
+const put = (path: string, body: unknown) =>
+  req(path, { method: "PUT", body: JSON.stringify(body) });
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+const HEAD = "f".repeat(40);
+
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: true,
+    script: "export default { async fetch() { return new Response('ok'); } }",
+    d1Databases: { DB: "deployments-test" },
+  });
+  db = await mf.getD1Database("DB");
+  await applyMigrations(db);
+  env = { DB: db, HUB_TOKEN: TOKEN } as Env;
+  await put("/v1/projects/demo", projectBody("demo", null));
+  await put("/v1/executors/ex-deploy", executorBody("claude-cloud", "ex-deploy"));
+});
+
+afterAll(async () => {
+  await mf.dispose();
+});
+
+async function makeTask(title: string): Promise<string> {
+  const res = await post("/v1/tasks", { title, project_id: "demo" });
+  expect(res.status).toBe(201);
+  return res.body.id as string;
+}
+
+async function commitArtifact(
+  taskId: string,
+  sha: string,
+  surfaces: string[] | null | undefined,
+): Promise<void> {
+  const res = await put("/v1/artifacts", {
+    kind: "commit",
+    ref: `https://github.com/void2610/quartetto/commit/${sha}`,
+    task_id: taskId,
+    ...(surfaces === undefined ? {} : { data: { deploy: { sha, surfaces } } }),
+  });
+  expect(res.status).toBe(200);
+}
+
+async function statusOf(taskId: string): Promise<string> {
+  return (await req(`/v1/tasks/${taskId}`)).body.status;
+}
+
+/** lease を取って済みの報告まで進め、その後の状態を返す */
+async function finishedTaskStatus(id: string): Promise<string> {
+  const lease = await post("/v1/leases", {
+    project_id: "demo",
+    task_id: id,
+    executor_id: "ex-deploy",
+  });
+  expect(lease.status).toBe(201);
+  const res = await post("/v1/events", {
+    type: "worker.status",
+    task_id: id,
+    lease_id: lease.body.id,
+    payload: { state: "finished", report_status: "done" },
+  });
+  expect(res.status).toBe(201);
+  return statusOf(id);
+}
+
+describe("デプロイ待ちとデプロイの記録", () => {
+  it("面を変えたコミットを持つタスクは完了にせず、記録が含んだら完了にする", async () => {
+    const id = await makeTask("優先の順を戻す");
+    await commitArtifact(id, SHA_A, ["console"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+
+    const before = await req("/v1/deploys");
+    expect(before.body.deployed).toEqual({});
+    expect(before.body.waiting).toEqual([
+      {
+        task_id: id,
+        title: "優先の順を戻す",
+        surfaces: ["console"],
+        commits: [{ sha: SHA_A, surfaces: ["console"] }],
+      },
+    ]);
+
+    // 別のコミットを含む記録では解けない
+    await post("/v1/deploys", { surface: "console", sha: HEAD, includes: [SHA_B] });
+    expect(await statusOf(id)).toBe("deploy_waiting");
+
+    const recorded = await post("/v1/deploys", {
+      surface: "console",
+      sha: HEAD,
+      includes: [SHA_A],
+    });
+    expect(recorded.body.changed).toBe(true);
+    expect(recorded.body.waiting).toEqual([]);
+    expect(await statusOf(id)).toBe("done");
+
+    const after = await req("/v1/deploys");
+    expect(after.body.deployed.console.sha).toBe(HEAD);
+    expect(after.body.waiting).toEqual([]);
+  });
+
+  it("片面だけ出しても残りの面で待ち続け、同じ記録の再送では出来事を足さない", async () => {
+    const id = await makeTask("両面の変更");
+    await commitArtifact(id, SHA_B, ["hub", "console"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+
+    await post("/v1/deploys", { surface: "console", sha: HEAD, includes: [SHA_B] });
+    expect(await statusOf(id)).toBe("deploy_waiting");
+    const waiting = (await req("/v1/deploys")).body.waiting;
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].surfaces).toEqual(["hub"]);
+    expect(waiting[0].commits).toEqual([{ sha: SHA_B, surfaces: ["hub"] }]);
+
+    const again = await post("/v1/deploys", { surface: "console", sha: HEAD, includes: [SHA_B] });
+    expect(again.body.changed).toBe(false);
+    const events = await db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'deploy.recorded'")
+      .first<{ n: number }>();
+    // 前のテストの2件と、このテストの1件。再送では増えない
+    expect(events?.n).toBe(3);
+
+    await post("/v1/deploys", { surface: "hub", sha: HEAD, includes: [SHA_B] });
+    expect(await statusOf(id)).toBe("done");
+  });
+
+  it("分類の無いコミットと面の無いコミットは今までどおり完了にし、遡らない", async () => {
+    const plain = await makeTask("分類なし");
+    await commitArtifact(plain, "c".repeat(40), undefined);
+    expect(await finishedTaskStatus(plain)).toBe("done");
+
+    const docs = await makeTask("文書だけ");
+    await commitArtifact(docs, "d".repeat(40), []);
+    expect(await finishedTaskStatus(docs)).toBe("done");
+  });
+
+  it("判定できなかったコミットは両面待ちで出し、分類し直すと解ける", async () => {
+    const id = await makeTask("判定できない");
+    const sha = "e".repeat(40);
+    await commitArtifact(id, sha, null);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+    const waiting = (await req("/v1/deploys")).body.waiting;
+    expect(waiting[0].surfaces).toEqual(["hub", "console"]);
+
+    await commitArtifact(id, sha, []);
+    expect(await statusOf(id)).toBe("done");
+  });
+
+  it("一度含まれたコミットは、後の記録が含む一覧から外れても待ちに戻らない", async () => {
+    const id = await makeTask("戻される変更");
+    const sha = "1".repeat(40);
+    await commitArtifact(id, sha, ["console"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+    await post("/v1/deploys", { surface: "console", sha: HEAD, includes: [sha] });
+    expect(await statusOf(id)).toBe("done");
+    await post("/v1/deploys", { surface: "console", sha: "2".repeat(40), includes: [] });
+    expect(await statusOf(id)).toBe("done");
+    expect((await req("/v1/deploys")).body.waiting).toEqual([]);
+  });
+
+  it("GET /v1/deploys と POST の候補引きは索引で引き、読む行数が全体の件数によらない", async () => {
+    // 済んだタスクとコミットの成果物をまとめて入れて、全体が増えても読む行数が増えないことを見る
+    const stmts = [];
+    for (let i = 0; i < 200; i++) {
+      const hex = i.toString(16).padStart(16, "0");
+      const sha = i.toString(16).padStart(40, "0");
+      stmts.push(
+        db
+          .prepare(
+            "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, NULL, NULL, ?, 'done', '', '{}', ?, ?)",
+          )
+          .bind(
+            `tsk_${hex}`,
+            `済んだタスク ${i}`,
+            "2026-12-01T00:00:00.000Z",
+            "2026-12-01T00:00:00.000Z",
+          ),
+        db
+          .prepare(
+            "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, NULL, 'commit', ?, NULL, ?, ?, ?)",
+          )
+          .bind(
+            `art_${hex}`,
+            `tsk_${hex}`,
+            `https://github.com/void2610/quartetto/commit/${sha}`,
+            JSON.stringify({ deploy: { sha, surfaces: ["console"] } }),
+            "2026-12-01T00:00:00.000Z",
+            "2026-12-01T00:00:00.000Z",
+          ),
+      );
+    }
+    await db.batch(stmts);
+
+    const recorder = recordReads(db);
+    env = { DB: recorder.db, HUB_TOKEN: TOKEN } as Env;
+    try {
+      const res = await req("/v1/deploys");
+      expect(res.status).toBe(200);
+      const getRows = recorder.records.reduce((n, r) => n + r.rowsRead, 0);
+      // 記録2行＋待ち0件。200件の済んだタスクは読まない
+      expect(getRows).toBeLessThan(20);
+
+      recorder.reset();
+      const posted = await post("/v1/deploys", {
+        surface: "hub",
+        sha: "3".repeat(40),
+        includes: ["4".repeat(40)],
+      });
+      expect(posted.status).toBe(200);
+      const postRows = recorder.records.reduce((n, r) => n + r.rowsRead, 0);
+      expect(postRows).toBeLessThan(40);
+    } finally {
+      env = { DB: db, HUB_TOKEN: TOKEN } as Env;
+    }
+
+    expect(
+      await queryPlan(
+        db,
+        "SELECT id, title FROM tasks WHERE status = 'deploy_waiting' ORDER BY updated_at LIMIT 100",
+        [],
+      ),
+    ).toContain("tasks_status_updated");
+    expect(
+      await queryPlan(db, "SELECT ref, data FROM artifacts WHERE kind = 'deployment'", []),
+    ).toContain("artifacts_kind");
+    expect(
+      await queryPlan(
+        db,
+        "SELECT task_id, data FROM artifacts WHERE kind = 'commit' AND task_id IN (?)",
+        ["tsk_0000000000000000"],
+      ),
+    ).toContain("artifacts_task");
+    expect(
+      await queryPlan(
+        db,
+        "SELECT DISTINCT task_id FROM artifacts INDEXED BY artifacts_deploy_sha WHERE kind = 'commit' AND task_id IS NOT NULL AND json_extract(data, '$.deploy.sha') IN (?)",
+        [SHA_A],
+      ),
+    ).toContain("artifacts_deploy_sha");
+  });
+});
