@@ -38,6 +38,7 @@ import {
   stillText,
   threadContent,
   waitingByFollowup,
+  watchSignalPayload,
 } from "./lease-motion.js";
 import { isOrganizerAgenda, noteConversation, organizerTick } from "./organizer.js";
 import { reportKeyOf, reportPayload } from "./report-seen.js";
@@ -392,6 +393,10 @@ export interface WakeDeps {
     reason?: string;
     last_activity_at?: string;
     published_artifacts?: { ref: string; title?: string }[];
+    stop_visible?: boolean | null;
+    busy?: boolean | null;
+    panel_status?: string | null;
+    last_message_head?: string | null;
     report?: {
       status?: string;
       summary?: string;
@@ -855,6 +860,29 @@ export async function wakeTick(
         now,
         kind === "muse" && workerState === "working" && nudge !== undefined,
       );
+      if (act?.kind === "defer") {
+        // 同じ停滞では1回だけ残す。書けなければ控えに入れて次の見回りで送り直す
+        const m = state.leaseMotion[lease.id];
+        if (m && m.urgeDeferredFor !== act.since) {
+          state.leaseMotion = {
+            ...state.leaseMotion,
+            [lease.id]: { ...m, urgeDeferredFor: act.since },
+          };
+          const body = {
+            type: "worker.urge_deferred",
+            lease_id: lease.id,
+            task_id: lease.task_id,
+            payload: { lease_id: lease.id, ...watchSignalPayload(lease.id, act.silentMinutes) },
+          };
+          await hubPost(fetch, hubUrl, "/v1/events", body).catch(() => {
+            state.pendingHubWrites = [
+              ...state.pendingHubWrites,
+              { method: "POST", path: "/v1/events", body },
+            ];
+          });
+        }
+        return;
+      }
       if (act?.kind === "nudge") {
         const running = state.leaseMotion[lease.id]?.running;
         const waited = (running ? COMMAND_STILL_MS : NUDGE_STILL_MS) / 60_000;
@@ -869,7 +897,12 @@ export async function wakeTick(
         if (failed) {
           const dedupe = `nudge-failed:${lease.id}:${state.leaseMotion[lease.id]?.since ?? ""}`;
           if (!hasSeen(dedupe)) {
-            await recordWatch(lease, "nudge_failed", failed);
+            await recordWatch(
+              lease,
+              "nudge_failed",
+              failed,
+              watchSignalPayload(lease.id, act.silentMinutes),
+            );
             add({
               kind: "worker",
               ref: `${lease.id}#still`,
@@ -889,6 +922,7 @@ export async function wakeTick(
           running
             ? `${waited} 分動かず、コマンドを止めずに急かした（実行中: ${running}）`
             : `${waited} 分動かず、作業を止めて急かした`,
+          watchSignalPayload(lease.id, act.silentMinutes),
         );
         // 止めても同じ待ち方を繰り返すなら、急かしでは直らないので Conductor にやり方を指示し直させる
         if (repeatedSince) {

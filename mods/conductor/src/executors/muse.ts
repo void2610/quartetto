@@ -32,6 +32,10 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** 会話の列に停止ボタンが見えるか。古い qt-muse では来ない */
+  stop_visible?: boolean;
+  /** panel が作業中表示か。読めなければ null */
+  busy?: boolean | null;
   /** 実行中に送った文のうち、実行が終わっても会話に入らなかったものの頭 */
   queued_reply_lost?: string[];
   /** files cat の結果 */
@@ -79,6 +83,25 @@ export function museThreadContent(out: QtMuseOutput): string {
   const steps = (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
   if (steps.length > 0) parts.push(`経過: ${steps.join(" → ")}`);
   return parts.join(" / ");
+}
+
+/** 見張りの急かしの判断と Hub の記録に使う信号。読めなかった値は null にそろえる */
+export function museWatchSignals(out: QtMuseOutput): {
+  stop_visible: boolean | null;
+  busy: boolean | null;
+  panel_status: string | null;
+  last_message_head: string | null;
+} {
+  const last =
+    [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
+    "";
+  const head = last.replace(/\s+/g, " ").trim().slice(0, 40);
+  return {
+    stop_visible: out.stop_visible ?? null,
+    busy: out.busy ?? null,
+    panel_status: out.panel_status ?? null,
+    last_message_head: head || null,
+  };
 }
 
 function isMuseNudge(message: string): boolean {
@@ -300,6 +323,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
         return {
           state: "working",
           note: "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
+          stop_visible: null,
+          busy: null,
+          panel_status: null,
+          last_message_head: null,
         };
       }
       if (out.state !== "done" || out.report) forgetDoneNoReport(lease.lease.id);
@@ -318,8 +345,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           // panel_status はアバターの下のこのスレッドの表示だが、中身の代わりにはしない
           const content = museThreadContent(out);
           return content
-            ? { state: "working", note: `Muse のスレッド: ${content}` }
-            : { state: "working" };
+            ? { state: "working", note: `Muse のスレッド: ${content}`, ...museWatchSignals(out) }
+            : { state: "working", ...museWatchSignals(out) };
         }
         case "needs_approval":
           // 許可のカードは求めている内容の文ごと Conductor に渡して判断させる
@@ -336,12 +363,20 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           };
         case "needs_input":
           // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる
-          return { state: "working", note: "Muse の返事待ち (最後の発言は Conductor)" };
+          return {
+            state: "working",
+            note: "Muse の返事待ち (最後の発言は Conductor)",
+            ...museWatchSignals(out),
+          };
         case "done": {
           const msgs = out.last_messages ?? [];
           if (!out.report && (msgs[msgs.length - 2] ?? "").includes(MUSE_NUDGE_HEAD)) {
             // 急かしに「何を待っているか」を返して止まったもの。CI などを待つ途中なので Conductor を起こさない
-            return { state: "working", note: `Muse は待っています: ${museThreadContent(out)}` };
+            return {
+              state: "working",
+              note: `Muse は待っています: ${museThreadContent(out)}`,
+              ...museWatchSignals(out),
+            };
           }
           if (!out.report) {
             const content = museThreadContent(out);
@@ -357,6 +392,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
               return {
                 state: "working",
                 note: `Muse の応答に報告が無く、続きを待っています${content ? `: ${content}` : ""}`,
+                ...museWatchSignals(out),
               };
             }
             return {

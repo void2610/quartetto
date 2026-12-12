@@ -7,6 +7,8 @@ export const LEASE_STILL_MS = 10 * 60_000;
 export const NUDGE_STILL_MS = 5 * 60_000;
 /** スレッドの経過がコマンドの実行中を示す間は、UE のビルドや焼き込みを途中で殺さないよう長く待ってから止める */
 export const COMMAND_STILL_MS = 20 * 60_000;
+/** 停止ボタンか panel の作業中表示が見える間は、この長さを超えるまで急かさずに待つ */
+export const ACTIVE_DEFER_MS = 30 * 60_000;
 /** この間に同じ lease を2回止めたら、同じ待ち方の繰り返しなので Conductor を起こす */
 export const NUDGE_REPEAT_MS = 30 * 60_000;
 /** 急かしても動かないとき、Conductor を起こすまでの長さ */
@@ -19,6 +21,10 @@ export interface MotionStatus {
   note?: string;
   last_activity_at?: string | null;
   report?: { status?: string; summary?: string };
+  stop_visible?: boolean | null;
+  busy?: boolean | null;
+  panel_status?: string | null;
+  last_message_head?: string | null;
 }
 
 /** パネル由来の note は他のスレッドの項目の文が混ざるので数えず、"Muse のスレッド: …" の note だけを中身にする */
@@ -51,12 +57,37 @@ export function motionKey(status: MotionStatus): string {
 export function observeMotion(leaseId: string, status: MotionStatus, now: Date): void {
   const key = motionKey(status);
   const prev = state.leaseMotion[leaseId];
-  if (prev?.key === key) return;
+  const signals = {
+    stopVisible: status.stop_visible ?? null,
+    busy: status.busy ?? null,
+    panelStatus: status.panel_status ?? null,
+    lastMessageHead: status.last_message_head ?? null,
+  };
+  // 中身が同じでも信号は変わるので、停滞の数え直しをせずに信号だけ合わせる
+  if (prev?.key === key) {
+    state.leaseMotion = { ...state.leaseMotion, [leaseId]: { ...prev, ...signals } };
+    return;
+  }
   const since = prev ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
   const running = runningCommand(threadContent(status.note));
   state.leaseMotion = {
     ...state.leaseMotion,
-    [leaseId]: { key, since, ...(running ? { running } : {}) },
+    [leaseId]: { key, since, ...(running ? { running } : {}), ...signals },
+  };
+}
+
+/** 急かし・待ちの出来事に載せる、その時点で読めていた信号 */
+export function watchSignalPayload(
+  leaseId: string,
+  silentMinutes: number,
+): Record<string, unknown> {
+  const m = state.leaseMotion[leaseId];
+  return {
+    stop_visible: m?.stopVisible ?? null,
+    busy: m?.busy ?? null,
+    panel_status: m?.panelStatus ?? null,
+    last_message_head: m?.lastMessageHead ?? null,
+    silent_minutes: silentMinutes,
   };
 }
 
@@ -94,7 +125,8 @@ export function noteNudged(leaseId: string, now: Date): string | null {
 }
 
 export type StillAction =
-  | { kind: "nudge" }
+  | { kind: "nudge"; silentMinutes: number }
+  | { kind: "defer"; silentMinutes: number; since: string }
   | {
       kind: "wake";
       minutes: number;
@@ -114,7 +146,13 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
   const nudgedAt = m.nudgedAt ? Date.parse(m.nudgedAt) : Number.NaN;
   const nudged = Number.isFinite(nudgedAt) && nudgedAt >= since;
   if (canNudge && !nudged) {
-    return still >= (m.running ? COMMAND_STILL_MS : NUDGE_STILL_MS) ? { kind: "nudge" } : null;
+    if (still < (m.running ? COMMAND_STILL_MS : NUDGE_STILL_MS)) return null;
+    const silentMinutes = Math.floor(still / 60_000);
+    // 長いコマンドの最中は発言が出ないので、動いている信号が見える間は止めずに待つ
+    if ((m.stopVisible === true || m.busy === true) && still <= ACTIVE_DEFER_MS) {
+      return { kind: "defer", silentMinutes, since: m.since };
+    }
+    return { kind: "nudge", silentMinutes };
   }
   if (still < LEASE_STILL_MS) return null;
   if (nudged && now.getTime() - nudgedAt < AFTER_NUDGE_MS) return null;

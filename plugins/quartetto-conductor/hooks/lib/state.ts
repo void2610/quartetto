@@ -119,7 +119,20 @@ export interface ConductorState {
   /** lease ごとの Worker 側の動き (lease-motion.ts)。key は最後に見た中身、since はそれが変わった時刻、sentAt は送った最後の時刻、nudgedAt は mod が急かした時刻 */
   leaseMotion: Record<
     string,
-    { key: string; since: string; sentAt?: string; nudgedAt?: string; running?: string }
+    {
+      key: string;
+      since: string;
+      sentAt?: string;
+      nudgedAt?: string;
+      running?: string;
+      /** 最後に読んだ Muse の信号。読めなければ null、まだ読んでいなければ無い */
+      stopVisible?: boolean | null;
+      busy?: boolean | null;
+      panelStatus?: string | null;
+      lastMessageHead?: string | null;
+      /** worker.urge_deferred を送った停滞の since。同じ停滞では二度送らない */
+      urgeDeferredFor?: string;
+    }
   >;
   /** lease ごとに mod が最後に急かした時刻。leaseMotion と違い、Worker が動いても消さない */
   leaseNudgedAt: Record<string, string>;

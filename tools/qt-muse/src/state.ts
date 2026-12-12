@@ -126,6 +126,10 @@ export interface MuseStatus {
   diagnostics?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** 会話の列に停止ボタン (または生成中属性) が見えるか。panel の busy とは別信号 */
+  stop_visible?: boolean;
+  /** panel_status が作業中の表示なら true、idle なら false、読めなければ null */
+  busy?: boolean | null;
   /** WK-10 改: このスレッドのものと確定できた項目だけから作る最後の経過。
    *  確定できないときは driver が入れないため、他のスレッドの項目の文がここに出ることはない */
   panel_active_last?: string | null;
@@ -191,6 +195,12 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   const sent = {
     ...(obs.sentAts === undefined ? {} : { sent_ats: obs.sentAts }),
     ...(obs.queuedLost?.length ? { queued_reply_lost: obs.queuedLost } : {}),
+    // 判定には使わず、見張りが急かしの判断に使う信号としてそのまま返す
+    stop_visible: obs.stopVisible,
+    busy: isPanelStatusUnknown(obs.panelStatus ?? null)
+      ? null
+      : isPanelBusy(obs.panelStatus ?? null),
+    ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
   // Conductor がカードを閉じてから、エラーの続きの催促ができる
