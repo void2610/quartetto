@@ -1,12 +1,12 @@
-# Conductor の台での運用の手順
+# Conductor の稼働ホストでの運用の手順
 
-常駐の Conductor (Conductor の台) が、Hub と Console を出し、道具を保つための手順です。
+常駐の Conductor (Conductor の稼働ホスト) が、Hub と Console を出し、道具を保つための手順です。
 状態 (タスク・lease・判断待ち) は Hub が正本なので、ここには書きません。
-台は Hub の台の id（qt_candidates や起こしに出る名前）で書き、この文書では「Conductor の台」「もう1台の Mac」「Windows の台」と呼ぶ。
+ホスト名は Hub のホスト ID（qt_candidates や起動通知に表示される名前）で書き、この文書では「Conductor の稼働ホスト」「もう1台の Mac」「Windows ホスト」と呼ぶ。
 
 ## デプロイ
 
-Node 24 を PATH に足してから行います (Conductor の台の既定の node は v22)。
+Node 24 を PATH に足してから行います (Conductor の稼働ホストの既定の node は v22)。
 
 ```sh
 export PATH="$(nix build --no-link --print-out-paths nixpkgs#nodejs_24)/bin:$PATH"
@@ -16,7 +16,7 @@ pnpm run deploy:console
 pnpm smoke:console       # デプロイ後のスモーク (下記)
 ```
 
-`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の台でデプロイしても記録が残ります。mod はデプロイのコマンドが通った続きで、手元の記録と Hub のデプロイの記録（`POST /v1/deploys`）を突き合わせて同期し、デプロイ待ちのタスクを完了にします（docs/design/task-state.md 2.3）。Conductor 以外がデプロイした分も、見回りの同期が手元の記録から拾います。終わったら `qt_event_add` で `hub.deployed` を記録します。
+`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の稼働ホストでデプロイしても記録が残ります。mod はデプロイのコマンドが通った続きで、手元の記録と Hub のデプロイの記録（`POST /v1/deploys`）を突き合わせて同期し、デプロイ待ちのタスクを完了にします（docs/design/task-state.md 2.3）。Conductor 以外がデプロイした分も、見回りの同期が手元の記録から拾います。終わったら `qt_event_add` で `hub.deployed` を記録します。
 
 ### デプロイ後のスモーク
 
@@ -26,7 +26,7 @@ pnpm smoke:console       # デプロイ後のスモーク (下記)
 pnpm smoke:console
 ```
 
-- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは Conductor の台と、控えの Windows の台です。
+- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは Conductor の稼働ホストと、控えの Windows ホストです。
 - 確かめるのは `/api/snapshot` が 200 で返ること、その中身の会話 (conversation) と判断待ち (agenda) が配列で届くこと、タスクの詳細 (1件) が 200 で読めることです。
 - 全部 200 なら `SMOKE RESULT: OK` で終わります。落ちたら失敗した URL と応答の先頭200字を `SMOKE FAIL` の行に出して exit 1 になります。
 - Conductor の mod は、デプロイのコマンドが通って `deployed.json` を書いた続きで自動でこのスモークを走らせます。落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こすので、その場合はまずその URL の応答を見てください。
@@ -48,7 +48,7 @@ snapshot 1回の読み取り行数の上限は `apps/hub/test/read-cost.test.ts`
 
 ## Hub を直接呼ぶ
 
-`qt_*` に無い読み取りは、Conductor の台の中継のトークンで Hub を呼びます。
+`qt_*` に無い読み取りは、Conductor の稼働ホストの中継のトークンで Hub を呼びます。
 
 ```sh
 curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_<Mac の名前>)" \
@@ -80,7 +80,7 @@ ln -sfn "$PWD/tools/qt-muse/bin/qt-muse.mjs" ~/.local/bin/qt-muse
 
 ## Muse を Mac に入れる鍵
 
-Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書と Hub の中継で Conductor の台・もう1台の Mac に入ります。
+Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書と Hub の中継で Conductor の稼働ホスト・もう1台の Mac に入ります。
 使うのは Muse 専用の鍵 (範囲つきトークン) だけです。D1 にはハッシュだけを置き、平文は発行の応答に1度だけ出ます。
 
 この鍵で通るのは次だけで、ほかの `/v1` はすべて 403 です。
@@ -92,7 +92,7 @@ Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書�
 
 ### 発行と取り消し
 
-Hub のトークン (Conductor の台では中継のトークン) で呼びます。
+Hub のトークン (Conductor の稼働ホストでは中継のトークン) で呼びます。
 
 ```sh
 TOKEN="$(cat /run/secrets/quartetto_relay_token_<Mac の名前>)"
@@ -104,7 +104,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 curl -s -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys"
 # 入れる host の置き換え。鍵の平文は変わらないので、Muse の秘密の設定は貼り替えない
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  "$HUB/v1/muse-keys/<id>/hosts" -d '{"hosts":["<Mac の名前>","<Windows の台の id>"]}'
+  "$HUB/v1/muse-keys/<id>/hosts" -d '{"hosts":["<Mac の名前>","<Windows のホスト ID>"]}'
 # 取り消し。以後その鍵は 401
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke"
 ```
@@ -117,7 +117,7 @@ host は中継名で書きます。executor の `ssh_host` が `ssh://ユーザ�
 
 1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
 2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
-3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `Conductor の台・もう1台の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `Conductor の稼働ホスト・もう1台の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
 
 ### Muse の VM での使い方
 
@@ -166,7 +166,7 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 
 直し: `apps/console/src/session.ts` の `apiFetch` が `redirect: "manual"` で API を呼び、`opaqueredirect` / 401 / 403 を期限切れとみなしてページを読み直す。IdP のセッションが生きていれば静かにログインが済み、切れていれば一度だけログイン画面になる。読み直しは 60 秒に 1 回まで (ログインが済まないときの無限ループ防止)。
 
-確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。もう1台の Mac に Cloudflare のトークンが無く、Conductor の台のトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
+確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。もう1台の Mac に Cloudflare のトークンが無く、Conductor の稼働ホストのトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
 
 ## Conductor を起動し直す
 
@@ -176,7 +176,7 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 launchctl kickstart -k gui/501/org.nixos.quartetto-conductor
 ```
 
-mod の版を上げるときは、nix-config を当てます。Conductor からは `scripts/apply-nix-config.sh <flake の target>`（Conductor の台は `server`）で当てます。
+mod の版を上げるときは、nix-config を当てます。Conductor からは `scripts/apply-nix-config.sh <flake の target>`（Conductor の稼働ホストは `server`）で当てます。
 Conductor の子として `darwin-rebuild switch` を流すと、当てる途中で Conductor のエージェントが下ろされ、親ごと殺されます。当てが止まってエージェントが下りたまま戻らないので、G-16 が止めます。
 この道具は launchd の別の仕事として、次の順に流します。経過は `~/Library/Logs/qt-apply-nix.log` に出ます。
 
@@ -221,7 +221,7 @@ Conductor のセッションは変えず、同じセッションのまま会話�
 
 ## Conductor の毎回の文脈を軽く保つ
 
-Conductor は呼び出しのたびに、道具の説明・スキルの一覧・接続の一覧を含む文脈の全部を読み直します。使用量は「文脈の大きさ × 呼び出しの回数」で決まるので、使わないものは quartetto の `.claude/settings.json` で外します。同じリポジトリで動く quartetto の Worker にも効き、Conductor の台と Windows の台のどちらの Conductor にも効きます。
+Conductor は呼び出しのたびに、道具の説明・スキルの一覧・接続の一覧を含む文脈の全部を読み直します。使用量は「文脈の大きさ × 呼び出しの回数」で決まるので、使わないものは quartetto の `.claude/settings.json` で外します。同じリポジトリで動く quartetto の Worker にも効き、Conductor の稼働ホストと Windows ホストのどちらの Conductor にも効きます。
 
 - `permissions.deny` で、Conductor も Worker も使わない道具を道具の一覧から外す。Workflow・ScheduleWakeup・AskUserQuestion・SendUserFile・ReportFindings・ListAgents と、claude-code-remote の環境・リポジトリ・予定のタスク作成など18個。mod の claude-cloud アダプターと organizer が `$.tool.call` で使う create_session・get_session・list_events・interrupt_session・send_message・archive_session と、Conductor が使う send_later・予定のタスクの一覧と更新は外さない。
 - `disableClaudeAiConnectors` で claude.ai の接続（Gmail・Google Drive・Notion など）を読み込まない。
@@ -271,7 +271,7 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Claude の使用量
 
-- mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の台のキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
+- mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
 - 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude の executor への `qt_exec_start` を止め、新しい作業は Muse に渡す。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
 - 使用量の水準にかかわらず、G-17 が Claude の executor（または executor の省略）への `qt_exec_start` を、Muse にできない理由 `claude_reason` が無ければ止める。理由は lease の `external_ref.claude_reason` に残る。Muse に渡すときは `executor_id: "muse"` を書く。
 - 使用量の水準にかかわらず、G-18 が Conductor の裏のエージェント（Agent）を、会話をまるごと引き継ぐ fork と、model に sonnet・haiku を書かない呼び出しで止める。fork は呼び出しのたびに Conductor の大きな会話を読み直し、model を省くと Conductor と同じ重いモデルで走るため。
@@ -280,7 +280,7 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## agy の使用量
 
-- mod が見回りで5分ごとに、Conductor の台で `agy usage --json` を流し、Hub の pool `google-pro`（agy の executor の pool）の `usage` に書く。枠はアカウントごとなので、どの台で測っても同じ値になる。
+- mod が見回りで5分ごとに、Conductor の稼働ホストで `agy usage --json` を流し、Hub の pool `google-pro`（agy の executor の pool）の `usage` に書く。枠はアカウントごとなので、どのホストで測っても同じ値になる。
 - agy の枠はモデルの組（Gemini と、Claude・GPT）ごとに 5時間・1週間の窓を持つ。executor の `config.model` が Claude か GPT ならその組を、無ければ既定のモデルが使う Gemini の組を、`five_hour`・`seven_day` の窓として書く。Console はリソースの画面の pool のカードと、agy のエージェントの詳しい画面に出す。
 - pool を止めることも、水準の変化で Conductor を起こすこともしない。
 
@@ -300,42 +300,42 @@ Conductor が人間の許可なく始めてよいのは quartetto の改善だ�
 - 「already served」のロックは、閉じてから約2分続く（もう1台の Mac で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
 - 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。5回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
 
-## Linux の実行先 (Windows の台)
+## Linux の実行先 (Windows ホスト)
 
 claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
 antigravity (agy) の Worker は、Mac の台では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
 
-Windows の台の executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の台の ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows の台の Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
+Windows ホストの executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の稼働ホストの ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows ホストの Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
 
-Windows の台に要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
+Windows ホストに要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
-## Windows の台の控えの Conductor
+## Windows ホストの控えの Conductor
 
-Windows の台 (NixOS-WSL) には、Conductor の台の Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
+Windows ホスト (NixOS-WSL) には、Conductor の稼働ホストの Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
 
-- 普段は止めておく。Conductor の台と同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
-- `quartetto-conductor-takeover.timer` が1分おきに Conductor の台の Tailscale の名前 (`<Mac の名前>server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、Conductor の台が戻っても Windows の台を止めない。
-- Hub の鍵は Conductor の台と同じもの (sops の `quartetto_relay_token_<Mac の名前>`) を使う。`QT_RELAY_HOST=<Windows の台の id>` なので、起動し直しの知らせに「この Conductor は Windows の台で動いています」と出る。
-- Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は Windows の台の Worker の作業場で、Conductor は使わない。
-- 手で切り替えるときは、Conductor の台で `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、Windows の台で `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
+- 普段は止めておく。Conductor の稼働ホストと同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
+- `quartetto-conductor-takeover.timer` が1分おきに Conductor の稼働ホストの Tailscale の名前 (`<Mac の名前>server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、Conductor の稼働ホストが戻っても Windows ホストを止めない。
+- Hub の鍵は Conductor の稼働ホストと同じもの (sops の `quartetto_relay_token_<Mac の名前>`) を使う。`QT_RELAY_HOST=<Windows のホスト ID>` なので、起動し直しの知らせに「この Conductor は Windows ホストで動いています」と出る。
+- Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は Windows ホストの Worker の作業場で、Conductor は使わない。
+- 手で切り替えるときは、Conductor の稼働ホストで `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、Windows ホストで `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
 
 ### 引き継いだ Conductor が行うこと
 
-起動し直しの知らせが Windows の台で動いていると言ったら、次を行う。
+起動し直しの知らせが Windows ホストで動いていると言ったら、次を行う。
 
-1. Hub の muse の executor の `config.ssh_host` を `ssh://<user>@<host>:2222` にし、`mac_access` から Conductor の台を外す。qt-muse は Windows の台の `~/.local/share/qt-muse/profile` で動く。プロファイルは Conductor の台から `qt-muse export-login` / `import-login` で写したもの。
-2. Hub の Conductor の台の executor を `enabled: false` にし、Conductor の台で動いていた lease を閉じる。
+1. Hub の muse の executor の `config.ssh_host` を `ssh://<user>@<host>:2222` にし、`mac_access` から Conductor の稼働ホストを外す。qt-muse は Windows ホストの `~/.local/share/qt-muse/profile` で動く。プロファイルは Conductor の稼働ホストから `qt-muse export-login` / `import-login` で写したもの。
+2. Hub の Conductor の稼働ホストの executor を `enabled: false` にし、Conductor の稼働ホストで動いていた lease を閉じる。
 3. `qt-muse list --limit 1` で Muse に届くことを確かめる。
-4. 引き継いだことと、Conductor の台が戻ったときに Conductor の台の Conductor を止める要があることを、Console で人間に伝える。
+4. 引き継いだことと、Conductor の稼働ホストが戻ったときに Conductor の稼働ホストの Conductor を止める要があることを、Console で人間に伝える。
 
 ## Mac の見回り
 
 mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 (executor の `config.ssh_host`) を見回る。
 
 - 閉じた lease の Worker の常駐 (`com.void2610.qt-host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
-- `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (Conductor の台を優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
-- 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは Conductor の台で `gh auth login` をやり直す必要がある。
+- `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (Conductor の稼働ホストを優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
+- 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは Conductor の稼働ホストで `gh auth login` をやり直す必要がある。
 
 ## Mac で署名を伴うビルド
 
@@ -361,11 +361,11 @@ G-11 は push・デプロイの前に `pnpm verify` を通すことを確かめ�
 
 ## Unity の同時実行とメモリ
 
-Unity のエディターは 1 つで数GB を使い、膨らむと数十GB になる。Conductor の台 (メモリ 16GB) で Unity が重なると、メモリが尽きて Mac ごと落ちる。
+Unity のエディターは 1 つで数GB を使い、膨らむと数十GB になる。Conductor の稼働ホスト (メモリ 16GB) で Unity が重なると、メモリが尽きて Mac ごと落ちる。
 
 ### 根拠
 
-- Conductor の台の JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の台にあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の台の Actions ランナー (`<Mac の名前>server`〜`<Mac の名前>server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
+- Conductor の稼働ホストの JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の稼働ホストにあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の稼働ホストの Actions ランナー (`<Mac の名前>server`〜`<Mac の名前>server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
 - 同じ 12/2 の 17:19 に、もう1台の Mac (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-recollection を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
 - つまり落ちる原因は「エディターの数」より「1 つが際限なく膨らむこと」と「膨らんだ分が ps に出ないこと」にある。数の枠は、膨らむ前の通常の使い方を守る上限、膨張の検知は、膨らんだ後の見張りとして別に持つ。
 
@@ -374,7 +374,7 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 `unitySlotsFor` (`unity-budget.ts`) が Mac のメモリ (`sysctl hw.memsize`) から決める。
 
 - 枠 = floor((メモリ − 6GB) ÷ 4GB)、最低 1。6GB は OS・常駐・Worker の claude などの分、4GB は PlayMode のテストを回すエディター 1 つの見積り。
-- **Conductor の台 (16GB) は 2**。もう1台の Mac (32GB) は 6。メモリが読めなければ 2。
+- **Conductor の稼働ホスト (16GB) は 2**。もう1台の Mac (32GB) は 6。メモリが読めなければ 2。
 - 数えるのはエディター本体だけで、子の AssetImportWorker (`-adb2`) は数えない。Actions ランナーの Unity も `ps` から同じように数える。
 
 ### 始める前の確認 (`qt_exec_start`)
@@ -408,7 +408,7 @@ mod は 5 分おきに、有効な中継の Mac で対象プロセスごとに `
 
 ### Actions ランナーの数
 
-設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`<Mac の名前>server`、`<Mac の名前>server-2`、`<Mac の名前>server-3`、`<Mac の名前>server-4` の 4 つ)。Conductor の台の枠 2 に合わせるなら 2 つにする。
+設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`<Mac の名前>server`、`<Mac の名前>server-2`、`<Mac の名前>server-3`、`<Mac の名前>server-4` の 4 つ)。Conductor の稼働ホストの枠 2 に合わせるなら 2 つにする。
 
 ```diff
    runnerNames = [

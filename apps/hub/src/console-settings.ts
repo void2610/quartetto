@@ -132,7 +132,8 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     reorderRows("executors", "実行先", ids);
   const reorderAgents = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("agents", "エージェント", ids);
-  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> => reorderRows("hosts", "台", ids);
+  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> =>
+    reorderRows("hosts", "ホスト", ids);
 
   return {
     updateProjectLabel,

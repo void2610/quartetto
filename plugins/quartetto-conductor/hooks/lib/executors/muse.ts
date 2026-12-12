@@ -1,4 +1,4 @@
-// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の台にあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
+// muse アダプター (9.4)。qt-muse は Conductor と同じ Conductor の稼働ホストにあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
 // 別の Mac を指すときの経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
@@ -148,12 +148,12 @@ export const QT_MUSE_TIMEOUT_MS = QT_MUSE_LOCK_WAIT_MS + QT_MUSE_RUN_MS;
 export const MUSE_DONE_NO_REPORT_GRACE_MS = 3 * 60_000;
 
 export function sshHost(lease: LeaseWithContext): string {
-  // qt-muse を実行する Mac (Muse のエージェントの control_host の台の config.ssh_host)
+  // qt-muse を実行する Mac (Muse のエージェントの control_host のホストの config.ssh_host)
   return workerConfigString(lease, "ssh_host");
 }
 
 function macAccessOf(lease: LeaseWithContext): string | null {
-  // 台の決まった lease は、その台が許す使い方だけを渡す
+  // 台の決まった lease は、そのホストが許す使い方だけを渡す
   if (lease.host) return lease.host.access_policy?.trim() || null;
   // 許していなければ null を登録する (鍵が無いのは誤り)
   return executorConfigNullable(lease.executor, "mac_access")?.trim() || null;
@@ -217,7 +217,7 @@ export function museBriefSection(
   const macRules = macAccess
     ? [
         hostId
-          ? `- この作業で入ってよい台は ${hostId} だけで、次の範囲で許可されている：${macAccess}。ほかの台には入らない。接続や操作の承認が要るときは、そのまま求めてよい`
+          ? `- この作業で接続してよいホストは ${hostId} だけで、次の範囲で許可されている：${macAccess}。ほかのホストには入らない。接続や操作の承認が要るときは、そのまま求めてよい`
           : `- 人間の Mac への接続は、次の範囲で許可されている：${macAccess}。それ以外の Mac には入らない。接続や操作の承認が要るときは、そのまま求めてよい`,
         "- Mac へは Tailscale の ssh を使わず、qt-muse-ssh で入る。鍵は環境変数 QT_MUSE_KEY にある。鍵の値を会話・出力・ファイルに書かない",
         `- 道具は \`curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" ${DEFAULT_HUB_URL}/v1/muse/tool -o ~/qt-muse-ssh.cjs\` で取る。リポジトリの clone は要らない`,
@@ -295,7 +295,7 @@ type Rows = {
   items?: { id?: string; kind?: string; enabled?: boolean; config?: Record<string, unknown> }[];
 };
 
-/** Muse を操作するブラウザが動く台の ssh_host (Muse のエージェントの control_host の台)。使える Muse が無ければ null */
+/** Muse を操作するブラウザが動く台の ssh_host (Muse のエージェントの control_host のホスト)。使える Muse が無ければ null */
 export function museHostOf(agentsOut: unknown, hostsOut: unknown): string | null {
   const agent = ((agentsOut as Rows).items ?? []).find(
     (a) => a.kind === "muse" && a.enabled !== false,
@@ -306,7 +306,7 @@ export function museHostOf(agentsOut: unknown, hostsOut: unknown): string | null
   const sshHost = host?.config?.ssh_host;
   if (typeof sshHost !== "string" || !sshHost) {
     throw new Error(
-      `agent ${String(agent.id)} の control_host の台 ${String(control)} に config.ssh_host がありません`,
+      `agent ${String(agent.id)} の control_host のホスト ${String(control)} に config.ssh_host がありません`,
     );
   }
   return sshHost;

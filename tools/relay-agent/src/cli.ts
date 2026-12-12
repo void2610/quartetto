@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// relay-agent (6.13, RL-01, RL-02)。Conductor の台 / もう1台の Mac で launchd 常駐する。
+// relay-agent (6.13, RL-01, RL-02)。Conductor の稼働ホスト / もう1台の Mac で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
 // 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、
@@ -159,10 +159,10 @@ async function reportHost(config: AgentConfig): Promise<void> {
   try {
     const report = await probeHost(defaultProbeDeps());
     await sendHostReport(config.hubUrl, config.host, config.token, report);
-    console.error(`relay-agent: 台の報告 ${report.labels.join(" ")}`);
+    console.error(`relay-agent: ホスト情報の報告 ${report.labels.join(" ")}`);
   } catch (err) {
     console.error(
-      `relay-agent: 台の報告に失敗: ${err instanceof Error ? err.message : String(err)}`,
+      `relay-agent: ホスト情報の送信に失敗: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }

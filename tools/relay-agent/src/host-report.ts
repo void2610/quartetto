@@ -1,4 +1,4 @@
-// 台の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
+// ホスト情報の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -221,7 +221,7 @@ export function defaultProbeDeps(env: NodeJS.ProcessEnv = process.env): HostProb
   };
 }
 
-/** Hub の台の報告の口。送れなくても中継は止めない */
+/** Hub のホスト情報の報告の口。送れなくても中継は止めない */
 export async function sendHostReport(
   hubUrl: string,
   host: string,
@@ -235,5 +235,5 @@ export async function sendHostReport(
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(report),
   });
-  if (!res.ok) throw new Error(`台の報告が断られました (${res.status})`);
+  if (!res.ok) throw new Error(`ホスト情報の送信が拒否されました (${res.status})`);
 }

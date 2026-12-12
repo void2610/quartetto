@@ -27,13 +27,13 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
       throw new ApiError("forbidden", `この鍵では host ${body.host} の証明書を出せません`);
     }
 
-    // 台の行の ssh_user を principal にする (6.8)。使わないにした台も引く (止めるのは配り先から外すためで、その台へ設定を当てる道は残す)
+    // 台の行の ssh_user を principal にする (6.8)。使わないにした台も引く (止めるのは配り先から外すためで、そのホストへ設定を当てる道は残す)
     const host = await c.env.DB.prepare("SELECT config FROM hosts WHERE id = ?")
       .bind(body.host)
       .first<{ config: string }>();
     const sshUser = parseJson<Record<string, unknown>>(host?.config, {}).ssh_user;
     if (typeof sshUser !== "string" || !sshUser) {
-      throw new ApiError("not_found", `台 ${body.host} の ssh_user がありません`);
+      throw new ApiError("not_found", `ホスト ${body.host} の ssh_user がありません`);
     }
 
     const windowStart = new Date(Date.now() - 60_000).toISOString();

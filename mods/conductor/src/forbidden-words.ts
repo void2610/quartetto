@@ -1,4 +1,4 @@
-// 人間に出す文の禁じ語。台は Hub の台の id で書き、判断は判断のカードだけで出す。
+// 人間に出す文の禁じ語。ホスト名は Hub のホスト ID で書き、判断は判断のカードだけで出す。
 // qt_console_reply は断り、ターンの文は1回だけ差し戻す
 import { enqueue } from "./wake-queue.js";
 
@@ -56,7 +56,7 @@ export function forbiddenHumanWordRefusal(word: string): string {
   if (kind === "judgment") {
     return `「${word}」のように判断を文で求めないでください。${JUDGMENT_GUIDANCE}`;
   }
-  return `「${word}」は使わないでください。台は Hub の台の id で書く`;
+  return `「${word}」は使わないでください。ホスト名は Hub に登録されたホスト ID で指定してください`;
 }
 
 export type ForbiddenWordsResult = "bounced" | "passed";
@@ -84,7 +84,7 @@ export function checkForbiddenHumanWords(
   const text =
     entry.kind === "judgment"
       ? `ターンの文に「${entry.phrase}」があります。判断を文で求めないでください。${JUDGMENT_GUIDANCE}。必要なら訂正を出してください。`
-      : `ターンの文に「${entry.phrase}」があります。人間にはどの台か分かりません。台は Hub の台の id で書き、必要なら訂正を出してください。`;
+      : `ターンの文に「${entry.phrase}」があります。対象が特定できません。Hub に登録されたホスト ID を使い、必要なら訂正を出してください。`;
   const queued = enqueue(
     {
       kind: "conductor",
