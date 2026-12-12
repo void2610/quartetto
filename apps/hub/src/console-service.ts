@@ -6,7 +6,7 @@ import {
   generateId,
   relayHostOf,
 } from "@quartetto/core";
-import { agentFitHostIds } from "@quartetto/core/pure/agents-hosts";
+import { agentFitHostIds, providerKeyLabel } from "@quartetto/core/pure/agents-hosts";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
 // 読み取りは既存の Hub のクエリと同じ形を返し、書き込みは console_messages への追加だけ。
@@ -68,6 +68,7 @@ import type {
   ConsolePoolItem,
   ConsolePrItem,
   ConsoleProjectItem,
+  ConsoleProviderItem,
   ConsoleResourceEventItem,
   ConsoleSnapshot,
   ConsoleTaskDetail,
@@ -1308,6 +1309,49 @@ export function createConsoleService(
     return results.map((r) => agentItem(r, activeByAgent.get(r.id) ?? 0, fitHosts));
   };
 
+  const providers = async (): Promise<ConsoleProviderItem[]> => {
+    const [{ results }, { results: usage }, hostList] = await Promise.all([
+      db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<{
+        id: string;
+        name: string;
+        pool_id: string | null;
+        api_key_file: string;
+        enabled: number;
+        sort_order: number;
+        max_concurrency: number | null;
+        created_at: string;
+        updated_at: string;
+      }>(),
+      db
+        .prepare(
+          `SELECT provider_id AS id,
+                  SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS n,
+                  MAX(acquired_at) AS at
+           FROM leases WHERE provider_id IS NOT NULL GROUP BY provider_id`,
+        )
+        .all<{ id: string; n: number; at: string | null }>(),
+      hostRows(),
+    ]);
+    const activeByProvider = new Map(usage.map((c) => [c.id, c.n]));
+    const lastByProvider = new Map(usage.map((c) => [c.id, c.at]));
+    const hostLabels = hostList.map((h) => parseJson<string[]>(h.labels, []));
+    return results.map((r) => ({
+      id: r.id,
+      name: r.name,
+      pool_id: r.pool_id,
+      enabled: r.enabled === 1,
+      sort_order: r.sort_order,
+      max_concurrency: r.max_concurrency,
+      active: activeByProvider.get(r.id) ?? 0,
+      key_host_count: hostLabels.filter((labels) =>
+        labels.includes(providerKeyLabel(r.api_key_file)),
+      ).length,
+      last_used_at: lastByProvider.get(r.id) ?? null,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }));
+  };
+
   // 詳細の経過: そのエージェント／台の lease (閉じたものを含む) の lease.* と worker.status を新しい順に50件。
   // lease は leases_agent_active / leases_host_active (status が先頭) で、出来事は events_lease で引く
   const resourceEvents = async (
@@ -1661,7 +1705,7 @@ export function createConsoleService(
   // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
   const updateSettings = async (
-    table: "executors" | "agents" | "hosts",
+    table: "executors" | "agents" | "hosts" | "providers",
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => {
@@ -1701,10 +1745,15 @@ export function createConsoleService(
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => updateSettings("hosts", id, input);
 
+  const updateProviderSettings = (
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => updateSettings("providers", id, input);
+
   // 優先の順をまとめて保存する (10, 20, 30… に振り直す)。
   // すべての行をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
   const reorderRows = async (
-    table: "executors" | "agents" | "hosts",
+    table: "executors" | "agents" | "hosts" | "providers",
     label: string,
     ids: string[],
   ): Promise<{ ok: boolean }> => {
@@ -1734,6 +1783,8 @@ export function createConsoleService(
   const reorderAgents = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("agents", "エージェント", ids);
   const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> => reorderRows("hosts", "台", ids);
+  const reorderProviders = (ids: string[]): Promise<{ ok: boolean }> =>
+    reorderRows("providers", "提供先", ids);
 
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
     getConsoleAttachment(db, id);
@@ -1867,6 +1918,7 @@ export function createConsoleService(
       poolsR,
       agentsR,
       hostsR,
+      providersR,
       wakesR,
       memoryReviewR,
       agendaOpenCountR,
@@ -1885,6 +1937,7 @@ export function createConsoleService(
       pools(),
       agents(),
       hosts(),
+      providers(),
       conductorWakes(),
       memoryReviewCount(),
       agendaOpenCount(),
@@ -1904,6 +1957,7 @@ export function createConsoleService(
       pools: poolsR,
       agents: agentsR,
       hosts: hostsR,
+      providers: providersR,
       conductor_wakes: wakesR,
       memory_review_count: memoryReviewR,
       agenda_open_count: agendaOpenCountR,
@@ -1924,6 +1978,7 @@ export function createConsoleService(
     pools,
     agents,
     hosts,
+    providers,
     task,
     executor,
     agent,
@@ -1941,8 +1996,10 @@ export function createConsoleService(
     reorderExecutors,
     reorderAgents,
     reorderHosts,
+    reorderProviders,
     updateAgentSettings,
     updateHostSettings,
+    updateProviderSettings,
     attachment,
     waitForChange,
     memoryData,

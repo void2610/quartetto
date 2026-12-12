@@ -2,6 +2,7 @@ import {
   type ConsoleAgentItem,
   type ConsoleHostItem,
   type ConsoleLeaseItem,
+  type ConsoleProviderItem,
   type ConsoleSnapshot,
   isConductorStale,
   routeHash,
@@ -70,12 +71,18 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
     (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
     { reorderUrl: "/api/agents/reorder", excludeFromOrder: (a) => a.kind === "conductor" },
   );
+  const providerControls = useSettingsControls(
+    snapshot.providers ?? [],
+    (id) => `/api/providers/${encodeURIComponent(id)}/settings`,
+    { reorderUrl: "/api/providers/reorder" },
+  );
   const hostControls = useSettingsControls(
     snapshot.hosts ?? [],
     (id) => `/api/hosts/${encodeURIComponent(id)}/settings`,
     { reorderUrl: "/api/hosts/reorder" },
   );
   const agents = agentControls.view;
+  const providers = providerControls.view;
   const hosts = hostControls.view;
   const pools = snapshot.pools ?? [];
   const agentById = new Map(agents.map((a) => [a.id, a] as const));
@@ -118,80 +125,114 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
     if (agent.kind === "conductor" && conductorRunning && conductorHostId)
       workingHostIds.add(conductorHostId);
     return (
-      <div
-        key={agent.id}
-        className={agent.enabled ? "res-agent" : "res-agent res-dim"}
-        data-agent={agent.id}
-      >
-        <AgentAvatar kind={agent.kind} name={agent.name} className="res-avatar" size={20} />
-        <div className="res-agent-main">
-          <div className="res-name">
-            <a href={routeHash({ kind: "agent", agentId: agent.id })}>{agent.name}</a>
-          </div>
-          <div className="res-sub">{agentSub(agent, hosts)}</div>
-          {agent.fit_host_ids.length > 0 ? (
-            <div className="res-host-tags">
-              {agent.fit_host_ids.map((hostId) => {
-                const host = hostById.get(hostId);
-                const on = workingHostIds.has(hostId);
-                return (
-                  <a
-                    key={hostId}
-                    className={on ? "res-host-tag is-on" : "res-host-tag"}
-                    href={routeHash({ kind: "host", hostId })}
-                    title={on ? `${host?.name ?? hostId}で作業中` : (host?.name ?? hostId)}
-                  >
-                    {host?.name ?? hostId}
-                  </a>
-                );
-              })}
+      <div key={agent.id} className="res-agent-wrap">
+        <div className={agent.enabled ? "res-agent" : "res-agent res-dim"} data-agent={agent.id}>
+          <AgentAvatar kind={agent.kind} name={agent.name} className="res-avatar" size={20} />
+          <div className="res-agent-main">
+            <div className="res-name">
+              <a href={routeHash({ kind: "agent", agentId: agent.id })}>{agent.name}</a>
             </div>
-          ) : null}
-        </div>
-        <div className="res-side">
-          {agent.kind === "conductor" ? (
-            conductorRunning ? (
-              <span className="chip chip-green">
-                <span className="dot" />
-                動作中
-              </span>
-            ) : snapshot.conductor?.stopped_by_human_at ? (
-              <span className="chip chip-gray">
-                <span className="dot" />
-                終了中
-              </span>
-            ) : (
-              <span className="chip chip-amber">
-                <span className="dot" />
-                止まっている
-              </span>
-            )
-          ) : (
-            <>
-              {!agent.enabled ? (
+            <div className="res-sub">{agentSub(agent, hosts)}</div>
+            {agent.fit_host_ids.length > 0 ? (
+              <div className="res-host-tags">
+                {agent.fit_host_ids.map((hostId) => {
+                  const host = hostById.get(hostId);
+                  const on = workingHostIds.has(hostId);
+                  return (
+                    <a
+                      key={hostId}
+                      className={on ? "res-host-tag is-on" : "res-host-tag"}
+                      href={routeHash({ kind: "host", hostId })}
+                      title={on ? `${host?.name ?? hostId}で作業中` : (host?.name ?? hostId)}
+                    >
+                      {host?.name ?? hostId}
+                    </a>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+          <div className="res-side">
+            {agent.kind === "conductor" ? (
+              conductorRunning ? (
+                <span className="chip chip-green">
+                  <span className="dot" />
+                  動作中
+                </span>
+              ) : snapshot.conductor?.stopped_by_human_at ? (
                 <span className="chip chip-gray">
                   <span className="dot" />
-                  使わない
+                  終了中
                 </span>
               ) : (
-                <span className="res-count">
-                  {agent.active === 0 && agent.max_concurrency === null
-                    ? "作業はありません"
-                    : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
+                <span className="chip chip-amber">
+                  <span className="dot" />
+                  止まっている
                 </span>
-              )}
-              <SettingsMenu
-                name={agent.name}
-                enabled={agent.enabled}
-                max={agent.max_concurrency}
-                controls={agentControls.controlsFor(agent)}
-              />
-            </>
-          )}
+              )
+            ) : (
+              <>
+                {!agent.enabled ? (
+                  <span className="chip chip-gray">
+                    <span className="dot" />
+                    使わない
+                  </span>
+                ) : (
+                  <span className="res-count">
+                    {agent.active === 0 && agent.max_concurrency === null
+                      ? "作業はありません"
+                      : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
+                  </span>
+                )}
+                <SettingsMenu
+                  name={agent.name}
+                  enabled={agent.enabled}
+                  max={agent.max_concurrency}
+                  controls={agentControls.controlsFor(agent)}
+                />
+              </>
+            )}
+          </div>
         </div>
+        {agent.kind === "claude-api" ? providers.map(providerRow) : null}
       </div>
     );
   };
+
+  const providerRow = (provider: ConsoleProviderItem, index: number) => (
+    <div
+      key={provider.id}
+      className={provider.enabled ? "res-prov" : "res-prov res-dim"}
+      data-provider={provider.id}
+    >
+      <span className="res-prio">{index + 1}</span>
+      <span className="res-prov-name">{provider.name}</span>
+      {provider.enabled ? (
+        <span className="chip chip-green">
+          <span className="dot" />
+          使う
+        </span>
+      ) : (
+        <span className="chip chip-gray">
+          <span className="dot" />
+          使わない
+        </span>
+      )}
+      <span className="res-prov-meta">鍵のある台 {provider.key_host_count} 台</span>
+      {provider.last_used_at ? (
+        <span className="res-prov-meta">
+          最後に使った {relativeText(provider.last_used_at, now)}
+        </span>
+      ) : null}
+      <SettingsMenu
+        name={provider.name}
+        enabled={provider.enabled}
+        max={provider.max_concurrency}
+        controls={providerControls.controlsFor(provider)}
+        hideCount
+      />
+    </div>
+  );
 
   const hostCard = (host: ConsoleHostItem) => {
     const leases = activeLeases.filter((l) => l.host_id === host.id && !isConductorLease(l));
