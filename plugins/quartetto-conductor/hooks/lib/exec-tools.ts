@@ -13,6 +13,7 @@ import {
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
+import { isAcceptedReportBranch } from "./executors/verify.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { humanOriginRefusal } from "./human-origin.js";
 import { noteSent } from "./lease-motion.js";
@@ -209,11 +210,12 @@ export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
 }
 
-/** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う */
+/** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う。
+ *  「テスト」で始まる行は、テストの中身を書いた行であって出し方の指示ではないので対象から外す */
 export function acceptanceBranchLines(acceptance: string[]): string[] {
   const pattern =
     /work\/tsk_|QT-BRANCH|QT-PR|PR\s*を\s*(出|作|開|立)|ブランチで\s*PR|下書きの\s*PR|PR\s*に(する|して|まとめ)/;
-  return acceptance.filter((line) => pattern.test(line));
+  return acceptance.filter((line) => !line.trimStart().startsWith("テスト") && pattern.test(line));
 }
 
 /**
@@ -309,6 +311,40 @@ async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Ob
     external_ref_patch: patch,
   })) as Obj;
   return { lease, ...patch };
+}
+
+/**
+ * EX-05 で受け入れた別名の報告ブランチ (`<QT-BRANCH>-…`) を、lease の brief_branch に
+ * 取り込む。qt_exec_set_branch と同じ更新を行い、更新したことを lease の出来事に残す。
+ * 更新に失敗しても finished は変えず、次の status の読みでまた試す (brief_branch が
+ * 古いままでも報告の検めは別名を受け入れるため)。
+ */
+export async function adoptReportedBranch(
+  caps: Caps,
+  hubUrl: string,
+  ctx: LeaseWithContext,
+  status: { state: string; report?: { branch?: string | null } },
+): Promise<void> {
+  if (status.state !== "finished") return;
+  const reported = status.report?.branch;
+  const briefBranch =
+    typeof ctx.lease.external_ref?.brief_branch === "string"
+      ? (ctx.lease.external_ref.brief_branch as string)
+      : null;
+  if (!reported || !briefBranch || reported === briefBranch) return;
+  if (!isAcceptedReportBranch(briefBranch, reported)) return;
+  try {
+    await execSetBranch(caps, hubUrl, { lease_id: ctx.lease.id, branch: reported });
+  } catch {
+    return;
+  }
+  if (ctx.lease.external_ref) ctx.lease.external_ref.brief_branch = reported;
+  await hubPost(caps.fetch, hubUrl, "/v1/events", {
+    type: "lease.branch_adopted",
+    lease_id: ctx.lease.id,
+    task_id: ctx.lease.task_id,
+    payload: { from: briefBranch, to: reported, source: "report" },
+  }).catch(() => undefined);
 }
 
 async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
@@ -748,6 +784,7 @@ export async function runExecTool(
         if (!isReleased(ctx)) {
           await recordReportSeen(fetch, hubUrl, ctx.lease, status).catch(() => false);
         }
+        await adoptReportedBranch(caps, hubUrl, ctx, status);
         await linkReportedPr(caps, hubUrl, ctx, status);
         await linkReportedArtifacts(caps, hubUrl, ctx, status);
         if (isReleased(ctx)) {
@@ -909,6 +946,7 @@ export async function execStatusForLease(
   const observedEpoch = state.leaseEpoch[lease.id] ?? 0;
   const observedAt = Date.now();
   const status = await adapter.status(ctx);
+  await adoptReportedBranch(caps, hubUrl, ctx, status);
   await linkReportedPr(caps, hubUrl, ctx, status);
   await linkReportedArtifacts(caps, hubUrl, ctx, status);
   return { ...status, observed_epoch: observedEpoch, observed_at: observedAt } as {

@@ -1,4 +1,5 @@
 import { buildBrief } from "@quartetto/core/pure/brief";
+import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { beforeEach, describe, expect, it } from "vitest";
 import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
@@ -7,10 +8,12 @@ import {
   EXEC_TOOLS,
   PRE_COMMIT_BRIEF_CONSTRAINT,
   acceptanceBranchLines,
+  adoptReportedBranch,
   briefConstraintsFor,
   runExecTool,
   settleFinished,
 } from "../src/exec-tools.js";
+import { verifyFinished } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
@@ -167,6 +170,22 @@ describe("受け入れ条件のブランチと PR の行", () => {
         "pnpm verify が通る",
       ]),
     ).toEqual(["work/tsk_… のブランチで PR を出す", "PR を作り CI が通る", "QT-PR に従う"]);
+  });
+
+  it("(d) 「テスト」で始まる行は、テストの中身を書いた行なので受け入れ条件の検めで断られない", async () => {
+    const line =
+      "テスト 3 件：(a) 報告のブランチが `<QT-BRANCH>-main` なら finished になり、brief_branch がその名前に変わる";
+    expect(acceptanceBranchLines([line])).toEqual([]);
+    const { caps } = fakeCapsWithPolicy({ branch_policy: { mode: "direct", base: "main" } });
+    for (const tool of ["qt_exec_start", "qt_exec_assign"]) {
+      const out = (await runExecTool(caps, "https://hub.example", tool, {
+        project_id: "demo",
+        from_lease_id: "lse_aaaaaaaaaaaaaaaa",
+        goal: "目的",
+        acceptance: [line],
+      })) as { error?: { code?: string; message?: string } };
+      expect(out.error?.message ?? "").not.toContain("受け入れ条件にブランチや PR");
+    }
   });
 
   it("qt_exec_start と qt_exec_assign はその行があると lease を取らずに断る", async () => {
@@ -381,6 +400,91 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(noPr.patches[0]?.body).toEqual({
       external_ref_patch: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
     });
+  });
+
+  it("(a) 報告のブランチが `<QT-BRANCH>-main` なら finished になり、brief_branch がその名前に変わる", async () => {
+    const patches: { url: string; body: Record<string, unknown> }[] = [];
+    const events: Record<string, unknown>[] = [];
+    const config = { branch_policy: { mode: "direct", base: "main", worker_push: "task" } };
+    const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? "GET";
+      const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+      if (method === "PATCH") {
+        patches.push({ url, body });
+        return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", ...body });
+      }
+      if (method === "POST" && url.endsWith("/v1/events")) {
+        events.push(body);
+        return jsonResponse(201, { seq: 1 });
+      }
+      if (url.includes("/v1/artifacts")) return jsonResponse(200, { items: [] });
+      if (url.includes("/v1/leases/"))
+        return jsonResponse(200, {
+          id: "lse_bbbbbbbbbbbbbbbb",
+          executor_id: "ex1",
+          project_id: "demo",
+          task_id: "tsk_aaaaaaaaaaaaaaaa",
+          external_ref: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
+        });
+      if (url.includes("/v1/executors/"))
+        return jsonResponse(200, { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} });
+      if (url.includes("/v1/projects/"))
+        return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
+      if (url.includes("/v1/tasks/"))
+        return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(404, { error: { code: "not_found", message: url } });
+    };
+    // コミットは別名の枝にだけある。元の枝で確かめると見つからない
+    const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
+      const value = input.tool.endsWith("list_commits")
+        ? [{ sha: input.sha === "work/tsk_aaaaaaaaaaaaaaaa-main" ? "bbbb2222" : "aaaa1111" }]
+        : { parents: [] };
+      return { result: [{ type: "text", text: JSON.stringify({ ccr: value }) }] };
+    };
+    const caps = { fetch, toolCall } as unknown as Caps;
+    const ctx: LeaseWithContext = {
+      lease: {
+        id: "lse_bbbbbbbbbbbbbbbb",
+        executor_id: "ex1",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        external_ref: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
+      },
+      executor: { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} },
+      project: { id: "demo", repo: "https://github.com/sample-team/demo", config },
+      task: { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" },
+    };
+    const text = [
+      "```qt-report",
+      JSON.stringify({
+        lease_id: "lse_bbbbbbbbbbbbbbbb",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        status: "done",
+        summary: "main の上に作り直して別名へ push しました",
+        branch: "work/tsk_aaaaaaaaaaaaaaaa-main",
+        questions: [],
+        artifacts: [{ kind: "commit", ref: "bbbb2222" }],
+      }),
+      "```",
+    ].join("\n");
+    const status = await verifyFinished(caps.toolCall, ctx, text);
+    expect(status.state).toBe("finished");
+    await adoptReportedBranch(caps, "https://hub.example", ctx, status);
+    expect(patches[0]?.body).toEqual({
+      external_ref_patch: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa-main", brief_pr: "none" },
+    });
+    expect(ctx.lease.external_ref?.brief_branch).toBe("work/tsk_aaaaaaaaaaaaaaaa-main");
+    expect(events).toEqual([
+      {
+        type: "lease.branch_adopted",
+        lease_id: "lse_bbbbbbbbbbbbbbbb",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        payload: {
+          from: "work/tsk_aaaaaaaaaaaaaaaa",
+          to: "work/tsk_aaaaaaaaaaaaaaaa-main",
+          source: "report",
+        },
+      },
+    ]);
   });
 
   it("FIX-26: branch_policy が無ければ補わず、開始をエラーで止める", async () => {
