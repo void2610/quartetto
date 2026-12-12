@@ -2074,6 +2074,22 @@ describe("経過の並び (新しい順)", () => {
     expect(timelineTitles(container)).toEqual(["Mac1 が完了", "Mac1 が作業中", "Mac1 が開始"]);
   });
 
+  it("詳細を取得できないときも別の実行先の経過を混ぜない", () => {
+    const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
+    const second = { ...lease, id: "lse_fedcba9876543210", executor_id: "other" };
+    const events = descEvents.map((event) =>
+      event.seq === 2 ? { ...event, lease_id: second.id } : event,
+    );
+    const { container } = render(
+      <AppView
+        snapshot={{ ...snapshot, leases: [lease, second], events }}
+        now={now}
+        route={{ kind: "resource", executorId: lease.executor_id }}
+      />,
+    );
+    expect(timelineTitles(container)).toHaveLength(2);
+  });
+
   it("実行先の詳細の経過はいちばん上が最も新しい", async () => {
     const { ExecutorDetailView } = await import("../src/ui.js");
     const { container } = render(
