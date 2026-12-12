@@ -1,0 +1,98 @@
+import {
+  type GuardDecision,
+  type ToolCallLike,
+  bashCommand,
+  commandWords,
+  deny,
+  inputString,
+  splitCommandSegments,
+} from "./guard-context.js";
+// --- G-10: 生成物の直接変更は拒否 (MR-01) ---
+export function checkG10(call: ToolCallLike): GuardDecision | null {
+  if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
+  const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
+  if (
+    path.includes("/plugins/quartetto-conductor/") ||
+    path.includes("/plugins/quartetto-worker/") ||
+    path.includes("/plugins/")
+  ) {
+    return deny(
+      "生成物は直接編集できません。mods/ のソースを直して pnpm build:mods を実行すること (G-10, MR-01)",
+    );
+  }
+  return null;
+}
+
+// --- G-12: wrangler secret の書き込み系は常に拒否 ---
+export function checkG12(call: ToolCallLike): GuardDecision | null {
+  const command = bashCommand(call);
+  if (!command) return null;
+  const words = commandWords(command);
+  if (
+    words[0] === "wrangler" &&
+    words[1] === "secret" &&
+    ["put", "delete", "bulk"].includes(words[2] ?? "")
+  ) {
+    return deny("wrangler secret は人間の手で設定すること (G-12)");
+  }
+  return null;
+}
+
+// --- G-16: エージェントを下ろした時点で子ごと殺され当てる途中で止まるので、Conductor の子として走らせない ---
+const REBUILD_ACTIONS = ["switch", "activate"];
+const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
+const G16_REASON =
+  "Conductor の子として darwin-rebuild switch・activate や quartetto のエージェント（Conductor・見張り・中継エージェント）を下ろす launchctl を走らせると、Conductor が見張りごと下りたまま戻らず、人間が ssh して起こし直す羽目になります。ラベルを変数で渡す下ろしや、下ろす中身を持つスクリプトを書いて別の仕事として流すのも同じです。mod を当てるなら docs/operations.md の「起動し直す前の確かめ」を済ませてから scripts/apply-nix-config.sh <flake の target> で当て、止めろと言われたら指された手出しだけを止めること (G-16)";
+
+/** launchctl の下ろしが quartetto のエージェントか、どれを下ろすか読めない (変数の) ものか */
+function unloadsQuartettoAgent(line: string): boolean {
+  const words = line.split(/\s+/);
+  const at = words.findIndex((w) => w.split("/").pop() === "launchctl");
+  if (at < 0 || !UNLOAD_ACTIONS.includes(words[at + 1] ?? "")) return false;
+  // gui/$(id -u) や $UID のような利用者の番号は変数でもよい。読めないのはラベルの変数だけ
+  const targets = words
+    .slice(at + 2)
+    .join(" ")
+    .replace(/\$\(id -u\)|\$\{?(uid|UID)\}?/g, "");
+  return targets.includes("quartetto") || targets.includes("$");
+}
+
+function writtenText(call: ToolCallLike): string {
+  const path = inputString(call.input, "file_path");
+  if (path.endsWith(".md")) return "";
+  if (call.tool === "Write") return inputString(call.input, "content");
+  if (call.tool === "Edit") return inputString(call.input, "new_string");
+  return "";
+}
+
+export function checkG16(call: ToolCallLike): GuardDecision | null {
+  const command = bashCommand(call);
+  for (const segment of command ? splitCommandSegments(command) : []) {
+    const words = segment.split(/\s+/);
+    const rebuild = words.findIndex((w) => w.split("/").pop() === "darwin-rebuild");
+    const rebuilds =
+      rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
+    if (rebuilds || unloadsQuartettoAgent(segment)) return deny(G16_REASON);
+  }
+  if (writtenText(call).split("\n").some(unloadsQuartettoAgent)) return deny(G16_REASON);
+  return null;
+}
+
+// --- G-19: ssh のセッションではログインキーチェーンが使えず署名が errSecInternalComponent で落ちるので、qt-gui-run で流す ---
+// 署名を伴わない問い合わせ (版・一覧・設定の表示) と、署名を切ったビルドは通す
+const XCODEBUILD_UNSIGNED =
+  /(^|\s)(-version|-list|-showBuildSettings|-showsdks|-showdestinations|-help)(\s|$)|CODE_SIGNING_ALLOWED=NO/;
+
+export function checkG19(call: ToolCallLike): GuardDecision | null {
+  const command = bashCommand(call);
+  if (!command || !/\bssh\b/.test(command) || !/\bxcodebuild\b/.test(command)) return null;
+  if (/\bqt-gui-run\b/.test(command)) return null;
+  const invocations = command.split(/\bxcodebuild\b/).slice(1);
+  const signs = invocations.some(
+    (rest) => !XCODEBUILD_UNSIGNED.test(rest.split(/[;&|\n'"]/)[0] ?? ""),
+  );
+  if (!signs) return null;
+  return deny(
+    "ssh のセッションではログインキーチェーンが使えず、xcodebuild の署名が errSecInternalComponent で落ちます。署名を伴う xcodebuild（archive・-exportArchive・署名を切らない build や test）は、その Mac の GUI セッションで qt-gui-run -- xcodebuild … の形で流してください (G-19)",
+  );
+}

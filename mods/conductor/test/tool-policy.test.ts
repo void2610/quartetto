@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Caps } from "../src/caps.js";
+import { clearUnanswered, markUnanswered } from "../src/console-reply-guard.js";
+import { checkToolCall, checkToolCallSync } from "../src/guards.js";
+import { resetSearchCount } from "../src/search-guard.js";
+import { state } from "../src/state.js";
+import { toolRefusal } from "../src/tool-policy.js";
+
+describe("Conductor の判定順", () => {
+  afterEach(() => {
+    clearUnanswered();
+    resetSearchCount();
+  });
+
+  it("共有枠の節約と委任理由の両方に該当する場合は節約を優先する", () => {
+    const ctx = { usageLevel: "save" as const, claudeExecutorIds: ["shared"] };
+    const start = (input: Record<string, unknown>) => ({
+      tool: "mcp__quartetto-conductor__qt_exec_start",
+      input,
+    });
+    for (const input of [{}, { executor_id: "shared" }]) {
+      expect(checkToolCallSync(start(input), ctx)).toMatchObject({
+        action: "deny",
+        reason: expect.stringContaining("G-15"),
+      });
+      expect(
+        checkToolCallSync(start(input), { ...ctx, nowMs: 1, usageGrantedUntil: 2 }),
+      ).toMatchObject({ action: "deny", reason: expect.stringContaining("G-17") });
+    }
+    expect(checkToolCallSync(start({ executor_id: "provider-a" }), ctx).action).toBe("allow");
+  });
+
+  it("同期判定で断る push では検証を起動しない", async () => {
+    const runVerify = vi.fn(async () => ({ ok: true, stage: "", tail: "" }));
+    const call = (command: string) =>
+      checkToolCall({ tool: "Bash", input: { command } }, { runVerify });
+    expect((await call("git push --force origin main")).action).toBe("deny");
+    expect(runVerify).not.toHaveBeenCalled();
+    expect((await call("git push origin main")).action).toBe("allow");
+    expect(runVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it("返事待ちの間の拒否とサブエージェントの作業は探索の回数に含めない", async () => {
+    const caps = {} as Caps;
+    const read = { tool: "Read", input: { file_path: "/repo/code.ts" } };
+    markUnanswered([{ id: "msg", action: "note", text: "指示", ref: null }]);
+    expect(await toolRefusal(caps, "", read, {}, false)).toBeNull();
+    expect(state.searchCalls).toBe(0);
+    expect(await toolRefusal(caps, "", read, {}, true)).toBeNull();
+    expect(await toolRefusal(caps, "", read, {}, true)).toBeTruthy();
+    expect(state.searchCalls).toBe(1);
+    expect(
+      await toolRefusal(caps, "", { tool: "qt_console_reply", input: {} }, {}, true),
+    ).toBeNull();
+    expect(await toolRefusal(caps, "", read, {}, true)).toBeNull();
+    expect(state.searchCalls).toBe(2);
+  });
+});
