@@ -51,10 +51,7 @@ export const codexSpec: HeadlessCliSpec = {
   async extraRunArgs(caps, lease, host, resumeSessionId) {
     // 続きは最初の実行の書き込める範囲を引き継ぐので、確かめもしない
     if (resumeSessionId) return "";
-    // sandbox (workspace-write) は書き込める範囲の中でも .git を読み取り専用にするため、
-    // git dir を --add-dir で書き込める範囲に足す。worktree では共通の git dir が別にあるので、
-    // 違う場所ならそれも足す。共通の git dir は相対パスで返ることがあるので、
-    // 作業フォルダ基準で絶対パスに直してから git dir と比べる
+    // sandbox は .git を読み取り専用にするので、git dir と共通の git dir を --add-dir で足す
     const script = [
       `cd ${workDirShell(lease)} || exit 1`,
       "git rev-parse --absolute-git-dir || exit 1",
@@ -82,8 +79,7 @@ export const codexSpec: HeadlessCliSpec = {
     // 台の ~/.codex/config.toml の既定は書き換えないので、-m で毎回渡す
     const model = opts.model ?? "gpt-6.2-sol";
     if (opts.resumeSessionId) {
-      // 続きは最初の実行の sandbox (書き込める範囲) を引き継ぐので --add-dir は足さない
-      // (codex exec resume は --add-dir を受け付けない)
+      // resume は -s を受け付けないので sandbox は -c で渡し、書き込める範囲は初回を引き継ぐ
       return [
         opts.binaryShell,
         "exec",
@@ -91,8 +87,10 @@ export const codexSpec: HeadlessCliSpec = {
         shellQuote(opts.resumeSessionId),
         "-m",
         shellQuote(model),
-        "-s",
-        "workspace-write",
+        "-c",
+        shellQuote('sandbox_mode="workspace-write"'),
+        "-c",
+        shellQuote("sandbox_workspace_write.network_access=true"),
         "-c",
         shellQuote('approval_policy="never"'),
         "--json",
@@ -101,7 +99,7 @@ export const codexSpec: HeadlessCliSpec = {
         `"$(cat ${shellQuote(`${opts.dir}/followup.txt`)})"`,
       ].join(" ");
     }
-    // run.sh が作業フォルダへ cd 済みなので -C はその場所。-a never は exec では効かない
+    // run.sh が cd 済みなので -C はその場所。network_access は push と依存取得のため、--ephemeral は resume のため付けない
     return [
       opts.binaryShell,
       "exec",
@@ -113,11 +111,12 @@ export const codexSpec: HeadlessCliSpec = {
       "workspace-write",
       opts.extraArgs,
       "-c",
+      shellQuote("sandbox_workspace_write.network_access=true"),
+      "-c",
       shellQuote('approval_policy="never"'),
       "--json",
       "-o",
       shellQuote(`${opts.dir}/last.txt`),
-      "--ephemeral",
       "-",
       "<",
       shellQuote(`${opts.dir}/brief.txt`),
