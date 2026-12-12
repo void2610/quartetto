@@ -1,6 +1,7 @@
 // health / summary / context (6.8, 6.9)
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { Hono } from "hono";
+import { staleRefsForAgenda } from "../agenda-stale.js";
 import { UNFINISHED_TASK_STATUS, now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
@@ -219,10 +220,10 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
         .first<{ open_questions: number }>(),
       db
         .prepare(
-          "SELECT id, kind, content, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
+          "SELECT id, kind, content, ref, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
         )
         .bind(now())
-        .all<{ id: string; kind: string; content: string; due_at: string }>(),
+        .all<{ id: string; kind: string; content: string; ref: string | null; due_at: string }>(),
       db
         .prepare("SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind = 'followup'")
         .first<{ n: number }>(),
@@ -230,6 +231,10 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
         .prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active'")
         .first<{ n: number }>(),
     ]);
+  const stale = await staleRefsForAgenda(db, due.results);
+  const dueItems = due.results.map((row) =>
+    stale.has(row.id) ? { ...row, stale_refs: stale.get(row.id) } : row,
+  );
   const tasks_by_status: Record<string, number> = {};
   for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
   const active_leases: SummaryResponse["active_leases"] = leaseRows.results.map((row) => ({
@@ -245,7 +250,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
     active_leases,
     pools: poolRows.results,
     prs_needing_attention: prs.results,
-    agenda: { open_questions: agendaRow?.open_questions ?? 0, due: due.results },
+    agenda: { open_questions: agendaRow?.open_questions ?? 0, due: dueItems },
     unprocessed_instructions: followupRow?.n ?? 0,
     active_memories: memoryRow?.n ?? 0,
   };
