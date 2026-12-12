@@ -69,3 +69,7 @@ Console の画面の手本。値（色・文字・余白・角丸・部品の形
 中央の画面は `route-content.tsx` が選ぶ。詳細は取得済みのデータを優先し、初回読み込み中は骨組みを表示する。詳細がなく一覧から補う場合は `snapshot-details.ts` で対象の作業だけを抽出する。エージェントと台の経過は稼働中の lease に結び付く出来事を一覧の順で使う。
 
 画面から使うメニュー、添付画像、Markdown、経過、状態表示はそれぞれのモジュールから直接読み込む。`ui.tsx` はアプリの入口と外部向けの既存の公開名を保ち、画面や部品から入口への循環参照を作らない。
+
+## データの取得
+
+Hub の `createConsoleService` が RPC とスナップショットを組み立てる。議題は `console-agenda`、会話は `console-conversation`、タスク・成果物・lease は `console-tasks`、実行先と台は `console-resources`、設定変更は `console-settings`、記憶は `console-memory` が担当する。台とタスクで担当の表示が揃うように、lease と直近の状態は同じ `leasesFor` で取得する。
