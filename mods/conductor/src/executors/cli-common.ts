@@ -13,6 +13,7 @@ import {
   workerConfigString,
   workerHostConfigOf,
 } from "@quartetto/core/pure/executor";
+import { WORKER_PROFILES, type WorkerKind } from "@quartetto/core/pure/worker-profile";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
@@ -33,6 +34,32 @@ export interface CliEvents {
   note: string | null;
 }
 
+/** 実行中の末尾は書きかけのことがあるので、読めた行だけを順に渡す */
+export function parseCliEvents(
+  text: string,
+  apply: (out: CliEvents, event: Record<string, unknown>) => void,
+): CliEvents {
+  const out: CliEvents = {
+    sessionId: null,
+    finalText: null,
+    errorText: null,
+    waiting: false,
+    note: null,
+  };
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    apply(out, event);
+  }
+  return out;
+}
+
 export interface CliRunOptions {
   binary: string;
   /** CLI の本体を指すシェルの断片 (引用済み)。台で解決した本体か、Mac の台で動く写しを指す */
@@ -44,15 +71,13 @@ export interface CliRunOptions {
 }
 
 export interface HeadlessCliSpec {
-  kind: string;
+  kind: WorkerKind;
   /** 文面に出す名前 */
   label: string;
   /** 前置きの節に足す CLI 固有の決まり */
   extraRules: readonly string[];
   /** 実行コマンドのシェル断片。作業フォルダへ cd 済みの場所で走る */
   runCommand(lease: LeaseWithContext, opts: CliRunOptions): string;
-  /** start の model (work_kind から決まる Claude の別名 sonnet / opus) を受け付けるか。Claude 以外の CLI は config の model だけ */
-  takesClaudeModel?: boolean;
   /** Mac の台では GUI のセッションで動かす。ssh のセッションからはログインキーチェーンのサインインが見えない CLI (agy) に付ける */
   macGuiSession?: boolean;
   /** Mac の台で優先する、版の番号を含まない本体の写し ($HOME から)。書類フォルダの許可は実行パスに付くため */
@@ -181,9 +206,10 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
     return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
   };
 
+  const acceptsModel = WORKER_PROFILES[spec.kind].model === "api";
   /** start と同じく、Claude の別名を受け付ける CLI だけが lease に控えた model を使う */
   const leaseModel = (lease: LeaseWithContext): string | null =>
-    (spec.takesClaudeModel ? str(lease.lease.external_ref?.model) : null) ?? modelOf(lease);
+    (acceptsModel ? str(lease.lease.external_ref?.model) : null) ?? modelOf(lease);
 
   const runScript = (
     lease: LeaseWithContext,
@@ -280,7 +306,6 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
 
   return {
     kind: spec.kind,
-    takesModel: spec.takesClaudeModel === true,
 
     async start(lease, brief, options) {
       const host = hostOf(lease);
@@ -290,7 +315,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       const home = result.stdout.trim();
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
-      const model = (spec.takesClaudeModel ? options?.model : null) || modelOf(lease);
+      const model = (acceptsModel ? options?.model : null) || modelOf(lease);
       await launch(lease, dir, "brief.txt", withCliSection(brief, spec), null, model);
       return { external_ref: { run_dir: dir, ...(model ? { model } : {}) } };
     },

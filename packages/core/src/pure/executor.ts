@@ -1,6 +1,13 @@
 // ExecutorAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
+import { isAgentConfigKey } from "./agents-hosts.js";
 import type { AutoPermissionApproval } from "./permission-approval.js";
 import type { QtReport } from "./report.js";
+import {
+  WORKER_PROFILES,
+  type WorkerKind,
+  resolveAdapterKind,
+  workerProfile,
+} from "./worker-profile.js";
 
 /** Worker が途中で公開した Artifact。ref は https://claude.ai/artifact/<id> の URL */
 export interface PublishedArtifact {
@@ -98,7 +105,10 @@ const COMMON_EXECUTOR_CONFIG_KEYS: Record<string, ExecutorConfigKey> = {
   /** true なら同じプロジェクトの lease を同時に1つまでにする (Hub の lease の取得が見る) */
   one_lease_per_project: "boolean",
 };
-const KIND_EXECUTOR_CONFIG_KEYS: Record<string, Record<string, ExecutorConfigKey>> = {
+const KIND_EXECUTOR_CONFIG_KEYS: Record<
+  WorkerKind | "conductor",
+  Record<string, ExecutorConfigKey>
+> = {
   "claude-local": {
     ssh_host: "string",
     platform: ["darwin", "linux"],
@@ -245,22 +255,13 @@ interface ConfigRow {
   [key: string]: unknown;
 }
 
-// エージェントの行が持つ鍵。ほかの鍵 (ssh_host・platform・repo_root・environment_id など) は台の行が持つ
-const AGENT_CONFIG_KEYS = new Set([
-  "api_key_file",
-  "cli_path",
-  "model",
-  "base_url",
-  "auth_env",
-  "control_host",
-]);
-
 /** アダプターを選ぶ種類。エージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける */
 export function adapterKindOf(ctx: LeaseWithContext): string {
-  const kind = ctx.agent?.kind;
-  if (!kind) return ctx.executor.kind;
-  if (kind === "claude") return ctx.host?.start === "container" ? "claude-cloud" : "claude-local";
-  return kind;
+  return resolveAdapterKind(ctx.executor.kind, ctx.agent?.kind, ctx.host?.start);
+}
+
+export function profileOf(ctx: LeaseWithContext) {
+  return workerProfile(adapterKindOf(ctx));
 }
 
 /** Worker の設定の鍵を持つ行。Muse のつながりは操作するブラウザの台、エージェントの無い古い lease は実行先の行 */
@@ -270,8 +271,9 @@ function configOwnerOf(
 ): { label: string; config: Record<string, unknown> } {
   const { agent } = ctx;
   if (!agent) return { label: `executor ${ctx.executor.id}`, config: ctx.executor.config };
-  if (AGENT_CONFIG_KEYS.has(key)) return { label: `agent ${agent.id}`, config: agent.config ?? {} };
-  const host = agent.kind === "muse" ? ctx.controlHost : ctx.host;
+  if (isAgentConfigKey(agent.kind, key))
+    return { label: `agent ${agent.id}`, config: agent.config ?? {} };
+  const host = profileOf(ctx)?.session === "muse" ? ctx.controlHost : ctx.host;
   if (!host) return { label: `agent ${agent.id} の台`, config: {} };
   return { label: `host ${host.id}`, config: host.config ?? {} };
 }
@@ -330,9 +332,7 @@ export interface StartOptions {
 
 /** EX-03: すべての実行先が実装する操作 */
 export interface ExecutorAdapter {
-  kind: string;
-  /** 起動時にモデルを指定できるか。実行先が返したモデル名を優先する */
-  takesModel: boolean;
+  kind: WorkerKind;
   /** 再開時にモデルを選び直せる実行先だけが指定する。既存セッションは起動時の記録を保つ */
   modelForAssignment?(lease: LeaseWithContext, requested: string): string;
   start(
@@ -379,11 +379,9 @@ export interface ExecutorAdapter {
  * interrupt を持つ実行先の kind。Console は lease の実行先がここに無ければ「止める」を出さない。
  * codex・antigravity は実行中のプロセスを殺すしか無く、終了コードで failed になるので載せない
  */
-export const INTERRUPTIBLE_EXECUTOR_KINDS: readonly string[] = [
-  "claude-local",
-  "claude-cloud",
-  "muse",
-];
+export const INTERRUPTIBLE_EXECUTOR_KINDS: readonly string[] = Object.entries(WORKER_PROFILES)
+  .filter(([, profile]) => profile.interrupt)
+  .map(([kind]) => kind);
 
 /** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
  *  FIX-22 / R-33: 命名規則は廃止され、ブランチは Conductor が QT-BRANCH で決める */

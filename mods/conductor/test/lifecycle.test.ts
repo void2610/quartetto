@@ -190,3 +190,15 @@ describe("組み込みの段", () => {
     ]);
   });
 });
+
+it("同じ Claude エージェントでもコンテナでは台の作業フォルダに触れない", () => {
+  const ctx = lease("claude-local");
+  ctx.agent = { id: "agent-a", kind: "claude" };
+  ctx.host = { id: "host-a", start: "container", access_policy: null };
+  const names = () => LIFECYCLE_STEPS.filter((s) => s.appliesTo(ctx)).map((s) => s.name);
+  expect(names()).toContain("claude-session");
+  expect(names()).not.toContain("served-folder");
+  ctx.host.start = "relay";
+  ctx.host.config = { platform: "darwin" };
+  expect(names()).toContain("served-folder");
+});
