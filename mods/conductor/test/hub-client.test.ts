@@ -192,7 +192,7 @@ describe("設定の口の期限付きキャッシュ", () => {
 
   it("台の口 (/v1/hosts/:id) は60秒で取り直す", async () => {
     const { fetch, counts } = countingFetch();
-    const path = "/v1/hosts/m1";
+    const path = "/v1/hosts/host-a";
     expect(await hubGet(fetch, HUB, path)).toEqual({ path, n: 1 });
     vi.setSystemTime(T0 + 59_000);
     expect(await hubGet(fetch, HUB, path)).toEqual({ path, n: 1 });
@@ -296,7 +296,7 @@ describe("設定の口の期限付きキャッシュ", () => {
       "/v1/projects/quartetto",
       "/v1/agents/muse",
       "/v1/executors/muse",
-      "/v1/hosts/m1",
+      "/v1/hosts/host-a",
     ];
     for (let t = 0; t < 3_600; t += 26) {
       vi.setSystemTime(T0 + t * 1_000);
