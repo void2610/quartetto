@@ -141,6 +141,27 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
     expect(JSON.parse(seenBody).options).toEqual(["A", "B"]);
   });
 
+  it("qt_event_add の type question_to_human は断り、qt_agenda_add へ案内する", async () => {
+    const calls: string[] = [];
+    const fetch = fakeFetch(async (url: string) => {
+      calls.push(url);
+      return jsonResponse(201, { id: "evt_0123456789abcdef" });
+    });
+    const refused = await runHubTool(fetch, "https://hub.example", "qt_event_add", {
+      type: "question_to_human",
+      payload: { content: "どちら" },
+    });
+    expect(refused).toMatchObject({ error: { code: "validation_failed" } });
+    expect(JSON.stringify(refused)).toContain("qt_agenda_add の kind question_to_human");
+    expect(calls).toEqual([]);
+
+    const passed = await runHubTool(fetch, "https://hub.example", "qt_event_add", {
+      type: "hub.deployed",
+    });
+    expect(passed).toEqual({ id: "evt_0123456789abcdef" });
+    expect(calls).toEqual(["https://hub.example/v1/events"]);
+  });
+
   it("Conductor の作業は実行先 conductor の lease で始め、済みかどうかで外す", async () => {
     const seen: { url: string; method: string; body: Record<string, unknown> }[] = [];
     const fetch = fakeFetch(async (url, init) => {
