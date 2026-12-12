@@ -106,19 +106,26 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
     accepted = false;
     awaiting = null;
   };
-  // デプロイの面を変えたコミット (sha -> 面。null は判定できなかったもので、両面待ちとして扱う) と、
-  // 面ごとの最新のデプロイの記録が含むコミット。記録は面ごとに最新の1件だけが効く (ロールバックで待ちに戻る)
+  // デプロイの面を変えたコミット (sha -> 面。null は判定できなかったもので、両面待ちとして扱う。
+  // satisfied は、登録時に git を持つ側が記録の祖先だと判定した面) と、
+  // 面ごとの最新のデプロイの記録が含むコミット。記録は面ごとに最新の1件だけが効く (ロールバックで待ちに戻る)。
+  // 記録の sha 自身も含むものとして数える。includes はそのとき待っていたコミットの分だけが渡るため、
+  // デプロイ済みの版そのものを後から付けても待ちに入らないようにする
   // human_done で閉じた人の手の作業は、コミットの成果物を持っていてもデプロイ待ちにかけない
   let humanDoneClosed = false;
-  const deployCommits = new Map<string, DeploySurface[] | null>();
+  const deployCommits = new Map<
+    string,
+    { surfaces: DeploySurface[] | null; satisfied: Set<DeploySurface> }
+  >();
   const deployedIncludes = new Map<DeploySurface, Set<string>>();
   // 一度デプロイに含まれたことが分かったコミットは、後の記録が含む一覧から外れても待ちに戻さない。
   // 記録の includes は、そのとき待っていたコミットの分だけが渡るため
   const deploySatisfied = new Map<string, Set<DeploySurface>>();
   const pendingDeploySurfaces = (): DeploySurface[] => {
     const pending = new Set<DeploySurface>();
-    for (const [sha, surfaces] of deployCommits) {
-      for (const surface of surfaces ?? DEPLOY_SURFACE_NAMES) {
+    for (const [sha, commit] of deployCommits) {
+      for (const surface of commit.surfaces ?? DEPLOY_SURFACE_NAMES) {
+        if (commit.satisfied.has(surface)) continue;
         if (deploySatisfied.get(sha)?.has(surface)) continue;
         if (!deployedIncludes.get(surface)?.has(sha)) pending.add(surface);
       }
@@ -127,10 +134,11 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
   };
   const newlySatisfied = (): { sha: string; surfaces: DeploySurface[] }[] => {
     const out: { sha: string; surfaces: DeploySurface[] }[] = [];
-    for (const [sha, surfaces] of deployCommits) {
-      const got = (surfaces ?? DEPLOY_SURFACE_NAMES).filter(
+    for (const [sha, commit] of deployCommits) {
+      const got = (commit.surfaces ?? DEPLOY_SURFACE_NAMES).filter(
         (surface) =>
-          deployedIncludes.get(surface)?.has(sha) && !deploySatisfied.get(sha)?.has(surface),
+          (commit.satisfied.has(surface) || deployedIncludes.get(surface)?.has(sha)) &&
+          !deploySatisfied.get(sha)?.has(surface),
       );
       if (got.length > 0) out.push({ sha, surfaces: got });
     }
@@ -219,10 +227,12 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           const d = deploy as Record<string, unknown>;
           const sha = str(d.sha);
           if (sha) {
-            deployCommits.set(
-              sha,
-              Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
-            );
+            deployCommits.set(sha.toLowerCase(), {
+              surfaces: Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
+              satisfied: new Set(
+                Array.isArray(d.satisfied) ? d.satisfied.filter(isDeploySurface) : [],
+              ),
+            });
           }
         }
         const anyRef = str(ev.payload.ref);
@@ -335,14 +345,19 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         const surface = ev.payload.surface;
         if (isDeploySurface(surface)) {
           const includes = Array.isArray(ev.payload.includes)
-            ? ev.payload.includes.filter((v): v is string => typeof v === "string")
+            ? ev.payload.includes
+                .filter((v): v is string => typeof v === "string")
+                .map((v) => v.toLowerCase())
             : [];
+          // 記録の sha 自身は、その版に含まれる。includes に無くても済みとして数える
+          const sha = str(ev.payload.sha);
+          if (sha) includes.push(sha.toLowerCase());
           deployedIncludes.set(surface, new Set(includes));
         }
         break;
       }
       case "deploy.satisfied": {
-        const sha = str(ev.payload.sha);
+        const sha = str(ev.payload.sha)?.toLowerCase();
         const surfaces = Array.isArray(ev.payload.surfaces)
           ? ev.payload.surfaces.filter(isDeploySurface)
           : [];

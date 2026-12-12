@@ -25,7 +25,19 @@ import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, registerHumanDoneArtifact, syncHumanWait } from "../task-state.js";
 import { writeWaiting } from "../waiting-write.js";
+import { recomputeDeployCandidates } from "./deployments.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
+
+/** デプロイの記録の data が触れるコミット (記録の sha 自身と includes)。決め直しの候補引きに使う */
+function deploymentTouchedShas(data: Record<string, unknown> | undefined): string[] {
+  if (!data) return [];
+  const shas: string[] = [];
+  if (typeof data.sha === "string") shas.push(data.sha);
+  if (Array.isArray(data.includes)) {
+    for (const v of data.includes) if (typeof v === "string") shas.push(v);
+  }
+  return shas;
+}
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
 export function toFtsMatch(q: string): string {
@@ -705,19 +717,16 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const ts = now();
     if (existing) {
       const nextState = input.state !== undefined ? input.state : existing.state;
+      const prevData = parseJson<Record<string, unknown>>(existing.data, {});
+      // data は渡した鍵だけを上書きする。一部の鍵だけを渡して、webhook が書いた repo や title を消さないため
+      const nextData = input.data !== undefined ? { ...prevData, ...input.data } : prevData;
       await db
         .prepare(
           "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
         )
         .bind(
           nextState,
-          // data は渡した鍵だけを上書きする。一部の鍵だけを渡して、webhook が書いた repo や title を消さないため
-          input.data !== undefined
-            ? stringifyJson({
-                ...parseJson<Record<string, unknown>>(existing.data, {}),
-                ...input.data,
-              })
-            : existing.data,
+          input.data !== undefined ? stringifyJson(nextData) : existing.data,
           input.task_id !== undefined ? input.task_id : existing.task_id,
           input.lease_id !== undefined ? input.lease_id : existing.lease_id,
           ts,
@@ -741,6 +750,13 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       } else if (taskId && /^https?:\/\//.test(input.ref)) {
         // 成果物の URL の登録は、完了の関門の数え直しのため状態を決め直す
         await recomputeTaskState(c.env, taskId);
+      }
+      if (input.kind === "deployment") {
+        // デプロイの記録の付け直しでも、面が済んだタスクをその場で待ちから外す
+        await recomputeDeployCandidates(c.env, [
+          ...deploymentTouchedShas(prevData),
+          ...deploymentTouchedShas(nextData),
+        ]);
       }
       const row = await db
         .prepare("SELECT * FROM artifacts WHERE id = ?")
@@ -807,6 +823,12 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         { kind: input.kind, ref: input.ref, from: null, to: input.state ?? null },
       );
       await recomputeTaskState(c.env, input.task_id);
+    }
+    if (input.kind === "deployment") {
+      await recomputeDeployCandidates(
+        c.env,
+        deploymentTouchedShas(input.data as Record<string, unknown> | undefined),
+      );
     }
     const row = await db
       .prepare("SELECT * FROM artifacts WHERE id = ?")
