@@ -10,8 +10,10 @@ const SLOW_STATUS_KINDS = new Set(["muse"]);
 /** この見回りで status を引かずに済ませるか。記録した状態が休みなら、送った後に Worker が動いたのを見るまでは毎回引き、それ以外は引かない */
 export function skipRestingPoll(leaseId: string, kind: string | undefined): boolean {
   if (!kind || !SLOW_STATUS_KINDS.has(kind)) return false;
-  const recorded = state.execStatusCache[leaseId]?.state;
+  const cached = state.execStatusCache[leaseId];
+  const recorded = cached?.state;
   if (!recorded || !RESTING_STATES.has(recorded)) return false;
+  if (cached.epoch !== undefined && cached.epoch < (state.leaseEpoch[leaseId] ?? 0)) return false;
   const polledAt = state.restingPolledAt[leaseId];
   if (!polledAt) return false;
   return !awaitingReaction(leaseId);

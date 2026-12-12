@@ -209,6 +209,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
 
   beforeEach(() => {
     state.execStatusCache = {};
+    state.leaseEpoch = {};
     state.wakeQueue = emptyWakeQueue();
   });
 

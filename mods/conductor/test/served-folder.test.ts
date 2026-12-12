@@ -126,6 +126,7 @@ const startScript = (scripts: string[]) => scripts.find((s) => s.includes("echo 
 
 beforeEach(() => {
   state.execStatusCache = {};
+  state.leaseEpoch = {};
 });
 
 describe("served-folder の段: 始めるとき", () => {

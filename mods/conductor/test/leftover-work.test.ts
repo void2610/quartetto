@@ -125,6 +125,7 @@ const started = (scripts: string[]) => scripts.some((s) => s.includes("echo QT_S
 
 beforeEach(() => {
   state.execStatusCache = {};
+  state.leaseEpoch = {};
 });
 
 describe("leftover-work の段", () => {

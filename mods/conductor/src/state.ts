@@ -18,6 +18,8 @@ export interface WakeRecheck {
   refs: string[];
   /** 期待するいまの状態 */
   state?: string;
+  /** 期待する報告の見分け。finished の起こしが前の段の報告でないことを確かめる */
+  reportKey?: string;
 }
 
 export interface WakeEvent {
@@ -112,8 +114,12 @@ export interface ConductorState {
       reportKey?: string;
       /** この状態を観測した時刻 (ms)。送信で無効化したときは送信時刻 */
       observedAt?: number;
+      /** この状態が属する段。送信で段が進む */
+      epoch?: number;
     }
   >;
+  /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */
+  leaseEpoch: Record<string, number>;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
   execStatusPending: Record<string, { state: string; count: number }>;
   /** lease ごとに Hub のタスクの成果物へ載せ済みの Artifact の URL。2回送らないため */
@@ -252,6 +258,7 @@ export const state: ConductorState = {
   contextCache: null,
   summaryCache: null,
   execStatusCache: {},
+  leaseEpoch: {},
   execStatusPending: {},
   publishedArtifactRefs: {},
   restingPolledAt: {},
