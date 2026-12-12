@@ -3,7 +3,7 @@ import { checkSearchGuard, resetSearchCount } from "../src/search-guard.js";
 import { state } from "../src/state.js";
 
 const EXEC_START = "mcp__quartetto-conductor__qt_exec_start";
-const SCRATCH = "/private/tmp/claude-501/-Users-shuya-Documents-GitHub-quartetto/abc/scratchpad";
+const SCRATCH = "/private/tmp/claude-501/-Users-someone-Documents-GitHub-quartetto/abc/scratchpad";
 
 beforeEach(() => {
   resetSearchCount();
@@ -55,7 +55,7 @@ describe("Conductor の探しを止めるガード", () => {
     expect(checkSearchGuard("Bash", { command: `cat ${SCRATCH}/notes.txt` })).toBeNull();
     expect(checkSearchGuard("Read", { file_path: `${SCRATCH}/notes.txt` })).toBeNull();
     expect(
-      checkSearchGuard("Read", { file_path: "/Users/shuya/Documents/claude-artifacts/a/b.md" }),
+      checkSearchGuard("Read", { file_path: "/Users/someone/Documents/claude-artifacts/a/b.md" }),
     ).toBeNull();
     expect(
       checkSearchGuard("Bash", { command: "cat ~/Documents/claude-artifacts/a/b.md" }),
