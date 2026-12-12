@@ -217,6 +217,7 @@ export function resourceQueries(
         enabled: number;
         sort_order: number;
         max_concurrency: number | null;
+        model: string | null;
         created_at: string;
         updated_at: string;
       }>(),
@@ -240,6 +241,7 @@ export function resourceQueries(
       enabled: r.enabled === 1,
       sort_order: r.sort_order,
       max_concurrency: r.max_concurrency,
+      model: r.model,
       active: activeByProvider.get(r.id) ?? 0,
       key_host_count: hostLabels.filter((labels) =>
         labels.includes(providerKeyLabel(r.api_key_file)),
