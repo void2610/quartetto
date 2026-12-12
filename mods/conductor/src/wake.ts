@@ -15,6 +15,7 @@ import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
 import { refreshContextCache } from "./context.js";
+import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { checkHostsAlive } from "./host-alive.js";
@@ -310,18 +311,27 @@ export async function reportDeliverables(
   if (urls.length === 0) return;
   const sent = new Set(state.publishedArtifactRefs[lease.id] ?? []);
   for (const url of urls) {
-    if (sent.has(url.ref)) continue;
+    // quartetto のコミットは面の判定を付けて登録する。判定が変わったら送り直せるよう控えの鍵に判定も入れる
+    const data = await artifactDataWithDeploy(
+      caps.processRun,
+      caps.sessionRoot?.() ?? null,
+      url.kind,
+      url.ref,
+    );
+    const sentKey = data ? `${url.ref}|${JSON.stringify(data.deploy)}` : url.ref;
+    if (sent.has(sentKey)) continue;
     const ok = await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
       kind: url.kind,
       ref: url.ref,
       task_id: lease.task_id,
       lease_id: lease.id,
+      ...(data ? { data } : {}),
     }).then(
       () => true,
       () => false,
     );
     if (!ok) continue;
-    sent.add(url.ref);
+    sent.add(sentKey);
     state.publishedArtifactRefs = {
       ...state.publishedArtifactRefs,
       [lease.id]: [...sent],
