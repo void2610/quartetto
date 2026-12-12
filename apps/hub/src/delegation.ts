@@ -1,20 +1,11 @@
 import { agentPoolId } from "@quartetto/core/pure/agent-catalog";
-import { type PoolUsage, USAGE_REPORT_EVERY_MS } from "@quartetto/core/pure/usage";
+import { type PoolUsage, usageAvailability } from "@quartetto/core/pure/usage";
 import { parseJson } from "./db/helpers.js";
 import type { Candidate } from "./routes/leases.js";
 
 export function exhausted(raw: string | null, now: number): boolean {
   const usage = parseJson<PoolUsage | null>(raw, null);
-  // リセット時刻のない測定値で、報告の途絶えた契約を永久に除外しない。
-  return (
-    usage?.windows?.some(
-      (w) =>
-        w.percent_used >= 100 &&
-        (w.resets_at
-          ? Date.parse(w.resets_at) > now
-          : Date.parse(usage.measured_at) + 2 * USAGE_REPORT_EVERY_MS > now),
-    ) ?? false
-  );
+  return !!usage?.windows && usageAvailability(usage, now) === "exhausted";
 }
 
 export function isBusy(reason: string | null) {
