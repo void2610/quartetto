@@ -5,16 +5,24 @@ import {
   type UsageLevel,
   type UsageWindow,
   usageLevelOf,
-  usageLimitUntilOf,
 } from "./pure/usage.js";
 import type { AgentSummary, UsageReader } from "./adapters/usage-common.js";
 import { type UsageSource, usageSources } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
+import type { GuardContext, ToolCallLike } from "./guard-context.js";
+import { isWorkerStart, usesSharedPool } from "./guard-delegation.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
 import { fetchUsageGrant } from "./merge-grant.js";
 import { state } from "./state.js";
-import { briefTag, usageDecision, usageLimitMessage, windowsText } from "./usage-policy.js";
+import {
+  briefTag,
+  needsPauseGrant,
+  usageDecision,
+  usageLimitMessage,
+  windowsText,
+  workerUsagePolicy,
+} from "./usage-policy.js";
 
 /** 変化が無くても、この間隔で Hub の測った時刻を更新する */
 const USAGE_REPORT_EVERY_MS = 15 * 60_000;
@@ -100,22 +108,16 @@ export async function poolUsageTick(
   const prevLevel = prev?.level ?? "ok";
   const level = usageLevelOf(windows);
   const usage: PoolUsage = { windows, level, measured_at: now.toISOString() };
-  const isClaude = source.kind === "claude";
-  const grant = isClaude && level === "stop" ? await waiver().catch(() => null) : null;
+  const grant = needsPauseGrant(source.kind, level) ? await waiver().catch(() => null) : null;
   const decision = usageDecision(source.kind, prev, usage, entry.waived === true, grant, now);
   const body =
     decision.pausedUntil === undefined ? {} : { usage_paused_until: decision.pausedUntil };
-  if (
-    decision.pausedUntil ||
-    (isClaude && prev?.paused_by_usage && decision.pausedUntil === undefined)
-  ) {
-    usage.paused_by_usage = true;
-  }
+  if (decision.pausedByUsage) usage.paused_by_usage = true;
   // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
   // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
   // pool も前のままにして、次の回でやり直す
-  const limitUntil = isClaude ? usageLimitUntilOf(windows) : null;
-  const prevLimitUntil = isClaude && prev ? usageLimitUntilOf(prev.windows) : null;
+  const limitUntil = decision.limit?.until;
+  const prevLimitUntil = decision.limit?.previous;
   if (limitUntil && prevLimitUntil !== limitUntil && state.usageLimitNotifiedUntil !== limitUntil) {
     const posted = await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
       text: usageLimitMessage(limitUntil),
@@ -153,7 +155,7 @@ export async function poolUsageTick(
   entry.usage = usage;
   entry.kind = source.kind;
   // Conductor の様子に上限で止まっていることと戻る時刻を載せ、窓が戻ったら消す
-  if (isClaude) {
+  if (decision.limit) {
     if (limitUntil && state.conductorUsageLimitUntil !== limitUntil) {
       await updateConductorState(caps.fetch, hubUrl, {
         state: state.conductorWorking ? "working" : "idle",
@@ -203,7 +205,30 @@ export async function ensureClaudeAgentIds(caps: Caps, hubUrl: string): Promise<
   const agents = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
     items?: AgentSummary[];
   } | null;
-  setClaudeAgentIds(agents?.items ?? []);
+  if (agents?.items) setClaudeAgentIds(agents.items);
+}
+
+export async function usageGuardContext(
+  caps: Caps,
+  hubUrl: string,
+  call: ToolCallLike,
+): Promise<GuardContext> {
+  if (!isWorkerStart(call)) return {};
+  await ensureClaudeAgentIds(caps, hubUrl);
+  const usage = currentUsage(CLAUDE_USAGE_POOL_ID);
+  const now = new Date();
+  const { restrictStart } = workerUsagePolicy(
+    usesSharedPool(call, state),
+    usage?.level ?? "ok",
+    null,
+    now.getTime(),
+  );
+  return {
+    claudeAgentIds: state.claudeAgentIds,
+    usageLevel: usage?.level,
+    usageText: usage ? windowsText(usage.windows, now) : undefined,
+    usageGrantedUntil: restrictStart ? await fetchUsageGrant(caps.fetch, hubUrl) : null,
+  };
 }
 
 /** 全 source の使用量を測る。agent 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
@@ -217,7 +242,7 @@ export async function usageTicks(
     items?: AgentSummary[];
   } | null;
   const items = agents?.items ?? [];
-  setClaudeAgentIds(items);
+  if (agents?.items) setClaudeAgentIds(items);
   const wakes: UsageWake[] = [];
   for (const source of usageSources(items)) {
     const r = await poolUsageTick(source, caps, hubUrl, now, measures[source.poolId], () =>

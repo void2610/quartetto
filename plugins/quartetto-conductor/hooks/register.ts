@@ -1,5 +1,4 @@
 import type { AutoPermissionApproval } from "./lib/pure/permission-approval.js";
-import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "./lib/pure/usage.js";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
@@ -41,20 +40,13 @@ import {
   runExecTool,
 } from "./lib/exec-tools.js";
 import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
-import {
-  type GuardContext,
-  applyG01,
-  isMergeCall,
-  isWorkerStart,
-  pushDeployDirs,
-  usesSharedPool,
-} from "./lib/guards.js";
+import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./lib/guards.js";
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
 import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./lib/hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
-import { fetchMergeGrant, fetchUsageGrant } from "./lib/merge-grant.js";
+import { fetchMergeGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import { resetSearchCount } from "./lib/search-guard.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
@@ -66,7 +58,7 @@ import { missingTools, ownToolNames } from "./lib/tool-presence.js";
 import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { paneLines, refreshSummaryUi } from "./lib/ui.js";
-import { currentUsage, ensureClaudeAgentIds } from "./lib/usage.js";
+import { usageGuardContext } from "./lib/usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./lib/utterances.js";
 import { runCiVerify } from "./lib/verify-ci.js";
 import {
@@ -560,24 +552,14 @@ export const register: Register = (on, _options) => {
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
-    const starting = isWorkerStart(call);
-    if (starting) await ensureClaudeAgentIds(caps, reg.hubUrl);
-    const usage = starting ? currentUsage(CLAUDE_USAGE_POOL_ID) : undefined;
     const ctx: GuardContext = {
       // G-20: repo の根からの相対パスで対象を決める
       sessionRoot: reg.sessionRoot,
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
-      usageLevel: usage?.level,
-      usageText: usage?.windows.map((w) => usageWindowText(w, new Date())).join("・"),
-      claudeAgentIds: state.claudeAgentIds,
+      ...(await usageGuardContext(caps, reg.hubUrl, call)),
       // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
       mergeGrant: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
-      // G-15: 節約の水準での qt_exec_start のときだけ、人間の言いつけを Hub に問い合わせる
-      usageGrantedUntil:
-        usesSharedPool(call, state) && usage && usage.level !== "ok"
-          ? await fetchUsageGrant(caps.fetch, reg.hubUrl)
-          : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
       runVerify: (rev) =>
         runCiVerify({
