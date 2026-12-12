@@ -14,6 +14,7 @@ import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
 import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { findForbiddenHumanWord, forbiddenHumanWordRefusal } from "./forbidden-words.js";
+import { guardStats } from "./guard-stats.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 
 type ToolInput = Record<string, unknown>;
@@ -182,9 +183,17 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_summary",
-    description: "Hub の要約 (GET /v1/summary)",
-    schema: { type: "object", properties: {}, additionalProperties: false },
-    run: (fetch, hub) => hubGet(fetch, hub, "/v1/summary"),
+    description:
+      "Hub の要約。guard_stats: true で今のセッションのルール別の拒否、再拒否と再許可の件数を含める",
+    schema: {
+      type: "object",
+      properties: { guard_stats: { type: "boolean" } },
+      additionalProperties: false,
+    },
+    run: async (fetch, hub, input) => {
+      const summary = (await hubGet(fetch, hub, "/v1/summary")) as Record<string, unknown>;
+      return input.guard_stats ? { ...summary, guard_stats: guardStats.snapshot() } : summary;
+    },
   },
   {
     name: "qt_task_create",
