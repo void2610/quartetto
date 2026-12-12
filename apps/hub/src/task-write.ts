@@ -1,0 +1,112 @@
+// タスクの行を書く道はここ1つに寄せる。作成・更新・状態の再計算・data の書き換えは
+// すべて writeTask を通り、行が変わったら ConsoleInbox へ1回だけ知らせる。
+// 開いたままの Console はこの知らせで読み直すので、知らせが無いと新しい「あなた待ち」が
+// 返事や様子の更新まで出てこない。知らせの中身の形は今までどおり (notify だけ)。
+import { consoleInboxClient } from "./console-inbox.js";
+import type { Env } from "./env.js";
+
+/** タスクを書くのに要る環境。ConsoleInbox が無い環境 (テスト・Console の内側) では知らせない */
+export type TaskWriteEnv = Pick<Env, "DB" | "CONSOLE_INBOX">;
+
+/** タスクの行への書き込み。SQL は writeTask の中だけが持つ */
+export type TaskRowWrite =
+  | {
+      kind: "insert";
+      id: string;
+      projectId: string | null;
+      parentId: string | null;
+      title: string;
+      status: string;
+      notes: string;
+      data: string;
+      createdAt: string;
+      updatedAt: string;
+    }
+  | {
+      kind: "update";
+      id: string;
+      title: string;
+      status: string;
+      notes: string;
+      data: string;
+      parentId: string | null;
+      projectId: string | null;
+      updatedAt: string;
+    }
+  | { kind: "status"; id: string; status: string; updatedAt: string }
+  | { kind: "data"; id: string; data: string; updatedAt: string };
+
+/** writeTask の中で行を書く口。1回の writeTask の中では何回書いても知らせは最後に1回 */
+export type TaskRowWriter = (write: TaskRowWrite) => Promise<void>;
+
+/**
+ * タスクの行を書く唯一の関数。apply の中で writeRow を呼んで行を書き、
+ * 出来事の追加や状態の再計算まで済ませてから、行が変わっていれば
+ * ConsoleInbox へ1回だけ知らせる。途中の行 (作成直後の open など) で
+ * 知らせると、Console が再計算前の状態を読んでしまうため、知らせは最後に置く。
+ * apply が失敗しても、すでに変わった行は知らせる (Console の表示を古いままにしない)。
+ * 知らせ自体の失敗で書き込みを失敗にはしない (返事や様子の更新と同じ扱い)。
+ */
+export async function writeTask<T>(
+  env: TaskWriteEnv,
+  apply: (writeRow: TaskRowWriter) => Promise<T>,
+): Promise<T> {
+  let changed = false;
+  const writeRow: TaskRowWriter = async (write) => {
+    switch (write.kind) {
+      case "insert":
+        await env.DB.prepare(
+          "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+          .bind(
+            write.id,
+            write.projectId,
+            write.parentId,
+            write.title,
+            write.status,
+            write.notes,
+            write.data,
+            write.createdAt,
+            write.updatedAt,
+          )
+          .run();
+        break;
+      case "update":
+        await env.DB.prepare(
+          "UPDATE tasks SET title = ?, status = ?, notes = ?, data = ?, parent_id = ?, project_id = ?, updated_at = ? WHERE id = ?",
+        )
+          .bind(
+            write.title,
+            write.status,
+            write.notes,
+            write.data,
+            write.parentId,
+            write.projectId,
+            write.updatedAt,
+            write.id,
+          )
+          .run();
+        break;
+      case "status":
+        await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
+          .bind(write.status, write.updatedAt, write.id)
+          .run();
+        break;
+      case "data":
+        await env.DB.prepare("UPDATE tasks SET data = ?, updated_at = ? WHERE id = ?")
+          .bind(write.data, write.updatedAt, write.id)
+          .run();
+        break;
+    }
+    changed = true;
+  };
+  try {
+    return await apply(writeRow);
+  } finally {
+    if (changed && env.CONSOLE_INBOX) {
+      await consoleInboxClient(env)
+        .notify()
+        .catch(() => undefined);
+    }
+  }
+}
