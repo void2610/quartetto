@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELAY_FRAME_DATA, encodeRelayFrame } from "@quartetto/core/pure/relay";
 import { Miniflare } from "miniflare";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
@@ -145,6 +145,12 @@ async function acceptAgent(
   }
 }
 
+async function openStream(hub: RelayHub, host: string): Promise<string> {
+  const res = await hub.fetch(new Request(`https://hub/v1/relay/${host}/open`, { method: "POST" }));
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { stream: string }).stream;
+}
+
 const statusRow = (host: string) =>
   db
     .prepare("SELECT connected, updated_at FROM relay_agent_status WHERE host = ?")
@@ -193,6 +199,8 @@ describe("中継エージェントの接続の有無 (D1)", () => {
 
     ctx.sockets = [];
     await hub.webSocketClose(server as unknown as WebSocket);
+    // セッションも接続も無いので alarm は張らない
+    expect(ctx.alarmAt).toBeNull();
     expect((await statusRow("host-a"))?.connected).toBe(0);
     expect(await statusViaHttp("host-a")).toEqual({ agent_connected: false });
     expect((await svc.hosts()).find((h) => h.id === "host-a")?.connected).toBe(false);
@@ -279,6 +287,76 @@ describe("中継エージェントの接続の有無 (D1)", () => {
     const row = await statusRow("host-f");
     expect(row?.connected).toBe(1);
     expect(Date.now() - Date.parse(row?.updated_at ?? "")).toBeLessThan(60_000);
+  });
+
+  it("alarm は次の期限に1回だけ張る (閉じたセッションの片付け・台が切れた後のセッション)", async () => {
+    const t0 = Date.parse("2026-12-12T00:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(t0);
+      const ctx = new FakeCtx("host-g");
+      const hub = new RelayHub(ctx, env);
+      await acceptAgent(hub, "host-g");
+      // セッションが無ければ D1 の更新 (5分) の時刻
+      expect(ctx.alarmAt).toBe(t0 + 5 * 60_000);
+      const stream = await openStream(hub, "host-g");
+      // 無通信の期限 (10分) より D1 の更新が先
+      expect(ctx.alarmAt).toBe(t0 + 5 * 60_000);
+      // 1分後に閉じると、片付け (閉じて60秒) が最も早い期限になる
+      vi.setSystemTime(t0 + 60_000);
+      const closed = await hub.fetch(
+        new Request(`https://hub/v1/relay/host-g/${stream}/close`, { method: "POST" }),
+      );
+      expect(closed.status).toBe(200);
+      expect(ctx.alarmAt).toBe(t0 + 2 * 60_000);
+      // 片付けの alarm でセッションが消え、次は D1 の更新の時刻になる
+      vi.setSystemTime(t0 + 2 * 60_000);
+      await hub.alarm();
+      expect(ctx.alarmAt).toBe(t0 + 7 * 60_000);
+
+      // 台が切れてもセッションが残っていれば、その無通信の期限に張る
+      const ctx2 = new FakeCtx("host-h");
+      const hub2 = new RelayHub(ctx2, env);
+      vi.setSystemTime(t0);
+      const { server } = await acceptAgent(hub2, "host-h");
+      await openStream(hub2, "host-h");
+      ctx2.sockets = [];
+      await hub2.webSocketClose(server as unknown as WebSocket);
+      expect(ctx2.alarmAt).toBe(t0 + 10 * 60_000);
+      expect((await statusRow("host-h"))?.connected).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("つながったまま無通信の台とセッション1本を1時間回すと、alarm は12回 (30秒周期では31回)", async () => {
+    const t0 = Date.parse("2026-12-12T01:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(t0);
+      const ctx = new FakeCtx("host-i");
+      const hub = new RelayHub(ctx, env);
+      await acceptAgent(hub, "host-i");
+      await openStream(hub, "host-i");
+      // 張られた alarm の時刻まで時計を進めて alarm を起こす、を1時間分繰り返す。
+      // 期限は D1 の更新5分・無通信10分・片付け11分、その後は D1 の更新だけが5分ごと。
+      // 30秒周期の掃除では、片付く11分までに22回、その後の5分ごとに9回で31回だった
+      let alarms = 0;
+      while (ctx.alarmAt !== null && ctx.alarmAt <= t0 + 60 * 60_000) {
+        vi.setSystemTime(ctx.alarmAt);
+        alarms += 1;
+        await hub.alarm();
+      }
+      expect(alarms).toBe(12);
+      expect(alarms).toBeLessThan(31);
+      // 次は1時間の外 (61分) の D1 の更新で、時刻は56分の alarm で新しくなっている
+      expect(ctx.alarmAt).toBe(t0 + 61 * 60_000);
+      const row = await statusRow("host-i");
+      expect(row?.connected).toBe(1);
+      expect(Date.parse(row?.updated_at ?? "")).toBe(t0 + 56 * 60_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("確かめの問い合わせは主キーの索引で1行だけ読む", async () => {
