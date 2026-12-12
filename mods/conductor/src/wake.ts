@@ -360,6 +360,10 @@ export const REPORT_SUMMARY_MAX = 4000;
 /** 完了の関門: 済んだ報告に成果物の URL が無いときの問いと、Worker へ送り直す文 (同じ文を使う) */
 export const NO_DELIVERABLE_MESSAGE =
   "完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください。押してもサービスの入口が開くだけの URL は数えません。Diversion のコミットは https://app.diversion.dev/repo/<dv.repo.…>/commit/<dv.commit.N>/view の形で書いてください";
+/** 調べ物と文書の報告は Conductor が Artifact にする決まりなので、URL が無くても Worker へ送り返さない */
+export const CONDUCTOR_PUBLISH_WORK_KINDS: readonly string[] = ["research", "docs"];
+export const CONDUCTOR_PUBLISH_MESSAGE =
+  "調べ物の報告に成果物の URL がありません（Worker へは送り返していません）。報告の本文を Conductor が Artifact にし、kind: doc でタスクの成果物に付けてください。付けるとタスクが完了になります";
 
 interface HubEvent {
   seq: number;
@@ -376,6 +380,7 @@ export interface ActiveLease {
   task_id: string | null;
   acquired_at?: string;
   host_id?: string | null;
+  external_ref?: { work_kind?: string } | null;
 }
 
 export interface WakeDeps {
@@ -1000,7 +1005,23 @@ export async function wakeTick(
       await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       // 完了の関門: 済んだ報告に成果物の URL が無ければ完了として受けず、URL を求めて needs_input にする
       if (status.state === "finished" && status.report?.status === "done") {
-        if (deliverableUrls(status.report).length === 0) {
+        const urls = deliverableUrls(status.report);
+        if (
+          urls.length === 0 &&
+          CONDUCTOR_PUBLISH_WORK_KINDS.includes(lease.external_ref?.work_kind ?? "")
+        ) {
+          // 済んだ報告のまま記録し、Conductor が Artifact を付けた時点で Hub が完了にする
+          // Worker の状態の行は同じ ref の控えを置き換えるので、タスクの ref で出す
+          add({
+            kind: "task",
+            ref: lease.task_id ?? lease.id,
+            action: "publish_report",
+            category: "attention",
+            text: `${label}：${CONDUCTOR_PUBLISH_MESSAGE}`,
+            dedupe: `worker:${lease.id}:publish:${reportKeyOf(status.report)}`,
+            recheck: leaseOpen(lease.id),
+          });
+        } else if (urls.length === 0) {
           const retries = state.deliverableRetries[lease.id] ?? 0;
           if (deps.sendExec && retries < REPORT_RETRY_LIMIT) {
             state.deliverableRetries = {
