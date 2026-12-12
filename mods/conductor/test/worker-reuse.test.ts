@@ -32,7 +32,7 @@ function fakeHub(opts: { failSend?: boolean } = {}) {
         executor_id: "ex1",
         project_id: "demo",
         task_id: "tsk_0000000000000001",
-        external_ref: { session_id: "sess-1", workdir: "/tmp/demo" },
+        external_ref: { session_id: "sess-1", workdir: "/tmp/demo", model: "opus" },
       },
     ],
   ]);
@@ -135,6 +135,7 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(out.external_ref).toMatchObject({
       session_id: "sess-1",
       assigned_from_lease_id: OLD_LEASE,
+      model: "opus",
       brief_branch: "work/next",
     });
     expect(leases.get(NEW_LEASE)?.external_ref).toMatchObject({ session_id: "sess-1" });

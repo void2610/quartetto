@@ -52,6 +52,10 @@ function providerModelOf(lease: LeaseWithContext): string {
   return model;
 }
 
+function apiModel(lease: LeaseWithContext, requested: string): string {
+  return baseUrlOf(lease) ? providerModelOf(lease) : requested;
+}
+
 /** ~/ で始まるパスを、ホストのシェルで $HOME を展開する形にする */
 function hostPath(path: string): string {
   if (!/^[A-Za-z0-9._/~-]+$/.test(path)) throw new Error(`パスに使えない文字があります: ${path}`);
@@ -179,6 +183,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
 
   return {
     ...base,
+    modelForAssignment: apiModel,
 
     async start(lease, brief, options) {
       const host = workerConfigString(lease, "ssh_host");
@@ -191,7 +196,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
       // 提供元の行では config.model で動かす (work_kind の別名は提供元に通らない)
-      const model = baseUrlOf(lease) ? providerModelOf(lease) : (options?.model ?? "");
+      const model = apiModel(lease, options?.model ?? "");
       // 設定を書くスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す (提供元のモデル名の / と : を含む)
       if (!/^[A-Za-z0-9._[\]\/:@-]*$/.test(model)) {
         throw new Error(`モデル名が不正です: ${model}`);

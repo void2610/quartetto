@@ -331,8 +331,10 @@ export interface StartOptions {
 /** EX-03: すべての実行先が実装する操作 */
 export interface ExecutorAdapter {
   kind: string;
-  /** start・assign の options.model (work_kind から決まる Claude の別名) で動かすか。false のアダプターの lease には model を控えない */
+  /** 起動時にモデルを指定できるか。実行先が返したモデル名を優先する */
   takesModel: boolean;
+  /** 再開時にモデルを選び直せる実行先だけが指定する。既存セッションは起動時の記録を保つ */
+  modelForAssignment?(lease: LeaseWithContext, requested: string): string;
   start(
     lease: LeaseWithContext,
     brief: string,
