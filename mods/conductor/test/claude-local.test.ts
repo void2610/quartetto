@@ -1328,6 +1328,7 @@ describe("Linux の実行先 (win-a の WSL)", () => {
     lease: { ...ctx.lease, external_ref: {} },
     executor: {
       ...ctx.executor,
+      capabilities: ["out:artifact"],
       config: {
         ...EXECUTOR_CONFIG["claude-local"],
         ssh_host: "win-a",
