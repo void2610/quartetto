@@ -1108,21 +1108,15 @@ describe("settleFinished", () => {
 });
 
 describe("briefConstraintsFor", () => {
-  const project = (config: Record<string, unknown>) =>
-    ({ id: "game", repo: "o/game", config }) as unknown as Parameters<
-      typeof briefConstraintsFor
-    >[0];
-
-  it("プロジェクトの brief_rules を、呼んだ側の制約の前に載せる", () => {
-    expect(
-      briefConstraintsFor(project({ brief_rules: ["共通の作りは共通の仕組みへ", ""] }), {
-        constraints: ["シナリオは変えない"],
-      }),
-    ).toEqual([PRE_COMMIT_BRIEF_CONSTRAINT, "共通の作りは共通の仕組みへ", "シナリオは変えない"]);
+  it("pre-commit の行の後に、呼んだ側の制約を載せる (プロジェクトの決まりは段が載せる)", () => {
+    expect(briefConstraintsFor({ constraints: ["シナリオは変えない"] })).toEqual([
+      PRE_COMMIT_BRIEF_CONSTRAINT,
+      "シナリオは変えない",
+    ]);
   });
 
-  it("brief_rules も呼んだ側の制約も無くても、pre-commit の行だけは常に入る", () => {
-    expect(briefConstraintsFor(project({}), {})).toEqual([PRE_COMMIT_BRIEF_CONSTRAINT]);
+  it("呼んだ側の制約が無くても、pre-commit の行だけは常に入る", () => {
+    expect(briefConstraintsFor({})).toEqual([PRE_COMMIT_BRIEF_CONSTRAINT]);
   });
 
   it("組み立てた指示書の制約に、pre-commit を手で流す行が入る", () => {
@@ -1133,7 +1127,7 @@ describe("briefConstraintsFor", () => {
       pr: "none",
       goal: "目的",
       acceptance: ["条件"],
-      constraints: briefConstraintsFor(project({}), {}),
+      constraints: briefConstraintsFor({}),
     });
     expect(brief).toContain(`- ${PRE_COMMIT_BRIEF_CONSTRAINT}`);
     expect(brief).toContain("`git config --local --get core.hooksPath`");

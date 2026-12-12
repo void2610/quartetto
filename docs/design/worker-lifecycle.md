@@ -73,7 +73,7 @@ interface LifecycleStep {
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | claude-local・claude-cloud | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 | `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 で実行先に置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画を実行先から Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
-| `worker-checks` | プロジェクトの行に `worker_checks` があるもの | brief | Hub のプロジェクトの行の `config.worker_checks`（文の並び。`config.data.worker_checks`・行の `data.worker_checks` も同じものとして読む）を、指示書の末尾の「コミットの前に行う確かめ」の節に載せる。行に無ければ何も足さない。具体のプロジェクト名や確かめの文はコードに書かず、行の中身だけが決める |
+| `brief-rules` | プロジェクトの行に `config.brief_rules` があるもの | brief | Hub のプロジェクトの行の `config.brief_rules`（文の並び。プロジェクトごとの決まりと軽い確かめの置き場所はこの鍵1つ）を、指示書の末尾の「プロジェクトの決まり」の節に1回だけ載せる。行に無ければ何も足さない。具体のプロジェクト名や決まりの文はコードに書かず、行の中身だけが決める。`brief_rules` を読むのはこの段だけである |
 
 段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
 
@@ -143,4 +143,4 @@ interface LifecycleStep {
 - `mods/conductor/test/leftover-work.test.ts`: 同じタスクの前の lease の変更をパッチに写して戻してから起動し、指示書と結果の `prepare` にパッチの場所が出ること、別のタスク・分からない変更（lease が無い、閉じた lease、別の作業フォルダ）では触らずに断ること、写せなかったら起動しないこと、作業ブランチのままの書きかけは写さないこと。
 - `mods/conductor/test/worker-plugin.test.ts`: 一時フォルダを HOME にして実物のシェルで、置き場が無ければ clone してコミットごとの置き場へ写すこと、同じ版なら置き直さないこと、新しいコミットでは別の置き場に置くこと、更新に失敗したら前に置いた版を渡すこと、置けなければ「ガードが効きません」を出すこと、`~/.claude` に何も書かないこと。`qt_exec_start` で置き場を用意してから `--plugin-dir` 付きで起こし、失敗しても起こして `prepare` と起こしに出すこと。claude-api の起動の引数にも `--plugin-dir` が入ること。
 - `mods/conductor/test/served-folder.test.ts`: Remote Control が使っているフォルダでは別の clone で起こし元のフォルダで git を走らせないこと、使っていないフォルダは変わらないこと、起動の失敗・close・cancel で clone を消して `cleanup` に出すこと、書きかけの clone を残して `ok: false` にすること、置き場の外を消さないこと。
-- `mods/conductor/test/worker-checks.test.ts`: `worker-checks` の段（行の `data.worker_checks`・`config.worker_checks` が指示書の末尾の節に載ること、無いときは何も足されないこと）。
+- `mods/conductor/test/brief-rules.test.ts`: `brief-rules` の段（`config.brief_rules` が指示書の末尾の節に1回だけ載ること、無いときは何も足されないこと、ほかの鍵は読まないこと）。
