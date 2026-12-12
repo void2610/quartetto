@@ -637,10 +637,10 @@ document.addEventListener("click", (event) => {
         .catch(() => undefined);
   } else if (action === "task-note") {
     // CN-21: 「返事を書く」はその場の入力欄から note を送る (ref はタスクの id)
-    const input = document.querySelector(
-      `textarea[data-task-note-input="${CSS.escape(ref)}"]`,
-    ) as HTMLTextAreaElement | null;
-    if (input?.value.trim()) void sendTaskNote(ref, input);
+    const input = button
+      .closest("form")
+      ?.querySelector<HTMLTextAreaElement>("textarea[data-task-note-input]");
+    if (input?.dataset.taskNoteInput === ref && input.value.trim()) void sendTaskNote(ref, input);
   } else if (action === "go") {
     void sendGo(ref, button.dataset.text);
   } else if (action === "stop" || action === "check") {
