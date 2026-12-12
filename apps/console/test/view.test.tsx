@@ -1702,7 +1702,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(container.textContent).toContain("7 日");
     expect(container.textContent).toContain("追加の枠");
     expect(container.textContent).toContain("残り32億トークン");
-    expect(container.textContent).toContain("上限に到達");
+    expect(container.textContent).toContain("追加の枠を利用可能");
   });
   it("サイドバーの下に Claude の使用量をリソース画面と同じ値で出す (手本)", () => {
     const withClaudePool: ConsoleSnapshot = {
