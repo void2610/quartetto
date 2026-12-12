@@ -118,20 +118,18 @@ function bodyText(item: ConsoleAgendaListItem): string {
 
 /** 確認事項の画面 (左の一覧の「確認事項」)。開いたときとタブを押したときだけ読む */
 export function AgendaView({ openCount, now, onLoad, onChange }: AgendaViewProps) {
-  const [query, setQuery] = React.useState<{ status: ConsoleAgendaListStatus }>({ status: "open" });
-  const { status } = query;
-  const setStatus = (status: ConsoleAgendaListStatus) => setQuery({ status });
-  const reload = () => setQuery((prev) => ({ ...prev }));
+  const [status, selectStatus] = React.useState<ConsoleAgendaListStatus>("open");
+  const setStatus = (next: ConsoleAgendaListStatus) => {
+    if (next === status) return;
+    setOpenIds(new Set());
+    selectStatus(next);
+  };
   const [openIds, setOpenIds] = React.useState<ReadonlySet<string>>(new Set());
   const load = React.useCallback(
-    (cursor?: string) => {
-      if (cursor !== undefined) return onLoad({ ...query, cursor });
-      setOpenIds(new Set());
-      return onLoad(query);
-    },
-    [query, onLoad],
+    (cursor?: string) => onLoad(cursor === undefined ? { status } : { status, cursor }),
+    [status, onLoad],
   );
-  const { state, loadMore } = useCursorList(load);
+  const { state, loadMore, reload } = useCursorList(load);
 
   const toggle = (id: string) =>
     setOpenIds((prev) => {
