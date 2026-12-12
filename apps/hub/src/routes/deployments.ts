@@ -186,7 +186,7 @@ export function deploymentRoutes(): Hono<{ Bindings: Env }> {
         .all<{ task_id: string }>();
       for (const r of rows.results) candidates.add(r.task_id);
     }
-    for (const taskId of candidates) await recomputeTaskState(db, taskId);
+    for (const taskId of candidates) await recomputeTaskState(c.env, taskId);
     return c.json({
       surface: input.surface,
       sha: input.sha,
