@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ProcessRun } from "../src/caps.js";
-import { artifactDataWithDeploy, classifyCommit } from "../src/deploy-gate.js";
+import type { Caps, ProcessRun } from "../src/caps.js";
+import {
+  artifactDataWithDeploy,
+  classifyCommit,
+  deployWaitingText,
+  syncDeployments,
+} from "../src/deploy-gate.js";
 
 const SHA = "a".repeat(40);
 const REF = `https://github.com/sample-team/quartetto/commit/${SHA}`;
@@ -106,5 +111,144 @@ describe("コミットの面判定", () => {
     expect(
       await artifactDataWithDeploy(run, "/repo", "commit", `https://github.com/o/r/commit/${SHA}`),
     ).toBeUndefined();
+  });
+});
+
+describe("デプロイの記録の同期", () => {
+  const HEAD = "f".repeat(40);
+  const OTHER = "b".repeat(40);
+
+  function syncCaps(opts: {
+    deployed: Record<string, { sha: string; at: string }>;
+    waiting: unknown[];
+    ancestors: Record<string, boolean>;
+    paths?: string[];
+  }) {
+    const posts: { url: string; body: Record<string, unknown> }[] = [];
+    const puts: Record<string, unknown>[] = [];
+    let waiting = opts.waiting;
+    const caps = {
+      fetch: async (url: string, init: { method: string; body?: string }) => {
+        if (init.method === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            text: JSON.stringify({ deployed: opts.deployed, waiting }),
+          };
+        }
+        const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        if (init.method === "PUT") {
+          puts.push(body);
+          waiting = [];
+        } else {
+          posts.push({ url: String(url), body });
+          waiting = [];
+        }
+        return { ok: true, status: 200, text: "{}" };
+      },
+      processRun: async (argv: readonly string[]) => {
+        if (argv.includes("merge-base")) {
+          const sha = argv[argv.length - 2] ?? "";
+          const target = argv[argv.length - 1] ?? "";
+          return {
+            exitCode: opts.ancestors[`${sha}..${target}`] ? 0 : 1,
+            stdout: "",
+            stderr: "",
+          };
+        }
+        if (argv.includes("rev-parse")) return { exitCode: 0, stdout: `${SHA}\n`, stderr: "" };
+        if (argv.includes("diff-tree"))
+          return { exitCode: 0, stdout: `${(opts.paths ?? []).join("\n")}\n`, stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    } as unknown as Caps;
+    return { caps, posts, puts };
+  }
+
+  const waitingTask = (surfaces: string[], extra: Record<string, unknown> = {}) => ({
+    task_id: "tsk_0123456789abcdef",
+    title: "優先の順を戻す",
+    surfaces,
+    commits: [{ sha: SHA, surfaces, ...extra }],
+  });
+
+  it("手元の記録が新しく、待ちコミットを含む面だけを Hub へ送る", async () => {
+    const { caps, posts } = syncCaps({
+      deployed: { console: { sha: OTHER, at: "2026-12-11T00:00:00.000Z" } },
+      waiting: [waitingTask(["console"])],
+      ancestors: { [`${SHA}..${HEAD}`]: true, [`${OTHER}..${HEAD}`]: true },
+    });
+    const waiting = await syncDeployments(caps, "https://hub.example", "/repo", {
+      console: HEAD,
+    });
+    expect(posts).toEqual([
+      {
+        url: "https://hub.example/v1/deploys",
+        body: { surface: "console", sha: HEAD, includes: [SHA] },
+      },
+    ]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("含まない待ちコミットは送らず、版が変わった面だけ記録する", async () => {
+    const { caps, posts } = syncCaps({
+      deployed: {},
+      waiting: [waitingTask(["hub", "console"])],
+      ancestors: {},
+    });
+    await syncDeployments(caps, "https://hub.example", "/repo", { console: HEAD });
+    expect(posts).toEqual([
+      {
+        url: "https://hub.example/v1/deploys",
+        body: { surface: "console", sha: HEAD, includes: [] },
+      },
+    ]);
+  });
+
+  it("Hub の記録のほうが新しければ、手元の古い版で上書きしない", async () => {
+    const { caps, posts } = syncCaps({
+      deployed: { console: { sha: HEAD, at: "2026-12-12T00:00:00.000Z" } },
+      waiting: [waitingTask(["console"])],
+      ancestors: { [`${OTHER}..${HEAD}`]: true, [`${SHA}..${HEAD}`]: true },
+    });
+    await syncDeployments(caps, "https://hub.example", "/repo", { console: OTHER });
+    expect(posts).toEqual([
+      {
+        url: "https://hub.example/v1/deploys",
+        body: { surface: "console", sha: HEAD, includes: [SHA] },
+      },
+    ]);
+  });
+
+  it("判定できなかったコミットは分類し直して成果物を上書きする", async () => {
+    const { caps, puts } = syncCaps({
+      deployed: {},
+      waiting: [waitingTask(["hub", "console"], { unclassified: true })],
+      ancestors: {},
+      paths: ["docs/design/task-state.md"],
+    });
+    await syncDeployments(caps, "https://hub.example", "/repo", {});
+    expect(puts).toEqual([
+      {
+        kind: "commit",
+        ref: REF,
+        task_id: "tsk_0123456789abcdef",
+        data: { deploy: { sha: SHA, surfaces: [] } },
+      },
+    ]);
+  });
+
+  it("待ちの1行は題と面で出す", () => {
+    expect(
+      deployWaitingText([
+        {
+          task_id: "tsk_1",
+          title: "優先の順を戻す",
+          surfaces: ["console"],
+          commits: [],
+        },
+        { task_id: "tsk_2", title: "両面", surfaces: ["hub", "console"], commits: [] },
+      ]),
+    ).toBe("「優先の順を戻す」(Console)、「両面」(Hub・Console)");
   });
 });
