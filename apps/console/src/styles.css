@@ -2077,6 +2077,24 @@ a.chip-project-link:hover {
 .panel-item.tinted {
   background: var(--tinted);
 }
+/* あなた待ちの作業の1件は枠で囲んだカード (Waiting.dc.html) */
+.waiting-task-card {
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+/* 人がどこで作業するか (human_where) の灰色のチップ (Waiting.dc.html) */
+.panel-where-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  white-space: nowrap;
+}
 .panel-item-main {
   flex: 1;
   min-width: 0;
@@ -2164,16 +2182,18 @@ a.panel-item-title:hover {
 /* あなた待ちの作業の「なぜあなたか」 (Waiting.dc.html) */
 .panel-why {
   display: flex;
-  gap: var(--space-6);
-  font-size: var(--fs-12);
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.panel-why-label {
+  font-size: var(--fs-11);
+  font-weight: var(--fw-semibold);
   line-height: var(--lh-16);
   color: var(--muted);
 }
-.panel-why-label {
-  flex: none;
-  font-weight: var(--fw-semibold);
-}
 .panel-why-text {
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
   overflow-wrap: anywhere;
 }
 /* あなた待ちの入口の内訳チップと、判断・作業の節の見出し (Waiting.dc.html) */
@@ -2201,6 +2221,10 @@ a.panel-item-title:hover {
   align-items: center;
   gap: var(--space-6);
   margin-top: var(--space-4);
+}
+.waiting-section-icon {
+  display: inline-flex;
+  color: var(--amber);
 }
 .waiting-section-label {
   font-size: var(--fs-13);
@@ -2407,7 +2431,8 @@ a.panel-item-title:hover {
 }
 /* パネルのメニューのある行は、どれも「…」を常に出す */
 .right-panel .nav-more,
-.panel-sheet .nav-more {
+.panel-sheet .nav-more,
+.decision-sheet .nav-more {
   opacity: 1;
   border-radius: var(--radius-full);
 }
@@ -5787,13 +5812,6 @@ button.decision-rest-title::after {
   background: var(--grabber);
 }
 /* 掴みの棒のダーク値は --grabber のダーク定義側 */
-/* (7) シートの中では判断のカードの枠と影を消し、内側の余白だけにする */
-.decision-sheet .decision-card {
-  border: none;
-  box-shadow: none;
-  background: transparent;
-  padding: 0;
-}
 /* (13) 題名の行: 「…」を右端に置く */
 .task-title-row {
   display: flex;
