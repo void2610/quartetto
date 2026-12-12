@@ -106,6 +106,7 @@ import { agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
 import { humanActionTaskData, registerHumanDoneArtifact, syncHumanWait } from "./task-state.js";
+import { writeTask } from "./task-write.js";
 
 interface AgendaRowFull {
   id: string;
@@ -388,11 +389,16 @@ async function passBallToConductor(db: D1Database, ref: string, ts: string): Pro
   const data = parseJson<Record<string, unknown>>(task.data, {});
   if (data.waiting_on !== "human") return;
   const { human_action: _done, ...rest } = data;
-  await db
-    .prepare("UPDATE tasks SET data = ?, updated_at = ? WHERE id = ?")
-    .bind(stringifyJson({ ...rest, waiting_on: "conductor" }), ts, ref)
-    .run();
-  await syncHumanWait(db, ref);
+  // 知らせは呼び出し側 (postMessage) の notifyInbox が最後に1回出すので、ここでは inbox を渡さない
+  await writeTask({ DB: db }, async (writeRow) => {
+    await writeRow({
+      kind: "data",
+      id: ref,
+      data: stringifyJson({ ...rest, waiting_on: "conductor" }),
+      updatedAt: ts,
+    });
+    await syncHumanWait({ DB: db }, ref, writeRow);
+  });
 }
 
 /** CN-15: Conductor の様子を上書きする (1行だけ) */
@@ -532,6 +538,8 @@ export function createConsoleService(
   }),
   // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
 ): Omit<ConsoleApiShape, "media"> {
+  // タスクの行の書き込みは writeTask を通す。知らせは各操作の最後の notifyInbox が1回出すので inbox は渡さない
+  const taskEnv = { DB: db };
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
   const agenda = async (): Promise<ConsoleAgendaItem[]> => {
@@ -1520,7 +1528,7 @@ export function createConsoleService(
           )
           .bind(ts, ts, parsed.ref)
           .run();
-        await syncHumanWait(db, ag.ref);
+        await syncHumanWait(taskEnv, ag.ref);
       }
     }
     // 人の手の作業のタスクへの go で文が済んだことを言うなら、その発言を human_done として
@@ -1541,7 +1549,7 @@ export function createConsoleService(
       await passBallToConductor(db, parsed.ref, ts);
     }
     if (humanDone && parsed.ref) {
-      await registerHumanDoneArtifact(db, { taskId: parsed.ref, ref: id });
+      await registerHumanDoneArtifact(taskEnv, { taskId: parsed.ref, ref: id });
     }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
@@ -1572,7 +1580,7 @@ export function createConsoleService(
       .prepare("SELECT ref FROM agenda WHERE id = ?")
       .bind(ref)
       .first<{ ref: string | null }>();
-    await syncHumanWait(db, card?.ref);
+    await syncHumanWait(taskEnv, card?.ref);
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
@@ -1819,7 +1827,7 @@ export function createConsoleService(
     const task = await getTask(db, id);
     if (task.status !== "cancelled") {
       await addEvent(db, { taskId: task.id }, "task.cancelled", {});
-      await syncHumanWait(db, task.id);
+      await syncHumanWait(taskEnv, task.id);
     }
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
