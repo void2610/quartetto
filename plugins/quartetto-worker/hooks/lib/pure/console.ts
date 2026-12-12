@@ -976,7 +976,7 @@ export interface ConsoleApiShape {
   cancelTask(id: string): Promise<{ ok: boolean }>;
   /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
   artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;
-  /** Conductor の Mac の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
+  /** m1 の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
   conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }
 

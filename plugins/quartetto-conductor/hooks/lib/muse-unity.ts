@@ -1,4 +1,4 @@
-// Muse は Conductor の Mac の本クローンで uloop から Unity を開くが、Muse の lease には作業フォルダが無く companion-processes の段が当たらない
+// Muse は m1 の本クローンで uloop から Unity を開くが、Muse の lease には作業フォルダが無く companion-processes の段が当たらない
 import type { LeaseWithContext } from "./pure/executor.js";
 import type { Caps } from "./caps.js";
 import { UNITY_EDITOR_KIND, closeCompanionProcesses } from "./companion-processes.js";
@@ -51,7 +51,7 @@ export async function closeMuseUnity(
       throw new Error(`${host} で失敗しました (exit ${result.exitCode}): ${result.stderr}`.trim());
     return result.stdout;
   };
-  // Unity.app を探す走査は Mac のものなので、qt-muse を Linux (Windows の実行先) に置いたときは何もしない
+  // Unity.app を探す走査は Mac のものなので、qt-muse を Linux (w1) に置いたときは何もしない
   if ((await run("uname -s")).trim() !== "Darwin") return null;
   if (humanUsingUnity(await run(HUMAN_USE_SCAN_LINES.join("\n"))))
     return `${host} で人間が Unity を使っているので閉じない`;

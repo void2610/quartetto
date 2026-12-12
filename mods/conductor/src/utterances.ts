@@ -182,7 +182,7 @@ export interface UnprocessedRequest {
   text: string;
 }
 
-/** 期日が先の followup はまだ起こさない。人間の都合で時刻を決めた頼み (夜に Windows の実行先で、など) を早く出さないため */
+/** 期日が先の followup はまだ起こさない。人間の都合で時刻を決めた頼み (夜に w1 で、など) を早く出さないため */
 export function followupIsDue(a: { due_at?: string | null }, now: Date | number): boolean {
   if (!a.due_at) return true;
   const t = Date.parse(a.due_at);

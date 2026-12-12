@@ -3459,8 +3459,7 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
   }
   const desc = typeof host.config?.description === "string" ? host.config.description : null;
   if (desc) parts.push(desc);
-  else if (host.id === conductorHostId)
-    parts.push(labels.includes("os:macos") ? "Conductor の Mac" : "Conductor の台");
+  else if (host.id === conductorHostId) parts.push("Conductor");
   if (host.start === "container") parts.push("作業ごとに作る入れ物");
   return parts.reduce(
     (out, part) => (out === "" ? part : `${out}${out.endsWith("）") ? "· " : " · "}${part}`),

@@ -449,7 +449,7 @@ class Component extends DCLogic {
           { label: 'この文で1つにまとめる', sub: '整理役が選んだ記憶を置き換え済みにする' },
           { label: 'まとめない', sub: 'そのまま残す' }
         ] },
-      { key: 'stale', kindLabel: '古くなった', scope: '全体', title: 'Windows の実行先にだけ当てはめていた日中の決まり',
+      { key: 'stale', kindLabel: '古くなった', scope: '全体', title: 'w1 にだけ当てはめていた日中の決まり',
         question: 'この記憶はもう当てはまらないかもしれません。消しますか',
         why: '後の決まりや今の作りでは、もう当てはまらないと整理役は見ています。消すか残すかを選んでください。',
         options: [
@@ -547,8 +547,8 @@ class Component extends DCLogic {
     };
     var stale = {
       kind: '事実', date: '12/3 12:32',
-      text: '人間は日中、Windows の実行先の前にいないので触れない。Windows の実行先での人の手が要る作業は夜にまとめて頼む。',
-      reason: '12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は Windows の実行先だけに限った古い形です。'
+      text: '人間は日中、w1 の前にいないので触れない。w1 での人の手が要る作業は夜にまとめて頼む。',
+      reason: '12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は w1 だけに限った古い形です。'
     };
     var seg = function (on) {
       return 'height: 32px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: ' + (on ? '600' : '500') + '; cursor: pointer; background: ' + (on ? t.segActive : 'transparent') + '; color: ' + (on ? t.text : t.muted) + (on ? '; box-shadow: 0 1px 3px rgba(17, 17, 18, 0.12)' : '');
@@ -562,8 +562,8 @@ class Component extends DCLogic {
     };
     // 「自分で書く」で送った答えと、記憶を開いて送った指示。整理役が applied にすると消える
     var waiting = [
-      { kind: '記憶への指示', date: '12/3 17:20', text: 'Windows の実行先の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて',
-        target: '人間は日中、Windows の実行先の前にいないので触れない。Windows の実行先での人の手が要る作業は夜にまとめて頼む。', more: '' },
+      { kind: '記憶への指示', date: '12/3 17:20', text: 'w1 の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて',
+        target: '人間は日中、w1 の前にいないので触れない。w1 での人の手が要る作業は夜にまとめて頼む。', more: '' },
       { kind: '食い違い', date: '12/3 17:05', text: 'マージは人間がする方に合わせて、古い方は外して',
         target: 'Conductor は作業をマージまで片付け、人間に「マージしてください」と回さない。', more: ' ほか 1 件' }
     ].map(function (w, i) {
@@ -607,7 +607,7 @@ class Component extends DCLogic {
         { kind: '教訓', date: '12/3 16:54', source: 'あなたの発言', text: '「判断」と「作業」を分ける。判断（選ぶ・決める・可否を返す）は判断のカードだけで出す。作業（人の手でしかできないこと）だけを、タスクの作業待ちで出す。' },
         { kind: '教訓', date: '12/3 16:35', source: 'あなたの発言', text: '人間の言った症状は、そのままの言葉でタスクと指示書に書く。原因の見当から症状を狭めたり言い換えたりしない。' },
         { kind: '教訓', date: '12/3 09:27', source: 'あなたの発言', text: 'Unity などのプロセスを閉じてよいかは、誰が開いたかではなく、いま作業に使われているかで決める。' },
-        { kind: '事実', date: '12/3 12:32', source: 'あなたの発言', text: '人間は日中、Windows の実行先の前にいないので触れない。Windows の実行先での人の手が要る作業は夜にまとめて頼む。' },
+        { kind: '事実', date: '12/3 12:32', source: 'あなたの発言', text: '人間は日中、w1 の前にいないので触れない。w1 での人の手が要る作業は夜にまとめて頼む。' },
         { kind: '決定', date: '12/2 13:52', source: 'あなたの発言', text: 'PR のマージは人間が行う。Conductor はマージしない。' }
       ].map(row) },
       { name: 'カラリコ', count: 2, rows: [

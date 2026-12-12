@@ -1572,7 +1572,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     ]);
     // 台のカード: 接続・同時に動かせる数・作業の行・最後の動き
     const host = (id: string) => container.querySelector(`[data-host="${id}"]`);
-    expect(host("mac-a")?.textContent).toContain("macOS · Unity · Conductor の Mac");
+    expect(host("mac-a")?.textContent).toContain("macOS · Unity · Conductor");
     expect(host("mac-a")?.textContent).toContain("接続中");
     expect(host("mac-a")?.textContent).toContain("0 / 4");
     expect(host("mac-a")?.textContent).toContain("作業はありません");
