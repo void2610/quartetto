@@ -35,7 +35,7 @@ export const WORKLOAD_BUDGET_STEP: LifecycleStep = {
   name: "workload-budget",
   appliesTo: checksWorkload,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
-  prepare: (caps, lease) => checkWorkloadBudget(caps, lease).catch(() => null),
+  prepare: (caps, lease, env) => checkWorkloadBudget(caps, lease, env.hubUrl).catch(() => null),
 };
 
 // Remote Control (Claude アプリ・端末の claude remote-control) が使っているフォルダでは Worker を起こせないので、

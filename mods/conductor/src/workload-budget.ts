@@ -1,15 +1,22 @@
 import { type LeaseWithContext, workerHostConfigOf } from "@quartetto/core/pure/executor";
+import {
+  CHECK_EVERY_MS,
+  FALLBACK_MEMORY_MB,
+  RESERVED_MB,
+  WORKLOADS,
+  type Workload,
+  type WorkloadDecision,
+  assessWorkload,
+  hasWorkloadOverride,
+  usedMb,
+} from "@quartetto/core/pure/workloads";
 import type { Caps } from "./caps.js";
 import { workDirShell } from "./executors/claude-local.js";
 import { runShellOnHost } from "./host-shell.js";
 import { relayHostsOf } from "./host-sweep.js";
-import { hubGet } from "./hub-client.js";
+import { hubGet, hubPatch } from "./hub-client.js";
 import { state } from "./state.js";
-import { WORKLOADS, type Workload, demandFor } from "./workloads.js";
-
-export const CHECK_EVERY_MS = 5 * 60_000;
-const RESERVED_MB = 6144;
-const FALLBACK_MEMORY_MB = 16384;
+export { CHECK_EVERY_MS, usedMb } from "@quartetto/core/pure/workloads";
 
 export interface HeavyProcess {
   workload: Workload;
@@ -58,7 +65,7 @@ export function parseProcesses(ps: string): HeavyProcess[] {
       footprintMb: null,
       workload,
       projectPath: workload.projectPath?.(command) ?? null,
-      worker: workload.isChild?.(command) ?? false,
+      worker: workload.childFlag ? command.split(/\s+/).includes(workload.childFlag) : false,
     });
   }
   return procs;
@@ -104,11 +111,6 @@ export function parseHostScan(stdout: string): HostScan {
   };
 }
 
-/** プロセスが実際に使っているメモリ (footprint が読めなければ rss) */
-export function usedMb(p: HeavyProcess): number {
-  return Math.max(p.footprintMb ?? 0, p.rssMb);
-}
-
 /** workDir は Mac 側のシェルで $HOME を展開して使う形。危ない文字を含むときは確かめずに通す */
 // 閉じてよいかは「いま作業に使われているか」で決めるので、人間の最後の操作と前面のアプリも読む
 export const HUMAN_USE_SCAN_LINES = [
@@ -147,44 +149,50 @@ const gb = (mb: number): string => `${(mb / 1024).toFixed(1)}GB`;
 const where = (p: HeavyProcess): string => p.projectPath ?? "プロジェクト不明";
 
 export function budgetRefusal(host: string, scan: HostScan, data?: unknown): string | null {
-  const demand = demandFor(data, scan.detected);
-  if (!demand) return null;
+  return refusalMessage(host, scan, assessWorkload(data, scan));
+}
+
+function refusalMessage(host: string, scan: HostScan, demand: WorkloadDecision): string | null {
+  if (demand.outcome !== "block") return null;
   const running = scan.procs.filter((p) => !p.worker);
-  const used = running.reduce((sum, p) => sum + Math.max(p.workload.estimateMb, usedMb(p)), 0);
-  const available = (scan.memMb ?? FALLBACK_MEMORY_MB) - RESERVED_MB;
-  // 小さい台でも最初の1件は実行できる従来の枠を保つ
-  if (used + demand.estimateMb <= available || (running.length === 0 && demand.allowFirst))
-    return null;
+  const { usedMb: used, budgetMb: available } = demand;
   const list = running
     .map((p) => `${p.workload.label} pid ${p.pid} ${gb(usedMb(p))} ${where(p)}`)
     .join(" / ");
   const slots = slotsFor(scan.memMb, demand.estimateMb);
   const reason =
-    running.length >= slots && running.every((p) => p.workload.id === demand.id)
+    running.length >= slots && running.every((p) => p.workload.label === demand.label)
       ? `${demand.label} が ${running.length} 個動いていて、枠 (${slots}) がいっぱいです`
       : `${demand.label} に必要な ${gb(demand.estimateMb)} を確保できません (予算 ${gb(Math.max(0, available))}、使用見込み ${gb(used)})`;
   return `${host} で ${reason} (${list})。ほかの重い作業が終わってから始めること`;
 }
 
-export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext) {
-  const host = workerHostConfigOf(lease).ssh_host;
+async function readScan(caps: Caps, lease: LeaseWithContext, host: unknown) {
   if (typeof host !== "string" || !host) return null;
   let workDir: string | undefined;
   try {
     workDir = workDirShell(lease);
   } catch {
-    if (!demandFor(lease.task?.data, null)) return null;
+    if (!hasWorkloadOverride(lease.task?.data)) return null;
   }
   const out = await runShellOnHost(caps, host, hostScanScript({ workDir })).catch(() => null);
-  if (!out || out.result.exitCode !== 0) return null;
-  const scan = parseHostScan(out.result.stdout);
-  const reason = budgetRefusal(host, scan, lease.task?.data);
-  if (!reason) return null;
-  const code =
-    demandFor(lease.task?.data, scan.detected)?.id === "unity"
-      ? "unity_slots_full"
-      : "workload_memory_full";
-  return { refusal: { reason, code } };
+  if (!out || out.result.exitCode !== 0 || !/^QT_PS$/m.test(out.result.stdout)) return null;
+  return parseHostScan(out.result.stdout);
+}
+
+export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext, hubUrl?: string) {
+  const host = workerHostConfigOf(lease).ssh_host;
+  const scan = await readScan(caps, lease, host);
+  const decision = assessWorkload(lease.task?.data, scan);
+  const external_ref = { workload_check: decision };
+  const reason = scan && refusalMessage(String(host), scan, decision);
+  if (!reason || !decision.code) return { external_ref };
+  // 拒否すると起動成功時の保存を通らない。記録が失敗しても予算の判定は変えない。
+  if (hubUrl)
+    await hubPatch(caps.fetch, hubUrl, `/v1/leases/${lease.lease.id}`, {
+      external_ref_patch: external_ref,
+    }).catch(() => null);
+  return { refusal: { reason, code: decision.code } };
 }
 
 export interface MemoryAlert {
