@@ -185,6 +185,8 @@ export interface ConductorState {
   unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
   /** Worker へ渡すまでに Conductor が自分でした探しの呼び出しの数 (search-guard.ts) */
   searchCalls: number;
+  /** 動いている Worker も「あなた待ち」も無い止まりを差し戻し済みか (idle-stop.ts)。人間の発言か、どれか1つでも出たら戻す */
+  idleStopBounced: boolean;
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
   briefTitles: Record<string, string>;
   /** CN-17: セッション開始時に引いた Console の会話と、前のセッションの id */
@@ -273,6 +275,7 @@ export const state: ConductorState = {
   lastToolCallAt: null,
   unansweredConsole: { items: [], callsSince: 0 },
   searchCalls: 0,
+  idleStopBounced: false,
   briefTitles: {},
   consoleContextCache: null,
   consoleContextInjected: false,
