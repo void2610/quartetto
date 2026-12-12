@@ -23,7 +23,12 @@ import {
   leaseTaskTitle,
   missingFor,
 } from "./resource-parts.js";
-import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-settings.js";
+import {
+  PrimaryBadge,
+  SettingsMenu,
+  inPriorityOrder,
+  useAgentSettings,
+} from "./resource-settings.js";
 import { displayedPoolId } from "./resource-status.js";
 import { PoolHeader } from "./usage-meters.js";
 
@@ -33,10 +38,8 @@ export function AgentDetailView({
   now,
 }: { detail: ConsoleAgentDetail; snapshot: ConsoleSnapshot; now: Date }) {
   const allAgents = snapshot.agents ?? [];
-  const controls = useSettingsControls(
+  const controls = useAgentSettings(
     allAgents.some((a) => a.id === detail.agent.id) ? allAgents : [...allAgents, detail.agent],
-    (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
-    { reorderUrl: "/api/agents/reorder", excludeFromOrder: (a) => a.kind === "conductor" },
   );
   const agent = (controls.view.find((a) => a.id === detail.agent.id) ??
     detail.agent) as ConsoleAgentItem;
@@ -87,6 +90,7 @@ export function AgentDetailView({
           <div className="rd-head-main">
             <h2 className="rd-head-name">{agent.name}</h2>
             <div className="rd-head-chips">
+              {agent.is_primary && <PrimaryBadge />}
               <RdPlainChip>{agentDefinition(agent.kind)?.label ?? agent.kind}</RdPlainChip>
               {agent.kind === "conductor" ? (
                 conductorRunning ? (
