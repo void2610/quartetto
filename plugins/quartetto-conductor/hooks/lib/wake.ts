@@ -888,6 +888,7 @@ export async function wakeTick(
         lease.id,
         now,
         kind === "muse" && workerState === "working" && nudge !== undefined,
+        kind === "muse" || kind === undefined ? workerState : undefined,
       );
       if (act?.kind === "defer") {
         // 同じ停滞では1回だけ残す。書けなければ控えに入れて次の見回りで送り直す
@@ -1075,8 +1076,8 @@ export async function wakeTick(
         await watchStill(lease, label, kind, cachedBefore?.state ?? "working", "");
         continue;
       }
+      if ((status.note ?? "").includes("状態を読めませんでした")) continue;
       observeMotion(lease.id, status, now);
-      await watchStill(lease, label, kind, status.state, threadContent(status.note));
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
       await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       // 完了の関門: 済んだ報告に成果物の URL が無ければ完了として受けず、URL を求めて needs_input にする
@@ -1248,12 +1249,12 @@ export async function wakeTick(
             approvalWaiting: status.approval_waiting ?? prev.approvalWaiting,
           },
         };
-        // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
         if (state.execStatusPending[lease.id]) {
           const restPending = { ...state.execStatusPending };
           delete restPending[lease.id];
           state.execStatusPending = restPending;
         }
+        await watchStill(lease, label, kind, status.state, threadContent(status.note));
         continue;
       }
       // FIX-62: needs_input と failed への変化は、2回続けて同じ状態を見てから記録・通知する。
@@ -1276,6 +1277,7 @@ export async function wakeTick(
               [lease.id]: { ...prev, lastActivityAt },
             };
           }
+          await watchStill(lease, label, kind, status.state, threadContent(status.note));
           continue;
         }
       }
@@ -1285,6 +1287,7 @@ export async function wakeTick(
         delete restPending[lease.id];
         state.execStatusPending = restPending;
       }
+      await watchStill(lease, label, kind, status.state, threadContent(status.note));
       const changes = (prev?.changes ?? 0) + 1;
       // はじめて見る lease は取得した時からこの状態とみなす (起動し直した後の lease は起こしの側で記録済み)
       const since = prev
