@@ -8,6 +8,7 @@ import { createApp } from "../src/app.js";
 import { notifySockets, waitOnSocket } from "../src/console-inbox-core.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
+import { writeRelayAgentStatus } from "../src/relay-status.js";
 import { wrapD1Database } from "./d1-limit.js";
 import { executorBody, projectBody } from "./fixtures.js";
 
@@ -875,8 +876,10 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
       ).status,
     ).toBe(200);
 
-    const connected = new Set(["m42", "w42"]);
-    const svc = createConsoleService(env.DB, undefined, async (host) => connected.has(host));
+    // つながりは D1 の relay_agent_status から読む (RelayHub は呼ばない)
+    await writeRelayAgentStatus(env.DB, "m42", true);
+    await writeRelayAgentStatus(env.DB, "w42", true);
+    const svc = createConsoleService(env.DB);
     const projects = await svc.projects();
     expect(projects.map((p) => p.id)).toContain("demo42");
     expect(projects.map((p) => p.id)).not.toContain("archived42");
@@ -888,10 +891,8 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(m42?.enabled).toBe(true);
     expect(executors.find((e) => e.id === "cloud42")?.agent_connected).toBeNull();
     expect(executors.find((e) => e.id === "w42")?.agent_connected).toBe(true);
-    const disconnected = createConsoleService(env.DB, undefined, async () => false);
-    expect((await disconnected.executors()).find((e) => e.id === "m42")?.agent_connected).toBe(
-      false,
-    );
+    await writeRelayAgentStatus(env.DB, "m42", false);
+    expect((await svc.executors()).find((e) => e.id === "m42")?.agent_connected).toBe(false);
     const pools = await svc.pools();
     expect(pools.find((p) => p.id === "pool42")).toMatchObject({ capacity: 2, active: 0 });
     const snap = await svc.snapshot();
@@ -1304,13 +1305,13 @@ describe("返事をすぐ出す (CN-25)", () => {
     const noInbox = createConsoleService(env.DB);
     await expect(noInbox.waitForChange(25_000)).resolves.toBe(false);
     let seen = 0;
-    const withInbox = createConsoleService(env.DB, undefined, undefined, async (ms) => {
+    const withInbox = createConsoleService(env.DB, undefined, async (ms) => {
       seen = ms;
       return true;
     });
     await expect(withInbox.waitForChange(60_000)).resolves.toBe(true);
     expect(seen).toBe(25_000);
-    const timeout = createConsoleService(env.DB, undefined, undefined, async () => false);
+    const timeout = createConsoleService(env.DB, undefined, async () => false);
     await expect(timeout.waitForChange(25_000)).resolves.toBe(false);
   });
   it("ConsoleInbox の待ちは notify で解け、解けた接続は閉じる", async () => {
@@ -1749,8 +1750,11 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     await lease("lse_res2", "res-muse", "win-a");
     await lease("lse_res3", "res-conductor", "mac-a");
 
-    // win-a だけ切れていることにする
-    const svc = createConsoleService(db, undefined, async (hostName) => hostName !== "win-a");
+    // win-a だけ切れていることにする (つながりは D1 の relay_agent_status)
+    await writeRelayAgentStatus(db, "mac-a", true);
+    await writeRelayAgentStatus(db, "mac-b", true);
+    await writeRelayAgentStatus(db, "win-a", false);
+    const svc = createConsoleService(db);
     const snap = await svc.snapshot();
     const agents = (snap.agents ?? []).filter((a) => agentIds.includes(a.id));
     const hosts = (snap.hosts ?? []).filter((h) => hostIds.includes(h.id));
@@ -1896,7 +1900,8 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
           .bind(JSON.stringify({ state: "working" }), TS),
       ),
     );
-    const svc = createConsoleService(db, undefined, async () => true);
+    await writeRelayAgentStatus(db, "mac-a", true);
+    const svc = createConsoleService(db);
 
     const muse = await svc.agent("res-muse");
     expect(muse.agent.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);

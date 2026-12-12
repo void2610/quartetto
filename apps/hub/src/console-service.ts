@@ -100,6 +100,7 @@ export {
   insertAttachments,
 } from "./attachments.js";
 import { ApiError, notFound } from "./errors.js";
+import { readRelayAgentConnected } from "./relay-status.js";
 import { agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
@@ -442,8 +443,7 @@ export async function putConductorState(
 /** 終了を頼んでから本体が下りるまでに届く heartbeat を、動き出しと取り違えない間 */
 const STOP_SETTLE_MS = 2 * 60_000;
 
-/** 中継エージェントの接続の有無を引く関数 (CN-23)。ConsoleApi が RelayHub への問い合わせを渡す */
-export type RelayStatusFn = (host: string) => Promise<boolean>;
+/** 中継エージェントの接続の有無 (CN-23)。RelayHub には聞かず D1 の relay_agent_status を読む */
 /** 起動・終了ボタンの頼み。中継の口が無い環境では渡さない */
 export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
@@ -524,7 +524,6 @@ const eventOut = (r: EventRow): ConsoleEventItem => ({
 export function createConsoleService(
   db: D1Database,
   notifyInbox?: () => Promise<void>,
-  relayStatus?: RelayStatusFn,
   waitInbox?: (timeoutMs: number) => Promise<boolean>,
   conductorPower: ConductorPowerFn = async () => ({
     ok: false,
@@ -1148,11 +1147,9 @@ export function createConsoleService(
       created_at: r.created_at,
       updated_at: r.updated_at,
       ssh_host: sshHost,
-      // つながりは RelayHub に聞く。聞き手が無い環境では切れているものとして出す
+      // つながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
       agent_connected: relayHost
-        ? relayStatus
-          ? await relayStatus(relayHost).catch(() => false)
-          : false
+        ? await readRelayAgentConnected(db, relayHost).catch(() => false)
         : null,
       agent_id: r.agent_id ?? null,
       host_id: r.host_id ?? null,
@@ -1211,7 +1208,7 @@ export function createConsoleService(
 
   const hostItem = async (r: HostRow, active: number): Promise<ConsoleHostItem> => {
     const config = parseJson<Record<string, unknown>>(r.config, {});
-    // つながりは中継エージェントに聞く。入れ物を作る台は聞く先が無いので null
+    // つながりは D1 の relay_agent_status を読む。入れ物を作る台は中継が無いので null
     const relayHost = r.start === "relay" ? (relayHostOf(config) ?? r.id) : null;
     return {
       id: r.id,
@@ -1225,11 +1222,7 @@ export function createConsoleService(
       enabled: r.enabled === 1,
       sort_order: r.sort_order,
       active,
-      connected: relayHost
-        ? relayStatus
-          ? await relayStatus(relayHost).catch(() => false)
-          : false
-        : null,
+      connected: relayHost ? await readRelayAgentConnected(db, relayHost).catch(() => false) : null,
       created_at: r.created_at,
       updated_at: r.updated_at,
     };
