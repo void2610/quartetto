@@ -61,11 +61,13 @@ import {
   type EnqueueInput,
   type WakeRecheck,
   armFlush,
+  dropQueuedWorkerState,
   enqueue,
   flushWake,
   forgetSeen,
   hasSeen,
   persistWakeQueue,
+  registerRestartRefresher,
 } from "./wake-queue.js";
 
 /** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
@@ -1197,7 +1199,12 @@ export async function wakeTick(
       if (prev?.state === status.state && !reportedAgain) {
         state.execStatusCache = {
           ...state.execStatusCache,
-          [lease.id]: { ...prev, lastActivityAt, reportKey: reportKey ?? prev.reportKey },
+          [lease.id]: {
+            ...prev,
+            lastActivityAt,
+            reportKey: reportKey ?? prev.reportKey,
+            observedAt: now.getTime(),
+          },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
         if (state.execStatusPending[lease.id]) {
@@ -1247,6 +1254,7 @@ export async function wakeTick(
           lastActivityAt,
           activityText: prev?.activityText,
           reportKey,
+          observedAt: now.getTime(),
         },
       };
       if (reportedAgain) {
@@ -1681,18 +1689,21 @@ export async function wakeOnSessionStart(
   hubUrl: string,
   deps: WakeDeps = {},
 ): Promise<boolean> {
-  const { lines, leases } = await resumeLines(
-    caps,
-    hubUrl,
-    "起動し直しました。続きを進めてください",
-  );
-  // 控えの Windows の実行先 が Conductor の Mac から引き継いで起きたときに、Conductor が引き継ぎの手順に入れるよう、どこで起きたかを伝える
-  const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
-  const host = self?.relayHost ?? self?.hostname;
-  if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);
-  // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
+  const restartText = async (): Promise<string> => {
+    const { lines } = await resumeLines(caps, hubUrl, "起動し直しました。続きを進めてください");
+    const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
+    const host = self?.relayHost ?? self?.hostname;
+    if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);
+    return lines.join("\n");
+  };
+  registerRestartRefresher(async () => restartText());
+  // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る。
+  // 一覧の文は status を引き終えてから作る (引いている間に閉じた lease を載せない)
   if (deps.getExecStatus) {
-    for (const lease of leases) {
+    const leasesOut = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
+      status: "active",
+    }).catch(() => ({ items: [] as ActiveLease[] }))) as { items?: ActiveLease[] };
+    for (const lease of leasesOut.items ?? []) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (status) {
         const prev = state.execStatusCache[lease.id];
@@ -1704,9 +1715,9 @@ export async function wakeOnSessionStart(
             since: prev?.since ?? restartedSince(status),
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
             reportKey: reportKeyOf(status.report) ?? prev?.reportKey,
+            observedAt: Date.now(),
           },
         };
-        // 起動し直す前に届いた報告は控えごと消えているので、起動し直しの起こしに Worker の項として載せる
         if (WAKE_ATTENTION_STATES.includes(status.state)) {
           enqueueWorkerState(
             lease.id,
@@ -1715,6 +1726,8 @@ export async function wakeOnSessionStart(
             workerStateDetail(status, lease.executor_id),
             Date.now(),
           );
+        } else {
+          dropQueuedWorkerState(lease.id);
         }
         await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
         await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
@@ -1731,7 +1744,8 @@ export async function wakeOnSessionStart(
       ref: "session",
       action: "start",
       category: "attention",
-      text: lines.join("\n"),
+      text: await restartText(),
+      refresh: "restart",
     },
     now,
   );
