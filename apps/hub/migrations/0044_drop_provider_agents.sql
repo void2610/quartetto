@@ -13,7 +13,7 @@ FROM agents a WHERE a.kind = 'claude-api'
   AND NOT EXISTS (SELECT 1 FROM agents c WHERE c.id = 'claude-api')
 HAVING COUNT(*) > 0;
 
--- lease の寄せ直し (0042 で claude-api の行が無くて寄せられなかった分)
+-- lease の寄せ直し (0043 で claude-api の行が無くて寄せられなかった分)
 UPDATE leases SET provider_id =
   CASE WHEN agent_id = 'claude-api' THEN 'anthropic'
        WHEN agent_id LIKE 'claude-api-%' THEN substr(agent_id, length('claude-api-') + 1)
