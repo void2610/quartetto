@@ -29,7 +29,7 @@ import {
   inPriorityOrder,
   useAgentSettings,
 } from "./resource-settings.js";
-import { displayedPoolId } from "./resource-status.js";
+import { agentPools } from "./resource-status.js";
 import { PoolHeader } from "./usage-meters.js";
 
 export function AgentDetailView({
@@ -46,8 +46,7 @@ export function AgentDetailView({
   const hosts = inPriorityOrder(snapshot.hosts ?? []);
   const fitHosts = hosts.filter((h) => agent.fit_host_ids.includes(h.id));
   const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
-  const poolId = displayedPoolId(agent);
-  const pool = (snapshot.pools ?? []).find((p) => p.id === poolId) ?? null;
+  const pools = agentPools(controls.view, snapshot.providers ?? [], snapshot.pools ?? [], agent.id);
   const conductorRunning =
     snapshot.conductor !== null &&
     snapshot.conductor !== undefined &&
@@ -138,11 +137,11 @@ export function AgentDetailView({
           )}
         </div>
 
-        {pool ? (
-          <section className="rd-card rd-pool" aria-label="枠">
-            <PoolHeader pool={pool} now={now} detail />
+        {pools.map((pool) => (
+          <section key={pool.id} className="rd-card rd-pool" aria-label="枠">
+            <PoolHeader pool={pool} now={now} />
           </section>
-        ) : null}
+        ))}
 
         <RdSection title="対応ホスト">
           {fitHosts.length === 0 ? (

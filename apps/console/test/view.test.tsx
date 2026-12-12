@@ -2775,7 +2775,7 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(card()?.textContent).not.toContain("利用できます");
   });
 
-  it("Muse: 節約を勧める枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
+  it("Muse: 節約を勧める枠は一覧と同じ期間・ブラウザのホスト・要件を満たさないグループ", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2789,7 +2789,8 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(pool?.textContent).toContain("節約を推奨");
     expect(pool?.textContent).toContain("7 日");
     expect(pool?.textContent).toContain("89%");
-    expect(pool?.textContent).not.toContain("追加の枠");
+    expect(pool?.textContent).toContain("追加の枠");
+    expect(pool?.textContent).toContain("22%");
     const fit = section(container, "対応ホスト");
     expect(fit?.textContent).toContain("要件を満たさないホスト 1");
     fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
@@ -2801,6 +2802,103 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(section(container, "作業中")?.textContent).toContain("55分前から");
     expect(section(container, "作業中")?.textContent).toContain("51分前から");
     expect(section(container, "実行履歴")?.textContent).toContain("Muse が作業を始めました");
+  });
+
+  it("Muse の詳細は「7 日」と「追加の枠」の2本のメーターを出す", () => {
+    const { container } = render(
+      <AppView
+        snapshot={detailSnapshot}
+        now={now}
+        route="#/resources/agents/muse"
+        agentDetail={agentDetail("muse")}
+      />,
+    );
+    const cards = container.querySelectorAll('section[aria-label="枠"]');
+    expect(cards).toHaveLength(1);
+    const meters = [...(cards[0]?.querySelectorAll('[role="meter"]') ?? [])];
+    expect(meters.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "7 日の使用率",
+      "追加の枠の使用率",
+    ]);
+    expect(meters.map((el) => el.getAttribute("aria-valuenow"))).toEqual(["89", "22"]);
+  });
+
+  it("Claude API の詳細は「API の枠」と「OpenRouter の枠」の2枚のカードを出す", () => {
+    const provider = (id: string, name: string, pool_id: string, sort_order: number) => ({
+      id,
+      name,
+      pool_id,
+      enabled: true,
+      sort_order,
+      max_concurrency: 1,
+      active: 0,
+      model: null,
+      key_host_count: 1,
+      last_used_at: null,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    });
+    const agents = (detailSnapshot.agents ?? []).map((a) =>
+      a.id === "claude-api" ? { ...a, pool_id: null } : a,
+    );
+    const snapshot: ConsoleSnapshot = {
+      ...detailSnapshot,
+      agents,
+      pools: [
+        ...detailSnapshot.pools,
+        {
+          id: "openrouter-pool",
+          capacity: null,
+          paused_until: null,
+          description: "OpenRouter の枠",
+          active: 0,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      providers: [
+        provider("anthropic", "Anthropic", "api-pool", 10),
+        provider("openrouter", "OpenRouter", "openrouter-pool", 20),
+      ],
+    };
+    const agent = agents.find((a) => a.id === "claude-api") as NonNullable<
+      ConsoleSnapshot["agents"]
+    >[number];
+    const { container } = render(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/resources/agents/claude-api"
+        agentDetail={{ ...agentDetail("claude-api"), agent }}
+      />,
+    );
+    const cards = [...container.querySelectorAll('section[aria-label="枠"]')];
+    expect(cards.map((el) => el.querySelector(".res-pool-name")?.textContent)).toEqual([
+      "API の枠",
+      "OpenRouter の枠",
+    ]);
+    for (const card of cards) {
+      expect(card.textContent).toContain("利用できます");
+      expect(card.querySelector('[role="meter"]')).toBeNull();
+    }
+  });
+
+  it("枠の無いエージェントの詳細は枠のカードを出さない", () => {
+    const agents = (detailSnapshot.agents ?? []).map((a) =>
+      a.id === "claude-api" ? { ...a, pool_id: null } : a,
+    );
+    const agent = agents.find((a) => a.id === "claude-api") as NonNullable<
+      ConsoleSnapshot["agents"]
+    >[number];
+    const { container } = render(
+      <AppView
+        snapshot={{ ...detailSnapshot, agents, providers: [] }}
+        now={now}
+        route="#/resources/agents/claude-api"
+        agentDetail={{ ...agentDetail("claude-api"), agent }}
+      />,
+    );
+    expect(container.querySelectorAll('section[aria-label="枠"]')).toHaveLength(0);
   });
 
   it("mac-a: ラベル・設定・Conductor を含む対応エージェントと作業中", () => {

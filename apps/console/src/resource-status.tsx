@@ -1,6 +1,9 @@
+import { agentPoolId } from "@quartetto/core/pure/agent-catalog";
 import type {
+  ConsoleAgentItem,
   ConsoleHostItem,
   ConsoleLeaseItem,
+  ConsoleProviderItem,
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
@@ -11,9 +14,61 @@ import {
 } from "@quartetto/core/pure/usage";
 
 export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
-export { agentPoolId as displayedPoolId } from "@quartetto/core/pure/agent-catalog";
+export { agentPoolId as displayedPoolId };
 
 type Pool = ConsoleSnapshot["pools"][number];
+
+// 一覧と詳細で枠の集まりが食い違わないよう、組み立てはここだけに置く
+export function resourceCards(
+  agents: ConsoleAgentItem[],
+  providers: ConsoleProviderItem[],
+  pools: Pool[],
+) {
+  // API の枠は提供先が持つため、同じ枠を使う提供先が複数あっても見出しと行は一度だけ出す
+  const api = agents.find((a) => a.kind === "claude-api");
+  const apiIds = new Set(api ? [api.pool_id, ...providers.map((p) => p.pool_id)] : []);
+  const primary = pools.find((pool) => apiIds.has(pool.id))?.id;
+  const groupId = (id: string) => (primary && apiIds.has(id) ? primary : id);
+  const groups = new Map<string, { pools: Pool[]; members: ConsoleAgentItem[] }>();
+  for (const pool of pools) {
+    const id = groupId(pool.id);
+    const group = groups.get(id) ?? { pools: [], members: [] };
+    group.pools.push(pool);
+    groups.set(id, group);
+  }
+  const remaining: ConsoleAgentItem[] = [];
+  for (const agent of agents) {
+    const id = agent === api ? primary : agentPoolId(agent);
+    const members = (id ? groups.get(groupId(id))?.members : undefined) ?? remaining;
+    members.push(agent);
+  }
+  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
+  if (remaining.length) groups.set("", { pools: [], members: remaining });
+  const cards = [...groups.values()].map((group) => ({
+    ...group,
+    order: group.members.length
+      ? agents.indexOf(group.members[0] as ConsoleAgentItem)
+      : Number.POSITIVE_INFINITY,
+  }));
+  cards.sort(
+    (a, b) => a.order - b.order || (a.pools[0]?.id ?? "").localeCompare(b.pools[0]?.id ?? ""),
+  );
+  return cards;
+}
+
+// 詳細の枠は、一覧でそのエージェントが並ぶカードの枠をそのまま使う
+export function agentPools(
+  agents: ConsoleAgentItem[],
+  providers: ConsoleProviderItem[],
+  pools: Pool[],
+  agentId: string,
+): Pool[] {
+  return (
+    resourceCards(agents, providers, pools).find((card) =>
+      card.members.some((member) => member.id === agentId),
+    )?.pools ?? []
+  );
+}
 
 export function poolStatus(pool: Pool, now: Date) {
   const paused = pool.paused_until && new Date(pool.paused_until) > now ? pool.paused_until : null;

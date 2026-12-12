@@ -17,7 +17,7 @@ import {
   useAgentSettings,
   useSettingsControls,
 } from "./resource-settings.js";
-import { displayedPoolId, isConductorLeaseOf, workingLeaseCount } from "./resource-status.js";
+import { isConductorLeaseOf, resourceCards, workingLeaseCount } from "./resource-status.js";
 import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
@@ -67,45 +67,6 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
     (out, part) => (out === "" ? part : `${out}${out.endsWith("）") ? "· " : " · "}${part}`),
     "",
   );
-}
-
-type Pool = ConsoleSnapshot["pools"][number];
-
-function resourceCards(
-  agents: ConsoleAgentItem[],
-  providers: ConsoleProviderItem[],
-  pools: Pool[],
-) {
-  // API の枠は提供先が持つ。複数の提供先が同じ枠を使っても、見出しとエージェント行は一度だけ表示する。
-  const api = agents.find((a) => a.kind === "claude-api");
-  const apiIds = new Set(api ? [api.pool_id, ...providers.map((p) => p.pool_id)] : []);
-  const primary = pools.find((pool) => apiIds.has(pool.id))?.id;
-  const groupId = (id: string) => (primary && apiIds.has(id) ? primary : id);
-  const groups = new Map<string, { pools: Pool[]; members: ConsoleAgentItem[] }>();
-  for (const pool of pools) {
-    const id = groupId(pool.id);
-    const group = groups.get(id) ?? { pools: [], members: [] };
-    group.pools.push(pool);
-    groups.set(id, group);
-  }
-  const remaining: ConsoleAgentItem[] = [];
-  for (const agent of agents) {
-    const id = agent === api ? primary : displayedPoolId(agent);
-    const members = (id ? groups.get(groupId(id))?.members : undefined) ?? remaining;
-    members.push(agent);
-  }
-  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
-  if (remaining.length) groups.set("", { pools: [], members: remaining });
-  const cards = [...groups.values()].map((group) => ({
-    ...group,
-    order: group.members.length
-      ? agents.indexOf(group.members[0] as ConsoleAgentItem)
-      : Number.POSITIVE_INFINITY,
-  }));
-  cards.sort(
-    (a, b) => a.order - b.order || (a.pools[0]?.id ?? "").localeCompare(b.pools[0]?.id ?? ""),
-  );
-  return cards;
 }
 
 export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
