@@ -103,6 +103,10 @@ describe("Claude の契約枠の使用量", () => {
     };
     expect(usageWindowText(extra, now)).toBe("追加トークン 19%（残り32億トークン）");
     expect(usageLevelOf([extra])).toBe("ok");
+    expect(usageLevelOf([w("seven_day", 100), extra])).toBe("ok");
+    expect(usageLevelOf([w("seven_day", 100), w("extra_tokens", 92)])).toBe("save");
+    expect(usageLevelOf([w("seven_day", 100), w("extra_tokens", 100)])).toBe("stop");
+    expect(usageLevelOf([w("seven_day", 20), w("extra_tokens", 100)])).toBe("ok");
     expect(usageLevelOf([{ ...extra, percent_used: 90 }])).toBe("save");
     expect(usageLevelOf([{ ...extra, percent_used: 100 }])).toBe("stop");
     // Muse の週間は seven_day の境目をそのまま使う

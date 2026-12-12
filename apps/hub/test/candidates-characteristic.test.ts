@@ -450,6 +450,15 @@ describe("配り先の特性 (案A の段1)", () => {
     };
     try {
       expect(await plan(100, 19)).toBe("muse");
+      const start = await post("/v1/leases", {
+        project_id: "game",
+        requires: ["coding"],
+        exclude_pool_id: "claude-subscription",
+      });
+      expect(start.status).toBe(201);
+      expect(start.body.agent_id).toBe("muse");
+      await post(`/v1/leases/${start.body.id}/release`, {});
+      expect(await plan(100, 99)).toBe("muse");
       expect(await plan(80, 100)).toBe("muse");
       expect(await plan(100, 100)).toBe("claude");
       expect(await plan(100, 100, "2000-01-01T00:00:00Z")).toBe("muse");
