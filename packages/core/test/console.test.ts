@@ -51,6 +51,7 @@ import {
   validateHumanQuestion,
   validateQuestionOptions,
   validateTaskWaitingSummary,
+  waitingOnHumanTasks,
   withCurrentStatusRow,
   workerStatusLabel,
 } from "../src/index.js";
@@ -481,6 +482,39 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
     expect(consoleCounts(s)).toEqual({ waiting: 2, running: 0 });
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
+  });
+  it("parent_id を持つ human 待ちタスクも、あなた待ちの作業と数に入る", () => {
+    const parent = {
+      id: "tsk_parent0000000000",
+      project_id: "demo",
+      parent_id: null,
+      title: "親の作業",
+      status: "in_progress",
+      notes: "",
+      data: {},
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    };
+    const child = {
+      id: "tsk_child00000000000",
+      project_id: "demo",
+      parent_id: parent.id,
+      title: "mac01 で codex にログイン",
+      status: "waiting",
+      notes: "",
+      data: {
+        waiting_on: "human",
+        human_action: "mac01 で codex のログインを通してください",
+        why_human: "認証は人の手でしか通せないため",
+      },
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    };
+    const s = snapshot({ tasks: [parent, child] });
+    // 一覧と数は同じ waitingOnHumanTasks で選ぶ。親子で絞らない
+    expect(waitingOnHumanTasks(s.tasks).map((t) => t.id)).toEqual([child.id]);
+    expect(consoleCounts(s)).toEqual({ waiting: 1, running: 0 });
+    expect(consoleCounts(s).waiting).toBe(waitingOnHumanTasks(s.tasks).length);
   });
   it("30分未満は止まっていない", () => {
     expect(isStalled(new Date(now.getTime() - 29 * 60_000).toISOString(), now)).toBe(false);
