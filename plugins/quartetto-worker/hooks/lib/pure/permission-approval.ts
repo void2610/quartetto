@@ -19,6 +19,13 @@ export const AUTO_PERMISSION_APPROVALS: readonly AutoPermissionApproval[] = [
   },
 ];
 
+export interface PressedPermissionApproval {
+  /** 表に合えばその行の名前、合わなければカード本文の先頭 */
+  card_kind: string;
+  /** 実際に押したボタンの文 */
+  button: string;
+}
+
 /** 英数字どうしの空白は残し、宛先やポートが改行で割れた文が合わないようにする */
 function normalizeForMatch(text: string): string {
   return text
@@ -51,4 +58,20 @@ export function autoPermissionApproval(
       });
     }) ?? null
   );
+}
+
+/** 押したカードを Hub の記録で見分けられるよう、種類と押したボタンを組にする */
+export function pressedPermissionApproval(
+  cardText: string | null | undefined,
+  button: string,
+): PressedPermissionApproval {
+  const head = (cardText ?? "")
+    .replace(/[\u2066-\u2069\u200e\u200f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  return {
+    card_kind: autoPermissionApproval(cardText)?.id ?? (head || "（カードの文が読めません）"),
+    button: button.replace(/\s+/g, " ").trim(),
+  };
 }

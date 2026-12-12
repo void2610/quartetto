@@ -5,6 +5,10 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
+import {
+  type PressedPermissionApproval,
+  pressedPermissionApproval,
+} from "@quartetto/core/pure/permission-approval";
 import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
 import { type ApiResult, callMuseApi } from "./api.js";
@@ -112,6 +116,8 @@ async function waitSendsSettled(page: Page, pending: () => number): Promise<void
     else if (Date.now() - quietSince >= 2_000) return;
   }
 }
+
+export type ApproveResult = { ok: true; chat_title?: string } & Partial<PressedPermissionApproval>;
 
 /** archived が false のときの reason: 一覧に無い (アーカイブ済み・削除済み) か、メインのスレッド */
 export interface ArchiveResult {
@@ -1858,7 +1864,9 @@ export class MuseDriver {
     blockedReason: (cardText: string | null) => string | null = () => null,
     // 手動の approve だけ、押す直前のカード本文で候補を決める
     candidatesForCard?: (cardText: string | null) => readonly ApproveButtonCandidate[],
-  ): Promise<{ ok: true; chat_title?: string }> {
+    // 許可のときだけ押した内容を返すのは、断った記録と混ぜないため
+    recordPressed = false,
+  ): Promise<ApproveResult> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
@@ -1876,6 +1884,7 @@ export class MuseDriver {
       const button = await pollUntilFound(findButton, PERMISSION_CARD_APPEAR_ATTEMPTS, (ms) =>
         page.waitForTimeout(ms),
       );
+      let pressedInfo: PressedPermissionApproval | undefined;
       const press = async (found: Locator): Promise<void> => {
         // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
         const cardBefore = await this.permissionCardText(page);
@@ -1897,6 +1906,14 @@ export class MuseDriver {
           }
           target = resolved;
         }
+        if (recordPressed) {
+          const buttonLabel =
+            (await target.textContent({ timeout: 1_000 }).catch(() => null))?.trim() ||
+            (await target.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ||
+            exactNames[0] ||
+            "";
+          pressedInfo = pressedPermissionApproval(cardBefore, buttonLabel);
+        }
         await target.click();
         // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
         const gone = await pollUntilCardGone(
@@ -1916,7 +1933,7 @@ export class MuseDriver {
       };
       if (button) {
         await press(button);
-        return { ok: true };
+        return { ok: true, ...pressedInfo };
       }
       // 見つからなかった理由を分けるため、指定スレッドのカードとパネルの表示を控える
       const targetCardText = await this.permissionCardText(page);
@@ -1946,14 +1963,14 @@ export class MuseDriver {
           diagnostics,
         );
       }
-      return { ok: true, chat_title: pressed.title };
+      return { ok: true, chat_title: pressed.title, ...pressedInfo };
     } finally {
       await this.close();
     }
   }
 
   /** 手動の approve でも表を引くため、候補は押す直前のカード本文で決める */
-  async approve(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
+  async approve(taskUrl: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       SELECTORS.approvalNameParts,
@@ -1962,11 +1979,12 @@ export class MuseDriver {
       SELECTORS.approvalExactNames,
       approveBlockedReason,
       manualApproveCandidates,
+      true,
     );
   }
 
   /** 指定のドメインの情報共有のカードで「このサイトで常に許可」を押す。動画を 1 本取るたびにカードが出て一度だけの許可では進まないため */
-  async approveSite(taskUrl: string, domain: string): Promise<{ ok: true; chat_title?: string }> {
+  async approveSite(taskUrl: string, domain: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       [],
@@ -1974,6 +1992,8 @@ export class MuseDriver {
       "このサイトで常に許可の",
       SELECTORS.approvalSiteExactNames,
       (cardText) => approveSiteBlockedReason(cardText, domain),
+      undefined,
+      true,
     );
   }
 
@@ -1983,7 +2003,7 @@ export class MuseDriver {
    * (Cloudflare の execute など) では「一度だけ許可」も押さずに失敗する。
    * 押せなかったら呼び出し側 (mod) がいまどおり Conductor を起こす
    */
-  async approveAuto(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
+  async approveAuto(taskUrl: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       [],
@@ -1991,6 +2011,8 @@ export class MuseDriver {
       "このサイトで常に許可の",
       SELECTORS.approvalSiteExactNames,
       autoApproveBlockedReason,
+      undefined,
+      true,
     );
   }
 

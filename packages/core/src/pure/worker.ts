@@ -342,17 +342,15 @@ export interface AgentAdapter {
   ): Promise<{ external_ref: Record<string, unknown> }>;
   status(lease: LeaseWithContext): Promise<ExecStatus>;
   send(lease: LeaseWithContext, text: string): Promise<void>;
-  /** 承認カードのボタンを押すなど、画面側の承認操作ができるアダプターだけが持つ */
-  approve?(lease: LeaseWithContext): Promise<void>;
-  /**
-   * 自動で押してよい表 (permission-approval.ts) に合う承認だけを、表のボタンで押す。
-   * 押す直前に実際のカードの文を表と照らし直し、合わなければ押さずに例外にする。
-   * 押したサイドチャットの見出しが分かれば返す (開いている会話なら null)
-   */
+  // 押したカードの種類とボタンを返すのは、Hub の記録に写すため
+  approve?(
+    lease: LeaseWithContext,
+  ): Promise<{ chat_title?: string | null; card_kind?: string; button?: string }>;
+  // 表に合わない求めを押さないよう、押す直前に実際のカードと照らし直す
   approveAuto?(
     lease: LeaseWithContext,
     approval: AutoPermissionApproval,
-  ): Promise<{ chat_title: string | null }>;
+  ): Promise<{ chat_title: string | null; card_kind?: string; button?: string }>;
   /** 許可のカードで断る操作ができるアダプターだけが持つ */
   deny?(lease: LeaseWithContext): Promise<void>;
   /**

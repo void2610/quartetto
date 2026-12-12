@@ -248,9 +248,29 @@ export async function runExecTool(
               },
             };
           }
-          await adapter.approve(ctx);
+          const pressed = await adapter.approve(ctx);
+          // 押した内容が返ったときだけ残すのは、押せなかった記録を作らないため
+          if (pressed?.card_kind && pressed.button) {
+            await hubPost(fetch, hubUrl, "/v1/events", {
+              type: "lease.watch",
+              lease_id: ctx.lease.id,
+              task_id: ctx.lease.task_id,
+              payload: {
+                action: "permission_approved",
+                detail: `${pressed.chat_title ? `サイドチャット「${pressed.chat_title}」` : "この lease のサブチャット"}で承認「${pressed.card_kind}」を「${pressed.button}」で許可しました`,
+                card_kind: pressed.card_kind,
+                button: pressed.button,
+                permission_chat_title: pressed.chat_title ?? null,
+              },
+            }).catch(() => undefined);
+          }
           await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
-          return { ok: true };
+          return {
+            ok: true,
+            ...(pressed?.card_kind && pressed.button
+              ? { card_kind: pressed.card_kind, button: pressed.button }
+              : {}),
+          };
         }
         if (input.deny === true) {
           if (!adapter.deny) {

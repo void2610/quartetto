@@ -118,13 +118,17 @@ async function pollWorker(
         },
       };
       const chatTitle = pressed.result.chat_title ?? status.permission_chat_title ?? null;
+      // 実際に押したカードで記録するため、qt-muse の結果を優先する
+      const cardKind = pressed.result.card_kind ?? autoApproval.id;
+      const button = pressed.result.button ?? autoApproval.button;
       await recordWatch(
         lease,
         "permission_auto_approved",
-        `${chatTitle ? `サイドチャット「${chatTitle}」` : "この lease のサブチャット"}で承認「${autoApproval.request}」を「${autoApproval.button}」で自動で許可しました`,
+        `${chatTitle ? `サイドチャット「${chatTitle}」` : "この lease のサブチャット"}で承認「${autoApproval.request}」を「${button}」で自動で許可しました`,
         {
-          rule: autoApproval.id,
-          button: autoApproval.button,
+          rule: cardKind,
+          card_kind: cardKind,
+          button,
           permission_request: status.permission_request ?? autoApproval.request,
           permission_chat_title: chatTitle,
         },
