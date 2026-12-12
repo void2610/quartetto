@@ -1,33 +1,38 @@
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 
-type Placement = { executorId: string; hostId: string | null };
+export type Placement = { agentId: string; providerId: string | null; hostId: string | null };
 interface Capacity {
   position: number;
-  executor_id: string;
-  agent_id: string | null;
+  agent_id: string;
+  provider_id: string | null;
   host_id: string | null;
-  pool_id: string | null;
-  executor_active: number;
-  executor_max: number | null;
-  pool_active: number;
-  pool_capacity: number | null;
-  pool_paused_until: string | null;
+  agent_kind: string;
+  agent_active: number;
+  agent_max: number | null;
+  provider_active: number | null;
+  provider_max: number | null;
+  provider_pool_id: string | null;
+  agent_pool_id: string | null;
+  provider_pool_active: number;
+  provider_pool_capacity: number | null;
+  provider_pool_paused_until: string | null;
+  agent_pool_active: number;
+  agent_pool_capacity: number | null;
+  agent_pool_paused_until: string | null;
   host_active: number | null;
   host_max: number | null;
-  agent_active: number | null;
-  agent_max: number | null;
-  executor_busy: string | null;
   host_busy: string | null;
   blocked:
-    | "executor_disabled"
-    | "pool_missing"
-    | "pool_paused"
-    | "pool_full"
-    | "executor_full"
-    | "executor_busy"
+    | "provider_pool_paused"
+    | "provider_full"
+    | "provider_pool_full"
+    | "agent_pool_paused"
+    | "agent_pool_full"
     | "agent_disabled"
     | "agent_full"
+    | "provider_disabled"
+    | "requirements_unmet"
     | "host_missing"
     | "host_disabled"
     | "host_full"
@@ -38,40 +43,45 @@ interface Capacity {
 // Conductor の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えない
 const HOLDS_HOST =
   "l.host_id = h.id AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')";
+const POOL_ACTIVE = (pool: string) =>
+  `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (la.pool_id=${pool} OR lp.pool_id=${pool}))`;
 
 // 一覧と取得失敗の診断にも INSERT と同じ条件を使う。複数の候補は json_each で一度に調べる。
+// 配り先はエージェント＋提供先＋台の組で、実行先の影の行は判定に使わない。
 const CAPACITY = `WITH requested AS (
- SELECT key AS position,json_extract(value,'$.executorId') AS executor_id,json_extract(value,'$.hostId') AS host_id,
- ? AS project_id, ? AS checked_at FROM json_each(?)
+ SELECT key AS position,json_extract(value,'$.agentId') AS agent_id,json_extract(value,'$.providerId') AS provider_id,
+ json_extract(value,'$.hostId') AS host_id,? AS project_id,? AS checked_at FROM json_each(?)
 ), facts AS MATERIALIZED (
- SELECT r.position,r.project_id,r.checked_at,e.id AS executor_id,e.enabled AS enabled,
- e.agent_id,COALESCE(e.host_id,r.host_id) AS host_id,e.pool_id,
- a.enabled AS agent_enabled,a.kind AS agent_kind,h.id AS found_host,h.enabled AS host_enabled,
- e.max_concurrency AS executor_max,a.max_concurrency AS agent_max,h.max_concurrency AS host_max,
- p.id AS found_pool,p.capacity AS pool_capacity,p.paused_until AS pool_paused_until,
- (SELECT COUNT(*) FROM leases l WHERE l.executor_id=e.id AND l.status='active') AS executor_active,
- CASE WHEN e.pool_id IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM leases l JOIN executors e2 ON e2.id=l.executor_id
- WHERE e2.pool_id=p.id AND l.status='active') END AS pool_active,
- CASE WHEN a.max_concurrency IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE l.agent_id=a.id AND l.status='active') END AS agent_active,
+ SELECT r.position,r.project_id,r.checked_at,a.id AS agent_id,a.kind AS agent_kind,a.enabled AS agent_enabled,
+ r.provider_id,pr.enabled AS provider_enabled,r.host_id,
+ a.pool_id AS agent_pool_id,pr.pool_id AS provider_pool_id,
+ a.max_concurrency AS agent_max,pr.max_concurrency AS provider_max,h.max_concurrency AS host_max,
+ h.id AS found_host,h.enabled AS host_enabled,
+ pp.capacity AS provider_pool_capacity,pp.paused_until AS provider_pool_paused_until,
+ ap.capacity AS agent_pool_capacity,ap.paused_until AS agent_pool_paused_until,
+ (SELECT COUNT(*) FROM leases l WHERE l.agent_id=a.id AND l.status='active') AS agent_active,
+ CASE WHEN pr.id IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE l.provider_id=pr.id AND l.status='active') END AS provider_active,
+ CASE WHEN pr.pool_id IS NULL THEN 0 ELSE ${POOL_ACTIVE("pp.id")} END AS provider_pool_active,
+ CASE WHEN a.pool_id IS NULL THEN 0 ELSE ${POOL_ACTIVE("ap.id")} END AS agent_pool_active,
  CASE WHEN h.max_concurrency IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE ${HOLDS_HOST}) END AS host_active,
- CASE WHEN COALESCE(json_extract(e.config,'$.one_lease_per_project'),1) <> 0 THEN
- (SELECT l.id FROM leases l WHERE l.executor_id=e.id AND l.project_id=r.project_id AND l.status='active' LIMIT 1) END AS executor_busy,
  CASE WHEN h.one_lease_per_project=1 THEN
  (SELECT l.id FROM leases l WHERE ${HOLDS_HOST} AND l.project_id=r.project_id LIMIT 1) END AS host_busy
- FROM requested r JOIN executors e ON e.id=r.executor_id
- LEFT JOIN pools p ON p.id=e.pool_id
- LEFT JOIN agents a ON a.id=e.agent_id
- LEFT JOIN hosts h ON h.id=COALESCE(e.host_id,r.host_id)
+ FROM requested r JOIN agents a ON a.id=r.agent_id
+ LEFT JOIN providers pr ON pr.id=r.provider_id
+ LEFT JOIN pools pp ON pp.id=pr.pool_id
+ LEFT JOIN pools ap ON ap.id=a.pool_id
+ LEFT JOIN hosts h ON h.id=r.host_id
 ), decisions AS (
  SELECT *, CASE
- WHEN enabled<>1 THEN 'executor_disabled'
- WHEN pool_id IS NOT NULL AND found_pool IS NULL THEN 'pool_missing'
- WHEN pool_paused_until>checked_at THEN 'pool_paused'
- WHEN pool_active>=pool_capacity THEN 'pool_full'
- WHEN executor_active>=executor_max THEN 'executor_full'
- WHEN executor_busy IS NOT NULL THEN 'executor_busy'
- WHEN agent_id IS NOT NULL AND agent_enabled IS NOT 1 THEN 'agent_disabled'
+ WHEN provider_pool_paused_until>checked_at THEN 'provider_pool_paused'
+ WHEN provider_active>=provider_max THEN 'provider_full'
+ WHEN provider_pool_active>=provider_pool_capacity THEN 'provider_pool_full'
+ WHEN agent_pool_paused_until>checked_at THEN 'agent_pool_paused'
+ WHEN agent_pool_active>=agent_pool_capacity THEN 'agent_pool_full'
+ WHEN agent_enabled<>1 THEN 'agent_disabled'
  WHEN agent_active>=agent_max THEN 'agent_full'
+ WHEN provider_id IS NOT NULL AND provider_enabled IS NOT 1 THEN 'provider_disabled'
+ WHEN (agent_kind='claude-api') <> (provider_id IS NOT NULL) THEN 'requirements_unmet'
  WHEN host_id IS NULL OR agent_kind='conductor' THEN NULL
  WHEN found_host IS NULL THEN 'host_missing'
  WHEN host_enabled<>1 THEN 'host_disabled'
@@ -84,31 +94,45 @@ function failure(row: Capacity): ApiError | null {
   switch (row.blocked) {
     case null:
       return null;
-    case "executor_disabled":
-      return new ApiError("executor_disabled", `executor ${row.executor_id} is disabled`);
-    case "pool_missing":
-      return notFound("pool");
-    case "pool_paused":
-      return new ApiError("pool_paused", `pool ${row.pool_id} is paused`, {
-        paused_until: row.pool_paused_until,
+    case "provider_pool_paused":
+      return new ApiError("pool_paused", `pool ${row.provider_pool_id} is paused`, {
+        paused_until: row.provider_pool_paused_until,
       });
-    case "pool_full":
+    case "provider_full":
+      return new ApiError("capacity_exceeded", "provider is at capacity", {
+        provider: { id: row.provider_id, active: row.provider_active, max: row.provider_max },
+      });
+    case "provider_pool_full":
       return new ApiError("capacity_exceeded", "pool is at capacity", {
-        pool: { active: row.pool_active, capacity: row.pool_capacity, id: row.pool_id },
+        pool: {
+          active: row.provider_pool_active,
+          capacity: row.provider_pool_capacity,
+          id: row.provider_pool_id,
+        },
       });
-    case "executor_full":
-      return new ApiError("capacity_exceeded", "executor is at capacity", {
-        executor: { active: row.executor_active, max: row.executor_max },
+    case "agent_pool_paused":
+      return new ApiError("pool_paused", `pool ${row.agent_pool_id} is paused`, {
+        paused_until: row.agent_pool_paused_until,
       });
-    case "executor_busy":
-      return new ApiError("project_busy", "this executor already runs this project", {
-        lease_id: row.executor_busy,
+    case "agent_pool_full":
+      return new ApiError("capacity_exceeded", "pool is at capacity", {
+        pool: {
+          active: row.agent_pool_active,
+          capacity: row.agent_pool_capacity,
+          id: row.agent_pool_id,
+        },
       });
     case "agent_disabled":
       return new ApiError("agent_disabled", `agent ${row.agent_id} is disabled`);
     case "agent_full":
       return new ApiError("capacity_exceeded", "agent is at capacity", {
         agent: { id: row.agent_id, active: row.agent_active, max: row.agent_max },
+      });
+    case "provider_disabled":
+      return new ApiError("provider_disabled", `provider ${row.provider_id} is disabled`);
+    case "requirements_unmet":
+      return new ApiError("requirements_unmet", "no provider for the Claude API agent", {
+        agent_id: row.agent_id,
       });
     case "host_missing":
       return notFound("host");
@@ -129,38 +153,44 @@ function failure(row: Capacity): ApiError | null {
 export async function capacities(db: D1Database, project: string, placements: Placement[]) {
   if (!placements.length) return [];
   const { results } = await db
-    .prepare(`${CAPACITY} SELECT * FROM decisions`)
+    .prepare(`${CAPACITY} SELECT * FROM decisions ORDER BY position`)
     .bind(project, now(), JSON.stringify(placements))
     .all<Capacity>();
   return results.map((row) => ({ ...row, error: failure(row) }));
 }
 
 // 空き確認と書き込みを同じ SQL 文で行う。候補一覧の取得後に別の Worker が始まっている場合がある。
+// lease の executor_id は影の行への参照として残るので、無ければエージェントから作る
 export async function tryAcquire(
   db: D1Database,
   leaseId: string,
-  executorId: string,
+  placement: Placement,
   projectId: string,
   taskId: string | null,
-  hostId: string | null,
 ) {
   const ts = now();
+  await db
+    .prepare(
+      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
+       SELECT id, kind, name, pool_id, abilities, max_concurrency, '{"one_lease_per_project":false}', 1, sort_order, id, NULL, ?, ?
+       FROM agents WHERE id = ?
+       ON CONFLICT(id) DO UPDATE SET agent_id = COALESCE(executors.agent_id, excluded.agent_id)`,
+    )
+    .bind(ts, ts, placement.agentId)
+    .run();
   const result = await db
-    .prepare(`${CAPACITY}
- INSERT INTO leases (id,executor_id,agent_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,executor_id,agent_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`)
-    .bind(projectId, ts, JSON.stringify([{ executorId, hostId }]), leaseId, taskId)
+    .prepare(
+      `${CAPACITY}
+ INSERT INTO leases (id,executor_id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
+ SELECT ?,agent_id,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
+    )
+    .bind(projectId, ts, JSON.stringify([placement]), leaseId, taskId)
     .run();
   return (result.meta.changes ?? 0) > 0;
 }
 
-export async function diagnoseFailure(
-  db: D1Database,
-  executorId: string,
-  projectId: string,
-  hostId: string | null,
-) {
-  const [row] = await capacities(db, projectId, [{ executorId, hostId }]);
-  if (!row) return notFound("executor");
+export async function diagnoseFailure(db: D1Database, placement: Placement, projectId: string) {
+  const [row] = await capacities(db, projectId, [placement]);
+  if (!row) return notFound("agent");
   return row.error ?? new ApiError("capacity_exceeded", "no free slot", {});
 }

@@ -191,8 +191,10 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
       db
         .prepare(
           `SELECT p.id, p.capacity, p.paused_until,
-           (SELECT COUNT(*) FROM leases l JOIN executors e ON e.id = l.executor_id
-            WHERE l.status = 'active' AND e.pool_id = p.id) AS active
+           (SELECT COUNT(DISTINCT l.id) FROM leases l
+             LEFT JOIN agents a ON a.id = l.agent_id
+             LEFT JOIN providers pr ON pr.id = l.provider_id
+             WHERE l.status = 'active' AND (a.pool_id = p.id OR pr.pool_id = p.id)) AS active
          FROM pools p ORDER BY p.id`,
         )
         .all<{

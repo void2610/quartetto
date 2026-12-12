@@ -77,7 +77,7 @@ export const AGENT_CATALOG = {
     executorLabel: "Claude（API）",
     logo: "claude",
     command: "claude -p",
-    config: { ...api, base_url: "string?", auth_env: API_AUTH_ENVS },
+    config: { cli_path: "string" },
     legacy: {
       ...platformHost(["darwin"]),
       cli_path: cli.cli_path,

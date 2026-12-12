@@ -71,10 +71,8 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     ).toBe(200);
     expect(
       (
-        await agent("claude-api", "claude-api", ["tool:claude"], 1, {
-          api_key_file: "/k.json",
+        await agent("claude-api", "claude-api", ["tool:claude", "os:macos"], 1, {
           cli_path: "/bin/claude",
-          model: null,
         })
       ).status,
     ).toBe(200);
@@ -91,8 +89,23 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     expect(host.status).toBe(200);
     await db
       .prepare("UPDATE hosts SET labels = ? WHERE id = 'mac'")
-      .bind(JSON.stringify(["os:macos", "tool:claude", "reach:ssh"]))
+      .bind(JSON.stringify(["os:macos", "tool:claude", "reach:ssh", "key:anthropic-api"]))
       .run();
+    expect(
+      (
+        await put("/v1/providers/anthropic", {
+          name: "Anthropic",
+          pool_id: null,
+          base_url: null,
+          auth_env: "ANTHROPIC_API_KEY",
+          api_key_file: "~/.config/claude-sdk-chat/config.json",
+          model: null,
+          max_concurrency: null,
+          enabled: true,
+          sort_order: 10,
+        })
+      ).status,
+    ).toBe(200);
     // 実行先の行はどれも、どのエージェントがどの台で動くかを指す (Muse は lease ごとに台を受ける)
     const rows: [string, string, string, string | null][] = [
       ["claude-mac", "claude-local", "claude", "mac"],
@@ -183,7 +196,7 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
         ],
       ),
     );
-    expect(byId["claude-mac"]).toEqual(["project_busy", "mac"]);
+    expect(byId.claude).toEqual(["project_busy", "mac"]);
     expect(byId.conductor).toEqual([null, "mac"]);
   });
   it("候補は台の組み合わせをまとめて読み、最後の枠を同時に取っても片方だけが成功する", async () => {
