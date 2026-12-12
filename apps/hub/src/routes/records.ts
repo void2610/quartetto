@@ -17,6 +17,7 @@ import {
   validateHumanQuestion,
 } from "@quartetto/core";
 import { Hono } from "hono";
+import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
@@ -210,6 +211,7 @@ const memoryOut = (r: MemoryRow) => ({
 export const agendaOut = (
   r: AgendaRow,
   attachments: { id: string; mime: string; size: number }[] = [],
+  staleRefs?: AgendaStaleRef[],
 ) => ({
   id: r.id,
   kind: r.kind,
@@ -223,6 +225,7 @@ export const agendaOut = (
   resolved_at: r.resolved_at,
   resolution: r.resolution ? parseJson<Record<string, string> | null>(r.resolution, null) : null,
   attachments,
+  ...(staleRefs?.length ? { stale_refs: staleRefs } : {}),
 });
 
 export const NEEDS_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
@@ -503,8 +506,12 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       c.env.DB,
       results.map((r) => r.id),
     );
+    const stale = await staleRefsForAgenda(
+      c.env.DB,
+      results.filter((r) => r.status === "open"),
+    );
     return c.json({
-      items: results.map((r) => agendaOut(r, metas.get(r.id) ?? [])),
+      items: results.map((r) => agendaOut(r, metas.get(r.id) ?? [], stale.get(r.id))),
       next_cursor: null,
     });
   });
