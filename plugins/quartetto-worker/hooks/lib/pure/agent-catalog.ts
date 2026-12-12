@@ -107,12 +107,13 @@ export const AGENT_CATALOG = {
   },
   antigravity: {
     ...commandLine,
+    profile: { ...headless, hostFolder: true },
     label: "Antigravity",
     logo: "antigravity",
     usage: "antigravity",
     handoff: "muse",
   },
-  codex: { ...commandLine, label: "Codex", logo: "codex" },
+  codex: { ...commandLine, label: "Codex", logo: "codex", profile: { ...headless, hostFolder: true } },
 } as const satisfies Record<string, Definition>;
 
 export type AgentKind = keyof typeof AGENT_CATALOG;
