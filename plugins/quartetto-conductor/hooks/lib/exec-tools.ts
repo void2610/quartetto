@@ -1,7 +1,7 @@
-// qt_exec_* (7.4)。lease を取得してアダプターで実行先を操作する。
-// TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
-import { type LeaseWithContext, WORK_KINDS } from "./pure/executor.js";
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
+// qt_exec_* (7.4)。lease を取得してアダプターでエージェントを操作する。
+// TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
+import { type LeaseWithContext, WORK_KINDS } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
 import { acceptanceBranchLines, execSetBranch } from "./exec-branches.js";
 import { type Obj, adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
@@ -38,7 +38,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI は実行先の設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
+      "lease を取得し、指示書 (9.1) を組み立ててエージェントで Worker を開始する。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI はエージェントの設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
     inputSchema: {
       type: "object",
       properties: {
@@ -242,7 +242,7 @@ export async function runExecTool(
             return {
               error: {
                 code: "validation_failed",
-                message: `executor kind ${ctx.executor.kind} は承認ボタンの操作に対応していません`,
+                message: `agent kind ${ctx.worker.kind} は承認ボタンの操作に対応していません`,
               },
             };
           }
@@ -255,7 +255,7 @@ export async function runExecTool(
             return {
               error: {
                 code: "validation_failed",
-                message: `executor kind ${ctx.executor.kind} は許可を断る操作に対応していません`,
+                message: `agent kind ${ctx.worker.kind} は許可を断る操作に対応していません`,
               },
             };
           }

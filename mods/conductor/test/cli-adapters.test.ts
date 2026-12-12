@@ -2,15 +2,15 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { antigravitySpec, parseAntigravityEvents } from "../src/adapters/antigravity.js";
+import { createAntigravityAdapter } from "../src/adapters/antigravity.js";
+import { createHeadlessCliAdapter, parseCliEvents } from "../src/adapters/cli-common.js";
+import { parseCodexEvents } from "../src/adapters/codex.js";
+import { createCodexAdapter } from "../src/adapters/codex.js";
 import type { Caps } from "../src/caps.js";
-import { antigravitySpec, parseAntigravityEvents } from "../src/executors/antigravity.js";
-import { createAntigravityAdapter } from "../src/executors/antigravity.js";
-import { createHeadlessCliAdapter, parseCliEvents } from "../src/executors/cli-common.js";
-import { parseCodexEvents } from "../src/executors/codex.js";
-import { createCodexAdapter } from "../src/executors/codex.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const report = {
   lease_id: "lse_0123456789abcdef",
@@ -43,12 +43,12 @@ function ctx(kind: string, platform = "darwin"): LeaseWithContext {
       task_id: "tsk_0123456789abcdef",
       external_ref: { run_dir: `/Users/test/.local/share/quartetto/${kind}/lse_0123456789abcdef` },
     },
-    executor: {
+    worker: {
       id: `${kind}-mac-b`,
       kind,
       capabilities: [],
       config: {
-        ...EXECUTOR_CONFIG[kind as "codex" | "antigravity"],
+        ...AGENT_CONFIG[kind as "codex" | "antigravity"],
         ssh_host: "mac-b",
         platform,
       },
@@ -182,8 +182,8 @@ describe("codex アダプター", () => {
     // run.sh の中身 (base64) に codex exec の形が入っている
     const b64 = [...launch.matchAll(/printf %s '([A-Za-z0-9+/=]+)'/g)].map((m) => m[1] ?? "");
     const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
-    expect(decoded).toContain("# CLI 実行先への決まり (Codex)");
-    expect(decoded.indexOf("# CLI 実行先への決まり")).toBeLessThan(decoded.indexOf("# 報告"));
+    expect(decoded).toContain("# CLI エージェントへの決まり (Codex)");
+    expect(decoded.indexOf("# CLI エージェントへの決まり")).toBeLessThan(decoded.indexOf("# 報告"));
     expect(decoded).toContain("codex");
     // 非対話実行の形。モデルは config が null なので既定を -m で渡す
     expect(decoded).toContain(
@@ -244,13 +244,13 @@ describe("codex アダプター", () => {
   });
 });
 
-describe("CLI の実行先の config に既定を補わない", () => {
+describe("CLI のエージェントの config に既定を補わない", () => {
   it("cli_path が無ければ codex を補わずに start を誤りにする", async () => {
     const { caps } = fakeCaps();
     const lease = ctx("codex");
     lease.lease.external_ref = {};
-    const { cli_path: _omit, ...config } = lease.executor.config;
-    lease.executor.config = config;
+    const { cli_path: _omit, ...config } = lease.worker.config;
+    lease.worker.config = config;
     await expect(createCodexAdapter(caps).start(lease, "指示書")).rejects.toThrow(
       "config.cli_path がありません",
     );
@@ -276,7 +276,7 @@ describe("antigravity アダプター", () => {
     expect(decoded).toContain("--output-format");
     expect(decoded).toContain("stream-json");
     expect(decoded).toContain("--dangerously-skip-permissions");
-    expect(decoded).toContain("# CLI 実行先への決まり (Antigravity)");
+    expect(decoded).toContain("# CLI エージェントへの決まり (Antigravity)");
   });
 
   it("Mac の台では qt-gui-run で GUI のセッションに入れて起こし、取り消しで LaunchAgent も外す", async () => {
@@ -322,7 +322,7 @@ describe("antigravity アダプター", () => {
     const { caps, scripts } = fakeCaps();
     const lease = ctx("antigravity", "linux");
     lease.lease.external_ref = {};
-    lease.executor.config = { ...lease.executor.config, cli_path: "/opt/homebrew/bin/agy" };
+    lease.worker.config = { ...lease.worker.config, cli_path: "/opt/homebrew/bin/agy" };
     await createAntigravityAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
     const runSh = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
     expect(runSh).toContain("qt_bin='/opt/homebrew/bin/agy'");
@@ -379,8 +379,8 @@ describe("antigravity アダプター", () => {
   });
 
   it.each([
-    ["GNU (Linux の実行先)", GNU_STAT],
-    ["BSD (Mac の実行先)", BSD_STAT],
+    ["GNU (Linux のエージェント)", GNU_STAT],
+    ["BSD (Mac のエージェント)", BSD_STAT],
   ])("出力の更新時刻を %s の stat で数として読む", async (_label, fakeStat) => {
     const { caps, scripts } = fakeCaps({ snapshot: snapshot({ alive: true }) });
     await createAntigravityAdapter(caps).status(ctx("antigravity"));

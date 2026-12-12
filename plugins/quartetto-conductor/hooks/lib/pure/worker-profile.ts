@@ -10,9 +10,9 @@ export function workerProfile(kind: string): WorkerProfile | null {
   return isWorkerKind(kind) ? WORKER_PROFILES[kind] : null;
 }
 
-export function resolveAdapterKind(executor: string, agent?: string, start?: string): string {
+export function resolveAdapterKind(fallback: string, agent?: string, start?: string): string {
   if (agent === "claude") return start === "container" ? "claude-cloud" : "claude-local";
-  return agent || executor;
+  return agent || fallback;
 }
 
 /** 候補には操作の選択に必要な情報だけを載せ、接続先や設定全体は渡さない */

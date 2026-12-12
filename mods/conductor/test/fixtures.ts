@@ -1,6 +1,6 @@
 /**
- * テストの実行先とプロジェクトの config。暗黙の既定を外したので、以前の既定と同じ値を
- * 明示して渡す (packages/core/src/pure/worker.ts の EXECUTOR_CONFIG_KEYS・requireBranchPolicy)
+ * テストのエージェントとプロジェクトの config。暗黙の既定を外したので、以前の既定と同じ値を
+ * 明示して渡す (packages/core/src/pure/worker.ts の WORKER_CONFIG_KEYS・requireBranchPolicy)
  */
 
 /** 以前の既定 (PR を作る・base は main) と同じブランチの方針 */
@@ -12,8 +12,8 @@ export const PROJECT_CONFIG = {
   default_requires: [] as string[],
 };
 
-/** kind ごとの executor の config の必須の鍵 (以前の既定と同じ値) */
-export const EXECUTOR_CONFIG = {
+/** kind ごとの agent の config の必須の鍵 (以前の既定と同じ値) */
+export const AGENT_CONFIG = {
   "claude-local": {
     one_lease_per_project: false,
     ssh_host: "mac-a",

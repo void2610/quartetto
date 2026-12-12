@@ -1,13 +1,13 @@
-// 閉じた lease の Worker の常駐 (io.quartetto.qt-host-<lease>) が Mac に残っていれば片付ける。
-// 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
-import type { Caps } from "./caps.js";
-import { ghStatusShell, parseGhShellState } from "./executors/gh-rate-limit.js";
+import { ghStatusShell, parseGhShellState } from "./adapters/gh-rate-limit.js";
 import {
   type HostPlatform,
   hostPlatformOf,
   residentListShell,
   residentStopShell,
-} from "./executors/host-platform.js";
+} from "./adapters/host-platform.js";
+// 閉じた lease の Worker の常駐 (io.quartetto.qt-host-<lease>) が Mac に残っていれば片付ける。
+// 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
+import type { Caps } from "./caps.js";
 import { NO_SELF_HOST, isSelfHost, runShellOnHost, shellQuote } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import { type SessionSweepResult, sweepStaleSessions } from "./session-archive.js";

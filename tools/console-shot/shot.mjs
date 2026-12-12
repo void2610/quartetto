@@ -8,13 +8,13 @@ const [jwtPath, outDir] = process.argv.slice(2);
 const headers = { "Cf-Access-Jwt-Assertion": readFileSync(jwtPath, "utf8").trim() };
 const BASE = "http://localhost:8799";
 
-// 本番の snapshot から画面の行き先 (プロジェクト / タスク / 実行先) を拾う
+// 本番の snapshot から画面の行き先 (プロジェクト / タスク / エージェント) を拾う
 const snapRes = await fetch(`${BASE}/api/snapshot`, { headers });
 const snap = await snapRes.json();
 const projectId = snap.projects?.[0]?.id;
 const taskId = snap.tasks?.[0]?.id;
-const executorId = snap.executors?.[0]?.id;
-console.log("行き先:", { projectId, taskId, executorId });
+const agentId = snap.agents?.[0]?.id;
+console.log("行き先:", { projectId, taskId, agentId });
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 
@@ -274,7 +274,7 @@ async function phoneScreens(prefix, colorScheme) {
       .catch(() => undefined);
     await p.waitForTimeout(400);
   });
-  if (executorId) await shot(ctx, `#/resources/${executorId}`, `${prefix}-executor`);
+  if (agentId) await shot(ctx, `#/resources/${agentId}`, `${prefix}-agent`);
   await shot(ctx, "#/conductor", `${prefix}-reply-open`, openReply);
   await shot(ctx, "#/conductor", `${prefix}-image-viewer`, openImage);
   await shot(ctx, "#/conductor", `${prefix}-search`, async (p) => {

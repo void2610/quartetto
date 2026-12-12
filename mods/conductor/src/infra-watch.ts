@@ -1,4 +1,4 @@
-// CI の足場 (self-hosted ランナー・実行先) が落ちて CI が順番待ちのまま走らない、を拾う (conductor-wake.md B の理由)。
+// CI の足場 (self-hosted ランナー・エージェント) が落ちて CI が順番待ちのまま走らない、を拾う (conductor-wake.md B の理由)。
 // GitHub の API は1時間5000回をほかの道具と分け合うので、回数は洗う間隔と対象の PR を絞って抑える。
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";

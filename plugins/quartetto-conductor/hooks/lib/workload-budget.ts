@@ -1,4 +1,4 @@
-import { type LeaseWithContext, workerHostConfigOf } from "./pure/executor.js";
+import { type LeaseWithContext, workerHostConfigOf } from "./pure/worker.js";
 import {
   CHECK_EVERY_MS,
   FALLBACK_MEMORY_MB,
@@ -10,8 +10,8 @@ import {
   hasWorkloadOverride,
   usedMb,
 } from "./pure/workloads.js";
+import { workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { workDirShell } from "./executors/workspace.js";
 import { runShellOnHost } from "./host-shell.js";
 import { relayHostsOf } from "./host-sweep.js";
 import { hubGet, hubPatch } from "./hub-client.js";

@@ -97,8 +97,8 @@ export async function resumeLines(
       title = task?.title ?? "";
     }
     const name = nameById.get(lease.agent_id) ?? lease.agent_id;
-    const executor = lease.host_id ? `${name}・${lease.host_id}` : name;
-    lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
+    const agent = lease.host_id ? `${name}・${lease.host_id}` : name;
+    lines.push(`  - lease ${lease.id}（${agent}）${title ? `: ${title}` : ""}`);
   }
   for (const d of due) {
     const note = staleAgendaNote(d.stale_refs);

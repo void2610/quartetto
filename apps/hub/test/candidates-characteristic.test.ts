@@ -52,13 +52,13 @@ describe("配り先の特性 (案A の段1)", () => {
         : `claude-api-${c.provider_id}`
       : c.agent_id;
   const seq = (list: Body[]) => list.map((c) => `${label(c)}@${c.host_id ?? "-"}`);
-  const find = (list: Body[], executorId: string, hostId: string | null) =>
-    list.find((c) => label(c) === executorId && c.host_id === hostId);
+  const find = (list: Body[], agentId: string, hostId: string | null) =>
+    list.find((c) => label(c) === agentId && c.host_id === hostId);
 
   /** active な lease を直接置く。提供元の lease は、providers 表があれば提供先で数える形に寄せる */
   const insertLease = async (
     id: string,
-    executorId: string,
+    agentId: string,
     hostId: string | null,
     projectId: string,
   ) => {
@@ -68,13 +68,13 @@ describe("配り先の特性 (案A の段1)", () => {
       "claude-api-openrouter": "openrouter",
       "claude-api-zai": "zai",
     };
-    const provider = providerOf[executorId];
+    const provider = providerOf[agentId];
     await db
       .prepare(
         `INSERT INTO leases (id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
       )
-      .bind(id, provider ? "claude-api" : executorId, provider ?? null, hostId, projectId, TS, TS)
+      .bind(id, provider ? "claude-api" : agentId, provider ?? null, hostId, projectId, TS, TS)
       .run();
   };
   const deleteLease = async (id: string) => {

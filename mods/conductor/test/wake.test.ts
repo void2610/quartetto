@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { MUSE_ERROR_MESSAGE } from "../src/adapters/muse.js";
+import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/adapters/muse.js";
+import { NO_REPORT_MESSAGE } from "../src/adapters/verify.js";
 import type { Caps } from "../src/caps.js";
-import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
-import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
-import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
 import {
   LEASE_STILL_MS,
@@ -44,7 +44,7 @@ import {
   wakeOnSessionStart,
   workerStateDetail,
 } from "../src/wake.js";
-import { EXECUTOR_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG } from "./fixtures.js";
 
 /** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
 async function wakeTick(
@@ -328,7 +328,7 @@ describe("起床ループ (7.7)", () => {
     const base = Date.parse("2026-12-07T00:00:00.000Z");
     await wakeTick(caps, "https://hub.example", deps, new Date(base));
     expect(sent).toEqual([NO_DELIVERABLE_MESSAGE]);
-    // 送った続きで実行先の控えが上書きされても、報告の中身は Hub に残っている
+    // 送った続きでエージェントの控えが上書きされても、報告の中身は Hub に残っている
     expect(watchBeforeSend[0]).toEqual(
       expect.objectContaining({ action: "ask_deliverable", report_summary: "済んだ" }),
     );
@@ -977,7 +977,7 @@ describe("起床ループ (7.7)", () => {
               start: "relay",
               labels: ["tool:claude"],
               enabled: true,
-              config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+              config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
             },
           ],
         }),
@@ -1640,7 +1640,7 @@ describe("起床ループ (7.7)", () => {
     });
   });
 
-  describe("動かない lease (状態・実行先を問わず 10 分)", () => {
+  describe("動かない lease (状態・エージェントを問わず 10 分)", () => {
     const lease = {
       id: "lse_0123456789abcdef",
       agent_id: "muse-web",
@@ -2207,7 +2207,7 @@ describe("起床ループ (7.7)", () => {
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
     };
-    it("active な lease があれば1回だけ起こし、id・executor・題名が入る。5分の間隔は掛けない", async () => {
+    it("active な lease があれば1回だけ起こし、id・agent・題名が入る。5分の間隔は掛けない", async () => {
       const { caps, submitted } = fakeCaps([
         {
           match: (u, m) => u.includes("/v1/leases") && m === "GET",
@@ -3043,7 +3043,7 @@ describe("起動し直しの記憶の索引", () => {
   });
 });
 
-describe("CI の足場の落ち (ランナー・実行先)", () => {
+describe("CI の足場の落ち (ランナー・エージェント)", () => {
   const hub = "https://hub.example";
   const now = Date.parse("2026-12-04T02:00:00Z");
   const old = "2026-12-04T01:30:00Z";
@@ -3057,7 +3057,7 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
   function setup(opts: {
     checkRuns?: unknown[];
     runners?: unknown[];
-    executors?: unknown[];
+    agents?: unknown[];
     ssh?: (argv: string[]) => number;
   }) {
     const routes: Route[] = [
@@ -3067,7 +3067,7 @@ describe("CI の足場の落ち (ランナー・実行先)", () => {
       { match: (u) => u.includes("/v1/projects"), respond: () => ({ items: [] }) },
       {
         match: (u) => u.includes("/v1/agents"),
-        respond: () => ({ items: opts.executors ?? [] }),
+        respond: () => ({ items: opts.agents ?? [] }),
       },
     ];
     const fake = fakeCaps(routes);
@@ -3330,7 +3330,7 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
     });
   });
 
-  it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
+  it("finished のまま 10 分で1回だけ、lease・エージェント・タスクの題と決めることを書いて要対応で起こす", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
     await tick(caps, finished, 0);
     // Muse の休みは2回目から status を引かないが、記録した動きで見張る
@@ -3455,15 +3455,15 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
 });
 
 describe("起こしの Worker の節の1行", () => {
-  it("failed には落ちた理由 (実行先に届かない) を添える", () => {
+  it("failed には落ちた理由 (エージェントに届かない) を添える", () => {
     expect(
       workerStateDetail({
         state: "failed",
         reason:
-          "実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+          "エージェント win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
       }),
     ).toBe(
-      "：実行先 win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
+      "：エージェント win-a に届かず Worker が消えました。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直してください。Worker には催促していません",
     );
     expect(workerStateDetail({ state: "needs_input", questions: ["a", "b"] })).toBe("：a / b");
     expect(workerStateDetail({ state: "working" })).toBe("");

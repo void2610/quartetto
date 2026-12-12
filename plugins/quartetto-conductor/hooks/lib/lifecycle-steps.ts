@@ -4,14 +4,14 @@ import {
   adapterKindOf,
   profileOf,
   workerHostConfigOf,
-} from "./pure/executor.js";
+} from "./pure/worker.js";
 import { acceptanceRefusal } from "./acceptance.js";
+import { unpushedWorkRefusal } from "./adapters/workspace-git.js";
+import { leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
-import { unpushedWorkRefusal } from "./executors/workspace-git.js";
-import { leaseWorkdir, runOnLeaseHost } from "./executors/workspace.js";
 
-import { archiveMuseThread } from "./executors/muse.js";
+import { archiveMuseThread } from "./adapters/muse.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
@@ -60,7 +60,7 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
   prepare: prepareLeftoverWork,
 };
 
-// 直したガードが Worker に届くよう、起こす前に実行先へ quartetto-worker の置き場を用意し、
+// 直したガードが Worker に届くよう、起こす前にホストへ quartetto-worker の置き場を用意し、
 // --plugin-dir でその Worker の claude だけに読み込ませる (user スコープには入れない)。失敗しても起こす
 export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
@@ -132,7 +132,7 @@ export const MUSE_UNITY_STEP: LifecycleStep = {
   cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
 };
 
-// Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。実行先の種類によらない
+// Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。エージェントの種類によらない
 export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
   name: "muse-thread-words",
   appliesTo: (lease) => museThreadOf(lease) !== null,
@@ -156,12 +156,12 @@ export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
 
 export const RECORDING_BRIEF = [
   "# 録画の渡し方",
-  "人間は録画を Console のタスクから再生する。録画（前後の比べ・動きの確かめ）を作ったら、mp4（H.264・yuv420p・-movflags +faststart、64MB 以下）で実行先に置く。",
-  '- qt-report の artifacts に {"kind": "video", "ref": "<実行先での mp4 の絶対パス>"} で書く。Quartetto が実行先から取ってタスクの成果物にする。',
+  "人間は録画を Console のタスクから再生する。録画（前後の比べ・動きの確かめ）を作ったら、mp4（H.264・yuv420p・-movflags +faststart、64MB 以下）でホストに置く。",
+  '- qt-report の artifacts に {"kind": "video", "ref": "<ホストでの mp4 の絶対パス>"} で書く。Quartetto がホストから取ってタスクの成果物にする。',
   "- コマの連番のままにせず、報告の前に mp4 にまとめる。",
 ].join("\n");
 
-// 人間は録画を Console のタスクから再生するので、mp4 を実行先に置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
+// 人間は録画を Console のタスクから再生するので、mp4 をホストに置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
 export const RECORDING_STEP: LifecycleStep = {
   name: "recording",
   appliesTo: () => true,

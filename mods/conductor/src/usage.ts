@@ -203,7 +203,7 @@ async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow
   return parseQtMuseUsage(result.stdout);
 }
 
-/** agy の executor の pool (Antigravity の枠) */
+/** agy の agent の pool (Antigravity の枠) */
 export const ANTIGRAVITY_POOL_ID = "google-pro";
 const ANTIGRAVITY_USAGE_TIMEOUT_MS = 60_000;
 /** agy usage の窓の名前を、Console と水準の境目が読む窓の種類へ */
@@ -251,10 +251,10 @@ async function measureAgyWindows(caps: Caps, model: string | null): Promise<Usag
 // --- 使用量の測り方の抽象 (UsageSource) ---
 // pool ごとに「何を・どうやって測るか」「止める水準で pool を止めるか」「水準変化で
 // Conductor を起こすか」だけが違う。測る周期・Hub への書き込み・変化の検知は
-// poolUsageTick が一本で担う。新しい実行先の枠は USAGE_SOURCES へ1件足せばよい。
+// poolUsageTick が一本で担う。新しいエージェントの枠は USAGE_SOURCES へ1件足せばよい。
 
-/** Hub の executor 一覧の、測る側が要る分だけの形 */
-export interface ExecutorSummary {
+/** Hub の agent 一覧の、測る側が要る分だけの形 */
+export interface AgentSummary {
   id: string;
   kind?: string;
   pool_id?: string | null;
@@ -270,7 +270,7 @@ export interface UsageSource {
   measureEveryMs: number;
   /** 止める水準で pool を戻る時刻まで止めるか */
   pauseOnStop: boolean;
-  measure: (caps: Caps, executors: readonly ExecutorSummary[]) => Promise<UsageWindow[]>;
+  measure: (caps: Caps, agents: readonly AgentSummary[]) => Promise<UsageWindow[]>;
   /** 水準が変わったときに Conductor へ伝える文。無い source は起こさない */
   levelChangeText?: (
     prev: UsageLevel,
@@ -305,13 +305,13 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
     description: "Muse の契約枠",
     measureEveryMs: MUSE_USAGE_MEASURE_EVERY_MS,
     pauseOnStop: false,
-    measure: (caps, executors) => {
-      const muse = executors.find((e) => agentDefinition(e.kind ?? "")?.usage === "muse");
+    measure: (caps, agents) => {
+      const muse = agents.find((e) => agentDefinition(e.kind ?? "")?.usage === "muse");
       if (!muse) return Promise.resolve([]);
       const host = muse.config?.ssh_host;
       // ssh_host は登録で必須。無ければ補わずに誤りにする
       if (typeof host !== "string" || !host) {
-        return Promise.reject(new Error(`executor ${muse.id} の config.ssh_host がありません`));
+        return Promise.reject(new Error(`agent ${muse.id} の config.ssh_host がありません`));
       }
       return measureMuseWindows(caps, host);
     },
@@ -323,8 +323,8 @@ export const USAGE_SOURCES: readonly UsageSource[] = [
     description: "Antigravity の枠（Gemini アプリの枠とは別）",
     measureEveryMs: USAGE_MEASURE_EVERY_MS,
     pauseOnStop: false,
-    measure: (caps, executors) => {
-      const agy = executors.find((e) => agentDefinition(e.kind ?? "")?.usage === "antigravity");
+    measure: (caps, agents) => {
+      const agy = agents.find((e) => agentDefinition(e.kind ?? "")?.usage === "antigravity");
       if (!agy) return Promise.resolve([]);
       const model = typeof agy.config?.model === "string" ? agy.config.model : null;
       return measureAgyWindows(caps, model);
@@ -376,7 +376,7 @@ export async function poolUsageTick(
   caps: Caps,
   hubUrl: string,
   now: Date,
-  executors: readonly ExecutorSummary[],
+  agents: readonly AgentSummary[],
   measure: UsageSource["measure"] = source.measure,
   /** 人間が使用量を気にするなと言った言いつけの期限。上限の手前で止める前にだけ引く */
   waiver: () => Promise<number | null> = async () => null,
@@ -387,7 +387,7 @@ export async function poolUsageTick(
     return result;
   }
   entry.measuredAt = now.getTime();
-  const windows = await measure(caps, executors).catch(() => [] as UsageWindow[]);
+  const windows = await measure(caps, agents).catch(() => [] as UsageWindow[]);
   if (windows.length === 0) return result;
   if (!entry.loaded) {
     const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
@@ -520,33 +520,31 @@ export interface UsageWake {
   attention: boolean;
 }
 
-function setClaudeExecutorIds(items: readonly ExecutorSummary[]): void {
-  state.claudeExecutorIds = items
-    .filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID)
-    .map((e) => e.id);
+function setClaudeAgentIds(items: readonly AgentSummary[]): void {
+  state.claudeAgentIds = items.filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID).map((e) => e.id);
 }
 
 /** G-15・G-17 が使う Claude の id を、まだ読んでいなければその場で読む (起動直後は使用量の見回りが一度も走っていない) */
-export async function ensureClaudeExecutorIds(caps: Caps, hubUrl: string): Promise<void> {
-  if (state.claudeExecutorIds.length > 0) return;
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
-    items?: ExecutorSummary[];
+export async function ensureClaudeAgentIds(caps: Caps, hubUrl: string): Promise<void> {
+  if (state.claudeAgentIds.length > 0) return;
+  const agents = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
+    items?: AgentSummary[];
   } | null;
-  setClaudeExecutorIds(executors?.items ?? []);
+  setClaudeAgentIds(agents?.items ?? []);
 }
 
-/** 全 source の使用量を測る。executor 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
+/** 全 source の使用量を測る。agent 一覧は1回だけ読み、G-15 用の Claude の id も更新する */
 export async function usageTicks(
   caps: Caps,
   hubUrl: string,
   now: Date = new Date(),
   measures: Partial<Record<string, UsageSource["measure"]>> = {},
 ): Promise<{ wakes: UsageWake[] }> {
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
-    items?: ExecutorSummary[];
+  const agents = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
+    items?: AgentSummary[];
   } | null;
-  const items = executors?.items ?? [];
-  setClaudeExecutorIds(items);
+  const items = agents?.items ?? [];
+  setClaudeAgentIds(items);
   const wakes: UsageWake[] = [];
   for (const source of USAGE_SOURCES) {
     const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId], () =>

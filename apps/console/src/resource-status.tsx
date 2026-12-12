@@ -4,7 +4,7 @@ import type {
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
-export { executorLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
+export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
   const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
   if (paused)

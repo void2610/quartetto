@@ -103,7 +103,7 @@ describe("作業カードの成果物 (snapshot の lease)", () => {
 });
 
 describe("成果物の画面 (artifacts)", () => {
-  it("まとまりの kind だけを作った順の新しい順に返し、タスクの題・プロジェクト・実行先を付ける", async () => {
+  it("まとまりの kind だけを作った順の新しい順に返し、タスクの題・プロジェクト・エージェントを付ける", async () => {
     const page = await createConsoleService(rec.db).artifacts({ group: "report" });
     expect(page.items.slice(0, 2).map((a) => a.id)).toEqual(["x3", "x1"]);
     expect(page.items.every((a) => ["doc", "url", "file"].includes(a.kind))).toBe(true);
@@ -111,7 +111,7 @@ describe("成果物の画面 (artifacts)", () => {
       title: "比べた表",
       task_title: "タスク 0",
       project_id: "p0",
-      executor_name: "exec 4",
+      agent_name: "exec 4",
     });
     // 種の doc 50 件と x1・x3、PR 100 件と x4、コミットは x2 だけ
     expect(page.counts).toEqual({ report: 52, pr: 101, commit: 1 });

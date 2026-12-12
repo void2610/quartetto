@@ -21,10 +21,10 @@ Hub の `conductor.guard_denied` はルール ID だけを受け取る。詳細�
 | リポジトリの方針、PR、マージ、push、デプロイ前の CI | `guard-git.ts` |
 | 生成物、環境の設定、常駐プロセス、署名環境 | `guard-environment.ts` |
 | 共有枠、委任理由、サブエージェント、担当するフォルダ | `guard-delegation.ts` |
-| 実行先ごとに利用できる操作 | `packages/core/src/pure/agent-catalog.ts` |
+| エージェントごとに利用できる操作 | `packages/core/src/pure/agent-catalog.ts` |
 | 何を優先するか、成果をどう評価するか | `CLAUDE.md` |
 
-実行先が増えても共有枠を消費するかは Hub の契約枠で判定する。実行先の名前を列挙しない。シェルの書き込み先の抽出は `shell-write-targets.ts` が行い、対象のフォルダや委任先はそこで決めない。
+エージェントが増えても共有枠を消費するかは Hub の契約枠で判定する。エージェントの名前を列挙しない。シェルの書き込み先の抽出は `shell-write-targets.ts` が行い、対象のフォルダや委任先はそこで決めない。
 
 ## ルールごとの確認
 

@@ -122,11 +122,11 @@ export interface ConsoleArtifactBrief {
   created_at: string;
 }
 
-/** 成果物の画面の1行。タスクの題とプロジェクト、作った lease の実行先の名前を付ける */
+/** 成果物の画面の1行。タスクの題とプロジェクト、作った lease のエージェントの名前を付ける */
 export interface ConsoleArtifactListItem extends ConsoleArtifactBrief {
   task_title: string | null;
   project_id: string | null;
-  executor_name: string | null;
+  agent_name: string | null;
 }
 
 /** 成果物の画面の続きの位置 (作った時刻と id) */
@@ -345,7 +345,7 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / executors / pools は CN-23 で追加 */
+/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / agents / pools は CN-23 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];

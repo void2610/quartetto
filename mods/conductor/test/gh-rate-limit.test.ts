@@ -1,17 +1,17 @@
 // GitHub の API の上限を、gh の認証切れや「コミットが見つからない」と読み違えない
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Caps, HubFetch, ProcessRun, ToolCall } from "../src/caps.js";
 import {
   isRateLimitDetail,
   parseGhShellState,
   parseRateLimit,
-} from "../src/executors/gh-rate-limit.js";
-import { createGithubReader } from "../src/executors/github.js";
-import { verifyFinished } from "../src/executors/verify.js";
+} from "../src/adapters/gh-rate-limit.js";
+import { createGithubReader } from "../src/adapters/github.js";
+import { verifyFinished } from "../src/adapters/verify.js";
+import type { Caps, HubFetch, ProcessRun, ToolCall } from "../src/caps.js";
 import { sweepStaleHosts } from "../src/host-sweep.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG } from "./fixtures.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 const result = (exitCode: number, stdout: string, stderr = ""): RunResult => ({
@@ -84,7 +84,7 @@ describe("報告の確かめ (EX-05)", () => {
       task_id: "tsk_0123456789abcdef",
       external_ref: { session_id: "s", brief_branch: "main", brief_pr: "none" },
     },
-    executor: { id: "cloud", kind: "claude-cloud", capabilities: [], config: {} },
+    worker: { id: "cloud", kind: "claude-cloud", capabilities: [], config: {} },
     project: {
       id: "demo",
       repo: "https://github.com/sample-team/demo",
@@ -167,14 +167,14 @@ describe("見回りの認証の確かめ", () => {
                   start: "relay",
                   labels: ["tool:claude"],
                   enabled: true,
-                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+                  config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
                 },
                 {
                   id: "mac-b",
                   start: "relay",
                   labels: ["tool:claude"],
                   enabled: true,
-                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+                  config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
                 },
               ],
             },

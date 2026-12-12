@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 import { AGENT_KINDS, agentDefinition, limitHandoffOf } from "../src/pure/agent-catalog.js";
-import { EXECUTOR_CONFIG_KEYS } from "../src/pure/executor.js";
 import {
   WORKER_PROFILES,
   resolveAdapterKind,
   workerOperations,
 } from "../src/pure/worker-profile.js";
+import { WORKER_CONFIG_KEYS } from "../src/pure/worker.js";
 
 it("すべての働き方から台ごとの操作・旧形式の設定・表示名を引ける", () => {
   const adapters = new Set<string>();
@@ -17,7 +17,7 @@ it("すべての働き方から台ごとの操作・旧形式の設定・表示�
       adapters.add(adapter);
       expect(agentDefinition(adapter)).toBe(agentDefinition(kind));
       expect(workerOperations(adapter, {})?.send).toBe(agentDefinition(kind)?.profile?.send);
-      expect(EXECUTOR_CONFIG_KEYS[adapter]).toBeDefined();
+      expect(WORKER_CONFIG_KEYS[adapter]).toBeDefined();
     }
   }
   expect(adapters).toEqual(new Set(Object.keys(WORKER_PROFILES)));

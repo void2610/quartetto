@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
@@ -18,13 +18,13 @@ function ctx(data: Record<string, unknown> | null, kind = "claude-local"): Lease
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },
-    executor: { id: "win-a", kind, capabilities: [], config: {} },
+    worker: { id: "win-a", kind, capabilities: [], config: {} },
     project: { id: "demo", repo: null, config: {} },
     ...(data ? { task: { id: "tsk_0123456789abcdef", title: "t", data } } : {}),
   } as unknown as LeaseWithContext;
 }
 
-/** Hub の executors と qt-muse history を返す Caps。呼んだ argv と待ち時間を控える */
+/** Hub の agents と qt-muse history を返す Caps。呼んだ argv と待ち時間を控える */
 function fakeCaps(
   history: unknown,
   seen: { argv: readonly string[]; timeoutMs?: number }[] = [],
@@ -91,7 +91,7 @@ describe("Muse のスレッドの人間の発言を指示書に載せる", () =>
     expect(formatHumanWords(URL, [{ role: "muse", text: "やりました" }])).toBeNull();
   });
 
-  it("タスクに from_muse_thread があるときだけ、実行先の種類によらず history を全件読んで指示書に足す", async () => {
+  it("タスクに from_muse_thread があるときだけ、エージェントの種類によらず history を全件読んで指示書に足す", async () => {
     const seen: { argv: readonly string[]; timeoutMs?: number }[] = [];
     const caps = fakeCaps({ messages: [{ role: "human", text: "画面端の円形の色収差" }] }, seen);
     const out = await runBrief(LIFECYCLE_STEPS, caps, ctx({ from_muse_thread: URL }), {
