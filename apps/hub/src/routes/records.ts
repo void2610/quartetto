@@ -1,5 +1,6 @@
 // utterances / memories / agenda / journal (6.8, 11節)
 import {
+  HUMAN_DONE_KIND,
   agendaCreateSchema,
   agendaPatchSchema,
   artifactFileSegment,
@@ -22,7 +23,7 @@ import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../att
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { recomputeTaskState, syncHumanWait } from "../task-state.js";
+import { recomputeTaskState, registerHumanDoneArtifact, syncHumanWait } from "../task-state.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
@@ -270,6 +271,8 @@ const artifactOut = (r: ArtifactRow) => ({
   updated_at: r.updated_at,
 });
 const eventOut = (r: EventRow) => ({
+  // human_done の ref に使う出来事の id
+  id: `evt_${r.seq}`,
   seq: r.seq,
   task_id: r.task_id,
   lease_id: r.lease_id,
@@ -637,7 +640,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     if (input.type === "worker.status" && input.task_id) {
       await recomputeTaskState(c.env.DB, input.task_id);
     }
-    return c.json({ seq }, 201);
+    return c.json({ seq, id: `evt_${seq}` }, 201);
   });
 
   app.get("/events", async (c) => {
@@ -676,6 +679,17 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       );
     }
     const input = { ...parsed, kind: normalizeArtifactKind(parsed.kind, parsed.ref) };
+    // 人の手の作業の済みは、記録の実在とタスクの見分けを確かめてから登録する
+    if (input.kind === HUMAN_DONE_KIND) {
+      const row = await registerHumanDoneArtifact(db, {
+        taskId: input.task_id,
+        ref: input.ref,
+        leaseId: input.lease_id,
+        state: input.state,
+        data: input.data,
+      });
+      return c.json(artifactOut(row));
+    }
     const existing = await db
       .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
       .bind(input.kind, input.ref)

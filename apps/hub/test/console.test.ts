@@ -605,18 +605,20 @@ describe("返信・完了にするでボールを Conductor へ移す", () => {
   const dataOf = async (svc: ReturnType<typeof createConsoleService>, id: string) =>
     (await svc.snapshot()).tasks.find((t) => t.id === id)?.data;
 
-  it("タスクへの返信 (note) と完了にする (go) で waiting_on が conductor になり判断待ちから消える", async () => {
+  it("タスクへの返信 (note) で waiting_on が conductor になり、完了にする (go) では human_done で完了して判断待ちから消える", async () => {
     const svc = createConsoleService(env.DB);
     const noted = await waitingTask("返信で移る");
     const gone = await waitingTask("完了で移る");
     await svc.postMessage({ action: "note", ref: noted, text: "聞きました。音は出ます" });
     await svc.postMessage({ action: "go", ref: gone, text: "完了にする" });
-    for (const id of [noted, gone]) {
-      const data = await dataOf(svc, id);
-      expect(data?.waiting_on).toBe("conductor");
-      expect(data?.human_action).toBeUndefined();
-      expect(data?.summary).toBe("要約");
-    }
+    const data = await dataOf(svc, noted);
+    expect(data?.waiting_on).toBe("conductor");
+    expect(data?.human_action).toBeUndefined();
+    expect(data?.summary).toBe("要約");
+    // 完了したタスクは snapshot の未完了の一覧から消える
+    expect(await dataOf(svc, gone)).toBeUndefined();
+    const task = await req(`/v1/tasks/${gone}`);
+    expect((task.body as { status: string }).status).toBe("done");
   });
 
   it("「詳しく聞く」の伝言ではボールを移さない", async () => {

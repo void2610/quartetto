@@ -16,7 +16,7 @@
 | `in_progress` | 進行中 | Worker（Conductor 自身を含む）が付いている |
 | `waiting` | 待ち | 人間にしかできない頼み（`waiting_on: human`）か、タスクに結びついた判断のカード（開いた `question_to_human`）を出し、答えを待っている |
 | `review` | レビュー | 結びついた PR が開いていて、マージを待っている |
-| `done` | 完了 | Worker が済みで外れ（開いた PR は無い）、タスクに成果物の URL がある、または結びついた PR がマージされた |
+| `done` | 完了 | Worker が済みで外れ（開いた PR は無い）、タスクに成果物の URL がある、結びついた PR がマージされた、または人の手の作業に `human_done` の成果物が付いた |
 | `interrupted` | 中断 | Worker が済まずに外れた（開いた PR は無い）、または PR がマージされずに閉じられた |
 | `cancelled` | 取り消し | 取り消した |
 
@@ -34,6 +34,7 @@
 | 終えた Worker の `worker.status` の `working` | 進行中に戻る |
 | `artifact`（kind が pr。Worker がいないとき） | 開いた PR があればレビュー、すべて閉じてマージがあれば完了、マージが無ければ中断 |
 | `artifact`（ref が http(s)。kind は問わない） | 状態は変えない。完了の関門で成果物の URL として数える |
+| `artifact`（kind が `human_done`） | 完了（開いた PR があればレビュー。取り消しは変えない） |
 | 関門の中断に URL の成果物が付く | 完了（開いた PR があればレビュー） |
 | `task.human_request` | 待ち（頼む前の状態を覚える） |
 | `task.human_answered` | 頼む前の状態（その間に Worker が付いていれば進行中） |
@@ -56,6 +57,10 @@
 - Worker の報告の関門は mod が持つ。`status: done` の報告で `deliverableUrls` が空なら、mod は完了として受けず、Worker の状態を `needs_input` にして（Hub の `worker.status` の `report_status` も `needs_input` で記録する）、「完了の報告に成果物の URL がありません。コードの作業は PR かコミットの URL、調べ物は Artifact などのリンクを artifacts に入れて、報告を出し直してください」という文を Worker へ送り直す。URL のある報告は、pr と URL の artifacts を PUT /v1/artifacts でタスクの成果物に登録する（task_id・lease_id 付き。同じ URL は二重に登録しない）。
 - 調べ物と文書（lease の `external_ref.work_kind` が `research` か `docs`）は、報告の本文を Conductor が Artifact にする決まりなので、`status: done` の報告に URL が無くても Worker へ送り直さない。mod は済んだ報告のまま `worker.status` を記録し（タスクはいったん `no_deliverable` の中断になる）、Conductor を「報告を Artifact にして kind: doc で付ける」で起こす。Conductor が成果物を登録すると、Hub が計算し直して完了にする。
 - 関門で中断にしたタスクは、mod の起こしで Conductor に「成果物の URL が無いので完了にしていない」と出す（`task.status` の `reason: no_deliverable` を起こしの流れに載せる）。
+- 人の手の作業のタスクは、成果物の URL の代わりに種類 `human_done` の成果物で完了にできる。`ref` は Hub にある記録の id で、人間の発言（`con_…`）か、そのタスクの出来事（`evt_<seq>`。Conductor が確かめた結果を `qt_event_add` で残したもの）のどちらかである。人の手の作業のタスクの見分けは `packages/core/src/pure/deliverable.ts` の `isHumanActionTask` の1か所で決める。`data.waiting_on` が `human` だったことがあり（いま `human` か、`task.human_request` の出来事がある）、`data.human_action` か `data.why_human` のどちらかを持つタスクである。いまの `data.waiting_on` が `condition` でも、条件待ちの間に `human_done` が付けば完了にする。
+- Hub は `PUT /v1/artifacts` で `human_done` を登録するとき、タスクが人の手の作業のタスクであること、`ref` の記録が実在し、`con_…` なら人間の発言であること、`evt_…` ならそのタスクの出来事であることを確かめ、満たさなければ断る。ほかのタスクの関門は変えない。登録できたら出来事 `artifact` を足して状態を決め直し、完了にする（開いた PR があればレビュー）。
+- Console の `go` の発言が人の手の作業のタスクに向き、文が済んだことを言うとき（判定は `isHumanDoneText` の1か所。「済んだ」「やった」「done」などと、タスクの `data.done_label` と同じ文）、Hub がその発言を `human_done` として自動で登録する。
+- Conductor は `qt_artifact_upsert` で `human_done` を登録でき、`qt_work_end` の `deliverables` に渡しても閉じられる。
 
 ## 2.2 人間の言った症状
 
@@ -99,7 +104,7 @@
 
 ## 5. Conductor 自身の作業
 
-Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。`qt_work_end` は、タスクに http(s) の成果物が無ければ断って URL の登録を求める。引数 `deliverables`（{kind, ref} の配列）を渡せば、先に登録してから外す。
+Conductor が自分で進める作業（Quartetto の中核など）も、Worker と同じ移り方に乗せる。実行先 `conductor`（kind も `conductor`）を Hub に登録し、`qt_work_begin` で lease を取り、`qt_work_end`（finished）で外す。`qt_work_end` は、タスクに http(s) の成果物も `human_done` も無ければ断って成果物の登録を求める。引数 `deliverables`（{kind, ref} の配列）を渡せば、先に登録してから外す。
 
 ## 6. 引き継ぎ
 
