@@ -72,6 +72,29 @@ export function permissionCardDomain(cardText: string | null): string | null {
   return cardText?.match(/\u2068([^\u2069]+)\u2069との情報共有/)?.[1] ?? null;
 }
 
+/**
+ * 許可のカードの持ち主の見出し。カードは発生元以外のスレッドの画面にも出るため、
+ * 本文の「このタスクはサイドチャット『…』から来ています」から取り出す。無ければ null
+ */
+export function permissionCardOriginTitle(cardText: string | null): string | null {
+  const title = cardText?.match(/このタスクはサイドチャット「([^」]+)」から来ています/)?.[1];
+  return title?.trim() ? title.trim() : null;
+}
+
+/**
+ * カードを宛先スレッドのものとして扱うか。持ち主の見出しが取れて宛先の見出しと
+ * 違うときだけ false。見出しの行が無いカードと、宛先の見出しが読めないときは
+ * 今どおり宛先のものとする
+ */
+export function permissionCardBelongsTo(
+  cardText: string | null,
+  targetTitle: string | null | undefined,
+): boolean {
+  const origin = permissionCardOriginTitle(cardText);
+  if (!origin || !targetTitle?.trim()) return true;
+  return origin === targetTitle.trim();
+}
+
 /** 「このサイトで常に許可」を押してよいか。カードの先が指定のドメインそのものの情報共有のときだけ null */
 export function approveSiteBlockedReason(cardText: string | null, domain: string): string | null {
   const signIn = approveBlockedReason(cardText);

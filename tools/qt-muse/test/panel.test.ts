@@ -4,9 +4,11 @@ import {
   backedSentAts,
   isPanelBusy,
   panelStatus,
+  panelStatusForThread,
   parsePanelItem,
   selectThreadPanelItems,
   selectThreadPanelItemsBySentAt,
+  textHasForeignTask,
   threadIdFromUrl,
 } from "../src/panel.js";
 import { toMuseStatus } from "../src/state.js";
@@ -21,6 +23,14 @@ describe("MU-20 パネルの状態", () => {
     );
     expect(panelStatus(["Muse", "今日", "項目", "13:45"])).toBeNull();
     expect(panelStatus(["Muse"])).toBeNull();
+  });
+
+  it("パネルの名前が宛先の見出しと違えば panel_status は unknown になる", () => {
+    const lines = ["スレッドA", "テストを編集中", "今日"];
+    expect(panelStatusForThread(lines, "スレッドA")).toBe("テストを編集中");
+    expect(panelStatusForThread(lines, "スレッドB")).toBe("unknown");
+    expect(panelStatusForThread(lines, null)).toBe("unknown");
+    expect(panelStatusForThread(["スレッドA", "今日"], "スレッドB")).toBeNull();
   });
 
   it("作業が無いときの表示 (リンク済み) と空は busy ではない", () => {
@@ -252,6 +262,51 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
     expect(selectThreadPanelItems([itemNoLink], urlA)).toEqual([]);
     expect(selectThreadPanelItems([itemB, itemNoLink], urlA)).toEqual([]);
     expect(selectThreadPanelItems([itemA], "https://muse.ai")).toEqual([]);
+  });
+});
+
+describe("別タスクの活動の項目の除外", () => {
+  const ownTaskId = "tsk_aaaa1111bbbb2222";
+  const foreign = {
+    lines: ["別の作業", "cd ~/workspace/quartetto-tskbbbb && sed …", "05:03"],
+    iconPath: null,
+    day: "今日",
+    link: null,
+  };
+  const mine = {
+    lines: ["自分の作業", "cd ~/workspace/quartetto-tskaaaa && sed …", "05:03"],
+    iconPath: null,
+    day: "今日",
+    link: null,
+  };
+
+  it("別タスクの作業場所が出た項目は、時刻が合っても経過に使わない", () => {
+    expect(
+      attributeThreadPanelItemsBySentAt([foreign], ["05:03"], ["05:03"], [], ownTaskId),
+    ).toEqual({ state: "none", items: [], candidates: [] });
+    expect(selectThreadPanelItemsBySentAt([foreign], ["05:03"], ["05:03"], [], ownTaskId)).toEqual(
+      [],
+    );
+  });
+
+  it("自分の作業場所（task id の頭）が出た項目は使う", () => {
+    expect(selectThreadPanelItemsBySentAt([mine], ["05:03"], ["05:03"], [], ownTaskId)).toEqual([
+      mine,
+    ]);
+    expect(textHasForeignTask("qt-work/tsk_aaaa1111bbbb2222 で作業中", ownTaskId)).toBe(false);
+    expect(textHasForeignTask("tsk_bbbb2222cccc3333 の作業", ownTaskId)).toBe(true);
+    expect(textHasForeignTask("作業場所の印が無い行", ownTaskId)).toBe(false);
+  });
+
+  it("詳細に別タスクの task id が出た項目も除外する", () => {
+    const withDetail = {
+      ...mine,
+      lines: ["作業", "コマンドを実行中", "05:03"],
+      detailLines: ["cd ~/workspace/qt-work/tsk_bbbb2222cccc3333 && pnpm test"],
+    };
+    expect(
+      selectThreadPanelItemsBySentAt([withDetail], ["05:03"], ["05:03"], [], ownTaskId),
+    ).toEqual([]);
   });
 });
 
