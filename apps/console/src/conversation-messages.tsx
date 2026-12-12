@@ -90,8 +90,8 @@ function LeaseCard({
 }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
   if (!task) return null;
-  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
-  const executorName = executor?.name ?? lease.executor_id;
+  const executor = (snapshot.agents ?? []).find((e) => e.id === lease.agent_id);
+  const executorName = executor?.name ?? lease.agent_id ?? "Worker";
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   const chip = leaseChip(lease);
   return (

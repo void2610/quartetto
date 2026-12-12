@@ -1658,7 +1658,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         events: snapshot.events as never,
       },
     });
-    expect(detail).toContain("経過");
+    expect(detail).toContain("実行履歴");
     expect(detail).toContain("作業中");
     expect(detail).not.toContain('"status":');
   });
