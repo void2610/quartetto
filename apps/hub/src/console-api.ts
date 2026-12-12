@@ -17,26 +17,14 @@ import {
   reviveConductorIfDown,
 } from "./conductor-power.js";
 import { consoleInboxClient } from "./console-inbox.js";
-import { type RelayStatusFn, createConsoleService } from "./console-service.js";
+import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 
 export class ConsoleApi extends WorkerEntrypoint<Env> {
   private service() {
     // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
-    // CN-23: executors のつながりは RelayHub の /status に聞く
-    const relayStatus: RelayStatusFn | undefined = this.env.RELAY_HUB
-      ? async (host: string) => {
-          const stub = this.env.RELAY_HUB?.getByName(host);
-          if (!stub) return false;
-          const res = await stub.fetch(
-            new Request(`https://relay/v1/relay/${encodeURIComponent(host)}/status`),
-          );
-          if (!res.ok) return false;
-          const body = (await res.json()) as { agent_connected?: unknown };
-          return body.agent_connected === true;
-        }
-      : undefined;
+    // CN-23: executors・台のつながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
     // CN-25: Console の長い待ち受けも同じ ConsoleInbox で待つ
     const wait = this.env.CONSOLE_INBOX
       ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
@@ -45,7 +33,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     const power = send
       ? (action: PowerAction) => requestConductorPower(this.env.DB, action, send)
       : undefined;
-    return createConsoleService(this.env.DB, notify, relayStatus, wait, power);
+    return createConsoleService(this.env.DB, notify, wait, power);
   }
   async summary() {
     return this.service().summary();

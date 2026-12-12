@@ -1393,9 +1393,11 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["POST", "/v1/relay/mac-b/s1/close"],
       ];
       for (const [method, path] of allowed) {
-        // テストの env には RELAY_HUB が無いので 500 になるが、認証と範囲の検査は越えている
+        // テストの env には RELAY_HUB が無いので中継そのものは 500 になるが、
+        // 認証と範囲の検査は越えている。status だけは D1 を読むので 200
         const res = await museReq(key, path, { method });
-        expect([method, path, res.status]).toEqual([method, path, 500]);
+        const expected = path.endsWith("/status") ? 200 : 500;
+        expect([method, path, res.status]).toEqual([method, path, expected]);
       }
       const denied: [string, string][] = [
         ["GET", "/v1/relay/mac-a/status"],

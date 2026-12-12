@@ -8,6 +8,7 @@ import { addEvent } from "../src/db/helpers.js";
 import type { Env } from "../src/env.js";
 import { ApiError } from "../src/errors.js";
 import { RelayCore } from "../src/relay-core.js";
+import { writeRelayAgentStatus } from "../src/relay-status.js";
 import { wrapD1Database } from "./d1-limit.js";
 
 const HUB_TOKEN = "hub-token";
@@ -17,8 +18,12 @@ const AGENT_TOKEN = "agent-token-mac-b";
 class FakeRelayHub {
   readonly core: RelayCore;
   agentConnectedFlag = false;
+  statusCalls = 0;
 
-  constructor(db: D1Database, host: string) {
+  constructor(
+    private readonly db: D1Database,
+    private readonly host: string,
+  ) {
     this.core = new RelayCore({
       host,
       sendToAgent: () => this.agentConnectedFlag,
@@ -36,9 +41,12 @@ class FakeRelayHub {
       if (parts[2] === "agent") {
         this.agentConnectedFlag = true;
         this.core.setAgentConnected(true);
+        // 実物の RelayHub と同じく、接続を D1 に書く
+        await writeRelayAgentStatus(this.db, this.host, true);
         return new Response("agent-connected");
       }
       if (parts[2] === "status") {
+        this.statusCalls += 1;
         return Response.json({ agent_connected: this.core.isAgentConnected() });
       }
       if (parts[2] === "open") {
@@ -100,6 +108,7 @@ beforeAll(async () => {
     await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
     await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
     await readFile(join(migrationsDir, "0014_muse_keys.sql"), "utf8"),
+    await readFile(join(migrationsDir, "0041_relay_agent_status.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";
@@ -206,7 +215,7 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(events.results.map((r) => r.type)).toEqual(["relay.open", "relay.close"]);
   });
 
-  it("GET /v1/relay/:host/status はエージェントの接続の有無を返す (CN-23)", async () => {
+  it("GET /v1/relay/:host/status は D1 の接続の有無を返し、RelayHub を呼ばない (CN-23)", async () => {
     const connectedRes = await call("/v1/relay/mac-b/status", {}, HUB_TOKEN);
     expect(connectedRes.status).toBe(200);
     expect(connectedRes.body).toEqual({ agent_connected: true });
@@ -214,6 +223,9 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(disconnectedRes.status).toBe(200);
     expect(disconnectedRes.body).toEqual({ agent_connected: false });
     expect((await call("/v1/relay/mac-b/status")).status).toBe(401);
+    // 接続の確かめで Durable Object を起こしていない
+    expect(hubFor("mac-b").statusCalls).toBe(0);
+    expect(hubFor("mac-a").statusCalls).toBe(0);
   });
 
   it("無い stream への up は 404", async () => {
