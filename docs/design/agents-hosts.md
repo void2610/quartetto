@@ -147,7 +147,9 @@ WorkerProfile の recovery は待機中の照会を省くか、停滞した作�
 
 Codex はエージェントの1行で足す。ホストとは別に定義し、組めるかはホストの `tool:codex` ラベル（CLI が入っているホストにホスト情報の報告が付ける）との計算で決まる。組ごとの行は作らない。
 
-1. 枠の1行: `PUT /v1/pools/chatgpt-subscription`（`capacity`・`paused_until` は `null`。使用量の自動計測は無いので、停止は人が動かす）。
+1. 枠の1行: `PUT /v1/pools/chatgpt-subscription`（`capacity`・`paused_until` は `null`。使用率は自動計測し、停止は手動で指定する）。
 2. エージェントの1行: `qt_agent_put` で `codex` を登録する。`kind: codex`・`pool_id: chatgpt-subscription`・`needs: ["tool:codex"]`・`abilities: ["coding"]`（`send:midway`・`out:artifact` は付けない）・`config: {cli_path: "codex", model: null}`・`enabled`・`sort_order` は並びの中の置き場所。
+
+Conductor は5分ごとに自身のホストで登録済みの `cli_path` から `codex app-server` を起動し、[アカウントの利用上限](https://developers.openai.com/codex/app-server/) を `account/rateLimits/read` で読む。同じ ChatGPT アカウントを使うホスト間で一つの契約枠を共有する想定。測定ホストには Python 3 と ChatGPT にログインした Codex CLI が必要。対象は `codex` の枠で、期間は `windowDurationMins` から判定する。週間枠だけの契約もある。取得に失敗した場合は前回の値と測定時刻を維持する。リソース画面のメーターはこの枠の使用率とリセット時刻を表示する。
 
 起こし方は `codex exec -C <作業フォルダ> -m <モデル> -s workspace-write -c approval_policy="never" --json -o <最後の返事のファイル> --ephemeral` の非対話実行で、指示書は標準入力で渡す。台の作業フォルダで動くので、準備と後片付けは claude-local と同じ段（別の clone・書きかけの退避・未 push の確認・一体プロセス）を通る。`--ephemeral` なのでセッションは残らず、終わった後の続きの送信（resume）は効かないことがある。

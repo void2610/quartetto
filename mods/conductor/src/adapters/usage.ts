@@ -1,11 +1,13 @@
 import { AGENT_CATALOG, METERED_KINDS, type MeteredKind } from "@quartetto/core/pure/agent-catalog";
 import { readAgyUsage } from "./antigravity-usage.js";
 import { readClaudeUsage } from "./claude-usage.js";
+import { readCodexUsage } from "./codex-usage.js";
 import { readMuseUsage } from "./muse-usage.js";
 import type { AgentSummary, UsageReader } from "./usage-common.js";
 
 const readers: Record<MeteredKind, UsageReader> = {
   claude: readClaudeUsage,
+  codex: readCodexUsage,
   muse: readMuseUsage,
   antigravity: readAgyUsage,
 };
