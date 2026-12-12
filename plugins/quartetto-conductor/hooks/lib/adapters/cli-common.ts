@@ -16,7 +16,7 @@ import {
 import { WORKER_PROFILES, type WorkerKind } from "../pure/worker-profile.js";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
-import { runShellOnHost, shellQuote } from "../host-shell.js";
+import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import { hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { verifyFinished } from "./verify.js";
 import { projectLocalOf, workDirShell } from "./workspace.js";
@@ -163,7 +163,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const binary = binaryOf(lease);
     const name = binary.split("/").pop() || binary;
     return [
-      `qt_bin=${shellQuote(binary)}`,
+      `qt_bin=${shellQuoteHomePath(binary)}`,
       `[ -x "$qt_bin" ] || qt_bin=$(command -v ${shellQuote(name)} || printf %s "$qt_bin")`,
     ];
   };
