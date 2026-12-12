@@ -1,13 +1,13 @@
-import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
+import { INTERRUPTIBLE_AGENT_KINDS } from "@quartetto/core/pure/worker";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { beforeEach, describe, expect, it } from "vitest";
+import { createAdapter } from "../src/adapters/registry.js";
 import type { Caps } from "../src/caps.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
-import { createAdapter } from "../src/executors/registry.js";
 import { awaitingReaction } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const TASK = "tsk_aaaaaaaaaaaaaaaa";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -26,7 +26,7 @@ interface Call {
   body: Record<string, unknown>;
 }
 
-/** Hub と道具の偽物。kind の実行先の lease が1つ、TASK に active で付いている */
+/** Hub と道具の偽物。kind のエージェントの lease が1つ、TASK に active で付いている */
 function fakeCaps(
   kind: string,
   opts: { leases?: unknown[]; toolError?: string } = {},
@@ -57,7 +57,7 @@ function fakeCaps(
           id: "ex1",
           kind,
           capabilities: [],
-          config: (EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] ?? {},
+          config: (AGENT_CONFIG as Record<string, Record<string, unknown>>)[kind] ?? {},
         }),
       );
     if (url.includes("/v1/projects/"))
@@ -121,7 +121,7 @@ describe("Console の「止める」を mod がその場で処理する", () => 
     expect(text).toContain("止められませんでした（session not found）");
   });
 
-  it("止め方の無い実行先の lease は止めず、その旨を返す", async () => {
+  it("止め方の無いエージェントの lease は止めず、その旨を返す", async () => {
     const { caps, calls, tools } = fakeCaps("codex");
     await pickConsoleMessages(caps, "https://hub.example", [stopMsg]);
     expect(tools).toEqual([]);
@@ -143,13 +143,13 @@ describe("Console の「止める」を mod がその場で処理する", () => 
     expect(replies(calls)).toHaveLength(0);
   });
 
-  it("interrupt を持つアダプターは INTERRUPTIBLE_EXECUTOR_KINDS とそろう (Console はこの一覧で出し分ける)", () => {
+  it("interrupt を持つアダプターは INTERRUPTIBLE_AGENT_KINDS とそろう (Console はこの一覧で出し分ける)", () => {
     const caps = {} as Caps;
     for (const [kind, profile] of Object.entries(WORKER_PROFILES)) {
       const adapter = createAdapter(caps, kind);
       expect(adapter?.kind).toBe(kind);
       expect(Boolean(adapter?.approve && adapter?.deny), kind).toBe(profile.approval);
-      expect(Boolean(adapter?.interrupt), kind).toBe(INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind));
+      expect(Boolean(adapter?.interrupt), kind).toBe(INTERRUPTIBLE_AGENT_KINDS.includes(kind));
     }
   });
 });

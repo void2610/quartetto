@@ -2,10 +2,10 @@
 // mod が発言を拾った場でそのタスクの Worker の今の動きを止め (アダプターの interrupt)、結果を Console の会話に出す。
 // lease は閉じない (閉じるのは qt_exec_cancel / qt_exec_close)。人間が何が違うかを書き、Conductor が Worker に伝えて続けさせる。
 // lease の準備・後片付けの段 (worker-lifecycle.md) ではない: lease の状態は変えず、動いている Worker への操作だけを行う
-import { adapterKindOf } from "./pure/executor.js";
+import { adapterKindOf } from "./pure/worker.js";
+import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
-import { createAdapter } from "./executors/registry.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
 
@@ -32,7 +32,10 @@ async function interruptLease(
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
     const adapter = createAdapter(caps, adapterKindOf(ctx));
     if (!adapter?.interrupt) {
-      return { ok: false, line: `${label}：この実行先には今の動きだけを止める口がありません` };
+      return {
+        ok: false,
+        line: `${label}：このエージェントには今の動きだけを止める口がありません`,
+      };
     }
     await adapter.interrupt(ctx);
     noteSent(row.id, new Date(), { nextState: "unknown", stage: false });

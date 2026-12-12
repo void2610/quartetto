@@ -1,5 +1,5 @@
-// 実行先や対象に固有の準備・後片付けは LifecycleStep を1件足して載せ、exec-tools は種類を知らない (docs/design/worker-lifecycle.md)
-import type { LeaseWithContext } from "./pure/executor.js";
+// エージェントや対象に固有の準備・後片付けは LifecycleStep を1件足して載せ、exec-tools は種類を知らない (docs/design/worker-lifecycle.md)
+import type { LeaseWithContext } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
 
 export type CleanupReason = "closed" | "cancelled" | "start_failed";

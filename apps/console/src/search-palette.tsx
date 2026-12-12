@@ -125,7 +125,7 @@ export function SearchPalette({
   );
   const navItems = [
     { hash: "#/conductor", label: "Conductor との会話", icon: <MessageSquare size={16} /> },
-    { hash: "#/resources", label: "すべての実行先", icon: <Server size={16} /> },
+    { hash: "#/resources", label: "すべてのリソース", icon: <Server size={16} /> },
   ].filter((n) => includesQuery(n.label, q));
   const go = (hash: string) => {
     window.location.hash = hash;
@@ -147,7 +147,7 @@ export function SearchPalette({
           <Command shouldFilter={false} className="search-command" label="検索">
             <div className="search-input-row">
               <CommandInput
-                placeholder="タスク・プロジェクト・実行先を探す"
+                placeholder="タスク・プロジェクト・エージェントを探す"
                 value={query}
                 onValueChange={setQuery}
                 autoFocus
@@ -220,26 +220,26 @@ export function SearchPalette({
                 </CommandGroup>
               ) : null}
               {agents.length > 0 ? (
-                <CommandGroup heading="実行先" className="search-group">
-                  {agents.map((executor) => (
+                <CommandGroup heading="エージェント" className="search-group">
+                  {agents.map((agent) => (
                     <CommandItem
-                      key={executor.id}
-                      value={`agent:${executor.id}`}
+                      key={agent.id}
+                      value={`agent:${agent.id}`}
                       className="search-item"
-                      onSelect={() => go(`#/resources/agents/${executor.id}`)}
+                      onSelect={() => go(`#/resources/agents/${agent.id}`)}
                     >
                       <AgentAvatar
-                        kind={executor.kind}
-                        name={executor.name}
+                        kind={agent.kind}
+                        name={agent.name}
                         className="search-avatar"
                         size={16}
                       />
                       <span className="search-item-main">
                         <span className="search-item-title">
-                          <Highlight text={executor.name} query={q} />
+                          <Highlight text={agent.name} query={q} />
                         </span>
                         <span className="search-item-sub">
-                          {kindLabel(executor.kind)} · {executor.enabled ? "待機" : "使わない"}
+                          {kindLabel(agent.kind)} · {agent.enabled ? "待機" : "使わない"}
                         </span>
                       </span>
                       <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />

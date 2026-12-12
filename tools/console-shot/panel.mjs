@@ -36,9 +36,9 @@ const task = (id, project_id, title, status, extra = {}) => ({
   updated_at: ago(0),
   ...extra,
 });
-const lease = (id, executor_id, project_id, task_id, activity_text, lastMin, extra = {}) => ({
+const lease = (id, agent_id, project_id, task_id, activity_text, lastMin, extra = {}) => ({
   id,
-  executor_id,
+  agent_id,
   project_id,
   task_id,
   status: "active",
@@ -60,7 +60,7 @@ const project = (id, name, repo) => ({
   created_at: ago(9999),
   updated_at: ago(9999),
 });
-const executor = (id, kind, name) => ({
+const agent = (id, kind, name) => ({
   id,
   kind,
   name,
@@ -112,13 +112,19 @@ const snapshot = {
   agenda: [],
   decided_agenda: [],
   tasks: [
-    task("tsk_wait", "quartetto", "Windows を Quartetto の Worker の実行先にする", "waiting", {
-      data: {
-        waiting_on: "human",
-        human_action:
-          "win-a で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。",
+    task(
+      "tsk_wait",
+      "quartetto",
+      "Windows を Quartetto の Worker のエージェントにする",
+      "waiting",
+      {
+        data: {
+          waiting_on: "human",
+          human_action:
+            "win-a で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。",
+        },
       },
-    }),
+    ),
     task("tsk_run1", "quartetto", "Console の作業パネルを設計し直す", "in_progress"),
     task("tsk_run2", "particle", "森の庭の発見の記録の一覧の字の大きさをそろえる", "in_progress"),
     task("tsk_stall", "color", "色の日記のエム一日目のシナリオの9件の直し", "in_progress"),
@@ -185,7 +191,7 @@ const snapshot = {
       task_id: "tsk_run2",
       lease_id: null,
       type: "lease.acquired",
-      payload: { executor_id: "muse" },
+      payload: { agent_id: "muse" },
       created_at: ago(90),
     },
     {
@@ -193,7 +199,7 @@ const snapshot = {
       task_id: "tsk_run1",
       lease_id: null,
       type: "lease.acquired",
-      payload: { executor_id: "conductor" },
+      payload: { agent_id: "conductor" },
       created_at: ago(100),
     },
   ],
@@ -212,7 +218,7 @@ const snapshot = {
     project("particle", "森の庭", "sample-team/particle"),
     project("color", "色の日記", "sample-team-org/color-journal"),
   ],
-  executors: [executor("conductor", "claude-local", "Conductor"), executor("muse", "muse", "Muse")],
+  agents: [agent("conductor", "claude-local", "Conductor"), agent("muse", "muse", "Muse")],
   pools: [],
 };
 

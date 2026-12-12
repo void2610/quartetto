@@ -13,7 +13,7 @@ describe("Conductor の判定順", () => {
   });
 
   it("共有枠の節約と委任理由の両方に該当する場合は節約を優先する", () => {
-    const ctx = { usageLevel: "save" as const, claudeExecutorIds: ["shared"] };
+    const ctx = { usageLevel: "save" as const, claudeAgentIds: ["shared"] };
     const start = (input: Record<string, unknown>) => ({
       tool: "mcp__quartetto-conductor__qt_exec_start",
       input,

@@ -108,7 +108,7 @@ export const COMPANION_KINDS: CompanionKindDef[] = [
   IOS_SIMULATOR_KIND,
 ];
 
-/** 実行時に種類を足す (同名は置き換え)。テストや将来の実行先ごとの種類のための入口 */
+/** 実行時に種類を足す (同名は置き換え)。テストや将来のエージェントごとの種類のための入口 */
 export function registerCompanionKind(
   def: CompanionKindDef,
   kinds: CompanionKindDef[] = COMPANION_KINDS,

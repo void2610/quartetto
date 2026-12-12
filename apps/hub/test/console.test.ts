@@ -997,10 +997,10 @@ describe("待ち受け (CN-12)", () => {
   });
 });
 
-describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)", () => {
+describe("FIX-42: projects / agents / pools / task(id) / agent(id) (CN-23)", () => {
   const put = (path: string, body: unknown) =>
     req(path, { method: "PUT", body: JSON.stringify(body) });
-  it("projects は active だけ、executors はつながりつき、pools は使用数つきで返る", async () => {
+  it("projects は active だけ、agents はつながりつき、pools は使用数つきで返る", async () => {
     expect(
       (await put("/v1/projects/demo42", projectBody("Demo42", "sample-team/demo42"))).status,
     ).toBe(200);
@@ -1083,7 +1083,7 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(snap.hosts?.map((e) => e.id)).toContain("m42");
     expect(snap.pools.map((p) => p.id)).toContain("pool42");
   });
-  it("task(id) は notes・lease と実行先・最新の worker.status・artifact・直近のイベントを出す", async () => {
+  it("task(id) は notes・lease とエージェント・最新の worker.status・artifact・直近のイベントを出す", async () => {
     const created = await post("/v1/tasks", {
       project_id: "demo42",
       title: "詳細確認用",
@@ -1132,7 +1132,7 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     expect(waiting.leases[0]?.latest_worker_status).toBe("needs_input");
     expect(detail.leases[0]?.activity_text).toBe("画面を撮っています");
     expect(detail.leases[0]?.last_activity_at).toBe(ts);
-    // snapshot (稼働中の一覧・実行先) にも同じ activity が出る
+    // snapshot (稼働中の一覧・エージェント) にも同じ activity が出る
     const snap = await svc.snapshot();
     const snapLease = snap.leases.find((l) => l.id === "lse_4242424242424242");
     expect(snapLease?.activity_text).toBe("画面を撮っています");

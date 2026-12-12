@@ -143,7 +143,7 @@ export async function monitorTasks(ctx: WakeContext): Promise<void> {
               ref: "tasks#unstarted",
               action: "unstarted",
               category: "attention",
-              text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。条件待ちは条件がまだ要るかを見直し、空いている実行先へ配るか、取り消す`,
+              text: `Worker の付いていない未着手のタスクが ${idle.length} 件：${head}${idle.length > 5 ? " ほか" : ""}。条件待ちは条件がまだ要るかを見直し、空いているエージェントへ配るか、取り消す`,
               dedupe: `tasks-unstarted:${idle.map((task) => task.id).join(",")}:${Math.floor(t / UNSTARTED_REPEAT_MS)}`,
               replaceRef: true,
               recheck: { check: "task-status", refs: idle.map((task) => task.id), state: "open" },

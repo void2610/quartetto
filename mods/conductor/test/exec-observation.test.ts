@@ -5,9 +5,9 @@ import { reportKeyOf } from "../src/report-seen.js";
 import { state } from "../src/state.js";
 const { read, gate, link } = vi.hoisted(() => ({ read: vi.fn(), gate: vi.fn(), link: vi.fn() }));
 vi.mock("../src/exec-context.js", () => ({
-  fetchLeaseContext: async () => ({ lease: { id: "test" }, executor: { kind: "codex" } }),
+  fetchLeaseContext: async () => ({ lease: { id: "test" }, worker: { kind: "codex" } }),
 }));
-vi.mock("../src/executors/registry.js", () => ({ createAdapter: () => ({ status: read }) }));
+vi.mock("../src/adapters/registry.js", () => ({ createAdapter: () => ({ status: read }) }));
 vi.mock("../src/report-ci.js", () => ({ gateFinishedReport: gate }));
 vi.mock("../src/exec-artifacts.js", () => ({ linkReportedArtifacts: link, linkReportedPr: link }));
 vi.mock("../src/exec-branches.js", () => ({ adoptReportedBranch: link }));

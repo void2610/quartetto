@@ -2,7 +2,7 @@
 // (docs/design/worker-lifecycle.md 3節)。中身は Hub のプロジェクトの行の
 // config.brief_rules (文の並び) が持ち、コードには具体のプロジェクト名も
 // 決まりの文も書かない。鍵は brief_rules の1つだけで、読むのはこの段だけである。
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 
 /** プロジェクトの行の config.brief_rules (文の並び)。無ければ空 */
 export function briefRulesOf(project: LeaseWithContext["project"]): string[] {

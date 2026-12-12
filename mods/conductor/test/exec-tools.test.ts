@@ -1,6 +1,7 @@
 import { buildBrief } from "@quartetto/core/pure/brief";
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
+import { verifyFinished } from "../src/adapters/verify.js";
 import { closeCancelledTaskLeases } from "../src/cancelled-leases.js";
 import type { Caps } from "../src/caps.js";
 import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
@@ -13,9 +14,8 @@ import {
   runExecTool,
   settleFinished,
 } from "../src/exec-tools.js";
-import { verifyFinished } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -80,7 +80,7 @@ function fakeCapsWithPolicy(
   config: Record<string, unknown>,
   local?: { stdout: string },
   prArtifacts: { data: Record<string, unknown> }[] = [],
-  executor?: Record<string, unknown>,
+  agent?: Record<string, unknown>,
 ): {
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
@@ -102,7 +102,7 @@ function fakeCapsWithPolicy(
         id: "lse_bbbbbbbbbbbbbbbb",
         agent_id: "ex1",
         host_id: "mac-a",
-        ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
+        ...(agent?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
@@ -116,7 +116,7 @@ function fakeCapsWithPolicy(
         id: "lse_bbbbbbbbbbbbbbbb",
         agent_id: "ex1",
         host_id: "mac-a",
-        ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
+        ...(agent?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
@@ -125,7 +125,7 @@ function fakeCapsWithPolicy(
         200,
         resourceBody(
           url,
-          (executor as
+          (agent as
             | {
                 id: string;
                 kind: string;
@@ -138,13 +138,13 @@ function fakeCapsWithPolicy(
                   id: "ex1",
                   kind: "claude-local",
                   capabilities: [],
-                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+                  config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
                 }
               : {
                   id: "ex1",
                   kind: "claude-cloud",
                   capabilities: [],
-                  config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
+                  config: { ...AGENT_CONFIG["claude-cloud"], environment_id: "env-1" },
                 }),
         ),
       );
@@ -482,7 +482,7 @@ describe("qt_exec_start (FIX-08)", () => {
         task_id: "tsk_aaaaaaaaaaaaaaaa",
         external_ref: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
       },
-      executor: { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} },
+      worker: { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} },
       project: { id: "demo", repo: "https://github.com/sample-team/demo", config },
       task: { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" },
     };
@@ -570,7 +570,7 @@ describe("qt_exec_start (FIX-08)", () => {
       kind: "claude-api",
       capabilities: [],
       config: {
-        ...EXECUTOR_CONFIG["claude-api"],
+        ...AGENT_CONFIG["claude-api"],
         base_url: "https://example.com/anthropic",
         model,
       },
@@ -593,7 +593,7 @@ describe("qt_exec_start (FIX-08)", () => {
       id: "ex1",
       kind: "antigravity",
       capabilities: [],
-      config: { ...EXECUTOR_CONFIG.antigravity, platform: "linux", model: "gemini-4-neon-high" },
+      config: { ...AGENT_CONFIG.antigravity, platform: "linux", model: "gemini-4-neon-high" },
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
@@ -633,13 +633,13 @@ describe("qt_exec_start (FIX-08)", () => {
     })) as { code?: string; error?: string };
     expect(out.code).toBe("needs_input");
     expect(out.error).toContain("未コミットの変更が 2 件");
-    // FIX-64: 起動しなかった lease は返却し、実行先を塞がない
+    // FIX-64: 起動しなかった lease は返却し、エージェントを塞がない
     expect(patches).toHaveLength(1);
     expect(patches[0]?.url).toContain("/v1/leases/lse_bbbbbbbbbbbbbbbb/release");
     expect(String(patches[0]?.body.reason)).toMatch(/^start_failed: /);
   });
 
-  it("対応するアダプターがない実行先でも取得した lease を返す", async () => {
+  it("対応するアダプターがないエージェントでも取得した lease を返す", async () => {
     const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [], {
       id: "ex1",
       kind: "unknown",
@@ -776,7 +776,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
             id: "ex1",
             kind: "muse",
             capabilities: [],
-            config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
+            config: { ...AGENT_CONFIG.muse, ssh_host: "mac-b" },
           }),
         );
       if (url.includes("/v1/projects/"))
@@ -873,7 +873,7 @@ function fakeLifecycleCaps(opts: {
           id: "ex1",
           kind: opts.kind,
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac-b" },
+          config: { ...AGENT_CONFIG[opts.kind], ssh_host: "mac-b" },
         }),
       );
     if (url.includes("/v1/projects/"))
@@ -1236,7 +1236,7 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
             id: "ex1",
             kind: "muse",
             capabilities: [],
-            config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
+            config: { ...AGENT_CONFIG.muse, ssh_host: "mac-b" },
           }),
         );
       if (url.includes("/v1/projects/"))

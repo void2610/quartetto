@@ -1,12 +1,8 @@
 // Console の「現状確認」: Conductor のターンを待たず、mod がその場で status を引いて Console に返す
-import {
-  type ExecStatus,
-  type LeaseWithContext,
-  adapterKindOf,
-} from "@quartetto/core/pure/executor";
+import { type ExecStatus, type LeaseWithContext, adapterKindOf } from "@quartetto/core/pure/worker";
+import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
-import { createAdapter } from "./executors/registry.js";
 import { hubGet, hubPost } from "./hub-client.js";
 
 /** 最新の発言の長さの上限 (Console の会話で読める長さ) */
@@ -69,7 +65,7 @@ export function leaseCheckText(ctx: LeaseWithContext, status: ExecStatus): strin
     lease.last_activity_at ??
     null;
   return [
-    `${lease.id}（${ctx.executor.id}）`,
+    `${lease.id}（${ctx.worker.id}）`,
     `状態：${STATE_LABEL[status.state] ?? status.state}`,
     `最後に動いた時刻：${last ? `${formatJstMinute(last)}（日本時間）` : "分かりません"}`,
     `最新の発言：\n${latestTextOf(status, lease.activity_text ?? null)}`,

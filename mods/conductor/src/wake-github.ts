@@ -50,7 +50,7 @@ export function orphanPrs(prs: readonly OpenPrLike[], now: number): OpenPrLike[]
 export async function monitorPrs(ctx: WakeContext): Promise<void> {
   const { caps, hubUrl, t, fetch, add } = ctx;
   // CI の走っていない PR は人間に見せる前に Conductor が CI を走らせる。
-  // 順番待ちのまま走り出さない CI (ランナー・実行先の落ち) は5分おきに、Hub の記録で絞った PR だけ GitHub に問う
+  // 順番待ちのまま走り出さない CI (ランナー・エージェントの落ち) は5分おきに、Hub の記録で絞った PR だけ GitHub に問う
   const ciMissingDue = due(state.ciCheckedAt, t, CI_CHECK_EVERY_MS);
   const ciQueueDue = due(state.ciQueueCheckedAt, t, CI_QUEUE_CHECK_EVERY_MS);
   const workflowRunDue = due(state.workflowRunCheckedAt, t, WORKFLOW_RUN_CHECK_EVERY_MS);
@@ -105,7 +105,7 @@ export async function monitorPrs(ctx: WakeContext): Promise<void> {
           ref: `${p.ref}#ci-queued`,
           action: "ci_queued",
           category: "attention",
-          text: `${p.ref} の CI が順番待ちのまま走り出しません（${p.queued.slice(0, 3).join("、")}）。ランナー・実行先が落ちていないか確かめる`,
+          text: `${p.ref} の CI が順番待ちのまま走り出しません（${p.queued.slice(0, 3).join("、")}）。ランナー・エージェントが落ちていないか確かめる`,
           dedupe: `ci-queued:${p.ref}:${p.queued.join(",")}`,
         });
       }

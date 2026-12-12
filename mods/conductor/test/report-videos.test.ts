@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
 import {
@@ -17,7 +17,7 @@ const ctx = {
     task_id: "tsk_00000000000000bb",
     external_ref: {},
   },
-  executor: { id: "muse", kind: "muse", capabilities: [], config: {} },
+  worker: { id: "muse", kind: "muse", capabilities: [], config: {} },
   project: { id: "skyracer", repo: null, config: {} },
   host: { id: "host-a", access_policy: null, config: { ssh_host: "host-a" } },
 } as unknown as LeaseWithContext;
@@ -37,7 +37,7 @@ function fakeCaps(stdout: string, exitCode = 0) {
 }
 
 describe("報告の録画を Hub に上げる", () => {
-  it("録画の形式とパスを実行先のシェルの形にする", () => {
+  it("録画の形式とパスをエージェントのシェルの形にする", () => {
     expect(videoMimeOf("/a/b.MP4")).toBe("video/mp4");
     expect(videoMimeOf("/a/b.png")).toBeNull();
     expect(mediaMimeOf("image", "/a/b.PNG")).toBe("image/png");
@@ -49,7 +49,7 @@ describe("報告の録画を Hub に上げる", () => {
     expect(hostPathShell("Saved/a.mp4")).toBeNull();
   });
 
-  it("実行先の cat を curl へ流し、トークンは引数に出さない", () => {
+  it("エージェントの cat を curl へ流し、トークンは引数に出さない", () => {
     const s = uploadScript({
       sshHost: "host-a",
       pathShell: "'/mnt/c/a.mp4'",

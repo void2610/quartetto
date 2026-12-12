@@ -1,5 +1,5 @@
 import { type ConsoleConversationItem, messageDeliveryState } from "@quartetto/core/pure/console";
-import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
+import { INTERRUPTIBLE_AGENT_KINDS } from "@quartetto/core/pure/worker";
 import { formatHm } from "./view-format.js";
 
 /** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
@@ -46,7 +46,7 @@ export function canInterruptLease(
   if (!lease) return false;
   const kind = (agents ?? []).find((a) => a.id === lease.agent_id)?.kind;
   const adapter = kind === "claude" ? "claude-local" : kind;
-  return adapter !== undefined && INTERRUPTIBLE_EXECUTOR_KINDS.includes(adapter);
+  return adapter !== undefined && INTERRUPTIBLE_AGENT_KINDS.includes(adapter);
 }
 
 /** 担当の欄の「止める」「現状確認」。どちらも mod がその場で処理し、押した発言への返事を会話に出す */

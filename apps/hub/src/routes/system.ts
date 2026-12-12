@@ -53,7 +53,7 @@ async function buildContext(
     sections.push(`## 記憶の索引\n${lines.join("\n")}`);
   }
 
-  // 2. 有効な lease (実行先、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
+  // 2. 有効な lease (エージェント、プロジェクト、タスクのタイトル、取得時刻) と、停止中の pool
   const leases = await db
     .prepare(
       `SELECT l.agent_id, l.project_id, l.acquired_at, t.title FROM leases l

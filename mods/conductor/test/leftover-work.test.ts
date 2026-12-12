@@ -4,7 +4,7 @@ import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
 import { leftoverSalvageScript } from "../src/leftover-work.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -71,7 +71,7 @@ function fakeCaps(opts: Opts = {}) {
           id: "ex1",
           kind: "claude-local",
           capabilities: [],
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+          config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
         }),
       );
     if (url.includes("/v1/projects/"))

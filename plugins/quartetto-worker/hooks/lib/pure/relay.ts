@@ -109,7 +109,7 @@ export function decodeRelayFrame(frame: Uint8Array): DecodedRelayFrame | null {
   };
 }
 
-/** executor の config から中継名を引く。relay_host が無ければ ssh_host のホスト部 (ssh://ユーザー@ホスト:ポート の形も解く) */
+/** agent の config から中継名を引く。relay_host が無ければ ssh_host のホスト部 (ssh://ユーザー@ホスト:ポート の形も解く) */
 export function relayHostOf(config: Record<string, unknown>): string | null {
   if (typeof config.relay_host === "string" && config.relay_host) return config.relay_host;
   const ssh = config.ssh_host;

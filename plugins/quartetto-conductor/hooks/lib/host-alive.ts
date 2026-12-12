@@ -1,4 +1,4 @@
-// 実行先 (ssh_host を持つ enabled な executor) の生き死にを10分おきに軽い ssh で確かめる。
+// ホスト (ssh_host を持つ enabled な agent) の生き死にを10分おきに軽い ssh で確かめる。
 // 電源断・Windows Update の再起動で Worker ごと止まっても、人間より先に気づくため
 import type { Caps } from "./caps.js";
 import { NO_SELF_HOST, isSelfHost } from "./host-shell.js";
@@ -11,9 +11,9 @@ export const HOST_ALIVE_FAIL_LIMIT = 3;
 const PROBE_TIMEOUT_MS = 15_000;
 
 export interface HostAliveResult {
-  /** 続けて届かなくなった (今回はじめて限度に達した) 実行先。最後に届いた時刻 (ms、無ければ null) */
+  /** 続けて届かなくなった (今回はじめて限度に達した) ホスト。最後に届いた時刻 (ms、無ければ null) */
   down: { host: string; lastOkAt: number | null }[];
-  /** 届かなかった実行先に、また届いた */
+  /** 届かなかったホストに、また届いた */
   recovered: string[];
 }
 
@@ -50,7 +50,7 @@ export async function checkHostsAlive(
     if (notify) result.down.push({ host, lastOkAt: prev.lastOkAt });
     next[host] = { fails, lastOkAt: prev.lastOkAt, notified: prev.notified || notify };
   }
-  // enabled でなくなった実行先の数えは捨てる
+  // enabled でなくなったホストの数えは捨てる
   state.hostAlive = next;
   return result;
 }

@@ -1,7 +1,7 @@
-import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/executor";
+import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
+import { isAcceptedReportBranch } from "./adapters/verify.js";
 import type { Caps } from "./caps.js";
 import { type Obj, fetchLeaseContext } from "./exec-context.js";
-import { isAcceptedReportBranch } from "./executors/verify.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 
 /** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う。

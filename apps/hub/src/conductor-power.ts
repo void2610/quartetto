@@ -141,7 +141,7 @@ export async function requestConductorPower(
 }
 
 export function reviveResultText(host: string | null, result: PowerResult): string {
-  const where = host ?? "実行先";
+  const where = host ?? "エージェント";
   const head = result.ok
     ? `${where} で Conductor を起こし直しました`
     : `${where} で Conductor を起こし直せませんでした`;
@@ -149,7 +149,7 @@ export function reviveResultText(host: string | null, result: PowerResult): stri
 }
 
 export function stopResultText(host: string | null, result: PowerResult): string {
-  const where = host ?? "実行先";
+  const where = host ?? "エージェント";
   const head = result.ok
     ? `${where} で Conductor を終了しました`
     : `${where} で Conductor を終了できませんでした`;

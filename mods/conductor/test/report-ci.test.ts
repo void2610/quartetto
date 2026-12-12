@@ -1,4 +1,4 @@
-import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { failedJobTails, gateFinishedReport, newReportCiCache } from "../src/report-ci.js";
@@ -17,7 +17,7 @@ function ctx(repo: string | null = VERIFY_REPO): LeaseWithContext {
       task_id: "tsk_0123456789abcdef",
       external_ref: { brief_branch: "work/tsk_0123456789abcdef" },
     },
-    executor: { id: "ex1", kind: "muse", capabilities: [], config: {} },
+    worker: { id: "ex1", kind: "muse", capabilities: [], config: {} },
     project: { id: "demo", repo, config: { ...PROJECT_CONFIG } },
   } as unknown as LeaseWithContext;
 }

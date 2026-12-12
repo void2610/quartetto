@@ -90,8 +90,8 @@ function LeaseCard({
 }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
   if (!task) return null;
-  const executor = (snapshot.agents ?? []).find((e) => e.id === lease.agent_id);
-  const executorName = executor?.name ?? lease.agent_id ?? "Worker";
+  const agent = (snapshot.agents ?? []).find((e) => e.id === lease.agent_id);
+  const agentName = agent?.name ?? lease.agent_id ?? "Worker";
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   const chip = leaseChip(lease);
   return (
@@ -107,8 +107,8 @@ function LeaseCard({
           aria-label={`${task.title} のスレッドを開く`}
         >
           <AgentAvatar
-            kind={executor?.kind ?? ""}
-            name={executorName}
+            kind={agent?.kind ?? ""}
+            name={agentName}
             className="lease-avatar"
             size={18}
           />
@@ -116,7 +116,7 @@ function LeaseCard({
             <div className="lease-title">{task.title}</div>
             <div className="lease-sub">
               <span>
-                {executorName}
+                {agentName}
                 {project ? ` · ${projectDisplayName(project)}` : ""}
               </span>
               <span className={`chip chip-in-sub ${chip.tone}`}>

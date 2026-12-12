@@ -33,7 +33,7 @@ function client(env: () => Env) {
   };
 }
 
-describe("migration 0034 (実行先の行をエージェントと台に分ける)", () => {
+describe("migration 0034 (エージェントの行をエージェントと台に分ける)", () => {
   let mf: Miniflare;
   let db: D1Database;
 

@@ -10,7 +10,7 @@ import {
   sweepStaleHosts,
 } from "../src/host-sweep.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG } from "./fixtures.js";
 
 const A = "lse_aaaaaaaaaaaaaaaa";
 const B = "lse_bbbbbbbbbbbbbbbb";
@@ -28,14 +28,14 @@ function fakeCaps(listing: string) {
                 start: "relay",
                 enabled: true,
                 labels: ["os:macos", "tool:claude", "reach:ssh"],
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+                config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
                 id: "mac-b",
                 start: "relay",
                 enabled: false,
                 labels: ["os:macos", "tool:claude", "reach:ssh"],
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+                config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
               },
             ],
           }
@@ -184,14 +184,14 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
                 start: "relay",
                 labels: ["tool:claude"],
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+                config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
               },
               {
                 id: "mac-b",
                 start: "relay",
                 labels: ["tool:claude"],
                 enabled: true,
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+                config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
               },
             ],
           };
@@ -219,7 +219,7 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
   });
 });
 
-describe("Linux の実行先の常駐の名前", () => {
+describe("Linux のエージェントの常駐の名前", () => {
   it("systemd の unit の名前 (.service) からも lease を拾う", () => {
     const listing = "io.quartetto.qt-host-lse_0123456789abcdef.service\n";
     expect(staleLeaseIds(listing, new Set())).toEqual(["lse_0123456789abcdef"]);
