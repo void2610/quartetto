@@ -136,7 +136,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_send",
     description:
-      "Worker に追加入力を送る。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (対応するアダプターのみ)",
+      "Worker に追加入力を送る。qt_candidates の operations.send が after_turn ならターン終了後に送る。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (operations.approval が true の場合のみ)",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +160,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_assign",
     description:
-      "終わった Worker を閉じずに、同じプロジェクトの次のタスクを同じ Worker (同じセッション) に渡す。lease はタスクごとに取り直し、旧 lease は reassigned で返却する。担当と経過は新しい lease で Console に出る。閉じるか使い続けるかは Conductor の判断であり、この道具は新しいセッションも Unity も開かない",
+      "qt_candidates の operations.reuse が true の場合、同じプロジェクトの次のタスクを終了済みの Worker のセッションに渡す。false なら qt_exec_start を使う。lease はタスクごとに取り直し、旧 lease は reassigned で返却する。担当と経過は新しい lease で Console に出る。閉じるか使い続けるかは Conductor の判断であり、この道具は新しいセッションも Unity も開かない",
     inputSchema: {
       type: "object",
       properties: {
