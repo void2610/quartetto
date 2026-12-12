@@ -90,6 +90,7 @@ export function resourceQueries(
   };
 
   type AgentRow = {
+    is_primary: number;
     id: string;
     kind: string;
     name: string;
@@ -181,6 +182,7 @@ export function resourceQueries(
     return {
       id: r.id,
       kind: r.kind,
+      is_primary: r.is_primary === 1,
       name: r.name,
       pool_id: r.pool_id,
       needs,
@@ -198,7 +200,7 @@ export function resourceQueries(
 
   const agents = async (): Promise<ConsoleAgentItem[]> => {
     const [{ results }, { results: counts }, hostList] = await Promise.all([
-      db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRow>(),
+      db.prepare("SELECT * FROM dispatch_agents ORDER BY sort_order, id").all<AgentRow>(),
       db
         .prepare(
           "SELECT agent_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND agent_id IS NOT NULL GROUP BY agent_id",
@@ -319,7 +321,10 @@ export function resourceQueries(
   };
 
   const agent = async (id: string): Promise<ConsoleAgentDetail> => {
-    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    const row = await db
+      .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
+      .bind(id)
+      .first<AgentRow>();
     if (!row) throw notFound("agent");
     const [activeLeases, hostList, detailEvents, history] = await Promise.all([
       leasesFor("status = 'active' AND agent_id = ?", id),

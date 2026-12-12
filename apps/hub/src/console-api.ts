@@ -136,7 +136,10 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
 
   /** エージェントの使う／使わない・同時に動かせる数を変える */
-  async updateAgentSettings(id: string, input: { enabled?: unknown; max_concurrency?: unknown }) {
+  async updateAgentSettings(
+    id: string,
+    input: { is_primary?: unknown; enabled?: unknown; max_concurrency?: unknown },
+  ) {
     return this.service().updateAgentSettings(id, input);
   }
 

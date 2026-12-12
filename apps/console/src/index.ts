@@ -192,9 +192,14 @@ export async function handleConsoleRequest(
     // エージェントと台の使う／使わない・同時に動かせる数の変更 (リソース画面の「…」)
     const agentSettingsMatch = /^\/api\/agents\/([^/]+)\/settings$/.exec(url.pathname);
     if (request.method === "POST" && agentSettingsMatch) {
-      const input = (await request.json()) as { enabled?: unknown; max_concurrency?: unknown };
+      const input = (await request.json()) as {
+        is_primary?: unknown;
+        enabled?: unknown;
+        max_concurrency?: unknown;
+      };
       return Response.json(
         await env.HUB.updateAgentSettings(decodeURIComponent(agentSettingsMatch[1] as string), {
+          ...(input.is_primary !== undefined ? { is_primary: input.is_primary } : {}),
           enabled: input.enabled,
           max_concurrency: input.max_concurrency,
         }),

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { settingsActions } from "../src/console-settings.js";
 import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
@@ -275,6 +276,25 @@ describe("配り先の特性 (案A の段1)", () => {
       (await db.prepare("SELECT id FROM agents WHERE id = 'claude-api-tokenharbor'").first()) !==
       null;
     env = { DB: db, HUB_TOKEN: TOKEN } as Env;
+  });
+
+  it("プライマリは初期状態で Muse で、有効な Worker 1件だけに変更できる", async () => {
+    const select = (id: string) =>
+      settingsActions(db).updateAgentSettings(id, { is_primary: true });
+    const selected = async () =>
+      (await req("/v1/agents")).body.items.filter((a: Body) => a.is_primary).map((a: Body) => a.id);
+    expect(await selected()).toEqual(["muse"]);
+    try {
+      expect(await select("antigravity")).toEqual({ ok: true });
+      expect(await select("conductor")).toEqual({ ok: false });
+      expect(await select("missing")).toEqual({ ok: false });
+      await db.prepare("UPDATE agents SET enabled=0 WHERE id='muse'").run();
+      expect(await select("muse")).toEqual({ ok: false });
+      expect(await selected()).toEqual(["antigravity"]);
+    } finally {
+      await db.prepare("UPDATE agents SET enabled=1 WHERE id='muse'").run();
+      await db.prepare("DELETE FROM primary_agent").run();
+    }
   });
 
   afterAll(async () => {

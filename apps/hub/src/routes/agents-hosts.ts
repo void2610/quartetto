@@ -16,6 +16,7 @@ import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 
 export interface AgentRow {
+  is_primary: number;
   id: string;
   kind: string;
   name: string;
@@ -50,6 +51,7 @@ export interface HostRow {
 export const agentOut = (r: AgentRow, active = 0) => ({
   id: r.id,
   kind: r.kind,
+  is_primary: r.is_primary === 1,
   name: r.name,
   pool_id: r.pool_id,
   needs: parseJson<string[]>(r.needs, []),
@@ -143,7 +145,7 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
   app.get("/agents", async (c) => {
     const db = c.env.DB;
     const { results } = await db
-      .prepare("SELECT * FROM agents ORDER BY sort_order, id")
+      .prepare("SELECT * FROM dispatch_agents ORDER BY sort_order, id")
       .all<AgentRow>();
     const active = await activeCounts(db, "agent_id");
     return c.json({
@@ -155,7 +157,7 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
   app.get("/agents/:id", async (c) => {
     const db = c.env.DB;
     const row = await db
-      .prepare("SELECT * FROM agents WHERE id = ?")
+      .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
       .bind(c.req.param("id"))
       .first<AgentRow>();
     if (!row) throw notFound("agent");
@@ -204,7 +206,10 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
         ts,
       )
       .run();
-    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    const row = await db
+      .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
+      .bind(id)
+      .first<AgentRow>();
     const active = await activeCounts(db, "agent_id");
     return c.json(agentOut(row as AgentRow, active.get(id) ?? 0));
   });
@@ -220,14 +225,17 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
       });
     }
     const db = c.env.DB;
-    const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
+    const row = await db
+      .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
+      .bind(id)
+      .first<AgentRow>();
     if (!row) throw notFound("agent");
     await db
       .prepare("UPDATE agents SET sort_order = ?, updated_at = ? WHERE id = ?")
       .bind(input.sort_order, now(), id)
       .run();
     const updated = await db
-      .prepare("SELECT * FROM agents WHERE id = ?")
+      .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
       .bind(id)
       .first<AgentRow>();
     const active = await activeCounts(db, "agent_id");
