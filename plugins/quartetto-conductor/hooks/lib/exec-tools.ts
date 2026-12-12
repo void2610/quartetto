@@ -38,7 +38,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "lease を取得し、指示書 (9.1) を組み立ててエージェントで Worker を開始する。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI はエージェントの設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
+      "Worker を開始する。通常は agent_id を省き、プライマリへ自動割り当てする。primary_busy なら完了を待ち、同じ task_id で再試行する。並列実行を優先するときだけ parallel: true。ユーザーの担当指定は agent_id を使う。Claude の共有枠は明示指定と claude_reason が必要。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI はエージェントの設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
     inputSchema: {
       type: "object",
       properties: {
@@ -46,6 +46,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         task_id: { type: "string" },
         // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ
         agent_id: { type: "string" },
+        parallel: { type: "boolean" },
         provider_id: { type: "string" },
         // エージェントの行 (Claude・Claude API・Muse) が入る台。Hub が台の決まりで確かめて lease に残す。省くと Hub が組める台を選ぶ (Muse は台なし)
         host_id: { type: "string" },
@@ -59,7 +60,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         work_kind: { type: "string", enum: WORK_KINDS },
         // 指定すれば work_kind より優先する。別名 (sonnet / opus) で渡す
         model: { type: "string" },
-        // G-17: Claude の Worker に渡すときの、Muse にできない理由。lease に控える
+        // G-17: Claude の Worker に渡すときの、Claude が必要な理由。lease に記録する
         claude_reason: { type: "string" },
       },
       // task_id は任意 (FIX-08)。無い場合は goal からタスクを自動で作る

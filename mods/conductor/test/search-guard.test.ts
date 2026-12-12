@@ -20,7 +20,7 @@ describe("Conductor の探しを止めるガード", () => {
     ).toBeNull();
     const denied = checkSearchGuard("Glob", { pattern: "mods/**/*.ts" });
     expect(denied?.deny).toBe(
-      "探しは Muse に渡す。人間の言葉を写した指示書で qt_exec_start（続きなら qt_exec_assign・qt_exec_send）を呼んでから続ける",
+      "調査は自動割り当てで Worker に任せる。人間の言葉を写した指示書で qt_exec_start（続きなら qt_exec_assign・qt_exec_send）を呼んでから続ける",
     );
     // Worker に渡すまで止め続ける
     expect(checkSearchGuard("Read", { file_path: "/repo/CLAUDE.md" })).not.toBeNull();

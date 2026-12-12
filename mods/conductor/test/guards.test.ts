@@ -507,15 +507,15 @@ describe("tool.call の入口", () => {
   });
 });
 
-describe("G-17: Claude の Worker は Muse にできない作業にだけ使う", () => {
+describe("G-17: Claude の Worker は 理由を確認する", () => {
   const start = (input: Record<string, unknown>) => ({
     tool: "mcp__quartetto-conductor__qt_exec_start",
     input,
   });
   const claude = ctx({ claudeAgentIds: ["mac-a", "mac-b", "win-a"] });
-  it("Claude の Worker や agent を省いた開始は、Muse にできない理由が無ければ拒否", () => {
+  it("明示指定の Claude に理由を求め、自動割り当ては通す", () => {
     expect(checkG17(start({ agent_id: "mac-a" }), claude)?.action).toBe("deny");
-    expect(checkG17(start({}), claude)?.action).toBe("deny");
+    expect(checkG17(start({}), claude)).toBeNull();
     expect(checkG17(start({ agent_id: "win-a", claude_reason: "  " }), claude)?.action).toBe(
       "deny",
     );
@@ -571,7 +571,7 @@ describe("G-19: ssh 越しの署名を伴う xcodebuild は qt-gui-run で流す
   });
 });
 
-describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
+describe("G-20: Console の画面と道具の直しは Worker に任せる", () => {
   const root = ctx({ sessionRoot: "/repo" });
   const write = (file_path: string) => ({ tool: "Write", input: { file_path } });
 
@@ -592,7 +592,7 @@ describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
       const decision = checkG20(call, root);
       expect(decision?.action, JSON.stringify(call)).toBe("deny");
       if (decision?.action === "deny") {
-        expect(decision.reason).toContain("qt_exec_start（agent muse）で Muse に渡す");
+        expect(decision.reason).toContain("qt_exec_start で自動割り当てに任せる");
       }
       expect(checkToolCallSync(call, root).action, JSON.stringify(call)).toBe("deny");
     }
@@ -647,7 +647,7 @@ describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
       const decision = checkG20(bash(command), root);
       expect(decision?.action, command).toBe("deny");
       if (decision?.action === "deny") {
-        expect(decision.reason).toContain("qt_exec_start（agent muse）で Muse に渡す");
+        expect(decision.reason).toContain("qt_exec_start で自動割り当てに任せる");
       }
       expect(checkToolCallSync(bash(command), root).action, command).toBe("deny");
     }
