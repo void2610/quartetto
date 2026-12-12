@@ -11,6 +11,7 @@ import { reportedFinished } from "./exec-status.js";
 import { HubRequestError, hubPost } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runCleanup, runCloseChecks } from "./lifecycle.js";
+import { gateFinishedReport } from "./report-ci.js";
 import { recordReportSeen } from "./report-seen.js";
 import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
@@ -70,7 +71,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_status",
     description:
-      "Worker の状態を共通状態 (EX-04) で返す。finished のときは検証済みの qt-report を含む。lease が返却済み (released) なら、報告と一緒に lease_released: true・released_at・release_reason・lease_closed_note を返す (state は報告のまま。Worker はもう居ない)",
+      "Worker の状態を共通状態 (EX-04) で返す。finished のときは検証済みの qt-report を含む。CI verify を使うプロジェクトで報告にコミットがあるときは、そのコミットの CI が決まるまで finished にせず、待っている間は working、落ちたら落ちた job と出力の末尾つきの needs_input を返す (差し戻しは Conductor が決める)。lease が返却済み (released) なら、報告と一緒に lease_released: true・released_at・release_reason・lease_closed_note を返す (state は報告のまま。Worker はもう居ない)",
     inputSchema: {
       type: "object",
       properties: { lease_id: { type: "string" } },
@@ -170,6 +171,7 @@ export function releasedNote(ctx: LeaseWithContext): string {
   return `この lease は ${l.released_at ?? "不明な時刻"} に閉じました (理由: ${l.release_reason ?? "不明"})。同じタスクに Worker を付け直すなら qt_exec_start (同じ Mac・同じプロジェクトの Worker が生きていれば qt_exec_assign) を使ってください`;
 }
 
+/** tool.call で届いた qt_exec_* の呼び出しを実行する */
 export async function runExecTool(
   caps: Caps,
   hubUrl: string,
@@ -208,14 +210,19 @@ export async function runExecTool(
         const observedEpoch = state.leaseEpoch[ctx.lease.id] ?? 0;
         const observedAt = Date.now();
         const rawStatus = await adapterFor(caps, ctx).status(ctx);
-        const status = {
-          ...rawStatus,
-          observed_epoch: observedEpoch,
-          observed_at: observedAt,
-        } as typeof rawStatus & { observed_epoch: number; observed_at: number };
         if (observedEpoch < (state.leaseEpoch[ctx.lease.id] ?? 0)) {
           return { state: "working", note: "送った後の新しい段の報告はまだありません" };
         }
+        // 報告の受け取りの関門: コミットの CI が決まるまで finished にしない (report-ci.ts)。
+        // 返却済みの lease は受け取りが済んでいるので関門にかけない
+        const gated = isReleased(ctx)
+          ? rawStatus
+          : await gateFinishedReport(caps, hubUrl, ctx, rawStatus);
+        const status = {
+          ...gated,
+          observed_epoch: observedEpoch,
+          observed_at: observedAt,
+        } as typeof gated & { observed_epoch: number; observed_at: number };
         if (!isReleased(ctx)) {
           await recordReportSeen(fetch, hubUrl, ctx.lease, status).catch(() => false);
         }

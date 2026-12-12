@@ -576,7 +576,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         executor_id: executorId,
         project_id: input.project_id,
       });
-      await recomputeTaskState(db, input.task_id);
+      await recomputeTaskState(c.env, input.task_id);
       return getLease(db, leaseId);
     };
 
@@ -732,7 +732,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     await addEvent(db, { taskId: lease.task_id, leaseId: lease.id }, "lease.released", {
       reason: input.reason ?? null,
     });
-    await recomputeTaskState(db, lease.task_id);
+    await recomputeTaskState(c.env, lease.task_id);
     return c.json(leaseOut(await getLease(db, lease.id)));
   });
 

@@ -91,7 +91,7 @@ async function dispatchBrief(
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: briefConstraintsFor(ctx.project, input),
+    constraints: briefConstraintsFor(input),
     extra:
       [input.extra as string | undefined, ...prepared.brief, ...briefed.brief]
         .filter(Boolean)

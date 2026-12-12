@@ -5,10 +5,11 @@ import {
   pendingAskRefs,
   routeHash,
   taskHumanAction,
+  taskHumanWhereLabel,
   taskSummary,
   taskWhyHuman,
 } from "@quartetto/core/pure/console";
-import { ChevronDown, ChevronUp, LoaderCircle, UserRound } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleHelp, LoaderCircle, UserRound } from "lucide-react";
 import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
 import { CtxTarget, NavMoreButton } from "./context-menu.js";
@@ -23,6 +24,13 @@ import { projectDisplayName, relativeText } from "./view.js";
 function WaitingSectionHead({ label, count }: { label: string; count: number }) {
   return (
     <div className="waiting-section-head" data-waiting-section={label}>
+      <span className="waiting-section-icon" aria-hidden="true">
+        {label === "作業" ? (
+          <UserRound size={14} strokeWidth={2} />
+        ) : (
+          <CircleHelp size={14} strokeWidth={2} />
+        )}
+      </span>
       <span className="waiting-section-label">{label}</span>
       <span className="waiting-section-count">{count} 件</span>
     </div>
@@ -61,6 +69,7 @@ function WaitingTaskItem({
   const [expanded, setExpanded] = React.useState(false);
   const ask = taskHumanAction(task.data) ?? taskSummary(task.data);
   const why = taskWhyHuman(task.data);
+  const where = taskHumanWhereLabel(task.data, ask ?? task.title);
   const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
   const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
@@ -69,7 +78,7 @@ function WaitingTaskItem({
       excerpt={task.title}
       items={taskMenuItems(snapshot, task, true)}
     >
-      <article className="panel-item" data-waiting-task={task.id}>
+      <article className="panel-item waiting-task-card" data-waiting-task={task.id}>
         <span className="activity-icon amber" aria-hidden="true">
           <UserRound size={18} />
         </span>
@@ -79,6 +88,11 @@ function WaitingTaskItem({
           </a>
           <div className="panel-chips">
             <ProjectChip snapshot={snapshot} projectId={task.project_id} />
+            {where ? (
+              <span className="panel-where-chip" data-human-where={task.id}>
+                {where}
+              </span>
+            ) : null}
             <span className="activity-time">{relativeText(task.updated_at, now)}</span>
           </div>
           {ask ? (

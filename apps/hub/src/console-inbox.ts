@@ -72,12 +72,12 @@ export interface ConsoleInboxClient {
   socket(): Promise<Response>;
 }
 
-export function consoleInboxStub(env: Env): DurableObjectStub {
+export function consoleInboxStub(env: Pick<Env, "CONSOLE_INBOX">): DurableObjectStub {
   if (!env.CONSOLE_INBOX) throw new Error("CONSOLE_INBOX is not configured");
   return env.CONSOLE_INBOX.getByName("conductor");
 }
 
-export function consoleInboxClient(env: Env): ConsoleInboxClient {
+export function consoleInboxClient(env: Pick<Env, "CONSOLE_INBOX">): ConsoleInboxClient {
   return {
     async notify() {
       const res = await consoleInboxStub(env).fetch(

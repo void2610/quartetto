@@ -13,6 +13,7 @@ import { addMemoryInstruction, answerMemoryReview } from "./routes/memory-review
 import { createMemory, patchMemory } from "./routes/records.js";
 
 export function memoryActions(db: D1Database, notifyInbox?: () => Promise<void>) {
+  // 左の一覧の件数は snapshot ごとに引くので、memory_reviews_status の索引だけで数える
   const memoryReviewCount = async (): Promise<number> => {
     const row = await db
       .prepare("SELECT COUNT(*) AS n FROM memory_reviews WHERE status = 'open'")

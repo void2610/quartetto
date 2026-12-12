@@ -70,7 +70,6 @@ export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
   return adapter;
 }
 
-/** tool.call で届いた qt_exec_* の呼び出しを実行する */
 /** 送ったことを Hub の Worker 状態にも残し、済み・返事待ちのままにしない */
 export async function noteSentAndPostWorking(
   fetch: HubFetch,

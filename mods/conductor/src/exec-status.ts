@@ -6,6 +6,7 @@ import { adoptReportedBranch } from "./exec-branches.js";
 import { adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
 import { createAdapter } from "./executors/registry.js";
 import { noteSent } from "./lease-motion.js";
+import { gateFinishedReport } from "./report-ci.js";
 import { state } from "./state.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
@@ -60,7 +61,9 @@ export async function execStatusForLease(
   if (!adapter) return null;
   const observedEpoch = state.leaseEpoch[lease.id] ?? 0;
   const observedAt = Date.now();
-  const status = await adapter.status(ctx);
+  const rawStatus = await adapter.status(ctx);
+  // 見回りでも qt_exec_status と同じ受け取りの関門を通す (CI の間は finished にしない)
+  const status = await gateFinishedReport(caps, hubUrl, ctx, rawStatus);
   await adoptReportedBranch(caps, hubUrl, ctx, status);
   await linkReportedPr(caps, hubUrl, ctx, status);
   await linkReportedArtifacts(caps, hubUrl, ctx, status);

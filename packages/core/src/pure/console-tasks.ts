@@ -71,6 +71,24 @@ export function taskWhyHuman(data: Record<string, unknown> | null | undefined): 
   return typeof why === "string" && why.trim().length > 0 ? why : null;
 }
 
+/**
+ * 人がどこで作業するかのチップの文 (data.human_where)。
+ * "browser" は「ブラウザ／SSH で」、"machine" は「マシンの前で」。
+ * 作業の文 (human_action) が「場所 で…」で始まれば場所を前に付ける
+ * (例:「作業機・ ブラウザ／SSH で」)。human_where が無ければ null
+ */
+export function taskHumanWhereLabel(
+  data: Record<string, unknown> | null | undefined,
+  text?: string | null,
+): string | null {
+  const where = data?.human_where;
+  if (typeof where !== "string" || where.trim().length === 0) return null;
+  const how =
+    where === "browser" ? "ブラウザ／SSH で" : where === "machine" ? "マシンの前で" : where.trim();
+  const place = text?.match(/^([^\s、。・]{1,24}) で/)?.[1];
+  return place ? `${place}・ ${how}` : how;
+}
+
 /** PR の artifact の ref (owner/repo#123) から番号を取る */
 function prNumberOf(ref: string): string | null {
   return ref.match(/#(\d+)$/)?.[1] ?? null;
