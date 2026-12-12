@@ -147,30 +147,58 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
       if (!pool) throw notFound("pool");
     }
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
-           pool_id = excluded.pool_id, needs = excluded.needs, abilities = excluded.abilities,
-           max_concurrency = excluded.max_concurrency, config = excluded.config,
-           enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
-      )
-      .bind(
-        id,
-        input.kind,
-        input.name,
-        input.pool_id,
-        JSON.stringify(input.needs),
-        JSON.stringify(input.abilities),
-        input.max_concurrency,
-        stringifyJson(input.config),
-        input.enabled ? 1 : 0,
-        input.sort_order,
-        ts,
-        ts,
-      )
-      .run();
+    // 候補と lease は実行先の行を起点にするので、エージェントの行 1 行には
+    // 同じ id の実行先の行 (agent_id = その id) が必ず 1 行あるように、ここで一緒に書く。
+    // 更新ではエージェントが持つ列だけを写し、実行先の行だけが持つ
+    // config・host_id・capabilities は残す (Conductor の host_id などを消さない)
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+             pool_id = excluded.pool_id, needs = excluded.needs, abilities = excluded.abilities,
+             max_concurrency = excluded.max_concurrency, config = excluded.config,
+             enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
+        )
+        .bind(
+          id,
+          input.kind,
+          input.name,
+          input.pool_id,
+          JSON.stringify(input.needs),
+          JSON.stringify(input.abilities),
+          input.max_concurrency,
+          stringifyJson(input.config),
+          input.enabled ? 1 : 0,
+          input.sort_order,
+          ts,
+          ts,
+        ),
+      db
+        .prepare(
+          `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at, agent_id, host_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+             pool_id = excluded.pool_id, max_concurrency = excluded.max_concurrency,
+             enabled = excluded.enabled, sort_order = excluded.sort_order,
+             agent_id = excluded.agent_id, updated_at = excluded.updated_at`,
+        )
+        .bind(
+          id,
+          input.kind === "claude" ? "claude-local" : input.kind,
+          input.name,
+          input.pool_id,
+          JSON.stringify(input.abilities),
+          input.max_concurrency,
+          JSON.stringify({ one_lease_per_project: false }),
+          input.enabled ? 1 : 0,
+          input.sort_order,
+          ts,
+          ts,
+          id,
+        ),
+    ]);
     const row = await db.prepare("SELECT * FROM agents WHERE id = ?").bind(id).first<AgentRow>();
     const active = await activeCounts(db, "agent_id");
     return c.json(agentOut(row as AgentRow, active.get(id) ?? 0));

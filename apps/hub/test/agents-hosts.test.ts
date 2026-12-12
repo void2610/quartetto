@@ -406,14 +406,14 @@ describe("エージェントと台の登録と lease", () => {
       sort_order: 20,
     });
     expect(agent.status).toBe(200);
-    const row = await put(
-      "/v1/executors/claude",
-      executorBody("claude-local", "Claude", {
-        agent_id: "claude",
-        config: { one_lease_per_project: false },
-      }),
-    );
-    expect([row.status, row.body.agent_id, row.body.host_id]).toEqual([200, "claude", null]);
+    // 実行先の行は PUT /v1/agents/claude が一緒に書く (claude は claude-local になる)
+    const row = await req("/v1/executors/claude");
+    expect([row.status, row.body.kind, row.body.agent_id, row.body.host_id]).toEqual([
+      200,
+      "claude-local",
+      "claude",
+      null,
+    ]);
     expect((await put("/v1/projects/lab3", projectBody("Lab3", null))).status).toBe(200);
     // 台なしの候補は出さない (Muse と違い、Claude は台の上でしか動かない)
     const cands = await req("/v1/candidates?project_id=lab3&requires=see:image");
@@ -502,6 +502,104 @@ describe("エージェントと台の登録と lease", () => {
     expect((await patch("/v1/hosts/box", {})).status).toBe(400);
     expect((await patch("/v1/agents/none", { sort_order: 1 })).status).toBe(404);
     expect((await patch("/v1/hosts/none", { sort_order: 1 })).status).toBe(404);
+  });
+
+  // 以後の 3 件は同じエージェント (provider-b) を順に使う
+  const providerBody = (extra: Record<string, unknown> = {}) => ({
+    kind: "claude-api",
+    name: "provider-b",
+    pool_id: null,
+    needs: ["tool:claude"],
+    abilities: ["coding", "agentrowtest"],
+    max_concurrency: 1,
+    config: {
+      api_key_file: "~/.config/quartetto/keys/provider-b",
+      cli_path: "~/.local/bin/claude",
+      model: "provider/model-y",
+      base_url: "https://api.example.com/anthropic",
+    },
+    enabled: true,
+    sort_order: 40,
+    ...extra,
+  });
+
+  it("PUT /v1/agents/:id だけを呼んだ新しいエージェントが候補に出る", async () => {
+    expect((await put("/v1/agents/provider-b", providerBody())).status).toBe(200);
+    const row = await req("/v1/executors/provider-b");
+    expect([
+      row.status,
+      row.body.kind,
+      row.body.name,
+      row.body.pool_id,
+      row.body.capabilities,
+      row.body.max_concurrency,
+      row.body.config,
+      row.body.enabled,
+      row.body.sort_order,
+      row.body.agent_id,
+      row.body.host_id,
+    ]).toEqual([
+      200,
+      "claude-api",
+      "provider-b",
+      null,
+      ["coding", "agentrowtest"],
+      1,
+      { one_lease_per_project: false },
+      true,
+      40,
+      "provider-b",
+      null,
+    ]);
+    expect((await put("/v1/projects/lab5", projectBody("Lab5", null))).status).toBe(200);
+    const cands = await req("/v1/candidates?project_id=lab5&requires=agentrowtest");
+    expect(cands.body.candidates.map((c: Body) => `${c.executor_id}@${c.host_id}`).sort()).toEqual([
+      "provider-b@box",
+      "provider-b@mac-a",
+    ]);
+  });
+
+  it("実行先の行があるエージェントを更新しても、その行の config と host_id は変わらない", async () => {
+    await env.DB.prepare(
+      "UPDATE executors SET config = ?, host_id = 'mac-a', capabilities = ? WHERE id = 'provider-b'",
+    )
+      .bind(
+        JSON.stringify({ one_lease_per_project: true, marker: "keep" }),
+        JSON.stringify(["keepcap"]),
+      )
+      .run();
+    const updated = await put(
+      "/v1/agents/provider-b",
+      providerBody({ name: "provider-b2", sort_order: 41 }),
+    );
+    expect(updated.status).toBe(200);
+    const row = await req("/v1/executors/provider-b");
+    expect([
+      row.body.name,
+      row.body.sort_order,
+      row.body.config,
+      row.body.host_id,
+      row.body.capabilities,
+      row.body.agent_id,
+    ]).toEqual([
+      "provider-b2",
+      41,
+      { one_lease_per_project: true, marker: "keep" },
+      "mac-a",
+      ["keepcap"],
+      "provider-b",
+    ]);
+  });
+
+  it("PUT /v1/agents/:id で enabled を false にすると候補に出なくなる", async () => {
+    const disabled = await put(
+      "/v1/agents/provider-b",
+      providerBody({ name: "provider-b2", sort_order: 41, enabled: false }),
+    );
+    expect(disabled.status).toBe(200);
+    expect((await req("/v1/executors/provider-b")).body.enabled).toBe(false);
+    const cands = await req("/v1/candidates?project_id=lab5&requires=agentrowtest");
+    expect(cands.body.candidates).toEqual([]);
   });
 });
 
@@ -620,5 +718,74 @@ describe("migration 0036 (作業の条件を tool: の言葉にする)", () => {
     });
     expect(await config("plain")).toEqual({ default_requires: [] });
     expect(await config("none")).toEqual({});
+  });
+});
+
+describe("migration 0042 (実行先の行を持たないエージェントの行を補う)", () => {
+  let mf: Miniflare;
+
+  afterAll(async () => {
+    await mf.dispose();
+  });
+
+  it("行の無いエージェントにだけ作り、ある行は触らない", async () => {
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { async fetch() { return new Response('ok'); } }",
+      d1Databases: { DB: "quartetto-migration-0042-test" },
+    });
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db, (f) => f < "0042");
+    const agent = (id: string, kind: string, sort: number) =>
+      db
+        .prepare(
+          "INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, NULL, '[\"tool:claude\"]', '[\"coding\"]', NULL, '{}', 1, ?, ?, ?)",
+        )
+        .bind(id, kind, id, sort, TS, TS)
+        .run();
+    await agent("agent-a", "claude", 10);
+    await agent("agent-b", "claude-api", 20);
+    await agent("agent-c", "codex", 30);
+    await db
+      .prepare(
+        "INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, created_at, updated_at, agent_id, host_id) VALUES ('agent-c', 'codex', 'agent-c', NULL, '[\"keepcap\"]', NULL, '{\"marker\":\"keep\"}', 1, 99, ?, ?, 'agent-c', NULL)",
+      )
+      .bind(TS, TS)
+      .run();
+    await applyMigrations(db, (f) => f.startsWith("0042"));
+    const { results } = await db
+      .prepare(
+        "SELECT id, kind, capabilities, config, sort_order, agent_id, host_id FROM executors ORDER BY id",
+      )
+      .all();
+    expect(results).toEqual([
+      {
+        id: "agent-a",
+        kind: "claude-local",
+        capabilities: '["coding"]',
+        config: '{"one_lease_per_project":false}',
+        sort_order: 10,
+        agent_id: "agent-a",
+        host_id: null,
+      },
+      {
+        id: "agent-b",
+        kind: "claude-api",
+        capabilities: '["coding"]',
+        config: '{"one_lease_per_project":false}',
+        sort_order: 20,
+        agent_id: "agent-b",
+        host_id: null,
+      },
+      {
+        id: "agent-c",
+        kind: "codex",
+        capabilities: '["keepcap"]',
+        config: '{"marker":"keep"}',
+        sort_order: 99,
+        agent_id: "agent-c",
+        host_id: null,
+      },
+    ]);
   });
 });
