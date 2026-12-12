@@ -14,8 +14,7 @@ describe("ターンの文で判断を求めたか", () => {
     expect(findTextAsk("A と B のどちらにしますか。")?.hit).toBe("どちらにしますか");
   });
 
-  it("おすすめで進めたときの添え書きと、引用の中は拾わない", () => {
-    expect(findTextAsk("案 A で進めます。別の案がよければ言ってください。")).toBeNull();
+  it("引用の中は拾わない", () => {
     expect(findTextAsk("人間は「どうしますか」と聞くなと言った。")).toBeNull();
     expect(findTextAsk("Worker を起こし、1つ目の条件を報告させました。")).toBeNull();
   });

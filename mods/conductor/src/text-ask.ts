@@ -24,9 +24,6 @@ const WORK_PATTERNS = [
   /と(言|伝え)って(ください|いただけ)/,
 ];
 
-/** おすすめの案で進めたときの添え書き (CLAUDE.md の「別の案がよければ言ってほしい」) は聞いたことにしない */
-const ALLOWED = /別の案[^。\n]{0,12}よければ[^。\n]*/g;
-
 export type TextAsk = { kind: "judgment" | "work"; hit: string };
 
 /** 「答えを待っている許可のカードもありません」のように、言い回しが後の名詞を修飾し、その名詞が無いと打ち消す文は求めていない */
@@ -48,10 +45,7 @@ function firstHit(text: string, patterns: readonly RegExp[]): string | null {
 
 /** ターンの文から、人間に判断か作業を求めた言い回しを返す。無ければ null。「」と `` の中は引用なので見ない */
 export function findTextAsk(answer: string): TextAsk | null {
-  const text = answer
-    .replace(/「[^「」\n]*」/g, "")
-    .replace(/`[^`\n]*`/g, "")
-    .replace(ALLOWED, "");
+  const text = answer.replace(/「[^「」\n]*」/g, "").replace(/`[^`\n]*`/g, "");
   const judgment = firstHit(text, ASK_PATTERNS);
   if (judgment) return { kind: "judgment", hit: judgment };
   const work = firstHit(text, WORK_PATTERNS);
