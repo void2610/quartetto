@@ -4,7 +4,14 @@ import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
-import { LEASE_STILL_MS, STILL_REWAKE_MS, noteSent, runningCommand } from "../src/lease-motion.js";
+import {
+  LEASE_STILL_MS,
+  STILL_REWAKE_MS,
+  noteHandled,
+  noteSent,
+  runningCommand,
+  stillAction,
+} from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -60,11 +67,14 @@ function resetState(): void {
   state.wakeQueue.fullBriefNext = false;
   state.conductorWorking = false;
   state.lastToolCallAt = null;
+  state.turnStartedAt = null;
+  state.turnCompletedAt = null;
   state.conductorUsageLimitUntil = null;
   resetFlushTimer();
   resetBriefCache();
   state.contextCache = null;
   state.execStatusCache = {};
+  state.leaseEpoch = {};
   state.execStatusPending = {};
   state.publishedArtifactRefs = {};
   state.restingPolledAt = {};
@@ -286,7 +296,7 @@ describe("起床ループ (7.7)", () => {
     expect(submitted[0]).toContain("報告のないまま");
   });
 
-  it("成果物の URL の無い済み報告は needs_input にして Worker へ URL を求め、done で記録しない", async () => {
+  it("成果物の URL の無い済み報告は成果物待ちとして分け、報告は done のまま記録する", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
       executor_id: "cloud",
@@ -300,7 +310,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
     ];
-    const { caps, posted } = fakeCaps(routes);
+    const { caps, posted, submitted } = fakeCaps(routes);
     const sent: string[] = [];
     const watchBeforeSend: unknown[] = [];
     const deps = {
@@ -328,9 +338,14 @@ describe("起床ループ (7.7)", () => {
       .filter((b) => b.type === "worker.status");
     expect(workerEvents).toEqual([
       expect.objectContaining({
-        payload: expect.objectContaining({ state: "needs_input", report_status: "needs_input" }),
+        payload: expect.objectContaining({
+          state: "needs_input",
+          report_status: "done",
+          deliverable_missing: true,
+        }),
       }),
     ]);
+    expect(submitted.join("\n")).toContain("成果物待ち");
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
   });
@@ -1283,14 +1298,15 @@ describe("起床ループ (7.7)", () => {
 
     it("見回りの間に動いて報告し直した finished は、working と新しい報告を記録して起こす", async () => {
       const { caps, appended, posted, patched } = fakeCaps(routes);
-      let report = { status: "needs_input", summary: "8 本のうち 5 本まで済んだ" };
+      const head = "あ".repeat(200);
+      let report = { status: "needs_input", summary: `${head}前の段` };
       const deps = { getExecStatus: async () => ({ state: "finished", report }) };
       await wakeTick(caps, "https://hub.example", deps, new Date(base));
       expect(statusPosts(posted)).toHaveLength(1);
       // 同じ報告のままなら何も積まない
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
       expect(statusPosts(posted)).toHaveLength(1);
-      report = { status: "needs_input", summary: "8 本そろった。2 本が絶えた" };
+      report = { status: "needs_input", summary: `${head}新しい段` };
       await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
       expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
         { state: "finished", source: "mod", report_status: "needs_input", deliverables: [] },
@@ -1302,11 +1318,11 @@ describe("起床ループ (7.7)", () => {
       // Console の最後の動きは、working を見なくても新しい報告を見た時に進む
       const activity = patched.filter((p) => p.url.includes(`/v1/leases/${lease.id}`));
       expect(activity.at(-1)?.body.last_activity_at).toBe(new Date(base + 4 * min).toISOString());
-      expect(
-        state.wakeQueue.items.some(
-          (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
-        ),
-      ).toBe(true);
+      const queued = state.wakeQueue.items.find(
+        (e) => e.kind === "worker" && e.ref === lease.id && e.action === "finished",
+      );
+      expect(queued?.text).toContain("報告 needs_input");
+      expect(queued?.recheck?.reportKey).toBeDefined();
     });
 
     it("finished は1回見ただけで記録・通知する", async () => {
@@ -2005,6 +2021,29 @@ describe("起床ループ (7.7)", () => {
       expect(submitted[0]).toContain(
         "lse_0123456789abcdef（muse-web） needs_input：サインインを待っています",
       );
+    });
+
+    it("status を引いている間に閉じた lease は起動し直しの一覧に載せない", async () => {
+      let leaseCalls = 0;
+      const { caps, submitted } = fakeCaps([
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: ++leaseCalls === 1 ? [lease] : [] }),
+        },
+        ...emptyRoutes,
+      ]);
+      await wakeOnSessionStart(caps, "https://hub.example", {
+        getExecStatus: async () => ({ state: "working" }),
+      });
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).not.toContain(lease.id);
+    });
+
+    it("Worker へ送ったら状態の控えは古い finished のままにしない", () => {
+      state.execStatusCache = { lse_a: { state: "finished", reportKey: "done:x" } };
+      noteSent("lse_a", new Date("2026-12-12T00:00:00Z"));
+      expect(state.execStatusCache.lse_a?.state).toBe("working");
+      expect(state.execStatusCache.lse_a?.observedAt).toBe(Date.parse("2026-12-12T00:00:00Z"));
     });
 
     it("起動し直したとき作業中の Worker は、Worker の項に載せない", async () => {
@@ -2878,6 +2917,20 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
   const tick = (caps: Caps, deps: object, atMin: number) =>
     wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
   const stillWakes = (submitted: string[]) => submitted.filter((t) => t.includes(STILL_TEXT));
+
+  it("Conductor が処理中の起こしは止まりにせず、ターン完了から10分・処理中でも30分で起こす", () => {
+    const since = new Date(base).toISOString();
+    state.leaseMotion = { lse_a: { key: "finished", since } };
+    noteHandled("lse_a", new Date(base + 1 * min));
+    state.conductorWorking = true;
+    state.turnStartedAt = new Date(base + 1 * min).toISOString();
+    expect(stillAction("lse_a", new Date(base + 11 * min), false)).toBeNull();
+    expect(stillAction("lse_a", new Date(base + 31 * min), false)?.kind).toBe("wake");
+    state.conductorWorking = false;
+    state.turnCompletedAt = new Date(base + 20 * min).toISOString();
+    expect(stillAction("lse_a", new Date(base + 29 * min), false)).toBeNull();
+    expect(stillAction("lse_a", new Date(base + 30 * min), false)?.kind).toBe("wake");
+  });
 
   it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));

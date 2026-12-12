@@ -19,6 +19,8 @@ import {
   enqueue,
   flushWake,
   nextFlushAt,
+  persistWakeQueue,
+  registerRestartRefresher,
   resetBriefCache,
   resetFlushTimer,
   restoreWakeQueue,
@@ -135,6 +137,7 @@ beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
   state.wakeQueue.fullBriefNext = false;
   state.execStatusCache = {};
+  state.leaseEpoch = {};
   state.leaseMotion = {};
   state.conductorWorking = false;
   state.lastToolCallAt = null;
@@ -144,6 +147,7 @@ beforeEach(() => {
   clearUnanswered();
   resetBriefCache();
   resetFlushTimer();
+  registerRestartRefresher(null);
 });
 
 describe("間隔の内に見つけた理由を捨てない", () => {
@@ -657,6 +661,71 @@ describe("出来事のまとめ方", () => {
   });
 });
 
+describe("控えの復元で同じ起こしを重ねない", () => {
+  const ev = (text: string, lastAt: number) => ({
+    key: "worker:lse_a:finished",
+    kind: "worker",
+    ref: "lse_a",
+    action: "finished",
+    category: "attention" as const,
+    text,
+    count: 1,
+    firstAt: T0,
+    lastAt,
+  });
+
+  it("送りかけ・控え・現在の控えに同じ key があっても1件に統合し、二度読んでも増えない", async () => {
+    const w = world();
+    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+      items: [ev("saved", T0 + 1)],
+      inflight: { seq: 3, events: [ev("inflight", T0 + 2)], attempts: 1, sentAt: T0 },
+      seq: 3,
+      seen: [],
+    });
+    state.wakeQueue.items = [ev("current", T0 + 3)];
+    expect(await restoreWakeQueue(w.caps)).toBe(1);
+    expect(state.wakeQueue.items[0]?.text).toBe("current");
+    expect(await restoreWakeQueue(w.caps)).toBe(1);
+  });
+
+  it("目印が会話に出た送りかけは戻さない", async () => {
+    const w = world();
+    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+      items: [],
+      inflight: { seq: 3, events: [ev("inflight", T0)], attempts: 1, sentAt: T0 },
+      seq: 3,
+      seen: [],
+    });
+    w.setRecent([{ role: "user", text: `${wakeMarker(3)}Worker 1` }]);
+    expect(await restoreWakeQueue(w.caps)).toBe(0);
+  });
+
+  it("控えの書き込みは呼び出し順に終わり、古い snapshot が新しい控えを上書きしない", async () => {
+    const w = world();
+    const writes: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const caps = {
+      ...w.caps,
+      fsWrite: async (_path: string, text: string) => {
+        if (writes.length === 0) {
+          await new Promise<void>((r) => {
+            releaseFirst = r;
+          });
+        }
+        writes.push(text);
+      },
+    } as unknown as Caps;
+    state.wakeQueue.seq = 1;
+    const first = persistWakeQueue(caps);
+    state.wakeQueue.seq = 2;
+    const second = persistWakeQueue(caps);
+    await new Promise((r) => setTimeout(r, 0));
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(writes.map((t) => (JSON.parse(t) as { seq: number }).seq)).toEqual([1, 2]);
+  });
+});
+
 describe("起こした回数を数える", () => {
   it("送るたびに wake.log へ1行と Hub の conductor.wake を書き、載せ直しは数えない", async () => {
     const w = world();
@@ -683,6 +752,27 @@ describe("起こした回数を数える", () => {
       .filter((p) => p.url.endsWith("/v1/events"))
       .map((p) => (p.body.payload as { route: string }).route);
     expect(routes).toEqual(["submit", "context"]);
+  });
+});
+
+describe("起動し直しの文は送り出し直前に作り直す", () => {
+  it("控えに残った古い lease 一覧ではなく、送る時点の一覧で送る", async () => {
+    const w = world();
+    enqueue(
+      {
+        kind: "restart",
+        ref: "session",
+        action: "start",
+        category: "attention",
+        text: "起動し直しました\n  - lease lse_old",
+        refresh: "restart",
+      },
+      T0,
+    );
+    registerRestartRefresher(async () => "起動し直しました\n  - lease lse_new");
+    const r = await flushWake(w.caps, HUB, { now: T0 });
+    expect(r.text).toContain("lse_new");
+    expect(r.text).not.toContain("lse_old");
   });
 });
 

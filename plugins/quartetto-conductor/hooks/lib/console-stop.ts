@@ -35,7 +35,7 @@ async function interruptLease(
       return { ok: false, line: `${label}：この実行先には今の動きだけを止める口がありません` };
     }
     await adapter.interrupt(ctx);
-    noteSent(row.id, new Date());
+    noteSent(row.id, new Date(), { nextState: "unknown", stage: false });
     return { ok: true, line: `${label}：止めました` };
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);

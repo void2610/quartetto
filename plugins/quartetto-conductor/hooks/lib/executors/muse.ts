@@ -25,6 +25,8 @@ interface QtMuseOutput {
   approval_request?: string;
   /** 許可のカードが求めている内容の文 */
   permission_request?: string;
+  /** 許可の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
+  permission_chat_title?: string;
   /** Muse 側の応答エラーの文 */
   muse_error?: string;
   report?: Record<string, unknown> | null;
@@ -358,7 +360,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           return {
             state: "needs_input",
             questions: [
-              out.permission_request ?? out.approval_request ?? "Muse が承認を求めています",
+              `${out.permission_chat_title ? `サイドチャット「${out.permission_chat_title}」で` : ""}${
+                out.permission_request ?? out.approval_request ?? "Muse が承認を求めています"
+              }`,
             ],
           };
         case "muse_error":

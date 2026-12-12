@@ -18,6 +18,8 @@ export interface WakeRecheck {
   refs: string[];
   /** 期待するいまの状態 */
   state?: string;
+  /** 期待する報告の見分け。finished の起こしが前の段の報告でないことを確かめる */
+  reportKey?: string;
 }
 
 export interface WakeEvent {
@@ -38,6 +40,8 @@ export interface WakeEvent {
   messageIds?: string[];
   /** 送る前に確かめ直す条件。確かめは種類 (check) ごとに wake-recheck.ts へ登録する */
   recheck?: WakeRecheck;
+  /** 送り出し直前に本文を作り直す種類 */
+  refresh?: "restart";
   /** ターンの途中にツールの結果の context で載せた連番 (会話に目印が出たら届いたとみなす) */
   carriedSeqs?: number[];
 }
@@ -108,8 +112,16 @@ export interface ConductorState {
       activityText?: string;
       /** 最後に見た報告の見分け (reportKeyOf)。状態が finished のままでも、変われば新しい報告として扱う */
       reportKey?: string;
+      /** この状態を観測した時刻 (ms)。送信で無効化したときは送信時刻 */
+      observedAt?: number;
+      /** この状態が属する段。送信で段が進む */
+      epoch?: number;
+      /** 済み報告はあるが成果物の URL が無く、関門で止めている */
+      deliverableWaiting?: boolean;
     }
   >;
+  /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */
+  leaseEpoch: Record<string, number>;
   /** FIX-62: needs_input / failed への変化の保留。2回続けて同じ状態を見てから記録する */
   execStatusPending: Record<string, { state: string; count: number }>;
   /** lease ごとに Hub のタスクの成果物へ載せ済みの Artifact の URL。2回送らないため */
@@ -124,6 +136,8 @@ export interface ConductorState {
       since: string;
       sentAt?: string;
       nudgedAt?: string;
+      /** この状態の起こしが Conductor に届いた時刻 */
+      handledAt?: string;
       running?: string;
       /** 最後に読んだ Muse の信号。読めなければ null、まだ読んでいなければ無い */
       stopVisible?: boolean | null;
@@ -246,6 +260,7 @@ export const state: ConductorState = {
   contextCache: null,
   summaryCache: null,
   execStatusCache: {},
+  leaseEpoch: {},
   execStatusPending: {},
   publishedArtifactRefs: {},
   restingPolledAt: {},

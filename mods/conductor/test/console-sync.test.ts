@@ -117,14 +117,15 @@ describe("待ち受け (CN-12)", () => {
     expect(r.reason).toBe("mid_turn");
     expect(submitted).toEqual([]);
   });
-  it("作業中でもツールの呼び出しが途絶えて久しければ、ターンの途中とみなさない", () => {
+  it("ターンの途中は最後のツール呼び出しでなくターンの開始と終わりで決める", () => {
     state.conductorWorking = true;
-    state.lastToolCallAt = Date.now() - MID_TURN_WINDOW_MS - 1;
-    expect(isMidTurn()).toBe(false);
-    state.lastToolCallAt = null;
+    state.turnStartedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    state.lastToolCallAt = Date.now() - 11 * 60_000;
+    expect(isMidTurn()).toBe(true);
+    state.turnStartedAt = new Date(Date.now() - MID_TURN_WINDOW_MS - 1).toISOString();
     expect(isMidTurn()).toBe(false);
     state.conductorWorking = false;
-    state.lastToolCallAt = Date.now();
+    state.turnStartedAt = new Date().toISOString();
     expect(isMidTurn()).toBe(false);
   });
   it("「詳しく聞く」の note はカードの id と問いが入る", () => {

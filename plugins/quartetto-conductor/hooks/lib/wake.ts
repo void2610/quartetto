@@ -61,11 +61,13 @@ import {
   type EnqueueInput,
   type WakeRecheck,
   armFlush,
+  dropQueuedWorkerState,
   enqueue,
   flushWake,
   forgetSeen,
   hasSeen,
   persistWakeQueue,
+  registerRestartRefresher,
 } from "./wake-queue.js";
 
 /** 起動し直しの起こしに載せる記憶の索引の上限 (conductor-memory 3.5)。本文は検索で引く前提で1件を短く切る */
@@ -401,8 +403,13 @@ export interface WakeDeps {
       status?: string;
       summary?: string;
       pr?: string | null;
+      branch?: string | null;
+      questions?: string[];
       artifacts?: { kind: string; ref: string }[];
     };
+    observed_epoch?: number;
+    observed_at?: number;
+    deliverable_waiting?: boolean;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -424,13 +431,22 @@ export function workerStateDetail(
     state: string;
     questions?: string[];
     reason?: string;
+    report?: { status?: string; summary?: string };
+    deliverable_waiting?: boolean;
   },
   agentKind?: string,
 ): string {
+  if (status.deliverable_waiting) {
+    return `（成果物待ち：${(status.questions ?? []).join(" / ")}）`;
+  }
   if (status.state === "needs_input" && (status.questions ?? []).length > 0) {
     return `：${(status.questions ?? []).join(" / ")}`;
   }
   if (status.state === "failed" && status.reason) return `：${status.reason}`;
+  if (status.state === "finished" && status.report) {
+    const head = (status.report.summary ?? "").split("\n")[0]?.slice(0, 120) ?? "";
+    return `（報告 ${status.report.status ?? ""}${head ? `：${head}` : ""}）`;
+  }
   const handoff = status.state === "usage_limited" && agentKind ? limitHandoffOf(agentKind) : null;
   if (handoff) {
     return `：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じ台の ${handoff} に渡す（人間の決まり）`;
@@ -444,20 +460,28 @@ function enqueueWorkerState(
   st: string,
   detail: string,
   now: number,
+  options: { reportKey?: string; action?: string } = {},
 ): void {
-  const seen = `wstate:${lease}:${st}`;
+  const seen = options.reportKey
+    ? `wstate:${lease}:${st}:${options.reportKey}`
+    : `wstate:${lease}:${st}`;
   if (hasSeen(seen)) return;
   forgetSeen(`wstate:${lease}:`);
   enqueue(
     {
       kind: "worker",
       ref: lease,
-      action: st,
+      action: options.action ?? st,
       category: WAKE_ATTENTION_STATES.includes(st) ? "attention" : "info",
       text: `${label} ${st}${detail}`,
       dedupe: seen,
       replaceRef: true,
-      recheck: { check: "worker-state", refs: [lease], state: st },
+      recheck: {
+        check: "worker-state",
+        refs: [lease],
+        state: st,
+        ...(options.reportKey ? { reportKey: options.reportKey } : {}),
+      },
     },
     now,
   );
@@ -1033,6 +1057,19 @@ export async function wakeTick(
         state.statusFailures = rest;
       }
       if (!status) continue;
+      const epoch = state.leaseEpoch[lease.id] ?? 0;
+      const cachedBefore = state.execStatusCache[lease.id];
+      const staleObservation =
+        (status.observed_epoch !== undefined && status.observed_epoch < epoch) ||
+        (status.state === "finished" &&
+          cachedBefore?.state === "working" &&
+          cachedBefore.epoch === epoch &&
+          reportKeyOf(status.report) !== undefined &&
+          reportKeyOf(status.report) === cachedBefore.reportKey);
+      if (staleObservation) {
+        await watchStill(lease, label, kind, cachedBefore?.state ?? "working", "");
+        continue;
+      }
       observeMotion(lease.id, status, now);
       await watchStill(lease, label, kind, status.state, threadContent(status.note));
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
@@ -1078,7 +1115,7 @@ export async function wakeTick(
             ...status,
             state: "needs_input",
             questions: [NO_DELIVERABLE_MESSAGE],
-            report: { ...status.report, status: "needs_input" },
+            deliverable_waiting: true,
           };
         } else {
           if (state.deliverableRetries[lease.id]) {
@@ -1192,12 +1229,18 @@ export async function wakeTick(
         prev?.state === "finished" &&
         status.state === "finished" &&
         reportKey !== undefined &&
-        prev.reportKey !== undefined &&
         reportKey !== prev.reportKey;
       if (prev?.state === status.state && !reportedAgain) {
         state.execStatusCache = {
           ...state.execStatusCache,
-          [lease.id]: { ...prev, lastActivityAt, reportKey: reportKey ?? prev.reportKey },
+          [lease.id]: {
+            ...prev,
+            lastActivityAt,
+            reportKey: reportKey ?? prev.reportKey,
+            observedAt: now.getTime(),
+            epoch: state.leaseEpoch[lease.id] ?? 0,
+            deliverableWaiting: status.deliverable_waiting ?? prev.deliverableWaiting,
+          },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
         if (state.execStatusPending[lease.id]) {
@@ -1247,6 +1290,9 @@ export async function wakeTick(
           lastActivityAt,
           activityText: prev?.activityText,
           reportKey,
+          observedAt: now.getTime(),
+          epoch: state.leaseEpoch[lease.id] ?? 0,
+          deliverableWaiting: status.deliverable_waiting ?? false,
         },
       };
       if (reportedAgain) {
@@ -1281,6 +1327,10 @@ export async function wakeTick(
         status.state,
         workerStateDetail(status, lease.executor_id) + symptoms,
         t,
+        {
+          reportKey: status.state === "finished" ? reportKey : undefined,
+          ...(status.deliverable_waiting ? { action: "deliverable_waiting" } : {}),
+        },
       );
     }
   }
@@ -1681,18 +1731,22 @@ export async function wakeOnSessionStart(
   hubUrl: string,
   deps: WakeDeps = {},
 ): Promise<boolean> {
-  const { lines, leases } = await resumeLines(
-    caps,
-    hubUrl,
-    "起動し直しました。続きを進めてください",
-  );
-  // 控えの Windows の台が Conductor の台から引き継いで起きたときに、Conductor が引き継ぎの手順に入れるよう、どこで起きたかを伝える
-  const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
-  const host = self?.relayHost ?? self?.hostname;
-  if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);
-  // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る
+  const restartText = async (): Promise<string> => {
+    const { lines } = await resumeLines(caps, hubUrl, "起動し直しました。続きを進めてください");
+    // 控えの Windows の台が Conductor の台から引き継いで起きたときに、どこで起きたかを伝える
+    const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
+    const host = self?.relayHost ?? self?.hostname;
+    if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);
+    return lines.join("\n");
+  };
+  registerRestartRefresher(async () => restartText());
+  // FIX-68: 起動直後は見回りがまだ回っていないので、ブリーフの前に Worker の状態をその場で取る。
+  // 一覧の文は status を引き終えてから作る (引いている間に閉じた lease を載せない)
   if (deps.getExecStatus) {
-    for (const lease of leases) {
+    const leasesOut = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
+      status: "active",
+    }).catch(() => ({ items: [] as ActiveLease[] }))) as { items?: ActiveLease[] };
+    for (const lease of leasesOut.items ?? []) {
       const status = await deps.getExecStatus(lease).catch(() => null);
       if (status) {
         const prev = state.execStatusCache[lease.id];
@@ -1704,9 +1758,10 @@ export async function wakeOnSessionStart(
             since: prev?.since ?? restartedSince(status),
             lastActivityAt: status.last_activity_at ?? prev?.lastActivityAt,
             reportKey: reportKeyOf(status.report) ?? prev?.reportKey,
+            observedAt: Date.now(),
+            epoch: state.leaseEpoch[lease.id] ?? 0,
           },
         };
-        // 起動し直す前に届いた報告は控えごと消えているので、起動し直しの起こしに Worker の項として載せる
         if (WAKE_ATTENTION_STATES.includes(status.state)) {
           enqueueWorkerState(
             lease.id,
@@ -1714,7 +1769,12 @@ export async function wakeOnSessionStart(
             status.state,
             workerStateDetail(status, lease.executor_id),
             Date.now(),
+            {
+              reportKey: status.state === "finished" ? reportKeyOf(status.report) : undefined,
+            },
           );
+        } else {
+          dropQueuedWorkerState(lease.id);
         }
         await reportLeaseActivity(caps, hubUrl, lease.id, status, new Date());
         await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
@@ -1731,7 +1791,8 @@ export async function wakeOnSessionStart(
       ref: "session",
       action: "start",
       category: "attention",
-      text: lines.join("\n"),
+      text: await restartText(),
+      refresh: "restart",
     },
     now,
   );

@@ -15,6 +15,8 @@ export const NUDGE_REPEAT_MS = 30 * 60_000;
 export const AFTER_NUDGE_MS = 5 * 60_000;
 /** 起こしても動かないままなら、この間隔で起こし直す */
 export const STILL_REWAKE_MS = 60 * 60_000;
+/** Conductor が起こしを処理中でも、この長さを超えたら止まりとして起こす */
+export const HANDLED_CAP_MS = 30 * 60_000;
 
 export interface MotionStatus {
   state: string;
@@ -102,8 +104,16 @@ export function watchSignalPayload(
   };
 }
 
-/** Worker へ送った (文・承認・拒否・止める) 時刻を残す。動きには数えない */
-export function noteSent(leaseId: string, now: Date): void {
+/** Worker へ送った (文・承認・拒否・止める) 時刻を残す。動きには数えず、状態の控えは古いものとして無効化する */
+export function noteSent(
+  leaseId: string,
+  now: Date,
+  options: { nextState?: string; stage?: boolean } = {},
+): void {
+  const nextState = options.nextState ?? "working";
+  if (options.stage !== false) {
+    state.leaseEpoch = { ...state.leaseEpoch, [leaseId]: (state.leaseEpoch[leaseId] ?? 0) + 1 };
+  }
   const prev = state.leaseMotion[leaseId];
   state.leaseMotion = {
     ...state.leaseMotion,
@@ -112,7 +122,29 @@ export function noteSent(leaseId: string, now: Date): void {
       since: prev?.since ?? now.toISOString(),
       ...prev,
       sentAt: now.toISOString(),
+      handledAt: undefined,
     },
+  };
+  const cached = state.execStatusCache[leaseId];
+  state.execStatusCache = {
+    ...state.execStatusCache,
+    [leaseId]: {
+      ...cached,
+      state: nextState,
+      since: now.toISOString(),
+      observedAt: now.getTime(),
+      epoch: state.leaseEpoch[leaseId] ?? 0,
+    },
+  };
+}
+
+/** その lease の起こしが Conductor に届いた時刻を残す */
+export function noteHandled(leaseId: string, now: Date): void {
+  const m = state.leaseMotion[leaseId];
+  if (!m) return;
+  state.leaseMotion = {
+    ...state.leaseMotion,
+    [leaseId]: { ...m, handledAt: now.toISOString() },
   };
 }
 
@@ -156,6 +188,17 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
   const still = now.getTime() - since;
   const nudgedAt = m.nudgedAt ? Date.parse(m.nudgedAt) : Number.NaN;
   const nudged = Number.isFinite(nudgedAt) && nudgedAt >= since;
+  const handledAt = m.handledAt ? Date.parse(m.handledAt) : Number.NaN;
+  const handled = Number.isFinite(handledAt) && handledAt >= since;
+  const turnCompletedAt = state.turnCompletedAt ? Date.parse(state.turnCompletedAt) : Number.NaN;
+  const handledBase =
+    handled && Number.isFinite(turnCompletedAt) && turnCompletedAt >= handledAt
+      ? turnCompletedAt
+      : handledAt;
+  // Conductor がこの起こしを処理している間は止まりにせず、ターンが終わってから数え直す (上限30分)
+  if (handled && state.conductorWorking && now.getTime() - handledAt < HANDLED_CAP_MS) {
+    return null;
+  }
   if (canNudge && !nudged) {
     if (still < (m.running ? COMMAND_STILL_MS : NUDGE_STILL_MS)) return null;
     const silentMinutes = Math.floor(still / 60_000);
@@ -171,6 +214,9 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
     return { kind: "nudge", silentMinutes };
   }
   if (still < LEASE_STILL_MS) return null;
+  if (handled && !state.conductorWorking && now.getTime() - handledBase < LEASE_STILL_MS) {
+    return null;
+  }
   if (nudged && now.getTime() - nudgedAt < AFTER_NUDGE_MS) return null;
   const first = nudged ? nudgedAt + AFTER_NUDGE_MS : since + LEASE_STILL_MS;
   return {

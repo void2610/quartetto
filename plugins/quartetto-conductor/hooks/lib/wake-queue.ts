@@ -3,6 +3,7 @@ import { type BriefItem, briefItems, briefLines, briefRecord } from "./brief.js"
 import type { Caps } from "./caps.js";
 import { markUnanswered } from "./console-reply-guard.js";
 import { hubPost } from "./hub-client.js";
+import { noteHandled } from "./lease-motion.js";
 import { type WakeCategory, type WakeEvent, type WakeQueueState, state } from "./state.js";
 import { applyRecheck, recheckVerdicts } from "./wake-recheck.js";
 
@@ -28,8 +29,8 @@ export const INFO_STALE_MS = 2 * 60 * 60_000;
 export const BRIEF_CACHE_MS = 30_000;
 /** 確かめに読む直近の発言の数 */
 export const WAKE_CHECK_MESSAGES = 40;
-/** 最後のツールの呼び出しからこの時間内なら、ターンの途中とみなす (1回の Bash の上限 10 分に合わせる) */
-export const MID_TURN_WINDOW_MS = 10 * 60_000;
+/** ターンがこの長さを超えたら、終わりの知らせを取り逃がしたものとして途中でないとみなす */
+export const MID_TURN_WINDOW_MS = 30 * 60_000;
 /** 1回あたりに Conductor が読み直す文脈の推定 (トークン)。Console の統計の推定に使う */
 export const TOKENS_PER_WAKE = 420_000;
 const SEEN_LIMIT = 500;
@@ -48,11 +49,16 @@ export function wakeMarker(seq: number): string {
 
 /** ターンの途中に $.prompt.submit で渡した文はターンが終わるまで届かない (古い文がたまる) */
 export function isMidTurn(now: number = Date.now()): boolean {
-  return (
-    state.conductorWorking &&
-    state.lastToolCallAt !== null &&
-    now - state.lastToolCallAt < MID_TURN_WINDOW_MS
-  );
+  if (!state.conductorWorking) return false;
+  const started = state.turnStartedAt ? Date.parse(state.turnStartedAt) : Number.NaN;
+  return !Number.isFinite(started) || now - started < MID_TURN_WINDOW_MS;
+}
+
+/** 届いた起こしに載った lease を、Conductor が処理中として残す */
+function markHandled(events: WakeEvent[], now: number): void {
+  for (const e of events) {
+    if (e.kind === "worker") noteHandled(e.ref.replace(/#still$/, ""), new Date(now));
+  }
 }
 
 export function isUsageLimited(now: number): boolean {
@@ -70,6 +76,7 @@ export interface EnqueueInput {
   dedupe?: string;
   messageId?: string;
   recheck?: WakeEvent["recheck"];
+  refresh?: WakeEvent["refresh"];
   /** 同じ kind・ref の別の action を消して新しい方だけ残す (Worker・PR の状態) */
   replaceRef?: boolean;
 }
@@ -104,6 +111,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
             text: input.text,
             category: rankMax(e.category, input.category),
             recheck: input.recheck ?? e.recheck,
+            refresh: input.refresh ?? e.refresh,
             ...(input.messageId
               ? {
                   messageId: input.messageId,
@@ -128,6 +136,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
         lastAt: now,
         ...(input.messageId ? { messageId: input.messageId } : {}),
         ...(input.recheck ? { recheck: input.recheck } : {}),
+        ...(input.refresh ? { refresh: input.refresh } : {}),
       },
     ];
   }
@@ -149,6 +158,19 @@ export function forgetSeen(prefix: string): void {
 
 export function hasSeen(key: string): boolean {
   return wq().seen.includes(key);
+}
+
+/** 起動し直しの文を送り出し直前に作り直す関数。wake.ts が登録する */
+export type RestartTextRefresher = (caps: Caps, hubUrl: string) => Promise<string | null>;
+let restartRefresher: RestartTextRefresher | null = null;
+export function registerRestartRefresher(fn: RestartTextRefresher | null): void {
+  restartRefresher = fn;
+}
+
+/** 控えにあるその lease の Worker 状態の出来事を消す (いまの状態が作業中なら古い注意を残さない) */
+export function dropQueuedWorkerState(lease: string): void {
+  const q = wq();
+  q.items = q.items.filter((e) => !(e.kind === "worker" && e.ref === lease));
 }
 
 /** 次に送るべき時刻 (ms)。送るものが無ければ null */
@@ -174,20 +196,60 @@ export async function homeDir(caps: Caps): Promise<string> {
   return r && r.exitCode === 0 ? r.stdout.trim() : "";
 }
 
+let persistChain: Promise<void> = Promise.resolve();
+let persistVersion = 0;
+let persistedVersion = 0;
+
+/** 控えを書く。呼び出し順に直列化し、古い snapshot が新しい控えを上書きしない */
 export async function persistWakeQueue(caps: Caps): Promise<void> {
   if (typeof caps.fsWrite !== "function") return;
-  const home = await homeDir(caps);
-  if (!home) return;
   const { items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped } = wq();
-  await caps
-    .fsWrite(
-      `${home}/${WAKE_QUEUE_FILE}`,
-      JSON.stringify({ items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped }),
-    )
-    .catch(() => undefined);
+  const snapshot = JSON.stringify({
+    items,
+    seq,
+    lastWakeAt,
+    inflight,
+    seen,
+    lastBrief,
+    heldByLimit,
+    stopped,
+  });
+  const version = ++persistVersion;
+  const write = persistChain.then(async () => {
+    if (version <= persistedVersion) return;
+    const home = await homeDir(caps);
+    if (!home) return;
+    await caps.fsWrite?.(`${home}/${WAKE_QUEUE_FILE}`, snapshot).catch(() => undefined);
+    persistedVersion = version;
+  });
+  persistChain = write.catch(() => undefined);
+  await write;
 }
 
-/** 起動し直した後、控えと鍵を読み戻す。送りかけはすぐ送り直せるよう控えへ戻す。まとめは全部を出す */
+/** 同じ key の出来事を1件に統合する (復元で送りかけ・控え・現在の控えが重なっても二重にしない) */
+function mergeWakeEvents(events: WakeEvent[]): WakeEvent[] {
+  const byKey = new Map<string, WakeEvent>();
+  for (const e of events) {
+    const prev = byKey.get(e.key);
+    if (!prev) {
+      byKey.set(e.key, e);
+      continue;
+    }
+    const newer = e.lastAt >= prev.lastAt ? e : prev;
+    const ids = [...new Set([...messageIdsOf(prev), ...messageIdsOf(e)])];
+    byKey.set(e.key, {
+      ...newer,
+      count: Math.max(prev.count, e.count),
+      firstAt: Math.min(prev.firstAt, e.firstAt),
+      lastAt: Math.max(prev.lastAt, e.lastAt),
+      category: rankMax(prev.category, e.category),
+      ...(ids.length > 0 ? { messageId: ids[ids.length - 1], messageIds: ids } : {}),
+    });
+  }
+  return [...byKey.values()];
+}
+
+/** 起動し直した後、控えと鍵を読み戻す。送りかけは控えへ戻して統合し、復元後の控えを書き直す */
 export async function restoreWakeQueue(caps: Caps): Promise<number> {
   if (typeof caps.fsRead !== "function") return 0;
   const home = await homeDir(caps);
@@ -197,15 +259,19 @@ export async function restoreWakeQueue(caps: Caps): Promise<number> {
       await caps.fsRead(`${home}/${WAKE_QUEUE_FILE}`),
     ) as Partial<WakeQueueState>;
     const q = wq();
-    const back = saved.inflight?.events ?? [];
-    const keys = new Set(q.items.map((e) => e.key));
-    q.items = [...back, ...(saved.items ?? []).filter((e) => !keys.has(e.key)), ...q.items];
+    let back = saved.inflight?.events ?? [];
+    if (back.length > 0 && saved.inflight && caps.recentMessages) {
+      const recent = await caps.recentMessages(WAKE_CHECK_MESSAGES).catch(() => []);
+      if (recent.some((m) => m.text.includes(wakeMarker(saved.inflight?.seq ?? -1)))) back = [];
+    }
+    q.items = mergeWakeEvents([...back, ...(saved.items ?? []), ...q.items]);
     q.seq = Math.max(q.seq, saved.seq ?? 0);
     q.lastWakeAt = Math.max(q.lastWakeAt, saved.lastWakeAt ?? 0);
     q.seen = [...new Set([...(saved.seen ?? []), ...q.seen])].slice(-SEEN_LIMIT);
-    q.lastBrief = saved.lastBrief ?? null;
-    q.heldByLimit = saved.heldByLimit ?? false;
+    q.lastBrief = saved.lastBrief ?? q.lastBrief;
+    q.heldByLimit = saved.heldByLimit ?? q.heldByLimit;
     q.fullBriefNext = true;
+    await persistWakeQueue(caps);
     return q.items.length;
   } catch {
     return 0;
@@ -339,10 +405,15 @@ export function resetBriefCache(): void {
   briefCache = null;
 }
 
-async function currentBrief(caps: Caps, hubUrl: string, now: number): Promise<BriefItem[] | null> {
+async function currentBrief(
+  caps: Caps,
+  hubUrl: string,
+  now: number,
+  force = false,
+): Promise<BriefItem[] | null> {
   const root = caps.sessionRoot?.() ?? null;
   if (!root || !hubUrl) return null;
-  if (briefCache && now - briefCache.at < BRIEF_CACHE_MS) return briefCache.items;
+  if (!force && briefCache && now - briefCache.at < BRIEF_CACHE_MS) return briefCache.items;
   const items = await briefItems(caps, hubUrl, root, new Date(now)).catch(() => null);
   if (items) briefCache = { at: now, items };
   return items;
@@ -394,7 +465,18 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   const due = nextFlushAt(now);
   if (due === null || due > now) return { sent: false, reason: "not_due" };
 
-  const brief = await currentBrief(caps, hubUrl, now);
+  if (restartRefresher && q.items.some((e) => e.refresh === "restart")) {
+    const fresh = await restartRefresher(caps, hubUrl).catch(() => null);
+    if (fresh) {
+      q.items = q.items.map((e) => (e.refresh === "restart" ? { ...e, text: fresh } : e));
+    }
+  }
+  const brief = await currentBrief(
+    caps,
+    hubUrl,
+    now,
+    q.items.some((e) => e.kind === "restart"),
+  );
   // 確かめの間に控えへ入った項目を失わないよう、判定は確かめ終えた時点の控えに当てる
   const verdicts = await recheckVerdicts(q.items, { caps, hubUrl, brief });
   const events = applyRecheck(q.items, verdicts);
@@ -445,6 +527,7 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   }
   q.seq = seq;
   q.items = [];
+  markHandled(events, now);
   q.lastWakeAt = now;
   q.heldByLimit = false;
   q.stopped = false;
@@ -510,6 +593,7 @@ export async function confirmWake(
   }
   if (recent && markerSeen(recent, inflight.seq)) {
     q.inflight = null;
+    markHandled(inflight.events, now);
     for (const e of inflight.events) {
       for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
     }
