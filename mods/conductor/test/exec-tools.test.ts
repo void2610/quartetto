@@ -1015,7 +1015,7 @@ describe("briefConstraintsFor", () => {
 });
 
 describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
-  function releasedCaps(status: string): { caps: Caps; sent: string[] } {
+  function releasedCaps(status: string, stdout?: string): { caps: Caps; sent: string[] } {
     const sent: string[] = [];
     const fetch = async (url: string) => {
       if (url.includes("/v1/leases/"))
@@ -1046,7 +1046,11 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
       fetch: askedByHuman(fetch),
       processRun: async (argv: readonly string[]) => {
         sent.push(argv.join(" "));
-        return { exitCode: 0, stdout: JSON.stringify({ ok: true, state: "running" }), stderr: "" };
+        return {
+          exitCode: 0,
+          stdout: stdout ?? JSON.stringify({ ok: true, state: "running" }),
+          stderr: "",
+        };
       },
       toolCall: async () => ({}),
     } as unknown as Caps;
@@ -1076,6 +1080,36 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
     });
     expect(out).toEqual({ ok: true });
     expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it("qt_exec_status の panel_state unknown では他スレッドの活動項目の文を返さない", async () => {
+    const { caps } = releasedCaps(
+      "active",
+      JSON.stringify({
+        state: "needs_input",
+        last_messages: ["自分:\n\n指示書"],
+        panel_status: "unknown",
+        panel_state: "unknown",
+        stop_visible: false,
+        busy: null,
+        thread_open_items: null,
+        panel_active_lines: ["cd ~/workspace/other && pnpm test を実行していますは実行中です。"],
+        panel_active_last: "cd ~/workspace/other && pnpm test を実行していますは実行中です。",
+      }),
+    );
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_status", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+    })) as Record<string, unknown>;
+    expect(out).toMatchObject({
+      state: "working",
+      note: "Muse の返事待ち (最後の発言は Conductor)",
+      panel_status: "unknown",
+      panel_state: "unknown",
+      busy: null,
+      thread_open_items: null,
+      panel_active_last: null,
+    });
+    expect(JSON.stringify(out)).not.toContain("workspace/other");
   });
 
   it("released の status は閉じていることと時刻・理由を返す", async () => {

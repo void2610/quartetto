@@ -7,6 +7,7 @@ import {
   QT_MUSE_TIMEOUT_MS,
   createMuseAdapter,
   museHostOf,
+  musePanelIdentityTokens,
   sentInHistory,
   sshHost,
 } from "../src/executors/muse.js";
@@ -529,6 +530,73 @@ describe("muse アダプター (9.4, MU-04)", () => {
       thread_open_items: null,
       panel_active_last: null,
     });
+  });
+
+  it("panel_state unknown では他スレッドの活動項目の文を note と信号に出さず、固有文字列を qt-muse へ渡す", async () => {
+    const seen: string[][] = [];
+    const lease = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: {
+          task_url: "https://muse.ai/task/9",
+          brief_branch: "work/tsk_0123456789abcdef",
+          prepared_workdir: "/tmp/demo-tsk0123",
+        },
+      },
+    };
+    expect(musePanelIdentityTokens(lease)).toEqual(
+      expect.arrayContaining([
+        "lse_0123456789abcdef",
+        "tsk_0123456789abcdef",
+        "tsk0123",
+        "work/tsk_0123456789abcdef",
+        "/tmp/demo-tsk0123",
+        "demo-tsk0123",
+      ]),
+    );
+    expect(
+      musePanelIdentityTokens({
+        ...lease,
+        lease: {
+          ...lease.lease,
+          external_ref: { ...lease.lease.external_ref, brief_branch: "main" },
+        },
+      }),
+    ).not.toContain("main");
+    const caps = fakeCaps(
+      JSON.stringify({
+        state: "needs_input",
+        last_messages: ["自分:\n\n指示書"],
+        panel_status: "unknown",
+        panel_state: "unknown",
+        stop_visible: false,
+        busy: null,
+        thread_open_items: null,
+        panel_active_lines: [
+          "cd ~/workspace/other-tsk9999 && pnpm test を実行していますは実行中です。",
+        ],
+        panel_active_last:
+          "cd ~/workspace/other-tsk9999 && pnpm test を実行していますは実行中です。",
+      }),
+      seen,
+    );
+    const status = await createMuseAdapter(caps).status(lease);
+    expect(status).toEqual({
+      state: "working",
+      note: "Muse の返事待ち (最後の発言は Conductor)",
+      stop_visible: false,
+      busy: null,
+      panel_status: "unknown",
+      panel_state: "unknown",
+      last_message_head: "自分: 指示書",
+      thread_open_items: null,
+      panel_active_last: null,
+    });
+    expect(JSON.stringify(status)).not.toContain("other-tsk9999");
+    expect(seen[0]).toContain("--identity-token");
+    expect(seen[0]).toContain("work/tsk_0123456789abcdef");
+    expect(seen[0]).toContain("tsk0123");
   });
 
   it("返事待ち (最後の発言が Conductor) は Conductor を起こさない working にする", async () => {

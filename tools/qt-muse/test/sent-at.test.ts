@@ -76,12 +76,12 @@ describe("送った時刻の控え", () => {
       day: "今日",
       link: null,
     };
-    expect(selectThreadPanelItemsBySentAt([mine, earlier], sentAts)).toEqual([mine]);
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], sentAts, ["15:48"])).toEqual([mine]);
     // 控えだけ (16:12) では選ばれないことも確かめる
-    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:12"])).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:12"], ["16:12"])).toEqual([]);
     // 同じ窓に他のスレッドの項目が近くにあれば選ばない守りは変わらない
     const other = { ...mine, lines: ["別のスレッド", "実行中", "15:49"] };
-    expect(selectThreadPanelItemsBySentAt([mine, other], sentAts)).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, other], sentAts, ["15:48"])).toEqual([]);
   });
 
   it("画面から読んだ時刻を、控えの並びの 1 件として扱う", () => {
