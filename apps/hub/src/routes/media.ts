@@ -1,4 +1,4 @@
-// Worker の録画の置き場の入口。実体は MediaStore (Durable Object) に置く (docs/design/worker-recordings.md)。
+// Worker の録画・画像の置き場の入口。実体は MediaStore (Durable Object) に置く (docs/design/worker-recordings.md)。
 import { generateId } from "@quartetto/core";
 import { Hono } from "hono";
 import type { Env } from "../env.js";
@@ -13,7 +13,7 @@ export function mediaStub(env: Env): DurableObjectStub {
 
 export function mediaRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
-  // 本体は録画のバイト列そのもの。題と task_id は URL の query で渡す
+  // 本体は録画・画像のバイト列そのもの。題と task_id は URL の query で渡す
   app.post("/media", async (c) => {
     const id = generateId("media");
     const url = new URL(c.req.url);
@@ -31,7 +31,8 @@ export function mediaRoutes(): Hono<{ Bindings: Env }> {
   });
   app.get("/media/:id", async (c) => {
     const id = c.req.param("id");
-    if (!MEDIA_ID.test(id)) throw new ApiError("validation_failed", "録画の id の形が違います");
+    if (!MEDIA_ID.test(id))
+      throw new ApiError("validation_failed", "録画・画像の id の形が違います");
     const range = c.req.header("Range");
     return mediaStub(c.env).fetch(`https://media/${id}`, {
       headers: range ? { Range: range } : {},

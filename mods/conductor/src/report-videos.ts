@@ -99,7 +99,7 @@ export async function linkReportedVideos(
     const mime = mediaMimeOf(a.kind, a.ref);
     const pathShell = hostPathShell(a.ref);
     if (!mime || !pathShell) continue;
-    const key = `${taskId} ${a.ref} ${reportKey}`;
+    const key = `${taskId} ${a.kind} ${a.ref} ${reportKey}`;
     if (inFlight.has(key)) continue;
     inFlight.add(key);
     try {
