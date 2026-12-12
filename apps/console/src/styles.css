@@ -422,9 +422,12 @@ body,
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius-full);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  min-height: 40px;
+  padding: 8px 16px;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-18);
   background: var(--pill-dark);
   color: var(--on-accent);
   font-size: var(--fs-14);
