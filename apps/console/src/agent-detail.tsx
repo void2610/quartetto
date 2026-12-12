@@ -24,7 +24,7 @@ import {
   missingFor,
 } from "./resource-parts.js";
 import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-settings.js";
-import { poolStatusChip } from "./resource-status.js";
+import { displayedPoolId, poolStatusChip } from "./resource-status.js";
 import { PoolUsageMeters } from "./usage-meters.js";
 
 export function AgentDetailView({
@@ -43,9 +43,10 @@ export function AgentDetailView({
   const hosts = inPriorityOrder(snapshot.hosts ?? []);
   const fitHosts = hosts.filter((h) => agent.fit_host_ids.includes(h.id));
   const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
-  const pool = (snapshot.pools ?? []).find((p) => p.id === agent.pool_id) ?? null;
+  const poolId = displayedPoolId(agent);
+  const pool = (snapshot.pools ?? []).find((p) => p.id === poolId) ?? null;
   const poolWindows = (pool?.usage?.windows ?? []).filter(
-    (w) => w.kind === "five_hour" || w.kind === "seven_day",
+    (w) => w.kind !== "extra_tokens" && w.kind !== "spend_limit",
   );
   const conductorRunning =
     snapshot.conductor !== null &&

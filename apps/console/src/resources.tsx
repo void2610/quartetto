@@ -12,7 +12,12 @@ import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react"
 import { AgentAvatar } from "./agent-logo.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
 import { SettingsMenu, useSettingsControls } from "./resource-settings.js";
-import { isConductorLeaseOf, poolStatusChip, workingLeaseCount } from "./resource-status.js";
+import {
+  displayedPoolId,
+  isConductorLeaseOf,
+  poolStatusChip,
+  workingLeaseCount,
+} from "./resource-status.js";
 import { PoolUsageMeters } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
@@ -85,7 +90,7 @@ function resourceCards(
   }
   const remaining: ConsoleAgentItem[] = [];
   for (const agent of agents) {
-    const id = agent === api ? primary : agent.pool_id;
+    const id = agent === api ? primary : displayedPoolId(agent);
     const members = (id ? groups.get(groupId(id))?.members : undefined) ?? remaining;
     members.push(agent);
   }
