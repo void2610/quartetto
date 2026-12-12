@@ -11,7 +11,7 @@ import {
   requireBranchPolicy,
 } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
-import { shellQuote } from "../host-shell.js";
+import { shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { workerPluginDirArg, workerPluginDirOf, workerSettingsShell } from "./claude-settings.js";
 import {
@@ -58,7 +58,7 @@ function apiModel(lease: LeaseWithContext, requested: string): string {
 /** ~/ で始まるパスを、ホストのシェルで $HOME を展開する形にする */
 function hostPath(path: string): string {
   if (!/^[A-Za-z0-9._/~-]+$/.test(path)) throw new Error(`パスに使えない文字があります: ${path}`);
-  return path.startsWith("~/") ? `"$HOME"/${shellQuote(path.slice(2))}` : shellQuote(path);
+  return shellQuoteHomePath(path);
 }
 
 function toolNote(block: { name?: unknown; input?: unknown }): string | null {

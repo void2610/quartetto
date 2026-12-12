@@ -9,6 +9,7 @@ import {
   isSelfHost,
   runArgvOnHost,
   runShellOnHost,
+  shellQuoteHomePath,
 } from "../src/host-shell.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
@@ -59,6 +60,23 @@ describe("isSelfHost (FIX-32 (5))", () => {
     expect(isSelfHost("", self)).toBe(false);
     expect(isSelfHost("mac-a", { relayHost: null, hostname: null })).toBe(false);
     expect(isSelfHost("", { relayHost: "", hostname: "" })).toBe(false);
+  });
+});
+
+describe("shellQuoteHomePath", () => {
+  it("~/ で始まるパスは $HOME を引用符の外に出して展開できる形にする", () => {
+    expect(shellQuoteHomePath("~/.local/libexec/claude-code/claude")).toBe(
+      `"$HOME"/'.local/libexec/claude-code/claude'`,
+    );
+    expect(shellQuoteHomePath("~/.config/quartetto/keys/provider-a")).toBe(
+      `"$HOME"/'.config/quartetto/keys/provider-a'`,
+    );
+  });
+
+  it("~/ で始まらないパスは単引用符の引用のまま変わらない", () => {
+    expect(shellQuoteHomePath("/opt/homebrew/bin/agy")).toBe("'/opt/homebrew/bin/agy'");
+    expect(shellQuoteHomePath("agy")).toBe("'agy'");
+    expect(shellQuoteHomePath("~agy/bin/agy")).toBe("'~agy/bin/agy'");
   });
 });
 
