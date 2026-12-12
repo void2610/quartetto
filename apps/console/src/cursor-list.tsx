@@ -28,16 +28,17 @@ export function useCursorList<Item, Cursor, Counts = never>(
   const generation = React.useRef(0);
 
   const request = React.useCallback(
-    async (cursor?: Cursor) => {
+    async (cursor?: Cursor, refresh = false) => {
       const id = generation.current;
       const first = cursor === undefined;
       pending.current = true;
       // 件数は最初のページだけに付く。条件を変えても次の件数が来るまでタブの数字を保つ
-      setState((s) =>
-        first
-          ? { ...initial<Item, Cursor, Counts>(), counts: s.counts }
-          : { ...s, loadingMore: true, error: null },
-      );
+      if (!refresh)
+        setState((s) =>
+          first
+            ? { ...initial<Item, Cursor, Counts>(), counts: s.counts }
+            : { ...s, loadingMore: true, error: null },
+        );
       try {
         const page = await load(cursor);
         if (generation.current !== id) return;
@@ -76,7 +77,12 @@ export function useCursorList<Item, Cursor, Counts = never>(
   const loadMore = () => {
     if (state.next != null && !pending.current) void request(state.next);
   };
-  return { state, loadMore };
+  const reload = () => {
+    // 同じ一覧の再取得では行を残し、追加読み込みの古い応答だけを破棄する。
+    generation.current += 1;
+    void request(undefined, true);
+  };
+  return { state, loadMore, reload };
 }
 
 export function MoreButton({

@@ -90,3 +90,37 @@ it("直近のリマインドを日単位や時間単位に切り上げない", a
   );
   expect(labels).toEqual(["5分超過", "期限到来", expect.stringContaining("あと10分")]);
 });
+
+it("操作は行の外に開き、Escape で閉じて元のボタンにフォーカスを戻す", async () => {
+  const v = setup();
+  await v.open();
+  const menu = v.getByRole("dialog", { name: "リリースを確認 の操作" });
+  expect(v.container.contains(menu)).toBe(false);
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(v.getByRole("button", { name: "リリースを確認 の操作" })),
+  );
+  expect(v.queryByRole("dialog")).toBeNull();
+  expect(v.change).not.toHaveBeenCalled();
+});
+
+it("変更後の一覧を待つ間は開いている行やスクロール位置を保つ", async () => {
+  const v = setup();
+  const row = await v.findByRole("button", { name: /リリースを確認.*フォローアップ/ });
+  fireEvent.click(row);
+  await v.open();
+  let complete!: () => void;
+  v.load.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = () => resolve({ items: [], next_cursor: null });
+      }),
+  );
+  fireEvent.click(v.getByText("今すぐ"));
+  await waitFor(() => expect(v.load).toHaveBeenCalledTimes(2));
+  expect(row.isConnected).toBe(true);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(v.queryByLabelText("読み込み中")).toBeNull();
+  complete();
+  await v.findByText("未完了の確認事項はありません");
+});
