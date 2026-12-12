@@ -97,7 +97,7 @@ describe("Console Worker の 403 (CN-02)", () => {
       snapshot: async () =>
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
-      executor: async (id: string) => ({ executor: { id } }) as never,
+      agent: async (id: string) => ({ agent: { id } }) as never,
       postMessage: async (input: unknown) => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
@@ -292,7 +292,7 @@ describe("Console Worker の 403 (CN-02)", () => {
       { finished: "demo", limit: 0, offset: undefined },
     ]);
   });
-  it("タスクと実行先の詳細は task(id) / executor(id) の RPC へ届く (CN-23)", async () => {
+  it("タスクとエージェントの詳細は task(id) / agent(id) の RPC へ届く (CN-23)", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };
@@ -303,11 +303,11 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(task.status).toBe(200);
     expect(await task.json()).toEqual({ task: { id: "tsk_0123456789abcdef" } });
     const executor = await handleConsoleRequest(
-      new Request("https://console.example/api/executors/mac-a", { headers }),
+      new Request("https://console.example/api/agents/mac-a", { headers }),
       e,
     );
     expect(executor.status).toBe(200);
-    expect(await executor.json()).toEqual({ executor: { id: "mac-a" } });
+    expect(await executor.json()).toEqual({ agent: { id: "mac-a" } });
   });
   it("記憶の画面: 中身は memoryData、答えと指示はそれぞれの RPC へ届く", async () => {
     const token = await sign(validPayload);

@@ -139,7 +139,7 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "mac-b",
+      agent_id: "mac-b",
       task_id: "tsk_0123456789abcdef",
       external_ref: { session_id: "s", brief_branch: "work/fix" },
     },

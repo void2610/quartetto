@@ -15,7 +15,7 @@ export function isWorkerStart(call: ToolCallLike): boolean {
 // executor を省くと候補順に Claude の Worker が選ばれうる
 export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   if (!isWorkerStart(call)) return false;
-  const executor = inputString(call.input, "agent_id") || inputString(call.input, "executor_id");
+  const executor = inputString(call.input, "agent_id");
   return !executor || (ctx.claudeExecutorIds ?? []).includes(executor);
 }
 

@@ -22,7 +22,7 @@ async function pollWorker(
   { watchStill, recordWatch }: ReturnType<typeof makeWatch>,
 ): Promise<void> {
   const { deps, now, t, add, leaseOpen } = ctx;
-  const label = `${lease.id}（${lease.executor_id}）`;
+  const label = `${lease.id}（${lease.agent_id}）`;
   // 引かない休みの lease も、記録した動きで見張る
   if (skipRestingPoll(lease.id, kind)) {
     await watchStill(lease, label, kind, state.execStatusCache[lease.id]?.state ?? "", "");
@@ -143,13 +143,13 @@ export async function monitorWorkers(ctx: WakeContext): Promise<void> {
     // 急かすのは、作業中は送った文を読まない Muse だけ (止めてから送る)
     const kindById = new Map<string, string>();
     if ((leasesOut.items ?? []).length > 0) {
-      const execOut = (await hubGet(fetch, hubUrl, "/v1/executors").catch(() => ({
+      const execOut = (await hubGet(fetch, hubUrl, "/v1/agents").catch(() => ({
         items: [] as { id: string; kind?: string }[],
       }))) as { items?: { id: string; kind?: string }[] };
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
     const watch = makeWatch(ctx);
     for (const lease of leasesOut.items ?? [])
-      await pollWorker(ctx, lease, kindById.get(lease.executor_id), deps.getExecStatus, watch);
+      await pollWorker(ctx, lease, kindById.get(lease.agent_id), deps.getExecStatus, watch);
   }
 }

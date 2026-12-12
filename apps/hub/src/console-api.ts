@@ -24,7 +24,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   private service() {
     // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
-    // CN-23: executors・台のつながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
+    // CN-23: 台のつながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
     // CN-25: Console の長い待ち受けも同じ ConsoleInbox で待つ
     const wait = this.env.CONSOLE_INBOX
       ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
@@ -63,9 +63,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async projects() {
     return this.service().projects();
   }
-  async executors() {
-    return this.service().executors();
-  }
   async pools() {
     return this.service().pools();
   }
@@ -80,9 +77,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async task(id: string) {
     return this.service().task(id);
-  }
-  async executor(id: string) {
-    return this.service().executor(id);
   }
   async agent(id: string) {
     return this.service().agent(id);
@@ -137,14 +131,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().setProjectHidden(id, hidden);
   }
 
-  /** 実行先の使う／使わない・同時に動かせる数を変える */
-  async updateExecutorSettings(
-    id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
-  ) {
-    return this.service().updateExecutorSettings(id, input);
-  }
-
   /** エージェントの使う／使わない・同時に動かせる数を変える */
   async updateAgentSettings(id: string, input: { enabled?: unknown; max_concurrency?: unknown }) {
     return this.service().updateAgentSettings(id, input);
@@ -166,11 +152,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   /** 提供先の優先の順をまとめて保存する */
   async reorderProviders(ids: string[]) {
     return this.service().reorderProviders(ids);
-  }
-
-  /** 実行先の優先の順をまとめて保存する */
-  async reorderExecutors(ids: string[]) {
-    return this.service().reorderExecutors(ids);
   }
 
   /** エージェントの優先の順をまとめて保存する */

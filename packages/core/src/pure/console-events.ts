@@ -70,10 +70,8 @@ export function describeRecentEvent(
 ): RecentEventView {
   const task = ev.task_id ? (snapshot.tasks.find((t) => t.id === ev.task_id) ?? null) : null;
   const lease = ev.lease_id ? (snapshot.leases.find((l) => l.id === ev.lease_id) ?? null) : null;
-  const executorId = lease?.executor_id ?? payloadString(ev.payload, "executor_id");
-  const executor = executorId
-    ? (snapshot.executors.find((e) => e.id === executorId) ?? null)
-    : null;
+  const agentId = lease?.agent_id ?? payloadString(ev.payload, "agent_id");
+  const executor = agentId ? ((snapshot.agents ?? []).find((e) => e.id === agentId) ?? null) : null;
   const projectId =
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
   const base = { taskId: task?.id ?? null, projectId, href: null as string | null };

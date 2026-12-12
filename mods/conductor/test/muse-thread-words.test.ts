@@ -14,7 +14,7 @@ function ctx(data: Record<string, unknown> | null, kind = "claude-local"): Lease
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "win-a",
+      agent_id: "win-a",
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },

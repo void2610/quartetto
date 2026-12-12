@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { artifactHref } from "@quartetto/core/pure/artifact-view";
-import type { ConsoleExecutorItem, ConsoleSnapshot } from "@quartetto/core/pure/console";
+import type { ConsoleAgentItem, ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentFromSnapshot, hostFromSnapshot } from "../src/snapshot-details.js";
 import {
+  AgentDetailView,
   AppView,
-  ExecutorDetailView,
   MessageBubble,
   TaskDetailView,
   scrollToLatest,
@@ -92,7 +92,7 @@ const snapshot: ConsoleSnapshot = {
   leases: [
     {
       id: "lse_0123456789abcdef",
-      executor_id: "mac-a",
+      agent_id: "mac-a",
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
       status: "active",
@@ -116,22 +116,40 @@ const snapshot: ConsoleSnapshot = {
       updated_at: now.toISOString(),
     },
   ],
-  executors: [
+  agents: [
     {
       id: "mac-a",
       sort_order: 10,
-      kind: "claude-local",
+      kind: "claude",
       name: "Mac1",
       pool_id: null,
-      capabilities: [],
+      needs: ["tool:claude"],
+      abilities: ["coding"],
       max_concurrency: 2,
-      config: { ssh_host: "mac-a" },
+      config: {},
       enabled: true,
       active: 1,
+      fit_host_ids: ["mac-a"],
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
-      ssh_host: "mac-a",
-      agent_connected: true,
+    },
+  ],
+  hosts: [
+    {
+      id: "mac-a",
+      name: "mac-a",
+      start: "relay",
+      labels: ["os:macos", "tool:claude", "reach:ssh"],
+      labels_reported_at: now.toISOString(),
+      max_concurrency: 2,
+      one_lease_per_project: true,
+      config: { ssh_host: "mac-a" },
+      enabled: true,
+      sort_order: 10,
+      active: 1,
+      connected: true,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
     },
   ],
   pools: [
@@ -207,7 +225,6 @@ const resourcesSnapshot: ConsoleSnapshot = {
   leases: [
     {
       id: "lse_res1",
-      executor_id: "muse",
       agent_id: "muse",
       host_id: "mac-b",
       project_id: "ue5",
@@ -223,7 +240,6 @@ const resourcesSnapshot: ConsoleSnapshot = {
     },
     {
       id: "lse_res2",
-      executor_id: "muse",
       agent_id: "muse",
       host_id: "win-a",
       project_id: "ue5",
@@ -239,7 +255,6 @@ const resourcesSnapshot: ConsoleSnapshot = {
     },
     {
       id: "lse_res3",
-      executor_id: "conductor",
       agent_id: "conductor",
       host_id: "mac-a",
       project_id: "ue5",
@@ -263,80 +278,6 @@ const resourcesSnapshot: ConsoleSnapshot = {
       status: "active",
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
-    },
-  ],
-  executors: [
-    {
-      id: "mac-a",
-      sort_order: 10,
-      kind: "claude-local",
-      name: "mac-a",
-      pool_id: "claude-pool",
-      capabilities: [],
-      max_concurrency: 4,
-      config: { ssh_host: "mac-a" },
-      enabled: true,
-      active: 0,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      ssh_host: "mac-a",
-      agent_connected: true,
-      agent_id: "claude",
-      host_id: "mac-a",
-    },
-    {
-      id: "mac-b",
-      sort_order: 20,
-      kind: "claude-local",
-      name: "mac-b",
-      pool_id: "claude-pool",
-      capabilities: [],
-      max_concurrency: 2,
-      config: { ssh_host: "mac-b" },
-      enabled: true,
-      active: 0,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      ssh_host: "mac-b",
-      agent_connected: true,
-      agent_id: "claude",
-      host_id: "mac-b",
-    },
-    {
-      id: "win-a",
-      sort_order: 30,
-      kind: "claude-local",
-      name: "win-a",
-      pool_id: "claude-pool",
-      capabilities: [],
-      max_concurrency: 3,
-      config: { ssh_host: "win-a" },
-      enabled: true,
-      active: 0,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      ssh_host: "win-a",
-      agent_connected: true,
-      agent_id: "claude",
-      host_id: "win-a",
-    },
-    {
-      id: "cloud",
-      sort_order: 40,
-      kind: "claude-cloud",
-      name: "クラウド",
-      pool_id: "claude-pool",
-      capabilities: [],
-      max_concurrency: null,
-      config: {},
-      enabled: true,
-      active: 0,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      ssh_host: null,
-      agent_connected: null,
-      agent_id: "claude",
-      host_id: "cloud",
     },
   ],
   pools: [
@@ -1089,13 +1030,13 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const onCodex: ConsoleSnapshot = {
       ...snapshot,
       tasks: [task],
-      leases: [{ ...lease, executor_id: "cx" }],
+      leases: [{ ...lease, agent_id: "cx" }],
       agenda: [],
       prs: [],
-      executors: [
-        ...(snapshot.executors ?? []),
+      agents: [
+        ...(snapshot.agents ?? []),
         {
-          ...((snapshot.executors ?? [])[0] as ConsoleExecutorItem),
+          ...((snapshot.agents ?? [])[0] as ConsoleAgentItem),
           id: "cx",
           kind: "codex",
           name: "Codex",
@@ -1126,9 +1067,9 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         { id: "e", kind: "antigravity" },
       ];
       expect(
-        ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ executor_id: id }, executors)),
+        ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ agent_id: id }, executors)),
       ).toEqual([true, true, true, false, false]);
-      expect(canInterruptLease({ executor_id: "zz" }, executors)).toBe(false);
+      expect(canInterruptLease({ agent_id: "zz" }, executors)).toBe(false);
       expect(canInterruptLease(null, executors)).toBe(false);
     });
 
@@ -1267,7 +1208,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
           task_id: task.id,
           lease_id: null,
           type: "lease.acquired",
-          payload: { executor_id: lease.executor_id, project_id: task.project_id },
+          payload: { agent_id: lease.agent_id, project_id: task.project_id },
           created_at: now.toISOString(),
         },
       ],
@@ -1448,7 +1389,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
             updated_at: now.toISOString(),
           },
         ],
-        events: snapshot.events,
+        events: snapshot.events as never,
       },
     });
     expect(page).toContain("メモ");
@@ -1709,11 +1650,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const card = container.querySelector('[data-host="mac-b"]');
     expect(card?.querySelector(".chip-red")?.textContent).toContain("切断");
     const detail = html(snapshot, {
-      route: "#/resources/mac-a",
-      executorDetail: {
-        executor: snapshot.executors[0] as ConsoleSnapshot["executors"][number],
+      route: "#/resources/agents/mac-a",
+      agentDetail: {
+        agent: (snapshot.agents ?? [])[0] as NonNullable<ConsoleSnapshot["agents"]>[number],
         leases: snapshot.leases,
-        events: snapshot.events,
+        events: snapshot.events as never,
       },
     });
     expect(detail).toContain("経過");
@@ -2125,9 +2066,12 @@ describe("サイドバーのリソース (Resources.dc.html)", () => {
 
 describe("経過の並び (新しい順)", () => {
   // Hub は seq DESC (新しい順) で返す。その並びをそのまま出すこと
-  const descEvents: ConsoleSnapshot["events"] = [
+  const descEvents = [
     {
       seq: 3,
+      agent_id: "mac-a",
+      host_id: "mac-a",
+      task_title: "シナリオの直し",
       task_id: "tsk_0123456789abcdef",
       lease_id: "lse_0123456789abcdef",
       type: "worker.status",
@@ -2136,6 +2080,9 @@ describe("経過の並び (新しい順)", () => {
     },
     {
       seq: 2,
+      agent_id: "mac-a",
+      host_id: "mac-a",
+      task_title: "シナリオの直し",
       task_id: "tsk_0123456789abcdef",
       lease_id: "lse_0123456789abcdef",
       type: "worker.status",
@@ -2144,6 +2091,9 @@ describe("経過の並び (新しい順)", () => {
     },
     {
       seq: 1,
+      agent_id: "mac-a",
+      host_id: "mac-a",
+      task_title: "シナリオの直し",
       task_id: "tsk_0123456789abcdef",
       lease_id: "lse_0123456789abcdef",
       type: "lease.acquired",
@@ -2152,7 +2102,9 @@ describe("経過の並び (新しい順)", () => {
     },
   ];
   const timelineTitles = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll(".timeline .tl-title")).map((el) => el.textContent);
+    Array.from(container.querySelectorAll(".timeline .tl-title, .rd-tl-title")).map(
+      (el) => el.textContent,
+    );
 
   it("タスクの詳細の経過はいちばん上が最も新しい", () => {
     const { container } = render(
@@ -2164,7 +2116,7 @@ describe("経過の並び (新しい順)", () => {
           task: snapshot.tasks[0] as ConsoleSnapshot["tasks"][number],
           leases: snapshot.leases,
           artifacts: [],
-          events: descEvents,
+          events: descEvents as never,
         }}
       />,
     );
@@ -2172,9 +2124,9 @@ describe("経過の並び (新しい順)", () => {
     expect(timelineTitles(container)).toEqual(["Mac1 が完了", "Mac1 が作業中", "Mac1 が開始"]);
   });
 
-  it("詳細を取得できないときも別の実行先の経過を混ぜない", () => {
+  it("詳細を取得できないときも別のエージェントの経過を混ぜない", () => {
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
-    const second = { ...lease, id: "lse_fedcba9876543210", executor_id: "other" };
+    const second = { ...lease, id: "lse_fedcba9876543210", agent_id: "other" };
     const events = descEvents.map((event) =>
       event.seq === 2 ? { ...event, lease_id: second.id } : event,
     );
@@ -2182,29 +2134,29 @@ describe("経過の並び (新しい順)", () => {
       <AppView
         snapshot={{ ...snapshot, leases: [lease, second], events }}
         now={now}
-        route={{ kind: "resource", executorId: lease.executor_id }}
+        route={{ kind: "agent", agentId: lease.agent_id as string }}
       />,
     );
     expect(timelineTitles(container)).toHaveLength(2);
   });
 
-  it("実行先の詳細の経過はいちばん上が最も新しい", async () => {
-    const { ExecutorDetailView } = await import("../src/ui.js");
+  it("エージェントの詳細の経過はいちばん上が最も新しい", async () => {
+    const { AgentDetailView } = await import("../src/ui.js");
     const { container } = render(
-      <ExecutorDetailView
+      <AgentDetailView
         snapshot={snapshot}
         now={now}
         detail={{
-          executor: snapshot.executors[0] as ConsoleSnapshot["executors"][number],
+          agent: (snapshot.agents ?? [])[0] as NonNullable<ConsoleSnapshot["agents"]>[number],
           leases: snapshot.leases,
-          events: descEvents,
+          events: descEvents as never,
         }}
       />,
     );
     expect(timelineTitles(container)).toEqual([
-      "「シナリオの直し」完了",
-      "「シナリオの直し」作業中",
-      "「シナリオの直し」開始",
+      "Mac1 が作業を終えました",
+      "Mac1 が作業中です",
+      "Mac1 が作業を始めました",
     ]);
   });
 
@@ -2400,7 +2352,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
       leases: [
         {
           id: "lse_0123456789abcdef",
-          executor_id: "mac-a",
+          agent_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_0123456789abcdef",
           status: "active",
@@ -2468,7 +2420,6 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     state: string,
   ) => ({
     id,
-    executor_id: agent_id,
     agent_id,
     host_id,
     project_id,
@@ -2550,7 +2501,6 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     task_title,
     agent_id,
     host_id,
-    executor_id: agent_id,
   });
   it("取得済みの一覧からエージェントと台の経過を補うときは、該当する作業だけを新しい順に出す", () => {
     const data = {
@@ -3083,7 +3033,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(avatarOf(local)).toContain("<svg");
     const museSnap: ConsoleSnapshot = {
       ...snapshot,
-      executors: snapshot.executors.map((e) => ({ ...e, kind: "muse" })),
+      agents: (snapshot.agents ?? []).map((e) => ({ ...e, kind: "muse" })),
       conversation: [replyWithLease],
     };
     const museAvatar = avatarOf(html(museSnap));
@@ -3092,7 +3042,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(museAvatar).not.toContain(">M<");
     const codexSnap: ConsoleSnapshot = {
       ...snapshot,
-      executors: snapshot.executors.map((e) => ({ ...e, kind: "codex" })),
+      agents: (snapshot.agents ?? []).map((e) => ({ ...e, kind: "codex" })),
       conversation: [replyWithLease],
     };
     const codexAvatar = avatarOf(html(codexSnap));
@@ -4429,6 +4379,9 @@ describe("FIX-61", () => {
     task_id: null,
     lease_id: leaseId,
     type: "worker.status",
+    agent_id: "mac-a",
+    host_id: "mac-a",
+    task_title: null,
     payload: { state },
     created_at: new Date(now.getTime() - seq * 60_000).toISOString(),
   });
@@ -4451,9 +4404,9 @@ describe("FIX-61", () => {
     expect(two.map((g) => g.kind)).toEqual(["single", "single"]);
   });
 
-  it("実行先の経過で状態の行き来が1行にまとまり、開くと中身が出る", () => {
+  it("エージェントの経過で状態の行き来がそのまま新しい順に出る", () => {
     const detail = {
-      executor: snapshot.executors[0],
+      agent: (snapshot.agents ?? [])[0],
       leases: snapshot.leases,
       events: [
         flip(5, "waiting_input"),
@@ -4463,29 +4416,13 @@ describe("FIX-61", () => {
         flip(1, "waiting_input"),
       ],
     } as never;
-    const { container } = render(
-      <ExecutorDetailView detail={detail} snapshot={snapshot} now={now} />,
-    );
-    const toggle = container.querySelector("[data-timeline-group]");
-    expect(toggle?.textContent).toContain("状態が 5 回変わりました");
-    expect(container.querySelectorAll(".tl-subrow").length).toBe(0);
-    fireEvent.click(toggle as HTMLElement);
-    expect(container.querySelectorAll(".tl-subrow").length).toBe(5);
+    const { container } = render(<AgentDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(container.querySelectorAll(".rd-tl-row").length).toBe(5);
   });
 
   it("enabled が false の実行先は「使わない」と出て、接続中とは出ない", () => {
     const snap: ConsoleSnapshot = {
       ...snapshot,
-      executors: [
-        {
-          ...(snapshot.executors[0] as ConsoleExecutorItem),
-          id: "mac-b",
-          name: "mac-b",
-          enabled: false,
-          agent_connected: true,
-          active: 0,
-        },
-      ],
       leases: [],
       pools: [],
       agents: [],
@@ -4558,18 +4495,16 @@ describe("Worker のいまの作業と最後の動き", () => {
     expect(el2?.textContent).toContain("最後の動き 20分前");
     expect(el2?.textContent).not.toContain("止まっている");
   });
-  it("実行先カードに作業の1行が出て、動きの止まった lease も作業パネルの稼働中に出る", () => {
+  it("エージェントの詳細に作業の1行が出て、動きの止まった lease も作業パネルの稼働中に出る", () => {
     const lease = leaseWith(20);
     const snap = { ...snapshot, leases: [lease] } as ConsoleSnapshot;
     const detail = {
-      executor: snapshot.executors[0],
+      agent: (snapshot.agents ?? [])[0],
       leases: [lease],
       events: [],
     } as never;
-    const exec = render(<ExecutorDetailView detail={detail} snapshot={snap} now={now} />);
-    expect(exec.container.querySelector("[data-lease-activity]")?.textContent).toContain(
-      "テストを書いています",
-    );
+    const exec = render(<AgentDetailView detail={detail} snapshot={snap} now={now} />);
+    expect(exec.container.textContent).toContain("テストを書いています");
     exec.unmount();
     const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
     fireEvent.click(container.querySelector('[data-panel-tab="running"]') as HTMLElement);

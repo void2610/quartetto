@@ -24,7 +24,7 @@ function remoteArgv(command: string): string[] {
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "muse-mac-b",
+    agent_id: "muse-mac-b",
     task_id: "tsk_0123456789abcdef",
     external_ref: { task_url: "https://muse.ai/task/9" },
   },

@@ -120,7 +120,7 @@ export function SearchPalette({
   const projects = projectsInOrder(snapshot.projects ?? []).filter(
     (p) => includesQuery(p.name, q) || includesQuery(projectDisplayName(p), q),
   );
-  const executors = (snapshot.executors ?? []).filter(
+  const agents = (snapshot.agents ?? []).filter(
     (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
   );
   const navItems = [
@@ -219,14 +219,14 @@ export function SearchPalette({
                   })}
                 </CommandGroup>
               ) : null}
-              {executors.length > 0 ? (
+              {agents.length > 0 ? (
                 <CommandGroup heading="実行先" className="search-group">
-                  {executors.map((executor) => (
+                  {agents.map((executor) => (
                     <CommandItem
                       key={executor.id}
-                      value={`executor:${executor.id}`}
+                      value={`agent:${executor.id}`}
                       className="search-item"
-                      onSelect={() => go(`#/resources/${executor.id}`)}
+                      onSelect={() => go(`#/resources/agents/${executor.id}`)}
                     >
                       <AgentAvatar
                         kind={executor.kind}
@@ -239,12 +239,7 @@ export function SearchPalette({
                           <Highlight text={executor.name} query={q} />
                         </span>
                         <span className="search-item-sub">
-                          {kindLabel(executor.kind)} ·{" "}
-                          {executor.agent_connected === null
-                            ? "待機"
-                            : executor.agent_connected
-                              ? "接続中"
-                              : "切断"}
+                          {kindLabel(executor.kind)} · {executor.enabled ? "待機" : "使わない"}
                         </span>
                       </span>
                       <CornerDownLeft size={16} className="enter-hint" aria-hidden="true" />

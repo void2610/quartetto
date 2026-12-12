@@ -1,10 +1,7 @@
-// projects / pools / executors の登録と取得
+// projects / pools の登録と取得
 import {
   POOL_CREATE_REQUIRED,
   REPO_RE,
-  agentExecutorConfigProblems,
-  executorConfigProblems,
-  executorPutSchema,
   poolPutSchema,
   projectCreateSchema,
   projectPutSchema,
@@ -34,21 +31,6 @@ interface PoolRow {
   created_at: string;
   updated_at: string;
 }
-interface ExecutorRow {
-  id: string;
-  kind: string;
-  name: string;
-  pool_id: string | null;
-  capabilities: string;
-  max_concurrency: number | null;
-  config: string;
-  enabled: number;
-  sort_order: number;
-  agent_id: string | null;
-  host_id: string | null;
-  created_at: string;
-  updated_at: string;
-}
 
 const projectOut = (r: ProjectRow) => ({
   id: r.id,
@@ -69,30 +51,6 @@ const poolOut = (r: PoolRow, active = 0) => ({
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
-const executorOut = (r: ExecutorRow, active = 0) => ({
-  id: r.id,
-  kind: r.kind,
-  name: r.name,
-  pool_id: r.pool_id,
-  capabilities: parseJson<string[]>(r.capabilities, []),
-  max_concurrency: r.max_concurrency,
-  config: parseJson(r.config, {}),
-  enabled: r.enabled === 1,
-  sort_order: r.sort_order,
-  agent_id: r.agent_id ?? null,
-  host_id: r.host_id ?? null,
-  active,
-  created_at: r.created_at,
-  updated_at: r.updated_at,
-});
-
-async function executorActive(db: D1Database, executorId: string): Promise<number> {
-  const row = await db
-    .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
-    .bind(executorId)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
-}
 
 /** 枠の active な lease の数。枠はエージェントと提供先のどちらにも付きうるので、両方から数える */
 async function poolActive(db: D1Database, poolId: string): Promise<number> {
@@ -108,7 +66,7 @@ async function poolActive(db: D1Database, poolId: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-export { executorActive, poolActive };
+export { poolActive };
 
 export function registryRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
@@ -282,87 +240,6 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const items = [];
     for (const row of results) items.push(poolOut(row, await poolActive(c.env.DB, row.id)));
     return c.json({ items, next_cursor: null });
-  });
-
-  app.put("/executors/:id", async (c) => {
-    const id = c.req.param("id");
-    if (!slugSchema.safeParse(id).success)
-      throw new ApiError("validation_failed", "invalid executor id");
-    const input = executorPutSchema.parse(await c.req.json());
-    // kind ごとに動きを変える config の鍵は必須 (EXECUTOR_CONFIG_KEYS)。補わない。エージェントの行のつながりはエージェントと台の行が持つ
-    const problems = input.agent_id
-      ? agentExecutorConfigProblems(input.config)
-      : executorConfigProblems(input.kind, input.config);
-    if (problems.length > 0) {
-      throw new ApiError(
-        "validation_failed",
-        `executor ${input.kind} requires: ${problems.join(", ")}`,
-        { missing: problems },
-      );
-    }
-    const db = c.env.DB;
-    if (input.agent_id) {
-      const agent = await db
-        .prepare("SELECT id FROM agents WHERE id = ?")
-        .bind(input.agent_id)
-        .first();
-      if (!agent) throw notFound("agent");
-    }
-    if (input.pool_id) {
-      const pool = await db
-        .prepare("SELECT id FROM pools WHERE id = ?")
-        .bind(input.pool_id)
-        .first();
-      if (!pool) throw notFound("pool");
-    }
-    const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
-           pool_id = excluded.pool_id, capabilities = excluded.capabilities,
-           max_concurrency = excluded.max_concurrency, config = excluded.config,
-           enabled = excluded.enabled, sort_order = excluded.sort_order,
-           agent_id = COALESCE(excluded.agent_id, executors.agent_id), updated_at = excluded.updated_at`,
-      )
-      .bind(
-        id,
-        input.kind,
-        input.name,
-        input.pool_id,
-        JSON.stringify(input.capabilities),
-        input.max_concurrency,
-        stringifyJson(input.config),
-        input.enabled ? 1 : 0,
-        input.sort_order,
-        input.agent_id ?? null,
-        ts,
-        ts,
-      )
-      .run();
-    const row = await db
-      .prepare("SELECT * FROM executors WHERE id = ?")
-      .bind(id)
-      .first<ExecutorRow>();
-    return c.json(executorOut(row as ExecutorRow, await executorActive(db, id)));
-  });
-
-  app.get("/executors", async (c) => {
-    const { results } = await c.env.DB.prepare(
-      "SELECT * FROM executors ORDER BY id",
-    ).all<ExecutorRow>();
-    const items = [];
-    for (const row of results) items.push(executorOut(row, await executorActive(c.env.DB, row.id)));
-    return c.json({ items, next_cursor: null });
-  });
-
-  app.get("/executors/:id", async (c) => {
-    const row = await c.env.DB.prepare("SELECT * FROM executors WHERE id = ?")
-      .bind(c.req.param("id"))
-      .first<ExecutorRow>();
-    if (!row) throw notFound("executor");
-    return c.json(executorOut(row, await executorActive(c.env.DB, row.id)));
   });
 
   return app;

@@ -391,10 +391,7 @@ export function SidebarContent({
       <div style={{ height: 12 }} />
       <a
         className={`nav-item nav-item-resources${
-          route.kind === "resources" ||
-          route.kind === "resource" ||
-          route.kind === "agent" ||
-          route.kind === "host"
+          route.kind === "resources" || route.kind === "agent" || route.kind === "host"
             ? " is-active"
             : ""
         }`}

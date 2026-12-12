@@ -1,6 +1,5 @@
 // leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)。
 // 配り先はエージェントと台の 2 つから計算し、Claude API は提供先 (providers) ごとに開く。
-// executors の影の行は配り先の計算には使わない (lease の executor_id の参照先としてだけ残す)
 import {
   agentFitHostIds,
   agentFitsHost,
@@ -24,7 +23,6 @@ import { getTask } from "./tasks.js";
 
 export interface LeaseRow {
   id: string;
-  executor_id: string;
   project_id: string;
   task_id: string | null;
   status: string;
@@ -42,7 +40,6 @@ export interface LeaseRow {
 
 export const leaseOut = (r: LeaseRow) => ({
   id: r.id,
-  executor_id: r.executor_id,
   project_id: r.project_id,
   task_id: r.task_id,
   status: r.status,
@@ -239,17 +236,12 @@ function placementsFor(
 
 export interface Candidate {
   operations: ReturnType<typeof workerOperations>;
-  /** 互換: 旧い実行先の id。提供先は claude-api / claude-api-<提供先>、ほかはエージェント id */
-  executor_id: string;
   kind: string;
   name: string;
   pool_id: string | null;
   capabilities: string[];
   available: boolean;
   reason: string | null;
-  executor_active: number;
-  executor_max: number | null;
-  sort_order: number;
   /** 優先の順: エージェントの sort_order */
   agent_sort_order: number;
   /** 優先の順: 提供先の sort_order (提供先の無い候補は null) */
@@ -374,20 +366,12 @@ export async function computeCandidates(
         adapter,
         provider ? { base_url: provider.base_url, model: provider.model } : agent.config,
       ),
-      executor_id: provider
-        ? provider.id === "anthropic"
-          ? "claude-api"
-          : `claude-api-${provider.id}`
-        : agent.id,
       kind: agent.kind,
       name: provider?.name ?? agent.name,
       pool_id: poolId,
       capabilities: placement.labels,
       available: reason === null,
       reason,
-      executor_active: providerActive ?? agentActive,
-      executor_max: provider?.max_concurrency ?? agent.max_concurrency,
-      sort_order: provider?.sort_order ?? agent.sort_order,
       agent_sort_order: agent.sort_order,
       provider_sort_order: provider?.sort_order ?? null,
       host_sort_order: placement.hostSortOrder,
@@ -477,11 +461,7 @@ const POOL_OK = (poolExpr: string) => `(${poolExpr} IS NULL OR EXISTS (
              LEFT JOIN providers lp ON lp.id = l.provider_id
              WHERE l.status = 'active' AND (la.pool_id = p.id OR lp.pool_id = p.id)) < p.capacity)))`;
 
-/**
- * 条件をすべて含む 1 つの INSERT。0 行なら取得できなかったということ。
- * lease の executor_id は影の行への参照として残るので、無ければエージェントから作る
- * (新しいエージェントを 1 行足すだけで lease が取れるようにするため)
- */
+/** 条件をすべて含む 1 つの INSERT。0 行なら取得できなかったということ */
 async function tryAcquire(
   db: D1Database,
   leaseId: string,
@@ -492,19 +472,10 @@ async function tryAcquire(
   hostId: string | null,
 ): Promise<boolean> {
   const ts = now();
-  await db
-    .prepare(
-      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
-       SELECT id, kind, name, pool_id, abilities, max_concurrency, '{"one_lease_per_project":false}', 1, sort_order, id, NULL, ?, ?
-       FROM agents WHERE id = ?
-       ON CONFLICT(id) DO UPDATE SET agent_id = COALESCE(executors.agent_id, excluded.agent_id)`,
-    )
-    .bind(ts, ts, agentId)
-    .run();
   const result = await db
     .prepare(
-      `INSERT INTO leases (id, executor_id, agent_id, provider_id, host_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
-       SELECT ?, a.id, a.id, ?, ?, ?, ?, 'active', '{}', ?, ?
+      `INSERT INTO leases (id, agent_id, provider_id, host_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
+       SELECT ?, a.id, ?, ?, ?, ?, 'active', '{}', ?, ?
        FROM agents a
        WHERE a.id = ?
          AND a.enabled = 1
@@ -719,51 +690,9 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     if (input.task_id) await getTask(db, input.task_id);
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
-    // 指定の読み替え。executor_id は互換で、提供元エージェントの id は提供先に読み替える
-    let agentId = input.agent_id ?? null;
-    let providerId = input.provider_id ?? null;
-    let hostId = input.host_id ?? null;
-    if (input.executor_id) {
-      if (agentId || providerId) {
-        throw new ApiError(
-          "validation_failed",
-          "executor_id は agent_id / provider_id と一緒に渡さない",
-          {
-            issues: ["executor_id: agent_id / provider_id と重なる"],
-          },
-        );
-      }
-      const legacy = input.executor_id;
-      const providerCandidate =
-        legacy === "claude-api"
-          ? "anthropic"
-          : legacy.startsWith("claude-api-")
-            ? legacy.slice("claude-api-".length)
-            : null;
-      const provider = providerCandidate
-        ? await db
-            .prepare("SELECT id FROM providers WHERE id = ?")
-            .bind(providerCandidate)
-            .first<{ id: string }>()
-        : null;
-      if (provider) {
-        agentId = "claude-api";
-        providerId = provider.id;
-      } else {
-        const shadow = await db
-          .prepare("SELECT agent_id, host_id FROM executors WHERE id = ?")
-          .bind(legacy)
-          .first<{ agent_id: string | null; host_id: string | null }>();
-        // 互換: 影の行に台が決まっていたら、その台で取る
-        if (!hostId && shadow?.host_id) hostId = shadow.host_id;
-        const agent = await db
-          .prepare("SELECT id FROM agents WHERE id = ?")
-          .bind(shadow?.agent_id ?? legacy)
-          .first<{ id: string }>();
-        if (!agent) throw notFound("executor");
-        agentId = agent.id;
-      }
-    }
+    let agentId: string | null = input.agent_id ?? null;
+    const providerId = input.provider_id ?? null;
+    const hostId = input.host_id ?? null;
     if (providerId && !agentId) agentId = "claude-api";
     if (hostId && !agentId) {
       throw new ApiError("validation_failed", "host_id は agent_id と一緒に渡す", {
@@ -793,7 +722,6 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       }
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
-        executor_id: candidate.agent_id,
         agent_id: candidate.agent_id,
         provider_id: candidate.provider_id,
         host_id: candidate.host_id,
@@ -857,12 +785,12 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         if (!(err instanceof ApiError)) throw err;
         if (targets.length === 1) throw err;
         const key = candidate.host_id
-          ? `${candidate.executor_id}@${candidate.host_id}`
-          : candidate.executor_id;
+          ? `${candidate.agent_id}@${candidate.host_id}`
+          : candidate.agent_id;
         failures[key] = err.code;
       }
     }
-    throw new ApiError("no_executor_available", "no executor could take the lease", {
+    throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });
   });
@@ -873,7 +801,6 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const binds: unknown[] = [];
     for (const key of [
       "status",
-      "executor_id",
       "agent_id",
       "provider_id",
       "host_id",

@@ -51,8 +51,6 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ
         agent_id: { type: "string" },
         provider_id: { type: "string" },
-        // 互換 (段6で外す)。agent_id と同時には渡さない
-        executor_id: { type: "string" },
         // エージェントの行 (Claude・Claude API・Muse) が入る台。Hub が台の決まりで確かめて lease に残す。省くと Hub が組める台を選ぶ (Muse は台なし)
         host_id: { type: "string" },
         requires: { type: "array", items: { type: "string" } },
@@ -119,8 +117,6 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ
         agent_id: { type: "string" },
         provider_id: { type: "string" },
-        // 互換 (段6で外す)。agent_id と同時には渡さない
-        executor_id: { type: "string" },
         requires: { type: "array", items: { type: "string" } },
         goal: { type: "string" },
         acceptance: { type: "array", items: { type: "string" } },

@@ -425,7 +425,7 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   conversation: [],
   conductor: null,
   projects: [],
-  executors: [],
+  agents: [],
   pools: [],
   ...over,
 });
@@ -652,7 +652,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
   });
   const lease = (over: Record<string, unknown> = {}) => ({
     id: "lse_0123456789abcdef",
-    executor_id: "mac-a",
+    agent_id: "mac-a",
     project_id: "demo",
     task_id: "tsk_0123456789abcdef",
     status: "active",
@@ -767,7 +767,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       leases: [
         {
           id: "lse_0123456789abcdef",
-          executor_id: "mac-a",
+          agent_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_0123456789abcdef",
           status: "active",
@@ -780,21 +780,21 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
           last_activity_at: null,
         },
       ],
-      executors: [
+      agents: [
         {
           id: "mac-a",
           sort_order: 10,
-          kind: "claude-local",
+          kind: "claude",
           name: "mac-a の Claude",
           pool_id: null,
-          capabilities: [],
+          needs: [],
+          abilities: [],
           max_concurrency: null,
           config: {},
           enabled: true,
+          fit_host_ids: [],
           created_at: now.toISOString(),
           updated_at: now.toISOString(),
-          ssh_host: null,
-          agent_connected: true,
           active: 1,
         },
       ],
@@ -834,7 +834,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       describeRecentEvent(ev("worker.status", { state: "finished", report_status: "done" }), s)
         .title,
     ).toBe("「請求書の確認」完了");
-    expect(describeRecentEvent(ev("lease.acquired", { executor_id: "mac-a" }), s).title).toBe(
+    expect(describeRecentEvent(ev("lease.acquired", { agent_id: "mac-a" }), s).title).toBe(
       "「請求書の確認」開始",
     );
     expect(describeRecentEvent(ev("lease.released", { reason: "終わったため" }), s).desc).toBe(
@@ -955,7 +955,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       taskId: "tsk_0123456789abcdef",
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
-    expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "resource", executorId: "mac-a" });
+    expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "conductor" });
     expect(parseRoute("#/resources/agents/claude")).toEqual({
       kind: "agent",
       agentId: "claude",
@@ -972,7 +972,6 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       { kind: "project-none" } as const,
       { kind: "task", taskId: "tsk_x" } as const,
       { kind: "resources" } as const,
-      { kind: "resource", executorId: "mac-a" } as const,
       { kind: "agent", agentId: "claude" } as const,
       { kind: "host", hostId: "mac-a" } as const,
       { kind: "memory" } as const,

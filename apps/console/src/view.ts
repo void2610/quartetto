@@ -174,11 +174,12 @@ export function taskGoSentLabel(sent: TaskGoSent): string {
  * (アダプターの interrupt) を持つときだけ出す。実行先が分からなければ出さない
  */
 export function canInterruptLease(
-  lease: { executor_id: string } | null | undefined,
-  executors: readonly { id: string; kind: string }[] | undefined,
+  lease: { agent_id: string | null } | null | undefined,
+  agents: readonly { id: string; kind: string }[] | undefined,
 ): boolean {
   if (!lease) return false;
-  const kind = (executors ?? []).find((e) => e.id === lease.executor_id)?.kind;
+  const agentKind = (agents ?? []).find((e) => e.id === lease.agent_id)?.kind;
+  const kind = agentKind === "claude" ? "claude-local" : agentKind;
   return kind !== undefined && INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind);
 }
 

@@ -9,7 +9,7 @@ import { runExecTool } from "../src/exec-tools.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { servedFolderCleanupScript, servedFolderPrepareScript } from "../src/served-folder.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -50,23 +50,27 @@ function fakeCaps(opts: Opts = {}) {
     if (method === "POST" && url.endsWith("/release"))
       return jsonResponse(200, { id: LEASE, status: "released", ...body });
     if (method === "POST" && url.endsWith("/v1/leases"))
-      return jsonResponse(201, { id: LEASE, executor_id: "ex1", project_id: "demo" });
+      return jsonResponse(201, { id: LEASE, agent_id: "ex1", project_id: "demo" });
     if (url.includes("/v1/leases?")) return jsonResponse(200, { items: [] });
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: LEASE,
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
         external_ref: externalRef,
       });
-    if (url.includes("/v1/executors/"))
-      return jsonResponse(200, {
-        id: "ex1",
-        kind: "claude-local",
-        capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
-      });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return jsonResponse(
+        200,
+        resourceBody(url, {
+          id: "ex1",
+          kind: "claude-local",
+          capabilities: [],
+          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+        }),
+      );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
@@ -112,7 +116,8 @@ function fakeCaps(opts: Opts = {}) {
 const start = (caps: Caps) =>
   runExecTool(caps, HUB, "qt_exec_start", {
     project_id: "demo",
-    executor_id: "ex1",
+    agent_id: "ex1",
+    host_id: "mac-a",
     task_id: "tsk_aaaaaaaaaaaaaaaa",
     goal: "目的",
     acceptance: ["条件"],

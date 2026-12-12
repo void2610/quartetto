@@ -80,9 +80,8 @@ export interface ConsoleTaskItem {
 /** active な lease と、その最新の worker.status (CN-05) */
 export interface ConsoleLeaseItem {
   id: string;
-  executor_id: string;
-  /** lease のエージェント (leases.agent_id)。古い Hub では届かない */
-  agent_id?: string | null;
+  /** lease のエージェント (leases.agent_id) */
+  agent_id: string | null;
   /** lease の台 (leases.host_id)。台が決まらない lease と古い Hub では null / 無し */
   host_id?: string | null;
   project_id: string;
@@ -212,29 +211,6 @@ export interface ConsolePoolItem {
   updated_at: string;
 }
 
-/** Hub の executors の1件 (CN-23)。ssh_host を持つものは中継エージェントの接続の有無を付ける */
-export interface ConsoleExecutorItem {
-  id: string;
-  kind: string;
-  name: string;
-  pool_id: string | null;
-  capabilities: string[];
-  max_concurrency: number | null;
-  config: Record<string, unknown>;
-  enabled: boolean;
-  /** 優先の順 (小さいほど先に配る。登録で必須) */
-  sort_order: number;
-  active: number;
-  created_at: string;
-  updated_at: string;
-  ssh_host: string | null;
-  /** ssh_host を持たないものは null、持つものは接続中なら true、切れていれば false */
-  agent_connected: boolean | null;
-  /** この実行先のエージェントと台 (executors.agent_id / host_id)。古い Hub では届かない */
-  agent_id?: string | null;
-  host_id?: string | null;
-}
-
 /** Hub の agents の1件 (docs/design/agents-hosts.md)。active は active な lease の数 */
 export interface ConsoleAgentItem {
   id: string;
@@ -311,19 +287,11 @@ export interface ConsoleTaskDetail {
   events: ConsoleEventItem[];
 }
 
-/** executor(id) の中身 (CN-23)。実行先本体と active な lease・直近の出来事 */
-export interface ConsoleExecutorDetail {
-  executor: ConsoleExecutorItem;
-  leases: ConsoleLeaseItem[];
-  events: ConsoleEventItem[];
-}
-
 /** エージェントと台の詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
 export interface ConsoleResourceEventItem extends ConsoleEventItem {
   task_title: string | null;
   agent_id: string | null;
   host_id: string | null;
-  executor_id: string | null;
 }
 
 /** agent(id) の中身。エージェント本体と active な lease・経過 (新しい順、上限50件) */
@@ -367,7 +335,7 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / executors / pools は CN-23 で追加 */
+/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / pools は CN-23 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
@@ -384,7 +352,6 @@ export interface ConsoleSnapshot {
   conversation: ConsoleConversationItem[];
   conductor: ConductorState | null;
   projects: ConsoleProjectItem[];
-  executors: ConsoleExecutorItem[];
   pools: ConsolePoolItem[];
   /** エージェントと台 (リソース画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
@@ -547,13 +514,11 @@ export interface ConsoleApiShape {
   prs(): Promise<ConsolePrItem[]>;
   events(): Promise<ConsoleEventItem[]>;
   projects(): Promise<ConsoleProjectItem[]>;
-  executors(): Promise<ConsoleExecutorItem[]>;
   pools(): Promise<ConsolePoolItem[]>;
   agents(): Promise<ConsoleAgentItem[]>;
   providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
-  executor(id: string): Promise<ConsoleExecutorDetail>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   agent(id: string): Promise<ConsoleAgentDetail>;
   /** 台の詳細: 本体・active な lease・経過 (新しい順、上限50件) */
@@ -578,13 +543,6 @@ export interface ConsoleApiShape {
   reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
   /** 左の一覧からプロジェクトを隠す (true) か戻す (false)。並び順は変えない */
   setProjectHidden(id: string, hidden: boolean): Promise<{ ok: boolean }>;
-  /** 実行先の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
-  updateExecutorSettings(
-    id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
-  ): Promise<{ ok: boolean }>;
-  /** 実行先の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
-  reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderAgents(ids: string[]): Promise<{ ok: boolean }>;
   reorderProviders(ids: string[]): Promise<{ ok: boolean }>;

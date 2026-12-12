@@ -46,7 +46,7 @@ beforeAll(async () => {
       .bind(ts, ts),
     raw
       .prepare(
-        "INSERT INTO executors (id, kind, name, created_at, updated_at) VALUES ('e1', 'muse', 'e1', ?, ?)",
+        "INSERT INTO agents (id, kind, name, needs, abilities, config, enabled, sort_order, created_at, updated_at) VALUES ('e1', 'muse', 'e1', '[]', '[]', '{}', 1, 10, ?, ?)",
       )
       .bind(ts, ts),
     ...[
@@ -55,7 +55,7 @@ beforeAll(async () => {
     ].map(([id, status]) =>
       raw
         .prepare(
-          "INSERT INTO leases (id, executor_id, project_id, status, acquired_at, updated_at) VALUES (?, 'e1', 'p1', ?, ?, ?)",
+          "INSERT INTO leases (id, agent_id, project_id, status, acquired_at, updated_at) VALUES (?, 'e1', 'p1', ?, ?, ?)",
         )
         .bind(id, status, ts, ts),
     ),

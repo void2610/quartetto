@@ -152,7 +152,7 @@ const snap = (c: ConductorState): ConsoleSnapshot => ({
   events: [],
   conversation: [],
   projects: [],
-  executors: [],
+  agents: [],
   pools: [],
   conductor: c,
 });

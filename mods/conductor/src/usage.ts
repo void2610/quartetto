@@ -528,7 +528,7 @@ function setClaudeExecutorIds(items: readonly ExecutorSummary[]): void {
 /** G-15・G-17 が使う Claude の id を、まだ読んでいなければその場で読む (起動直後は使用量の見回りが一度も走っていない) */
 export async function ensureClaudeExecutorIds(caps: Caps, hubUrl: string): Promise<void> {
   if (state.claudeExecutorIds.length > 0) return;
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
+  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
     items?: ExecutorSummary[];
   } | null;
   setClaudeExecutorIds(executors?.items ?? []);
@@ -541,7 +541,7 @@ export async function usageTicks(
   now: Date = new Date(),
   measures: Partial<Record<string, UsageSource["measure"]>> = {},
 ): Promise<{ wakes: UsageWake[] }> {
-  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/executors").catch(() => null)) as {
+  const executors = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
     items?: ExecutorSummary[];
   } | null;
   const items = executors?.items ?? [];

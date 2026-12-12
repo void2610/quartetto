@@ -73,18 +73,15 @@ export function createConsoleService(
 
   const { agenda, decidedAgenda, agendaList, agendaOpenCount } = agendaQueries(db);
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
-  const { projects, pools, executors, hosts, agents, providers, agent, host, executor } =
-    resourceQueries(db, leasesFor);
+  const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
   const { postMessage, unanswer } = messageActions(db, notifyInbox);
   const {
     updateProjectLabel,
     reorderProjects,
     setProjectHidden,
-    updateExecutorSettings,
     updateAgentSettings,
     updateHostSettings,
     updateProviderSettings,
-    reorderExecutors,
     reorderAgents,
     reorderHosts,
     reorderProviders,
@@ -180,7 +177,6 @@ export function createConsoleService(
       conversationR,
       conductorR,
       projectsR,
-      executorsR,
       poolsR,
       agentsR,
       hostsR,
@@ -199,7 +195,6 @@ export function createConsoleService(
       getConversation(db),
       getConductorState(db),
       projects(),
-      executors(),
       pools(),
       agents(),
       hosts(),
@@ -219,7 +214,6 @@ export function createConsoleService(
       conversation: conversationR,
       conductor: conductorR,
       projects: projectsR,
-      executors: executorsR,
       pools: poolsR,
       agents: agentsR,
       hosts: hostsR,
@@ -240,13 +234,11 @@ export function createConsoleService(
     prs,
     events,
     projects,
-    executors,
     pools,
     agents,
     hosts,
     providers,
     task,
-    executor,
     agent,
     host,
     searchTasks,
@@ -258,8 +250,6 @@ export function createConsoleService(
     updateProjectLabel,
     reorderProjects,
     setProjectHidden,
-    updateExecutorSettings,
-    reorderExecutors,
     reorderAgents,
     reorderHosts,
     reorderProviders,
