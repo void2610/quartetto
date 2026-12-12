@@ -477,7 +477,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       )
       .run();
     const metas = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
-    await syncHumanWait(c.env.DB, input.ref);
+    await syncHumanWait(c.env, input.ref);
     const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(id)
       .first<AgendaRow>();
@@ -540,7 +540,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       )
       .bind(input.status, resolvedAt, resolution ? stringifyJson(resolution) : null, now(), row.id)
       .run();
-    await syncHumanWait(db, row.ref);
+    await syncHumanWait(c.env, row.ref);
     const updated = await db
       .prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(row.id)
@@ -638,7 +638,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     );
     // Worker が報告して終えたら、lease を閉じる前でもタスクを済み (かレビュー待ち) にする
     if (input.type === "worker.status" && input.task_id) {
-      await recomputeTaskState(c.env.DB, input.task_id);
+      await recomputeTaskState(c.env, input.task_id);
     }
     return c.json({ seq, id: `evt_${seq}` }, 201);
   });
@@ -681,7 +681,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const input = { ...parsed, kind: normalizeArtifactKind(parsed.kind, parsed.ref) };
     // 人の手の作業の済みは、記録の実在とタスクの見分けを確かめてから登録する
     if (input.kind === HUMAN_DONE_KIND) {
-      const row = await registerHumanDoneArtifact(db, {
+      const row = await registerHumanDoneArtifact(c.env, {
         taskId: input.task_id,
         ref: input.ref,
         leaseId: input.lease_id,
@@ -729,10 +729,10 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           from: linked ? null : existing.state,
           to: nextState,
         });
-        await recomputeTaskState(db, taskId);
+        await recomputeTaskState(c.env, taskId);
       } else if (taskId && /^https?:\/\//.test(input.ref)) {
         // 成果物の URL の登録は、完了の関門の数え直しのため状態を決め直す
-        await recomputeTaskState(db, taskId);
+        await recomputeTaskState(c.env, taskId);
       }
       const row = await db
         .prepare("SELECT * FROM artifacts WHERE id = ?")
@@ -798,7 +798,7 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         "artifact",
         { kind: input.kind, ref: input.ref, from: null, to: input.state ?? null },
       );
-      await recomputeTaskState(db, input.task_id);
+      await recomputeTaskState(c.env, input.task_id);
     }
     const row = await db
       .prepare("SELECT * FROM artifacts WHERE id = ?")
