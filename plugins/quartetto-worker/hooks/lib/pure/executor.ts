@@ -25,7 +25,7 @@ export type ExecStatus =
       /** 照合できた項目の最後の経過。無ければ null */
       panel_active_last?: string | null;
     }
-  | { state: "needs_input"; questions: string[] }
+  | { state: "needs_input"; questions: string[]; approval_waiting?: boolean }
   | { state: "usage_limited"; resets_at?: string }
   | { state: "finished"; report: QtReport; published_artifacts?: PublishedArtifact[] }
   | { state: "failed"; reason: string };
