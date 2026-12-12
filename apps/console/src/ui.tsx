@@ -18,7 +18,7 @@ import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { ConductorChip, ConductorPowerButton, powerStatusDot } from "./conductor-power.js";
 import { CtxMenuHost, keepSheetForCtxMenu } from "./context-menu.js";
 import { Conversation } from "./conversation.js";
-import { DecisionStack, useDecisionSession } from "./decisions.js";
+import { useDecisionSession } from "./decisions.js";
 import { ExecutorDetailView } from "./executor-detail.js";
 import { MemoryView } from "./memory.js";
 import { ProjectLabelDialog } from "./project-label.js";
@@ -30,7 +30,7 @@ import { SidebarContent } from "./sidebar.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
 import { buildViewModel, conductorPowerView, formatHm, projectDisplayName } from "./view.js";
-import { WaitingSectionHead, WaitingTaskItem } from "./waiting.js";
+import { WaitingSections } from "./waiting.js";
 import { RightPanelContent } from "./work-panel.js";
 export { DeliveryStateIcon, type DeliveryIconKind } from "./delivery-state.js";
 export { scrollToLatest, MessageBubble } from "./conversation.js";
@@ -225,7 +225,7 @@ export function AppView(props: AppProps) {
         </div>
         <div className="columns">
           <aside className="sidebar" data-sidebar>
-            <SidebarContent snapshot={snapshot} now={now} route={route} />
+            <SidebarContent vm={vm} snapshot={snapshot} now={now} route={route} />
           </aside>
           <Sheet open={props.sidebarOpen ?? false} onOpenChange={props.onSidebarOpenChange}>
             <SheetContent
@@ -235,7 +235,7 @@ export function AppView(props: AppProps) {
             >
               {/* FIX-61 (6): 見出しの行はブランド行と重複するので画面には出さない */}
               <SheetTitle className="sr-only">メニュー</SheetTitle>
-              <SidebarContent snapshot={snapshot} now={now} route={route} />
+              <SidebarContent vm={vm} snapshot={snapshot} now={now} route={route} />
             </SheetContent>
           </Sheet>
           <main className="center" data-drop-zone key={routeKey}>
@@ -299,6 +299,7 @@ export function AppView(props: AppProps) {
               />
             ) : route.kind === "conductor" ? (
               <Conversation
+                vm={vm}
                 snapshot={snapshot}
                 now={now}
                 local={props.local}
@@ -475,6 +476,7 @@ export function AppView(props: AppProps) {
               aria-hidden={props.panelHidden || undefined}
             >
               <RightPanelContent
+                vm={vm}
                 snapshot={snapshot}
                 now={now}
                 decisionSession={decisionSession}
@@ -491,6 +493,7 @@ export function AppView(props: AppProps) {
             >
               <SheetTitle className="sr-only">作業パネル</SheetTitle>
               <RightPanelContent
+                vm={vm}
                 snapshot={snapshot}
                 now={now}
                 decisionSession={decisionSession}
@@ -537,21 +540,13 @@ export function AppView(props: AppProps) {
                 <X size={18} />
               </button>
             </div>
-            {vm.questions.length > 0 ? (
-              <WaitingSectionHead label="判断" count={vm.questions.length} />
-            ) : null}
-            <DecisionStack
+            <WaitingSections
               snapshot={snapshot}
               now={now}
-              variant="sheet"
+              vm={vm}
               session={decisionSession}
+              variant="sheet"
             />
-            {vm.waitingTasks.length > 0 ? (
-              <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
-            ) : null}
-            {vm.waitingTasks.map((task) => (
-              <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
-            ))}
           </div>
         </div>
       ) : null}

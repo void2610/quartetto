@@ -3,7 +3,6 @@ import {
   type ConsoleConversationItem,
   type ConsoleLeaseItem,
   type ConsoleSnapshot,
-  isConductorStale,
   joinConversation,
   mergeConversationById,
   routeHash,
@@ -34,9 +33,9 @@ import { type DeliveryIconKind, DeliveryStateIcon } from "./delivery-state.js";
 import { leaseChip } from "./lease-activity.js";
 import { Markdown } from "./markdown.js";
 import {
+  type ConsoleViewModel,
   type LocalConversationItem,
   type LocalSendState,
-  buildViewModel,
   conversationTailKey,
   formatHm,
   isNearBottom,
@@ -317,15 +316,12 @@ function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
 
 /** スマホで会話の上に出るあなた待ちのカード (Waiting.dc.html の手本) */
 function WaitingCard({
-  snapshot,
-  now,
+  vm,
   onOpenWaiting,
 }: {
-  snapshot: ConsoleSnapshot;
-  now: Date;
+  vm: ConsoleViewModel;
   onOpenWaiting?: () => void;
 }) {
-  const vm = buildViewModel(snapshot, now);
   if (vm.counts.waiting === 0) return null;
   // 要約の1行は先頭の問いと、作業の human_action の並び (判断があるときも作業を落とさない)
   const firstQuestion = vm.questions[0]
@@ -371,6 +367,7 @@ function WaitingCard({
 }
 
 export function Conversation({
+  vm,
   snapshot,
   now,
   local,
@@ -380,6 +377,7 @@ export function Conversation({
   onLoadOlder,
   messageId,
 }: {
+  vm: ConsoleViewModel;
   snapshot: ConsoleSnapshot;
   now: Date;
   local?: LocalSendState;
@@ -390,7 +388,6 @@ export function Conversation({
   /** 発言のリンク (#/conductor?message=…) で開いた発言 */
   messageId?: string;
 }) {
-  const vm = buildViewModel(snapshot, now);
   const latest = [...vm.conversation, ...(local?.items ?? [])].slice(-50);
   // 遡って読み足した発言。最新の50件の窓から押し出された発言もここに残し、つなぎ目を空けない
   const [kept, setKept] = React.useState<ConsoleConversationItem[]>([]);
@@ -535,12 +532,12 @@ export function Conversation({
     else if (!canLoadOlder) shownMessageRef.current = messageId;
   }, [messageId, headId, canLoadOlder, loadingOlder, olderError]);
   const conductor = snapshot.conductor ?? null;
-  const thinking = conductor?.state === "working" && !isConductorStale(conductor, now);
+  const thinking = conductor?.state === "working" && !vm.conductorStale;
   return (
     <section className="chat">
       {/* FIX-61 (8): カードの後ろに地の色を敷き、会話が潜り込まないようにする */}
       <div className="waiting-card-zone">
-        <WaitingCard snapshot={snapshot} now={now} onOpenWaiting={onOpenWaiting} />
+        <WaitingCard vm={vm} onOpenWaiting={onOpenWaiting} />
       </div>
       <div className="chat-list-wrap">
         <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
