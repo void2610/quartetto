@@ -75,3 +75,18 @@ it("未完了は今すぐの通知や解除が可能で、完了済みは削除�
   expect(v.queryByText("今すぐ")).toBeNull();
   expect(v.getByText("削除")).toBeTruthy();
 });
+
+it("直近のリマインドを日単位や時間単位に切り上げない", async () => {
+  const items = [-300000, 0, 600000].map((ms, i) => ({
+    ...item,
+    id: String(i),
+    due_at: new Date(now.getTime() + ms).toISOString(),
+  }));
+  const v = render(<AgendaView now={now} onLoad={async () => ({ items, next_cursor: null })} />);
+  await v.findByText("期限到来");
+  const labels = Array.from(
+    v.container.querySelectorAll(".agenda-chip-phone"),
+    (c) => c.textContent,
+  );
+  expect(labels).toEqual(["5分超過", "期限到来", expect.stringContaining("あと10分")]);
+});
