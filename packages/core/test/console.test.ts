@@ -14,6 +14,7 @@ import {
   consoleChatMessageCreateSchema,
   consoleCounts,
   consoleMessageCreateSchema,
+  consoleMessageHead,
   consoleReplyCreateSchema,
   describeRecentEvent,
   explanationsFor,
@@ -60,6 +61,14 @@ describe("console_messages の ID (CN-07)", () => {
     const id = generateId("console");
     expect(id.startsWith("con_")).toBe(true);
     expect(isValidId("console", id)).toBe(true);
+  });
+});
+
+describe("consoleMessageHead", () => {
+  it("note は種類を出さず、go は対象と並べる", () => {
+    expect(consoleMessageHead("note", null)).toBe("");
+    expect(consoleMessageHead("note", "agd_1111111111111111")).toBe("agd_1111111111111111");
+    expect(consoleMessageHead("go", "tsk_1111111111111111")).toBe("go tsk_1111111111111111");
   });
 });
 

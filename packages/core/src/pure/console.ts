@@ -7,6 +7,14 @@ import type { PoolUsage } from "./usage.js";
 export const CONSOLE_MESSAGE_ACTIONS = ["answer", "go", "stop", "check", "retry", "note"] as const;
 export type ConsoleMessageAction = (typeof CONSOLE_MESSAGE_ACTIONS)[number];
 
+/** Conductor へ渡す文の頭。ふつうの発言 (note) は人間が書いた種類ではないので出さない */
+export function consoleMessageHead(
+  action: string | null | undefined,
+  ref: string | null | undefined,
+): string {
+  return [action === "note" ? "" : (action ?? ""), ref ?? ""].filter((p) => p.length > 0).join(" ");
+}
+
 /** console_messages.source (CN-18)。console = Console の画面から、chat = Claude のアプリや端末から (CN-16) */
 export const CONSOLE_MESSAGE_SOURCES = ["console", "chat"] as const;
 export type ConsoleMessageSource = (typeof CONSOLE_MESSAGE_SOURCES)[number];

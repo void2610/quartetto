@@ -1,5 +1,5 @@
 import { limitHandoffOf } from "./pure/agents-hosts.js";
-import { activityLine } from "./pure/console.js";
+import { activityLine, consoleMessageHead } from "./pure/console.js";
 import { deliverableUrls } from "./pure/deliverable.js";
 import { symptomsDetail } from "./acceptance.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
@@ -1259,7 +1259,10 @@ export async function wakeTick(
   const picked = new Set(await pickConsoleMessages(caps, hubUrl, pickedMsgs, t));
   for (const msg of pickedMsgs) {
     if (picked.has(msg.id)) {
-      appendLines.push(`Console で人間が発言しました: ${msg.action} ${msg.ref ?? ""}`);
+      const head = consoleMessageHead(msg.action, msg.ref);
+      appendLines.push(
+        head ? `Console で人間が発言しました: ${head}` : "Console で人間が発言しました",
+      );
     }
   }
 
