@@ -8,6 +8,7 @@ export type ErrorCode =
   | "executor_disabled"
   | "host_disabled"
   | "agent_disabled"
+  | "provider_disabled"
   | "capacity_exceeded"
   | "pool_paused"
   | "project_busy"
@@ -32,6 +33,7 @@ const STATUS: Record<ErrorCode, number> = {
   executor_disabled: 409,
   host_disabled: 409,
   agent_disabled: 409,
+  provider_disabled: 409,
   capacity_exceeded: 409,
   pool_paused: 409,
   project_busy: 409,

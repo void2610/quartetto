@@ -1,10 +1,14 @@
-// leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)
+// leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)。
+// 配り先はエージェントと台の 2 つから計算し、Claude API は提供先 (providers) ごとに開く。
+// executors の影の行は配り先の計算には使わない (lease の executor_id の参照先としてだけ残す)
 import {
+  agentFitHostIds,
   agentFitsHost,
   generateId,
   leaseCreateSchema,
   leasePatchSchema,
   leaseReleaseSchema,
+  providerKeyLabel,
   satisfiesAll,
   workerLabels,
 } from "@quartetto/core";
@@ -15,6 +19,8 @@ import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
+import type { ProviderRow } from "./agents-hosts.js";
+import { poolActive } from "./registry.js";
 import { getTask } from "./tasks.js";
 
 export interface LeaseRow {
@@ -31,6 +37,7 @@ export interface LeaseRow {
   activity_text?: string | null;
   last_activity_at?: string | null;
   agent_id?: string | null;
+  provider_id?: string | null;
   host_id?: string | null;
 }
 
@@ -48,6 +55,7 @@ export const leaseOut = (r: LeaseRow) => ({
   activity_text: r.activity_text ?? null,
   last_activity_at: r.last_activity_at ?? null,
   agent_id: r.agent_id ?? null,
+  provider_id: r.provider_id ?? null,
   host_id: r.host_id ?? null,
 });
 
@@ -57,58 +65,29 @@ export async function getLease(db: D1Database, id: string): Promise<LeaseRow> {
   return row;
 }
 
-interface ExecutorRowFull {
+interface AgentRowFull {
   id: string;
   kind: string;
   name: string;
   pool_id: string | null;
-  capabilities: string;
+  needs: string;
+  abilities: string;
   max_concurrency: number | null;
   config: string;
   enabled: number;
   sort_order: number;
-  agent_id?: string | null;
-  host_id?: string | null;
-}
-
-/** 台の決まっていないエージェントに台を渡すときは、台が使えて、エージェントが台に要るものを台が出すこと */
-async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: string): Promise<void> {
-  if (ex.host_id && ex.host_id !== hostId) {
-    throw new ApiError(
-      "validation_failed",
-      `executor ${ex.id} のホストは ${ex.host_id} に固定されています`,
-      {
-        issues: ["host_id: 実行先に設定されたホストと一致しません"],
-      },
-    );
-  }
-  const host = await db
-    .prepare("SELECT enabled, labels FROM hosts WHERE id = ?")
-    .bind(hostId)
-    .first<{ enabled: number; labels: string }>();
-  if (!host) throw notFound("host");
-  if (host.enabled !== 1) throw new ApiError("host_disabled", `host ${hostId} is disabled`);
-  const agent = ex.agent_id
-    ? await db
-        .prepare("SELECT needs FROM agents WHERE id = ?")
-        .bind(ex.agent_id)
-        .first<{ needs: string }>()
-    : null;
-  const needs = parseJson<string[]>(agent?.needs ?? "[]", []);
-  const labels = parseJson<string[]>(host.labels, []);
-  if (!agentFitsHost({ needs }, { labels })) {
-    throw new ApiError("requirements_unmet", `agent ${ex.agent_id} cannot run on host ${hostId}`, {
-      needs,
-      labels,
-    });
-  }
 }
 
 interface PlacementAgent {
+  id: string;
   kind: string;
-  config: Record<string, unknown>;
+  name: string;
+  pool_id: string | null;
   needs: string[];
   abilities: string[];
+  max_concurrency: number | null;
+  config: Record<string, unknown>;
+  enabled: boolean;
   sort_order: number;
   /** 台を渡されなくても動ける (操作する場所を自分で持つ Muse)。ほかのエージェントは組める台でだけ動く */
   hostless: boolean;
@@ -118,94 +97,150 @@ interface PlacementHost {
   start: string;
   id: string;
   labels: string[];
+  config: Record<string, unknown>;
+  enabled: boolean;
   sort_order: number;
 }
 
-/** 実行先の行が、どのホストで何を出す Worker になるか。エージェントの行は要るものを出す使える台ごとに開き、台なしで動けるエージェントは台なしも足す */
-function placementsFor(
-  ex: ExecutorRowFull,
-  agents: Map<string, PlacementAgent>,
-  hosts: PlacementHost[],
-): { hostId: string | null; labels: string[]; hostSortOrder: number | null }[] {
-  if (!ex.agent_id) {
-    const host = ex.host_id ? (hosts.find((h) => h.id === ex.host_id) ?? null) : null;
-    return [
-      {
-        hostId: ex.host_id ?? null,
-        labels: parseJson<string[]>(ex.capabilities, []),
-        hostSortOrder: host?.sort_order ?? null,
-      },
-    ];
+interface PoolInfo {
+  capacity: number | null;
+  paused_until: string | null;
+  active: number;
+}
+
+interface PlacementTables {
+  agents: PlacementAgent[];
+  hosts: PlacementHost[];
+  providers: ProviderRow[];
+  pools: Map<string, PoolInfo>;
+  agentActive: Map<string, number>;
+  providerActive: Map<string, number>;
+}
+
+const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
+  const config = parseJson<Record<string, unknown>>(a.config, {});
+  return {
+    id: a.id,
+    kind: a.kind,
+    name: a.name,
+    pool_id: a.pool_id,
+    needs: parseJson<string[]>(a.needs, []),
+    abilities: parseJson<string[]>(a.abilities, []),
+    max_concurrency: a.max_concurrency,
+    config,
+    enabled: a.enabled === 1,
+    sort_order: a.sort_order,
+    hostless: typeof config.control_host === "string",
+  };
+};
+
+/** 配り先を計算するためのエージェント・台・提供先・枠。どれも数行なので 1 回ずつまとめて引く */
+async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
+  const [agentRows, hostRows, providerRows, poolRows, agentCounts, providerCounts] =
+    await Promise.all([
+      db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
+      db
+        .prepare(
+          "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
+        )
+        .all<{
+          id: string;
+          start: string;
+          labels: string;
+          config: string;
+          enabled: number;
+          sort_order: number;
+        }>(),
+      db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
+      db
+        .prepare("SELECT id, capacity, paused_until FROM pools")
+        .all<{ id: string; capacity: number | null; paused_until: string | null }>(),
+      db
+        .prepare(
+          "SELECT agent_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND agent_id IS NOT NULL GROUP BY agent_id",
+        )
+        .all<{ id: string; n: number }>(),
+      db
+        .prepare(
+          "SELECT provider_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND provider_id IS NOT NULL GROUP BY provider_id",
+        )
+        .all<{ id: string; n: number }>(),
+    ]);
+  const pools = new Map<string, PoolInfo>();
+  for (const pool of poolRows.results) {
+    pools.set(pool.id, {
+      capacity: pool.capacity,
+      paused_until: pool.paused_until,
+      active: await poolActive(db, pool.id),
+    });
   }
-  const agent = agents.get(ex.agent_id);
-  if (!agent) return [];
-  if (ex.host_id) {
-    const host = hosts.find((h) => h.id === ex.host_id) ?? null;
-    return [
-      {
-        hostId: ex.host_id,
-        labels: workerLabels(agent, host),
-        hostSortOrder: host?.sort_order ?? null,
-      },
-    ];
+  return {
+    agents: agentRows.results.map(toPlacementAgent),
+    hosts: hostRows.results.map((h) => ({
+      start: h.start,
+      id: h.id,
+      labels: parseJson<string[]>(h.labels, []),
+      config: parseJson<Record<string, unknown>>(h.config, {}),
+      enabled: h.enabled === 1,
+      sort_order: h.sort_order,
+    })),
+    providers: providerRows.results,
+    pools,
+    agentActive: new Map(agentCounts.results.map((r) => [r.id, r.n])),
+    providerActive: new Map(providerCounts.results.map((r) => [r.id, r.n])),
+  };
+}
+
+/** エージェント (提供先があればその鍵も) が組める台。Conductor は relay_host の台だけ */
+function fitHosts(
+  agent: PlacementAgent,
+  hosts: PlacementHost[],
+  provider: ProviderRow | null,
+): PlacementHost[] {
+  const enabled = hosts.filter((h) => h.enabled);
+  if (agent.kind === "conductor") {
+    const ids = new Set(agentFitHostIds(agent, hosts));
+    return hosts.filter((h) => ids.has(h.id));
+  }
+  const needs = provider ? [...agent.needs, providerKeyLabel(provider.api_key_file)] : agent.needs;
+  return enabled.filter((h) => agentFitsHost({ needs }, h));
+}
+
+interface Placement {
+  hostId: string | null;
+  labels: string[];
+  hostSortOrder: number | null;
+}
+
+function placementsFor(
+  agent: PlacementAgent,
+  hosts: PlacementHost[],
+  provider: ProviderRow | null,
+): Placement[] {
+  const fit = fitHosts(agent, hosts, provider);
+  if (agent.kind === "conductor" && fit.length === 0) {
+    // relay_host の台が使わない・無いときも、Conductor の候補はその台で出す (台の決まりは受けない)
+    const relay = agent.config.relay_host;
+    if (typeof relay === "string" && relay) {
+      return [{ hostId: relay, labels: workerLabels(agent, null), hostSortOrder: null }];
+    }
+    return [];
   }
   return [
     ...(agent.hostless
       ? [{ hostId: null, labels: workerLabels(agent, null), hostSortOrder: null }]
       : []),
-    ...hosts
-      .filter((h) => agentFitsHost(agent, h))
-      .map((h) => ({ hostId: h.id, labels: workerLabels(agent, h), hostSortOrder: h.sort_order })),
-  ];
-}
-
-/** 配り先を計算するためのエージェントと使える台。どちらも数行なので 1 回ずつまとめて引く */
-async function loadPlacementTables(
-  db: D1Database,
-): Promise<{ agents: Map<string, PlacementAgent>; hosts: PlacementHost[] }> {
-  const { results: agentRows } = await db
-    .prepare("SELECT id, kind, needs, abilities, config, sort_order FROM agents")
-    .all<{
-      id: string;
-      kind: string;
-      needs: string;
-      abilities: string;
-      config: string;
-      sort_order: number;
-    }>();
-  const { results: hostRows } = await db
-    .prepare(
-      "SELECT id, start, labels, sort_order FROM hosts WHERE enabled = 1 ORDER BY sort_order, id",
-    )
-    .all<{ id: string; start: string; labels: string; sort_order: number }>();
-  return {
-    agents: new Map(
-      agentRows.map((a) => {
-        const config = parseJson<Record<string, unknown>>(a.config, {});
-        return [
-          a.id,
-          {
-            kind: a.kind,
-            config,
-            needs: parseJson<string[]>(a.needs, []),
-            abilities: parseJson<string[]>(a.abilities, []),
-            sort_order: a.sort_order,
-            hostless: typeof config.control_host === "string",
-          },
-        ] as const;
-      }),
-    ),
-    hosts: hostRows.map((h) => ({
-      id: h.id,
-      start: h.start,
-      labels: parseJson<string[]>(h.labels, []),
-      sort_order: h.sort_order,
+    ...fit.map((h) => ({
+      hostId: h.id,
+      labels: workerLabels(agent, h),
+      hostSortOrder: h.sort_order,
     })),
-  };
+  ];
 }
 
 export interface Candidate {
   operations: ReturnType<typeof workerOperations>;
+  /** 互換: 旧い実行先の id。提供先は claude-api / claude-api-<提供先>、ほかはエージェント id */
   executor_id: string;
   kind: string;
   name: string;
@@ -216,91 +251,206 @@ export interface Candidate {
   executor_active: number;
   executor_max: number | null;
   sort_order: number;
-  /** 優先の順: エージェントの sort_order (エージェントの無い行は null で後ろ) */
-  agent_sort_order: number | null;
-  /** 優先の順: 台の sort_order (台なしは null で、同じエージェントの中では先) */
+  /** 優先の順: エージェントの sort_order */
+  agent_sort_order: number;
+  /** 優先の順: 提供先の sort_order (提供先の無い候補は null) */
+  provider_sort_order: number | null;
+  /** 優先の順: 台の sort_order (台なしは null で、同じエージェント・提供先の中では先) */
   host_sort_order: number | null;
   pool_active: number;
   pool_capacity: number | null;
   pool_paused_until: string | null;
-  agent_id: string | null;
+  agent_id: string;
+  provider_id: string | null;
   host_id: string | null;
+  agent_active: number;
+  agent_max: number | null;
+  provider_active: number | null;
+  provider_max: number | null;
 }
 
-/** 6.7 の候補: enabled の実行先の行を台ごとの Worker に開き、requires をすべて満たすものに空き状況と理由を付けて返す */
+/** 候補: エージェントを台ごとに開き、Claude API は提供先ごとに開いて、空き状況と理由を付けて返す */
 export async function computeCandidates(
   db: D1Database,
   requires: string[],
   projectId: string,
 ): Promise<Candidate[]> {
-  const { results } = await db
-    .prepare("SELECT * FROM executors WHERE enabled = 1 ORDER BY id")
-    .all<ExecutorRowFull>();
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
-  const options = results.flatMap((ex) =>
-    placementsFor(ex, tables.agents, tables.hosts)
-      .filter((p) => satisfiesAll(p.labels, requires))
-      .map((placement) => ({ ex, placement })),
-  );
+  const options: {
+    agent: PlacementAgent;
+    provider: ProviderRow | null;
+    placement: Placement;
+    fixedReason: string | null;
+  }[] = [];
+  const push = async (
+    agent: PlacementAgent,
+    provider: ProviderRow | null,
+    placement: Placement,
+    fixedReason: string | null,
+  ) => {
+    options.push({ agent, provider, placement, fixedReason });
+  };
+  const build = (
+    agent: PlacementAgent,
+    provider: ProviderRow | null,
+    placement: Placement,
+    reason: string | null,
+  ) => {
+    const poolId = provider?.pool_id ?? agent.pool_id;
+    const pool = poolId ? tables.pools.get(poolId) : undefined;
+    const agentActive = tables.agentActive.get(agent.id) ?? 0;
+    const providerActive = provider ? (tables.providerActive.get(provider.id) ?? 0) : null;
+    const start = tables.hosts.find((h) => h.id === placement.hostId)?.start;
+    const adapter = resolveAdapterKind(agent.kind, agent.kind, start);
+    candidates.push({
+      operations: workerOperations(
+        adapter,
+        provider ? { base_url: provider.base_url, model: provider.model } : agent.config,
+      ),
+      executor_id: provider
+        ? provider.id === "anthropic"
+          ? "claude-api"
+          : `claude-api-${provider.id}`
+        : agent.id,
+      kind: agent.kind,
+      name: provider?.name ?? agent.name,
+      pool_id: poolId,
+      capabilities: placement.labels,
+      available: reason === null,
+      reason,
+      executor_active: providerActive ?? agentActive,
+      executor_max: provider?.max_concurrency ?? agent.max_concurrency,
+      sort_order: provider?.sort_order ?? agent.sort_order,
+      agent_sort_order: agent.sort_order,
+      provider_sort_order: provider?.sort_order ?? null,
+      host_sort_order: placement.hostSortOrder,
+      pool_active: pool?.active ?? 0,
+      pool_capacity: pool?.capacity ?? null,
+      pool_paused_until: pool?.paused_until ?? null,
+      agent_id: agent.id,
+      provider_id: provider?.id ?? null,
+      host_id: placement.hostId,
+      agent_active: agentActive,
+      agent_max: agent.max_concurrency,
+      provider_active: providerActive,
+      provider_max: provider?.max_concurrency ?? null,
+    });
+  };
+
+  for (const agent of tables.agents) {
+    if (agent.kind === "claude-api") {
+      if (tables.providers.length === 0) {
+        const placement: Placement = {
+          hostId: null,
+          labels: workerLabels(agent, null),
+          hostSortOrder: null,
+        };
+        if (satisfiesAll(placement.labels, requires)) {
+          await push(agent, null, placement, "requirements_unmet");
+        }
+        continue;
+      }
+      for (const provider of tables.providers) {
+        const placements = placementsFor(agent, tables.hosts, provider).filter((pl) =>
+          satisfiesAll(pl.labels, requires),
+        );
+        if (placements.length === 0) {
+          // 鍵を持つ台が無い提供先も、理由付きで 1 件出す (使う／使わないと鍵の置き場所が見える)
+          const placement: Placement = {
+            hostId: null,
+            labels: workerLabels(agent, null),
+            hostSortOrder: null,
+          };
+          if (satisfiesAll(placement.labels, requires)) {
+            await push(
+              agent,
+              provider,
+              placement,
+              provider.enabled === 1 ? "requirements_unmet" : null,
+            );
+          }
+          continue;
+        }
+        for (const placement of placements) await push(agent, provider, placement, null);
+      }
+      continue;
+    }
+    const placements = placementsFor(agent, tables.hosts, null).filter((pl) =>
+      satisfiesAll(pl.labels, requires),
+    );
+    for (const placement of placements) await push(agent, null, placement, null);
+  }
   const rows = await capacities(
     db,
     projectId,
-    options.map(({ ex, placement }) => ({ executorId: ex.id, hostId: placement.hostId })),
+    options.map(({ agent, provider, placement }) => ({
+      agentId: agent.id,
+      providerId: provider?.id ?? null,
+      hostId: placement.hostId,
+    })),
   );
-  for (const {
-    position,
-    error,
-    executor_active,
-    pool_active,
-    pool_capacity,
-    pool_paused_until,
-  } of rows) {
-    const option = options[position];
-    if (!option) continue;
-    const { ex, placement } = option;
-    const config = parseJson<Record<string, unknown>>(ex.config, {});
-    const placementReason = error?.code ?? null;
-    const agent = ex.agent_id ? tables.agents.get(ex.agent_id) : undefined;
-    const start = tables.hosts.find((host) => host.id === placement.hostId)?.start;
-    const adapter = resolveAdapterKind(ex.kind, agent?.kind, start);
-    candidates.push({
-      operations: workerOperations(adapter, agent?.config ?? config),
-      executor_id: ex.id,
-      kind: ex.kind,
-      name: ex.name,
-      pool_id: ex.pool_id,
-      capabilities: placement.labels,
-      available: placementReason === null,
-      reason: placementReason,
-      executor_active,
-      executor_max: ex.max_concurrency,
-      sort_order: ex.sort_order,
-      agent_sort_order: agent?.sort_order ?? null,
-      host_sort_order: placement.hostSortOrder,
-      pool_active,
-      pool_capacity,
-      pool_paused_until,
-      agent_id: ex.agent_id ?? null,
-      host_id: placement.hostId,
-    });
+  for (const row of rows) {
+    const option = options[row.position];
+    if (option)
+      build(
+        option.agent,
+        option.provider,
+        option.placement,
+        option.fixedReason ?? row.error?.code ?? null,
+      );
   }
-  // M-03: (1) 今すぐ取れるもの (2) エージェントの優先の順 (agents.sort_order)
-  // (3) 台の優先の順 (hosts.sort_order。台なしは同じエージェントの中で先) (4) id 昇順。
-  // executors.sort_order は並びに使わない。エージェントの無い行はエージェントの順の後ろに置く
+  // 並び: (1) 今すぐ取れるもの (2) エージェントの優先の順 (3) 提供先の優先の順
+  // (4) 台の優先の順 (台なしは同じエージェント・提供先の中で先) (5) id 昇順
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
-    const agentA = a.agent_sort_order ?? Number.POSITIVE_INFINITY;
-    const agentB = b.agent_sort_order ?? Number.POSITIVE_INFINITY;
-    if (agentA !== agentB) return agentA - agentB;
+    if (a.agent_sort_order !== b.agent_sort_order) return a.agent_sort_order - b.agent_sort_order;
+    const providerA = a.provider_sort_order ?? Number.NEGATIVE_INFINITY;
+    const providerB = b.provider_sort_order ?? Number.NEGATIVE_INFINITY;
+    if (providerA !== providerB) return providerA - providerB;
     const hostA = a.host_sort_order ?? Number.NEGATIVE_INFINITY;
     const hostB = b.host_sort_order ?? Number.NEGATIVE_INFINITY;
     if (hostA !== hostB) return hostA - hostB;
-    if (a.executor_id !== b.executor_id) return a.executor_id < b.executor_id ? -1 : 1;
+    if (a.agent_id !== b.agent_id) return a.agent_id < b.agent_id ? -1 : 1;
+    if ((a.provider_id ?? "") !== (b.provider_id ?? "")) {
+      return (a.provider_id ?? "") < (b.provider_id ?? "") ? -1 : 1;
+    }
     if ((a.host_id ?? "") === (b.host_id ?? "")) return 0;
     return (a.host_id ?? "") < (b.host_id ?? "") ? -1 : 1;
   });
   return candidates;
+}
+
+/** 台を渡すときは、台が使えて、エージェント (と提供先の鍵) が台に要るものを台が出すこと */
+async function assertHostFits(
+  db: D1Database,
+  agent: PlacementAgent,
+  provider: ProviderRow | null,
+  hostId: string,
+): Promise<void> {
+  const host = await db
+    .prepare("SELECT id, start, enabled, labels, config FROM hosts WHERE id = ?")
+    .bind(hostId)
+    .first<{ id: string; start: string; enabled: number; labels: string; config: string }>();
+  if (!host) throw notFound("host");
+  if (host.enabled !== 1) throw new ApiError("host_disabled", `host ${hostId} is disabled`);
+  const placementHost: PlacementHost = {
+    start: host.start,
+    id: host.id,
+    labels: parseJson<string[]>(host.labels, []),
+    config: parseJson<Record<string, unknown>>(host.config, {}),
+    enabled: true,
+    sort_order: 0,
+  };
+  if (!fitHosts(agent, [placementHost], provider).some((h) => h.id === hostId)) {
+    const needs = provider
+      ? [...agent.needs, providerKeyLabel(provider.api_key_file)]
+      : agent.needs;
+    throw new ApiError("requirements_unmet", `agent ${agent.id} cannot run on host ${hostId}`, {
+      needs,
+      labels: placementHost.labels,
+    });
+  }
 }
 
 /**
@@ -363,98 +513,136 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     if (input.task_id) await getTask(db, input.task_id);
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
-    const acquireFor = async (executorId: string, hostId: string | null): Promise<LeaseRow> => {
+    // 指定の読み替え。executor_id は互換で、提供元エージェントの id は提供先に読み替える
+    let agentId = input.agent_id ?? null;
+    let providerId = input.provider_id ?? null;
+    let hostId = input.host_id ?? null;
+    if (input.executor_id) {
+      if (agentId || providerId) {
+        throw new ApiError(
+          "validation_failed",
+          "executor_id は agent_id / provider_id と一緒に渡さない",
+          {
+            issues: ["executor_id: agent_id / provider_id と重なる"],
+          },
+        );
+      }
+      const legacy = input.executor_id;
+      const providerCandidate =
+        legacy === "claude-api"
+          ? "anthropic"
+          : legacy.startsWith("claude-api-")
+            ? legacy.slice("claude-api-".length)
+            : null;
+      const provider = providerCandidate
+        ? await db
+            .prepare("SELECT id FROM providers WHERE id = ?")
+            .bind(providerCandidate)
+            .first<{ id: string }>()
+        : null;
+      if (provider) {
+        agentId = "claude-api";
+        providerId = provider.id;
+      } else {
+        const shadow = await db
+          .prepare("SELECT agent_id, host_id FROM executors WHERE id = ?")
+          .bind(legacy)
+          .first<{ agent_id: string | null; host_id: string | null }>();
+        // 互換: 影の行に台が決まっていたら、その台で取る
+        if (!hostId && shadow?.host_id) hostId = shadow.host_id;
+        const agent = await db
+          .prepare("SELECT id FROM agents WHERE id = ?")
+          .bind(shadow?.agent_id ?? legacy)
+          .first<{ id: string }>();
+        if (!agent) throw notFound("executor");
+        agentId = agent.id;
+      }
+    }
+    if (providerId && !agentId) agentId = "claude-api";
+    if (hostId && !agentId) {
+      throw new ApiError("validation_failed", "host_id は agent_id と一緒に渡す", {
+        issues: ["host_id: agent_id が要る"],
+      });
+    }
+
+    const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
-      const ok = await tryAcquire(
-        db,
-        leaseId,
-        executorId,
-        input.project_id,
-        input.task_id ?? null,
-        hostId,
-      );
-      if (!ok) throw await diagnoseFailure(db, executorId, input.project_id, hostId);
+      const placement = {
+        agentId: candidate.agent_id,
+        providerId: candidate.provider_id,
+        hostId: candidate.host_id,
+      };
+      const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
+      if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
-        executor_id: executorId,
+        executor_id: candidate.agent_id,
+        agent_id: candidate.agent_id,
+        provider_id: candidate.provider_id,
+        host_id: candidate.host_id,
         project_id: input.project_id,
       });
       await recomputeTaskState(c.env, input.task_id);
       return getLease(db, leaseId);
     };
 
-    if (input.host_id && !input.executor_id) {
-      throw new ApiError("validation_failed", "host_id は executor_id と一緒に渡す", {
-        issues: ["host_id: executor_id が要る"],
-      });
-    }
-
-    if (input.executor_id) {
-      const ex = await db
-        .prepare("SELECT * FROM executors WHERE id = ?")
-        .bind(input.executor_id)
-        .first<ExecutorRowFull>();
-      if (!ex) throw notFound("executor");
-      if (ex.enabled !== 1) {
-        throw new ApiError("executor_disabled", `executor ${input.executor_id} is disabled`);
-      }
-      if (input.host_id) await assertHostFits(db, ex, input.host_id);
-      const tables = await loadPlacementTables(db);
-      const agent = ex.agent_id ? tables.agents.get(ex.agent_id) : undefined;
-      if (agent && !agent.hostless && !ex.host_id && !input.host_id) {
-        // 台の要るエージェントに台を渡されなければ、条件を満たす組める台を並び順に試す
-        const placements = placementsFor(ex, tables.agents, tables.hosts).filter((p) =>
-          satisfiesAll(p.labels, requires),
-        );
-        if (placements.length === 0) {
-          throw new ApiError("requirements_unmet", "no host for this agent satisfies requires", {
-            requires,
-            agent_id: ex.agent_id,
-          });
+    const candidates = await computeCandidates(db, requires, input.project_id);
+    let targets = candidates;
+    if (agentId) {
+      const agentRow = await db
+        .prepare("SELECT * FROM agents WHERE id = ?")
+        .bind(agentId)
+        .first<AgentRowFull>();
+      if (!agentRow) throw notFound("agent");
+      const agent = toPlacementAgent(agentRow);
+      let provider: ProviderRow | null = null;
+      if (providerId) {
+        provider =
+          (await db
+            .prepare("SELECT * FROM providers WHERE id = ?")
+            .bind(providerId)
+            .first<ProviderRow>()) ?? null;
+        if (!provider) throw notFound("provider");
+        if (agent.kind !== "claude-api") {
+          throw new ApiError(
+            "validation_failed",
+            "provider_id は Claude API エージェントにだけ渡す",
+            {
+              issues: ["provider_id: claude-api 以外のエージェント"],
+            },
+          );
         }
-        const failures: Record<string, string> = {};
-        for (const placement of placements) {
-          try {
-            return c.json(leaseOut(await acquireFor(ex.id, placement.hostId)), 201);
-          } catch (err) {
-            if (!(err instanceof ApiError)) throw err;
-            failures[`${ex.id}@${placement.hostId}`] = err.code;
-          }
-        }
-        throw new ApiError("no_executor_available", "no host could take the lease", {
-          reasons: failures,
-        });
       }
-      // C-01: 能力ラベルの条件は INSERT の前にアプリ側で確かめる (L-03)。台の決まらないエージェントは渡された台で照らす
-      const hostId = ex.host_id ?? input.host_id ?? null;
-      const capabilities =
-        placementsFor(ex, tables.agents, tables.hosts).find((p) => p.hostId === hostId)?.labels ??
-        [];
-      if (!satisfiesAll(capabilities, requires)) {
-        throw new ApiError("requirements_unmet", "executor does not satisfy requires", {
+      if (hostId) await assertHostFits(db, agent, provider, hostId);
+      targets = candidates.filter(
+        (candidate) =>
+          candidate.agent_id === agentId &&
+          (!providerId || candidate.provider_id === providerId) &&
+          // 台なしで動けるエージェント (Muse) は、台を渡されなければ台なしで照らす
+          // (台に入るのは渡された台だけ。access_policy の決まり)
+          (hostId ? candidate.host_id === hostId : !agent.hostless || candidate.host_id === null),
+      );
+      if (targets.length === 0) {
+        throw new ApiError("requirements_unmet", "no candidate for this agent satisfies requires", {
           requires,
-          capabilities,
+          agent_id: agentId,
+          provider_id: providerId,
           host_id: hostId,
         });
       }
-      return c.json(leaseOut(await acquireFor(input.executor_id, input.host_id ?? null)), 201);
     }
 
-    // executor_id を省くと候補を並び順に試す (L-02)。全滅なら C-03
-    const candidates = await computeCandidates(db, requires, input.project_id);
     const failures: Record<string, string> = {};
-    for (const candidate of candidates) {
+    for (const candidate of targets) {
       try {
-        return c.json(leaseOut(await acquireFor(candidate.executor_id, candidate.host_id)), 201);
+        return c.json(leaseOut(await acquireFor(candidate)), 201);
       } catch (err) {
-        if (err instanceof ApiError) {
-          const key = candidate.host_id
-            ? `${candidate.executor_id}@${candidate.host_id}`
-            : candidate.executor_id;
-          failures[key] = err.code;
-          continue;
-        }
-        throw err;
+        if (!(err instanceof ApiError)) throw err;
+        if (targets.length === 1) throw err;
+        const key = candidate.host_id
+          ? `${candidate.executor_id}@${candidate.host_id}`
+          : candidate.executor_id;
+        failures[key] = err.code;
       }
     }
     throw new ApiError("no_executor_available", "no executor could take the lease", {
@@ -466,7 +654,15 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const url = new URL(c.req.url);
     const conditions: string[] = [];
     const binds: unknown[] = [];
-    for (const key of ["status", "executor_id", "project_id", "task_id"] as const) {
+    for (const key of [
+      "status",
+      "executor_id",
+      "agent_id",
+      "provider_id",
+      "host_id",
+      "project_id",
+      "task_id",
+    ] as const) {
       const value = url.searchParams.get(key);
       if (value) {
         conditions.push(`${key} = ?`);
