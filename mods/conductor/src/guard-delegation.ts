@@ -1,5 +1,4 @@
 import {
-  DELEGATE,
   SUBAGENT_MODELS as G18_MODELS,
   DELEGATED_DIRS as G20_DIRS,
 } from "@quartetto/core/pure/guard-rules";
@@ -18,11 +17,11 @@ export function isWorkerStart(call: ToolCallLike): boolean {
   return /qt_exec_start$/.test(call.tool);
 }
 
-// agent を省くと候補順に Claude の Worker が選ばれうる
+// 自動割り当てでは Hub に共有枠を除外させる。
 export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   if (!isWorkerStart(call)) return false;
   const agent = inputString(call.input, "agent_id");
-  return !agent || (ctx.claudeAgentIds ?? []).includes(agent);
+  return !!agent && (ctx.claudeAgentIds ?? []).includes(agent);
 }
 
 function workerDecision(call: ToolCallLike, ctx: GuardContext) {
@@ -39,16 +38,16 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (!workerDecision(call, ctx).restrictStart) return null;
   const where = ctx.usageLevel === "stop" ? "上限の手前" : "節約の水準";
   return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。agent_id を省いて自動割り当てを使ってください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
   );
 }
 
-// --- G-17: Claude の Worker は Conductor と使用量を取り合うので、Muse にできない作業にだけ使う ---
+// --- G-17: Claude の Worker は Conductor と使用量を取り合うので、必要な理由を確認する ---
 export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
   if (!workerDecision(call, ctx).needsReason) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    `まず ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡します。ほかのエージェントは qt_candidates の operations で選び、agent_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。agent_id の省略時も契約枠を使う可能性があります (G-17)`,
+    "Claude の共有枠を使う理由を claude_reason に書いてください。自動割り当てなら agent_id を省きます (G-17)",
   );
 }
 
@@ -67,7 +66,7 @@ export function checkG18(call: ToolCallLike): GuardDecision | null {
   );
 }
 
-// --- G-20: Console の画面と道具の直しは Conductor が書かず、Muse に渡す ---
+// --- G-20: Console の画面と道具の直しは Worker に任せる ---
 // Conductor かどうかは register.ts の reg.active で見分ける (Worker の指示書を受けたセッションでは
 // tool.call のガード自体が働かない)。ここでは対象の道具とパスだけを見る
 const G20_TOOLS = ["Edit", "Write", "NotebookEdit"];
@@ -117,7 +116,8 @@ function repoRelativePath(path: string, sessionRoot: string | null | undefined):
   return null;
 }
 
-const G20_REASON = `Console の画面と道具の直しは Conductor が書かない。qt_exec_start（agent ${DELEGATE.id}）で ${DELEGATE.label} に渡すこと (G-20)`;
+const G20_REASON =
+  "Console の画面と道具の直しは Conductor が書かない。qt_exec_start で自動割り当てに任せること (G-20)";
 
 export function checkG20(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
   if (G20_TOOLS.includes(call.tool)) {

@@ -266,7 +266,7 @@ describe("Claude の契約枠の使用量", () => {
     const lines = usageBriefLines(new Date("2026-11-30T01:00:00.000Z"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("- Claude の使用量：5時間 3%（4時間0分後に戻る）・1週間 88%");
-    expect(lines[0]).toContain("節約中：新しい作業は Muse へ");
+    expect(lines[0]).toContain("節約中：新しい作業は自動割り当てへ");
   });
 
   it("ensureClaudeAgentIds は Claude の id が空のときだけ agent 一覧を読む", async () => {
@@ -319,9 +319,9 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
   });
   const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeAgentIds: ["mac-a"] };
 
-  it("Claude の agent と、agent を省いた呼び出しを止め、Muse は通す", () => {
+  it("Claude の共有枠を止め、自動割り当てと他の契約を通す", () => {
     expect(checkG15(call({ agent_id: "mac-a" }), ctx)?.action).toBe("deny");
-    expect(checkG15(call({}), ctx)?.action).toBe("deny");
+    expect(checkG15(call({}), ctx)).toBeNull();
     expect(checkG15(call({ agent_id: "muse" }), ctx)).toBeNull();
     expect(checkG15(call({ agent_id: "mac-a" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
@@ -329,10 +329,12 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
 
   it("使用量を無視する指示は新規起動の制限だけを外し、理由は引き続き確認する", () => {
     const granted = { ...ctx, usageGrantedUntil: 2000, nowMs: 1000 };
-    expect(checkG15(call({}), granted)).toBeNull();
-    expect(checkG17(call({}), granted)?.action).toBe("deny");
-    expect(checkG17(call({ claude_reason: "実行環境の指定あり" }), granted)).toBeNull();
-    expect(checkG15(call({}), { ...granted, nowMs: 2000 })?.action).toBe("deny");
+    expect(checkG15(call({ agent_id: "mac-a" }), granted)).toBeNull();
+    expect(checkG17(call({ agent_id: "mac-a" }), granted)?.action).toBe("deny");
+    expect(
+      checkG17(call({ agent_id: "mac-a", claude_reason: "実行環境の指定あり" }), granted),
+    ).toBeNull();
+    expect(checkG15(call({ agent_id: "mac-a" }), { ...granted, nowMs: 2000 })?.action).toBe("deny");
   });
 
   it("人間が Claude の Worker を言いつけた後の1時間だけ通す", () => {

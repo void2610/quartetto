@@ -226,6 +226,19 @@ describe("受け入れ条件のブランチと PR の行", () => {
 });
 
 describe("qt_exec_start (FIX-08)", () => {
+  it("自動選択では Claude の共有枠を除き、並列指定を Hub に引き継ぐ", async () => {
+    const { caps, posts } = fakeCaps();
+    await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "quartetto",
+      goal: "目的",
+      acceptance: ["条件"],
+      parallel: true,
+    });
+    const body = posts.find((p) => p.url.endsWith("/v1/leases"))?.body;
+    expect(body).toMatchObject({ exclude_pool_id: "claude-subscription", parallel: true });
+    expect(body).not.toHaveProperty("agent_id");
+  });
+
   it("task_id は必須ではない", () => {
     const def = EXEC_TOOLS.find((d) => d.name === "qt_exec_start");
     expect(def?.inputSchema.required).not.toContain("task_id");

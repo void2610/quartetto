@@ -1,6 +1,3 @@
-import { AGENT_CATALOG } from "./agent-catalog.js";
-
-export const DELEGATE = { id: "muse", label: AGENT_CATALOG.muse.label } as const;
 export const SEARCH_FREE_CALLS = 3;
 export const UNANSWERED_FREE_CALLS = 1;
 export const MERGE_GRANT_MS = 60 * 60_000;
@@ -11,7 +8,7 @@ export const GUARD_EVENT = "conductor.guard_denied";
 export const DELEGATED_DIRS = ["apps/console/", "tools/"] as const;
 export const SUBAGENT_MODELS = ["sonnet", "haiku"] as const;
 const hours = (ms: number) => ms / 3600000;
-const shared = "Claude の共有枠を使うか、エージェントを省略した起動";
+const shared = "Claude の共有枠を指定した起動";
 const quartetto = "quartetto（別のリポジトリと判明した操作を除く）";
 
 export const SYNC_RULES = [
@@ -92,7 +89,7 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
     condition: "使用量が節約水準または上限手前に達している。",
     reason: "Conductor の実行枠を確保するため。",
     exception: `Claude を指定してから ${hours(USAGE_GRANT_MS)} 時間、使用量制限の解除指示から ${hours(USAGE_WAIVER_MS)} 時間。`,
-    alternative: `${DELEGATE.label} など別の枠のエージェントを指定する。`,
+    alternative: "agent_id を省いて共有枠以外に自動で割り当てる。",
     action: "deny",
   },
   "G-16": {
@@ -108,7 +105,7 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
     scope: shared,
     condition: "claude_reason が空のまま作業を開始する。",
     reason: "Conductor と Worker が同じ契約枠を消費するため。",
-    alternative: `qt_candidates で別のエージェントを選ぶか、${DELEGATE.label} で進められない理由を claude_reason に書く。`,
+    alternative: "自動割り当てを使うか、Claude が必要な理由を claude_reason に書く。",
     action: "deny",
   },
   "G-18": {
@@ -132,7 +129,7 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
     scope: DELEGATED_DIRS.join("・"),
     condition: "作業コピー内の対象に直接書き込む。",
     reason: "実装を Worker に任せて Conductor が応答できるようにするため。",
-    alternative: `qt_exec_start で ${DELEGATE.label} に渡す。`,
+    alternative: "qt_exec_start で自動割り当てに任せる。",
     action: "deny",
   },
   "G-11": {

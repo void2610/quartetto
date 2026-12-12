@@ -1,4 +1,5 @@
 import { buildBrief } from "./pure/brief.js";
+import { CLAUDE_USAGE_POOL_ID } from "./pure/usage.js";
 import {
   type LeaseWithContext,
   WORK_KINDS,
@@ -135,6 +136,12 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
     taskId,
     {
       ...(typeof input.agent_id === "string" && input.agent_id ? { agent_id: input.agent_id } : {}),
+      ...(!input.agent_id && !input.provider_id
+        ? {
+            exclude_pool_id: CLAUDE_USAGE_POOL_ID,
+            ...(input.parallel === true ? { parallel: true } : {}),
+          }
+        : {}),
       ...(typeof input.provider_id === "string" && input.provider_id
         ? { provider_id: input.provider_id }
         : {}),
