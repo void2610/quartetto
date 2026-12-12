@@ -38,12 +38,12 @@ import {
   type LocalConversationItem,
   type LocalSendState,
   conversationTailKey,
+  decisionTitle,
   formatHm,
   isNearBottom,
   isOwnSendingItem,
   messageDeliveryLabel,
   nextNewMessageCount,
-  parseDecisionContent,
   projectDisplayName,
 } from "./view.js";
 
@@ -325,9 +325,7 @@ function WaitingCard({
 }) {
   if (vm.counts.waiting === 0) return null;
   // 要約の1行は先頭の問いと、作業の human_action の並び (判断があるときも作業を落とさない)
-  const firstQuestion = vm.questions[0]
-    ? parseDecisionContent(vm.questions[0].content).question
-    : null;
+  const firstQuestion = vm.questions[0] ? decisionTitle(vm.questions[0].content) : null;
   const names = [
     ...(firstQuestion ? [firstQuestion] : []),
     ...vm.waitingTasks.map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title),

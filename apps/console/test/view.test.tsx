@@ -22,6 +22,7 @@ import {
   conductorStatusText,
   conversationTailKey,
   createGoGuard,
+  decisionTitle,
   enterKeyAction,
   finishedTasksOf,
   fitLongSide,
@@ -3615,7 +3616,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     agenda: [
       agendaItem(
         "agd_1111111111111111",
-        "庭小人：デプロイしてよいですか。Hub と Console の両方です",
+        "庭小人：デプロイしてよいですか。\nHub と Console の両方です",
         ["デプロイする（おすすめ）", "まだしない"],
       ),
       agendaItem("agd_2222222222222222", "カラリコ：色を変えますか", ["変える", "変えない"]),
@@ -3624,33 +3625,46 @@ describe("判断のカード (CN-29, FIX-55)", () => {
   };
 
   it("content と選択肢の分け方が正しい", () => {
+    // 問いは文で切らず、改行までの全文。改行の後ろが説明の欄
     expect(
-      parseDecisionContent("庭小人：デプロイしてよいですか。Hub と Console の両方です"),
+      parseDecisionContent("庭小人：デプロイしてよいですか。\nHub と Console の両方です"),
     ).toEqual({
       projectName: "庭小人",
       question: "デプロイしてよいですか。",
       supplement: "Hub と Console の両方です",
     });
-    expect(parseDecisionContent("進めてよいですか")).toEqual({
-      projectName: null,
-      question: "進めてよいですか",
-      supplement: null,
-    });
+    // 問いが2文でも全文が見出しになり、2文目が説明へ回らない
     expect(
       parseDecisionContent(
-        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。詳しくは下の通り",
+        "庭小人：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
       ),
     ).toEqual({
+      projectName: "庭小人",
+      question: "攻撃 +1 が、一度も掛かっていません。直しますか",
+      supplement: "実在しないカード名を見ていたため。直すと全ランで +1 になります。",
+    });
+    // 改行が無ければ全文が問い (説明を文で切り分けない)
+    expect(parseDecisionContent("進めてよいですか。理由は下の通りです")).toEqual({
       projectName: null,
-      question:
-        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。",
-      supplement: "詳しくは下の通り",
+      question: "進めてよいですか。理由は下の通りです",
+      supplement: null,
     });
     expect(parseDecisionContent("https://example.com/a.html を出してよいですか")).toEqual({
       projectName: null,
       question: "https://example.com/a.html を出してよいですか",
       supplement: null,
     });
+    // 入口のカードの1行などは今まで通り最初の文だけ (URL の中の点では切らない)
+    expect(
+      decisionTitle(
+        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。詳しくは下の通り",
+      ),
+    ).toBe(
+      "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。",
+    );
+    expect(decisionTitle("庭小人：攻撃 +1 が掛かっていません。直しますか\n説明です")).toBe(
+      "攻撃 +1 が掛かっていません。",
+    );
     expect(parseDecisionOption("デプロイする（おすすめ）")).toEqual({
       label: "デプロイする",
       text: "デプロイする",
@@ -3675,6 +3689,28 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(card?.textContent).not.toContain("庭小人：");
     const rest = [...container.querySelectorAll(".decision-rest-item")].map((el) => el.textContent);
     expect(rest).toEqual(["色を変えますか", "名前を決めてください"]);
+  });
+
+  it("問いが2文のとき見出しに全文が出て、本文は説明の欄だけで始まる", () => {
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      summary: { ...snapshot.summary, agenda: { open_questions: 1, due: [] } },
+      agenda: [
+        agendaItem(
+          "agd_4444444444444444",
+          "庭小人：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
+          ["直す（おすすめ）", "いまのままにする"],
+        ),
+      ],
+    };
+    const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
+    const card = container.querySelector(".decision-card");
+    expect(card?.querySelector(".decision-q")?.textContent).toBe(
+      "攻撃 +1 が、一度も掛かっていません。直しますか",
+    );
+    const body = card?.querySelector(".decision-sup")?.textContent ?? "";
+    expect(body.startsWith("実在しないカード名を見ていたため。")).toBe(true);
+    expect(body).not.toContain("直しますか");
   });
 
   it("おすすめはチップで出て、選ぶまで「決める」は押せない", () => {
