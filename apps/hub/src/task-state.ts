@@ -1,6 +1,202 @@
 // タスクの状態を、そのタスクの出来事から core の状態機械で決め直して書く (docs/design/task-state.md)
-import { TASK_STATE_EVENT_TYPES, foldTaskStateDetail } from "@quartetto/core";
-import { addEvent, now, parseJson } from "./db/helpers.js";
+import {
+  HUMAN_DONE_KIND,
+  TASK_STATE_EVENT_TYPES,
+  foldTaskStateDetail,
+  generateId,
+  humanDoneEventSeq,
+  isHumanActionTask,
+  isHumanDoneArtifact,
+  isHumanDoneRef,
+} from "@quartetto/core";
+import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
+import { ApiError } from "./errors.js";
+
+/** タスクの data と、人間待ちだったことがあるか (task.human_request の出来事) */
+async function taskDataAndHumanHistory(
+  db: D1Database,
+  taskId: string,
+): Promise<{ data: Record<string, unknown>; wasWaitingOnHuman: boolean } | null> {
+  const task = await db
+    .prepare("SELECT data FROM tasks WHERE id = ?")
+    .bind(taskId)
+    .first<{ data: string }>();
+  if (!task) return null;
+  const request = await db
+    .prepare("SELECT 1 AS x FROM events WHERE task_id = ? AND type = 'task.human_request' LIMIT 1")
+    .bind(taskId)
+    .first();
+  return {
+    data: parseJson<Record<string, unknown>>(task.data, {}),
+    wasWaitingOnHuman: request !== null,
+  };
+}
+
+/**
+ * 人の手の作業のタスクならその data を、違えば null を返す。
+ * 見分けは core の isHumanActionTask の1か所で決める
+ */
+export async function humanActionTaskData(
+  db: D1Database,
+  taskId: string | null | undefined,
+): Promise<Record<string, unknown> | null> {
+  if (!taskId?.startsWith("tsk_")) return null;
+  const found = await taskDataAndHumanHistory(db, taskId);
+  if (!found) return null;
+  return isHumanActionTask(found.data, found.wasWaitingOnHuman) ? found.data : null;
+}
+
+function humanDoneError(message: string): ApiError {
+  return new ApiError("validation_failed", message, { issues: [message] });
+}
+
+/**
+ * human_done の登録を認めてよいか確かめる。人の手の作業のタスクに限り、
+ * ref の記録が実在し、con_… なら人間の発言、evt_… ならそのタスクの出来事であること。
+ * 満たさなければ ApiError で断る
+ */
+export async function assertHumanDoneRef(
+  db: D1Database,
+  taskId: string | null | undefined,
+  ref: string,
+): Promise<string> {
+  if (!taskId) {
+    throw humanDoneError(
+      "human_done: 人の手の作業のタスクの task_id が要ります。ref は人間の発言 (con_…) か、そのタスクの出来事 (evt_<seq>) です",
+    );
+  }
+  if (!isHumanDoneRef(ref)) {
+    throw humanDoneError(
+      `human_done: ref ${ref} は人間の発言 (con_…) でも、そのタスクの出来事 (evt_<seq>) でもありません`,
+    );
+  }
+  const found = await taskDataAndHumanHistory(db, taskId);
+  if (!found) throw humanDoneError(`human_done: タスク ${taskId} がありません`);
+  if (!isHumanActionTask(found.data, found.wasWaitingOnHuman)) {
+    throw humanDoneError(
+      "human_done: 人の手の作業のタスク (waiting_on が human だったことがあり、human_action か why_human を持つもの) にだけ登録できます。ほかのタスクは成果物の URL で完了にしてください",
+    );
+  }
+  const seq = humanDoneEventSeq(ref);
+  if (seq !== null) {
+    const event = await db
+      .prepare("SELECT task_id FROM events WHERE seq = ?")
+      .bind(seq)
+      .first<{ task_id: string | null }>();
+    if (!event) throw humanDoneError(`human_done: 出来事 ${ref} がありません`);
+    if (event.task_id !== taskId) {
+      throw humanDoneError(`human_done: 出来事 ${ref} はこのタスクの出来事ではありません`);
+    }
+    return taskId;
+  }
+  const message = await db
+    .prepare("SELECT source FROM console_messages WHERE id = ?")
+    .bind(ref)
+    .first<{ source: string }>();
+  if (!message) {
+    const reply = await db
+      .prepare("SELECT 1 AS x FROM console_replies WHERE id = ? LIMIT 1")
+      .bind(ref)
+      .first()
+      .catch(() => null);
+    throw humanDoneError(
+      reply
+        ? `human_done: ${ref} は人間の発言ではありません (Conductor の返事です)`
+        : `human_done: 人間の発言 ${ref} がありません`,
+    );
+  }
+  if (message.source !== "console" && message.source !== "chat") {
+    throw humanDoneError(`human_done: ${ref} は人間の発言ではありません`);
+  }
+  return taskId;
+}
+
+export interface HumanDoneArtifactRow {
+  id: string;
+  task_id: string | null;
+  lease_id: string | null;
+  kind: string;
+  ref: string;
+  state: string | null;
+  data: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * human_done をタスクの成果物として登録し、状態を決め直す。
+ * 同じ (kind, ref) があればその行を上書きし、出来事を足して完了へ移す
+ * (開き直したタスクを同じ記録で閉じ直せるようにするため)
+ */
+export async function registerHumanDoneArtifact(
+  db: D1Database,
+  input: {
+    taskId?: string | null;
+    ref: string;
+    leaseId?: string | null;
+    state?: string | null;
+    data?: Record<string, unknown>;
+  },
+): Promise<HumanDoneArtifactRow> {
+  const existing = await db
+    .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
+    .bind(HUMAN_DONE_KIND, input.ref)
+    .first<HumanDoneArtifactRow>();
+  const taskId = await assertHumanDoneRef(db, input.taskId ?? existing?.task_id, input.ref);
+  const ts = now();
+  let id: string;
+  if (existing) {
+    id = existing.id;
+    await db
+      .prepare(
+        "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+      )
+      .bind(
+        input.state !== undefined ? input.state : existing.state,
+        input.data !== undefined
+          ? stringifyJson({
+              ...parseJson<Record<string, unknown>>(existing.data, {}),
+              ...input.data,
+            })
+          : existing.data,
+        taskId,
+        input.leaseId !== undefined ? input.leaseId : existing.lease_id,
+        ts,
+        existing.id,
+      )
+      .run();
+  } else {
+    id = generateId("artifact");
+    await db
+      .prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        id,
+        taskId,
+        input.leaseId ?? null,
+        HUMAN_DONE_KIND,
+        input.ref,
+        input.state ?? null,
+        stringifyJson(input.data ?? {}),
+        ts,
+        ts,
+      )
+      .run();
+  }
+  await addEvent(db, { taskId, leaseId: input.leaseId ?? existing?.lease_id ?? null }, "artifact", {
+    kind: HUMAN_DONE_KIND,
+    ref: input.ref,
+    from: existing?.state ?? null,
+    to: input.state ?? existing?.state ?? null,
+  });
+  await recomputeTaskState(db, taskId);
+  const row = await db
+    .prepare("SELECT * FROM artifacts WHERE id = ?")
+    .bind(id)
+    .first<HumanDoneArtifactRow>();
+  return row as HumanDoneArtifactRow;
+}
 
 async function foldFor(db: D1Database, taskId: string) {
   const types = TASK_STATE_EVENT_TYPES;
@@ -15,19 +211,25 @@ async function foldFor(db: D1Database, taskId: string) {
     lease_id: r.lease_id,
     payload: parseJson<Record<string, unknown>>(r.payload, {}),
   }));
-  // 成果物は state の無い登録では出来事にならないので、タスクに付いた http(s) の成果物を先頭の出来事として足して関門に数える
+  // 成果物は state の無い登録では出来事にならないので、タスクに付いた http(s) の成果物を先頭の出来事として足して関門に数える。
+  // human_done も同じく数えるが、人の手の作業のタスクに付いたものだけにする
   const artifacts = await db
     .prepare(
-      "SELECT kind, ref, lease_id FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%')",
+      "SELECT kind, ref, lease_id FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%' OR kind = 'human_done')",
     )
     .bind(taskId)
     .all<{ kind: string; ref: string; lease_id: string | null }>()
     .catch(() => ({ results: [] as { kind: string; ref: string; lease_id: string | null }[] }));
-  const deliverables = artifacts.results.map((a) => ({
-    type: "artifact",
-    lease_id: a.lease_id,
-    payload: { kind: a.kind, ref: a.ref },
-  }));
+  const humanData = artifacts.results.some((a) => isHumanDoneArtifact(a))
+    ? await humanActionTaskData(db, taskId)
+    : null;
+  const deliverables = artifacts.results
+    .filter((a) => !isHumanDoneArtifact(a) || humanData !== null)
+    .map((a) => ({
+      type: "artifact",
+      lease_id: a.lease_id,
+      payload: { kind: a.kind, ref: a.ref },
+    }));
   return foldTaskStateDetail([...deliverables, ...events]);
 }
 
