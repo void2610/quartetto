@@ -1,5 +1,4 @@
-// 人間に出す文の禁じ語。台は名前 (mac01・mac02・win01) で書く。人間には「2 台目の Mac」のような
-// 順番の呼び方ではどの台か分からないため、qt_console_reply は断り、ターンの文は1回だけ差し戻す。
+// 人間に出す文の禁じ語。台は名前 (mac01・mac02・win01) で書く。qt_console_reply は断り、ターンの文は1回だけ差し戻す
 import { enqueue } from "./wake-queue.js";
 
 /** 禁じ語の一覧はここ1か所にまとめる。長い語を先に置き、見つけた語をそのまま返す */
@@ -25,11 +24,7 @@ export function resetForbiddenWordsBounce(): void {
   bounced = false;
 }
 
-/**
- * ターンの終わりの判定 (turn.complete の段)。ターンの文に禁じ語があれば、要対応として
- * 起こしに積んで1回だけ差し戻す。dedupe はターンごと。2回目は通し、禁じ語の無い
- * ターンが来たら再び差し戻せるようにする。
- */
+/** ターンの終わりの判定。禁じ語があれば要対応として起こしに積んで1回だけ差し戻し、2回目は通す (dedupe はターンごと) */
 export function checkForbiddenHumanWords(
   answer: string | undefined,
   turnId: string | undefined,
