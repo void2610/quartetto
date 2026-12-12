@@ -924,6 +924,8 @@ describe("Lease の取得 (6.5, 6.6)", () => {
 
 describe("候補選び (6.7)", () => {
   it("available と reason と使用数が付き、空き順で返る", async () => {
+    await makeAgent("ex-off", { enabled: false, capabilities: ["coding"] });
+    await makeAgent("ex-a", { capabilities: ["coding"] });
     const res = await req("/v1/candidates?project_id=demo&requires=coding");
     expect(res.status).toBe(200);
     const candidates = (

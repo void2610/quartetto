@@ -304,10 +304,10 @@ describe("配り先の特性 (案A の段1)", () => {
   it("候補の並びはエージェントの優先、次に台の優先。鍵の無い台には提供元が組めない", async () => {
     const list = await candidates();
     expect(seq(list)).toEqual([
-      "conductor@mac-a",
       "muse@-",
       "muse@mac-a",
       "muse@mac-b",
+      "conductor@mac-a",
       "claude@mac-a",
       "claude@mac-b",
       "claude@cloud",
@@ -429,6 +429,55 @@ describe("配り先の特性 (案A の段1)", () => {
     } finally {
       await deleteLease("lse_00000000000000b4");
       await db.prepare("UPDATE hosts SET one_lease_per_project = 0 WHERE id = 'mac-b'").run();
+    }
+  });
+
+  it("プライマリは満員なら待機し、明示指定と並列実行ではほかの候補を使う", async () => {
+    const start = async (options: Body = {}) => {
+      const res = await post("/v1/leases", {
+        project_id: "game",
+        requires: ["coding"],
+        ...options,
+      });
+      if (res.status === 201) await post(`/v1/leases/${res.body.id}/release`, {});
+      return res;
+    };
+    expect((await start()).body.agent_id).toBe("muse");
+    await db.prepare("UPDATE agents SET max_concurrency=1 WHERE id='muse'").run();
+    await insertLease("lse_00000000000000b9", "muse", "mac-a", "other");
+    try {
+      expect((await start()).body.error.code).toBe("primary_busy");
+      expect((await req("/v1/candidates?project_id=game&requires=coding")).body.wait_for).toBe(
+        "muse",
+      );
+      expect((await start({ agent_id: "antigravity" })).body.agent_id).toBe("antigravity");
+      expect((await start({ parallel: true })).body.agent_id).toBe("claude");
+      expect(
+        (await start({ parallel: true, exclude_pool_id: "claude-subscription" })).body.agent_id,
+      ).toBe("claude-api");
+      await db
+        .prepare("UPDATE pools SET usage=? WHERE id='muse-subscription'")
+        .bind(
+          JSON.stringify({
+            windows: [{ kind: "seven_day", percent_used: 100, resets_at: "2999-01-01T00:00:00Z" }],
+          }),
+        )
+        .run();
+      expect((await start()).body.agent_id).toBe("claude");
+    } finally {
+      await deleteLease("lse_00000000000000b9");
+      await db.prepare("UPDATE agents SET max_concurrency=NULL WHERE id='muse'").run();
+      await db.prepare("UPDATE pools SET usage=NULL WHERE id='muse-subscription'").run();
+    }
+    expect((await start()).body.agent_id).toBe("muse");
+    try {
+      await settingsActions(db).updateAgentSettings("antigravity", { is_primary: true });
+      expect((await start()).body.agent_id).toBe("antigravity");
+      await db.prepare("UPDATE agents SET enabled=0 WHERE id='antigravity'").run();
+      expect((await start()).body.agent_id).toBe("muse");
+    } finally {
+      await db.prepare("UPDATE agents SET enabled=1 WHERE id='antigravity'").run();
+      await db.prepare("DELETE FROM primary_agent").run();
     }
   });
 

@@ -13,6 +13,7 @@ export type ErrorCode =
   | "project_busy"
   | "project_archived"
   | "app_not_installed"
+  | "primary_busy"
   | "no_agent_available"
   | "lease_released"
   | "already_exists"
@@ -37,6 +38,7 @@ const STATUS: Record<ErrorCode, number> = {
   project_busy: 409,
   project_archived: 409,
   app_not_installed: 422,
+  primary_busy: 409,
   no_agent_available: 409,
   lease_released: 409,
   already_exists: 409,

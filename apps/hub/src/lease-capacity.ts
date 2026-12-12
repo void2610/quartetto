@@ -15,6 +15,8 @@ export interface Capacity {
   provider_max: number | null;
   provider_pool_id: string | null;
   agent_pool_id: string | null;
+  agent_usage: string | null;
+  provider_usage: string | null;
   provider_pool_active: number;
   provider_pool_capacity: number | null;
   provider_pool_paused_until: string | null;
@@ -55,7 +57,7 @@ const CAPACITY = `WITH requested AS (
 ), facts AS MATERIALIZED (
  SELECT r.position,r.project_id,r.checked_at,a.id AS agent_id,a.kind AS agent_kind,a.enabled AS agent_enabled,
  r.provider_id,pr.enabled AS provider_enabled,r.host_id,
- ap.id AS agent_pool_id,pr.pool_id AS provider_pool_id,
+ ap.id AS agent_pool_id,pr.pool_id AS provider_pool_id,ap.usage AS agent_usage,pp.usage AS provider_usage,
  a.max_concurrency AS agent_max,pr.max_concurrency AS provider_max,h.max_concurrency AS host_max,
  h.id AS found_host,h.enabled AS host_enabled,
  pp.capacity AS provider_pool_capacity,pp.paused_until AS provider_pool_paused_until,
