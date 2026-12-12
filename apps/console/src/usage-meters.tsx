@@ -14,19 +14,14 @@ import { formatHm, formatJst } from "./view.js";
 export function PoolHeader({
   pool,
   now,
-  detail = false,
 }: {
   pool: ConsoleSnapshot["pools"][number];
   now: Date;
-  detail?: boolean;
 }) {
   const status = poolStatus(pool, now);
   const { paused, warning } = status;
   const usage = pool.usage;
-  const windows =
-    usage?.windows.filter(
-      (w) => !detail || (w.kind !== "extra_tokens" && w.kind !== "spend_limit"),
-    ) ?? [];
+  const windows = usage?.windows ?? [];
   const last = usage ? `最終取得 ${formatJst(usage.measured_at)}` : "取得履歴なし";
   return (
     <>
