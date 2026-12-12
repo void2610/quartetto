@@ -47,7 +47,7 @@ const POOL_ACTIVE = (pool: string) =>
   `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (la.pool_id=${pool} OR lp.pool_id=${pool}))`;
 
 // 一覧と取得失敗の診断にも INSERT と同じ条件を使う。複数の候補は json_each で一度に調べる。
-// 配り先はエージェント＋提供先＋台の組で、実行先の影の行は判定に使わない。
+// 配り先はエージェント＋提供先＋台の組で、エージェントの影の行は判定に使わない。
 const CAPACITY = `WITH requested AS (
  SELECT key AS position,json_extract(value,'$.agentId') AS agent_id,json_extract(value,'$.providerId') AS provider_id,
  json_extract(value,'$.hostId') AS host_id,? AS project_id,? AS checked_at FROM json_each(?)
@@ -160,7 +160,6 @@ export async function capacities(db: D1Database, project: string, placements: Pl
 }
 
 // 空き確認と書き込みを同じ SQL 文で行う。候補一覧の取得後に別の Worker が始まっている場合がある。
-// lease の executor_id は影の行への参照として残るので、無ければエージェントから作る
 export async function tryAcquire(
   db: D1Database,
   leaseId: string,
@@ -169,20 +168,11 @@ export async function tryAcquire(
   taskId: string | null,
 ) {
   const ts = now();
-  await db
-    .prepare(
-      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
-       SELECT id, kind, name, pool_id, abilities, max_concurrency, '{"one_lease_per_project":false}', 1, sort_order, id, NULL, ?, ?
-       FROM agents WHERE id = ?
-       ON CONFLICT(id) DO UPDATE SET agent_id = COALESCE(executors.agent_id, excluded.agent_id)`,
-    )
-    .bind(ts, ts, placement.agentId)
-    .run();
   const result = await db
     .prepare(
       `${CAPACITY}
- INSERT INTO leases (id,executor_id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
+ INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
     )
     .bind(projectId, ts, JSON.stringify([placement]), leaseId, taskId)
     .run();

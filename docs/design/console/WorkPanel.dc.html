@@ -123,7 +123,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
             </div>
             <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px">
               <span style="display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: {{u.chipBg}}; font-size: 12px; font-weight: 500"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 3px; background: {{u.projectColor}}"></span>{{u.project}}</span>
-              <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: {{u.chipBg}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{u.executor}}</span>
+              <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: {{u.chipBg}}; font-size: 12px; font-weight: 500; color: {{t.muted}}">{{u.agent}}</span>
             </div>
             <p style="margin: 0; font-size: 13px; line-height: 20px; color: {{t.muted}}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{u.now}}</p>
             <div style="font-size: 12px; line-height: 16px; color: {{t.muted}}">{{u.last}}</div>
@@ -239,7 +239,7 @@ class Component extends DCLogic {
     var colors = { color: '#C2410C', quartetto: '#0064D4', particle: '#1A7F45' };
     var waits = [
       {
-        title: 'Windows を Quartetto の Worker の実行先にする',
+        title: 'Windows を Quartetto の Worker のホストにする',
         project: 'Quartetto', projectColor: colors.quartetto, time: 'たった今',
         ask: 'win-a で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。'
       }
@@ -257,19 +257,19 @@ class Component extends DCLogic {
     var running = [
       {
         title: 'Console の作業パネルを設計し直す',
-        project: 'Quartetto', projectColor: colors.quartetto, executor: 'Conductor',
+        project: 'Quartetto', projectColor: colors.quartetto, agent: 'Conductor',
         now: 'デザインのキャンバスに案を描いています',
         last: '最後の動き 1分前'
       },
       {
         title: 'つぶにわの発見の記録の一覧の字の大きさをそろえる',
-        project: 'つぶにわ', projectColor: colors.particle, executor: 'Muse',
+        project: 'つぶにわ', projectColor: colors.particle, agent: 'Muse',
         now: '撮った画像で、4件とも読めるかを確かめています',
         last: '最後の動き 4分前'
       },
       {
         title: 'カラリコのエム一日目のシナリオの9件の直し',
-        project: 'カラリコ', projectColor: colors.color, executor: 'Muse',
+        project: 'カラリコ', projectColor: colors.color, agent: 'Muse',
         now: 'シナリオを直しています',
         last: '最後の動き 40分前'
       }

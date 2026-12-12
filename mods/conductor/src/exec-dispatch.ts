@@ -4,7 +4,7 @@ import {
   WORK_KINDS,
   requireBranchPolicy,
   workerModelFor,
-} from "@quartetto/core/pure/executor";
+} from "@quartetto/core/pure/worker";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import type { Caps, HubFetch } from "./caps.js";
 import { briefBranchFor, briefConstraintsFor } from "./exec-branches.js";
@@ -138,9 +138,6 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
       ...(typeof input.provider_id === "string" && input.provider_id
         ? { provider_id: input.provider_id }
         : {}),
-      ...(typeof input.executor_id === "string" && input.executor_id
-        ? { executor_id: input.executor_id }
-        : {}),
     },
     input.host_id,
   );
@@ -194,7 +191,7 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
     const updated = await saveRef(fetch, hubUrl, lease, refWithBranch);
     return { lease: updated, external_ref: refWithBranch, ...prepareOut };
   } catch (err) {
-    // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
+    // FIX-64: 起動に失敗した lease を残すと返す手段が無くエージェントを塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
     const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed", { hubUrl });
     const released = await releaseFailure(fetch, hubUrl, lease, "start_failed", message);
@@ -219,7 +216,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
   const fetch = caps.fetch;
   const fromLeaseId = String(input.from_lease_id);
   const oldCtx = await fetchLeaseContext(fetch, hubUrl, fromLeaseId);
-  // 使い回しは同じプロジェクト・同じ実行先の次のタスク専用。別の指定は仕組みとして弾く
+  // 使い回しは同じプロジェクト・同じエージェントの次のタスク専用。別の指定は仕組みとして弾く
   if (
     typeof input.project_id === "string" &&
     input.project_id &&
@@ -233,13 +230,8 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
       },
     };
   }
-  const wantedAgent =
-    typeof input.agent_id === "string" && input.agent_id
-      ? input.agent_id
-      : typeof input.executor_id === "string" && input.executor_id
-        ? input.executor_id
-        : null;
-  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id)) {
+  const wantedAgent = typeof input.agent_id === "string" && input.agent_id ? input.agent_id : null;
+  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id)) {
     return {
       error: {
         code: "validation_failed",
@@ -272,7 +264,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
     };
   }
   const projectId = String(oldCtx.project.id);
-  const agentId = String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id);
+  const agentId = String(oldCtx.lease.agent_id);
   const taskId = await taskForDispatch(fetch, hubUrl, projectId, input);
   // branch_policy の無いプロジェクトは、旧 lease を返す前に補わずに止める
   requireBranchPolicy(oldCtx.project.config, oldCtx.project.id);
@@ -338,7 +330,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
       ...prepareOut,
     };
   } catch (err) {
-    // 渡せなかった lease を残すと実行先を塞ぐので返却する (start の起動失敗と同じ扱い)
+    // 渡せなかった lease を残すとエージェントを塞ぐので返却する (start の起動失敗と同じ扱い)
     const message = err instanceof Error ? err.message : String(err);
     const released = await releaseFailure(fetch, hubUrl, lease, "assign_failed", message);
     return {

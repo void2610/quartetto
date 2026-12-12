@@ -2,10 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
-import type { Caps } from "../src/caps.js";
-import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import {
   RETRY_DELAY_SECONDS,
   START_RETRIES,
@@ -16,26 +14,28 @@ import {
   localPaths,
   repoDirName,
   unpushedWorkRefusal,
-} from "../src/executors/claude-local.js";
-import { hostPlatformOf } from "../src/executors/host-platform.js";
-import { createAdapter } from "../src/executors/registry.js";
+} from "../src/adapters/claude-local.js";
+import { hostPlatformOf } from "../src/adapters/host-platform.js";
+import { createAdapter } from "../src/adapters/registry.js";
 import {
   latestEventActivity,
   publishedArtifacts,
   unreachableMessage,
-} from "../src/executors/session-events.js";
-import { UNREADABLE_RESPONSE_MESSAGE } from "../src/executors/verify.js";
+} from "../src/adapters/session-events.js";
+import { UNREADABLE_RESPONSE_MESSAGE } from "../src/adapters/verify.js";
+import type { Caps } from "../src/caps.js";
+import { COMPANION_SCAN_SCRIPT } from "../src/companion-processes.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { HubRequestError } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "mac-a",
+    agent_id: "mac-a",
     task_id: "tsk_0123456789abcdef",
     external_ref: {
       session_id: SESSION_ID,
@@ -45,12 +45,12 @@ const ctx: LeaseWithContext = {
       host_label: "com.void2610.qt-host-lse_0123456789abcdef",
     },
   },
-  executor: {
+  worker: {
     id: "mac-a",
     kind: "claude-local",
     capabilities: ["coding", "os:macos"],
     config: {
-      ...EXECUTOR_CONFIG["claude-local"],
+      ...AGENT_CONFIG["claude-local"],
       ssh_user: "user",
       one_lease_per_project: true,
     },
@@ -995,7 +995,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(startScript).not.toMatch(/^git .* pull --ff-only$/m);
     });
 
-    it("local.host と実行先の host が違えば、起動せずエラーで止める", async () => {
+    it("local.host とエージェントの host が違えば、起動せずエラーで止める", async () => {
       const { caps, scripts } = fakeCaps();
       const other: LeaseWithContext = {
         ...localCtx,
@@ -1010,13 +1010,13 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(scripts).toHaveLength(0);
     });
 
-    it("local が実行先ごとの配列なら、実行先の host に合う置き場で起動する", async () => {
+    it("local がエージェントごとの配列なら、エージェントの host に合う置き場で起動する", async () => {
       const { caps, scripts } = fakeCaps();
       const multi: LeaseWithContext = {
         ...localCtx,
-        executor: {
-          ...localCtx.executor,
-          config: { ...localCtx.executor.config, ssh_host: "win-a" },
+        worker: {
+          ...localCtx.worker,
+          config: { ...localCtx.worker.config, ssh_host: "win-a" },
         },
         project: {
           ...localCtx.project,
@@ -1322,15 +1322,15 @@ describe("公開した Artifact の拾い方 (list_events の実際の形)", () 
   });
 });
 
-describe("Linux の実行先 (win-a の WSL)", () => {
+describe("Linux のエージェント (win-a の WSL)", () => {
   const winA: LeaseWithContext = {
     ...ctx,
     lease: { ...ctx.lease, external_ref: {} },
-    executor: {
-      ...ctx.executor,
+    worker: {
+      ...ctx.worker,
       capabilities: ["out:artifact"],
       config: {
-        ...EXECUTOR_CONFIG["claude-local"],
+        ...AGENT_CONFIG["claude-local"],
         ssh_host: "win-a",
         platform: "linux",
         repo_root: "/mnt/c/Users/user/Documents/GitHub",
@@ -1409,8 +1409,8 @@ describe("claude-local の config に既定を補わない", () => {
   });
 
   it("repo_root が無ければ作業フォルダを ~/Documents/GitHub と推し量らず誤りにする", () => {
-    const { repo_root: _omit, ...config } = ctx.executor.config;
-    expect(() => localPaths({ ...ctx, executor: { ...ctx.executor, config } })).toThrow(
+    const { repo_root: _omit, ...config } = ctx.worker.config;
+    expect(() => localPaths({ ...ctx, worker: { ...ctx.worker, config } })).toThrow(
       "config.repo_root がありません",
     );
   });
@@ -1423,7 +1423,7 @@ describe("claude-local の config に既定を補わない", () => {
   });
 });
 
-describe("実行先に届かないとき (win-a の WSL が落ちた)", () => {
+describe("エージェントに届かないとき (win-a の WSL が落ちた)", () => {
   const downSession = {
     status_bucket: "SESSION_STATUS_BUCKET_REVIEW_READY",
     connection_status: "disconnected",
@@ -1440,10 +1440,10 @@ describe("実行先に届かないとき (win-a の WSL が落ちた)", () => {
       }).caps,
     ).status(ctx);
 
-  it("最後の応答が空でも本文が読めないとは言わず、届かないことと実行先の名前を返す", async () => {
+  it("最後の応答が空でも本文が読めないとは言わず、届かないこととエージェントの名前を返す", async () => {
     const out = await statusWith(downSession, []);
     expect(out).toEqual({ state: "failed", reason: unreachableMessage("mac-a") });
-    expect(JSON.stringify(out)).toContain("実行先 mac-a に届かず");
+    expect(JSON.stringify(out)).toContain("エージェント mac-a に届かず");
     expect(JSON.stringify(out)).not.toContain(UNREADABLE_RESPONSE_MESSAGE);
   });
 

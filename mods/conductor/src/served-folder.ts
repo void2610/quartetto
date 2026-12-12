@@ -1,10 +1,10 @@
 // Remote Control が使っているフォルダの外で Worker を起こす段 (docs/design/worker-lifecycle.md の3節)。
 // Conductor の ~/Documents/GitHub/quartetto のように、人間の Claude アプリや端末の `claude remote-control` が
 // 使っているフォルダでは、Worker の `claude remote-control --spawn session` が「already served」で断られる。
-// そのフォルダのプロジェクトだけ、lease の実行先に別の clone を作り、prepared_workdir としてアダプターへ渡す。
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+// そのフォルダのプロジェクトだけ、lease のホストに別の clone を作り、prepared_workdir としてアダプターへ渡す。
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { projectWorkDirShell, runOnLeaseHost } from "./executors/workspace.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
 

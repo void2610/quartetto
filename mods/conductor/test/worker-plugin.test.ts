@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeApiSpec } from "../src/adapters/claude-api.js";
 import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
-import { claudeApiSpec } from "../src/executors/claude-api.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
 import { parseWorkerPlugin, workerPluginNote, workerPluginScript } from "../src/worker-plugin.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 const PLUGIN_DIR =
@@ -172,22 +172,26 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
       if (method === "POST" && url.endsWith("/release"))
         return json(200, { id: LEASE, status: "released", ...body });
       if (method === "POST" && url.endsWith("/v1/leases"))
-        return json(201, { id: LEASE, executor_id: "ex1", project_id: "demo" });
+        return json(201, { id: LEASE, agent_id: "ex1", project_id: "demo" });
       if (url.includes("/v1/leases/"))
         return json(200, {
           id: LEASE,
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: TASK,
           external_ref: {},
         });
-      if (url.includes("/v1/executors/"))
-        return json(200, {
-          id: "ex1",
-          kind: "claude-local",
-          capabilities: [],
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "win-a" },
-        });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return json(
+          200,
+          resourceBody(url, {
+            id: "ex1",
+            kind: "claude-local",
+            capabilities: [],
+            config: { ...AGENT_CONFIG["claude-local"], ssh_host: "win-a" },
+          }),
+        );
       if (url.includes("/v1/projects/"))
         return json(200, {
           id: "demo",
@@ -222,7 +226,8 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
   const start = (caps: Caps) =>
     runExecTool(caps, HUB, "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: TASK,
       goal: "目的",
       acceptance: ["条件"],
@@ -305,15 +310,15 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
     const lease = {
       lease: {
         id: LEASE,
-        executor_id: "api-mac",
+        agent_id: "api-mac",
         task_id: TASK,
         external_ref: { worker_plugin_dir: PLUGIN_DIR },
       },
-      executor: {
+      worker: {
         id: "api-mac",
         kind: "claude-api",
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-api"] },
+        config: { ...AGENT_CONFIG["claude-api"] },
       },
       project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },
       task: { id: TASK, title: "タスク" },

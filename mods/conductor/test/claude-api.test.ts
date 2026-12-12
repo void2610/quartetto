@@ -1,21 +1,21 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
-import { executorConfigProblems } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { workerConfigProblems } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { createClaudeApiAdapter, parseClaudeStreamEvents } from "../src/adapters/claude-api.js";
 import type { Caps } from "../src/caps.js";
-import { createClaudeApiAdapter, parseClaudeStreamEvents } from "../src/executors/claude-api.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const LEASE = "lse_0123456789abcdef";
 const TASK = "tsk_0123456789abcdef";
 
 function ctx(externalRef: Record<string, unknown> = {}): LeaseWithContext {
   return {
-    lease: { id: LEASE, executor_id: "api-mac", task_id: TASK, external_ref: externalRef },
-    executor: {
+    lease: { id: LEASE, agent_id: "api-mac", task_id: TASK, external_ref: externalRef },
+    worker: {
       id: "api-mac",
       kind: "claude-api",
       capabilities: [],
-      config: { ...EXECUTOR_CONFIG["claude-api"] },
+      config: { ...AGENT_CONFIG["claude-api"] },
     },
     project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },
     task: { id: TASK, title: "タスク" },
@@ -28,7 +28,7 @@ function providerCtx(authEnv?: string): LeaseWithContext {
   return {
     ...base,
     lease: { ...base.lease, agent_id: "claude-api", provider_id: "provider-a" },
-    executor: { ...base.executor, config: { one_lease_per_project: false } },
+    worker: { ...base.worker, config: { one_lease_per_project: false } },
     agent: {
       id: "claude-api",
       kind: "claude-api",
@@ -145,9 +145,9 @@ describe("claude-api のイベント解釈", () => {
 
 describe("claude-api アダプター", () => {
   it("config の鍵がそろっていれば Hub の登録で通る", () => {
-    expect(executorConfigProblems("claude-api", { ...EXECUTOR_CONFIG["claude-api"] })).toEqual([]);
-    const { api_key_file: _, ...missing } = EXECUTOR_CONFIG["claude-api"];
-    expect(executorConfigProblems("claude-api", missing)).toEqual(["config.api_key_file"]);
+    expect(workerConfigProblems("claude-api", { ...AGENT_CONFIG["claude-api"] })).toEqual([]);
+    const { api_key_file: _, ...missing } = AGENT_CONFIG["claude-api"];
+    expect(workerConfigProblems("claude-api", missing)).toEqual(["config.api_key_file"]);
   });
 
   it("start は作業ブランチと禁止の設定を用意してから、API キーで claude -p を work_kind のモデルで起こす", async () => {
@@ -175,7 +175,7 @@ describe("claude-api アダプター", () => {
     expect(run).toContain("-p --output-format stream-json --verbose");
     expect(run).toContain("--permission-mode bypassPermissions");
     expect(run).toContain("--model 'sonnet'");
-    expect(run).toContain("# CLI 実行先への決まり (Claude（API）)");
+    expect(run).toContain("# CLI エージェントへの決まり (Claude（API）)");
     // base_url の無い行は提供元の変数を何も足さない
     expect(run).not.toContain("ANTHROPIC_BASE_URL");
     expect(run).not.toContain("ANTHROPIC_AUTH_TOKEN");

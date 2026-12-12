@@ -80,26 +80,26 @@ export async function sweepHosts(ctx: WakeContext): Promise<void> {
     });
   }
 
-  // 実行先に10分おきの ssh が3回続けて届かなければ、届かない間は1回だけ起こす。戻ればお知らせする
+  // エージェントに10分おきの ssh が3回続けて届かなければ、届かない間は1回だけ起こす。戻ればお知らせする
   const alive = await checkHostsAlive(caps, hubUrl, t).catch(() => null);
   for (const d of alive?.down ?? []) {
     const last = d.lastOkAt ? new Date(d.lastOkAt).toISOString() : "不明";
     add({
-      kind: "executor",
+      kind: "agent",
       ref: d.host,
       action: "unreachable",
       category: "attention",
-      text: `実行先 ${d.host} に30分届きません（最後に届いた時刻：${last}）${waitingPrs()}。電源・ログオン・Windows Update の再起動を疑い、人間に確かめてもらう`,
+      text: `エージェント ${d.host} に30分届きません（最後に届いた時刻：${last}）${waitingPrs()}。電源・ログオン・Windows Update の再起動を疑い、人間に確かめてもらう`,
       dedupe: `host-down:${d.host}:${d.lastOkAt ?? 0}`,
     });
   }
   for (const host of alive?.recovered ?? []) {
     add({
-      kind: "executor",
+      kind: "agent",
       ref: host,
       action: "reachable",
       category: "info",
-      text: `実行先 ${host} に届くようになりました（戻りました）`,
+      text: `エージェント ${host} に届くようになりました（戻りました）`,
       dedupe: `host-up:${host}:${t}`,
     });
   }

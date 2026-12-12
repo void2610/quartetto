@@ -96,7 +96,7 @@ export function TaskDetailView({
     [...detail.leases].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at))[0] ??
     null;
   const owner = primaryLease
-    ? ((snapshot.executors ?? []).find((e) => e.id === primaryLease.executor_id) ?? null)
+    ? ((snapshot.agents ?? []).find((e) => e.id === primaryLease.agent_id) ?? null)
     : null;
   const museUrl =
     activeLease && agentDefinition(owner?.kind ?? "")?.profile?.session === "muse"
@@ -253,7 +253,16 @@ export function TaskDetailView({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="owner-name">{owner.name}</div>
                       <div className="owner-sub">
-                        {owner.ssh_host ? `${owner.ssh_host} から操作 · ` : ""}
+                        {(() => {
+                          const host = (snapshot.hosts ?? []).find(
+                            (h) => h.id === primaryLease.host_id,
+                          );
+                          const sshHost =
+                            typeof host?.config?.ssh_host === "string"
+                              ? host.config.ssh_host
+                              : null;
+                          return sshHost ? `${sshHost} から操作 · ` : "";
+                        })()}
                         {relativeText(primaryLease.acquired_at, now)}に開始
                         {primaryLease.status === "active"
                           ? ""
@@ -275,7 +284,7 @@ export function TaskDetailView({
                     <TaskWorkerButtons
                       key={task.id}
                       taskId={task.id}
-                      canStop={canInterruptLease(activeLease, snapshot.executors)}
+                      canStop={canInterruptLease(activeLease, snapshot.agents)}
                       conversation={snapshot.conversation}
                     />
                   ) : null}

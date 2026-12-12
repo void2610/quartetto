@@ -1,7 +1,7 @@
 // 記憶の整理役 (docs/design/memory-review.md)。Conductor の会話の外の、新しいクラウドのセッションで1回ずつ走らせる
 import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
+import { asRecord, callRemoteTool, normalizeBucket } from "./adapters/claude-cloud.js";
 import type { Caps } from "./caps.js";
-import { asRecord, callRemoteTool, normalizeBucket } from "./executors/claude-cloud.js";
 import { hubGet } from "./hub-client.js";
 import { homeDir } from "./wake-queue.js";
 

@@ -1,7 +1,7 @@
 // GET /v1/summary の形 (6.8)。Hub と mod はこの型を共有する (FIX-06)。
 export interface SummaryLease {
   id: string;
-  executor_id: string;
+  agent_id: string;
   project_id: string;
   task_id: string | null;
   acquired_at: string;

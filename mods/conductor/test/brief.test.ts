@@ -20,8 +20,8 @@ function briefSection(text: string): string {
 
 const summary = {
   active_leases: [
-    { id: "lse_aaaaaaaaaaaaaaaa", executor_id: "mac-a", task_id: "tsk_aaaaaaaaaaaaaaaa" },
-    { id: "lse_bbbbbbbbbbbbbbbb", executor_id: "muse", task_id: null },
+    { id: "lse_aaaaaaaaaaaaaaaa", agent_id: "mac-a", task_id: "tsk_aaaaaaaaaaaaaaaa" },
+    { id: "lse_bbbbbbbbbbbbbbbb", agent_id: "muse", task_id: null },
   ],
   agenda: { open_questions: 3, due: [] },
   prs_needing_attention: [{ ref: "void2610-org/demo#7", state: "ci_failing" }],

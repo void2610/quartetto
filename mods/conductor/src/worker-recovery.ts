@@ -1,5 +1,5 @@
-import { workerProfile } from "@quartetto/core/pure/worker-profile";
-import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
+import { resolveAdapterKind, workerProfile } from "@quartetto/core/pure/worker-profile";
+import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./adapters/muse.js";
 import { NUDGE_STILL_MS } from "./lease-motion.js";
 import { state } from "./state.js";
 import type { ActiveLease, ObservedWorker, WakeContext } from "./wake-context.js";
@@ -109,5 +109,5 @@ const policies: Record<"passive" | "thread", RecoveryPolicy> = {
 };
 
 export function recoveryFor(kind: string | undefined): RecoveryPolicy {
-  return policies[workerProfile(kind ?? "")?.recovery ?? "passive"];
+  return policies[workerProfile(resolveAdapterKind(kind ?? "", kind))?.recovery ?? "passive"];
 }

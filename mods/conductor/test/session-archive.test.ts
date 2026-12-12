@@ -1,7 +1,7 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { archiveMuseThread } from "../src/adapters/muse.js";
 import type { Caps, HubFetch } from "../src/caps.js";
-import { archiveMuseThread } from "../src/executors/muse.js";
 import { CLAUDE_SESSION_STEP, LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup } from "../src/lifecycle.js";
 import {
@@ -18,7 +18,7 @@ const FRESH = new Date(NOW - 60_000).toISOString();
 const leaseOf = (kind: string, ref: Record<string, unknown>) =>
   ({
     lease: { id: "lse_aaaaaaaaaaaaaaaa", external_ref: ref },
-    executor: { kind, config: {} },
+    worker: { kind, config: {} },
     project: { id: "p" },
   }) as unknown as LeaseWithContext;
 

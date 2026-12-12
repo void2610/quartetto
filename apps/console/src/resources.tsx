@@ -394,12 +394,10 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
                   ) : (
                     <AgentAvatar
                       kind={
-                        (snapshot.executors ?? []).find((e) => e.id === lease.executor_id)?.kind ??
-                        ""
+                        (snapshot.agents ?? []).find((e) => e.id === lease.agent_id)?.kind ?? ""
                       }
                       name={
-                        (snapshot.executors ?? []).find((e) => e.id === lease.executor_id)?.name ??
-                        "?"
+                        (snapshot.agents ?? []).find((e) => e.id === lease.agent_id)?.name ?? "?"
                       }
                       className="res-avatar res-avatar-s"
                       size={13}

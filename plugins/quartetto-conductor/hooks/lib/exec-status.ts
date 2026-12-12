@@ -1,10 +1,10 @@
-import { type LeaseWithContext, adapterKindOf } from "./pure/executor.js";
 import type { AutoPermissionApproval } from "./pure/permission-approval.js";
+import { type LeaseWithContext, adapterKindOf } from "./pure/worker.js";
+import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { linkReportedArtifacts, linkReportedPr } from "./exec-artifacts.js";
 import { adoptReportedBranch } from "./exec-branches.js";
 import { adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
-import { createAdapter } from "./executors/registry.js";
 import { noteSent } from "./lease-motion.js";
 import { gateFinishedReport } from "./report-ci.js";
 import { recordReportSeen, staleObservation } from "./report-seen.js";
@@ -103,7 +103,7 @@ export async function execSendForLease(
 
 /**
  * 見張り用: 自動で押してよい表に合う承認だけを、Conductor を起こさずに押す。
- * 対応しない実行先・押せなかったときは例外にし、呼び出し側 (wake) が
+ * 対応しないエージェント・押せなかったときは例外にし、呼び出し側 (wake) が
  * いまどおり Conductor の起こしに出す。Hub への記録は wake が1件書くので、
  * ここでは worker.status を重ねて書かない
  */
@@ -116,7 +116,7 @@ export async function execApproveAutoForLease(
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = adapterFor(caps, ctx);
   if (!adapter.approveAuto) {
-    throw new Error(`executor kind ${ctx.executor.kind} は自動承認に対応していません`);
+    throw new Error(`agent kind ${ctx.worker.kind} は自動承認に対応していません`);
   }
   return adapter.approveAuto(ctx, approval);
 }

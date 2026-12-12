@@ -1,6 +1,6 @@
 # Worker の準備と後片付け
 
-Worker を始める前の準備と、閉じる・止める・起動に失敗したときの後片付けを、段（LifecycleStep）の単位で足せるようにする。実行先や対象に固有の処理（Unity の枠、Unity などの一体プロセス、Muse のサブチャット）は段を1件書いて並べるだけで効き、`exec-tools.ts` とアダプターは中身の種類を知らない。
+Worker を始める前の準備と、閉じる・止める・起動に失敗したときの後片付けを、段（LifecycleStep）の単位で足せるようにする。エージェントや対象に固有の処理（Unity の枠、Unity などの一体プロセス、Muse のサブチャット）は段を1件書いて並べるだけで効き、`exec-tools.ts` とアダプターは中身の種類を知らない。
 
 人間の言葉:
 
@@ -14,7 +14,7 @@ Worker を始める前の準備と、閉じる・止める・起動に失敗し�
 ```ts
 interface LifecycleStep {
   name: string;
-  appliesTo(lease, phase?): boolean;                // どの lease に当てるか (実行先の種類など)。phase は prepare / closeCheck / cleanup
+  appliesTo(lease, phase?): boolean;                // どの lease に当てるか (エージェントの種類など)。phase は prepare / closeCheck / cleanup
   refuseCode?: string;                              // 断ったときの code
   prepare?(caps, lease, env): Promise<string | null | { external_ref?, note?, brief? }>; // 始める前。理由を返すと始めない
   brief?(caps, lease, env): Promise<{ brief?, note? } | null>; // 指示書に足す文。始めるときも使い回しで渡すときも走る
@@ -23,7 +23,7 @@ interface LifecycleStep {
 }
 ```
 
-`brief` は実行先の準備ではなく指示書の中身なので、`prepare` と分ける。`qt_exec_start` では準備が通った後に、`qt_exec_assign` では新しいタスクを読んだ文脈で走り、返した `brief` は指示書の末尾に、`note` は結果の `prepare` に入る。断らず、投げたら読めなかったことを `note` に残して Worker を始める（載せられなかったことを Conductor が結果で知り、自分で書き足せる）。
+`brief` はエージェントの準備ではなく指示書の中身なので、`prepare` と分ける。`qt_exec_start` では準備が通った後に、`qt_exec_assign` では新しいタスクを読んだ文脈で走り、返した `brief` は指示書の末尾に、`note` は結果の `prepare` に入る。断らず、投げたら読めなかったことを `note` に残して Worker を始める（載せられなかったことを Conductor が結果で知り、自分で書き足せる）。
 
 `reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
 
@@ -62,20 +62,20 @@ interface LifecycleStep {
 | `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `@quartetto/core/pure/workloads` の基準で判定し、予算不足なら lease を返す。台を読めなければ通す。Console は lease の `external_ref.workload_check` から当時の判定と根拠を表示する |
 | `served-folder` | 台のフォルダで動くもの（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | 台のフォルダで動くもの | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
-| `worker-plugin` | claude-local・claude-api | prepare | 実行先に `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
+| `worker-plugin` | claude-local・claude-api | prepare | ホストに `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
 | `research-follow-up` | work_kind research で始めた lease（lease の `external_ref.work_kind`） | closeCheck | タスクに doc の成果物があるのに、`data.research_follow_up` に取り入れる実装のタスク（`impl_task_id`。その notes にレポートのリンクがあること）も取り入れない理由（`no_adopt_reason`）も無ければ閉じない（`needs_follow_up`） |
 | `unpushed-work` | 台のフォルダで動くもの | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
 | `companion-processes` | 台のフォルダで動くもの | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
-| `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（executor の `ssh_host`、既定は Conductor の台）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
-| `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（実行先の種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
+| `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（ホストの `ssh_host`、既定は Conductor の台）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
+| `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（エージェントの種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | Artifact を出せるもの（claude-local・claude-cloud・claude-api） | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
-| `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 で実行先に置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画を実行先から Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
+| `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 でホストに置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<ホストの絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画をホストから Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
 | `brief-rules` | プロジェクトの行に `config.brief_rules` があるもの | brief | Hub のプロジェクトの行の `config.brief_rules`（文の並び。プロジェクトごとの決まりと軽い確かめの置き場所はこの鍵1つ）を、指示書の末尾の「プロジェクトの決まり」の節に1回だけ載せる。行に無ければ何も足さない。具体のプロジェクト名や決まりの文はコードに書かず、行の中身だけが決める。`brief_rules` を読むのはこの段だけである |
 
-段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。実行先のアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
+段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。エージェントのアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
 
 `muse-unity` を置く理由: Muse の lease には作業フォルダが無いので `companion-processes` が当たらない。一方で Muse は人間の Mac の本クローン（Worker と同じフォルダ）で Unity を開くので、ほかの lease の確かめなしに閉じると、同じフォルダで動く Worker の Unity を落とす。Hub を引けないときは閉じない。
 
@@ -115,8 +115,8 @@ interface LifecycleStep {
 
 起きていたこと: Windows の台の WSL が落ちて Worker が消え、作業フォルダに未コミットの変更が残った。`qt_exec_close` は未 push の変更で断り、`qt_exec_cancel` で lease を返した後の同じタスクの `qt_exec_start` は、アダプターの「未コミットの変更が 1 件あるため起動しませんでした」で断られた。
 
-- **誰の変更かは Hub の lease で決める。** 同じ実行先・同じプロジェクトの lease を新しい順に引き、今の lease を除く直近の1件を作業フォルダを最後に使った lease とする（1台の実行先では同じプロジェクトは1つしか動かない）。その lease の `external_ref.workdir` が今の作業フォルダで、返却済みで、`release_reason` が `closed`・`stopped`・`reassigned` でなく、`task_id` が今のタスクと同じときだけ、前の Worker が報告を出さずに残したものとみなす。`closed`・`stopped` は close が未コミットの変更を断った後に閉じたので、その後の変更は人間のものかもしれない。`reassigned` は同じ Worker が次の lease で続けている。
-- **写す先は実行先の `~/.local/share/quartetto/salvage/<前の lease>-<日時>.patch`。** 追跡していないファイルも含める（写しの index に `git add --all --intent-to-add` してから `git diff --binary HEAD`。本物の index は変えない）。`.gitignore` のものは写さず、消さない。
+- **誰の変更かは Hub の lease で決める。** 同じホスト・同じプロジェクトの lease を新しい順に引き、今の lease を除く直近の1件を作業フォルダを最後に使った lease とする（1台のホストでは同じプロジェクトは1つしか動かない）。その lease の `external_ref.workdir` が今の作業フォルダで、返却済みで、`release_reason` が `closed`・`stopped`・`reassigned` でなく、`task_id` が今のタスクと同じときだけ、前の Worker が報告を出さずに残したものとみなす。`closed`・`stopped` は close が未コミットの変更を断った後に閉じたので、その後の変更は人間のものかもしれない。`reassigned` は同じ Worker が次の lease で続けている。
+- **写す先はホストの `~/.local/share/quartetto/salvage/<前の lease>-<日時>.patch`。** 追跡していないファイルも含める（写しの index に `git add --all --intent-to-add` してから `git diff --binary HEAD`。本物の index は変えない）。`.gitignore` のものは写さず、消さない。
 - **戻すのは写せたと確かめた後だけ。** パッチが空でなく `git apply --check -R` が通ってから `git reset --hard HEAD` と `git clean -fd` で戻す。写す・確かめるが失敗したら作業フォルダに触らずに断る。変更を失わない。
 - **当てるか捨てるかは新しい Worker が決める。** 指示書の末尾にパッチの場所と前の lease を書き、どちらにしたかを報告に書かせる。写した場所は lease の `external_ref.salvaged_patch`・`salvaged_from_lease` と `qt_exec_start` の結果の `prepare` に残る。
 - **作業ブランチのままの書きかけは写さない。** 今のブランチが base でなく前の lease の `brief_branch` と同じなら、アダプターの start が止めた Worker の続きとしてその場で引き継ぐ（`QT_RESUME`）。base 以外のブランチで誰の変更か決められないときも、今までどおりアダプターに任せる。
@@ -125,9 +125,9 @@ interface LifecycleStep {
 
 ## 8. Worker の mod をその Worker だけに読み込ませる（worker-plugin）
 
-`quartetto-worker` は user スコープに入れない。人間も Claude を使う台では、人間のセッションにもガードが効いてしまうためである。代わりに、起こす前に実行先へ置き場を用意し、Worker の claude の起動に `--plugin-dir` で渡す。
+`quartetto-worker` は user スコープに入れない。人間も Claude を使う台では、人間のセッションにもガードが効いてしまうためである。代わりに、起こす前にホストへ置き場を用意し、Worker の claude の起動に `--plugin-dir` で渡す。
 
-- **置き場はコミットごとに分ける。** `~/.local/share/quartetto/worker-plugin/repo` に quartetto の main を clone し（あれば fetch して最新にし）、`~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker` へそのコミットのプラグインだけを写す。段は置き場を lease の `external_ref.worker_plugin_dir`（と `worker_plugin_sha`）に控え、アダプターの `start` が読む。コミットごとに分けるので、同じ実行先でほかの Worker が動いていても、その Worker が読んでいる置き場を書き換えずに新しい版を置ける。古いコミットの置き場は残す（1つ約250KB）。
+- **置き場はコミットごとに分ける。** `~/.local/share/quartetto/worker-plugin/repo` に quartetto の main を clone し（あれば fetch して最新にし）、`~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker` へそのコミットのプラグインだけを写す。段は置き場を lease の `external_ref.worker_plugin_dir`（と `worker_plugin_sha`）に控え、アダプターの `start` が読む。コミットごとに分けるので、同じホストでほかの Worker が動いていても、その Worker が読んでいる置き場を書き換えずに新しい版を置ける。古いコミットの置き場は残す（1つ約250KB）。
 - **渡し方。** claude-api は `claude -p` の引数に `--plugin-dir <置き場>` を足す。claude-local は `claude --plugin-dir <置き場> remote-control --spawn session …` と、claude 本体の引数として `remote-control` の前に置く（`remote-control` 自身の引数には無い）。使い回し（`qt_exec_assign`）では起動し直さないので、最初に読み込んだ版のままである。
 - **二重に読み込ませない。** 置き場を渡すときは、lease ごとの settings の `enabledPlugins` で `quartetto-worker@quartetto` と `quartetto-worker@synced` を止める。user スコープや同期で入っている台でも、読み込むのは `--plugin-dir` の写しだけになる。置き場を用意できなかったときは止めない（入っている台ではそちらでガードが効く）。
 - **失敗しても Worker は起こす。** clone・fetch・写しの失敗、`claude` に `--plugin-dir` が無いときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。前に置いた版があれば、最新にできなくてもそれを渡し、その旨を出す。置き場が何も無ければ「Worker のガードが効きません」と出す。user スコープへ入れることはしない。
@@ -147,8 +147,8 @@ interface LifecycleStep {
 
 ## 起動と再利用の共通処理
 
-`exec-dispatch.ts` で依頼元の確認、タスク作成、lease の取得、指示書の組み立て、記録の保存と失敗時の返却を共有する。作業ブランチの扱いは `exec-branches.ts`、実行先の解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
+`exec-dispatch.ts` で依頼元の確認、タスク作成、lease の取得、指示書の組み立て、記録の保存と失敗時の返却を共有する。作業ブランチの扱いは `exec-branches.ts`、エージェントとホストの解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
 
 ## ホストでの作業環境
 
-作業場所の解決、ホスト上の実行、lease ごとのパスは `executors/workspace.ts`、作業ブランチの準備・復帰と未送信の確認は `executors/workspace-git.ts` が担当する。Claude の設定とプラグイン引数は `executors/claude-settings.ts` に置く。ほかの CLI やメモリ判定は Claude のセッション実装を経由しない。
+作業場所の解決、ホスト上の実行、lease ごとのパスは `adapters/workspace.ts`、作業ブランチの準備・復帰と未送信の確認は `adapters/workspace-git.ts` が担当する。Claude の設定とプラグイン引数は `adapters/claude-settings.ts` に置く。ほかの CLI やメモリ判定は Claude のセッション実装を経由しない。

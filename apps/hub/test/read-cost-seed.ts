@@ -33,7 +33,7 @@ export async function seedRealistic(db: D1Database): Promise<void> {
   );
   for (let i = 0; i < 6; i++) {
     add(
-      "INSERT INTO executors (id, kind, name, pool_id, created_at, updated_at) VALUES (?, 'local', ?, ?, ?, ?)",
+      "INSERT INTO agents (id, kind, name, pool_id, needs, abilities, config, enabled, sort_order, created_at, updated_at) VALUES (?, 'claude', ?, ?, '[]', '[]', '{}', 1, 10, ?, ?)",
       `e${i}`,
       `exec ${i}`,
       i < 3 ? "claude" : i < 5 ? "muse" : null,
@@ -59,7 +59,7 @@ export async function seedRealistic(db: D1Database): Promise<void> {
     const active = i >= 196;
     const taskIdx = active ? (i === 199 ? 40 : i - 196) : i % 150;
     add(
-      "INSERT INTO leases (id, executor_id, project_id, task_id, status, acquired_at, updated_at, released_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO leases (id, agent_id, project_id, task_id, status, acquired_at, updated_at, released_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       `l${String(i).padStart(3, "0")}`,
       `e${i % 6}`,
       `p${taskIdx % 8}`,

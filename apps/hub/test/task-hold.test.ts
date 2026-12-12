@@ -130,7 +130,7 @@ describe("先のタスクを待つ印", () => {
       .bind(JSON.stringify({ after_task: "tsk_0000000000000001" }), id)
       .run();
     const res = await patch(`/v1/tasks/${id}`, {
-      data: { after_task: "tsk_0000000000000001", executor_hint: "muse" },
+      data: { after_task: "tsk_0000000000000001", agent_hint: "muse" },
     });
     expect(res.status).toBe(200);
   });

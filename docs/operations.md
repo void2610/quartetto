@@ -57,7 +57,7 @@ curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_<Mac 
 
 ## Hub への登録
 
-Hub は動きを変える値を補わない。登録の項目と、executor の kind ごとの config の鍵はすべて必須で、欠けた書き込みは 400 (`validation_failed`、メッセージと `details` に欠けた項目の名前) で断られる。「無し」は `null` や `[]` で明示する。項目の一覧は [docs/design/registration.md](design/registration.md)。
+Hub は動きを変える値を補わない。登録の項目と、エージェントの kind ごとの config の鍵はすべて必須で、欠けた書き込みは 400 (`validation_failed`、メッセージと `details` に欠けた項目の名前) で断られる。「無し」は `null` や `[]` で明示する。項目の一覧は [docs/design/registration.md](design/registration.md)。
 
 main に直接コミットするリポジトリは `config.branch_policy` を `{"mode": "direct", "base": "main"}` に、PR で入れるリポジトリは `{"mode": "pr", "base": "<既定のブランチ>"}` にして登録する。
 
@@ -109,7 +109,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke"
 ```
 
-host は中継名で書きます。executor の `ssh_host` が `ssh://ユーザー@ホスト:ポート` の形なら、そのホストの部分です。
+host は中継名で書きます。ホストの `ssh_host` が `ssh://ユーザー@ホスト:ポート` の形なら、そのホストの部分です。
 
 ### 人間が Muse の秘密の設定に貼る
 
@@ -117,7 +117,7 @@ host は中継名で書きます。executor の `ssh_host` が `ssh://ユーザ�
 
 1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
 2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
-3. muse の executor の `config.mac_access` に、入ってよい範囲 (例: `Conductor の稼働ホスト・もう1台の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+3. muse のエージェントの `config.mac_access` に、入ってよい範囲 (例: `Conductor の稼働ホスト・もう1台の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
 
 ### Muse の VM での使い方
 
@@ -272,16 +272,16 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 ## Claude の使用量
 
 - mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
-- 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude の executor への `qt_exec_start` を止め、新しい作業は Muse に渡す。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
-- 使用量の水準にかかわらず、G-17 が Claude の executor（または executor の省略）への `qt_exec_start` を、Muse にできない理由 `claude_reason` が無ければ止める。理由は lease の `external_ref.claude_reason` に残る。Muse に渡すときは `executor_id: "muse"` を書く。
+- 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude のエージェントへの `qt_exec_start` を止め、新しい作業は Muse に渡す。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
+- 使用量の水準にかかわらず、G-17 が Claude のエージェント（またはエージェントの省略）への `qt_exec_start` を、Muse にできない理由 `claude_reason` が無ければ止める。理由は lease の `external_ref.claude_reason` に残る。Muse に渡すときは `agent_id: "muse"` を書く。
 - 使用量の水準にかかわらず、G-18 が Conductor の裏のエージェント（Agent）を、会話をまるごと引き継ぐ fork と、model に sonnet・haiku を書かない呼び出しで止める。fork は呼び出しのたびに Conductor の大きな会話を読み直し、model を省くと Conductor と同じ重いモデルで走るため。
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 - 窓 (5時間・1週間) が 100% になったら、mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
 ## agy の使用量
 
-- mod が見回りで5分ごとに、Conductor の稼働ホストで `agy usage --json` を流し、Hub の pool `google-pro`（agy の executor の pool）の `usage` に書く。枠はアカウントごとなので、どのホストで測っても同じ値になる。
-- agy の枠はモデルの組（Gemini と、Claude・GPT）ごとに 5時間・1週間の窓を持つ。executor の `config.model` が Claude か GPT ならその組を、無ければ既定のモデルが使う Gemini の組を、`five_hour`・`seven_day` の窓として書く。Console はリソースの画面の pool のカードと、agy のエージェントの詳しい画面に出す。
+- mod が見回りで5分ごとに、Conductor の稼働ホストで `agy usage --json` を流し、Hub の pool `google-pro`（agy のエージェントの pool）の `usage` に書く。枠はアカウントごとなので、どのホストで測っても同じ値になる。
+- agy の枠はモデルの組（Gemini と、Claude・GPT）ごとに 5時間・1週間の窓を持つ。エージェントの `config.model` が Claude か GPT ならその組を、無ければ既定のモデルが使う Gemini の組を、`five_hour`・`seven_day` の窓として書く。Console はリソースの画面の pool のカードと、agy のエージェントの詳しい画面に出す。
 - pool を止めることも、水準の変化で Conductor を起こすこともしない。
 
 ## 人間が頼んだ作業にだけ Worker を付ける
@@ -300,13 +300,13 @@ Conductor が人間の許可なく始めてよいのは quartetto の改善だ�
 - 「already served」のロックは、閉じてから約2分続く（もう1台の Mac で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
 - 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。5回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
 
-## Linux の実行先 (Windows ホスト)
+## Linux のホスト (Windows ホスト)
 
-claude-local の executor は、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
+claude-local のエージェントは、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`com.void2610.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
 antigravity (agy) の Worker は、Mac の台では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
 
-Windows ホストの executor の config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の稼働ホストの ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows ホストの Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
+Windows ホストの config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の稼働ホストの ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows ホストの Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
 
 Windows ホストに要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
@@ -324,14 +324,14 @@ Windows ホスト (NixOS-WSL) には、Conductor の稼働ホストの Conductor
 
 起動し直しの知らせが Windows ホストで動いていると言ったら、次を行う。
 
-1. Hub の muse の executor の `config.ssh_host` を `ssh://<user>@<host>:2222` にし、`mac_access` から Conductor の稼働ホストを外す。qt-muse は Windows ホストの `~/.local/share/qt-muse/profile` で動く。プロファイルは Conductor の稼働ホストから `qt-muse export-login` / `import-login` で写したもの。
-2. Hub の Conductor の稼働ホストの executor を `enabled: false` にし、Conductor の稼働ホストで動いていた lease を閉じる。
+1. Hub の muse のエージェントの `config.control_host` を `ssh://<user>@<host>:2222` にし、`mac_access` から Conductor の稼働ホストを外す。qt-muse は Windows ホストの `~/.local/share/qt-muse/profile` で動く。プロファイルは Conductor の稼働ホストから `qt-muse export-login` / `import-login` で写したもの。
+2. Hub の Conductor の稼働ホストを `enabled: false` にし、Conductor の稼働ホストで動いていた lease を閉じる。
 3. `qt-muse list --limit 1` で Muse に届くことを確かめる。
 4. 引き継いだことと、Conductor の稼働ホストが戻ったときに Conductor の稼働ホストの Conductor を止める要があることを、Console で人間に伝える。
 
 ## Mac の見回り
 
-mod は 30 分おきに、使える claude-local の Mac と Linux の実行先 (executor の `config.ssh_host`) を見回る。
+mod は 30 分おきに、使える claude-local の Mac と Linux のホスト (ホストの `config.ssh_host`) を見回る。
 
 - 閉じた lease の Worker の常駐 (`com.void2610.qt-host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
 - `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (Conductor の稼働ホストを優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。

@@ -1,9 +1,9 @@
-import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { failedJobTails, gateFinishedReport, newReportCiCache } from "../src/report-ci.js";
 import { VERIFY_REPO } from "../src/verify-ci.js";
-import { PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const HUB = "https://hub.example";
@@ -12,11 +12,12 @@ function ctx(repo: string | null = VERIFY_REPO): LeaseWithContext {
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_0123456789abcdef",
       external_ref: { brief_branch: "work/tsk_0123456789abcdef" },
     },
-    executor: { id: "ex1", kind: "muse", capabilities: [], config: {} },
+    worker: { id: "ex1", kind: "muse", capabilities: [], config: {} },
     project: { id: "demo", repo, config: { ...PROJECT_CONFIG } },
   } as unknown as LeaseWithContext;
 }
@@ -285,7 +286,8 @@ describe("qt_exec_status の受け取り", () => {
       if (url.includes("/v1/leases/"))
         return json({
           id: "lse_0123456789abcdef",
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_0123456789abcdef",
           status: "active",
@@ -295,18 +297,20 @@ describe("qt_exec_status の受け取り", () => {
             brief_pr: "none",
           },
         });
-      if (url.includes("/v1/executors/"))
-        return json({
-          id: "ex1",
-          kind: "muse",
-          capabilities: [],
-          config: {
-            one_lease_per_project: false,
-            ssh_host: "host-a",
-            repo_root: "~/Documents/GitHub",
-            mac_access: null,
-          },
-        });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return json(
+          resourceBody(url, {
+            id: "ex1",
+            kind: "muse",
+            capabilities: [],
+            config: {
+              one_lease_per_project: false,
+              ssh_host: "host-a",
+              repo_root: "~/Documents/GitHub",
+              mac_access: null,
+            },
+          }),
+        );
       if (url.includes("/v1/projects/"))
         return json({ id: "demo", repo: VERIFY_REPO, config: { ...PROJECT_CONFIG } });
       if (url.includes("/v1/tasks/")) return json({ id: "tsk_0123456789abcdef", title: "タスク" });

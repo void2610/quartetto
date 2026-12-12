@@ -28,7 +28,7 @@ function fakeCaps(up: { winA: boolean }) {
   return { caps, probed };
 }
 
-describe("実行先の生き死にの確かめ", () => {
+describe("エージェントの生き死にの確かめ", () => {
   const T = 10_000_000;
   beforeEach(() => {
     state.hostAlive = {};
@@ -64,7 +64,7 @@ describe("実行先の生き死にの確かめ", () => {
     expect(r6.recovered).toEqual([]);
   });
 
-  it("enabled: false の実行先と自ホストは確かめず、10分は繰り返さない", async () => {
+  it("enabled: false のエージェントと自ホストは確かめず、10分は繰り返さない", async () => {
     const { caps, probed } = fakeCaps({ winA: true });
     await checkHostsAlive(caps, "https://hub", T);
     expect(probed.map((a) => a[a.length - 2])).toEqual(["win-a"]);

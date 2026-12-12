@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
@@ -9,18 +9,18 @@ import {
   runCloseChecks,
   runPrepare,
 } from "../src/lifecycle.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const caps = {} as Caps;
 
 function lease(kind: string): LeaseWithContext {
   return {
     lease: { id: "lse_0123456789abcdef", external_ref: {} },
-    executor: {
+    worker: {
       id: "ex1",
       kind,
       capabilities: kind.startsWith("claude") ? ["out:artifact"] : [],
-      config: { ...(EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] },
+      config: { ...(AGENT_CONFIG as Record<string, Record<string, unknown>>)[kind] },
     },
     project: { id: "demo", repo: null, config: { ...PROJECT_CONFIG } },
     agent: { id: kind, kind: kind === "claude-local" ? "claude" : kind, config: {} },
@@ -51,7 +51,7 @@ function step(
   };
   return {
     name,
-    appliesTo: (l) => !opts.kind || l.executor.kind === opts.kind,
+    appliesTo: (l) => !opts.kind || l.worker.kind === opts.kind,
     ...("prepare" in opts ? { prepare: () => answer("prepare", opts.prepare) } : {}),
     ...("check" in opts ? { closeCheck: () => answer("check", opts.check) } : {}),
     ...("cleanup" in opts ? { cleanup: () => answer("cleanup", opts.cleanup) } : {}),
@@ -105,7 +105,7 @@ describe("指示書に足す文 (runBrief)", () => {
       { name: "a", appliesTo: () => true, brief: async () => ({ brief: "A の文", note: "A" }) },
       {
         name: "muse-only",
-        appliesTo: (l) => l.executor.kind === "muse",
+        appliesTo: (l) => l.worker.kind === "muse",
         brief: async () => ({ brief: "M" }),
       },
       {

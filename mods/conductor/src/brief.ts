@@ -11,7 +11,7 @@ export const DEPLOYED_FILE = ".local/share/quartetto/deployed.json";
 
 interface ActiveLease {
   id: string;
-  executor_id: string;
+  agent_id: string;
   task_id: string | null;
 }
 
@@ -194,7 +194,7 @@ export async function briefItems(
       const cached = state.execStatusCache[lease.id];
       const since = cached?.since ? `（${elapsed(cached.since, now)}前から）` : "";
       items.push({
-        label: `Worker ${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）`,
+        label: `Worker ${lease.id}（${lease.agent_id}${title ? `・${title}` : ""}）`,
         value: `${cached?.deliverableWaiting ? "成果物待ち" : cached?.state && cached.state !== "unknown" ? cached.state : "不明"}${since}`,
       });
     }
