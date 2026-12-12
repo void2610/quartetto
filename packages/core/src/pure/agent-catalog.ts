@@ -142,6 +142,10 @@ export function agentDefinition(kind: string): Definition | undefined {
   return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
 }
 
+export function agentPoolId(agent: { kind?: string; pool_id?: string | null }): string | null {
+  return agent.pool_id ?? agentDefinition(agent.kind ?? "")?.usage?.poolId ?? null;
+}
+
 export function agentKindLabel(kind: string): string {
   if (kind === "claude-local") return "Claude（ローカル）";
   if (kind === "claude-cloud") return "Claude（クラウド）";

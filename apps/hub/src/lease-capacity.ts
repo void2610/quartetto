@@ -1,5 +1,6 @@
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
+import { agentPoolSql } from "./pool-sql.js";
 
 export type Placement = { agentId: string; providerId: string | null; hostId: string | null };
 export interface Capacity {
@@ -44,7 +45,7 @@ export interface Capacity {
 const HOLDS_HOST =
   "l.host_id = h.id AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')";
 const POOL_ACTIVE = (pool: string) =>
-  `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (la.pool_id=${pool} OR lp.pool_id=${pool}))`;
+  `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (${agentPoolSql("la")}=${pool} OR lp.pool_id=${pool}))`;
 
 // 一覧と取得失敗の診断にも INSERT と同じ条件を使う。複数の候補は json_each で一度に調べる。
 // 配り先はエージェント＋提供先＋台の組で、エージェントの影の行は判定に使わない。
@@ -54,7 +55,7 @@ const CAPACITY = `WITH requested AS (
 ), facts AS MATERIALIZED (
  SELECT r.position,r.project_id,r.checked_at,a.id AS agent_id,a.kind AS agent_kind,a.enabled AS agent_enabled,
  r.provider_id,pr.enabled AS provider_enabled,r.host_id,
- a.pool_id AS agent_pool_id,pr.pool_id AS provider_pool_id,
+ ap.id AS agent_pool_id,pr.pool_id AS provider_pool_id,
  a.max_concurrency AS agent_max,pr.max_concurrency AS provider_max,h.max_concurrency AS host_max,
  h.id AS found_host,h.enabled AS host_enabled,
  pp.capacity AS provider_pool_capacity,pp.paused_until AS provider_pool_paused_until,
@@ -62,14 +63,14 @@ const CAPACITY = `WITH requested AS (
  (SELECT COUNT(*) FROM leases l WHERE l.agent_id=a.id AND l.status='active') AS agent_active,
  CASE WHEN pr.id IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE l.provider_id=pr.id AND l.status='active') END AS provider_active,
  CASE WHEN pr.pool_id IS NULL THEN 0 ELSE ${POOL_ACTIVE("pp.id")} END AS provider_pool_active,
- CASE WHEN a.pool_id IS NULL THEN 0 ELSE ${POOL_ACTIVE("ap.id")} END AS agent_pool_active,
+ CASE WHEN ap.id IS NULL THEN 0 ELSE ${POOL_ACTIVE("ap.id")} END AS agent_pool_active,
  CASE WHEN h.max_concurrency IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE ${HOLDS_HOST}) END AS host_active,
  CASE WHEN h.one_lease_per_project=1 THEN
  (SELECT l.id FROM leases l WHERE ${HOLDS_HOST} AND l.project_id=r.project_id LIMIT 1) END AS host_busy
  FROM requested r JOIN agents a ON a.id=r.agent_id
  LEFT JOIN providers pr ON pr.id=r.provider_id
  LEFT JOIN pools pp ON pp.id=pr.pool_id
- LEFT JOIN pools ap ON ap.id=a.pool_id
+ LEFT JOIN pools ap ON ap.id=${agentPoolSql("a")}
  LEFT JOIN hosts h ON h.id=r.host_id
 ), decisions AS (
  SELECT *, CASE

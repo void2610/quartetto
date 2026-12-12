@@ -12,6 +12,7 @@ import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/hel
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { checkAppInstallation } from "../github-app.js";
+import { agentPoolSql } from "../pool-sql.js";
 
 interface ProjectRow {
   id: string;
@@ -59,7 +60,7 @@ async function poolActive(db: D1Database, poolId: string): Promise<number> {
       `SELECT COUNT(DISTINCT l.id) AS n FROM leases l
        LEFT JOIN agents a ON a.id = l.agent_id
        LEFT JOIN providers pr ON pr.id = l.provider_id
-       WHERE l.status = 'active' AND (a.pool_id = ? OR pr.pool_id = ?)`,
+       WHERE l.status = 'active' AND (${agentPoolSql("a")} = ? OR pr.pool_id = ?)`,
     )
     .bind(poolId, poolId)
     .first<{ n: number }>();

@@ -779,6 +779,37 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await post(`/v1/leases/${(third.body as { id: string }).id}/release`, { reason: "done" });
   });
 
+  it("pool_id を省略した枠の使用数・上限・停止を候補と取得で共有する", async () => {
+    const id = "claude-subscription";
+    await put(`/v1/pools/${id}`, { capacity: 1, paused_until: null, description: "Claude" });
+    await makeAgent("default-plan-a", { capabilities: ["default-plan"] });
+    await makeAgent("default-plan-b", { capabilities: ["default-plan"] });
+    const lease = await makeLease({ project_id: "demo", agent_id: "default-plan-a" });
+    expect(lease.status).toBe(201);
+    const list = await req("/v1/pools");
+    expect(list.body).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ id, active: 1 })]),
+    });
+    const candidates = await req("/v1/candidates?project_id=demo&requires=default-plan");
+    expect(candidates.body).toMatchObject({
+      candidates: expect.arrayContaining([
+        expect.objectContaining({
+          agent_id: "default-plan-b",
+          pool_id: id,
+          pool_active: 1,
+          available: false,
+        }),
+      ]),
+    });
+    const second = await makeLease({ project_id: "demo", agent_id: "default-plan-b" });
+    expect(second.body).toMatchObject({ error: { code: "capacity_exceeded" } });
+    await post(`/v1/leases/${(lease.body as { id: string }).id}/release`, { reason: "done" });
+    await put(`/v1/pools/${id}`, { paused_until: "2099-01-01T00:00:00.000Z" });
+    expect(
+      (await makeLease({ project_id: "demo", agent_id: "default-plan-b" })).body,
+    ).toMatchObject({ error: { code: "pool_paused" } });
+    await put(`/v1/pools/${id}`, { paused_until: null, capacity: null });
+  });
   it("pool の上限と停止 (C-02)", async () => {
     const pool = await put("/v1/pools/pool-x", {
       capacity: 1,
