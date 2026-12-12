@@ -22,13 +22,19 @@ import { prepareWorkerPlugin } from "./worker-plugin.js";
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
 const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
 // Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
-const onMac = (lease: LeaseWithContext): boolean =>
-  onHostFolder(lease) && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
+const checksUnitySlots = (lease: LeaseWithContext): boolean => {
+  const profile = profileOf(lease);
+  return (
+    profile?.session === "claude" &&
+    profile.hostFolder &&
+    hostPlatformOf(workerHostConfigOf(lease)) === "darwin"
+  );
+};
 
 export const UNITY_SLOTS_STEP: LifecycleStep = {
   name: "unity-slots",
   refuseCode: "unity_slots_full",
-  appliesTo: onMac,
+  appliesTo: checksUnitySlots,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
   prepare: (caps, lease) => unitySlotCheck(caps, lease).catch(() => null),
 };
