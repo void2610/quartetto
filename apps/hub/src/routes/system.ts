@@ -64,7 +64,7 @@ async function buildContext(
     .all<{ agent_id: string; project_id: string; acquired_at: string; title: string | null }>();
   const pausedPools = await db
     .prepare(
-      "SELECT id, paused_until FROM pools WHERE paused_until IS NOT NULL AND paused_until > ?",
+      "SELECT id, paused_until FROM pool_state WHERE paused_until IS NOT NULL AND paused_until > ?",
     )
     .bind(now())
     .all<{ id: string; paused_until: string }>();
@@ -195,7 +195,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
              LEFT JOIN agents a ON a.id = l.agent_id
              LEFT JOIN providers pr ON pr.id = l.provider_id
              WHERE l.status = 'active' AND (${agentPoolSql("a")} = p.id OR pr.pool_id = p.id)) AS active
-         FROM pools p ORDER BY p.id`,
+         FROM pool_state p ORDER BY p.id`,
         )
         .all<{
           id: string;

@@ -27,6 +27,8 @@ interface PoolRow {
   id: string;
   capacity: number | null;
   paused_until: string | null;
+  manual_paused_until: string | null;
+  usage_paused_until: string | null;
   description: string;
   usage: string | null;
   created_at: string;
@@ -46,6 +48,8 @@ const poolOut = (r: PoolRow, active = 0) => ({
   id: r.id,
   capacity: r.capacity,
   paused_until: r.paused_until,
+  manual_paused_until: r.manual_paused_until,
+  usage_paused_until: r.usage_paused_until,
   description: r.description,
   usage: r.usage ? parseJson(r.usage, null) : null,
   active,
@@ -199,7 +203,10 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", "invalid pool id");
     const input = poolPutSchema.parse(await c.req.json());
     const db = c.env.DB;
-    const existing = await db.prepare("SELECT * FROM pools WHERE id = ?").bind(id).first<PoolRow>();
+    const existing = await db
+      .prepare("SELECT * FROM pool_state WHERE id = ?")
+      .bind(id)
+      .first<PoolRow>();
     // 新しく作る pool は、動きを変える項目をすべて明示させる (補わない)
     if (!existing) {
       const missing = POOL_CREATE_REQUIRED.filter((k) => input[k] === undefined);
@@ -209,35 +216,52 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         });
       }
     }
+    // 旧 mod は停止と解除を usage と一緒に paused_until に送る。
+    const legacy =
+      input.usage &&
+      input.usage_paused_until === undefined &&
+      (input.usage.paused_by_usage ||
+        (input.paused_until === null && input.capacity === undefined));
+    const automatic = legacy ? input.paused_until : input.usage_paused_until;
+    const manual = legacy ? undefined : input.paused_until;
+    // 読み取り後に別の更新が入っても、渡されなかった列はその時点の値を保つ。
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO pools (id, capacity, paused_until, description, usage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET capacity = excluded.capacity,
-           paused_until = excluded.paused_until, description = excluded.description,
-           usage = excluded.usage, updated_at = excluded.updated_at`,
+        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+        capacity = CASE WHEN ? THEN excluded.capacity ELSE pools.capacity END,
+        paused_until = CASE WHEN ? THEN excluded.paused_until ELSE pools.paused_until END,
+        usage_paused_until = CASE WHEN ? THEN excluded.usage_paused_until ELSE pools.usage_paused_until END,
+        description = CASE WHEN ? THEN excluded.description ELSE pools.description END,
+        usage = CASE WHEN ? THEN excluded.usage ELSE pools.usage END,
+        updated_at = excluded.updated_at`,
       )
       .bind(
         id,
-        input.capacity !== undefined ? input.capacity : (existing as PoolRow).capacity,
-        input.paused_until !== undefined ? input.paused_until : (existing as PoolRow).paused_until,
-        input.description !== undefined ? input.description : (existing as PoolRow).description,
-        // usage は測った値。作るときに無ければ未計測 (null)
-        input.usage !== undefined
-          ? input.usage === null
-            ? null
-            : JSON.stringify(input.usage)
-          : (existing?.usage ?? null),
+        input.capacity ?? null,
+        manual ?? null,
+        automatic ?? null,
+        input.description ?? "",
+        input.usage ? JSON.stringify(input.usage) : null,
         ts,
         ts,
+        Number(input.capacity !== undefined),
+        Number(manual !== undefined),
+        Number(automatic !== undefined),
+        Number(input.description !== undefined),
+        Number(input.usage !== undefined),
       )
       .run();
-    const row = await db.prepare("SELECT * FROM pools WHERE id = ?").bind(id).first<PoolRow>();
+    const row = await db.prepare("SELECT * FROM pool_state WHERE id = ?").bind(id).first<PoolRow>();
     return c.json(poolOut(row as PoolRow, await poolActive(db, id)));
   });
 
   app.get("/pools", async (c) => {
-    const { results } = await c.env.DB.prepare("SELECT * FROM pools ORDER BY id").all<PoolRow>();
+    const { results } = await c.env.DB.prepare(
+      "SELECT * FROM pool_state ORDER BY id",
+    ).all<PoolRow>();
     const items = [];
     for (const row of results) items.push(poolOut(row, await poolActive(c.env.DB, row.id)));
     return c.json({ items, next_cursor: null });
