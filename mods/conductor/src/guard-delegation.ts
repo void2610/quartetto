@@ -12,6 +12,7 @@ import {
   inputString,
 } from "./guard-context.js";
 import { bashWriteTargets } from "./shell-write-targets.js";
+import { workerUsagePolicy } from "./usage-policy.js";
 
 export function isWorkerStart(call: ToolCallLike): boolean {
   return /qt_exec_start$/.test(call.tool);
@@ -24,13 +25,19 @@ export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   return !agent || (ctx.claudeAgentIds ?? []).includes(agent);
 }
 
+function workerDecision(call: ToolCallLike, ctx: GuardContext) {
+  return workerUsagePolicy(
+    usesSharedPool(call, ctx),
+    ctx.usageLevel ?? "ok",
+    ctx.usageGrantedUntil ?? null,
+    ctx.nowMs ?? Date.now(),
+  );
+}
+
 // --- G-15: 使用量が節約の水準なら、新しい Claude の Worker を立てない ---
 export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (!usesSharedPool(call, ctx)) return null;
-  const level = ctx.usageLevel ?? "ok";
-  if (level === "ok") return null;
-  if (ctx.usageGrantedUntil && (ctx.nowMs ?? Date.now()) < ctx.usageGrantedUntil) return null;
-  const where = level === "stop" ? "上限の手前" : "節約の水準";
+  if (!workerDecision(call, ctx).restrictStart) return null;
+  const where = ctx.usageLevel === "stop" ? "上限の手前" : "節約の水準";
   return deny(
     `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
   );
@@ -38,7 +45,7 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
 
 // --- G-17: Claude の Worker は Conductor と使用量を取り合うので、Muse にできない作業にだけ使う ---
 export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (!usesSharedPool(call, ctx)) return null;
+  if (!workerDecision(call, ctx).needsReason) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
     `まず ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡します。ほかのエージェントは qt_candidates の operations で選び、agent_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。agent_id の省略時も契約枠を使う可能性があります (G-17)`,
