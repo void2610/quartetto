@@ -1,8 +1,15 @@
-// Worker の録画の置き場 (MediaStore) の中身。保存の形に依らない分けて置く・範囲で返す処理だけを置き、vitest で確かめる。
+// Worker の録画・画像の置き場 (MediaStore) の中身。保存の形に依らない分けて置く・範囲で返す処理だけを置き、vitest で確かめる。
 export const MEDIA_CHUNK_BYTES = 1_048_576;
 export const MEDIA_MAX_BYTES = 64 * 1_048_576;
 export const MEDIA_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
-export const MEDIA_MIMES = ["video/mp4", "video/webm", "video/quicktime"] as const;
+export const MEDIA_MIMES = [
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+] as const;
 
 export interface MediaMeta {
   id: string;
@@ -44,17 +51,20 @@ export function storeMedia(
   now: number,
 ): MediaMeta {
   if (!(MEDIA_MIMES as readonly string[]).includes(input.mime)) {
-    throw new MediaError(415, `録画の形式は ${MEDIA_MIMES.join("・")} だけです: ${input.mime}`);
+    throw new MediaError(
+      415,
+      `録画・画像の形式は ${MEDIA_MIMES.join("・")} だけです: ${input.mime}`,
+    );
   }
-  if (input.bytes.length === 0) throw new MediaError(400, "録画が空です");
+  if (input.bytes.length === 0) throw new MediaError(400, "録画・画像が空です");
   if (input.bytes.length > MEDIA_MAX_BYTES) {
-    throw new MediaError(413, `録画は ${MEDIA_MAX_BYTES / 1_048_576}MB までです`);
+    throw new MediaError(413, `録画・画像は ${MEDIA_MAX_BYTES / 1_048_576}MB までです`);
   }
   for (let seq = 0; seq * MEDIA_CHUNK_BYTES < input.bytes.length; seq++) {
     const start = seq * MEDIA_CHUNK_BYTES;
     repo.putChunk(input.id, seq, input.bytes.subarray(start, start + MEDIA_CHUNK_BYTES));
   }
-  // 中身を置き終えてから meta を置く。途中で落ちても半端な録画は見えない
+  // 中身を置き終えてから meta を置く。途中で落ちても半端な録画・画像は見えない
   const meta: MediaMeta = {
     id: input.id,
     mime: input.mime,

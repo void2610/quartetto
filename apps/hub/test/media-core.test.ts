@@ -70,10 +70,22 @@ describe("録画の置き場", () => {
     expect(readMedia(repo, "med_0000000000000002", `bytes=${src.length}-`)?.status).toBe(416);
   });
 
-  it("動画でない形式・空・無い録画は受けない", () => {
+  it("画像 (png・jpeg・webp) も置いて、そのまま返す", () => {
+    const repo = memRepo();
+    const src = bytesOf(10);
+    for (const [i, mime] of ["image/png", "image/jpeg", "image/webp"].entries()) {
+      const id = `med_000000000000001${i}`;
+      storeMedia(repo, { id, mime, bytes: src }, 1);
+      const read = readMedia(repo, id, null);
+      expect(read?.headers["Content-Type"]).toBe(mime);
+      expect(read?.body).toEqual(src);
+    }
+  });
+
+  it("録画・画像でない形式・空・無いものは受けない", () => {
     const repo = memRepo();
     expect(() =>
-      storeMedia(repo, { id: "med_0000000000000003", mime: "image/png", bytes: bytesOf(4) }, 1),
+      storeMedia(repo, { id: "med_0000000000000003", mime: "text/plain", bytes: bytesOf(4) }, 1),
     ).toThrow(MediaError);
     expect(() =>
       storeMedia(
