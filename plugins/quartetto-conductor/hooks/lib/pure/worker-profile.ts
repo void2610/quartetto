@@ -46,8 +46,8 @@ export const WORKER_PROFILES: Readonly<Record<WorkerKind, WorkerProfile>> = {
   "claude-local": { ...claudeSession, hostFolder: true },
   "claude-cloud": claudeSession,
   "claude-api": { ...headless, hostFolder: true, model: "api" },
-  codex: headless,
-  antigravity: headless,
+  codex: { ...headless, hostFolder: true },
+  antigravity: { ...headless, hostFolder: true },
   muse: {
     recovery: "thread",
     session: "muse",

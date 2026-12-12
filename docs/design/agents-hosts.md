@@ -10,7 +10,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` は `tool:claude` と `os:macos`（鍵の条件は提供先が持つ）、Muse は `reach:ssh` |
+| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` は `tool:claude` と `os:macos`（鍵の条件は提供先が持つ）、Muse は `reach:ssh`、`codex` は `tool:codex`（台の報告が CLI の有無で付ける） |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
@@ -21,7 +21,8 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | `claude` | なし |
 | `claude-api` | `cli_path` だけ。提供元の違いは providers の行が持つ |
 | `muse` | `control_host`（Muse を操作するブラウザが動く台） |
-| `antigravity`・`codex` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
+| `antigravity` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
+| `codex` | `cli_path`・`model`（`null` なら既定の `gpt-6.2-sol`。台の `~/.codex/config.toml` は書き換えず `-m` で渡す） |
 
 ### hosts
 
@@ -129,3 +130,12 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 ## Worker の復旧
 
 WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。実行先の種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。使用枠の測定周期・停止は利用契約ごとの UsageSource が扱う。
+
+## Codex のエージェント
+
+Codex はエージェントの1行で足す。台とは別に定義し、組めるかは台の `tool:codex` ラベル（CLI が入っている台に台の報告が付ける）との計算で決まる。組ごとの行は作らない。
+
+1. 枠の1行: `PUT /v1/pools/chatgpt-subscription`（`capacity`・`paused_until` は `null`。使用量の自動計測は無いので、停止は人が動かす）。
+2. エージェントの1行: `qt_agent_put` で `codex` を登録する。`kind: codex`・`pool_id: chatgpt-subscription`・`needs: ["tool:codex"]`・`abilities: ["coding"]`（`send:midway`・`out:artifact` は付けない）・`config: {cli_path: "codex", model: null}`・`enabled`・`sort_order` は並びの中の置き場所。
+
+起こし方は `codex exec -C <作業フォルダ> -m <モデル> -s workspace-write -c approval_policy="never" --json -o <最後の返事のファイル> --ephemeral` の非対話実行で、指示書は標準入力で渡す。台の作業フォルダで動くので、準備と後片付けは claude-local と同じ段（別の clone・書きかけの退避・未 push の確認・一体プロセス）を通る。`--ephemeral` なのでセッションは残らず、終わった後の続きの送信（resume）は効かないことがある。
