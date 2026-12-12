@@ -1,7 +1,7 @@
 import { autoPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { hubGet } from "./hub-client.js";
 import { observeMotion } from "./lease-motion.js";
-import { reportKeyOf } from "./report-seen.js";
+import { staleObservation } from "./report-seen.js";
 import { noteRestingPoll, skipRestingPoll } from "./resting-poll.js";
 import { state } from "./state.js";
 import { STATUS_ERROR_HEAD } from "./wake-context.js";
@@ -66,16 +66,8 @@ async function pollWorker(
     state.statusFailures = rest;
   }
   if (!status) return;
-  const epoch = state.leaseEpoch[lease.id] ?? 0;
-  const cachedBefore = state.execStatusCache[lease.id];
-  const staleObservation =
-    (status.observed_epoch !== undefined && status.observed_epoch < epoch) ||
-    (status.state === "finished" &&
-      cachedBefore?.state === "working" &&
-      cachedBefore.epoch === epoch &&
-      reportKeyOf(status.report) !== undefined &&
-      reportKeyOf(status.report) === cachedBefore.reportKey);
-  if (staleObservation) {
+  if (staleObservation(lease.id, status)) {
+    const cachedBefore = state.execStatusCache[lease.id];
     await watchStill(lease, label, kind, cachedBefore?.state ?? "working", "");
     return;
   }

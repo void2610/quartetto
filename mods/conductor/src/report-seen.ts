@@ -91,7 +91,9 @@ export async function recordReportSeen(
     });
   // 前の報告から見ていない作業の始まりを、Hub の状態機械がたどれるようにする
   if (prev?.state === "finished") await post({ state: "working" });
+  if ((state.leaseEpoch[lease.id] ?? 0) !== epoch) return false;
   await post({ state: "finished", ...reportPayload("finished", status.report) });
+  if ((state.leaseEpoch[lease.id] ?? 0) !== epoch) return false;
   state.execStatusCache = {
     ...state.execStatusCache,
     [lease.id]: {
@@ -100,9 +102,33 @@ export async function recordReportSeen(
       changes: (prev?.changes ?? 0) + 1,
       since: now.toISOString(),
       reportKey: key,
-      observedAt: now.getTime(),
+      observedAt: status.observed_at ?? now.getTime(),
       epoch,
     },
   };
   return true;
+}
+
+export function staleObservation(
+  id: string,
+  status: {
+    state: string;
+    report?: Parameters<typeof reportKeyOf>[0];
+    observed_epoch?: number;
+    observed_at?: number;
+  },
+): boolean {
+  const epoch = state.leaseEpoch[id] ?? 0;
+  const cached = state.execStatusCache[id];
+  if (status.observed_epoch !== undefined && status.observed_epoch < epoch) return true;
+  if (
+    status.observed_at !== undefined &&
+    cached?.observedAt !== undefined &&
+    status.observed_at < cached.observedAt
+  )
+    return true;
+  if (status.state !== "finished" || cached?.state !== "working" || cached.epoch !== epoch)
+    return false;
+  const key = reportKeyOf(status.report);
+  return key !== undefined && key === cached.reportKey;
 }
