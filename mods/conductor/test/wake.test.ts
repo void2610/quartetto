@@ -3446,3 +3446,32 @@ describe("restartedSince", () => {
     ).toBeUndefined();
   });
 });
+
+describe("デプロイ待ちの起こし", () => {
+  it("デプロイ待ちのタスクを題と面で要対応に出し、同じ顔ぶれでは出し直さない", async () => {
+    const { caps, submitted } = fakeCaps([
+      ...emptyRoutes,
+      {
+        match: (u, m) => u.includes("/v1/deploys") && m === "GET",
+        respond: () => ({
+          deployed: {},
+          waiting: [
+            {
+              task_id: "tsk_0123456789abcdef",
+              title: "優先の順を戻す",
+              surfaces: ["console"],
+              commits: [{ sha: "a".repeat(40), surfaces: ["console"] }],
+            },
+          ],
+        }),
+      },
+    ]);
+    const withRoot = { ...caps, sessionRoot: () => "/repo" } as unknown as Caps;
+    const base = Date.parse("2026-12-12T12:00:00.000Z");
+    const first = await wakeTick(withRoot, "https://hub.example", {}, new Date(base));
+    expect(first.woke).toBe(true);
+    expect(submitted[0]).toContain("デプロイ待ちのタスクが 1 件：「優先の順を戻す」(Console)");
+    const again = await wakeTick(withRoot, "https://hub.example", {}, new Date(base + 10 * 60_000));
+    expect(again.woke).toBe(false);
+  });
+});

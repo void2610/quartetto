@@ -1,6 +1,7 @@
 // FIX-68: 人間が Console で一目でわかる状態を、Conductor も起こす文で見落とさないよう添える (差分だけ)
 import { DEPLOY_SURFACES } from "@quartetto/core/pure/deploy";
 import type { Caps } from "./caps.js";
+import { deployWaitingText, fetchDeployWaiting, syncDeployments } from "./deploy-gate.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
 import type { SummaryShape } from "./ui.js";
@@ -24,7 +25,8 @@ async function home(caps: Caps): Promise<string> {
   return r && r.exitCode === 0 ? r.stdout.trim() : "";
 }
 
-async function readDeployed(caps: Caps): Promise<Record<string, string>> {
+/** 手元の deployed.json (面ごとの最後にデプロイした版) */
+export async function readDeployed(caps: Caps): Promise<Record<string, string>> {
   const h = await home(caps);
   if (!h) return {};
   try {
@@ -39,7 +41,12 @@ async function readDeployed(caps: Caps): Promise<Record<string, string>> {
  * 記録の続きで register.ts が deploy-smoke の smokeAfterDeploy を走らせ、
  * 本番の Console が読めるかを確かめる (落ちたら Conductor を起こす)
  */
-export async function recordDeployed(caps: Caps, root: string, targets: string[]): Promise<void> {
+export async function recordDeployed(
+  caps: Caps,
+  root: string,
+  targets: string[],
+  hubUrl?: string,
+): Promise<void> {
   if (targets.length === 0) return;
   const head = await caps.processRun(["git", "-C", root, "rev-parse", "HEAD"]).catch(() => null);
   if (!head || head.exitCode !== 0) return;
@@ -48,6 +55,8 @@ export async function recordDeployed(caps: Caps, root: string, targets: string[]
   const current = await readDeployed(caps);
   for (const t of targets) current[t] = head.stdout.trim();
   await caps.fsWrite(`${h}/${DEPLOYED_FILE}`, JSON.stringify(current)).catch(() => undefined);
+  // 本番のデプロイの記録を Hub にも入れる。含む待ちコミットは祖先判定で決める
+  if (hubUrl) await syncDeployments(caps, hubUrl, root, current).catch(() => undefined);
 }
 
 /** origin/main と、出した版の間で、その対象のフォルダが変わったコミットの数 */
@@ -200,7 +209,13 @@ export async function briefItems(
   if (root) {
     await caps.processRun(["git", "-C", root, "fetch", "-q", "origin", "main"]).catch(() => null);
     const pending = await undeployed(caps, root).catch(() => []);
-    items.push({ label: "未デプロイ", value: pending.length > 0 ? pending.join("、") : "なし" });
+    const waiting = await fetchDeployWaiting(caps, hubUrl).catch(() => []);
+    const waitingText = waiting.length > 0 ? `デプロイ待ち：${deployWaitingText(waiting)}` : "";
+    const value =
+      pending.length > 0
+        ? `${pending.join("、")}${waitingText ? `（${waitingText}）` : ""}`
+        : waitingText || "なし";
+    items.push({ label: "未デプロイ", value });
     const behind = await modBehind(caps, root).catch(() => 0);
     items.push({
       label: "mod",
