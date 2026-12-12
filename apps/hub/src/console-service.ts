@@ -156,13 +156,12 @@ export function createConsoleService(
     return waitInbox(clamped);
   };
 
-  // 左の一覧の件数は snapshot ごとに引くので、memory_reviews_status の索引だけで数える
   // PATCH /v1/tasks/:id の取り消しと同じ直し。出来事を残し、状態は状態機械で決め直す
   const cancelTask = async (id: string): Promise<{ ok: boolean }> => {
     const task = await getTask(db, id);
     if (task.status !== "cancelled") {
       await addEvent(db, { taskId: task.id }, "task.cancelled", {});
-      await syncHumanWait(db, task.id);
+      await syncHumanWait({ DB: db }, task.id);
     }
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };

@@ -1,4 +1,5 @@
 // G-11 の pnpm verify を GitHub Actions (hosted ランナー) で走らせ、結果を Hub の記録だけから読む。
+// push の関門と報告の受け取りの関門 (report-ci.ts) が同じ runCiVerify を共有する。
 // Conductor の台の上で verify は走らせない。GitHub の API も叩かない (結果は Hub の webhook の記録が正本)。
 // フックの持ち時間 (自分の時間で10秒。$.clock.sleep も数える) の中で結果を待てないので、待たずに断って後でやり直させる。
 import type { HubFetch, ProcessRun } from "./caps.js";
@@ -45,6 +46,12 @@ export interface RunCiVerifyDeps {
   started?: Map<string, number>;
   /** 確かめるコミット。push の refspec の送り元 (無ければ HEAD) */
   rev?: string;
+  /**
+   * 確かめるコミットの sha そのもの (40桁)。報告の受け取りの関門が使う。
+   * 手元にオブジェクトが無くても Hub の記録は読めるため、rev-parse を飛ばす
+   * (始めるための push はオブジェクトが無いと失敗し、その理由で断る)
+   */
+  sha?: string;
 }
 
 /**
@@ -108,10 +115,13 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
   }
   const init = deps.cwd ? { cwd: deps.cwd } : {};
   const rev = deps.rev ?? "HEAD";
-  const head = await deps
-    .run(["git", "rev-parse", "--verify", "--quiet", `${rev}^{commit}`], init)
-    .catch(() => null);
-  const sha = head && head.exitCode === 0 ? head.stdout.trim() : "";
+  const given = deps.sha && /^[0-9a-f]{40}$/.test(deps.sha) ? deps.sha : null;
+  const head = given
+    ? null
+    : await deps
+        .run(["git", "rev-parse", "--verify", "--quiet", `${rev}^{commit}`], init)
+        .catch(() => null);
+  const sha = given ?? (head && head.exitCode === 0 ? head.stdout.trim() : "");
   if (!/^[0-9a-f]{40}$/.test(sha)) {
     return {
       ok: false,

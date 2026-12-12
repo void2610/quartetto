@@ -11,6 +11,8 @@ import {
 } from "@quartetto/core";
 import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
+import { type TaskRowWriter, type TaskWriteEnv, writeTask } from "./task-write.js";
+import { type WaitingRowWriter, writeWaiting } from "./waiting-write.js";
 
 /** タスクの data と、人間待ちだったことがあるか (task.human_request の出来事) */
 async function taskDataAndHumanHistory(
@@ -129,7 +131,7 @@ export interface HumanDoneArtifactRow {
  * (開き直したタスクを同じ記録で閉じ直せるようにするため)
  */
 export async function registerHumanDoneArtifact(
-  db: D1Database,
+  env: TaskWriteEnv,
   input: {
     taskId?: string | null;
     ref: string;
@@ -137,7 +139,32 @@ export async function registerHumanDoneArtifact(
     state?: string | null;
     data?: Record<string, unknown>;
   },
+  writeRow?: TaskRowWriter,
 ): Promise<HumanDoneArtifactRow> {
+  // human_done の行を書いたら writeWaiting が ConsoleInbox へ1回知らせる
+  // (タスクの状態が変わらなくても、済みの記録が増えたことを知らせる)。
+  // 呼び出し側の writeTask の中なら、知らせはそちらの最後の1回に任せる
+  if (writeRow) {
+    return writeWaiting({ DB: env.DB }, (w) =>
+      registerHumanDoneArtifactWith(env, input, w, writeRow),
+    );
+  }
+  return writeWaiting(env, (w) => registerHumanDoneArtifactWith(env, input, w));
+}
+
+async function registerHumanDoneArtifactWith(
+  env: TaskWriteEnv,
+  input: {
+    taskId?: string | null;
+    ref: string;
+    leaseId?: string | null;
+    state?: string | null;
+    data?: Record<string, unknown>;
+  },
+  writeWaitingRow: WaitingRowWriter,
+  writeRow?: TaskRowWriter,
+): Promise<HumanDoneArtifactRow> {
+  const db = env.DB;
   const existing = await db
     .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
     .bind(HUMAN_DONE_KIND, input.ref)
@@ -147,42 +174,34 @@ export async function registerHumanDoneArtifact(
   let id: string;
   if (existing) {
     id = existing.id;
-    await db
-      .prepare(
-        "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
-      )
-      .bind(
-        input.state !== undefined ? input.state : existing.state,
+    await writeWaitingRow({
+      kind: "human-done-update",
+      id: existing.id,
+      state: input.state !== undefined ? input.state : existing.state,
+      data:
         input.data !== undefined
           ? stringifyJson({
               ...parseJson<Record<string, unknown>>(existing.data, {}),
               ...input.data,
             })
           : existing.data,
-        taskId,
-        input.leaseId !== undefined ? input.leaseId : existing.lease_id,
-        ts,
-        existing.id,
-      )
-      .run();
+      taskId,
+      leaseId: input.leaseId !== undefined ? input.leaseId : existing.lease_id,
+      updatedAt: ts,
+    });
   } else {
     id = generateId("artifact");
-    await db
-      .prepare(
-        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .bind(
-        id,
-        taskId,
-        input.leaseId ?? null,
-        HUMAN_DONE_KIND,
-        input.ref,
-        input.state ?? null,
-        stringifyJson(input.data ?? {}),
-        ts,
-        ts,
-      )
-      .run();
+    await writeWaitingRow({
+      kind: "human-done-insert",
+      id,
+      taskId,
+      leaseId: input.leaseId ?? null,
+      ref: input.ref,
+      state: input.state ?? null,
+      data: stringifyJson(input.data ?? {}),
+      createdAt: ts,
+      updatedAt: ts,
+    });
   }
   await addEvent(db, { taskId, leaseId: input.leaseId ?? existing?.lease_id ?? null }, "artifact", {
     kind: HUMAN_DONE_KIND,
@@ -190,7 +209,9 @@ export async function registerHumanDoneArtifact(
     from: existing?.state ?? null,
     to: input.state ?? existing?.state ?? null,
   });
-  await recomputeTaskState(db, taskId);
+  // 状態の再計算の知らせは writeWaiting の最後の1回に寄せる (inbox を渡さない)
+  if (writeRow) await recomputeTaskStateWith(db, taskId, writeRow);
+  else await recomputeTaskState({ DB: db }, taskId);
   const row = await db
     .prepare("SELECT * FROM artifacts WHERE id = ?")
     .bind(id)
@@ -273,10 +294,21 @@ export async function seedTaskStates(db: D1Database): Promise<{ seeded: number; 
 
 /** 出来事を足した後に呼ぶ。状態が変わったときだけ書き、経過に task.status を残す */
 export async function recomputeTaskState(
-  db: D1Database,
+  env: TaskWriteEnv,
   taskId: string | null | undefined,
+  writeRow?: TaskRowWriter,
 ): Promise<void> {
   if (!taskId) return;
+  // 状態が変われば writeTask が ConsoleInbox へ知らせる。呼び出し側の writeTask の中ならそちらに任せる
+  if (writeRow) return recomputeTaskStateWith(env.DB, taskId, writeRow);
+  return writeTask(env, (w) => recomputeTaskStateWith(env.DB, taskId, w));
+}
+
+async function recomputeTaskStateWith(
+  db: D1Database,
+  taskId: string,
+  writeRow: TaskRowWriter,
+): Promise<void> {
   const folded = await foldFor(db, taskId);
   const next = folded.state;
   const current = await db
@@ -290,10 +322,7 @@ export async function recomputeTaskState(
     await addEvent(db, { taskId }, "deploy.satisfied", { sha: s.sha, surfaces: s.surfaces });
   }
   if (current.status === next) return;
-  await db
-    .prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
-    .bind(next, now(), taskId)
-    .run();
+  await writeRow({ kind: "status", id: taskId, status: next, updatedAt: now() });
   await addEvent(db, { taskId }, "task.status", {
     from: current.status,
     to: next,
@@ -308,10 +337,21 @@ export async function recomputeTaskState(
  * どちらかが残っている間は待ち、すべて無くなったら答えとする。出来事の最後が今の待ちと食い違うときだけ足す
  */
 export async function syncHumanWait(
-  db: D1Database,
+  env: TaskWriteEnv,
   taskId: string | null | undefined,
+  writeRow?: TaskRowWriter,
 ): Promise<void> {
   if (!taskId?.startsWith("tsk_")) return;
+  // 状態が変われば writeTask が ConsoleInbox へ知らせる。呼び出し側の writeTask の中ならそちらに任せる
+  if (writeRow) return syncHumanWaitWith(env.DB, taskId, writeRow);
+  return writeTask(env, (w) => syncHumanWaitWith(env.DB, taskId, w));
+}
+
+async function syncHumanWaitWith(
+  db: D1Database,
+  taskId: string,
+  writeRow: TaskRowWriter,
+): Promise<void> {
   const task = await db
     .prepare("SELECT data FROM tasks WHERE id = ?")
     .bind(taskId)
@@ -335,5 +375,5 @@ export async function syncHumanWait(
   if (waiting !== recorded) {
     await addEvent(db, { taskId }, waiting ? "task.human_request" : "task.human_answered", {});
   }
-  await recomputeTaskState(db, taskId);
+  await recomputeTaskStateWith(db, taskId, writeRow);
 }

@@ -15,6 +15,8 @@ import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from 
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, seedTaskStates, syncHumanWait } from "../task-state.js";
+import { writeTask } from "../task-write.js";
+import { writeWaiting } from "../waiting-write.js";
 
 /** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
 const DIRECT_STATUS_ERROR =
@@ -58,17 +60,21 @@ async function dropFollowupsOnHold(db: D1Database, taskId: string): Promise<void
     .all<{ id: string }>();
   if (results.length === 0) return;
   const at = now();
-  await db.batch(
-    results.map((r) =>
-      db
-        .prepare(
-          "UPDATE agenda SET status = 'dropped', resolved_at = ?, updated_at = ? WHERE id = ? AND status = 'open'",
-        )
-        .bind(at, at, r.id),
-    ),
-  );
-  await addEvent(db, { taskId }, "agenda.dropped_by_hold", {
-    agenda_ids: results.map((r) => r.id),
+  // 知らせは呼び出し側 (タスクの更新) の writeTask が最後に1回出すので、ここでは inbox を渡さない
+  await writeWaiting({ DB: db }, async (writeRow) => {
+    for (const r of results) {
+      await writeRow({
+        kind: "agenda-update",
+        id: r.id,
+        status: "dropped",
+        resolvedAt: at,
+        updatedAt: at,
+        onlyIfOpen: true,
+      });
+    }
+    await addEvent(db, { taskId }, "agenda.dropped_by_hold", {
+      agenda_ids: results.map((r) => r.id),
+    });
   });
 }
 
@@ -172,23 +178,22 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     await assertRefExists(db, "tasks", input.parent_id, "parent task");
     const ts = now();
     const id = generateId("task");
-    await db
-      .prepare(
-        "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .bind(
+    // 作成と状態の再計算を1つの writeTask に入れ、ConsoleInbox への知らせは最後に1回だけ出す
+    await writeTask(c.env, async (writeRow) => {
+      await writeRow({
+        kind: "insert",
         id,
-        input.project_id ?? null,
-        input.parent_id ?? null,
-        input.title,
-        "open",
-        input.notes ?? "",
-        stringifyJson(input.data ?? {}),
-        ts,
-        ts,
-      )
-      .run();
-    await syncHumanWait(db, id);
+        projectId: input.project_id ?? null,
+        parentId: input.parent_id ?? null,
+        title: input.title,
+        status: "open",
+        notes: input.notes ?? "",
+        data: stringifyJson(input.data ?? {}),
+        createdAt: ts,
+        updatedAt: ts,
+      });
+      await syncHumanWait(c.env, id, writeRow);
+    });
     return c.json(taskOut(await getTask(db, id)), 201);
   });
 
@@ -295,37 +300,36 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     );
     await assertRefExists(db, "projects", input.project_id, "project");
     await assertRefExists(db, "tasks", input.parent_id, "parent task");
-    await db
-      .prepare(
-        "UPDATE tasks SET title = ?, status = ?, notes = ?, data = ?, parent_id = ?, project_id = ?, updated_at = ? WHERE id = ?",
-      )
-      .bind(
-        input.title ?? task.title,
-        task.status,
-        input.notes ?? task.notes,
-        input.data !== undefined ? stringifyJson(input.data) : task.data,
-        input.parent_id !== undefined ? input.parent_id : task.parent_id,
-        input.project_id !== undefined ? input.project_id : task.project_id,
-        now(),
-        task.id,
-      )
-      .run();
-    // 取り消し・開き直しと、あなたへの頼みの出し入れを出来事にして、状態機械で状態を決め直す
-    if (input.status !== undefined && input.status !== task.status) {
-      await addEvent(
-        db,
-        { taskId: task.id },
-        input.status === "cancelled" ? "task.cancelled" : "task.reopened",
-        openPrs.length > 0 && input.pr_action
-          ? { open_prs: openPrs, pr_action: input.pr_action }
-          : {},
-      );
-    }
-    const before = parseJson<Record<string, unknown>>(task.data, {});
-    if (input.data?.waiting_on === "hold" && before.waiting_on !== "hold") {
-      await dropFollowupsOnHold(db, task.id);
-    }
-    await syncHumanWait(db, task.id);
+    // 更新と状態の再計算を1つの writeTask に入れ、ConsoleInbox への知らせは最後に1回だけ出す
+    await writeTask(c.env, async (writeRow) => {
+      await writeRow({
+        kind: "update",
+        id: task.id,
+        title: input.title ?? task.title,
+        status: task.status,
+        notes: input.notes ?? task.notes,
+        data: input.data !== undefined ? stringifyJson(input.data) : task.data,
+        parentId: input.parent_id !== undefined ? input.parent_id : task.parent_id,
+        projectId: input.project_id !== undefined ? input.project_id : task.project_id,
+        updatedAt: now(),
+      });
+      // 取り消し・開き直しと、あなたへの頼みの出し入れを出来事にして、状態機械で状態を決め直す
+      if (input.status !== undefined && input.status !== task.status) {
+        await addEvent(
+          db,
+          { taskId: task.id },
+          input.status === "cancelled" ? "task.cancelled" : "task.reopened",
+          openPrs.length > 0 && input.pr_action
+            ? { open_prs: openPrs, pr_action: input.pr_action }
+            : {},
+        );
+      }
+      const before = parseJson<Record<string, unknown>>(task.data, {});
+      if (input.data?.waiting_on === "hold" && before.waiting_on !== "hold") {
+        await dropFollowupsOnHold(db, task.id);
+      }
+      await syncHumanWait(c.env, task.id, writeRow);
+    });
     return c.json(taskOut(await getTask(db, task.id)));
   });
 
@@ -388,7 +392,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       symptom_id: row.id,
       message_id: row.message_id,
     });
-    await recomputeTaskState(db, task.id);
+    await recomputeTaskState(c.env, task.id);
     return c.json(row, 201);
   });
 
@@ -412,7 +416,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       symptom_id: row.id,
       reason: input.reason,
     });
-    await recomputeTaskState(db, task.id);
+    await recomputeTaskState(c.env, task.id);
     return c.json({ ...row, dropped_at: at, drop_reason: input.reason });
   });
 
@@ -454,7 +458,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       accepted ? "task.accepted" : "task.acceptance_failed",
       { checks: input.checks },
     );
-    await recomputeTaskState(db, task.id);
+    await recomputeTaskState(c.env, task.id);
     return c.json({ accepted, remaining, task: taskOut(await getTask(db, task.id)) }, 201);
   });
 

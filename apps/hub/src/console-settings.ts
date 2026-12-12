@@ -1,6 +1,8 @@
 import { now } from "./db/helpers.js";
 
 export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void>) {
+  // FIX-58: プロジェクトの目印 (絵文字1つ) と表示名 (最大40字) だけを変える。
+  // id と repo は変えない。空 (null / 空文字) は「無し」として保存する
   const updateProjectLabel = async (
     id: string,
     input: { emoji: string | null; display_name: string | null },

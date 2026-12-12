@@ -38,6 +38,7 @@ import {
   routeHash,
   splitBareUrls,
   taskHumanAction,
+  taskHumanWhereLabel,
   taskNowLine,
   taskStatusLabel,
   truncateLines,
@@ -504,8 +505,9 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
       notes: "",
       data: {
         waiting_on: "human",
-        human_action: "codex のログインを通してください",
+        human_action: "作業機 で codex のログインを通してください",
         why_human: "認証は人の手でしか通せないため",
+        human_where: "browser",
       },
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
@@ -515,6 +517,14 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
     expect(waitingOnHumanTasks(s.tasks).map((t) => t.id)).toEqual([child.id]);
     expect(consoleCounts(s)).toEqual({ waiting: 1, running: 0 });
     expect(consoleCounts(s).waiting).toBe(waitingOnHumanTasks(s.tasks).length);
+    // human_where のチップは、作業の文の場所と出し方を並べる。無ければ出さない
+    expect(taskHumanWhereLabel(child.data, child.data.human_action)).toBe(
+      "作業機・ ブラウザ／SSH で",
+    );
+    expect(taskHumanWhereLabel({ human_where: "machine" }, "実機で聞いてください")).toBe(
+      "マシンの前で",
+    );
+    expect(taskHumanWhereLabel({}, "作業機 で通してください")).toBeNull();
   });
   it("30分未満は止まっていない", () => {
     expect(isStalled(new Date(now.getTime() - 29 * 60_000).toISOString(), now)).toBe(false);

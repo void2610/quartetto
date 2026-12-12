@@ -4,6 +4,7 @@ import { generateId } from "@quartetto/core";
 import { type DreamingMemory, buildDreamingProposals } from "@quartetto/core/pure/dreaming";
 import { now, stringifyJson } from "./db/helpers.js";
 import type { Env } from "./env.js";
+import { writeWaiting } from "./waiting-write.js";
 
 function jstDate(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(d);
@@ -79,18 +80,19 @@ export async function runDreaming(
   // CLAUDE.md への昇格はリポジトリへのコミットなので整理役ではなく Conductor が決める
   const promotions = pending.filter((p) => p.type === "promotion_candidate");
   if (promotions.length) {
-    await env.DB.prepare(
-      "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at) VALUES (?, 'followup', ?, ?, NULL, 'open', ?, ?, ?)",
-    )
-      .bind(
-        generateId("agenda"),
-        `dreaming: CLAUDE.md への昇格の候補が${promotions.length}件あります（${ref} の artifact）。入れるか見送るかを Conductor が決めてください`,
-        `promotion:${ref.slice("dreaming:".length)}`,
-        JSON.stringify([]),
-        ts,
-        ts,
-      )
-      .run();
+    await writeWaiting(env, async (writeRow) => {
+      await writeRow({
+        kind: "agenda-insert",
+        id: generateId("agenda"),
+        agendaKind: "followup",
+        content: `dreaming: CLAUDE.md への昇格の候補が${promotions.length}件あります（${ref} の artifact）。入れるか見送るかを Conductor が決めてください`,
+        ref: `promotion:${ref.slice("dreaming:".length)}`,
+        dueAt: null,
+        options: JSON.stringify([]),
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    });
   }
   return { ref, proposals: proposals.length, merged, already: false };
 }
