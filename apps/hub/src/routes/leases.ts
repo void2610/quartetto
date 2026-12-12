@@ -126,8 +126,17 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
   const [agentRows, hostRows, providerRows] = await Promise.all([
     db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
     db
-      .prepare("SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id")
-      .all<{ id: string; start: string; labels: string; config: string; enabled: number; sort_order: number }>(),
+      .prepare(
+        "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
+      )
+      .all<{
+        id: string;
+        start: string;
+        labels: string;
+        config: string;
+        enabled: number;
+        sort_order: number;
+      }>(),
     db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
   ]);
   return {
@@ -225,16 +234,40 @@ export async function computeCandidates(
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
-  const options: { agent: PlacementAgent; provider: ProviderRow | null; placement: Placement; fixedReason: string | null }[] = [];
-  const push = async (agent: PlacementAgent, provider: ProviderRow | null, placement: Placement, fixedReason: string | null) => {
+  const options: {
+    agent: PlacementAgent;
+    provider: ProviderRow | null;
+    placement: Placement;
+    fixedReason: string | null;
+  }[] = [];
+  const push = async (
+    agent: PlacementAgent,
+    provider: ProviderRow | null,
+    placement: Placement,
+    fixedReason: string | null,
+  ) => {
     options.push({ agent, provider, placement, fixedReason });
   };
-  const build = (agent: PlacementAgent, provider: ProviderRow | null, placement: Placement, reason: string | null, row: Capacity) => {
+  const build = (
+    agent: PlacementAgent,
+    provider: ProviderRow | null,
+    placement: Placement,
+    reason: string | null,
+    row: Capacity,
+  ) => {
     const poolId = provider?.pool_id ?? agent.pool_id;
     const pool = provider?.pool_id
-      ? { active: row.provider_pool_active, capacity: row.provider_pool_capacity, paused_until: row.provider_pool_paused_until }
+      ? {
+          active: row.provider_pool_active,
+          capacity: row.provider_pool_capacity,
+          paused_until: row.provider_pool_paused_until,
+        }
       : agent.pool_id
-        ? { active: row.agent_pool_active, capacity: row.agent_pool_capacity, paused_until: row.agent_pool_paused_until }
+        ? {
+            active: row.agent_pool_active,
+            capacity: row.agent_pool_capacity,
+            paused_until: row.agent_pool_paused_until,
+          }
         : undefined;
     const agentActive = row.agent_active;
     const providerActive = provider ? (row.provider_active ?? 0) : null;
@@ -310,10 +343,25 @@ export async function computeCandidates(
     );
     for (const placement of placements) await push(agent, null, placement, null);
   }
-  const rows = await capacities(db, projectId, options.map(({ agent, provider, placement }) => ({ agentId: agent.id, providerId: provider?.id ?? null, hostId: placement.hostId })));
+  const rows = await capacities(
+    db,
+    projectId,
+    options.map(({ agent, provider, placement }) => ({
+      agentId: agent.id,
+      providerId: provider?.id ?? null,
+      hostId: placement.hostId,
+    })),
+  );
   for (const row of rows) {
     const option = options[row.position];
-    if (option) build(option.agent, option.provider, option.placement, option.fixedReason ?? row.error?.code ?? null, row);
+    if (option)
+      build(
+        option.agent,
+        option.provider,
+        option.placement,
+        option.fixedReason ?? row.error?.code ?? null,
+        row,
+      );
   }
   // 並び: (1) 今すぐ取れるもの (2) エージェントの優先の順 (3) 提供先の優先の順
   // (4) 台の優先の順 (台なしは同じエージェント・提供先の中で先) (5) id 昇順
@@ -440,7 +488,11 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
 
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
-      const placement = { agentId: candidate.agent_id, providerId: candidate.provider_id, hostId: candidate.host_id };
+      const placement = {
+        agentId: candidate.agent_id,
+        providerId: candidate.provider_id,
+        hostId: candidate.host_id,
+      };
       const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する

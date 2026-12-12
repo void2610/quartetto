@@ -65,8 +65,16 @@ export function AgentDetailView({
     resolveAdapterKind(agent.kind, agent.kind),
     agent.config ?? {},
   );
+  const providerModels =
+    agent.kind === "claude-api"
+      ? (snapshot.providers ?? [])
+          .filter((p) => p.enabled)
+          .map((p) => `${p.name}: ${p.model ?? "タスク種別に応じて選択"}`)
+          .join(" / ")
+      : "";
   const model =
-    operations?.model ??
+    providerModels ||
+    operations?.model ||
     (operations?.model_source === "config" ? "CLI の既定" : "タスク種別に応じて選択");
   return (
     <div className="page-wrap">

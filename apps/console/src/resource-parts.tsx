@@ -221,6 +221,11 @@ export function RdWorkList({
                 {isConductorLeaseOf(snapshot, lease) ? (
                   <span className="chip chip-gray">Conductor</span>
                 ) : null}
+                {lease.activity_text ? (
+                  <span className="rd-row-activity" data-lease-activity={lease.id}>
+                    {lease.activity_text}
+                  </span>
+                ) : null}
               </span>
               {side === "agent" && lease.host_id ? (
                 <a
@@ -246,8 +251,7 @@ function resourceEventLine(
   ev: ConsoleResourceEventItem,
 ): { title: string; icon: React.ReactNode; tone: string } {
   const agent = (snapshot.agents ?? []).find((a) => a.id === ev.agent_id);
-  const executor = (snapshot.executors ?? []).find((e) => e.id === ev.executor_id);
-  const name = agent?.name ?? executor?.name ?? "Worker";
+  const name = agent?.name ?? "Worker";
   if (ev.type === "worker.status") {
     const state = shownWorkerState(
       typeof ev.payload.state === "string" ? ev.payload.state : "",
