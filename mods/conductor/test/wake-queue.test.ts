@@ -190,7 +190,7 @@ describe("発言の連打を1回にまとめる", () => {
     const caps = {
       ...w.caps,
       fetch: (async (url: string, init?: { method?: string; body?: string }) =>
-        url.includes("/wait")
+        url.includes("pending=1")
           ? { ok: true, status: 200, text: JSON.stringify({ items: w.pending }) }
           : (w.caps.fetch as unknown as (u: string, i?: unknown) => Promise<unknown>)(
               url,

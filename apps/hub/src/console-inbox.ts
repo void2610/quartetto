@@ -1,12 +1,13 @@
 // ConsoleInbox: Console の伝言を Conductor へ即時に渡す Durable Object (CN-12)。
 // RelayHub と同じく DurableObject 基底クラスは継承しない (vitest で解決できないため)。
-import { notifySockets, waitOnSocket } from "./console-inbox-core.js";
+import { PING_MESSAGE, PONG_MESSAGE, notifySockets, waitOnSocket } from "./console-inbox-core.js";
 import type { Env } from "./env.js";
 
 /** DurableObjectState のうち ConsoleInbox が使う部分 */
 export interface ConsoleInboxState {
   acceptWebSocket: (ws: WebSocket) => void;
   getWebSockets: () => WebSocket[];
+  setWebSocketAutoResponse: (pair: WebSocketRequestResponsePair) => void;
 }
 
 function closeQuietly(ws: WebSocket, code = 1000): void {
@@ -23,6 +24,9 @@ export class ConsoleInbox {
     private readonly env: Env,
   ) {
     void this.env;
+    // 生存確認の ping/pong は自動応答に寄せ、ping で DO を起こさない。
+    // 接続は acceptWebSocket (Hibernation) で受け、待ち受けの間 DO は休止する
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING_MESSAGE, PONG_MESSAGE));
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -47,6 +51,10 @@ export class ConsoleInbox {
     );
   }
 
+  async webSocketMessage(_ws: WebSocket, _message: ArrayBuffer | string): Promise<void> {
+    // ping は自動応答で返るのでここへは来ない。ほかの文は受け付けない
+  }
+
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     closeQuietly(ws, code === 1005 ? 1000 : code);
   }
@@ -60,6 +68,8 @@ export class ConsoleInbox {
 export interface ConsoleInboxClient {
   notify(): Promise<void>;
   wait(timeoutMs: number): Promise<boolean>;
+  /** Conductor の長命の接続を DO へ渡す。閉じるのは Conductor 側の都合だけ */
+  socket(): Promise<Response>;
 }
 
 export function consoleInboxStub(env: Env): DurableObjectStub {
@@ -84,6 +94,11 @@ export function consoleInboxClient(env: Env): ConsoleInboxClient {
       if (!ws) throw new Error(`ConsoleInbox socket failed: ${res.status}`);
       ws.accept();
       return waitOnSocket(ws, timeoutMs);
+    },
+    async socket() {
+      return consoleInboxStub(env).fetch(
+        new Request("https://console-inbox/socket", { headers: { Upgrade: "websocket" } }),
+      );
     },
   };
 }

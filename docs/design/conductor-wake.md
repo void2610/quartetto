@@ -10,7 +10,7 @@ Conductor は起こされるたびに約42万トークンの文脈を読み直�
 |---|---|---|---|---|---|
 | A | `wakeOnSessionStart` (wake.ts) | セッションの開始 (最初の prompt.submit か session.start) | `[qt-wake] 起動し直しました…` + 起動後にやること + lease 一覧 + 期限の agenda + ブリーフ | セッションに1回 | `reg.wakeStarted` |
 | B | `wakeTick` (wake.ts) | 120 秒ごとの見回り。理由は下の B1〜B12 | `[qt-wake] 確認してください:` + 理由の箇条書き + ブリーフ | 最短 5 分 (使用量の変化は例外) | `state.wakeLog` の鍵 (直近 200 件・メモリのみ) |
-| C | `consoleWaitLoop` (console-wait.ts) | Hub の長い待ち受け (55 秒) に発言が届いた | `[qt-wake] 人間（Console・id）から：…` + 添付 + ブリーフ | 発言1件ごとに1回。間隔なし | Hub の pick。ターンの途中は見送り |
+| C | `consoleWaitLoop` (console-wait.ts) | ConsoleInbox への長命の WebSocket に知らせが届き、未読を取り込んだ | `[qt-wake] 人間（Console・id）から：…` + 添付 + ブリーフ | 発言1件ごとに1回。間隔なし | Hub の pick。ターンの途中は見送り |
 | D | `wakeTick` 内の未読 (CN-08) | 見回りで未読の発言を見つけた | C と同じ | 発言1件ごとに1回 | Hub の pick |
 | E | `confirmAndRedeliver` (console-wait.ts) | 渡した発言の目印が 60 秒たっても会話に無い | C と同じ文を再送 (止めたセッションは asUser) | 60 秒ごと、最大 5 回 | 会話の直近 40 件の目印 |
 | F | `deliverPendingConsoleMessages` (console-deliver.ts) | Conductor のツールの呼び出しが終わるたび | ツールの結果の context に `Console で人間が発言しました（id）：…` + ブリーフ | ツールの呼び出しごと。未確認の分は後続の結果ごとに載せ直す | Hub の pick + 目印 |
