@@ -17,7 +17,7 @@ export interface CompanionKindDef {
   roots: (procs: readonly CompanionProc[], workdir: string) => number[];
 }
 
-// Mac は /bin/ps (BSD) を先に引き、/bin/ps の無い NixOS (Windows の実行先) は PATH の procps に任せる (引数と出力は同じ)
+// Mac は /bin/ps (BSD) を先に引き、/bin/ps の無い NixOS (win01) は PATH の procps に任せる (引数と出力は同じ)
 export const COMPANION_SCAN_SCRIPT = "PATH=/bin:/usr/bin:$PATH ps -axo pid=,ppid=,command=";
 
 const trimSlash = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, "") : p);

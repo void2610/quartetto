@@ -1,5 +1,5 @@
 // G-11 の pnpm verify を GitHub Actions (hosted ランナー) で走らせ、結果を Hub の記録だけから読む。
-// Conductor の Mac の上で verify は走らせない。GitHub の API も叩かない (結果は Hub の webhook の記録が正本)。
+// mac01 の上で verify は走らせない。GitHub の API も叩かない (結果は Hub の webhook の記録が正本)。
 // フックの持ち時間 (自分の時間で10秒。$.clock.sleep も数える) の中で結果を待てないので、待たずに断って後でやり直させる。
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { hubGet } from "./hub-client.js";

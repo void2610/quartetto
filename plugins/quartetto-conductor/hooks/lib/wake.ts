@@ -385,7 +385,7 @@ export interface ActiveLease {
 }
 
 export interface WakeDeps {
-  /** WK-03: アダプターの status 取得 (2台目の Mac で差し込む)。未設定なら Hub イベントだけで回す */
+  /** WK-03: アダプターの status 取得 (mac02 で差し込む)。未設定なら Hub イベントだけで回す */
   getExecStatus?: (lease: ActiveLease) => Promise<{
     state: string;
     questions?: string[];
@@ -1686,7 +1686,7 @@ export async function wakeOnSessionStart(
     hubUrl,
     "起動し直しました。続きを進めてください",
   );
-  // 控えの Windows の実行先 が Conductor の Mac から引き継いで起きたときに、Conductor が引き継ぎの手順に入れるよう、どこで起きたかを伝える
+  // 控えの win01 が mac01 から引き継いで起きたときに、Conductor が引き継ぎの手順に入れるよう、どこで起きたかを伝える
   const self = caps.selfHost ? await caps.selfHost().catch(() => null) : null;
   const host = self?.relayHost ?? self?.hostname;
   if (host) lines.splice(1, 0, `  この Conductor は ${host} で動いています`);

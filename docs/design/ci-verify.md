@@ -21,7 +21,7 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 
 ## ほかの案と比べた理由
 
-- **Muse の VM で走らせる案**: Conductor は Conductor の Mac で動いており、Muse の VM は別の実行系である。push の判定のために Conductor から Muse の VM へ実行を渡す受け口が無く、VM の空き具合に依存する点も残る。却下。
+- **Muse の VM で走らせる案**: Conductor は mac01 で動いており、Muse の VM は別の実行系である。push の判定のために Conductor から Muse の VM へ実行を渡す受け口が無く、VM の空き具合に依存する点も残る。却下。
 - **push の後に CI で見るだけの案**: 壊れた main が先に入り、直すまで全員の main が壊れる。G-11 の「push の前に通るかを確かめる」こと自体は変えないという制約に反する。却下。
 - **GitHub の API を G-11 が直接見る案**: API を定期的に叩くことになり、トークンの置き場所も増える。Hub が webhook で既に CI の結果を受けている（pr-tracking.md）ので、その記録を読む形にした。
 
@@ -31,7 +31,7 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 - **Hub が止まっている**: 読み口に届かなければ、一時ブランチを push せずに「Hub から結果を読めなかった」旨で deny する。fail-closed（結果が読めない間は通さない）。Hub が戻れば次の push で確かめ直す。
 - **Actions が止まっている・webhook が届かない**: 記録が `unknown` / `pending` のまま deny が続く。壊れたコードを通すことはないが、復旧するまで main への push は止まる。これは G-11 を残す以上避けられない代償として受け入れる。
 - **一時ブランチへの push 自体が失敗した**: その時点で deny し、git の出力の末尾を理由に添える。
-- **Conductor の Mac の上で verify を走らせる道は残さない**: フォールバックは無い。止まっているときは直るまで待つ。
+- **mac01 の上で verify を走らせる道は残さない**: フォールバックは無い。止まっているときは直るまで待つ。
 
 ## 確かめ
 
