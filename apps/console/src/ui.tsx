@@ -1,34 +1,19 @@
-// Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
-// 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import { agentMissingLabels } from "@quartetto/core/pure/agents-hosts";
-import {
-  artifactOwnTitle,
-  artifactTitle as shownArtifactTitle,
-} from "@quartetto/core/pure/artifact-view";
 import {
   CONVERSATION_PAGE_SIZE,
   type ConductorState,
   type ConsoleAgendaItem,
   type ConsoleAgendaListPage,
-  type ConsoleAgendaListQuery,
   type ConsoleAgentDetail,
   type ConsoleAgentItem,
-  type ConsoleArtifactItem,
   type ConsoleArtifactPage,
-  type ConsoleArtifactQuery,
-  type ConsoleConversationCursor,
   type ConsoleConversationItem,
-  type ConsoleConversationPage,
-  type ConsoleEventItem,
   type ConsoleExecutorDetail,
   type ConsoleExecutorItem,
   type ConsoleFinishedTasksPage,
   type ConsoleHostDetail,
   type ConsoleHostItem,
   type ConsoleLeaseItem,
-  type ConsoleMemoryCreate,
-  type ConsoleMemoryData,
-  type ConsoleMemoryReviewAnswer,
   type ConsolePrItem,
   type ConsoleProjectItem,
   type ConsoleResourceEventItem,
@@ -36,10 +21,7 @@ import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
-  type RecentEventIcon,
-  activeLeaseForTask,
   askAboutText,
-  closeBareUrls,
   conductorUsageLimitUntil,
   describeRecentEvent,
   explanationsFor,
@@ -59,7 +41,6 @@ import {
   taskWhyHuman,
   truncateLines,
   withCurrentStatusRow,
-  workerStatusLabel,
 } from "@quartetto/core/pure/console";
 import { PR_REVIEW_LABELS, type PrReviewStatus } from "@quartetto/core/pure/pr-review";
 import {
@@ -67,15 +48,6 @@ import {
   moveVisibleProject,
   visibleProjectIds,
 } from "@quartetto/core/pure/project-order";
-import {
-  type PoolUsage,
-  claudePoolUsageOf,
-  resetsInCompact,
-  sidebarUsageWindows,
-  usagePercentOf,
-  usageWindowLabel,
-  windowLevelOf,
-} from "@quartetto/core/pure/usage";
 import {
   Activity,
   ArrowDown,
@@ -87,33 +59,24 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleHelp,
   CircleMinus,
-  CirclePause,
   CircleX,
   ClipboardList,
   Clock,
   Cloud,
-  Code,
   Copy,
   CornerDownLeft,
   ExternalLink,
   Eye,
   EyeOff,
-  FileText,
   Gauge,
-  GitBranch,
-  GitCommitHorizontal,
-  GitMerge,
   GitPullRequest,
-  Image as ImageIcon,
   ImagePlus,
   Inbox,
   Laptop,
-  Link as LinkIcon,
   LoaderCircle,
   Menu,
   MessageCircle,
@@ -129,29 +92,34 @@ import {
   Play,
   Plus,
   Power,
-  Reply,
-  RotateCcw,
   Search,
   SearchX,
   Send,
   Server,
   Square,
   Tag,
-  Trash2,
-  TriangleAlert,
-  Undo2,
   UserRound,
   X,
 } from "lucide-react";
+// Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
+// 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import * as React from "react";
 import { createPortal } from "react-dom";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { type DeliveryIconKind, DeliveryStateIcon } from "./delivery-state.js";
-export { DeliveryStateIcon, type DeliveryIconKind } from "./delivery-state.js";
+import {
+  MessageActions,
+  deletedTaskMessage,
+  executorMenuItems,
+  hiddenProjectMessage,
+  messageMenuItems,
+  openProjectLabelEditor,
+  projectMenuItems,
+  taskMenuItems,
+} from "./action-menus.js";
 import { AgendaView } from "./agenda.js";
 import { AgentAvatar } from "./agent-logo.js";
-import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
+import type { AppProps } from "./app-props.js";
+import { ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
+import { AttachmentImages, AttachmentThumb, ImageViewerHost } from "./attachments.js";
 import {
   Command,
   CommandEmpty,
@@ -169,28 +137,49 @@ import {
 } from "./components/ui/dialog.js";
 import { ScrollArea } from "./components/ui/scroll-area.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
+import {
+  CtxMenuHost,
+  type CtxMenuItem,
+  CtxTarget,
+  NavMoreButton,
+  copyWithToast,
+  keepSheetForCtxMenu,
+  showToast,
+  showUndoToast,
+  useUndoableDelete,
+} from "./context-menu.js";
+import { type DeliveryIconKind, DeliveryStateIcon } from "./delivery-state.js";
+import { LeaseActivity, leaseChip } from "./lease-activity.js";
 import { LinkedText } from "./linked-text.js";
+import { Markdown } from "./markdown.js";
 import { MemoryView } from "./memory.js";
 import { ProjectMark, ProjectTileMark } from "./project-mark.js";
+import {
+  connectionChip,
+  hostStateOf,
+  isConductorLeaseOf,
+  kindLabel,
+  poolStatusChip,
+  workingLeaseCount,
+} from "./resource-status.js";
 import { apiFetch } from "./session.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import { TaskWorkerButtons, WaitingTaskActions } from "./task-actions.js";
+import { StatusChipLg, statusIcon, statusTone, taskLabel } from "./task-status.js";
+import { ArtifactRow, TimelineList, recentEventIconNode } from "./timeline.js";
+import { PoolUsageMeters, SidebarClaudeUsage } from "./usage-meters.js";
 import {
   type ConductorPowerAction,
-  type ConductorPowerPending,
   type ConductorPowerView,
   type LocalConversationItem,
   type LocalSendState,
-  artifactRefLabel,
   buildViewModel,
   canInterruptLease,
   conductorPowerView,
   conversationTailKey,
-  elapsedText,
   finishedTasksOf,
   formatHm,
   formatJst,
-  groupTimelineEvents,
   includesQuery,
   isNearBottom,
   isOwnSendingItem,
@@ -205,12 +194,45 @@ import {
   prNumber,
   prUrl,
   projectDisplayName,
-  projectEmoji,
   projectsInOrder,
   recentEventCount,
   relativeText,
   titleNumber,
 } from "./view.js";
+export { DeliveryStateIcon, type DeliveryIconKind } from "./delivery-state.js";
+export type { AppProps } from "./app-props.js";
+export {
+  type CtxMenuItem,
+  type CtxMenuState,
+  useCtxMenu,
+  copyWithToast,
+  showUndoToast,
+  showToast,
+  UNDOABLE_DELETE_DELAY_MS,
+  type UndoableDeleteRequest,
+  useUndoableDelete,
+  isCoarsePointer,
+  CtxTarget,
+  CtxMenuHost,
+  NavMoreButton,
+} from "./context-menu.js";
+export {
+  deletedTaskMessage,
+  hiddenProjectMessage,
+  openProjectLabelEditor,
+  messageMenuItems,
+  MessageActions,
+  taskMenuItems,
+  projectMenuItems,
+  executorMenuItems,
+} from "./action-menus.js";
+export {
+  openImageViewer,
+  AttachmentThumb,
+  ImageViewerHost,
+  AttachmentImages,
+} from "./attachments.js";
+export { LeaseActivity } from "./lease-activity.js";
 
 /** 開いたときと発言が増えたときに最新の発言までスクロールする */
 /** 会話の一番上からこの距離まで来たら古いページを読み足す */
@@ -231,63 +253,6 @@ export function scrollToLatest(container: { scrollTop: number; scrollHeight: num
   container.scrollTop = container.scrollHeight;
 }
 
-export interface AppProps {
-  snapshot: ConsoleSnapshot;
-  now: Date;
-  local?: LocalSendState;
-  route?: ConsoleRoute | string;
-  taskDetail?: ConsoleTaskDetail | null;
-  executorDetail?: ConsoleExecutorDetail | null;
-  agentDetail?: ConsoleAgentDetail | null;
-  hostDetail?: ConsoleHostDetail | null;
-  /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */
-  detailLoading?: boolean;
-  /** CN-26: 送信前の添付 (オブジェクト URL) */
-  pendingAttachments?: { url: string }[];
-  /** FIX-52: 画像をドラッグしている間の重ね表示 */
-  dropActive?: boolean;
-  /** 検索のパレット (Search.dc.html) */
-  searchOpen?: boolean;
-  onSearchOpenChange?: (open: boolean) => void;
-  /** タスクの検索 (Hub の searchTasks)。無ければ snapshot から探す */
-  onSearchTasks?: (q: string) => Promise<ConsoleTaskItem[]>;
-  /** 終わったタスクを Hub から引く (プロジェクト画面を開いたとき)。無ければ snapshot から出す */
-  onLoadFinishedTasks?: (
-    projectId: string | null,
-    offset: number,
-  ) => Promise<ConsoleFinishedTasksPage>;
-  /** 会話の一番上まで遡ったとき、before より古い1ページを Hub から引く */
-  onLoadOlderConversation?: (before: ConsoleConversationCursor) => Promise<ConsoleConversationPage>;
-  /** 終わったタスクの件数だけを先に引く (見出し用) */
-  onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
-  /** 記憶の画面の中身を Hub から引く */
-  onLoadMemory?: () => Promise<ConsoleMemoryData>;
-  /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
-  onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
-  /** 控えの画面の1ページを引く。無ければ空の画面を出す */
-  onLoadAgenda?: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
-  onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
-  onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
-  onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
-  onDeleteMemory?: (id: string) => Promise<void>;
-  onDreamingRun?: () => Promise<void>;
-  /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
-  onCancelTask?: (id: string) => Promise<void>;
-  /** 起動・終了を押してから結果が出るまでの印 (client.tsx が持つ) */
-  powerPending?: ConductorPowerPending | null;
-  /** 起動・終了を頼めなかった理由の 1 行。次に押すまで出す */
-  powerFailure?: string | null;
-  onConductorPower?: (action: ConductorPowerAction) => void;
-  /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
-  finishedTasks?: ConsoleFinishedTasksPage;
-  sidebarOpen?: boolean;
-  panelOpen?: boolean;
-  panelHidden?: boolean;
-  composerKey?: number;
-  onSidebarOpenChange?: (open: boolean) => void;
-  onPanelOpenChange?: (open: boolean) => void;
-}
-
 const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
   items: [],
   counts: null,
@@ -301,94 +266,6 @@ const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
 
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
-}
-
-// ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
-export interface CtxMenuItem {
-  label: string;
-  icon: React.ReactNode;
-  danger?: boolean;
-  separatorBefore?: boolean;
-  onSelect: () => void;
-}
-
-export interface CtxMenuState {
-  items: CtxMenuItem[];
-  label: string;
-  excerpt?: string;
-  x: number;
-  y: number;
-  sheet: boolean;
-  /** 開いた「…」のボタン。開いている間だけ aria-expanded を立てる */
-  anchor?: HTMLElement | null;
-  /** true なら y を下端として上に開く (パネルの下の行) */
-  above?: boolean;
-}
-
-const CtxMenuApi = React.createContext<{ open: (state: CtxMenuState) => void }>({
-  open: () => undefined,
-});
-
-export function useCtxMenu(): { open: (state: CtxMenuState) => void } {
-  return React.useContext(CtxMenuApi);
-}
-
-/** コピーして「コピーしました」の知らせを出す */
-export function copyWithToast(text: string): void {
-  void navigator.clipboard?.writeText(text).catch(() => undefined);
-  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: "コピーしました" }));
-}
-
-/** 知らせ (トースト) を出す (CN-27) */
-/** 「元に戻す」付きの知らせ。押すと undo を呼ぶ (設定の変更など、すぐ反映するものに使う) */
-export function showUndoToast(message: string, undo: () => void): void {
-  window.dispatchEvent(new CustomEvent("qt-undo-toast", { detail: { message, undo } }));
-}
-
-export function showToast(text: string): void {
-  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: text }));
-}
-
-/** 削除を戻せる知らせを出すまでの秒数。この間は Hub へ送らない */
-export const UNDOABLE_DELETE_DELAY_MS = 6000;
-
-export interface UndoableDeleteRequest {
-  /** 知らせの文 (例: 「…」を消しました / 記憶を消しました) */
-  message: string;
-  /** 対象を画面から外す */
-  remove: () => void;
-  /** 戻すアイコンが押されたときに画面へ戻す */
-  restore: () => void;
-  /** 6秒たった (または次の削除が来た) ときに Hub へ送る */
-  commit: () => Promise<void>;
-  /** 送れなかったときに読み直す */
-  onFailure?: () => void | Promise<void>;
-}
-
-const UndoableDeleteApi = React.createContext<{ request: (req: UndoableDeleteRequest) => void }>({
-  request: () => undefined,
-});
-
-/** 削除を戻せる知らせの共通の口 (CtxMenuHost が持つ) */
-export function useUndoableDelete(): { request: (req: UndoableDeleteRequest) => void } {
-  return React.useContext(UndoableDeleteApi);
-}
-
-function undoableErrorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** タスクを消した知らせの文。題名はプロジェクト名を除いて短くする (ProjectTasks.dc.html) */
-export function deletedTaskMessage(title: string): string {
-  const base = title.includes("：") ? title.split("：").slice(1).join("：") : title;
-  const short = base.length > 11 ? `${base.slice(0, 11)}…` : base;
-  return `「${short}」を消しました`;
-}
-
-/** プロジェクトを左の一覧から隠した知らせの文 (ProjectHide.dc.html) */
-export function hiddenProjectMessage(name: string): string {
-  const short = name.length > 16 ? `${name.slice(0, 16)}…` : name;
-  return `「${short}」を一覧から隠しました`;
 }
 
 const HIDDEN_PROJECTS_OPEN_KEY = "qt-console:hidden-projects-open";
@@ -408,781 +285,6 @@ function writeHiddenProjectsOpen(open: boolean): void {
   } catch {
     // 保存できない端末では、開き直すたびに閉じた形から始める
   }
-}
-
-/** FIX-58: プロジェクトの「名前と目印を変える」画面を開く (AppView が受けて出す) */
-export function openProjectLabelEditor(projectId: string): void {
-  window.dispatchEvent(new CustomEvent<string>("qt-project-label", { detail: projectId }));
-}
-
-export function isCoarsePointer(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
-}
-
-/** 長押しで開いた後に指を離した click は、指の下の行のリンクや開いたメニューの項目へ届くので捨てる */
-function swallowNextClick(): () => void {
-  let timer: number | undefined;
-  const onClick = (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    done();
-  };
-  // 指を離しても click が来ない端末では、次の操作の click を捨てないよう少し後に外す
-  const onPointerUp = () => {
-    timer = window.setTimeout(done, 400);
-  };
-  const done = () => {
-    window.clearTimeout(timer);
-    document.removeEventListener("click", onClick, true);
-    document.removeEventListener("pointerdown", done, true);
-    document.removeEventListener("pointerup", onPointerUp, true);
-  };
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("pointerdown", done, true);
-  document.addEventListener("pointerup", onPointerUp, true);
-  return done;
-}
-
-/** 引き出しの中で開いたメニューを押しても、引き出しは閉じない */
-function keepSheetForCtxMenu(e: Event) {
-  if ((e.target as Element | null)?.closest?.(".ctx-menu, .ctx-sheet, [data-ctx-backdrop]")) {
-    e.preventDefault();
-  }
-}
-
-/** 右クリック・長押し (500ms)・Shift+F10 / メニューキーでメニューを開く対象で包む */
-export function CtxTarget({
-  label,
-  excerpt,
-  items,
-  children,
-}: {
-  label: string;
-  excerpt?: string;
-  items: CtxMenuItem[];
-  children: React.ReactNode;
-}) {
-  const api = useCtxMenu();
-  const timerRef = React.useRef<number | null>(null);
-  const sheetOpenedAtRef = React.useRef(0);
-  const releaseClickRef = React.useRef<(() => void) | null>(null);
-  React.useEffect(() => () => releaseClickRef.current?.(), []);
-  const clearTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-  const openSheet = () => {
-    sheetOpenedAtRef.current = Date.now();
-    releaseClickRef.current?.();
-    releaseClickRef.current = swallowNextClick();
-    api.open({ items, label, excerpt, x: 0, y: 0, sheet: true });
-  };
-  return (
-    <div
-      style={{ display: "contents" }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        clearTimer();
-        // 長押しで開いた直後の contextmenu は二重に開かない
-        if (Date.now() - sheetOpenedAtRef.current < 700) return;
-        api.open({ items, label, excerpt, x: e.clientX, y: e.clientY, sheet: false });
-      }}
-      onPointerDown={(e) => {
-        if (e.pointerType === "mouse" || !isCoarsePointer()) return;
-        clearTimer();
-        timerRef.current = window.setTimeout(openSheet, 500);
-      }}
-      onPointerUp={clearTimer}
-      onPointerMove={clearTimer}
-      onPointerLeave={clearTimer}
-      onKeyDown={(e) => {
-        if (!((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) return;
-        e.preventDefault();
-        const rect = (e.target as HTMLElement).getBoundingClientRect();
-        if (isCoarsePointer()) openSheet();
-        else api.open({ items, label, excerpt, x: rect.left, y: rect.bottom, sheet: false });
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** 開いているメニューと「コピーしました」の知らせを描く (AppView の内側に置く) */
-export function CtxMenuHost({ children }: { children: React.ReactNode }) {
-  const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
-  const [toast, setToast] = React.useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = React.useState<UndoableDeleteRequest | null>(null);
-  const [undoToast, setUndoToast] = React.useState<{ message: string; undo: () => void } | null>(
-    null,
-  );
-  const pendingRef = React.useRef<{ req: UndoableDeleteRequest; timer: number } | null>(null);
-  const menuRef = React.useRef<HTMLDivElement>(null);
-  const returnFocusRef = React.useRef<Element | null>(null);
-  const commitDelete = React.useCallback(async (req: UndoableDeleteRequest) => {
-    try {
-      await req.commit();
-    } catch (err) {
-      req.restore();
-      setToast(`消せませんでした（${undoableErrorText(err)}）`);
-      await req.onFailure?.();
-    }
-  }, []);
-  const undoApi = React.useMemo(
-    () => ({
-      request: (req: UndoableDeleteRequest) => {
-        // 続けて別のものを消したら、前の分はその場で送ってから新しい知らせに替える
-        const prev = pendingRef.current;
-        if (prev) {
-          window.clearTimeout(prev.timer);
-          pendingRef.current = null;
-          void commitDelete(prev.req);
-        }
-        req.remove();
-        const timer = window.setTimeout(() => {
-          pendingRef.current = null;
-          setPendingDelete(null);
-          void commitDelete(req);
-        }, UNDOABLE_DELETE_DELAY_MS);
-        pendingRef.current = { req, timer };
-        setPendingDelete(req);
-      },
-    }),
-    [commitDelete],
-  );
-  const undoDelete = React.useCallback(() => {
-    const prev = pendingRef.current;
-    if (!prev) return;
-    window.clearTimeout(prev.timer);
-    pendingRef.current = null;
-    setPendingDelete(null);
-    prev.req.restore();
-  }, []);
-  React.useEffect(
-    () => () => {
-      if (pendingRef.current) window.clearTimeout(pendingRef.current.timer);
-      pendingRef.current = null;
-    },
-    [],
-  );
-  const api = React.useMemo(
-    () => ({
-      open: (state: CtxMenuState) => {
-        returnFocusRef.current = document.activeElement;
-        setMenu(state);
-      },
-    }),
-    [],
-  );
-  React.useEffect(() => {
-    const onToast = (e: Event) => setToast((e as CustomEvent<string>).detail);
-    window.addEventListener("qt-toast", onToast);
-    return () => window.removeEventListener("qt-toast", onToast);
-  }, []);
-  React.useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 1600);
-    return () => window.clearTimeout(t);
-  }, [toast]);
-  React.useEffect(() => {
-    const onUndoToast = (e: Event) =>
-      setUndoToast((e as CustomEvent<{ message: string; undo: () => void }>).detail);
-    window.addEventListener("qt-undo-toast", onUndoToast);
-    return () => window.removeEventListener("qt-undo-toast", onUndoToast);
-  }, []);
-  React.useEffect(() => {
-    if (!undoToast) return;
-    const t = window.setTimeout(() => setUndoToast(null), 6000);
-    return () => window.clearTimeout(t);
-  }, [undoToast]);
-  React.useEffect(() => {
-    const anchor = menu?.anchor;
-    if (!anchor) return;
-    anchor.setAttribute("aria-expanded", "true");
-    return () => {
-      anchor.setAttribute("aria-expanded", "false");
-    };
-  }, [menu]);
-  React.useEffect(() => {
-    if (!menu) return;
-    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]");
-    items?.[0]?.focus();
-    const close = () => setMenu(null);
-    const onPointerDown = (e: PointerEvent) => {
-      // 下から出るメニューの幕は click で閉じる。押した瞬間に消すと、指を離した click が下の行へ抜ける
-      if ((e.target as Element | null)?.closest?.("[data-ctx-backdrop]")) return;
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [menu]);
-  const closeAndRun = (item: CtxMenuItem) => {
-    setMenu(null);
-    (returnFocusRef.current as HTMLElement | null)?.focus?.();
-    item.onSelect();
-  };
-  const onMenuKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      setMenu(null);
-      (returnFocusRef.current as HTMLElement | null)?.focus?.();
-      return;
-    }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]") ?? [],
-    );
-    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      e.key === "ArrowDown"
-        ? items[(idx + 1) % items.length]
-        : items[(idx - 1 + items.length) % items.length];
-    next?.focus();
-  };
-  const renderItems = () =>
-    menu?.items.map((item) => (
-      <React.Fragment key={item.label}>
-        {item.separatorBefore ? <div className="ctx-sep" aria-hidden="true" /> : null}
-        <button
-          type="button"
-          role="menuitem"
-          data-ctx-item
-          className={`ctx-item${item.danger ? " danger" : ""}`}
-          onClick={() => closeAndRun(item)}
-        >
-          {item.icon}
-          {item.label}
-        </button>
-      </React.Fragment>
-    ));
-  return (
-    <CtxMenuApi.Provider value={api}>
-      <UndoableDeleteApi.Provider value={undoApi}>{children}</UndoableDeleteApi.Provider>
-      {menu ? (
-        menu.sheet ? (
-          <>
-            <button
-              type="button"
-              className="ctx-backdrop"
-              aria-label="メニューを閉じる"
-              onClick={() => setMenu(null)}
-              data-ctx-backdrop
-            />
-            <div
-              className="ctx-sheet"
-              role="menu"
-              aria-label={menu.label}
-              ref={menuRef}
-              onKeyDown={onMenuKeyDown}
-            >
-              <div className="ctx-grab" aria-hidden="true" />
-              {menu.excerpt ? <div className="ctx-excerpt">{menu.excerpt}</div> : null}
-              {renderItems()}
-            </div>
-          </>
-        ) : (
-          <div
-            className="ctx-menu"
-            role="menu"
-            aria-label={menu.label}
-            ref={menuRef}
-            onKeyDown={onMenuKeyDown}
-            style={
-              menu.above
-                ? {
-                    left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
-                    bottom: Math.max(8, window.innerHeight - menu.y),
-                  }
-                : {
-                    left: Math.max(8, Math.min(menu.x, window.innerWidth - 232)),
-                    top: Math.max(
-                      8,
-                      Math.min(menu.y, window.innerHeight - menu.items.length * 38 - 24),
-                    ),
-                  }
-            }
-          >
-            {renderItems()}
-          </div>
-        )
-      ) : null}
-      {undoToast && !pendingDelete ? (
-        <output className="ctx-toast ctx-toast-undo">
-          <span>{undoToast.message}</span>
-          <button
-            type="button"
-            className="ctx-toast-undo-btn"
-            aria-label="元に戻す"
-            title="元に戻す"
-            onClick={() => {
-              const { undo } = undoToast;
-              setUndoToast(null);
-              undo();
-            }}
-          >
-            <Undo2 size={18} />
-          </button>
-        </output>
-      ) : pendingDelete ? (
-        <output className="ctx-toast ctx-toast-undo">
-          <span>{pendingDelete.message}</span>
-          <button
-            type="button"
-            className="ctx-toast-undo-btn"
-            aria-label="元に戻す"
-            title="元に戻す"
-            onClick={undoDelete}
-          >
-            <Undo2 size={18} />
-          </button>
-        </output>
-      ) : toast ? (
-        <output className="ctx-toast">
-          <Check size={16} />
-          {toast}
-        </output>
-      ) : null}
-    </CtxMenuApi.Provider>
-  );
-}
-
-/** 発言のメニューの項目 (CN-27 (1)) */
-export function messageMenuItems(item: LocalConversationItem): CtxMenuItem[] {
-  const text = item.text ?? "";
-  const items: CtxMenuItem[] = [
-    {
-      label: "コピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(text),
-    },
-  ];
-  if (item.kind === "reply") {
-    items.push({
-      label: "Markdown でコピー",
-      icon: <Code size={18} />,
-      onSelect: () => copyWithToast(text),
-    });
-  }
-  items.push({
-    label: "引用して返信",
-    icon: <Reply size={18} />,
-    onSelect: () => {
-      window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: text }));
-    },
-  });
-  const attachment = (item.attachments ?? [])[0];
-  if (attachment) {
-    items.push({
-      label: "画像を開く",
-      icon: <ImageIcon size={18} />,
-      onSelect: () => {
-        // 同じタブで開くと会話と入力中の文が消えるため、新しいタブで開く
-        window.open(`/api/attachments/${attachment.id}`, "_blank", "noopener");
-      },
-    });
-  }
-  items.push({
-    label: "この発言へのリンク",
-    icon: <LinkIcon size={18} />,
-    separatorBefore: true,
-    onSelect: () =>
-      copyWithToast(
-        `${window.location.origin}${window.location.pathname}#/conductor?message=${item.id}`,
-      ),
-  });
-  return items;
-}
-
-/** 発言にマウスを載せたとき吹き出しの下に出る操作の列 (CN-27 (1)) */
-export function MessageActions({ item }: { item: LocalConversationItem }) {
-  const api = useCtxMenu();
-  const items = messageMenuItems(item);
-  return (
-    <div className="msg-actions" role="toolbar" aria-label="発言の操作">
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="コピー"
-        onClick={() => copyWithToast(item.text ?? "")}
-      >
-        <Copy size={16} />
-      </button>
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="引用して返信"
-        onClick={() =>
-          window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: item.text ?? "" }))
-        }
-      >
-        <Reply size={16} />
-      </button>
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="その他"
-        onClick={(e) => {
-          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          api.open({
-            items,
-            label: "発言のメニュー",
-            excerpt: item.text ?? undefined,
-            x: rect.left,
-            y: rect.bottom,
-            sheet: isCoarsePointer(),
-          });
-        }}
-      >
-        <MoreHorizontal size={16} />
-      </button>
-    </div>
-  );
-}
-
-/** タスクのメニューの項目 (CN-27 (4)) */
-export function taskMenuItems(
-  snapshot: ConsoleSnapshot,
-  task: ConsoleTaskItem,
-  waiting: boolean,
-  opts?: { onDelete?: () => void },
-): CtxMenuItem[] {
-  const href = routeHash({ kind: "task", taskId: task.id });
-  const items: CtxMenuItem[] = [
-    {
-      label: "開く",
-      icon: <ArrowRight size={18} />,
-      onSelect: () => {
-        window.location.hash = href;
-      },
-    },
-    {
-      label: "題名をコピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(task.title),
-    },
-  ];
-  const lease = activeLeaseForTask(task, snapshot.leases);
-  const taskUrl =
-    typeof lease?.external_ref?.task_url === "string" ? lease.external_ref.task_url : null;
-  if (taskUrl) {
-    items.push({
-      label: "Muse で開く",
-      icon: <Bot size={18} />,
-      onSelect: () => {
-        window.location.href = taskUrl;
-      },
-    });
-  }
-  // 現状確認は status を引くだけなので、active な lease があれば実行先を問わずに出す
-  if (lease) {
-    items.push({
-      label: "現状確認",
-      icon: <Activity size={18} />,
-      separatorBefore: true,
-      onSelect: () => {
-        window.dispatchEvent(
-          new CustomEvent("qt-menu-action", { detail: { action: "check", ref: task.id } }),
-        );
-      },
-    });
-  }
-  // 止め方 (アダプターの interrupt) の無い実行先の lease には出さない
-  if (lease && !waiting && canInterruptLease(lease, snapshot.executors)) {
-    items.push({
-      label: "止めて",
-      icon: <Square size={18} />,
-      onSelect: () => {
-        window.dispatchEvent(
-          new CustomEvent("qt-menu-action", { detail: { action: "stop", ref: task.id } }),
-        );
-      },
-    });
-  }
-  if (!lease && task.status === "interrupted") {
-    const send = (action: "retry" | "note", text?: string) => () => {
-      window.dispatchEvent(
-        new CustomEvent("qt-menu-action", { detail: { action, ref: task.id, text } }),
-      );
-    };
-    items.push(
-      {
-        label: "やり直して",
-        icon: <RotateCcw size={18} />,
-        separatorBefore: true,
-        onSelect: send("retry"),
-      },
-      // 取り消しは Conductor が行うので、頼む言葉として届ける
-      {
-        label: "取り消す",
-        icon: <CircleX size={18} />,
-        danger: true,
-        onSelect: send("note", "取り消して"),
-      },
-    );
-  }
-  if (waiting) {
-    items.push(
-      {
-        label: "詳しく聞く",
-        icon: <CircleHelp size={18} />,
-        separatorBefore: true,
-        onSelect: () => {
-          window.dispatchEvent(
-            new CustomEvent("qt-menu-action", {
-              detail: {
-                action: "note",
-                ref: task.id,
-                text: askAboutText(
-                  taskHumanAction(task.data) ?? taskSummary(task.data) ?? task.title,
-                ),
-              },
-            }),
-          );
-        },
-      },
-      {
-        label: "済んだ",
-        icon: <Check size={18} />,
-        onSelect: () => {
-          window.dispatchEvent(
-            new CustomEvent("qt-menu-action", {
-              detail: { action: "go", ref: task.id, text: "済んだ" },
-            }),
-          );
-        },
-      },
-      {
-        label: "返事を書く",
-        icon: <Reply size={18} />,
-        onSelect: () => {
-          window.dispatchEvent(new CustomEvent<string>("qt-task-reply", { detail: task.id }));
-        },
-      },
-    );
-  }
-  // プロジェクト画面の行だけが渡す。終わった・取り消したタスクには出さない
-  if (opts?.onDelete && task.status !== "done" && task.status !== "cancelled") {
-    items.push({
-      label: "タスクを消す",
-      icon: <Trash2 size={18} />,
-      danger: true,
-      separatorBefore: true,
-      onSelect: opts.onDelete,
-    });
-  }
-  return items;
-}
-
-/** プロジェクトのメニューの項目 (CN-27 (2)) */
-export function projectMenuItems(input: {
-  id?: string | null;
-  name: string;
-  href: string;
-  repo?: string | null;
-}): CtxMenuItem[] {
-  const items: CtxMenuItem[] = [];
-  // FIX-58: 先頭に「名前と目印を変える」、その下に区切り線
-  if (input.id) {
-    items.push({
-      label: "名前と目印を変える",
-      icon: <Pencil size={18} />,
-      onSelect: () => openProjectLabelEditor(input.id as string),
-    });
-  }
-  if (input.repo) {
-    items.push({
-      label: "GitHub で開く",
-      icon: <GitBranch size={18} />,
-      onSelect: () => {
-        window.location.href = `https://github.com/${input.repo}`;
-      },
-    });
-  }
-  items.push(
-    {
-      label: "名前をコピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(input.name),
-    },
-    {
-      label: "リンクをコピー",
-      icon: <LinkIcon size={18} />,
-      onSelect: () =>
-        copyWithToast(`${window.location.origin}${window.location.pathname}${input.href}`),
-    },
-  );
-  return items;
-}
-
-/** 一覧の項目の右端に出る「…」ボタン。押すと右クリックと同じメニューを開く (CN-27 (2)) */
-export function NavMoreButton({
-  items,
-  label,
-  above = false,
-}: {
-  items: CtxMenuItem[];
-  label: string;
-  /** 下端に近い行では、行の上に「…」の右端へそろえて開く (WorkPanel.dc.html) */
-  above?: boolean;
-}) {
-  const api = useCtxMenu();
-  return (
-    <button
-      type="button"
-      className="nav-more"
-      aria-label="その他の操作"
-      aria-haspopup="menu"
-      aria-expanded={false}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const anchor = e.currentTarget as HTMLElement;
-        const rect = anchor.getBoundingClientRect();
-        api.open({
-          items,
-          label,
-          x: above ? rect.right + 4 - 224 : rect.left,
-          y: above ? rect.top - 6 : rect.bottom,
-          sheet: isCoarsePointer(),
-          anchor,
-          above,
-        });
-      }}
-    >
-      <MoreHorizontal size={16} />
-    </button>
-  );
-}
-
-/** 実行先のメニューの項目 (CN-27 (3)) */
-export function executorMenuItems(
-  snapshot: ConsoleSnapshot,
-  executor: ConsoleExecutorItem,
-): CtxMenuItem[] {
-  const items: CtxMenuItem[] = [
-    {
-      label: "詳細を開く",
-      icon: <Eye size={18} />,
-      onSelect: () => {
-        window.location.hash = routeHash({ kind: "resource", executorId: executor.id });
-      },
-    },
-    {
-      label: "名前をコピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(executor.name),
-    },
-  ];
-  const active = snapshot.leases.find(
-    (l) => l.executor_id === executor.id && l.status === "active" && l.task_id,
-  );
-  if (active?.task_id) {
-    items.push({
-      label: "作業中のタスクを開く",
-      icon: <ArrowRight size={18} />,
-      onSelect: () => {
-        window.location.hash = routeHash({ kind: "task", taskId: active.task_id as string });
-      },
-    });
-  }
-  return items;
-}
-
-/** 画像をページの中の画像ビューアーで開く (ImageViewerHost が受ける) */
-export function openImageViewer(src: string): void {
-  window.dispatchEvent(new CustomEvent("qt-image-open", { detail: src }));
-}
-
-/** 添付画像の小さい見本。押すと別のタブではなく、ページの中で大きく開く */
-export function AttachmentThumb({ id, className }: { id: string; className?: string }) {
-  const src = `/api/attachments/${id}`;
-  return (
-    <button
-      type="button"
-      className={className ? `attachment-thumb ${className}` : "attachment-thumb"}
-      aria-label="添付画像を大きく見る"
-      data-attachment-thumb={id}
-      onClick={(e) => {
-        // 判断のカードの行などの、外側の押下で開く操作を起こさない
-        e.stopPropagation();
-        openImageViewer(src);
-      }}
-    >
-      <img src={src} alt="添付画像" loading="lazy" />
-    </button>
-  );
-}
-
-/** 画像ビューアー。背景・閉じるボタン・Esc で閉じる */
-export function ImageViewerHost() {
-  const [src, setSrc] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    const onOpen = (e: Event) => setSrc((e as CustomEvent<string>).detail);
-    window.addEventListener("qt-image-open", onOpen);
-    return () => window.removeEventListener("qt-image-open", onOpen);
-  }, []);
-  if (!src) return null;
-  // スマホの作業パネルと同じ Dialog で重ね、最前面だけがクリックと Escape を受ける
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) setSrc(null);
-      }}
-    >
-      <DialogPortal>
-        <DialogContentPrimitive
-          className="image-viewer"
-          aria-describedby={undefined}
-          data-image-viewer
-        >
-          <DialogTitle className="sr-only">画像</DialogTitle>
-          <button
-            type="button"
-            className="image-viewer-backdrop"
-            aria-label="背景を押して画像を閉じる"
-            onClick={() => setSrc(null)}
-          />
-          <img src={src} alt="添付画像" />
-          <button
-            type="button"
-            className="image-viewer-close"
-            aria-label="画像を閉じる"
-            onClick={() => setSrc(null)}
-          >
-            <X size={20} />
-          </button>
-        </DialogContentPrimitive>
-      </DialogPortal>
-    </Dialog>
-  );
-}
-
-export function AttachmentImages({
-  attachments,
-  className = "bubble-attachments",
-}: {
-  attachments?: { id: string; mime: string; size: number }[];
-  className?: string;
-}) {
-  const list = attachments ?? [];
-  if (list.length === 0) return null;
-  return (
-    <div className={className}>
-      {list.map((a) => (
-        <AttachmentThumb key={a.id} id={a.id} />
-      ))}
-    </div>
-  );
 }
 
 export function MessageBubble({
@@ -1238,122 +340,6 @@ export function MessageBubble({
         <MessageActions item={item} />
       </div>
     </CtxTarget>
-  );
-}
-
-/** GFM の表は手本の形 (白い面・枠・見出し行) で描き、枠だけ横スクロールにする */
-function MarkdownTable({ children }: { children?: React.ReactNode }) {
-  return (
-    <div className="table-scroll">
-      <table>{children}</table>
-    </div>
-  );
-}
-
-/** コードブロックは上に言語名とコピーのボタンを出す */
-function MarkdownPre({ children }: { children?: React.ReactNode }) {
-  const codeEl = (Array.isArray(children) ? children[0] : children) as
-    | React.ReactElement<{ className?: string; children?: React.ReactNode }>
-    | undefined;
-  const lang = /language-([\w-]+)/.exec(codeEl?.props?.className ?? "")?.[1] ?? "";
-  const code = typeof codeEl?.props?.children === "string" ? codeEl.props.children : "";
-  return (
-    <div>
-      <div className="code-head">
-        <span>{lang}</span>
-        <button
-          type="button"
-          className="code-copy"
-          aria-label="コピー"
-          onClick={() => {
-            void navigator.clipboard?.writeText(code).catch(() => undefined);
-          }}
-        >
-          <Copy size={14} />
-        </button>
-      </div>
-      <pre>{children}</pre>
-    </div>
-  );
-}
-
-/** Conductor の返事の Markdown。GFM を描き、生の HTML は描かない */
-function Markdown({ children }: { children: string }) {
-  return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{ table: MarkdownTable, pre: MarkdownPre }}
-      >
-        {closeBareUrls(children)}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
-function workerChip(status: string | null): { tone: string; icon: React.ReactNode; label: string } {
-  switch (status) {
-    case "working":
-      return {
-        tone: "chip-blue",
-        icon: <LoaderCircle size={12} className="spin" />,
-        label: workerStatusLabel("working"),
-      };
-    case "needs_input":
-      return {
-        tone: "chip-amber",
-        icon: <MessageCircle size={12} />,
-        label: workerStatusLabel(status),
-      };
-    case "finished":
-      return {
-        tone: "chip-green",
-        icon: <CircleCheck size={12} />,
-        label: workerStatusLabel(status),
-      };
-    case "failed":
-      return { tone: "chip-red", icon: <CircleX size={12} />, label: workerStatusLabel(status) };
-    case "usage_limited":
-      return {
-        tone: "chip-amber",
-        icon: <TriangleAlert size={12} />,
-        label: workerStatusLabel(status),
-      };
-    default:
-      return {
-        tone: "chip-gray",
-        icon: <LoaderCircle size={12} className="spin" />,
-        label: status ? workerStatusLabel(status) : "開始",
-      };
-  }
-}
-
-/** 閉じた lease は最後の worker.status に関わらず「閉じた」と出す (回るアイコンで作業中に見せない) */
-function leaseChip(lease: ConsoleLeaseItem): {
-  tone: string;
-  icon: React.ReactNode;
-  label: string;
-} {
-  if (lease.status === "active") return workerChip(lease.latest_worker_status);
-  return { tone: "chip-gray", icon: <CircleCheck size={12} />, label: "閉じた" };
-}
-
-/** 動いている Worker の「いまの作業の1行・最後の動き n分前」 */
-export function LeaseActivity({ lease, now }: { lease: ConsoleLeaseItem; now: Date }) {
-  // 閉じた lease の「いまの作業」は過去の1行なので出さない (担当のチップが「閉じた」と示す)
-  if (lease.status !== "active") return null;
-  if (!lease.activity_text && !lease.last_activity_at) return null;
-  return (
-    <div className="lease-activity" data-lease-activity={lease.id}>
-      {lease.activity_text ? (
-        <span className="lease-activity-text">{lease.activity_text}</span>
-      ) : null}
-      {lease.last_activity_at ? (
-        <span className="lease-activity-time">
-          最後の動き {relativeText(lease.last_activity_at, now)}
-        </span>
-      ) : null}
-    </div>
   );
 }
 
@@ -1854,26 +840,6 @@ function Conversation({
   );
 }
 
-function statusIcon(status: string): React.ReactNode {
-  switch (status) {
-    case "in_progress":
-      // FIX-61: 進行中は CN-28 (9) のとおり1回転1秒で回す
-      return <LoaderCircle size={16} className="spin" />;
-    case "waiting":
-      return <CircleHelp size={16} />;
-    case "review":
-      return <Eye size={16} />;
-    case "done":
-      return <CircleCheck size={16} />;
-    case "cancelled":
-      return <CircleX size={16} />;
-    case "interrupted":
-      return <CirclePause size={16} />;
-    default:
-      return <CircleHelp size={16} />;
-  }
-}
-
 /** プロジェクトのタスクの一覧の項目 (左の一覧と同じ形) */
 function TaskRow({
   snapshot,
@@ -2165,287 +1131,6 @@ function ProjectView({
         />
       </div>
     </div>
-  );
-}
-
-function taskLabel(task: ConsoleTaskItem): string {
-  const raw = task.data?.label ?? task.data?.tag ?? task.data?.ref;
-  return typeof raw === "string" && raw.length > 0 ? raw : task.id.slice(0, 8);
-}
-
-function statusTone(status: string): string {
-  switch (status) {
-    case "in_progress":
-      return "blue";
-    case "waiting":
-      return "amber";
-    case "review":
-      return "violet";
-    case "done":
-      return "green";
-    case "interrupted":
-      return "red";
-    default:
-      return "gray";
-  }
-}
-
-function StatusChipLg({ status }: { status: string }) {
-  const tone = statusTone(status);
-  const chipClass =
-    tone === "blue"
-      ? "chip-blue"
-      : tone === "amber"
-        ? "chip-amber"
-        : tone === "violet"
-          ? ""
-          : tone === "green"
-            ? "chip-green"
-            : tone === "red"
-              ? "chip-red"
-              : "chip-gray";
-  const style =
-    tone === "violet" ? { background: "var(--violet-bg)", color: "var(--violet)" } : undefined;
-  return (
-    <span className={`chip chip-lg ${chipClass}`} style={style}>
-      <span className="dot" />
-      {taskStatusLabel(status)}
-    </span>
-  );
-}
-
-function artifactTitle(artifact: ConsoleArtifactItem): string {
-  return shownArtifactTitle({ ...artifact, title: artifactOwnTitle(artifact.data) });
-}
-
-/** タスクの詳細の成果物の1行。作業カードの行と同じ形で、機械の記録も kind の名前で出す */
-function ArtifactRow({
-  artifact,
-  snapshot,
-  now,
-}: { artifact: ConsoleArtifactItem; snapshot: ConsoleSnapshot; now: Date }) {
-  const branch = typeof artifact.data?.branch === "string" ? artifact.data.branch : null;
-  const project = (snapshot.projects ?? []).find(
-    (p) => p.id === artifactProjectId(artifact, snapshot),
-  );
-  return (
-    <ArtifactLine
-      artifact={{ ...artifact, title: artifactOwnTitle(artifact.data) }}
-      repo={project?.repo ?? null}
-      now={now}
-      extra={branch}
-    />
-  );
-}
-
-function artifactProjectId(
-  artifact: ConsoleArtifactItem,
-  snapshot: ConsoleSnapshot,
-): string | null {
-  const task = snapshot.tasks.find((t) => t.id === artifact.task_id);
-  return task?.project_id ?? null;
-}
-
-interface TimelineRow {
-  icon: React.ReactNode;
-  tone: string;
-  title: string;
-  desc?: string | null;
-  typeChip?: string;
-}
-
-/** 出来事のアイコン (「最近」と経過で共通) */
-function recentEventIconNode(icon: RecentEventIcon, size = 18): React.ReactNode {
-  switch (icon) {
-    case "check":
-      return <CircleCheck size={size} />;
-    case "x":
-      return <CircleX size={size} />;
-    case "input":
-      return <MessageCircle size={size} />;
-    case "limit":
-      return <TriangleAlert size={size} />;
-    case "working":
-      // 経過と最近の出来事は過去の記録なので、作業中の出来事も回さない
-      return <Activity size={size} />;
-    case "start":
-      return <Play size={size} />;
-    case "release":
-      return <Square size={size} />;
-    case "repo":
-      return <GitBranch size={size} />;
-    case "pr":
-      return <GitPullRequest size={size} />;
-    case "send":
-      return <Send size={size} />;
-    default:
-      return <Activity size={size} />;
-  }
-}
-
-/** 経過の1行 (Task.dc.html)。文・アイコン・色は「最近」と同じ describeRecentEvent で作る */
-function timelineRow(
-  ev: ConsoleEventItem,
-  leases: ConsoleLeaseItem[],
-  snapshot: ConsoleSnapshot,
-  withinTask: boolean,
-): TimelineRow {
-  // 詳細側のリース (解放済みなど) も引けるよう、スナップショットへ足してから引く
-  const merged: ConsoleSnapshot = {
-    ...snapshot,
-    leases: [...leases, ...snapshot.leases.filter((l) => !leases.some((d) => d.id === l.id))],
-  };
-  const view = describeRecentEvent(ev, merged, { withinTask });
-  return {
-    icon: recentEventIconNode(view.icon, 16),
-    tone: view.tone,
-    title: view.title,
-    desc: view.desc,
-    typeChip: view.title === ev.type ? ev.type : undefined,
-  };
-}
-
-/** 経過の時系列 (2枚目と3枚目で共通)。artifacts を渡すと finished の行に commit 行を添える */
-function TimelineList({
-  events,
-  leases,
-  snapshot,
-  artifacts,
-  withinTask = false,
-}: {
-  withinTask?: boolean;
-  events: ConsoleEventItem[];
-  leases: ConsoleLeaseItem[];
-  snapshot: ConsoleSnapshot;
-  artifacts?: ConsoleArtifactItem[];
-}) {
-  const finishedIdx = events.findIndex((ev) => {
-    const p = ev.payload as { status?: unknown; state?: unknown };
-    return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
-  });
-  // FIX-61 (17): 状態の行き来は1行にまとめ、開くと中身が見える
-  const [openRuns, setOpenRuns] = React.useState<ReadonlySet<number>>(new Set());
-  const groups = groupTimelineEvents(events);
-  let cursor = 0;
-  const renderRow = (ev: ConsoleEventItem, i: number) => {
-    const row = timelineRow(ev, leases, snapshot, withinTask);
-    return (
-      <li key={ev.seq}>
-        <div className="tl-rail">
-          <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
-          {i < events.length - 1 ? <span className="tl-line" /> : null}
-        </div>
-        <div className="tl-body">
-          <div className="tl-head">
-            {row.typeChip ? (
-              <span className="mono-chip mono-chip-sm">{row.typeChip}</span>
-            ) : (
-              <span className="tl-title">{row.title}</span>
-            )}
-            <span className="tl-time">{formatHm(ev.created_at)}</span>
-          </div>
-          {row.desc ? <p className="tl-desc">{row.desc}</p> : null}
-          {artifacts && i === finishedIdx
-            ? artifacts.map((a) => (
-                <div className="commit-row" key={a.id}>
-                  <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
-                  <span className="ref">{artifactRefLabel(a.kind, a.ref)}</span>
-                  <span
-                    style={{
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {artifactTitle(a)}
-                  </span>
-                </div>
-              ))
-            : null}
-        </div>
-      </li>
-    );
-  };
-  return (
-    <ol className="timeline">
-      {groups.map((g) => {
-        if (g.kind === "single") {
-          const i = cursor;
-          cursor += 1;
-          return renderRow(g.event, i);
-        }
-        const runEvents = g.events;
-        const first = runEvents[0];
-        const lastEv = runEvents[runEvents.length - 1];
-        if (!first || !lastEv) return null;
-        const start = cursor;
-        cursor += runEvents.length;
-        const open = openRuns.has(first.seq);
-        const headRow = timelineRow(first, leases, snapshot, withinTask);
-        return (
-          <li key={`run-${first.seq}`}>
-            <div className="tl-rail">
-              <span className={`tl-icon tone-${headRow.tone}`}>{headRow.icon}</span>
-              {cursor < events.length ? <span className="tl-line" /> : null}
-            </div>
-            <div className="tl-body">
-              <div className="tl-head">
-                <button
-                  type="button"
-                  className="tl-group-toggle"
-                  data-timeline-group={first.seq}
-                  aria-expanded={open}
-                  onClick={() =>
-                    setOpenRuns((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(first.seq)) next.delete(first.seq);
-                      else next.add(first.seq);
-                      return next;
-                    })
-                  }
-                >
-                  状態が {runEvents.length} 回変わりました
-                  {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-                <span className="tl-time">
-                  {formatHm(lastEv.created_at)}〜{formatHm(first.created_at)}
-                </span>
-              </div>
-              {open
-                ? runEvents.map((ev) => {
-                    const row = timelineRow(ev, leases, snapshot, withinTask);
-                    return (
-                      <div className="tl-subrow" key={ev.seq}>
-                        <span>{row.typeChip ?? row.title}</span>
-                        <span className="tl-time">{formatHm(ev.created_at)}</span>
-                      </div>
-                    );
-                  })
-                : null}
-              {artifacts && finishedIdx >= start && finishedIdx < cursor
-                ? artifacts.map((a) => (
-                    <div className="commit-row" key={a.id}>
-                      <GitCommitHorizontal size={16} style={{ color: "var(--muted)" }} />
-                      <span className="ref">{artifactRefLabel(a.kind, a.ref)}</span>
-                      <span
-                        style={{
-                          minWidth: 0,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {artifactTitle(a)}
-                      </span>
-                    </div>
-                  ))
-                : null}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 
@@ -2749,43 +1434,6 @@ export function TaskDetailView({
         </div>
       </div>
     </div>
-  );
-}
-
-function kindLabel(kind: string): string {
-  if (kind === "claude-local") return "Claude（ローカル）";
-  if (kind === "claude-cloud") return "Claude（クラウド）";
-  if (kind === "claude-api") return "Claude（API）";
-  if (kind === "muse") return "Web";
-  return kind;
-}
-
-function connectionChip(executor: ConsoleExecutorItem) {
-  // FIX-61 (追加): enabled が false の実行先は灰の丸で「使わない」
-  if (!executor.enabled)
-    return (
-      <span className="chip chip-gray">
-        <span className="dot" />
-        使わない
-      </span>
-    );
-  if (executor.agent_connected === null)
-    return (
-      <span className="chip chip-gray">
-        <span className="dot" />
-        待機
-      </span>
-    );
-  return executor.agent_connected ? (
-    <span className="chip chip-green">
-      <span className="dot" />
-      接続中
-    </span>
-  ) : (
-    <span className="chip chip-red">
-      <span className="dot" />
-      切断
-    </span>
   );
 }
 
@@ -3263,59 +1911,6 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
   );
 }
 
-function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
-  const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
-  if (paused)
-    return (
-      <span className="chip chip-amber">
-        <span className="dot" />
-        一時停止中
-      </span>
-    );
-  if (pool.usage?.level === "stop")
-    return (
-      <span className="chip chip-red">
-        <span className="dot" />
-        上限の手前
-      </span>
-    );
-  if (pool.usage?.level === "save")
-    return (
-      <span className="chip chip-amber">
-        <span className="dot" />
-        節約中
-      </span>
-    );
-  return (
-    <span className="chip chip-green">
-      <span className="dot" />
-      利用できます
-    </span>
-  );
-}
-
-function isConductorLeaseOf(snapshot: ConsoleSnapshot, lease: ConsoleLeaseItem): boolean {
-  if (lease.agent_id) {
-    return (snapshot.agents ?? []).find((a) => a.id === lease.agent_id)?.kind === "conductor";
-  }
-  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
-  return executor?.kind === "conductor";
-}
-
-/** 作業中の数。Conductor の lease は台で何も起こさないので数えない (agents-hosts.md) */
-function workingLeaseCount(snapshot: ConsoleSnapshot): number {
-  return snapshot.leases.filter((l) => l.status === "active" && !isConductorLeaseOf(snapshot, l))
-    .length;
-}
-
-/** サイドバーの台のチップの色と文 (Resources.dc.html)。接続中は緑、切断は赤、それ以外は灰 */
-function hostStateOf(host: ConsoleHostItem): { label: string; color: string } {
-  if (!host.enabled) return { label: "使わない", color: "var(--faint)" };
-  if (host.connected === true) return { label: "接続中", color: "var(--green)" };
-  if (host.connected === false) return { label: "切断", color: "var(--red)" };
-  return { label: "待機", color: "var(--faint)" };
-}
-
 function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const agentControls = useSettingsControls(
     snapshot.agents ?? [],
@@ -3672,133 +2267,6 @@ function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date
         )}
       </div>
     </div>
-  );
-}
-
-/** 契約枠の使用量 (Resources.dc.html の値)。窓ごとに割合の帯と、戻る時刻か残量を出す */
-function PoolUsageMeters({
-  usage,
-  paused,
-  now,
-}: { usage: PoolUsage; paused: string | null; now: Date }) {
-  const labelOf = (kind: string): string =>
-    kind === "five_hour"
-      ? "5 時間"
-      : kind === "seven_day"
-        ? "7 日"
-        : kind === "extra_tokens"
-          ? "追加の枠"
-          : usageWindowLabel(kind);
-  const resetText = (resetsAt: string | null): string | null => {
-    if (!resetsAt) return null;
-    const t = Date.parse(resetsAt);
-    if (!Number.isFinite(t)) return null;
-    // 24時間以内に戻る窓は時刻、それより先は日付で出す
-    const when =
-      t - now.getTime() < 24 * 60 * 60_000
-        ? new Intl.DateTimeFormat("ja-JP", {
-            timeZone: "Asia/Tokyo",
-            hour: "numeric",
-            minute: "2-digit",
-            hourCycle: "h23",
-          }).format(new Date(t))
-        : new Intl.DateTimeFormat("ja-JP", {
-            timeZone: "Asia/Tokyo",
-            month: "numeric",
-            day: "numeric",
-          }).format(new Date(t));
-    return `${when} に戻る`;
-  };
-  return (
-    <>
-      <div className="res-meters" title={`${formatHm(usage.measured_at)} 時点`}>
-        {usage.windows.map((w) => {
-          const pct = usagePercentOf(w);
-          const label = labelOf(w.kind);
-          const note = w.remaining ?? resetText(w.resets_at);
-          return (
-            <div key={w.kind} className="res-meter" data-tone={windowLevelOf(w)}>
-              <div className="res-meter-row">
-                <span>{label}</span>
-                <b>{Math.round(pct)}%</b>
-              </div>
-              <div
-                className="pool-usage-bar"
-                role="meter"
-                aria-label={`${label}の使用率`}
-                aria-valuenow={Math.round(pct)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <span style={{ width: `${pct}%` }} />
-              </div>
-              <span className="res-meter-note">{note ?? "\u00a0"}</span>
-            </div>
-          );
-        })}
-      </div>
-      {paused ? (
-        <div className="res-pool-note">
-          {formatJst(paused)} まで新しい Claude の作業を止めています
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-/**
- * サイドバーの下に出す Claude の使用量 (Main.dc.html の手本)。
- * 値はリソース画面の PoolUsageMeters と同じ pool.usage から、同じ純粋関数で読む。
- * 上が 5時間、下が 1週間。帯と % は使った分で、色は窓ごとの水準 (windowLevelOf) で決める
- */
-function SidebarClaudeUsage({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const usage = claudePoolUsageOf(snapshot.pools ?? []);
-  if (!usage) return null;
-  const windows = sidebarUsageWindows(usage);
-  if (windows.length === 0) return null;
-  const rows = windows.map((w) => {
-    const used = usagePercentOf(w);
-    const pct = Math.round(used);
-    const label = usageWindowLabel(w.kind);
-    const compact = resetsInCompact(w.resets_at, now);
-    return { w, used, pct, label, compact, tone: windowLevelOf(w) };
-  });
-  const ariaLabel = `Claude の使用量（${rows
-    .map((r) => `${r.label} ${r.pct}%${r.compact ? `・${r.compact} 後に戻る` : ""}`)
-    .join("、")}）`;
-  return (
-    <a
-      className="sidebar-claude-usage"
-      href="#/resources"
-      aria-label={ariaLabel}
-      data-sidebar-claude-usage
-    >
-      {rows.map((r) => (
-        <span
-          key={r.w.kind}
-          className="sidebar-claude-row"
-          data-tone={r.tone}
-          title={
-            r.compact
-              ? `${r.label}の使用量 ${r.pct}%・${r.compact}後に戻る`
-              : `${r.label}の使用量 ${r.pct}%`
-          }
-        >
-          <span
-            className="pool-usage-bar"
-            role="meter"
-            aria-label={`${r.label}の使用量`}
-            aria-valuenow={r.pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <span style={{ width: `${r.used}%` }} />
-          </span>
-          <span className="sidebar-claude-pct">{r.pct}%</span>
-          {r.compact ? <span className="sidebar-claude-reset">{r.compact}</span> : null}
-        </span>
-      ))}
-    </a>
   );
 }
 
