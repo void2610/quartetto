@@ -1,6 +1,7 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import {
   type LeaseWithContext,
+  adapterKindOf,
   profileOf,
   workerHostConfigOf,
 } from "./pure/executor.js";
@@ -63,7 +64,9 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
 // --plugin-dir でその Worker の claude だけに読み込ませる (user スコープには入れない)。失敗しても起こす
 export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
-  appliesTo: onHostFolder,
+  // quartetto-worker のプラグインは claude の Worker だけに渡す
+  appliesTo: (lease) =>
+    adapterKindOf(lease) === "claude-local" || adapterKindOf(lease) === "claude-api",
   prepare: prepareWorkerPlugin,
 };
 
