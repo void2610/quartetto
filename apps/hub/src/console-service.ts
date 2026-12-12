@@ -107,6 +107,7 @@ import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
 import { humanActionTaskData, registerHumanDoneArtifact, syncHumanWait } from "./task-state.js";
 import { writeTask } from "./task-write.js";
+import { writeWaiting } from "./waiting-write.js";
 
 interface AgendaRowFull {
   id: string;
@@ -1522,13 +1523,17 @@ export function createConsoleService(
         .bind(parsed.ref)
         .first<{ kind: string; status: string; ref: string | null }>();
       if (ag?.kind === "question_to_human" && ag.status === "open") {
-        await db
-          .prepare(
-            "UPDATE agenda SET status = 'done', resolved_at = ?, updated_at = ? WHERE id = ?",
-          )
-          .bind(ts, ts, parsed.ref)
-          .run();
-        await syncHumanWait(taskEnv, ag.ref);
+        // 知らせは postMessage の最後の notifyInbox が1回出すので、ここでは inbox を渡さない
+        await writeWaiting(taskEnv, async (writeRow) => {
+          await writeRow({
+            kind: "agenda-update",
+            id: parsed.ref as string,
+            status: "done",
+            resolvedAt: ts,
+            updatedAt: ts,
+          });
+          await syncHumanWait(taskEnv, ag.ref);
+        });
       }
     }
     // 人の手の作業のタスクへの go で文が済んだことを言うなら、その発言を human_done として
@@ -1572,15 +1577,21 @@ export function createConsoleService(
     if (!row) return { ok: false };
     await db.prepare("DELETE FROM console_attachments WHERE message_id = ?").bind(row.id).run();
     await db.prepare("DELETE FROM console_messages WHERE id = ?").bind(row.id).run();
-    await db
-      .prepare("UPDATE agenda SET status = 'open', resolved_at = NULL, updated_at = ? WHERE id = ?")
-      .bind(now(), ref)
-      .run();
     const card = await db
       .prepare("SELECT ref FROM agenda WHERE id = ?")
       .bind(ref)
       .first<{ ref: string | null }>();
-    await syncHumanWait(taskEnv, card?.ref);
+    // 知らせは unanswer の最後の notifyInbox が1回出すので、ここでは inbox を渡さない
+    await writeWaiting(taskEnv, async (writeRow) => {
+      await writeRow({
+        kind: "agenda-update",
+        id: ref,
+        status: "open",
+        resolvedAt: null,
+        updatedAt: now(),
+      });
+      await syncHumanWait(taskEnv, card?.ref);
+    });
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
