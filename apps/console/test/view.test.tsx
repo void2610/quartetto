@@ -2739,6 +2739,42 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     },
   );
 
+  it("使用量の取得失敗と更新の途絶を区別し、停止中も直近の取得時刻を残す", () => {
+    const snapshot = structuredClone(detailSnapshot);
+    const pool = snapshot.pools.find((p) => p.id === "muse-pool");
+    if (!pool?.usage) throw new Error("Muse の使用量がありません");
+    const list = (at: Date) => <AppView snapshot={snapshot} now={at} route="#/resources" />;
+    const view = render(list(new Date(+now + 30 * 60000)));
+    const card = () => view.container.querySelector('[data-agent="muse"]')?.closest(".res-pool");
+    expect(card()?.textContent).toContain("使用量の更新なし");
+    pool.usage_failed_at = now.toISOString();
+    view.rerender(list(now));
+    expect(card()?.textContent).toContain("使用量の取得に失敗");
+    expect(card()?.textContent).toContain("最終取得");
+    expect(card()?.textContent).toContain("89%");
+    expect(card()?.textContent).not.toContain("に戻る");
+    expect(card()?.textContent).not.toContain("節約を推奨");
+    pool.paused_until = new Date(+now + 3600_000).toISOString();
+    view.rerender(
+      <AppView
+        snapshot={snapshot}
+        now={now}
+        route="#/resources/agents/muse"
+        agentDetail={agentDetail("muse")}
+      />,
+    );
+    const detail = section(view.container, "枠");
+    expect(detail?.textContent).toContain("一時停止中");
+    expect(detail?.textContent).toContain("使用量の取得に失敗");
+    expect(detail?.textContent).toContain("最終取得");
+    pool.paused_until = null;
+    pool.usage = null;
+    view.rerender(list(now));
+    expect(card()?.textContent).toContain("取得履歴なし");
+    expect(card()?.querySelector('[role="meter"]')).toBeNull();
+    expect(card()?.textContent).not.toContain("利用できます");
+  });
+
   it("Muse: 節約を勧める枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
     const { container } = render(
       <AppView

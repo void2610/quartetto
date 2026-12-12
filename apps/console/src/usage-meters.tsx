@@ -8,14 +8,58 @@ import {
   usageWindowLabel,
   windowLevelOf,
 } from "@quartetto/core/pure/usage";
+import { poolStatus, poolStatusChip } from "./resource-status.js";
 import { formatHm, formatJst } from "./view.js";
 
-/** 契約枠の使用量 (Resources.dc.html の値)。窓ごとに割合の帯と、戻る時刻か残量を出す */
-export function PoolUsageMeters({
-  usage,
-  paused,
+export function PoolHeader({
+  pool,
   now,
-}: { usage: PoolUsage; paused: string | null; now: Date }) {
+  detail = false,
+}: {
+  pool: ConsoleSnapshot["pools"][number];
+  now: Date;
+  detail?: boolean;
+}) {
+  const status = poolStatus(pool, now);
+  const { paused, warning } = status;
+  const usage = pool.usage;
+  const windows =
+    usage?.windows.filter(
+      (w) => !detail || (w.kind !== "extra_tokens" && w.kind !== "spend_limit"),
+    ) ?? [];
+  const last = usage ? `最終取得 ${formatJst(usage.measured_at)}` : "取得履歴なし";
+  return (
+    <>
+      <div className="res-pool-head">
+        <div className="res-pool-title">
+          <span className="res-pool-name">{pool.description || pool.id}</span>
+          {warning && (
+            <span className="res-pool-last">
+              {paused && <span>{warning}</span>}
+              <span>{last}</span>
+            </span>
+          )}
+        </div>
+        {poolStatusChip(pool, status)}
+      </div>
+      {usage && windows.length > 0 && (
+        <PoolUsageMeters usage={{ ...usage, windows }} now={now} historical={!!warning} />
+      )}
+      {paused && (
+        <div className="res-pool-note">
+          {formatJst(paused)} までこの枠を使う新しい作業を止めています
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 契約枠の使用量 (Resources.dc.html の値)。窓ごとに割合の帯と、戻る時刻か残量を出す */
+function PoolUsageMeters({
+  usage,
+  historical,
+  now,
+}: { usage: PoolUsage; historical: boolean; now: Date }) {
   const labelOf = (kind: string): string =>
     kind === "five_hour"
       ? "5 時間"
@@ -45,39 +89,32 @@ export function PoolUsageMeters({
     return `${when} に戻る`;
   };
   return (
-    <>
-      <div className="res-meters" title={`${formatHm(usage.measured_at)} 時点`}>
-        {usage.windows.map((w) => {
-          const pct = usagePercentOf(w);
-          const label = labelOf(w.kind);
-          const note = w.remaining ?? resetText(w.resets_at);
-          return (
-            <div key={w.kind} className="res-meter" data-tone={windowLevelOf(w)}>
-              <div className="res-meter-row">
-                <span>{label}</span>
-                <b>{Math.round(pct)}%</b>
-              </div>
-              <div
-                className="pool-usage-bar"
-                role="meter"
-                aria-label={`${label}の使用率`}
-                aria-valuenow={Math.round(pct)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <span style={{ width: `${pct}%` }} />
-              </div>
-              <span className="res-meter-note">{note ?? "\u00a0"}</span>
+    <div className="res-meters" title={`${formatHm(usage.measured_at)} 時点`}>
+      {usage.windows.map((w) => {
+        const pct = usagePercentOf(w);
+        const label = labelOf(w.kind);
+        const note = w.remaining ?? (historical ? null : resetText(w.resets_at));
+        return (
+          <div key={w.kind} className="res-meter" data-tone={windowLevelOf(w)}>
+            <div className="res-meter-row">
+              <span>{label}</span>
+              <b>{Math.round(pct)}%</b>
             </div>
-          );
-        })}
-      </div>
-      {paused ? (
-        <div className="res-pool-note">
-          {formatJst(paused)} までこの枠を使う新しい作業を止めています
-        </div>
-      ) : null}
-    </>
+            <div
+              className="pool-usage-bar"
+              role="meter"
+              aria-label={`${label}の使用率`}
+              aria-valuenow={Math.round(pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <span style={{ width: `${pct}%` }} />
+            </div>
+            {(!historical || note) && <span className="res-meter-note">{note ?? "\u00a0"}</span>}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
