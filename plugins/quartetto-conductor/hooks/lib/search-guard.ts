@@ -1,0 +1,177 @@
+// Conductor が Worker に渡さず自分で探し続けるのを止めるガード。数は state に持ち、見回りには頼らない
+import { state } from "./state.js";
+
+/** Worker に渡すまでに通す探しの呼び出しの数 */
+export const SEARCH_FREE_CALLS = 3;
+
+const EXEC_TOOL_RE = /(^|__)qt_exec_(start|assign|send)$/;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
+const SEARCH_COMMANDS = new Set(["grep", "rg", "find", "sed", "cat", "head", "tail", "awk"]);
+const GIT_SEARCH_SUBCOMMANDS = new Set(["diff", "show", "log", "grep"]);
+// 次の語を値として取る git の全体オプション
+const GIT_VALUE_OPTIONS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--exec-path",
+]);
+
+/** ターンの終わりと Worker へ渡したときに、探しの数を 0 に戻す */
+export function resetSearchCount(): void {
+  state.searchCalls = 0;
+}
+
+function cleanPath(raw: string): string {
+  return raw.replace(/^["'`(]+/, "").replace(/["'`),:]+$/, "");
+}
+
+/** scratchpad と claude-artifacts の下だけを指すパスかどうか */
+function isExemptPath(raw: string): boolean {
+  const p = cleanPath(raw);
+  if (p === "/private/tmp/claude-501" || p.startsWith("/private/tmp/claude-501/")) return true;
+  if (p === "/tmp/claude-501" || p.startsWith("/tmp/claude-501/")) return true;
+  if (/^(~|\$HOME|\$\{HOME\})\/Documents\/claude-artifacts(\/|$)/.test(p)) return true;
+  return /^\/(Users|home)\/[^/]+\/Documents\/claude-artifacts(\/|$)/.test(p);
+}
+
+function stringArg(input: Record<string, unknown>, key: string): string {
+  const v = input[key];
+  return typeof v === "string" ? v : "";
+}
+
+/** Read・Grep・Glob のうち、画像と免除先だけの読み取りを除いたものが探しかどうか */
+function isSearchToolCall(tool: string, input: Record<string, unknown>): boolean {
+  if (tool === "Read") {
+    const file = stringArg(input, "file_path");
+    return !IMAGE_RE.test(cleanPath(file)) && !isExemptPath(file);
+  }
+  if (tool === "Grep") {
+    const path = stringArg(input, "path");
+    return !(path && isExemptPath(path));
+  }
+  if (tool === "Glob") {
+    const path = stringArg(input, "path");
+    if (path) return !isExemptPath(path);
+    // pattern が免除先の絶対パスで始まるものだけ通す
+    return !isExemptPath(stringArg(input, "pattern").split("*")[0] ?? "");
+  }
+  return false;
+}
+
+/** 引用符を外して語に分ける。引用符の中の空白は語を分けない */
+function tokenize(segment: string): string[] {
+  const out: string[] = [];
+  for (const m of segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    out.push(m[1] ?? m[2] ?? m[3] ?? "");
+  }
+  return out;
+}
+
+interface Segment {
+  /** 探しのコマンドかどうか */
+  search: boolean;
+  /** 免除先だけを指しているかどうか */
+  exempt: boolean;
+  /** cd の行き先 (免除先かどうかの判定に使う) */
+  cdExempt: boolean | null;
+}
+
+function parseSegment(raw: string, cdExemptBefore: boolean): Segment {
+  const tokens = tokenize(raw);
+  let i = 0;
+  // 環境変数の代入と command などの前置きは頭に数えない
+  while (
+    i < tokens.length &&
+    (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i] ?? "") ||
+      ["command", "builtin", "exec", "time", "sudo"].includes(tokens[i] ?? ""))
+  ) {
+    i++;
+  }
+  const head =
+    cleanPath(tokens[i] ?? "")
+      .split("/")
+      .pop() ?? "";
+  const args = tokens.slice(i + 1);
+  if (head === "cd") {
+    const dest = args.find((a) => !a.startsWith("-")) ?? "";
+    return { search: false, exempt: false, cdExempt: dest ? isExemptPath(dest) : false };
+  }
+  let rest: string[] | null = null;
+  const extraPaths: string[] = [];
+  if (SEARCH_COMMANDS.has(head)) {
+    rest = args;
+  } else if (head === "git") {
+    let j = 0;
+    while (j < args.length) {
+      const a = args[j] ?? "";
+      if (GIT_VALUE_OPTIONS.has(a)) {
+        if (a === "-C" && args[j + 1]) extraPaths.push(args[j + 1] as string);
+        j += 2;
+      } else if (a.startsWith("-")) {
+        j++;
+      } else {
+        break;
+      }
+    }
+    if (GIT_SEARCH_SUBCOMMANDS.has(args[j] ?? "")) rest = args.slice(j + 1);
+  }
+  if (rest === null) return { search: false, exempt: false, cdExempt: null };
+  // パスらしい引数を集める。grep・sed・awk の最初の非オプションは型や台本なので除く
+  const candidates = [...extraPaths];
+  let skippedPattern = false;
+  for (let k = 0; k < rest.length; k++) {
+    const a = rest[k] ?? "";
+    if (a === ">" || a === ">>" || a === "2>" || a === "&>") {
+      k++;
+      continue;
+    }
+    if (/^\d*>>?/.test(a) || a.startsWith("-")) continue;
+    if (!skippedPattern && ["grep", "rg", "sed", "awk"].includes(head)) {
+      skippedPattern = true;
+      continue;
+    }
+    if (a.includes("/")) candidates.push(a);
+  }
+  const exempt =
+    candidates.length > 0
+      ? candidates.every((c) => isExemptPath(c) || (cdExemptBefore && !/^[/~$]/.test(c)))
+      : cdExemptBefore;
+  return { search: true, exempt, cdExempt: null };
+}
+
+/** Bash のうち、先頭が探しのコマンドで、免除先だけを指していないものが探しかどうか */
+function isSearchBash(command: string): boolean {
+  let cdExempt = false;
+  let found = false;
+  for (const raw of command.split(/\|\||&&|[|;\n]/)) {
+    const seg = parseSegment(raw, cdExempt);
+    if (seg.cdExempt !== null) cdExempt = seg.cdExempt;
+    if (seg.search && !seg.exempt) found = true;
+  }
+  return found;
+}
+
+/**
+ * メインのループのツールの呼び出しごとに判定する。Worker へ渡す道具は数を戻して通す。
+ * 探しは SEARCH_FREE_CALLS 回まで通し、それを超えたら止める
+ */
+export function checkSearchGuard(
+  tool: string,
+  input: Record<string, unknown>,
+): { deny: string } | null {
+  if (EXEC_TOOL_RE.test(tool)) {
+    resetSearchCount();
+    return null;
+  }
+  if (tool.startsWith("mcp__")) return null;
+  const search =
+    tool === "Bash" ? isSearchBash(stringArg(input, "command")) : isSearchToolCall(tool, input);
+  if (!search) return null;
+  state.searchCalls += 1;
+  if (state.searchCalls <= SEARCH_FREE_CALLS) return null;
+  return {
+    deny: "探しは Muse に渡す。人間の言葉を写した指示書で qt_exec_start（続きなら qt_exec_assign・qt_exec_send）を呼んでから続ける",
+  };
+}
