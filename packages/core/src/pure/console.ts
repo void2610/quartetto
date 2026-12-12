@@ -1248,6 +1248,8 @@ export function taskNowLine(
     .filter((n): n is string => n !== null);
   const prs = openPrs.map((n) => `#${n}`).join("・");
   switch (task.status) {
+    case "deploy_waiting":
+      return "本番へのデプロイ待ちです（Conductor が出します）";
     case "done":
       return "完了しています";
     case "cancelled":
@@ -1397,6 +1399,7 @@ export const TASK_STATUS_LABELS: Record<string, string> = {
   in_progress: "進行中",
   waiting: "待ち",
   review: "レビュー",
+  deploy_waiting: "デプロイ待ち",
   done: "完了",
   interrupted: "中断",
   cancelled: "取り消し",
@@ -1747,7 +1750,14 @@ function workerStatusValue(event: ConsoleEventItem): string {
   return shownWorkerState(state, typeof report === "string" ? report : null);
 }
 
-const STATUS_ROW_STATES = new Set(["review", "waiting", "done", "cancelled", "interrupted"]);
+const STATUS_ROW_STATES = new Set([
+  "review",
+  "waiting",
+  "deploy_waiting",
+  "done",
+  "cancelled",
+  "interrupted",
+]);
 
 /**
  * タスクの経過 (新しい順) のいちばん上を全体の状態に揃える。状態の変化の出来事が無い (古いタスク)、
