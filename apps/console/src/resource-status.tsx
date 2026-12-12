@@ -4,14 +4,7 @@ import type {
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
-export function kindLabel(kind: string): string {
-  if (kind === "claude-local") return "Claude（ローカル）";
-  if (kind === "claude-cloud") return "Claude（クラウド）";
-  if (kind === "claude-api") return "Claude（API）";
-  if (kind === "muse") return "Web";
-  return kind;
-}
-
+export { executorLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
   const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
   if (paused)
@@ -55,7 +48,7 @@ export function workingLeaseCount(snapshot: ConsoleSnapshot): number {
 
 /** サイドバーの台のチップの色と文 (Resources.dc.html)。接続中は緑、切断は赤、それ以外は灰 */
 export function hostStateOf(host: ConsoleHostItem): { label: string; color: string } {
-  if (!host.enabled) return { label: "使わない", color: "var(--faint)" };
+  if (!host.enabled) return { label: "無効", color: "var(--faint)" };
   if (host.connected === true) return { label: "接続中", color: "var(--green)" };
   if (host.connected === false) return { label: "切断", color: "var(--red)" };
   return { label: "待機", color: "var(--faint)" };
