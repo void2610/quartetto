@@ -181,6 +181,15 @@ describe("組み込みの段", () => {
       "progress-artifact",
       "recording",
     ]);
+    expect(names("claude-api")).toEqual([
+      "served-folder",
+      "leftover-work",
+      "worker-plugin",
+      "symptom-acceptance",
+      "unpushed-work",
+      "companion-processes",
+      "recording",
+    ]);
     expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity", "recording"]);
     expect(names("claude-cloud")).toEqual([
       "symptom-acceptance",
@@ -201,4 +210,7 @@ it("同じ Claude エージェントでもコンテナでは台の作業フォ�
   ctx.host.start = "relay";
   ctx.host.config = { platform: "darwin" };
   expect(names()).toContain("served-folder");
+  expect(names()).toContain("unity-slots");
+  ctx.host.config.platform = "linux";
+  expect(names()).not.toContain("unity-slots");
 });
