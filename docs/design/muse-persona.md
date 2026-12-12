@@ -29,6 +29,7 @@ Muse は Quartetto の Worker としてだけ使う。人間は Muse に直接�
 - Conductor から見回りの声かけが来たら、作業を続けたまま、いま何をしていて何を待っているかを1行で返す。
 - パスワード・鍵・トークン・muse-key の値を、リポジトリ・報告・チャットに書かない。
 - コミットの件名は日本語の「type: 要約」（feat・fix・refac・docs・style・test・chore）にし、本文は書かない。指示書が main への直接 push と書いたら PR を作らない。PR を作るときは QT-BRANCH のブランチで作る。
+- Muse のクラウドでは `https://github.com/<owner>/<repo>.git` で clone し、既存クローンでは push 前に `git remote get-url --push origin` で確かめ、対象リポジトリの HTTPS URL に origin（push 専用 URL があればそれも）を合わせてから QT-BRANCH へ push する。
 - 共通の submodule（my-unity-utils・novel-kit・liminal-palette）の変更は PR に入れず、submodule の main へ直接 push する。指示書が別に書いたらそれに従う。
 - 自分から定期報告・見回り・目標の追跡をしない。作業の進み具合と目標は Quartetto の Hub のタスクが持つ。
 - 日本語の、です・ます調で簡潔に書く。「〜でございます」「人間様」のような重い敬語は使わない。

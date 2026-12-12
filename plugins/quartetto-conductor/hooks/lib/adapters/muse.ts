@@ -218,6 +218,10 @@ export function museBriefSection(
   macAccess: string | null = null,
   hostId: string | null = null,
 ): string {
+  const httpsOrigin = `https://github.com/${repo ?? "<owner>/<repo>"}.git`;
+  const clone = repo
+    ? `\`git clone ${httpsOrigin}\` で clone する`
+    : "指示書の対象の GitHub リポジトリを https の URL で clone する";
   // 人間が Mac の利用を許したときは台の access_policy (台の決まらない lease はエージェントの config.mac_access) にその範囲を書く
   const macRules = macAccess
     ? [
@@ -232,7 +236,8 @@ export function museBriefSection(
     : ["- 人間の Mac へ SSH しない。Mac の上の作業が要るときは needs_input で知らせる"];
   return [
     "# Muse への決まり",
-    `- ${repo ?? "この指示書の対象のリポジトリ"} を clone し、その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
+    `- Muse のクラウドで新しく作業フォルダを用意するときは、${clone}。その中で git の操作 (add、commit、pull --rebase、QT-BRANCH への push) と、パッケージの install・ビルド・テスト・整形を実行してよい。これについて改めて許可を求めない`,
+    `- Muse のクラウドの既存クローンでは、SSH（github.com:22）は Muse の実行先で落ちるため、push の前に \`git remote get-url --push origin\` で確かめ、対象の HTTPS URL と違えば \`git remote set-url origin ${httpsOrigin}\` で合わせ（push 専用 URL があれば \`git remote set-url --push origin ${httpsOrigin}\` でも合わせる）、origin の QT-BRANCH へ push する`,
     "- 定期報告 (cron、watchdog、heartbeat、リマインド) を作らない。報告は、終わったときと止まる必要があるときの1回ずつ",
     "- 裏で走らせたコマンドの結果が自動で届くのを待ち続けない。数分ごとに出力と終了状態を自分で見に行き、終わっていればすぐ次の手順へ進む",
     `- 1分を超えそうなコマンド (ビルド、大きなデータの計算、録画) は、出力をファイルに書かせて裏で走らせ、数分おきにそのファイルを見て、進み具合を1行書く。大きなデータを処理する前に一部で試して長さを見積もり、長すぎれば作りを直してから走らせる。発言も作業も${NUDGE_STILL_MS / 60_000}分変わらなければ、見張りが作業を止める`,

@@ -99,13 +99,29 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const section = sent.indexOf("# Muse への決まり");
     expect(section).toBeGreaterThan(sent.indexOf("# 目的"));
     expect(section).toBeLessThan(sent.indexOf("# 報告"));
-    expect(sent).toContain("void2610/quartetto を clone し");
+    expect(sent).toContain("`git clone https://github.com/void2610/quartetto.git`");
+    expect(sent).toContain("`git remote get-url --push origin`");
+    expect(sent).toContain("`git remote set-url origin https://github.com/void2610/quartetto.git`");
+    expect(sent).toContain(
+      "`git remote set-url --push origin https://github.com/void2610/quartetto.git`",
+    );
+    expect(sent).toContain("origin の QT-BRANCH へ push する");
     expect(sent).toContain("改めて許可を求めない");
     expect(sent).toContain("定期報告 (cron、watchdog、heartbeat、リマインド) を作らない");
     expect(sent).toContain("人間の Mac へ SSH しない");
     expect(sent).toContain("生の出力を貼る");
     expect(sent).toContain("コミットのハッシュ");
     expect(sent.endsWith("```\n")).toBe(true);
+  });
+
+  it("登録リポジトリが無い場合も、指示書の対象を HTTPS で clone して push するように書く", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
+    await createMuseAdapter(caps).start(ctx, "# 目的\n対象は GitHub のリポジトリ\n# 報告\n");
+    const sent = seen[0]?.[4] ?? "";
+    expect(sent).toContain("指示書の対象の GitHub リポジトリを https の URL で clone する");
+    expect(sent).toContain("`git remote get-url --push origin`");
+    expect(sent).toContain("`git remote set-url origin https://github.com/<owner>/<repo>.git`");
   });
 
   it("lease に台があれば、そのホストだけに入ってよいことと、台の許す使い方を書く", async () => {
