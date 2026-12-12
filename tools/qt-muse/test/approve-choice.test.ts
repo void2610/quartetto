@@ -16,20 +16,24 @@ const BUTTONS = ["一度だけ許可", "このサイトで常に許可", "許可
 describe("手動の approve で押すボタン", () => {
   it("表に合う SSH github:22 のカードは「このサイトで常に許可」を押す", () => {
     const card =
-      "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
     expect(manualApproveCandidates(card)).toEqual([{ part: "このサイトで常に許可", exact: true }]);
     expect(pressedButton(card, BUTTONS)).toBe("このサイトで常に許可");
+    // 実カードの全文 (後ろに説明の文が続く形) でも同じ
+    const full =
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。 MuseはGitHubに接続してリポジトリ操作を行いたいと考えています。. このタスクはサイドチャット「Console 画面比較画像を作成」から来ています。 詳細を見る 一度だけ許可 このサイトで常に許可 許可しない";
+    expect(pressedButton(full, BUTTONS)).toBe("このサイトで常に許可");
     // 見出しと説明が改行で分かれていても同じ
     const split =
-      "Muse に SSH 経由で github に接続することを許可しますか？\n（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+      "MuseにSSH経由でgithubに接続することを許可しますか？\n「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
     expect(pressedButton(split, BUTTONS)).toBe("このサイトで常に許可");
   });
 
   it("表に合わないカードは今どおり一度だけ許可を押す", () => {
     for (const card of [
-      "Muse に Cloudflare で execute を実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
-      "Muse に SSH 経由で example.com に接続することを許可しますか？（「常に許可」はポート 22 の example.com のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない",
-      "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 443 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない",
+      "MuseにCloudflareでexecuteを実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
+      "MuseにSSH経由でexample.comに接続することを許可しますか？ 「常に許可」はポート22のexample.comのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない",
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート443のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない",
     ]) {
       expect(manualApproveCandidates(card).map((c) => c.part)).not.toContain(
         "このサイトで常に許可",
