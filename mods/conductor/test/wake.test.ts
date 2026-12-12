@@ -1280,6 +1280,129 @@ describe("起床ループ (7.7)", () => {
       expect(state.execStatusCache[lease.id]?.approvalWaiting).toBe(true);
     });
 
+    describe("自動で押してよい承認 (github への SSH)", () => {
+      const githubCard =
+        "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+      const approvalStatus = (card: string) => ({
+        state: "needs_input",
+        approval_waiting: true,
+        permission_request: card,
+        permission_chat_title: "許可待ちのサイドチャット",
+        questions: [`承認待ち：サイドチャット「許可待ちのサイドチャット」で${card}`],
+      });
+
+      it("表に合えば「このサイトで常に許可」を押し、Hub の出来事を1件書いて起こさない", async () => {
+        const { caps, submitted, posted } = fakeCaps(routes);
+        let approval = false;
+        const pressed: unknown[] = [];
+        const deps = {
+          getExecStatus: async () => (approval ? approvalStatus(githubCard) : { state: "working" }),
+          approveAutoExec: async (_lease: unknown, rule: unknown) => {
+            pressed.push(rule);
+            return { chat_title: "許可待ちのサイドチャット" };
+          },
+        };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        approval = true;
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(pressed).toEqual([
+          {
+            id: "ssh-github-port-22",
+            request:
+              "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）",
+            button: "このサイトで常に許可",
+          },
+        ]);
+        // Hub の出来事は自動承認の1件だけ (worker.status の needs_input は書かない)
+        const events = posted.filter((p) => p.url.includes("/v1/events"));
+        const auto = events.filter(
+          (p) =>
+            (p.body.payload as { action?: string } | undefined)?.action ===
+            "permission_auto_approved",
+        );
+        expect(auto).toHaveLength(1);
+        expect(auto[0]?.body).toMatchObject({
+          type: "lease.watch",
+          lease_id: lease.id,
+          task_id: lease.task_id,
+          payload: {
+            action: "permission_auto_approved",
+            rule: "ssh-github-port-22",
+            button: "このサイトで常に許可",
+            permission_request: githubCard,
+            permission_chat_title: "許可待ちのサイドチャット",
+          },
+        });
+        expect((auto[0]?.body.payload as { detail: string }).detail).toContain(
+          "サイドチャット「許可待ちのサイドチャット」",
+        );
+        expect(statusPosts(posted).map((p) => p.body.payload)).toEqual([
+          { state: "working", source: "mod" },
+        ]);
+        // Conductor の起こしには出ない (working のお知らせだけが控えに残る)
+        expect(submitted).toHaveLength(0);
+        expect(
+          state.wakeQueue.items.filter(
+            (item) => item.action === "approval_waiting" || item.text.includes("SSH 経由"),
+          ),
+        ).toHaveLength(0);
+        // 走査の控えから同じ求めがもう一度返っても、押し直さず起こさない
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+        expect(pressed).toHaveLength(1);
+        expect(submitted).toHaveLength(0);
+      });
+
+      it("Cloudflare の execute など表に無い求めは押さずに起こしに出す", async () => {
+        const { caps, submitted, posted } = fakeCaps(routes);
+        let approval = false;
+        let presses = 0;
+        const card =
+          "Muse に Cloudflare で execute を実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+        const deps = {
+          getExecStatus: async () => (approval ? approvalStatus(card) : { state: "working" }),
+          approveAutoExec: async () => {
+            presses += 1;
+            return { chat_title: null };
+          },
+        };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        approval = true;
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(presses).toBe(0);
+        expect(submitted).toHaveLength(1);
+        expect(submitted[0]).toContain("Cloudflare で execute");
+        expect(
+          posted.filter(
+            (p) =>
+              (p.body.payload as { action?: string } | undefined)?.action ===
+              "permission_auto_approved",
+          ),
+        ).toHaveLength(0);
+      });
+
+      it("表に合っても押せなければ、いまどおり起こしに出し、同じ求めは押し直さない", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let approval = false;
+        let presses = 0;
+        const deps = {
+          getExecStatus: async () => (approval ? approvalStatus(githubCard) : { state: "working" }),
+          approveAutoExec: async (): Promise<{ chat_title: string | null }> => {
+            presses += 1;
+            throw new Error("このサイトで常に許可のボタンが見つかりません");
+          },
+        };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        approval = true;
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(presses).toBe(1);
+        expect(submitted).toHaveLength(1);
+        expect(submitted[0]).toContain("SSH 経由で github");
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+        expect(presses).toBe(1);
+        expect(submitted).toHaveLength(1);
+      });
+    });
+
     it("working へ戻る揺れは数え直しになり、経過に残らない", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       let current = "working";

@@ -1,4 +1,5 @@
 // ExecutorAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
+import type { AutoPermissionApproval } from "./permission-approval.js";
 import type { QtReport } from "./report.js";
 
 /** Worker が途中で公開した Artifact。ref は https://claude.ai/artifact/<id> の URL */
@@ -27,7 +28,15 @@ export type ExecStatus =
       /** 照合できた項目の最後の経過。無ければ null */
       panel_active_last?: string | null;
     }
-  | { state: "needs_input"; questions: string[]; approval_waiting?: boolean }
+  | {
+      state: "needs_input";
+      questions: string[];
+      approval_waiting?: boolean;
+      /** 承認カードの求めの文そのもの (自動で押してよい表と照らすのに使う) */
+      permission_request?: string;
+      /** 承認の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
+      permission_chat_title?: string;
+    }
   | { state: "usage_limited"; resets_at?: string }
   | { state: "finished"; report: QtReport; published_artifacts?: PublishedArtifact[] }
   | { state: "failed"; reason: string };
@@ -344,6 +353,15 @@ export interface ExecutorAdapter {
   send(lease: LeaseWithContext, text: string): Promise<void>;
   /** 承認カードのボタンを押すなど、画面側の承認操作ができるアダプターだけが持つ */
   approve?(lease: LeaseWithContext): Promise<void>;
+  /**
+   * 自動で押してよい表 (permission-approval.ts) に合う承認だけを、表のボタンで押す。
+   * 押す直前に実際のカードの文を表と照らし直し、合わなければ押さずに例外にする。
+   * 押したサイドチャットの見出しが分かれば返す (開いている会話なら null)
+   */
+  approveAuto?(
+    lease: LeaseWithContext,
+    approval: AutoPermissionApproval,
+  ): Promise<{ chat_title: string | null }>;
   /** 許可のカードで断る操作ができるアダプターだけが持つ */
   deny?(lease: LeaseWithContext): Promise<void>;
   /**

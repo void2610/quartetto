@@ -31,9 +31,10 @@ export interface DriverLike {
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true; queued?: true }>;
-  approve(taskUrl: string): Promise<{ ok: true }>;
-  approveSite(taskUrl: string, domain: string): Promise<{ ok: true }>;
-  deny(taskUrl: string): Promise<{ ok: true }>;
+  approve(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
+  approveSite(taskUrl: string, domain: string): Promise<{ ok: true; chat_title?: string }>;
+  approveAuto(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
+  deny(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
   cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
@@ -204,6 +205,11 @@ export async function runCommand(
       return driver.reply(taskUrl(parsed.options), text);
     }
     case "approve":
+      // --auto-approve true は、自動で押してよい表に合う承認だけを
+      // 「このサイトで常に許可」で押す (見張りが Conductor を起こさずに使う)
+      if (parsed.options["auto-approve"] === "true") {
+        return driver.approveAuto(taskUrl(parsed.options));
+      }
       return parsed.options.site
         ? driver.approveSite(taskUrl(parsed.options), parsed.options.site)
         : driver.approve(taskUrl(parsed.options));

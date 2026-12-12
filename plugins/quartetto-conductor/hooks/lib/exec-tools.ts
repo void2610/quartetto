@@ -11,6 +11,7 @@ import {
   workerModelFor,
 } from "./pure/executor.js";
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
+import type { AutoPermissionApproval } from "./pure/permission-approval.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { isAcceptedReportBranch } from "./executors/verify.js";
@@ -991,4 +992,24 @@ export async function execSendForLease(
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   await adapterFor(caps, ctx).send(ctx, text);
   await noteSentAndPostWorking(caps.fetch, hubUrl, ctx.lease);
+}
+
+/**
+ * 見張り用: 自動で押してよい表に合う承認だけを、Conductor を起こさずに押す。
+ * 対応しない実行先・押せなかったときは例外にし、呼び出し側 (wake) が
+ * いまどおり Conductor の起こしに出す。Hub への記録は wake が1件書くので、
+ * ここでは worker.status を重ねて書かない
+ */
+export async function execApproveAutoForLease(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string },
+  approval: AutoPermissionApproval,
+): Promise<{ chat_title: string | null }> {
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  const adapter = adapterFor(caps, ctx);
+  if (!adapter.approveAuto) {
+    throw new Error(`executor kind ${ctx.executor.kind} は自動承認に対応していません`);
+  }
+  return adapter.approveAuto(ctx, approval);
 }
