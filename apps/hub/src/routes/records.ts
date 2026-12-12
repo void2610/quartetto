@@ -24,6 +24,7 @@ import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpe
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, registerHumanDoneArtifact, syncHumanWait } from "../task-state.js";
+import { writeWaiting } from "../waiting-write.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
 
 /** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
@@ -462,22 +463,24 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
     const decoded = decodeAttachments(input.attachments);
     const id = generateId("agenda");
     const ts = now();
-    await c.env.DB.prepare(
-      "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?)",
-    )
-      .bind(
+    // カードの作成とタスクの状態の再計算を1つの writeWaiting に入れ、知らせは最後に1回だけ出す
+    // (タスクの状態が変わらなくても、カードが増えたことを Console へ知らせる)
+    const metas = await writeWaiting(c.env, async (writeRow) => {
+      await writeRow({
+        kind: "agenda-insert",
         id,
-        input.kind,
-        input.content,
-        input.ref ?? null,
-        input.due_at ?? null,
-        JSON.stringify(input.options ?? []),
-        ts,
-        ts,
-      )
-      .run();
-    const metas = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
-    await syncHumanWait(c.env, input.ref);
+        agendaKind: input.kind,
+        content: input.content,
+        ref: input.ref ?? null,
+        dueAt: input.due_at ?? null,
+        options: JSON.stringify(input.options ?? []),
+        createdAt: ts,
+        updatedAt: ts,
+      });
+      const inserted = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
+      await syncHumanWait({ DB: c.env.DB }, input.ref);
+      return inserted;
+    });
     const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(id)
       .first<AgendaRow>();
@@ -534,13 +537,18 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
         : row.kind === "followup"
           ? await humanFollowupResolution(db, row.ref, input.status, input.fix)
           : null;
-    await db
-      .prepare(
-        "UPDATE agenda SET status = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE id = ?",
-      )
-      .bind(input.status, resolvedAt, resolution ? stringifyJson(resolution) : null, now(), row.id)
-      .run();
-    await syncHumanWait(c.env, row.ref);
+    // カードの答え・取り消しとタスクの状態の再計算を1つの writeWaiting に入れ、知らせは最後に1回だけ出す
+    await writeWaiting(c.env, async (writeRow) => {
+      await writeRow({
+        kind: "agenda-update",
+        id: row.id,
+        status: input.status,
+        resolvedAt,
+        resolution: resolution ? stringifyJson(resolution) : null,
+        updatedAt: now(),
+      });
+      await syncHumanWait({ DB: db }, row.ref);
+    });
     const updated = await db
       .prepare("SELECT * FROM agenda WHERE id = ?")
       .bind(row.id)
