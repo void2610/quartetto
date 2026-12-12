@@ -280,6 +280,33 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     }
   });
 
+  it("start は置き場があれば --plugin-dir で渡し、user スコープの同じ mod を settings で止める", async () => {
+    const pluginDir =
+      "/Users/user/.local/share/quartetto/worker-plugin/abc1234/plugins/quartetto-worker";
+    const withPlugin: LeaseWithContext = {
+      ...ctx,
+      lease: { ...ctx.lease, external_ref: { worker_plugin_dir: pluginDir } },
+    };
+    const { caps, scripts } = fakeCaps();
+    await createClaudeLocalAdapter(caps).start(
+      withPlugin,
+      "QT-LEASE: lse_0123456789abcdef\nQT-BRANCH: work/x\nQT-PR: draft\n指示書",
+    );
+    const startScript = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
+    expect(startScript).toContain(`--plugin-dir "${pluginDir}" remote-control --spawn session`);
+    expect(startScript).toMatch(/qt_settings\.py" "[^"]+" "work\/x" "\$base" "" "plugin-dir"/);
+    const py = startScript.match(/qt_settings\.py" <<'PYEOF'\n([\s\S]*?)\nPYEOF/)?.[1] ?? "";
+    const dir = mkdtempSync(join(tmpdir(), "qt-settings-"));
+    const out = join(dir, "settings.json");
+    execFileSync("python3", ["-c", py, out, "work/x", "main", "", "plugin-dir"]);
+    const settings = JSON.parse(readFileSync(out, "utf8"));
+    rmSync(dir, { recursive: true, force: true });
+    expect(settings.enabledPlugins).toMatchObject({
+      "quartetto-worker@quartetto": false,
+      "quartetto-worker@synced": false,
+    });
+  });
+
   it("start は選んだモデルを lease ごとの settings の model で渡す (remote-control に --model が無いため)", async () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).start(

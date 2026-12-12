@@ -240,17 +240,34 @@ export function branchSwitchShell(git: string, branch: string, makeBranch: boole
   ];
 }
 
+/**
+ * worker-plugin の段が台に置いた quartetto-worker の置き場 (external_ref.worker_plugin_dir)。
+ * 起動の引数へそのまま埋め込むので、絶対パスで引用符や空白の無い形だけを通す
+ */
+export function workerPluginDirOf(lease: LeaseWithContext): string | null {
+  const dir = lease.lease.external_ref?.worker_plugin_dir;
+  if (typeof dir !== "string" || !/^\/[A-Za-z0-9._/-]+$/.test(dir)) return null;
+  return dir;
+}
+
+/** Worker の claude だけに quartetto-worker を読み込ませる引数。置き場が無ければ付けない (段が起こしに出す) */
+export function workerPluginDirArg(lease: LeaseWithContext): string {
+  const dir = workerPluginDirOf(lease);
+  return dir ? `--plugin-dir "${dir}"` : "";
+}
+
 /** lease ごとの settings (禁止の一覧とモデル) を書く。$base を使う */
 export function workerSettingsShell(
   paths: { stateDir: string; settings: string },
   branch: string,
   model: string,
+  pluginDir: string | null = null,
 ): string[] {
   return [
     `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
     SETTINGS_PY,
     "PYEOF",
-    `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}"`,
+    `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}" "${pluginDir ? "plugin-dir" : ""}"`,
   ];
 }
 
@@ -390,6 +407,9 @@ const SETTINGS_PY = [
   `LEAN = r'''${JSON.stringify(WORKER_LEAN_SETTINGS)}'''`,
   "path, branch, base = sys.argv[1], sys.argv[2], sys.argv[3]",
   'model = sys.argv[4] if len(sys.argv) > 4 else ""',
+  // --plugin-dir で渡すときだけ、user スコープや同期で入った同じ mod を止めて二重に読み込ませない。
+  // 置き場が無ければ止めない (入っている台ではそちらでガードが効く)
+  'plugin_dir = len(sys.argv) > 5 and sys.argv[5] == "plugin-dir"',
   "deny = [",
   // 無人の Worker が質問の画面を出すと誰も答えず止まる。迷ったら qt-report の needs_input で返させる
   '    "AskUserQuestion",',
@@ -412,6 +432,8 @@ const SETTINGS_PY = [
   // Conductor の mod は指示書が届く前の session.start で起こしと Console の待ち受けを始めてしまうので、Worker では読み込まない
   "lean = json.loads(LEAN)",
   'settings = {"permissions": {"deny": deny + lean["deny"]}, "enabledPlugins": {**lean["enabledPlugins"], "quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}}',
+  "if plugin_dir:",
+  '    settings["enabledPlugins"].update({"quartetto-worker@synced": False, "quartetto-worker@quartetto": False})',
   'for key in ("disableClaudeAiConnectors", "autoMemoryEnabled", "skillOverrides"):',
   "    settings[key] = lean[key]",
   // remote-control には --model が無いので、spawn するセッションのモデルは settings の model で渡す
@@ -586,11 +608,16 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         stderr: `${absLog}.err`,
         home,
         claudeArgs: [
+          // --plugin-dir は claude 本体の引数 (remote-control の引数ではない) なので前に置く。
+          // user スコープに入れず、この Worker の claude だけに quartetto-worker を読み込ませる
+          workerPluginDirArg(lease),
           "remote-control --spawn session",
           `--name "qt-${lease.lease.id}"`,
           "--permission-mode bypassPermissions",
           `--settings "${absSettings}"`,
-        ].join(" "),
+        ]
+          .filter(Boolean)
+          .join(" "),
       });
       const git = `git -C "${paths.repoDir}"`;
       const script = [
@@ -615,7 +642,7 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
         ...branchSwitchShell(git, branch, makeBranch),
         // F-09: 記録が残っていると、remote-control がアーカイブ済みのセッションにつなぎ直して失敗する
         `if [ -f "${pointer}" ]; then mv "${pointer}" "${pointer}.bak-$(date +%s)"; fi`,
-        ...workerSettingsShell(paths, branch, model),
+        ...workerSettingsShell(paths, branch, model, workerPluginDirOf(lease)),
         `cat > "${paths.stateDir}/qt_trust.py" <<'PYEOF'`,
         TRUST_PY,
         "PYEOF",

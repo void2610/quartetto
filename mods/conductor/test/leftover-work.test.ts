@@ -97,7 +97,10 @@ function fakeCaps(opts: Opts = {}) {
         ? { exitCode: 1, stdout: "", stderr: "cp: index: Permission denied" }
         : ok(`QT_SALVAGED=${PATCH}\nQT_LEFT=0\n`);
     if (script.includes("QT_SERVED_NONE")) return ok("QT_SERVED_NONE\n");
-    if (script.includes("QT_WP_")) return ok("QT_WP_FROM=abc\nQT_WP_TO=abc\nQT_WP_CURRENT\n");
+    if (script.includes("QT_WP_"))
+      return ok(
+        "QT_WP_DIR=/Users/user/.local/share/quartetto/worker-plugin/abc/plugins/quartetto-worker\nQT_WP_SHA=abc\nQT_WP_READY\n",
+      );
     if (script.includes("echo QT_STARTED")) return ok("TRUST_CREATED\nQT_STARTED\n");
     if (script.includes("grep -o")) return ok(`https://claude.ai/code/${SESSION}\n`);
     return ok("");

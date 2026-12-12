@@ -1,63 +1,88 @@
-// plugin.json の version が変わらず `claude plugin update` が新しいコミットを取らないので、段で入れ直す (docs/design/worker-lifecycle.md の8節)
+// quartetto-worker は user スコープに入れず、台の置き場から --plugin-dir でその Worker の claude だけに
+// 読み込ませる (docs/design/worker-lifecycle.md の8節)。人間も Claude を使う台で人間のセッションに効かせないため
 import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { runOnLeaseHost } from "./executors/claude-local.js";
+import { shellQuote } from "./host-shell.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 import { armFlush, enqueue, persistWakeQueue } from "./wake-queue.js";
 
-export const WORKER_PLUGIN = "quartetto-worker@quartetto";
-export const WORKER_MARKETPLACE = "quartetto";
-// marketplace の取得を含むので ssh の既定より長く待つ
+/** プラグインの元 (quartetto の main)。台に clone し、コミットごとの置き場へ plugins/quartetto-worker だけ写す */
+export const WORKER_PLUGIN_REPO = "https://github.com/void2610/quartetto.git";
+// clone / fetch を含むので ssh の既定より長く待つ
 const TIMEOUT_MS = 3 * 60_000;
 
 export type WorkerPluginOutcome =
-  | { kind: "current"; sha: string }
-  | { kind: "reinstalled"; from: string; to: string }
-  | { kind: "skipped_busy"; from: string; to: string; pids: string[] }
-  | { kind: "not_installed" }
+  | { kind: "ready"; dir: string; sha: string; placed: boolean }
+  | { kind: "stale"; dir: string; sha: string; why: string }
   | { kind: "failed"; why: string };
 
-// uninstall は動いているセッションも読む enabledPlugins と同じ版の cache を消すので、ほかの Worker が動いていれば入れ直さない
-export function workerPluginScript(leaseId: string): string {
+// 置き場は ~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker。
+// コミットごとに分けるので、ほかの Worker が動いていても置き場を書き換えずに新しい版を置ける。
+// user スコープ (~/.claude) には何も書かない
+export function workerPluginScript(repoUrl: string = WORKER_PLUGIN_REPO): string {
   return [
     // launchd や ssh の非対話のシェルでは claude が PATH に無いことがある
     'export PATH="$PATH:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin:/opt/homebrew/bin:$HOME/.local/bin"',
-    'cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"',
-    'if ! command -v claude >/dev/null 2>&1; then echo "QT_WP_FAIL=claude が見つからない"; exit 0; fi',
-    "wp_read() {",
-    `python3 - "$cfg/plugins" "$1" <<'PYEOF'`,
-    "import json, os, sys",
-    "base, what = sys.argv[1], sys.argv[2]",
-    "try:",
-    '    if what == "sha":',
-    '        d = json.load(open(os.path.join(base, "installed_plugins.json")))',
-    `        for e in d.get("plugins", {}).get("${WORKER_PLUGIN}", []):`,
-    '            if e.get("scope") == "user":',
-    '                print(e.get("gitCommitSha") or "")',
-    "                break",
-    "    else:",
-    '        d = json.load(open(os.path.join(base, "known_marketplaces.json")))',
-    `        print(d.get("${WORKER_MARKETPLACE}", {}).get("installLocation") or "")`,
-    "except Exception:",
-    "    pass",
-    "PYEOF",
+    'root="$HOME/.local/share/quartetto/worker-plugin"',
+    'repo="$root/repo"',
+    'wp_fail() { echo "QT_WP_FAIL=$1"; exit 0; }',
+    'if ! command -v git >/dev/null 2>&1; then wp_fail "git が見つからない"; fi',
+    // --plugin-dir の無い claude に渡すと Worker 自体が起動しないので、先に確かめて置き場だけ渡さない形にする
+    "if command -v claude >/dev/null 2>&1 && ! claude --help 2>/dev/null | grep -q -- '--plugin-dir'; then wp_fail \"claude に --plugin-dir が無い\"; fi",
+    'mkdir -p "$root" || wp_fail "プラグインの置き場 ($root) を作れない"',
+    // 更新に失敗したときの控え: 前に置いた版があればそれを渡す (古くてもガードは効く)
+    'existing=""; existing_sha=""',
+    'if [ -d "$repo/.git" ]; then',
+    '  cur=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)',
+    '  if [ -n "$cur" ] && [ -f "$root/$cur/plugins/quartetto-worker/.claude-plugin/plugin.json" ]; then',
+    '    existing="$root/$cur/plugins/quartetto-worker"; existing_sha="$cur"',
+    "  fi",
+    "fi",
+    "wp_stale_or_fail() {",
+    '  if [ -n "$existing" ]; then',
+    '    echo "QT_WP_DIR=$existing"; echo "QT_WP_SHA=$existing_sha"; echo "QT_WP_STALE=$1"; exit 0',
+    "  fi",
+    '  wp_fail "$1"',
     "}",
-    "cur=$(wp_read sha)",
-    'if [ -z "$cur" ]; then echo QT_WP_NOT_INSTALLED; exit 0; fi',
-    `if ! out=$(claude plugin marketplace update ${WORKER_MARKETPLACE} 2>&1); then echo "QT_WP_FAIL=marketplace の update に失敗: $(printf '%s' "$out" | tail -1)"; exit 0; fi`,
-    "mk=$(wp_read marketplace)",
-    'head=$(git -C "$mk" rev-parse HEAD 2>/dev/null || true)',
-    'if [ -z "$head" ]; then echo "QT_WP_FAIL=marketplace の HEAD を読めない ($mk)"; exit 0; fi',
-    'echo "QT_WP_FROM=$cur"',
-    'echo "QT_WP_TO=$head"',
-    'if [ "$cur" = "$head" ]; then echo QT_WP_CURRENT; exit 0; fi',
-    `busy=$(ps -axo pid=,args= 2>/dev/null | grep -E "claude[^ ]* remote-control" | grep "qt-lse_" | grep -v "qt-${leaseId}" | awk '{print $1}' | tr '\\n' ' ')`,
-    'if [ -n "$busy" ]; then echo "QT_WP_BUSY=$busy"; exit 0; fi',
-    `if ! out=$(claude plugin uninstall ${WORKER_PLUGIN} --scope user 2>&1); then echo "QT_WP_FAIL=uninstall に失敗: $(printf '%s' "$out" | tail -1)"; exit 0; fi`,
-    `if ! out=$(claude plugin install ${WORKER_PLUGIN} --scope user 2>&1); then echo "QT_WP_FAIL=uninstall の後の install に失敗し、quartetto-worker が入っていない: $(printf '%s' "$out" | tail -1)"; exit 0; fi`,
-    "new=$(wp_read sha)",
-    'if [ "$new" != "$head" ]; then echo "QT_WP_FAIL=入れ直したが版が ${new:-無し} で HEAD $head と違う"; exit 0; fi',
-    "echo QT_WP_REINSTALLED",
+    'if [ -d "$repo/.git" ]; then',
+    '  if ! out=$(git -C "$repo" fetch --depth 1 origin main 2>&1); then',
+    `    wp_stale_or_fail "プラグインの置き場を最新にできない (fetch 失敗): $(printf '%s' "$out" | tail -1)"`,
+    "  fi",
+    '  if ! out=$(git -C "$repo" reset --hard -q FETCH_HEAD 2>&1); then',
+    `    wp_stale_or_fail "プラグインの置き場を最新にできない (reset 失敗): $(printf '%s' "$out" | tail -1)"`,
+    "  fi",
+    "else",
+    '  tmp="$root/.repo.tmp.$$"',
+    '  rm -rf "${tmp:?}"',
+    `  if ! out=$(git clone -q --depth 1 --branch main ${shellQuote(repoUrl)} "$tmp" 2>&1); then`,
+    '    rm -rf "${tmp:?}"',
+    `    wp_fail "プラグインの置き場を置けない (clone 失敗): $(printf '%s' "$out" | tail -1)"`,
+    "  fi",
+    // 同じ台で同時に起こした Worker が先に置いていたら、そちらを使う
+    '  if [ -d "$repo/.git" ]; then rm -rf "${tmp:?}"; else mv "$tmp" "$repo" || wp_fail "プラグインの置き場を置けない (mv 失敗)"; fi',
+    "fi",
+    'sha=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)',
+    'if [ -z "$sha" ]; then wp_stale_or_fail "プラグインの置き場の版を読めない"; fi',
+    'dest="$root/$sha"',
+    'dir="$dest/plugins/quartetto-worker"',
+    "placed=0",
+    'if [ ! -f "$dir/.claude-plugin/plugin.json" ]; then',
+    '  tmp="$root/.tmp.$$"',
+    '  rm -rf "${tmp:?}"',
+    '  mkdir -p "$tmp" || wp_fail "プラグインの置き場 ($tmp) を作れない"',
+    '  if ! git -C "$repo" archive "$sha" plugins/quartetto-worker | tar -x -C "$tmp" 2>/dev/null; then',
+    '    rm -rf "${tmp:?}"; wp_stale_or_fail "プラグインの置き場へ写せない (archive 失敗)"',
+    "  fi",
+    '  if [ ! -f "$tmp/plugins/quartetto-worker/.claude-plugin/plugin.json" ]; then',
+    '    rm -rf "${tmp:?}"; wp_stale_or_fail "プラグインの置き場へ写せない (plugin.json が無い)"',
+    "  fi",
+    '  if [ -f "$dir/.claude-plugin/plugin.json" ]; then rm -rf "${tmp:?}"; else mv "$tmp" "$dest" || wp_fail "プラグインの置き場を置けない (mv 失敗)"; placed=1; fi',
+    "fi",
+    'echo "QT_WP_DIR=$dir"',
+    'echo "QT_WP_SHA=$sha"',
+    'if [ "$placed" = 1 ]; then echo QT_WP_PLACED; fi',
+    "echo QT_WP_READY",
   ].join("\n");
 }
 
@@ -65,13 +90,13 @@ export function parseWorkerPlugin(out: string): WorkerPluginOutcome {
   const line = (k: string) => out.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim() ?? "";
   const fail = line("QT_WP_FAIL");
   if (fail) return { kind: "failed", why: fail };
-  if (/^QT_WP_NOT_INSTALLED$/m.test(out)) return { kind: "not_installed" };
-  const from = line("QT_WP_FROM");
-  const to = line("QT_WP_TO");
-  if (/^QT_WP_CURRENT$/m.test(out)) return { kind: "current", sha: to };
-  const busy = line("QT_WP_BUSY");
-  if (busy) return { kind: "skipped_busy", from, to, pids: busy.split(/\s+/).filter(Boolean) };
-  if (/^QT_WP_REINSTALLED$/m.test(out)) return { kind: "reinstalled", from, to };
+  const dir = line("QT_WP_DIR");
+  const sha = line("QT_WP_SHA");
+  const stale = line("QT_WP_STALE");
+  if (dir && sha && stale) return { kind: "stale", dir, sha, why: stale };
+  if (dir && sha && /^QT_WP_READY$/m.test(out)) {
+    return { kind: "ready", dir, sha, placed: /^QT_WP_PLACED$/m.test(out) };
+  }
   return { kind: "failed", why: `結果を読めない: ${out.trim().slice(-200) || "(出力なし)"}` };
 }
 
@@ -79,16 +104,14 @@ const short = (sha: string) => sha.slice(0, 7);
 
 export function workerPluginNote(o: WorkerPluginOutcome): string | null {
   switch (o.kind) {
-    case "current":
-      return null;
-    case "reinstalled":
-      return `quartetto-worker を ${short(o.from)} から ${short(o.to)} に入れ直しました`;
-    case "skipped_busy":
-      return `quartetto-worker が ${short(o.from)} で古い (最新 ${short(o.to)}) が、同じ実行先でほかの Worker (pid ${o.pids.join(", ")}) が動いているので入れ直しませんでした。その Worker を閉じた後の起動で入れ直します`;
-    case "not_installed":
-      return "quartetto-worker が user スコープに入っていないので入れ直しませんでした (Worker のガードが効きません)";
+    case "ready":
+      return o.placed
+        ? `quartetto-worker (${short(o.sha)}) を ${o.dir} に置き、--plugin-dir で渡します`
+        : null;
+    case "stale":
+      return `quartetto-worker を最新にできませんでした (${o.why})。前に置いた ${short(o.sha)} を --plugin-dir で渡します`;
     case "failed":
-      return `quartetto-worker を最新にできませんでした: ${o.why}`;
+      return `quartetto-worker の置き場を用意できませんでした: ${o.why} (Worker のガードが効きません)`;
   }
 }
 
@@ -100,17 +123,14 @@ export async function prepareWorkerPlugin(
   let outcome: WorkerPluginOutcome;
   try {
     outcome = parseWorkerPlugin(
-      await runOnLeaseHost(caps, lease, workerPluginScript(lease.lease.id), {
-        timeoutMs: TIMEOUT_MS,
-      }),
+      await runOnLeaseHost(caps, lease, workerPluginScript(), { timeoutMs: TIMEOUT_MS }),
     );
   } catch (err) {
     outcome = { kind: "failed", why: err instanceof Error ? err.message : String(err) };
   }
   const note = workerPluginNote(outcome);
-  if (!note) return null;
-  // 古い mod のままの Worker はガードが効かないので、Conductor のターンの外でも気づけるよう起こしに出す
-  if (outcome.kind === "failed" || outcome.kind === "not_installed") {
+  // ガードが効かない・古いままの Worker は、Conductor のターンの外でも気づけるよう起こしに出す
+  if (outcome.kind !== "ready" && note) {
     const now = Date.now();
     enqueue(
       {
@@ -125,5 +145,10 @@ export async function prepareWorkerPlugin(
     await persistWakeQueue(caps).catch(() => undefined);
     if (env.hubUrl) armFlush(caps, env.hubUrl, now);
   }
-  return { note };
+  if (outcome.kind === "failed") return { note: note ?? undefined };
+  // アダプターの start が --plugin-dir で渡す (claude-local は remote-control の前、claude-api は -p の引数)
+  return {
+    external_ref: { worker_plugin_dir: outcome.dir, worker_plugin_sha: outcome.sha },
+    ...(note ? { note } : {}),
+  };
 }
