@@ -49,7 +49,8 @@ export const LEFTOVER_WORK_STEP: LifecycleStep = {
   prepare: prepareLeftoverWork,
 };
 
-// 直したガードが Worker に届くよう、起こす前に実行先の quartetto-worker を marketplace の HEAD にそろえる。失敗しても起こす
+// 直したガードが Worker に届くよう、起こす前に実行先へ quartetto-worker の置き場を用意し、
+// --plugin-dir でその Worker の claude だけに読み込ませる (user スコープには入れない)。失敗しても起こす
 export const WORKER_PLUGIN_STEP: LifecycleStep = {
   name: "worker-plugin",
   appliesTo: onHostFolder,

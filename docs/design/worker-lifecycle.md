@@ -62,7 +62,7 @@ interface LifecycleStep {
 | `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
 | `served-folder` | claude-local（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | claude-local | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
-| `worker-plugin` | claude-local | prepare | 実行先の marketplace `quartetto` を update し、入っている `quartetto-worker` の `gitCommitSha` が marketplace の HEAD と違えば user スコープで uninstall / install する。同じ実行先でほかの Worker が動いていれば入れ直さない。失敗しても断らない（8節） |
+| `worker-plugin` | claude-local・claude-api | prepare | 実行先に `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
 | `research-follow-up` | work_kind research で始めた lease（lease の `external_ref.work_kind`） | closeCheck | タスクに doc の成果物があるのに、`data.research_follow_up` に取り入れる実装のタスク（`impl_task_id`。その notes にレポートのリンクがあること）も取り入れない理由（`no_adopt_reason`）も無ければ閉じない（`needs_follow_up`） |
 | `unpushed-work` | claude-local | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
@@ -122,15 +122,16 @@ interface LifecycleStep {
 - **別のタスクの lease・どの lease か分からない変更・Hub を読めないとき**は、base のブランチなら理由（どの lease か、なぜ決められないか）を付けて断り、作業フォルダに触らない。
 - **Mac と Windows の台の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
 
-## 8. Worker の mod を最新にする（worker-plugin）
+## 8. Worker の mod をその Worker だけに読み込ませる（worker-plugin）
 
-起きていたこと: 12/5 の時点で、Conductor の台の `quartetto-worker` は 4dec25b（12/4）、Windows の台は 067e871（12/3）のままで、W-05 の直し（11b18bb）が Worker に効いていなかった（`~/.claude/plugins/installed_plugins.json` の `gitCommitSha`）。`plugin.json` の version が 0.1.0 のまま変わらないので `claude plugin update` は新しいコミットを取らず、Conductor の起動スクリプトは `quartetto-conductor` だけを入れ直す。
+`quartetto-worker` は user スコープに入れない。人間も Claude を使う台では、人間のセッションにもガードが効いてしまうためである。代わりに、起こす前に実行先へ置き場を用意し、Worker の claude の起動に `--plugin-dir` で渡す。
 
-- **起こす前に実行先でそろえる。** `claude plugin marketplace update quartetto` の後、`installed_plugins.json` の `quartetto-worker@quartetto`（user スコープ）の `gitCommitSha` と、`known_marketplaces.json` の `installLocation` の `git rev-parse HEAD` を比べる。違えば `claude plugin uninstall … --scope user` と `claude plugin install … --scope user` で入れ直し（起動スクリプトと同じ）、入れ直した後の `gitCommitSha` が HEAD になったことを確かめる。同じなら何もせず、結果の `prepare` にも出さない。
-- **同じ実行先でほかの Worker が動いていれば入れ直さない。** 入れ直しは、動いているセッションも読む `~/.claude/settings.json` の `enabledPlugins` から外して戻し、同じ版（0.1.0）の `plugins/cache` のフォルダを消して書き直す。動いているセッションの hooks がそれで外れたり読めなくなったりしないことを確かめられていない（2026-12-05、Windows の台で Worker のセッションから試せなかった）ので、古い mod のまま動かすより悪い「ガードが外れる」を避ける。ほかの Worker は `--name "qt-lse_…"` の `claude remote-control` で見分け、起こそうとしている lease 自身は数えない。飛ばしたときは版と pid を `prepare` に出し、その Worker を閉じた後の起動で入れ直す。使い回し（`qt_exec_assign`）の Worker は remote-control が残るので、閉じるまで入れ直されない。
-- **失敗しても Worker は起こす。** marketplace の update・入れ直し・ssh の失敗、`quartetto-worker` が入っていないときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。古い mod でも Worker は動き、入っていない mod を勝手に入れることはしない。uninstall の後の install に失敗したときは入っていない状態になるので、その旨を出す。
-- **準備の最後に置く。** 前の段（`unity-slots`・`served-folder`・`leftover-work`）が断ったときに無駄に入れ直さない。片付けの口は持たない。
-- **Mac と Windows の台の両方で動く。** `/bin/sh` で動く形だけを使い、launchd や ssh の非対話のシェルで `claude` が PATH に無いときのために、NixOS の profile・`/opt/homebrew/bin`・`~/.local/bin` を PATH に足す。`CLAUDE_CONFIG_DIR` があればその下を読む。
+- **置き場はコミットごとに分ける。** `~/.local/share/quartetto/worker-plugin/repo` に quartetto の main を clone し（あれば fetch して最新にし）、`~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker` へそのコミットのプラグインだけを写す。段は置き場を lease の `external_ref.worker_plugin_dir`（と `worker_plugin_sha`）に控え、アダプターの `start` が読む。コミットごとに分けるので、同じ実行先でほかの Worker が動いていても、その Worker が読んでいる置き場を書き換えずに新しい版を置ける。古いコミットの置き場は残す（1つ約250KB）。
+- **渡し方。** claude-api は `claude -p` の引数に `--plugin-dir <置き場>` を足す。claude-local は `claude --plugin-dir <置き場> remote-control --spawn session …` と、claude 本体の引数として `remote-control` の前に置く（`remote-control` 自身の引数には無い）。使い回し（`qt_exec_assign`）では起動し直さないので、最初に読み込んだ版のままである。
+- **二重に読み込ませない。** 置き場を渡すときは、lease ごとの settings の `enabledPlugins` で `quartetto-worker@quartetto` と `quartetto-worker@synced` を止める。user スコープや同期で入っている台でも、読み込むのは `--plugin-dir` の写しだけになる。置き場を用意できなかったときは止めない（入っている台ではそちらでガードが効く）。
+- **失敗しても Worker は起こす。** clone・fetch・写しの失敗、`claude` に `--plugin-dir` が無いときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。前に置いた版があれば、最新にできなくてもそれを渡し、その旨を出す。置き場が何も無ければ「Worker のガードが効きません」と出す。user スコープへ入れることはしない。
+- **準備の最後に置く。** 前の段（`unity-slots`・`served-folder`・`leftover-work`）が断ったときに無駄に置かない。片付けの口は持たない。
+- **Mac と Windows の台の両方で動く。** `/bin/sh` で動く形だけを使い、launchd や ssh の非対話のシェルで `claude` が PATH に無いときのために、NixOS の profile・`/opt/homebrew/bin`・`~/.local/bin` を PATH に足す。`~/.claude` には何も書かない。
 
 ## 9. テスト
 
@@ -139,5 +140,5 @@ interface LifecycleStep {
 - `mods/conductor/test/session-archive.test.ts`: `claude-session` の段（closed・cancelled・start_failed、セッションの無い lease、失敗の記録）、見回りが人間のもの・lease のあるもの・動作中・できたてに触らないこと、Muse のサブチャットの片付け。
 - `tools/qt-muse/test/cli.test.ts`: `archive` の引数。
 - `mods/conductor/test/leftover-work.test.ts`: 同じタスクの前の lease の変更をパッチに写して戻してから起動し、指示書と結果の `prepare` にパッチの場所が出ること、別のタスク・分からない変更（lease が無い、閉じた lease、別の作業フォルダ）では触らずに断ること、写せなかったら起動しないこと、作業ブランチのままの書きかけは写さないこと。
-- `mods/conductor/test/worker-plugin.test.ts`: 偽の `claude` と `ps` を PATH に置いて実物のシェルで、版が違えば update → uninstall → install、同じなら入れ直さない、ほかの Worker が動いていれば入れ直さない（起こす lease 自身は数えない）、update の失敗で入れ直さないこと。`qt_exec_start` で入れ直してから起こし、失敗しても起こして `prepare` と起こしに出すこと。
+- `mods/conductor/test/worker-plugin.test.ts`: 一時フォルダを HOME にして実物のシェルで、置き場が無ければ clone してコミットごとの置き場へ写すこと、同じ版なら置き直さないこと、新しいコミットでは別の置き場に置くこと、更新に失敗したら前に置いた版を渡すこと、置けなければ「ガードが効きません」を出すこと、`~/.claude` に何も書かないこと。`qt_exec_start` で置き場を用意してから `--plugin-dir` 付きで起こし、失敗しても起こして `prepare` と起こしに出すこと。claude-api の起動の引数にも `--plugin-dir` が入ること。
 - `mods/conductor/test/served-folder.test.ts`: Remote Control が使っているフォルダでは別の clone で起こし元のフォルダで git を走らせないこと、使っていないフォルダは変わらないこと、起動の失敗・close・cancel で clone を消して `cleanup` に出すこと、書きかけの clone を残して `ok: false` にすること、置き場の外を消さないこと。

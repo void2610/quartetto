@@ -1,131 +1,153 @@
-// 実行先の quartetto-worker を marketplace の HEAD にそろえる段 (docs/design/worker-lifecycle.md の8節)
+// quartetto-worker を user スコープに入れず、台の置き場から --plugin-dir で渡す段
+// (docs/design/worker-lifecycle.md の8節)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
+import { claudeApiSpec } from "../src/executors/claude-api.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
-import { parseWorkerPlugin, workerPluginScript } from "../src/worker-plugin.js";
+import { parseWorkerPlugin, workerPluginNote, workerPluginScript } from "../src/worker-plugin.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
+const PLUGIN_DIR =
+  "/home/user/.local/share/quartetto/worker-plugin/abc1234/plugins/quartetto-worker";
 
 describe("worker-plugin のスクリプト", () => {
   let dir: string;
+  let home: string;
+  let origin: string;
   let head: string;
 
-  // 偽の claude と ps を PATH の先頭に置き、config は一時フォルダにして、実物のシェルで流す
-  function setup(opts: { installed?: string; busy?: string[]; updateFails?: boolean } = {}) {
+  // 元になるリポジトリ (main に plugins/quartetto-worker) と、偽の claude を置いた HOME を作る
+  function setup(opts: { pluginDirArg?: boolean } = {}) {
     dir = mkdtempSync(join(tmpdir(), "qt-wp-"));
+    home = join(dir, "home");
+    origin = join(dir, "origin");
     const bin = join(dir, "bin");
-    const cfg = join(dir, "cfg");
-    const mk = join(cfg, "plugins/marketplaces/quartetto");
+    mkdirSync(join(origin, "plugins/quartetto-worker/.claude-plugin"), { recursive: true });
     mkdirSync(bin, { recursive: true });
-    mkdirSync(mk, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(origin, "plugins/quartetto-worker/.claude-plugin/plugin.json"),
+      JSON.stringify({ name: "quartetto-worker", version: "0.1.0" }),
+    );
     const git = (...args: string[]) =>
-      execFileSync("git", ["-C", mk, ...args])
+      execFileSync("git", ["-C", origin, ...args])
         .toString()
         .trim();
-    git("init", "-q");
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x");
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
     head = git("rev-parse", "HEAD");
-    const installed = (sha: string) =>
-      JSON.stringify({
-        version: 2,
-        plugins: { "quartetto-worker@quartetto": [{ scope: "user", gitCommitSha: sha }] },
-      });
-    if (opts.installed !== undefined) {
-      writeFileSync(join(cfg, "plugins/installed_plugins.json"), installed(opts.installed));
-    }
-    writeFileSync(
-      join(cfg, "plugins/known_marketplaces.json"),
-      JSON.stringify({ quartetto: { installLocation: mk } }),
-    );
     writeFileSync(
       join(bin, "claude"),
       [
         "#!/bin/sh",
         `echo "$*" >> "${dir}/calls"`,
-        opts.updateFails
-          ? 'case "$*" in *"marketplace update"*) echo "network down" >&2; exit 1 ;; esac'
-          : "",
-        `case "$*" in *"plugin install"*) printf '%s' '${installed(head)}' > "${cfg}/plugins/installed_plugins.json" ;; esac`,
+        opts.pluginDirArg === false
+          ? 'echo "Usage: claude [options]"'
+          : 'echo "  --plugin-dir <path>  Load a plugin"',
         "exit 0",
       ].join("\n"),
       { mode: 0o755 },
     );
-    const busy = (opts.busy ?? []).map(
-      (l, i) =>
-        `${100 + i} claude remote-control --spawn session --name qt-${l} --permission-mode bypassPermissions`,
-    );
-    writeFileSync(
-      join(bin, "ps"),
-      ["#!/bin/sh", `cat <<'EOF'`, "1 /sbin/init", ...busy, "EOF"].join("\n"),
-      { mode: 0o755 },
-    );
-    return { bin, cfg };
+    return { bin };
   }
 
-  function run(env: { bin: string; cfg: string }) {
-    const out = execFileSync("/bin/sh", ["-c", workerPluginScript(LEASE)], {
-      env: { ...process.env, PATH: `${env.bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: env.cfg },
+  function run(env: { bin: string }, repoUrl: string = origin) {
+    const out = execFileSync("/bin/sh", ["-c", workerPluginScript(repoUrl)], {
+      env: { ...process.env, PATH: `${env.bin}:${process.env.PATH}`, HOME: home },
     }).toString();
     let calls = "";
     try {
       calls = readFileSync(join(dir, "calls"), "utf8");
     } catch {}
-    return { outcome: parseWorkerPlugin(out), calls };
+    return { outcome: parseWorkerPlugin(out), calls, out };
   }
 
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("入っている版が marketplace の HEAD と違えば update してから uninstall / install で入れ直す", () => {
-    const { outcome, calls } = run(setup({ installed: "067e871aaaa" }));
-    expect(outcome).toEqual({ kind: "reinstalled", from: "067e871aaaa", to: head });
-    expect(calls.trim().split("\n")).toEqual([
-      "plugin marketplace update quartetto",
-      "plugin uninstall quartetto-worker@quartetto --scope user",
-      "plugin install quartetto-worker@quartetto --scope user",
-    ]);
-  });
-
-  it("同じ版なら入れ直さない", () => {
-    const env = setup();
-    writeFileSync(
-      join(env.cfg, "plugins/installed_plugins.json"),
-      JSON.stringify({
-        plugins: { "quartetto-worker@quartetto": [{ scope: "user", gitCommitSha: head }] },
-      }),
-    );
-    const { outcome, calls } = run(env);
-    expect(outcome).toEqual({ kind: "current", sha: head });
-    expect(calls).not.toContain("uninstall");
-  });
-
-  it("ほかの Worker が動いていれば入れ直さない。起こそうとしている lease 自身は数えない", () => {
-    const { outcome, calls } = run(
-      setup({ installed: "067e871aaaa", busy: ["lse_95de873a55db4cdc", LEASE] }),
-    );
-    expect(outcome).toEqual({ kind: "skipped_busy", from: "067e871aaaa", to: head, pids: ["100"] });
-    expect(calls).not.toContain("uninstall");
-
-    const self = run(setup({ installed: "067e871aaaa", busy: [LEASE] }));
-    expect(self.outcome.kind).toBe("reinstalled");
-  });
-
-  it("marketplace の update に失敗したら入れ直さず失敗を返す", () => {
-    const { outcome, calls } = run(setup({ installed: "067e871aaaa", updateFails: true }));
-    expect(outcome).toEqual({ kind: "failed", why: "marketplace の update に失敗: network down" });
-    expect(calls).not.toContain("uninstall");
-  });
-
-  it("入っていなければ何もしない", () => {
+  it("置き場が無ければ clone してコミットごとの置き場へ写し、user スコープに書かない", () => {
     const { outcome, calls } = run(setup());
-    expect(outcome).toEqual({ kind: "not_installed" });
-    expect(calls).toBe("");
+    const placed = join(
+      home,
+      ".local/share/quartetto/worker-plugin",
+      head,
+      "plugins/quartetto-worker",
+    );
+    expect(outcome).toEqual({ kind: "ready", dir: placed, sha: head, placed: true });
+    expect(existsSync(join(placed, ".claude-plugin/plugin.json"))).toBe(true);
+    // ~/.claude (user スコープの設定とプラグイン) には何も書かない
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+    expect(calls).not.toContain("plugin install");
+    expect(calls).not.toContain("--scope");
+    expect(workerPluginScript()).not.toContain("--scope user");
+    expect(workerPluginScript()).not.toContain(".claude/plugins");
+  });
+
+  it("同じ版なら置き直さず、新しいコミットでは別の置き場に置く", () => {
+    const env = setup();
+    const first = run(env);
+    if (first.outcome.kind !== "ready") throw new Error("置き場を用意できなかった");
+    const again = run(env);
+    expect(again.outcome).toEqual({
+      kind: "ready",
+      dir: first.outcome.dir,
+      sha: head,
+      placed: false,
+    });
+    expect(workerPluginNote(again.outcome)).toBeNull();
+
+    writeFileSync(join(origin, "plugins/quartetto-worker/note.txt"), "y");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", origin, ...args])
+        .toString()
+        .trim();
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "y");
+    const nextHead = git("rev-parse", "HEAD");
+    const next = run(env);
+    expect(next.outcome).toEqual({
+      kind: "ready",
+      dir: join(home, ".local/share/quartetto/worker-plugin", nextHead, "plugins/quartetto-worker"),
+      sha: nextHead,
+      placed: true,
+    });
+    // 前の置き場は残る (動いている Worker が読んでいるかもしれない)
+    expect(existsSync(join(first.outcome.dir, ".claude-plugin/plugin.json"))).toBe(true);
+  });
+
+  it("更新に失敗したら前に置いた版を渡し、その旨を出す", () => {
+    const env = setup();
+    const first = run(env);
+    if (first.outcome.kind !== "ready") throw new Error("置き場を用意できなかった");
+    rmSync(origin, { recursive: true, force: true });
+    const { outcome } = run(env);
+    expect(outcome.kind).toBe("stale");
+    if (outcome.kind === "stale") {
+      expect(outcome.dir).toBe(first.outcome.dir);
+      expect(outcome.sha).toBe(head);
+    }
+    expect(workerPluginNote(outcome)).toContain("前に置いた");
+  });
+
+  it("置き場を置けなければ失敗を返し、ガードが効かないことを出す", () => {
+    const env = setup();
+    const { outcome } = run(env, join(dir, "no-such-repo"));
+    expect(outcome.kind).toBe("failed");
+    expect(workerPluginNote(outcome)).toContain("Worker のガードが効きません");
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+  });
+
+  it("claude に --plugin-dir が無ければ置かずに失敗を返す", () => {
+    const { outcome } = run(setup({ pluginDirArg: false }));
+    expect(outcome).toEqual({ kind: "failed", why: "claude に --plugin-dir が無い" });
+    expect(workerPluginNote(outcome)).toContain("Worker のガードが効きません");
   });
 });
 
@@ -204,7 +226,11 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
       task_id: TASK,
       goal: "目的",
       acceptance: ["条件"],
-    }) as Promise<{ error?: string; prepare?: { step: string; note: string }[] }>;
+    }) as Promise<{
+      error?: string;
+      prepare?: { step: string; note: string }[];
+      external_ref?: Record<string, unknown>;
+    }>;
   const idx = (scripts: string[], s: string) => scripts.findIndex((x) => x.includes(s));
 
   beforeEach(() => {
@@ -213,31 +239,47 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
     state.wakeQueue = emptyWakeQueue();
   });
 
-  it("入れ直してから Worker を起こし、結果の prepare に出す", async () => {
+  it("置き場を用意してから --plugin-dir 付きで Worker を起こし、結果の prepare に出す", async () => {
     const { caps, scripts } = fakeCaps({
       exitCode: 0,
-      stdout: "QT_WP_FROM=067e871aaaa\nQT_WP_TO=11b18bbcccc\nQT_WP_REINSTALLED\n",
+      stdout: `QT_WP_DIR=${PLUGIN_DIR}\nQT_WP_SHA=abc1234cccc\nQT_WP_PLACED\nQT_WP_READY\n`,
     });
     const out = await start(caps);
     expect(out.error).toBeUndefined();
     expect(idx(scripts, "QT_WP_")).toBeGreaterThanOrEqual(0);
     expect(idx(scripts, "QT_WP_")).toBeLessThan(idx(scripts, "echo QT_STARTED"));
+    // 起動の引数に置き場が渡り、user スコープへ入れるコマンドは無い
+    const startScript = scripts[idx(scripts, "echo QT_STARTED")] ?? "";
+    expect(startScript).toContain(`--plugin-dir "${PLUGIN_DIR}" remote-control --spawn session`);
+    expect(scripts.join("\n")).not.toContain("--scope user");
+    expect(out.external_ref?.worker_plugin_dir).toBe(PLUGIN_DIR);
     expect(out.prepare).toEqual([
-      { step: "worker-plugin", note: "quartetto-worker を 067e871 から 11b18bb に入れ直しました" },
+      {
+        step: "worker-plugin",
+        note: `quartetto-worker (abc1234) を ${PLUGIN_DIR} に置き、--plugin-dir で渡します`,
+      },
     ]);
     expect(state.wakeQueue.items).toEqual([]);
   });
 
-  it("同じ版なら prepare に何も出さない", async () => {
-    const { caps } = fakeCaps({ exitCode: 0, stdout: "QT_WP_FROM=a\nQT_WP_TO=a\nQT_WP_CURRENT\n" });
+  it("置き場が既にあれば prepare に何も出さず、それでも --plugin-dir で渡す", async () => {
+    const { caps, scripts } = fakeCaps({
+      exitCode: 0,
+      stdout: `QT_WP_DIR=${PLUGIN_DIR}\nQT_WP_SHA=abc1234cccc\nQT_WP_READY\n`,
+    });
     const out = await start(caps);
     expect(out.error).toBeUndefined();
     expect(out.prepare).toBeUndefined();
+    const startScript = scripts[idx(scripts, "echo QT_STARTED")] ?? "";
+    expect(startScript).toContain(`--plugin-dir "${PLUGIN_DIR}"`);
   });
 
-  it("update か入れ直しに失敗しても Worker を起こし、失敗を prepare と起こしに出す", async () => {
+  it("置き場を用意できなくても Worker を起こし、ガードが効かないことを prepare と起こしに出す", async () => {
     for (const wp of [
-      { exitCode: 0, stdout: "QT_WP_FAIL=marketplace の update に失敗: network down\n" },
+      {
+        exitCode: 0,
+        stdout: "QT_WP_FAIL=プラグインの置き場を置けない (clone 失敗): network down\n",
+      },
       { exitCode: 255, stdout: "", stderr: "ssh: connect to host win-a: Connection refused" },
     ]) {
       state.wakeQueue = emptyWakeQueue();
@@ -245,14 +287,45 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
       const out = await start(caps);
       expect(out.error).toBeUndefined();
       expect(idx(scripts, "echo QT_STARTED")).toBeGreaterThan(idx(scripts, "QT_WP_"));
+      // 置き場が無いので --plugin-dir は付けない (起動自体を失敗させない)
+      const startScript = scripts[idx(scripts, "echo QT_STARTED")] ?? "";
+      expect(startScript).not.toContain("--plugin-dir");
       expect(out.prepare?.[0]?.step).toBe("worker-plugin");
-      expect(out.prepare?.[0]?.note).toContain("quartetto-worker を最新にできませんでした");
+      expect(out.prepare?.[0]?.note).toContain("Worker のガードが効きません");
       expect(state.wakeQueue.items).toHaveLength(1);
       expect(state.wakeQueue.items[0]).toMatchObject({
         kind: "worker-plugin",
         category: "attention",
       });
-      expect(state.wakeQueue.items[0]?.text).toContain("最新にできませんでした");
+      expect(state.wakeQueue.items[0]?.text).toContain("ガードが効きません");
     }
+  });
+
+  it("claude-api の起動の引数にも置き場が --plugin-dir で渡る", () => {
+    const lease = {
+      lease: {
+        id: LEASE,
+        executor_id: "api-mac",
+        task_id: TASK,
+        external_ref: { worker_plugin_dir: PLUGIN_DIR },
+      },
+      executor: {
+        id: "api-mac",
+        kind: "claude-api",
+        capabilities: [],
+        config: { ...EXECUTOR_CONFIG["claude-api"] },
+      },
+      project: { id: "demo", repo: "sample-team/demo", config: { ...PROJECT_CONFIG } },
+      task: { id: TASK, title: "タスク" },
+    } as never;
+    const command = claudeApiSpec.runCommand(lease, {
+      binary: "~/.local/libexec/claude-code/claude",
+      binaryShell: '"$qt_bin"',
+      model: null,
+      dir: "/home/user/.local/share/quartetto/claude-api/x",
+      resumeSessionId: null,
+    });
+    expect(command).toContain(`--plugin-dir "${PLUGIN_DIR}"`);
+    expect(command).not.toContain("--scope user");
   });
 });
