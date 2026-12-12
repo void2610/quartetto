@@ -64,6 +64,60 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
   );
 }
 
+type Pool = ConsoleSnapshot["pools"][number];
+
+function resourceCards(
+  agents: ConsoleAgentItem[],
+  providers: ConsoleProviderItem[],
+  pools: Pool[],
+) {
+  // API の枠は提供先が持つ。複数の提供先が同じ枠を使っても、見出しとエージェント行は一度だけ表示する。
+  const api = agents.find((a) => a.kind === "claude-api");
+  const apiIds = new Set(api ? [api.pool_id, ...providers.map((p) => p.pool_id)] : []);
+  const primary = pools.find((pool) => apiIds.has(pool.id))?.id;
+  const groupId = (id: string) => (primary && apiIds.has(id) ? primary : id);
+  const groups = new Map<string, { pools: Pool[]; members: ConsoleAgentItem[] }>();
+  for (const pool of pools) {
+    const id = groupId(pool.id);
+    const group = groups.get(id) ?? { pools: [], members: [] };
+    group.pools.push(pool);
+    groups.set(id, group);
+  }
+  const remaining: ConsoleAgentItem[] = [];
+  for (const agent of agents) {
+    const id = agent === api ? primary : agent.pool_id;
+    const members = (id ? groups.get(groupId(id))?.members : undefined) ?? remaining;
+    members.push(agent);
+  }
+  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
+  const cards = [...groups.values()].map((group) => ({
+    ...group,
+    order: Math.min(...group.members.map((a) => a.sort_order)),
+  }));
+  cards.sort(
+    (a, b) => a.order - b.order || (a.pools[0]?.id ?? "").localeCompare(b.pools[0]?.id ?? ""),
+  );
+  if (remaining.length)
+    cards.push({ pools: [], members: remaining, order: Number.POSITIVE_INFINITY });
+  return cards;
+}
+
+function PoolHeader({ pool, now }: { pool: Pool; now: Date }) {
+  const paused =
+    pool.paused_until !== null && new Date(pool.paused_until) > now ? pool.paused_until : null;
+  return (
+    <>
+      <div className="res-pool-head">
+        <span className="res-pool-name">{pool.description || pool.id}</span>
+        {poolStatusChip(pool, now)}
+      </div>
+      {pool.usage && pool.usage.windows.length > 0 ? (
+        <PoolUsageMeters usage={pool.usage} paused={paused} now={now} />
+      ) : null}
+    </>
+  );
+}
+
 export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
   const agentControls = useSettingsControls(
     snapshot.agents ?? [],
@@ -103,18 +157,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
     !snapshot.conductor.stopped_by_human_at &&
     !isConductorStale(snapshot.conductor, now);
 
-  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
-  const poolOrder = (pool: ConsoleSnapshot["pools"][number]): number => {
-    const orders = agents.filter((a) => a.pool_id === pool.id).map((a) => a.sort_order);
-    return orders.length > 0 ? Math.min(...orders) : Number.POSITIVE_INFINITY;
-  };
-  const shownPools = [...pools].sort(
-    (a, b) => poolOrder(a) - poolOrder(b) || a.id.localeCompare(b.id),
-  );
-  const poolLessAgents = agents.filter(
-    (a) => a.pool_id === null || !pools.some((p) => p.id === a.pool_id),
-  );
-
+  const cards = resourceCards(agents, providers, pools);
   const agentRow = (agent: ConsoleAgentItem) => {
     const workingHostIds = new Set(
       activeLeases
@@ -418,34 +461,21 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
                 <div className="res-label">
                   エージェント <span>{agents.length}</span>
                 </div>
-                {shownPools.map((pool) => {
-                  const members = agents.filter((a) => a.pool_id === pool.id);
-                  const paused =
-                    pool.paused_until !== null && new Date(pool.paused_until) > now
-                      ? pool.paused_until
-                      : null;
-                  return (
-                    <section
-                      key={pool.id}
-                      className="res-pool"
-                      aria-label={pool.description || pool.id}
-                    >
-                      <div className="res-pool-head">
-                        <span className="res-pool-name">{pool.description || pool.id}</span>
-                        {poolStatusChip(pool, now)}
-                      </div>
-                      {pool.usage && pool.usage.windows.length > 0 ? (
-                        <PoolUsageMeters usage={pool.usage} paused={paused} now={now} />
-                      ) : null}
-                      {members.map(agentRow)}
-                    </section>
-                  );
-                })}
-                {poolLessAgents.length > 0 ? (
-                  <section className="res-pool" aria-label="エージェント">
-                    {poolLessAgents.map(agentRow)}
+                {cards.map(({ pools: headers, members }) => (
+                  <section
+                    className="res-pool"
+                    key={headers[0] ? `pool:${headers[0].id}` : "unassigned-agents"}
+                    aria-label={
+                      headers.map((pool) => pool.description || pool.id).join("・") ||
+                      "エージェント"
+                    }
+                  >
+                    {headers.map((pool) => (
+                      <PoolHeader key={pool.id} pool={pool} now={now} />
+                    ))}
+                    {members.map(agentRow)}
                   </section>
-                ) : null}
+                ))}
               </>
             ) : null}
             {hosts.length > 0 ? (
