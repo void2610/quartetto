@@ -50,7 +50,7 @@ function baseUrlOf(lease: LeaseWithContext): string | null {
 function providerModelOf(lease: LeaseWithContext): string {
   const model = workerConfigNullable(lease, "model");
   if (!model) {
-    throw new Error("base_url のある claude-api の行には config.model が要ります");
+    throw new Error("base_url のある提供先の行には model が要ります");
   }
   return model;
 }
@@ -110,7 +110,9 @@ export const claudeApiSpec: HeadlessCliSpec = {
     "- claude.ai の道具 (Artifact・リモートのセッション) は無い。画像や文書はファイルのパスを報告に書く",
   ],
   runCommand(lease, opts) {
-    const keyFileRaw = workerConfigString(lease, "api_key_file");
+    const keyName = workerConfigString(lease, "api_key_file");
+    // 提供先の行は鍵のファイルの名前だけを持つ。パスで書かれた古い行はそのまま読む
+    const keyFileRaw = keyName.includes("/") ? keyName : `~/.config/quartetto/keys/${keyName}`;
     const keyFile = hostPath(keyFileRaw);
     const baseUrl = baseUrlOf(lease);
     const authEnv = workerConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
