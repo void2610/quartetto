@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { antigravitySpec, parseAntigravityEvents } from "../src/executors/antigravity.js";
 import { createAntigravityAdapter } from "../src/executors/antigravity.js";
-import { createHeadlessCliAdapter } from "../src/executors/cli-common.js";
+import { createHeadlessCliAdapter, parseCliEvents } from "../src/executors/cli-common.js";
 import { parseCodexEvents } from "../src/executors/codex.js";
 import { createCodexAdapter } from "../src/executors/codex.js";
 import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
@@ -399,4 +399,13 @@ describe("antigravity アダプター", () => {
     const status = await createHeadlessCliAdapter(caps, antigravitySpec).status(ctx("antigravity"));
     expect(status.state).toBe("working");
   });
+});
+
+it("CLI のログは案内文と不完全な JSON 行を除いて順番に解釈する", () => {
+  const text = ["notice", '{"value":"a"}', "{", '  {"value":"b"}', '{"val'].join("\n");
+  expect(
+    parseCliEvents(text, (out, event) => {
+      out.note = (out.note ?? "") + event.value;
+    }).note,
+  ).toBe("ab");
 });

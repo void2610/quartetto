@@ -1,0 +1,71 @@
+// 台とエージェントのラベルは配置条件、ここは操作を実装するアダプターの契約
+import type { AgentKind } from "./agents-hosts.js";
+
+export type WorkerKind =
+  | Exclude<AgentKind, "conductor" | "claude">
+  | "claude-local"
+  | "claude-cloud";
+
+interface WorkerProfile {
+  session: "claude" | "muse" | "cli";
+  hostFolder: boolean;
+  model: "work_kind" | "api" | "config" | "none";
+  reuse: boolean;
+  interrupt: boolean;
+  send: "midway" | "after_turn";
+  approval: boolean;
+  publish: boolean;
+}
+
+const claudeSession = {
+  session: "claude",
+  hostFolder: false,
+  model: "work_kind",
+  reuse: true,
+  interrupt: true,
+  send: "midway",
+  approval: false,
+  publish: true,
+} as const;
+
+const headless = {
+  session: "cli",
+  hostFolder: false,
+  model: "config",
+  reuse: true,
+  interrupt: false,
+  send: "after_turn",
+  approval: false,
+  publish: false,
+} as const;
+
+export const WORKER_PROFILES: Readonly<Record<WorkerKind, WorkerProfile>> = {
+  "claude-local": { ...claudeSession, hostFolder: true },
+  "claude-cloud": claudeSession,
+  "claude-api": { ...headless, hostFolder: true, model: "api" },
+  codex: headless,
+  antigravity: headless,
+  muse: {
+    session: "muse",
+    hostFolder: false,
+    model: "none",
+    reuse: false,
+    interrupt: true,
+    send: "midway",
+    approval: true,
+    publish: false,
+  },
+};
+
+export function isWorkerKind(kind: string): kind is WorkerKind {
+  return Object.hasOwn(WORKER_PROFILES, kind);
+}
+
+export function workerProfile(kind: string): WorkerProfile | null {
+  return isWorkerKind(kind) ? WORKER_PROFILES[kind] : null;
+}
+
+export function resolveAdapterKind(executor: string, agent?: string, start?: string): string {
+  if (agent === "claude") return start === "container" ? "claude-cloud" : "claude-local";
+  return agent || executor;
+}

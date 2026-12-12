@@ -1,4 +1,5 @@
 import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
+import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
@@ -141,8 +142,10 @@ describe("Console の「止める」を mod がその場で処理する", () => 
 
   it("interrupt を持つアダプターは INTERRUPTIBLE_EXECUTOR_KINDS とそろう (Console はこの一覧で出し分ける)", () => {
     const caps = {} as Caps;
-    for (const kind of ["claude-local", "claude-cloud", "muse", "codex", "antigravity"]) {
+    for (const [kind, profile] of Object.entries(WORKER_PROFILES)) {
       const adapter = createAdapter(caps, kind);
+      expect(adapter?.kind).toBe(kind);
+      expect(Boolean(adapter?.approve && adapter?.deny), kind).toBe(profile.approval);
       expect(Boolean(adapter?.interrupt), kind).toBe(INTERRUPTIBLE_EXECUTOR_KINDS.includes(kind));
     }
   });

@@ -7,25 +7,15 @@
 import type { ExecutorAdapter } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
-import { type CliEvents, type HeadlessCliSpec, createHeadlessCliAdapter } from "./cli-common.js";
+import {
+  type CliEvents,
+  type HeadlessCliSpec,
+  createHeadlessCliAdapter,
+  parseCliEvents,
+} from "./cli-common.js";
 
 export function parseCodexEvents(text: string): CliEvents {
-  const out: CliEvents = {
-    sessionId: null,
-    finalText: null,
-    errorText: null,
-    waiting: false,
-    note: null,
-  };
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
-    let ev: Record<string, unknown>;
-    try {
-      ev = JSON.parse(trimmed) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
+  return parseCliEvents(text, (out, ev) => {
     const type = typeof ev.type === "string" ? ev.type : "";
     if (type === "thread.started" && typeof ev.thread_id === "string") {
       out.sessionId = ev.thread_id;
@@ -48,8 +38,7 @@ export function parseCodexEvents(text: string): CliEvents {
         out.note = item.command.slice(0, 120);
       }
     }
-  }
-  return out;
+  });
 }
 
 export const codexSpec: HeadlessCliSpec = {
