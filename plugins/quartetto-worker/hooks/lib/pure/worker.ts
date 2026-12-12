@@ -242,22 +242,29 @@ export function profileOf(ctx: LeaseWithContext) {
   return workerProfile(adapterKindOf(ctx));
 }
 
-/** Worker の設定の鍵を持つ行。Muse のつながりは操作するブラウザの台、エージェントの無い古い lease はエージェントの行 */
+/**
+ * Worker の設定の鍵を持つ行。Muse のつながり (ssh_host・repo_root) は操作するブラウザの台
+ * (control_host のホスト) の行、台の決まらない Muse の mac_access はエージェントの行が持つ
+ * (台が決まれば、その台の access_policy を読む)。エージェントの無い古い lease はエージェントの行。
+ * tool は、その行を登録し直す道具の名前 (断るときの文言に使う)
+ */
 function configOwnerOf(
   ctx: LeaseWithContext,
   key: string,
-): { label: string; config: Record<string, unknown> } {
+): { label: string; config: Record<string, unknown>; tool: string } {
   const { agent } = ctx;
-  if (!agent) return { label: `agent ${ctx.worker.id}`, config: ctx.worker.config };
+  if (!agent)
+    return { label: `agent ${ctx.worker.id}`, config: ctx.worker.config, tool: "qt_agent_put" };
   if (PROVIDER_KEYS.has(key) || (key === "model" && ctx.provider)) {
-    if (!ctx.provider) return { label: `agent ${agent.id} の提供先`, config: {} };
-    return { label: `provider ${ctx.provider.id}`, config: ctx.provider };
+    if (!ctx.provider)
+      return { label: `agent ${agent.id} の提供先`, config: {}, tool: "qt_provider_put" };
+    return { label: `provider ${ctx.provider.id}`, config: ctx.provider, tool: "qt_provider_put" };
   }
-  if (isAgentConfigKey(agent.kind, key))
-    return { label: `agent ${agent.id}`, config: agent.config ?? {} };
+  if (isAgentConfigKey(agent.kind, key) || key === "mac_access")
+    return { label: `agent ${agent.id}`, config: agent.config ?? {}, tool: "qt_agent_put" };
   const host = profileOf(ctx)?.session === "muse" ? ctx.controlHost : ctx.host;
-  if (!host) return { label: `agent ${agent.id} のホスト`, config: {} };
-  return { label: `host ${host.id}`, config: host.config ?? {} };
+  if (!host) return { label: `agent ${agent.id} のホスト`, config: {}, tool: "qt_host_put" };
+  return { label: `host ${host.id}`, config: host.config ?? {}, tool: "qt_host_put" };
 }
 
 /** Worker が動く台のつながりの設定 (platform などを読む) */
@@ -282,7 +289,7 @@ export function leaseConfigString(ctx: LeaseWithContext, key: string): string {
   const owner = configOwnerOf(ctx, key);
   const value = owner.config[key];
   if (typeof value !== "string" || !value) {
-    throw new Error(`${owner.label} の config.${key} がありません`);
+    throw new Error(`${owner.label} の config.${key} がありません。${owner.tool} で登録する`);
   }
   return value;
 }
