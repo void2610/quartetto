@@ -36,7 +36,7 @@ Console の実行先の設定（`/api/executors/:id/settings`）は `enabled` �
 | claude-cloud | `environment_id` |
 | muse | `ssh_host`・`repo_root`・`mac_access`（許していなければ `null`） |
 | codex・antigravity | `ssh_host`・`repo_root`・`cli_path`・`model`（指定しないなら `null`） |
-| claude-api | `ssh_host`・`platform`（`darwin`）・`repo_root`・`cli_path`（`~/` から書ける）・`api_key_file`（`{"apiKey": …}` の JSON。claude-sdk-chat の設定を指す）・`model`（`null` なら work_kind で決まる） |
+| claude-api | `ssh_host`・`platform`（`darwin`）・`repo_root`・`cli_path`（`~/` から書ける）・`api_key_file`（claude-sdk-chat の設定 `{"apiKey": …}` か、鍵そのものを書いたファイル）・`model`（`null` なら work_kind で決まる）。提供元の行はエージェントの行に `base_url`・`auth_env` を足す（[agents-hosts.md](agents-hosts.md)） |
 | conductor | `relay_host`（Conductor が動く台の中継名。止まったとき Hub がその中継エージェントに起こし直させる） |
 
 SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` は、実行先でなく台の行（[agents-hosts.md](agents-hosts.md)）から引く。

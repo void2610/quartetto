@@ -10,7 +10,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに `key:anthropic-api` と `os:macos`（鍵は台の claude-sdk-chat の設定から plutil で読む）、Muse は `reach:ssh` |
+| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに鍵のラベル（Anthropic の行は `key:anthropic-api`、提供元の行は `key:<鍵のファイル名>`）と `os:macos`、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
@@ -19,7 +19,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `conductor` | `relay_host`（Conductor がいま動いている台。起こし直しで変わる） |
 | `claude` | なし |
-| `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる） |
+| `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる）。ほかに省略できる `base_url`（Anthropic 互換の提供元の接続先。あれば Worker の claude に `ANTHROPIC_BASE_URL` として渡し、`model` は必須）と `auth_env`（鍵を渡す環境変数。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN`、既定は `ANTHROPIC_API_KEY`） |
 | `muse` | `control_host`（Muse を操作するブラウザが動く台） |
 | `antigravity`・`codex` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
 
@@ -47,7 +47,14 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
 
-見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがある台には `key:anthropic-api` を付ける（鍵は有無だけを見て、値は報告に載せない）。
+見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがある台には `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
+
+提供元を 1 つ足すのは、鍵のファイルとエージェントの行だけにする。
+
+1. 台の `~/.config/quartetto/keys/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次の台の報告で `key:<名前>` が付く）。
+2. `PUT /v1/agents/:id` で `kind: "claude-api"` の行を 1 つ足す。`needs` に `tool:claude`・`key:<名前>`・`os:macos`、`config` に `api_key_file`（鍵のファイル）・`cli_path`・`model`（提供元のモデル）・`base_url`（提供元の接続先）と、要れば `auth_env` を書く。
+
+`base_url` のある行の Worker は、継いだ Anthropic の鍵を外し、`ANTHROPIC_BASE_URL` と `auth_env` で選んだ変数の鍵、`ANTHROPIC_MODEL`・`ANTHROPIC_DEFAULT_OPUS_MODEL`・`ANTHROPIC_DEFAULT_SONNET_MODEL`・`ANTHROPIC_DEFAULT_HAIKU_MODEL` のすべてに `config.model`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` を渡して起こす（サブエージェントも同じ提供元のモデルで動く）。鍵の読み方は、`api_key_file` が claude-sdk-chat の設定なら plutil で `apiKey` を抜き、それ以外はファイルの中身を前後の空白を除いてそのまま鍵とする。提供元が 429（回数・枠の上限）を返して止まったら、今の Claude の上限と同じく `usage_limited` として起こしに出す。
 
 ## 組めるか
 
@@ -73,7 +80,7 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 
 ## 台とエージェントの表から引くもの
 
-- アダプターは lease のエージェントの種類で選ぶ（`claude` は台の `start` が `container` なら入れ物、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease の台の行から、エージェントの設定（`api_key_file`・`cli_path`・`model`）はエージェントの行から引く（`workerConfigString`）。Muse のつながりは、入る台ではなく `control_host` の台から引く。エージェントの無い古い lease だけ、実行先の行から引く。
+- アダプターは lease のエージェントの種類で選ぶ（`claude` は台の `start` が `container` なら入れ物、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease の台の行から、エージェントの設定（`api_key_file`・`cli_path`・`model`・`base_url`・`auth_env`）はエージェントの行から引く（`workerConfigString`・`workerConfigOptional`）。Muse のつながりは、入る台ではなく `control_host` の台から引く。エージェントの無い古い lease だけ、実行先の行から引く。
 - SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡された台の行の `config.ssh_user`。行の無い台は 404。
 - Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` の台のうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許した台だけ返す。
 - Conductor の見回り（台の生き死に・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、実行先の行ではなく台の表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継の台、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` の台。
