@@ -147,10 +147,7 @@ export async function pollUntilCardGone(
   return !(await isPresent());
 }
 
-/**
- * 許可のカードが出ているときに reply を止める理由。カードが無いときと、
- * ほかのスレッドのカードのときは null (宛先への送信は止めない)
- */
+/** ほかのスレッドのカードで宛先への送信を止めないよう、持ち主のときだけ止める理由を返す */
 export function replyBlockedByPermissionCard(
   cardText: string | null,
   targetTitle?: string | null,
@@ -955,17 +952,14 @@ export class MuseDriver {
       const streaming = (await page.locator(SELECTORS.streamingSelector).count()) > 0;
       const stopButton = await findButtonInConversation(page, SELECTORS.stopNamePart);
       const stop = streaming ? (stopButton ?? "streaming") : stopButton;
-      // 許可のカード (許可する/許可しない の対) は、本文ごと読む。カードがあれば承認より優先する。
-      // カードはほかのスレッドの画面にも出るため、持ち主の見出しが宛先と違う
-      // カードはこの lease の承認待ちにしない。宛先の見出しはパネルの照合にも使う
+      // カードはほかのスレッドの画面にも出るため、持ち主が宛先と違うものはこの lease の承認待ちにしない
       const rawPermissionText = await this.permissionCardText(page);
       const targetTitle = await this.currentThreadTitle(page);
       const permissionText = permissionCardBelongsTo(rawPermissionText, targetTitle)
         ? rawPermissionText
         : null;
       let approvalText: string | null = null;
-      // ほかのスレッドのカードのボタンで承認待ちにしないよう、素のカードがある間は
-      // ボタンだけの承認の判定に回さない
+      // ほかのスレッドのカードのボタンで承認待ちにしないよう、素のカードがある間はボタンだけの判定に回さない
       const denyPresent =
         !rawPermissionText &&
         (await Promise.all(
@@ -1011,8 +1005,7 @@ export class MuseDriver {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
-      // パネルは前に出ているスレッドの表示のままのことがあるため、名前の行が
-      // 宛先の見出しと合うときだけ表示を返し、合わなければ unknown にする
+      // パネルは前に出ているスレッドの表示のままのことがあるため、名前が宛先と合うときだけ表示を返す
       const effectivePanelStatus = panelRaw
         ? panelStatusForThread(panelRaw.lines, targetTitle)
         : null;
@@ -1078,8 +1071,7 @@ export class MuseDriver {
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
           : [];
       const rawActiveLines = knownDetail ?? active.flatMap((a) => a.lines);
-      // 詳細を開いて初めて別のタスクの作業場所や task id が出ることがあるため、
-      // 経過として返す前にここでも確かめ、別タスクのものなら経過を返さない
+      // 詳細で初めて別タスクの印が出ることがあるため、経過として返す前にも確かめる
       const activeLines = textHasForeignTask(rawActiveLines.join("\n"), owner?.task_id ?? null)
         ? []
         : rawActiveLines;
@@ -1887,9 +1879,7 @@ export class MuseDriver {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
       // 許可のカードが出ている間は返信がスレッドに入らない (2026-11-30 実測)。
-      // 入っていないのに ok を返さないよう、カードを理由にエラーを返す。
-      // ほかのスレッドのカードは宛先への送信を止めないため、持ち主の見出しが
-      // あるときだけ宛先の見出しと照らす
+      // ほかのスレッドのカードは宛先への送信を止めないため、持ち主の見出しがあるときだけ照らす
       const cardText = await this.permissionCardText(page);
       const blocked = replyBlockedByPermissionCard(
         cardText,
