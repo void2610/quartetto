@@ -1,5 +1,5 @@
 import type { ConsoleSnapshot, ConsoleTaskDetail } from "@quartetto/core/pure/console";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const now = new Date("2026-11-29T03:00:00.000Z");
@@ -152,7 +152,7 @@ function expectSheetClosed(): void {
 
 async function waitForDialog(): Promise<HTMLElement> {
   let dialog: HTMLElement | null = null;
-  await vi.waitFor(() => {
+  await waitFor(() => {
     dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.getAttribute("data-state")).toBe("open");
   });
@@ -163,15 +163,19 @@ async function waitForDialog(): Promise<HTMLElement> {
 describe("スマホ幅でシートから開く (client.tsx の document 側の処理)", () => {
   afterAll(async () => {
     // client.tsx の描き直しが環境の終了後に残らないよう、最後の反映を待ってから終える
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
   });
 
+  const messages: unknown[] = [];
   beforeAll(async () => {
     document.body.innerHTML = '<div id="app"></div>';
     // スマホ幅 (390px) として扱う。作業パネルのボタンがシートを開く側になる
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
-    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "/api/messages") messages.push(JSON.parse(String(init?.body)));
       // /api/wait は長い待ち受け。テストでは返さない
       if (url.includes("/api/wait")) return new Promise<Response>(() => {});
       if (url.includes("/api/snapshot")) return Promise.resolve(jsonResponse(snapshot));
@@ -192,8 +196,10 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
       }
       return Promise.resolve(jsonResponse({}));
     });
-    await import("../src/client.js");
-    await vi.waitFor(() => {
+    await act(async () => {
+      await import("../src/client.js");
+    });
+    await waitFor(() => {
       expect(document.querySelector("[data-hamburger]")).not.toBeNull();
     });
   });
@@ -209,7 +215,7 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     expect(link.closest("[data-sidebar]")).toBeNull();
     fireEvent.click(link);
     // jsdom の # 遷移は遅れて届くため、閉じたことと合わせて待つ
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expectSheetClosed();
       expect(window.location.hash).toBe("#/projects/demo");
     });
@@ -217,7 +223,9 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
 
   it("作業パネルのシートでタスクのリンクを押すとシートが閉じてタスクが見える", async () => {
     window.location.hash = "#/conductor";
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     const toggle = document.querySelector("[data-panel-toggle]");
     if (!toggle) throw new Error("作業パネルのボタンがありません");
     fireEvent.click(toggle);
@@ -225,7 +233,7 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     const link = dialog.querySelector('a[href="#/tasks/tsk_fedcba9876543210"]');
     if (!link) throw new Error("シート内にタスクのリンクがありません");
     fireEvent.click(link);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expectSheetClosed();
       expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
     });
@@ -233,7 +241,9 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
 
   it("今いる画面と同じリンクをサイドバーのシートで押してもシートが閉じる (# が変わらない場合)", async () => {
     window.location.hash = "#/projects/demo";
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     const hamburger = document.querySelector("[data-hamburger]");
     if (!hamburger) throw new Error("ハンバーガーがありません");
     fireEvent.click(hamburger);
@@ -241,7 +251,22 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     const link = dialog.querySelector('a[href="#/projects/demo"]');
     if (!link) throw new Error("シート内にプロジェクトのリンクがありません");
     fireEvent.click(link);
-    await vi.waitFor(expectSheetClosed);
+    await waitFor(expectSheetClosed);
     expect(window.location.hash).toBe("#/projects/demo");
+  });
+  it("同じタスクの入力欄が他にもあっても送信ボタンと同じフォームの返信を送る", async () => {
+    const section = document.createElement("section");
+    section.innerHTML =
+      '<form><textarea data-task-note-input="task-a">別の画面</textarea></form><form><textarea data-task-note-input="task-a">今の返信</textarea><button type="button" data-action="task-note" data-ref="task-a">送る</button></form>';
+    document.body.appendChild(section);
+    try {
+      await act(async () => {
+        fireEvent.click(section.querySelector("button") as HTMLButtonElement);
+      });
+      expect(messages.at(-1)).toEqual({ action: "note", ref: "task-a", text: "今の返信" });
+      expect(section.querySelector("textarea")?.value).toBe("別の画面");
+    } finally {
+      section.remove();
+    }
   });
 });
