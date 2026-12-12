@@ -3,7 +3,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/executor";
 import { describe, expect, it } from "vitest";
 import type { ProcessRun, ToolCall } from "../src/caps.js";
 import { createGithubReader } from "../src/executors/github.js";
-import { commitShaOf, verifyFinished } from "../src/executors/verify.js";
+import { commitShaOf, parseCommitUrl, verifyFinished } from "../src/executors/verify.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 
@@ -79,6 +79,15 @@ describe("createGithubReader (FIX-32 (4))", () => {
     ]);
   });
 
+  it("リポジトリは repos/<owner>/<repo> で読み、既定のブランチ名が取れる", async () => {
+    const { run, calls } = ghRun({
+      "repos/void2610/nix-config": result(0, JSON.stringify({ default_branch: "main" })),
+    });
+    const read = await createGithubReader(noMcp, run).getRepository("void2610", "nix-config");
+    expect(read).toEqual({ found: true, value: { default_branch: "main" } });
+    expect(calls).toEqual([["gh", "api", "repos/void2610/nix-config"]]);
+  });
+
   it("gh の 404 は not_found、それ以外の失敗は error", async () => {
     const notFound = ghRun({});
     expect(
@@ -120,6 +129,7 @@ describe("createGithubReader (FIX-32 (4))", () => {
     expect((await reader.getCommit("void2610", "demo", "../../user")).found).toBe(false);
     expect((await reader.getPullRequest("void2610/x", "demo", 1)).found).toBe(false);
     expect((await reader.listCommits("void2610", "demo", "main?x=1")).found).toBe(false);
+    expect((await reader.getRepository("void2610", "../demo")).found).toBe(false);
     expect(tools).toHaveLength(0);
     expect(calls).toHaveLength(0);
   });
@@ -237,5 +247,11 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
     expect(commitShaOf("https://github.com/o/r/commit/5e3d4be?diff=split")).toBe("5e3d4be");
     expect(commitShaOf("https://github.com/o/r/pull/3")).toBeNull();
     expect(commitShaOf("main")).toBeNull();
+    expect(parseCommitUrl("https://github.com/void2610/nix-config/commit/ABCD1234")).toEqual({
+      owner: "void2610",
+      repo: "nix-config",
+      sha: "abcd1234",
+    });
+    expect(parseCommitUrl("abcd1234")).toBeNull();
   });
 });

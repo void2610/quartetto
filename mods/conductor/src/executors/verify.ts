@@ -6,6 +6,8 @@
 // 作り直して別名へ押すのが正しい振る舞いのため。受け入れたら exec-tools が
 // lease の brief_branch をその名前に更新する。
 // FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
+// 報告のコミットの URL がプロジェクトとは別のリポジトリを指すときは、そのリポジトリの
+// 既定のブランチから辿れるかで確かめる (別のリポジトリの main へ直接 push した報告を通すため)。
 // FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
 import { normalizeArtifactKind } from "@quartetto/core/pure/deliverable";
@@ -35,12 +37,17 @@ export interface RateLimited {
   rateLimitedUntil: number;
 }
 
+/** GitHub のコミットの URL を、指すリポジトリと sha にそろえる */
+export function parseCommitUrl(ref: string): { owner: string; repo: string; sha: string } | null {
+  const m = ref.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/commit\/([0-9a-f]{4,64})(?:[/?#].*)?$/i,
+  );
+  return m?.[1] && m[2] && m[3] ? { owner: m[1], repo: m[2], sha: m[3].toLowerCase() } : null;
+}
+
 /** 報告のコミットを sha にそろえる。完了の関門が URL を求めるので、GitHub のコミットの URL も受け付ける */
 export function commitShaOf(ref: string): string | null {
-  const fromUrl = ref.match(
-    /^https:\/\/github\.com\/[^/]+\/[^/]+\/commit\/([0-9a-f]{4,64})(?:[/?#].*)?$/i,
-  );
-  const sha = fromUrl?.[1] ?? ref;
+  const sha = parseCommitUrl(ref)?.sha ?? ref;
   return /^[0-9a-f]{4,64}$/i.test(sha) ? sha.toLowerCase() : null;
 }
 
@@ -81,6 +88,24 @@ export async function commitExistsOnBase(
     return same(current);
   } catch {
     return false;
+  }
+}
+
+/** リポジトリの既定のブランチ名。読めなければ null (呼び元は HEAD で辿る)、上限なら RateLimited */
+async function defaultBranchOf(
+  github: GithubReader,
+  owner: string,
+  repo: string,
+): Promise<string | RateLimited | null> {
+  try {
+    const res = await github.getRepository(owner, repo);
+    if (!res.found && res.reason === "rate_limited") return { rateLimitedUntil: res.resetAt };
+    const branch = (res.found ? res.value : null) as { default_branch?: unknown } | null;
+    return typeof branch?.default_branch === "string" && branch.default_branch
+      ? branch.default_branch
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -243,20 +268,61 @@ export async function verifyFinished(
     const repoFull = parseRepoFull(lease.project.repo);
     const commits = reportCommits(report).map((a) => a.ref);
     // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)
-    const waiting = commits.length > 0 && repoFull && target ? rateLimitWait(Date.now()) : null;
+    const waiting =
+      commits.length > 0 && ((repoFull && target) || commits.some((ref) => parseCommitUrl(ref)))
+        ? rateLimitWait(Date.now())
+        : null;
     if (waiting) return waiting;
-    if (repoFull && target) {
-      for (const ref of commits) {
-        const sha = commitShaOf(ref);
-        if (!sha) {
-          problems.push(`報告のコミット (${ref}) が sha の形ではありません`);
-          continue;
-        }
+    // 別のリポジトリの既定のブランチは、リポジトリごとに1回だけ読む
+    const defaultBranches = new Map<string, string | null>();
+    for (const ref of commits) {
+      const urlRepo = parseCommitUrl(ref);
+      // URL でない報告はプロジェクトのリポジトリでしか確かめられないので、読めなければ今までどおり飛ばす
+      if (!urlRepo && (!repoFull || !target)) continue;
+      const sha = commitShaOf(ref);
+      if (!sha) {
+        problems.push(`報告のコミット (${ref}) が sha の形ではありません`);
+        continue;
+      }
+      const sameRepo =
+        !urlRepo ||
+        (repoFull !== null &&
+          urlRepo.owner.toLowerCase() === repoFull.owner.toLowerCase() &&
+          urlRepo.repo.toLowerCase() === repoFull.repo.toLowerCase());
+      if (sameRepo) {
+        if (!repoFull || !target) continue;
         const exists = await commitExistsOnBase(github, repoFull.owner, repoFull.repo, target, sha);
         if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
         if (!exists) {
-          problems.push(`報告のコミット (${ref}) が ${target} に見つかりません (EX-05)`);
+          problems.push(
+            `報告のコミット (${ref}) が ${repoFull.owner}/${repoFull.repo} の ${target} に見つかりません (EX-05)`,
+          );
         }
+        continue;
+      }
+      // URL が別のリポジトリを指すときは、そのリポジトリの既定のブランチから辿れるかで確かめる。
+      // 既定のブランチ名が読めないときは HEAD (既定のブランチの先端) で辿る
+      const key = `${urlRepo.owner}/${urlRepo.repo}`.toLowerCase();
+      if (!defaultBranches.has(key)) {
+        const branch = await defaultBranchOf(github, urlRepo.owner, urlRepo.repo);
+        if (branch !== null && typeof branch === "object") {
+          return deferForRateLimit(branch.rateLimitedUntil);
+        }
+        defaultBranches.set(key, branch);
+      }
+      const defaultBranch = defaultBranches.get(key) ?? null;
+      const exists = await commitExistsOnBase(
+        github,
+        urlRepo.owner,
+        urlRepo.repo,
+        defaultBranch ?? "HEAD",
+        sha,
+      );
+      if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
+      if (!exists) {
+        problems.push(
+          `報告のコミット (${ref}) が ${urlRepo.owner}/${urlRepo.repo} の ${defaultBranch ?? "既定のブランチ"} に見つかりません (EX-05)`,
+        );
       }
     }
   } else if (report.pr) {
