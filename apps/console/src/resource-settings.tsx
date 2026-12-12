@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronUp, Minus, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Plus } from "lucide-react";
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { showToast, showUndoToast } from "./context-menu.js";
+import { RowMenu } from "./row-menu.js";
 import { apiFetch } from "./session.js";
 
 /** リソース画面の「…」から変えられる設定 (有効／無効・同時実行数)。
@@ -38,131 +38,84 @@ export function SettingsMenu({
   hideCount?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
-  const [anchor, setAnchor] = React.useState<{ top: number; left: number } | null>(null);
   const dis = !enabled;
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
   return (
-    <span className="exec-mwrap">
-      <button
-        type="button"
-        className="exec-more"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${name} の設定`}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setAnchor({ top: r.bottom + 6, left: Math.max(8, r.right - 300) });
-          setOpen((v) => !v);
-        }}
-      >
-        <MoreHorizontal size={18} />
-      </button>
-      {open
-        ? createPortal(
-            <>
-              <button
-                type="button"
-                className="exec-scrim"
-                tabIndex={-1}
-                aria-label="閉じる"
-                onClick={() => setOpen(false)}
-              />
-              <div
-                className="exec-menu"
-                role="menu"
-                aria-label={`${name} の設定`}
-                style={{ top: anchor?.top, left: anchor?.left }}
-              >
-                <div className="exec-grab" />
-                <div className="exec-menu-head">{name}</div>
-                <div className="exec-mrw">
-                  <span className="exec-ml">有効</span>
-                  <button
-                    type="button"
-                    className="exec-sw"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label={`${name} を有効にする`}
-                    onClick={controls.onToggle}
-                  >
-                    <span className="exec-track">
-                      <span className="exec-knob" />
-                    </span>
-                  </button>
-                </div>
-                {controls.order ? (
-                  <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
-                    <span className="exec-ml">
-                      優先順位
-                      <span className="exec-ms">
-                        {controls.order.position === null
-                          ? "無効"
-                          : `上から ${controls.order.position} 番目`}
-                      </span>
-                    </span>
-                    <span className="exec-step">
-                      <button
-                        type="button"
-                        className="exec-rb"
-                        aria-label="優先順位を上げる"
-                        disabled={dis || !controls.order.canUp}
-                        onClick={() => controls.order?.onMove(-1)}
-                      >
-                        <ChevronUp size={18} />
-                      </button>
-                      <button
-                        type="button"
-                        className="exec-rb"
-                        aria-label="優先順位を下げる"
-                        disabled={dis || !controls.order.canDown}
-                        onClick={() => controls.order?.onMove(1)}
-                      >
-                        <ChevronDown size={18} />
-                      </button>
-                    </span>
-                  </div>
-                ) : null}
-                {hideCount || (hideUnlimitedCount && max === null) ? null : (
-                  <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
-                    <span className="exec-ml">
-                      同時実行数
-                      <span className="exec-ms">{max === null ? "上限なし" : max}</span>
-                    </span>
-                    <span className="exec-step">
-                      <button
-                        type="button"
-                        className="exec-rb"
-                        aria-label="減らす"
-                        disabled={dis || max === null || max <= 1}
-                        onClick={() => controls.onStep(-1)}
-                      >
-                        <Minus size={18} />
-                      </button>
-                      <button
-                        type="button"
-                        className="exec-rb"
-                        aria-label="増やす"
-                        disabled={dis || max === null || max >= SETTINGS_MAX_CONCURRENCY}
-                        onClick={() => controls.onStep(1)}
-                      >
-                        <Plus size={18} />
-                      </button>
-                    </span>
-                  </div>
-                )}
-              </div>
-            </>,
-            document.body,
-          )
-        : null}
-    </span>
+    <RowMenu label={`${name} の設定`} open={open} onOpenChange={setOpen}>
+      <div className="exec-menu-head">{name}</div>
+      <div className="exec-mrw">
+        <span className="exec-ml">有効</span>
+        <button
+          type="button"
+          className="exec-sw"
+          role="switch"
+          aria-checked={enabled}
+          aria-label={`${name} を有効にする`}
+          onClick={controls.onToggle}
+        >
+          <span className="exec-track">
+            <span className="exec-knob" />
+          </span>
+        </button>
+      </div>
+      {controls.order ? (
+        <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+          <span className="exec-ml">
+            優先順位
+            <span className="exec-ms">
+              {controls.order.position === null ? "無効" : `上から ${controls.order.position} 番目`}
+            </span>
+          </span>
+          <span className="exec-step">
+            <button
+              type="button"
+              className="exec-rb"
+              aria-label="優先順位を上げる"
+              disabled={dis || !controls.order.canUp}
+              onClick={() => controls.order?.onMove(-1)}
+            >
+              <ChevronUp size={18} />
+            </button>
+            <button
+              type="button"
+              className="exec-rb"
+              aria-label="優先順位を下げる"
+              disabled={dis || !controls.order.canDown}
+              onClick={() => controls.order?.onMove(1)}
+            >
+              <ChevronDown size={18} />
+            </button>
+          </span>
+        </div>
+      ) : null}
+      {hideCount || (hideUnlimitedCount && max === null) ? null : (
+        <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
+          <span className="exec-ml">
+            同時実行数
+            <span className="exec-ms">{max === null ? "上限なし" : max}</span>
+          </span>
+          <span className="exec-step">
+            <button
+              type="button"
+              className="exec-rb"
+              aria-label="減らす"
+              disabled={dis || max === null || max <= 1}
+              onClick={() => controls.onStep(-1)}
+            >
+              <Minus size={18} />
+            </button>
+            <button
+              type="button"
+              className="exec-rb"
+              aria-label="増やす"
+              disabled={dis || max === null || max >= SETTINGS_MAX_CONCURRENCY}
+              onClick={() => controls.onStep(1)}
+            >
+              <Plus size={18} />
+            </button>
+          </span>
+        </div>
+      )}
+    </RowMenu>
   );
 }
 
