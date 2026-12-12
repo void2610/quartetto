@@ -34,15 +34,16 @@ export async function fetchLeaseContext(
   leaseId: string,
 ): Promise<LeaseWithContext> {
   const lease = (await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj;
-  const executor = (await hubGet(
-    fetch,
-    hubUrl,
-    `/v1/executors/${String(lease.executor_id)}`,
-  )) as Obj;
   const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
   const ctx: LeaseWithContext = {
     lease: lease as LeaseWithContext["lease"],
-    executor: executor as LeaseWithContext["executor"],
+    // 互換の置き場。値はエージェント・台・提供先の行から組み立て、実行先の行は読まない (段6で外す)
+    executor: {
+      id: String(lease.agent_id ?? lease.executor_id),
+      kind: "",
+      capabilities: [],
+      config: {},
+    },
     project: project as LeaseWithContext["project"],
   };
   if (typeof lease.task_id === "string") {
@@ -77,6 +78,30 @@ export async function fetchLeaseContext(
             )) as LeaseWithContext["controlHost"]);
     }
   }
+  if (typeof lease.provider_id === "string") {
+    ctx.provider = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/providers/${lease.provider_id}`,
+    )) as LeaseWithContext["provider"];
+  }
+  ctx.executor = {
+    id: ctx.agent?.id ?? String(lease.executor_id),
+    kind: adapterKindOf(ctx),
+    capabilities: (ctx.agent?.abilities as string[] | undefined) ?? [],
+    config: {
+      ...(ctx.host?.config ?? {}),
+      ...(ctx.agent?.config ?? {}),
+      ...(ctx.provider
+        ? {
+            api_key_file: ctx.provider.api_key_file,
+            base_url: ctx.provider.base_url,
+            auth_env: ctx.provider.auth_env,
+            model: ctx.provider.model,
+          }
+        : {}),
+    },
+  };
   return ctx;
 }
 
