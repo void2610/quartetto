@@ -6,6 +6,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { notifySockets, waitOnSocket } from "../src/console-inbox-core.js";
+import { ConsoleInbox } from "../src/console-inbox.js";
 import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { wrapD1Database } from "./d1-limit.js";
@@ -694,13 +695,15 @@ describe("Conductor 用の伝言 API と pick (CN-07, CN-08)", () => {
 /** ConsoleInbox の WebSocket の代役。Worker 側と DO 側の2端を1つで兼ねる */
 class FakeSocket {
   private readonly listeners = new Map<string, (() => void)[]>();
+  readonly sent: string[] = [];
   closed = false;
   accept(): void {}
   addEventListener(type: string, listener: () => void): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
-  send(_message: string): void {
+  send(message: string): void {
     if (this.closed) throw new Error("closed");
+    this.sent.push(message);
     for (const l of this.listeners.get("message") ?? []) l();
   }
   close(): void {
@@ -821,6 +824,105 @@ describe("待ち受け (CN-12)", () => {
     const res = await req("/v1/console/messages/wait?timeout_s=5");
     expect((res.body as { items: { id: string }[] }).items.map((i) => i.id)).toContain(msg.id);
     await post(`/v1/console/messages/${msg.id}/pick`, {});
+  });
+  it("長命の接続は閉じられず、notify が届き、delivered が記録される", async () => {
+    useFakeInbox();
+    const before = fakeInbox.sockets.length;
+    const res = await app.request(
+      "/v1/console/messages/socket",
+      { headers: { Authorization: `Bearer ${TOKEN}`, Upgrade: "websocket" } },
+      env,
+    );
+    expect(res.status).toBe(101);
+    const kept = fakeInbox.sockets[before] as FakeSocket;
+    expect(kept).toBeDefined();
+    // 認証が無ければ接続口へは届かない
+    const unauthorized = await app.request(
+      "/v1/console/messages/socket",
+      { headers: { Upgrade: "websocket" } },
+      env,
+    );
+    expect(unauthorized.status).toBe(401);
+    expect(fakeInbox.sockets).toHaveLength(before + 1);
+    // 伝言の投稿で notify が保った接続に届き、接続は閉じない
+    const svc = createConsoleService(env.DB, async () => {
+      await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+    });
+    const msg = await svc.postMessage({ action: "note", text: "長命の接続へ" });
+    expect(kept.sent).toContain("notify");
+    expect(kept.closed).toBe(false);
+    // delivered の記録は今までどおりで、その知らせも同じ接続に届く
+    const sentBefore = kept.sent.length;
+    const delivered = await post(`/v1/console/messages/${msg.id}/delivered`, {});
+    expect(delivered.status).toBe(200);
+    expect((delivered.body as { delivered_at: string | null }).delivered_at).not.toBeNull();
+    expect(kept.sent.length).toBeGreaterThan(sentBefore);
+    expect(kept.closed).toBe(false);
+    await post(`/v1/console/messages/${msg.id}/pick`, {});
+  });
+  it("ConsoleInbox は acceptWebSocket で受け、ping/pong の自動応答を設定する", async () => {
+    const accepted: unknown[] = [];
+    const autoResponses: { request: string; response: string }[] = [];
+    const server = new FakeSocket();
+    const client = new FakeSocket();
+    const globals = globalThis as Record<string, unknown>;
+    const originalPair = globals.WebSocketPair;
+    const originalRequestResponsePair = globals.WebSocketRequestResponsePair;
+    const originalResponse = globals.Response;
+    class FakePair {
+      0 = client;
+      1 = server;
+    }
+    class FakeRequestResponsePair {
+      constructor(
+        readonly request: string,
+        readonly response: string,
+      ) {}
+    }
+    class FakeResponse {
+      readonly status: number;
+      readonly webSocket: unknown;
+      constructor(_body: unknown, init?: { status?: number; webSocket?: unknown }) {
+        this.status = init?.status ?? 200;
+        this.webSocket = init?.webSocket;
+      }
+      static json(body: unknown, init?: { status?: number }): FakeResponse {
+        void body;
+        return new FakeResponse(null, init);
+      }
+    }
+    globals.WebSocketPair = FakePair;
+    globals.WebSocketRequestResponsePair = FakeRequestResponsePair;
+    globals.Response = FakeResponse;
+    try {
+      const inbox = new ConsoleInbox(
+        {
+          acceptWebSocket: (ws: WebSocket) => {
+            accepted.push(ws);
+          },
+          getWebSockets: () => [server as unknown as WebSocket],
+          setWebSocketAutoResponse: (pair: WebSocketRequestResponsePair) => {
+            autoResponses.push(pair);
+          },
+        },
+        env,
+      );
+      expect(autoResponses).toEqual([{ request: "ping", response: "pong" }]);
+      const res = (await inbox.fetch(
+        new Request("https://console-inbox/socket", { headers: { Upgrade: "websocket" } }),
+      )) as unknown as FakeResponse;
+      expect(res.status).toBe(101);
+      expect(res.webSocket).toBe(client);
+      expect(accepted).toEqual([server]);
+      // notify は保った接続へ届き、DO 側から閉じない
+      await inbox.fetch(new Request("https://console-inbox/notify", { method: "POST" }));
+      expect(server.sent).toEqual(["notify"]);
+      expect(server.closed).toBe(false);
+    } finally {
+      globals.WebSocketPair = originalPair;
+      globals.WebSocketRequestResponsePair = originalRequestResponsePair;
+      globals.Response = originalResponse;
+    }
   });
 });
 

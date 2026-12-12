@@ -54,6 +54,19 @@ export type ClockEvery = EngineInterface["clock"]["every"];
 /** $.clock.sleep: 待ちは $ の時計で行う (F-39)。setTimeout は使わない */
 export type ClockSleep = EngineInterface["clock"]["sleep"];
 
+/** ConsoleInbox への長命の WebSocket のうち、待ち受けで使う部分 (テストでは代役を渡す) */
+export interface ConsoleSocket {
+  addEventListener(
+    type: "open" | "message" | "close" | "error",
+    listener: (event: { data?: unknown }) => void,
+  ): void;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  /** WebSocket の readyState。1 なら開いている */
+  readyState?: number;
+}
+export type ConsoleSocketFactory = (url: string, headers: Record<string, string>) => ConsoleSocket;
+
 /** 縮めた結果。skip は hook が止めた理由、texts は縮めた後の会話の発言 (要約を含む) */
 export interface SessionCompactOutcome {
   skip?: string;
@@ -101,4 +114,6 @@ export interface Caps {
   clockEvery: ClockEvery;
   /** CN-12: 待ち受けの失敗時の待ち。register.ts が $.clock.sleep をつなぐ */
   clockSleep?: ClockSleep;
+  /** CN-12: ConsoleInbox への WebSocket の作り方。省くと組み込みの WebSocket を使う */
+  consoleSocket?: ConsoleSocketFactory;
 }

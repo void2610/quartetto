@@ -50,7 +50,18 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     return c.json(message);
   });
 
-  // CN-12 (2): 未読があればすぐ返し、無ければ ConsoleInbox で次の伝言を待ち、来た時点で返す
+  // CN-12: Conductor の長命の待ち受け。認証 (Bearer) は app.ts のミドルウェアを通り、
+  // 接続は ConsoleInbox が Hibernation で受ける。知らせは "notify"、生存確認は ping/pong
+  app.get("/console/messages/socket", async (c) => {
+    if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+      return c.text("expected websocket", 426);
+    }
+    if (!c.env.CONSOLE_INBOX) throw new ApiError("internal", "CONSOLE_INBOX is not configured");
+    return consoleInboxClient(c.env).socket();
+  });
+
+  // CN-12 (2): 未読があればすぐ返し、無ければ ConsoleInbox で次の伝言を待ち、来た時点で返す。
+  // 長命の接続へ移る前の Conductor との互換のために残す
   app.get("/console/messages/wait", async (c) => {
     const timeoutS = parseWaitTimeoutS(new URL(c.req.url).searchParams.get("timeout_s"));
     const pending = await listConsoleMessages(c.env.DB, true);
