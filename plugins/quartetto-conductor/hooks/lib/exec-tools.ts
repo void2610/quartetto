@@ -531,7 +531,8 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     oldCtx,
     workerModelFor(input.work_kind as string | undefined, input.model as string | undefined),
   );
-  const carriedRef: Obj = { ...(oldCtx.lease.external_ref ?? {}) };
+  // 再利用では新規起動の判定を行わないため、前のタスクの判定を引き継がない
+  const { workload_check: _previousCheck, ...carriedRef } = oldCtx.lease.external_ref ?? {};
   // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
   // 同じ Worker は同じ台で続ける

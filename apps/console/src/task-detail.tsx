@@ -26,6 +26,7 @@ import {
   relativeText,
   titleNumber,
 } from "./view.js";
+import { WorkloadHistory } from "./workload.js";
 
 /** タスク詳細の読み込み中の形 (Loading.dc.html) */
 export function TaskSkeleton() {
@@ -215,6 +216,7 @@ export function TaskDetailView({
                 <p className="activity-desc">メモはありません</p>
               )}
             </section>
+            <WorkloadHistory leases={detail.leases} snapshot={snapshot} taskId={task.id} />
             <section className="section-card bordered" aria-label="経過">
               <h2 className="section-title">経過</h2>
               {events.length === 0 ? (

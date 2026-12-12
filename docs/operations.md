@@ -381,7 +381,9 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 
 Mac のローカル Worker と CLI は、開始前に作業フォルダとプロセスを調べる。Unity は ProjectSettings/ProjectVersion.txt、Unreal Editor は直下の *.uproject で検出する。タスクの data.workload でも unity、unreal、xcodebuild を指定できる。独自の重い作業は data.memory_mb に正の整数を指定する。明示した値は既定の見積もりに優先する。通常のタスクと接続できない台は止めない。
 
-OS 等に 6 GiB を残し、起動中の各対象プロセスには見積もりと RSS の大きい方を充てる。新しい作業の分が残らなければ lease を返す。Unity は unity_slots_full、それ以外は workload_memory_full。これは開始時の観測による判定で、並行起動のための予約ではない。作業を増やすときは mods/conductor/src/workloads.ts の WORKLOADS に実行ファイル、見積もり、通知しきい値、必要ならフォルダや子プロセスの判定を書く。
+Console の「リソース」から Mac を開くと「メモリの判定基準」で検出条件、見積もり、警告値、優先順位と例外を確認できる。タスク詳細の「起動時のメモリ判定」は、そのタスクに対する新規起動ごとの記録を使う。見積もりには依頼文を使わず、同じプロジェクトの README 編集も同じ扱いにする。再利用は起動を伴わないため再判定しない。
+
+OS 等に 6 GiB を残し、起動中の各対象プロセスには見積もりと RSS の大きい方を充てる。新しい作業の分が残らなければ lease を返す。Unity は unity_slots_full、それ以外は workload_memory_full。これは開始時の観測による判定で、並行起動のための予約ではない。作業を増やすときは packages/core/src/pure/workloads.ts の WORKLOADS に実行ファイル、見積もり、通知しきい値、必要ならフォルダや子プロセスの判定を書く。
 
 | 作業 | 見積もり | 通知しきい値 |
 |---|---:|---:|
