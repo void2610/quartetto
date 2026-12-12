@@ -31,7 +31,7 @@ function setup(on: On, remoteUrl = "git@github.com:void2610/quartetto.git") {
       ? SUMMARY
       : url.includes("/v1/context")
         ? { text: "文脈ダイジェスト" }
-        : url.includes("/v1/executors")
+        : url.includes("/v1/hosts")
           ? {
               items: [
                 {

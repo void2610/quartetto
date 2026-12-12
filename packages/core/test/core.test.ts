@@ -208,7 +208,7 @@ describe("executor の config の必須の鍵", () => {
 
 describe("Worker の設定はエージェントと台の行から引く (docs/design/agents-hosts.md)", () => {
   const base = {
-    lease: { id: "lse_x", executor_id: "old-row", task_id: null, external_ref: null },
+    lease: { id: "lse_x", agent_id: "old-row", task_id: null, external_ref: null },
     executor: {
       id: "old-row",
       kind: "claude-local",

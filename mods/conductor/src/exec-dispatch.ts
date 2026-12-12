@@ -138,9 +138,6 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
       ...(typeof input.provider_id === "string" && input.provider_id
         ? { provider_id: input.provider_id }
         : {}),
-      ...(typeof input.executor_id === "string" && input.executor_id
-        ? { executor_id: input.executor_id }
-        : {}),
     },
     input.host_id,
   );
@@ -233,13 +230,8 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
       },
     };
   }
-  const wantedAgent =
-    typeof input.agent_id === "string" && input.agent_id
-      ? input.agent_id
-      : typeof input.executor_id === "string" && input.executor_id
-        ? input.executor_id
-        : null;
-  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id)) {
+  const wantedAgent = typeof input.agent_id === "string" && input.agent_id ? input.agent_id : null;
+  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id)) {
     return {
       error: {
         code: "validation_failed",
@@ -272,7 +264,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
     };
   }
   const projectId = String(oldCtx.project.id);
-  const agentId = String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id);
+  const agentId = String(oldCtx.lease.agent_id);
   const taskId = await taskForDispatch(fetch, hubUrl, projectId, input);
   // branch_policy の無いプロジェクトは、旧 lease を返す前に補わずに止める
   requireBranchPolicy(oldCtx.project.config, oldCtx.project.id);

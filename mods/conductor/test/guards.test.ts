@@ -49,7 +49,7 @@ describe("人間の許可を要らない (R-34)", () => {
       bash("ssh mac-b qt-muse submit --goal-file x"),
       bash('grep -e "a|b" src/a.ts > out.txt'),
       { tool: "mcp__claude-code-remote__send_message", input: {} },
-      { tool: "mcp__quartetto-conductor__qt_exec_start", input: { executor_id: "muse" } },
+      { tool: "mcp__quartetto-conductor__qt_exec_start", input: { agent_id: "muse" } },
     ]) {
       expect(checkToolCallSync(call, ctx()).action, JSON.stringify(call)).toBe("allow");
     }
@@ -514,17 +514,17 @@ describe("G-17: Claude の Worker は Muse にできない作業にだけ使う"
   });
   const claude = ctx({ claudeExecutorIds: ["mac-a", "mac-b", "win-a"] });
   it("Claude の Worker や executor を省いた開始は、Muse にできない理由が無ければ拒否", () => {
-    expect(checkG17(start({ executor_id: "mac-a" }), claude)?.action).toBe("deny");
+    expect(checkG17(start({ agent_id: "mac-a" }), claude)?.action).toBe("deny");
     expect(checkG17(start({}), claude)?.action).toBe("deny");
-    expect(checkG17(start({ executor_id: "win-a", claude_reason: "  " }), claude)?.action).toBe(
+    expect(checkG17(start({ agent_id: "win-a", claude_reason: "  " }), claude)?.action).toBe(
       "deny",
     );
   });
   it("Muse への開始と、理由を書いた Claude の Worker の開始は通す", () => {
-    expect(checkG17(start({ executor_id: "muse" }), claude)).toBeNull();
+    expect(checkG17(start({ agent_id: "muse" }), claude)).toBeNull();
     expect(
       checkG17(
-        start({ executor_id: "win-a", claude_reason: "UE のエディタは win-a でしか動かない" }),
+        start({ agent_id: "win-a", claude_reason: "UE のエディタは win-a でしか動かない" }),
         claude,
       ),
     ).toBeNull();

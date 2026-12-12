@@ -7,7 +7,7 @@ import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 const lease: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "muse",
+    agent_id: "muse",
     task_id: "tsk_0123456789abcdef",
     external_ref: null,
   },

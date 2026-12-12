@@ -4,8 +4,6 @@ import type {
   ConsoleAgentDetail,
   ConsoleAgentItem,
   ConsoleEventItem,
-  ConsoleExecutorDetail,
-  ConsoleExecutorItem,
   ConsoleHostDetail,
   ConsoleHostItem,
   ConsolePoolItem,
@@ -85,71 +83,6 @@ export function resourceQueries(
       usage: r.usage ? (parseJson(r.usage, null) as PoolUsage | null) : null,
       active: activeByPool.get(r.id) ?? 0,
     }));
-  };
-
-  type ExecutorRow = {
-    id: string;
-    kind: string;
-    name: string;
-    pool_id: string | null;
-    capabilities: string;
-    max_concurrency: number | null;
-    config: string;
-    enabled: number;
-    sort_order: number;
-    created_at: string;
-    updated_at: string;
-    agent_id?: string | null;
-    host_id?: string | null;
-  };
-
-  const executorOut = async (r: ExecutorRow, active?: number): Promise<ConsoleExecutorItem> => {
-    const config = parseJson<Record<string, unknown>>(r.config, {});
-    const sshHost = typeof config.ssh_host === "string" ? config.ssh_host : null;
-    const relayHost = relayHostOf(config);
-    let activeCount = active;
-    if (activeCount === undefined) {
-      const row = await db
-        .prepare("SELECT COUNT(*) AS n FROM leases WHERE executor_id = ? AND status = 'active'")
-        .bind(r.id)
-        .first<{ n: number }>();
-      activeCount = row?.n ?? 0;
-    }
-    return {
-      id: r.id,
-      kind: r.kind,
-      name: r.name,
-      pool_id: r.pool_id,
-      capabilities: parseJson<string[]>(r.capabilities, []),
-      max_concurrency: r.max_concurrency,
-      config,
-      enabled: r.enabled === 1,
-      sort_order: r.sort_order,
-      active: activeCount,
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-      ssh_host: sshHost,
-      // つながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
-      agent_connected: relayHost
-        ? await readRelayAgentConnected(db, relayHost).catch(() => false)
-        : null,
-      agent_id: r.agent_id ?? null,
-      host_id: r.host_id ?? null,
-    };
-  };
-
-  const executors = async (): Promise<ConsoleExecutorItem[]> => {
-    // FIX-60: 使用数は GROUP BY の1回。つながりの確認は実行先ごとに並べて聞く
-    const [{ results }, { results: counts }] = await Promise.all([
-      db.prepare("SELECT * FROM executors ORDER BY sort_order, id").all<ExecutorRow>(),
-      db
-        .prepare(
-          "SELECT executor_id, COUNT(*) AS n FROM leases WHERE status = 'active' GROUP BY executor_id",
-        )
-        .all<{ executor_id: string; n: number }>(),
-    ]);
-    const activeByExecutor = new Map(counts.map((c) => [c.executor_id, c.n]));
-    return Promise.all(results.map((r) => executorOut(r, activeByExecutor.get(r.id) ?? 0)));
   };
 
   type AgentRow = {
@@ -332,7 +265,6 @@ export function resourceQueries(
       task_title: string | null;
       agent_id: string | null;
       host_id: string | null;
-      executor_id: string | null;
     };
     const allEventRows: ResourceEventRow[] = [];
     const leaseIds = leaseRows.map((l) => l.id);
@@ -341,9 +273,8 @@ export function resourceQueries(
       const marks = chunk.map(() => "?").join(",");
       const { results: eventRows } = await db
         .prepare(
-          // 索引を任せると events_lease_type を選び、読む行が増える (executor の詳細と同じ)
-          `SELECT e.*, t.title AS task_title, l.agent_id AS agent_id, l.host_id AS host_id,
-                  l.executor_id AS executor_id
+          // 索引を任せると events_lease_type を選び、読む行が増える
+          `SELECT e.*, t.title AS task_title, l.agent_id AS agent_id, l.host_id AS host_id
            FROM events AS e INDEXED BY events_lease
            JOIN leases l ON l.id = e.lease_id
            LEFT JOIN tasks t ON t.id = COALESCE(e.task_id, l.task_id)
@@ -365,7 +296,6 @@ export function resourceQueries(
       task_title: r.task_title ?? null,
       agent_id: r.agent_id ?? null,
       host_id: r.host_id ?? null,
-      executor_id: r.executor_id ?? null,
     }));
   };
 
@@ -413,39 +343,5 @@ export function resourceQueries(
     return { host: await hostItem(row, active), leases: activeLeases, events: detailEvents };
   };
 
-  const executor = async (id: string): Promise<ConsoleExecutorDetail> => {
-    const row = await db
-      .prepare("SELECT * FROM executors WHERE id = ?")
-      .bind(id)
-      .first<ExecutorRow>();
-    if (!row) throw notFound("executor");
-    // FIX-60: 実行中の lease と全 lease の id は並べて引く
-    const [activeLeases, { results: allLeaseRows }] = await Promise.all([
-      leasesFor("executor_id = ? AND status = 'active'", id),
-      db.prepare("SELECT id FROM leases WHERE executor_id = ?").bind(id).all<{ id: string }>(),
-    ]);
-    let detailEvents: ConsoleEventItem[] = [];
-    if (allLeaseRows.length > 0) {
-      // D1 の上限 (1文100個) に当たらないよう90件ずつ引き、seq の新しい順に30件へ絞る
-      const allEventRows: EventRow[] = [];
-      const leaseIds = allLeaseRows.map((l) => l.id);
-      for (let i = 0; i < leaseIds.length; i += IN_CHUNK) {
-        const chunk = leaseIds.slice(i, i + IN_CHUNK);
-        const marks = chunk.map(() => "?").join(",");
-        const { results: eventRows } = await db
-          .prepare(
-            // 索引を任せると events_lease_type を選び、手元の計測で読む行が events_lease の倍を超える
-            `SELECT * FROM events INDEXED BY events_lease WHERE lease_id IN (${marks}) AND (type LIKE 'lease.%' OR type = 'worker.status') ORDER BY seq DESC LIMIT 30`,
-          )
-          .bind(...chunk)
-          .all<EventRow>();
-        allEventRows.push(...eventRows);
-      }
-      allEventRows.sort((a, b) => b.seq - a.seq);
-      detailEvents = allEventRows.slice(0, 30).map(eventOut);
-    }
-    return { executor: await executorOut(row), leases: activeLeases, events: detailEvents };
-  };
-
-  return { projects, pools, executors, hosts, agents, providers, agent, host, executor };
+  return { projects, pools, hosts, agents, providers, agent, host };
 }

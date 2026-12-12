@@ -14,7 +14,7 @@ import { unwrapToolResult } from "../src/tool-result.js";
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "cloud",
+    agent_id: "cloud",
     task_id: "tsk_0123456789abcdef",
     external_ref: { session_id: "sess-1" },
   },

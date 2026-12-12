@@ -38,7 +38,7 @@ function fakeCaps(hubUsage: unknown = null): { caps: Caps; calls: Call[] } {
     });
     const body = url.endsWith("/v1/pools")
       ? { items: [{ id: "claude-subscription", usage: hubUsage }] }
-      : url.endsWith("/v1/executors")
+      : url.endsWith("/v1/agents")
         ? {
             items: [
               { id: "mac-a", pool_id: "claude-subscription" },
@@ -312,10 +312,10 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
   const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeExecutorIds: ["mac-a"] };
 
   it("Claude の executor と、executor を省いた呼び出しを止め、Muse は通す", () => {
-    expect(checkG15(call({ executor_id: "mac-a" }), ctx)?.action).toBe("deny");
+    expect(checkG15(call({ agent_id: "mac-a" }), ctx)?.action).toBe("deny");
     expect(checkG15(call({}), ctx)?.action).toBe("deny");
-    expect(checkG15(call({ executor_id: "muse" }), ctx)).toBeNull();
-    expect(checkG15(call({ executor_id: "mac-a" }), { ...ctx, usageLevel: "ok" })).toBeNull();
+    expect(checkG15(call({ agent_id: "muse" }), ctx)).toBeNull();
+    expect(checkG15(call({ agent_id: "mac-a" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
   });
 
@@ -331,10 +331,10 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     ]);
     expect(until).toBe(at + USAGE_GRANT_MS);
     expect(
-      checkG15(call({ executor_id: "mac-a" }), { ...ctx, usageGrantedUntil: until, nowMs: at + 1 }),
+      checkG15(call({ agent_id: "mac-a" }), { ...ctx, usageGrantedUntil: until, nowMs: at + 1 }),
     ).toBeNull();
     expect(
-      checkG15(call({ executor_id: "mac-a" }), {
+      checkG15(call({ agent_id: "mac-a" }), {
         ...ctx,
         usageGrantedUntil: until,
         nowMs: at + USAGE_GRANT_MS,

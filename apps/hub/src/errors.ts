@@ -5,7 +5,6 @@ export type ErrorCode =
   | "not_found"
   | "validation_failed"
   | "requirements_unmet"
-  | "executor_disabled"
   | "host_disabled"
   | "agent_disabled"
   | "provider_disabled"
@@ -14,7 +13,7 @@ export type ErrorCode =
   | "project_busy"
   | "project_archived"
   | "app_not_installed"
-  | "no_executor_available"
+  | "no_agent_available"
   | "lease_released"
   | "already_exists"
   | "stale_base"
@@ -30,7 +29,6 @@ const STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   validation_failed: 400,
   requirements_unmet: 409,
-  executor_disabled: 409,
   host_disabled: 409,
   agent_disabled: 409,
   provider_disabled: 409,
@@ -39,7 +37,7 @@ const STATUS: Record<ErrorCode, number> = {
   project_busy: 409,
   project_archived: 409,
   app_not_installed: 422,
-  no_executor_available: 409,
+  no_agent_available: 409,
   lease_released: 409,
   already_exists: 409,
   stale_base: 409,

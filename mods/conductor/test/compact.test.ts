@@ -33,8 +33,8 @@ function world(options: {
   const fetch = (async (url: string) => {
     let body: unknown = {};
     if (url.includes("/v1/leases")) {
-      body = { items: [{ id: "lse_1", executor_id: "exe_1", task_id: "tsk_1" }] };
-    } else if (url.includes("/v1/executors")) {
+      body = { items: [{ id: "lse_1", agent_id: "exe_1", task_id: "tsk_1" }] };
+    } else if (url.includes("/v1/agents")) {
       body = { items: [{ id: "exe_1", name: "mac-a" }] };
     } else if (url.includes("/v1/tasks/tsk_1")) {
       body = { title: "トークン削減" };

@@ -145,7 +145,7 @@ describe("成果物の画面 (artifacts)", () => {
     rec.reset();
     const page = await createConsoleService(rec.db).artifacts({ group: "pr" });
     expect(page.items).toHaveLength(30);
-    const list = rec.records.find((r) => r.sql.includes("LEFT JOIN executors"));
+    const list = rec.records.find((r) => r.sql.includes("LEFT JOIN agents"));
     expect(list?.rowsRead ?? 999).toBeLessThanOrEqual(31 * 5 + 5);
     const plan = await queryPlan(raw, list?.sql ?? "", list?.binds ?? []);
     expect(plan).toContain("artifacts_kind_created");

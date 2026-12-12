@@ -60,29 +60,6 @@ export const toolInputSchemas = {
     },
     ["capacity", "paused_until", "description"],
   ),
-  executorPut: obj(
-    {
-      kind: { type: "string", minLength: 1 },
-      name: { type: "string", minLength: 1 },
-      pool_id: { type: ["string", "null"], pattern: slug.pattern },
-      capabilities: labels,
-      max_concurrency: { type: ["integer", "null"], minimum: 1 },
-      config: jsonObject,
-      enabled: { type: "boolean" },
-      sort_order: { type: "integer" },
-      agent_id: { type: ["string", "null"], pattern: slug.pattern },
-    },
-    [
-      "kind",
-      "name",
-      "pool_id",
-      "capabilities",
-      "max_concurrency",
-      "config",
-      "enabled",
-      "sort_order",
-    ],
-  ),
   agentPut: obj(
     {
       kind: { type: "string", minLength: 1 },
@@ -186,7 +163,6 @@ export const toolInputSchemas = {
       requires: labels,
       agent_id: slug,
       provider_id: slug,
-      executor_id: slug,
       host_id: slug,
     },
     ["project_id"],

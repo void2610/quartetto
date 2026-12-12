@@ -160,7 +160,6 @@ export async function capacities(db: D1Database, project: string, placements: Pl
 }
 
 // 空き確認と書き込みを同じ SQL 文で行う。候補一覧の取得後に別の Worker が始まっている場合がある。
-// lease の executor_id は影の行への参照として残るので、無ければエージェントから作る
 export async function tryAcquire(
   db: D1Database,
   leaseId: string,
@@ -169,20 +168,11 @@ export async function tryAcquire(
   taskId: string | null,
 ) {
   const ts = now();
-  await db
-    .prepare(
-      `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
-       SELECT id, kind, name, pool_id, abilities, max_concurrency, '{"one_lease_per_project":false}', 1, sort_order, id, NULL, ?, ?
-       FROM agents WHERE id = ?
-       ON CONFLICT(id) DO UPDATE SET agent_id = COALESCE(executors.agent_id, excluded.agent_id)`,
-    )
-    .bind(ts, ts, placement.agentId)
-    .run();
   const result = await db
     .prepare(
       `${CAPACITY}
- INSERT INTO leases (id,executor_id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
+ INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
     )
     .bind(projectId, ts, JSON.stringify([placement]), leaseId, taskId)
     .run();
