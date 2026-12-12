@@ -879,6 +879,7 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
 describe("close の返却の理由 (docs/design/task-state.md)", () => {
   beforeEach(() => {
     state.execStatusCache = {};
+    state.leaseEpoch = {};
   });
 
   it("済んだ報告の無いまま閉じると、返却の理由を stopped にする", async () => {

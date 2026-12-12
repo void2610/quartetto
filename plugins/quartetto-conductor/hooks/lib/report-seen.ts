@@ -3,12 +3,34 @@ import type { HubFetch } from "./caps.js";
 import { hubPost } from "./hub-client.js";
 import { state } from "./state.js";
 
-/** 報告の見分け。状態が finished のままでも、変われば新しい報告として扱う */
+/** 報告の見分け。全文と成果物・問いまで含め、先頭が同じだけでは同じ報告と読まない */
 export function reportKeyOf(
-  report: { status?: string; summary?: string } | undefined,
+  report:
+    | {
+        status?: string;
+        summary?: string;
+        pr?: string | null;
+        branch?: string | null;
+        questions?: readonly string[] | null;
+        artifacts?: readonly { kind?: string | null; ref?: string | null }[] | null;
+      }
+    | undefined,
 ): string | undefined {
   if (!report) return undefined;
-  return `${report.status ?? ""}:${(report.summary ?? "").slice(0, 200)}`;
+  const body = JSON.stringify([
+    report.status ?? "",
+    report.summary ?? "",
+    report.pr ?? null,
+    report.branch ?? null,
+    report.questions ?? [],
+    (report.artifacts ?? []).map((a) => [a?.kind ?? null, a?.ref ?? null]),
+  ]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < body.length; i++) {
+    hash ^= body.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${report.status ?? ""}:${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 type ReportLike = {
@@ -39,14 +61,26 @@ export async function recordReportSeen(
   fetch: HubFetch,
   hubUrl: string,
   lease: { id: string; task_id: string | null },
-  status: { state: string; report?: ReportLike },
+  status: { state: string; report?: ReportLike; observed_epoch?: number; observed_at?: number },
   now: Date = new Date(),
 ): Promise<boolean> {
   if (status.state !== "finished") return false;
   const key = reportKeyOf(status.report);
   if (key === undefined) return false;
   const prev = state.execStatusCache[lease.id];
-  if (prev?.state === "finished" && prev.reportKey === key) return false;
+  const epoch = state.leaseEpoch[lease.id] ?? 0;
+  if (status.observed_epoch !== undefined && status.observed_epoch < epoch) return false;
+  if (
+    status.observed_at !== undefined &&
+    prev?.observedAt !== undefined &&
+    status.observed_at < prev.observedAt &&
+    prev.state === "finished"
+  ) {
+    return false;
+  }
+  if (prev?.reportKey === key && (prev.state === "finished" || prev.epoch === epoch)) {
+    return false;
+  }
   const post = (payload: Record<string, unknown>) =>
     hubPost(fetch, hubUrl, "/v1/events", {
       type: "worker.status",
@@ -65,6 +99,8 @@ export async function recordReportSeen(
       changes: (prev?.changes ?? 0) + 1,
       since: now.toISOString(),
       reportKey: key,
+      observedAt: now.getTime(),
+      epoch,
     },
   };
   return true;
