@@ -12,6 +12,7 @@ import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
 import { acceptanceRefusal } from "./acceptance.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
+import { artifactDataWithDeploy } from "./deploy-gate.js";
 import { findForbiddenHumanWord, forbiddenHumanWordRefusal } from "./forbidden-words.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 
@@ -27,6 +28,7 @@ interface ToolSpec {
     input: ToolInput,
     toolUseId?: string,
     processRun?: ProcessRun,
+    sessionRoot?: () => string | null,
   ) => Promise<unknown>;
 }
 
@@ -130,7 +132,7 @@ export const HUB_TOOLS: ToolSpec[] = [
       required: ["lease_id", "finished"],
       additionalProperties: false,
     },
-    run: async (fetch, hub, input) => {
+    run: async (fetch, hub, input, _toolUseId, processRun, sessionRoot) => {
       if (input.finished === true) {
         const lease = (await hubGet(fetch, hub, `/v1/leases/${String(input.lease_id)}`)) as {
           task_id?: string | null;
@@ -141,11 +143,15 @@ export const HUB_TOOLS: ToolSpec[] = [
           ref: string;
         }[];
         for (const d of passed) {
+          const data = processRun
+            ? await artifactDataWithDeploy(processRun, sessionRoot?.() ?? null, d.kind, d.ref)
+            : undefined;
           await hubPut(fetch, hub, "/v1/artifacts", {
             kind: d.kind,
             ref: d.ref,
             task_id: taskId,
             lease_id: input.lease_id,
+            ...(data ? { data } : {}),
           });
         }
         const task = taskId
@@ -271,9 +277,20 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_artifact_upsert",
     description:
-      'artifact の作成または上書き (PUT /v1/artifacts)。人の手の作業は {kind: "human_done", ref: 人間の発言 con_… か、そのタスクの出来事 evt_…, task_id} で閉じる',
+      'artifact の作成または上書き (PUT /v1/artifacts)。人の手の作業は {kind: "human_done", ref: 人間の発言 con_… か、そのタスクの出来事 evt_…, task_id} で閉じる。quartetto のコミットの URL は、デプロイの面の判定を付けて登録する',
     schema: toolInputSchemas.artifactPut,
-    run: (fetch, hub, input) => hubPut(fetch, hub, "/v1/artifacts", input),
+    run: async (fetch, hub, input, _toolUseId, processRun, sessionRoot) => {
+      const data = processRun
+        ? await artifactDataWithDeploy(
+            processRun,
+            sessionRoot?.() ?? null,
+            String(input.kind ?? ""),
+            String(input.ref ?? ""),
+            isRecord(input.data) ? input.data : undefined,
+          )
+        : undefined;
+      return hubPut(fetch, hub, "/v1/artifacts", data ? { ...input, data } : input);
+    },
   },
   {
     name: "qt_artifact_list",
@@ -647,6 +664,7 @@ export async function runHubTool(
   input: ToolInput,
   toolUseId?: string,
   processRun?: ProcessRun,
+  sessionRoot?: () => string | null,
 ): Promise<unknown> {
   const spec = HUB_TOOLS.find((s) => s.name === name);
   if (!spec) return { error: { code: "not_found", message: `未知のツールです: ${name}` } };
@@ -656,7 +674,7 @@ export async function runHubTool(
   }
   try {
     // TL-02: POST には毎回 Idempotency-Key を付ける (tool_use の ID から作る)
-    return await spec.run(fetch, hubUrl, input, toolUseId, processRun);
+    return await spec.run(fetch, hubUrl, input, toolUseId, processRun, sessionRoot);
   } catch (err) {
     if (err instanceof HumanActionError) {
       return { error: { code: "validation_failed", message: err.message } };

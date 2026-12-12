@@ -483,3 +483,47 @@ describe("症状を写す道具 (docs/design/task-state.md 2.2)", () => {
     ]);
   });
 });
+
+describe("qt_artifact_upsert の面判定", () => {
+  it("quartetto のコミットは面の判定を付けて登録する", async () => {
+    const sha = "a".repeat(40);
+    const seen: { method: string; body: Record<string, unknown> }[] = [];
+    const fetch = fakeFetch(async (_url, init) => {
+      seen.push({
+        method: init?.method ?? "GET",
+        body: init?.body ? JSON.parse(init.body) : {},
+      });
+      return jsonResponse(200, { ok: true });
+    });
+    const processRun = (async (argv: readonly string[]) => {
+      if (argv.includes("rev-parse")) return { exitCode: 0, stdout: `${sha}\n`, stderr: "" };
+      if (argv.includes("diff-tree"))
+        return { exitCode: 0, stdout: "apps/hub/src/app.ts\n", stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }) as never;
+    await runHubTool(
+      fetch,
+      "https://hub.example",
+      "qt_artifact_upsert",
+      {
+        kind: "commit",
+        ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
+        task_id: "tsk_0123456789abcdef",
+      },
+      "tu_deploy",
+      processRun,
+      () => "/repo",
+    );
+    expect(seen).toEqual([
+      {
+        method: "PUT",
+        body: {
+          kind: "commit",
+          ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
+          task_id: "tsk_0123456789abcdef",
+          data: { deploy: { sha, surfaces: ["hub"] } },
+        },
+      },
+    ]);
+  });
+});
