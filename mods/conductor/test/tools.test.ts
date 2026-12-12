@@ -103,7 +103,10 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
   it("全ツールの定義が登録用に返る", () => {
     const defs = hubToolSpecs();
     expect(defs.length).toBe(HUB_TOOLS.length);
-    expect(defs.map((d) => d.name)).toContain("qt_executor_put");
+    expect(defs.map((d) => d.name)).toContain("qt_agent_put");
+    expect(defs.map((d) => d.name)).toContain("qt_host_put");
+    expect(defs.map((d) => d.name)).toContain("qt_provider_put");
+    expect(defs.map((d) => d.name)).not.toContain("qt_executor_put");
     expect(defs.every((d) => d.inputSchema !== undefined)).toBe(true);
   });
 
@@ -189,7 +192,7 @@ describe("Hub ツールの定義と実行 (7.4)", () => {
       body: {
         project_id: "quartetto",
         task_id: "tsk_0123456789abcdef",
-        executor_id: "conductor",
+        agent_id: "conductor",
         requires: [],
       },
     });

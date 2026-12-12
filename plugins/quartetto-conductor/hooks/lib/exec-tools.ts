@@ -128,6 +128,10 @@ export const EXEC_TOOLS: ExecToolDef[] = [
       properties: {
         project_id: { type: "string" },
         task_id: { type: "string" },
+        // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ
+        agent_id: { type: "string" },
+        provider_id: { type: "string" },
+        // 互換 (段6で外す)。agent_id と同時には渡さない
         executor_id: { type: "string" },
         // エージェントの行 (Claude・Claude API・Muse) が入る台。Hub が台の決まりで確かめて lease に残す。省くと Hub が組める台を選ぶ (Muse は台なし)
         host_id: { type: "string" },
@@ -192,6 +196,10 @@ export const EXEC_TOOLS: ExecToolDef[] = [
         from_lease_id: { type: "string" },
         project_id: { type: "string" },
         task_id: { type: "string" },
+        // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ
+        agent_id: { type: "string" },
+        provider_id: { type: "string" },
+        // 互換 (段6で外す)。agent_id と同時には渡さない
         executor_id: { type: "string" },
         requires: { type: "array", items: { type: "string" } },
         goal: { type: "string" },
@@ -396,7 +404,13 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: input.project_id,
     task_id: taskId,
-    executor_id: input.executor_id,
+    ...(typeof input.agent_id === "string" && input.agent_id ? { agent_id: input.agent_id } : {}),
+    ...(typeof input.provider_id === "string" && input.provider_id
+      ? { provider_id: input.provider_id }
+      : {}),
+    ...(typeof input.executor_id === "string" && input.executor_id
+      ? { executor_id: input.executor_id }
+      : {}),
     ...(typeof input.host_id === "string" && input.host_id ? { host_id: input.host_id } : {}),
     requires: input.requires,
   })) as Obj;
@@ -506,16 +520,31 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
       },
     };
   }
+  const wantedAgent =
+    typeof input.agent_id === "string" && input.agent_id
+      ? input.agent_id
+      : typeof input.executor_id === "string" && input.executor_id
+        ? input.executor_id
+        : null;
+  if (wantedAgent && wantedAgent !== String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id)) {
+    return {
+      error: {
+        code: "validation_failed",
+        message:
+          "qt_exec_assign は同じエージェントの Worker 専用です (agent_id が旧 lease と違います)",
+      },
+    };
+  }
   if (
-    typeof input.executor_id === "string" &&
-    input.executor_id &&
-    input.executor_id !== String(oldCtx.lease.executor_id)
+    typeof input.provider_id === "string" &&
+    input.provider_id &&
+    input.provider_id !== String(oldCtx.lease.provider_id ?? "")
   ) {
     return {
       error: {
         code: "validation_failed",
         message:
-          "qt_exec_assign は同じ実行先の Worker 専用です (executor_id が旧 lease と違います)",
+          "qt_exec_assign は同じ提供先の Worker 専用です (provider_id が旧 lease と違います)",
       },
     };
   }
@@ -530,7 +559,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     };
   }
   const projectId = String(oldCtx.project.id);
-  const executorId = String(oldCtx.lease.executor_id);
+  const agentId = String(oldCtx.lease.agent_id ?? oldCtx.lease.executor_id);
   // task_id が無い場合は goal からタスクを作る (FIX-08 と同じ)
   let taskId = typeof input.task_id === "string" && input.task_id ? input.task_id : null;
   // 人間が頼んでいない作業は、タスクを作る前・旧 lease を返す前に止める
@@ -563,7 +592,10 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
   const lease = (await hubPost(fetch, hubUrl, "/v1/leases", {
     project_id: projectId,
     task_id: taskId,
-    executor_id: executorId,
+    agent_id: agentId,
+    ...(typeof oldCtx.lease.provider_id === "string"
+      ? { provider_id: oldCtx.lease.provider_id }
+      : {}),
     ...(hostId ? { host_id: hostId } : {}),
     requires: input.requires,
   })) as Obj;
