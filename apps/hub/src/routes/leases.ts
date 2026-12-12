@@ -13,8 +13,8 @@ import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import { capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
-import { executorActive, poolActive } from "./registry.js";
 import { getTask } from "./tasks.js";
 
 export interface LeaseRow {
@@ -223,70 +223,6 @@ export interface Candidate {
   host_id: string | null;
 }
 
-// Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えない
-const HOLDS_HOST =
-  "l.host_id = h.id AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')";
-
-/** エージェントと台の決まり (使う／使わない・同時に動かせる数・1 台で同じプロジェクトを 1 つ) で断る理由。tryAcquire の条件と同じ */
-async function agentHostBlock(
-  db: D1Database,
-  agentId: string | null,
-  hostId: string | null,
-  projectId: string,
-): Promise<ApiError | null> {
-  const agent = agentId
-    ? await db
-        .prepare("SELECT kind, enabled, max_concurrency FROM agents WHERE id = ?")
-        .bind(agentId)
-        .first<{ kind: string; enabled: number; max_concurrency: number | null }>()
-    : null;
-  if (agent) {
-    if (agent.enabled !== 1) return new ApiError("agent_disabled", `agent ${agentId} is disabled`);
-    if (agent.max_concurrency !== null) {
-      const row = await db
-        .prepare("SELECT COUNT(*) AS n FROM leases WHERE agent_id = ? AND status = 'active'")
-        .bind(agentId)
-        .first<{ n: number }>();
-      const active = row?.n ?? 0;
-      if (active >= agent.max_concurrency) {
-        return new ApiError("capacity_exceeded", "agent is at capacity", {
-          agent: { id: agentId, active, max: agent.max_concurrency },
-        });
-      }
-    }
-    if (agent.kind === "conductor") return null;
-  }
-  if (!hostId) return null;
-  const host = await db
-    .prepare("SELECT id, enabled, max_concurrency, one_lease_per_project FROM hosts WHERE id = ?")
-    .bind(hostId)
-    .first<{
-      id: string;
-      enabled: number;
-      max_concurrency: number | null;
-      one_lease_per_project: number;
-    }>();
-  if (!host) return notFound("host");
-  if (host.enabled !== 1) return new ApiError("host_disabled", `host ${hostId} is disabled`);
-  const { results: holding } = await db
-    .prepare(`SELECT l.id, l.project_id FROM leases l, hosts h WHERE h.id = ? AND ${HOLDS_HOST}`)
-    .bind(hostId)
-    .all<{ id: string; project_id: string }>();
-  if (host.max_concurrency !== null && holding.length >= host.max_concurrency) {
-    return new ApiError("capacity_exceeded", "host is at capacity", {
-      host: { id: hostId, active: holding.length, max: host.max_concurrency },
-    });
-  }
-  const busy = host.one_lease_per_project === 1 && holding.find((l) => l.project_id === projectId);
-  if (busy) {
-    return new ApiError("project_busy", "this host already runs this project", {
-      lease_id: busy.id,
-      host_id: hostId,
-    });
-  }
-  return null;
-}
-
 /** 6.7 の候補: enabled の実行先の行を台ごとの Worker に開き、requires をすべて満たすものに空き状況と理由を付けて返す */
 export async function computeCandidates(
   db: D1Database,
@@ -298,70 +234,52 @@ export async function computeCandidates(
     .all<ExecutorRowFull>();
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
-  for (const ex of results) {
-    const placements = placementsFor(ex, tables.agents, tables.hosts).filter((p) =>
-      satisfiesAll(p.labels, requires),
-    );
-    if (placements.length === 0) continue;
-    const executor_active = await executorActive(db, ex.id);
-    let pool_active = 0;
-    let pool_capacity: number | null = null;
-    let pool_paused_until: string | null = null;
-    if (ex.pool_id) {
-      pool_active = await poolActive(db, ex.pool_id);
-      const pool = await db
-        .prepare("SELECT capacity, paused_until FROM pools WHERE id = ?")
-        .bind(ex.pool_id)
-        .first<{ capacity: number | null; paused_until: string | null }>();
-      pool_capacity = pool?.capacity ?? null;
-      pool_paused_until = pool?.paused_until ?? null;
-    }
+  const options = results.flatMap((ex) =>
+    placementsFor(ex, tables.agents, tables.hosts)
+      .filter((p) => satisfiesAll(p.labels, requires))
+      .map((placement) => ({ ex, placement })),
+  );
+  const rows = await capacities(
+    db,
+    projectId,
+    options.map(({ ex, placement }) => ({ executorId: ex.id, hostId: placement.hostId })),
+  );
+  for (const {
+    position,
+    error,
+    executor_active,
+    pool_active,
+    pool_capacity,
+    pool_paused_until,
+  } of rows) {
+    const option = options[position];
+    if (!option) continue;
+    const { ex, placement } = option;
     const config = parseJson<Record<string, unknown>>(ex.config, {});
-    let reason: string | null = null;
-    if (pool_paused_until && pool_paused_until > now()) {
-      reason = "pool_paused";
-    } else if (ex.max_concurrency !== null && executor_active >= ex.max_concurrency) {
-      reason = "capacity_exceeded";
-    } else if (pool_capacity !== null && pool_active >= pool_capacity) {
-      reason = "capacity_exceeded";
-    } else if (config.one_lease_per_project !== false) {
-      const busy = await db
-        .prepare(
-          "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
-        )
-        .bind(ex.id, projectId)
-        .first();
-      if (busy) reason = "project_busy";
-    }
+    const placementReason = error?.code ?? null;
     const agent = ex.agent_id ? tables.agents.get(ex.agent_id) : undefined;
-    for (const placement of placements) {
-      const placementReason =
-        reason ??
-        (await agentHostBlock(db, ex.agent_id ?? null, placement.hostId, projectId))?.code ??
-        null;
-      const start = tables.hosts.find((host) => host.id === placement.hostId)?.start;
-      const adapter = resolveAdapterKind(ex.kind, agent?.kind, start);
-      candidates.push({
-        operations: workerOperations(adapter, agent?.config ?? config),
-        executor_id: ex.id,
-        kind: ex.kind,
-        name: ex.name,
-        pool_id: ex.pool_id,
-        capabilities: placement.labels,
-        available: placementReason === null,
-        reason: placementReason,
-        executor_active,
-        executor_max: ex.max_concurrency,
-        sort_order: ex.sort_order,
-        agent_sort_order: agent?.sort_order ?? null,
-        host_sort_order: placement.hostSortOrder,
-        pool_active,
-        pool_capacity,
-        pool_paused_until,
-        agent_id: ex.agent_id ?? null,
-        host_id: placement.hostId,
-      });
-    }
+    const start = tables.hosts.find((host) => host.id === placement.hostId)?.start;
+    const adapter = resolveAdapterKind(ex.kind, agent?.kind, start);
+    candidates.push({
+      operations: workerOperations(adapter, agent?.config ?? config),
+      executor_id: ex.id,
+      kind: ex.kind,
+      name: ex.name,
+      pool_id: ex.pool_id,
+      capabilities: placement.labels,
+      available: placementReason === null,
+      reason: placementReason,
+      executor_active,
+      executor_max: ex.max_concurrency,
+      sort_order: ex.sort_order,
+      agent_sort_order: agent?.sort_order ?? null,
+      host_sort_order: placement.hostSortOrder,
+      pool_active,
+      pool_capacity,
+      pool_paused_until,
+      agent_id: ex.agent_id ?? null,
+      host_id: placement.hostId,
+    });
   }
   // M-03: (1) 今すぐ取れるもの (2) エージェントの優先の順 (agents.sort_order)
   // (3) 台の優先の順 (hosts.sort_order。台なしは同じエージェントの中で先) (4) id 昇順。
@@ -379,125 +297,6 @@ export async function computeCandidates(
     return (a.host_id ?? "") < (b.host_id ?? "") ? -1 : 1;
   });
   return candidates;
-}
-
-/** 6.6 の条件をすべて含む1つの INSERT。0行なら取得できなかったということ */
-async function tryAcquire(
-  db: D1Database,
-  leaseId: string,
-  executorId: string,
-  projectId: string,
-  taskId: string | null,
-  hostId: string | null,
-): Promise<boolean> {
-  const ts = now();
-  const result = await db
-    .prepare(
-      `INSERT INTO leases (id, executor_id, agent_id, host_id, project_id, task_id, status, external_ref, acquired_at, updated_at)
-       SELECT ?, e.id, e.agent_id, COALESCE(e.host_id, ?), ?, ?, 'active', '{}', ?, ?
-       FROM executors e
-       WHERE e.id = ?
-         AND e.enabled = 1
-         AND (e.max_concurrency IS NULL
-              OR (SELECT COUNT(*) FROM leases l WHERE l.executor_id = e.id AND l.status = 'active') < e.max_concurrency)
-         AND (e.pool_id IS NULL OR EXISTS (
-              SELECT 1 FROM pools p
-              WHERE p.id = e.pool_id
-                AND COALESCE(p.paused_until, '') <= ?
-                AND (p.capacity IS NULL
-                     OR (SELECT COUNT(*) FROM leases l JOIN executors e2 ON e2.id = l.executor_id
-                         WHERE e2.pool_id = p.id AND l.status = 'active') < p.capacity)))
-         AND (json_extract(e.config, '$.one_lease_per_project') = 0
-              OR NOT EXISTS (SELECT 1 FROM leases l
-                             WHERE l.executor_id = e.id AND l.project_id = ? AND l.status = 'active'))
-         AND (e.agent_id IS NULL OR EXISTS (
-              SELECT 1 FROM agents a
-              WHERE a.id = e.agent_id AND a.enabled = 1
-                AND (a.max_concurrency IS NULL
-                     OR (SELECT COUNT(*) FROM leases l WHERE l.agent_id = a.id AND l.status = 'active') < a.max_concurrency)))
-         AND (COALESCE(e.host_id, ?) IS NULL
-              OR EXISTS (SELECT 1 FROM agents ca WHERE ca.id = e.agent_id AND ca.kind = 'conductor')
-              OR EXISTS (
-                SELECT 1 FROM hosts h
-                WHERE h.id = COALESCE(e.host_id, ?) AND h.enabled = 1
-                  AND (h.max_concurrency IS NULL
-                       OR (SELECT COUNT(*) FROM leases l WHERE ${HOLDS_HOST}) < h.max_concurrency)
-                  AND (h.one_lease_per_project = 0
-                       OR NOT EXISTS (SELECT 1 FROM leases l WHERE ${HOLDS_HOST} AND l.project_id = ?))))`,
-    )
-    .bind(
-      leaseId,
-      hostId,
-      projectId,
-      taskId,
-      ts,
-      ts,
-      executorId,
-      ts,
-      projectId,
-      hostId,
-      hostId,
-      projectId,
-    )
-    .run();
-  return (result.meta.changes ?? 0) > 0;
-}
-
-/** C-02: 取得できなかった原因を調べて返す */
-async function diagnoseFailure(
-  db: D1Database,
-  executorId: string,
-  projectId: string,
-  hostId: string | null,
-): Promise<ApiError> {
-  const ex = await db
-    .prepare("SELECT * FROM executors WHERE id = ?")
-    .bind(executorId)
-    .first<ExecutorRowFull>();
-  if (!ex) throw notFound("executor");
-  if (ex.enabled !== 1) {
-    return new ApiError("executor_disabled", `executor ${executorId} is disabled`);
-  }
-  if (ex.pool_id) {
-    const pool = await db
-      .prepare("SELECT capacity, paused_until FROM pools WHERE id = ?")
-      .bind(ex.pool_id)
-      .first<{ capacity: number | null; paused_until: string | null }>();
-    if (pool?.paused_until && pool.paused_until > now()) {
-      return new ApiError("pool_paused", `pool ${ex.pool_id} is paused`, {
-        paused_until: pool.paused_until,
-      });
-    }
-    const pool_active = await poolActive(db, ex.pool_id);
-    if (pool && pool.capacity !== null && pool_active >= pool.capacity) {
-      return new ApiError("capacity_exceeded", "pool is at capacity", {
-        pool: { active: pool_active, capacity: pool.capacity, id: ex.pool_id },
-      });
-    }
-  }
-  const executor_active = await executorActive(db, executorId);
-  if (ex.max_concurrency !== null && executor_active >= ex.max_concurrency) {
-    return new ApiError("capacity_exceeded", "executor is at capacity", {
-      executor: { active: executor_active, max: ex.max_concurrency },
-    });
-  }
-  const config = parseJson<Record<string, unknown>>(ex.config, {});
-  if (config.one_lease_per_project !== false) {
-    const busy = await db
-      .prepare(
-        "SELECT id FROM leases WHERE executor_id = ? AND project_id = ? AND status = 'active' LIMIT 1",
-      )
-      .bind(executorId, projectId)
-      .first<{ id: string }>();
-    if (busy) {
-      return new ApiError("project_busy", "this executor already runs this project", {
-        lease_id: busy.id,
-      });
-    }
-  }
-  const blocked = await agentHostBlock(db, ex.agent_id ?? null, ex.host_id ?? hostId, projectId);
-  if (blocked) return blocked;
-  return new ApiError("capacity_exceeded", "no free slot", {});
 }
 
 /**
