@@ -6,6 +6,7 @@ import { checkUnansweredConsole } from "../src/console-reply-guard.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wake-queue.js";
+import { askedByHuman } from "./fixtures.js";
 
 let currentStatus: ExecStatus = { state: "working" };
 vi.mock("../src/executors/registry.js", () => ({
@@ -53,7 +54,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });
     return json({});
   };
-  return { caps: { fetch } as unknown as Caps, calls };
+  return { caps: { fetch: askedByHuman(fetch) } as unknown as Caps, calls };
 }
 
 const checkMsg = { id: MSG, action: "check", ref: TASK, text: null };
