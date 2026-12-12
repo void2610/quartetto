@@ -29,6 +29,7 @@ import {
   parsePanelItem,
   selectThreadPanelItems,
   selectThreadPanelItemsBySentAt,
+  threadIdFromUrl,
 } from "./panel.js";
 import { type ThreadRowRef, scanOtherThreads } from "./permission-scan.js";
 import { recordQueuedReply, settleQueuedReplies } from "./queued-reply.js";
@@ -56,14 +57,19 @@ import {
 import {
   type MuseStatus,
   type RawObservation,
+  SIDE_CHAT_SCAN_TIMEOUT_MS,
   approveBlockedReason,
   approveSiteBlockedReason,
   buttonLabelMatches,
+  decideSideChatScan,
   detectMuseError,
   permissionCardPresent,
   pickPermissionCardText,
+  readSideChatScanRecord,
   shouldScanSideChats,
+  sideChatScanFingerprint,
   toMuseStatus,
+  writeSideChatScanRecord,
 } from "./state.js";
 import { parseUsageText } from "./usage-parse.js";
 
@@ -947,32 +953,69 @@ export class MuseDriver {
       const threadOpenItems = parsedPanel.filter((p) => p.item && !p.item.done).length;
       // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
       const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null || threadOpenItems >= 1);
-      // 作業中の信号があるのにカードが見えないときだけ、別のサイドチャットを走査する (2026-12-12)
+      // 別のサイドチャットの走査は、状態の取り出しのたびにはしない。
+      // 作業中の信号があるのにカードが見えず、最後の発言と表示が5分以上
+      // 変わっていないときだけ、30秒を上限に走査する。同じ lease で一度
+      // 走査したら10分は控えから返す (2026-12-12: 走査が2分半を超えて
+      // プロファイルを握り、新しい Muse の始めが失敗した)
       let sideChatPermission: RawObservation["sideChatPermission"] = null;
-      if (
-        shouldScanSideChats({
-          permissionText,
-          approvalText,
-          ...(approvalButtonPresent === undefined ? {} : { approvalButtonPresent }),
-          stopVisible: stop !== null && !hasReport,
-          threadOpenItems,
+      const scanKey = owner?.lease_id ?? threadIdFromUrl(taskUrl) ?? taskUrl;
+      const scanNow = new Date();
+      const scanDecision = decideSideChatScan({
+        candidate:
+          !hasReport &&
+          shouldScanSideChats({
+            permissionText,
+            approvalText,
+            ...(approvalButtonPresent === undefined ? {} : { approvalButtonPresent }),
+            stopVisible: stop !== null,
+            threadOpenItems,
+            panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
+          }),
+        fingerprint: sideChatScanFingerprint({
+          messages,
           panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
-        })
-      ) {
-        const found = await this.scanOtherThreads(page, taskUrl, async () => {
-          // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
-          return pollUntilFound(
-            async () => {
-              const text = await this.permissionCardText(page);
-              if (!text) return null;
-              // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
-              if (!(await this.approveButtonPresent(page))) return null;
-              return text;
-            },
-            3,
-            (ms) => page.waitForTimeout(ms),
-          );
-        }).catch(() => null);
+          panelActiveLines: activeLines,
+          threadOpenItems,
+          stopVisible: stop !== null && !hasReport,
+        }),
+        previous: readSideChatScanRecord(scanKey),
+        now: scanNow,
+      });
+      if (scanDecision.cached) {
+        sideChatPermission = { ...scanDecision.cached, approvalButtonPresent: true };
+        writeSideChatScanRecord(scanKey, scanDecision.record);
+      } else if (scanDecision.scan) {
+        // 走査の途中で落ちても10分は走査し直さないよう、先に控える
+        writeSideChatScanRecord(scanKey, {
+          ...scanDecision.record,
+          last_scan_at: scanNow.toISOString(),
+          found: null,
+        });
+        const found = await this.scanOtherThreads(
+          page,
+          taskUrl,
+          async () => {
+            // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
+            return pollUntilFound(
+              async () => {
+                const text = await this.permissionCardText(page);
+                if (!text) return null;
+                // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
+                if (!(await this.approveButtonPresent(page))) return null;
+                return text;
+              },
+              3,
+              (ms) => page.waitForTimeout(ms),
+            );
+          },
+          SIDE_CHAT_SCAN_TIMEOUT_MS,
+        ).catch(() => null);
+        writeSideChatScanRecord(scanKey, {
+          ...scanDecision.record,
+          last_scan_at: scanNow.toISOString(),
+          found: found ? { title: found.title, text: found.value } : null,
+        });
         if (found) {
           sideChatPermission = {
             title: found.title,
@@ -980,6 +1023,8 @@ export class MuseDriver {
             approvalButtonPresent: true,
           };
         }
+      } else {
+        writeSideChatScanRecord(scanKey, scanDecision.record);
       }
       const obs: RawObservation = {
         ...(sideChatPermission ? { sideChatPermission } : {}),
@@ -1405,21 +1450,26 @@ export class MuseDriver {
     }
   }
 
-  /** 開いている会話以外のサイドチャットを順に開いて check し、終わったら元の表示に戻す (2026-12-12 診断: 行に許可の印が無い) */
+  /** 開いている会話以外のサイドチャットを順に開いて check し、終わったら元の表示に戻す (2026-12-12 診断: 行に許可の印が無い)。timeoutMs は status の走査だけに付け、approve・deny では付けない */
   private async scanOtherThreads<T>(
     page: Page,
     originalUrl: string,
     check: (title: string) => Promise<T | null>,
+    timeoutMs: number = Number.POSITIVE_INFINITY,
   ): Promise<{ title: string; value: T } | null> {
-    return scanOtherThreads<T>({
-      rows: () => this.threadRows(page),
-      open: (row) => this.openThreadRow(page, row.title),
-      check: (row) => check(row.title),
-      restore: async () => {
-        await page.goto(originalUrl, { waitUntil: "domcontentloaded" });
-        await page.waitForTimeout(1_000);
+    return scanOtherThreads<T>(
+      {
+        rows: () => this.threadRows(page),
+        open: (row) => this.openThreadRow(page, row.title),
+        check: (row) => check(row.title),
+        restore: async () => {
+          await page.goto(originalUrl, { waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(1_000);
+        },
       },
-    });
+      undefined,
+      timeoutMs,
+    );
   }
 
   /** 許可のカードの本文を読む。カード (許可しないボタン) が無ければ null。
