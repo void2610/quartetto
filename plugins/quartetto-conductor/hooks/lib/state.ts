@@ -127,6 +127,10 @@ export interface ConductorState {
       /** 自動で押した承認の求めの見分け。別のサイドチャットの走査の控えから
        *  同じ求めがもう一度返っても、押し直さず起こしにも出さないため */
       autoApprovedRequest?: string;
+      /** 自動承認に失敗した求めの見分けと、その時刻 (ms)。
+       *  同じ求めは 10 分空けて見回りで再び自動承認を試すため */
+      autoApprovalFailedRequest?: string;
+      autoApprovalFailedAt?: number;
     }
   >;
   /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */
