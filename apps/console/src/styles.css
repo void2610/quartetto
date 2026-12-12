@@ -4847,13 +4847,15 @@ a.rd-row-name:hover {
 .decision-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-10);
-  flex-wrap: wrap;
+  gap: var(--space-6);
+  flex-wrap: nowrap;
+}
+.decision-foot .decision-ask {
+  margin-left: auto;
 }
 .decision-later {
   height: 36px;
-  padding: 0 14px;
+  padding: 0 6px;
   border-radius: var(--radius-full);
   border: none;
   background: transparent;
@@ -4871,7 +4873,7 @@ a.rd-row-name:hover {
 /* 「詳しく聞く」: あとでと同じ副の操作の形。押してもカードは残る */
 .decision-ask {
   height: 36px;
-  padding: 0 14px;
+  padding: 0 10px;
   white-space: nowrap;
   border-radius: var(--radius-full);
   border: none;
@@ -4927,7 +4929,7 @@ a.rd-row-name:hover {
 }
 .decision-decide {
   height: 36px;
-  padding: 0 18px;
+  padding: 0 14px;
   border-radius: var(--radius-full);
   border: none;
   background: var(--accent);
