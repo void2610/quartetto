@@ -58,6 +58,21 @@ describe("許可のカードへの対応 (approve / deny / reply)", () => {
     await expect(pollUntilFound(async () => null, 3, noSleep)).resolves.toBeNull();
   });
 
+  it("ほかのスレッドのカードでは B への reply を止めず、A への reply は止める", () => {
+    const cardFromA =
+      "MuseにBrowserを使用してこのウェブサイトを開くを許可しますか？\nこのタスクはサイドチャット「スレッドA」から来ています。\n一度だけ許可\n許可しない";
+    expect(replyBlockedByPermissionCard(cardFromA, "スレッドB")).toBeNull();
+    expect(replyBlockedByPermissionCard(cardFromA, "スレッドA")).toContain(
+      "許可のカードが出ているため返信できません",
+    );
+  });
+
+  it("見出しの行が無いカードは今どおり reply を止める", () => {
+    expect(
+      replyBlockedByPermissionCard("許可しますか？\n許可する\n許可しない", "スレッドB"),
+    ).toContain("許可のカードが出ているため返信できません");
+  });
+
   it("replyBlockedByPermissionCard はカードがあるときだけ理由を返す", () => {
     expect(replyBlockedByPermissionCard(null)).toBeNull();
     expect(replyBlockedByPermissionCard("ファイルを公開を許可しますか？")).toContain(

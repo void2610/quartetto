@@ -81,6 +81,51 @@ export function panelStatus(lines: readonly string[]): string | null {
   return second;
 }
 
+/**
+ * 宛先スレッドの表示として返してよいパネルの状態。パネルは前に出ている
+ * スレッドの表示のままのことがあるため、名前の行が宛先の見出しと合うときだけ
+ * 状態を返し、合わないときは unknown にする
+ */
+export function panelStatusForThread(
+  lines: readonly string[],
+  targetTitle: string | null | undefined,
+): string | null {
+  const status = panelStatus(lines);
+  if (status === null) return null;
+  return targetTitle?.trim() && lines[0]?.trim() === targetTitle.trim() ? status : "unknown";
+}
+
+/** 作業場所や task id から取り出した、タスクの見分けの断片 (tsk_ の後ろ) */
+function taskSuffixesIn(text: string): string[] {
+  const suffixes: string[] = [];
+  for (const match of text.matchAll(/(?:quartetto-tsk|qt-work\/tsk_|tsk_)([0-9a-z]+)/gi)) {
+    if (match[1]) suffixes.push(match[1].toLowerCase());
+  }
+  return suffixes;
+}
+
+/**
+ * 文に別のタスクの作業場所や task id が出ているか。作業場所は task id の
+ * 頭の数文字だけを含むことがある (quartetto-tskXXXX) ため、前方一致で合えば
+ * 自分のものとする。自分の task id が分からないときは、タスクの印が出た
+ * 文を自分のものとは決められないため true にする
+ */
+export function textHasForeignTask(text: string, ownTaskId: string | null | undefined): boolean {
+  const suffixes = taskSuffixesIn(text);
+  if (suffixes.length === 0) return false;
+  const own = ownTaskId?.trim().toLowerCase().replace(/^tsk_/, "") ?? "";
+  if (!own) return true;
+  return suffixes.some((suffix) => !own.startsWith(suffix) && !suffix.startsWith(own));
+}
+
+/** 活動の項目やその詳細に、別のタスクの作業場所や task id が出ているか */
+export function panelItemHasForeignTask<T extends RawPanelItem>(
+  item: T,
+  ownTaskId: string | null | undefined,
+): boolean {
+  return textHasForeignTask([...item.lines, ...(item.detailLines ?? [])].join("\n"), ownTaskId);
+}
+
 /** パネルの状態が作業中かどうか分からない表示か (接続中… など)。読めなかった null も分からない側に倒す */
 export function isPanelStatusUnknown(status: string | null): boolean {
   if (!status || status === "unknown") return true;
@@ -193,6 +238,7 @@ export function attributeThreadPanelItemsBySentAt<T extends RawPanelItem>(
   sentAt: string | null | readonly string[],
   backedSentAt: readonly string[],
   identityTokens: readonly string[] = [],
+  ownTaskId?: string | null,
 ): PanelAttribution<T> {
   const sentAts = (Array.isArray(sentAt) ? sentAt : [sentAt]).filter(
     (s): s is string => typeof s === "string" && TIME_RE.test(s),
@@ -206,6 +252,8 @@ export function attributeThreadPanelItemsBySentAt<T extends RawPanelItem>(
     const near = items.filter((item) => {
       const parsed = parsePanelItem(item);
       if (parsed === null || !TODAY_DAYS.includes(parsed.day ?? "")) return false;
+      // 別のタスクの作業場所や task id が出た項目は、時刻が合っても自分のものにしない
+      if (ownTaskId !== undefined && panelItemHasForeignTask(item, ownTaskId)) return false;
       const lag = minutesOfDay(parsed.time) - sent;
       return lag >= 0 && lag <= START_LAG_MINUTES;
     });
@@ -232,8 +280,10 @@ export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
   sentAt: string | null | readonly string[],
   backedSentAt: readonly string[],
   identityTokens: readonly string[] = [],
+  ownTaskId?: string | null,
 ): T[] {
-  return attributeThreadPanelItemsBySentAt(items, sentAt, backedSentAt, identityTokens).items;
+  return attributeThreadPanelItemsBySentAt(items, sentAt, backedSentAt, identityTokens, ownTaskId)
+    .items;
 }
 
 /**
