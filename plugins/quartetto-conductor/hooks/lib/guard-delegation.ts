@@ -20,7 +20,7 @@ export function isWorkerStart(call: ToolCallLike): boolean {
 // executor を省くと候補順に Claude の Worker が選ばれうる
 export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   if (!isWorkerStart(call)) return false;
-  const executor = inputString(call.input, "executor_id");
+  const executor = inputString(call.input, "agent_id") || inputString(call.input, "executor_id");
   return !executor || (ctx.claudeExecutorIds ?? []).includes(executor);
 }
 
@@ -32,7 +32,7 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (ctx.usageGrantedUntil && (ctx.nowMs ?? Date.now()) < ctx.usageGrantedUntil) return null;
   const where = level === "stop" ? "上限の手前" : "節約の水準";
   return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は ${DELEGATE.label}（executor_id: "${DELEGATE.id}"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
   );
 }
 
@@ -41,7 +41,7 @@ export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   if (!usesSharedPool(call, ctx)) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    `まず ${DELEGATE.label}（executor_id: "${DELEGATE.id}"）に渡します。ほかの実行先は qt_candidates の operations で選び、executor_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。executor_id の省略時も契約枠を使う可能性があります (G-17)`,
+    `まず ${DELEGATE.label}（agent_id: "${DELEGATE.id}"）に渡します。ほかの実行先は qt_candidates の operations で選び、agent_id を指定してください。Claude の契約枠を使うときは、${DELEGATE.label} で進められない理由を claude_reason に書いてください。agent_id の省略時も契約枠を使う可能性があります (G-17)`,
   );
 }
 

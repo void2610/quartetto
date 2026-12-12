@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { toolInputSchemas } from "../src/pure/json-schemas.js";
 import {
+  agentPutSchema,
   artifactPutSchema,
   eventCreateSchema,
   executorPutSchema,
+  hostPutSchema,
   journalPutSchema,
   leaseCreateSchema,
   poolPutSchema,
   projectPutSchema,
+  providerPutSchema,
   taskCreateSchema,
   taskPatchSchema,
   utteranceCreateSchema,
@@ -19,6 +22,9 @@ const PAIRS: [keyof typeof toolInputSchemas, z.ZodObject<z.ZodRawShape>][] = [
   ["projectPut", projectPutSchema],
   ["poolPut", poolPutSchema],
   ["executorPut", executorPutSchema],
+  ["agentPut", agentPutSchema],
+  ["hostPut", hostPutSchema],
+  ["providerPut", providerPutSchema],
   ["taskCreate", taskCreateSchema],
   ["taskPatch", taskPatchSchema],
   ["leaseCreate", leaseCreateSchema],
