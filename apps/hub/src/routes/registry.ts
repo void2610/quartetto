@@ -29,6 +29,7 @@ interface PoolRow {
   paused_until: string | null;
   manual_paused_until: string | null;
   usage_paused_until: string | null;
+  usage_failed_at: string | null;
   description: string;
   usage: string | null;
   created_at: string;
@@ -50,6 +51,7 @@ const poolOut = (r: PoolRow, active = 0) => ({
   paused_until: r.paused_until,
   manual_paused_until: r.manual_paused_until,
   usage_paused_until: r.usage_paused_until,
+  usage_failed_at: r.usage_failed_at,
   description: r.description,
   usage: r.usage ? parseJson(r.usage, null) : null,
   active,
@@ -228,12 +230,13 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, usage_failed_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
         capacity = CASE WHEN ? THEN excluded.capacity ELSE pools.capacity END,
         paused_until = CASE WHEN ? THEN excluded.paused_until ELSE pools.paused_until END,
         usage_paused_until = CASE WHEN ? THEN excluded.usage_paused_until ELSE pools.usage_paused_until END,
+        usage_failed_at = CASE WHEN ? THEN excluded.usage_failed_at ELSE pools.usage_failed_at END,
         description = CASE WHEN ? THEN excluded.description ELSE pools.description END,
         usage = CASE WHEN ? THEN excluded.usage ELSE pools.usage END,
         updated_at = excluded.updated_at`,
@@ -245,11 +248,13 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         automatic ?? null,
         input.description ?? "",
         input.usage ? JSON.stringify(input.usage) : null,
+        input.usage_failed_at ?? null,
         ts,
         ts,
         Number(input.capacity !== undefined),
         Number(manual !== undefined),
         Number(automatic !== undefined),
+        Number(input.usage_failed_at !== undefined || input.usage !== undefined),
         Number(input.description !== undefined),
         Number(input.usage !== undefined),
       )
