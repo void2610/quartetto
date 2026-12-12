@@ -3755,6 +3755,12 @@ a.art-link:hover {
   line-height: var(--lh-20);
   overflow-wrap: anywhere;
 }
+.res-name:has(.chip) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
 .res-name a {
   color: inherit;
   text-decoration: none;
@@ -5666,6 +5672,24 @@ button.decision-rest-title::after {
 }
 .exec-mrw + .exec-mrw {
   border-top: 1px solid var(--line);
+}
+.exec-primary {
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+}
+.exec-primary:hover:not(:disabled) {
+  background: var(--tint-hover);
+}
+.exec-primary:disabled {
+  opacity: 0.55;
+}
+.exec-primary-star {
+  color: var(--accent-text);
+}
+.exec-primary svg,
+.exec-primary-star {
+  margin-right: var(--space-10);
 }
 .exec-ml {
   flex: 1;

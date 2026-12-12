@@ -11,7 +11,12 @@ import {
 import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react";
 import { AgentAvatar } from "./agent-logo.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
-import { SettingsMenu, useSettingsControls } from "./resource-settings.js";
+import {
+  PrimaryBadge,
+  SettingsMenu,
+  useAgentSettings,
+  useSettingsControls,
+} from "./resource-settings.js";
 import { displayedPoolId, isConductorLeaseOf, workingLeaseCount } from "./resource-status.js";
 import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
@@ -90,24 +95,21 @@ function resourceCards(
     members.push(agent);
   }
   // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
+  if (remaining.length) groups.set("", { pools: [], members: remaining });
   const cards = [...groups.values()].map((group) => ({
     ...group,
-    order: Math.min(...group.members.map((a) => a.sort_order)),
+    order: group.members.length
+      ? agents.indexOf(group.members[0] as ConsoleAgentItem)
+      : Number.POSITIVE_INFINITY,
   }));
   cards.sort(
     (a, b) => a.order - b.order || (a.pools[0]?.id ?? "").localeCompare(b.pools[0]?.id ?? ""),
   );
-  if (remaining.length)
-    cards.push({ pools: [], members: remaining, order: Number.POSITIVE_INFINITY });
   return cards;
 }
 
 export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {
-  const agentControls = useSettingsControls(
-    snapshot.agents ?? [],
-    (id) => `/api/agents/${encodeURIComponent(id)}/settings`,
-    { reorderUrl: "/api/agents/reorder", excludeFromOrder: (a) => a.kind === "conductor" },
-  );
+  const agentControls = useAgentSettings(snapshot.agents ?? []);
   const providerControls = useSettingsControls(
     snapshot.providers ?? [],
     (id) => `/api/providers/${encodeURIComponent(id)}/settings`,
@@ -157,6 +159,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           <div className="res-agent-main">
             <div className="res-name">
               <a href={routeHash({ kind: "agent", agentId: agent.id })}>{agent.name}</a>
+              {agent.is_primary && <PrimaryBadge />}
             </div>
             <div className="res-sub">{agentSub(agent, hosts)}</div>
             {agent.fit_host_ids.length > 0 ? (

@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronUp, Minus, Plus } from "lucide-react";
+import type { ConsoleAgentItem } from "@quartetto/core/pure/console";
+import { ChevronDown, ChevronUp, Minus, Plus, Star } from "lucide-react";
 import * as React from "react";
 import { showToast, showUndoToast } from "./context-menu.js";
 import { RowMenu } from "./row-menu.js";
@@ -7,6 +8,7 @@ import { apiFetch } from "./session.js";
 /** リソース画面の「…」から変えられる設定 (有効／無効・同時実行数)。
  * 優先順位 (上から N 番目・上げる／下げる) も付く */
 interface SettingsControls {
+  primary?: { selected: boolean; pending: boolean; select: () => void };
   onToggle: () => void;
   onStep: (dir: -1 | 1) => void;
   order?: {
@@ -57,10 +59,30 @@ export function SettingsMenu({
           </span>
         </button>
       </div>
+      {controls.primary &&
+        (controls.primary.selected ? (
+          <div className="exec-mrw">
+            <span className="exec-ml">プライマリ</span>
+            <Star size={16} fill="currentColor" className="exec-primary-star" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="exec-mrw exec-primary"
+            disabled={dis || controls.primary.pending}
+            onClick={() => {
+              controls.primary?.select();
+              setOpen(false);
+            }}
+          >
+            <span className="exec-ml">プライマリにする</span>
+            <Star size={16} />
+          </button>
+        ))}
       {controls.order ? (
         <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
           <span className="exec-ml">
-            優先順位
+            {controls.primary ? "セカンダリの優先順位" : "優先順位"}
             <span className="exec-ms">
               {controls.order.position === null ? "無効" : `上から ${controls.order.position} 番目`}
             </span>
@@ -288,5 +310,59 @@ export function useSettingsControls<T extends SettingsItem>(
       );
     },
   });
+  return { view, controlsFor };
+}
+
+const agentSettingsUrl = (id: string) => `/api/agents/${encodeURIComponent(id)}/settings`;
+
+export function PrimaryBadge() {
+  return <span className="chip chip-blue">プライマリ</span>;
+}
+
+export function useAgentSettings(agents: ConsoleAgentItem[]) {
+  const saved = agents.find((a) => a.is_primary)?.id;
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState(false);
+  const current = selected ?? saved;
+  React.useEffect(() => {
+    if (saved === selected) setSelected(null);
+  }, [saved, selected]);
+  const settings = useSettingsControls(agents, agentSettingsUrl, {
+    reorderUrl: "/api/agents/reorder",
+    excludeFromOrder: (a) => a.kind === "conductor" || a.id === current,
+  });
+  const select = async (agent: ConsoleAgentItem, undo: boolean) => {
+    if (pending) return;
+    const prev = agents.find((a) => a.id === current);
+    setPending(true);
+    try {
+      const res = await apiFetch(agentSettingsUrl(agent.id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ is_primary: true }),
+      });
+      if (!res.ok || !((await res.json()) as { ok?: boolean }).ok) throw new Error();
+      setSelected(agent.id);
+      const message = `${agent.name} をプライマリにしました`;
+      if (!undo && prev?.enabled) showUndoToast(message, () => void select(prev, true));
+      else showToast(message);
+    } catch {
+      showToast("プライマリを変更できませんでした");
+    } finally {
+      setPending(false);
+    }
+  };
+  const view = settings.view
+    .map((a) => ({ ...a, is_primary: a.id === current }))
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+  const controlsFor = (agent: ConsoleAgentItem): SettingsControls => {
+    const controls = settings.controlsFor(agent);
+    if (agent.kind === "conductor") return controls;
+    return {
+      ...controls,
+      order: agent.is_primary ? undefined : controls.order,
+      primary: { selected: !!agent.is_primary, pending, select: () => void select(agent, false) },
+    };
+  };
   return { view, controlsFor };
 }
