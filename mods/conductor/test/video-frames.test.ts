@@ -56,6 +56,7 @@ function fakeCaps(videos: unknown[]): { caps: Caps; puts: unknown[]; runs: strin
 }
 
 const video = (over: Record<string, unknown> = {}) => ({
+  kind: "video",
   ref: REF,
   created_at: "2026-12-11T16:00:00.000Z",
   data: { title: "casing_hip_stage6e.mp4" },
@@ -157,6 +158,33 @@ describe("runVideoFramesTool と recordVideoSheetRead", () => {
     await recordVideoSheetRead(caps, HUB, { file_path: out.image_path }, at);
     expect(puts).toEqual([
       { kind: "video", ref: REF, data: { conductor_viewed_at: "2026-12-11T16:20:00.000Z" } },
+    ]);
+  });
+
+  it("画像の media はコマを抜かずに落として返し、Read したら見た時刻を書く", async () => {
+    const image = {
+      kind: "image",
+      ref: REF,
+      created_at: "2026-12-11T16:00:00.000Z",
+      data: { title: "before_after.jpg" },
+    };
+    const { caps, puts, runs } = fakeCaps([image]);
+    const out = (await runVideoFramesTool(caps, HUB, { media: REF })) as {
+      image_path: string;
+      kind: string;
+    };
+    expect(out.kind).toBe("image");
+    expect(out.image_path).toBe(`/home/u/.cache/quartetto/video-frames/${MEDIA}.jpg`);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toContain(REF);
+    expect(runs[0]).not.toContain("ffprobe");
+    expect(runs[0]).not.toContain("ffmpeg");
+    expect(runs[0]).not.toContain("tok");
+
+    const at = new Date("2026-12-11T16:20:00.000Z");
+    await recordVideoSheetRead(caps, HUB, { file_path: out.image_path }, at);
+    expect(puts).toEqual([
+      { kind: "image", ref: REF, data: { conductor_viewed_at: "2026-12-11T16:20:00.000Z" } },
     ]);
   });
 
