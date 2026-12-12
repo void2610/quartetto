@@ -190,20 +190,60 @@ export async function homeDir(caps: Caps): Promise<string> {
   return r && r.exitCode === 0 ? r.stdout.trim() : "";
 }
 
+let persistChain: Promise<void> = Promise.resolve();
+let persistVersion = 0;
+let persistedVersion = 0;
+
+/** 控えを書く。呼び出し順に直列化し、古い snapshot が新しい控えを上書きしない */
 export async function persistWakeQueue(caps: Caps): Promise<void> {
   if (typeof caps.fsWrite !== "function") return;
-  const home = await homeDir(caps);
-  if (!home) return;
   const { items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped } = wq();
-  await caps
-    .fsWrite(
-      `${home}/${WAKE_QUEUE_FILE}`,
-      JSON.stringify({ items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped }),
-    )
-    .catch(() => undefined);
+  const snapshot = JSON.stringify({
+    items,
+    seq,
+    lastWakeAt,
+    inflight,
+    seen,
+    lastBrief,
+    heldByLimit,
+    stopped,
+  });
+  const version = ++persistVersion;
+  const write = persistChain.then(async () => {
+    if (version <= persistedVersion) return;
+    const home = await homeDir(caps);
+    if (!home) return;
+    await caps.fsWrite?.(`${home}/${WAKE_QUEUE_FILE}`, snapshot).catch(() => undefined);
+    persistedVersion = version;
+  });
+  persistChain = write.catch(() => undefined);
+  await write;
 }
 
-/** 起動し直した後、控えと鍵を読み戻す。送りかけはすぐ送り直せるよう控えへ戻す。まとめは全部を出す */
+/** 同じ key の出来事を1件に統合する (復元で送りかけ・控え・現在の控えが重なっても二重にしない) */
+function mergeWakeEvents(events: WakeEvent[]): WakeEvent[] {
+  const byKey = new Map<string, WakeEvent>();
+  for (const e of events) {
+    const prev = byKey.get(e.key);
+    if (!prev) {
+      byKey.set(e.key, e);
+      continue;
+    }
+    const newer = e.lastAt >= prev.lastAt ? e : prev;
+    const ids = [...new Set([...messageIdsOf(prev), ...messageIdsOf(e)])];
+    byKey.set(e.key, {
+      ...newer,
+      count: Math.max(prev.count, e.count),
+      firstAt: Math.min(prev.firstAt, e.firstAt),
+      lastAt: Math.max(prev.lastAt, e.lastAt),
+      category: rankMax(prev.category, e.category),
+      ...(ids.length > 0 ? { messageId: ids[ids.length - 1], messageIds: ids } : {}),
+    });
+  }
+  return [...byKey.values()];
+}
+
+/** 起動し直した後、控えと鍵を読み戻す。送りかけは控えへ戻して統合し、復元後の控えを書き直す */
 export async function restoreWakeQueue(caps: Caps): Promise<number> {
   if (typeof caps.fsRead !== "function") return 0;
   const home = await homeDir(caps);
@@ -213,15 +253,19 @@ export async function restoreWakeQueue(caps: Caps): Promise<number> {
       await caps.fsRead(`${home}/${WAKE_QUEUE_FILE}`),
     ) as Partial<WakeQueueState>;
     const q = wq();
-    const back = saved.inflight?.events ?? [];
-    const keys = new Set(q.items.map((e) => e.key));
-    q.items = [...back, ...(saved.items ?? []).filter((e) => !keys.has(e.key)), ...q.items];
+    let back = saved.inflight?.events ?? [];
+    if (back.length > 0 && saved.inflight && caps.recentMessages) {
+      const recent = await caps.recentMessages(WAKE_CHECK_MESSAGES).catch(() => []);
+      if (recent.some((m) => m.text.includes(wakeMarker(saved.inflight?.seq ?? -1)))) back = [];
+    }
+    q.items = mergeWakeEvents([...back, ...(saved.items ?? []), ...q.items]);
     q.seq = Math.max(q.seq, saved.seq ?? 0);
     q.lastWakeAt = Math.max(q.lastWakeAt, saved.lastWakeAt ?? 0);
     q.seen = [...new Set([...(saved.seen ?? []), ...q.seen])].slice(-SEEN_LIMIT);
-    q.lastBrief = saved.lastBrief ?? null;
-    q.heldByLimit = saved.heldByLimit ?? false;
+    q.lastBrief = saved.lastBrief ?? q.lastBrief;
+    q.heldByLimit = saved.heldByLimit ?? q.heldByLimit;
     q.fullBriefNext = true;
+    await persistWakeQueue(caps);
     return q.items.length;
   } catch {
     return 0;
