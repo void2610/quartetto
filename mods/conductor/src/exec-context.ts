@@ -1,10 +1,10 @@
 import {
-  type ExecutorAdapter,
+  type AgentAdapter,
   type LeaseWithContext,
   adapterKindOf,
-} from "@quartetto/core/pure/executor";
+} from "@quartetto/core/pure/worker";
+import { createAdapter } from "./adapters/registry.js";
 import type { Caps, HubFetch } from "./caps.js";
-import { createAdapter } from "./executors/registry.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
 import { state } from "./state.js";
@@ -21,7 +21,7 @@ export async function fetchLeaseContext(
   const ctx: LeaseWithContext = {
     lease: lease as LeaseWithContext["lease"],
     // 値はエージェント・台・提供先の行から組み立てる
-    executor: {
+    worker: {
       id: String(lease.agent_id),
       kind: "",
       capabilities: [],
@@ -68,7 +68,7 @@ export async function fetchLeaseContext(
       `/v1/providers/${lease.provider_id}`,
     )) as LeaseWithContext["provider"];
   }
-  ctx.executor = {
+  ctx.worker = {
     id: ctx.agent?.id ?? String(lease.agent_id),
     kind: adapterKindOf(ctx),
     capabilities: (ctx.agent?.abilities as string[] | undefined) ?? [],
@@ -88,7 +88,7 @@ export async function fetchLeaseContext(
   return ctx;
 }
 
-export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
+export function adapterFor(caps: Caps, ctx: LeaseWithContext): AgentAdapter {
   const kind = adapterKindOf(ctx);
   const adapter = createAdapter(caps, kind);
   if (!adapter) throw new HubRequestError(0, "no_adapter", `${kind} のアダプターがありません`);

@@ -9,7 +9,7 @@ import {
   MUSE_POOL_ID,
   USAGE_MEASURE_EVERY_MS,
   USAGE_SOURCES,
-  ensureClaudeExecutorIds,
+  ensureClaudeAgentIds,
   formatHmJst,
   parseAccountUsage,
   parseAgyUsage,
@@ -68,7 +68,7 @@ const sourceOf = (poolId: string) => {
 describe("Claude の契約枠の使用量", () => {
   beforeEach(() => {
     state.poolUsage = {};
-    state.claudeExecutorIds = [];
+    state.claudeAgentIds = [];
     state.usageLimitNotifiedUntil = null;
     state.conductorUsageLimitUntil = null;
     state.conductorWorking = false;
@@ -261,23 +261,23 @@ describe("Claude の契約枠の使用量", () => {
     expect(lines[0]).toContain("節約中：新しい作業は Muse へ");
   });
 
-  it("ensureClaudeExecutorIds は Claude の id が空のときだけ executor 一覧を読む", async () => {
+  it("ensureClaudeAgentIds は Claude の id が空のときだけ agent 一覧を読む", async () => {
     const { caps, calls } = fakeCaps();
-    await ensureClaudeExecutorIds(caps, "https://hub");
-    expect(state.claudeExecutorIds).toEqual(["mac-a"]);
+    await ensureClaudeAgentIds(caps, "https://hub");
+    expect(state.claudeAgentIds).toEqual(["mac-a"]);
     const reads = calls.length;
-    await ensureClaudeExecutorIds(caps, "https://hub");
+    await ensureClaudeAgentIds(caps, "https://hub");
     expect(calls.length).toBe(reads);
   });
 
-  it("usageTicks は executor 一覧から Claude の id を更新し、全 source を測る", async () => {
+  it("usageTicks は agent 一覧から Claude の id を更新し、全 source を測る", async () => {
     const { caps, calls } = fakeCaps();
     const out = await usageTicks(caps, "https://hub", new Date("2026-11-30T01:00:00.000Z"), {
       [CLAUDE_USAGE_POOL_ID]: async () => windows(3, 88),
       [MUSE_POOL_ID]: async () => [],
       [ANTIGRAVITY_POOL_ID]: async () => [],
     });
-    expect(state.claudeExecutorIds).toEqual(["mac-a"]);
+    expect(state.claudeAgentIds).toEqual(["mac-a"]);
     expect(out.wakes).toHaveLength(1);
     expect(puts(calls).some((c) => c.url.endsWith("/v1/pools/claude-subscription"))).toBe(true);
   });
@@ -309,9 +309,9 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     tool: "mcp__quartetto-conductor__qt_exec_start",
     input,
   });
-  const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeExecutorIds: ["mac-a"] };
+  const ctx = { usageLevel: "save" as const, usageText: "1週間 88%", claudeAgentIds: ["mac-a"] };
 
-  it("Claude の executor と、executor を省いた呼び出しを止め、Muse は通す", () => {
+  it("Claude の agent と、agent を省いた呼び出しを止め、Muse は通す", () => {
     expect(checkG15(call({ agent_id: "mac-a" }), ctx)?.action).toBe("deny");
     expect(checkG15(call({}), ctx)?.action).toBe("deny");
     expect(checkG15(call({ agent_id: "muse" }), ctx)).toBeNull();
@@ -423,12 +423,12 @@ describe("Muse の契約枠の使用量", () => {
     expect(measured).toBe(1);
   });
 
-  it("既定の測り方は muse executor のホスト (config.ssh_host) を使う", async () => {
-    // 既定の measure は qt-muse を実行するため、ここでは measure が executors を
+  it("既定の測り方は muse agent のホスト (config.ssh_host) を使う", async () => {
+    // 既定の measure は qt-muse を実行するため、ここでは measure が agents を
     // 受け取ることだけを確かめる (ホストの解決は source.measure の中)
     const seen: readonly unknown[] = [];
-    const measure = async (_caps: Caps, executors: readonly unknown[]) => {
-      (seen as unknown[]).push(...executors);
+    const measure = async (_caps: Caps, agents: readonly unknown[]) => {
+      (seen as unknown[]).push(...agents);
       return museWindows;
     };
     const { caps } = museCaps();
@@ -443,13 +443,13 @@ describe("Muse の契約枠の使用量", () => {
     expect(seen).toEqual(museExecs);
   });
 
-  it("muse executor の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
+  it("muse agent の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
     await expect(
       museSource.measure({} as Caps, [{ id: "m5muse", kind: "muse", config: {} }]),
-    ).rejects.toThrow("executor m5muse の config.ssh_host がありません");
+    ).rejects.toThrow("agent m5muse の config.ssh_host がありません");
   });
 
-  it("muse executor が居なければ既定の測り方は空を返し、何も書かない", async () => {
+  it("muse agent が居なければ既定の測り方は空を返し、何も書かない", async () => {
     const { caps, calls } = fakeCaps();
     const out = await usageTicks(caps, "https://hub", new Date("2026-12-01T02:00:00.000Z"), {
       [CLAUDE_USAGE_POOL_ID]: async () => [],
@@ -524,14 +524,14 @@ describe("agy の契約枠の使用量", () => {
     expect(parseAgyUsage(JSON.stringify({ status: "SUCCESS" }), null)).toEqual([]);
   });
 
-  it("agy の executor が居なければ既定の測り方は空を返す", async () => {
+  it("agy の agent が居なければ既定の測り方は空を返す", async () => {
     const source = sourceOf(ANTIGRAVITY_POOL_ID);
     await expect(
       source.measure({} as Caps, [{ id: "claude", kind: "claude-local" }]),
     ).resolves.toEqual([]);
   });
 
-  it("既定の測り方は Conductor の台で agy usage を流し、executor のモデルの組を読む", async () => {
+  it("既定の測り方は Conductor の台で agy usage を流し、agent のモデルの組を読む", async () => {
     const argvs: string[][] = [];
     const caps = {
       processRun: async (argv: string[]) => {

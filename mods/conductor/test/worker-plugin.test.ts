@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeApiSpec } from "../src/adapters/claude-api.js";
 import type { Caps } from "../src/caps.js";
 import { runExecTool } from "../src/exec-tools.js";
-import { claudeApiSpec } from "../src/executors/claude-api.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
 import { parseWorkerPlugin, workerPluginNote, workerPluginScript } from "../src/worker-plugin.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 const PLUGIN_DIR =
@@ -189,7 +189,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
             id: "ex1",
             kind: "claude-local",
             capabilities: [],
-            config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "win-a" },
+            config: { ...AGENT_CONFIG["claude-local"], ssh_host: "win-a" },
           }),
         );
       if (url.includes("/v1/projects/"))
@@ -314,11 +314,11 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
         task_id: TASK,
         external_ref: { worker_plugin_dir: PLUGIN_DIR },
       },
-      executor: {
+      worker: {
         id: "api-mac",
         kind: "claude-api",
         capabilities: [],
-        config: { ...EXECUTOR_CONFIG["claude-api"] },
+        config: { ...AGENT_CONFIG["claude-api"] },
       },
       project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },
       task: { id: TASK, title: "タスク" },

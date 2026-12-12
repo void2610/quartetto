@@ -1,8 +1,8 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { closeMuseUnity } from "../src/muse-unity.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const lease: LeaseWithContext = {
   lease: {
@@ -11,11 +11,11 @@ const lease: LeaseWithContext = {
     task_id: "tsk_0123456789abcdef",
     external_ref: null,
   },
-  executor: {
+  worker: {
     id: "muse",
     kind: "muse",
     capabilities: ["agent:muse"],
-    config: { ...EXECUTOR_CONFIG.muse, ssh_host: "ssh://user@win-a:2222" },
+    config: { ...AGENT_CONFIG.muse, ssh_host: "ssh://user@win-a:2222" },
   },
   project: { id: "demo", repo: "void2610/demo", config: { ...PROJECT_CONFIG } },
   task: { id: "tsk_0123456789abcdef", title: "タスク" },

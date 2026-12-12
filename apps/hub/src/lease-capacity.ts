@@ -47,7 +47,7 @@ const POOL_ACTIVE = (pool: string) =>
   `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (la.pool_id=${pool} OR lp.pool_id=${pool}))`;
 
 // 一覧と取得失敗の診断にも INSERT と同じ条件を使う。複数の候補は json_each で一度に調べる。
-// 配り先はエージェント＋提供先＋台の組で、実行先の影の行は判定に使わない。
+// 配り先はエージェント＋提供先＋台の組で、エージェントの影の行は判定に使わない。
 const CAPACITY = `WITH requested AS (
  SELECT key AS position,json_extract(value,'$.agentId') AS agent_id,json_extract(value,'$.providerId') AS provider_id,
  json_extract(value,'$.hostId') AS host_id,? AS project_id,? AS checked_at FROM json_each(?)

@@ -15,12 +15,12 @@
 | `POST /v1/media?task_id=&name=` | 本体は録画・画像のバイト列。`Content-Type` に形式。`med_` の id と大きさを返す |
 | `GET /v1/media/:id` | `Range` に応えて 206 と `Content-Range` を返す。Safari は `bytes=0-1` から少しずつ読むので、要る塊だけを読む |
 
-認証は Hub のほかの口と同じ。Muse の鍵では使えない（Muse は録画・画像を実行先に置き、mod が上げる）。
+認証は Hub のほかの口と同じ。Muse の鍵では使えない（Muse は録画・画像をホストに置き、mod が上げる）。
 
 ## 流れ
 
-1. Worker は録画を実行先に mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<実行先の絶対パス>"}` を書く。画像は png・jpg・webp で置き、`{"kind": "image", "ref": "<実行先の絶対パス>"}` を書く。
-2. mod は済みの報告を受けたとき、`video`・`image` の成果物を実行先から取り、`POST /v1/media` で上げ、タスクの成果物（種類は報告のまま、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス、`data.report_key` に報告の鍵）にする。同じ報告の同じ種類・同じ元のパスは上げ直さない。Worker は撮り直した録画・画像を同じパスに置くので、次の報告では同じパスでも上げ直し、Hub は同じタスクの同じ種類・同じ元のパスを最新の 1 件だけ残す。
+1. Worker は録画をホストに mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<ホストの絶対パス>"}` を書く。画像は png・jpg・webp で置き、`{"kind": "image", "ref": "<ホストの絶対パス>"}` を書く。
+2. mod は済みの報告を受けたとき、`video`・`image` の成果物をホストから取り、`POST /v1/media` で上げ、タスクの成果物（種類は報告のまま、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス、`data.report_key` に報告の鍵）にする。同じ報告の同じ種類・同じ元のパスは上げ直さない。Worker は撮り直した録画・画像を同じパスに置くので、次の報告では同じパスでも上げ直し、Hub は同じタスクの同じ種類・同じ元のパスを最新の 1 件だけ残す。
 3. Console の成果物の行は `kind: video` にフィルムの印を付け、押すと Console の `/api/media/:id` を新しいタブで開く。`kind: image` も同じ口で開く。Console の Worker は `Range` を付けたまま Hub の RPC（`media`）へ渡すので、ブラウザの再生画面が少しずつ読んで再生する。Hub の URL を直に開くと認証で断られる。
 4. Conductor は `qt_video_frames`（media の id か URL、`from_frame`・`to_frame`、`crop`）で録画からコマを抜く。mod は録画を `~/.cache/quartetto/video-frames` に取り、選んだコマ（16 コマを超えると等間隔に間引く）を全体のまま 4 列に並べた一覧画像を作ってパスを返す。画像の media を渡したら、コマを抜かずにその画像を同じ置き場に落としてパスを返す。
 5. Conductor がその一覧画像・落とした画像を Read で開くと、mod は録画・画像の成果物の `data.conductor_viewed_at` に時刻を書く。Hub に置くので、起動し直しても見直しを求めない。

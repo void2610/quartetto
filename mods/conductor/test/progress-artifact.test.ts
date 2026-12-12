@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { linkReportedArtifacts } from "../src/exec-tools.js";
@@ -16,7 +16,7 @@ function lease(kind: string): LeaseWithContext {
       task_id: "tsk_0123456789abcdef",
       external_ref: {},
     },
-    executor: {
+    worker: {
       id: "win-a",
       kind,
       capabilities: kind.startsWith("claude") ? ["out:artifact"] : [],
@@ -90,7 +90,7 @@ describe("途中経過の画や動きを Console のタスクから見られる�
     expect(gets[0]).toContain("task_id=tsk_0123456789abcdef");
   });
 
-  it("画像だけの報告でも実行先から取って Hub の media の URL に差し替える", async () => {
+  it("画像だけの報告でもエージェントから取って Hub の media の URL に差し替える", async () => {
     const puts: unknown[] = [];
     await linkReportedArtifacts(fakeCaps([], puts), HUB, lease("muse"), {
       state: "finished",

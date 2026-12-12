@@ -1028,7 +1028,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
   describe("担当の「現状確認」「止める」", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
-    // 止め方 (アダプターの interrupt) の無い実行先 (codex) の lease に付け替えた snapshot
+    // 止め方 (アダプターの interrupt) の無いエージェント (codex) の lease に付け替えた snapshot
     const onCodex: ConsoleSnapshot = {
       ...snapshot,
       tasks: [task],
@@ -1060,8 +1060,8 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       return menuLabels(container);
     };
 
-    it("canInterruptLease は実行先の kind で決め、分からなければ出さない", () => {
-      const executors = [
+    it("canInterruptLease はエージェントの kind で決め、分からなければ出さない", () => {
+      const agents = [
         { id: "a", kind: "claude-local" },
         { id: "b", kind: "claude-cloud" },
         { id: "c", kind: "muse" },
@@ -1069,10 +1069,10 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
         { id: "e", kind: "antigravity" },
       ];
       expect(
-        ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ agent_id: id }, executors)),
+        ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ agent_id: id }, agents)),
       ).toEqual([true, true, true, false, false]);
-      expect(canInterruptLease({ agent_id: "zz" }, executors)).toBe(false);
-      expect(canInterruptLease(null, executors)).toBe(false);
+      expect(canInterruptLease({ agent_id: "zz" }, agents)).toBe(false);
+      expect(canInterruptLease(null, agents)).toBe(false);
     });
 
     it("active な lease の担当の欄に「現状確認」と「止める」が並び、メニューにも「現状確認」が出る", () => {
@@ -1092,7 +1092,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       expect(menu).toContain("止めて");
     });
 
-    it("止め方の無い実行先でも「現状確認」は出し、「止める」「止めて」は出さない", () => {
+    it("止め方の無いエージェントでも「現状確認」は出し、「止める」「止めて」は出さない", () => {
       const detailPage = render(
         <AppView snapshot={onCodex} now={now} {...detailOf(onCodex)} />,
       ).container;
@@ -1175,7 +1175,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     });
   });
 
-  it("「最近」は出来事の種類でなく人間の文と実行先・プロジェクトで出る", () => {
+  it("「最近」は出来事の種類でなく人間の文とエージェント・プロジェクトで出る", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
     const withEvents: ConsoleSnapshot = {
@@ -1640,7 +1640,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(codex?.textContent).toContain("Codex");
     expect(container.textContent).toContain("ChatGPT の契約枠");
   });
-  it("切れている台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
+  it("切れている台は赤い「切断」チップ、エージェントの詳細はそのまま出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
       ...resourcesSnapshot,
       hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
@@ -2037,7 +2037,7 @@ describe("画像の添付 (CN-26)", () => {
 });
 
 describe("サイドバーのリソース (Resources.dc.html)", () => {
-  it("実行先へのリンクは無く、台のチップが台の数だけあり、Conductor を除いた作業中の数が出る", () => {
+  it("エージェントへのリンクは無く、台のチップが台の数だけあり、Conductor を除いた作業中の数が出る", () => {
     const snap: ConsoleSnapshot = {
       ...resourcesSnapshot,
       hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
@@ -2046,7 +2046,7 @@ describe("サイドバーのリソース (Resources.dc.html)", () => {
     };
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const nav = container.querySelector("nav");
-    expect(nav?.querySelectorAll("[data-nav='executor']")).toHaveLength(0);
+    expect(nav?.querySelectorAll("[data-nav='agent']")).toHaveLength(0);
     expect(nav?.querySelectorAll("a[href^='#/resources/']")).toHaveLength(0);
     const resources = nav?.querySelector("[data-nav='resources']");
     const chips = resources?.querySelectorAll("[data-host-chip]") ?? [];
@@ -2207,13 +2207,13 @@ describe("検索のパレット (Search.dc.html)", () => {
     expect(client).toContain("/api/search?q=");
   });
 
-  it("開くとタスク・プロジェクト・実行先・移動のグループが出る", () => {
+  it("開くとタスク・プロジェクト・エージェント・移動のグループが出る", () => {
     render(<AppView snapshot={snapshot} now={now} searchOpen onSearchOpenChange={() => {}} />);
-    expect(screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す")).not.toBeNull();
+    expect(screen.getByPlaceholderText("タスク・プロジェクト・エージェントを探す")).not.toBeNull();
     const headings = Array.from(document.querySelectorAll("[cmdk-group-heading]")).map(
       (el) => el.textContent,
     );
-    expect(headings).toEqual(["タスク", "プロジェクト", "実行先", "移動"]);
+    expect(headings).toEqual(["タスク", "プロジェクト", "エージェント", "移動"]);
     expect(document.querySelector("[cmdk-list]")?.textContent).toContain("シナリオの直し");
     expect(screen.getByText("Conductor との会話")).not.toBeNull();
   });
@@ -2230,7 +2230,7 @@ describe("検索のパレット (Search.dc.html)", () => {
         onSearchTasks={onSearchTasks}
       />,
     );
-    const input = screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す");
+    const input = screen.getByPlaceholderText("タスク・プロジェクト・エージェントを探す");
     fireEvent.change(input, { target: { value: "判断" } });
     await screen.findAllByText("判断待ちの作業");
     expect(document.querySelector("[cmdk-list]")?.textContent).not.toContain("シナリオの直し");
@@ -2250,7 +2250,7 @@ describe("検索のパレット (Search.dc.html)", () => {
         onSearchTasks={async () => []}
       />,
     );
-    const input = screen.getByPlaceholderText("タスク・プロジェクト・実行先を探す");
+    const input = screen.getByPlaceholderText("タスク・プロジェクト・エージェントを探す");
     fireEvent.change(input, { target: { value: "zzz" } });
     await screen.findByText("見つかりません");
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
@@ -2955,7 +2955,7 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
       css.indexOf(".status-circle"),
     );
     expect(dark).toContain("--card:");
-    const rd = css.slice(css.indexOf(".rd-head {"), css.indexOf("/* 実行先"));
+    const rd = css.slice(css.indexOf(".rd-head {"), css.indexOf("/* エージェント (Resources"));
     expect(rd).toContain("background: var(--card)");
     expect(rd.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
     const { container } = render(
@@ -3026,7 +3026,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     turn_id: "t1",
   } as const;
 
-  it("作業カードのアバターは実行先の種類どおり実物のロゴと地の色で出る", () => {
+  it("作業カードのアバターはエージェントの種類どおり実物のロゴと地の色で出る", () => {
     const local = html({ ...snapshot, conversation: [replyWithLease] });
     const avatarOf = (page: string) =>
       page.match(/lease-avatar[^>]*>([\s\S]*?)<\/span>/)?.[0] ?? "";
@@ -4413,7 +4413,7 @@ describe("FIX-61", () => {
     expect(container.querySelectorAll(".rd-tl-row").length).toBe(5);
   });
 
-  it("enabled が false の実行先は「無効」と出て、接続中とは出ない", () => {
+  it("enabled が false のエージェントは「無効」と出て、接続中とは出ない", () => {
     const snap: ConsoleSnapshot = {
       ...snapshot,
       leases: [],
@@ -5785,7 +5785,7 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
               ...brief("r3", "doc", "https://claude.ai/artifact/c", "前の週のまとめ", 60 * 24 * 5),
               task_title: "まとめ",
               project_id: "demo",
-              executor_name: null,
+              agent_name: null,
             },
           ]
         : [
@@ -5793,13 +5793,13 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
               ...brief("r1", "doc", "https://claude.ai/artifact/a", null, 5),
               task_title: "シナリオの直し",
               project_id: "demo",
-              executor_name: "Mac1",
+              agent_name: "Mac1",
             },
             {
               ...brief("r2", "pr", "void2610/demo#12", "キーマップを足す", 60 * 20, "merged"),
               task_title: "シナリオの直し",
               project_id: "demo",
-              executor_name: "Mac1",
+              agent_name: "Mac1",
             },
           ],
       counts: q.cursor ? null : { report: 2, pr: 0, commit: 7 },
@@ -5863,13 +5863,13 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
           ...brief("e1", "doc", "https://claude.ai/artifact/e", "絵文字あり", 5),
           project_id: "demo",
           task_title: null,
-          executor_name: null,
+          agent_name: null,
         },
         {
           ...brief("e2", "doc", "https://claude.ai/artifact/f", "絵文字なし", 6),
           project_id: "plain",
           task_title: null,
-          executor_name: null,
+          agent_name: null,
         },
       ],
       counts: null,

@@ -240,9 +240,9 @@ export interface ConductorState {
   unstartedCheckedAt: number | null;
   /** 端末へ知らせ済みの判断のカード・人間待ちタスクの id (セッション内) */
   humanNotified: Set<string>;
-  /** 実行先ごとの ssh の失敗の連続回数・最後に届いた時刻・要対応を出し済みか (host-alive.ts) */
+  /** エージェントごとの ssh の失敗の連続回数・最後に届いた時刻・要対応を出し済みか (host-alive.ts) */
   hostAlive: Record<string, { fails: number; lastOkAt: number | null; notified: boolean }>;
-  /** 実行先の生き死にを最後に確かめた時刻 (ms) */
+  /** エージェントの生き死にを最後に確かめた時刻 (ms) */
   hostAliveAt: number | null;
   /** 取り消されたタスクの lease を最後に洗った時刻 (ms) */
   cancelledLeasesAt: number | null;
@@ -255,8 +255,8 @@ export interface ConductorState {
   repoCi: Record<string, { has: boolean; at: number }>;
   /** self-hosted ランナーを最後に洗った時刻 (ms) */
   runnersCheckedAt: number | null;
-  /** G-15: Claude の契約枠を使う executor の id */
-  claudeExecutorIds: string[];
+  /** G-15: Claude の契約枠を使う agent の id */
+  claudeAgentIds: string[];
   /** GitHub の API の上限に当たっていて、戻る時刻 (ms)。戻るまで報告の確かめを延ばす。当たっていなければ null */
   ghRateLimitUntil: number | null;
   /** 上限に当たったことをお知らせに出した戻る時刻 (ms)。同じ上限で二度出さないため */
@@ -308,7 +308,7 @@ export const state: ConductorState = {
   poolUsage: {},
   usageLimitNotifiedUntil: null,
   conductorUsageLimitUntil: null,
-  claudeExecutorIds: [],
+  claudeAgentIds: [],
   hostSweptAt: null,
   memoryCheckedAt: null,
   ciCheckedAt: null,

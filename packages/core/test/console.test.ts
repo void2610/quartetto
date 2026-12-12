@@ -808,7 +808,7 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       created_at: now.toISOString(),
       ...over,
     });
-    // worker.status は payload.state を読み、タスク名と実行先を付ける
+    // worker.status は payload.state を読み、タスク名とエージェントを付ける
     expect(describeRecentEvent(ev("worker.status", { state: "finished" }), s)).toMatchObject({
       tone: "green",
       icon: "check",
@@ -1115,7 +1115,7 @@ describe("経過のいちばん上を全体の状態に揃える", () => {
 });
 
 describe("状態の変化の出来事", () => {
-  const snap = { tasks: [], leases: [], executors: [], projects: [] } as unknown as ConsoleSnapshot;
+  const snap = { tasks: [], leases: [], agents: [], projects: [] } as unknown as ConsoleSnapshot;
   const ev = (payload: Record<string, unknown>) => ({
     seq: 1,
     task_id: null,

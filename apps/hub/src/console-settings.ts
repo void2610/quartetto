@@ -56,7 +56,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  // 実行先・エージェント・台の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
+  // エージェント・エージェント・台の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
   // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
   const updateSettings = async (
@@ -101,7 +101,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
   ): Promise<{ ok: boolean }> => updateSettings("providers", id, input);
 
   // 優先の順をまとめて保存する (10, 20, 30… に振り直す)。
-  // すべての行をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
+  // すべての行をちょうど1回ずつ並べさせる。抜けたエージェントの順を前のまま残さない
   const reorderRows = async (
     table: "agents" | "hosts" | "providers",
     label: string,

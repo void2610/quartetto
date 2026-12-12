@@ -81,7 +81,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_work_begin",
     description:
-      "Conductor が自分でタスクの作業を始める。実行先「Conductor」の lease を取り、タスクは進行中になる。終わったら qt_work_end で外す",
+      "Conductor が自分でタスクの作業を始める。エージェント「Conductor」の lease を取り、タスクは進行中になる。終わったら qt_work_end で外す",
     schema: {
       type: "object",
       properties: { task_id: { type: "string", pattern: "^tsk_[0-9a-f]{16}$" } },

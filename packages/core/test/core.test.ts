@@ -4,13 +4,12 @@ import {
   adapterKindOf,
   branchPolicyOf,
   buildBrief,
-  executorConfigNullable,
-  executorConfigProblems,
-  executorConfigString,
   extractQtReportRaw,
   generateId,
   isTaskStatusLabel,
   isValidId,
+  leaseConfigNullable,
+  leaseConfigString,
   parseBriefHeaders,
   parseQtReport,
   projectPutSchema,
@@ -19,6 +18,7 @@ import {
   satisfiesAll,
   validateQtReport,
   workerConfigNullable,
+  workerConfigProblems,
   workerConfigString,
   workerHostConfigOf,
   workerLabels,
@@ -157,23 +157,23 @@ describe("branch_policy (PJ-04, FIX-26)", () => {
   });
 });
 
-describe("executor の config の必須の鍵", () => {
+describe("agent の config の必須の鍵", () => {
   it("kind ごとの欠けを鍵の名前で返す", () => {
     expect(
-      executorConfigProblems("claude-local", {
+      workerConfigProblems("claude-local", {
         ssh_host: "mac-a",
         platform: "darwin",
         repo_root: "~/Documents/GitHub",
         one_lease_per_project: false,
       }),
     ).toEqual([]);
-    expect(executorConfigProblems("claude-local", { ssh_host: "mac-a" })).toEqual([
+    expect(workerConfigProblems("claude-local", { ssh_host: "mac-a" })).toEqual([
       "config.one_lease_per_project",
       "config.platform",
       "config.repo_root",
     ]);
     expect(
-      executorConfigProblems("claude-local", {
+      workerConfigProblems("claude-local", {
         ssh_host: "mac-a",
         platform: "windows",
         repo_root: "~/x",
@@ -186,30 +186,30 @@ describe("executor の config の必須の鍵", () => {
       repo_root: "~/Documents/GitHub",
       one_lease_per_project: false,
     };
-    expect(executorConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
-    expect(executorConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
-    expect(executorConfigProblems("unknown-kind", {})).toEqual(["kind"]);
+    expect(workerConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
+    expect(workerConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
+    expect(workerConfigProblems("unknown-kind", {})).toEqual(["kind"]);
     expect(
-      executorConfigProblems("conductor", { relay_host: "mac-a", one_lease_per_project: false }),
+      workerConfigProblems("conductor", { relay_host: "mac-a", one_lease_per_project: false }),
     ).toEqual([]);
-    expect(executorConfigProblems("conductor", { one_lease_per_project: false })).toEqual([
+    expect(workerConfigProblems("conductor", { one_lease_per_project: false })).toEqual([
       "config.relay_host",
     ]);
   });
 
-  it("executorConfigString / executorConfigNullable は無いときに投げる", () => {
+  it("workerConfigString / workerConfigNullable は無いときに投げる", () => {
     const ex = { id: "mac-a-muse", config: { ssh_host: "mac-a", mac_access: null } };
-    expect(executorConfigString(ex, "ssh_host")).toBe("mac-a");
-    expect(executorConfigNullable(ex, "mac_access")).toBeNull();
-    expect(() => executorConfigString(ex, "repo_root")).toThrow(/mac-a-muse の config.repo_root/);
-    expect(() => executorConfigNullable(ex, "model")).toThrow(/config.model/);
+    expect(workerConfigString(ex, "ssh_host")).toBe("mac-a");
+    expect(workerConfigNullable(ex, "mac_access")).toBeNull();
+    expect(() => workerConfigString(ex, "repo_root")).toThrow(/mac-a-muse の config.repo_root/);
+    expect(() => workerConfigNullable(ex, "model")).toThrow(/config.model/);
   });
 });
 
 describe("Worker の設定はエージェントと台の行から引く (docs/design/agents-hosts.md)", () => {
   const base = {
     lease: { id: "lse_x", agent_id: "old-row", task_id: null, external_ref: null },
-    executor: {
+    worker: {
       id: "old-row",
       kind: "claude-local",
       capabilities: [],
@@ -252,13 +252,11 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
         model: null,
       },
     };
-    expect(workerConfigString(ctx, "ssh_host")).toBe("mac-b");
-    expect(workerConfigString(ctx, "api_key_file")).toBe("anthropic-api");
-    expect(workerConfigNullable(ctx, "model")).toBeNull();
+    expect(leaseConfigString(ctx, "ssh_host")).toBe("mac-b");
+    expect(leaseConfigString(ctx, "api_key_file")).toBe("anthropic-api");
+    expect(leaseConfigNullable(ctx, "model")).toBeNull();
     expect(workerHostConfigOf(ctx).platform).toBe("darwin");
-    expect(() => workerConfigString(ctx, "cli_path")).toThrow(
-      /agent claude-api の config.cli_path/,
-    );
+    expect(() => leaseConfigString(ctx, "cli_path")).toThrow(/agent claude-api の config.cli_path/);
   });
 
   it("Muse のつながりは、入る台ではなく操作するブラウザの台から読む", () => {
@@ -268,11 +266,11 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
       relay,
       control,
     );
-    expect(workerConfigString(ctx, "ssh_host")).toBe("mac-a");
+    expect(leaseConfigString(ctx, "ssh_host")).toBe("mac-a");
   });
 
-  it("エージェントの無い古い lease は実行先の行から読む", () => {
-    expect(workerConfigString(base, "ssh_host")).toBe("old");
+  it("エージェントの無い古い lease はエージェントの行から読む", () => {
+    expect(leaseConfigString(base, "ssh_host")).toBe("old");
   });
 });
 

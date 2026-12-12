@@ -4,7 +4,7 @@ import {
   WORK_KINDS,
   requireBranchPolicy,
   workerModelFor,
-} from "@quartetto/core/pure/executor";
+} from "@quartetto/core/pure/worker";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import type { Caps, HubFetch } from "./caps.js";
 import { briefBranchFor, briefConstraintsFor } from "./exec-branches.js";
@@ -191,7 +191,7 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
     const updated = await saveRef(fetch, hubUrl, lease, refWithBranch);
     return { lease: updated, external_ref: refWithBranch, ...prepareOut };
   } catch (err) {
-    // FIX-64: 起動に失敗した lease を残すと返す手段が無く実行先を塞ぐので、アダプターが戻した後に返却する
+    // FIX-64: 起動に失敗した lease を残すと返す手段が無くエージェントを塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
     const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed", { hubUrl });
     const released = await releaseFailure(fetch, hubUrl, lease, "start_failed", message);
@@ -216,7 +216,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
   const fetch = caps.fetch;
   const fromLeaseId = String(input.from_lease_id);
   const oldCtx = await fetchLeaseContext(fetch, hubUrl, fromLeaseId);
-  // 使い回しは同じプロジェクト・同じ実行先の次のタスク専用。別の指定は仕組みとして弾く
+  // 使い回しは同じプロジェクト・同じエージェントの次のタスク専用。別の指定は仕組みとして弾く
   if (
     typeof input.project_id === "string" &&
     input.project_id &&
@@ -330,7 +330,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
       ...prepareOut,
     };
   } catch (err) {
-    // 渡せなかった lease を残すと実行先を塞ぐので返却する (start の起動失敗と同じ扱い)
+    // 渡せなかった lease を残すとエージェントを塞ぐので返却する (start の起動失敗と同じ扱い)
     const message = err instanceof Error ? err.message : String(err);
     const released = await releaseFailure(fetch, hubUrl, lease, "assign_failed", message);
     return {

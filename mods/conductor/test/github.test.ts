@@ -1,9 +1,9 @@
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では、EX-05 / PR-01 の確認を gh で行う
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
+import { createGithubReader } from "../src/adapters/github.js";
+import { commitShaOf, parseCommitUrl, verifyFinished } from "../src/adapters/verify.js";
 import type { ProcessRun, ToolCall } from "../src/caps.js";
-import { createGithubReader } from "../src/executors/github.js";
-import { commitShaOf, parseCommitUrl, verifyFinished } from "../src/executors/verify.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 
@@ -143,7 +143,7 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
       task_id: "tsk_0123456789abcdef",
       external_ref: { session_id: "s", brief_branch: "work/fix" },
     },
-    executor: {
+    worker: {
       id: "mac-b",
       kind: "claude-local",
       capabilities: [],

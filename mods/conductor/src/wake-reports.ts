@@ -1,8 +1,8 @@
 import { activityLine } from "@quartetto/core/pure/console";
 import { deliverableUrls } from "@quartetto/core/pure/deliverable";
+import { NO_REPORT_MESSAGE } from "./adapters/verify.js";
 import type { Caps } from "./caps.js";
 import { artifactDataWithDeploy } from "./deploy-gate.js";
-import { NO_REPORT_MESSAGE } from "./executors/verify.js";
 import { hubPatch, hubPut } from "./hub-client.js";
 import { reportKeyOf } from "./report-seen.js";
 import { state } from "./state.js";
@@ -208,7 +208,7 @@ export async function checkWorkerReport(
           ...state.deliverableRetries,
           [lease.id]: retries + 1,
         };
-        // 続きを送ると実行先の控えが上書きされ報告が消えるので、送る前に中身を Hub に残す
+        // 続きを送るとエージェントの控えが上書きされ報告が消えるので、送る前に中身を Hub に残す
         const summary = status.report.summary ?? "";
         await recordWatch(lease, "ask_deliverable", (summary.split("\n")[0] ?? "").slice(0, 120), {
           report_summary: summary.slice(0, REPORT_SUMMARY_MAX),

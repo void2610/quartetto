@@ -1,9 +1,9 @@
 // Muse は Conductor の台の本クローンで uloop から Unity を開くが、Muse の lease には作業フォルダが無く companion-processes の段が当たらない
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { sshHost as museHost } from "./adapters/muse.js";
+import { workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { UNITY_EDITOR_KIND, closeCompanionProcesses } from "./companion-processes.js";
-import { sshHost as museHost } from "./executors/muse.js";
-import { workDirShell } from "./executors/workspace.js";
 import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";

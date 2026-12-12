@@ -18,7 +18,7 @@ import {
   slotsFor,
   workloadInUse,
 } from "../src/workload-budget.js";
-import { EXECUTOR_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG } from "./fixtures.js";
 
 const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
 const ps = (pid: number, rssKb: number, args: string) => `${pid} ${rssKb} ${BIN} ${args}`;
@@ -124,7 +124,7 @@ function bloatCaps(psLines: string[], extra: string[] = []): { caps: Caps; runs:
           start: "relay",
           labels: ["tool:claude"],
           enabled: true,
-          config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-a" },
+          config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-a" },
         },
       ],
     }),

@@ -26,7 +26,7 @@ const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
   next_cursor: null,
 });
 
-function Missing({ name }: { name: "エージェント" | "ホスト" | "実行先" | "タスク" }) {
+function Missing({ name }: { name: "エージェント" | "ホスト" | "エージェント" | "タスク" }) {
   return (
     <section className="p-3">
       <h2 className="t-heading">{name === "タスク" ? name : "リソース"}</h2>

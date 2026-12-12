@@ -281,7 +281,7 @@ export function taskQueries(db: D1Database) {
     const listStmt = db
       .prepare(
         `SELECT ${ARTIFACT_BRIEF_COLUMNS}, t.title AS task_title,
-           COALESCE(t.project_id, l.project_id) AS project_id, ag.name AS executor_name
+           COALESCE(t.project_id, l.project_id) AS project_id, ag.name AS agent_name
          FROM (${page}) a
          LEFT JOIN tasks t ON t.id = a.task_id
          LEFT JOIN leases l ON l.id = a.lease_id
@@ -309,7 +309,7 @@ export function taskQueries(db: D1Database) {
         ArtifactBriefRow & {
           task_title: string | null;
           project_id: string | null;
-          executor_name: string | null;
+          agent_name: string | null;
         }
       >(),
       countStmt ? countStmt.all<{ kind: string; n: number }>() : Promise.resolve(null),
@@ -319,7 +319,7 @@ export function taskQueries(db: D1Database) {
       ...artifactBriefOut(r),
       task_title: r.task_title ?? null,
       project_id: r.project_id ?? null,
-      executor_name: r.executor_name ?? null,
+      agent_name: r.agent_name ?? null,
     }));
     let counts: Record<ArtifactGroup, number> | null = null;
     if (countResult) {

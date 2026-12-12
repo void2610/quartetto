@@ -1,4 +1,4 @@
-import type { ExecStatus } from "@quartetto/core/pure/executor";
+import type { ExecStatus } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { CHECK_TEXT_MAX, formatJstMinute, withoutQtReport } from "../src/console-check.js";
@@ -9,7 +9,7 @@ import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wa
 import { askedByHuman, resourceBody } from "./fixtures.js";
 
 let currentStatus: ExecStatus = { state: "working" };
-vi.mock("../src/executors/registry.js", () => ({
+vi.mock("../src/adapters/registry.js", () => ({
   createAdapter: () => ({ status: async () => currentStatus }),
 }));
 
@@ -70,7 +70,7 @@ beforeEach(() => {
 });
 
 describe("Console の「現状確認」を mod がその場で返す", () => {
-  it("status を引き、lease・実行先・状態・最後に動いた時刻 (日本時間)・最新の発言を、押した発言への返事として出す", async () => {
+  it("status を引き、lease・エージェント・状態・最後に動いた時刻 (日本時間)・最新の発言を、押した発言への返事として出す", async () => {
     currentStatus = {
       state: "working",
       note: 'テストを直しています\n```qt-report\n{"status":"done"}\n```',

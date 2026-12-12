@@ -512,8 +512,8 @@ describe("G-17: Claude の Worker は Muse にできない作業にだけ使う"
     tool: "mcp__quartetto-conductor__qt_exec_start",
     input,
   });
-  const claude = ctx({ claudeExecutorIds: ["mac-a", "mac-b", "win-a"] });
-  it("Claude の Worker や executor を省いた開始は、Muse にできない理由が無ければ拒否", () => {
+  const claude = ctx({ claudeAgentIds: ["mac-a", "mac-b", "win-a"] });
+  it("Claude の Worker や agent を省いた開始は、Muse にできない理由が無ければ拒否", () => {
     expect(checkG17(start({ agent_id: "mac-a" }), claude)?.action).toBe("deny");
     expect(checkG17(start({}), claude)?.action).toBe("deny");
     expect(checkG17(start({ agent_id: "win-a", claude_reason: "  " }), claude)?.action).toBe(
@@ -592,7 +592,7 @@ describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
       const decision = checkG20(call, root);
       expect(decision?.action, JSON.stringify(call)).toBe("deny");
       if (decision?.action === "deny") {
-        expect(decision.reason).toContain("qt_exec_start（executor muse）で Muse に渡す");
+        expect(decision.reason).toContain("qt_exec_start（agent muse）で Muse に渡す");
       }
       expect(checkToolCallSync(call, root).action, JSON.stringify(call)).toBe("deny");
     }
@@ -647,7 +647,7 @@ describe("G-20: Console の画面と道具の直しは Muse に渡す", () => {
       const decision = checkG20(bash(command), root);
       expect(decision?.action, command).toBe("deny");
       if (decision?.action === "deny") {
-        expect(decision.reason).toContain("qt_exec_start（executor muse）で Muse に渡す");
+        expect(decision.reason).toContain("qt_exec_start（agent muse）で Muse に渡す");
       }
       expect(checkToolCallSync(bash(command), root).action, command).toBe("deny");
     }

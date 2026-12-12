@@ -21,7 +21,7 @@ export interface RecentEventView {
   tone: RecentEventTone;
   icon: RecentEventIcon;
   title: string;
-  /** 実行先や理由などの補足。無ければ null */
+  /** エージェントや理由などの補足。無ければ null */
   desc: string | null;
   taskId: string | null;
   projectId: string | null;
@@ -36,8 +36,8 @@ const payloadString = (payload: Record<string, unknown>, key: string): string | 
 
 /**
  * CN-22: 出来事は種類の文字列や JSON でなく、アイコンつきの人間の文で出す。
- * 「最近」タブ用に、出来事を「何が・どうなった」+ 実行先/理由へ翻訳する。
- * タスクと実行先はスナップショットから引く (リース解放後はリースが残らない
+ * 「最近」タブ用に、出来事を「何が・どうなった」+ エージェント/理由へ翻訳する。
+ * タスクとエージェントはスナップショットから引く (リース解放後はリースが残らない
  * ことがあるので、引けない場合は文だけにする)。
  */
 /** lease を返した理由 (exec-tools が書く) を人の言葉にする */
@@ -71,17 +71,17 @@ export function describeRecentEvent(
   const task = ev.task_id ? (snapshot.tasks.find((t) => t.id === ev.task_id) ?? null) : null;
   const lease = ev.lease_id ? (snapshot.leases.find((l) => l.id === ev.lease_id) ?? null) : null;
   const agentId = lease?.agent_id ?? payloadString(ev.payload, "agent_id");
-  const executor = agentId ? ((snapshot.agents ?? []).find((e) => e.id === agentId) ?? null) : null;
+  const agent = agentId ? ((snapshot.agents ?? []).find((e) => e.id === agentId) ?? null) : null;
   const projectId =
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
   const base = { taskId: task?.id ?? null, projectId, href: null as string | null };
-  const executorName = executor ? executor.name : null;
+  const agentName = agent ? agent.name : null;
   const taskName = opts.withinTask
-    ? `${executorName ?? "Worker"} が`
+    ? `${agentName ?? "Worker"} が`
     : task
       ? `「${task.title}」`
       : "タスク";
-  const where = opts.withinTask ? null : executorName;
+  const where = opts.withinTask ? null : agentName;
 
   if (ev.type === "worker.status") {
     const state = shownWorkerState(
@@ -189,7 +189,7 @@ export function describeRecentEvent(
       ...base,
       tone: "gray",
       icon: "release",
-      title: opts.withinTask ? `${executorName ?? "Worker"} を閉じた` : `${taskName}閉じた`,
+      title: opts.withinTask ? `${agentName ?? "Worker"} を閉じた` : `${taskName}閉じた`,
       desc: reason ? leaseReleaseReasonText(reason) : where,
     };
   }

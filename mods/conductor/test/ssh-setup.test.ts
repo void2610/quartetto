@@ -8,7 +8,7 @@ const KEY_PATH = `${HOME}/.ssh/quartetto/id_ed25519`;
 
 function fakeCaps(
   selfHost?: { relayHost: string | null; hostname: string | null },
-  opts: { failHost?: string; extraExecutors?: unknown[] } = {},
+  opts: { failHost?: string; extraAgents?: unknown[] } = {},
 ) {
   const files = new Map<string, string>();
   const logs: string[] = [];
@@ -38,14 +38,14 @@ function fakeCaps(
             { id: "local-mac-b", config: { ssh_host: "mac-b", ssh_user: "user" } },
             // ssh_user が無い台は対象外
             { id: "mac-c", config: { ssh_host: "mac-c" } },
-            ...(opts.extraExecutors ?? []),
+            ...(opts.extraAgents ?? []),
           ],
         };
       } else if (url.includes("/v1/ssh/cert")) {
         const host = JSON.parse(init?.body ?? "{}").host as string;
         if (host === opts.failHost) {
           const error = {
-            error: { code: "not_found", message: `host ${host} の executor がありません` },
+            error: { code: "not_found", message: `host ${host} の agent がありません` },
           };
           return { ok: false, status: 404, headers: {}, text: JSON.stringify(error) };
         }
@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 
 describe("collectSshHosts (RL-07)", () => {
-  it("ssh_host と ssh_user を持つ executor だけを host 単位で集める", () => {
+  it("ssh_host と ssh_user を持つ agent だけを host 単位で集める", () => {
     const hosts = collectSshHosts([
       { config: { ssh_host: "mac-a", ssh_user: "user", ssh_host_key: "ssh-ed25519 AAAA" } },
       { config: { ssh_host: "mac-a", ssh_user: "user" } },
@@ -183,7 +183,7 @@ describe("maybeSetupSsh (RL-07)", () => {
     };
     const { caps, files, logs } = fakeCaps(undefined, {
       failHost: "mac-a",
-      extraExecutors: [macC],
+      extraAgents: [macC],
     });
     expect(await maybeSetupSsh(caps, "https://hub.example")).toBe(false);
     expect(files.has(`${KEY_PATH}-mac-a-cert.pub`)).toBe(false);

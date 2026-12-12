@@ -8,8 +8,8 @@ import {
   deploySurfaceLabel,
   surfacesForPaths,
 } from "./pure/deploy.js";
+import { parseCommitUrl } from "./adapters/verify.js";
 import type { Caps, ProcessRun } from "./caps.js";
-import { parseCommitUrl } from "./executors/verify.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
 
 export const QUARTETTO_REPO = "void2610/quartetto";

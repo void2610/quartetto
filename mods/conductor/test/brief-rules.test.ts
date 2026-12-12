@@ -1,4 +1,4 @@
-import type { LeaseWithContext } from "@quartetto/core/pure/executor";
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { briefRulesBrief, briefRulesOf } from "../src/brief-rules.js";
 import type { Caps } from "../src/caps.js";
@@ -11,7 +11,7 @@ const caps = {} as Caps;
 function lease(project: Record<string, unknown>): LeaseWithContext {
   return {
     lease: { id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef", external_ref: {} },
-    executor: { id: "ex1", kind: "muse", capabilities: [], config: {} },
+    worker: { id: "ex1", kind: "muse", capabilities: [], config: {} },
     project,
   } as unknown as LeaseWithContext;
 }

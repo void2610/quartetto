@@ -176,7 +176,7 @@ export function taskMenuItems(
       },
     });
   }
-  // 現状確認は status を引くだけなので、active な lease があれば実行先を問わずに出す
+  // 現状確認は status を引くだけなので、active な lease があればエージェントを問わずに出す
   if (lease) {
     items.push({
       label: "現状確認",
@@ -187,7 +187,7 @@ export function taskMenuItems(
       },
     });
   }
-  // 止め方 (アダプターの interrupt) の無い実行先の lease には出さない
+  // 止め方 (アダプターの interrupt) の無いエージェントの lease には出さない
   if (lease && !waiting && canInterruptLease(lease, snapshot.agents)) {
     items.push({
       label: "止めて",

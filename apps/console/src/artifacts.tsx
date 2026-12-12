@@ -309,7 +309,7 @@ function ArtifactsItem({
   // 題がファイル名になった行は、どのタスクのものかを2行目に残す
   const taskText =
     !item.title && item.task_title && title !== item.task_title ? item.task_title : null;
-  const meta = [projectName, taskText, item.executor_name, sha]
+  const meta = [projectName, taskText, item.agent_name, sha]
     .filter((p): p is string => !!p)
     .join(" · ");
   const prState = item.kind === "pr" ? prStateOf(item.state) : null;

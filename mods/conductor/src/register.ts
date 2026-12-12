@@ -1,9 +1,9 @@
+import type { AutoPermissionApproval } from "@quartetto/core/pure/permission-approval";
+import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "@quartetto/core/pure/usage";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
-import { requireBranchPolicy } from "@quartetto/core/pure/executor";
-import type { AutoPermissionApproval } from "@quartetto/core/pure/permission-approval";
-import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "@quartetto/core/pure/usage";
+import { requireBranchPolicy } from "@quartetto/core/pure/worker";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { ACCEPT_TOOLS, isAcceptToolName, recordViewedRead, runAcceptTool } from "./acceptance.js";
 import {
@@ -66,7 +66,7 @@ import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
-import { currentUsage, ensureClaudeExecutorIds } from "./usage.js";
+import { currentUsage, ensureClaudeAgentIds } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { runCiVerify } from "./verify-ci.js";
 import {
@@ -561,7 +561,7 @@ export const register: Register = (on, _options) => {
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
     const starting = isWorkerStart(call);
-    if (starting) await ensureClaudeExecutorIds(caps, reg.hubUrl);
+    if (starting) await ensureClaudeAgentIds(caps, reg.hubUrl);
     const usage = starting ? currentUsage(CLAUDE_USAGE_POOL_ID) : undefined;
     const ctx: GuardContext = {
       // G-20: repo の根からの相対パスで対象を決める
@@ -570,7 +570,7 @@ export const register: Register = (on, _options) => {
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
       usageLevel: usage?.level,
       usageText: usage?.windows.map((w) => usageWindowText(w, new Date())).join("・"),
-      claudeExecutorIds: state.claudeExecutorIds,
+      claudeAgentIds: state.claudeAgentIds,
       // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
       mergeGrant: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
       // G-15: 節約の水準での qt_exec_start のときだけ、人間の言いつけを Hub に問い合わせる

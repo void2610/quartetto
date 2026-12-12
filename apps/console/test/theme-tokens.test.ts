@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const files = [
   "../src/styles.css",
   "../../../docs/design/console/Resources.dc.html",
-  "../../../docs/design/console/ExecutorSettings.dc.html",
+  "../../../docs/design/console/ResourceSettings.dc.html",
 ].map((rel) => fileURLToPath(new URL(rel, import.meta.url)));
 
 function block(text: string, pattern: RegExp): string {
