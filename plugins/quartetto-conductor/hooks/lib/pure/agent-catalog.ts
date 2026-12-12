@@ -46,7 +46,7 @@ interface Definition {
   legacy: RequiredKeys;
   agentKindLabel?: string;
   handoff?: string;
-  usage?: "muse" | "antigravity" | "claude";
+  usage?: { poolId: string; measureEveryMs: number };
   profile?: WorkerProfile;
 }
 
@@ -69,7 +69,7 @@ export const AGENT_CATALOG = {
     command: "claude",
     config: {},
     legacy: platformHost(["darwin", "linux"]),
-    usage: "claude",
+    usage: { poolId: "claude-subscription", measureEveryMs: 5 * 60_000 },
     profile: { ...claudeSession, hostFolder: true },
   },
   "claude-api": {
@@ -90,7 +90,8 @@ export const AGENT_CATALOG = {
     label: "Muse",
     agentKindLabel: "Web",
     logo: "muse",
-    usage: "muse",
+    // Muse は計測のたびにブラウザを開くため間隔を空ける。
+    usage: { poolId: "muse-subscription", measureEveryMs: 15 * 60_000 },
     config: { control_host: "string" },
     legacy: { ...host, mac_access: "string|null" },
     profile: {
@@ -110,7 +111,7 @@ export const AGENT_CATALOG = {
     profile: { ...headless, hostFolder: true },
     label: "Antigravity",
     logo: "antigravity",
-    usage: "antigravity",
+    usage: { poolId: "google-pro", measureEveryMs: 5 * 60_000 },
     handoff: "muse",
   },
   codex: {
@@ -123,6 +124,12 @@ export const AGENT_CATALOG = {
 
 export type AgentKind = keyof typeof AGENT_CATALOG;
 export const AGENT_KINDS = Object.keys(AGENT_CATALOG) as [AgentKind, ...AgentKind[]];
+export type MeteredKind = {
+  [K in AgentKind]: (typeof AGENT_CATALOG)[K] extends { usage: unknown } ? K : never;
+}[AgentKind];
+export const METERED_KINDS = AGENT_KINDS.filter(
+  (kind): kind is MeteredKind => "usage" in AGENT_CATALOG[kind],
+);
 export type WorkerKind =
   | Exclude<AgentKind, "conductor" | "claude">
   | "claude-local"

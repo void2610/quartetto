@@ -1,26 +1,26 @@
+import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
 import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it } from "vitest";
+import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
+import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
+import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
+import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
 import { USAGE_GRANT_MS, USAGE_WAIVER_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
+import { formatHmJst, usageDecision, usageLimitMessage } from "../src/usage-policy.js";
 import {
-  ANTIGRAVITY_POOL_ID,
-  MUSE_POOL_ID,
-  USAGE_MEASURE_EVERY_MS,
-  USAGE_SOURCES,
   ensureClaudeAgentIds,
-  formatHmJst,
-  parseAccountUsage,
-  parseAgyUsage,
-  parseQtMuseUsage,
   poolUsageEntry,
   poolUsageTick,
-  readOauthToken,
   usageBriefLines,
-  usageLimitMessage,
   usageTicks,
 } from "../src/usage.js";
+
+const { poolId: ANTIGRAVITY_POOL_ID } = AGENT_CATALOG.antigravity.usage;
+const { poolId: MUSE_POOL_ID } = AGENT_CATALOG.muse.usage;
+const USAGE_MEASURE_EVERY_MS = AGENT_CATALOG.claude.usage.measureEveryMs;
 
 interface Call {
   url: string;
@@ -60,7 +60,10 @@ const windows = (five: number, week: number): UsageWindow[] => [
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
 
 const sourceOf = (poolId: string) => {
-  const s = USAGE_SOURCES.find((x) => x.poolId === poolId);
+  const s = usageSources([
+    { id: "m5muse", kind: "muse", config: { ssh_host: "mac-b" } },
+    { id: "agy", kind: "antigravity" },
+  ]).find((x) => x.poolId === poolId);
   if (!s) throw new Error(`source not found: ${poolId}`);
   return s;
 };
@@ -75,16 +78,12 @@ describe("Claude の契約枠の使用量", () => {
   });
 
   const claudeSource = sourceOf(CLAUDE_USAGE_POOL_ID);
-  const execs = [
-    { id: "mac-a", pool_id: "claude-subscription" },
-    { id: "muse", pool_id: null },
-  ];
   const tick = (
     caps: Caps,
     now: Date,
     measure: (caps: Caps) => Promise<UsageWindow[]>,
     hubUsage?: unknown,
-  ) => poolUsageTick(claudeSource, caps, "https://hub", now, execs, measure);
+  ) => poolUsageTick(claudeSource, caps, "https://hub", now, measure);
 
   it("アカウント全体の使用量の応答から 5時間と1週間を取り出す", () => {
     expect(
@@ -156,7 +155,6 @@ describe("Claude の契約枠の使用量", () => {
       caps,
       "https://hub",
       now,
-      execs,
       async () => windows(3, 97.5),
       async () => waivedUntil,
     );
@@ -171,7 +169,6 @@ describe("Claude の契約枠の使用量", () => {
       caps,
       "https://hub",
       now,
-      execs,
       async () => windows(3, 97.5),
       async () => waivedUntil,
     );
@@ -250,6 +247,7 @@ describe("Claude の契約枠の使用量", () => {
   });
 
   it("ブリーフに使用量と節約中を出す", () => {
+    poolUsageEntry(CLAUDE_USAGE_POOL_ID).kind = "claude";
     poolUsageEntry(CLAUDE_USAGE_POOL_ID).usage = {
       windows: windows(3, 88),
       level: "save",
@@ -370,7 +368,6 @@ describe("Muse の契約枠の使用量", () => {
     { kind: "extra_tokens", percent_used: 19, resets_at: null, remaining: "残り32億トークン" },
   ];
   const museSource = sourceOf(MUSE_POOL_ID);
-  const museExecs = [{ id: "m5muse", kind: "muse", config: { ssh_host: "mac-b" } }];
 
   function museCaps() {
     const calls: Call[] = [];
@@ -401,7 +398,7 @@ describe("Muse の契約枠の使用量", () => {
       measured++;
       return museWindows;
     };
-    const first = await poolUsageTick(museSource, caps, "https://hub", now, museExecs, measure);
+    const first = await poolUsageTick(museSource, caps, "https://hub", now, measure);
     expect(first.reported).toBe(true);
     expect(first.wake).toBeNull();
     expect(measured).toBe(1);
@@ -416,7 +413,6 @@ describe("Muse の契約枠の使用量", () => {
       caps,
       "https://hub",
       new Date(now.getTime() + 1000),
-      museExecs,
       measure,
     );
     expect(skipped.reported).toBe(false);
@@ -424,28 +420,19 @@ describe("Muse の契約枠の使用量", () => {
   });
 
   it("既定の測り方は muse agent のホスト (config.ssh_host) を使う", async () => {
-    // 既定の measure は qt-muse を実行するため、ここでは measure が agents を
-    // 受け取ることだけを確かめる (ホストの解決は source.measure の中)
-    const seen: readonly unknown[] = [];
-    const measure = async (_caps: Caps, agents: readonly unknown[]) => {
-      (seen as unknown[]).push(...agents);
-      return museWindows;
-    };
     const { caps } = museCaps();
-    await poolUsageTick(
-      museSource,
-      caps,
-      "https://hub",
-      new Date("2026-12-01T02:00:00.000Z"),
-      museExecs,
-      measure as never,
-    );
-    expect(seen).toEqual(museExecs);
+    const commands: string[][] = [];
+    caps.processRun = (async (argv: string[]) => {
+      commands.push(argv);
+      return { exitCode: 0, stdout: JSON.stringify({ windows: museWindows }), stderr: "" };
+    }) as Caps["processRun"];
+    expect(await museSource.measure(caps, museSource.agent, "https://hub")).toEqual(museWindows);
+    expect(commands[0]?.slice(0, 2)).toEqual(["ssh", "mac-b"]);
   });
 
   it("muse agent の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
     await expect(
-      museSource.measure({} as Caps, [{ id: "m5muse", kind: "muse", config: {} }]),
+      museSource.measure({} as Caps, { id: "m5muse", kind: "muse", config: {} }, "https://hub"),
     ).rejects.toThrow("agent m5muse の config.ssh_host がありません");
   });
 
@@ -525,10 +512,9 @@ describe("agy の契約枠の使用量", () => {
   });
 
   it("agy の agent が居なければ既定の測り方は空を返す", async () => {
-    const source = sourceOf(ANTIGRAVITY_POOL_ID);
-    await expect(
-      source.measure({} as Caps, [{ id: "claude", kind: "claude-local" }]),
-    ).resolves.toEqual([]);
+    expect(usageSources([{ id: "claude", kind: "claude-local" }]).map((s) => s.kind)).toEqual([
+      "claude",
+    ]);
   });
 
   it("既定の測り方は Conductor の台で agy usage を流し、agent のモデルの組を読む", async () => {
@@ -539,10 +525,27 @@ describe("agy の契約枠の使用量", () => {
         return { exitCode: 0, stdout: agyOut, stderr: "" };
       },
     } as unknown as Caps;
-    const out = await sourceOf(ANTIGRAVITY_POOL_ID).measure(caps, [
+    const out = await sourceOf(ANTIGRAVITY_POOL_ID).measure(
+      caps,
       { id: "antigravity", kind: "antigravity", config: { model: "gpt-6" } },
-    ]);
+      "https://hub",
+    );
     expect(argvs[0]?.join(" ")).toContain("agy usage --json");
     expect(out.map((w) => w.percent_used)).toEqual([50, 0]);
   });
+});
+
+it("同じ使用率でも観測だけの契約には停止も配分指示も出さない", () => {
+  const now = new Date("2026-11-30T01:00:00Z");
+  const usage: PoolUsage = {
+    windows: windows(100, 10),
+    level: "stop",
+    measured_at: now.toISOString(),
+  };
+  expect(usageDecision("claude", null, usage, false, null, now)).toMatchObject({
+    pausedUntil: FIVE,
+    attention: true,
+  });
+  expect(usageDecision("antigravity", null, usage, false, null, now)).toEqual({});
+  expect(usageDecision("muse", null, usage, false, null, now)).toEqual({});
 });
