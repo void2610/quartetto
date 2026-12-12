@@ -237,7 +237,7 @@ function configOwnerOf(
   if (isAgentConfigKey(agent.kind, key))
     return { label: `agent ${agent.id}`, config: agent.config ?? {} };
   const host = profileOf(ctx)?.session === "muse" ? ctx.controlHost : ctx.host;
-  if (!host) return { label: `agent ${agent.id} の台`, config: {} };
+  if (!host) return { label: `agent ${agent.id} のホスト`, config: {} };
   return { label: `host ${host.id}`, config: host.config ?? {} };
 }
 

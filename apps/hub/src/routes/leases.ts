@@ -74,9 +74,13 @@ interface ExecutorRowFull {
 /** 台の決まっていないエージェントに台を渡すときは、台が使えて、エージェントが台に要るものを台が出すこと */
 async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: string): Promise<void> {
   if (ex.host_id && ex.host_id !== hostId) {
-    throw new ApiError("validation_failed", `executor ${ex.id} は台 ${ex.host_id} に決まっている`, {
-      issues: ["host_id: 実行先の台と違う"],
-    });
+    throw new ApiError(
+      "validation_failed",
+      `executor ${ex.id} のホストは ${ex.host_id} に固定されています`,
+      {
+        issues: ["host_id: 実行先に設定されたホストと一致しません"],
+      },
+    );
   }
   const host = await db
     .prepare("SELECT enabled, labels FROM hosts WHERE id = ?")
@@ -117,7 +121,7 @@ interface PlacementHost {
   sort_order: number;
 }
 
-/** 実行先の行が、どの台で何を出す Worker になるか。エージェントの行は要るものを出す使える台ごとに開き、台なしで動けるエージェントは台なしも足す */
+/** 実行先の行が、どのホストで何を出す Worker になるか。エージェントの行は要るものを出す使える台ごとに開き、台なしで動けるエージェントは台なしも足す */
 function placementsFor(
   ex: ExecutorRowFull,
   agents: Map<string, PlacementAgent>,

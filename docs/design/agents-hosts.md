@@ -1,12 +1,12 @@
-# エージェントと台
+# エージェントとホスト
 
-Worker のもとになるものは「誰が考えて手を動かすか（エージェント）」と「どこで動くか（台）」の 2 つで、Hub はこの 2 つを別々の表に持つ。エージェントと台の組の行は持たず、組めるかは両者のラベルから計算する。エージェントか台を 1 つ足すときに書くのはその 1 行だけで、ほかの行も決まりも書き直さない。
+Worker のもとになるものは「誰が考えて手を動かすか（エージェント）」と「どこで動くか（ホスト）」の 2 つで、Hub はこの 2 つを別々の表に持つ。エージェントとホストの組の行は持たず、組めるかは両者のラベルから計算する。エージェントかホストを 1 つ足すときに書くのはその 1 行だけで、ほかの行も決まりも書き直さない。
 
 ## 働き方を追加する場所
 
-`packages/core/src/pure/agent-catalog.ts` の `AGENT_CATALOG` が設定の鍵、表示名、ロゴ、操作能力、使用量の測定先、上限時の引き継ぎ先を定義する。Hub の入力検査、Conductor が候補に付ける `operations`、Console が示す操作はこの定義を参照する。台との組み合わせには登録ごとの `needs` と `abilities` を使う。提供元の URL とモデルだけが異なる API は同じ働き方の別の登録で表せる。
+`packages/core/src/pure/agent-catalog.ts` の `AGENT_CATALOG` が設定の鍵、表示名、ロゴ、操作能力、使用量の測定先、上限時の引き継ぎ先を定義する。Hub の入力検査、Conductor が候補に付ける `operations`、Console が示す操作はこの定義を参照する。ホストとの組み合わせには登録ごとの `needs` と `abilities` を使う。提供元の URL とモデルだけが異なる API は同じ働き方の別の登録で表せる。
 
-起動や通信の実装は Conductor のアダプターに置く。新しい起動方式では定義とアダプターを登録する。Claude は台の起動方式で local と cloud を選ぶため、両者の設定と操作の差を同じカタログに置く。
+起動や通信の実装は Conductor のアダプターに置く。新しい起動方式では定義とアダプターを登録する。Claude はホストの起動方式で local と cloud を選ぶため、両者の設定と操作の差を同じカタログに置く。
 
 ## 表
 
@@ -16,26 +16,26 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに鍵のラベル（Anthropic の行は `key:anthropic-api`、提供元の行は `key:<鍵のファイル名>`）と `os:macos`、Muse は `reach:ssh` |
+| `needs` | ホストに必要な機能（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに鍵のラベル（Anthropic の行は `key:anthropic-api`、提供元の行は `key:<鍵のファイル名>`）と `os:macos`、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
 
 | `kind` | `config` の必須の鍵 |
 |---|---|
-| `conductor` | `relay_host`（Conductor がいま動いている台。起こし直しで変わる） |
+| `conductor` | `relay_host`（Conductor がいま動いているホスト。起こし直しで変わる） |
 | `claude` | なし |
 | `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる）。ほかに省略できる `base_url`（Anthropic 互換の提供元の接続先。あれば Worker の claude に `ANTHROPIC_BASE_URL` として渡し、`model` は必須）と `auth_env`（鍵を渡す環境変数。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN`、既定は `ANTHROPIC_API_KEY`） |
-| `muse` | `control_host`（Muse を操作するブラウザが動く台） |
+| `muse` | `control_host`（Muse を操作するブラウザが動くホスト） |
 | `antigravity`・`codex` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
 
 ### hosts
 
 | 列 | 意味 |
 |---|---|
-| `start` | 起こし方。`relay` は中継の ssh でコマンドを走らせる、`container` は作業ごとに入れ物を作る |
-| `labels` | 台が出すもの（ラベル）。OS（`os:`）・入っている物（`tool:unity` など）・`tool:claude`・`reach:ssh`（外のエージェントが中継の ssh で入れる）。台の報告が書き、`PUT /v1/hosts/:id` では受けない |
-| `labels_reported_at` | 台の報告がラベルを書いた時刻 |
+| `start` | 起こし方。`relay` は中継の ssh でコマンドを走らせる、`container` は作業ごとにコンテナを作る |
+| `labels` | ホストが提供する機能（ラベル）。OS（`os:`）・入っている物（`tool:unity` など）・`tool:claude`・`reach:ssh`（外のエージェントが中継の ssh で入れる）。ホスト情報の報告が書き、`PUT /v1/hosts/:id` では受けない |
+| `labels_reported_at` | ホスト情報の報告がラベルを書いた時刻 |
 | `max_concurrency` | エージェントをまたいで同時に動かせる数 |
 | `one_lease_per_project` | 1 台で同じプロジェクトを同時に 1 つだけ動かすか |
 | `access_policy` | 外から入るエージェント（Muse）に許す使い方。許していなければ `null` |
@@ -45,11 +45,11 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 ## 実行先の選び方と操作
 
-`packages/core/src/pure/worker-profile.ts` の `resolveAdapterKind` がエージェントと台の起動方式からアダプターを決める。エージェントのない lease だけは実行先の種類を使う。配置条件は各行のラベルで表し、途中送信・中断・再利用・承認・成果物の公開といった操作の制約は `WORKER_PROFILES` に置く。準備や後片付け、Console の中断表示はこの定義を参照する。
+`packages/core/src/pure/worker-profile.ts` の `resolveAdapterKind` がエージェントとホストの起動方式からアダプターを決める。エージェントのない lease だけは実行先の種類を使う。配置条件は各行のラベルで表し、途中送信・中断・再利用・承認・成果物の公開といった操作の制約は `WORKER_PROFILES` に置く。準備や後片付け、Console の中断表示はこの定義を参照する。
 
 - Anthropic 互換の提供元で接続先・モデル・認証方法だけが違う場合は `claude-api` の行で表す。提供元ごとの分岐は要らない。
 - 新しい非対話 CLI は `HeadlessCliSpec` に固有のコマンドとイベントの解釈を書く。起動、再開、行単位の JSON 読み取り、完了と失敗の扱いは `cli-common.ts` が担う。
-- 新しい実行方式は `AgentKind` と登録時の設定定義に加える。操作の定義とアダプターの登録は `WorkerKind` で網羅性を検査する。エージェントと台のどちらから設定を読むかは登録時のキー定義で決まる。
+- 新しい実行方式は `AgentKind` と登録時の設定定義に加える。操作の定義とアダプターの登録は `WorkerKind` で網羅性を検査する。エージェントとホストのどちらから設定を読むかは登録時のキー定義で決まる。
 
 ### 候補に表示する操作
 
@@ -59,9 +59,9 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 `external_ref.model` は実行先が選んだモデルを示す。Claude の起動では明示したモデルか作業種別に対応する別名を使う。互換 API では起動時も再割り当て時も提供元の `config.model` が優先される。既存の Claude セッションに次の指示を送るときはモデルを切り替えられないため、作業種別だけを更新し、起動時のモデルを引き継ぐ。
 
-## 台の報告
+## ホスト情報の報告
 
-台の中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびに台の OS と入っている物を調べ、`POST /v1/relay/:host/report`（その台の中継の鍵で認証）で送る。Hub はその台の行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）を書き換える。台の行は人が作るので、行の無い台の報告は 404 で断る。
+ホストの中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびにホストの OS と入っている物を調べ、`POST /v1/relay/:host/report`（そのホストの中継の鍵で認証）で送る。Hub はそのホストの行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）を書き換える。ホストの行は人が作るので、行の無いホスト情報の報告は 404 で断る。
 
 | 調べるもの | macOS | WSL |
 |---|---|---|
@@ -69,45 +69,45 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
 
-見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがある台には `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
+見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いているホストには `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがあるホストには `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
 
 提供元を 1 つ足すのは、鍵のファイルとエージェントの行だけにする。
 
-1. 台の `~/.config/quartetto/keys/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次の台の報告で `key:<名前>` が付く）。
+1. ホストの `~/.config/quartetto/keys/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次のホスト情報の報告で `key:<名前>` が付く）。
 2. `PUT /v1/agents/:id` で `kind: "claude-api"` の行を 1 つ足す。`needs` に `tool:claude`・`key:<名前>`・`os:macos`、`config` に `api_key_file`（鍵のファイル）・`cli_path`・`model`（提供元のモデル）・`base_url`（提供元の接続先）と、要れば `auth_env` を書く。
 
 `base_url` のある行の Worker は、継いだ Anthropic の鍵を外し、`ANTHROPIC_BASE_URL` と `auth_env` で選んだ変数の鍵、`ANTHROPIC_MODEL`・`ANTHROPIC_DEFAULT_OPUS_MODEL`・`ANTHROPIC_DEFAULT_SONNET_MODEL`・`ANTHROPIC_DEFAULT_HAIKU_MODEL` のすべてに `config.model`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` を渡して起こす（サブエージェントも同じ提供元のモデルで動く）。鍵の読み方は、`api_key_file` が claude-sdk-chat の設定なら plutil で `apiKey` を抜き、それ以外はファイルの中身を前後の空白を除いてそのまま鍵とする。提供元が 429（回数・枠の上限）を返して止まったら、今の Claude の上限と同じく `usage_limited` として起こしに出す。
 
 ## 組めるか
 
-エージェント `a` が台 `h` で動けるのは、`a.needs` のすべてを `h.labels` のどれかが満たすとき（`agentFitsHost`、ラベルの照合は `satisfiesAll` と同じ）。組の行を持たないので、台に Unreal を入れても、台を 1 台足しても、組める先は計算で増える。
+エージェント `a` がホスト `h` で動けるのは、`a.needs` のすべてを `h.labels` のどれかが満たすとき（`agentFitsHost`、ラベルの照合は `satisfiesAll` と同じ）。組の行を持たないので、ホストに Unreal を入れても、ホストを 1 台足しても、組める先は計算で増える。
 
-作業の条件（`requires`）は、Worker が出すもの、つまりエージェントの `abilities` と台の `labels` を合わせたもの（`workerLabels`）に照らす。入っている物は台の報告と同じ `tool:<名前>` で書く（`tool:unity`・`tool:unreal`・`tool:xcode`）。台の決まらないエージェントは、台を渡されなければ `abilities` だけで照らすので、台の物を要る作業には台を渡す。
+作業の条件（`requires`）は、Worker が出すもの、つまりエージェントの `abilities` とホストの `labels` を合わせたもの（`workerLabels`）に照らす。入っている物はホスト情報の報告と同じ `tool:<名前>` で書く（`tool:unity`・`tool:unreal`・`tool:xcode`）。ホストの決まらないエージェントは、ホストを渡されなければ `abilities` だけで照らすので、ホストの物を要る作業にはホストを渡す。
 
 ## lease
 
-lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
+lease は、タスク 1 件を、あるエージェントが、あるホストで行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
-- `executors` はエージェントごとに 1 行（`agent_id` がそのエージェント、`host_id` は無い）で、使用量の枠と並び順を持つ。台はこの行に書かず、lease ごとに決める。Conductor の行だけは、いま動いている台（`relay_host`）を `host_id` に持つ。
-- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台を lease に残す。
+- `executors` はエージェントごとに 1 行（`agent_id` がそのエージェント、`host_id` は無い）で、使用量の枠と並び順を持つ。ホストはこの行に書かず、lease ごとに決める。Conductor の行だけは、いま動いているホスト（`relay_host`）を `host_id` に持つ。
+- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使えるホストごとに開いて並べ、候補の `host_id` にそのホストを載せる。ホストなしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行にはホストなしの候補も足す。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補のホストを lease に残す。
 - エージェントの無い行（`agent_id` が null）は、行の `capabilities` で照らす。
 - lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
-  - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
-  - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
-- `POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。
-- Conductor は、台に入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
-- `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
-- 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を `qt_exec_cancel` で閉じ（タスクの受け取りは渡し先の報告で行うので、受け取りを求める `qt_exec_close` は使わない）、進み具合を書き添えた指示書で同じ台の渡し先に続きを渡す。
+  - ホストが使うになっていて（`host_disabled`）、そのホストの active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。ホストの数はエージェントをまたいで数える。
+  - Conductor の作業の lease はホストで新しく何も起こさないので、ホストの空きにも同じプロジェクトにも数えず、ホストの決まりも受けない。
+- `POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、ホストが使うになっていて、エージェントがホストに必要な機能をホストが出すときだけ、そのホストを lease に残す。合わなければ 409 `requirements_unmet`、ホストを使わないにしていれば 409 `host_disabled`。ホストの要るエージェントに `host_id` を渡さなければ、条件を満たす対応ホストを並び順に試す。
+- Conductor は、ホストに入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` でホストを渡す。Muse の指示書には、そのホストだけに入ってよいことと、ホストの `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じホストで続ける。
+- `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・ホストの active な lease の数。
+- 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を `qt_exec_cancel` で閉じ（タスクの受け取りは渡し先の報告で行うので、受け取りを求める `qt_exec_close` は使わない）、進み具合を書き添えた指示書で同じホストの渡し先に続きを渡す。
 
-## 台とエージェントの表から引くもの
+## ホストとエージェントの表から引くもの
 
-- アダプターは lease のエージェントの種類で選ぶ（`claude` は台の `start` が `container` なら入れ物、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease の台の行から、エージェントの設定（`api_key_file`・`cli_path`・`model`・`base_url`・`auth_env`）はエージェントの行から引く（`workerConfigString`・`workerConfigOptional`）。Muse のつながりは、入る台ではなく `control_host` の台から引く。エージェントの無い古い lease だけ、実行先の行から引く。
-- SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡された台の行の `config.ssh_user`。行の無い台は 404。
-- Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` の台のうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許した台だけ返す。
-- Conductor の見回り（台の生き死に・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、実行先の行ではなく台の表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継の台、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` の台。
+- アダプターは lease のエージェントの種類で選ぶ（`claude` はホストの `start` が `container` ならコンテナ、`relay` なら中継の ssh で起こす）。アダプターが読むつながり（`ssh_host`・`platform`・`repo_root`・`environment_id`）は lease のホストの行から、エージェントの設定（`api_key_file`・`cli_path`・`model`・`base_url`・`auth_env`）はエージェントの行から引く（`workerConfigString`・`workerConfigOptional`）。Muse のつながりは、入るホストではなく `control_host` のホストから引く。エージェントの無い古い lease だけ、実行先の行から引く。
+- SSH の証明書（`POST /v1/ssh/cert`）の principal は、渡されたホストの行の `config.ssh_user`。行の無いホストは 404。
+- Muse の鍵が入り先を取る `GET /v1/muse/hosts` は、`start` が `relay` のホストのうち `ssh_user`・`ssh_host_key` を持つものを、鍵に許したホストだけ返す。
+- Conductor の見回り（ホストの稼働状況・Worker の常駐の片付け・GitHub の認証・Unity の膨らみ）と SSH の設定は、実行先の行ではなくホストの表から引く。Claude の常駐を見るのは `tool:claude` の付いた使える中継のホスト、Muse のサブチャットを片付ける先は Muse のエージェントの `control_host` のホスト。
 - Conductor の起こし直しと Console の起動・終了の頼み先は、kind が `conductor` のエージェントの `config.relay_host`。
-- どれも使わないにした台・行を外さない。使わないにするのは配り先から外すためで、台へ入る道は残す。
+- どれも使わないにしたホスト・行を外さない。使わないにするのは配り先から外すためで、ホストへ入る道は残す。
 
 ## API
 
@@ -122,4 +122,4 @@ WorkerProfile の recovery は待機中の照会を省くか、停滞した作�
 
 ## 空き判定と取得
 
-`lease-capacity.ts` は実行先、プール、エージェント、台の上限とプロジェクトの重複を同じ SQL で判定する。候補は対象の組をまとめて照会する。候補を読んだ後に他の Worker が始まるため、取得時は同じ条件を INSERT の中で評価する。取得できなければその時点の状態から理由を返す。
+`lease-capacity.ts` は実行先、プール、エージェント、ホストの上限とプロジェクトの重複を同じ SQL で判定する。候補は対象の組をまとめて照会する。候補を読んだ後に他の Worker が始まるため、取得時は同じ条件を INSERT の中で評価する。取得できなければその時点の状態から理由を返す。
