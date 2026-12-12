@@ -5304,13 +5304,7 @@ function DecisionStack({
               <div className="decision-list-head">このあと {rest.length} 件</div>
               <div className="decision-rest">
                 {rest.map((q) => (
-                  <button
-                    type="button"
-                    key={q.id}
-                    className="decision-rest-item"
-                    data-decision-rest={q.id}
-                    onClick={() => jumpTo(q.id)}
-                  >
+                  <div key={q.id} className="decision-rest-item">
                     <span className="decision-rest-mark">
                       <ProjectMark
                         project={projectFor(q)}
@@ -5323,11 +5317,16 @@ function DecisionStack({
                         id={(q.attachments ?? [])[0]?.id ?? ""}
                       />
                     ) : null}
-                    <span className="decision-rest-title">
+                    <button
+                      type="button"
+                      className="decision-rest-title"
+                      data-decision-rest={q.id}
+                      onClick={() => jumpTo(q.id)}
+                    >
                       {parseDecisionContent(q.content).question}
-                    </span>
+                    </button>
                     <ChevronRight size={16} className="decision-rest-chevron" />
-                  </button>
+                  </div>
                 ))}
               </div>
             </>
