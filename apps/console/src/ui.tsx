@@ -1,6 +1,4 @@
 import {
-  type ConsoleAgendaListPage,
-  type ConsoleArtifactPage,
   type ConsoleRoute,
   type ConsoleSnapshot,
   conductorUsageLimitUntil,
@@ -10,26 +8,17 @@ import { ImagePlus, LoaderCircle, Menu, PanelRight, X } from "lucide-react";
 // Console の画面。デザインの手本 (docs/design/console/) の値を正とする。
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import * as React from "react";
-import { AgendaView } from "./agenda.js";
 import type { AppProps } from "./app-props.js";
-import { ArtifactsView } from "./artifacts.js";
 import { ImageViewerHost } from "./attachments.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { ConductorChip, ConductorPowerButton, powerStatusDot } from "./conductor-power.js";
 import { CtxMenuHost, keepSheetForCtxMenu } from "./context-menu.js";
-import { Conversation } from "./conversation.js";
 import { useDecisionSession } from "./decisions.js";
-import { ExecutorDetailView } from "./executor-detail.js";
-import { MemoryView } from "./memory.js";
 import { ProjectLabelDialog } from "./project-label.js";
-import { ProjectView } from "./project-view.js";
-import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-detail.js";
-import { ResourcesView } from "./resources.js";
+import { RouteContent } from "./route-content.js";
 import { SearchPalette } from "./search-palette.js";
 import { SidebarContent } from "./sidebar.js";
-import { executorFromSnapshot } from "./snapshot-details.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
-import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
 import { buildViewModel, conductorPowerView, formatHm, projectDisplayName } from "./view.js";
 import { WaitingSections } from "./waiting.js";
 import { RightPanelContent } from "./work-panel.js";
@@ -74,17 +63,6 @@ export { ExecutorDetailView } from "./executor-detail.js";
 export { AgentDetailView, HostDetailView } from "./resource-detail.js";
 export { PROJECT_EMOJI_CANDIDATES, firstGrapheme, ProjectLabelDialog } from "./project-label.js";
 
-const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
-  items: [],
-  counts: null,
-  next_cursor: null,
-});
-
-const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
-  items: [],
-  next_cursor: null,
-});
-
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
 }
@@ -119,6 +97,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const route = resolveRoute(props.route);
+  const hasPanelButton =
+    route.kind !== "memory" && route.kind !== "agenda" && route.kind !== "artifacts";
   // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる (記憶の画面も同じ AppView の中)
   // 記憶の画面には作業パネルのボタンが無いので、左スワイプでは何も開かない
   // 作業パネルのタブはここで持ち、パネル内スワイプでのタブ移動とボタンでの切り替えで共有する
@@ -128,11 +108,7 @@ export function AppView(props: AppProps) {
     onSidebarOpenChange: props.onSidebarOpenChange,
     panelOpen: props.panelOpen ?? false,
     onPanelOpenChange: props.onPanelOpenChange,
-    panelAvailable:
-      props.onPanelOpenChange !== undefined &&
-      route.kind !== "memory" &&
-      route.kind !== "agenda" &&
-      route.kind !== "artifacts",
+    panelAvailable: props.onPanelOpenChange !== undefined && hasPanelButton,
     panelTab,
     onPanelTabChange: setPanelTab,
   });
@@ -246,9 +222,7 @@ export function AppView(props: AppProps) {
                 <span>ここに落として画像を添付</span>
               </div>
             ) : null}
-            {route.kind === "memory" ||
-            route.kind === "agenda" ||
-            route.kind === "artifacts" ? null : (
+            {!hasPanelButton ? null : (
               <header className="center-header">
                 <h1 className="screen-title">{screenName(snapshot, route)}</h1>
                 {route.kind === "conductor" ? (
@@ -275,189 +249,12 @@ export function AppView(props: AppProps) {
             {route.kind === "conductor" && props.powerFailure ? (
               <output className="power-failed is-failed">{props.powerFailure}</output>
             ) : null}
-            {route.kind === "agenda" ? (
-              <AgendaView
-                openCount={snapshot.agenda_open_count}
-                now={now}
-                onLoad={props.onLoadAgenda ?? loadNoAgenda}
-              />
-            ) : route.kind === "artifacts" ? (
-              <ArtifactsView
-                projects={snapshot.projects ?? []}
-                now={now}
-                onLoad={props.onLoadArtifacts ?? loadNoArtifacts}
-              />
-            ) : route.kind === "memory" ? (
-              <MemoryView
-                projects={snapshot.projects ?? []}
-                reviewCount={snapshot.memory_review_count ?? 0}
-                onLoad={props.onLoadMemory ?? (async () => ({ memories: [], reviews: [] }))}
-                onAnswer={props.onAnswerMemoryReview ?? (async () => undefined)}
-                onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
-                onAdd={props.onAddMemory ?? (async () => undefined)}
-                onDelete={props.onDeleteMemory ?? (async () => undefined)}
-                onDreamingRun={props.onDreamingRun ?? (async () => undefined)}
-              />
-            ) : route.kind === "conductor" ? (
-              <Conversation
-                vm={vm}
-                snapshot={snapshot}
-                now={now}
-                local={props.local}
-                composerKey={props.composerKey}
-                pendingAttachments={props.pendingAttachments}
-                onOpenWaiting={() => setWaitingOpen(true)}
-                onLoadOlder={props.onLoadOlderConversation}
-                messageId={route.messageId}
-              />
-            ) : route.kind === "project" ? (
-              <ProjectView
-                snapshot={snapshot}
-                now={now}
-                projectId={route.projectId}
-                onLoadFinishedTasks={props.onLoadFinishedTasks}
-                onLoadFinishedTasksCount={props.onLoadFinishedTasksCount}
-                finishedTasks={props.finishedTasks}
-                onCancelTask={props.onCancelTask}
-              />
-            ) : route.kind === "project-none" ? (
-              <ProjectView
-                snapshot={snapshot}
-                now={now}
-                projectId={null}
-                onLoadFinishedTasks={props.onLoadFinishedTasks}
-                onLoadFinishedTasksCount={props.onLoadFinishedTasksCount}
-                finishedTasks={props.finishedTasks}
-                onCancelTask={props.onCancelTask}
-              />
-            ) : route.kind === "task" ? (
-              props.detailLoading && !props.taskDetail ? (
-                <TaskSkeleton />
-              ) : props.taskDetail ? (
-                <TaskDetailView detail={props.taskDetail} snapshot={snapshot} now={now} />
-              ) : (
-                (() => {
-                  const task = snapshot.tasks.find((t) => t.id === route.taskId);
-                  return task ? (
-                    <TaskDetailView
-                      snapshot={snapshot}
-                      now={now}
-                      detail={{
-                        task,
-                        leases: snapshot.leases.filter((l) => l.task_id === task.id),
-                        artifacts: [],
-                        events: snapshot.events.filter((e) => e.task_id === task.id),
-                      }}
-                    />
-                  ) : (
-                    <section className="p-3">
-                      <h2 className="t-heading">タスク</h2>
-                      <p className="empty">タスクが見つかりません</p>
-                    </section>
-                  );
-                })()
-              )
-            ) : route.kind === "resources" ? (
-              <ResourcesView snapshot={snapshot} now={now} />
-            ) : route.kind === "agent" ? (
-              props.detailLoading && !props.agentDetail ? (
-                <ResourceSkeleton />
-              ) : props.agentDetail ? (
-                <AgentDetailView detail={props.agentDetail} snapshot={snapshot} now={now} />
-              ) : (
-                (() => {
-                  const agent = (snapshot.agents ?? []).find((a) => a.id === route.agentId);
-                  if (!agent)
-                    return (
-                      <section className="p-3">
-                        <h2 className="t-heading">リソース</h2>
-                        <p className="empty">エージェントが見つかりません</p>
-                      </section>
-                    );
-                  const leases = snapshot.leases.filter(
-                    (l) => l.agent_id === agent.id && l.status === "active",
-                  );
-                  return (
-                    <AgentDetailView
-                      snapshot={snapshot}
-                      now={now}
-                      detail={{
-                        agent,
-                        leases,
-                        events: snapshot.events
-                          .filter((e) => leases.some((l) => l.id === e.lease_id))
-                          .map((e) => ({
-                            ...e,
-                            task_title:
-                              snapshot.tasks.find((t) => t.id === e.task_id)?.title ?? null,
-                            agent_id: agent.id,
-                            host_id: leases.find((l) => l.id === e.lease_id)?.host_id ?? null,
-                            executor_id:
-                              leases.find((l) => l.id === e.lease_id)?.executor_id ?? null,
-                          })),
-                      }}
-                    />
-                  );
-                })()
-              )
-            ) : route.kind === "host" ? (
-              props.detailLoading && !props.hostDetail ? (
-                <ResourceSkeleton />
-              ) : props.hostDetail ? (
-                <HostDetailView detail={props.hostDetail} snapshot={snapshot} now={now} />
-              ) : (
-                (() => {
-                  const host = (snapshot.hosts ?? []).find((h) => h.id === route.hostId);
-                  if (!host)
-                    return (
-                      <section className="p-3">
-                        <h2 className="t-heading">リソース</h2>
-                        <p className="empty">台が見つかりません</p>
-                      </section>
-                    );
-                  const leases = snapshot.leases.filter(
-                    (l) => l.host_id === host.id && l.status === "active",
-                  );
-                  return (
-                    <HostDetailView
-                      snapshot={snapshot}
-                      now={now}
-                      detail={{
-                        host,
-                        leases,
-                        events: snapshot.events
-                          .filter((e) => leases.some((l) => l.id === e.lease_id))
-                          .map((e) => ({
-                            ...e,
-                            task_title:
-                              snapshot.tasks.find((t) => t.id === e.task_id)?.title ?? null,
-                            agent_id: leases.find((l) => l.id === e.lease_id)?.agent_id ?? null,
-                            host_id: host.id,
-                            executor_id:
-                              leases.find((l) => l.id === e.lease_id)?.executor_id ?? null,
-                          })),
-                      }}
-                    />
-                  );
-                })()
-              )
-            ) : props.detailLoading && !props.executorDetail ? (
-              <ResourceSkeleton />
-            ) : props.executorDetail ? (
-              <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
-            ) : (
-              (() => {
-                const detail = executorFromSnapshot(snapshot, route.executorId);
-                return detail ? (
-                  <ExecutorDetailView snapshot={snapshot} now={now} detail={detail} />
-                ) : (
-                  <section className="p-3">
-                    <h2 className="t-heading">リソース</h2>
-                    <p className="empty">実行先が見つかりません</p>
-                  </section>
-                );
-              })()
-            )}
+            <RouteContent
+              app={props}
+              route={route}
+              vm={vm}
+              onOpenWaiting={() => setWaitingOpen(true)}
+            />
           </main>
           {/* 右パネルは畳むときも外さず、幅と透明度の遷移で開閉する (is-closed) */}
           {route.kind === "conductor" ? (
