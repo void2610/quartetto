@@ -237,6 +237,15 @@ export interface LeaseWithContext {
   };
   /** Muse を操作するブラウザが動く台 (Muse のエージェントの config.control_host) */
   controlHost?: ConfigRow;
+  /** lease の API 提供先 (lease.provider_id がある時だけ)。鍵・接続先・モデルはこの行が持つ */
+  provider?: {
+    id: string;
+    base_url: string | null;
+    auth_env: string;
+    api_key_file: string;
+    model: string | null;
+    [key: string]: unknown;
+  };
 }
 
 interface ConfigRow {
@@ -246,14 +255,9 @@ interface ConfigRow {
 }
 
 // エージェントの行が持つ鍵。ほかの鍵 (ssh_host・platform・repo_root・environment_id など) は台の行が持つ
-const AGENT_CONFIG_KEYS = new Set([
-  "api_key_file",
-  "cli_path",
-  "model",
-  "base_url",
-  "auth_env",
-  "control_host",
-]);
+const AGENT_CONFIG_KEYS = new Set(["cli_path", "model", "control_host"]);
+// API 提供先の行が持つ鍵 (claude-api)。model は提供先があるときだけ提供先のもの
+const PROVIDER_KEYS = new Set(["api_key_file", "base_url", "auth_env"]);
 
 /** アダプターを選ぶ種類。エージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける */
 export function adapterKindOf(ctx: LeaseWithContext): string {
@@ -270,6 +274,10 @@ function configOwnerOf(
 ): { label: string; config: Record<string, unknown> } {
   const { agent } = ctx;
   if (!agent) return { label: `executor ${ctx.executor.id}`, config: ctx.executor.config };
+  if (PROVIDER_KEYS.has(key) || (key === "model" && ctx.provider)) {
+    if (!ctx.provider) return { label: `agent ${agent.id} の提供先`, config: {} };
+    return { label: `provider ${ctx.provider.id}`, config: ctx.provider };
+  }
   if (AGENT_CONFIG_KEYS.has(key)) return { label: `agent ${agent.id}`, config: agent.config ?? {} };
   const host = agent.kind === "muse" ? ctx.controlHost : ctx.host;
   if (!host) return { label: `agent ${agent.id} の台`, config: {} };

@@ -22,22 +22,25 @@ function ctx(externalRef: Record<string, unknown> = {}): LeaseWithContext {
   };
 }
 
-/** base_url のある提供元の行 (エージェントの行 + 台の行) */
+/** Claude API エージェント + 提供先の行 + 台の行。鍵・接続先・モデルは提供先が持つ */
 function providerCtx(authEnv?: string): LeaseWithContext {
   const base = ctx();
   return {
     ...base,
+    lease: { ...base.lease, agent_id: "claude-api", provider_id: "provider-a" },
     executor: { ...base.executor, config: { one_lease_per_project: false } },
     agent: {
-      id: "provider-a",
+      id: "claude-api",
       kind: "claude-api",
-      config: {
-        api_key_file: "~/.config/quartetto/keys/provider-a",
-        cli_path: "~/.local/libexec/claude-code/claude",
-        model: "provider/model-x:free",
-        base_url: "https://api.example.com/anthropic",
-        ...(authEnv ? { auth_env: authEnv } : {}),
-      },
+      config: { cli_path: "~/.local/libexec/claude-code/claude" },
+    },
+    provider: {
+      id: "provider-a",
+      name: "Provider A",
+      base_url: "https://api.example.com/anthropic",
+      auth_env: authEnv ?? "ANTHROPIC_API_KEY",
+      api_key_file: "provider-a",
+      model: "provider/model-x:free",
     },
     host: {
       id: "mac-a",

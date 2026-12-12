@@ -72,10 +72,77 @@ export function askedByHuman<F extends (url: string, init?: never) => Promise<un
     if (method === "GET" && path.endsWith(`/v1/console/messages/${ASKED_MESSAGE_ID}`)) {
       return { ok: true, status: 200, headers: {}, text: JSON.stringify({ id: ASKED_MESSAGE_ID }) };
     }
+    // 偽 Hub の実行先の形を、エージェント・台・提供先の行の返事に変換する
+    const ah = /\/v1\/(agents|hosts|providers)\/([^/?]+)$/.exec(path);
+    if (method === "GET" && ah) {
+      const ex = (await fetch(
+        url.replace(`/v1/${ah[1]}/${ah[2]}`, `/v1/executors/${ah[2]}`),
+        init as never,
+      )) as FakeResponse;
+      if (!ex.ok) return ex;
+      const body = agentHostBody(url, JSON.parse(ex.text));
+      return body ? { ok: true, status: 200, headers: {}, text: JSON.stringify(body) } : ex;
+    }
     const res = (await fetch(url, init as never)) as FakeResponse;
+    if (method === "GET" && res.ok && /\/v1\/leases\/[^/?]+$/.test(path)) {
+      const body = JSON.parse(res.text) as Record<string, unknown>;
+      if (typeof body.executor_id === "string" && !body.agent_id) {
+        body.agent_id = body.executor_id;
+        body.host_id ??= "mac-a";
+        return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
+      }
+      return res;
+    }
     if (method !== "GET" || !/\/v1\/tasks\/tsk_[0-9a-z]+$/.test(path)) return res;
     const body = res.ok ? (JSON.parse(res.text) as Record<string, unknown>) : {};
     const notes = `${typeof body.notes === "string" ? body.notes : ""} 人間の言葉（${ASKED_MESSAGE_ID}）`;
     return { ok: true, status: 200, headers: {}, text: JSON.stringify({ ...body, notes }) };
   }) as unknown as F;
+}
+
+/** 偽 Hub 用: 旧い実行先の形から、エージェント・台・提供先の行の返事を作る */
+export function agentHostBody(
+  url: string,
+  executor: { id: string; kind: string; capabilities?: string[]; config?: Record<string, unknown> },
+): Record<string, unknown> | null {
+  const config = executor.config ?? {};
+  const pick = (keys: string[]) =>
+    Object.fromEntries(keys.filter((k) => k in config).map((k) => [k, config[k]]));
+  if (url.includes("/v1/agents/")) {
+    const kind =
+      executor.kind === "claude-local" || executor.kind === "claude-cloud"
+        ? "claude"
+        : executor.kind;
+    return {
+      id: executor.id,
+      kind,
+      name: executor.id,
+      abilities: executor.capabilities ?? [],
+      config: {
+        ...pick(["cli_path", "model"]),
+        ...(kind === "muse" ? { control_host: "mac-a" } : {}),
+      },
+    };
+  }
+  if (url.includes("/v1/hosts/")) {
+    return {
+      id: url.split("/v1/hosts/")[1]?.split(/[/?]/)[0] ?? "mac-a",
+      name: "mac-a",
+      start: executor.kind === "claude-cloud" ? "container" : "relay",
+      access_policy: (config.mac_access as string | null | undefined) ?? null,
+      labels: [],
+      config: pick(["ssh_host", "platform", "repo_root", "environment_id"]),
+    };
+  }
+  if (url.includes("/v1/providers/")) {
+    return {
+      id: url.split("/v1/providers/")[1]?.split(/[/?]/)[0] ?? "anthropic",
+      name: "Anthropic",
+      base_url: (config.base_url as string | undefined) ?? null,
+      auth_env: (config.auth_env as string | undefined) ?? "ANTHROPIC_API_KEY",
+      api_key_file: config.api_key_file,
+      model: (config.model as string | null | undefined) ?? null,
+    };
+  }
+  return null;
 }

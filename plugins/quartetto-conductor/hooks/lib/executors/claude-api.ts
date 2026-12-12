@@ -47,7 +47,7 @@ function baseUrlOf(lease: LeaseWithContext): string | null {
 function providerModelOf(lease: LeaseWithContext): string {
   const model = workerConfigNullable(lease, "model");
   if (!model) {
-    throw new Error("base_url のある claude-api の行には config.model が要ります");
+    throw new Error("base_url のある提供先の行には model が要ります");
   }
   return model;
 }
@@ -120,7 +120,9 @@ export const claudeApiSpec: HeadlessCliSpec = {
   ],
   takesClaudeModel: true,
   runCommand(lease, opts) {
-    const keyFileRaw = workerConfigString(lease, "api_key_file");
+    const keyName = workerConfigString(lease, "api_key_file");
+    // 提供先の行は鍵のファイルの名前だけを持つ。パスで書かれた古い行はそのまま読む
+    const keyFileRaw = keyName.includes("/") ? keyName : `~/.config/quartetto/keys/${keyName}`;
     const keyFile = hostPath(keyFileRaw);
     const baseUrl = baseUrlOf(lease);
     const authEnv = workerConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
@@ -190,7 +192,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
       }
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
-      // 提供元の行では config.model で動かす (work_kind の別名は提供元に通らない)
+      // 提供先の行ではその model で動かす (work_kind の別名は提供元に通らない)
       const model = baseUrlOf(lease) ? providerModelOf(lease) : (options?.model ?? "");
       // 設定を書くスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す (提供元のモデル名の / と : を含む)
       if (!/^[A-Za-z0-9._[\]\/:@-]*$/.test(model)) {

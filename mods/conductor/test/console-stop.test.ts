@@ -6,7 +6,7 @@ import { createAdapter } from "../src/executors/registry.js";
 import { awaitingReaction } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const TASK = "tsk_aaaaaaaaaaaaaaaa";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -62,7 +62,7 @@ function fakeCaps(
     return json({});
   };
   const caps = {
-    fetch,
+    fetch: askedByHuman(fetch),
     toolCall: async (input: { tool: string }) => {
       tools.push(input.tool);
       if (opts.toolError) throw new Error(opts.toolError);
