@@ -29,6 +29,7 @@ import {
   attributeThreadPanelItemsBySentAt,
   backedSentAts,
   isPanelBusy,
+  panelItemHasForeignTask,
   panelStatus,
   panelStatusForThread,
   parsePanelItem,
@@ -60,18 +61,21 @@ import {
   sentAtsFromDividerTexts,
 } from "./sent-at.js";
 import {
+  type ApprovalSurface,
   type MuseStatus,
+  type PermissionNameSets,
   type RawObservation,
   SIDE_CHAT_SCAN_TIMEOUT_MS,
   approveBlockedReason,
   approveSiteBlockedReason,
   autoApproveBlockedReason,
+  buildPermissionNameSets,
   buttonLabelMatches,
+  classifyApprovalSurfaces,
   decideSideChatScan,
   detectMuseError,
   permissionButtonMissingMessage,
-  permissionCardBelongsTo,
-  permissionCardOriginTitle,
+  permissionCardBelongsToNames,
   permissionCardPaired,
   permissionCardPresent,
   permissionCardTextHasButtonPair,
@@ -153,10 +157,10 @@ export async function pollUntilCardGone(
 /** ほかのスレッドのカードや対の無いバナーで宛先への送信を止めないよう、持ち主の本物のカードのときだけ止める理由を返す */
 export function replyBlockedByPermissionCard(
   cardText: string | null,
-  targetTitle?: string | null,
+  names: PermissionNameSets = { own: [], other: [] },
 ): string | null {
   if (!permissionCardTextHasButtonPair(cardText)) return null;
-  if (!permissionCardBelongsTo(cardText, targetTitle)) return null;
+  if (!permissionCardBelongsToNames(cardText, names)) return null;
   return `許可のカードが出ているため返信できません: ${cardText}`;
 }
 
@@ -956,35 +960,11 @@ export class MuseDriver {
       const streaming = (await page.locator(SELECTORS.streamingSelector).count()) > 0;
       const stopButton = await findButtonInConversation(page, SELECTORS.stopNamePart);
       const stop = streaming ? (stopButton ?? "streaming") : stopButton;
-      // カードはほかのスレッドの画面にも出るため、持ち主が宛先と違うものはこの lease の承認待ちにしない
-      const rawPermissionText = await this.permissionCardText(page);
-      const targetTitle = await this.currentThreadTitle(page);
-      const permissionText = permissionCardBelongsTo(rawPermissionText, targetTitle)
-        ? rawPermissionText
-        : null;
-      let approvalText: string | null = null;
-      // ほかのスレッドのカードのボタンで承認待ちにしないよう、素のカードがある間はボタンだけの判定に回さない
-      const denyPresent =
-        !rawPermissionText &&
-        (await Promise.all(
-          SELECTORS.denyNameParts.map((part) => findButtonInConversation(page, part)),
-        ).then((found) => found.some(Boolean)));
-      if (!rawPermissionText && denyPresent) {
-        for (const part of SELECTORS.approvalNameParts) {
-          const approvalButton = await findButtonInConversation(page, part);
-          if (approvalButton) {
-            approvalText = `承認を求められています (${part})`;
-            break;
-          }
-        }
-      }
-      // needs_approval を返す前に、承認側のボタンが会話の列に実際に見えることを確かめる。
-      // 許可しない側だけ・一瞬だけ出たカードで返すと、承認操作がボタンを見つけられず失敗する
-      // (2026-12-12 実測)。確かめ直して無ければ、カードは無かったものとして通常の判定に回す
-      let approvalButtonPresent: boolean | undefined;
-      if (permissionText || approvalText) {
-        approvalButtonPresent = await this.approveButtonPresent(page);
-      }
+      // カードの持ち主の判定は、パネル項目の帰属が確定してから名前の集まりで分ける (下)。
+      // ここでは両方の形の要素と、一覧の行だけ控える
+      let surfaces = await this.approvalSurfaces(page);
+      const rows = await this.threadRows(page).catch(() => [] as ThreadRowRef[]);
+      const targetTitle = rows.find((row) => row.current)?.title ?? null;
       // Muse 側の応答エラーは発言だけでなく画面の表示からも探す
       let errorText = detectMuseError(messages[messages.length - 1] ?? "");
       if (!errorText) {
@@ -1020,12 +1000,7 @@ export class MuseDriver {
         ),
         recordedSentAts(taskUrl),
       );
-      const backed = backedSentAts(
-        entries,
-        sentAts,
-        stop !== null ||
-          ((permissionText !== null || approvalText !== null) && approvalButtonPresent === true),
-      );
+      const backed = backedSentAts(entries, sentAts, stop !== null || surfaces.length > 0);
       const panelItems = panelRaw?.items ?? [];
       let attribution = attributeThreadPanelItemsBySentAt(
         panelItems,
@@ -1064,6 +1039,79 @@ export class MuseDriver {
         ...attribution.items,
       ]);
       const panelState = threadItems.size > 0 ? "matched" : attribution.state;
+      // 持ち主の判定: 自分の名前は見出しと、このスレッドのものと確定したパネル項目の題名。
+      // 他人の名前はほかの行の見出しと、ほかのスレッドのものと確定したパネル項目の題名
+      const names = buildPermissionNameSets({
+        currentTitle: targetTitle,
+        otherTitles: rows.filter((row) => !row.current).map((row) => row.title),
+        ownPanelTitles: [...threadItems].flatMap((item) => {
+          const title = parsePanelItem(item)?.title;
+          return title ? [title] : [];
+        }),
+        otherPanelTitles: panelItems.flatMap((item) => {
+          if (threadItems.has(item)) return [];
+          const foreign =
+            (owner?.task_id ? panelItemHasForeignTask(item, owner.task_id) : false) ||
+            (typeof item.link === "string" &&
+              item.link.includes("/thread/") &&
+              !item.link.includes(threadIdFromUrl(taskUrl) ?? "\0"));
+          const title = foreign ? parsePanelItem(item)?.title : null;
+          return title ? [title] : [];
+        }),
+      });
+      let classified = classifyApprovalSurfaces(surfaces, names);
+      if (!classified.ownCardText && !classified.otherCardText) {
+        const fallback = await this.permissionCardFallbackText(page);
+        if (fallback) {
+          classified = classifyApprovalSurfaces(
+            [{ background: false, text: fallback, labels: [] }],
+            names,
+          );
+        }
+      }
+      // 描画の遅れへの備え: 自分の求めが見つからず、作業中や承認待ちの信号があるときは短い間隔で探し直す
+      const approvalSignal =
+        stop !== null ||
+        surfaces.length > 0 ||
+        (effectivePanelStatus?.includes("承認が必要") ?? false) ||
+        isPanelBusy(effectivePanelStatus);
+      for (
+        let i = 0;
+        i < PERMISSION_CARD_APPEAR_ATTEMPTS &&
+        !classified.ownCardText &&
+        approvalSignal &&
+        !hasReport;
+        i++
+      ) {
+        await page.waitForTimeout(PERMISSION_CARD_GONE_INTERVAL_MS);
+        surfaces = await this.approvalSurfaces(page);
+        classified = classifyApprovalSurfaces(surfaces, names);
+      }
+      const rawPermissionText = classified.ownCardText ?? classified.otherCardText;
+      const permissionText = classified.ownCardText;
+      let approvalText: string | null = null;
+      // ほかのスレッドのカードのボタンで承認待ちにしないよう、素のカードがある間はボタンだけの判定に回さない
+      const denyPresent =
+        !rawPermissionText &&
+        (await Promise.all(
+          SELECTORS.denyNameParts.map((part) => findButtonInConversation(page, part)),
+        ).then((found) => found.some(Boolean)));
+      if (!rawPermissionText && denyPresent) {
+        for (const part of SELECTORS.approvalNameParts) {
+          const approvalButton = await findButtonInConversation(page, part);
+          if (approvalButton) {
+            approvalText = `承認を求められています (${part})`;
+            break;
+          }
+        }
+      }
+      // needs_approval を返す前に、承認側のボタンが会話の列に実際に見えることを確かめる。
+      // 許可しない側だけ・一瞬だけ出たカードで返すと、承認操作がボタンを見つけられず失敗する
+      // (2026-12-12 実測)。確かめ直して無ければ、カードは無かったものとして通常の判定に回す
+      let approvalButtonPresent: boolean | undefined;
+      if (permissionText || approvalText) {
+        approvalButtonPresent = await this.approveButtonPresent(page);
+      }
       const parsedPanel = panelItems.flatMap((item, index) =>
         threadItems.has(item) ? [{ index, item: parsePanelItem(item) }] : [],
       );
@@ -1119,7 +1167,7 @@ export class MuseDriver {
         previous: readSideChatScanRecord(scanKey),
         now: scanNow,
       });
-      if (scanDecision.cached && permissionCardBelongsTo(scanDecision.cached.text, targetTitle)) {
+      if (scanDecision.cached && permissionCardBelongsToNames(scanDecision.cached.text, names)) {
         sideChatPermission = { ...scanDecision.cached, approvalButtonPresent: true };
         writeSideChatScanRecord(scanKey, scanDecision.record);
       } else if (scanDecision.scan) {
@@ -1139,7 +1187,7 @@ export class MuseDriver {
                 const text = await this.permissionCardText(page);
                 if (!text) return null;
                 // 持ち主がほかのスレッドと分かるカードは、この lease の承認待ちにしない
-                if (!permissionCardBelongsTo(text, targetTitle)) return null;
+                if (!permissionCardBelongsToNames(text, names)) return null;
                 // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
                 if (!(await this.approveButtonPresent(page))) return null;
                 return text;
@@ -1568,12 +1616,6 @@ export class MuseDriver {
     return out;
   }
 
-  /** いま開いているスレッドの見出し。一覧の現在行から list と同じ読み方で取る。読めなければ null */
-  private async currentThreadTitle(page: Page): Promise<string | null> {
-    const rows = await this.threadRows(page).catch(() => [] as ThreadRowRef[]);
-    return rows.find((row) => row.current)?.title ?? null;
-  }
-
   /** 見出しの合う行を開く。同じ見出しが複数あるときは最初に合った行を開く */
   private async openThreadRow(page: Page, title: string): Promise<void> {
     await this.ensureThreadRows(page);
@@ -1625,21 +1667,97 @@ export class MuseDriver {
     return (await card.isVisible().catch(() => false)) ? card : null;
   }
 
-  /** 許可のカードの本文を読む。カードが無ければ null。
-   *  まず入力欄の上の承認カードそのものを読み、無ければ許可しないボタンの祖先のうち
-   *  許可する/許可しない の両方を含む最小の要素の文をカードの本文とする */
-  private async permissionCardText(page: Page): Promise<string | null> {
-    const card = await this.approvalCard(page);
-    if (card) {
-      // 許可と許可しないの対が無い要素は許可の求めではない (審査だけのバナーの二重の守り)
-      const labels = await card
-        .locator('button, [role="button"]')
-        .allInnerTexts()
-        .catch(() => [] as string[]);
-      if (!permissionCardPaired([labels])) return null;
-      const text = (await card.innerText().catch(() => "")).trim();
-      if (text) return stripBidiMarks(text).slice(0, 1000);
+  /** 両方の形 (背景の属性があるものと無いもの) の許可カード要素をすべて読む。先頭1件で本物を隠さない */
+  private async approvalSurfaces(page: Page): Promise<ApprovalSurface[]> {
+    const surfaces: ApprovalSurface[] = [];
+    for (const [css, background] of [
+      [SELECTORS.approvalCardCss, false],
+      [SELECTORS.backgroundApprovalCardCss, true],
+    ] as const) {
+      const cards = await page
+        .locator(css)
+        .all()
+        .catch(() => [] as Locator[]);
+      for (const card of cards) {
+        if (!(await card.isVisible().catch(() => false))) continue;
+        const labels = await card
+          .locator('button, [role="button"]')
+          .allInnerTexts()
+          .catch(() => [] as string[]);
+        const text = (await card.innerText().catch(() => "")).trim();
+        if (text) surfaces.push({ background, text, labels });
+      }
     }
+    return surfaces;
+  }
+
+  /** 名前の集まりを作る (reply 用)。パネル項目の帰属は送信時刻による判定で確定したものだけ使う */
+  private async permissionNameSets(page: Page, taskUrl: string): Promise<PermissionNameSets> {
+    const rows = await this.threadRows(page).catch(() => [] as ThreadRowRef[]);
+    const panelRaw = await readPanelRaw(page).catch(() => null);
+    const panelItems = panelRaw?.items ?? [];
+    const entries = await conversationEntries(page).catch(() => [] as ConversationEntry[]);
+    const sentAts = combineSentAts(
+      sentAtsFromDividerTexts(
+        entries.filter((entry) => entry.role === "human").map((entry) => entry.sentAt),
+      ),
+      recordedSentAts(taskUrl),
+    );
+    const attribution = attributeThreadPanelItemsBySentAt(
+      panelItems,
+      sentAts,
+      backedSentAts(entries, sentAts, true),
+    );
+    const threadItems = new Set([
+      ...selectThreadPanelItems(panelItems, taskUrl),
+      ...attribution.items,
+    ]);
+    const threadId = threadIdFromUrl(taskUrl);
+    return buildPermissionNameSets({
+      currentTitle: rows.find((row) => row.current)?.title ?? null,
+      otherTitles: rows.filter((row) => !row.current).map((row) => row.title),
+      ownPanelTitles: [...threadItems].flatMap((item) => {
+        const title = parsePanelItem(item)?.title;
+        return title ? [title] : [];
+      }),
+      otherPanelTitles: panelItems.flatMap((item) => {
+        if (threadItems.has(item)) return [];
+        const foreign =
+          typeof item.link === "string" &&
+          item.link.includes("/thread/") &&
+          !(threadId && item.link.includes(threadId));
+        const title = foreign ? parsePanelItem(item)?.title : null;
+        return title ? [title] : [];
+      }),
+    });
+  }
+
+  /** 自分の許可の求めの本文。無ければ null。要素で読めなければ許可しないボタンからの迂回路で読む */
+  private async ownPermissionCardText(
+    page: Page,
+    names: PermissionNameSets,
+  ): Promise<string | null> {
+    const classified = classifyApprovalSurfaces(await this.approvalSurfaces(page), names);
+    if (classified.ownCardText) return classified.ownCardText;
+    if (classified.otherCardText) return null;
+    const fallback = await this.permissionCardFallbackText(page);
+    if (!fallback) return null;
+    return classifyApprovalSurfaces([{ background: false, text: fallback, labels: [] }], names)
+      .ownCardText;
+  }
+
+  /** 許可のカードの本文を読む。カードが無ければ null (approve 用。持ち主は見ない)。
+   *  両方の形の要素をすべて読み、対のあるものを返す。無ければ迂回路で読む */
+  private async permissionCardText(page: Page): Promise<string | null> {
+    const classified = classifyApprovalSurfaces(await this.approvalSurfaces(page), {
+      own: [],
+      other: [],
+    });
+    return classified.ownCardText ?? (await this.permissionCardFallbackText(page));
+  }
+
+  /** 要素として読めない画面のための迂回路: 許可しないボタンの祖先のうち対を含む最小の要素の文 */
+  private async permissionCardFallbackText(page: Page): Promise<string | null> {
     let denyButton: Locator | null = null;
     for (const part of SELECTORS.denyNameParts) {
       denyButton = await findButtonInConversation(page, part);
@@ -1906,12 +2024,10 @@ export class MuseDriver {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
       // 許可のカードが出ている間は返信がスレッドに入らない (2026-11-30 実測)。
-      // ほかのスレッドのカードは宛先への送信を止めないため、持ち主の見出しがあるときだけ照らす
-      const cardText = await this.permissionCardText(page);
-      const blocked = replyBlockedByPermissionCard(
-        cardText,
-        permissionCardOriginTitle(cardText) ? await this.currentThreadTitle(page) : null,
-      );
+      // ほかのスレッドのものと確定したカードでは宛先への送信を止めない
+      const names = await this.permissionNameSets(page, taskUrl);
+      const cardText = await this.ownPermissionCardText(page, names);
+      const blocked = replyBlockedByPermissionCard(cardText, names);
       if (blocked) {
         const diagnostics = await saveDiagnostics(page, "reply-blocked-by-permission-card");
         throw new DriverError(blocked, diagnostics);
@@ -1956,9 +2072,15 @@ export class MuseDriver {
           return { ok: true, queued: true };
         }
       }
+      // 時間切れの直前にもう一度カードを読み、自分の求めがあれば承認待ちとして返す
+      const lateNames = await this.permissionNameSets(page, taskUrl).catch(() => names);
+      const lateBlocked = replyBlockedByPermissionCard(
+        await this.ownPermissionCardText(page, lateNames).catch(() => null),
+        lateNames,
+      );
       const diagnostics = await saveDiagnostics(page, "reply-not-landed");
       throw new DriverError(
-        `送った文が ${REPLY_LANDED_TIMEOUT_MS / 1000} 秒たっても会話に現れません`,
+        lateBlocked ?? `送った文が ${REPLY_LANDED_TIMEOUT_MS / 1000} 秒たっても会話に現れません`,
         diagnostics,
       );
     } finally {
