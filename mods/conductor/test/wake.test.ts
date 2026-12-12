@@ -2704,6 +2704,48 @@ describe("resumeLines の conductor-memory の節", () => {
     void submitted;
   });
 
+  it("確認事項は新しい期限で再通知し、配信前に延期・解除された通知は破棄する", async () => {
+    let due = "2026-01-01T01:00:00.000Z";
+    let active: string | null = due;
+    const { caps, submitted } = fakeCaps([
+      {
+        match: (u) => u.includes("/v1/summary"),
+        respond: () => ({
+          agenda: {
+            due: [{ id: "agd_test", content: "再通知テスト", kind: "waiting_on", due_at: due }],
+            open_questions: 0,
+          },
+          active_leases: [],
+          pools: [],
+          tasks_by_status: {},
+          prs_needing_attention: [],
+        }),
+      },
+      {
+        match: (u) => u.includes("/v1/agenda"),
+        respond: () => ({
+          items: [{ id: "agd_test", kind: "waiting_on", status: "open", due_at: active }],
+        }),
+      },
+    ]);
+    let t = Date.now();
+    const tick = async () => {
+      t += 10 * 60_000;
+      await wakeTick(caps, "https://hub.example", {}, new Date(t));
+      return submitted.filter((t) => t.includes("再通知テスト")).length;
+    };
+    expect(await tick()).toBe(1);
+    expect(await tick()).toBe(1);
+    due = "2026-01-01T02:00:00.000Z";
+    active = null;
+    expect(await tick()).toBe(1);
+    due = "2026-01-01T03:00:00.000Z";
+    active = "2027-01-01T00:00:00.000Z";
+    expect(await tick()).toBe(1);
+    due = "2026-01-01T04:00:00.000Z";
+    active = due;
+    expect(await tick()).toBe(2);
+  });
   it("stale_refs のある agenda は期限・未処理・起動し直しの行に古い可能性の1行が付く", async () => {
     const stale = [
       { id: "lse_1111111111111111", state: "released" },
@@ -2714,6 +2756,7 @@ describe("resumeLines の conductor-memory の節", () => {
     const agendaItems = [
       {
         id: "agd_due",
+        due_at: "2026-01-01T00:00:00.000Z",
         kind: "waiting_on",
         content: "期限の来た控え",
         ref: null,

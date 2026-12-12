@@ -72,7 +72,10 @@ export function createConsoleService(
 ): Omit<ConsoleApiShape, "media"> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
-  const { agenda, decidedAgenda, agendaList, agendaOpenCount } = agendaQueries(db);
+  const { agenda, decidedAgenda, agendaList, changeAgenda, agendaOpenCount } = agendaQueries(
+    db,
+    notifyInbox,
+  );
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
   const { projects, pools, executors, hosts, agents, agent, host, executor } = resourceQueries(
     db,
@@ -235,6 +238,7 @@ export function createConsoleService(
     summary,
     agenda,
     agendaList,
+    changeAgenda,
     tasks,
     finishedTasks,
     leases,
