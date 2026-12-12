@@ -1,21 +1,6 @@
-import {
-  AGENT_CATALOG,
-  METERED_KINDS,
-  type MeteredKind,
-  agentPoolId,
-} from "../pure/agent-catalog.js";
-import { readAgyUsage } from "./antigravity-usage.js";
-import { readClaudeUsage } from "./claude-usage.js";
-import { readCodexUsage } from "./codex-usage.js";
-import { readMuseUsage } from "./muse-usage.js";
-import type { AgentSummary, UsageReader } from "./usage-common.js";
-
-const readers: Record<MeteredKind, UsageReader> = {
-  claude: readClaudeUsage,
-  codex: readCodexUsage,
-  muse: readMuseUsage,
-  antigravity: readAgyUsage,
-};
+import { AGENT_CATALOG, METERED_KINDS, agentPoolId } from "../pure/agent-catalog.js";
+import { usageReader } from "./registry.js";
+import type { AgentSummary } from "./usage-common.js";
 
 export function usageSources(agents: readonly AgentSummary[]) {
   return METERED_KINDS.flatMap((kind) => {
@@ -33,7 +18,7 @@ export function usageSources(agents: readonly AgentSummary[]) {
         label,
         poolId: agentPoolId(agent) ?? usage.poolId,
         measureEveryMs: usage.measureEveryMs,
-        measure: readers[kind],
+        measure: usageReader(kind),
       },
     ];
   });
