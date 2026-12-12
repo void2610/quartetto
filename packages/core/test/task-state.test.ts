@@ -618,6 +618,59 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     });
   });
 
+  it("superseded のコミットは待ちに数えず、積み上げの前のコミットは待つ", () => {
+    const superseded = (sha: string): TaskStateEvent => ({
+      type: "artifact",
+      lease_id: null,
+      payload: {
+        kind: "commit",
+        ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
+        state: "superseded",
+        deploy: { sha, surfaces: ["hub"] },
+      },
+    });
+    // 載せ直しで置き換わった前のコミットだけが残っても、新しいコミットのデプロイで済む
+    const replaced = [
+      acquired("l1"),
+      superseded(shaA),
+      commit(shaB, ["hub"]),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskState(replaced)).toBe("deploy_waiting");
+    expect(foldTaskState([...replaced, deployed("hub", [shaB])])).toBe("done");
+    // superseded になった出来事が後から来ても外れ、登録し直しでも待ちに戻らない
+    const event: TaskStateEvent = {
+      type: "artifact",
+      lease_id: null,
+      payload: {
+        kind: "commit",
+        ref: `https://github.com/sample-team/quartetto/commit/${shaA}`,
+        from: null,
+        to: "superseded",
+      },
+    };
+    expect(
+      foldTaskState([
+        acquired("l1"),
+        commit(shaA, ["hub"]),
+        commit(shaB, ["hub"]),
+        worker("l1", "finished"),
+        deployed("hub", [shaB]),
+        event,
+        superseded(shaA),
+      ]),
+    ).toBe("done");
+    // 積み上げは両方とも待つ
+    const stacked = [
+      acquired("l1"),
+      commit(shaA, ["hub"]),
+      commit(shaB, ["hub"]),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskState([...stacked, deployed("hub", [shaB])])).toBe("deploy_waiting");
+    expect(foldTaskState([...stacked, deployed("hub", [shaA, shaB])])).toBe("done");
+  });
+
   it("human_done で閉じた人の手の作業は、面を変えたコミットがあってもデプロイ待ちにしない", () => {
     const humanDone: TaskStateEvent = {
       type: "artifact",
