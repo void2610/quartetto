@@ -882,9 +882,13 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect(res.body).toMatchObject({ capacity: 3, description: "契約枠", usage });
     const bad = await put("/v1/pools/pool-u", { usage: { level: "full" } });
     expect(bad.status).toBe(400);
-    // usage を省いた書き込みは、記録済みの使用量を消さない
+    const usage_failed_at = "2026-11-30T01:05:00.000Z";
+    const failed = await put("/v1/pools/pool-u", { usage_failed_at });
+    expect(failed.body).toMatchObject({ usage, usage_failed_at });
     const kept = await put("/v1/pools/pool-u", { capacity: 4 });
-    expect(kept.body).toMatchObject({ capacity: 4, usage });
+    expect(kept.body).toMatchObject({ capacity: 4, usage, usage_failed_at });
+    const recovered = await put("/v1/pools/pool-u", { usage });
+    expect(recovered.body).toMatchObject({ capacity: 4, usage, usage_failed_at: null });
   });
 
   it("one_lease_per_project で project_busy (C-02, R-24)", async () => {
