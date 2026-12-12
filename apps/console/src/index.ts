@@ -183,6 +183,13 @@ export async function handleConsoleRequest(
         : [];
       return Response.json(await env.HUB.reorderAgents(ids));
     }
+    if (request.method === "POST" && url.pathname === "/api/providers/reorder") {
+      const input = (await request.json()) as { ids?: unknown };
+      const ids = Array.isArray(input.ids)
+        ? input.ids.filter((x): x is string => typeof x === "string")
+        : [];
+      return Response.json(await env.HUB.reorderProviders(ids));
+    }
     if (request.method === "POST" && url.pathname === "/api/hosts/reorder") {
       const input = (await request.json()) as { ids?: unknown };
       const ids = Array.isArray(input.ids)
@@ -210,6 +217,19 @@ export async function handleConsoleRequest(
           enabled: input.enabled,
           max_concurrency: input.max_concurrency,
         }),
+      );
+    }
+    const providerSettingsMatch = /^\/api\/providers\/([^/]+)\/settings$/.exec(url.pathname);
+    if (request.method === "POST" && providerSettingsMatch) {
+      const input = (await request.json()) as { enabled?: unknown; max_concurrency?: unknown };
+      return Response.json(
+        await env.HUB.updateProviderSettings(
+          decodeURIComponent(providerSettingsMatch[1] as string),
+          {
+            enabled: input.enabled,
+            max_concurrency: input.max_concurrency,
+          },
+        ),
       );
     }
     const hostSettingsMatch = /^\/api\/hosts\/([^/]+)\/settings$/.exec(url.pathname);

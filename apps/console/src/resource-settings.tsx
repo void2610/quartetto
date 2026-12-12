@@ -26,6 +26,7 @@ export function SettingsMenu({
   max,
   controls,
   hideUnlimitedCount,
+  hideCount,
 }: {
   name: string;
   enabled: boolean;
@@ -33,6 +34,8 @@ export function SettingsMenu({
   controls: SettingsControls;
   /** 詳細画面では上限なしのとき数を出す項目自体を置かない (ResourceDetail.dc.html) */
   hideUnlimitedCount?: boolean;
+  /** 提供先の「…」は使う／使わないと優先の順だけ (Resources.dc.html) */
+  hideCount?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const [anchor, setAnchor] = React.useState<{ top: number; left: number } | null>(null);
@@ -126,7 +129,7 @@ export function SettingsMenu({
                     </span>
                   </div>
                 ) : null}
-                {hideUnlimitedCount && max === null ? null : (
+                {hideCount || (hideUnlimitedCount && max === null) ? null : (
                   <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
                     <span className="exec-ml">
                       同時に動かせる数

@@ -66,6 +66,8 @@ CREATE TABLE providers (
 );
 ALTER TABLE leases ADD COLUMN provider_id TEXT REFERENCES providers(id);
 CREATE INDEX leases_provider_active ON leases(status, provider_id);
+-- リソース画面の提供先ごとの使用数と最後に使った時刻を、lease 全体を読まずに引く
+CREATE INDEX leases_provider_used ON leases(provider_id, acquired_at);
 
 -- claude-api の行は anthropic、claude-api-tokenharbor は tokenharbor、のように移す。
 -- 優先の順は、いまのエージェントの sort_order の相対順を保って振り直す

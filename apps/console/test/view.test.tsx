@@ -1601,6 +1601,102 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       "#/resources/hosts/mac-a",
     );
   });
+  it("Claude API の下に提供先を一段下げて並べ、Codex はエージェントの1行で出す (手本)", () => {
+    const withProviders: ConsoleSnapshot = {
+      ...resourcesSnapshot,
+      pools: [
+        ...resourcesSnapshot.pools,
+        {
+          id: "chatgpt-pool",
+          capacity: null,
+          paused_until: null,
+          description: "ChatGPT の契約枠",
+          active: 0,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      agents: [
+        ...(resourcesSnapshot.agents ?? []),
+        {
+          id: "codex",
+          kind: "codex",
+          name: "Codex",
+          pool_id: "chatgpt-pool",
+          needs: ["tool:codex"],
+          abilities: ["see:image"],
+          max_concurrency: null,
+          config: { model: null },
+          enabled: true,
+          sort_order: 50,
+          active: 0,
+          fit_host_ids: ["mac-a", "mac-b"],
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+      providers: [
+        {
+          id: "anthropic",
+          name: "Anthropic",
+          pool_id: "api-pool",
+          enabled: true,
+          sort_order: 10,
+          max_concurrency: 1,
+          active: 0,
+          key_host_count: 2,
+          last_used_at: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+        {
+          id: "openrouter",
+          name: "OpenRouter",
+          pool_id: null,
+          enabled: true,
+          sort_order: 20,
+          max_concurrency: 1,
+          active: 0,
+          key_host_count: 1,
+          last_used_at: new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+        {
+          id: "zai",
+          name: "Z.AI",
+          pool_id: null,
+          enabled: false,
+          sort_order: 30,
+          max_concurrency: 1,
+          active: 0,
+          key_host_count: 0,
+          last_used_at: null,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+    };
+    const { container } = render(
+      <AppView snapshot={withProviders} now={now} route="#/resources" />,
+    );
+    const rows = [...container.querySelectorAll(".res-prov")];
+    expect(rows.map((el) => el.querySelector(".res-prov-name")?.textContent)).toEqual([
+      "Anthropic",
+      "OpenRouter",
+      "Z.AI",
+    ]);
+    expect(rows.map((el) => el.querySelector(".res-prio")?.textContent)).toEqual(["1", "2", "3"]);
+    expect(rows[0]?.textContent).toContain("使う");
+    expect(rows[0]?.textContent).toContain("鍵のある台 2 台");
+    expect(rows[0]?.textContent).toContain("最後に使った 2時間前");
+    expect(rows[2]?.textContent).toContain("使わない");
+    expect(rows[2]?.classList.contains("res-dim")).toBe(true);
+    expect(container.querySelector('button[aria-label="OpenRouter の設定"]')).not.toBeNull();
+    const codex = container.querySelector('[data-agent="codex"]');
+    expect(codex?.textContent).toContain("Codex");
+    expect(container.textContent).toContain("ChatGPT の契約枠");
+  });
   it("切れている台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
       ...resourcesSnapshot,
