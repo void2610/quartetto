@@ -194,12 +194,13 @@ describe("codex アダプター", () => {
     expect(decoded).toContain("codex");
     // 非対話実行の形。モデルは config が null なので既定を -m で渡す。
     // .git は sandbox で読み取り専用になるので、git dir を --add-dir で書き込める範囲に足す。
-    // 共通の git dir が同じ場所なら --add-dir は1つだけ
+    // 共通の git dir が同じ場所なら --add-dir は1つだけ。push のため network_access を開ける
     expect(decoded).toContain(
-      "exec -C . -m 'gpt-6.2-sol' -s workspace-write --add-dir '/Users/test/Documents/GitHub/demo/.git' -c 'approval_policy=\"never\"' --json",
+      "exec -C . -m 'gpt-6.2-sol' -s workspace-write --add-dir '/Users/test/Documents/GitHub/demo/.git' -c 'sandbox_workspace_write.network_access=true' -c 'approval_policy=\"never\"' --json",
     );
     expect(decoded.match(/--add-dir/g)).toHaveLength(1);
-    expect(decoded).toContain("--ephemeral");
+    // --ephemeral を付けるとセッションが残らず resume できないので付けない
+    expect(decoded).not.toContain("--ephemeral");
     expect(decoded).toMatch(/-o '[^']*\/last\.txt'/);
   });
 
@@ -276,8 +277,14 @@ describe("codex アダプター", () => {
     const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
     expect(decoded).toContain("resume");
     expect(decoded).toContain("t-9");
-    // 続きは最初の実行の書き込める範囲を引き継ぐので --add-dir は足さない
+    // resume は -s を受け付けないので sandbox は -c で渡し、push のため network_access も開ける
+    expect(decoded).toContain(
+      "exec resume 't-9' -m 'gpt-6.2-sol' -c 'sandbox_mode=\"workspace-write\"' -c 'sandbox_workspace_write.network_access=true' -c 'approval_policy=\"never\"' --json",
+    );
+    expect(decoded).not.toContain("-s workspace-write");
+    // 続きは最初の実行の書き込める範囲を引き継ぐので --add-dir も writable_roots も足さない
     expect(decoded).not.toContain("--add-dir");
+    expect(decoded).not.toContain("writable_roots");
   });
 });
 
