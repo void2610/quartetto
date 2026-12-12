@@ -83,12 +83,15 @@ async function commitArtifact(
   taskId: string,
   sha: string,
   surfaces: string[] | null | undefined,
+  satisfied?: string[],
 ): Promise<void> {
   const res = await put("/v1/artifacts", {
     kind: "commit",
     ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
     task_id: taskId,
-    ...(surfaces === undefined ? {} : { data: { deploy: { sha, surfaces } } }),
+    ...(surfaces === undefined
+      ? {}
+      : { data: { deploy: { sha, surfaces, ...(satisfied ? { satisfied } : {}) } } }),
   });
   expect(res.status).toBe(200);
 }
@@ -288,5 +291,77 @@ describe("デプロイ待ちとデプロイの記録", () => {
         [SHA_A],
       ),
     ).toContain("artifacts_deploy_sha");
+  });
+
+  it("記録と同じ sha と、記録の祖先の sha を後から付けても待ちに入らない。新しい sha は待ちに入る", async () => {
+    const deployedSha = "9".repeat(40);
+    await post("/v1/deploys", { surface: "console", sha: deployedSha, includes: [] });
+
+    // 記録と同じ sha (includes は空)
+    const same = await makeTask("同じ版を後から付ける");
+    await commitArtifact(same, deployedSha, ["console"]);
+    expect(await finishedTaskStatus(same)).toBe("done");
+
+    // 記録の祖先 (登録時に mod が判定して satisfied に書く)
+    const ancestor = await makeTask("祖先を後から付ける");
+    await commitArtifact(ancestor, "7".repeat(40), ["console"], ["console"]);
+    expect(await finishedTaskStatus(ancestor)).toBe("done");
+
+    // 記録より新しい sha は待ちに入る
+    const newer = await makeTask("新しい版");
+    const newerSha = "6".repeat(40);
+    await commitArtifact(newer, newerSha, ["console"]);
+    expect(await finishedTaskStatus(newer)).toBe("deploy_waiting");
+
+    // PUT /v1/artifacts で記録を付け直すと、その場で done に移る
+    const putRes = await put("/v1/artifacts", {
+      kind: "deployment",
+      ref: "deployment:console",
+      data: { sha: deployedSha, includes: [newerSha] },
+    });
+    expect(putRes.status).toBe(200);
+    expect(await statusOf(newer)).toBe("done");
+    expect((await req("/v1/deploys")).body.waiting).toEqual([]);
+  });
+
+  it("面が済んだのに待ちに残ったタスクは、同じ記録の再送 (changed:false) で done に移る", async () => {
+    const id = await makeTask("詰まった待ち");
+    const sha = "5".repeat(40);
+    await commitArtifact(id, sha, ["hub"]);
+    expect(await finishedTaskStatus(id)).toBe("deploy_waiting");
+
+    // 決め直しを通さずに記録だけ書き換わった状態を作る (付け直しで面が空になった詰まり)
+    const recordSha = "8".repeat(40);
+    await db
+      .prepare("UPDATE artifacts SET data = ? WHERE kind = 'deployment' AND ref = 'deployment:hub'")
+      .bind(JSON.stringify({ sha: recordSha, includes: [sha] }))
+      .run();
+    const stuck = (await req("/v1/deploys")).body.waiting;
+    expect(stuck).toEqual([
+      {
+        task_id: id,
+        title: "詰まった待ち",
+        surfaces: [],
+        commits: [{ sha, surfaces: [] }],
+      },
+    ]);
+    expect(await statusOf(id)).toBe("deploy_waiting");
+
+    const eventsBefore = await db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'deploy.recorded'")
+      .first<{ n: number }>();
+    const resent = await post("/v1/deploys", {
+      surface: "hub",
+      sha: recordSha,
+      includes: [sha],
+    });
+    expect(resent.body.changed).toBe(false);
+    expect(resent.body.waiting).toEqual([]);
+    expect(await statusOf(id)).toBe("done");
+    // 再送では出来事を足さない
+    const eventsAfter = await db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'deploy.recorded'")
+      .first<{ n: number }>();
+    expect(eventsAfter?.n).toBe(eventsBefore?.n);
   });
 });

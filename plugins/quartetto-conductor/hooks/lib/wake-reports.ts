@@ -124,6 +124,8 @@ export async function reportDeliverables(
       caps.sessionRoot?.() ?? null,
       url.kind,
       url.ref,
+      undefined,
+      { fetch: caps.fetch, url: hubUrl },
     );
     const sentKey = data ? `${url.ref}|${JSON.stringify(data.deploy)}` : url.ref;
     if (sent.has(sentKey)) continue;

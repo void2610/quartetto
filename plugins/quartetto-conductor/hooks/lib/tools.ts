@@ -146,7 +146,14 @@ export const HUB_TOOLS: ToolSpec[] = [
         }[];
         for (const d of passed) {
           const data = processRun
-            ? await artifactDataWithDeploy(processRun, sessionRoot?.() ?? null, d.kind, d.ref)
+            ? await artifactDataWithDeploy(
+                processRun,
+                sessionRoot?.() ?? null,
+                d.kind,
+                d.ref,
+                undefined,
+                { fetch, url: hub },
+              )
             : undefined;
           await hubPut(fetch, hub, "/v1/artifacts", {
             kind: d.kind,
@@ -308,6 +315,7 @@ export const HUB_TOOLS: ToolSpec[] = [
             String(input.kind ?? ""),
             String(input.ref ?? ""),
             isRecord(input.data) ? input.data : undefined,
+            { fetch, url: hub },
           )
         : undefined;
       return hubPut(fetch, hub, "/v1/artifacts", data ? { ...input, data } : input);
