@@ -9,6 +9,7 @@ import type {
 import { routeHash } from "@quartetto/core/pure/console";
 import { ClipboardList, Clock, Hourglass, MessageCircle, SquareCheckBig } from "lucide-react";
 import * as React from "react";
+import { MoreButton, useCursorList } from "./cursor-list.js";
 import { LinkedText } from "./linked-text.js";
 import { formatJst, relativeText } from "./view.js";
 
@@ -18,22 +19,6 @@ export interface AgendaViewProps {
   now: Date;
   onLoad: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
 }
-
-interface AgendaState {
-  items: ConsoleAgendaListItem[];
-  next: string | null;
-  loading: boolean;
-  loadingMore: boolean;
-  error: string | null;
-}
-
-const INITIAL_STATE: AgendaState = {
-  items: [],
-  next: null,
-  loading: true,
-  loadingMore: false,
-  error: null,
-};
 
 const KIND_LABELS: Record<string, string> = {
   followup: "確かめること",
@@ -128,59 +113,19 @@ function bodyText(item: ConsoleAgendaListItem): string {
   return item.content;
 }
 
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** 控えの画面 (左の一覧の「控え」)。開いたときとタブを押したときだけ読む */
 export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
   const [status, setStatus] = React.useState<ConsoleAgendaListStatus>("open");
-  const [state, setState] = React.useState<AgendaState>(INITIAL_STATE);
   const [openIds, setOpenIds] = React.useState<ReadonlySet<string>>(new Set());
-  const requestRef = React.useRef(0);
-
-  React.useEffect(() => {
-    const req = ++requestRef.current;
-    setState(INITIAL_STATE);
-    setOpenIds(new Set());
-    onLoad({ status }).then(
-      (page) => {
-        if (req !== requestRef.current) return;
-        setState({
-          items: page.items,
-          next: page.next_cursor,
-          loading: false,
-          loadingMore: false,
-          error: null,
-        });
-      },
-      (err: unknown) => {
-        if (req !== requestRef.current) return;
-        setState({ ...INITIAL_STATE, loading: false, error: errorText(err) });
-      },
-    );
-  }, [status, onLoad]);
-
-  const loadMore = () => {
-    if (!state.next || state.loadingMore) return;
-    const req = requestRef.current;
-    setState((s) => ({ ...s, loadingMore: true, error: null }));
-    onLoad({ status, cursor: state.next }).then(
-      (page) => {
-        if (req !== requestRef.current) return;
-        setState((s) => ({
-          ...s,
-          items: [...s.items, ...page.items],
-          next: page.next_cursor,
-          loadingMore: false,
-        }));
-      },
-      (err: unknown) => {
-        if (req !== requestRef.current) return;
-        setState((s) => ({ ...s, loadingMore: false, error: errorText(err) }));
-      },
-    );
-  };
+  const load = React.useCallback(
+    (cursor?: string) => {
+      if (cursor !== undefined) return onLoad({ status, cursor });
+      setOpenIds(new Set());
+      return onLoad({ status });
+    },
+    [status, onLoad],
+  );
+  const { state, loadMore } = useCursorList(load);
 
   const toggle = (id: string) =>
     setOpenIds((prev) => {
@@ -273,15 +218,7 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
               </section>
             ))}
             {state.next ? (
-              <button
-                type="button"
-                className="art-more-btn"
-                data-agenda-more
-                disabled={state.loadingMore}
-                onClick={loadMore}
-              >
-                {state.loadingMore ? "読み込み中…" : "もっと見る"}
-              </button>
+              <MoreButton data-agenda-more loading={state.loadingMore} onClick={loadMore} />
             ) : null}
           </div>
         )}
