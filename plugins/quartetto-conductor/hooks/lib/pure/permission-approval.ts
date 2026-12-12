@@ -1,13 +1,9 @@
-// Muse の承認カードのうち、見張り (mod と qt-muse) が Conductor を起こさずに
-// 自分で押してよいものの表。表に無い求めは「一度だけ許可」も押さず、
-// いまどおり Conductor の起こしに出す。
-// mod はこの表で押すかどうかを決め、qt-muse は押す直前に実際のカードの文で
-// もう一度照らす (求めが入れ替わっていたら押さない)。
+// 表に無い求めを自動で押さないため、押してよい求めだけをここに並べる
 
 export interface AutoPermissionApproval {
   /** 表の行の名前 (Hub の記録に入れる) */
   id: string;
-  /** 承認カードの求めの文 (1行)。空白の有無は照合で見ない */
+  /** 承認カードの求めの文。改行と空白の有無は照合で見ない */
   request: string;
   /** 押すボタン */
   button: string;
@@ -23,22 +19,33 @@ export const AUTO_PERMISSION_APPROVALS: readonly AutoPermissionApproval[] = [
   },
 ];
 
-/** 照合用に文をそろえる。双方向制御文字 (⁨ ⁩ 等) と空白の違いは見ない */
-function normalizeLine(line: string): string {
-  return line.replace(/[\u2066-\u2069\u200e\u200f]/g, "").replace(/\s+/g, "");
+/** 英数字どうしの空白は残し、宛先やポートが改行で割れた文が合わないようにする */
+function normalizeForMatch(text: string): string {
+  return text
+    .replace(/[\u2066-\u2069\u200e\u200f]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[^ -~])|(?<=[^ -~]) /g, "")
+    .trim();
 }
 
-/**
- * 承認カードの文が表の行に合えばその行を返し、合わなければ null。
- * カードの文にはボタンや説明の行も混ざるため、求めの文の行がそのまま
- * あるときだけ合うとする (説明の中の引用や、似た宛先・ポートの求めでは合わない)。
- */
+/** 説明の途中の引用や続きのある宛先・ポートに合わないよう、行頭からの全体一致で見る */
 export function autoPermissionApproval(
   cardText: string | null | undefined,
 ): AutoPermissionApproval | null {
   if (!cardText) return null;
-  const lines = cardText.split("\n").map(normalizeLine);
+  const lineStarts = [0];
+  for (let i = 0; i < cardText.length; i++) {
+    if (cardText[i] === "\n") lineStarts.push(i + 1);
+  }
+  const tails = lineStarts.map((start) => normalizeForMatch(cardText.slice(start)));
   return (
-    AUTO_PERMISSION_APPROVALS.find((row) => lines.includes(normalizeLine(row.request))) ?? null
+    AUTO_PERMISSION_APPROVALS.find((row) => {
+      const request = normalizeForMatch(row.request);
+      return tails.some((tail) => {
+        if (!tail.startsWith(request)) return false;
+        const next = tail[request.length];
+        return next === undefined || !/[A-Za-z0-9.:_-]/.test(next);
+      });
+    }) ?? null
   );
 }
