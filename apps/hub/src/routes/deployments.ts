@@ -75,7 +75,8 @@ async function waitingTasks(db: D1Database) {
   const ids = tasks.results.map((t) => t.id);
   const artifacts = await db
     .prepare(
-      `SELECT task_id, data FROM artifacts WHERE kind = 'commit' AND task_id IN (${ids.map(() => "?").join(", ")})`,
+      // 置き換わったコミットは待ちに出さない。分類し直しの対象にもしないため
+      `SELECT task_id, data FROM artifacts WHERE kind = 'commit' AND (state IS NULL OR state <> 'superseded') AND task_id IN (${ids.map(() => "?").join(", ")})`,
     )
     .bind(...ids)
     .all<{ task_id: string; data: string }>();

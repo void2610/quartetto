@@ -4,6 +4,7 @@ import {
   artifactDataWithDeploy,
   classifyCommit,
   deployWaitingText,
+  supersedeReplacedCommits,
   syncDeployments,
 } from "../src/deploy-gate.js";
 
@@ -161,6 +162,73 @@ describe("コミットの面判定", () => {
     expect(
       await artifactDataWithDeploy(same.run, "/repo", "commit", REF, undefined, sameHub),
     ).toEqual({ deploy: { sha: SHA, surfaces: ["console"], satisfied: ["console"] } });
+  });
+});
+
+describe("載せ直しで置き換わったコミット", () => {
+  it("祖先でない前のコミットだけ superseded にし、積み上げとほかの lease は残す", async () => {
+    const leaseId = "lse_0123456789abcdef";
+    const taskId = "tsk_0123456789abcdef";
+    const newSha = "f".repeat(40);
+    const stackedSha = "b".repeat(40);
+    const replacedSha = "c".repeat(40);
+    const otherLeaseSha = "d".repeat(40);
+    const unknownSha = "e".repeat(40);
+    const refOf = (sha: string) => `https://github.com/sample-team/quartetto/commit/${sha}`;
+    const item = (sha: string, extra: Record<string, unknown> = {}) => ({
+      kind: "commit",
+      ref: refOf(sha),
+      lease_id: leaseId,
+      state: null,
+      data: { deploy: { sha, surfaces: ["hub"] } },
+      ...extra,
+    });
+    const puts: Record<string, unknown>[] = [];
+    const hub = {
+      fetch: async (_url: string, init: { method: string; body?: string }) => {
+        if (init.method === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            text: JSON.stringify({
+              items: [
+                item(newSha),
+                item(stackedSha),
+                item(replacedSha),
+                item(otherLeaseSha, { lease_id: "lse_fedcba9876543210" }),
+                item(unknownSha),
+                item("1".repeat(40), { state: "superseded" }),
+              ],
+            }),
+          };
+        }
+        puts.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+        return { ok: true, status: 200, text: "{}" };
+      },
+      url: "https://hub.example",
+    };
+    const run = (async (argv: readonly string[]) => {
+      if (argv.includes("merge-base")) {
+        const sha = argv[argv.length - 2] ?? "";
+        // 積み上げと新しいコミット自身は祖先、判定できないものは 128、ほかは祖先でない
+        if (sha === stackedSha || sha === newSha) return { exitCode: 0, stdout: "", stderr: "" };
+        if (sha === unknownSha) return { exitCode: 128, stdout: "", stderr: "unknown" };
+        return { exitCode: 1, stdout: "", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }) as unknown as ProcessRun;
+
+    await supersedeReplacedCommits(run, "/repo", hub, leaseId, taskId, [refOf(newSha)]);
+
+    expect(puts).toEqual([
+      {
+        kind: "commit",
+        ref: refOf(replacedSha),
+        task_id: taskId,
+        lease_id: leaseId,
+        state: "superseded",
+      },
+    ]);
   });
 });
 

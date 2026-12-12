@@ -223,17 +223,23 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       }
       case "artifact": {
         const deploy = ev.payload.deploy;
-        if (deploy && typeof deploy === "object") {
+        const deploySha =
+          deploy && typeof deploy === "object"
+            ? str((deploy as Record<string, unknown>).sha)
+            : null;
+        // 載せ直しで置き換わったコミットは、main に入らないのでデプロイを待たない
+        if (str(ev.payload.state) === "superseded" || str(ev.payload.to) === "superseded") {
+          const refSha = str(ev.payload.ref)?.match(/\/commit\/([0-9a-f]{40})(?:[/?#]|$)/i)?.[1];
+          const sha = deploySha ?? refSha;
+          if (sha) deployCommits.delete(sha.toLowerCase());
+        } else if (deploy && typeof deploy === "object" && deploySha) {
           const d = deploy as Record<string, unknown>;
-          const sha = str(d.sha);
-          if (sha) {
-            deployCommits.set(sha.toLowerCase(), {
-              surfaces: Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
-              satisfied: new Set(
-                Array.isArray(d.satisfied) ? d.satisfied.filter(isDeploySurface) : [],
-              ),
-            });
-          }
+          deployCommits.set(deploySha.toLowerCase(), {
+            surfaces: Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
+            satisfied: new Set(
+              Array.isArray(d.satisfied) ? d.satisfied.filter(isDeploySurface) : [],
+            ),
+          });
         }
         const anyRef = str(ev.payload.ref);
         // 人の手の作業の済みの記録 (human_done) は、Hub が人の手の作業のタスクにだけ
