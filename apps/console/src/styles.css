@@ -3817,9 +3817,18 @@ a.art-link:hover {
 }
 .res-prio {
   color: var(--muted);
+  background: var(--surface-strong);
   font-variant-numeric: tabular-nums;
-  min-width: 14px;
-  text-align: right;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  font-size: var(--fs-12);
+}
+.res-prov .chip {
+  margin-left: auto;
 }
 .res-prov-name {
   font-weight: var(--fw-semibold);
@@ -3829,7 +3838,7 @@ a.art-link:hover {
   font-size: var(--fs-12);
 }
 .res-prov .exec-mwrap {
-  margin-left: auto;
+  margin-left: 0;
 }
 .res-prov.res-dim .res-prio,
 .res-prov.res-dim .res-prov-name,
@@ -3850,6 +3859,10 @@ a.art-link:hover {
   }
   .res-prov .chip {
     order: 4;
+    margin-left: 0;
+  }
+  .res-prov .exec-mwrap {
+    margin-left: auto;
   }
   .res-prov-meta {
     order: 5;
