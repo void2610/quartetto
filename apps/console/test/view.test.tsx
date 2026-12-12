@@ -3771,6 +3771,20 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(after.dataset.ref).toBe("agd_2222222222222222");
   });
 
+  it("パネルとシートで選択中の答えを共有し、送信すると両方が次の判断に進む", () => {
+    const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
+    const panel = container.querySelector("[data-panel]") as HTMLElement;
+    const option = '[data-decision-option="0"]';
+    fireEvent.click(panel.querySelector(option) as HTMLElement);
+    fireEvent.click(container.querySelector("[data-waiting-open]") as HTMLElement);
+    const sheet = container.querySelector(".decision-sheet") as HTMLElement;
+    expect(sheet.querySelector(option)?.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(sheet.querySelector('[data-action="answer"]') as HTMLElement);
+    for (const root of [sheet, panel]) {
+      expect(root.querySelector(".decision-card")?.textContent).toContain("色を変えますか");
+    }
+  });
+
   it("シートを閉じて開き直しても、答えた判断は出ない (FIX-56)", () => {
     const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
     const openSheet = () =>

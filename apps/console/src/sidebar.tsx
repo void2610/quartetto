@@ -26,7 +26,7 @@ import { ProjectMark } from "./project-mark.js";
 import { hostStateOf, workingLeaseCount } from "./resource-status.js";
 import { apiFetch } from "./session.js";
 import { SidebarClaudeUsage } from "./usage-meters.js";
-import { buildViewModel } from "./view.js";
+import type { ConsoleViewModel } from "./view.js";
 
 const HIDDEN_PROJECTS_OPEN_KEY = "qt-console:hidden-projects-open";
 
@@ -48,11 +48,11 @@ function writeHiddenProjectsOpen(open: boolean): void {
 }
 
 export function SidebarContent({
+  vm,
   snapshot,
   now,
   route,
-}: { snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
-  const vm = buildViewModel(snapshot, now);
+}: { vm: ConsoleViewModel; snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
   const activeLeaseCount = workingLeaseCount(snapshot);
   const hosts = snapshot.hosts ?? [];
   // FIX-66: プロジェクトの並び替え。表示の順はまず Hub の sort_order (vm の順) で、
