@@ -3006,6 +3006,11 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(phone).toContain("118px");
     // 「…」はスマホで下から出るシートになる (既存の exec-menu)
     expect(css).toContain(".exec-menu");
+    const mobile = css.slice(
+      css.indexOf("@media (max-width: 767px) {\n  .res-agent:has(.res-count)"),
+    );
+    expect(mobile).toContain(".res-agent .res-count {");
+    expect(mobile).toContain("grid-area: 2 / 2 / 3 / -1");
     // 詳細の色はトークン経由なのでダークでも同じ部品で出る
     const dark = css.slice(
       css.indexOf("@media (prefers-color-scheme: dark)"),
