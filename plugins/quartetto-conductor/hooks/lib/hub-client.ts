@@ -106,8 +106,113 @@ export interface HubRequestOptions {
   timeoutMs?: number;
 }
 
+/**
+ * 設定に当たる口の期限付きキャッシュ。見張りが約26秒ごとに同じ設定を取り直すため、
+ * 口と期限の表を持つこの層でだけ控え、呼び元ごとにキャッシュを書かない。
+ * 作業の状態を読む口 (tasks・leases・console など) は表に入れない。
+ */
+const CONFIG_CACHE_TTL_MS: readonly { pattern: RegExp; ttlMs: number }[] = [
+  { pattern: /^\/v1\/(?:projects|agents|executors)\/[^/]+$/, ttlMs: 5 * 60_000 },
+  { pattern: /^\/v1\/executors$/, ttlMs: 5 * 60_000 },
+  { pattern: /^\/v1\/hosts\/[^/]+$/, ttlMs: 60_000 },
+];
+
+interface ConfigCacheEntry {
+  baseUrl: string;
+  path: string;
+  expiresAt: number;
+  value: unknown;
+}
+
+/** mod のプロセス内で共有する控え (caps は呼び出しごとに作り直されるため fetch には紐づけない) */
+const configCache = new Map<string, ConfigCacheEntry>();
+
+/** 設定への書き込みの世代。書き込みをまたいだ読みの結果は、古い値の恐れがあるため控えない */
+let configWriteGeneration = 0;
+
+function configCacheTtlMs(path: string): number | null {
+  return CONFIG_CACHE_TTL_MS.find((row) => row.pattern.test(path))?.ttlMs ?? null;
+}
+
+function configCacheKey(
+  baseUrl: string,
+  path: string,
+  query: Record<string, string | undefined> | undefined,
+): string {
+  const params = Object.entries(query ?? {})
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("&");
+  return `${baseUrl}\n${path}${params ? `?${params}` : ""}`;
+}
+
+/** 控えは JSON の複製で持ち、呼び元の書き換えで汚れないようにする */
+function cloneJson(value: unknown): unknown {
+  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as unknown);
+}
+
+/** 書いた口と、その親・子に当たる控えを捨てる (例: PUT /v1/executors/:id で一覧も捨てる) */
+function invalidateConfigCache(baseUrl: string, path: string): void {
+  if (/^\/v1\/(?:projects|agents|executors|hosts|pools)(?:\/|$)/.test(path)) {
+    configWriteGeneration += 1;
+  }
+  for (const [key, entry] of configCache) {
+    if (entry.baseUrl !== baseUrl) continue;
+    if (
+      entry.path === path ||
+      path.startsWith(`${entry.path}/`) ||
+      entry.path.startsWith(`${path}/`)
+    ) {
+      configCache.delete(key);
+    }
+  }
+}
+
+/** 試験で新しいプロセスの状態に戻すための控えの消去 */
+export function clearHubConfigCache(): void {
+  configCache.clear();
+  configWriteGeneration += 1;
+}
+
 /** Hub に届かない・応答がエラーのときは HubRequestError を投げる (TL-01) */
 export async function hubRequest(
+  fetch: HubFetch,
+  baseUrl: string,
+  method: string,
+  path: string,
+  options: HubRequestOptions = {},
+): Promise<unknown> {
+  const ttlMs = method === "GET" ? configCacheTtlMs(path) : null;
+  if (ttlMs !== null) {
+    const key = configCacheKey(baseUrl, path, options.query);
+    const hit = configCache.get(key);
+    if (hit && hit.expiresAt > Date.now()) return cloneJson(hit.value);
+    // 失敗は控えず、次の読みで取り直す
+    const generation = configWriteGeneration;
+    const value = await hubRequestOnce(fetch, baseUrl, method, path, options);
+    if (generation === configWriteGeneration) {
+      configCache.set(key, {
+        baseUrl,
+        path,
+        expiresAt: Date.now() + ttlMs,
+        value: cloneJson(value),
+      });
+    }
+    return value;
+  }
+  if (method !== "GET") {
+    try {
+      return await hubRequestOnce(fetch, baseUrl, method, path, options);
+    } finally {
+      // 同じ mod の書き込み (qt_project_put・qt_executor_put・qt_pool_put など) の後は取り直す
+      invalidateConfigCache(baseUrl, path);
+    }
+  }
+  return hubRequestOnce(fetch, baseUrl, method, path, options);
+}
+
+async function hubRequestOnce(
   fetch: HubFetch,
   baseUrl: string,
   method: string,
