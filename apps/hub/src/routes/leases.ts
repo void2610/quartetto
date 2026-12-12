@@ -17,10 +17,9 @@ import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
+import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
 import type { ProviderRow } from "./agents-hosts.js";
-import { poolActive } from "./registry.js";
 import { getTask } from "./tasks.js";
 
 export interface LeaseRow {
@@ -102,19 +101,10 @@ interface PlacementHost {
   sort_order: number;
 }
 
-interface PoolInfo {
-  capacity: number | null;
-  paused_until: string | null;
-  active: number;
-}
-
 interface PlacementTables {
   agents: PlacementAgent[];
   hosts: PlacementHost[];
   providers: ProviderRow[];
-  pools: Map<string, PoolInfo>;
-  agentActive: Map<string, number>;
-  providerActive: Map<string, number>;
 }
 
 const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
@@ -134,46 +124,24 @@ const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
   };
 };
 
-/** 配り先を計算するためのエージェント・台・提供先・枠。どれも数行なので 1 回ずつまとめて引く */
+/** 配り先を計算するためのエージェント・ホスト・提供先。空きは lease-capacity の集約 SQL でまとめて読む */
 async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
-  const [agentRows, hostRows, providerRows, poolRows, agentCounts, providerCounts] =
-    await Promise.all([
-      db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
-      db
-        .prepare(
-          "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
-        )
-        .all<{
-          id: string;
-          start: string;
-          labels: string;
-          config: string;
-          enabled: number;
-          sort_order: number;
-        }>(),
-      db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
-      db
-        .prepare("SELECT id, capacity, paused_until FROM pools")
-        .all<{ id: string; capacity: number | null; paused_until: string | null }>(),
-      db
-        .prepare(
-          "SELECT agent_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND agent_id IS NOT NULL GROUP BY agent_id",
-        )
-        .all<{ id: string; n: number }>(),
-      db
-        .prepare(
-          "SELECT provider_id AS id, COUNT(*) AS n FROM leases WHERE status = 'active' AND provider_id IS NOT NULL GROUP BY provider_id",
-        )
-        .all<{ id: string; n: number }>(),
-    ]);
-  const pools = new Map<string, PoolInfo>();
-  for (const pool of poolRows.results) {
-    pools.set(pool.id, {
-      capacity: pool.capacity,
-      paused_until: pool.paused_until,
-      active: await poolActive(db, pool.id),
-    });
-  }
+  const [agentRows, hostRows, providerRows] = await Promise.all([
+    db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
+    db
+      .prepare(
+        "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
+      )
+      .all<{
+        id: string;
+        start: string;
+        labels: string;
+        config: string;
+        enabled: number;
+        sort_order: number;
+      }>(),
+    db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
+  ]);
   return {
     agents: agentRows.results.map(toPlacementAgent),
     hosts: hostRows.results.map((h) => ({
@@ -185,9 +153,6 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
       sort_order: h.sort_order,
     })),
     providers: providerRows.results,
-    pools,
-    agentActive: new Map(agentCounts.results.map((r) => [r.id, r.n])),
-    providerActive: new Map(providerCounts.results.map((r) => [r.id, r.n])),
   };
 }
 
@@ -296,11 +261,24 @@ export async function computeCandidates(
     provider: ProviderRow | null,
     placement: Placement,
     reason: string | null,
+    row: Capacity,
   ) => {
     const poolId = provider?.pool_id ?? agent.pool_id;
-    const pool = poolId ? tables.pools.get(poolId) : undefined;
-    const agentActive = tables.agentActive.get(agent.id) ?? 0;
-    const providerActive = provider ? (tables.providerActive.get(provider.id) ?? 0) : null;
+    const pool = provider?.pool_id
+      ? {
+          active: row.provider_pool_active,
+          capacity: row.provider_pool_capacity,
+          paused_until: row.provider_pool_paused_until,
+        }
+      : agent.pool_id
+        ? {
+            active: row.agent_pool_active,
+            capacity: row.agent_pool_capacity,
+            paused_until: row.agent_pool_paused_until,
+          }
+        : undefined;
+    const agentActive = row.agent_active;
+    const providerActive = provider ? (row.provider_active ?? 0) : null;
     const start = tables.hosts.find((h) => h.id === placement.hostId)?.start;
     const adapter = resolveAdapterKind(agent.kind, agent.kind, start);
     candidates.push({
@@ -398,6 +376,7 @@ export async function computeCandidates(
         option.provider,
         option.placement,
         option.fixedReason ?? row.error?.code ?? null,
+        row,
       );
   }
   // 並び: (1) 今すぐ取れるもの (2) エージェントの優先の順 (3) 提供先の優先の順
