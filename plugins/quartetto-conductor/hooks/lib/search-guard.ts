@@ -141,11 +141,79 @@ function parseSegment(raw: string, cdExemptBefore: boolean): Segment {
   return { search: true, exempt, cdExempt: null };
 }
 
-/** Bash のうち、先頭が探しのコマンドで、免除先だけを指していないものが探しかどうか */
+/** &&・;・||・改行で分けた各コマンドのパイプの最初のコマンドだけを取り出す (引用の中では分けず、パイプの2つ目以降は出力の絞りとして取り出さない) */
+function firstPipeStages(command: string): string[] {
+  const stages: string[] = [];
+  let current = "";
+  // パイプの2つ目以降は集めない。区切りに当たったら次のコマンドから集め直す
+  let collecting = true;
+  let quote: "'" | '"' | null = null;
+  // $'…' の中では \' が引用を閉じない
+  let ansiQuote = false;
+  const push = () => {
+    stages.push(current);
+    current = "";
+    collecting = true;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i] ?? "";
+    const next = command[i + 1] ?? "";
+    if (quote === "'") {
+      if (collecting) current += c;
+      if (ansiQuote && c === "\\" && next) {
+        if (collecting) current += next;
+        i++;
+      } else if (c === "'") {
+        quote = null;
+        ansiQuote = false;
+      }
+      continue;
+    }
+    if (quote === '"') {
+      if (collecting) current += c;
+      if (c === "\\" && next) {
+        if (collecting) current += next;
+        i++;
+      } else if (c === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (c === "\\" && next) {
+      if (collecting) current += c + next;
+      i++;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      ansiQuote = c === "'" && current.endsWith("$");
+      if (collecting) current += c;
+      continue;
+    }
+    if ((c === "&" && next === "&") || (c === "|" && next === "|")) {
+      push();
+      i++;
+      continue;
+    }
+    if (c === ";" || c === "\n") {
+      push();
+      continue;
+    }
+    if (c === "|") {
+      collecting = false;
+      continue;
+    }
+    if (collecting) current += c;
+  }
+  stages.push(current);
+  return stages;
+}
+
+/** Bash のうち、パイプの最初のコマンドが探しで、免除先だけを指していないものが探しかどうか */
 function isSearchBash(command: string): boolean {
   let cdExempt = false;
   let found = false;
-  for (const raw of command.split(/\|\||&&|[|;\n]/)) {
+  for (const raw of firstPipeStages(command)) {
     const seg = parseSegment(raw, cdExempt);
     if (seg.cdExempt !== null) cdExempt = seg.cdExempt;
     if (seg.search && !seg.exempt) found = true;
