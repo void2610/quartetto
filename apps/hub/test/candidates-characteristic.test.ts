@@ -432,6 +432,32 @@ describe("配り先の特性 (案A の段1)", () => {
     }
   });
 
+  it("週間分と追加分が両方尽きたときだけ Muse を外し、リセット後は戻す", async () => {
+    const plan = async (weekly: number, extra: number, reset = "2999-01-01T00:00:00Z") => {
+      const usage = {
+        measured_at: new Date().toISOString(),
+        windows: [
+          { kind: "seven_day", percent_used: weekly, resets_at: reset },
+          { kind: "extra_tokens", percent_used: extra, resets_at: null },
+        ],
+      };
+      await db
+        .prepare("UPDATE pools SET usage=? WHERE id='muse-subscription'")
+        .bind(JSON.stringify(usage))
+        .run();
+      return (await req("/v1/candidates?project_id=game&requires=coding")).body
+        .recommended_agent_id;
+    };
+    try {
+      expect(await plan(100, 19)).toBe("muse");
+      expect(await plan(80, 100)).toBe("muse");
+      expect(await plan(100, 100)).toBe("claude");
+      expect(await plan(100, 100, "2000-01-01T00:00:00Z")).toBe("muse");
+    } finally {
+      await db.prepare("UPDATE pools SET usage=NULL WHERE id='muse-subscription'").run();
+    }
+  });
+
   it("プライマリは満員なら待機し、明示指定と並列実行ではほかの候補を使う", async () => {
     const start = async (options: Body = {}) => {
       const res = await post("/v1/leases", {

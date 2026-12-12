@@ -84,6 +84,24 @@ export function usageLevelOf(windows: readonly UsageWindow[]): UsageLevel {
   return levels.includes("save") ? "save" : "ok";
 }
 
+export function usageAvailability(
+  usage: PoolUsage,
+  now: number,
+): "available" | "extra" | "exhausted" {
+  // リセット時刻のない測定値で、報告の途絶えた契約を永久に除外しない。
+  const full = (w: UsageWindow) =>
+    w.percent_used >= 100 &&
+    (w.resets_at
+      ? Date.parse(w.resets_at) > now
+      : Date.parse(usage.measured_at) + 2 * USAGE_REPORT_EVERY_MS > now);
+  const extra = usage.windows.find((w) => w.kind === "extra_tokens");
+  if (!extra) return usage.windows.some(full) ? "exhausted" : "available";
+  // 週間分と追加分は互いに補えるので、片方を使い切ってももう一方が使える。
+  const weekly = usage.windows.find((w) => w.kind === "seven_day");
+  if (weekly && !full(weekly)) return "available";
+  return full(extra) ? "exhausted" : weekly ? "extra" : "available";
+}
+
 /** 100% に達した窓 (5時間・1週間) が戻る時刻のうち最も遅いもの。無ければ null */
 export function usageLimitUntilOf(windows: readonly UsageWindow[]): string | null {
   let until: string | null = null;
