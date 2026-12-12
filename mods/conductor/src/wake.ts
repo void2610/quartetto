@@ -409,6 +409,7 @@ export interface WakeDeps {
     };
     observed_epoch?: number;
     observed_at?: number;
+    deliverable_waiting?: boolean;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -431,9 +432,13 @@ export function workerStateDetail(
     questions?: string[];
     reason?: string;
     report?: { status?: string; summary?: string };
+    deliverable_waiting?: boolean;
   },
   agentKind?: string,
 ): string {
+  if (status.deliverable_waiting) {
+    return `（成果物待ち：${(status.questions ?? []).join(" / ")}）`;
+  }
   if (status.state === "needs_input" && (status.questions ?? []).length > 0) {
     return `：${(status.questions ?? []).join(" / ")}`;
   }
@@ -1110,7 +1115,7 @@ export async function wakeTick(
             ...status,
             state: "needs_input",
             questions: [NO_DELIVERABLE_MESSAGE],
-            report: { ...status.report, status: "needs_input" },
+            deliverable_waiting: true,
           };
         } else {
           if (state.deliverableRetries[lease.id]) {
@@ -1234,6 +1239,7 @@ export async function wakeTick(
             reportKey: reportKey ?? prev.reportKey,
             observedAt: now.getTime(),
             epoch: state.leaseEpoch[lease.id] ?? 0,
+            deliverableWaiting: status.deliverable_waiting ?? prev.deliverableWaiting,
           },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
@@ -1286,6 +1292,7 @@ export async function wakeTick(
           reportKey,
           observedAt: now.getTime(),
           epoch: state.leaseEpoch[lease.id] ?? 0,
+          deliverableWaiting: status.deliverable_waiting ?? false,
         },
       };
       if (reportedAgain) {
@@ -1320,7 +1327,10 @@ export async function wakeTick(
         status.state,
         workerStateDetail(status, lease.executor_id) + symptoms,
         t,
-        { reportKey: status.state === "finished" ? reportKey : undefined },
+        {
+          reportKey: status.state === "finished" ? reportKey : undefined,
+          ...(status.deliverable_waiting ? { action: "deliverable_waiting" } : {}),
+        },
       );
     }
   }
