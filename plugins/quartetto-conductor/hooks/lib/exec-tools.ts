@@ -96,7 +96,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Worker のモデルは work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で決まる。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
+      "lease を取得し、指示書 (9.1) を組み立てて実行先で Worker を開始する。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI は実行先の設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
     inputSchema: {
       type: "object",
       properties: {
@@ -426,10 +426,10 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
     // 準備の段が控えた値 (別の作業フォルダなど) も残し、閉じるときの片付けが読めるようにする
     const refWithBranch = {
       ...(ctx.lease.external_ref ?? {}),
+      ...(adapter.takesModel ? { model } : {}),
       ...external_ref,
       brief_branch: branch,
       brief_pr: pr,
-      ...(adapter.takesModel ? { model } : {}),
       work_kind: workKindOf(input),
       ...(input.claude_reason ? { claude_reason: String(input.claude_reason) } : {}),
     };
@@ -545,9 +545,9 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     taskId,
     String(lease.id),
   );
-  const model = workerModelFor(
-    input.work_kind as string | undefined,
-    input.model as string | undefined,
+  const model = adapter.modelForAssignment?.(
+    oldCtx,
+    workerModelFor(input.work_kind as string | undefined, input.model as string | undefined),
   );
   // 指示書の段は新しいタスクを見る。タスクを読めなければ旧タスクの文を載せないよう、タスク無しで走らせる
   const briefCtx: LeaseWithContext = {
@@ -577,7 +577,7 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
       ...carriedRef,
       brief_branch: branch,
       brief_pr: pr,
-      ...(adapter.takesModel ? { model } : {}),
+      ...(model ? { model } : {}),
       work_kind: workKindOf(input),
       assigned_from_lease_id: fromLeaseId,
     };
