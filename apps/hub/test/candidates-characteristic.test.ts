@@ -8,8 +8,8 @@ import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
 // 案A (executors の影の行を消し、提供元を providers に載せる) の特性テスト。
-// 本番と同じ形の行 (エージェント・影の行・台・枠) を migration 0042 より前の状態で種にし、
-// 0042 以降の migration を当ててから候補と lease 取得を確かめる。
+// 本番と同じ形の行 (エージェント・影の行・台・枠) を migration 0043 より前の状態で種にし、
+// 0043 以降の migration を当ててから候補と lease 取得を確かめる。
 // 段3 の後は「提供先の優先が台より先 (提供先はすべて Claude API エージェントの位置に並ぶ)」
 // という 1 点の期待値だけを書き換えて通す。
 const TOKEN = "test-token";
@@ -101,7 +101,7 @@ describe("配り先の特性 (案A の段1)", () => {
       d1Databases: { DB: "candidates-characteristic-test" },
     });
     db = await mf.getD1Database("DB");
-    await applyMigrations(db, (f) => f < "0042");
+    await applyMigrations(db, (f) => f < "0043");
     await db.prepare("PRAGMA foreign_keys = 1").run();
 
     const macLabels = (anthropic: boolean) => [
@@ -277,8 +277,8 @@ describe("配り先の特性 (案A の段1)", () => {
     const migrationFiles = await readdir(
       join(dirname(fileURLToPath(import.meta.url)), "../migrations"),
     );
-    if (migrationFiles.some((f) => f >= "0042")) {
-      await applyMigrations(db, (f) => f >= "0042");
+    if (migrationFiles.some((f) => f >= "0043")) {
+      await applyMigrations(db, (f) => f >= "0043");
     }
     const providers = await db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'providers'")
