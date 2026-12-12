@@ -2007,6 +2007,29 @@ describe("起床ループ (7.7)", () => {
       );
     });
 
+    it("status を引いている間に閉じた lease は起動し直しの一覧に載せない", async () => {
+      let leaseCalls = 0;
+      const { caps, submitted } = fakeCaps([
+        {
+          match: (u, m) => u.includes("/v1/leases") && m === "GET",
+          respond: () => ({ items: ++leaseCalls === 1 ? [lease] : [] }),
+        },
+        ...emptyRoutes,
+      ]);
+      await wakeOnSessionStart(caps, "https://hub.example", {
+        getExecStatus: async () => ({ state: "working" }),
+      });
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).not.toContain(lease.id);
+    });
+
+    it("Worker へ送ったら状態の控えは古い finished のままにしない", () => {
+      state.execStatusCache = { lse_a: { state: "finished", reportKey: "done:x" } };
+      noteSent("lse_a", new Date("2026-12-12T00:00:00Z"));
+      expect(state.execStatusCache.lse_a?.state).toBe("working");
+      expect(state.execStatusCache.lse_a?.observedAt).toBe(Date.parse("2026-12-12T00:00:00Z"));
+    });
+
     it("起動し直したとき作業中の Worker は、Worker の項に載せない", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
