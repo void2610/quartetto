@@ -3,17 +3,13 @@
 import { type LeaseWithContext, WORK_KINDS } from "./pure/executor.js";
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps } from "./caps.js";
-import { linkReportedArtifacts, linkReportedPr } from "./exec-artifacts.js";
-import { acceptanceBranchLines, adoptReportedBranch, execSetBranch } from "./exec-branches.js";
+import { acceptanceBranchLines, execSetBranch } from "./exec-branches.js";
 import { type Obj, adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
 import { execAssign, execStart } from "./exec-dispatch.js";
-import { reportedFinished } from "./exec-status.js";
+import { isReleased, observeWorker, reportedFinished } from "./exec-status.js";
 import { HubRequestError, hubPost } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { runCleanup, runCloseChecks } from "./lifecycle.js";
-import { gateFinishedReport } from "./report-ci.js";
-import { recordReportSeen } from "./report-seen.js";
-import { state } from "./state.js";
 import { toToolResult } from "./tools.js";
 
 export { fetchLeaseContext, adapterFor } from "./exec-context.js";
@@ -150,11 +146,6 @@ export function isExecToolName(name: string): boolean {
   return EXEC_TOOLS.some((def) => def.name === name);
 }
 
-/** lease が返却済みか。Hub の lease に status が無い (古い形) ときは生きているとみなす */
-function isReleased(ctx: LeaseWithContext): boolean {
-  return (ctx.lease as { status?: string }).status === "released";
-}
-
 /** 取り消されたタスクの lease には送らない。送ると、人間が止めたはずの作業が動き続ける */
 function cancelledTaskError(ctx: LeaseWithContext): { code: string; message: string } | null {
   const task = ctx.task as { status?: string; updated_at?: string } | undefined;
@@ -206,29 +197,10 @@ export async function runExecTool(
       case "qt_exec_set_branch":
         return await execSetBranch(caps, hubUrl, input);
       case "qt_exec_status": {
-        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        const observedEpoch = state.leaseEpoch[ctx.lease.id] ?? 0;
-        const observedAt = Date.now();
-        const rawStatus = await adapterFor(caps, ctx).status(ctx);
-        if (observedEpoch < (state.leaseEpoch[ctx.lease.id] ?? 0)) {
+        const observation = await observeWorker(caps, hubUrl, String(input.lease_id), "manual");
+        if (!observation)
           return { state: "working", note: "送った後の新しい段の報告はまだありません" };
-        }
-        // 報告の受け取りの関門: コミットの CI が決まるまで finished にしない (report-ci.ts)。
-        // 返却済みの lease は受け取りが済んでいるので関門にかけない
-        const gated = isReleased(ctx)
-          ? rawStatus
-          : await gateFinishedReport(caps, hubUrl, ctx, rawStatus);
-        const status = {
-          ...gated,
-          observed_epoch: observedEpoch,
-          observed_at: observedAt,
-        } as typeof gated & { observed_epoch: number; observed_at: number };
-        if (!isReleased(ctx)) {
-          await recordReportSeen(fetch, hubUrl, ctx.lease, status).catch(() => false);
-        }
-        await adoptReportedBranch(caps, hubUrl, ctx, status);
-        await linkReportedPr(caps, hubUrl, ctx, status);
-        await linkReportedArtifacts(caps, hubUrl, ctx, status);
+        const { ctx, status } = observation;
         if (isReleased(ctx)) {
           return {
             ...(status as Obj),
