@@ -19,6 +19,7 @@ import {
   enqueue,
   flushWake,
   nextFlushAt,
+  persistWakeQueue,
   registerRestartRefresher,
   resetBriefCache,
   resetFlushTimer,
@@ -656,6 +657,71 @@ describe("出来事のまとめ方", () => {
         T0,
       ),
     ).toBe(false);
+  });
+});
+
+describe("控えの復元で同じ起こしを重ねない", () => {
+  const ev = (text: string, lastAt: number) => ({
+    key: "worker:lse_a:finished",
+    kind: "worker",
+    ref: "lse_a",
+    action: "finished",
+    category: "attention" as const,
+    text,
+    count: 1,
+    firstAt: T0,
+    lastAt,
+  });
+
+  it("送りかけ・控え・現在の控えに同じ key があっても1件に統合し、二度読んでも増えない", async () => {
+    const w = world();
+    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+      items: [ev("saved", T0 + 1)],
+      inflight: { seq: 3, events: [ev("inflight", T0 + 2)], attempts: 1, sentAt: T0 },
+      seq: 3,
+      seen: [],
+    });
+    state.wakeQueue.items = [ev("current", T0 + 3)];
+    expect(await restoreWakeQueue(w.caps)).toBe(1);
+    expect(state.wakeQueue.items[0]?.text).toBe("current");
+    expect(await restoreWakeQueue(w.caps)).toBe(1);
+  });
+
+  it("目印が会話に出た送りかけは戻さない", async () => {
+    const w = world();
+    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+      items: [],
+      inflight: { seq: 3, events: [ev("inflight", T0)], attempts: 1, sentAt: T0 },
+      seq: 3,
+      seen: [],
+    });
+    w.setRecent([{ role: "user", text: `${wakeMarker(3)}Worker 1` }]);
+    expect(await restoreWakeQueue(w.caps)).toBe(0);
+  });
+
+  it("控えの書き込みは呼び出し順に終わり、古い snapshot が新しい控えを上書きしない", async () => {
+    const w = world();
+    const writes: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const caps = {
+      ...w.caps,
+      fsWrite: async (_path: string, text: string) => {
+        if (writes.length === 0) {
+          await new Promise<void>((r) => {
+            releaseFirst = r;
+          });
+        }
+        writes.push(text);
+      },
+    } as unknown as Caps;
+    state.wakeQueue.seq = 1;
+    const first = persistWakeQueue(caps);
+    state.wakeQueue.seq = 2;
+    const second = persistWakeQueue(caps);
+    await new Promise((r) => setTimeout(r, 0));
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(writes.map((t) => (JSON.parse(t) as { seq: number }).seq)).toEqual([1, 2]);
   });
 });
 

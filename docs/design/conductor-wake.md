@@ -98,7 +98,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - Console の発言は待ち受け・見回り・ツールの後のどれが先に見つけても Hub の pick で1回だけ控えに入る。控えから出すのは `flush()` だけ。
 - **「止める」（action: stop、ref はタスクの id）は mod がその場で処理する。** pick した場で、そのタスクの active な lease の Worker をアダプターの `interrupt` で止め（lease は閉じない）、止めた・止められなかった・止め方が無い・Worker が居ないを、押した発言への返事（`POST /v1/console/replies`、`in_reply_to` は発言の id、qt_console_reply と同じ口）として Console の会話に出す。Conductor のモデルのターンは待たない。そのうえで発言は「人間」として控えに入れ、文に「人間が「止める」を押しました。」と mod の結果を添えて Conductor に知らせる（人間が何が違うかを書いたら、Conductor が Worker に伝えて続けさせる）。止めた lease は次の見回りで status を引き直す（`console-stop.ts`）。
 - **「現状確認」（action: check、ref はタスクの id）も mod がその場で処理する。** pick した場で、そのタスクの active な lease ごとにアダプターの `status` を引き、lease と実行先・状態（作業中・判断待ち・完了・失敗・使用量の上限で待機）・最後に動いた時刻（日本時間。status に無ければ lease の `last_activity_at`）・最新の発言（qt-report の塊を外す。finished は報告の要約、needs_input は問い。2000字で切る）を、押した発言への返事として出す（`console-check.ts`）。情報を引くだけなので Conductor は起こさない。発言は人間の節に入れず（返事のガードの未返事にも載らない）、mod が返事をした時点で delivered にし、起こしの「お知らせ」に1行だけ載せる。
-- 鍵は控え (`~/.local/share/quartetto/wake-queue.json`) と一緒に残し、起動し直しても二度起こさない。
+- 鍵は控え (`~/.local/share/quartetto/wake-queue.json`) と一緒に残し、起動し直しても二度起こさない。復元は送りかけ・控え・現在の控えを key で統合し、目印が会話に出た送りかけは戻さず、復元後の控えを書き直す。控えの書き込みは直列化し、古い snapshot で上書きしない。
 
 ### 2.4 まとめて1回で渡す (要件 3)
 
