@@ -84,14 +84,69 @@ export function permissionCardOriginTitle(cardText: string | null): string | nul
   return title?.trim() ? title.trim() : null;
 }
 
-/** 持ち主が宛先と違うと分かるときだけ宛先のものとせず、見出しが読めないカードは今どおり宛先のものとする */
-export function permissionCardBelongsTo(
+/** 自分の名前と他人の名前の集まり。カードの発生元 (スレッドの見出しとは限らず、そのターンの作業名のことがある) の照合先 */
+export interface PermissionNameSets {
+  own: readonly string[];
+  other: readonly string[];
+}
+
+/** 名前の集まりを作る。空と重なりを取り除き、両方にある名前は自分のものとして扱うため other から外す */
+export function buildPermissionNameSets(input: {
+  currentTitle?: string | null;
+  otherTitles?: readonly string[];
+  ownPanelTitles?: readonly string[];
+  otherPanelTitles?: readonly string[];
+}): PermissionNameSets {
+  const clean = (names: readonly (string | null | undefined)[]) => [
+    ...new Set(names.map((n) => n?.trim()).filter((n): n is string => Boolean(n))),
+  ];
+  const own = clean([input.currentTitle, ...(input.ownPanelTitles ?? [])]);
+  const other = clean([...(input.otherTitles ?? []), ...(input.otherPanelTitles ?? [])]).filter(
+    (name) => !own.includes(name),
+  );
+  return { own, other };
+}
+
+/**
+ * 発生元が他人の名前とだけ一致するときに限り別スレッドのものとする。
+ * 自分の名前と一致する・どちらとも一致しない・読めないときは宛先のものとする
+ * (見落とすと Worker が黙って止まるが、誤って自分のものとすれば Conductor が起こされて気づけるため)。
+ */
+export function permissionCardBelongsToNames(
   cardText: string | null,
-  targetTitle: string | null | undefined,
+  names: PermissionNameSets,
 ): boolean {
-  const origin = permissionCardOriginTitle(cardText);
-  if (!origin || !targetTitle?.trim()) return true;
-  return origin === targetTitle.trim();
+  const origin = permissionCardOriginTitle(cardText ? stripBidiMarks(cardText) : null);
+  if (!origin) return true;
+  if (names.own.includes(origin)) return true;
+  return !names.other.includes(origin);
+}
+
+/** 許可カードの要素1つ分。background は背景の属性がある形かどうか */
+export interface ApprovalSurface {
+  background: boolean;
+  text: string;
+  labels: readonly string[];
+}
+
+/**
+ * 両方の形の要素を分ける。許可／許可しないの対がある要素は背景の属性の有無によらず本物の求めとし、
+ * 持ち主の判定で自分のものと他人のものに分ける。対の無い要素 (審査だけのバナー等) は求めにしない。
+ */
+export function classifyApprovalSurfaces(
+  surfaces: readonly ApprovalSurface[],
+  names: PermissionNameSets,
+): { ownCardText: string | null; otherCardText: string | null } {
+  let ownCardText: string | null = null;
+  let otherCardText: string | null = null;
+  for (const surface of surfaces) {
+    const text = stripBidiMarks(surface.text).trim().slice(0, 1000);
+    if (!text) continue;
+    if (!permissionCardPaired([surface.labels]) && !permissionCardTextHasButtonPair(text)) continue;
+    if (permissionCardBelongsToNames(text, names)) ownCardText ??= text;
+    else otherCardText ??= text;
+  }
+  return { ownCardText, otherCardText };
 }
 
 /** 「このサイトで常に許可」を押してよいか。カードの先が指定のドメインそのものの情報共有のときだけ null */

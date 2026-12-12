@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 import { DriverError, replyBlockedByPermissionCard, saveDiagnosticsTo } from "../src/driver.js";
 import { SELECTORS } from "../src/selectors.js";
 import {
+  buildPermissionNameSets,
+  classifyApprovalSurfaces,
   permissionButtonMissingMessage,
-  permissionCardBelongsTo,
+  permissionCardBelongsToNames,
   permissionCardDomain,
   permissionCardOriginTitle,
   permissionCardPaired,
@@ -50,15 +52,21 @@ describe("入力欄の上の承認カード (2026-12-12 実測の形)", () => {
 
   it("A のカードは B のものとして扱わず、B の status は needs_approval にならない", () => {
     expect(permissionCardOriginTitle(REAL_CARD_TEXT)).toBe("Claude Codeの無料API接続設定");
-    expect(permissionCardBelongsTo(REAL_CARD_TEXT, "別のスレッド")).toBe(false);
-    expect(permissionCardBelongsTo(REAL_CARD_TEXT, "Claude Codeの無料API接続設定")).toBe(true);
+    const namesB = buildPermissionNameSets({
+      currentTitle: "別のスレッド",
+      otherTitles: ["Claude Codeの無料API接続設定"],
+    });
+    const namesA = buildPermissionNameSets({
+      currentTitle: "Claude Codeの無料API接続設定",
+      otherTitles: ["別のスレッド"],
+    });
+    expect(permissionCardBelongsToNames(REAL_CARD_TEXT, namesB)).toBe(false);
+    expect(permissionCardBelongsToNames(REAL_CARD_TEXT, namesA)).toBe(true);
     // driver はほかのスレッドのカードを permissionText に入れないため、B は通常の判定になる
     const status = toMuseStatus({
       stopVisible: true,
       approvalText: null,
-      permissionText: permissionCardBelongsTo(REAL_CARD_TEXT, "別のスレッド")
-        ? REAL_CARD_TEXT
-        : null,
+      permissionText: permissionCardBelongsToNames(REAL_CARD_TEXT, namesB) ? REAL_CARD_TEXT : null,
       approvalButtonPresent: true,
       messages: ["作業中です。"],
       errorText: null,
@@ -72,7 +80,9 @@ describe("入力欄の上の承認カード (2026-12-12 実測の形)", () => {
   it("見出しの行が無いカードは宛先のものとして扱う", () => {
     const card = "許可しますか？\n許可する\n許可しない";
     expect(permissionCardOriginTitle(card)).toBeNull();
-    expect(permissionCardBelongsTo(card, "別のスレッド")).toBe(true);
+    expect(
+      permissionCardBelongsToNames(card, buildPermissionNameSets({ currentTitle: "別のスレッド" })),
+    ).toBe(true);
   });
 
   it("カードと主ボタンがあれば、パネルが「承認が必要です」でも running でなく needs_approval", () => {
@@ -109,7 +119,12 @@ const SSH_CARD_TEXT = [
 describe("背景承認バナーと双方向分離記号 (2026-12-13 実測の形)", () => {
   it("審査だけのバナーは許可の求めとせず、reply を止めず status も needs_approval にしない", () => {
     expect(permissionCardTextHasButtonPair(BANNER_TEXT)).toBe(false);
-    expect(replyBlockedByPermissionCard(BANNER_TEXT, "Codex のプッシュと再実行を修正")).toBeNull();
+    expect(
+      replyBlockedByPermissionCard(
+        BANNER_TEXT,
+        buildPermissionNameSets({ currentTitle: "Codex のプッシュと再実行を修正" }),
+      ),
+    ).toBeNull();
     // driver はバナーを permissionText に入れないため、通常の判定になる
     const status = toMuseStatus({
       stopVisible: false,
@@ -129,13 +144,21 @@ describe("背景承認バナーと双方向分離記号 (2026-12-13 実測の形
     const text = stripBidiMarks(SSH_CARD_TEXT);
     expect(text).not.toMatch(/[\u2066-\u2069\u200e\u200f]/);
     expect(permissionCardOriginTitle(text)).toBe("Hub deploy_waiting の原因調査");
-    expect(permissionCardBelongsTo(text, "Hub deploy_waiting の原因調査")).toBe(true);
-    expect(permissionCardBelongsTo(text, "別のスレッド")).toBe(false);
+    const own = buildPermissionNameSets({
+      currentTitle: "Hub deploy_waiting の原因調査",
+      otherTitles: ["別のスレッド"],
+    });
+    const other = buildPermissionNameSets({
+      currentTitle: "別のスレッド",
+      otherTitles: ["Hub deploy_waiting の原因調査"],
+    });
+    expect(permissionCardBelongsToNames(text, own)).toBe(true);
+    expect(permissionCardBelongsToNames(text, other)).toBe(false);
     expect(permissionCardTextHasButtonPair(text)).toBe(true);
-    expect(replyBlockedByPermissionCard(text, "Hub deploy_waiting の原因調査")).toContain(
+    expect(replyBlockedByPermissionCard(text, own)).toContain(
       "許可のカードが出ているため返信できません",
     );
-    expect(replyBlockedByPermissionCard(text, "別のスレッド")).toBeNull();
+    expect(replyBlockedByPermissionCard(text, other)).toBeNull();
   });
 
   it("記号を取り除いた情報共有のカードからも、相手のドメインが読める", () => {
@@ -143,6 +166,101 @@ describe("背景承認バナーと双方向分離記号 (2026-12-13 実測の形
       "Museに\u2068googlevideo.com\u2069との情報共有を許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
     );
     expect(permissionCardDomain(card)).toBe("googlevideo.com");
+  });
+});
+
+describe("両方の形のカードの分類と持ち主の判定", () => {
+  const ownNames = buildPermissionNameSets({
+    currentTitle: "SSH github:22 自動承認の原因調査",
+    otherTitles: ["別のスレッド"],
+    ownPanelTitles: ["SSH 許可カードを自動承認表に合わせる"],
+    otherPanelTitles: ["ほかの作業"],
+  });
+  const cardFrom = (origin: string) =>
+    `MuseにSSH経由でgithubに接続することを許可しますか？\nこのタスクはサイドチャット「${origin}」から来ています。\n一度だけ許可\nこのサイトで常に許可\n許可しない`;
+  const labels = ["一度だけ許可", "このサイトで常に許可", "許可しない"];
+
+  it("背景の形でもボタンの対があり発生元が見出しと一致すれば自分の求め", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: true, text: cardFrom("SSH github:22 自動承認の原因調査"), labels }],
+      ownNames,
+    );
+    expect(found.ownCardText).toContain("許可しますか？");
+    expect(found.otherCardText).toBeNull();
+  });
+
+  it("2 ターン目の作業名が帰属確定したパネル項目の題名と一致すれば自分の求め", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: false, text: cardFrom("SSH 許可カードを自動承認表に合わせる"), labels }],
+      ownNames,
+    );
+    expect(found.ownCardText).toContain("許可しますか？");
+  });
+
+  it("通常の形で発生元が一致すれば自分の求め (回帰)", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: false, text: REAL_CARD_TEXT, labels: REAL_BUTTON_LABELS }],
+      buildPermissionNameSets({ currentTitle: "Claude Codeの無料API接続設定" }),
+    );
+    expect(found.ownCardText).toBe(REAL_CARD_TEXT);
+  });
+
+  it("発生元がどの集まりとも一致しなければ宛先のものとする", () => {
+    expect(permissionCardBelongsToNames(cardFrom("知らない作業名"), ownNames)).toBe(true);
+    const found = classifyApprovalSurfaces(
+      [{ background: true, text: cardFrom("知らない作業名"), labels }],
+      ownNames,
+    );
+    expect(found.ownCardText).toContain("許可しますか？");
+  });
+
+  it("審査だけのバナーは求めにしない", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: true, text: BANNER_TEXT, labels: ["審査"] }],
+      ownNames,
+    );
+    expect(found.ownCardText).toBeNull();
+    expect(found.otherCardText).toBeNull();
+  });
+
+  it("発生元がほかのスレッドの見出しと一致すれば捨てる", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: false, text: cardFrom("別のスレッド"), labels }],
+      ownNames,
+    );
+    expect(found.ownCardText).toBeNull();
+    expect(found.otherCardText).toContain("許可しますか？");
+  });
+
+  it("発生元がほかのスレッドに帰属確定したパネル項目の題名と一致すれば捨てる", () => {
+    const found = classifyApprovalSurfaces(
+      [{ background: true, text: cardFrom("ほかの作業"), labels }],
+      ownNames,
+    );
+    expect(found.ownCardText).toBeNull();
+    expect(found.otherCardText).toContain("許可しますか？");
+  });
+
+  it("背景のバナーと別スレッドの本物のカードが同時に出てもバナーに隠されず持ち主で捨てる", () => {
+    const found = classifyApprovalSurfaces(
+      [
+        { background: true, text: BANNER_TEXT, labels: ["審査"] },
+        { background: false, text: cardFrom("別のスレッド"), labels },
+      ],
+      ownNames,
+    );
+    expect(found.ownCardText).toBeNull();
+    expect(found.otherCardText).toContain("許可しますか？");
+  });
+
+  it("発生元が自分の集まりと他人の集まりの両方にあれば自分のものとする", () => {
+    const names = buildPermissionNameSets({
+      currentTitle: "同じ名前",
+      otherTitles: ["同じ名前"],
+      otherPanelTitles: ["同じ名前"],
+    });
+    expect(names.other).not.toContain("同じ名前");
+    expect(permissionCardBelongsToNames(cardFrom("同じ名前"), names)).toBe(true);
   });
 });
 
