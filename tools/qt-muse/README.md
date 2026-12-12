@@ -62,4 +62,5 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
   ブラウザの実行ファイルの場所を渡す。
 - 画面の要素の指定は `src/selectors.ts` に集約してある (MU-06)。Muse の画面が
   変わったら、まずここを実物に合わせて直す。失敗時はスクリーンショットと HTML が
-  `~/.local/share/qt-muse/diagnostics` に保存され、パスが出力に入る。
+  `~/.local/share/qt-muse/diagnostics` に保存され、両方のパスが出力に入る。
+  保存に失敗したときはパスを出さず、失敗したことをエラーの文に書く。
