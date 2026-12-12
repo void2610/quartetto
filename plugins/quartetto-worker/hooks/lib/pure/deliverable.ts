@@ -77,3 +77,70 @@ export function deliverableUrls(
 export function isDeliverableRef(ref: unknown): ref is string {
   return typeof ref === "string" && HTTP_REF.test(ref);
 }
+
+/** 人の手の作業が済んだことを、Hub にある記録を成果物にして示す種類 */
+export const HUMAN_DONE_KIND = "human_done";
+
+const HUMAN_DONE_REF = /^(?:con_[0-9a-f]{16}|evt_[0-9]+)$/;
+
+/** human_done の ref の形か (人間の発言 con_… か、そのタスクの出来事 evt_<seq>) */
+export function isHumanDoneRef(ref: unknown): ref is string {
+  return typeof ref === "string" && HUMAN_DONE_REF.test(ref);
+}
+
+/** evt_<seq> の ref から出来事の seq を取る。形が違えば null */
+export function humanDoneEventSeq(ref: unknown): number | null {
+  if (typeof ref !== "string") return null;
+  const m = /^evt_([0-9]+)$/.exec(ref);
+  return m ? Number(m[1]) : null;
+}
+
+/** 成果物が human_done (人の手の作業の済みの記録) か */
+export function isHumanDoneArtifact(
+  artifact: { kind?: unknown; ref?: unknown } | null | undefined,
+): boolean {
+  return artifact?.kind === HUMAN_DONE_KIND && isHumanDoneRef(artifact.ref);
+}
+
+function nonEmptyString(v: unknown): boolean {
+  return typeof v === "string" && v.trim().length > 0;
+}
+
+/**
+ * 人の手の作業のタスクか。data.waiting_on が human だったことがあり
+ * (いま human か、wasWaitingOnHuman)、data.human_action か data.why_human の
+ * どちらかを持つもの。古いタスクには human_action が無く why_human だけのものがあり、
+ * 人間が済んだと伝えた後は human_action が消えて waiting_on も conductor や
+ * condition に移るので、いまの waiting_on だけでは見分けない
+ */
+export function isHumanActionTask(
+  data: Record<string, unknown> | null | undefined,
+  wasWaitingOnHuman = false,
+): boolean {
+  if (!data) return false;
+  if (!nonEmptyString(data.human_action) && !nonEmptyString(data.why_human)) return false;
+  return data.waiting_on === "human" || wasWaitingOnHuman;
+}
+
+// 済んでいないことを言う文。済んだと言う語が含まれていても完了にしない
+const NOT_DONE_TEXT =
+  /まだ|済んでいない|済んでない|終わっていない|終わってない|やっていない|やってない|できていない|できてない|未完了|not\s+done|not\s+finished/i;
+// 済んだことを言う文
+const DONE_TEXT =
+  /済んだ|済みました|済み|終わった|終わりました|完了|やった|やりました|できた|できました|\bdone\b|\bfinished\b|\bcomplete[d]?\b/i;
+
+/**
+ * Console の go の文が、人の手の作業が済んだことを言うか。
+ * タスクの data.done_label (go ボタンの文) と同じ文も済んだと言うものとして扱う
+ */
+export function isHumanDoneText(
+  text: string | null | undefined,
+  doneLabel?: string | null,
+): boolean {
+  if (typeof text !== "string" || text.trim().length === 0) return false;
+  const trimmed = text.trim();
+  if (typeof doneLabel === "string" && doneLabel.trim().length > 0 && trimmed === doneLabel.trim())
+    return true;
+  if (NOT_DONE_TEXT.test(trimmed)) return false;
+  return DONE_TEXT.test(trimmed);
+}
