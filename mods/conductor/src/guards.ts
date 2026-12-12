@@ -34,31 +34,44 @@ export function applyG01(tools: string[]): string[] {
 type Guard = (call: ToolCallLike, ctx: GuardContext) => GuardDecision | null;
 
 // 一度に複数の条件に当てはまるとき、先に解消すべき理由を一つだけ返す
-const rules: readonly Guard[] = [
-  checkG12,
-  checkG08,
-  checkG10,
-  checkG06,
-  checkG09,
-  checkG15,
-  checkG16,
-  checkG17,
-  checkG18,
-  checkG19,
-  checkG20,
+const rules: readonly [string, Guard][] = [
+  ["G-12", checkG12],
+  ["G-08", checkG08],
+  ["G-10", checkG10],
+  ["G-06", checkG06],
+  ["G-09", checkG09],
+  ["G-15", checkG15],
+  ["G-16", checkG16],
+  ["G-17", checkG17],
+  ["G-18", checkG18],
+  ["G-19", checkG19],
+  ["G-20", checkG20],
 ];
 
-export function checkToolCallSync(call: ToolCallLike, ctx: GuardContext): GuardDecision {
-  for (const check of rules) {
+export function checkToolCallSync(
+  call: ToolCallLike,
+  ctx: GuardContext,
+  denied?: (rule: string) => void,
+): GuardDecision {
+  for (const [rule, check] of rules) {
     const decision = check(call, ctx);
-    if (decision && decision.action !== "allow") return decision;
+    if (decision && decision.action !== "allow") {
+      denied?.(rule);
+      return decision;
+    }
   }
   return ALLOW;
 }
 
 /** 拒否する操作のために CI を起動しない */
-export async function checkToolCall(call: ToolCallLike, ctx: GuardContext): Promise<GuardDecision> {
-  const decision = checkToolCallSync(call, ctx);
+export async function checkToolCall(
+  call: ToolCallLike,
+  ctx: GuardContext,
+  denied?: (rule: string) => void,
+): Promise<GuardDecision> {
+  const decision = checkToolCallSync(call, ctx, denied);
   if (decision.action !== "allow") return decision;
-  return (await checkG11(call, ctx)) ?? ALLOW;
+  const verify = await checkG11(call, ctx);
+  if (verify && verify.action !== "allow") denied?.("G-11");
+  return verify ?? ALLOW;
 }
