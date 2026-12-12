@@ -601,6 +601,24 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(String(patches[0]?.body.reason)).toMatch(/^start_failed: /);
   });
 
+  it("対応するアダプターがない実行先でも取得した lease を返す", async () => {
+    const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [], {
+      id: "ex1",
+      kind: "unknown",
+      config: {},
+      capabilities: [],
+    });
+    await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "目的",
+      acceptance: ["条件"],
+    });
+    expect(patches.at(-1)?.url).toContain("/release");
+    expect(patches.at(-1)?.body.reason).toMatch(/^start_failed: /);
+  });
+
   it("Unity の枠がいっぱいの Mac では、Unity のプロジェクトの Worker を始めず lease を返す", async () => {
     const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
     const stdout = [
