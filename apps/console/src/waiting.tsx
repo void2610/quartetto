@@ -12,13 +12,15 @@ import { ChevronDown, ChevronUp, LoaderCircle, UserRound } from "lucide-react";
 import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
 import { CtxTarget, NavMoreButton } from "./context-menu.js";
+import { type DecisionSession, DecisionStack } from "./decisions.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
 import { WaitingTaskActions } from "./task-actions.js";
+import type { ConsoleViewModel } from "./view.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 /** あなた待ちの節の見出し (判断・作業)。件数は入口・タブの数と同じ選び方で数えたもの */
-export function WaitingSectionHead({ label, count }: { label: string; count: number }) {
+function WaitingSectionHead({ label, count }: { label: string; count: number }) {
   return (
     <div className="waiting-section-head" data-waiting-section={label}>
       <span className="waiting-section-label">{label}</span>
@@ -51,7 +53,7 @@ export function ProjectChip({
 }
 
 /** 判断待ちの項目 (WorkPanel.dc.html, CN-21)。題とプロジェクト、人間にしてほしいことを出し、notes の全文は「全文を見る」でその場に開く */
-export function WaitingTaskItem({
+function WaitingTaskItem({
   snapshot,
   task,
   now,
@@ -143,5 +145,35 @@ export function WaitingTaskItem({
         </div>
       </article>
     </CtxTarget>
+  );
+}
+
+export function WaitingSections({
+  snapshot,
+  now,
+  vm,
+  session,
+  variant,
+}: {
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  vm: ConsoleViewModel;
+  session: DecisionSession;
+  variant: "panel" | "sheet";
+}) {
+  return (
+    <>
+      {vm.questions.length > 0 ? (
+        <WaitingSectionHead label="判断" count={vm.questions.length} />
+      ) : null}
+      {/* CN-29: 判断は1件ずつカードで出す */}
+      <DecisionStack snapshot={snapshot} vm={vm} variant={variant} session={session} />
+      {vm.waitingTasks.length > 0 ? (
+        <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
+      ) : null}
+      {vm.waitingTasks.map((task) => (
+        <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
+      ))}
+    </>
   );
 }

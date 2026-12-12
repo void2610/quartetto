@@ -28,11 +28,11 @@ import {
 import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
 import { type CtxMenuItem, CtxTarget, NavMoreButton, copyWithToast } from "./context-menu.js";
-import { type DecisionSession, DecisionStack } from "./decisions.js";
+import type { DecisionSession } from "./decisions.js";
 import type { PanelTab } from "./swipe.js";
 import { recentEventIconNode } from "./timeline.js";
 import {
-  buildViewModel,
+  type ConsoleViewModel,
   formatHm,
   panelReviewRows,
   panelRunningLeases,
@@ -41,7 +41,7 @@ import {
   recentEventCount,
   relativeText,
 } from "./view.js";
-import { ProjectChip, WaitingSectionHead, WaitingTaskItem } from "./waiting.js";
+import { ProjectChip, WaitingSections } from "./waiting.js";
 
 /** 作業パネルの「稼働中」の1件 (WorkPanel.dc.html) */
 function PanelLeaseItem({
@@ -247,6 +247,7 @@ function PanelBottom({ snapshot }: { snapshot: ConsoleSnapshot }) {
 }
 
 export function RightPanelContent({
+  vm,
   snapshot,
   now,
   decisionSession,
@@ -254,16 +255,16 @@ export function RightPanelContent({
   tab,
   onTabChange,
 }: {
+  vm: ConsoleViewModel;
   snapshot: ConsoleSnapshot;
   now: Date;
-  decisionSession?: DecisionSession;
+  decisionSession: DecisionSession;
   /** FIX-61 (4): シートの中では閉じるボタンをシート側の1つだけにする */
   inSheet?: boolean;
   /** タブの状態は AppView が持ち、スワイプでのタブ移動と共有する */
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
 }) {
-  const vm = buildViewModel(snapshot, now);
   const setTab = onTabChange;
   const conductor = vm.conductor;
   const running = panelRunningLeases(snapshot);
@@ -277,7 +278,7 @@ export function RightPanelContent({
     {
       key: "waiting",
       icon: <UserRound size={16} strokeWidth={2} />,
-      num: vm.questions.length + vm.waitingTasks.length,
+      num: vm.counts.waiting,
       label: "あなた待ち",
       panel: "あなた待ちの一覧",
     },
@@ -403,17 +404,13 @@ export function RightPanelContent({
                 <span>あなた待ちはありません</span>
               </div>
             ) : null}
-            {vm.questions.length > 0 ? (
-              <WaitingSectionHead label="判断" count={vm.questions.length} />
-            ) : null}
-            {/* CN-29: 判断は1件ずつカードで出す */}
-            <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
-            {vm.waitingTasks.length > 0 ? (
-              <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
-            ) : null}
-            {vm.waitingTasks.map((task) => (
-              <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
-            ))}
+            <WaitingSections
+              snapshot={snapshot}
+              now={now}
+              vm={vm}
+              session={decisionSession}
+              variant="panel"
+            />
           </>
         ) : tab === "running" ? (
           <>

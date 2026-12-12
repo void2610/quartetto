@@ -21,7 +21,7 @@ import { LinkedText } from "./linked-text.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
 import {
-  buildViewModel,
+  type ConsoleViewModel,
   parseDecisionContent,
   parseDecisionOption,
   projectDisplayName,
@@ -210,18 +210,16 @@ export function useDecisionSession(questions: ConsoleSnapshot["agenda"]): Decisi
 /** CN-29: 判断のカード。1件ずつ出し、選んで「決める」で answer を送る */
 export function DecisionStack({
   snapshot,
-  now,
+  vm,
   variant = "panel",
   session,
 }: {
   snapshot: ConsoleSnapshot;
-  now: Date;
+  vm: ConsoleViewModel;
   variant?: "panel" | "sheet";
-  session?: DecisionSession;
+  session: DecisionSession;
 }) {
-  const vm = buildViewModel(snapshot, now);
   const questions = vm.questions;
-  const local = useDecisionSession(questions);
   const {
     bundleIds,
     states,
@@ -242,7 +240,7 @@ export function DecisionStack({
     later,
     ask,
     jumpTo,
-  } = session ?? local;
+  } = session;
   // 決めたものの表示 (スナップショットの束 + ここで決めたもの)。既定は閉じたまま
   const [doneOpen, setDoneOpen] = React.useState(false);
   const decidedItems = decidedIds
