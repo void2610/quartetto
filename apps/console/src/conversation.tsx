@@ -19,6 +19,7 @@ import {
   CircleHelp,
   ImagePlus,
   Inbox,
+  UserRound,
   X,
 } from "lucide-react";
 import * as React from "react";
@@ -334,7 +335,11 @@ function WaitingCard({
   return (
     <button type="button" className="waiting-card" data-waiting-open onClick={onOpenWaiting}>
       <span className="activity-icon amber" style={{ flexBasis: 32, height: 32 }}>
-        <CircleHelp size={16} />
+        {vm.waitingTasks.length > 0 ? (
+          <UserRound size={16} strokeWidth={2} />
+        ) : (
+          <CircleHelp size={16} strokeWidth={2} />
+        )}
       </span>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
         <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
