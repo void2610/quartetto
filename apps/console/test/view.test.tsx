@@ -2883,9 +2883,12 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     );
     fireEvent.click(screen.getByLabelText("mac-a の設定"));
     expect(screen.getByLabelText("mac-a を有効にする")).toBeTruthy();
-    expect(document.querySelector(".exec-menu")?.textContent).toContain("同時実行数");
+    const menu = screen.getByRole("dialog", { name: "mac-a の設定" });
+    expect(menu.textContent).toContain("同時実行数");
     expect(screen.getByLabelText("減らす")).toBeTruthy();
     expect(screen.getByLabelText("増やす")).toBeTruthy();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "mac-a の設定" })).toBeNull();
   });
 
   it("エージェント詳細の「…」で優先順位を下げると隣と入れ替えて保存し、位置がすぐ変わる", async () => {
