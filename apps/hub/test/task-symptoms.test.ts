@@ -193,6 +193,35 @@ describe("受け取り待ちの状態", () => {
     expect((await put("/v1/executors/muse-host", executorBody("muse", "muse-host"))).status).toBe(
       200,
     );
+    expect(
+      (
+        await put("/v1/hosts/mac-a", {
+          name: "mac-a",
+          start: "relay",
+          max_concurrency: null,
+          one_lease_per_project: false,
+          access_policy: null,
+          config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" },
+          enabled: true,
+          sort_order: 10,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await put("/v1/agents/muse-host", {
+          kind: "muse",
+          name: "muse-host",
+          pool_id: null,
+          needs: ["reach:ssh"],
+          abilities: ["coding"],
+          max_concurrency: null,
+          config: { control_host: "mac-a" },
+          enabled: true,
+          sort_order: 10,
+        })
+      ).status,
+    ).toBe(200);
     await req(`/v1/tasks/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ project_id: "scope" }),
