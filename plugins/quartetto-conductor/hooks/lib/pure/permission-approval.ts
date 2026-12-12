@@ -14,7 +14,7 @@ export const AUTO_PERMISSION_APPROVALS: readonly AutoPermissionApproval[] = [
   {
     id: "ssh-github-port-22",
     request:
-      "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）",
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。",
     button: "このサイトで常に許可",
   },
 ];
@@ -43,6 +43,9 @@ export function autoPermissionApproval(
       const request = normalizeForMatch(row.request);
       return tails.some((tail) => {
         if (!tail.startsWith(request)) return false;
+        // 求めが区切りで終わるなら対象は閉じているので、直後の説明の文は見ない
+        const last = request[request.length - 1] ?? "";
+        if (!/[A-Za-z0-9.:_-]/.test(last)) return true;
         const next = tail[request.length];
         return next === undefined || !/[A-Za-z0-9.:_-]/.test(next);
       });

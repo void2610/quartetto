@@ -140,7 +140,7 @@ describe("許可のカードの検出", () => {
 
   it("autoApproveBlockedReason は、表にある github への SSH のカードだけを通す", () => {
     const github =
-      "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。 MuseはGitHubに接続してリポジトリ操作を行いたいと考えています。. このタスクはサイドチャット「Console 画面比較画像を作成」から来ています。 詳細を見る 一度だけ許可 このサイトで常に許可 許可しない";
     expect(autoApproveBlockedReason(github)).toBeNull();
     // Cloudflare の execute など表に無い求めは、「一度だけ許可」も含め押さない
     expect(
