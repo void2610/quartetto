@@ -1,10 +1,12 @@
 // タスクの状態は Conductor が手で付けず、出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
+import { DEPLOY_SURFACE_NAMES, type DeploySurface, isDeploySurface } from "./deploy.js";
 
 export type TaskState =
   | "open"
   | "in_progress"
   | "waiting"
   | "review"
+  | "deploy_waiting"
   | "done"
   | "interrupted"
   | "cancelled";
@@ -23,6 +25,8 @@ export const TASK_STATE_EVENT_TYPES = [
   "task.symptom_added",
   "task.symptom_dropped",
   "task.accepted",
+  "deploy.recorded",
+  "deploy.satisfied",
 ] as const;
 
 export interface TaskStateEvent {
@@ -40,8 +44,12 @@ function str(v: unknown): string | null {
 
 export interface FoldTaskStateResult {
   state: TaskState;
-  /** 完了の関門で中断にしたときは "no_deliverable"、症状の受け取り待ちで進行中に留めたときは "awaiting_acceptance" */
+  /** 完了の関門で中断にしたときは "no_deliverable"、症状の受け取り待ちで進行中に留めたときは "awaiting_acceptance"、デプロイ待ちは "awaiting_deploy" */
   reason: string | null;
+  /** デプロイ待ちで残っている面。待ちでなければ空 */
+  deploy_surfaces: DeploySurface[];
+  /** いまのデプロイの記録で含まれたことが分かったコミットと面。Hub が deploy.satisfied として残す分 */
+  deploy_newly_satisfied: { sha: string; surfaces: DeploySurface[] }[];
 }
 
 /** 出来事を古い順にたどって、いまの状態を返す。出来事が無ければ未着手 */
@@ -96,6 +104,34 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
   const resetAcceptance = () => {
     accepted = false;
     awaiting = null;
+  };
+  // デプロイの面を変えたコミット (sha -> 面。null は判定できなかったもので、両面待ちとして扱う) と、
+  // 面ごとの最新のデプロイの記録が含むコミット。記録は面ごとに最新の1件だけが効く (ロールバックで待ちに戻る)
+  const deployCommits = new Map<string, DeploySurface[] | null>();
+  const deployedIncludes = new Map<DeploySurface, Set<string>>();
+  // 一度デプロイに含まれたことが分かったコミットは、後の記録が含む一覧から外れても待ちに戻さない。
+  // 記録の includes は、そのとき待っていたコミットの分だけが渡るため
+  const deploySatisfied = new Map<string, Set<DeploySurface>>();
+  const pendingDeploySurfaces = (): DeploySurface[] => {
+    const pending = new Set<DeploySurface>();
+    for (const [sha, surfaces] of deployCommits) {
+      for (const surface of surfaces ?? DEPLOY_SURFACE_NAMES) {
+        if (deploySatisfied.get(sha)?.has(surface)) continue;
+        if (!deployedIncludes.get(surface)?.has(sha)) pending.add(surface);
+      }
+    }
+    return DEPLOY_SURFACE_NAMES.filter((s) => pending.has(s));
+  };
+  const newlySatisfied = (): { sha: string; surfaces: DeploySurface[] }[] => {
+    const out: { sha: string; surfaces: DeploySurface[] }[] = [];
+    for (const [sha, surfaces] of deployCommits) {
+      const got = (surfaces ?? DEPLOY_SURFACE_NAMES).filter(
+        (surface) =>
+          deployedIncludes.get(surface)?.has(sha) && !deploySatisfied.get(sha)?.has(surface),
+      );
+      if (got.length > 0) out.push({ sha, surfaces: got });
+    }
+    return out;
   };
   const prValues = () => [...prs.values()];
   const hasOpenPr = () => prValues().some((s) => s !== "merged" && s !== "closed");
@@ -174,6 +210,17 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         break;
       }
       case "artifact": {
+        const deploy = ev.payload.deploy;
+        if (deploy && typeof deploy === "object") {
+          const d = deploy as Record<string, unknown>;
+          const sha = str(d.sha);
+          if (sha) {
+            deployCommits.set(
+              sha,
+              Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
+            );
+          }
+        }
         const anyRef = str(ev.payload.ref);
         if (anyRef && /^https?:\/\//.test(anyRef)) {
           hasDeliverable = true;
@@ -266,6 +313,26 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         releaseAwaiting();
         break;
       }
+      case "deploy.recorded": {
+        const surface = ev.payload.surface;
+        if (isDeploySurface(surface)) {
+          const includes = Array.isArray(ev.payload.includes)
+            ? ev.payload.includes.filter((v): v is string => typeof v === "string")
+            : [];
+          deployedIncludes.set(surface, new Set(includes));
+        }
+        break;
+      }
+      case "deploy.satisfied": {
+        const sha = str(ev.payload.sha);
+        const surfaces = Array.isArray(ev.payload.surfaces)
+          ? ev.payload.surfaces.filter(isDeploySurface)
+          : [];
+        if (sha && surfaces.length > 0) {
+          deploySatisfied.set(sha, new Set([...(deploySatisfied.get(sha) ?? []), ...surfaces]));
+        }
+        break;
+      }
       case "task.state_seed": {
         // 状態機械を入れる前のタスクの状態を、出来事の続きとして引き継ぐ
         const to = str(ev.payload.to);
@@ -274,7 +341,31 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       }
     }
   }
-  if (gated && state === "interrupted") return { state, reason: "no_deliverable" };
-  if (awaiting !== null && state === "in_progress") return { state, reason: "awaiting_acceptance" };
-  return { state, reason: null };
+  // デプロイの関門: 完了に移るところで、面を変えたコミットを本番のデプロイの記録が含むまで
+  // デプロイ待ちに留める。レビュー・取り消し・進行中・中断にはかけない
+  const pending = pendingDeploySurfaces();
+  if (pending.length > 0) {
+    if (state === "done") state = "deploy_waiting";
+    else if (state === "waiting" && beforeHuman === "done") beforeHuman = "deploy_waiting";
+  }
+  if (state === "deploy_waiting") {
+    return {
+      state,
+      reason: "awaiting_deploy",
+      deploy_surfaces: pending,
+      deploy_newly_satisfied: newlySatisfied(),
+    };
+  }
+  if (gated && state === "interrupted") {
+    return { state, reason: "no_deliverable", deploy_surfaces: [], deploy_newly_satisfied: [] };
+  }
+  if (awaiting !== null && state === "in_progress") {
+    return {
+      state,
+      reason: "awaiting_acceptance",
+      deploy_surfaces: [],
+      deploy_newly_satisfied: [],
+    };
+  }
+  return { state, reason: null, deploy_surfaces: [], deploy_newly_satisfied: newlySatisfied() };
 }

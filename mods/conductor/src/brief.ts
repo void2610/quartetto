@@ -1,4 +1,5 @@
 // FIX-68: 人間が Console で一目でわかる状態を、Conductor も起こす文で見落とさないよう添える (差分だけ)
+import { DEPLOY_SURFACES } from "@quartetto/core/pure/deploy";
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
@@ -6,17 +7,6 @@ import type { SummaryShape } from "./ui.js";
 
 /** 最後にデプロイした版の記録 (ホームの下)。デプロイのコマンドが通ったときに mod が書く */
 export const DEPLOYED_FILE = ".local/share/quartetto/deployed.json";
-
-/** デプロイの対象 (package.json の deploy:hub / deploy:console) と、変われば出し直しが要るフォルダ */
-const DEPLOY_TARGETS = [
-  { name: "hub", label: "Hub", re: /\bdeploy:hub\b/, paths: ["apps/hub", "packages/core"] },
-  {
-    name: "console",
-    label: "Console",
-    re: /\bdeploy:console\b/,
-    paths: ["apps/console", "packages/core"],
-  },
-] as const;
 
 interface ActiveLease {
   id: string;
@@ -26,7 +16,7 @@ interface ActiveLease {
 
 /** コマンドに含まれるデプロイの対象 (hub / console) */
 export function deployTargetsOf(command: string): string[] {
-  return DEPLOY_TARGETS.filter((t) => t.re.test(command)).map((t) => t.name);
+  return DEPLOY_SURFACES.filter((t) => t.commandRe.test(command)).map((t) => t.name);
 }
 
 async function home(caps: Caps): Promise<string> {
@@ -64,7 +54,7 @@ export async function recordDeployed(caps: Caps, root: string, targets: string[]
 async function undeployed(caps: Caps, root: string): Promise<string[]> {
   const deployed = await readDeployed(caps);
   const out: string[] = [];
-  for (const t of DEPLOY_TARGETS) {
+  for (const t of DEPLOY_SURFACES) {
     const from = deployed[t.name];
     if (!from) continue;
     const r = await caps
