@@ -7013,39 +7013,39 @@ button.decision-rest-title::after {
 
 .memory-check {
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-21);
   overflow-wrap: anywhere;
 }
 .memory-check + .memory-check {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: var(--space-12);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--line);
 }
 .memory-check p {
-  margin: 6px 0;
+  margin: var(--space-6) 0;
   color: var(--muted);
 }
 .memory-check table {
   width: 100%;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  margin: 12px 0;
+  margin: var(--space-12) 0;
 }
 .memory-check :is(th, td) {
   border-bottom: 1px solid var(--line);
-  padding: 6px 0;
+  padding: var(--space-6) 0;
 }
 .memory-check th:first-child {
   text-align: left;
 }
 .memory-check :is(td, th:not(:first-child)) {
   white-space: nowrap;
-  padding-left: 10px;
+  padding-left: var(--space-10);
 }
 .memory-check code {
   display: block;
   font-size: var(--fs-12);
-  font-weight: normal;
+  font-weight: var(--fw-regular);
   color: var(--muted);
 }
 .memory-check summary {
@@ -7055,8 +7055,8 @@ button.decision-rest-title::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
 }
 .memory-result time {
   margin-left: auto;
