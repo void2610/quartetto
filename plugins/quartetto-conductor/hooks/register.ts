@@ -16,12 +16,8 @@ import { deployTargetsOf, recordDeployed } from "./lib/brief.js";
 import type { Caps } from "./lib/caps.js";
 import { maybeCompact, onSessionCompacted, recordStepUsage } from "./lib/compact.js";
 import { deliverPendingConsoleMessages, withToolContext } from "./lib/console-deliver.js";
-import { forgetViewedImagesForConsole, noteViewedImageForConsole } from "./lib/console-images.js";
-import {
-  checkUnansweredConsole,
-  clearUnanswered,
-  isConsoleReplyTool,
-} from "./lib/console-reply-guard.js";
+import { noteViewedImageForConsole } from "./lib/console-images.js";
+import { clearUnanswered } from "./lib/console-reply-guard.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -48,23 +44,24 @@ import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
 import {
   type GuardContext,
   applyG01,
-  checkG11,
-  checkToolCallSync,
   isMergeCall,
+  isWorkerStart,
   pushDeployDirs,
+  usesSharedPool,
 } from "./lib/guards.js";
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
-import { createCurlHubFetch, hubGet, hubPost } from "./lib/hub-client.js";
+import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken, resolveHubTokenFile } from "./lib/hub-token.js";
 import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
 import { fetchMergeGrant, fetchUsageGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
-import { checkSearchGuard, resetSearchCount } from "./lib/search-guard.js";
+import { resetSearchCount } from "./lib/search-guard.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
 import { state } from "./lib/state.js";
 import { checkTextAsk } from "./lib/text-ask.js";
+import { toolRefusal } from "./lib/tool-policy.js";
 import { missingTools, ownToolNames } from "./lib/tool-presence.js";
 import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
@@ -77,9 +74,8 @@ import {
   isVideoToolName,
   recordVideoSheetRead,
   runVideoFramesTool,
-  videoGuardRefusal,
 } from "./lib/video-frames.js";
-import { armFlush, confirmByReply, flushWake, restoreWakeQueue } from "./lib/wake-queue.js";
+import { armFlush, flushWake, restoreWakeQueue } from "./lib/wake-queue.js";
 import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./lib/wake.js";
 
 const PLUGIN_NAME = "quartetto-conductor";
@@ -564,22 +560,22 @@ export const register: Register = (on, _options) => {
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
-    if (/qt_exec_start$/.test(call.tool)) await ensureClaudeExecutorIds(caps, reg.hubUrl);
+    const starting = isWorkerStart(call);
+    if (starting) await ensureClaudeExecutorIds(caps, reg.hubUrl);
+    const usage = starting ? currentUsage(CLAUDE_USAGE_POOL_ID) : undefined;
     const ctx: GuardContext = {
       // G-20: repo の根からの相対パスで対象を決める
       sessionRoot: reg.sessionRoot,
       projectPolicies: state.projectPolicies,
       nonQuartettoDirs: await nonQuartettoDirsOf($, call),
-      usageLevel: currentUsage(CLAUDE_USAGE_POOL_ID)?.level,
-      usageText: currentUsage(CLAUDE_USAGE_POOL_ID)
-        ?.windows.map((w) => usageWindowText(w, new Date()))
-        .join("・"),
+      usageLevel: usage?.level,
+      usageText: usage?.windows.map((w) => usageWindowText(w, new Date())).join("・"),
       claudeExecutorIds: state.claudeExecutorIds,
       // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
       mergeGrant: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
       // G-15: 節約の水準での qt_exec_start のときだけ、人間の言いつけを Hub に問い合わせる
       usageGrantedUntil:
-        /qt_exec_start$/.test(call.tool) && currentUsage(CLAUDE_USAGE_POOL_ID)?.level !== "ok"
+        usesSharedPool(call, state) && usage && usage.level !== "ok"
           ? await fetchUsageGrant(caps.fetch, reg.hubUrl)
           : null,
       // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
@@ -599,42 +595,9 @@ export const register: Register = (on, _options) => {
       const delivery = await deliverPendingConsoleMessages(caps, reg.hubUrl).catch(() => null);
       return delivery ? withToolContext(result, delivery.appended) : result;
     };
-    const syncDecision = checkToolCallSync(call, ctx);
-    if (syncDecision.action !== "allow") return finish({ deny: syncDecision.reason });
-    const g11 = await checkG11(call, ctx);
-    if (g11 && g11.action !== "allow") return finish({ deny: g11.reason });
-    // 届いた録画を Conductor が見ないまま Worker へ返す・受け取るのを止める
-    if (!e.agentId) {
-      const unseenVideos = await videoGuardRefusal(caps, reg.hubUrl, call).catch(() => null);
-      if (unseenVideos) return finish({ deny: unseenVideos });
-    }
-    // サブエージェントの呼び出しは Conductor の返事と関係なく進むので止めない
-    if (!e.agentId) {
-      if (isConsoleReplyTool(e.tool) && reg.hubUrl) {
-        const replyTo = typeof input.in_reply_to === "string" ? [input.in_reply_to] : [];
-        const shown = state.unansweredConsole.items.map((m) => m.id);
-        if (Array.isArray(input.image_paths)) {
-          forgetViewedImagesForConsole(
-            input.image_paths.filter((p): p is string => typeof p === "string"),
-          );
-        }
-        await confirmByReply(caps, reg.hubUrl, [...shown, ...replyTo]).catch(() => 0);
-      }
-      const unanswered = checkUnansweredConsole(e.tool);
-      if (unanswered) return finish(unanswered);
-      const search = checkSearchGuard(e.tool, input);
-      if (search) {
-        // 止めた跡を Hub の出来事に残す。記録に失敗しても止めることは変えない
-        if (reg.hubUrl) {
-          void hubPost(caps.fetch, reg.hubUrl, "/v1/events", {
-            type: "conductor.search_denied",
-            payload: { tool: e.tool, count: state.searchCalls },
-          }).catch(() => undefined);
-        }
-        return finish(search);
-      }
-      state.lastToolCallAt = Date.now();
-    }
+    const refusal = await toolRefusal(caps, reg.hubUrl, call, ctx, !e.agentId);
+    if (refusal) return finish({ deny: refusal });
+    if (!e.agentId) state.lastToolCallAt = Date.now();
     const result = await next(e);
     // 受け取りの関門: Conductor が自分で開いた画像だけを、見た画像に数える
     if (!e.agentId && e.tool === "Read") {
