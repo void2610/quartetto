@@ -7,25 +7,15 @@
 import type { ExecutorAdapter } from "../pure/executor.js";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
-import { type CliEvents, type HeadlessCliSpec, createHeadlessCliAdapter } from "./cli-common.js";
+import {
+  type CliEvents,
+  type HeadlessCliSpec,
+  createHeadlessCliAdapter,
+  parseCliEvents,
+} from "./cli-common.js";
 
 export function parseAntigravityEvents(text: string): CliEvents {
-  const out: CliEvents = {
-    sessionId: null,
-    finalText: null,
-    errorText: null,
-    waiting: false,
-    note: null,
-  };
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
-    let ev: Record<string, unknown>;
-    try {
-      ev = JSON.parse(trimmed) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
+  return parseCliEvents(text, (out, ev) => {
     if (ev.event === "init" && typeof ev.conversation_id === "string") {
       out.sessionId = ev.conversation_id;
     } else if (ev.event === "step_update") {
@@ -59,8 +49,7 @@ export function parseAntigravityEvents(text: string): CliEvents {
             : `${status}${response ? `: ${response}` : ""}`;
       }
     }
-  }
-  return out;
+  });
 }
 
 export const antigravitySpec: HeadlessCliSpec = {

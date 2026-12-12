@@ -1,3 +1,4 @@
+import { API_AUTH_ENVS } from "@quartetto/core/pure/agents-hosts";
 // Conductor と同じ契約枠を使わないよう API キーで claude -p を裏に走らせる。config.base_url のある行は Anthropic 互換の提供元につなぐ
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import {
@@ -25,13 +26,15 @@ import {
   workerPluginDirOf,
   workerSettingsShell,
 } from "./claude-local.js";
-import { type CliEvents, type HeadlessCliSpec, createHeadlessCliAdapter } from "./cli-common.js";
+import {
+  type CliEvents,
+  type HeadlessCliSpec,
+  createHeadlessCliAdapter,
+  parseCliEvents,
+} from "./cli-common.js";
 
 /** 鍵で動いたことを示す init の apiKeySource (config.auth_env の 2 つ)。ほかの値は契約のログイン */
-const API_KEY_SOURCES = new Set(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
-
-/** config.auth_env で選べる、鍵を渡す環境変数 */
-const AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+const API_KEY_SOURCES = new Set<string>(API_AUTH_ENVS);
 
 /** claude-sdk-chat の設定かどうか。そうでなければ、ファイルの中身そのものが鍵 */
 function isSdkChatConfig(path: string): boolean {
@@ -72,22 +75,7 @@ function toolNote(block: { name?: unknown; input?: unknown }): string | null {
 }
 
 export function parseClaudeStreamEvents(text: string): CliEvents {
-  const out: CliEvents = {
-    sessionId: null,
-    finalText: null,
-    errorText: null,
-    waiting: false,
-    note: null,
-  };
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
-    let ev: Record<string, unknown>;
-    try {
-      ev = JSON.parse(trimmed) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
+  return parseCliEvents(text, (out, ev) => {
     if (typeof ev.session_id === "string" && ev.session_id) out.sessionId = ev.session_id;
     if (ev.type === "system" && ev.subtype === "init") {
       // 契約のログインで動いたら API の枠を使っていないので、続けさせず失敗として出す
@@ -96,7 +84,7 @@ export function parseClaudeStreamEvents(text: string): CliEvents {
       }
     } else if (ev.type === "assistant") {
       const content = (ev.message as { content?: unknown } | undefined)?.content;
-      if (!Array.isArray(content)) continue;
+      if (!Array.isArray(content)) return;
       for (const block of content as { type?: unknown; text?: unknown; name?: unknown }[]) {
         if (block.type === "tool_use") out.note = toolNote(block) ?? out.note;
         else if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
@@ -111,8 +99,7 @@ export function parseClaudeStreamEvents(text: string): CliEvents {
         out.finalText = result;
       }
     }
-  }
-  return out;
+  });
 }
 
 export const claudeApiSpec: HeadlessCliSpec = {
@@ -122,13 +109,12 @@ export const claudeApiSpec: HeadlessCliSpec = {
     "- 権限は事前に全て許可済み。確認を求める文を出しても返事は来ないので、そのまま進める",
     "- claude.ai の道具 (Artifact・リモートのセッション) は無い。画像や文書はファイルのパスを報告に書く",
   ],
-  takesClaudeModel: true,
   runCommand(lease, opts) {
     const keyFileRaw = workerConfigString(lease, "api_key_file");
     const keyFile = hostPath(keyFileRaw);
     const baseUrl = baseUrlOf(lease);
     const authEnv = workerConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
-    if (!(AUTH_ENVS as readonly string[]).includes(authEnv)) {
+    if (!API_KEY_SOURCES.has(authEnv)) {
       throw new Error(`config.auth_env が不正です: ${authEnv}`);
     }
     const promptFile = opts.resumeSessionId ? "followup.txt" : "brief.txt";

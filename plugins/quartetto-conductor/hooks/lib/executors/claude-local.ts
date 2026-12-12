@@ -573,7 +573,6 @@ export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
 
   return {
     kind: "claude-local",
-    takesModel: true,
 
     async start(lease, brief, options) {
       const locals = projectLocalsOf(lease.project.config);

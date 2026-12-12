@@ -1,5 +1,9 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
-import { type LeaseWithContext, workerHostConfigOf } from "./pure/executor.js";
+import {
+  type LeaseWithContext,
+  profileOf,
+  workerHostConfigOf,
+} from "./pure/executor.js";
 import { acceptanceRefusal } from "./acceptance.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
@@ -16,8 +20,7 @@ import { unitySlotCheck } from "./unity-budget.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
-const onHostFolder = (lease: LeaseWithContext): boolean =>
-  lease.executor.kind === "claude-local" || lease.executor.kind === "claude-api";
+const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
 // Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
   onHostFolder(lease) && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
@@ -103,20 +106,19 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
 // 閉じた・取り消した・起動に失敗した Worker のセッションを残さない。人間が開いたセッションは lease に結びつかないので触れない
 export const CLAUDE_SESSION_STEP: LifecycleStep = {
   name: "claude-session",
-  appliesTo: (lease) =>
-    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+  appliesTo: (lease) => profileOf(lease)?.session === "claude",
   cleanup: archiveLeaseSession,
 };
 
 export const MUSE_THREAD_STEP: LifecycleStep = {
   name: "muse-thread",
-  appliesTo: (lease) => lease.executor.kind === "muse",
+  appliesTo: (lease) => profileOf(lease)?.session === "muse",
   cleanup: archiveMuseThread,
 };
 
 export const MUSE_UNITY_STEP: LifecycleStep = {
   name: "muse-unity",
-  appliesTo: (lease) => lease.executor.kind === "muse",
+  appliesTo: (lease) => profileOf(lease)?.session === "muse",
   cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
 };
 
@@ -138,8 +140,7 @@ export const PROGRESS_ARTIFACT_BRIEF = [
 // 人間は途中経過を Console のタスクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
 export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
   name: "progress-artifact",
-  appliesTo: (lease) =>
-    lease.executor.kind === "claude-local" || lease.executor.kind === "claude-cloud",
+  appliesTo: (lease) => profileOf(lease)?.publish === true,
   brief: async () => ({ brief: PROGRESS_ARTIFACT_BRIEF }),
 };
 

@@ -32,6 +32,9 @@ const HOST_CONFIG_KEYS: Record<HostStart, Record<string, ConfigKey>> = {
   container: { environment_id: "string" },
 };
 
+export const API_AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+const CLI_CONFIG = { cli_path: "string", model: "string|null" } as const;
+
 const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
   /** relay_host は Conductor がいま動いている台。起こし直しで変わる */
   conductor: { relay_host: "string" },
@@ -39,17 +42,24 @@ const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
   /** api_key_file は鍵のありか。base_url は提供元の接続先 (ある行では model 必須)、auth_env は鍵の環境変数 */
   "claude-api": {
     api_key_file: "string",
-    cli_path: "string",
-    model: "string|null",
+    ...CLI_CONFIG,
     base_url: "string?",
-    auth_env: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+    auth_env: API_AUTH_ENVS,
   },
   /** control_host は Muse を操作するブラウザが動く台 */
   muse: { control_host: "string" },
   /** model は null なら CLI の既定のモデル */
-  antigravity: { cli_path: "string", model: "string|null" },
-  codex: { cli_path: "string", model: "string|null" },
+  antigravity: CLI_CONFIG,
+  codex: CLI_CONFIG,
 };
+
+/** アダプターが読む設定の持ち主は登録時の定義で決まる */
+export function isAgentConfigKey(kind: string, key: string): boolean {
+  return (
+    Object.hasOwn(AGENT_CONFIG_KEYS, kind) &&
+    Object.hasOwn(AGENT_CONFIG_KEYS[kind as AgentKind], key)
+  );
+}
 
 function configProblems(
   keys: Record<string, ConfigKey>,

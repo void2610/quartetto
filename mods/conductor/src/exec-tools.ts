@@ -12,6 +12,7 @@ import {
 } from "@quartetto/core/pure/executor";
 import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-schemas";
 import type { AutoPermissionApproval } from "@quartetto/core/pure/permission-approval";
+import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import type { Caps, HubFetch } from "./caps.js";
 import { createAdapter } from "./executors/registry.js";
 import { isAcceptedReportBranch } from "./executors/verify.js";
@@ -417,16 +418,17 @@ async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
   const adapter = createAdapter(caps, adapterKindOf(ctx));
   if (!adapter) return { lease, error: `${adapterKindOf(ctx)} のアダプターがありません` };
   try {
-    const model = workerModelFor(
-      input.work_kind as string | undefined,
-      input.model as string | undefined,
-    );
+    const policy = WORKER_PROFILES[adapter.kind].model;
+    const model =
+      policy === "api" || policy === "work_kind"
+        ? workerModelFor(input.work_kind as string | undefined, input.model as string | undefined)
+        : undefined;
     const { external_ref } = await adapter.start(ctx, brief, { model });
     // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
     // 準備の段が控えた値 (別の作業フォルダなど) も残し、閉じるときの片付けが読めるようにする
     const refWithBranch = {
       ...(ctx.lease.external_ref ?? {}),
-      ...(adapter.takesModel ? { model } : {}),
+      ...(model ? { model } : {}),
       ...external_ref,
       brief_branch: branch,
       brief_pr: pr,
@@ -493,16 +495,15 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     };
   }
   // Muse はサブチャットを分けても文脈の大部分を共有するので、作業ごとに新しいサブチャットを使い、使い回さない
-  if (oldCtx.executor.kind === "muse") {
+  const adapter = adapterFor(caps, oldCtx);
+  if (!WORKER_PROFILES[adapter.kind].reuse) {
     return {
       error: {
         code: "validation_failed",
-        message:
-          "Muse のサブチャットは使い回さず、作業ごとに分けます。次のタスクは qt_exec_start で新しいサブチャットに渡してください",
+        message: `${adapter.kind} はタスクごとに分けます。次のタスクは qt_exec_start で新しい Worker に渡してください`,
       },
     };
   }
-  const adapter = adapterFor(caps, oldCtx);
   const projectId = String(oldCtx.project.id);
   const executorId = String(oldCtx.lease.executor_id);
   // task_id が無い場合は goal からタスクを作る (FIX-08 と同じ)
@@ -525,6 +526,10 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
   }
   // branch_policy の無いプロジェクトは、旧 lease を返す前に補わずに止める
   requireBranchPolicy(oldCtx.project.config, oldCtx.project.id);
+  const model = adapter.modelForAssignment?.(
+    oldCtx,
+    workerModelFor(input.work_kind as string | undefined, input.model as string | undefined),
+  );
   const carriedRef: Obj = { ...(oldCtx.lease.external_ref ?? {}) };
   // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
@@ -545,15 +550,11 @@ async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> 
     taskId,
     String(lease.id),
   );
-  const model = adapter.modelForAssignment?.(
-    oldCtx,
-    workerModelFor(input.work_kind as string | undefined, input.model as string | undefined),
-  );
   // 指示書の段は新しいタスクを見る。タスクを読めなければ旧タスクの文を載せないよう、タスク無しで走らせる
   const briefCtx: LeaseWithContext = {
+    ...oldCtx,
     lease: lease as LeaseWithContext["lease"],
-    executor: oldCtx.executor,
-    project: oldCtx.project,
+    task: undefined,
   };
   const newTask = await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`).catch(() => null);
   if (newTask) briefCtx.task = newTask as LeaseWithContext["task"];
