@@ -1,0 +1,37 @@
+import type { UsageWindow } from "@quartetto/core/pure/usage";
+import { runArgvOnHost } from "../host-shell.js";
+import type { UsageReader } from "./usage-common.js";
+
+const MUSE_USAGE_TIMEOUT_MS = 120_000;
+
+/** qt-muse usage の出力 (JSON 1行) から窓を取り出す */
+export function parseQtMuseUsage(stdout: string): UsageWindow[] {
+  const line = stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  try {
+    const out = JSON.parse(line) as { windows?: unknown };
+    if (!Array.isArray(out.windows)) return [];
+    const windows: UsageWindow[] = [];
+    for (const w of out.windows as Record<string, unknown>[]) {
+      if (typeof w?.kind !== "string" || typeof w?.percent_used !== "number") continue;
+      windows.push({
+        kind: w.kind,
+        percent_used: w.percent_used,
+        resets_at: typeof w.resets_at === "string" ? w.resets_at : null,
+        ...(typeof w.remaining === "string" ? { remaining: w.remaining } : {}),
+      });
+    }
+    return windows;
+  } catch {
+    return [];
+  }
+}
+
+export const readMuseUsage: UsageReader = async (caps, agent) => {
+  const host = agent.config?.ssh_host;
+  if (typeof host !== "string" || !host) {
+    throw new Error(`agent ${agent.id} の config.ssh_host がありません`);
+  }
+  const { result } = await runArgvOnHost(caps, host, ["qt-muse", "usage"], MUSE_USAGE_TIMEOUT_MS);
+  if (result.exitCode !== 0) return [];
+  return parseQtMuseUsage(result.stdout);
+};

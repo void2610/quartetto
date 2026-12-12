@@ -1,4 +1,4 @@
-// Claude の契約枠の使用量 (5時間・1週間の窓)。mod が測って Hub の pool に書き、Console と通知のブリーフが読む。
+import { AGENT_CATALOG } from "./agent-catalog.js";
 
 /** 1つの窓。kind は five_hour / seven_day (ゲートウェイでは spend_limit もありうる) */
 export interface UsageWindow {
@@ -11,7 +11,7 @@ export interface UsageWindow {
   remaining?: string | null;
 }
 
-/** ok: ふつう / save: 節約 (新しい作業は Muse へ) / stop: 上限の手前 (Claude の Worker を止める) */
+/** 水準は各契約で共通。作業を止めるかどうかは Conductor が決める。 */
 export type UsageLevel = "ok" | "save" | "stop";
 
 export interface PoolUsage {
@@ -45,8 +45,7 @@ export function remainingPercentOf(w: UsageWindow): number {
   return 100 - usagePercentOf(w);
 }
 
-/** Claude の契約枠の pool の id (Conductor の USAGE_SOURCES の Claude 側と同じ) */
-export const CLAUDE_USAGE_POOL_ID = "claude-subscription";
+export const CLAUDE_USAGE_POOL_ID = AGENT_CATALOG.claude.usage.poolId;
 
 /**
  * pools から Claude の契約枠の使用量を id だけで取り出す。見つからなければ null。
