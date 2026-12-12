@@ -359,8 +359,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           // 許可のカードは求めている内容の文ごと Conductor に渡して判断させる
           return {
             state: "needs_input",
+            approval_waiting: true,
             questions: [
-              `${out.permission_chat_title ? `サイドチャット「${out.permission_chat_title}」で` : ""}${
+              `承認待ち：${out.permission_chat_title ? `サイドチャット「${out.permission_chat_title}」で` : ""}${
                 out.permission_request ?? out.approval_request ?? "Muse が承認を求めています"
               }`,
             ],

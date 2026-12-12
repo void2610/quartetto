@@ -63,6 +63,7 @@ import {
   buttonLabelMatches,
   decideSideChatScan,
   detectMuseError,
+  permissionCardPaired,
   permissionCardPresent,
   pickPermissionCardText,
   readSideChatScanRecord,
@@ -894,7 +895,12 @@ export class MuseDriver {
       // 許可のカード (許可する/許可しない の対) は、本文ごと読む。カードがあれば承認より優先する
       const permissionText = await this.permissionCardText(page);
       let approvalText: string | null = null;
-      if (!permissionText) {
+      const denyPresent =
+        !permissionText &&
+        (await Promise.all(
+          SELECTORS.denyNameParts.map((part) => findButtonInConversation(page, part)),
+        ).then((found) => found.some(Boolean)));
+      if (!permissionText && denyPresent) {
         for (const part of SELECTORS.approvalNameParts) {
           const approvalButton = await findButtonInConversation(page, part);
           if (approvalButton) {
@@ -1481,18 +1487,25 @@ export class MuseDriver {
       if (denyButton) break;
     }
     if (!denyButton) return null;
-    const ancestorTexts = await denyButton
+    const ancestors = await denyButton
       .evaluate((el) => {
         const texts: string[] = [];
+        const labels: string[][] = [];
         let node: HTMLElement | null = el as HTMLElement;
         for (let depth = 0; depth < 10 && node; depth++) {
           texts.push(node.innerText ?? "");
+          labels.push(
+            Array.from(node.querySelectorAll('button, [role="button"]')).map(
+              (b) => (b as HTMLElement).innerText || b.getAttribute("aria-label") || "",
+            ),
+          );
           node = node.parentElement;
         }
-        return texts;
+        return { texts, labels };
       })
-      .catch(() => [] as string[]);
-    return pickPermissionCardText(ancestorTexts) ?? "許可を求められています";
+      .catch(() => ({ texts: [] as string[], labels: [] as string[][] }));
+    if (!permissionCardPaired(ancestors.labels)) return null;
+    return pickPermissionCardText(ancestors.texts) ?? "許可を求められています";
   }
 
   /** 会話の列に承認側のボタン (許可する・承認する・一度だけ許可・素の許可) が見えるか */

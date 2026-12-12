@@ -283,7 +283,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(await createMuseAdapter(perm).status(ctx)).toEqual({
       state: "needs_input",
-      questions: [card],
+      approval_waiting: true,
+      questions: [`承認待ち：${card}`],
     });
     // 別のサイドチャットに出ている許可の求めは、どのサイドチャットかを見出しで添える
     const side = fakeCaps(
@@ -297,7 +298,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(await createMuseAdapter(side).status(ctx)).toEqual({
       state: "needs_input",
-      questions: [`サイドチャット「許可待ちのサイドチャット」で${card}`],
+      approval_waiting: true,
+      questions: [`承認待ち：サイドチャット「許可待ちのサイドチャット」で${card}`],
     });
   });
 

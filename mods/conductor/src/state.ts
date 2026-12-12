@@ -118,6 +118,8 @@ export interface ConductorState {
       epoch?: number;
       /** 済み報告はあるが成果物の URL が無く、関門で止めている */
       deliverableWaiting?: boolean;
+      /** 本物の承認カードで止まっている */
+      approvalWaiting?: boolean;
     }
   >;
   /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */

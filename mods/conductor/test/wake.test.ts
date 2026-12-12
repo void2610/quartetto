@@ -1256,6 +1256,28 @@ describe("起床ループ (7.7)", () => {
       expect(state.execStatusCache[lease.id]?.state).toBe("needs_input");
     });
 
+    it("承認待ちは1回見た時点で記録して起こす", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      let approval = false;
+      const deps = {
+        getExecStatus: async () =>
+          approval
+            ? {
+                state: "needs_input",
+                approval_waiting: true,
+                questions: ["承認待ち：許可しますか"],
+              }
+            : { state: "working" },
+      };
+      await wakeTick(caps, "https://hub.example", deps, new Date(base));
+      approval = true;
+      await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+      expect(statusPosts(posted)).toHaveLength(2);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("承認待ち");
+      expect(state.execStatusCache[lease.id]?.approvalWaiting).toBe(true);
+    });
+
     it("working へ戻る揺れは数え直しになり、経過に残らない", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       let current = "working";
