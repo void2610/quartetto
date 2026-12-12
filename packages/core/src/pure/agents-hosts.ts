@@ -24,7 +24,8 @@ export function limitHandoffOf(kind: string): AgentKind | null {
   return LIMIT_HANDOFF[kind as AgentKind] ?? null;
 }
 
-type ConfigKey = "string" | "string|null";
+/** "string?" は省略できる文字列。配列は省略できる取りうる値 */
+type ConfigKey = "string" | "string|null" | "string?" | readonly string[];
 
 const HOST_CONFIG_KEYS: Record<HostStart, Record<string, ConfigKey>> = {
   relay: { ssh_host: "string", platform: "string", repo_root: "string" },
@@ -35,8 +36,14 @@ const AGENT_CONFIG_KEYS: Record<AgentKind, Record<string, ConfigKey>> = {
   /** relay_host は Conductor がいま動いている台。起こし直しで変わる */
   conductor: { relay_host: "string" },
   claude: {},
-  /** api_key_file は枠の秘密のありか。model は null なら work_kind で決まる */
-  "claude-api": { api_key_file: "string", cli_path: "string", model: "string|null" },
+  /** api_key_file は鍵のありか。base_url は提供元の接続先 (ある行では model 必須)、auth_env は鍵の環境変数 */
+  "claude-api": {
+    api_key_file: "string",
+    cli_path: "string",
+    model: "string|null",
+    base_url: "string?",
+    auth_env: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+  },
   /** control_host は Muse を操作するブラウザが動く台 */
   muse: { control_host: "string" },
   /** model は null なら CLI の既定のモデル */
@@ -50,10 +57,29 @@ function configProblems(
 ): string[] {
   return Object.entries(keys).flatMap(([key, type]) => {
     const value = config[key];
+    if (type === "string?" && value === undefined) return [];
+    if (Array.isArray(type)) {
+      return value === undefined || (typeof value === "string" && type.includes(value))
+        ? []
+        : [key];
+    }
     if (typeof value === "string" && value.length > 0) return [];
     if (type === "string|null" && value === null) return [];
     return [key];
   });
+}
+
+/** base_url の形。http(s) の URL でなければ、その鍵の名前を問題として返す */
+function baseUrlProblems(config: Record<string, unknown>): string[] {
+  const value = config.base_url;
+  if (value === undefined) return [];
+  if (typeof value !== "string" || !value) return ["base_url"];
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? [] : ["base_url"];
+  } catch {
+    return ["base_url"];
+  }
 }
 
 /** 台の config の欠けを鍵の名前で返す */
@@ -63,7 +89,23 @@ export function hostConfigProblems(start: HostStart, config: Record<string, unkn
 
 /** エージェントの config の欠けを鍵の名前で返す */
 export function agentConfigProblems(kind: AgentKind, config: Record<string, unknown>): string[] {
-  return configProblems(AGENT_CONFIG_KEYS[kind], config);
+  const problems = configProblems(AGENT_CONFIG_KEYS[kind], config);
+  if (kind !== "claude-api") return problems;
+  for (const problem of baseUrlProblems(config)) {
+    if (!problems.includes(problem)) problems.push(problem);
+  }
+  // 提供元の行では、work_kind の別名 (sonnet など) が提供元に通らないので model を必須にする
+  const baseUrl = config.base_url;
+  const model = config.model;
+  if (
+    typeof baseUrl === "string" &&
+    baseUrl.length > 0 &&
+    !(typeof model === "string" && model.length > 0) &&
+    !problems.includes("model")
+  ) {
+    problems.push("model");
+  }
+  return problems;
 }
 
 /** エージェントがその台で動けるか。組ごとの行は持たず、台に要るものを台が出すものと突き合わせる */

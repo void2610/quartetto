@@ -1,10 +1,12 @@
-// Conductor と同じ契約枠を使わないよう、claude-sdk-chat の API キー (Claude Platform の使用量) で claude -p を裏に走らせる
+// Conductor と同じ契約枠を使わないよう API キーで claude -p を裏に走らせる。config.base_url のある行は Anthropic 互換の提供元につなぐ
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import {
   type ExecutorAdapter,
   type LeaseWithContext,
   qtBranchName,
   requireBranchPolicy,
+  workerConfigNullable,
+  workerConfigOptional,
   workerConfigString,
 } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
@@ -23,8 +25,30 @@ import {
 } from "./claude-local.js";
 import { type CliEvents, type HeadlessCliSpec, createHeadlessCliAdapter } from "./cli-common.js";
 
-/** API キーで動いたことを示す init の apiKeySource。ほかの値は契約のログインで動いている */
-const API_KEY_SOURCE = "ANTHROPIC_API_KEY";
+/** 鍵で動いたことを示す init の apiKeySource (config.auth_env の 2 つ)。ほかの値は契約のログイン */
+const API_KEY_SOURCES = new Set(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
+
+/** config.auth_env で選べる、鍵を渡す環境変数 */
+const AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+
+/** claude-sdk-chat の設定かどうか。そうでなければ、ファイルの中身そのものが鍵 */
+function isSdkChatConfig(path: string): boolean {
+  return /(^|\/)claude-sdk-chat\/config\.json$/.test(path);
+}
+
+/** 提供元の接続先 (config.base_url)。無ければ Anthropic */
+function baseUrlOf(lease: LeaseWithContext): string | null {
+  return workerConfigOptional(lease, "base_url");
+}
+
+/** 提供元の行のモデル (config.model 必須)。work_kind の別名は提供元に通らないので補わずに投げる */
+function providerModelOf(lease: LeaseWithContext): string {
+  const model = workerConfigNullable(lease, "model");
+  if (!model) {
+    throw new Error("base_url のある claude-api の行には config.model が要ります");
+  }
+  return model;
+}
 
 /** ~/ で始まるパスを、ホストのシェルで $HOME を展開する形にする */
 function hostPath(path: string): string {
@@ -61,7 +85,7 @@ export function parseClaudeStreamEvents(text: string): CliEvents {
     if (typeof ev.session_id === "string" && ev.session_id) out.sessionId = ev.session_id;
     if (ev.type === "system" && ev.subtype === "init") {
       // 契約のログインで動いたら API の枠を使っていないので、続けさせず失敗として出す
-      if (typeof ev.apiKeySource === "string" && ev.apiKeySource !== API_KEY_SOURCE) {
+      if (typeof ev.apiKeySource === "string" && !API_KEY_SOURCES.has(ev.apiKeySource)) {
         out.errorText = `API キーでなく ${ev.apiKeySource} で動きました`;
       }
     } else if (ev.type === "assistant") {
@@ -94,24 +118,49 @@ export const claudeApiSpec: HeadlessCliSpec = {
   ],
   takesClaudeModel: true,
   runCommand(lease, opts) {
-    const keyFile = hostPath(workerConfigString(lease, "api_key_file"));
+    const keyFileRaw = workerConfigString(lease, "api_key_file");
+    const keyFile = hostPath(keyFileRaw);
+    const baseUrl = baseUrlOf(lease);
+    const authEnv = workerConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
+    if (!(AUTH_ENVS as readonly string[]).includes(authEnv)) {
+      throw new Error(`config.auth_env が不正です: ${authEnv}`);
+    }
     const promptFile = opts.resumeSessionId ? "followup.txt" : "brief.txt";
+    // 提供元の行では継いだ Anthropic の鍵を外し、選んだ変数にだけ提供元の鍵と config.model を渡す
+    const providerModel = baseUrl ? providerModelOf(lease) : null;
+    const env = baseUrl
+      ? [
+          "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN",
+          `ANTHROPIC_BASE_URL=${shellQuote(baseUrl)}`,
+          `${authEnv}="$KEY"`,
+          `ANTHROPIC_MODEL=${shellQuote(providerModel as string)}`,
+          `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(providerModel as string)}`,
+          `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(providerModel as string)}`,
+          `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(providerModel as string)}`,
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+        ]
+      : authEnv === "ANTHROPIC_API_KEY"
+        ? ["env -u CLAUDE_CODE_OAUTH_TOKEN", 'ANTHROPIC_API_KEY="$KEY"']
+        : ["env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY", 'ANTHROPIC_AUTH_TOKEN="$KEY"'];
+    const model = providerModel ?? opts.model;
     const claude = [
-      "env -u CLAUDE_CODE_OAUTH_TOKEN",
-      'ANTHROPIC_API_KEY="$KEY"',
+      ...env,
       hostPath(opts.binary),
       "-p --output-format stream-json --verbose",
       "--permission-mode bypassPermissions",
       `--settings "${localPaths(lease).settings}"`,
-      opts.model ? `--model ${shellQuote(opts.model)}` : "",
+      model ? `--model ${shellQuote(model)}` : "",
       opts.resumeSessionId ? `--resume ${shellQuote(opts.resumeSessionId)}` : "",
       `< ${shellQuote(`${opts.dir}/${promptFile}`)}`,
     ]
       .filter(Boolean)
       .join(" ");
-    // キーはホストの claude-sdk-chat の設定から実行のたびに読み、Conductor にもログにも出さない
+    // 鍵は台のファイルから実行のたびに読む。claude-sdk-chat の設定は plutil、それ以外は中身そのもの (空白は tr で落とす)
+    const readKey = isSdkChatConfig(keyFileRaw)
+      ? `plutil -extract apiKey raw -o - ${keyFile} 2>/dev/null`
+      : `tr -d '[:space:]' < ${keyFile} 2>/dev/null`;
     return [
-      `{ KEY=$(plutil -extract apiKey raw -o - ${keyFile} 2>/dev/null)`,
+      `{ KEY=$(${readKey})`,
       `if [ -z "$KEY" ]; then echo "API キーを ${keyFile.replace(/"/g, "")} から読めません" >&2; (exit 96)`,
       `else ${claude}`,
       "fi; }",
@@ -137,9 +186,12 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
       }
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
-      const model = options?.model ?? "";
-      // 設定を書くスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す
-      if (!/^[A-Za-z0-9._[\]-]*$/.test(model)) throw new Error(`モデル名が不正です: ${model}`);
+      // 提供元の行では config.model で動かす (work_kind の別名は提供元に通らない)
+      const model = baseUrlOf(lease) ? providerModelOf(lease) : (options?.model ?? "");
+      // 設定を書くスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す (提供元のモデル名の / と : を含む)
+      if (!/^[A-Za-z0-9._[\]\/:@-]*$/.test(model)) {
+        throw new Error(`モデル名が不正です: ${model}`);
+      }
       const branch = parseBriefHeaders(brief).branch ?? qtBranchName(taskId, branchSlug(lease));
       const policy = requireBranchPolicy(lease.project.config, lease.project.id);
       const makeBranch = branch !== policy.base;
@@ -166,7 +218,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
           `${paths.repoDir} に未コミットの変更が ${dirty[1]} 件あるため起動しませんでした。変更を片付けてから始め直してください`,
         );
       }
-      const started = await base.start(lease, brief, options);
+      const started = await base.start(lease, brief, { ...options, model: model || undefined });
       const workdir = out.match(/QT_WORKDIR=(.*)/)?.[1]?.trim();
       return {
         external_ref: {

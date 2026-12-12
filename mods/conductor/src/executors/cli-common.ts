@@ -63,7 +63,7 @@ export interface HeadlessCliSpec {
 /** 写しの起動を試す回数 (0.5 秒ごと、計 10 秒) */
 const FIXED_PATH_PROBE_TICKS = 20;
 
-// credit balance は API キーの実行先 (claude-api) で、前払いの残高が尽きたときの文
+// credit balance は残高切れ、429 は提供元を含む回数・枠の上限で断られたときの文 (claude-api)
 const USAGE_LIMIT_RE = /usage limit|rate.?limit|quota|429|too many requests|credit balance/i;
 
 function str(value: unknown): string | null {
@@ -322,6 +322,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Exe
       if (finalText) {
         return verifyFinished(caps.toolCall, lease, finalText, caps.processRun);
       }
+      // イベントを出さずに上限 (429 など) で止まったときも、失敗でなく上限として出す
+      if (USAGE_LIMIT_RE.test(run.stderrTail)) return { state: "usage_limited" };
       if (run.exitCode !== null && run.exitCode !== 0) {
         return {
           state: "failed",

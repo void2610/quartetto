@@ -232,6 +232,43 @@ describe("エージェントと台の登録と lease", () => {
     expect(agent.body.error.details.missing).toEqual(["cli_path", "model"]);
   });
 
+  it("base_url があって model の無い claude-api の行は断り、model があれば通す", async () => {
+    const body = (config: Record<string, unknown>) => ({
+      kind: "claude-api",
+      name: "provider-a",
+      pool_id: null,
+      needs: ["tool:claude", "key:provider-a"],
+      abilities: ["coding"],
+      max_concurrency: 1,
+      config,
+      enabled: true,
+      sort_order: 80,
+    });
+    const config = {
+      api_key_file: "~/.config/quartetto/keys/provider-a",
+      cli_path: "~/.local/bin/claude",
+      base_url: "https://api.example.com/anthropic",
+      auth_env: "ANTHROPIC_AUTH_TOKEN",
+    };
+    const noModel = await put("/v1/agents/provider-a", body({ ...config, model: null }));
+    expect(noModel.status).toBe(400);
+    expect(noModel.body.error.code).toBe("validation_failed");
+    expect(noModel.body.error.details.missing).toEqual(["model"]);
+    const missingModel = await put("/v1/agents/provider-a", body(config));
+    expect(missingModel.status).toBe(400);
+    expect(missingModel.body.error.details.missing).toContain("model");
+    const ok = await put("/v1/agents/provider-a", body({ ...config, model: "provider/model-x" }));
+    expect(ok.status).toBe(200);
+    expect(ok.body.config).toEqual({ ...config, model: "provider/model-x" });
+    // auth_env の値が決まった 2 つでなければ断る
+    const badAuth = await put(
+      "/v1/agents/provider-a",
+      body({ ...config, model: "provider/model-x", auth_env: "SOME_KEY" }),
+    );
+    expect(badAuth.status).toBe(400);
+    expect(badAuth.body.error.details.missing).toEqual(["auth_env"]);
+  });
+
   it("台を置き換えても、台の報告が書いたラベルは残す", async () => {
     const res = await put("/v1/hosts/mac-a", {
       name: "mac-a",
