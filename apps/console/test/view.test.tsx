@@ -2935,6 +2935,40 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(screen.queryByRole("dialog", { name: "mac-a の設定" })).toBeNull();
   });
 
+  it("一覧でプライマリを切り替え、保存に失敗したら今の担当を保つ", async () => {
+    const snapshot = structuredClone(detailSnapshot);
+    for (const a of snapshot.agents ?? []) a.is_primary = a.kind === "muse";
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { container } = render(<AppView snapshot={snapshot} now={now} route="#/resources" />);
+      const primary = () =>
+        container.querySelector(".res-name .chip-blue")?.parentElement?.querySelector("a")
+          ?.textContent;
+      expect(primary()).toBe("Muse");
+      const choose = async () => {
+        fireEvent.click(screen.getByLabelText("Claude の設定"));
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "プライマリにする" }));
+        });
+      };
+      await choose();
+      expect(primary()).toBe("Muse");
+      await choose();
+      expect(primary()).toBe("Claude");
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/agents/claude/settings",
+        expect.objectContaining({ body: JSON.stringify({ is_primary: true }) }),
+      );
+      expect(container.querySelectorAll(".res-name .chip-blue")).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("エージェント詳細の「…」で優先順位を下げると隣と入れ替えて保存し、位置がすぐ変わる", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
