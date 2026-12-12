@@ -23,7 +23,7 @@ describe("人間に出す文の禁じ語", () => {
     expect(findForbiddenHumanWord("host-a と host-c で見ます")).toBeNull();
   });
 
-  it("qt_console_reply に禁じ語があれば断り、台の id で書いた文は通る", async () => {
+  it("qt_console_reply に禁じ語があれば断り、ホスト ID で書いた文は通る", async () => {
     const calls: string[] = [];
     const fetch = (async (url: string) => {
       calls.push(url);
@@ -39,7 +39,9 @@ describe("人間に出す文の禁じ語", () => {
       text: "2 台目の Mac で確かめます",
     });
     expect(refused).toMatchObject({ error: { code: "validation_failed" } });
-    expect(JSON.stringify(refused)).toContain("台は Hub の台の id で書く");
+    expect(JSON.stringify(refused)).toContain(
+      "ホスト名は Hub に登録されたホスト ID で指定してください",
+    );
     expect(calls).toEqual([]);
 
     const passed = await runHubTool(fetch, "https://hub.example", "qt_console_reply", {
@@ -119,7 +121,7 @@ describe("人間に出す文の禁じ語", () => {
     expect(checkForbiddenHumanWords("2 台目の Mac で確かめました", "turn-1")).toBe("bounced");
     expect(state.wakeQueue.items).toHaveLength(1);
     expect(state.wakeQueue.items[0]?.category).toBe("attention");
-    expect(state.wakeQueue.items[0]?.text).toContain("台は Hub の台の id で書き");
+    expect(state.wakeQueue.items[0]?.text).toContain("Hub に登録されたホスト ID を使い");
 
     expect(checkForbiddenHumanWords("2台目で確かめました", "turn-2")).toBe("passed");
     expect(state.wakeQueue.items).toHaveLength(1);

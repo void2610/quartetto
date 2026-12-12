@@ -107,7 +107,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sent.endsWith("```\n")).toBe(true);
   });
 
-  it("lease に台があれば、その台だけに入ってよいことと、台の許す使い方を書く", async () => {
+  it("lease に台があれば、そのホストだけに入ってよいことと、台の許す使い方を書く", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
     const onHost = {
@@ -121,7 +121,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     await createMuseAdapter(caps).start(onHost, "# 目的\nやる\n# 報告\n");
     const sent = seen[0]?.[4] ?? "";
     expect(sent).toContain(
-      "この作業で入ってよい台は mac-b だけで、次の範囲で許可されている：Unity と Xcode を使ってよい。ほかの台には入らない",
+      "この作業で接続してよいホストは mac-b だけで、次の範囲で許可されている：Unity と Xcode を使ってよい。ほかのホストには入らない",
     );
     expect(sent).not.toContain("mac-a・mac-b に入って Unity を使う");
   });
@@ -678,13 +678,13 @@ describe("Muse の ssh_host に既定 (mac-a) を補わない", () => {
     );
   });
 
-  it("見回りが使う museHostOf は、Muse の control_host の台の ssh_host を返し、無ければ誤りにする", () => {
+  it("見回りが使う museHostOf は、Muse の control_host のホストの ssh_host を返し、無ければ誤りにする", () => {
     const agents = { items: [{ id: "muse", kind: "muse", config: { control_host: "mac-b" } }] };
     expect(
       museHostOf(agents, { items: [{ id: "mac-b", config: { ssh_host: "mac-b.relay" } }] }),
     ).toBe("mac-b.relay");
     expect(() => museHostOf(agents, { items: [{ id: "mac-b", config: {} }] })).toThrow(
-      "agent muse の control_host の台 mac-b に config.ssh_host がありません",
+      "agent muse の control_host のホスト mac-b に config.ssh_host がありません",
     );
     expect(museHostOf({ items: [] }, { items: [] })).toBeNull();
   });

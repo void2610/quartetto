@@ -29,10 +29,10 @@ export interface ConsoleAgendaItem {
   attachments?: ConsoleAttachmentMeta[];
 }
 
-/** 控えの画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
+/** 確認事項の画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
 export type ConsoleAgendaListStatus = "open" | "done";
 
-/** 控えの画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
+/** 確認事項の画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
 export interface ConsoleAgendaListItem {
   id: string;
   kind: string;
@@ -51,19 +51,19 @@ export interface ConsoleAgendaListItem {
   ref_message_id: string | null;
 }
 
-/** 控えの画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
+/** 確認事項の画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
 export interface ConsoleAgendaListQuery {
   status: ConsoleAgendaListStatus;
   cursor?: string | null;
 }
 
-/** 控えの画面の1ページ (30件)。続きがあれば next_cursor が付く */
+/** 確認事項の画面の1ページ (30件)。続きがあれば next_cursor が付く */
 export interface ConsoleAgendaListPage {
   items: ConsoleAgendaListItem[];
   next_cursor: string | null;
 }
 
-/** 控えの画面の1ページの件数 */
+/** 確認事項の画面の1ページの件数 */
 export const AGENDA_LIST_PAGE_SIZE = 30;
 
 export interface ConsoleTaskItem {
@@ -84,7 +84,7 @@ export interface ConsoleLeaseItem {
   executor_id: string;
   /** lease のエージェント (leases.agent_id)。古い Hub では届かない */
   agent_id?: string | null;
-  /** lease の台 (leases.host_id)。台が決まらない lease と古い Hub では null / 無し */
+  /** lease のホスト (leases.host_id)。ホストが決まらない lease と古い Hub では null / 無し */
   host_id?: string | null;
   project_id: string;
   task_id: string | null;
@@ -231,7 +231,7 @@ export interface ConsoleExecutorItem {
   ssh_host: string | null;
   /** ssh_host を持たないものは null、持つものは接続中なら true、切れていれば false */
   agent_connected: boolean | null;
-  /** この実行先のエージェントと台 (executors.agent_id / host_id)。古い Hub では届かない */
+  /** この実行先のエージェントとホスト (executors.agent_id / host_id)。古い Hub では届かない */
   agent_id?: string | null;
   host_id?: string | null;
 }
@@ -249,13 +249,13 @@ export interface ConsoleAgentItem {
   enabled: boolean;
   sort_order: number;
   active: number;
-  /** 組める台の id (agentFitHostIds の計算結果。台の並びのまま) */
+  /** 対応ホスト ID (agentFitHostIds の計算結果。ホストの並びのまま) */
   fit_host_ids: string[];
   created_at: string;
   updated_at: string;
 }
 
-/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (台の空きに数えない) */
+/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (ホストの空きに数えない) */
 export interface ConsoleHostItem {
   id: string;
   name: string;
@@ -268,7 +268,7 @@ export interface ConsoleHostItem {
   enabled: boolean;
   sort_order: number;
   active: number;
-  /** 中継で入る台は接続中なら true、切れていれば false。入れ物を作る台は null */
+  /** 中継で入るホストは接続中なら true、切れていれば false。コンテナを作るホストは null */
   connected: boolean | null;
   created_at: string;
   updated_at: string;
@@ -302,7 +302,7 @@ export interface ConsoleExecutorDetail {
   events: ConsoleEventItem[];
 }
 
-/** エージェントと台の詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
+/** エージェントとホストの詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
 export interface ConsoleResourceEventItem extends ConsoleEventItem {
   task_title: string | null;
   agent_id: string | null;
@@ -318,7 +318,7 @@ export interface ConsoleAgentDetail {
   events: ConsoleResourceEventItem[];
 }
 
-/** host(id) の中身。台本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
+/** host(id) の中身。ホスト本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
 export interface ConsoleHostDetail {
   host: ConsoleHostItem;
   leases: ConsoleLeaseItem[];
@@ -371,14 +371,14 @@ export interface ConsoleSnapshot {
   projects: ConsoleProjectItem[];
   executors: ConsoleExecutorItem[];
   pools: ConsolePoolItem[];
-  /** エージェントと台 (リソース画面)。古い Hub では届かない */
+  /** エージェントとホスト (リソース画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
   hosts?: ConsoleHostItem[];
   /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
   conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
   memory_review_count?: number;
-  /** 開いている控え (判断のカード以外) の件数。左の一覧の「控え」に出す。古い Hub では届かない */
+  /** 未完了の確認事項 (判断のカード以外) の件数。左の一覧の「確認事項」に出す。古い Hub では届かない */
   agenda_open_count?: number;
 }
 
@@ -517,7 +517,7 @@ export interface ConsoleMediaRead {
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
-  /** 控えの画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
+  /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
   agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
@@ -538,7 +538,7 @@ export interface ConsoleApiShape {
   executor(id: string): Promise<ConsoleExecutorDetail>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   agent(id: string): Promise<ConsoleAgentDetail>;
-  /** 台の詳細: 本体・active な lease・経過 (新しい順、上限50件) */
+  /** ホストの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   host(id: string): Promise<ConsoleHostDetail>;
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
@@ -569,14 +569,14 @@ export interface ConsoleApiShape {
   reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderAgents(ids: string[]): Promise<{ ok: boolean }>;
-  /** 台の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
+  /** ホストの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderHosts(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateAgentSettings(
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }>;
-  /** 台の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
+  /** ホストの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateHostSettings(
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
@@ -603,6 +603,6 @@ export interface ConsoleApiShape {
   cancelTask(id: string): Promise<{ ok: boolean }>;
   /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
   artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;
-  /** Conductor の台の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
+  /** Conductor の稼働ホストの中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
   conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }
