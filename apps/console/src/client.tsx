@@ -2,6 +2,7 @@
 // CN-14: note は送ったら読み直しを待たずに一覧へ足し、失敗したらその場で失敗と理由を出す。
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
+  ConsoleAgendaChange,
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
   ConsoleAgentDetail,
@@ -119,6 +120,11 @@ async function loadArtifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifa
 }
 
 /** 控えの画面の1ページを引く。失敗したら Hub の理由を読んで投げる (画面が1行で出す) */
+async function changeAgenda(command: ConsoleAgendaChange) {
+  await postJson("/api/agenda", command);
+  refreshAll();
+}
+
 async function loadAgenda(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage> {
   const q = new URLSearchParams({ status: query.status });
   if (query.cursor) q.set("cursor", query.cursor);
@@ -240,6 +246,7 @@ function renderApp(): void {
       onLoadMemory={loadMemory}
       onLoadArtifacts={loadArtifacts}
       onLoadAgenda={loadAgenda}
+      onChangeAgenda={changeAgenda}
       onAnswerMemoryReview={answerMemoryReview}
       onMemoryInstruction={sendMemoryInstruction}
       onAddMemory={addMemory}

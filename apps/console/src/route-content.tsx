@@ -60,6 +60,7 @@ export function RouteContent({
           openCount={snapshot.agenda_open_count}
           now={now}
           onLoad={props.onLoadAgenda ?? loadNoAgenda}
+          onChange={props.onChangeAgenda}
         />
       );
     case "artifacts":
