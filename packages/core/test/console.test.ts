@@ -710,6 +710,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(taskStatusLabel("in_progress")).toBe("進行中");
     expect(taskStatusLabel("waiting")).toBe("待ち");
     expect(taskStatusLabel("review")).toBe("レビュー");
+    expect(taskStatusLabel("deploy_waiting")).toBe("デプロイ待ち");
     expect(taskStatusLabel("done")).toBe("完了");
     expect(taskStatusLabel("cancelled")).toBe("取り消し");
     expect(taskStatusLabel("unknown_state")).toBe("unknown_state");
@@ -1064,6 +1065,9 @@ describe("タスクがいま何を待っているか", () => {
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "released" }], [], null),
     ).toBe("担当の Worker はいません（閉じています）");
+    expect(taskNowLine({ status: "deploy_waiting", data: {} }, [], [], null)).toBe(
+      "本番へのデプロイ待ちです（Conductor が出します）",
+    );
   });
 });
 
