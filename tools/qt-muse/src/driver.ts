@@ -2,7 +2,7 @@
 // プロファイルはリポジトリに入れない。初回だけ人間が手動でログインする。
 // 実画面の形 (2026-11-28 確認): 送信は Enter。タスクは /thread/<uuid> の URL を持つ。
 // 入力欄は textarea[aria-label="メッセージ"]、発言は .hatch-chat-groupable-bubble。
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
@@ -65,6 +65,7 @@ import {
   buttonLabelMatches,
   decideSideChatScan,
   detectMuseError,
+  permissionButtonMissingMessage,
   permissionCardPaired,
   permissionCardPresent,
   pickPermissionCardText,
@@ -175,26 +176,53 @@ export interface MuseTaskSummary {
   updated_at: string | null;
 }
 
+/** 診断の保存結果。書けたときだけ実在する撮影と DOM のパスを持ち、
+ *  書けなかったときは保存先を名乗らず失敗の理由だけを持つ */
+export type DiagnosticsResult =
+  | { path: string; failure?: undefined }
+  | { path?: undefined; failure: string };
+
 /** MU-05: 終了コード 3 (画面の要素が見つからない) に対応する失敗 */
 export class DriverError extends Error {
   readonly diagnostics?: string;
-  constructor(message: string, diagnostics?: string) {
-    super(message);
-    this.diagnostics = diagnostics;
+  constructor(message: string, diagnostics?: string | DiagnosticsResult) {
+    const failure = typeof diagnostics === "object" ? diagnostics.failure : undefined;
+    super(failure ? `${message}（診断の保存に失敗しました: ${failure}）` : message);
+    this.diagnostics = typeof diagnostics === "string" ? diagnostics : diagnostics?.path;
   }
 }
 
-async function saveDiagnostics(page: Page, label: string): Promise<string> {
-  mkdirSync(DIAGNOSTICS_DIR, { recursive: true });
+/** 画面の撮影と DOM の写しを dir に書き、両方とも実在して空でないことを確かめてから保存先を返す。
+ *  どちらか書けなければ保存先は返さず、失敗したことを返す (無い場所を保存先として書かない) */
+export async function saveDiagnosticsTo(
+  dir: string,
+  label: string,
+  page: {
+    screenshot(options: { path: string }): Promise<unknown>;
+    content(): Promise<string>;
+  },
+): Promise<DiagnosticsResult> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const base = join(DIAGNOSTICS_DIR, `${stamp}-${label}`);
+  const base = join(dir, `${stamp}-${label}`);
+  const png = `${base}.png`;
+  const html = `${base}.html`;
   try {
-    await page.screenshot({ path: `${base}.png` });
-    writeFileSync(`${base}.html`, await page.content());
-  } catch {
-    // 保存自体の失敗は元のエラーを優先する
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: png });
+    writeFileSync(html, await page.content());
+    for (const file of [png, html]) {
+      if (!existsSync(file) || statSync(file).size === 0) {
+        throw new Error(`${file} が書けていません`);
+      }
+    }
+  } catch (err) {
+    return { failure: err instanceof Error ? err.message : String(err) };
   }
-  return base;
+  return { path: `${png} と ${html}` };
+}
+
+async function saveDiagnostics(page: Page, label: string): Promise<DiagnosticsResult> {
+  return saveDiagnosticsTo(DIAGNOSTICS_DIR, label, page);
 }
 
 /** 名前の候補からボタンを探す */
@@ -1555,9 +1583,22 @@ export class MuseDriver {
     );
   }
 
-  /** 許可のカードの本文を読む。カード (許可しないボタン) が無ければ null。
-   *  ボタンの祖先のうち、許可する/許可しない の両方を含む最小の要素の文をカードの本文とする */
+  /** 入力欄の上の承認カード (hatch-inline-approval-card)。見えていなければ null */
+  private async approvalCard(page: Page): Promise<Locator | null> {
+    const card = page.locator(SELECTORS.approvalCardCss).first();
+    if ((await card.count().catch(() => 0)) === 0) return null;
+    return (await card.isVisible().catch(() => false)) ? card : null;
+  }
+
+  /** 許可のカードの本文を読む。カードが無ければ null。
+   *  まず入力欄の上の承認カードそのものを読み、無ければ許可しないボタンの祖先のうち
+   *  許可する/許可しない の両方を含む最小の要素の文をカードの本文とする */
   private async permissionCardText(page: Page): Promise<string | null> {
+    const card = await this.approvalCard(page);
+    if (card) {
+      const text = (await card.innerText().catch(() => "")).trim();
+      if (text) return text.slice(0, 1000);
+    }
     let denyButton: Locator | null = null;
     for (const part of SELECTORS.denyNameParts) {
       denyButton = await findButtonInConversation(page, part);
@@ -1585,19 +1626,56 @@ export class MuseDriver {
     return pickPermissionCardText(ancestors.texts) ?? "許可を求められています";
   }
 
-  /** 会話の列に承認側のボタン (許可する・承認する・一度だけ許可・素の許可) が見えるか */
-  private async approveButtonPresent(page: Page): Promise<boolean> {
-    for (const part of SELECTORS.approvalNameParts) {
-      if (await findButtonInConversation(page, part)) return true;
+  /** 承認カードの中、次に会話の列で、候補の文に合うボタンを探す。
+   *  カードの中では「常に許可」のような候補外のボタンを拾わない */
+  private async findPermissionButton(
+    page: Page,
+    candidates: readonly { part: string; exact: boolean }[],
+  ): Promise<Locator | null> {
+    const card = await this.approvalCard(page);
+    if (card) {
+      const buttons = await card.getByRole("button").all();
+      for (const { part, exact } of candidates) {
+        for (const button of buttons) {
+          const label =
+            (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
+            (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
+            "";
+          if (!buttonLabelMatches(label, part, exact)) continue;
+          if (await button.isVisible().catch(() => false)) return button;
+        }
+      }
     }
-    for (const name of SELECTORS.approvalExactNames) {
-      if (await findButtonInConversation(page, name, true)) return true;
+    for (const { part, exact } of candidates) {
+      const found = await findButtonInConversation(page, part, exact);
+      if (found) return found;
     }
-    return false;
+    return null;
   }
 
-  /** 会話の列に許可/承認のボタンが残っているか (カードが消えたかの確認用) */
+  /** 承認側のボタン (このタスクに許可・許可する・承認する・一度だけ許可・素の許可) が見えるか */
+  private async approveButtonPresent(page: Page): Promise<boolean> {
+    const card = await this.approvalCard(page);
+    if (card) {
+      const primary = card.locator(SELECTORS.approvalPrimaryCss).first();
+      if (
+        (await primary.count().catch(() => 0)) > 0 &&
+        (await primary.isVisible().catch(() => false))
+      ) {
+        return true;
+      }
+    }
+    return (
+      (await this.findPermissionButton(page, [
+        ...SELECTORS.approvalNameParts.map((part) => ({ part, exact: false })),
+        ...SELECTORS.approvalExactNames.map((part) => ({ part, exact: true })),
+      ])) !== null
+    );
+  }
+
+  /** 許可/承認のボタンが残っているか (カードが消えたかの確認用) */
   private async permissionButtonPresent(page: Page): Promise<boolean> {
+    if (await this.approvalCard(page)) return true;
     const labels: string[] = [];
     for (const part of [...SELECTORS.approvalNameParts, ...SELECTORS.denyNameParts]) {
       if (await findButtonInConversation(page, part)) labels.push(part);
@@ -1610,7 +1688,7 @@ export class MuseDriver {
     taskUrl: string,
     parts: readonly string[],
     label: string,
-    missingLabel: string,
+    missingName: string,
     exactNames: readonly string[] = [],
     blockedReason: (cardText: string | null) => string | null = () => null,
   ): Promise<{ ok: true }> {
@@ -1624,13 +1702,7 @@ export class MuseDriver {
       ];
       // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、ボタンが出るまで探し直す
       const button = await pollUntilFound(
-        async () => {
-          for (const { part, exact } of candidates) {
-            const found = await findButtonInConversation(page, part, exact);
-            if (found) return found;
-          }
-          return null;
-        },
+        () => this.findPermissionButton(page, candidates),
         PERMISSION_CARD_APPEAR_ATTEMPTS,
         (ms) => page.waitForTimeout(ms),
       );
@@ -1663,26 +1735,37 @@ export class MuseDriver {
         await press(button);
         return { ok: true };
       }
+      // 見つからなかった理由を分けるため、指定スレッドのカードとパネルの表示を控える
+      const targetCardText = await this.permissionCardText(page);
+      const panelRaw = await readPanelRaw(page).catch(() => null);
+      const targetPanelStatus = panelRaw ? panelStatus(panelRaw.lines) : null;
       // 本流にボタンが無ければ、許可の求めが出ているサイドチャットを開いて押し、元の表示に戻す (2026-12-12)
-      const pressed = await this.scanOtherThreads(page, taskUrl, async () => {
+      let otherThreadCard: { title: string; text: string } | null = null;
+      const pressed = await this.scanOtherThreads(page, taskUrl, async (title) => {
         const sideButton = await pollUntilFound(
-          async () => {
-            for (const { part, exact } of candidates) {
-              const found = await findButtonInConversation(page, part, exact);
-              if (found) return found;
-            }
-            return null;
-          },
+          () => this.findPermissionButton(page, candidates),
           3,
           (ms) => page.waitForTimeout(ms),
         );
-        if (!sideButton) return null;
+        if (!sideButton) {
+          const cardText = await this.permissionCardText(page);
+          if (cardText && !otherThreadCard) otherThreadCard = { title, text: cardText };
+          return null;
+        }
         await press(sideButton);
         return true;
       });
       if (!pressed) {
         const diagnostics = await saveDiagnostics(page, label);
-        throw new DriverError(missingLabel, diagnostics);
+        throw new DriverError(
+          permissionButtonMissingMessage({
+            label: missingName,
+            targetCardText,
+            otherThreadCard,
+            panelStatus: targetPanelStatus,
+          }),
+          diagnostics,
+        );
       }
       return { ok: true };
     } finally {
@@ -1696,7 +1779,7 @@ export class MuseDriver {
       taskUrl,
       SELECTORS.approvalNameParts,
       "approve",
-      "承認ボタンが見つかりません",
+      "承認",
       SELECTORS.approvalExactNames,
       approveBlockedReason,
     );
@@ -1708,7 +1791,7 @@ export class MuseDriver {
       taskUrl,
       [],
       "approve-site",
-      "このサイトで常に許可のボタンが見つかりません",
+      "このサイトで常に許可の",
       SELECTORS.approvalSiteExactNames,
       (cardText) => approveSiteBlockedReason(cardText, domain),
     );
@@ -1716,12 +1799,7 @@ export class MuseDriver {
 
   /** 許可のカードで「許可しない」を押す */
   async deny(taskUrl: string): Promise<{ ok: true }> {
-    return this.pressPermissionButton(
-      taskUrl,
-      SELECTORS.denyNameParts,
-      "deny",
-      "許可しないボタンが見つかりません",
-    );
+    return this.pressPermissionButton(taskUrl, SELECTORS.denyNameParts, "deny", "許可しない");
   }
 
   /** 読み直した会話に送った文が残っているか。VM 接続と履歴の描画に時間がかかることがあるので
@@ -1897,7 +1975,10 @@ export class MuseDriver {
       const diagnostics = await saveDiagnostics(page, "cancel");
       const stop = await findButtonInConversation(page, SELECTORS.stopNamePart);
       if (stop) await stop.click();
-      return { ok: true, diagnostics };
+      return {
+        ok: true,
+        diagnostics: diagnostics.path ?? `診断の保存に失敗しました: ${diagnostics.failure}`,
+      };
     } finally {
       await this.close();
     }

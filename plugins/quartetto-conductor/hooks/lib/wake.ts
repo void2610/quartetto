@@ -334,6 +334,21 @@ export function museNudgeText(minutes: number): string {
   return `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${minutes}分変わらないので、見回りに来ました。作業は止めていません。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 }
 export const MUSE_NUDGE_TEXT = museNudgeText(NUDGE_STILL_MS / 60_000);
+/** 急かしが届かなかったときの起こしの文。承認の求めが出ている間は送信が止まる
+ *  (2026-12-12 実測: パネル「承認が必要です」で急かしが30秒たっても会話に現れなかった) ので、
+ *  文を送り直すのではなく承認で答えるよう書く。パネルの表示だけでは、どのスレッドの求めかは分からない */
+export function museNudgeFailedText(input: {
+  label: string;
+  waitedMinutes: number;
+  failed: string;
+  panelStatus?: string | null;
+  approvalWaiting?: boolean;
+}): string {
+  if (input.approvalWaiting || input.panelStatus?.includes("承認が必要")) {
+    return `${input.label}は承認の求めが出ていて急かしの文が届きませんでした（${input.failed}）。文を送り直さず、qt_exec_send(approve: true) で答える。どのスレッドの求めかはパネルの表示だけでは分からない`;
+  }
+  return `${input.label}が${input.waitedMinutes}分動かないため mod が急かしましたが、届きませんでした（${input.failed}）。Worker の最新の発言を読み、次の手を決める`;
+}
 /** 実行中のコマンドを止めずに送る急かし。Muse はコマンドの区切りで読む */
 export function museRunningNudgeText(minutes: number): string {
   return `${MUSE_NUDGE_HEAD}コマンドの実行が${minutes}分続いていますが、止めていません。このコマンドが終わったら、出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
@@ -942,7 +957,13 @@ export async function wakeTick(
               ref: `${lease.id}#still`,
               action: "nudge_failed",
               category: "attention",
-              text: `${label}が${waited}分動かないため mod が急かしましたが、届きませんでした（${failed}）。Worker の最新の発言を読み、次の手を決める`,
+              text: museNudgeFailedText({
+                label,
+                waitedMinutes: waited,
+                failed,
+                panelStatus: state.leaseMotion[lease.id]?.panelStatus,
+                approvalWaiting: state.execStatusCache[lease.id]?.approvalWaiting,
+              }),
               dedupe,
               recheck: leaseOpen(lease.id),
             });
