@@ -1,5 +1,7 @@
 import type { UsageWindow } from "@quartetto/core/pure/usage";
 import { runArgvOnHost } from "../host-shell.js";
+import { hubGet } from "../hub-client.js";
+import { museHostOf } from "./muse.js";
 import type { UsageReader } from "./usage-common.js";
 
 const MUSE_USAGE_TIMEOUT_MS = 120_000;
@@ -26,8 +28,10 @@ export function parseQtMuseUsage(stdout: string): UsageWindow[] {
   }
 }
 
-export const readMuseUsage: UsageReader = async (caps, agent) => {
-  const host = agent.config?.ssh_host;
+export const readMuseUsage: UsageReader = async (caps, agent, hubUrl) => {
+  const host = agent.config?.control_host
+    ? museHostOf({ items: [agent] }, await hubGet(caps.fetch, hubUrl, "/v1/hosts"))
+    : agent.config?.ssh_host;
   if (typeof host !== "string" || !host) {
     throw new Error(`agent ${agent.id} の config.ssh_host がありません`);
   }
