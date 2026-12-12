@@ -158,15 +158,15 @@ export function describeRecentEvent(
   if (ev.type === "lease.watch") {
     // mod の見張りが Worker の止まりに取った手。detail は動かなかった長さや届かなかった理由
     const look: Record<string, [RecentEventTone, RecentEventIcon, string]> = {
-      nudge: ["amber", "send", "見張りが急かした"],
-      nudge_failed: ["red", "x", "見張りの急かしが届かなかった"],
-      wake: ["amber", "info", "見張りが Conductor を起こした"],
-      ask_deliverable: ["amber", "send", "見張りが成果物の URL を求めた"],
+      nudge: ["amber", "send", "進捗報告を依頼"],
+      nudge_failed: ["red", "x", "進捗報告の依頼に失敗"],
+      wake: ["amber", "info", "監視プロセスが Conductor を起動"],
+      ask_deliverable: ["amber", "send", "成果物の URL をリクエスト"],
     };
     const [tone, icon, label] = look[payloadString(ev.payload, "action") ?? ""] ?? [
       "gray",
       "info",
-      "見張りが動いた",
+      "監視イベント",
     ];
     return {
       ...base,

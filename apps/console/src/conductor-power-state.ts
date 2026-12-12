@@ -6,12 +6,12 @@ import {
 } from "@quartetto/core/pure/console";
 import { formatHm } from "./view-format.js";
 
-/** CN-15: Conductor の様子。heartbeat が 5 分より古ければ「止まっている」を目立たせる */
+/** CN-15: Conductor の様子。heartbeat が 5 分より古ければ「停止中」を目立たせる */
 export function conductorStatusText(conductor: ConductorState | null, now: Date): string {
   if (!conductor) return "";
   const limitUntil = conductorUsageLimitUntil(conductor, now);
-  if (limitUntil) return `Conductor：上限で止まっている（${formatHm(limitUntil)} まで）`;
-  if (isConductorStale(conductor, now)) return "Conductor が止まっている";
+  if (limitUntil) return `Conductor：使用量上限のため停止中（${formatHm(limitUntil)} まで）`;
+  if (isConductorStale(conductor, now)) return "Conductor が停止中";
   if (conductor.state === "working") {
     return conductor.turn_started_at
       ? `Conductor：作業中（${formatHm(conductor.turn_started_at)} から）`

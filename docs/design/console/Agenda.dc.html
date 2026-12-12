@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>控え</title>
+<title>確認事項</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -73,7 +73,7 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
 <div class="wrap">
 <div class="boards">
     <section class="board" aria-label="デスクトップ">
-      <div class="board-title">1 デスクトップ：左の一覧の「記憶」の下に「控え」。開いている 4 件（いまの Hub の中身）</div>
+      <div class="board-title">1 デスクトップ：左の一覧の「記憶」の下に「確認事項」。未完了 4 件（いまの Hub の中身）</div>
       <div class="scroll"><div class="desk">
         <nav class="side" aria-label="メイン">
           <div class="logo"><i aria-hidden="true"><span></span><span></span><span></span><span></span></i>Quartetto</div>
@@ -86,29 +86,29 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
           <div style="height:12px"></div>
           <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/></svg><span class="n">実行先</span></div>
           <div class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg><span class="n">記憶</span></div>
-          <div class="nav cur"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span class="n">控え</span><span class="count">4</span></div>
+          <div class="nav cur"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span class="n">確認事項</span><span class="count">4</span></div>
         </nav>
         <main class="m"><div class="col">
-          <h2>控え</h2>
-          <div class="tabs" role="tablist"><span class="on">開いている 4</span><span>済んだ</span></div>
+          <h2>確認事項</h2>
+          <div class="tabs" role="tablist"><span class="on">未完了 4</span><span>完了</span></div>
 
-          <div class="grp">期限が過ぎた</div>
+          <div class="grp">期限超過</div>
           <div class="row">
             <span class="ic red" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
             <span class="body">
-              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows の台の再起動で消えた UE と森の庭の Worker を Windows の台・opus で付け直す。人間が「Claude で進めろ」と言えばその場で付け直す。</span>
-              <span class="meta">確かめること · <a href="#">UltraRealFPS：動き全体をリアルにする（揺れ・遅れて付いてくる動き・ノイズ）…</a></span>
+              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows ホストの再起動で消えた UE と森の庭の Worker を Windows ホスト・opus で付け直す。人間が「Claude で進めろ」と言えばその場で付け直す。</span>
+              <span class="meta">フォローアップ · <a href="#">UltraRealFPS：動き全体をリアルにする（揺れ・遅れて付いてくる動き・ノイズ）…</a></span>
             </span>
-            <span class="chip red">期限 12/9 7:10・1日過ぎ</span>
+            <span class="chip red">期限 12/9 7:10・1日超過</span>
             <span class="time">2日前</span>
           </div>
 
-          <div class="grp">期限つき</div>
+          <div class="grp">期限あり</div>
           <div class="row">
             <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
             <span class="body">
               <span class="t">claude-sdk-chat のキーの組織の Claude Platform の使用量は 12/14 から受け取れる。mac-b で API キーの claude -p を 1 回流し、「Credit balance is too low」が解けたかを見る。解けていれば API キーの実行先 を使えるようにする。</span>
-              <span class="meta">確かめること · <a href="#">claude-sdk-chat の API キーの実行先 API キーの実行先 を作る</a></span>
+              <span class="meta">フォローアップ · <a href="#">claude-sdk-chat の API キーの実行先 API キーの実行先 を作る</a></span>
             </span>
             <span class="chip grey">期限 12/14 10:00・あと3日</span>
             <span class="time">3時間前</span>
@@ -119,7 +119,7 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
             <span class="ic blue" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/></svg></span>
             <span class="body">
               <span class="t">「hubにあるならコンソールでも見れるようにしろ」</span>
-              <span class="meta">あなたの発言 · <a href="#">会話のこの発言へ</a></span>
+              <span class="meta">ルール候補 · <a href="#">元の発言を表示</a></span>
             </span>
             <span class="time">20分前</span>
           </div>
@@ -127,7 +127,7 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
             <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
             <span class="body">
               <span class="t">見張りの直しを入れた後に続けること：(1) 腰だめの受け取り (2) 前腕のねじれと発砲まわりの最初の段を見る (3) Console のデプロイ (4) 接眼レンズを mac-b が空いたら回す</span>
-              <span class="meta">確かめること · <a href="#">UltraRealFPS：銃の動きの比較レポートをもとに、銃の動きを手本に寄せて直す</a></span>
+              <span class="meta">フォローアップ · <a href="#">UltraRealFPS：銃の動きの比較レポートをもとに、銃の動きを手本に寄せて直す</a></span>
             </span>
             <span class="time">25分前</span>
           </div>
@@ -136,28 +136,28 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
     </section>
 
     <section class="board" aria-label="スマホ">
-      <div class="board-title">2 スマホ：メニューの「控え」から。行を押すと全文が開く</div>
+      <div class="board-title">2 スマホ：メニューの「確認事項」から。行を押すと全文が開く</div>
       <div class="scroll"><div class="phone">
         <div class="ph-head">
           <span class="ph-btn" aria-label="メニュー"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
-          <b>控え</b><span style="width:40px"></span>
+          <b>確認事項</b><span style="width:40px"></span>
         </div>
         <div class="ph-body">
-          <div class="tabs" role="tablist"><span class="on">開いている 4</span><span>済んだ</span></div>
-          <div class="grp">期限が過ぎた</div>
+          <div class="tabs" role="tablist"><span class="on">未完了 4</span><span>完了</span></div>
+          <div class="grp">期限超過</div>
           <div class="row">
             <span class="ic red" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
             <span class="body">
-              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows の台の再起動で消えた UE と森の庭の Worker を Windows の台・opus で付け直す…</span>
-              <span class="meta"><span class="chip red">1日過ぎ</span> 確かめること · 2日前</span>
+              <span class="t">Claude の1週間の使用量が戻ったら（12/9 7 時ごろ）、Windows ホストの再起動で消えた UE と森の庭の Worker を Windows ホスト・opus で付け直す…</span>
+              <span class="meta"><span class="chip red">1日超過</span> フォローアップ · 2日前</span>
             </span>
           </div>
-          <div class="grp">期限つき</div>
+          <div class="grp">期限あり</div>
           <div class="row open">
             <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
             <span class="body">
               <span class="t">claude-sdk-chat のキーの組織の Claude Platform の使用量は 12/14 から受け取れる。mac-b で API キーの claude -p を 1 回流し、「Credit balance is too low」が解けたかを見る。解けていれば API キーの実行先 を使えるようにし、調べ物で 1 回流して確かめる。解けていなければ、受け取りの人の手の作業を出し直す。</span>
-              <span class="meta"><span class="chip grey">12/14 10:00・あと3日</span> 確かめること · 3時間前</span>
+              <span class="meta"><span class="chip grey">12/14 10:00・あと3日</span> フォローアップ · 3時間前</span>
               <span class="meta"><a href="#">claude-sdk-chat の API キーの実行先 API キーの実行先 を作る</a></span>
             </span>
           </div>
@@ -166,14 +166,14 @@ main.m{flex:1;min-width:0;display:flex;justify-content:center;overflow:hidden}
             <span class="ic blue" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
             <span class="body">
               <span class="t">「hubにあるならコンソールでも見れるようにしろ」</span>
-              <span class="meta">あなたの発言 · 20分前</span>
+              <span class="meta">ルール候補 · 20分前</span>
             </span>
           </div>
           <div class="row">
             <span class="ic grey" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
             <span class="body">
               <span class="t">見張りの直しを入れた後に続けること：(1) 腰だめの受け取り (2) 前腕のねじれと発砲まわりの最初の段を見る…</span>
-              <span class="meta">確かめること · 25分前</span>
+              <span class="meta">フォローアップ · 25分前</span>
             </span>
           </div>
         </div>

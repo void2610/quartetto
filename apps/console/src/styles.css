@@ -3372,7 +3372,7 @@ a.art-link:hover {
     padding: 0 16px;
   }
 }
-/* 控えの画面 (Agenda.dc.html) */
+/* 確認事項の画面 (Agenda.dc.html) */
 .page-wrap.agenda-page {
   padding-top: 28px;
 }
@@ -3505,7 +3505,7 @@ a.art-link:hover {
   .page-wrap.agenda-page {
     padding: 0 8px 24px;
   }
-  /* スマホは見出しを出さず (見出し行の「控え」だけ)、タブと一覧を積む */
+  /* スマホは見出しを出さず (見出し行の「確認事項」だけ)、タブと一覧を積む */
   .page-inner.agenda-inner {
     display: block;
   }
@@ -3596,7 +3596,7 @@ a.art-link:hover {
   justify-content: center;
 }
 
-/* リソース (Resources.dc.html の値)。上の段に枠ごとのエージェント、下の段に台 */
+/* リソース (Resources.dc.html の値)。上の段に枠ごとのエージェント、下の段にホスト */
 .res-inner {
   gap: var(--space-16);
 }
@@ -3866,7 +3866,7 @@ a.art-link:hover {
   color: var(--faint);
   padding: 6px 2px;
 }
-/* エージェントと台の詳細 (ResourceDetail.dc.html の値) */
+/* エージェントとホストの詳細 (ResourceDetail.dc.html の値) */
 .page-inner.rd-inner {
   max-width: 816px;
   gap: var(--space-16);
@@ -5476,7 +5476,7 @@ button.decision-rest-title::after {
   background: var(--surface);
   color: var(--text);
 }
-/* エージェントと台の設定 (Resources.dc.html の「…」) */
+/* エージェントとホストの設定 (Resources.dc.html の「…」) */
 .exec-dim .exec-top > :not(.exec-mwrap),
 .exec-dim .exec-meter,
 .exec-dim .exec-empty-dimmable {

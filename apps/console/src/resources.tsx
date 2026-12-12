@@ -22,21 +22,21 @@ function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
       ? def.profile.send === "midway"
       : agent.abilities.includes("send:midway")
   )
-    ? "作業中も指示を受け取る"
-    : "作業中は指示を送れない";
+    ? "実行中も指示可能"
+    : "実行中の追加指示は不可";
   if (agent.kind === "conductor")
-    return ["配る・見る", agent.abilities.includes("see:image") ? "画像を見る" : null]
+    return ["タスクの割り当てと進捗管理", agent.abilities.includes("see:image") ? "画像対応" : null]
       .filter((p) => p !== null)
       .join(" · ");
   if (def?.profile?.session === "muse") {
     const control = hosts.find((h) => h.id === agent.config?.control_host);
     const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
-    return `${where} · 動画は見られない`;
+    return `${where} · 動画非対応`;
   }
 
   const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;
   const command = def?.command ?? (cli ? (cli.split("/").pop() ?? agent.name) : agent.name);
-  return `台の上で ${command} を起こす · ${send}`;
+  return `${command} で起動 · ${send}`;
 }
 
 function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string {
@@ -56,7 +56,7 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
   const desc = typeof host.config?.description === "string" ? host.config.description : null;
   if (desc) parts.push(desc);
   else if (host.id === conductorHostId) parts.push("Conductor");
-  if (host.start === "container") parts.push("作業ごとに作る入れ物");
+  if (host.start === "container") parts.push("タスクごとにコンテナを作成");
   return parts.reduce(
     (out, part) => (out === "" ? part : `${out}${out.endsWith("）") ? "· " : " · "}${part}`),
     "",
@@ -162,7 +162,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             ) : (
               <span className="chip chip-amber">
                 <span className="dot" />
-                止まっている
+                停止中
               </span>
             )
           ) : (
@@ -170,12 +170,12 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
               {!agent.enabled ? (
                 <span className="chip chip-gray">
                   <span className="dot" />
-                  使わない
+                  無効
                 </span>
               ) : (
                 <span className="res-count">
                   {agent.active === 0 && agent.max_concurrency === null
-                    ? "作業はありません"
+                    ? "実行中のタスクはありません"
                     : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
                 </span>
               )}
@@ -224,7 +224,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
     const max = host.max_concurrency;
     const pct = max !== null && max > 0 ? Math.min(100, Math.round((host.active / max) * 100)) : 0;
     return (
-      <CtxTarget key={host.id} label="台のメニュー" excerpt={host.name} items={menuItems}>
+      <CtxTarget key={host.id} label="ホストのメニュー" excerpt={host.name} items={menuItems}>
         <article className={host.enabled ? "res-host" : "res-host res-dim"} data-host={host.id}>
           <div className="res-host-top">
             <span className="res-avatar res-av-k" aria-hidden="true">
@@ -239,7 +239,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             {!host.enabled ? (
               <span className="chip chip-gray">
                 <span className="dot" />
-                使わない
+                無効
               </span>
             ) : host.connected === true ? (
               <span className="chip chip-green">
@@ -262,7 +262,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           {max !== null ? (
             <div className="res-host-meter">
               <div className="meter-row">
-                <span>同時に動かせる数</span>
+                <span>同時実行数</span>
                 <span className="meter-value">
                   {host.active} / {max}
                 </span>
@@ -275,7 +275,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           {leases.length === 0 ? (
             <div className="res-empty">
               <Moon size={16} />
-              作業はありません
+              実行中のタスクはありません
             </div>
           ) : (
             leases.map((lease) => {
@@ -285,7 +285,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
               const activity = [
                 lease.activity_text,
                 lease.last_activity_at
-                  ? `最後の動き ${relativeText(lease.last_activity_at, now)}`
+                  ? `最終更新 ${relativeText(lease.last_activity_at, now)}`
                   : null,
               ]
                 .filter((p) => p !== null)
@@ -368,7 +368,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
         {agents.length === 0 && hosts.length === 0 && pools.length === 0 ? (
           <div className="empty-state">
             <Inbox size={24} />
-            <span>エージェントと台はありません</span>
+            <span>エージェントとホストが未登録です</span>
           </div>
         ) : (
           <>
@@ -410,7 +410,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             {hosts.length > 0 ? (
               <>
                 <div className="res-label">
-                  台 <span>{hosts.length}</span>
+                  ホスト <span>{hosts.length}</span>
                 </div>
                 <div className="res-host-grid">{hosts.map(hostCard)}</div>
               </>

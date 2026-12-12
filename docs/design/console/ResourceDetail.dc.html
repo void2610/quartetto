@@ -145,7 +145,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
 .tl-desc{margin:2px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
 </style>
 </helmet>
-<!-- エージェントの詳細（#/resources/agents/〈id〉）と台の詳細（#/resources/hosts/〈id〉）の手本。リソースの一覧のエージェントの名前・台のカードの名前・台のカードの「…」の「詳細を開く」・エージェントの「組める台」の札から開く。部品は Resources.dc.html と ExecutorSettings.dc.html のものだけを使う -->
+<!-- エージェントの詳細（#/resources/agents/〈id〉）とホストの詳細（#/resources/hosts/〈id〉）の手本。リソースの一覧のエージェントの名前・ホストのカードの名前・ホストのカードの「…」の「詳細を開く」・エージェントの「対応ホスト」の札から開く。部品は Resources.dc.html と ExecutorSettings.dc.html のものだけを使う -->
 <div class="root {{phoneClass}}" style="width:{{width}}px;--bg:{{t.bg}};--card:{{t.card}};--surface:{{t.surface}};--sel:{{t.sel}};--surface-strong:{{t.surfaceStrong}};--text:{{t.text}};--muted:{{t.muted}};--faint:{{t.faint}};--line:{{t.line}};--line-2:{{t.line2}};--accent:{{t.accent}};--accent-text:{{t.accentText}};--on-accent:{{t.onAccent}};--blue-bg:{{t.blueBg}};--green:{{t.green}};--green-bg:{{t.greenBg}};--amber:{{t.amber}};--amber-bg:{{t.amberBg}};--red:{{t.red}};--red-bg:{{t.redBg}};--red-text:{{t.redText}};--violet:{{t.violet}};--violet-bg:{{t.violetBg}};--teal:{{t.teal}};--teal-bg:{{t.tealBg}};--glass:{{t.glass}};--knob:{{t.knob}};--shadow-card:{{t.shadowCard}}">
 <sc-if value="{{ !phone }}" hint-placeholder-val="{{ true }}">
 <nav class="side" aria-label="メイン">
@@ -161,7 +161,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
     <span class="nav-chips"><span><i style="background:#1a7f45"></i>mac-a</span><span><i style="background:#1a7f45"></i>mac-b</span><span><i style="background:#1a7f45"></i>win-a</span><span><i style="background:#c4c6c9"></i>cloud</span></span>
   </a>
   <a class="nav" href="Memory.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="n">記憶</span></a>
-  <a class="nav" href="Agenda.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg><span class="n">控え</span></a>
+  <a class="nav" href="Agenda.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg><span class="n">確認事項</span></a>
 </nav>
 </sc-if>
 <main class="m">
@@ -192,7 +192,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
         <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
         <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
           <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
-          <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
+          <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先順位を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先順位を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
           <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
         </div>
         </sc-for>
@@ -225,7 +225,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
     </sc-for>
     </sc-if>
     <sc-if value="{{ !hasLabels }}" hint-placeholder-val="{{ false }}">
-    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>台の報告はまだありません</span></div>
+    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>ホストからの報告はまだありません</span></div>
     </sc-if>
   </div>
   </sc-if>
@@ -313,7 +313,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
     </sc-for>
     </sc-if>
     <sc-if value="{{ !hasWork }}" hint-placeholder-val="{{ false }}">
-    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span>作業はありません</span></div>
+    <div class="empty"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span>実行中のタスクはありません</span></div>
     </sc-if>
   </div>
 
@@ -351,7 +351,7 @@ main.m{flex:1;min-width:0;display:flex;flex-direction:column}
   <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="3">
   <div class="mrw"><span class="ml">{{mi.label}}<sc-if value="{{ mi.sub }}" hint-placeholder-val="{{ false }}"><span class="ms">{{mi.sub}}</span></sc-if></span>
     <sc-if value="{{ mi.isSwitch }}" hint-placeholder-val="{{ false }}"><button type="button" class="sw" role="switch" aria-checked="{{mi.checked}}" aria-label="{{mi.label}}"><span class="track"><span class="knob"></span></span></button></sc-if>
-    <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
+    <sc-if value="{{ mi.isOrder }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="優先順位を上げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" class="rb" aria-label="優先順位を下げる"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span></sc-if>
     <sc-if value="{{ mi.isCount }}" hint-placeholder-val="{{ false }}"><span class="step"><button type="button" class="rb" aria-label="減らす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/></svg></button><button type="button" class="rb" aria-label="増やす"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 5 12h14"/><path d="M12 5v14"/></svg></button></span></sc-if>
   </div>
   </sc-for>
@@ -389,7 +389,7 @@ class Component extends DCLogic {
     };
     var t = dark ? night : light;
 
-    // 台（ConsoleHostItem の形）。cloud は入れ物なので接続は出さない
+    // 台（ConsoleHostItem の形）。cloud はコンテナなので接続は出さない
     var hosts = [
       { id: 'mac-a', name: 'mac-a', start: 'relay', connected: true, active: 2, max: 2, onePerProject: true,
         labels: ['os:macos', 'tool:claude', 'tool:unity', 'reach:ssh'], reported: '報告 3分前', order: 1 },
@@ -400,7 +400,7 @@ class Component extends DCLogic {
       { id: 'cloud', name: 'cloud', start: 'container', connected: null, active: 0, max: null, onePerProject: false,
         labels: ['os:linux', 'tool:claude'], reported: '報告 26分前', order: 4 }
     ];
-    // エージェント（ConsoleAgentItem の形）。Claude API は鍵のある台が無いので組める台が 0
+    // エージェント（ConsoleAgentItem の形）。Claude API は鍵のある台が無いので対応ホストが 0
     var agents = [
       { id: 'claude', name: 'Claude', kind: 'Claude', avatar: 'C', avatarClass: 'av-c', enabled: true, active: 2,
         needs: ['tool:claude'], abilities: ['see:image', 'send:midway'], max: null, order: 1,
@@ -409,13 +409,13 @@ class Component extends DCLogic {
           { label: '7 日', pct: '32%', width: '32%', note: '12/16 に戻る', barClass: '' }
         ] },
         settings: [
-          { label: 'モデル', value: '作業の種類で決まる' }
+          { label: 'モデル', value: 'タスク種別に応じて選択' }
         ] },
       { id: 'claude-api', name: 'Claude API', kind: 'Claude API', avatar: 'A', avatarClass: 'av-a', enabled: true, active: 0,
         needs: ['tool:claude', 'reach:ssh', 'key:anthropic-api'], abilities: ['see:image'], max: 1, order: 2,
         pool: { name: 'API の枠', chipLabel: '利用できます', chipClass: 'c-green', meters: [] },
         settings: [
-          { label: 'モデル', value: '作業の種類で決まる' }
+          { label: 'モデル', value: 'タスク種別に応じて選択' }
         ] },
       { id: 'muse', name: 'Muse', kind: 'Muse', avatar: 'M', avatarClass: 'av-m', enabled: true, active: 2,
         needs: ['reach:ssh'], abilities: ['send:midway'], max: null, order: 3,
@@ -424,13 +424,13 @@ class Component extends DCLogic {
           { label: '追加の枠', pct: '22%', width: '22%', note: '\u00a0', barClass: '' }
         ] },
         settings: [
-          { label: '操作する台', value: 'mac-a', href: '#/resources/hosts/mac-a' }
+          { label: 'ブラウザのホスト', value: 'mac-a', href: '#/resources/hosts/mac-a' }
         ] }
     ];
-    // active な lease（ConsoleLeaseItem の形）。台の見出しの数は作業中の一覧の件数と合わせる
+    // active な lease（ConsoleLeaseItem の形）。ホストの見出しの数は作業中の一覧の件数と合わせる
     var leases = [
-      { agent: 'claude', host: 'mac-a', title: '控え画面の期限のチップを、残り時間で出し分ける', project: 'quartetto', projectColor: '#0064D4', status: 'あなた待ち', statusClass: 'c-amber', started: '18分前から' },
-      { agent: 'claude', host: 'mac-b', title: 'Console：エージェントと台の詳細画面を描く', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '42分前から' },
+      { agent: 'claude', host: 'mac-a', title: '確認事項画面の期限のチップを、残り時間で出し分ける', project: 'quartetto', projectColor: '#0064D4', status: '要対応', statusClass: 'c-amber', started: '18分前から' },
+      { agent: 'claude', host: 'mac-b', title: 'Console：エージェントとホストの詳細画面を描く', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '42分前から' },
       { agent: 'muse', host: 'mac-b', title: 'UltraRealFPS：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す', project: 'UE5', projectColor: '#1A7F45', status: '作業中', statusClass: 'c-blue', started: '55分前から' },
       { agent: 'muse', host: 'win-a', title: 'UltraRealFPS：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）', project: 'UE5', projectColor: '#1A7F45', status: '作業中', statusClass: 'c-blue', started: '51分前から' },
       { agent: 'conductor', host: 'mac-a', title: '作業の配り方を見直す', project: 'quartetto', projectColor: '#0064D4', status: '作業中', statusClass: 'c-blue', started: '1時間前から', conductor: true }
@@ -461,8 +461,8 @@ class Component extends DCLogic {
     if (isAgent) {
       var agent = agentOf(this.props.agent || 'claude') || agents[0];
       title = agent.name;
-      fitTitle = '組める台';
-      fitEmpty = '組める台はありません';
+      fitTitle = '対応ホスト';
+      fitEmpty = '対応ホストはありません';
       head = {
         name: agent.name, showAvatar: true, avatar: agent.avatar, avatarClass: agent.avatarClass,
         showHostIcon: false, showCloudIcon: false,
@@ -470,14 +470,14 @@ class Component extends DCLogic {
           { label: agent.kind, cls: 'c-kind', dot: false },
           agent.enabled
             ? { label: '使う', cls: 'c-green', dot: true }
-            : { label: '使わない', cls: 'c-gray', dot: true }
+            : { label: '無効', cls: 'c-gray', dot: true }
         ].concat([{ label: '作業中 ' + agent.active + ' / ' + (agent.max === null ? '上限なし' : agent.max), cls: 'c-blue', dot: true }])
       };
       fitRows = hosts.filter(function (h) { return missingOf(agent, h).length === 0; }).map(function (h) {
         return {
           showAvatar: false, name: h.name, href: '#/resources/hosts/' + h.id,
           showConn: true,
-          connLabel: h.connected === null ? '未接続' : h.connected ? '接続中' : '切れている',
+          connLabel: h.connected === null ? '未接続' : h.connected ? '接続中' : '切断',
           connClass: h.connected === null ? 'c-gray' : h.connected ? 'c-green' : 'c-red',
           showCount: true, count: h.active + ' / ' + (h.max === null ? '上限なし' : h.max),
           tasks: leases.filter(function (l) { return l.agent === agent.id && l.host === h.id; })
@@ -487,7 +487,7 @@ class Component extends DCLogic {
       unfitRows = hosts.filter(function (h) { return missingOf(agent, h).length > 0; }).map(function (h) {
         return { showAvatar: false, name: h.name, href: '#/resources/hosts/' + h.id, missing: missingOf(agent, h) };
       });
-      if (agent.needs.length) condRows.push({ label: '要るもの', chips: agent.needs });
+      if (agent.needs.length) condRows.push({ label: '必須ラベル', chips: agent.needs });
       if (agent.abilities.length) condRows.push({ label: 'できること', chips: agent.abilities });
       settingRows = agent.settings;
       pool = { name: agent.pool.name, chipLabel: agent.pool.chipLabel, chipClass: agent.pool.chipClass,
@@ -497,10 +497,10 @@ class Component extends DCLogic {
         .map(function (l) { return workRow(l, false, true); });
       events = {
         'claude': [
-          { icon: 'input', toneClass: 'tone-amber', title: 'Claude があなた待ちになりました', desc: '控え画面の期限のチップを、残り時間で出し分ける · mac-a', time: '6分前' },
-          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントと台の詳細画面を描く · mac-b', time: '12分前' },
-          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '控え画面の期限のチップを、残り時間で出し分ける · mac-a', time: '18分前' },
-          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントと台の詳細画面を描く · mac-b', time: '42分前' }
+          { icon: 'input', toneClass: 'tone-amber', title: 'Claude が対応を求めています', desc: '確認事項画面の期限のチップを、残り時間で出し分ける · mac-a', time: '6分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントとホストの詳細画面を描く · mac-b', time: '12分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '確認事項画面の期限のチップを、残り時間で出し分ける · mac-a', time: '18分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントとホストの詳細画面を描く · mac-b', time: '42分前' }
         ],
         'claude-api': [
           { icon: 'check', toneClass: 'tone-green', title: 'Claude API が作業を終えました', desc: '判断のカードの選択肢を、押した直後に押せなくする · mac-a', time: '2時間前' },
@@ -516,20 +516,20 @@ class Component extends DCLogic {
       }[agent.id];
       menuItems = [
         { label: '使う', isSwitch: true, checked: agent.enabled ? 'true' : 'false' },
-        { label: '優先の順', sub: '上から ' + agent.order + ' 番目', isOrder: true },
-        { label: '同時に動かせる数', sub: agent.max === null ? '上限なし' : String(agent.max), isCount: true }
+        { label: '優先順位', sub: '上から ' + agent.order + ' 番目', isOrder: true },
+        { label: '同時実行数', sub: agent.max === null ? '上限なし' : String(agent.max), isCount: true }
       ];
     } else {
       var host = hostOf(this.props.host || 'mac-a') || hosts[0];
       title = host.name;
-      fitTitle = '組めるエージェント';
-      fitEmpty = '組めるエージェントはありません';
+      fitTitle = '対応エージェント';
+      fitEmpty = '対応エージェントはありません';
       head = {
         name: host.name, showAvatar: false, avatar: '', avatarClass: '',
         showHostIcon: host.start === 'relay', showCloudIcon: host.start === 'container',
-        chips: [{ label: host.start === 'relay' ? '中継の ssh' : '入れ物', cls: 'c-kind', dot: false }]
+        chips: [{ label: host.start === 'relay' ? 'SSH リレー' : 'コンテナ', cls: 'c-kind', dot: false }]
           .concat(host.connected === null ? [] : [{
-            label: host.connected ? '接続中' : '切れている',
+            label: host.connected ? '接続中' : '切断',
             cls: host.connected ? 'c-green' : 'c-red', dot: true
           }])
           .concat([{ label: '作業中 ' + host.active + (host.max === null ? '' : ' / ' + host.max), cls: 'c-blue', dot: true }])
@@ -557,7 +557,7 @@ class Component extends DCLogic {
           showCount: n > 0, count: '作業中 ' + n, tasks: []
         };
       }));
-      // Conductor は操作する台（mac-a）でだけ組める。ほかの台では組めない側に入れる
+      // Conductor はブラウザのホスト（mac-a）でだけ組める。ほかのホストでは組めない側に入れる
       unfitRows = (leases.some(function (l) { return l.host === host.id && l.conductor; }) ? [] : [{
         showAvatar: true, avatar: 'C', avatarClass: 'av-k',
         name: 'Conductor', href: '#/resources/agents/conductor', missing: ['host:mac-a']
@@ -572,15 +572,15 @@ class Component extends DCLogic {
       workRows = mine.concat(cond).map(function (l) { return workRow(l, true, false); });
       events = {
         'mac-a': [
-          { icon: 'input', toneClass: 'tone-amber', title: 'Claude があなた待ちになりました', desc: '控え画面の期限のチップを、残り時間で出し分ける', time: '6分前' },
+          { icon: 'input', toneClass: 'tone-amber', title: 'Claude が対応を求めています', desc: '確認事項画面の期限のチップを、残り時間で出し分ける', time: '6分前' },
           { icon: 'activity', toneClass: 'tone-blue', title: 'Conductor が作業中です', desc: '作業の配り方を見直す', time: '9分前' },
-          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '控え画面の期限のチップを、残り時間で出し分ける', time: '18分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: '確認事項画面の期限のチップを、残り時間で出し分ける', time: '18分前' },
           { icon: 'play', toneClass: 'tone-blue', title: 'Conductor が作業を始めました', desc: '作業の配り方を見直す', time: '1時間前' }
         ],
         'mac-b': [
           { icon: 'activity', toneClass: 'tone-blue', title: 'Muse が作業中です', desc: 'UltraRealFPS：左腕の前腕のねじれ', time: '6分前' },
-          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントと台の詳細画面を描く', time: '12分前' },
-          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントと台の詳細画面を描く', time: '42分前' },
+          { icon: 'activity', toneClass: 'tone-blue', title: 'Claude が作業中です', desc: 'Console：エージェントとホストの詳細画面を描く', time: '12分前' },
+          { icon: 'play', toneClass: 'tone-blue', title: 'Claude が作業を始めました', desc: 'Console：エージェントとホストの詳細画面を描く', time: '42分前' },
           { icon: 'play', toneClass: 'tone-violet', title: 'Muse が作業を始めました', desc: 'UltraRealFPS：左腕の前腕のねじれ', time: '55分前' }
         ],
         'cloud': [
@@ -589,13 +589,13 @@ class Component extends DCLogic {
         ]
       }[host.id];
       settingRows = [
-        { label: '同時に動かせる数', value: host.max === null ? '上限なし' : String(host.max) },
-        { label: '1 台に同じプロジェクトを 1 つ', value: host.onePerProject ? 'はい' : 'いいえ' }
+        { label: '同時実行数', value: host.max === null ? '上限なし' : String(host.max) },
+        { label: '同一プロジェクトの同時実行を禁止', value: host.onePerProject ? 'はい' : 'いいえ' }
       ];
       menuItems = [
         { label: '使う', isSwitch: true, checked: 'true' },
-        { label: '優先の順', sub: '上から ' + host.order + ' 番目', isOrder: true },
-        { label: '同時に動かせる数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true }
+        { label: '優先順位', sub: '上から ' + host.order + ' 番目', isOrder: true },
+        { label: '同時実行数', sub: host.max === null ? '上限なし' : String(host.max), isCount: true }
       ];
     }
     // 上限なしのときは − / + を押しても何も起きないので、項目自体を出さない
@@ -613,7 +613,7 @@ class Component extends DCLogic {
       head: head, fitTitle: fitTitle, fitEmpty: fitEmpty,
       fitRows: fitRows, hasFit: fitRows.length > 0,
       unfitRows: unfitRows, hasUnfit: unfitRows.length > 0,
-      unfitLabel: (isAgent ? '組めない台 ' : '組めないエージェント ') + unfitRows.length,
+      unfitLabel: (isAgent ? '要件を満たさないホスト ' : '要件を満たさないエージェント ') + unfitRows.length,
       condRows: condRows, settingRows: settingRows, pool: pool,
       labelGroups: labelGroups, hasLabels: hasLabels, reportLabel: reportLabel,
       workRows: workRows, hasWork: workRows.length > 0,

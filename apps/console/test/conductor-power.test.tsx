@@ -30,7 +30,7 @@ const event = (type: string, created_at: string, payload: Record<string, unknown
   ({ seq: 1, task_id: null, lease_id: null, type, payload, created_at }) as ConsoleEventItem;
 
 describe("conductorPowerView", () => {
-  it("heartbeat が 5 分以内なら動いている (上限で止まっているときも含む)", () => {
+  it("heartbeat が 5 分以内なら動いている (使用量上限のため停止中ときも含む)", () => {
     expect(conductorPowerView(conductor(), null, now)).toEqual({ kind: "running" });
     expect(
       conductorPowerView(conductor({ usage_limit_until: ago(-3_600_000) }), null, now),
@@ -46,7 +46,7 @@ describe("conductorPowerView", () => {
       ),
     ).toEqual({ kind: "stopped", at });
   });
-  it("heartbeat が 5 分より古く stopped_by_human_at が無ければ止まっている", () => {
+  it("heartbeat が 5 分より古く stopped_by_human_at が無ければ停止中", () => {
     const hb = ago(6 * 60_000);
     expect(conductorPowerView(conductor({ heartbeat_at: hb }), null, now)).toEqual({
       kind: "stale",

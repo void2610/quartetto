@@ -279,8 +279,8 @@ export function RightPanelContent({
       key: "waiting",
       icon: <UserRound size={16} strokeWidth={2} />,
       num: vm.counts.waiting,
-      label: "あなた待ち",
-      panel: "あなた待ちの一覧",
+      label: "要対応",
+      panel: "要対応の一覧",
     },
     {
       key: "running",
@@ -301,12 +301,12 @@ export function RightPanelContent({
     conductorUsageLimitUntil(conductor, now) ? (
       <div className="panel-status is-stale conductor-usage-limit">
         <span className="status-dot" style={{ background: "var(--amber)" }} />
-        {`上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
+        {`使用量上限のため停止中（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
       </div>
     ) : vm.conductorStale ? (
       <div className="panel-status is-stale conductor-stale">
         <span className="status-dot" style={{ background: "var(--red)" }} />
-        止まっている
+        停止中
       </div>
     ) : conductor.state === "working" ? (
       <div className="panel-status">
@@ -401,7 +401,7 @@ export function RightPanelContent({
             {vm.questions.length === 0 && vm.waitingTasks.length === 0 ? (
               <div className="empty-state">
                 <Inbox size={24} />
-                <span>あなた待ちはありません</span>
+                <span>対応が必要な項目はありません</span>
               </div>
             ) : null}
             <WaitingSections

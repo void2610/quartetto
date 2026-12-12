@@ -38,7 +38,7 @@ function memoryMenuItems(
   ];
 }
 
-/** 整理役が直すのを待っている指示。答えるカードにはせず、送った文と対象の記憶を一覧の行の形で出す */
+/** 修正待ち指示。答えるカードにはせず、送った文と対象の記憶を一覧の行の形で出す */
 export function WaitingSection({
   waiting,
   memories,
@@ -48,7 +48,7 @@ export function WaitingSection({
   memories: readonly ConsoleMemoryItem[];
   onOpen: (id: string) => void;
 }) {
-  const name = "整理役が直すのを待っている";
+  const name = "修正待ち";
   return (
     <section className="mem-group" aria-label={name} data-memory-waiting>
       <div className="mem-group-head">
@@ -106,7 +106,7 @@ export function MemoryList({
   all: readonly ConsoleMemoryItem[];
   projects: readonly ConsoleProjectItem[];
   adding: boolean;
-  /** 検索欄の右の「記憶を足す」。null なら出さない */
+  /** 検索欄の右の「記憶を追加」。null なら出さない */
   onAddOpen: (() => void) | null;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
@@ -154,7 +154,7 @@ export function MemoryList({
               onClick={onAddOpen}
             >
               <Plus size={16} strokeWidth={2} />
-              記憶を足す
+              記憶を追加
             </button>
           ) : null}
         </div>

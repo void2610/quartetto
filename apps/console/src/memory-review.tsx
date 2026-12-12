@@ -23,7 +23,7 @@ import {
   reviewWhy,
 } from "./memory-view.js";
 
-/** 見直しの列の頭の整理役のカード (Memory.dc.html)。項目と「いま整理する」だけを置く */
+/** 見直しの列の頭の整理役のカード (Memory.dc.html)。項目と「今すぐ整理」だけを置く */
 export function OrganizerCard({
   organizer,
   onRun,
@@ -48,7 +48,7 @@ export function OrganizerCard({
     }
   };
   return (
-    <section className="mem-card mem-organizer" aria-label="整理役" data-organizer-card>
+    <section className="mem-card mem-organizer" aria-label="記憶の整理" data-organizer-card>
       <dl className="mem-organizer-facts" aria-live="polite">
         {facts.map((f) => (
           <div key={f.label} className="mem-organizer-fact">
@@ -79,7 +79,7 @@ export function OrganizerCard({
         ) : (
           <Sparkles size={16} strokeWidth={1.8} />
         )}
-        {running ? "洗い出しています" : "いま整理する"}
+        {running ? "洗い出しています" : "今すぐ整理"}
       </button>
     </section>
   );
@@ -208,7 +208,7 @@ export function ReviewSection({
             </div>
             {review.proposal ? (
               <div className="mem-proposal">
-                <span>整理役のまとめた文</span>
+                <span>統合案</span>
                 <p>{review.proposal}</p>
               </div>
             ) : null}
@@ -241,14 +241,14 @@ export function ReviewSection({
         ) : null}
         {review.kind === "stale" && targets[0] ? (
           <>
-            <section className="mem-stale" aria-label="古くなった記憶">
+            <section className="mem-stale" aria-label="古い記憶">
               <span className="mem-stale-meta">
                 {memoryKindLabel(targets[0].kind)} · {memoryDate(targets[0].created_at)}
               </span>
               <span className="mem-stale-text">{targets[0].content}</span>
             </section>
-            <section className="mem-proposal" aria-label="整理役の見立て">
-              <span>整理役の見立て</span>
+            <section className="mem-proposal" aria-label="見直しの理由">
+              <span>見直しの理由</span>
               <p>{review.why}</p>
             </section>
           </>
@@ -299,7 +299,7 @@ export function ReviewSection({
                 ref={freeRef}
                 className="mem-free-input"
                 rows={3}
-                placeholder="整理役への指示を書いてください（整理役が読んで記憶を直します）"
+                placeholder="修正したい内容を入力してください"
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
               />
@@ -308,7 +308,7 @@ export function ReviewSection({
         </div>
         {review.kind === "conflict" && choice === "merge" && review.proposal ? (
           <div className="mem-proposal">
-            <span>整理役がまとめ直した文</span>
+            <span>修正案</span>
             <p>{review.proposal}</p>
           </div>
         ) : null}

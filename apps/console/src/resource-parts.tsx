@@ -31,7 +31,7 @@ import { isConductorLeaseOf } from "./resource-status.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 /**
- * エージェントと台の詳細 (ResourceDetail.dc.html)。
+ * エージェントとホストの詳細 (ResourceDetail.dc.html)。
  * 見出し → 枠／ラベル・設定 → 組める相手 (組めない束を含む) → 条件・設定 → 作業中 → 経過。
  */
 
@@ -126,14 +126,14 @@ export function leaseTaskTitle(snapshot: ConsoleSnapshot, lease: ConsoleLeaseIte
   return task?.title ?? lease.activity_text ?? "作業";
 }
 
-/** 作業中の状態チップ。手本の文言 (あなた待ち) で出す */
+/** 作業中の状態チップ。手本の文言 (要対応) で出す */
 function RdWorkerChip({ lease }: { lease: ConsoleLeaseItem }) {
   const state = lease.latest_worker_status;
   if (state === "needs_input")
     return (
       <span className="chip chip-amber">
         <span className="dot" />
-        あなた待ち
+        要対応
       </span>
     );
   if (state === "failed")
@@ -165,7 +165,7 @@ function RdWorkerChip({ lease }: { lease: ConsoleLeaseItem }) {
   );
 }
 
-/** 作業中の一覧。Conductor は最後、あなた待ちを先に、あとは始めた順 */
+/** 作業中の一覧。Conductor は最後、要対応を先に、あとは始めた順 */
 export function RdWorkList({
   snapshot,
   leases,
@@ -190,7 +190,7 @@ export function RdWorkList({
   return (
     <RdSection title="作業中">
       {sorted.length === 0 ? (
-        <RdEmpty icon={<Moon size={16} />}>作業はありません</RdEmpty>
+        <RdEmpty icon={<Moon size={16} />}>実行中のタスクはありません</RdEmpty>
       ) : (
         sorted.map((lease) => {
           const agent = (snapshot.agents ?? []).find((a) => a.id === lease.agent_id);
@@ -256,7 +256,7 @@ function resourceEventLine(
     switch (state) {
       case "needs_input":
         return {
-          title: `${name} があなた待ちになりました`,
+          title: `${name} が対応を求めています`,
           icon: <MessageCircle size={16} />,
           tone: "amber",
         };
@@ -294,8 +294,8 @@ function resourceEventLine(
     };
   }
   if (ev.type === "lease.watch")
-    return { title: `${name} に見張りが声をかけました`, icon: <Send size={16} />, tone: "gray" };
-  return { title: `${name} の出来事`, icon: <Activity size={16} />, tone: "gray" };
+    return { title: `${name} に進捗の報告を依頼しました`, icon: <Send size={16} />, tone: "gray" };
+  return { title: `${name} のイベント`, icon: <Activity size={16} />, tone: "gray" };
 }
 
 /** 経過。同じ lease で続く同じ状態は1件にまとめる */
@@ -324,9 +324,9 @@ export function RdTimeline({
     shown.push(ev);
   }
   return (
-    <RdSection title="経過">
+    <RdSection title="実行履歴">
       {shown.length === 0 ? (
-        <RdEmpty icon={<Inbox size={16} />}>経過はまだありません</RdEmpty>
+        <RdEmpty icon={<Inbox size={16} />}>履歴はありません</RdEmpty>
       ) : (
         <div className="rd-timeline">
           {shown.map((ev, i) => {

@@ -62,11 +62,11 @@ export function HostDetailView({
           <div className="rd-head-main">
             <h2 className="rd-head-name">{host.name}</h2>
             <div className="rd-head-chips">
-              <RdPlainChip>{host.start === "container" ? "入れ物" : "中継の ssh"}</RdPlainChip>
+              <RdPlainChip>{host.start === "container" ? "コンテナ" : "SSH リレー"}</RdPlainChip>
               {!host.enabled ? (
                 <span className="chip chip-gray">
                   <span className="dot" />
-                  使わない
+                  無効
                 </span>
               ) : host.connected === true ? (
                 <span className="chip chip-green">
@@ -76,7 +76,7 @@ export function HostDetailView({
               ) : host.connected === false ? (
                 <span className="chip chip-red">
                   <span className="dot" />
-                  切れている
+                  切断
                 </span>
               ) : null}
               <span className="chip chip-blue">
@@ -106,7 +106,7 @@ export function HostDetailView({
           }
         >
           {labelGroups.length === 0 ? (
-            <RdEmpty icon={<Tag size={16} />}>台の報告はまだありません</RdEmpty>
+            <RdEmpty icon={<Tag size={16} />}>ホストからの報告はまだありません</RdEmpty>
           ) : (
             labelGroups.map((group) => (
               <RdKvRow key={group.head} label={group.head}>
@@ -125,17 +125,17 @@ export function HostDetailView({
           </RdSection>
         )}
         <RdSection title="設定">
-          <RdKvRow label="同時に動かせる数">
+          <RdKvRow label="同時実行数">
             {host.max_concurrency === null ? "上限なし" : host.max_concurrency}
           </RdKvRow>
-          <RdKvRow label="1 台に同じプロジェクトを 1 つ">
+          <RdKvRow label="同一プロジェクトの同時実行を禁止">
             {host.one_lease_per_project ? "はい" : "いいえ"}
           </RdKvRow>
         </RdSection>
 
-        <RdSection title="組めるエージェント">
+        <RdSection title="対応エージェント">
           {fitAgents.length === 0 ? (
-            <RdEmpty icon={<Server size={16} />}>組めるエージェントはありません</RdEmpty>
+            <RdEmpty icon={<Server size={16} />}>対応エージェントはありません</RdEmpty>
           ) : (
             fitAgents.map((agent) => {
               const count = detail.leases.filter((l) => l.agent_id === agent.id).length;
@@ -156,7 +156,7 @@ export function HostDetailView({
             })
           )}
           {unfitAgents.length > 0 ? (
-            <RdUnfitBundle label={`組めないエージェント ${unfitAgents.length}`}>
+            <RdUnfitBundle label={`要件を満たさないエージェント ${unfitAgents.length}`}>
               {unfitAgents.map((agent) => (
                 <div key={agent.id} className="rd-row rd-row-unfit">
                   <AgentAvatar

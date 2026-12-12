@@ -32,7 +32,7 @@ const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
   next_cursor: null,
 });
 
-function Missing({ name }: { name: "エージェント" | "台" | "実行先" | "タスク" }) {
+function Missing({ name }: { name: "エージェント" | "ホスト" | "実行先" | "タスク" }) {
   return (
     <section className="p-3">
       <h2 className="t-heading">{name === "タスク" ? name : "リソース"}</h2>
@@ -136,7 +136,7 @@ export function RouteContent({
       return detail ? (
         <HostDetailView detail={detail} snapshot={snapshot} now={now} />
       ) : (
-        <Missing name="台" />
+        <Missing name="ホスト" />
       );
     }
     case "resource": {

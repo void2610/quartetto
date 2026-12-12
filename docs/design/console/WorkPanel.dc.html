@@ -37,7 +37,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
     <button type="button" aria-pressed="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{cards.waiting.style}}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{cards.waiting.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg>
       <span style="display: block; font-size: 22px; font-weight: 600; line-height: 28px; margin-top: 6px">{{cards.waiting.num}}</span>
-      <span style="display: block; font-size: 12px; line-height: 16px; font-weight: {{cards.waiting.labelWeight}}; color: {{cards.waiting.labelColor}}">あなた待ち</span>
+      <span style="display: block; font-size: 12px; line-height: 16px; font-weight: {{cards.waiting.labelWeight}}; color: {{cards.waiting.labelColor}}">要対応</span>
     </button>
     <button type="button" aria-pressed="{{cards.running.selected}}" onClick="{{cards.running.pick}}" style="{{cards.running.style}}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{cards.running.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
@@ -52,7 +52,7 @@ a{color:#0B5CBF}a:hover{color:#0064D4}
   </div>
 
   <div role="tablist" aria-label="作業パネルの表示" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: {{t.segTrack}}">
-    <button type="button" role="tab" aria-selected="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{pills.waiting}}">あなた待ち</button>
+    <button type="button" role="tab" aria-selected="{{cards.waiting.selected}}" onClick="{{cards.waiting.pick}}" style="{{pills.waiting}}">要対応</button>
     <button type="button" role="tab" aria-selected="{{cards.running.selected}}" onClick="{{cards.running.pick}}" style="{{pills.running}}">稼働中</button>
     <button type="button" role="tab" aria-selected="{{cards.recent.selected}}" onClick="{{cards.recent.pick}}" style="{{pills.recent}}">最近</button>
   </div>
@@ -317,7 +317,7 @@ class Component extends DCLogic {
         url: 'https://github.com/sample-team-org/color-journal/pull/373'
       }
     ];
-    var labels = { waiting: 'あなた待ちの一覧', running: '稼働中の一覧', recent: '最近の出来事' };
+    var labels = { waiting: '要対応の一覧', running: '稼働中の一覧', recent: '最近の出来事' };
     return {
       t: t,
       root: {
