@@ -1,7 +1,7 @@
 // Console との会話の同期 (FIX-39, CN-13, CN-15, CN-16, CN-17)。
 // 返事の記録・様子の更新・chat 発言の記録・最初のターンへの会話の差し込み。
 import type { ConsoleConversationItem } from "./pure/console.js";
-import { truncateLines } from "./pure/console.js";
+import { consoleMessageHead, truncateLines } from "./pure/console.js";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "./pure/console.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import {
@@ -205,7 +205,7 @@ export function consoleContextText(): string | null {
       lines.push(`Conductor: ${truncateLines(item.text ?? "", 20).text}`);
     } else {
       const from = item.source === "chat" ? "人間（アプリから）" : "人間（Console）";
-      const head = [item.action ?? "", item.ref ?? ""].filter((p) => p.length > 0).join(" ");
+      const head = consoleMessageHead(item.action, item.ref);
       lines.push(`${from}: ${head ? `${head} ` : ""}${item.text ?? ""}`);
     }
   }

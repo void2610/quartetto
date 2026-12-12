@@ -83,13 +83,11 @@ describe("待ち受け (CN-12)", () => {
     expect(result).toEqual({ received: 1, picked: 1 });
     expect(submitted).toEqual([]);
     expect(state.wakeQueue.items.map((e) => [e.category, e.text])).toEqual([
-      ["human", "(con_0123456789abcdef) note 様子を見て"],
+      ["human", "(con_0123456789abcdef) 様子を見て"],
     ]);
     const now = (state.wakeQueue.items[0]?.firstAt ?? 0) + HUMAN_GATHER_MS;
     await flushWake(caps, "https://hub.example", { now });
-    expect(submitted).toEqual([
-      "[qt-wake] #1 人間 1\n■ 人間\n- (con_0123456789abcdef) note 様子を見て",
-    ]);
+    expect(submitted).toEqual(["[qt-wake] #1 人間 1\n■ 人間\n- (con_0123456789abcdef) 様子を見て"]);
     // CM-02: curl は timeout_s + 10、process.run はそれより長い timeoutMs
     const waitCall = calls.find((c) => c.url.includes("/wait"));
     expect(waitCall?.url).toContain("timeout_s=55");
@@ -137,7 +135,7 @@ describe("待ち受け (CN-12)", () => {
       text: "このカードについて詳しく教えてください：デプロイしてよいですか。",
     };
     expect(humanEventText(ask)).toBe(
-      "(con_fedcba9876543210) note agd_1111111111111111 このカードについて詳しく教えてください：デプロイしてよいですか。",
+      "(con_fedcba9876543210) agd_1111111111111111 このカードについて詳しく教えてください：デプロイしてよいですか。",
     );
   });
   it("CN-26: 添付は pick のあとに保存し、絶対パスを文に入れる", async () => {
@@ -165,7 +163,7 @@ describe("待ち受け (CN-12)", () => {
     expect(await consoleWaitOnce(caps, "https://hub.example")).toEqual({ received: 1, picked: 1 });
     const path = "/home/test/.local/share/quartetto/attachments/att_0123456789abcdef.webp";
     expect(state.wakeQueue.items[0]?.text).toBe(
-      `(con_0123456789abcdef) note 様子を見て\n  添付画像:\n  - ${path}`,
+      `(con_0123456789abcdef) 様子を見て\n  添付画像:\n  - ${path}`,
     );
     const decode = runs.find((r) => r.argv[0] === "python3");
     expect(decode?.argv[3]).toBe(path);

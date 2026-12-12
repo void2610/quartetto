@@ -201,7 +201,7 @@ describe("発言の連打を1回にまとめる", () => {
     expect(r.sent).toBe(true);
     expect(w.submitted).toHaveLength(1);
     expect(w.submitted[0]).toBe(
-      `${wakeMarker(1)}人間 3\n■ 人間\n- (con_1) note 発言1\n- (con_2) note 発言2\n- (con_3) note 発言3`,
+      `${wakeMarker(1)}人間 3\n■ 人間\n- (con_1) 発言1\n- (con_2) 発言2\n- (con_3) 発言3`,
     );
     expect(state.pendingConsoleReplyTo).toBe("con_3");
   });
@@ -219,7 +219,7 @@ describe("発言の連打を1回にまとめる", () => {
         ref: "con_9",
         action: "note",
         category: "human",
-        text: "(con_9) note 進み具合は？",
+        text: "(con_9) 進み具合は？",
         messageId: "con_9",
       },
       T0 + 1_000,
@@ -230,7 +230,7 @@ describe("発言の連打を1回にまとめる", () => {
       [
         "[qt-wake] #1 人間 1・Worker 1",
         "■ 人間",
-        "- (con_9) note 進み具合は？",
+        "- (con_9) 進み具合は？",
         "■ Worker",
         "- lse_a finished",
         "■ お知らせ",
@@ -262,14 +262,14 @@ describe("go の連打を1件にする", () => {
         ref: "con_4",
         action: "note",
         category: "human",
-        text: "(con_4) note 続き",
+        text: "(con_4) 続き",
         messageId: "con_4",
       },
       T0 + 4_000,
     );
     const r = await flushWake(w.caps, HUB, { now: T0 + 1_000 + HUMAN_GATHER_MS });
     expect(r.text).toBe(
-      `${wakeMarker(1)}人間 2\n■ 人間\n- (con_3) go dec_9（3回）\n- (con_4) note 続き`,
+      `${wakeMarker(1)}人間 2\n■ 人間\n- (con_3) go dec_9（3回）\n- (con_4) 続き`,
     );
     expect(w.submitted).toHaveLength(1);
     await confirmByReply(w.caps, HUB, ["con_3"]);
@@ -305,7 +305,7 @@ describe("ターンの途中に起こしをためない", () => {
     w.pending.push({ id: "con_1", action: "note", ref: null, text: "止めて" });
     const first = await deliverPendingConsoleMessages(w.caps, HUB);
     expect(first.picked).toEqual(["con_1"]);
-    expect(first.appended[0]).toMatch(/^\[qt-wake\] #1 人間 1\n■ 人間\n- \(con_1\) note 止めて$/);
+    expect(first.appended[0]).toMatch(/^\[qt-wake\] #1 人間 1\n■ 人間\n- \(con_1\) 止めて$/);
     expect(first.appended[0]).not.toContain("lse_a");
     // 並べた道具の context が捨てられても、次の結果にも載る
     const second = await deliverPendingConsoleMessages(w.caps, HUB);
@@ -347,7 +347,7 @@ describe("ターンが長引いても人間の発言を届ける", () => {
     const d = await deliverPendingConsoleMessages(w.caps, HUB);
     const denied = withToolContext({ deny: "verify が落ちた" }, d.appended);
     expect(denied.deny).toContain("verify が落ちた");
-    expect(denied.deny).toContain("(con_1) note 止めて");
+    expect(denied.deny).toContain("(con_1) 止めて");
     const again = await deliverPendingConsoleMessages(w.caps, HUB);
     expect(again.picked).toEqual([]);
     expect(w.posted.filter((p) => p.url.endsWith("/con_1/pick"))).toHaveLength(1);
