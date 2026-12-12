@@ -803,12 +803,13 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await put("/v1/pools/pool-x", { paused_until: null });
   });
 
-  it("Claude の契約枠の使用量を書き、ほかの項目を変えずに読み戻す", async () => {
+  it("契約枠の使用率と残量を書き、ほかの項目を変えずに読み戻す", async () => {
     await put("/v1/pools/pool-u", { capacity: 3, paused_until: null, description: "契約枠" });
     const usage = {
       windows: [
         { kind: "five_hour", percent_used: 82, resets_at: "2026-11-30T03:00:00.000Z" },
         { kind: "seven_day", percent_used: 40, resets_at: null },
+        { kind: "extra_tokens", percent_used: 19, resets_at: null, remaining: "残り32億トークン" },
       ],
       level: "save",
       measured_at: "2026-11-30T01:00:00.000Z",
