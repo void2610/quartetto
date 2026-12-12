@@ -8,6 +8,7 @@ import {
   satisfiesAll,
   workerLabels,
 } from "@quartetto/core";
+import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
@@ -100,6 +101,8 @@ async function assertHostFits(db: D1Database, ex: ExecutorRowFull, hostId: strin
 }
 
 interface PlacementAgent {
+  kind: string;
+  config: Record<string, unknown>;
   needs: string[];
   abilities: string[];
   sort_order: number;
@@ -108,6 +111,7 @@ interface PlacementAgent {
 }
 
 interface PlacementHost {
+  start: string;
   id: string;
   labels: string[];
   sort_order: number;
@@ -156,26 +160,40 @@ async function loadPlacementTables(
   db: D1Database,
 ): Promise<{ agents: Map<string, PlacementAgent>; hosts: PlacementHost[] }> {
   const { results: agentRows } = await db
-    .prepare("SELECT id, needs, abilities, config, sort_order FROM agents")
-    .all<{ id: string; needs: string; abilities: string; config: string; sort_order: number }>();
+    .prepare("SELECT id, kind, needs, abilities, config, sort_order FROM agents")
+    .all<{
+      id: string;
+      kind: string;
+      needs: string;
+      abilities: string;
+      config: string;
+      sort_order: number;
+    }>();
   const { results: hostRows } = await db
-    .prepare("SELECT id, labels, sort_order FROM hosts WHERE enabled = 1 ORDER BY sort_order, id")
-    .all<{ id: string; labels: string; sort_order: number }>();
+    .prepare(
+      "SELECT id, start, labels, sort_order FROM hosts WHERE enabled = 1 ORDER BY sort_order, id",
+    )
+    .all<{ id: string; start: string; labels: string; sort_order: number }>();
   return {
     agents: new Map(
-      agentRows.map((a) => [
-        a.id,
-        {
-          needs: parseJson<string[]>(a.needs, []),
-          abilities: parseJson<string[]>(a.abilities, []),
-          sort_order: a.sort_order,
-          hostless:
-            typeof parseJson<Record<string, unknown>>(a.config, {}).control_host === "string",
-        },
-      ]),
+      agentRows.map((a) => {
+        const config = parseJson<Record<string, unknown>>(a.config, {});
+        return [
+          a.id,
+          {
+            kind: a.kind,
+            config,
+            needs: parseJson<string[]>(a.needs, []),
+            abilities: parseJson<string[]>(a.abilities, []),
+            sort_order: a.sort_order,
+            hostless: typeof config.control_host === "string",
+          },
+        ] as const;
+      }),
     ),
     hosts: hostRows.map((h) => ({
       id: h.id,
+      start: h.start,
       labels: parseJson<string[]>(h.labels, []),
       sort_order: h.sort_order,
     })),
@@ -183,6 +201,7 @@ async function loadPlacementTables(
 }
 
 export interface Candidate {
+  operations: ReturnType<typeof workerOperations>;
   executor_id: string;
   kind: string;
   name: string;
@@ -314,12 +333,16 @@ export async function computeCandidates(
         .first();
       if (busy) reason = "project_busy";
     }
+    const agent = ex.agent_id ? tables.agents.get(ex.agent_id) : undefined;
     for (const placement of placements) {
       const placementReason =
         reason ??
         (await agentHostBlock(db, ex.agent_id ?? null, placement.hostId, projectId))?.code ??
         null;
+      const start = tables.hosts.find((host) => host.id === placement.hostId)?.start;
+      const adapter = resolveAdapterKind(ex.kind, agent?.kind, start);
       candidates.push({
+        operations: workerOperations(adapter, agent?.config ?? config),
         executor_id: ex.id,
         kind: ex.kind,
         name: ex.name,
@@ -330,7 +353,7 @@ export async function computeCandidates(
         executor_active,
         executor_max: ex.max_concurrency,
         sort_order: ex.sort_order,
-        agent_sort_order: ex.agent_id ? (tables.agents.get(ex.agent_id)?.sort_order ?? null) : null,
+        agent_sort_order: agent?.sort_order ?? null,
         host_sort_order: placement.hostSortOrder,
         pool_active,
         pool_capacity,

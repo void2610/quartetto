@@ -228,7 +228,8 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_candidates",
-    description: "実行先の候補 (GET /v1/candidates, 6.7)",
+    description:
+      "実行先の候補。available と capabilities を確認し、operations で途中送信 (send: midway / after_turn)、再利用 (reuse)、中断 (interrupt)、承認 (approval)、Artifact 公開 (publish)、モデルの選び方 (model_source) を比較する",
     schema: {
       type: "object",
       properties: { project_id: { type: "string" }, requires: { type: "string" } },

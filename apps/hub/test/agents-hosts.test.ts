@@ -356,6 +356,15 @@ describe("エージェントと台の登録と lease", () => {
       .bind(JSON.stringify(["os:macos", "tool:claude", "tool:unity", "reach:ssh"]))
       .run();
     const muse = await req("/v1/candidates?project_id=lab&requires=agent:muse");
+    expect(muse.body.candidates[0].operations).toEqual({
+      adapter: "muse",
+      send: "midway",
+      interrupt: true,
+      reuse: false,
+      approval: true,
+      publish: false,
+      model_source: "none",
+    });
     expect(muse.body.candidates.map((c: Body) => c.host_id)).toEqual([null, "box", "mac-a"]);
     const unity = await req("/v1/candidates?project_id=lab&requires=tool:unity,agent:muse");
     expect(unity.body.candidates.map((c: Body) => [c.executor_id, c.host_id])).toEqual([
@@ -391,6 +400,46 @@ describe("エージェントと台の登録と lease", () => {
     expect((await put("/v1/projects/lab2", projectBody("Lab2", null))).status).toBe(200);
     const res = await post("/v1/leases", { project_id: "lab2", requires: ["os:linux"] });
     expect([res.status, res.body.executor_id, res.body.host_id]).toEqual([201, "muse", "box"]);
+  });
+
+  it("候補に互換 API のモデルと操作だけを載せ、接続設定を返さない", async () => {
+    const agent = await put("/v1/agents/provider-sample", {
+      kind: "claude-api",
+      name: "sample",
+      pool_id: null,
+      needs: ["tool:claude"],
+      abilities: ["sample:api"],
+      max_concurrency: null,
+      enabled: true,
+      sort_order: 10,
+      config: {
+        api_key_file: "~/keys/sample",
+        cli_path: "~/bin/claude",
+        base_url: "https://api.example.com/anthropic",
+        model: "provider/model-x:free",
+      },
+    });
+    expect(agent.status).toBe(200);
+    const row = await put(
+      "/v1/executors/sample",
+      executorBody("claude-api", "sample", {
+        agent_id: "provider-sample",
+        config: { one_lease_per_project: false },
+      }),
+    );
+    expect(row.status).toBe(200);
+    const res = await req("/v1/candidates?project_id=game&requires=sample:api");
+    expect(res.body.candidates[0].operations).toEqual({
+      adapter: "claude-api",
+      send: "after_turn",
+      reuse: true,
+      interrupt: false,
+      approval: false,
+      publish: false,
+      model_source: "config",
+      model: "provider/model-x:free",
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(/keys\/sample|api\.example|bin\/claude/);
   });
 
   it("台の要るエージェントの行は組める台ごとにだけ開き、台を渡されなければ組める台を選ぶ", async () => {
