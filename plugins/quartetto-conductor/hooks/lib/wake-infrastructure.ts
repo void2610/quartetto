@@ -2,7 +2,6 @@ import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 import { checkHostsAlive } from "./host-alive.js";
 import { sweepStaleHosts } from "./host-sweep.js";
 import { state } from "./state.js";
-import { usageTicks } from "./usage.js";
 import { type WakeContext, waitingPrs } from "./wake-context.js";
 import { memoryAlertText, scanMemoryAlerts } from "./workload-budget.js";
 
@@ -117,23 +116,6 @@ export async function monitorMemory(ctx: WakeContext): Promise<void> {
       text: memoryAlertText(b),
       dedupe: `${b.workload.id}-mem:${b.host}:${b.pid}`,
       recheck: { check: "process", refs: [`${b.host}:${b.pid}`] },
-    });
-  }
-}
-
-export async function monitorUsage(ctx: WakeContext): Promise<void> {
-  const { caps, hubUrl, now, add, info } = ctx;
-  // 使用量は全 source を一括で測る。上限に達した・明けたは要対応、それ以外の水準の変化はお知らせ
-  const usageResult = await usageTicks(caps, hubUrl, now).catch(() => null);
-  for (const wake of usageResult?.wakes ?? []) {
-    add({
-      kind: "usage",
-      ref: wake.poolId,
-      action: wake.level,
-      category: wake.attention ? "attention" : "info",
-      text: wake.reason,
-      dedupe: wake.key,
-      replaceRef: true,
     });
   }
 }
