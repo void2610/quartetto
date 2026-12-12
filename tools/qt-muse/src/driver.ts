@@ -30,7 +30,6 @@ import {
   selectThreadPanelItems,
   selectThreadPanelItemsBySentAt,
 } from "./panel.js";
-import { type ThreadRowRef, scanOtherThreads } from "./permission-scan.js";
 import { recordQueuedReply, settleQueuedReplies } from "./queued-reply.js";
 import {
   PAGE_SCREENS,
@@ -62,7 +61,6 @@ import {
   detectMuseError,
   permissionCardPresent,
   pickPermissionCardText,
-  shouldScanSideChats,
   toMuseStatus,
 } from "./state.js";
 import { parseUsageText } from "./usage-parse.js";
@@ -947,42 +945,7 @@ export class MuseDriver {
       const threadOpenItems = parsedPanel.filter((p) => p.item && !p.item.done).length;
       // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
       const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null || threadOpenItems >= 1);
-      // 作業中の信号があるのにカードが見えないときだけ、別のサイドチャットを走査する (2026-12-12)
-      let sideChatPermission: RawObservation["sideChatPermission"] = null;
-      if (
-        shouldScanSideChats({
-          permissionText,
-          approvalText,
-          ...(approvalButtonPresent === undefined ? {} : { approvalButtonPresent }),
-          stopVisible: stop !== null && !hasReport,
-          threadOpenItems,
-          panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
-        })
-      ) {
-        const found = await this.scanOtherThreads(page, taskUrl, async () => {
-          // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
-          return pollUntilFound(
-            async () => {
-              const text = await this.permissionCardText(page);
-              if (!text) return null;
-              // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
-              if (!(await this.approveButtonPresent(page))) return null;
-              return text;
-            },
-            3,
-            (ms) => page.waitForTimeout(ms),
-          );
-        }).catch(() => null);
-        if (found) {
-          sideChatPermission = {
-            title: found.title,
-            text: found.value,
-            approvalButtonPresent: true,
-          };
-        }
-      }
       const obs: RawObservation = {
-        ...(sideChatPermission ? { sideChatPermission } : {}),
         ...(owner ? { owner } : {}),
         ...(queuedLost.length > 0 ? { queuedLost } : {}),
         stopVisible: stop !== null && !hasReport,
@@ -1351,77 +1314,6 @@ export class MuseDriver {
     }
   }
 
-  /** サイドチャット一覧のパネルが閉じていたら開き、行が見えるようにする */
-  private async ensureThreadRows(page: Page): Promise<boolean> {
-    const first = page.locator(SELECTORS.threadRowCss).first();
-    if (await first.isVisible().catch(() => false)) return true;
-    const toggle = page.locator(`[aria-label="${SELECTORS.sideChatsLabel}"]`).first();
-    if ((await toggle.count()) > 0) {
-      await toggle.click().catch(() => {});
-      await page.waitForTimeout(1_500);
-    }
-    return first.isVisible().catch(() => false);
-  }
-
-  /** 一覧の行の見出しと、いま開いている行かどうかを読む */
-  private async threadRows(page: Page): Promise<ThreadRowRef[]> {
-    if (!(await this.ensureThreadRows(page))) return [];
-    const rows = page.locator(SELECTORS.threadRowCss);
-    const out: ThreadRowRef[] = [];
-    for (let i = 0; i < (await rows.count()); i++) {
-      const row = rows.nth(i);
-      const titleLoc = row.locator("span[title]").first();
-      const title =
-        ((await titleLoc.count()) > 0
-          ? await titleLoc.getAttribute("title").catch(() => null)
-          : null) ??
-        (await row.innerText().catch(() => "")).split("\n")[0]?.trim() ??
-        "";
-      const current = (await row.getAttribute("aria-current").catch(() => null)) === "page";
-      if (title) out.push({ title, current });
-    }
-    return out;
-  }
-
-  /** 見出しの合う行を開く。同じ見出しが複数あるときは最初に合った行を開く */
-  private async openThreadRow(page: Page, title: string): Promise<void> {
-    await this.ensureThreadRows(page);
-    const rows = page.locator(SELECTORS.threadRowCss);
-    const before = page.url();
-    for (let i = 0; i < (await rows.count()); i++) {
-      const row = rows.nth(i);
-      const titleLoc = row.locator("span[title]").first();
-      const rowTitle =
-        ((await titleLoc.count()) > 0
-          ? await titleLoc.getAttribute("title").catch(() => null)
-          : null) ??
-        (await row.innerText().catch(() => "")).split("\n")[0]?.trim() ??
-        "";
-      if (rowTitle !== title) continue;
-      await row.click({ timeout: 15_000 });
-      await page.waitForURL((u) => u.toString() !== before, { timeout: 8_000 }).catch(() => {});
-      await page.waitForTimeout(1_200);
-      return;
-    }
-  }
-
-  /** 開いている会話以外のサイドチャットを順に開いて check し、終わったら元の表示に戻す (2026-12-12 診断: 行に許可の印が無い) */
-  private async scanOtherThreads<T>(
-    page: Page,
-    originalUrl: string,
-    check: (title: string) => Promise<T | null>,
-  ): Promise<{ title: string; value: T } | null> {
-    return scanOtherThreads<T>({
-      rows: () => this.threadRows(page),
-      open: (row) => this.openThreadRow(page, row.title),
-      check: (row) => check(row.title),
-      restore: async () => {
-        await page.goto(originalUrl, { waitUntil: "domcontentloaded" });
-        await page.waitForTimeout(1_000);
-      },
-    });
-  }
-
   /** 許可のカードの本文を読む。カード (許可しないボタン) が無ければ null。
    *  ボタンの祖先のうち、許可する/許可しない の両方を含む最小の要素の文をカードの本文とする */
   private async permissionCardText(page: Page): Promise<string | null> {
@@ -1494,55 +1386,32 @@ export class MuseDriver {
         PERMISSION_CARD_APPEAR_ATTEMPTS,
         (ms) => page.waitForTimeout(ms),
       );
-      const press = async (found: Locator): Promise<void> => {
-        // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
-        const cardBefore = await this.permissionCardText(page);
-        const blocked = blockedReason(cardBefore);
-        if (blocked) {
-          const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
-          throw new DriverError(blocked, diagnostics);
-        }
-        await found.click();
-        // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
-        const gone = await pollUntilCardGone(
-          async () =>
-            (await this.permissionButtonPresent(page)) &&
-            (await this.permissionCardText(page)) === cardBefore,
-          PERMISSION_CARD_GONE_ATTEMPTS,
-          (ms) => page.waitForTimeout(ms),
-        );
-        if (!gone) {
-          const diagnostics = await saveDiagnostics(page, `${label}-card-remains`);
-          throw new DriverError(
-            `${label}ボタンを押しましたが、許可のカードが消えませんでした`,
-            diagnostics,
-          );
-        }
-      };
-      if (button) {
-        await press(button);
-        return { ok: true };
-      }
-      // 本流にボタンが無ければ、許可の求めが出ているサイドチャットを開いて押し、元の表示に戻す (2026-12-12)
-      const pressed = await this.scanOtherThreads(page, taskUrl, async () => {
-        const sideButton = await pollUntilFound(
-          async () => {
-            for (const { part, exact } of candidates) {
-              const found = await findButtonInConversation(page, part, exact);
-              if (found) return found;
-            }
-            return null;
-          },
-          3,
-          (ms) => page.waitForTimeout(ms),
-        );
-        if (!sideButton) return null;
-        await press(sideButton);
-        return true;
-      });
-      if (!pressed) {
+      if (!button) {
         const diagnostics = await saveDiagnostics(page, label);
         throw new DriverError(missingLabel, diagnostics);
+      }
+      // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
+      const cardBefore = await this.permissionCardText(page);
+      const blocked = blockedReason(cardBefore);
+      if (blocked) {
+        const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
+        throw new DriverError(blocked, diagnostics);
+      }
+      await button.click();
+      // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
+      const gone = await pollUntilCardGone(
+        async () =>
+          (await this.permissionButtonPresent(page)) &&
+          (await this.permissionCardText(page)) === cardBefore,
+        PERMISSION_CARD_GONE_ATTEMPTS,
+        (ms) => page.waitForTimeout(ms),
+      );
+      if (!gone) {
+        const diagnostics = await saveDiagnostics(page, `${label}-card-remains`);
+        throw new DriverError(
+          `${label}ボタンを押しましたが、許可のカードが消えませんでした`,
+          diagnostics,
+        );
       }
       return { ok: true };
     } finally {
