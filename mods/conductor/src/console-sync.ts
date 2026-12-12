@@ -130,6 +130,7 @@ export async function recordTurnComplete(
   const turnId = input.turnId ?? null;
   if (!turnId && !hasAnswer) return false;
   const now = input.now ?? new Date();
+  if (!input.agentId) state.turnCompletedAt = now.toISOString();
   let recorded = false;
   if (turnId) {
     const fin = (await hubPost(fetch, hubUrl, "/v1/console/replies/finalize", {

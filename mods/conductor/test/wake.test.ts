@@ -4,7 +4,14 @@ import { MUSE_ERROR_MESSAGE } from "../src/executors/muse.js";
 import { QT_MUSE_LOCK_WAIT_MS, QT_MUSE_RUN_MS, QT_MUSE_TIMEOUT_MS } from "../src/executors/muse.js";
 import { NO_REPORT_MESSAGE } from "../src/executors/verify.js";
 import { REPO_CI_CACHE_MS, repoHasCi } from "../src/infra-watch.js";
-import { LEASE_STILL_MS, STILL_REWAKE_MS, noteSent, runningCommand } from "../src/lease-motion.js";
+import {
+  LEASE_STILL_MS,
+  STILL_REWAKE_MS,
+  noteHandled,
+  noteSent,
+  runningCommand,
+  stillAction,
+} from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -60,6 +67,8 @@ function resetState(): void {
   state.wakeQueue.fullBriefNext = false;
   state.conductorWorking = false;
   state.lastToolCallAt = null;
+  state.turnStartedAt = null;
+  state.turnCompletedAt = null;
   state.conductorUsageLimitUntil = null;
   resetFlushTimer();
   resetBriefCache();
@@ -2901,6 +2910,20 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
   const tick = (caps: Caps, deps: object, atMin: number) =>
     wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
   const stillWakes = (submitted: string[]) => submitted.filter((t) => t.includes(STILL_TEXT));
+
+  it("Conductor が処理中の起こしは止まりにせず、ターン完了から10分・処理中でも30分で起こす", () => {
+    const since = new Date(base).toISOString();
+    state.leaseMotion = { lse_a: { key: "finished", since } };
+    noteHandled("lse_a", new Date(base + 1 * min));
+    state.conductorWorking = true;
+    state.turnStartedAt = new Date(base + 1 * min).toISOString();
+    expect(stillAction("lse_a", new Date(base + 11 * min), false)).toBeNull();
+    expect(stillAction("lse_a", new Date(base + 31 * min), false)?.kind).toBe("wake");
+    state.conductorWorking = false;
+    state.turnCompletedAt = new Date(base + 20 * min).toISOString();
+    expect(stillAction("lse_a", new Date(base + 29 * min), false)).toBeNull();
+    expect(stillAction("lse_a", new Date(base + 30 * min), false)?.kind).toBe("wake");
+  });
 
   it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {
     const { caps, submitted } = fakeCaps(routesWith(() => [lease]));
