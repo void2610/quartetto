@@ -410,6 +410,7 @@ export interface WakeDeps {
     observed_epoch?: number;
     observed_at?: number;
     deliverable_waiting?: boolean;
+    approval_waiting?: boolean;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
@@ -433,9 +434,13 @@ export function workerStateDetail(
     reason?: string;
     report?: { status?: string; summary?: string };
     deliverable_waiting?: boolean;
+    approval_waiting?: boolean;
   },
   agentKind?: string,
 ): string {
+  if (status.approval_waiting) {
+    return `（承認待ち：${(status.questions ?? []).join(" / ")}）`;
+  }
   if (status.deliverable_waiting) {
     return `（成果物待ち：${(status.questions ?? []).join(" / ")}）`;
   }
@@ -1240,6 +1245,7 @@ export async function wakeTick(
             observedAt: now.getTime(),
             epoch: state.leaseEpoch[lease.id] ?? 0,
             deliverableWaiting: status.deliverable_waiting ?? prev.deliverableWaiting,
+            approvalWaiting: status.approval_waiting ?? prev.approvalWaiting,
           },
         };
         // FIX-62: 記録済みの状態へ戻ったら、保留中の変化は無かったことにする
@@ -1252,7 +1258,10 @@ export async function wakeTick(
       }
       // FIX-62: needs_input と failed への変化は、2回続けて同じ状態を見てから記録・通知する。
       // ステップの合間にパネルが一瞬 idle に見えるだけの揺れを、経過と起こしに残さない
-      if (status.state === "needs_input" || status.state === "failed") {
+      if (
+        (status.state === "needs_input" && !status.approval_waiting) ||
+        status.state === "failed"
+      ) {
         const pending = state.execStatusPending[lease.id];
         const count = pending?.state === status.state ? pending.count + 1 : 1;
         if (count < STATUS_CONFIRM_COUNT) {
@@ -1293,6 +1302,7 @@ export async function wakeTick(
           observedAt: now.getTime(),
           epoch: state.leaseEpoch[lease.id] ?? 0,
           deliverableWaiting: status.deliverable_waiting ?? false,
+          approvalWaiting: status.approval_waiting ?? false,
         },
       };
       if (reportedAgain) {
@@ -1329,7 +1339,11 @@ export async function wakeTick(
         t,
         {
           reportKey: status.state === "finished" ? reportKey : undefined,
-          ...(status.deliverable_waiting ? { action: "deliverable_waiting" } : {}),
+          ...(status.approval_waiting
+            ? { action: "approval_waiting" }
+            : status.deliverable_waiting
+              ? { action: "deliverable_waiting" }
+              : {}),
         },
       );
     }
