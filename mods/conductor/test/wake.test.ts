@@ -2459,6 +2459,87 @@ describe("resumeLines の conductor-memory の節", () => {
     void submitted;
   });
 
+  it("stale_refs のある agenda は期限・未処理・起動し直しの行に古い可能性の1行が付く", async () => {
+    const stale = [
+      { id: "lse_1111111111111111", state: "released" },
+      { id: "tsk_3333333333333333", state: "done" },
+    ];
+    const note =
+      "古い可能性：lse_1111111111111111 は閉じた・tsk_3333333333333333 は done。見直して消すか書き直す";
+    const agendaItems = [
+      {
+        id: "agd_due",
+        kind: "waiting_on",
+        content: "期限の来た控え",
+        ref: null,
+        status: "open",
+        stale_refs: stale,
+      },
+      {
+        id: "agd_follow",
+        kind: "followup",
+        content: "未処理の控え",
+        ref: null,
+        status: "open",
+        stale_refs: [{ id: "tsk_4444444444444444", state: "cancelled" }],
+      },
+    ];
+    const routes: Route[] = [
+      { match: (u, m) => u.includes("/v1/events") && m === "GET", respond: () => ({ items: [] }) },
+      {
+        match: (u) => u.includes("/v1/summary"),
+        respond: () => ({
+          tasks_by_status: {},
+          active_leases: [],
+          prs_needing_attention: [],
+          agenda: {
+            open_questions: 0,
+            due: [
+              {
+                id: "agd_due",
+                kind: "waiting_on",
+                content: "期限の来た控え",
+                due_at: "2026-01-01T00:00:00.000Z",
+                stale_refs: stale,
+              },
+            ],
+          },
+          pools: [],
+        }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/agenda") && m === "GET",
+        respond: () => ({ items: agendaItems }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/utterances") && m === "GET",
+        respond: () => ({ items: [] }),
+      },
+      { match: (u, m) => u.includes("/v1/tasks") && m === "GET", respond: () => ({ items: [] }) },
+      { match: (u, m) => u.includes("/v1/leases") && m === "GET", respond: () => ({ items: [] }) },
+      {
+        match: (u, m) => u.includes("/v1/memories") && m === "GET",
+        respond: () => ({ items: [] }),
+      },
+      {
+        match: (u, m) => u.includes("/v1/artifacts") && m === "GET",
+        respond: () => ({ items: [] }),
+      },
+    ];
+    const { caps, submitted } = fakeCaps(routes);
+    const { resumeLines } = await import("../src/wake.js");
+    const { lines } = await resumeLines(caps, "https://hub.example", "見出し");
+    expect(lines.join("\n")).toContain(`  - agenda: 期限の来た控え\n    ${note}`);
+    expect(lines.join("\n")).toContain(
+      "古い可能性：tsk_4444444444444444 は cancelled。見直して消すか書き直す",
+    );
+    await wakeTick(caps, "https://hub.example", {}, new Date());
+    const woke = submitted.join("\n");
+    expect(woke).toContain(`agenda の期限が来ました: 期限の来た控え\n${note}`);
+    expect(woke).toContain("未処理の依頼：未処理の控え（agenda agd_follow）");
+    expect(woke).toContain("古い可能性：tsk_4444444444444444 は cancelled。見直して消すか書き直す");
+  });
+
   it("見回りが instruction の発言の取りこぼしを照合し followup を作る", async () => {
     const { caps, posted } = fakeCaps([
       ...emptyRoutes,
