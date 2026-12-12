@@ -83,7 +83,6 @@ import {
   BookOpen,
   Bot,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -147,6 +146,8 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type DeliveryIconKind, DeliveryStateIcon } from "./delivery-state.js";
+export { DeliveryStateIcon, type DeliveryIconKind } from "./delivery-state.js";
 import { AgendaView } from "./agenda.js";
 import { AgentAvatar } from "./agent-logo.js";
 import { ArtifactLine, ArtifactsView, LeaseCardArtifacts } from "./artifacts.js";
@@ -172,16 +173,13 @@ import { MemoryView } from "./memory.js";
 import { ProjectMark, ProjectTileMark } from "./project-mark.js";
 import { apiFetch } from "./session.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
+import { TaskWorkerButtons, WaitingTaskActions } from "./task-actions.js";
 import {
   type ConductorPowerAction,
   type ConductorPowerPending,
   type ConductorPowerView,
   type LocalConversationItem,
   type LocalSendState,
-  type TaskGoSent,
-  type TaskNoteSent,
-  type TaskWorkerSent,
-  type WorkerAction,
   artifactRefLabel,
   buildViewModel,
   canInterruptLease,
@@ -210,11 +208,6 @@ import {
   projectsInOrder,
   recentEventCount,
   relativeText,
-  taskGoSentLabel,
-  taskNoteSentLabel,
-  taskWorkerButtonLabel,
-  taskWorkerLocked,
-  taskWorkerSentLabel,
   titleNumber,
 } from "./view.js";
 
@@ -307,193 +300,6 @@ const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
 
 function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "conductor" });
-}
-
-/** 担当の欄の「現状確認」「止める」: mod の返事が会話に届くまで押せなくする */
-function TaskWorkerButtons({
-  taskId,
-  canStop,
-  conversation,
-}: {
-  taskId: string;
-  canStop: boolean;
-  conversation: ConsoleSnapshot["conversation"];
-}) {
-  const [sent, setSent] = React.useState<Partial<Record<WorkerAction, TaskWorkerSent>>>({});
-  React.useEffect(() => {
-    const onSent = (e: Event) => {
-      const detail = (e as CustomEvent<TaskWorkerSent & { ref: string }>).detail;
-      if (detail?.ref === taskId) setSent((cur) => ({ ...cur, [detail.action]: detail }));
-    };
-    window.addEventListener("qt-task-worker-sent", onSent);
-    return () => window.removeEventListener("qt-task-worker-sent", onSent);
-  }, [taskId]);
-  const actions: WorkerAction[] = canStop ? ["check", "stop"] : ["check"];
-  const lines = actions.flatMap((action) => {
-    const s = sent[action];
-    if (!s) return [];
-    const locked = taskWorkerLocked(s, conversation ?? []);
-    return s.state === "failed" || locked ? [s] : [];
-  });
-  return (
-    <>
-      <fieldset className="owner-buttons" aria-label="作業の操作">
-        {actions.map((action) => {
-          const locked = taskWorkerLocked(sent[action], conversation ?? []);
-          return (
-            <button
-              key={action}
-              type="button"
-              className={`owner-btn${action === "stop" ? " danger" : ""}`}
-              data-action={action}
-              data-ref={taskId}
-              disabled={locked}
-            >
-              {action === "stop" ? <Square size={18} /> : <Activity size={18} />}
-              {taskWorkerButtonLabel(action, locked)}
-            </button>
-          );
-        })}
-      </fieldset>
-      {lines.map((s) => (
-        <output
-          key={s.action}
-          className={`task-note-sent${s.state === "failed" ? " is-failed" : ""}`}
-          data-worker-sent={s.action}
-        >
-          {taskWorkerSentLabel(s)}
-        </output>
-      ))}
-    </>
-  );
-}
-
-/** 判断待ちタスクの操作 (WorkPanel.dc.html)。主は「済んだ」、副は「返信」、その他は「…」 */
-function WaitingTaskActions({
-  task,
-  snapshot,
-}: { task: ConsoleTaskItem; snapshot: ConsoleSnapshot }) {
-  const [replyOpen, setReplyOpen] = React.useState(false);
-  const [sent, setSent] = React.useState<(TaskNoteSent & { at: Date }) | null>(null);
-  // 送った直後に欄を閉じて結果を出す。何も変わらないと人間が同じ返信を何度も送ってしまう
-  React.useEffect(() => {
-    const onSent = (e: Event) => {
-      const detail = (e as CustomEvent<TaskNoteSent & { ref: string }>).detail;
-      if (detail?.ref !== task.id) return;
-      setSent({ ...detail, at: new Date() });
-      if (detail.state !== "failed") setReplyOpen(false);
-    };
-    window.addEventListener("qt-task-note-sent", onSent);
-    return () => window.removeEventListener("qt-task-note-sent", onSent);
-  }, [task.id]);
-  const [goSent, setGoSent] = React.useState<TaskGoSent | null>(null);
-  React.useEffect(() => {
-    const onGo = (e: Event) => {
-      const detail = (e as CustomEvent<TaskGoSent & { ref: string }>).detail;
-      if (detail?.ref === task.id) setGoSent(detail);
-    };
-    window.addEventListener("qt-task-go-sent", onGo);
-    return () => window.removeEventListener("qt-task-go-sent", onGo);
-  }, [task.id]);
-  const goLocked = goSent !== null && goSent.state !== "failed";
-  const focusInput = () => {
-    window.setTimeout(() => {
-      document
-        .querySelector<HTMLTextAreaElement>(`textarea[data-task-note-input="${task.id}"]`)
-        ?.focus();
-    }, 50);
-  };
-  // CN-27: タスクのメニューの「返事を書く」でその場の入力欄を開く
-  React.useEffect(() => {
-    const onReply = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== task.id) return;
-      setReplyOpen(true);
-      window.setTimeout(() => {
-        document
-          .querySelector<HTMLTextAreaElement>(`textarea[data-task-note-input="${task.id}"]`)
-          ?.focus();
-      }, 50);
-    };
-    window.addEventListener("qt-task-reply", onReply);
-    return () => window.removeEventListener("qt-task-reply", onReply);
-  }, [task.id]);
-  const doneLabel = typeof task.data?.done_label === "string" ? task.data.done_label : "済んだ";
-  return (
-    <>
-      <div className="panel-actions">
-        <button
-          type="button"
-          className="btn-primary"
-          data-action="go"
-          data-ref={task.id}
-          data-text={doneLabel}
-          disabled={goLocked}
-        >
-          <Check size={16} />
-          {goLocked ? "伝えました" : doneLabel}
-        </button>
-        <button
-          type="button"
-          className={`btn-secondary${replyOpen ? " is-pressed" : ""}`}
-          aria-pressed={replyOpen}
-          data-action="task-note-open"
-          data-ref={task.id}
-          onClick={() => {
-            if (!replyOpen) focusInput();
-            setReplyOpen(!replyOpen);
-          }}
-        >
-          <Reply size={16} />
-          返信
-        </button>
-        <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
-      </div>
-      {replyOpen ? (
-        <form className="panel-reply" onSubmit={(e) => e.preventDefault()}>
-          <textarea
-            rows={1}
-            data-task-note-input={task.id}
-            placeholder="返信を書く"
-            aria-label="返信を書く"
-          />
-          <button
-            type="button"
-            className="panel-reply-send"
-            aria-label="返信を送る"
-            data-action="task-note"
-            data-ref={task.id}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </button>
-        </form>
-      ) : null}
-      {goSent ? (
-        <output className={`task-note-sent${goSent.state === "failed" ? " is-failed" : ""}`}>
-          {taskGoSentLabel(goSent)}
-        </output>
-      ) : null}
-      {sent && sent.state !== "failed" ? (
-        <div className="panel-ask panel-reply-sent" data-task-note-sent={task.id}>
-          <span className="panel-ask-label">あなたの返信</span>
-          <span className="panel-ask-text">{sent.text}</span>
-          {sent.state === "sent" ? (
-            <span className="panel-reply-state is-delivered">
-              <DeliveryStateIcon kind="delivered" label="Conductor に届きました" />
-              {`Conductor に届きました · ${formatHm(sent.at.toISOString())}`}
-            </span>
-          ) : (
-            <span className="panel-reply-state">
-              <DeliveryStateIcon kind="sending" label="送っています" />
-              送っています
-            </span>
-          )}
-        </div>
-      ) : null}
-      {sent?.state === "failed" ? (
-        <output className="task-note-sent is-failed">{taskNoteSentLabel(sent)}</output>
-      ) : null}
-    </>
-  );
 }
 
 // ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
@@ -1375,34 +1181,6 @@ export function AttachmentImages({
         <AttachmentThumb key={a.id} id={a.id} />
       ))}
     </div>
-  );
-}
-
-/** 配達・送信の状態の種類。画面ではアイコンだけで示し、意味は title と aria-label で伝える */
-export type DeliveryIconKind = "delivered" | "failed" | "overdue" | "picked" | "sending" | "sent";
-
-/** チャットアプリの慣例に合わせる: 灰の✓=送信済み、灰の✓✓=Hub が受け取った、青の✓✓=Conductor に届いた (既読) */
-export function DeliveryStateIcon({ kind, label }: { kind: DeliveryIconKind; label: string }) {
-  const icon =
-    kind === "sending" || kind === "overdue" ? (
-      <Clock size={14} aria-hidden="true" />
-    ) : kind === "picked" || kind === "delivered" ? (
-      <CheckCheck size={14} aria-hidden="true" />
-    ) : kind === "failed" ? (
-      <CircleAlert size={14} aria-hidden="true" />
-    ) : (
-      <Check size={14} aria-hidden="true" />
-    );
-  return (
-    <span
-      className={`delivery-state ${kind}`}
-      data-delivery-state={kind}
-      role="img"
-      aria-label={label}
-      title={label}
-    >
-      {icon}
-    </span>
   );
 }
 
@@ -2930,6 +2708,7 @@ export function TaskDetailView({
                   <LeaseActivity lease={primaryLease} now={now} />
                   {activeLease ? (
                     <TaskWorkerButtons
+                      key={task.id}
                       taskId={task.id}
                       canStop={canInterruptLease(activeLease, snapshot.executors)}
                       conversation={snapshot.conversation}
@@ -4878,7 +4657,13 @@ function WaitingTaskItem({
               </button>
             </>
           ) : null}
-          <WaitingTaskActions task={task} snapshot={snapshot} />
+          <WaitingTaskActions
+            key={task.id}
+            task={task}
+            menu={
+              <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
+            }
+          />
         </div>
       </article>
     </CtxTarget>
