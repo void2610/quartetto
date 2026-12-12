@@ -528,6 +528,30 @@ describe("qt_exec_start (FIX-08)", () => {
     },
   );
 
+  it("互換 API のモデルを作業種別の別名で上書きせず Hub と呼び出し元へ返す", async () => {
+    const model = "provider/model-x:free";
+    const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [], {
+      id: "ex1",
+      kind: "claude-api",
+      capabilities: [],
+      config: {
+        ...EXECUTOR_CONFIG["claude-api"],
+        base_url: "https://example.com/anthropic",
+        model,
+      },
+    });
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      executor_id: "ex1",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      work_kind: "research",
+      goal: "目的",
+      acceptance: ["条件"],
+    });
+    expect(out).toMatchObject({ external_ref: { model, work_kind: "research" } });
+    expect(patches.at(-1)?.body).toMatchObject({ external_ref_patch: { model } });
+  });
+
   it("Claude の別名を受けないアダプターの lease には work_kind のモデルを控えず、動かすモデルを残す", async () => {
     const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [], {
       id: "ex1",
