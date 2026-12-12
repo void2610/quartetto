@@ -59,7 +59,7 @@ function ctx(kind: string, platform = "darwin"): LeaseWithContext {
 }
 
 /** ホスト側の応答をスクリプトの中身で出し分ける fake */
-function fakeCaps(opts: { snapshot?: string } = {}) {
+function fakeCaps(opts: { snapshot?: string; gitDirs?: string } = {}) {
   const scripts: string[] = [];
   const caps = {
     processRun: async (argv: readonly string[]) => {
@@ -67,6 +67,13 @@ function fakeCaps(opts: { snapshot?: string } = {}) {
       scripts.push(script);
       if (script.includes('printf %s "$HOME"'))
         return { exitCode: 0, stdout: "/Users/test", stderr: "" };
+      // codex の --add-dir のための git dir の確かめ。空なら git のリポジトリでない作業フォルダ
+      if (script.includes("absolute-git-dir")) {
+        const gitDirs =
+          opts.gitDirs ??
+          "/Users/test/Documents/GitHub/demo/.git\n/Users/test/Documents/GitHub/demo/.git\n";
+        return { exitCode: gitDirs ? 0 : 1, stdout: gitDirs, stderr: "" };
+      }
       if (script.includes("QT_EVENTS_BEGIN")) {
         return { exitCode: 0, stdout: opts.snapshot ?? "", stderr: "" };
       }
@@ -185,12 +192,40 @@ describe("codex アダプター", () => {
     expect(decoded).toContain("# CLI エージェントへの決まり (Codex)");
     expect(decoded.indexOf("# CLI エージェントへの決まり")).toBeLessThan(decoded.indexOf("# 報告"));
     expect(decoded).toContain("codex");
-    // 非対話実行の形。モデルは config が null なので既定を -m で渡す
+    // 非対話実行の形。モデルは config が null なので既定を -m で渡す。
+    // .git は sandbox で読み取り専用になるので、git dir を --add-dir で書き込める範囲に足す。
+    // 共通の git dir が同じ場所なら --add-dir は1つだけ
     expect(decoded).toContain(
-      "exec -C . -m 'gpt-6.2-sol' -s workspace-write -c 'approval_policy=\"never\"' --json",
+      "exec -C . -m 'gpt-6.2-sol' -s workspace-write --add-dir '/Users/test/Documents/GitHub/demo/.git' -c 'approval_policy=\"never\"' --json",
     );
+    expect(decoded.match(/--add-dir/g)).toHaveLength(1);
     expect(decoded).toContain("--ephemeral");
     expect(decoded).toMatch(/-o '[^']*\/last\.txt'/);
+  });
+
+  it("worktree では共通の git dir も --add-dir に足す", async () => {
+    const { caps, scripts } = fakeCaps({
+      gitDirs:
+        "/Users/test/Documents/GitHub/demo/.git/worktrees/demo-wt\n/Users/test/Documents/GitHub/demo/.git\n",
+    });
+    const lease = ctx("codex");
+    lease.lease.external_ref = {};
+    await createCodexAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(decoded).toContain(
+      "--add-dir '/Users/test/Documents/GitHub/demo/.git/worktrees/demo-wt' --add-dir '/Users/test/Documents/GitHub/demo/.git'",
+    );
+    expect(decoded.match(/--add-dir/g)).toHaveLength(2);
+  });
+
+  it("git のリポジトリでない作業フォルダでは --add-dir を足さずに起こす", async () => {
+    const { caps, scripts } = fakeCaps({ gitDirs: "" });
+    const lease = ctx("codex");
+    lease.lease.external_ref = {};
+    await createCodexAdapter(caps).start(lease, "# 目的\nやる\n# 報告\nx\n");
+    const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(decoded).toContain("exec -C .");
+    expect(decoded).not.toContain("--add-dir");
   });
 
   it("実行中は working で、イベントの更新時刻を活動時刻として返す", async () => {
@@ -241,6 +276,8 @@ describe("codex アダプター", () => {
     const decoded = b64.map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
     expect(decoded).toContain("resume");
     expect(decoded).toContain("t-9");
+    // 続きは最初の実行の書き込める範囲を引き継ぐので --add-dir は足さない
+    expect(decoded).not.toContain("--add-dir");
   });
 });
 
