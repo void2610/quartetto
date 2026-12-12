@@ -2684,6 +2684,61 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(section(container, "実行履歴")?.textContent).toContain("終わった作業 · cloud");
   });
 
+  it.each([null, "custom-plan"])(
+    "Codex の契約枠 %s を一覧と詳細で表示し、サイドバーは Claude 専用に保つ",
+    (poolId) => {
+      const agent = {
+        ...agentDetail("claude").agent,
+        id: "codex",
+        kind: "codex" as const,
+        name: "Codex",
+        pool_id: poolId,
+        config: { cli_path: "codex", model: null },
+      };
+      const plan = {
+        id: poolId ?? "chatgpt-subscription",
+        description: "ChatGPT の契約枠",
+        capacity: null,
+        active: 0,
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+        paused_until: new Date(now.getTime() + 3600_000).toISOString(),
+        usage: {
+          level: "ok" as const,
+          measured_at: now.toISOString(),
+          windows: [
+            {
+              kind: "seven_day",
+              percent_used: 62,
+              resets_at: new Date(now.getTime() + 7200_000).toISOString(),
+            },
+          ],
+        },
+      };
+      const snapshot = { ...detailSnapshot, agents: [agent], pools: [plan] };
+      const view = render(<AppView snapshot={snapshot} now={now} route="#/resources" />);
+      const card = view.container.querySelector('[data-agent="codex"]')?.closest(".res-pool");
+      expect(card?.querySelectorAll('[role="meter"]')).toHaveLength(1);
+      expect(
+        card?.querySelector('[aria-label="7 日の使用率"]')?.getAttribute("aria-valuenow"),
+      ).toBe("62");
+      expect(card?.textContent).toContain("に戻る");
+      expect(card?.textContent).not.toContain("Claude");
+      expect(view.container.querySelector("[data-sidebar-claude-usage]")).toBeNull();
+      plan.usage.windows = [{ kind: "minutes_15", percent_used: 4, resets_at: now.toISOString() }];
+      view.rerender(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/resources/agents/codex"
+          agentDetail={{ agent, leases: [], events: [] }}
+        />,
+      );
+      expect(section(view.container, "枠")?.textContent).toContain("15分");
+      expect(section(view.container, "枠")?.textContent).toContain("4%");
+    },
+  );
+
   it("Muse: 節約中の枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
     const { container } = render(
       <AppView

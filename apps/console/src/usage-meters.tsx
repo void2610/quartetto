@@ -74,7 +74,7 @@ export function PoolUsageMeters({
       </div>
       {paused ? (
         <div className="res-pool-note">
-          {formatJst(paused)} まで新しい Claude の作業を止めています
+          {formatJst(paused)} までこの枠を使う新しい作業を止めています
         </div>
       ) : null}
     </>
