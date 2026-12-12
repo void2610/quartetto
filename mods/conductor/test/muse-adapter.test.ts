@@ -199,6 +199,41 @@ describe("muse アダプター (9.4, MU-04)", () => {
     await expect(createMuseAdapter(driver).approve?.(ctx)).rejects.toThrow("診断の保存先: /d/x");
   });
 
+  it("approveAuto は qt-muse approve --auto-approve true を呼び、押したサイドチャットを返す", async () => {
+    const seen: string[][] = [];
+    const caps = fakeCaps(
+      JSON.stringify({ ok: true, chat_title: "自動承認のサイドチャット" }),
+      seen,
+    );
+    const approval = {
+      id: "ssh-github-port-22",
+      request:
+        "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）",
+      button: "このサイトで常に許可",
+    };
+    expect(await createMuseAdapter(caps).approveAuto?.(ctx, approval)).toEqual({
+      chat_title: "自動承認のサイドチャット",
+    });
+    expect(seen[0]).toEqual([
+      "mac-b",
+      "qt-muse",
+      "approve",
+      "--task",
+      "https://muse.ai/task/9",
+      "--auto-approve",
+      "true",
+    ]);
+    // 押せなかった (表に無い・ボタンが無い・使用中) ときは例外にし、見張りが起こしに出す
+    for (const out of [
+      { state: "driver_error", error: "自動で押してよい表に無い承認なので押しません" },
+      { state: "busy", error: "qt-muse のプロファイルは使用中です" },
+    ]) {
+      await expect(
+        createMuseAdapter(fakeCaps(JSON.stringify(out))).approveAuto?.(ctx, approval),
+      ).rejects.toThrow("自動承認に失敗しました");
+    }
+  });
+
   it("deny は qt-muse deny を呼び、driver_error は例外にする", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ ok: true }), seen);
@@ -285,6 +320,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(perm).status(ctx)).toEqual({
       state: "needs_input",
       approval_waiting: true,
+      permission_request: card,
       questions: [`承認待ち：${card}`],
     });
     // 別のサイドチャットに出ている許可の求めは、どのサイドチャットかを見出しで添える
@@ -300,6 +336,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(side).status(ctx)).toEqual({
       state: "needs_input",
       approval_waiting: true,
+      permission_request: card,
+      permission_chat_title: "許可待ちのサイドチャット",
       questions: [`承認待ち：サイドチャット「許可待ちのサイドチャット」で${card}`],
     });
   });

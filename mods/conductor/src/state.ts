@@ -120,6 +120,12 @@ export interface ConductorState {
       deliverableWaiting?: boolean;
       /** 本物の承認カードで止まっている */
       approvalWaiting?: boolean;
+      /** 起こしに出した承認の求めの見分け (サイドチャットの見出し＋求めの文)。
+       *  自動承認に失敗して起こした同じ求めを、見回りのたびに押し直さないため */
+      approvalRequest?: string;
+      /** 自動で押した承認の求めの見分け。別のサイドチャットの走査の控えから
+       *  同じ求めがもう一度返っても、押し直さず起こしにも出さないため */
+      autoApprovedRequest?: string;
     }
   >;
   /** lease ごとの段。新しい指示を送るたびに進み、前の段の報告を新しい報告と読まない */
