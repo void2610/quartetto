@@ -662,6 +662,11 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       conditions.push("task_id = ?");
       binds.push(taskId);
     }
+    const type = url.searchParams.get("type");
+    if (type) {
+      conditions.push("type = ?");
+      binds.push(type);
+    }
     const leaseId = url.searchParams.get("lease_id");
     if (leaseId) {
       conditions.push("lease_id = ?");
