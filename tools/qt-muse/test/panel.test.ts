@@ -187,6 +187,31 @@ describe("MU-20 状態の変換", () => {
     expect(status.panel_status).toBe("編集中");
   });
 
+  it("stop_visible と busy を判定とは別に返す。busy は読めなければ null", () => {
+    const stopped = toMuseStatus({
+      stopVisible: true,
+      approvalText: null,
+      errorText: null,
+      messages: ["作業を開始いたしました"],
+      panelStatus: "リンク済み",
+    });
+    expect(stopped.state).toBe("running");
+    expect(stopped.stop_visible).toBe(true);
+    expect(stopped.busy).toBe(false);
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "編集中" }).busy,
+    ).toBe(true);
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "接続中…" }).busy,
+    ).toBeNull();
+    expect(
+      toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: null }).busy,
+    ).toBeNull();
+    expect(toMuseStatus({ ...base, messages: ["作業を開始いたしました"] }).stop_visible).toBe(
+      false,
+    );
+  });
+
   it("パネルが作業無し (リンク済み) なら done のまま", () => {
     expect(
       toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "リンク済み" })

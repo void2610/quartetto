@@ -866,6 +866,10 @@ export async function execStatusForLease(
   note?: string;
   last_activity_at?: string;
   published_artifacts?: { ref: string; title?: string }[];
+  stop_visible?: boolean | null;
+  busy?: boolean | null;
+  panel_status?: string | null;
+  last_message_head?: string | null;
 } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, adapterKindOf(ctx));
@@ -879,6 +883,10 @@ export async function execStatusForLease(
     note?: string;
     last_activity_at?: string;
     published_artifacts?: { ref: string; title?: string }[];
+    stop_visible?: boolean | null;
+    busy?: boolean | null;
+    panel_status?: string | null;
+    last_message_head?: string | null;
   };
 }
 
