@@ -16,6 +16,7 @@
 | `in_progress` | 進行中 | Worker（Conductor 自身を含む）が付いている |
 | `waiting` | 待ち | 人間にしかできない頼み（`waiting_on: human`）か、タスクに結びついた判断のカード（開いた `question_to_human`）を出し、答えを待っている |
 | `review` | レビュー | 結びついた PR が開いていて、マージを待っている |
+| `deploy_waiting` | デプロイ待ち | 作業は済んだが、デプロイの面を変えたコミットを本番のデプロイの記録がまだ含んでいない（2.3） |
 | `done` | 完了 | Worker が済みで外れ（開いた PR は無い）、タスクに成果物の URL がある、または結びついた PR がマージされた |
 | `interrupted` | 中断 | Worker が済まずに外れた（開いた PR は無い）、または PR がマージされずに閉じられた |
 | `cancelled` | 取り消し | 取り消した |
@@ -42,6 +43,8 @@
 | `task.state_seed` | 書かれた状態（状態機械を入れる前のタスクの引き継ぎ） |
 | `task.symptom_added`・`task.symptom_dropped` | 変えない。取り下げていない症状の数を数え、受け取りの関門に使う。すべて取り下げたら受け取り待ちを解く |
 | `task.accepted` | 受け取り待ちなら、待たなければ移っていた先（完了かレビュー） |
+| `deploy.recorded` | 変えない。面ごとの最新のデプロイの記録（版と含むコミット）として、デプロイの関門に使う |
+| `deploy.satisfied` | 変えない。そのコミットがその面のデプロイに含まれたことを残し、後の記録で待ちに戻さない |
 
 - Worker が付いている間は、PR が開いてもマージされても進行中のままにする。
 - 済まずに外れても、開いた PR があればレビューにする。Worker のいないタスクの状態は PR で決める（`artifact` の行と同じ決まり）ので、ここで中断にしても PR が次に動けばレビューへ移るため。PR を閉じれば中断、マージすれば完了になる。
@@ -77,15 +80,27 @@
 - 受け取りは、最後に作業を渡した後のものだけが効く。`lease.acquired`・終えた Worker の `working`・`task.reopened` で受け取りを消し、次の報告でまた受け取りを待つ。症状を足したときも消す。
 - 受け取り待ちの間に PR が開いても、レビューへは受け取ってから移す。人間が PR をマージしたら、受け取りを待たず完了にする。
 
+## 2.3 デプロイ待ち
+
+- デプロイの面は `hub` と `console` の2つ。面と、変われば出し直しが要るパスの対応は `packages/core/src/pure/deploy.ts` の `DEPLOY_SURFACES` が正本で、hub は `apps/hub` と `packages/core`、console は `apps/console` と `packages/core`。`mods/`・`docs/`・`tools/` の変更は面に含めない。
+- quartetto のコミットを成果物として登録するとき、git を持つ mod が `git diff-tree` のパスから面を判定し、成果物の `data.deploy` に `{sha, surfaces}` を書く。面が無ければ `surfaces: []`。判定できなければ `surfaces: null` で、関門では両面待ちとして扱う（fail-closed）。ほかのリポジトリのコミットと PR 経由の変更は対象外で、`data.deploy` を書かない。分類の無い既存のコミットにもかけないので、既に完了したタスクは遡らない。
+- デプロイの関門：完了に移るところで、面を変えたコミットをその面の本番のデプロイの記録が含んでいなければ、完了にせず `deploy_waiting` にし、経過の `task.status` に `reason: "awaiting_deploy"` と残る面を残す。成果物の URL の関門と受け取りの関門が先にかかる。レビュー・取り消し・進行中・中断にはかけない。人間待ちの裏側が完了なら、答えの後にデプロイ待ちへ移る。
+- 本番のデプロイの記録は Hub が面ごとに最新の1件を持つ。`POST /v1/deploys` が `{surface, sha, includes}` を受け、artifacts 表の `kind: deployment` の行に置き、出来事 `deploy.recorded` を残す。`includes` は、その版に含まれる待ちコミットで、git を持つ mod が祖先判定（`git merge-base --is-ancestor`）で決めて渡す。Hub は git を持たないので含むかどうかを判定しない。同じ内容の再送では出来事を足さない。
+- 記録が入ったら、デプロイ待ちのタスクと、旧・新の記録が含むコミットを持つタスクだけを決め直す。含まれたことが分かったコミットと面は出来事 `deploy.satisfied` に残す。記録の `includes` はそのとき待っていた分だけなので、後の記録が含む一覧から外れても、完了したタスクを待ちに戻さないためである。古い版へのロールバックを記録しても、完了したタスクは待ちに戻らない。
+- `GET /v1/deploys` は面ごとの最新の記録と、デプロイ待ちのタスク（題・残る面・コミット）を返す。判定できなかったコミットには `unclassified: true` を付け、mod の同期が分類し直して成果物を上書きする。
+- mod は、デプロイのコマンドが通ったときと見回りのたびに、手元の `deployed.json` と Hub の記録を突き合わせて同期する。Hub の記録のほうが新しいときは、手元の古い版で上書きしない。デプロイ待ちのタスクは起こしの要対応に題と面で出し、同じ顔ぶれでは2時間おきに出し直す。起こしの「未デプロイ」の行は、コミット数の後ろにデプロイ待ちのタスクを添える。
+- 「デプロイ不要として完了にする」操作は無い。出さないと決めた変更のタスクは取り消しで扱う。
+- 読み取り行数：`GET /v1/deploys` は記録2行と待ちのタスク・その成果物だけを索引（`artifacts_kind_state`・`tasks_status_updated`・`artifacts_task`・`events_task`）で読む。`POST /v1/deploys` の候補引きは `tasks_status_updated` と、成果物の `data.deploy.sha` の式索引 `artifacts_deploy_sha` で引く。
+
 ## 3. Hub の作り
 
 - 状態を動かす出来事を足したら、`apps/hub/src/task-state.ts` の `recomputeTaskState` が状態を決め直す。変わったときだけ `tasks.status` を書き、経過に `task.status`（from・to）を残す。
-- 決め直すのは、lease の取得と返却、PR の artifact の状態の変化とタスクへの結びつけ、タスクの更新（取り消し・開き直し・頼みの出し入れ）、Console での頼みへの答えのとき。
+- 決め直すのは、lease の取得と返却、PR の artifact の状態の変化とタスクへの結びつけ、タスクの更新（取り消し・開き直し・頼みの出し入れ）、Console での頼みへの答え、デプロイの記録が入ったとき（2.3）。
 - `status` を直接変えられるのは、取り消し（`cancelled`）と開き直し（`open`）だけ。ほかの値は 400 で断る。作るときも未着手で作る。
 - 中断（`interrupted`）のタスクに `status` を付けずに `data.waiting_on` を `condition` か `hold` で書くと、Hub が開き直す。中断のままでは起こしが止まらず、待つ印が効かないため。
 - 人間の返事を待つ出どころは2つ。`data.waiting_on` が `human` のタスクと、`ref` がそのタスク（`tsk_…`）の開いた `question_to_human`（判断のカード）。`syncHumanWait` が、どちらかが残っているかと、出来事の最後（`task.human_request` / `task.human_answered`）を突き合わせ、食い違うときだけ足して決め直す。
 - 判断のカードを開く・done / dropped にする・Console で答える・答えを取り消すと、そのカードの `ref` のタスクに `syncHumanWait` を呼ぶ。出どころが複数あっても、最後の1つが無くなるまで待ちのままにする。
-- 未着手のタスクの `data.waiting_on` は、状態を変えずに Conductor の起こし（mod の `unstartedTasks`）だけを変える。中断のタスクの「続けるか取り消すか」の起こしも、`human` と `hold` のものは出さない（控えた後に付いたものも、届ける前の見直しで落とす）。`human` は人間への知らせが拾うので起こさない。`hold` は人間が着手を止めたもので、人間が言うまで起こさない。タスクを `hold` にすると、Hub はそのタスクを `ref` に持つ open の followup の控えを閉じ（`dropped`）、出来事 `agenda.dropped_by_hold` に残す。止めで取り消された後でやることが、期限切れとして控えの画面と起こしに出続けないようにするため。`condition` は `data.condition` の条件が後の発言で消えていないかを見直させるため、6時間を過ぎたら起こす。ただし条件が別のタスクの済みなら `data.after_task` にその id を書き、そのタスクが済むまで（open・in_progress・waiting・review・interrupted の間）は起こさず、済んだら6時間を待たずに起こす。ほか（`conductor` など）と無しは2時間で起こす。起こしは同じ顔ぶれが残る間、2時間おきに出し直す。
+- 未着手のタスクの `data.waiting_on` は、状態を変えずに Conductor の起こし（mod の `unstartedTasks`）だけを変える。中断のタスクの「続けるか取り消すか」の起こしも、`human` と `hold` のものは出さない（控えた後に付いたものも、届ける前の見直しで落とす）。`human` は人間への知らせが拾うので起こさない。`hold` は人間が着手を止めたもので、人間が言うまで起こさない。タスクを `hold` にすると、Hub はそのタスクを `ref` に持つ open の followup の控えを閉じ（`dropped`）、出来事 `agenda.dropped_by_hold` に残す。止めで取り消された後でやることが、期限切れとして控えの画面と起こしに出続けないようにするため。`condition` は `data.condition` の条件が後の発言で消えていないかを見直させるため、6時間を過ぎたら起こす。ただし条件が別のタスクの済みなら `data.after_task` にその id を書き、そのタスクが済むまで（open・in_progress・waiting・review・deploy_waiting・interrupted の間）は起こさず、済んだら6時間を待たずに起こす。ほか（`conductor` など）と無しは2時間で起こす。起こしは同じ顔ぶれが残る間、2時間おきに出し直す。
 
 ## 4. 閉じたときの返却の理由
 
