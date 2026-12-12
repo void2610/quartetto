@@ -5297,6 +5297,17 @@ button.decision-rest-title::after {
     scale: 0.96;
   }
 }
+@keyframes qt-menu-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes qt-sheet-down {
+  to {
+    translate: 0 100%;
+  }
+}
 @keyframes qt-sheet-up {
   from {
     translate: 0 100%;
@@ -5528,6 +5539,8 @@ button.decision-rest-title::after {
 .decision-rest > .decision-rest-item:nth-child(n + 5) {
   animation-delay: var(--dur-120);
 }
+.agenda-entry,
+.res-pool,
 .task-row,
 .exec-card,
 .artifact-row,
@@ -5569,6 +5582,7 @@ button.decision-rest-title::after {
   flex: none;
 }
 .exec-more {
+  transition: background-color var(--dur-120), color var(--dur-120);
   width: 32px;
   height: 32px;
   border-radius: var(--radius-full);
@@ -5606,7 +5620,13 @@ button.decision-rest-title::after {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(12px);
-  animation: qt-fade-in var(--dur-200) var(--ease-out);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: qt-menu-in var(--dur-200) var(--ease-out);
+}
+.exec-menu[data-state="closed"] {
+  animation: qt-menu-out var(--dur-140) var(--ease-in);
 }
 .exec-grab,
 .exec-menu-head {
@@ -5710,6 +5730,13 @@ button.decision-rest-title::after {
   }
   .exec-scrim {
     background: var(--scrim);
+    animation: qt-fade-in var(--dur-280) var(--ease-out);
+  }
+  .exec-scrim[data-state="closed"] {
+    animation: qt-fade-out var(--dur-200) var(--ease-in);
+  }
+  .exec-menu[data-state="closed"] {
+    animation: qt-sheet-down var(--dur-200) var(--ease-in);
   }
   .exec-menu {
     top: auto !important;
@@ -5718,7 +5745,7 @@ button.decision-rest-title::after {
     bottom: 0;
     width: auto;
     border-radius: var(--radius-24) var(--radius-24) 0 0;
-    padding: 8px 12px 28px;
+    padding: 8px 12px max(28px, env(safe-area-inset-bottom));
     background: var(--card);
     animation: qt-sheet-up var(--dur-280) var(--ease-out);
   }
@@ -5744,6 +5771,14 @@ button.decision-rest-title::after {
 
 /* 動きを減らす設定では、位置と大きさの動きをやめ、透明度だけを 100ms 以内にする */
 @media (prefers-reduced-motion: reduce) {
+  .exec-menu[data-state="closed"],
+  .exec-scrim[data-state="closed"] {
+    animation: qt-fade-out var(--dur-100) linear;
+  }
+  .agenda-entry,
+  .res-pool,
+  .exec-menu,
+  .exec-scrim,
   .ctx-menu,
   .ctx-sheet,
   .ctx-toast,
