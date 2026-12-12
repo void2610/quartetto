@@ -31,4 +31,4 @@ qt-gui-run -- xcodebuild -version
 ## 配布
 
 quartetto の flake (`packages.aarch64-darwin.qt-gui-run`) で出し、
-nix-config が Conductor の Mac / 2台目の Mac の `~/.local/bin/qt-gui-run` に置く。
+nix-config が m1 / m5 の `~/.local/bin/qt-gui-run` に置く。
