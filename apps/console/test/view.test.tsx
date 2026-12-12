@@ -2182,6 +2182,8 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(card?.textContent).toContain("作業 1 件");
     expect(card?.textContent).toContain("進めてよいですか");
     expect(card?.textContent).toContain("判断待ちの作業");
+    // 作業があるときの左のアイコンは人 (Waiting.dc.html)
+    expect(card?.querySelector("svg")?.getAttribute("class")).toContain("lucide-user-round");
   });
   it("parent_id を持つ human 待ちタスクが、あなた待ちの作業の節と数とシートに出る", () => {
     const child = {
@@ -2193,8 +2195,9 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
       notes: "",
       data: {
         waiting_on: "human",
-        human_action: "codex のログインを通してください",
+        human_action: "作業機 で codex のログインを通してください",
         why_human: "認証は人の手でしか通せないため",
+        human_where: "browser",
       },
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
@@ -2214,7 +2217,10 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(panel.querySelector('[data-waiting-section="判断"]')?.textContent).toContain("1 件");
     expect(panel.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
     const item = panel.querySelector(`[data-waiting-task="${child.id}"]`);
-    expect(item?.textContent).toContain("codex のログインを通してください");
+    expect(item?.textContent).toContain("作業機 で codex のログインを通してください");
+    expect(item?.querySelector("[data-human-where]")?.textContent).toBe(
+      "作業機・ ブラウザ／SSH で",
+    );
     expect(item?.textContent).toContain("なぜあなたか");
     expect(item?.textContent).toContain("認証は人の手でしか通せないため");
     // スマホの入口から開くシートにも、判断と並んで作業が出る
@@ -2222,9 +2228,20 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const sheet = container.querySelector(".decision-sheet") as HTMLElement;
     expect(sheet.textContent).toContain("あなた待ち 2 件");
     expect(sheet.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
-    expect(sheet.querySelector(`[data-waiting-task="${child.id}"]`)?.textContent).toContain(
-      "codex のログインを通してください",
+    const sheetItem = sheet.querySelector(`[data-waiting-task="${child.id}"]`);
+    expect(sheetItem?.textContent).toContain("作業機 で codex のログインを通してください");
+    expect(sheetItem?.querySelector("[data-human-where]")?.textContent).toBe(
+      "作業機・ ブラウザ／SSH で",
     );
+    // シートの作業にもパネルと同じ「…」(タスクのメニュー) がある
+    expect(sheetItem?.querySelector('button[aria-label="その他の操作"]')).not.toBeNull();
+    // 節の見出しには手本と同じアイコン (判断は ?、作業は人) が付く
+    expect(
+      sheet.querySelector('[data-waiting-section="判断"] svg')?.getAttribute("class"),
+    ).toContain("lucide-circle-help");
+    expect(
+      sheet.querySelector('[data-waiting-section="作業"] svg')?.getAttribute("class"),
+    ).toContain("lucide-user-round");
   });
   it("タブのカードは 0 でも3枚とも出て、件数の無いカードのアイコンは色を付けない", () => {
     const calm: ConsoleSnapshot = { ...snapshot, leases: [], events: [] };
