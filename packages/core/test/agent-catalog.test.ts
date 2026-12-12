@@ -1,0 +1,34 @@
+import { expect, it } from "vitest";
+import { AGENT_KINDS, agentDefinition, limitHandoffOf } from "../src/pure/agent-catalog.js";
+import { EXECUTOR_CONFIG_KEYS } from "../src/pure/executor.js";
+import {
+  WORKER_PROFILES,
+  resolveAdapterKind,
+  workerOperations,
+} from "../src/pure/worker-profile.js";
+
+it("すべての働き方から台ごとの操作・旧形式の設定・表示名を引ける", () => {
+  const adapters = new Set<string>();
+  for (const kind of AGENT_KINDS) {
+    expect(agentDefinition(kind)?.label).toBeTruthy();
+    if (kind === "conductor") continue;
+    for (const start of ["container", "ssh"]) {
+      const adapter = resolveAdapterKind("", kind, start);
+      adapters.add(adapter);
+      expect(agentDefinition(adapter)).toBe(agentDefinition(kind));
+      expect(workerOperations(adapter, {})?.send).toBe(agentDefinition(kind)?.profile?.send);
+      expect(EXECUTOR_CONFIG_KEYS[adapter]).toBeDefined();
+    }
+  }
+  expect(adapters).toEqual(new Set(Object.keys(WORKER_PROFILES)));
+});
+
+it("提供元のモデルと引き継ぎ先は働き方で決まり、未知の名前は解釈しない", () => {
+  expect(
+    workerOperations("claude-api", { base_url: "https://example.org", model: "test" }),
+  ).toMatchObject({ model_source: "config", model: "test" });
+  expect(workerOperations("claude-api", {})?.model_source).toBe("work_kind");
+  expect(limitHandoffOf("antigravity")).toBe("muse");
+  expect(agentDefinition("toString")).toBeUndefined();
+  expect(workerOperations("unknown", {})).toBeNull();
+});

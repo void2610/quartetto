@@ -1,3 +1,4 @@
+import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import {
   type ConsoleAgentItem,
   type ConsoleHostItem,
@@ -15,29 +16,27 @@ import { PoolUsageMeters } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
-  const send = agent.abilities.includes("send:midway")
+  const def = agentDefinition(agent.kind);
+  const send = (
+    def?.profile
+      ? def.profile.send === "midway"
+      : agent.abilities.includes("send:midway")
+  )
     ? "作業中も指示を受け取る"
     : "作業中は指示を送れない";
-  switch (agent.kind) {
-    case "conductor":
-      return ["配る・見る", agent.abilities.includes("see:image") ? "画像を見る" : null]
-        .filter((p) => p !== null)
-        .join(" · ");
-    case "claude":
-      return `台の上で claude を起こす · ${send}`;
-    case "claude-api":
-      return `台の上で claude -p を起こす · ${send}`;
-    case "muse": {
-      const control = hosts.find((h) => h.id === agent.config?.control_host);
-      const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
-      return `${where} · 動画は見られない`;
-    }
-    default: {
-      const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;
-      const command = cli ? (cli.split("/").pop() ?? agent.name) : agent.name;
-      return `台の上で ${command} を起こす · ${send}`;
-    }
+  if (agent.kind === "conductor")
+    return ["配る・見る", agent.abilities.includes("see:image") ? "画像を見る" : null]
+      .filter((p) => p !== null)
+      .join(" · ");
+  if (def?.profile?.session === "muse") {
+    const control = hosts.find((h) => h.id === agent.config?.control_host);
+    const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
+    return `${where} · 動画は見られない`;
   }
+
+  const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;
+  const command = def?.command ?? (cli ? (cli.split("/").pop() ?? agent.name) : agent.name);
+  return `台の上で ${command} を起こす · ${send}`;
 }
 
 function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string {
