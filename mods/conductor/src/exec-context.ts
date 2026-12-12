@@ -1,0 +1,90 @@
+import {
+  type ExecutorAdapter,
+  type LeaseWithContext,
+  adapterKindOf,
+} from "@quartetto/core/pure/executor";
+import type { Caps, HubFetch } from "./caps.js";
+import { createAdapter } from "./executors/registry.js";
+import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
+import { noteSent } from "./lease-motion.js";
+import { state } from "./state.js";
+
+export type Obj = Record<string, unknown>;
+
+export async function fetchLeaseContext(
+  fetch: HubFetch,
+  hubUrl: string,
+  leaseId: string,
+): Promise<LeaseWithContext> {
+  const lease = (await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj;
+  const executor = (await hubGet(
+    fetch,
+    hubUrl,
+    `/v1/executors/${String(lease.executor_id)}`,
+  )) as Obj;
+  const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
+  const ctx: LeaseWithContext = {
+    lease: lease as LeaseWithContext["lease"],
+    executor: executor as LeaseWithContext["executor"],
+    project: project as LeaseWithContext["project"],
+  };
+  if (typeof lease.task_id === "string") {
+    ctx.task = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/tasks/${lease.task_id}`,
+    )) as LeaseWithContext["task"];
+  }
+  if (typeof lease.host_id === "string") {
+    ctx.host = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/hosts/${lease.host_id}`,
+    )) as LeaseWithContext["host"];
+  }
+  if (typeof lease.agent_id === "string") {
+    ctx.agent = (await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/agents/${lease.agent_id}`,
+    )) as LeaseWithContext["agent"];
+    const control = ctx.agent?.config?.control_host;
+    if (typeof control === "string") {
+      ctx.controlHost =
+        control === ctx.host?.id
+          ? ctx.host
+          : ((await hubGet(
+              fetch,
+              hubUrl,
+              `/v1/hosts/${control}`,
+            )) as LeaseWithContext["controlHost"]);
+    }
+  }
+  return ctx;
+}
+
+export function adapterFor(caps: Caps, ctx: LeaseWithContext): ExecutorAdapter {
+  const kind = adapterKindOf(ctx);
+  const adapter = createAdapter(caps, kind);
+  if (!adapter) throw new HubRequestError(0, "no_adapter", `${kind} のアダプターがありません`);
+  return adapter;
+}
+
+/** tool.call で届いた qt_exec_* の呼び出しを実行する */
+/** 送ったことを Hub の Worker 状態にも残し、済み・返事待ちのままにしない */
+export async function noteSentAndPostWorking(
+  fetch: HubFetch,
+  hubUrl: string,
+  lease: { id: string; task_id: string | null },
+): Promise<void> {
+  const wasWorking = state.execStatusCache[lease.id]?.state === "working";
+  noteSent(lease.id, new Date());
+  if (!wasWorking) {
+    await hubPost(fetch, hubUrl, "/v1/events", {
+      type: "worker.status",
+      lease_id: lease.id,
+      task_id: lease.task_id,
+      payload: { state: "working", source: "mod", epoch: state.leaseEpoch[lease.id] ?? 0 },
+    }).catch(() => undefined);
+  }
+}
