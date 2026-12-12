@@ -2192,14 +2192,59 @@ describe("検索のパレット (Search.dc.html)", () => {
 });
 
 describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
-  it("スマホの判断待ちカードが会話の上に出る", () => {
+  it("スマホのあなた待ちカードが会話の上に出る (Waiting.dc.html)", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     const card = container.querySelector(".waiting-card");
     expect(card).not.toBeNull();
-    expect(card?.textContent).toContain("判断待ちが 2 件");
-    // FIX-61 (8): 2行目はタスクの要約ではなく先頭の判断待ちの問いを出す
+    expect(card?.textContent).toContain("あなた待ちが 2 件");
+    // 内訳のチップと、要約の1行 (先頭の問いと作業の並び。判断があっても作業を落とさない)
+    expect(card?.textContent).toContain("判断 1 件");
+    expect(card?.textContent).toContain("作業 1 件");
     expect(card?.textContent).toContain("進めてよいですか");
-    expect(card?.textContent).not.toContain("判断待ちの作業");
+    expect(card?.textContent).toContain("判断待ちの作業");
+  });
+  it("parent_id を持つ human 待ちタスクが、あなた待ちの作業の節と数とシートに出る", () => {
+    const child = {
+      id: "tsk_child00000000000",
+      project_id: "demo",
+      parent_id: "tsk_0123456789abcdef",
+      title: "codex にログイン",
+      status: "waiting",
+      notes: "",
+      data: {
+        waiting_on: "human",
+        human_action: "codex のログインを通してください",
+        why_human: "認証は人の手でしか通せないため",
+      },
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    };
+    const snap: ConsoleSnapshot = {
+      ...snapshot,
+      tasks: [snapshot.tasks[0] as (typeof snapshot.tasks)[number], child],
+    };
+    const vm = buildViewModel(snap, now);
+    expect(vm.waitingTasks.map((t) => t.id)).toEqual([child.id]);
+    // 入口・タブの数 = 判断 1 + 作業 1 で、一覧の件数と一致する
+    expect(vm.counts.waiting).toBe(vm.questions.length + vm.waitingTasks.length);
+    expect(vm.counts.waiting).toBe(2);
+    const { container } = render(<AppView snapshot={snap} now={now} />);
+    const panel = container.querySelector("[data-panel]") as HTMLElement;
+    expect(panel.querySelector('[data-panel-tab="waiting"]')?.textContent).toContain("2");
+    expect(panel.querySelector('[data-waiting-section="判断"]')?.textContent).toContain("1 件");
+    expect(panel.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
+    const item = panel.querySelector(`[data-waiting-task="${child.id}"]`);
+    expect(item?.textContent).toContain("codex のログインを通してください");
+    expect(item?.textContent).toContain("なぜあなたか");
+    expect(item?.textContent).toContain("認証は人の手でしか通せないため");
+    // スマホの入口から開くシートにも、判断と並んで作業が出る
+    fireEvent.click(container.querySelector("[data-waiting-open]") as HTMLElement);
+    const sheet = container.querySelector(".decision-sheet") as HTMLElement;
+    expect(sheet.textContent).toContain("あなた待ち 2 件");
+    expect(sheet.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
+    expect(sheet.querySelector(`[data-waiting-task="${child.id}"]`)?.textContent).toContain(
+      "codex のログインを通してください",
+    );
   });
   it("タブのカードは 0 でも3枚とも出て、件数の無いカードのアイコンは色を付けない", () => {
     const calm: ConsoleSnapshot = { ...snapshot, leases: [], events: [] };
@@ -3729,7 +3774,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
   it("シートを閉じて開き直しても、答えた判断は出ない (FIX-56)", () => {
     const { container } = render(<AppView snapshot={snap3} now={now} route="#/conductor" />);
     const openSheet = () =>
-      fireEvent.click(container.querySelector("[data-decision-open]") as HTMLElement);
+      fireEvent.click(container.querySelector("[data-waiting-open]") as HTMLElement);
     const sheet = () => container.querySelector(".decision-sheet") as HTMLElement;
     openSheet();
     expect(sheet()).not.toBeNull();
@@ -3742,7 +3787,9 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(sheet().querySelector(".decision-banner")?.textContent).toContain("と伝えました");
     expect(card().textContent).toContain("色を変えますか");
     expect(card().textContent).toContain("2 / 3");
-    fireEvent.click(container.querySelector('button[aria-label="判断を閉じる"]') as HTMLElement);
+    fireEvent.click(
+      container.querySelector('button[aria-label="あなた待ちを閉じる"]') as HTMLElement,
+    );
     expect(container.querySelector(".decision-sheet")).toBeNull();
     openSheet();
     expect(sheet()).not.toBeNull();
@@ -3837,7 +3884,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(segs()[1]?.className).toBe("later");
     expect(segs()[2]?.className).toBe("filled current");
     // シートを開いても番号と区切りは同じ
-    fireEvent.click(container.querySelector("[data-decision-open]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-waiting-open]") as HTMLElement);
     const sheet = container.querySelector(".decision-sheet") as HTMLElement;
     const sheetCard = sheet.querySelector(".decision-card") as HTMLElement;
     expect(sheetCard.textContent).toContain("3 / 12");

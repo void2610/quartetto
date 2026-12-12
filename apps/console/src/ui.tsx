@@ -56,6 +56,7 @@ import {
   taskNowLine,
   taskStatusLabel,
   taskSummary,
+  taskWhyHuman,
   truncateLines,
   withCurrentStatusRow,
   workerStatusLabel,
@@ -1549,43 +1550,42 @@ function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
   );
 }
 
-/** スマホで会話の上に出る判断待ちのカード (手本の形) */
+/** スマホで会話の上に出るあなた待ちのカード (Waiting.dc.html の手本) */
 function WaitingCard({
   snapshot,
   now,
-  onOpenDecision,
+  onOpenWaiting,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
-  onOpenDecision?: () => void;
+  onOpenWaiting?: () => void;
 }) {
   const vm = buildViewModel(snapshot, now);
   if (vm.counts.waiting === 0) return null;
-  // CN-29: 判断があればカードから判断のシートを開く
-  const hasDecisions = vm.questions.length > 0;
-  // FIX-61 (8): 判断待ちがあれば2行目はタスクの要約ではなく先頭の問いを出す
+  // 要約の1行は先頭の問いと、作業の human_action の並び (判断があるときも作業を落とさない)
   const firstQuestion = vm.questions[0]
     ? parseDecisionContent(vm.questions[0].content).question
     : null;
-  const names =
-    firstQuestion ??
-    // 判断待ちは題名ではなく、人間にしてほしいことを主に出す
-    vm.waitingTasks
-      .map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title)
-      .join("、");
+  const names = [
+    ...(firstQuestion ? [firstQuestion] : []),
+    ...vm.waitingTasks.map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title),
+  ].join("、");
   return (
-    <button
-      type="button"
-      className="waiting-card"
-      data-panel-toggle
-      {...(hasDecisions ? { "data-decision-open": true, onClick: onOpenDecision } : {})}
-    >
+    <button type="button" className="waiting-card" data-waiting-open onClick={onOpenWaiting}>
       <span className="activity-icon amber" style={{ flexBasis: 32, height: 32 }}>
         <CircleHelp size={16} />
       </span>
-      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
         <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
-          判断待ちが {vm.counts.waiting} 件
+          あなた待ちが {vm.counts.waiting} 件
+        </span>
+        <span style={{ display: "flex", gap: 6 }}>
+          {vm.questions.length > 0 ? (
+            <span className="waiting-chip">判断 {vm.questions.length} 件</span>
+          ) : null}
+          {vm.waitingTasks.length > 0 ? (
+            <span className="waiting-chip">作業 {vm.waitingTasks.length} 件</span>
+          ) : null}
         </span>
         <span
           style={{
@@ -1605,13 +1605,23 @@ function WaitingCard({
   );
 }
 
+/** あなた待ちの節の見出し (判断・作業)。件数は入口・タブの数と同じ選び方で数えたもの */
+function WaitingSectionHead({ label, count }: { label: string; count: number }) {
+  return (
+    <div className="waiting-section-head" data-waiting-section={label}>
+      <span className="waiting-section-label">{label}</span>
+      <span className="waiting-section-count">{count} 件</span>
+    </div>
+  );
+}
+
 function Conversation({
   snapshot,
   now,
   local,
   composerKey,
   pendingAttachments,
-  onOpenDecision,
+  onOpenWaiting,
   onLoadOlder,
   messageId,
 }: {
@@ -1620,7 +1630,7 @@ function Conversation({
   local?: LocalSendState;
   composerKey?: number;
   pendingAttachments?: { url: string }[];
-  onOpenDecision?: () => void;
+  onOpenWaiting?: () => void;
   onLoadOlder?: AppProps["onLoadOlderConversation"];
   /** 発言のリンク (#/conductor?message=…) で開いた発言 */
   messageId?: string;
@@ -1775,7 +1785,7 @@ function Conversation({
     <section className="chat">
       {/* FIX-61 (8): カードの後ろに地の色を敷き、会話が潜り込まないようにする */}
       <div className="waiting-card-zone">
-        <WaitingCard snapshot={snapshot} now={now} onOpenDecision={onOpenDecision} />
+        <WaitingCard snapshot={snapshot} now={now} onOpenWaiting={onOpenWaiting} />
       </div>
       <div className="chat-list-wrap">
         <ScrollArea className="chat-list" data-chat-list viewportRef={viewportRef}>
@@ -4589,6 +4599,7 @@ function WaitingTaskItem({
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
   const [expanded, setExpanded] = React.useState(false);
   const ask = taskHumanAction(task.data) ?? taskSummary(task.data);
+  const why = taskWhyHuman(task.data);
   const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
   const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
@@ -4613,6 +4624,12 @@ function WaitingTaskItem({
             <div className="panel-ask">
               <span className="panel-ask-label">あなたにしてほしいこと</span>
               <span className="panel-ask-text">{ask}</span>
+            </div>
+          ) : null}
+          {why ? (
+            <div className="panel-why">
+              <span className="panel-why-label">なぜあなたか</span>
+              <span className="panel-why-text">{why}</span>
             </div>
           ) : null}
           {asking ? (
@@ -5535,8 +5552,14 @@ function RightPanelContent({
                 <span>あなた待ちはありません</span>
               </div>
             ) : null}
+            {vm.questions.length > 0 ? (
+              <WaitingSectionHead label="判断" count={vm.questions.length} />
+            ) : null}
             {/* CN-29: 判断は1件ずつカードで出す */}
             <DecisionStack snapshot={snapshot} now={now} session={decisionSession} />
+            {vm.waitingTasks.length > 0 ? (
+              <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
+            ) : null}
             {vm.waitingTasks.map((task) => (
               <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
             ))}
@@ -5739,7 +5762,7 @@ function SidebarContent({
         <MessageSquare size={18} />
         <span style={{ flex: 1 }}>Conductor</span>
         {vm.counts.waiting > 0 ? (
-          <span className="count-badge" aria-label={`判断待ち ${vm.counts.waiting} 件`}>
+          <span className="count-badge" aria-label={`あなた待ち ${vm.counts.waiting} 件`}>
             {vm.counts.waiting}
           </span>
         ) : null}
@@ -6605,8 +6628,8 @@ export function AppView(props: AppProps) {
   const vm = buildViewModel(snapshot, now);
   const conductor = snapshot.conductor ?? null;
   const power = conductorPowerView(conductor, props.powerPending ?? null, now);
-  // CN-29: スマホでは判断を下から出る1枚で扱う
-  const [decisionOpen, setDecisionOpen] = React.useState(false);
+  // スマホではあなた待ち (判断と作業) を下から出る1枚で扱う (Waiting.dc.html)
+  const [waitingOpen, setWaitingOpen] = React.useState(false);
   // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
   const [labelProjectId, setLabelProjectId] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -6771,7 +6794,7 @@ export function AppView(props: AppProps) {
                 local={props.local}
                 composerKey={props.composerKey}
                 pendingAttachments={props.pendingAttachments}
-                onOpenDecision={() => setDecisionOpen(true)}
+                onOpenWaiting={() => setWaitingOpen(true)}
                 onLoadOlder={props.onLoadOlderConversation}
                 messageId={route.messageId}
               />
@@ -6982,23 +7005,43 @@ export function AppView(props: AppProps) {
           onClose={() => setLabelProjectId(null)}
         />
       ) : null}
-      {decisionOpen ? (
+      {waitingOpen ? (
         <div className="decision-sheet-wrap">
           <button
             type="button"
             className="ctx-backdrop"
-            aria-label="判断を閉じる"
-            onClick={() => setDecisionOpen(false)}
+            aria-label="あなた待ちを閉じる"
+            onClick={() => setWaitingOpen(false)}
           />
           {/* biome-ignore lint/a11y/useSemanticElements: 下から出るシートは div で組み、開閉は state で持つ */}
-          <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="判断">
+          <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="あなた待ち">
             <div className="ctx-grab" aria-hidden="true" />
+            <div className="waiting-sheet-head">
+              <span className="waiting-sheet-title">あなた待ち {vm.counts.waiting} 件</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="閉じる"
+                onClick={() => setWaitingOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {vm.questions.length > 0 ? (
+              <WaitingSectionHead label="判断" count={vm.questions.length} />
+            ) : null}
             <DecisionStack
               snapshot={snapshot}
               now={now}
               variant="sheet"
               session={decisionSession}
             />
+            {vm.waitingTasks.length > 0 ? (
+              <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
+            ) : null}
+            {vm.waitingTasks.map((task) => (
+              <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
+            ))}
           </div>
         </div>
       ) : null}
