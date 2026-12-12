@@ -1323,33 +1323,40 @@ export function ImageViewerHost() {
     window.addEventListener("qt-image-open", onOpen);
     return () => window.removeEventListener("qt-image-open", onOpen);
   }, []);
-  React.useEffect(() => {
-    if (!src) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSrc(null);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [src]);
   if (!src) return null;
+  // スマホの作業パネルと同じ Dialog で重ね、最前面だけがクリックと Escape を受ける
   return (
-    <dialog open className="image-viewer" aria-label="画像" data-image-viewer>
-      <button
-        type="button"
-        className="image-viewer-backdrop"
-        aria-label="背景を押して画像を閉じる"
-        onClick={() => setSrc(null)}
-      />
-      <img src={src} alt="添付画像" />
-      <button
-        type="button"
-        className="image-viewer-close"
-        aria-label="画像を閉じる"
-        onClick={() => setSrc(null)}
-      >
-        <X size={20} />
-      </button>
-    </dialog>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) setSrc(null);
+      }}
+    >
+      <DialogPortal>
+        <DialogContentPrimitive
+          className="image-viewer"
+          aria-describedby={undefined}
+          data-image-viewer
+        >
+          <DialogTitle className="sr-only">画像</DialogTitle>
+          <button
+            type="button"
+            className="image-viewer-backdrop"
+            aria-label="背景を押して画像を閉じる"
+            onClick={() => setSrc(null)}
+          />
+          <img src={src} alt="添付画像" />
+          <button
+            type="button"
+            className="image-viewer-close"
+            aria-label="画像を閉じる"
+            onClick={() => setSrc(null)}
+          >
+            <X size={20} />
+          </button>
+        </DialogContentPrimitive>
+      </DialogPortal>
+    </Dialog>
   );
 }
 
