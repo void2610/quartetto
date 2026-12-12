@@ -6,6 +6,8 @@ import type {
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 
+import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
+
 export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function displayedPoolId(agent: ConsoleAgentItem) {
   return agent.pool_id ?? agentDefinition(agent.kind)?.usage?.poolId;
@@ -24,14 +26,14 @@ export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date
     return (
       <span className="chip chip-red">
         <span className="dot" />
-        上限の手前
+        {pool.usage.windows.some((w) => w.percent_used >= 100) ? "上限に到達" : "上限の手前"}
       </span>
     );
   if (pool.usage?.level === "save")
     return (
       <span className="chip chip-amber">
         <span className="dot" />
-        節約中
+        {pool.id === CLAUDE_USAGE_POOL_ID ? "節約中" : "節約を推奨"}
       </span>
     );
   return (

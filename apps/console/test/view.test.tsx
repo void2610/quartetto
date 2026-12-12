@@ -1474,7 +1474,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(pools[0]?.textContent).toContain("7 日");
     expect(pools[0]?.textContent).toContain("32%");
     expect(pools[0]?.textContent).toContain("12/16 に戻る");
-    expect(pools[2]?.textContent).toContain("節約中");
+    expect(pools[2]?.textContent).toContain("節約を推奨");
     expect(pools[2]?.textContent).toContain("89%");
     expect(pools[2]?.textContent).toContain("追加の枠");
     expect(pools[2]?.textContent).toContain("22%");
@@ -1702,7 +1702,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(container.textContent).toContain("7 日");
     expect(container.textContent).toContain("追加の枠");
     expect(container.textContent).toContain("残り32億トークン");
-    expect(container.textContent).toContain("上限の手前");
+    expect(container.textContent).toContain("上限に到達");
   });
   it("サイドバーの下に Claude の使用量をリソース画面と同じ値で出す (手本)", () => {
     const withClaudePool: ConsoleSnapshot = {
@@ -2739,7 +2739,7 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     },
   );
 
-  it("Muse: 節約中の枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
+  it("Muse: 節約を勧める枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2750,7 +2750,7 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     );
     const pool = section(container, "枠");
     expect(pool?.textContent).toContain("Muse の契約枠");
-    expect(pool?.textContent).toContain("節約中");
+    expect(pool?.textContent).toContain("節約を推奨");
     expect(pool?.textContent).toContain("7 日");
     expect(pool?.textContent).toContain("89%");
     expect(pool?.textContent).not.toContain("追加の枠");
