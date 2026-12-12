@@ -24,7 +24,6 @@ import {
   type PublishedArtifact,
   qtBranchName,
   requireBranchPolicy,
-  workerConfigString,
   workerHostConfigOf,
 } from "@quartetto/core/pure/executor";
 import { parseQtReport } from "@quartetto/core/pure/report";
@@ -33,6 +32,7 @@ import { REMOTE_CONTROL_PIDS_SHELL, runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
 import { normalizeBucket } from "./claude-cloud.js";
+import { workerPluginDirArg, workerPluginDirOf, workerSettingsShell } from "./claude-settings.js";
 import {
   hostPlatformOf,
   residentDirsShell,
@@ -58,27 +58,74 @@ import {
   usageLimitedStatus,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
+import {
+  baseShell,
+  branchSlug,
+  branchSwitchShell,
+  dirtyCheckShell,
+  pullShell,
+  restoreBaseShell,
+} from "./workspace-git.js";
+import {
+  absWorkDir,
+  asRecord,
+  leaseWorkdir,
+  localPaths,
+  projectLocalsOf,
+  runOnLeaseHost,
+  sshHost,
+} from "./workspace.js";
+
+export {
+  type ProjectLocal,
+  projectLocalsOf,
+  projectLocalOf,
+  workDirShell,
+  projectWorkDirShell,
+  repoDirName,
+  localPaths,
+  runOnLeaseHost,
+  leaseWorkdir,
+} from "./workspace.js";
+export {
+  branchSlug,
+  baseShell,
+  dirtyCheckShell,
+  branchSwitchShell,
+  restoreBaseShell,
+  unpushedWorkRefusal,
+} from "./workspace-git.js";
+export {
+  workerPluginDirOf,
+  workerPluginDirArg,
+  workerSettingsShell,
+  WORKER_LEAN_SETTINGS,
+} from "./claude-settings.js";
 
 const REMOTE = "mcp__claude-code-remote__";
+
 /** 起動ログの待ち (Mac 側で最大 60 秒) に、中継の往復の余裕を足した制限時間 */
 export const WAIT_SESSION_URL_TIMEOUT_MS = 90_000;
+
 /** FIX-64: 起動の前処理 (同じフォルダの remote-control が空くのを最大 90 秒待つ) の制限時間 */
 export const START_SCRIPT_TIMEOUT_MS = 150_000;
+
 /** 一時的な起動の失敗 (Worker を閉じた直後の「already served」と、Conductor を起動し直した直後のログイン待ち) */
 const TRANSIENT_START_RE =
   /already served by a terminal `claude remote-control`|You must be logged in to use Remote Control/;
+
 const TRANSIENT_START_SHELL_RE =
   "already served by a terminal|You must be logged in to use Remote Control";
+
 // Worker を閉じた直後の「already served」は約2分続くので、30秒×5回で越える
 export const START_RETRIES = 5;
+
 export const RETRY_DELAY_SECONDS = 30;
+
 /** やり直しの前処理 (RETRY_DELAY_SECONDS の待ちと再起動) の制限時間 */
 export const RETRY_SCRIPT_TIMEOUT_MS = 90_000;
-const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
-function sshHost(lease: LeaseWithContext): string {
-  return workerConfigString(lease, "ssh_host");
-}
+const SESSION_URL_RE = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
 
 function sessionId(lease: LeaseWithContext): string {
   const id = lease.lease.external_ref?.session_id;
@@ -86,362 +133,15 @@ function sessionId(lease: LeaseWithContext): string {
   return id;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-export type ProjectLocal = { host: string; path: string };
-
-/** projects.config.local (FIX-36)。~/Documents/GitHub の外のプロジェクトの置き場。{host, path} 1つか、実行先ごとの配列 */
-export function projectLocalsOf(
-  config: Record<string, unknown> | null | undefined,
-): ProjectLocal[] {
-  const raw = config?.local;
-  const items = Array.isArray(raw) ? raw : [raw];
-  return items.flatMap((item) => {
-    const { host, path } = asRecord(item);
-    if (typeof host !== "string" || !host || typeof path !== "string" || !path) return [];
-    return [{ host, path: path.replace(/\/+$/, "") || "/" }];
-  });
-}
-
-/** host の実行先の置き場。合うものが無ければ最初のもの (起動は start が host の違いで止める) */
-export function projectLocalOf(
-  config: Record<string, unknown> | null | undefined,
-  host?: string | null,
-): ProjectLocal | null {
-  const locals = projectLocalsOf(config);
-  return locals.find((local) => local.host === host) ?? locals[0] ?? null;
-}
-
-function executorHost(lease: LeaseWithContext): string {
-  return workerConfigString(lease, "ssh_host");
-}
-
-/** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
-function localShellPath(path: string): string {
-  if (path === "~") return "$HOME";
-  return path.startsWith("~/") ? `$HOME/${path.slice(2)}` : path;
-}
-
-/**
- * Worker の作業フォルダ。準備の段が別の作業フォルダを用意していれば (external_ref.prepared_workdir、
- * served-folder の段) それ、無ければプロジェクトのフォルダ (projectWorkDirShell)
- */
-export function workDirShell(lease: LeaseWithContext): string {
-  const prepared = lease.lease.external_ref?.prepared_workdir;
-  if (typeof prepared === "string" && prepared) return prepared;
-  return projectWorkDirShell(lease);
-}
-
-/** プロジェクトのフォルダ。local.path があればそれ、無ければ <executor の repo_root>/<repo>。Mac 側のシェルで使う形 */
-export function projectWorkDirShell(lease: LeaseWithContext): string {
-  const local = projectLocalOf(lease.project.config, executorHost(lease));
-  if (local) return localShellPath(local.path);
-  const root = workerConfigString(lease, "repo_root");
-  return `${localShellPath(root.replace(/\/+$/, ""))}/${repoDirName(lease.project.repo)}`;
-}
-
-/** workDirShell の $HOME を home に置き換えた絶対パス (plist や記録のキーは絶対パスで書く) */
-function absWorkDir(lease: LeaseWithContext, home: string): string {
-  return workDirShell(lease).replace(/^\$HOME/, home);
-}
-
-/** project.repo (URL でも owner/repo でも) から ~/Documents/GitHub/<repo> の名前を取る */
-export function repoDirName(repo: string | null | undefined): string {
-  if (!repo) throw new Error("project に repo がありません");
-  const trimmed = repo.replace(/\/+$/, "").replace(/\.git$/, "");
-  const name = trimmed.split(/[/:]/).pop() ?? "";
-  if (!name) throw new Error(`repo からフォルダ名を決められません: ${repo}`);
-  return name;
-}
-
-/** ブランチ名の slug をタスク名から作る。ASCII 化できない場合は lease 由来の固定値 */
-export function branchSlug(lease: LeaseWithContext): string {
-  const title = lease.task?.title ?? "";
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
-  if (slug) return slug;
-  return `lease-${lease.lease.id
-    .replace(/[^a-z0-9]/gi, "")
-    .slice(-8)
-    .toLowerCase()}`;
-}
-
 /** Claude Code がフォルダの記録を置く ~/.claude/projects/ の下の名前 (英数字以外を - にする。Conductor の台の実物で確認) */
 export function claudeProjectKey(absPath: string): string {
   return absPath.replace(/[^A-Za-z0-9]/g, "-");
-}
-
-/** lease ごとのパスとラベル (すべて Mac 側の $HOME 基準) */
-export function localPaths(lease: LeaseWithContext) {
-  const repoDir = workDirShell(lease);
-  const repo = repoDir.split("/").pop() ?? repoDir;
-  const leaseId = lease.lease.id;
-  return {
-    repo,
-    /** R-38: Worker は人間が普段使うこのフォルダでそのまま作業する */
-    repoDir,
-    label: `io.quartetto.qt-host-${leaseId}`,
-    stateDir: "$HOME/.local/share/quartetto",
-    log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
-    /** FIX-30: lease ごとの settings (リポジトリの外に置く) */
-    settings: `$HOME/.local/share/quartetto/settings-${leaseId}.json`,
-  };
-}
-
-/** Mac 側のシェルで $base を決める。プロジェクトの branch_policy の base をそのまま使う (推し量らない) */
-export function baseShell(policyBase: string): string {
-  return `base="${policyBase}"`;
-}
-
-/** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない (FIX-36) */
-function pullShell(git: string): string {
-  // 親だけを進めると submodule が古い版のまま「未コミットの変更」に見え、閉じるときに止まる
-  return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only && { ${git} submodule update --init --recursive || true; }; fi`;
-}
-
-/**
- * R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない (QT_DIRTY を出して止める)。
- * ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ ($resume=1)
- */
-export function dirtyCheckShell(git: string, branch: string): string[] {
-  return [
-    `changes=$(${git} status --porcelain | wc -l | tr -d " ")`,
-    `cur=$(${git} rev-parse --abbrev-ref HEAD)`,
-    "resume=0",
-    `if [ "$changes" != 0 ]; then if [ "$cur" = "${branch}" ] && [ "${branch}" != "$base" ]; then resume=1; echo "QT_RESUME changes=$changes"; else echo "QT_DIRTY changes=$changes"; exit 0; fi; fi`,
-  ];
-}
-
-/** 続きでなければ base を最新にしてから作業ブランチ (QT-BRANCH) へ移る。$base と $resume を使う */
-export function branchSwitchShell(git: string, branch: string, makeBranch: boolean): string[] {
-  return [
-    'if [ "$resume" = 0 ]; then',
-    ...(makeBranch
-      ? [
-          `${git} switch "$base"`,
-          pullShell(git),
-          // FIX-67: origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
-          `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
-          `  ${git} fetch origin "${branch}"`,
-          `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
-          `  ${git} submodule update --init --recursive || true`,
-          "else",
-          `  ${git} switch -c "${branch}"`,
-          "fi",
-        ]
-      : [`${git} switch "${branch}"`, pullShell(git)]),
-    "fi",
-  ];
-}
-
-/**
- * worker-plugin の段が台に置いた quartetto-worker の置き場 (external_ref.worker_plugin_dir)。
- * 起動の引数へそのまま埋め込むので、絶対パスで引用符や空白の無い形だけを通す
- */
-export function workerPluginDirOf(lease: LeaseWithContext): string | null {
-  const dir = lease.lease.external_ref?.worker_plugin_dir;
-  if (typeof dir !== "string" || !/^\/[A-Za-z0-9._/-]+$/.test(dir)) return null;
-  return dir;
-}
-
-/** Worker の claude だけに quartetto-worker を読み込ませる引数。置き場が無ければ付けない (段が起こしに出す) */
-export function workerPluginDirArg(lease: LeaseWithContext): string {
-  const dir = workerPluginDirOf(lease);
-  return dir ? `--plugin-dir "${dir}"` : "";
-}
-
-/** lease ごとの settings (禁止の一覧とモデル) を書く。$base を使う */
-export function workerSettingsShell(
-  paths: { stateDir: string; settings: string },
-  branch: string,
-  model: string,
-  pluginDir: string | null = null,
-): string[] {
-  return [
-    `cat > "${paths.stateDir}/qt_settings.py" <<'PYEOF'`,
-    SETTINGS_PY,
-    "PYEOF",
-    `python3 "${paths.stateDir}/qt_settings.py" "${paths.settings}" "${branch}" "$base" "${model}" "${pluginDir ? "plugin-dir" : ""}"`,
-  ];
-}
-
-/** 閉じるとき、作業ブランチを作った普段のフォルダを base に戻し、push 済みの作業ブランチを消す */
-export function restoreBaseShell(lease: LeaseWithContext, git: string): string[] {
-  // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
-  const workBranch = lease.lease.external_ref?.branch;
-  // 準備の段が用意した別の作業フォルダは、段の片付けがフォルダごと消すので base に戻さない
-  const preparedWorkdir = lease.lease.external_ref?.prepared_workdir;
-  if (
-    preparedWorkdir ||
-    typeof workBranch !== "string" ||
-    !workBranch ||
-    lease.lease.external_ref?.branch_created === false
-  ) {
-    return [];
-  }
-  return [
-    baseShell(requireBranchPolicy(lease.project.config, lease.project.id).base),
-    `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
-    // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
-    `${git} submodule update --init --recursive || true`,
-    // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
-    `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
-  ];
 }
 
 /** remote-control がフォルダごとに置く最後のセッションの記録 (F-09) */
 function bridgePointer(absRepoDir: string): string {
   return `$HOME/.claude/projects/${claudeProjectKey(absRepoDir)}/bridge-pointer.json`;
 }
-
-/**
- * Worker が使わない接続・プラグイン・スキル・道具を最初の呼び出しの文脈から外す (どのプロジェクトの Worker にも効かせる)。
- * quartetto の .claude/settings.json と同じ中身から、ゲームの Worker が使うスキル (uloop・画面の操作) を残したもの。
- */
-export const WORKER_LEAN_SETTINGS = {
-  disableClaudeAiConnectors: true,
-  autoMemoryEnabled: false,
-  enabledPlugins: {
-    "learning-output-style@claude-plugins-official": false,
-    "akaridou@akari-awesome-cc-plugins": false,
-    "statusline@akari-awesome-cc-plugins": false,
-    "warp@claude-code-warp": false,
-    "clangd-lsp@claude-plugins-official": false,
-    "pyright-lsp@claude-plugins-official": false,
-    "swift-lsp@claude-plugins-official": false,
-  },
-  skillOverrides: {
-    "branch-create": "off",
-    "cognitive-rhythm-writing": "off",
-    "discord-image": "off",
-    "drive-sync": "off",
-    "explain-diff-html": "off",
-    "find-skills": "off",
-    flow: "off",
-    "game-idea-loop": "off",
-    "grill-me": "off",
-    "grill-with-docs": "off",
-    "nix-pkg-update": "off",
-    "paper-summary": "off",
-    "pr-create": "off",
-    "pr-mark-mechanical-viewed": "off",
-    "pr-review-fix": "off",
-    "review-branch": "off",
-    "slack-message": "off",
-    "task-contract": "off",
-    "terminal-browser": "off",
-    "yab-browser": "off",
-    "zenn-article": "off",
-    "deep-research": "off",
-    design: "off",
-    "design-sync": "off",
-    batch: "off",
-    "fewer-permission-prompts": "off",
-    doctor: "off",
-    "claude-approvals": "off",
-    loop: "off",
-    schedule: "off",
-    "claude-api": "off",
-    "workflow-authoring": "off",
-    "run-skill-generator": "off",
-    "code-review": "off",
-    simplify: "off",
-    "anthropic-skills:artifact-emulator": "off",
-    "anthropic-skills:corrections-to-checks": "off",
-    "anthropic-skills:deep-research": "off",
-    "anthropic-skills:docs": "off",
-    "anthropic-skills:docx": "off",
-    "anthropic-skills:google-workspace": "off",
-    "anthropic-skills:import-memory": "off",
-    "anthropic-skills:morning": "off",
-    "anthropic-skills:pdf": "off",
-    "anthropic-skills:pptx": "off",
-    "anthropic-skills:skill-creator": "off",
-    "anthropic-skills:xlsx": "off",
-    "japanese-tech-writing": "name-only",
-    dataviz: "name-only",
-  },
-  // Worker の確かめのセッションに要る create_session・archive_session などは外さない
-  deny: [
-    "Workflow",
-    "ScheduleWakeup",
-    "SendUserFile",
-    "ReportFindings",
-    "ListAgents",
-    "mcp__claude-code-remote__create_environment",
-    "mcp__claude-code-remote__update_environment",
-    "mcp__claude-code-remote__get_environment",
-    "mcp__claude-code-remote__switch_environment",
-    "mcp__claude-code-remote__add_repo",
-    "mcp__claude-code-remote__list_computer_folders",
-    "mcp__claude-code-remote__confirm_repository_trust",
-    "mcp__claude-code-remote__report_preview_port",
-    "mcp__claude-code-remote__register_repo_root",
-    "mcp__claude-code-remote__watch_url",
-    "mcp__claude-code-remote__unwatch_url",
-    "mcp__claude-code-remote__set_session_tags",
-    "mcp__claude-code-remote__set_session_title",
-    "mcp__claude-code-remote__unsubscribe_pr_activity",
-    "mcp__claude-code-remote__unarchive_session",
-    "mcp__claude-code-remote__list_repos",
-    "mcp__claude-code-remote__create_trigger",
-    "mcp__claude-code-remote__fire_trigger",
-  ],
-};
-
-/**
- * FIX-30 (V-24, R-36): spawn するセッションの permissions.deny を書く小さな python。
- * bypassPermissions でも deny は効く。マージ・強制 push・QT-BRANCH 以外への push のうち、
- * settings で表せるものを書く (base への push の拒否)。QT-BRANCH 以外への push 全般は
- * quartetto-worker の W-05 が tool.call で止める (R-36)。
- */
-const SETTINGS_PY = [
-  "import json, sys",
-  // JSON の真偽値をそのまま python の文字列に埋め、json.loads で読む
-  `LEAN = r'''${JSON.stringify(WORKER_LEAN_SETTINGS)}'''`,
-  "path, branch, base = sys.argv[1], sys.argv[2], sys.argv[3]",
-  'model = sys.argv[4] if len(sys.argv) > 4 else ""',
-  // --plugin-dir で渡すときだけ、user スコープや同期で入った同じ mod を止めて二重に読み込ませない。
-  // 置き場が無ければ止めない (入っている台ではそちらでガードが効く)
-  'plugin_dir = len(sys.argv) > 5 and sys.argv[5] == "plugin-dir"',
-  "deny = [",
-  // 無人の Worker が質問の画面を出すと誰も答えず止まる。迷ったら qt-report の needs_input で返させる
-  '    "AskUserQuestion",',
-  '    "mcp__github__merge_pull_request",',
-  '    "Bash(gh pr merge:*)",',
-  '    "Bash(git push --force:*)",',
-  '    "Bash(git push --force-with-lease:*)",',
-  '    "Bash(git push -f:*)",',
-  '    "Bash(git push * --force)",',
-  '    "Bash(git push * --force-with-lease)",',
-  '    "Bash(git push * -f)",',
-  "]",
-  "if base and branch != base:",
-  "    deny += [",
-  '        f"Bash(git push origin {base}:*)",',
-  '        f"Bash(git push origin HEAD:{base}:*)",',
-  '        f"Bash(git push origin HEAD:{base})",',
-  "    ]",
-  // 同期で入った古いプラグインの think ガード (G-04・G-05) に書き込みを拒まれないよう無効にする (FIX-48)
-  // Conductor の mod は指示書が届く前の session.start で起こしと Console の待ち受けを始めてしまうので、Worker では読み込まない
-  "lean = json.loads(LEAN)",
-  'settings = {"permissions": {"deny": deny + lean["deny"]}, "enabledPlugins": {**lean["enabledPlugins"], "quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}}',
-  "if plugin_dir:",
-  '    settings["enabledPlugins"].update({"quartetto-worker@synced": False, "quartetto-worker@quartetto": False})',
-  'for key in ("disableClaudeAiConnectors", "autoMemoryEnabled", "skillOverrides"):',
-  "    settings[key] = lean[key]",
-  // remote-control には --model が無いので、spawn するセッションのモデルは settings の model で渡す
-  "if model:",
-  '    settings["model"] = model',
-  'json.dump(settings, open(path, "w"), ensure_ascii=False, indent=2)',
-  'print("SETTINGS_WRITTEN")',
-].join("\n");
 
 /** 作業フォルダを ~/.claude.json に信頼済みとして書く小さな python (SSH 側で実行する) */
 const TRUST_PY = [
@@ -460,53 +160,6 @@ const TRUST_PY = [
   'json.dump(d, open(p, "w"), ensure_ascii=False)',
   'print("TRUST_EXISTED" if existed else "TRUST_CREATED")',
 ].join("\n");
-
-/** lease の Mac でスクリプトを走らせ、標準出力を返す。終了コードが 0 でなければ投げる */
-export async function runOnLeaseHost(
-  caps: Caps,
-  lease: LeaseWithContext,
-  script: string,
-  init?: { timeoutMs?: number },
-): Promise<string> {
-  const host = sshHost(lease);
-  const { result, local } = await runShellOnHost(caps, host, script, init);
-  if (result.exitCode !== 0) {
-    const where = local ? `ローカル (${host})` : `ssh ${host}`;
-    throw new Error(
-      `${where} で失敗しました (exit ${result.exitCode}): ${result.stderr || result.stdout}`.trim(),
-    );
-  }
-  return result.stdout;
-}
-
-/** 作業フォルダの絶対パス。start が記録していなければ Mac の $HOME から求める */
-export async function leaseWorkdir(caps: Caps, lease: LeaseWithContext): Promise<string> {
-  const recorded = lease.lease.external_ref?.workdir;
-  if (typeof recorded === "string" && recorded) return recorded;
-  return absWorkDir(lease, (await runOnLeaseHost(caps, lease, "printenv HOME")).trim());
-}
-
-/** 未 push の変更があれば、閉じずに作業フォルダをそのまま残す理由を返す (9.3) */
-export async function unpushedWorkRefusal(
-  caps: Caps,
-  lease: LeaseWithContext,
-): Promise<string | null> {
-  const git = `git -C "${localPaths(lease).repoDir}"`;
-  const check = await runOnLeaseHost(
-    caps,
-    lease,
-    [
-      `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
-      // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない (FIX-36)
-      `if [ -n "$(${git} remote)" ]; then unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0); else unpushed=0; fi`,
-      `echo "dirty=$dirty unpushed=$unpushed"`,
-    ].join("\n"),
-  );
-  const dirty = Number(check.match(/dirty=(\d+)/)?.[1] ?? 0);
-  const unpushed = Number(check.match(/unpushed=(\d+)/)?.[1] ?? 0);
-  if (dirty === 0 && unpushed === 0) return null;
-  return `未 push の変更があるため、作業フォルダをそのまま残しました (未コミットの変更 ${dirty} 件、未 push のコミット ${unpushed} 件)。push してから閉じ直してください`;
-}
 
 export function createClaudeLocalAdapter(caps: Caps): ExecutorAdapter {
   const call = async (name: string, input: Record<string, unknown>): Promise<unknown> => {

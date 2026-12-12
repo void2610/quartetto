@@ -7,7 +7,8 @@ import {
 import { acceptanceRefusal } from "./acceptance.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
-import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
+import { unpushedWorkRefusal } from "./executors/workspace-git.js";
+import { leaseWorkdir, runOnLeaseHost } from "./executors/workspace.js";
 
 import { archiveMuseThread } from "./executors/muse.js";
 import { prepareLeftoverWork } from "./leftover-work.js";

@@ -148,3 +148,7 @@ interface LifecycleStep {
 ## 起動と再利用の共通処理
 
 `exec-dispatch.ts` で依頼元の確認、タスク作成、lease の取得、指示書の組み立て、記録の保存と失敗時の返却を共有する。作業ブランチの扱いは `exec-branches.ts`、実行先の解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
+
+## ホストでの作業環境
+
+作業場所の解決、ホスト上の実行、lease ごとのパスは `executors/workspace.ts`、作業ブランチの準備・復帰と未送信の確認は `executors/workspace-git.ts` が担当する。Claude の設定とプラグイン引数は `executors/claude-settings.ts` に置く。ほかの CLI やメモリ判定は Claude のセッション実装を経由しない。

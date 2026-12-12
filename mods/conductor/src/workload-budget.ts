@@ -11,7 +11,7 @@ import {
   usedMb,
 } from "@quartetto/core/pure/workloads";
 import type { Caps } from "./caps.js";
-import { workDirShell } from "./executors/claude-local.js";
+import { workDirShell } from "./executors/workspace.js";
 import { runShellOnHost } from "./host-shell.js";
 import { relayHostsOf } from "./host-sweep.js";
 import { hubGet, hubPatch } from "./hub-client.js";

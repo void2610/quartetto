@@ -2,7 +2,7 @@
 // 読み込ませる (docs/design/worker-lifecycle.md の8節)。人間も Claude を使う台で人間のセッションに効かせないため
 import type { LeaseWithContext } from "./pure/executor.js";
 import type { Caps } from "./caps.js";
-import { runOnLeaseHost } from "./executors/claude-local.js";
+import { runOnLeaseHost } from "./executors/workspace.js";
 import { shellQuote } from "./host-shell.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 import { armFlush, enqueue, persistWakeQueue } from "./wake-queue.js";
