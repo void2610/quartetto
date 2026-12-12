@@ -78,6 +78,7 @@ import {
   FINISHED_TASKS_PAGE_SIZE,
   shownWorkerState,
 } from "@quartetto/core/pure/console";
+import { isHumanDoneText } from "@quartetto/core/pure/deliverable";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import type { PoolUsage } from "@quartetto/core/pure/usage";
 import {
@@ -104,7 +105,7 @@ import { readRelayAgentConnected } from "./relay-status.js";
 import { agendaOut } from "./routes/records.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
-import { syncHumanWait } from "./task-state.js";
+import { humanActionTaskData, registerHumanDoneArtifact, syncHumanWait } from "./task-state.js";
 
 interface AgendaRowFull {
   id: string;
@@ -1522,11 +1523,25 @@ export function createConsoleService(
         await syncHumanWait(db, ag.ref);
       }
     }
+    // 人の手の作業のタスクへの go で文が済んだことを言うなら、その発言を human_done として
+    // 自動で登録して完了にする。見分けと文の判定は core の1か所ずつで決める。
+    // ボールを移すと human_action が消えるので、見分けは移す前に済ませる
+    const humanData =
+      parsed.action === "go" && parsed.ref ? await humanActionTaskData(db, parsed.ref) : null;
+    const humanDone =
+      humanData !== null &&
+      isHumanDoneText(
+        parsed.text,
+        typeof humanData.done_label === "string" ? humanData.done_label : null,
+      );
     // 人間がタスクに返信・完了にするを送ったらボールは Conductor に移る。「詳しく聞く」はまだ決めていないので移さない
     const replied =
       parsed.action === "go" || (parsed.action === "note" && !isAskAboutText(parsed.text));
     if (replied && parsed.ref) {
       await passBallToConductor(db, parsed.ref, ts);
+    }
+    if (humanDone && parsed.ref) {
+      await registerHumanDoneArtifact(db, { taskId: parsed.ref, ref: id });
     }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
