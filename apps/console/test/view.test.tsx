@@ -3339,12 +3339,6 @@ describe("Console の不具合の直し (FIX-52)", () => {
     expect(container.querySelector(".new-messages-pill")).toBeNull();
   });
 
-  it("(3) 送信のあと入力欄にフォーカスを戻す実装になっている", async () => {
-    const client = await readFile(join(here, "../src/client.tsx"), "utf8");
-    const sendNote = client.slice(client.indexOf("async function sendNote"));
-    expect(sendNote).toContain("noteTextarea()?.focus()");
-  });
-
   it("(4) ドラッグ中は重ね表示が出て、drop は画像の添付処理に通す実装になっている", async () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} dropActive />);
     expect(container.querySelector(".drop-overlay")?.textContent).toContain(

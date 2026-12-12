@@ -28,6 +28,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { requestAction } from "./console-actions.js";
 import { type CtxMenuItem, copyWithToast, isCoarsePointer, useCtxMenu } from "./context-menu.js";
 import { type LocalConversationItem, canInterruptLease } from "./view.js";
 
@@ -183,9 +184,7 @@ export function taskMenuItems(
       icon: <Activity size={18} />,
       separatorBefore: true,
       onSelect: () => {
-        window.dispatchEvent(
-          new CustomEvent("qt-menu-action", { detail: { action: "check", ref: task.id } }),
-        );
+        requestAction({ action: "check", ref: task.id });
       },
     });
   }
@@ -195,31 +194,24 @@ export function taskMenuItems(
       label: "止めて",
       icon: <Square size={18} />,
       onSelect: () => {
-        window.dispatchEvent(
-          new CustomEvent("qt-menu-action", { detail: { action: "stop", ref: task.id } }),
-        );
+        requestAction({ action: "stop", ref: task.id });
       },
     });
   }
   if (!lease && task.status === "interrupted") {
-    const send = (action: "retry" | "note", text?: string) => () => {
-      window.dispatchEvent(
-        new CustomEvent("qt-menu-action", { detail: { action, ref: task.id, text } }),
-      );
-    };
     items.push(
       {
         label: "やり直して",
         icon: <RotateCcw size={18} />,
         separatorBefore: true,
-        onSelect: send("retry"),
+        onSelect: () => requestAction({ action: "retry", ref: task.id }),
       },
       // 取り消しは Conductor が行うので、頼む言葉として届ける
       {
         label: "取り消す",
         icon: <CircleX size={18} />,
         danger: true,
-        onSelect: send("note", "取り消して"),
+        onSelect: () => requestAction({ action: "note", ref: task.id, text: "取り消して" }),
       },
     );
   }
@@ -230,28 +222,18 @@ export function taskMenuItems(
         icon: <CircleHelp size={18} />,
         separatorBefore: true,
         onSelect: () => {
-          window.dispatchEvent(
-            new CustomEvent("qt-menu-action", {
-              detail: {
-                action: "note",
-                ref: task.id,
-                text: askAboutText(
-                  taskHumanAction(task.data) ?? taskSummary(task.data) ?? task.title,
-                ),
-              },
-            }),
-          );
+          requestAction({
+            action: "note",
+            ref: task.id,
+            text: askAboutText(taskHumanAction(task.data) ?? taskSummary(task.data) ?? task.title),
+          });
         },
       },
       {
         label: "済んだ",
         icon: <Check size={18} />,
         onSelect: () => {
-          window.dispatchEvent(
-            new CustomEvent("qt-menu-action", {
-              detail: { action: "go", ref: task.id, text: "済んだ" },
-            }),
-          );
+          requestAction({ action: "go", ref: task.id, text: "済んだ" });
         },
       },
       {

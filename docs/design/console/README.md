@@ -83,3 +83,7 @@ Hub の `createConsoleService` が RPC とスナップショットを組み立�
 - 会話の読み込みとスクロール制御は `conversation`、発言の描画は `conversation-messages`、入力欄は `conversation-composer` が扱う。
 - 判断の進み具合は `decision-session` を画面全体で一つ持つ。パネルとシートを切り替えても回答済みの判断を再表示しないため、カードごとに状態を作らない。
 - `view.ts` は一覧の組み立てと既存の公開関数の窓口。時刻は `view-format`、検索は `view-search`、送信状態は `message-state`、判断文の解釈は `decision-content` に置く。
+
+### 操作の送信
+
+ボタンの `data-action` とメニューの `qt-menu-action` は `console-actions.ts` の `readAction` と `createActionSender` を通す。フォームは押した場所から入力を読み、添付と送信直後の表示は入力欄が管理する。送信先の選択、二重送信の抑止、結果通知、成功時の再読み込みは操作ごとに一か所で扱う。

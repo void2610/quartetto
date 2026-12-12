@@ -1,6 +1,7 @@
 import type { ConsoleSnapshot, ConsoleTaskDetail } from "@quartetto/core/pure/console";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { requestAction } from "../src/console-actions.js";
 
 const now = new Date("2026-11-29T03:00:00.000Z");
 
@@ -204,6 +205,23 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     });
   });
 
+  it("送信後は描き直した入力欄へフォーカスを戻す", async () => {
+    const input = document.querySelector<HTMLTextAreaElement>("[data-note-text]");
+    const button = document.querySelector<HTMLButtonElement>("[data-send-note]");
+    if (!input || !button) throw new Error("入力欄がありません");
+    fireEvent.change(input, { target: { value: "質問" } });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(messages.at(-1)).toEqual({ action: "note", ref: null, text: "質問" });
+    await waitFor(() => {
+      const next = document.querySelector<HTMLTextAreaElement>("[data-note-text]");
+      expect(next).not.toBe(input);
+      expect(next?.value).toBe("");
+      expect(document.activeElement).toBe(next);
+    });
+  });
+
   it("サイドバーのシートでプロジェクトのリンクを押すとシートが閉じる", async () => {
     const hamburger = document.querySelector("[data-hamburger]");
     if (!hamburger) throw new Error("ハンバーガーがありません");
@@ -267,6 +285,23 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
       expect(section.querySelector("textarea")?.value).toBe("別の画面");
     } finally {
       section.remove();
+    }
+  });
+
+  it("同じタスクをメニューとボタンの両方から済ませても一度だけ送る", async () => {
+    const button = document.createElement("button");
+    button.dataset.action = "go";
+    button.dataset.ref = "same-task";
+    document.body.appendChild(button);
+    try {
+      const count = messages.length;
+      await act(async () => {
+        requestAction({ action: "go", ref: "same-task", text: "済んだ" });
+        fireEvent.click(button);
+      });
+      expect(messages.slice(count)).toEqual([{ action: "go", ref: "same-task", text: "済んだ" }]);
+    } finally {
+      button.remove();
     }
   });
 });
