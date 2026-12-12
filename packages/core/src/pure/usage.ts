@@ -77,9 +77,12 @@ export function windowLevelOf(w: UsageWindow): UsageLevel {
   return "ok";
 }
 
-/** 窓のうち最も厳しい水準 */
+/** 週間分を使い切ると追加トークンを消費するため、現在使う分だけを水準に反映する。 */
 export function usageLevelOf(windows: readonly UsageWindow[]): UsageLevel {
-  const levels = windows.map(windowLevelOf);
+  const weekly = windows.find((w) => w.kind === "seven_day");
+  const extra = windows.find((w) => w.kind === "extra_tokens");
+  const inactive = weekly && extra ? (weekly.percent_used >= 100 ? weekly : extra) : undefined;
+  const levels = windows.filter((w) => w !== inactive).map(windowLevelOf);
   if (levels.includes("stop")) return "stop";
   return levels.includes("save") ? "save" : "ok";
 }
@@ -96,6 +99,8 @@ export function usageAvailability(
       : Date.parse(usage.measured_at) + 2 * USAGE_REPORT_EVERY_MS > now);
   const extra = usage.windows.find((w) => w.kind === "extra_tokens");
   if (!extra) return usage.windows.some(full) ? "exhausted" : "available";
+  if (usage.windows.some((w) => w.kind !== "seven_day" && w.kind !== "extra_tokens" && full(w)))
+    return "exhausted";
   // 週間分と追加分は互いに補えるので、片方を使い切ってももう一方が使える。
   const weekly = usage.windows.find((w) => w.kind === "seven_day");
   if (weekly && !full(weekly)) return "available";

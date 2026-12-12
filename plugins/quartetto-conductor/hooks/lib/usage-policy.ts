@@ -4,6 +4,7 @@ import {
   type UsageLevel,
   type UsageWindow,
   stopUntilOf,
+  usageAvailability,
   usageLimitUntilOf,
   usageWindowText,
 } from "./pure/usage.js";
@@ -62,11 +63,14 @@ function levelChangeText(
   return `Claude の使用量が戻りました（${figures}）。ほかの担当に回した作業や止めた Worker を、必要なら Claude の Worker に戻せます。`;
 }
 
-export function briefTag(kind: MeteredKind, level: UsageLevel): string {
+export function briefTag(kind: MeteredKind, usage: PoolUsage, now: Date): string {
+  const availability = usageAvailability(usage, +now);
+  if (availability === "extra") return "（追加トークンで継続可能）";
+  const level = usage.level;
   if (kind === "claude" && level === "save") return "（節約中：新しい作業は自動割り当てへ）";
   if (level !== "stop") return "";
   if (kind === "claude") return "（上限の手前：Claude の Worker は止める）";
-  return kind === "muse" ? "（週間の上限に到達）" : "（上限の手前）";
+  return availability === "exhausted" ? "（上限に到達）" : "（上限の手前）";
 }
 
 export function usageRestrictions(level: UsageLevel, grant: number | null, now: number) {

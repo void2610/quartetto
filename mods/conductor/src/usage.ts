@@ -291,7 +291,7 @@ export function usageBriefLines(now: Date): string[] {
   for (const { kind, usage } of Object.values(state.poolUsage)) {
     if (!kind || !usage || usage.windows.length === 0) continue;
     lines.push(
-      `- ${AGENT_CATALOG[kind].label} の使用量：${windowsText(usage.windows, now)}${briefTag(kind, usage.level)}`,
+      `- ${AGENT_CATALOG[kind].label} の使用量：${windowsText(usage.windows, now)}${briefTag(kind, usage, now)}`,
     );
   }
   return lines;

@@ -272,13 +272,15 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 ## Claude の使用量
 
 - mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
-- 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude のエージェントへの `qt_exec_start` を止め、新しい作業は Muse に渡す。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
-- 使用量の水準にかかわらず、G-17 が Claude のエージェント（またはエージェントの省略）への `qt_exec_start` を、Muse にできない理由 `claude_reason` が無ければ止める。理由は lease の `external_ref.claude_reason` に残る。Muse に渡すときは `agent_id: "muse"` を書く。
+- 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude のエージェントへの `qt_exec_start` を止め、新しい作業は自動割り当てに任せる。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `usage_paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
+- G-17 は Claude の共有枠への明示指定に `claude_reason` を求める。理由は lease の `external_ref.claude_reason` に残る。通常の自動割り当てではこの共有枠を除く。
 - 使用量の水準にかかわらず、G-18 が Conductor の裏のエージェント（Agent）を、会話をまるごと引き継ぐ fork と、model に sonnet・haiku を書かない呼び出しで止める。fork は呼び出しのたびに Conductor の大きな会話を読み直し、model を省くと Conductor と同じ重いモデルで走るため。
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 - 窓 (5時間・1週間) が 100% になったら、mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
 ## Muse の使用量
+
+週間分を100%使っても追加トークンが残っていれば Muse に割り当てる。使用量の判定は週間分の消費中は週間分、追加分の消費中は追加分を基準にする。追加分も使い切った場合は、週間分のリセットまで別の候補に回す。
 
 Conductor は15分ごとに Muse の `control_host` に対応するホストで `qt-muse usage` を実行する。接続先はそのホストの `config.ssh_host` から取得する。ホストを特定できなければ前回の使用量を保つ。追加の枠に残量の表示があれば、Hub はその文を `remaining` に保存し、Console はリセット時刻の位置に表示する。
 
