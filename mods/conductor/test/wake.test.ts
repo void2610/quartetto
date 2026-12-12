@@ -1655,6 +1655,160 @@ describe("起床ループ (7.7)", () => {
       expect(runningCommand("Muse のスレッド: x / 表示: 編集中")).toBeNull();
     });
 
+    it("停止ボタンが見える間は12分発言が無くても止めずに待ち、urge_deferred は1回だけ、30分を超えたら急かす", async () => {
+      const { caps, submitted, posted } = fakeCaps(routes);
+      const sent: string[] = [];
+      const nudged: string[] = [];
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: 検証の終わりを待っています / 表示: リンク済み",
+          stop_visible: true,
+          busy: false,
+          panel_status: "リンク済み",
+          last_message_head: "検証の終わりを待っています",
+        }),
+        sendExec: async (_lease: unknown, text: string) => {
+          sent.push(text);
+        },
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(12);
+      expect(nudged).toHaveLength(0);
+      expect(sent).toHaveLength(0);
+      expect(submitted).toHaveLength(0);
+      const deferred = posted.filter((p) => p.body.type === "worker.urge_deferred");
+      expect(deferred).toHaveLength(1);
+      expect(deferred[0]?.body.lease_id).toBe(lease.id);
+      expect(deferred[0]?.body.payload).toEqual({
+        lease_id: lease.id,
+        stop_visible: true,
+        busy: false,
+        panel_status: "リンク済み",
+        last_message_head: "検証の終わりを待っています",
+        silent_minutes: 12,
+      });
+      await tick(14);
+      await tick(30);
+      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(1);
+      expect(nudged).toHaveLength(0);
+      await tick(31);
+      expect(nudged).toHaveLength(1);
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch).toHaveLength(1);
+      expect(watch[0]?.body.payload).toMatchObject({
+        action: "nudge",
+        stop_visible: true,
+        busy: false,
+        panel_status: "リンク済み",
+        last_message_head: "検証の終わりを待っています",
+        silent_minutes: 31,
+      });
+    });
+
+    it("panel が作業中表示 (busy) の間も止めずに待ち、urge_deferred に信号を残す", async () => {
+      const { caps, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: ビルド中です / 表示: ビルドを実行中",
+          stop_visible: false,
+          busy: true,
+          panel_status: "ビルドを実行中",
+          last_message_head: "ビルド中です",
+        }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(12);
+      await tick(20);
+      expect(nudged).toHaveLength(0);
+      const deferred = posted.filter((p) => p.body.type === "worker.urge_deferred");
+      expect(deferred).toHaveLength(1);
+      expect(deferred[0]?.body.payload).toMatchObject({
+        stop_visible: false,
+        busy: true,
+        panel_status: "ビルドを実行中",
+        silent_minutes: 12,
+      });
+    });
+
+    it("停止ボタンも busy も false なら今までどおり止めて急かし、nudge に信号を残す", async () => {
+      const { caps, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: ログ確認中 / 表示: リンク済み",
+          stop_visible: false,
+          busy: false,
+          panel_status: "リンク済み",
+          last_message_head: "ログ確認中",
+        }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(12);
+      expect(nudged).toHaveLength(1);
+      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(0);
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch[0]?.body.payload).toMatchObject({
+        action: "nudge",
+        stop_visible: false,
+        busy: false,
+        panel_status: "リンク済み",
+        last_message_head: "ログ確認中",
+        silent_minutes: 12,
+      });
+    });
+
+    it("信号がどちらも読めなければ今までどおり止めて急かし、読めなかった値は null で残す", async () => {
+      const { caps, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: ログ確認中",
+          stop_visible: null,
+          busy: null,
+          panel_status: null,
+          last_message_head: null,
+        }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(12);
+      expect(nudged).toHaveLength(1);
+      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(0);
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch[0]?.body.payload).toMatchObject({
+        action: "nudge",
+        stop_visible: null,
+        busy: null,
+        panel_status: null,
+        last_message_head: null,
+        silent_minutes: 12,
+      });
+    });
+
     it("急かしが届かなければ急かしたことにせず、Conductor を起こして次の見回りで送り直す", async () => {
       const { caps, submitted, posted } = fakeCaps(routes);
       let tries = 0;

@@ -314,11 +314,17 @@ describe("muse アダプター (9.4, MU-04)", () => {
         state: "running",
         last_messages: ["作業を始めました"],
         panel_status: "編集中",
+        stop_visible: true,
+        busy: true,
       }),
     );
     expect(await createMuseAdapter(running).status(ctx)).toEqual({
       state: "working",
       note: "Muse のスレッド: 作業を始めました / 表示: 編集中",
+      stop_visible: true,
+      busy: true,
+      panel_status: "編集中",
+      last_message_head: "作業を始めました",
     });
     // WK-10 改: panel_active_last (他のスレッドの項目かもしれない) は note に入れない。
     // 停滞の検知はスレッドの中身の変化で数える
@@ -334,6 +340,10 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(st).toEqual({
       state: "working",
       note: "Muse のスレッド: 自分の作業中です / 表示: 編集中",
+      stop_visible: null,
+      busy: null,
+      panel_status: "編集中",
+      last_message_head: "自分の作業中です",
     });
     expect(JSON.stringify(st)).not.toContain("cd ~/workspace/other");
     // qt-muse がこのスレッドのものと確定した経過 (panel_active_lines) は、会話に出ない作業の進みとして入れる
@@ -353,6 +363,10 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(withSteps).status(ctx)).toEqual({
       state: "working",
       note: "Muse のスレッド: 自分: 銃の動きを直してください。 / 表示: ポーリングを実行中 / 経過: 編集完了: src/B.cpp → ビルドを実行中 → ビルドを再実行中",
+      stop_visible: null,
+      busy: null,
+      panel_status: "ポーリングを実行中",
+      last_message_head: "自分: 銃の動きを直してください。",
     });
     // mod の急かしの文は Muse の動きではないので、その前の発言で数える
     const afterNudge = fakeCaps(
@@ -368,12 +382,22 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(afterNudge).status(ctx)).toEqual({
       state: "working",
       note: "Muse のスレッド: 自分: 銃の動きを直してください。 / 表示: 再実行中",
+      stop_visible: null,
+      busy: null,
+      panel_status: "再実行中",
+      last_message_head: "自分: 銃の動きを直してください。",
     });
     // 発言が無ければ note は付けない (パネルの文で代用しない)
     const noMessages = fakeCaps(
       JSON.stringify({ state: "running", last_messages: [], panel_status: "編集中" }),
     );
-    expect(await createMuseAdapter(noMessages).status(ctx)).toEqual({ state: "working" });
+    expect(await createMuseAdapter(noMessages).status(ctx)).toEqual({
+      state: "working",
+      stop_visible: null,
+      busy: null,
+      panel_status: "編集中",
+      last_message_head: null,
+    });
     const idle = fakeCaps(
       JSON.stringify({
         state: "done",
@@ -387,6 +411,10 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await idleAdapter.status(ctx)).toEqual({
       state: "working",
       note: "Muse の応答に報告が無く、続きを待っています",
+      stop_visible: null,
+      busy: null,
+      panel_status: "リンク済み",
+      last_message_head: null,
     });
     t = MUSE_DONE_NO_REPORT_GRACE_MS;
     expect(await idleAdapter.status(ctx)).toEqual({
@@ -466,6 +494,10 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(waiting).status(ctx)).toEqual({
       state: "working",
       note: "Muse は待っています: 待っているのは PlayMode の再実行と WebGL のビルドです / 表示: リンク済み",
+      stop_visible: null,
+      busy: null,
+      panel_status: "リンク済み",
+      last_message_head: "待っているのは PlayMode の再実行と WebGL のビルドです",
     });
   });
 
@@ -476,6 +508,10 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(await createMuseAdapter(waiting).status(ctx)).toEqual({
       state: "working",
       note: "Muse の返事待ち (最後の発言は Conductor)",
+      stop_visible: null,
+      busy: null,
+      panel_status: null,
+      last_message_head: "自分: 指示書",
     });
   });
 

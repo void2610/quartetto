@@ -14,6 +14,12 @@ export type ExecStatus =
       note?: string;
       last_activity_at?: string;
       published_artifacts?: PublishedArtifact[];
+      /** Muse の停止ボタンが見えるか。読めなければ null (急かしの判断と記録に使う) */
+      stop_visible?: boolean | null;
+      /** Muse の panel が作業中表示か。読めなければ null */
+      busy?: boolean | null;
+      panel_status?: string | null;
+      last_message_head?: string | null;
     }
   | { state: "needs_input"; questions: string[] }
   | { state: "usage_limited"; resets_at?: string }
