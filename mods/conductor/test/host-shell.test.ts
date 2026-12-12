@@ -160,6 +160,18 @@ describe("muse アダプターの自ホスト (FIX-32 (5))", () => {
         "lse_0123456789abcdef",
         "--task-id",
         "tsk_0123456789abcdef",
+        "--identity-token",
+        "lse_0123456789abcdef",
+        "--identity-token",
+        "lse_01234567",
+        "--identity-token",
+        "lse0123",
+        "--identity-token",
+        "tsk_0123456789abcdef",
+        "--identity-token",
+        "tsk_01234567",
+        "--identity-token",
+        "tsk0123",
       ],
     ]);
   });
