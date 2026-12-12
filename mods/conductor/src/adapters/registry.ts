@@ -1,22 +1,40 @@
+import type { MeteredKind } from "@quartetto/core/pure/agent-catalog";
 import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import { type WorkerKind, isWorkerKind } from "@quartetto/core/pure/worker-profile";
 import type { Caps } from "../caps.js";
+import { readAgyUsage } from "./antigravity-usage.js";
 import { createAntigravityAdapter } from "./antigravity.js";
 import { createClaudeApiAdapter } from "./claude-api.js";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
 import { createClaudeLocalAdapter } from "./claude-local.js";
+import { readClaudeUsage } from "./claude-usage.js";
+import { readCodexUsage } from "./codex-usage.js";
 import { createCodexAdapter } from "./codex.js";
+import { readMuseUsage } from "./muse-usage.js";
 import { createMuseAdapter } from "./muse.js";
+import type { UsageReader } from "./usage-common.js";
 
-const factories: Record<WorkerKind, (caps: Caps) => AgentAdapter> = {
-  "claude-cloud": createClaudeCloudAdapter,
-  "claude-local": createClaudeLocalAdapter,
-  "claude-api": createClaudeApiAdapter,
-  muse: createMuseAdapter,
-  codex: createCodexAdapter,
-  antigravity: createAntigravityAdapter,
+type Factory = (caps: Caps) => AgentAdapter;
+type Registration<K extends WorkerKind> = { create: Factory } & (K extends
+  | MeteredKind
+  | "claude-local"
+  ? { measure: UsageReader }
+  : { measure?: never });
+
+const adapters: { [K in WorkerKind]: Registration<K> } = {
+  "claude-cloud": { create: createClaudeCloudAdapter },
+  "claude-local": { create: createClaudeLocalAdapter, measure: readClaudeUsage },
+  "claude-api": { create: createClaudeApiAdapter },
+  muse: { create: createMuseAdapter, measure: readMuseUsage },
+  codex: { create: createCodexAdapter, measure: readCodexUsage },
+  antigravity: { create: createAntigravityAdapter, measure: readAgyUsage },
 };
 
 export function createAdapter(caps: Caps, kind: string): AgentAdapter | null {
-  return isWorkerKind(kind) ? factories[kind](caps) : null;
+  return isWorkerKind(kind) ? adapters[kind].create(caps) : null;
+}
+
+export function usageReader(kind: MeteredKind): UsageReader {
+  // ローカルとクラウドが共有する Claude の契約は Conductor 側で一度だけ測る。
+  return adapters[kind === "claude" ? "claude-local" : kind].measure;
 }
