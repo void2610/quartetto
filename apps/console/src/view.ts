@@ -13,10 +13,10 @@ import {
   consoleCounts,
   filterConsoleEvents,
   isConductorStale,
-  isWaitingOnHuman,
   messageDeliveryState,
   routeHash,
   splitBareUrls,
+  waitingOnHumanTasks,
 } from "@quartetto/core/pure/console";
 import { INTERRUPTIBLE_EXECUTOR_KINDS } from "@quartetto/core/pure/executor";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
@@ -409,7 +409,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     .filter((a) => a.status === "done" && a.kind === "question_to_human")
     .slice()
     .sort((a, b) => (a.resolved_at ?? "").localeCompare(b.resolved_at ?? ""));
-  const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman);
+  const waitingTasks = waitingOnHumanTasks(snapshot.tasks);
   const byProject = new Map<string, ConsoleTaskItem[]>();
   for (const task of snapshot.tasks) {
     const key = task.project_id ?? "(プロジェクトなし)";

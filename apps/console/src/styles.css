@@ -2161,6 +2161,67 @@ a.panel-item-title:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* あなた待ちの作業の「なぜあなたか」 (Waiting.dc.html) */
+.panel-why {
+  display: flex;
+  gap: var(--space-6);
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  color: var(--muted);
+}
+.panel-why-label {
+  flex: none;
+  font-weight: var(--fw-semibold);
+}
+.panel-why-text {
+  overflow-wrap: anywhere;
+}
+/* あなた待ちの入口の内訳チップと、判断・作業の節の見出し (Waiting.dc.html) */
+.waiting-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--amber-bg);
+  color: var(--amber-label);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
+}
+.waiting-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--amber);
+}
+.waiting-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-top: var(--space-4);
+}
+.waiting-section-label {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+}
+.waiting-section-count {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.waiting-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.waiting-sheet-title {
+  flex: 1;
+  font-size: var(--fs-16);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-22);
+}
 .panel-actions {
   display: flex;
   align-items: center;
