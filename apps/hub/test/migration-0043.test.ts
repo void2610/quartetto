@@ -2,13 +2,13 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyMigrations } from "./read-cost.js";
 
-// 案A の段2 (migration 0042): 影の行の値を agents へ寄せ、提供元を providers へ移す。
+// 案A の段2 (migration 0043): 影の行の値を agents へ寄せ、提供元を providers へ移す。
 // 本番と同じ形の行を種にし、foreign_keys = 1 で当てる
 const TS = "2026-12-01T00:00:00.000Z";
 const q = (v: string | null) => (v === null ? "NULL" : `'${v}'`);
 const json = (v: unknown) => q(JSON.stringify(v));
 
-describe("migration 0042 (寄せと providers 表)", () => {
+describe("migration 0043 (寄せと providers 表)", () => {
   let mf: Miniflare;
   let db: D1Database;
 
@@ -16,10 +16,10 @@ describe("migration 0042 (寄せと providers 表)", () => {
     mf = new Miniflare({
       modules: true,
       script: "export default { async fetch() { return new Response('ok'); } }",
-      d1Databases: { DB: "migration-0042-test" },
+      d1Databases: { DB: "migration-0043-test" },
     });
     db = await mf.getD1Database("DB");
-    await applyMigrations(db, (f) => f < "0042");
+    await applyMigrations(db, (f) => f < "0043");
     await db.prepare("PRAGMA foreign_keys = 1").run();
     const agent = (
       id: string,
@@ -109,7 +109,7 @@ describe("migration 0042 (寄せと providers 表)", () => {
        VALUES ('lse_00000000000000c3', 'muse', NULL, NULL, 'game', 'active', '${TS}', '${TS}')`,
     ];
     for (const sql of rows) await db.prepare(sql).run();
-    await applyMigrations(db, (f) => f.startsWith("0042"));
+    await applyMigrations(db, (f) => f.startsWith("0043"));
   });
 
   afterAll(async () => {
