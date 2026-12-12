@@ -26,6 +26,7 @@ export interface MotionStatus {
   stop_visible?: boolean | null;
   busy?: boolean | null;
   panel_status?: string | null;
+  panel_state?: "unknown";
   last_message_head?: string | null;
   thread_open_items?: number | null;
   panel_active_last?: string | null;
@@ -61,17 +62,20 @@ export function motionKey(status: MotionStatus): string {
 export function observeMotion(leaseId: string, status: MotionStatus, now: Date): void {
   const key = motionKey(status);
   const prev = state.leaseMotion[leaseId];
+  const panelUnknown = status.panel_state === "unknown" || status.panel_status === "unknown";
   const signals = {
     stopVisible: status.stop_visible ?? null,
-    busy: status.busy ?? null,
-    panelStatus: status.panel_status ?? null,
+    busy: panelUnknown ? null : (status.busy ?? null),
+    panelStatus: panelUnknown ? "unknown" : (status.panel_status ?? null),
+    panelState: panelUnknown ? ("unknown" as const) : undefined,
     lastMessageHead: status.last_message_head ?? null,
-    threadOpenItems: status.thread_open_items ?? null,
-    panelActiveLast: status.panel_active_last ?? null,
+    threadOpenItems: panelUnknown ? null : (status.thread_open_items ?? null),
+    panelActiveLast: panelUnknown ? null : (status.panel_active_last ?? null),
   };
-  const running =
-    runningCommand(threadContent(status.note)) ??
-    (status.panel_active_last ? runningCommand(status.panel_active_last) : null);
+  const running = panelUnknown
+    ? null
+    : (runningCommand(threadContent(status.note)) ??
+      (status.panel_active_last ? runningCommand(status.panel_active_last) : null));
   // 中身が同じでも信号は変わるので、停滞の数え直しをせずに信号と実行中だけ合わせる
   if (prev?.key === key) {
     const next = { ...prev, ...signals };
@@ -97,6 +101,7 @@ export function watchSignalPayload(
     stop_visible: m?.stopVisible ?? null,
     busy: m?.busy ?? null,
     panel_status: m?.panelStatus ?? null,
+    panel_state: m?.panelState ?? null,
     last_message_head: m?.lastMessageHead ?? null,
     thread_open_items: m?.threadOpenItems ?? null,
     panel_active_last: m?.panelActiveLast ?? null,
@@ -204,10 +209,17 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
     const silentMinutes = Math.floor(still / 60_000);
     // 長いコマンドの最中は発言が出ず、停止ボタンも panel の作業中表示も出ない (2026-12-12 実測)。
     // 照合できた未完了項目がある間と、作業中か判定できない間 (信号が読めない) は急かさずに待つ。
+    // ただし活動項目を確定できない panel_state unknown 自体は、止まりの判定を早めも遅らせもしない。
+    // 会話の変化や last_activity_at (作業ブランチの新しいコミットなど) だけで数える。
     // コマンドの実行中と分かっている場合は上の COMMAND_STILL_MS で急かす (止めずに送る)
-    const active = m.stopVisible === true || m.busy === true || (m.threadOpenItems ?? 0) >= 1;
+    const panelUnknown = m.panelState === "unknown" || m.panelStatus === "unknown";
+    const active =
+      m.stopVisible === true ||
+      (!panelUnknown && (m.busy === true || (m.threadOpenItems ?? 0) >= 1));
     const unknown =
-      !m.running && (m.threadOpenItems == null || (m.stopVisible == null && m.busy == null));
+      !panelUnknown &&
+      !m.running &&
+      (m.threadOpenItems == null || (m.stopVisible == null && m.busy == null));
     if ((active || unknown) && still <= ACTIVE_DEFER_MS) {
       return { kind: "defer", silentMinutes, since: m.since };
     }

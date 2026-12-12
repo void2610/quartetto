@@ -20,15 +20,17 @@ import {
 } from "./files.js";
 import { acquireLock } from "./lock.js";
 import {
+  type ConversationEntry,
   type PanelActive,
   type PanelItem,
   type PanelSnapshot,
   type RawPanelItem,
+  attributeThreadPanelItemsBySentAt,
+  backedSentAts,
   isPanelBusy,
   panelStatus,
   parsePanelItem,
   selectThreadPanelItems,
-  selectThreadPanelItemsBySentAt,
   threadIdFromUrl,
 } from "./panel.js";
 import { type ThreadRowRef, scanOtherThreads } from "./permission-scan.js";
@@ -243,38 +245,44 @@ async function readPanelRaw(
 const ACTIVE_LINES_IN_STATUS = 12;
 
 /**
- * すべての指示 (人間側の発言) について、その発言から前へたどって最初に見つかる
- * 時刻の区切りの文字を集め、今日の時刻の並びで返す。
- * 区切りから今日の時刻の並びを作る部分は sentAtsFromDividerTexts (純粋な関数) に分ける。
+ * 会話の発言を順に読み、human 発言には前へたどって最初に見つかる時刻の区切りを付ける。
+ * 活動項目の時刻だけでなく、その指示の後に assistant の発言や作業の跡が出たかを見るために使う。
  */
-async function conductorSentAts(page: Page): Promise<string[]> {
-  const dividers = await page.evaluate((itemCss) => {
-    const texts: string[] = [];
-    const users = document.querySelectorAll(`${itemCss}[data-message-role="user"]`);
-    for (const user of users) {
-      for (let n = user.previousElementSibling; n; n = n.previousElementSibling) {
+async function conversationEntries(page: Page): Promise<ConversationEntry[]> {
+  return page.evaluate((itemCss) => {
+    const entries: { role: "human" | "assistant"; sentAt?: string | null }[] = [];
+    for (const item of document.querySelectorAll(itemCss)) {
+      const role = item.getAttribute("data-message-role");
+      if (role === "assistant") {
+        entries.push({ role: "assistant" });
+        continue;
+      }
+      if (role !== "user") continue;
+      let sentAt: string | null = null;
+      for (let n = item.previousElementSibling; n; n = n.previousElementSibling) {
         if (n.matches(itemCss)) continue;
         const text = (n as HTMLElement).innerText.trim();
         if (text) {
-          texts.push(text);
+          sentAt = text;
           break;
         }
       }
+      entries.push({ role: "human", sentAt });
     }
-    return texts;
+    return entries;
   }, SELECTORS.messageItemCss);
-  return sentAtsFromDividerTexts(dividers);
 }
 
-/** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
-async function readActiveItems(
+/** 項目を押して詳細 (手順・実行中のもの) を読む。候補の固有文字列照合では完了項目も読む */
+async function readPanelItemDetails(
   page: Page,
   parsed: { index: number; item: PanelItem | null }[],
   activeLimit: number,
-): Promise<PanelActive[]> {
-  const active: PanelActive[] = [];
+  includeDone = false,
+): Promise<{ index: number; title: string; lines: string[] }[]> {
+  const active: { index: number; title: string; lines: string[] }[] = [];
   for (const { index, item } of parsed) {
-    if (!item || item.done || active.length >= activeLimit) continue;
+    if (!item || (!includeDone && item.done) || active.length >= activeLimit) continue;
     const button = page
       .locator(SELECTORS.statusPanelCss)
       .first()
@@ -298,11 +306,23 @@ async function readActiveItems(
       .filter(Boolean);
     // 手順は古い順に並ぶので、見出しの 3 行と最新の手順を残す
     const lines = all.length > 63 ? [...all.slice(0, 3), "…", ...all.slice(-60)] : all;
-    active.push({ title: item.title, lines });
+    active.push({ index, title: item.title, lines });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
   }
   return active;
+}
+
+/** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
+async function readActiveItems(
+  page: Page,
+  parsed: { index: number; item: PanelItem | null }[],
+  activeLimit: number,
+): Promise<PanelActive[]> {
+  return (await readPanelItemDetails(page, parsed, activeLimit)).map(({ title, lines }) => ({
+    title,
+    lines,
+  }));
 }
 
 async function buttonByNames(page: Page, names: readonly string[]): Promise<Locator | null> {
@@ -877,7 +897,11 @@ export class MuseDriver {
   }
 
   /** タスクの状態を読む */
-  async status(taskUrl: string, owner?: QtReportOwner): Promise<MuseStatus> {
+  async status(
+    taskUrl: string,
+    owner?: QtReportOwner,
+    identityTokens: readonly string[] = [],
+  ): Promise<MuseStatus> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
@@ -934,22 +958,66 @@ export class MuseDriver {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
+      const entries = await conversationEntries(page).catch(() => [] as ConversationEntry[]);
       const sentAts = combineSentAts(
-        await conductorSentAts(page).catch(() => [] as string[]),
+        sentAtsFromDividerTexts(
+          entries.filter((entry) => entry.role === "human").map((entry) => entry.sentAt),
+        ),
         recordedSentAts(taskUrl),
       );
+      const backed = backedSentAts(
+        entries,
+        sentAts,
+        stop !== null ||
+          ((permissionText !== null || approvalText !== null) && approvalButtonPresent !== false),
+      );
+      const panelItems = panelRaw?.items ?? [];
+      let attribution = attributeThreadPanelItemsBySentAt(
+        panelItems,
+        sentAts,
+        backed,
+        identityTokens,
+      );
+      const detailLinesByIndex = new Map<number, string[]>();
+      // 会話側の跡が無くても、候補の詳細に lease・task・作業ブランチ・作業場所の
+      // 固有文字列が出ていればこのスレッドの項目として確定できる。確定できない
+      // 候補の詳細は照合だけに使い、status の経過には出さない
+      if (attribution.state === "unknown" && identityTokens.length > 0 && !hasReport) {
+        const candidates = attribution.candidates.flatMap((item) => {
+          const index = panelItems.indexOf(item);
+          return index >= 0 ? [{ index, item: parsePanelItem(item) }] : [];
+        });
+        const details = await readPanelItemDetails(page, candidates, 3, true).catch(() => []);
+        for (const detail of details) {
+          detailLinesByIndex.set(detail.index, detail.lines);
+          const raw = panelItems[detail.index];
+          if (raw) raw.detailLines = detail.lines;
+        }
+        if (details.length > 0) {
+          attribution = attributeThreadPanelItemsBySentAt(
+            panelItems,
+            sentAts,
+            backed,
+            identityTokens,
+          );
+        }
+      }
       const threadItems = new Set([
-        ...selectThreadPanelItems(panelRaw?.items ?? [], taskUrl),
-        ...selectThreadPanelItemsBySentAt(panelRaw?.items ?? [], sentAts),
+        ...selectThreadPanelItems(panelItems, taskUrl),
+        ...attribution.items,
       ]);
-      const parsedPanel = (panelRaw?.items ?? []).flatMap((item, index) =>
+      const panelState = threadItems.size > 0 ? "matched" : attribution.state;
+      const parsedPanel = panelItems.flatMap((item, index) =>
         threadItems.has(item) ? [{ index, item: parsePanelItem(item) }] : [],
       );
+      const firstOpen = parsedPanel.find((p) => p.item && !p.item.done);
+      const knownDetail =
+        firstOpen && !hasReport ? detailLinesByIndex.get(firstOpen.index) : undefined;
       const active =
-        parsedPanel.some((p) => p.item && !p.item.done) && !hasReport
+        firstOpen && !hasReport && knownDetail === undefined
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
           : [];
-      const activeLines = active.flatMap((a) => a.lines);
+      const activeLines = knownDetail ?? active.flatMap((a) => a.lines);
       const threadOpenItems = parsedPanel.filter((p) => p.item && !p.item.done).length;
       // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
       const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null || threadOpenItems >= 1);
@@ -1037,6 +1105,7 @@ export class MuseDriver {
         messages,
         errorText,
         panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
+        panelState,
         panelActiveLines: activeLines.slice(-ACTIVE_LINES_IN_STATUS),
         panelActiveLast:
           activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,

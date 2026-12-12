@@ -22,7 +22,11 @@ export type { ArchiveResult, ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
-  status(taskUrl: string, owner?: QtReportOwner): Promise<MuseStatus>;
+  status(
+    taskUrl: string,
+    owner?: QtReportOwner,
+    identityTokens?: readonly string[],
+  ): Promise<MuseStatus>;
   history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
@@ -75,7 +79,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (!command || !(COMMANDS as readonly string[]).includes(command)) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--identity-token <text> ...] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
     );
   }
   const options: Record<string, string> = {};
@@ -106,7 +110,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
     if (!flag?.startsWith("--") || value === undefined) {
       throw new UsageError(`引数の組み立てが不正です: ${rest.join(" ")}`);
     }
-    options[flag.slice(2)] = value;
+    const key = flag.slice(2);
+    // status の固有文字列は複数渡せる。改行でつないで identityTokens で分ける
+    options[key] = key === "identity-token" && options[key] ? `${options[key]}\n${value}` : value;
   }
   return { command, options };
 }
@@ -122,6 +128,14 @@ export function reportOwner(options: Record<string, string>): QtReportOwner | un
   const lease = options["lease-id"];
   const task = options["task-id"];
   return lease && task ? { lease_id: lease, task_id: task } : undefined;
+}
+
+/** status の --identity-token。活動項目や詳細に出れば、その lease の裏付けになる固有文字列 */
+export function identityTokens(options: Record<string, string>): string[] {
+  return (options["identity-token"] ?? "")
+    .split("\n")
+    .map((token) => token.trim())
+    .filter(Boolean);
 }
 
 function taskUrl(options: Record<string, string>): string {
@@ -173,7 +187,11 @@ export async function runCommand(
     case "submit":
       return driver.submit(goalText(parsed.options));
     case "status":
-      return driver.status(taskUrl(parsed.options), reportOwner(parsed.options));
+      return driver.status(
+        taskUrl(parsed.options),
+        reportOwner(parsed.options),
+        identityTokens(parsed.options),
+      );
     case "history":
       return driver.history(taskUrl(parsed.options), lastCount(parsed.options), parsed.options.dir);
     case "list":
