@@ -27,6 +27,7 @@ import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-de
 import { ResourcesView } from "./resources.js";
 import { SearchPalette } from "./search-palette.js";
 import { SidebarContent } from "./sidebar.js";
+import { executorFromSnapshot } from "./snapshot-details.js";
 import { type PanelTab, useSidebarSwipe } from "./swipe.js";
 import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
 import { buildViewModel, conductorPowerView, formatHm, projectDisplayName } from "./view.js";
@@ -446,19 +447,9 @@ export function AppView(props: AppProps) {
               <ExecutorDetailView detail={props.executorDetail} snapshot={snapshot} now={now} />
             ) : (
               (() => {
-                const executor = (snapshot.executors ?? []).find((e) => e.id === route.executorId);
-                return executor ? (
-                  <ExecutorDetailView
-                    snapshot={snapshot}
-                    now={now}
-                    detail={{
-                      executor,
-                      leases: snapshot.leases.filter((l) => l.executor_id === executor.id),
-                      events: snapshot.events.filter((e) =>
-                        snapshot.leases.some((l) => l.id === e.lease_id),
-                      ),
-                    }}
-                  />
+                const detail = executorFromSnapshot(snapshot, route.executorId);
+                return detail ? (
+                  <ExecutorDetailView snapshot={snapshot} now={now} detail={detail} />
                 ) : (
                   <section className="p-3">
                     <h2 className="t-heading">リソース</h2>
