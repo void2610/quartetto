@@ -81,6 +81,8 @@ export async function linkReportedArtifacts(
       caps.sessionRoot?.() ?? null,
       a.kind,
       a.ref,
+      undefined,
+      { fetch: caps.fetch, url: hubUrl },
     );
     if (existing && !data) continue;
     await hubPut(fetch, hubUrl, "/v1/artifacts", {

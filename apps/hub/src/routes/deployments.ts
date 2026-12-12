@@ -21,6 +21,8 @@ interface DeploymentData {
 interface DeployCommit {
   sha: string;
   surfaces: DeploySurface[] | null;
+  /** 登録時に git を持つ側が記録の祖先だと判定した面 */
+  satisfied: DeploySurface[];
 }
 
 function deployCommitOf(data: string): DeployCommit | null {
@@ -29,8 +31,9 @@ function deployCommitOf(data: string): DeployCommit | null {
   const d = deploy as Record<string, unknown>;
   if (typeof d.sha !== "string" || !d.sha) return null;
   return {
-    sha: d.sha,
+    sha: d.sha.toLowerCase(),
     surfaces: Array.isArray(d.surfaces) ? d.surfaces.filter(isDeploySurface) : null,
+    satisfied: Array.isArray(d.satisfied) ? d.satisfied.filter(isDeploySurface) : [],
   };
 }
 
@@ -47,8 +50,10 @@ async function readDeployments(
     if (!isDeploySurface(surface)) continue;
     const data = parseJson<DeploymentData>(row.data, {});
     out[surface] = {
-      sha: typeof data.sha === "string" ? data.sha : "",
-      includes: Array.isArray(data.includes) ? data.includes : [],
+      sha: typeof data.sha === "string" ? data.sha.toLowerCase() : "",
+      includes: Array.isArray(data.includes)
+        ? data.includes.filter((v) => typeof v === "string").map((v) => v.toLowerCase())
+        : [],
       at: row.updated_at,
     };
   }
@@ -91,7 +96,7 @@ async function waitingTasks(db: D1Database) {
   for (const row of satisfiedRows.results) {
     const payload = parseJson<{ sha?: string; surfaces?: string[] }>(row.payload, {});
     if (!payload.sha) continue;
-    const key = `${row.task_id}:${payload.sha}`;
+    const key = `${row.task_id}:${payload.sha.toLowerCase()}`;
     satisfied.set(key, new Set([...(satisfied.get(key) ?? []), ...(payload.surfaces ?? [])]));
   }
   return tasks.results.map((task) => {
@@ -99,10 +104,13 @@ async function waitingTasks(db: D1Database) {
       sha: commit.sha,
       // 面の判定ができなかったコミット。git を持つ側が分類し直す目印
       ...(commit.surfaces === null ? { unclassified: true } : {}),
-      // 判定できなかったコミット (surfaces: null) は両面待ちとして出す
+      // 判定できなかったコミット (surfaces: null) は両面待ちとして出す。
+      // 記録の sha 自身と、登録時に祖先と判定された面は済みとして落とす (core の fold と同じ数え方)
       surfaces: (commit.surfaces ?? [...DEPLOY_SURFACE_NAMES]).filter(
         (surface) =>
+          deployed[surface]?.sha !== commit.sha &&
           !deployed[surface]?.includes.includes(commit.sha) &&
+          !commit.satisfied.includes(surface) &&
           !satisfied.get(`${task.id}:${commit.sha}`)?.has(surface),
       ),
     }));
@@ -111,6 +119,42 @@ async function waitingTasks(db: D1Database) {
     );
     return { task_id: task.id, title: task.title, surfaces, commits };
   });
+}
+
+/**
+ * デプロイの記録が変わったときに状態を決め直す候補。
+ * デプロイ待ちのタスクと、旧・新の記録が触れるコミット (記録の sha 自身を含む) を持つタスクだけ。
+ * 前者は tasks_status、後者は artifacts_deploy_sha の索引で引く。
+ * 記録の書き換え経路 (POST /v1/deploys・その再送・PUT /v1/artifacts の deployment) はすべてここを通す。
+ * 面がすべて済んだタスクが、決め直しの機会を逃して待ちに残らないようにするため
+ */
+export async function recomputeDeployCandidates(
+  env: Env,
+  touchedShas: readonly (string | null | undefined)[],
+): Promise<void> {
+  const db = env.DB;
+  const candidates = new Set<string>();
+  const waiting = await db
+    .prepare("SELECT id FROM tasks WHERE status = 'deploy_waiting' LIMIT 100")
+    .all<{ id: string }>();
+  for (const t of waiting.results) candidates.add(t.id);
+  const touched = [
+    ...new Set(
+      touchedShas
+        .filter((sha): sha is string => typeof sha === "string" && sha.length > 0)
+        .map((sha) => sha.toLowerCase()),
+    ),
+  ];
+  if (touched.length > 0) {
+    const rows = await db
+      .prepare(
+        `SELECT DISTINCT task_id FROM artifacts INDEXED BY artifacts_deploy_sha WHERE kind = 'commit' AND task_id IS NOT NULL AND json_extract(data, '$.deploy.sha') IN (${touched.map(() => "?").join(", ")})`,
+      )
+      .bind(...touched)
+      .all<{ task_id: string }>();
+    for (const r of rows.results) candidates.add(r.task_id);
+  }
+  for (const taskId of candidates) await recomputeTaskState(env, taskId);
 }
 
 export function deploymentRoutes(): Hono<{ Bindings: Env }> {
@@ -136,12 +180,15 @@ export function deploymentRoutes(): Hono<{ Bindings: Env }> {
       .bind(ref)
       .first<{ id: string; data: string }>();
     const prev = existing ? parseJson<DeploymentData>(existing.data, {}) : {};
-    const prevIncludes = [...new Set(prev.includes ?? [])].sort();
+    const prevIncludes = [...new Set((prev.includes ?? []).map((sha) => sha.toLowerCase()))].sort();
     if (
       existing &&
-      prev.sha === input.sha.toLowerCase() &&
+      prev.sha?.toLowerCase() === input.sha.toLowerCase() &&
       prevIncludes.join() === includes.join()
     ) {
+      // 同じ記録の再送では出来事を足さない。ただし面が済んだのに待ちに残ったタスクは、
+      // この再送を機会に決め直して待ちから外す
+      await recomputeDeployCandidates(c.env, [prev.sha, ...prevIncludes, ...includes]);
       return c.json({
         surface: input.surface,
         sha: input.sha,
@@ -169,24 +216,7 @@ export function deploymentRoutes(): Hono<{ Bindings: Env }> {
       sha: input.sha.toLowerCase(),
       includes,
     });
-    // 決め直すのは、デプロイ待ちのタスクと、旧・新の記録が含むコミットを持つタスクだけ。
-    // 前者は tasks_status、後者は artifacts_deploy_sha の索引で引く
-    const candidates = new Set<string>();
-    const waiting = await db
-      .prepare("SELECT id FROM tasks WHERE status = 'deploy_waiting' LIMIT 100")
-      .all<{ id: string }>();
-    for (const t of waiting.results) candidates.add(t.id);
-    const touched = [...new Set([...prevIncludes, ...includes])];
-    if (touched.length > 0) {
-      const rows = await db
-        .prepare(
-          `SELECT DISTINCT task_id FROM artifacts INDEXED BY artifacts_deploy_sha WHERE kind = 'commit' AND task_id IS NOT NULL AND json_extract(data, '$.deploy.sha') IN (${touched.map(() => "?").join(", ")})`,
-        )
-        .bind(...touched)
-        .all<{ task_id: string }>();
-      for (const r of rows.results) candidates.add(r.task_id);
-    }
-    for (const taskId of candidates) await recomputeTaskState(c.env, taskId);
+    await recomputeDeployCandidates(c.env, [prev.sha, input.sha, ...prevIncludes, ...includes]);
     return c.json({
       surface: input.surface,
       sha: input.sha,
