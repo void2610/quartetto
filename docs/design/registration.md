@@ -16,7 +16,7 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 | `config.branch_policy` | PUT・POST | — (`{mode: "pr" \| "direct", base}`) |
 | `config.default_requires` | PUT・POST | `[]` |
 
-`config` のほかの鍵（`ci_ignore_workflows`・`brief_rules`・`local` など）は付け足しの設定で、無ければその働きをしない。
+`config` のほかの鍵（`ci_ignore_workflows`・`brief_rules`・`local` など）は付け足しの設定で、無ければその働きをしない。プロジェクトごとの決まりと軽い確かめ（文の並び）の置き場所は `config.brief_rules` の1つだけで、mod の `brief-rules` の段が指示書の末尾の「プロジェクトの決まり」の節に1回だけ載せる（docs/design/worker-lifecycle.md）。
 
 - `branch_policy` を読む側は `requireBranchPolicy` を使い、無ければ投げる。`mode` で QT-PR（pr → open、direct → none）を、`base` で作業フォルダを戻す先と direct の報告を確かめる先を決める（[worker-branch.md](worker-branch.md)）。
 - `default_requires` は `POST /v1/leases` と `GET /v1/candidates` で `requires` を渡さないときに使う。無いプロジェクトでは 400 で断る。`GET /v1/candidates` は `requires`（空の `requires=` は「条件なし」）か `project_id` のどちらかが要る。
