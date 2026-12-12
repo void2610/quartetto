@@ -21,25 +21,15 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 - `branch_policy` を読む側は `requireBranchPolicy` を使い、無ければ投げる。`mode` で QT-PR（pr → open、direct → none）を、`base` で作業フォルダを戻す先と direct の報告を確かめる先を決める（[worker-branch.md](worker-branch.md)）。
 - `default_requires` は `POST /v1/leases` と `GET /v1/candidates` で `requires` を渡さないときに使う。無いプロジェクトでは 400 で断る。`GET /v1/candidates` は `requires`（空の `requires=` は「条件なし」）か `project_id` のどちらかが要る。
 
-## executors
+## agents・hosts・providers
 
-`PUT /v1/executors/:id`（`qt_executor_put`）は行をまるごと置き換える。`kind`・`name`・`pool_id`（無しは `null`）・`capabilities`（無しは `[]`）・`max_concurrency`（上限なしは `null`）・`config`・`enabled`・`sort_order`（優先の順。小さいほど先に配る）がすべて必須。知らない `kind` は断る。
+Worker のもとはエージェントと台の2つで、組の行は持たない（[agents-hosts.md](agents-hosts.md)）。どれも行をまるごと置き換え、項目はすべて必須（「無し」は `null` や `[]`）。
 
-Console の実行先の設定（`/api/executors/:id/settings`）は `enabled` と `max_concurrency`（上限なしは `null`）の両方が必須で、変えない項目もいまの値で送る。優先の順の保存（`/api/executors/reorder`）は、すべての実行先をちょうど1回ずつ並べさせ、抜け・知らない id・重なりは断る（抜けた実行先の順を前のまま残さない）。
+- `PUT /v1/agents/:id`（`qt_agent_put`）: `kind`・`name`・`pool_id`・`needs`（台に要るラベル）・`abilities`（できること）・`max_concurrency`・`config`・`enabled`・`sort_order`（優先の順。小さいほど先）。エージェントを1つ足すのはこの1行だけで、組める台は `needs` と台の `labels` の計算で決まる。Codex は `kind: codex`・`needs: ["tool:codex"]`・`abilities: ["coding"]`・`config: {cli_path, model}`（`model` が `null` なら既定のモデル）。
+- `PUT /v1/hosts/:id`（`qt_host_put`）: `name`・`start`（`relay` / `container`）・`max_concurrency`・`one_lease_per_project`・`access_policy`・`config`・`enabled`・`sort_order`。`labels` は台の報告が書くので受けない。
+- `PUT /v1/providers/:id`（`qt_provider_put`）: Claude API エージェントの下の API 提供先。`name`・`pool_id`・`base_url`（`null` は Anthropic 本体。あれば `model` 必須）・`auth_env`・`api_key_file`（鍵のファイルの名前。値は台の `~/.config/quartetto/keys/` に置く）・`model`・`max_concurrency`・`enabled`・`sort_order`。提供先を1つ足すのは鍵のファイルとこの1行だけ。
 
-`config` の鍵は kind ごとに必須：
-
-| kind | 鍵 |
-|---|---|
-| どれも | `one_lease_per_project`（真偽値。true なら同じプロジェクトの lease を同時に1つまで） |
-| claude-local | `ssh_host`・`platform`（`darwin` / `linux`）・`repo_root`（作業フォルダの親。`projects.config.local` があればそちらが先） |
-| claude-cloud | `environment_id` |
-| muse | `ssh_host`・`repo_root`・`mac_access`（許していなければ `null`） |
-| codex・antigravity | `ssh_host`・`repo_root`・`cli_path`・`model`（指定しないなら `null`） |
-| claude-api | `ssh_host`・`platform`（`darwin`）・`repo_root`・`cli_path`（`~/` から書ける）・`api_key_file`（claude-sdk-chat の設定 `{"apiKey": …}` か、鍵そのものを書いたファイル）・`model`（`null` なら work_kind で決まる）。提供元の行はエージェントの行に `base_url`・`auth_env` を足す（[agents-hosts.md](agents-hosts.md)） |
-| conductor | `relay_host`（Conductor が動く台の中継名。止まったとき Hub がその中継エージェントに起こし直させる） |
-
-SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` は、実行先でなく台の行（[agents-hosts.md](agents-hosts.md)）から引く。
+`config` の必須の鍵は kind ごとに [agents-hosts.md](agents-hosts.md) の表のとおり。台の `config` は `relay` なら `ssh_host`・`platform`・`repo_root`、`container` なら `environment_id`。SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` も台の行から引く。
 
 ## pools
 
