@@ -3,7 +3,7 @@
 // - `codex exec --json` は JSONL のイベント (thread.started / turn.* / item.* / error)
 // - 最後のメッセージは -o <file> にも書かれる
 // - 続きは `codex exec resume <SESSION_ID>` (作業フォルダと sandbox は引き継がれる)
-// - exec では承認は聞かれない。sandbox は workspace-write を明示する
+// - exec では承認は聞かれない (-a never は効かない)。approval_policy="never" と sandbox を明示する
 import type { ExecutorAdapter } from "@quartetto/core/pure/executor";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
@@ -48,32 +48,47 @@ export const codexSpec: HeadlessCliSpec = {
     "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。外への書き込みは失敗するので、要る場合は報告に残す",
   ],
   runCommand(_lease, opts) {
-    const model = opts.model ? ` --model ${shellQuote(opts.model)}` : "";
+    // モデルはエージェントの行の config.model。null なら既定 (ChatGPT の枠で使えるもの)。
+    // 台の ~/.codex/config.toml の既定は書き換えないので、-m で毎回渡す
+    const model = opts.model ?? "gpt-6.2-sol";
     if (opts.resumeSessionId) {
       return [
         opts.binaryShell,
         "exec",
         "resume",
         shellQuote(opts.resumeSessionId),
+        "-m",
+        shellQuote(model),
+        "-s",
+        "workspace-write",
+        "-c",
+        shellQuote('approval_policy="never"'),
         "--json",
-        `-o ${shellQuote(`${opts.dir}/last.txt`)}`,
+        "-o",
+        shellQuote(`${opts.dir}/last.txt`),
         `"$(cat ${shellQuote(`${opts.dir}/followup.txt`)})"`,
       ].join(" ");
     }
+    // run.sh が作業フォルダへ cd 済みなので -C はその場所。-a never は exec では効かない
     return [
       opts.binaryShell,
       "exec",
-      "--json",
-      "--sandbox",
+      "-C",
+      ".",
+      "-m",
+      shellQuote(model),
+      "-s",
       "workspace-write",
-      "--skip-git-repo-check",
-      model.trim(),
-      `-o ${shellQuote(`${opts.dir}/last.txt`)}`,
+      "-c",
+      shellQuote('approval_policy="never"'),
+      "--json",
+      "-o",
+      shellQuote(`${opts.dir}/last.txt`),
+      "--ephemeral",
       "-",
-      `< ${shellQuote(`${opts.dir}/brief.txt`)}`,
-    ]
-      .filter(Boolean)
-      .join(" ");
+      "<",
+      shellQuote(`${opts.dir}/brief.txt`),
+    ].join(" ");
   },
   parseEvents: parseCodexEvents,
 };

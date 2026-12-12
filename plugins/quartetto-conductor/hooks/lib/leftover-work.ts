@@ -110,7 +110,8 @@ export async function prepareLeftoverWork(
 
   const leases = env.hubUrl
     ? await hubGet(caps.fetch, env.hubUrl, "/v1/leases", {
-        executor_id: lease.executor.id,
+        // 作業フォルダは台×プロジェクトで決まるので、エージェントをまたいで前の lease を引く
+        host_id: typeof lease.lease.host_id === "string" ? lease.lease.host_id : undefined,
         project_id: lease.project.id,
         limit: RECENT_LEASES,
       }).catch(() => null)
