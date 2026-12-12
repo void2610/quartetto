@@ -12,13 +12,8 @@ import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react"
 import { AgentAvatar } from "./agent-logo.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
 import { SettingsMenu, useSettingsControls } from "./resource-settings.js";
-import {
-  displayedPoolId,
-  isConductorLeaseOf,
-  poolStatusChip,
-  workingLeaseCount,
-} from "./resource-status.js";
-import { PoolUsageMeters } from "./usage-meters.js";
+import { displayedPoolId, isConductorLeaseOf, workingLeaseCount } from "./resource-status.js";
+import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
@@ -105,22 +100,6 @@ function resourceCards(
   if (remaining.length)
     cards.push({ pools: [], members: remaining, order: Number.POSITIVE_INFINITY });
   return cards;
-}
-
-function PoolHeader({ pool, now }: { pool: Pool; now: Date }) {
-  const paused =
-    pool.paused_until !== null && new Date(pool.paused_until) > now ? pool.paused_until : null;
-  return (
-    <>
-      <div className="res-pool-head">
-        <span className="res-pool-name">{pool.description || pool.id}</span>
-        {poolStatusChip(pool, now)}
-      </div>
-      {pool.usage && pool.usage.windows.length > 0 ? (
-        <PoolUsageMeters usage={pool.usage} paused={paused} now={now} />
-      ) : null}
-    </>
-  );
 }
 
 export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; now: Date }) {

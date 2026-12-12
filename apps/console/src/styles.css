@@ -3638,9 +3638,22 @@ a.art-link:hover {
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
 }
-.res-pool-name {
-  flex: 1;
+.res-pool-title {
+  display: grid;
+  flex: 1 1 132px;
   min-width: 0;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.res-pool-last {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-10);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.res-pool-name {
   font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
 }
@@ -4038,10 +4051,7 @@ a.res-host-tag {
   padding: 0;
   overflow: hidden;
 }
-.rd-pool .res-meters {
-  border-bottom: 0;
-}
-.rd-pool-head-flat {
+.rd-pool > :last-child {
   border-bottom: 0;
 }
 .rd-empty {
