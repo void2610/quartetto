@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type { QtReportOwner } from "@quartetto/core/pure/report";
 import { parseApiBody } from "./api.js";
 import {
+  type ApproveResult,
   type ArchiveResult,
   type ChatMessage,
   DriverError,
@@ -18,7 +19,7 @@ import type { PanelSnapshot } from "./panel.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
-export type { ArchiveResult, ChatMessage, MuseTaskSummary };
+export type { ApproveResult, ArchiveResult, ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
   submit(goal: string): Promise<{ task_url: string; state: "running" }>;
@@ -31,9 +32,9 @@ export interface DriverLike {
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true; queued?: true }>;
-  approve(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
-  approveSite(taskUrl: string, domain: string): Promise<{ ok: true; chat_title?: string }>;
-  approveAuto(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
+  approve(taskUrl: string): Promise<ApproveResult>;
+  approveSite(taskUrl: string, domain: string): Promise<ApproveResult>;
+  approveAuto(taskUrl: string): Promise<ApproveResult>;
   deny(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
   cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;

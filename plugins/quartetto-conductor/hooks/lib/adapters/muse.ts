@@ -29,6 +29,10 @@ interface QtMuseOutput {
   permission_chat_title?: string;
   /** approve で別のサイドチャットのボタンを押したとき、その見出し */
   chat_title?: string;
+  /** 押した許可カードの種類。古い qt-muse では来ない */
+  card_kind?: string;
+  /** 押したボタンの文。古い qt-muse では来ない */
+  button?: string;
   /** Muse 側の応答エラーの文 */
   muse_error?: string;
   report?: Record<string, unknown> | null;
@@ -534,6 +538,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           `qt-muse の承認操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
         );
       }
+      return { chat_title: out.chat_title ?? null, card_kind: out.card_kind, button: out.button };
     },
 
     async approveAuto(lease) {
@@ -552,7 +557,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           `qt-muse の自動承認に失敗しました。${diagnosticsNote(out)}(${out.error ?? out.state ?? ""})`,
         );
       }
-      return { chat_title: out.chat_title ?? null };
+      return { chat_title: out.chat_title ?? null, card_kind: out.card_kind, button: out.button };
     },
 
     async deny(lease) {

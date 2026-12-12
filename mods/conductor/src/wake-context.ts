@@ -61,7 +61,7 @@ export interface WakeDeps {
   approveAutoExec?: (
     lease: ActiveLease,
     approval: AutoPermissionApproval,
-  ) => Promise<{ chat_title: string | null }>;
+  ) => Promise<{ chat_title: string | null; card_kind?: string; button?: string }>;
   /** 停滞した Worker へ作業を止めずに送る急かし。無ければ sendExec で送る */
   nudgeExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }

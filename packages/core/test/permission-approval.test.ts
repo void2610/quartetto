@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AUTO_PERMISSION_APPROVALS,
   autoPermissionApproval,
+  pressedPermissionApproval,
 } from "../src/pure/permission-approval.js";
 
 // 実カードの求めの文そのもの (括弧なし・空白1つ・「。」で終わる)
@@ -89,5 +90,25 @@ describe("自動で押してよい承認の表", () => {
     ]) {
       expect(autoPermissionApproval(card)).toBeNull();
     }
+  });
+});
+
+describe("押した許可カードの記録", () => {
+  it("表に合えば行の名前と押したボタンを返す", () => {
+    const card = `${GITHUB_SSH}\n一度だけ許可\nこのサイトで常に許可\n許可しない`;
+    expect(pressedPermissionApproval(card, "このサイトで常に許可")).toEqual({
+      card_kind: "ssh-github-port-22",
+      button: "このサイトで常に許可",
+    });
+  });
+
+  it("表に無ければカード本文の先頭と押したボタンを返す", () => {
+    const card =
+      "MuseにCloudflareでexecuteを実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+    expect(pressedPermissionApproval(card, "一度だけ許可")).toEqual({
+      card_kind:
+        "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
+      button: "一度だけ許可",
+    });
   });
 });
