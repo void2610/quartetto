@@ -426,8 +426,9 @@ describe("Muse の契約枠の使用量", () => {
     expect(put).toBeTruthy();
     // まだ無い pool なので容量と止める期限を明示して作るが、止めはしない (paused_until は null)
     expect(put?.body).toMatchObject({ capacity: null, paused_until: null });
-    expect((put?.body.usage as PoolUsage).level).toBe("stop");
+    expect((put?.body.usage as PoolUsage).level).toBe("ok");
     expect((put?.body.usage as PoolUsage).windows).toEqual(museWindows);
+    expect(usageBriefLines(now).join("")).toContain("追加トークンで継続可能");
     const skipped = await poolUsageTick(
       museSource,
       caps,
