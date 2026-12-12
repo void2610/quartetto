@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { failedJobTails, gateFinishedReport, newReportCiCache } from "../src/report-ci.js";
 import { VERIFY_REPO } from "../src/verify-ci.js";
-import { PROJECT_CONFIG } from "./fixtures.js";
+import { PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const HUB = "https://hub.example";
@@ -315,7 +315,7 @@ describe("qt_exec_status の受け取り", () => {
       return { status: 404, ok: false, text: "{}" };
     };
     const caps = {
-      fetch,
+      fetch: askedByHuman(fetch),
       processRun: async (argv: readonly string[]) => {
         if (argv[0] === "ssh") {
           return {
