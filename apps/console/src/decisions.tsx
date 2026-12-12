@@ -22,6 +22,7 @@ import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
 import {
   type ConsoleViewModel,
+  decisionTitle,
   parseDecisionContent,
   parseDecisionOption,
   projectDisplayName,
@@ -470,7 +471,7 @@ export function DecisionStack({
                       data-decision-rest={q.id}
                       onClick={() => jumpTo(q.id)}
                     >
-                      {parseDecisionContent(q.content).question}
+                      {decisionTitle(q.content)}
                     </button>
                     <ChevronRight size={16} className="decision-rest-chevron" />
                   </div>
@@ -513,7 +514,7 @@ export function DecisionStack({
                         />
                       ) : null}
                       <span className="decision-rest-title decided">
-                        {parseDecisionContent(q.content).question}
+                        {decisionTitle(q.content)}
                       </span>
                       {decidedAnswers[q.id] ? (
                         <span className="decision-rest-answer">{decidedAnswers[q.id]}</span>
