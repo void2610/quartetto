@@ -170,7 +170,7 @@ describe("組み込みの段", () => {
     const names = (kind: string) =>
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(lease(kind))).map((s) => s.name);
     expect(names("claude-local")).toEqual([
-      "unity-slots",
+      "workload-budget",
       "served-folder",
       "leftover-work",
       "worker-plugin",
@@ -182,6 +182,7 @@ describe("組み込みの段", () => {
       "recording",
     ]);
     expect(names("claude-api")).toEqual([
+      "workload-budget",
       "served-folder",
       "leftover-work",
       "worker-plugin",
@@ -210,7 +211,7 @@ it("同じ Claude エージェントでもコンテナでは台の作業フォ�
   ctx.host.start = "relay";
   ctx.host.config = { platform: "darwin" };
   expect(names()).toContain("served-folder");
-  expect(names()).toContain("unity-slots");
+  expect(names()).toContain("workload-budget");
   ctx.host.config.platform = "linux";
-  expect(names()).not.toContain("unity-slots");
+  expect(names()).not.toContain("workload-budget");
 });

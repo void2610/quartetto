@@ -1,23 +1,18 @@
-// Mac のメモリに収まる数まで Unity を同時に動かす。Worker の開始前の枠の確認と、1つのプロセスの膨張の検知
 import { type LeaseWithContext, workerHostConfigOf } from "@quartetto/core/pure/executor";
 import type { Caps } from "./caps.js";
 import { workDirShell } from "./executors/claude-local.js";
 import { runShellOnHost } from "./host-shell.js";
-import { claudeLocalHosts } from "./host-sweep.js";
+import { relayHostsOf } from "./host-sweep.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
+import { WORKLOADS, type Workload, demandFor } from "./workloads.js";
 
-/** 1つの Unity のプロセスのメモリ (footprint) がこれを超えたら Conductor に知らせる */
-export const UNITY_BIG_MB = 8192;
-export const UNITY_CHECK_EVERY_MS = 5 * 60_000;
-/** OS・常駐・Worker の claude などに残すメモリ */
-export const UNITY_RESERVED_MB = 6144;
-/** Unity のエディター1つが PlayMode のテストを回すときの見積り (実測は docs/operations.md) */
-export const UNITY_PER_EDITOR_MB = 4096;
-/** メモリが読めなかった Mac で使う枠 (16GB の Conductor の台と同じ) */
-export const UNITY_FALLBACK_SLOTS = 2;
+export const CHECK_EVERY_MS = 5 * 60_000;
+const RESERVED_MB = 6144;
+const FALLBACK_MEMORY_MB = 16384;
 
-export interface UnityProc {
+export interface HeavyProcess {
+  workload: Workload;
   pid: number;
   /** ps の rss。圧縮・スワップに出た分を含まないため、膨らんだ Unity でも小さく見える */
   rssMb: number;
@@ -28,39 +23,42 @@ export interface UnityProc {
   worker: boolean;
 }
 
-export interface UnityScan {
+export interface HostScan {
   memMb: number | null;
-  /** 作業フォルダが Unity のプロジェクトか。フォルダを渡さなかったときは null */
-  isUnityProject: boolean | null;
-  procs: UnityProc[];
+  detected: Workload | null;
+  procs: HeavyProcess[];
   /** その Mac の最後の操作からの秒数 (ioreg の HIDIdleTime)。読めなければ null */
   humanIdleSec: number | null;
   /** 前面のアプリの名前。読めなければ null */
   frontApp: string | null;
 }
 
-const UNITY_BIN_RE = /Unity\.app\/Contents\/MacOS\/Unity(?:\s|$)/;
-const PROJECT_PATH_RE = /-projectPath\s+(.+?)(?=\s+-[A-Za-z]|$)/;
-
-/** 同時に動かせるエディターの数 (メモリから OS 等の分を引き、1つ分の見積りで割る。最低 1) */
-export function unitySlotsFor(memMb: number | null): number {
-  if (memMb === null) return UNITY_FALLBACK_SLOTS;
-  return Math.max(1, Math.floor((memMb - UNITY_RESERVED_MB) / UNITY_PER_EDITOR_MB));
+export function slotsFor(memMb: number | null, estimateMb: number): number {
+  return Math.max(1, Math.floor(((memMb ?? FALLBACK_MEMORY_MB) - RESERVED_MB) / estimateMb));
 }
 
-/** ps の出力 (pid rss command) から Unity のエディターとその子を取る */
-export function parseUnityProcs(ps: string): UnityProc[] {
-  const procs: UnityProc[] = [];
+export function parseProcesses(ps: string): HeavyProcess[] {
+  const procs: HeavyProcess[] = [];
   for (const line of ps.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (!m?.[3] || !UNITY_BIN_RE.test(m[3])) continue;
+    if (!m?.[3]) continue;
     const command = m[3];
+    const workload = WORKLOADS.find((w) => {
+      const end = command.indexOf(w.binary);
+      if (end < 0 || (end > 0 && command[end - 1] !== "/")) return false;
+      return (
+        !command.slice(0, end).includes(" -") &&
+        /^(?:\s|$)/.test(command.slice(end + w.binary.length))
+      );
+    });
+    if (!workload) continue;
     procs.push({
       pid: Number(m[1]),
       rssMb: Math.floor(Number(m[2]) / 1024),
       footprintMb: null,
-      projectPath: PROJECT_PATH_RE.exec(command)?.[1] ?? null,
-      worker: /\s-adb2(\s|$)/.test(command),
+      workload,
+      projectPath: workload.projectPath?.(command) ?? null,
+      worker: workload.isChild?.(command) ?? false,
     });
   }
   return procs;
@@ -85,11 +83,13 @@ function parseFootprints(stdout: string): Map<number, number> {
   return out;
 }
 
-export function parseUnityScan(stdout: string): UnityScan {
+export function parseHostScan(stdout: string): HostScan {
   const mem = /^QT_MEM=(\d+)$/m.exec(stdout)?.[1];
-  const proj = /^QT_UNITY_PROJECT=([01])$/m.exec(stdout)?.[1];
+  const detected =
+    WORKLOADS.find((w) => stdout.split("\n").includes(`QT_${w.id.toUpperCase()}_PROJECT=1`)) ??
+    null;
   const fp = parseFootprints(stdout);
-  const procs = parseUnityProcs(stdout.split("QT_PS\n")[1] ?? "").map((p) => ({
+  const procs = parseProcesses(stdout.split("QT_PS\n")[1] ?? "").map((p) => ({
     ...p,
     footprintMb: fp.get(p.pid) ?? null,
   }));
@@ -97,7 +97,7 @@ export function parseUnityScan(stdout: string): UnityScan {
   const front = /^QT_FRONT=.*"LSDisplayName"="([^"]*)"/m.exec(stdout)?.[1];
   return {
     memMb: mem ? Math.floor(Number(mem) / 1024 / 1024) : null,
-    isUnityProject: proj === undefined ? null : proj === "1",
+    detected,
     procs,
     humanIdleSec: idle === undefined ? null : Number(idle),
     frontApp: front ?? null,
@@ -105,7 +105,7 @@ export function parseUnityScan(stdout: string): UnityScan {
 }
 
 /** プロセスが実際に使っているメモリ (footprint が読めなければ rss) */
-export function unityUsedMb(p: UnityProc): number {
+export function usedMb(p: HeavyProcess): number {
   return Math.max(p.footprintMb ?? 0, p.rssMb);
 }
 
@@ -116,19 +116,25 @@ export const HUMAN_USE_SCAN_LINES = [
   'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
 ];
 
-export function unityScanScript(opts: { workDir?: string; footprint?: boolean } = {}): string {
+export function hostScanScript(opts: { workDir?: string; footprint?: boolean } = {}): string {
   const workDir = opts.workDir;
   const lines = ['echo "QT_MEM=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null)"'];
   if (workDir && /^[\w$/. -]+$/.test(workDir)) {
-    lines.push(
-      `[ -f "${workDir}/ProjectSettings/ProjectVersion.txt" ] && echo QT_UNITY_PROJECT=1 || echo QT_UNITY_PROJECT=0`,
-    );
+    for (const w of WORKLOADS) {
+      if (!w.projectMarker) continue;
+      const marker = w.projectMarker.replace("*", '"*"');
+      lines.push(
+        `for f in "${workDir}/${marker}"; do if [ -f "$f" ]; then echo QT_${w.id.toUpperCase()}_PROJECT=1; break; fi; done`,
+      );
+    }
   }
   lines.push("echo QT_PS", "PATH=/bin:/usr/bin:$PATH ps -axo pid=,rss=,command=");
   if (opts.footprint) {
-    // rss は圧縮・スワップに出た分を含まず、膨らんだ Unity が小さく見えるため、footprint で測る
+    const patterns = WORKLOADS.map((w) =>
+      w.binary.replaceAll(".", "\\.").replaceAll("/", "\\/"),
+    ).join("|");
     lines.push(
-      "for p in $(/bin/ps -axo pid=,command= | /usr/bin/awk '/Unity\\.app\\/Contents\\/MacOS\\/Unity( |$)/ {print $1}'); do",
+      `for p in $(/bin/ps -axo pid=,command= | /usr/bin/awk '/(\\/| )(${patterns})( |$)/ {print $1}'); do`,
       "  /usr/bin/footprint -p $p 2>/dev/null | /usr/bin/grep -m 1 'Footprint:' | /usr/bin/sed 's/^/QT_FP /'",
       "done",
       ...HUMAN_USE_SCAN_LINES,
@@ -138,32 +144,51 @@ export function unityScanScript(opts: { workDir?: string; footprint?: boolean } 
 }
 
 const gb = (mb: number): string => `${(mb / 1024).toFixed(1)}GB`;
-const where = (p: UnityProc): string => p.projectPath ?? "プロジェクト不明";
+const where = (p: HeavyProcess): string => p.projectPath ?? "プロジェクト不明";
 
-/** 枠がいっぱいなら断る理由。Unity のプロジェクトでなければ、または枠が空いていれば null */
-export function unitySlotRefusal(host: string, scan: UnityScan): string | null {
-  if (!scan.isUnityProject) return null;
-  const slots = unitySlotsFor(scan.memMb);
-  const editors = scan.procs.filter((p) => !p.worker);
-  if (editors.length < slots) return null;
-  const list = editors.map((p) => `pid ${p.pid} ${gb(unityUsedMb(p))} ${where(p)}`).join(" / ");
-  return `${host} で Unity が ${editors.length} 個動いていて、枠 (${slots}) がいっぱいです (${list})。CI や別の Worker の Unity が終わってから始めること`;
+export function budgetRefusal(host: string, scan: HostScan, data?: unknown): string | null {
+  const demand = demandFor(data, scan.detected);
+  if (!demand) return null;
+  const running = scan.procs.filter((p) => !p.worker);
+  const used = running.reduce((sum, p) => sum + Math.max(p.workload.estimateMb, usedMb(p)), 0);
+  const available = (scan.memMb ?? FALLBACK_MEMORY_MB) - RESERVED_MB;
+  // 小さい台でも最初の1件は実行できる従来の枠を保つ
+  if (used + demand.estimateMb <= available || (running.length === 0 && demand.allowFirst))
+    return null;
+  const list = running
+    .map((p) => `${p.workload.label} pid ${p.pid} ${gb(usedMb(p))} ${where(p)}`)
+    .join(" / ");
+  const slots = slotsFor(scan.memMb, demand.estimateMb);
+  const reason =
+    running.length >= slots && running.every((p) => p.workload.id === demand.id)
+      ? `${demand.label} が ${running.length} 個動いていて、枠 (${slots}) がいっぱいです`
+      : `${demand.label} に必要な ${gb(demand.estimateMb)} を確保できません (予算 ${gb(Math.max(0, available))}、使用見込み ${gb(used)})`;
+  return `${host} で ${reason} (${list})。ほかの重い作業が終わってから始めること`;
 }
 
-/** claude-local の Worker を始める前の確認。断る理由を返す。読めなかったときは通す */
-export async function unitySlotCheck(caps: Caps, lease: LeaseWithContext): Promise<string | null> {
+export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext) {
   const host = workerHostConfigOf(lease).ssh_host;
   if (typeof host !== "string" || !host) return null;
-  const out = await runShellOnHost(
-    caps,
-    host,
-    unityScanScript({ workDir: workDirShell(lease) }),
-  ).catch(() => null);
+  let workDir: string | undefined;
+  try {
+    workDir = workDirShell(lease);
+  } catch {
+    if (!demandFor(lease.task?.data, null)) return null;
+  }
+  const out = await runShellOnHost(caps, host, hostScanScript({ workDir })).catch(() => null);
   if (!out || out.result.exitCode !== 0) return null;
-  return unitySlotRefusal(host, parseUnityScan(out.result.stdout));
+  const scan = parseHostScan(out.result.stdout);
+  const reason = budgetRefusal(host, scan, lease.task?.data);
+  if (!reason) return null;
+  const code =
+    demandFor(lease.task?.data, scan.detected)?.id === "unity"
+      ? "unity_slots_full"
+      : "workload_memory_full";
+  return { refusal: { reason, code } };
 }
 
-export interface UnityBloat {
+export interface MemoryAlert {
+  workload: Workload;
   host: string;
   pid: number;
   usedMb: number;
@@ -178,13 +203,13 @@ export interface UnityBloat {
 export const HUMAN_ACTIVE_SEC = 30 * 60;
 
 /** いま作業に使われているか。人間がその Mac を最近操作したか、そのプロジェクトで lease が動いていれば使われている */
-export function unityInUse(b: UnityBloat): boolean {
+export function workloadInUse(b: MemoryAlert): boolean {
   if (b.leaseId) return true;
   return b.humanIdleSec === null || b.humanIdleSec < HUMAN_ACTIVE_SEC;
 }
 
-export function unityBloatText(b: UnityBloat): string {
-  const head = `${b.host} の Unity (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(UNITY_BIG_MB)})。プロジェクト: ${b.projectPath ?? "不明"}。`;
+export function memoryAlertText(b: MemoryAlert): string {
+  const head = `${b.host} の ${b.workload.label} (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(b.workload.alertMb)})。プロジェクト: ${b.projectPath ?? "不明"}。`;
   const idle =
     b.humanIdleSec === null
       ? "最後の操作は読めず"
@@ -192,7 +217,7 @@ export function unityBloatText(b: UnityBloat): string {
   const front = b.frontApp ? `、前面は ${b.frontApp}` : "";
   const lease = b.leaseId ? `、${b.leaseId} が使用中` : "、使っている Worker なし";
   const usage = `${idle}${front}${lease}`;
-  return unityInUse(b)
+  return workloadInUse(b)
     ? `${head}作業中 (${usage})。閉じない・閉じさせない (知らせるだけ)`
     : `${head}いまは使われていないとみられる (${usage})。閉じるかは Conductor が判断する`;
 }
@@ -238,29 +263,35 @@ export function leaseUsing(leases: readonly LeaseDir[], projectPath: string | nu
   return leases.find((l) => l.dir === base)?.id ?? null;
 }
 
-/** しきい値を超えた Unity のプロセスを各 Mac から集める (5分おき) */
-export async function scanUnityBloat(
+/** しきい値を超えた重い作業のプロセスを各 Mac から集める (5分おき) */
+export async function scanMemoryAlerts(
   caps: Caps,
   hubUrl: string,
   now: number = Date.now(),
-): Promise<UnityBloat[]> {
-  if (state.unityCheckedAt && now - state.unityCheckedAt < UNITY_CHECK_EVERY_MS) return [];
-  state.unityCheckedAt = now;
+): Promise<MemoryAlert[]> {
+  if (state.memoryCheckedAt && now - state.memoryCheckedAt < CHECK_EVERY_MS) return [];
+  state.memoryCheckedAt = now;
   const hostsOut = await hubGet(caps.fetch, hubUrl, "/v1/hosts").catch(() => null);
   if (!hostsOut) return [];
   const leases = await activeLeaseDirs(caps, hubUrl);
-  const found: UnityBloat[] = [];
-  for (const host of claudeLocalHosts(hostsOut)) {
-    const out = await runShellOnHost(caps, host, unityScanScript({ footprint: true }), {
+  const found: MemoryAlert[] = [];
+  const hosts = new Set(
+    relayHostsOf(hostsOut)
+      .filter((h) => h.config?.platform === "darwin")
+      .map((h) => h.sshHost),
+  );
+  for (const host of hosts) {
+    const out = await runShellOnHost(caps, host, hostScanScript({ footprint: true }), {
       timeoutMs: 60_000,
     }).catch(() => null);
     if (!out || out.result.exitCode !== 0) continue;
-    const scan = parseUnityScan(out.result.stdout);
+    const scan = parseHostScan(out.result.stdout);
     for (const p of scan.procs) {
-      const used = unityUsedMb(p);
-      if (used > UNITY_BIG_MB)
+      const used = usedMb(p);
+      if (used > p.workload.alertMb)
         found.push({
           host,
+          workload: p.workload,
           pid: p.pid,
           usedMb: used,
           projectPath: p.projectPath,

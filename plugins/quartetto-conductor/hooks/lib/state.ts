@@ -230,8 +230,8 @@ export interface ConductorState {
   conductorUsageLimitUntil: string | null;
   /** 閉じた lease の Worker の常駐を最後に掃除した時刻 (ms) */
   hostSweptAt: number | null;
-  /** Unity のメモリを最後に見た時刻 (ms) */
-  unityCheckedAt: number | null;
+  /** 重い作業のメモリを最後に見た時刻 (ms) */
+  memoryCheckedAt: number | null;
   /** CI の結果の無い PR を最後に洗った時刻 (ms) */
   ciCheckedAt: number | null;
   /** タスクの無い PR を最後に洗った時刻 (ms) */
@@ -310,7 +310,7 @@ export const state: ConductorState = {
   conductorUsageLimitUntil: null,
   claudeExecutorIds: [],
   hostSweptAt: null,
-  unityCheckedAt: null,
+  memoryCheckedAt: null,
   ciCheckedAt: null,
   orphanPrCheckedAt: null,
   unstartedCheckedAt: null,

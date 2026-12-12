@@ -45,7 +45,7 @@ export interface LifecycleStep {
     caps: Caps,
     lease: LeaseWithContext,
     env: StepEnv,
-  ): Promise<string | null | PrepareResult>;
+  ): Promise<string | null | PrepareResult | { refusal: Omit<Refusal, "step"> }>;
   /** 指示書に足す文。始めるときも使い回しで渡すときも走り、断らない (読めなかったことは note に書く) */
   brief?(
     caps: Caps,
@@ -93,6 +93,10 @@ export async function runPrepare(
       .prepare(caps, lease, env)
       .catch((err: unknown) => `${step.name} の準備に失敗しました: ${message(err)}`);
     if (answer && typeof answer === "object") {
+      if ("refusal" in answer) {
+        await runCleanup(prepared, caps, lease, "start_failed", env);
+        return { refusal: { step: step.name, ...answer.refusal }, notes, brief };
+      }
       // 後の段とアダプターの start が同じ lease から控えを読む
       if (answer.external_ref) {
         lease.lease.external_ref = { ...(lease.lease.external_ref ?? {}), ...answer.external_ref };
