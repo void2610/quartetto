@@ -21,6 +21,8 @@ import {
   projectLocalsOf,
   restoreBaseShell,
   runOnLeaseHost,
+  workerPluginDirArg,
+  workerPluginDirOf,
   workerSettingsShell,
 } from "./claude-local.js";
 import { type CliEvents, type HeadlessCliSpec, createHeadlessCliAdapter } from "./cli-common.js";
@@ -149,6 +151,8 @@ export const claudeApiSpec: HeadlessCliSpec = {
       "-p --output-format stream-json --verbose",
       "--permission-mode bypassPermissions",
       `--settings "${localPaths(lease).settings}"`,
+      // user スコープに入れず、この Worker の claude だけに quartetto-worker を読み込ませる
+      workerPluginDirArg(lease),
       model ? `--model ${shellQuote(model)}` : "",
       opts.resumeSessionId ? `--resume ${shellQuote(opts.resumeSessionId)}` : "",
       `< ${shellQuote(`${opts.dir}/${promptFile}`)}`,
@@ -206,7 +210,7 @@ export function createClaudeApiAdapter(caps: Caps): ExecutorAdapter {
           baseShell(policy.base),
           ...dirtyCheckShell(git, branch),
           ...branchSwitchShell(git, branch, makeBranch),
-          ...workerSettingsShell(paths, branch, model),
+          ...workerSettingsShell(paths, branch, model, workerPluginDirOf(lease)),
           `printf 'QT_WORKDIR=%s\\n' "$(cd "${paths.repoDir}" && pwd)"`,
         ].join("\n"),
       );
