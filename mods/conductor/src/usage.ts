@@ -1,162 +1,23 @@
-import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
-// Conductor は画面の無い Remote Control で動くため、使用量はステータスラインに頼らず mod が測る
+import { AGENT_CATALOG, type MeteredKind } from "@quartetto/core/pure/agent-catalog";
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
   type UsageLevel,
   type UsageWindow,
-  stopUntilOf,
   usageLevelOf,
   usageLimitUntilOf,
-  usageWindowText,
 } from "@quartetto/core/pure/usage";
+import type { AgentSummary, UsageReader } from "./adapters/usage-common.js";
+import { type UsageSource, usageSources } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
-import { runArgvOnHost } from "./host-shell.js";
-import { createCurlHubFetch, hubGet, hubPost, hubPut } from "./hub-client.js";
+import { hubGet, hubPost, hubPut } from "./hub-client.js";
 import { fetchUsageGrant } from "./merge-grant.js";
 import { state } from "./state.js";
+import { briefTag, usageDecision, usageLimitMessage, windowsText } from "./usage-policy.js";
 
-/** Claude Code の /usage と同じ、アカウント全体の使用量 (Worker が使った分も入る) */
-export const ACCOUNT_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
-export const USAGE_MEASURE_EVERY_MS = 5 * 60_000;
 /** 変化が無くても、この間隔で Hub の測った時刻を更新する */
 const USAGE_REPORT_EVERY_MS = 15 * 60_000;
-const WINDOW_KINDS = ["five_hour", "seven_day"];
-
-/** $.session.usage() の rateLimits の1件 */
-export interface SessionRateLimit {
-  kind: string;
-  percentUsed: number;
-  resetsAt?: string;
-}
-
-function isoOrNull(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
-
-/** /api/oauth/usage の応答から 5時間と1週間の窓を取り出す */
-export function parseAccountUsage(body: unknown): UsageWindow[] {
-  const out: UsageWindow[] = [];
-  if (typeof body !== "object" || body === null) return out;
-  for (const kind of WINDOW_KINDS) {
-    const w = (body as Record<string, unknown>)[kind] as
-      | { utilization?: unknown; resets_at?: unknown }
-      | null
-      | undefined;
-    if (!w || typeof w.utilization !== "number") continue;
-    out.push({ kind, percent_used: w.utilization, resets_at: isoOrNull(w.resets_at) });
-  }
-  return out;
-}
-
-export function fromSessionRateLimits(raw: readonly SessionRateLimit[]): UsageWindow[] {
-  return raw
-    .filter((r) => WINDOW_KINDS.includes(r.kind))
-    .map((r) => ({ kind: r.kind, percent_used: r.percentUsed, resets_at: isoOrNull(r.resetsAt) }));
-}
-
-const CREDENTIAL_READERS: readonly (readonly string[])[] = [
-  ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
-  // Linux の Claude Code はキーチェーンが無く、同じ JSON をこのファイルに置く
-  ["sh", "-c", 'cat "$HOME/.claude/.credentials.json"'],
-];
-
-/** Claude Code が置く OAuth のトークン。値は呼び出し元へ返すだけで記録しない */
-export async function readOauthToken(caps: Caps): Promise<string | null> {
-  for (const argv of CREDENTIAL_READERS) {
-    const r = await caps.processRun([...argv]).catch(() => null);
-    if (!r || r.exitCode !== 0) continue;
-    try {
-      const token = (JSON.parse(r.stdout) as { claudeAiOauth?: { accessToken?: unknown } })
-        .claudeAiOauth?.accessToken;
-      if (typeof token === "string" && token) return token;
-    } catch {
-      // 次の置き場を見る
-    }
-  }
-  return null;
-}
-
-/** アカウント全体の使用量。読めなければ、このセッションの最後の応答が伝えた窓で代える */
-export async function measureWindows(caps: Caps): Promise<UsageWindow[]> {
-  const fetch = createCurlHubFetch(caps.processRun, () => readOauthToken(caps));
-  const res = await fetch(ACCOUNT_USAGE_URL, {
-    method: "GET",
-    headers: { "anthropic-beta": "oauth-2025-04-20" },
-  }).catch(() => null);
-  if (res?.ok) {
-    try {
-      const windows = parseAccountUsage(JSON.parse(res.text));
-      if (windows.length > 0) return windows;
-    } catch {
-      // 代わりの値へ落とす
-    }
-  }
-  const raw = caps.sessionRateLimits ? await caps.sessionRateLimits().catch(() => []) : [];
-  return fromSessionRateLimits(raw);
-}
-
-/** 時刻を HH:MM (日本時間) で出す */
-export function formatHmJst(iso: string): string {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
-}
-
-/** 使用量が上限 (100%) の間、Console の会話に出す知らせ */
-export function usageLimitMessage(limitUntil: string): string {
-  const hm = formatHmJst(limitUntil);
-  return `Conductor は Claude の使用量の上限で ${hm} まで返事ができません。発言は受け取っていて、${hm} に順に返事をします`;
-}
-
-function windowsText(windows: readonly UsageWindow[], now: Date): string {
-  return windows.map((w) => usageWindowText(w, now)).join("・");
-}
-
-const LEVEL_RANK: Record<UsageLevel, number> = { ok: 0, save: 1, stop: 2 };
-
-/** 人間が使用量を気にするなと言っている間に、上限の手前に入ったときの文 */
-export function waivedStopText(
-  windows: readonly UsageWindow[],
-  waivedUntil: number,
-  now: Date,
-): string {
-  return `Claude の使用量が上限の手前です（${windowsText(windows, now)}）。人間が使用量を気にするなと言っているので、${formatHmJst(new Date(waivedUntil).toISOString())} まで契約枠は止めず、Claude の Worker もそのまま続けます。`;
-}
-
-/** 水準が変わったときに Conductor へ伝える文 */
-export function levelChangeText(
-  prev: UsageLevel,
-  next: UsageLevel,
-  windows: readonly UsageWindow[],
-  pausedUntil: string | null,
-  now: Date,
-): string {
-  const figures = windowsText(windows, now);
-  if (next === "stop") {
-    return [
-      `Claude の使用量が上限の手前です（${figures}）。`,
-      pausedUntil
-        ? `Hub の契約枠を ${pausedUntil} まで止めたので、新しい Claude の Worker は立ちません。`
-        : "",
-      "動いている Claude の Worker を安全に止め（未コミットの変更は残し、タスクの data.paused に記録）、続きを Muse に渡してください。自分のターンは最小限にしてください。",
-    ].join("");
-  }
-  if (next === "save") {
-    return LEVEL_RANK[prev] > LEVEL_RANK[next]
-      ? `Claude の使用量が上限の手前を抜けました（${figures}）。契約枠の止めを外しました。節約は続け、新しい作業は Muse に渡してください。`
-      : `Claude の使用量が節約の水準に入りました（${figures}）。新しい作業は Muse に渡し、Claude の Worker は新しく立てないでください。自分のターンも短くしてください。`;
-  }
-  return `Claude の使用量が戻りました（${figures}）。Muse に回した作業や止めた Worker を、必要なら Claude の Worker に戻せます。`;
-}
-
 function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boolean {
   if (a.length !== b.length) return true;
   return a.some((w, i) => {
@@ -165,176 +26,14 @@ function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boo
       !o ||
       o.kind !== w.kind ||
       o.resets_at !== w.resets_at ||
+      o.remaining !== w.remaining ||
       Math.floor(o.percent_used) !== Math.floor(w.percent_used)
     );
   });
 }
-export const MUSE_POOL_ID = "muse-subscription";
-/** Muse の使用量は画面から読むため少し間隔を空ける (測るたびにブラウザが開く) */
-export const MUSE_USAGE_MEASURE_EVERY_MS = 15 * 60_000;
-const MUSE_USAGE_TIMEOUT_MS = 120_000;
-
-/** qt-muse usage の出力 (JSON 1行) から窓を取り出す */
-export function parseQtMuseUsage(stdout: string): UsageWindow[] {
-  const line = stdout.trim().split("\n").filter(Boolean).pop() ?? "";
-  try {
-    const out = JSON.parse(line) as { windows?: unknown };
-    if (!Array.isArray(out.windows)) return [];
-    const windows: UsageWindow[] = [];
-    for (const w of out.windows as Record<string, unknown>[]) {
-      if (typeof w?.kind !== "string" || typeof w?.percent_used !== "number") continue;
-      windows.push({
-        kind: w.kind,
-        percent_used: w.percent_used,
-        resets_at: typeof w.resets_at === "string" ? w.resets_at : null,
-        ...(typeof w.remaining === "string" ? { remaining: w.remaining } : {}),
-      });
-    }
-    return windows;
-  } catch {
-    return [];
-  }
-}
-
-/** qt-muse usage をホストで実行して窓を得る */
-async function measureMuseWindows(caps: Caps, host: string): Promise<UsageWindow[]> {
-  const { result } = await runArgvOnHost(caps, host, ["qt-muse", "usage"], MUSE_USAGE_TIMEOUT_MS);
-  if (result.exitCode !== 0) return [];
-  return parseQtMuseUsage(result.stdout);
-}
-
-/** agy の agent の pool (Antigravity の枠) */
-export const ANTIGRAVITY_POOL_ID = "google-pro";
-const ANTIGRAVITY_USAGE_TIMEOUT_MS = 60_000;
-/** agy usage の窓の名前を、Console と水準の境目が読む窓の種類へ */
-const AGY_WINDOW_KINDS: Record<string, string> = { "5h": "five_hour", weekly: "seven_day" };
-
-/** agy usage --json の出力から、Worker のモデルが使う組の窓を 5時間・1週間の順で取り出す */
-export function parseAgyUsage(stdout: string, model: string | null): UsageWindow[] {
-  // 組ごとに枠が別で、既定のモデルは Gemini の組を使う
-  const group = model && /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
-  try {
-    const out = JSON.parse(stdout.trim()) as { command?: { data?: { groups?: unknown } } };
-    const groups = out.command?.data?.groups;
-    if (!Array.isArray(groups)) return [];
-    const windows: UsageWindow[] = [];
-    for (const g of groups as { name?: unknown; buckets?: unknown }[]) {
-      if (typeof g?.name !== "string" || !group.test(g.name) || !Array.isArray(g.buckets)) continue;
-      for (const b of g.buckets as Record<string, unknown>[]) {
-        const kind = typeof b?.window === "string" ? AGY_WINDOW_KINDS[b.window] : undefined;
-        if (!kind || typeof b.remaining_fraction !== "number") continue;
-        windows.push({
-          kind,
-          percent_used: Math.round((1 - b.remaining_fraction) * 1000) / 10,
-          resets_at: isoOrNull(b.reset_time),
-        });
-      }
-    }
-    const order = ["five_hour", "seven_day"];
-    return windows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  } catch {
-    return [];
-  }
-}
-
-/** Conductor の台の agy で測る。枠はアカウントごとなので、どの台で測っても同じ値になる */
-async function measureAgyWindows(caps: Caps, model: string | null): Promise<UsageWindow[]> {
-  const r = await caps
-    .processRun(["sh", "-c", 'PATH="/opt/homebrew/bin:$PATH" exec agy usage --json'], {
-      timeoutMs: ANTIGRAVITY_USAGE_TIMEOUT_MS,
-    })
-    .catch(() => null);
-  if (!r || r.exitCode !== 0) return [];
-  return parseAgyUsage(r.stdout, model);
-}
-
-// --- 使用量の測り方の抽象 (UsageSource) ---
-// pool ごとに「何を・どうやって測るか」「止める水準で pool を止めるか」「水準変化で
-// Conductor を起こすか」だけが違う。測る周期・Hub への書き込み・変化の検知は
-// poolUsageTick が一本で担う。新しいエージェントの枠は USAGE_SOURCES へ1件足せばよい。
-
-/** Hub の agent 一覧の、測る側が要る分だけの形 */
-export interface AgentSummary {
-  id: string;
-  kind?: string;
-  pool_id?: string | null;
-  config?: { ssh_host?: unknown; model?: unknown };
-}
-
-export interface UsageSource {
-  poolId: string;
-  /** ブリーフや文に出す名前 */
-  label: string;
-  /** pool が Hub に無いときに作る説明 */
-  description: string;
-  measureEveryMs: number;
-  /** 止める水準で pool を戻る時刻まで止めるか */
-  pauseOnStop: boolean;
-  measure: (caps: Caps, agents: readonly AgentSummary[]) => Promise<UsageWindow[]>;
-  /** 水準が変わったときに Conductor へ伝える文。無い source は起こさない */
-  levelChangeText?: (
-    prev: UsageLevel,
-    next: UsageLevel,
-    windows: readonly UsageWindow[],
-    pausedUntil: string | null,
-    now: Date,
-  ) => string;
-  /** ブリーフの水準の注記。無い source は注記なし */
-  briefTag?: (level: UsageLevel) => string;
-}
-
-export const USAGE_SOURCES: readonly UsageSource[] = [
-  {
-    poolId: CLAUDE_USAGE_POOL_ID,
-    label: "Claude",
-    description: "Claude の契約枠",
-    measureEveryMs: USAGE_MEASURE_EVERY_MS,
-    pauseOnStop: true,
-    measure: (caps) => measureWindows(caps),
-    levelChangeText,
-    briefTag: (level) =>
-      level === "stop"
-        ? "（上限の手前：Claude の Worker は止める）"
-        : level === "save"
-          ? "（節約中：新しい作業は Muse へ）"
-          : "",
-  },
-  {
-    poolId: MUSE_POOL_ID,
-    label: "Muse",
-    description: "Muse の契約枠",
-    measureEveryMs: MUSE_USAGE_MEASURE_EVERY_MS,
-    pauseOnStop: false,
-    measure: (caps, agents) => {
-      const muse = agents.find((e) => agentDefinition(e.kind ?? "")?.usage === "muse");
-      if (!muse) return Promise.resolve([]);
-      const host = muse.config?.ssh_host;
-      // ssh_host は登録で必須。無ければ補わずに誤りにする
-      if (typeof host !== "string" || !host) {
-        return Promise.reject(new Error(`agent ${muse.id} の config.ssh_host がありません`));
-      }
-      return measureMuseWindows(caps, host);
-    },
-    briefTag: (level) => (level === "stop" ? "（週間の上限に到達）" : ""),
-  },
-  {
-    poolId: ANTIGRAVITY_POOL_ID,
-    label: "agy",
-    description: "Antigravity の枠（Gemini アプリの枠とは別）",
-    measureEveryMs: USAGE_MEASURE_EVERY_MS,
-    pauseOnStop: false,
-    measure: (caps, agents) => {
-      const agy = agents.find((e) => agentDefinition(e.kind ?? "")?.usage === "antigravity");
-      if (!agy) return Promise.resolve([]);
-      const model = typeof agy.config?.model === "string" ? agy.config.model : null;
-      return measureAgyWindows(caps, model);
-    },
-    briefTag: (level) => (level === "stop" ? "（上限の手前）" : ""),
-  },
-];
-
 /** pool ごとの測った記録 (state.poolUsage の値) */
 export interface PoolUsageEntry {
+  kind?: MeteredKind;
   usage: PoolUsage | null;
   loaded: boolean;
   poolKnown: boolean;
@@ -376,18 +75,17 @@ export async function poolUsageTick(
   caps: Caps,
   hubUrl: string,
   now: Date,
-  agents: readonly AgentSummary[],
-  measure: UsageSource["measure"] = source.measure,
+  measure: UsageReader = source.measure,
   /** 人間が使用量を気にするなと言った言いつけの期限。上限の手前で止める前にだけ引く */
   waiver: () => Promise<number | null> = async () => null,
 ): Promise<PoolUsageTickResult> {
   const result: PoolUsageTickResult = { wake: null, reported: false };
   const entry = poolUsageEntry(source.poolId);
-  if (entry.measuredAt && now.getTime() - entry.measuredAt < source.measureEveryMs) {
+  if (entry.measuredAt !== null && now.getTime() - entry.measuredAt < source.measureEveryMs) {
     return result;
   }
   entry.measuredAt = now.getTime();
-  const windows = await measure(caps, agents).catch(() => [] as UsageWindow[]);
+  const windows = await measure(caps, source.agent, hubUrl).catch(() => [] as UsageWindow[]);
   if (windows.length === 0) return result;
   if (!entry.loaded) {
     const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
@@ -401,43 +99,20 @@ export async function poolUsageTick(
   const prev = entry.usage;
   const prevLevel = prev?.level ?? "ok";
   const level = usageLevelOf(windows);
-  const body: Record<string, unknown> = {};
-  let pausedByUsage = prev?.paused_by_usage === true;
-  let pausedUntil: string | null = null;
-  let waivedUntil: number | null = null;
-  if (source.pauseOnStop && level === "stop") {
-    const until = await waiver().catch(() => null);
-    if (until !== null && now.getTime() < until) waivedUntil = until;
+  const usage: PoolUsage = { windows, level, measured_at: now.toISOString() };
+  const isClaude = source.kind === "claude";
+  const grant = isClaude && level === "stop" ? await waiver().catch(() => null) : null;
+  const decision = usageDecision(source.kind, prev, usage, entry.waived === true, grant, now);
+  const body = decision.pausedUntil === undefined ? {} : { paused_until: decision.pausedUntil };
+  if (
+    decision.pausedUntil ||
+    (isClaude && prev?.paused_by_usage && decision.pausedUntil === undefined)
+  ) {
+    usage.paused_by_usage = true;
   }
-  const wasWaived = entry.waived === true;
-  if (source.pauseOnStop) {
-    if (waivedUntil !== null) {
-      // 人間の命令が使用量より先なので、止めていた枠も外す
-      if (pausedByUsage) {
-        body.paused_until = null;
-        pausedByUsage = false;
-      }
-    } else if (level === "stop") {
-      pausedUntil = stopUntilOf(windows);
-      if (pausedUntil) {
-        body.paused_until = pausedUntil;
-        pausedByUsage = true;
-      }
-    } else if (pausedByUsage) {
-      body.paused_until = null;
-      pausedByUsage = false;
-    }
-  }
-  const usage: PoolUsage = {
-    windows,
-    level,
-    measured_at: now.toISOString(),
-    ...(pausedByUsage && source.pauseOnStop ? { paused_by_usage: true } : {}),
-  };
   // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
   // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
   // pool も前のままにして、次の回でやり直す
-  const isClaude = source.poolId === CLAUDE_USAGE_POOL_ID;
   const limitUntil = isClaude ? usageLimitUntilOf(windows) : null;
   const prevLimitUntil = isClaude && prev ? usageLimitUntilOf(prev.windows) : null;
   if (limitUntil && prevLimitUntil !== limitUntil && state.usageLimitNotifiedUntil !== limitUntil) {
@@ -462,7 +137,7 @@ export async function poolUsageTick(
       ...(entry.poolKnown
         ? {}
         : {
-            description: source.description,
+            description: `${source.label} の契約枠`,
             capacity: null,
             paused_until: body.paused_until ?? null,
           }),
@@ -475,6 +150,7 @@ export async function poolUsageTick(
     result.reported = true;
   }
   entry.usage = usage;
+  entry.kind = source.kind;
   // Conductor の様子に上限で止まっていることと戻る時刻を載せ、窓が戻ったら消す
   if (isClaude) {
     if (limitUntil && state.conductorUsageLimitUntil !== limitUntil) {
@@ -492,21 +168,15 @@ export async function poolUsageTick(
       }).catch(() => undefined);
     }
   }
-  entry.waived = waivedUntil !== null;
-  // 言いつけの期限が切れて止めに回ったときも、水準の変化と同じく伝える
-  const waiverFlipped = level === "stop" && wasWaived !== entry.waived;
-  if (source.levelChangeText && (level !== prevLevel || waiverFlipped)) {
+  entry.waived = decision.waived ?? false;
+  if (decision.reason) {
     const driving = windows.map((w) => w.resets_at ?? "").join(",");
-    const waived = waivedUntil !== null;
     result.wake = {
-      reason: waived
-        ? waivedStopText(windows, waivedUntil as number, now)
-        : source.levelChangeText(prevLevel, level, windows, pausedUntil, now),
-      key: `usage:${source.poolId}:${level}${waived ? ":waived" : ""}:${driving}`,
+      reason: decision.reason,
+      key: `usage:${source.poolId}:${level}${decision.waived ? ":waived" : ""}:${driving}`,
       poolId: source.poolId,
       level,
-      // 上限に達した・明けたは Conductor が動く必要がある。それ以外の水準の変化はお知らせ
-      attention: !waived && (level === "stop" || prevLevel === "stop"),
+      attention: decision.attention ?? false,
     };
   }
   return result;
@@ -546,8 +216,8 @@ export async function usageTicks(
   const items = agents?.items ?? [];
   setClaudeAgentIds(items);
   const wakes: UsageWake[] = [];
-  for (const source of USAGE_SOURCES) {
-    const r = await poolUsageTick(source, caps, hubUrl, now, items, measures[source.poolId], () =>
+  for (const source of usageSources(items)) {
+    const r = await poolUsageTick(source, caps, hubUrl, now, measures[source.poolId], () =>
       fetchUsageGrant(caps.fetch, hubUrl),
     ).catch(() => null);
     if (r?.wake) wakes.push(r.wake);
@@ -558,11 +228,11 @@ export async function usageTicks(
 /** 通知のブリーフの使用量の行 (source の並び順) */
 export function usageBriefLines(now: Date): string[] {
   const lines: string[] = [];
-  for (const source of USAGE_SOURCES) {
-    const usage = currentUsage(source.poolId);
-    if (!usage || usage.windows.length === 0) continue;
-    const tag = source.briefTag?.(usage.level) ?? "";
-    lines.push(`- ${source.label} の使用量：${windowsText(usage.windows, now)}${tag}`);
+  for (const { kind, usage } of Object.values(state.poolUsage)) {
+    if (!kind || !usage || usage.windows.length === 0) continue;
+    lines.push(
+      `- ${AGENT_CATALOG[kind].label} の使用量：${windowsText(usage.windows, now)}${briefTag(kind, usage.level)}`,
+    );
   }
   return lines;
 }
