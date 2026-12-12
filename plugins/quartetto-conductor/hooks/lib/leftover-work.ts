@@ -1,7 +1,7 @@
 // 誰の変更か Hub の lease から決められないときは、人間の書きかけかもしれないので触らない (docs/design/worker-lifecycle.md の7節)
 import { type LeaseWithContext, requireBranchPolicy } from "./pure/executor.js";
 import type { Caps } from "./caps.js";
-import { runOnLeaseHost, workDirShell } from "./executors/claude-local.js";
+import { runOnLeaseHost, workDirShell } from "./executors/workspace.js";
 import { hubGet } from "./hub-client.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 

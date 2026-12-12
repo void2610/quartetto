@@ -13,25 +13,21 @@ import {
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
-import {
-  baseShell,
-  branchSlug,
-  branchSwitchShell,
-  dirtyCheckShell,
-  localPaths,
-  projectLocalsOf,
-  restoreBaseShell,
-  runOnLeaseHost,
-  workerPluginDirArg,
-  workerPluginDirOf,
-  workerSettingsShell,
-} from "./claude-local.js";
+import { workerPluginDirArg, workerPluginDirOf, workerSettingsShell } from "./claude-settings.js";
 import {
   type CliEvents,
   type HeadlessCliSpec,
   createHeadlessCliAdapter,
   parseCliEvents,
 } from "./cli-common.js";
+import {
+  baseShell,
+  branchSlug,
+  branchSwitchShell,
+  dirtyCheckShell,
+  restoreBaseShell,
+} from "./workspace-git.js";
+import { localPaths, projectLocalsOf, runOnLeaseHost } from "./workspace.js";
 
 /** 鍵で動いたことを示す init の apiKeySource (config.auth_env の 2 つ)。ほかの値は契約のログイン */
 const API_KEY_SOURCES = new Set<string>(API_AUTH_ENVS);

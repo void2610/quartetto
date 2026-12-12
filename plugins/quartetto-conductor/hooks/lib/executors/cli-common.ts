@@ -17,9 +17,9 @@ import { WORKER_PROFILES, type WorkerKind } from "../pure/worker-profile.js";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
-import { projectLocalOf, workDirShell } from "./claude-local.js";
 import { hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { verifyFinished } from "./verify.js";
+import { projectLocalOf, workDirShell } from "./workspace.js";
 
 /** CLI のイベントログから取り出した状態の材料 */
 export interface CliEvents {

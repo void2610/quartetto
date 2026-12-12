@@ -4,7 +4,7 @@
 // そのフォルダのプロジェクトだけ、lease の実行先に別の clone を作り、prepared_workdir としてアダプターへ渡す。
 import type { LeaseWithContext } from "./pure/executor.js";
 import type { Caps } from "./caps.js";
-import { projectWorkDirShell, runOnLeaseHost } from "./executors/claude-local.js";
+import { projectWorkDirShell, runOnLeaseHost } from "./executors/workspace.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
 
