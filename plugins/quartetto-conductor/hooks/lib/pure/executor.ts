@@ -97,7 +97,7 @@ const KIND_EXECUTOR_CONFIG_KEYS: Record<string, Record<string, ExecutorConfigKey
     repo_root: "string",
   },
   "claude-cloud": { environment_id: "string" },
-  /** api_key_file は {"apiKey": ...} の JSON (claude-sdk-chat の設定)。model は null なら work_kind で決まる */
+  /** api_key_file は claude-sdk-chat の設定か鍵そのもののファイル。base_url・auth_env は省略できる追加の鍵 */
   "claude-api": {
     ssh_host: "string",
     platform: ["darwin"],
@@ -237,7 +237,14 @@ interface ConfigRow {
 }
 
 // エージェントの行が持つ鍵。ほかの鍵 (ssh_host・platform・repo_root・environment_id など) は台の行が持つ
-const AGENT_CONFIG_KEYS = new Set(["api_key_file", "cli_path", "model", "control_host"]);
+const AGENT_CONFIG_KEYS = new Set([
+  "api_key_file",
+  "cli_path",
+  "model",
+  "base_url",
+  "auth_env",
+  "control_host",
+]);
 
 /** アダプターを選ぶ種類。エージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける */
 export function adapterKindOf(ctx: LeaseWithContext): string {
@@ -269,6 +276,12 @@ export function workerHostConfigOf(ctx: LeaseWithContext): Record<string, unknow
 export function workerConfigNullable(ctx: LeaseWithContext, key: string): string | null {
   if (configOwnerOf(ctx, key).config[key] === null) return null;
   return workerConfigString(ctx, key);
+}
+
+/** 省略できる Worker の設定の鍵を読む。無い・空・文字列でなければ null */
+export function workerConfigOptional(ctx: LeaseWithContext, key: string): string | null {
+  const value = configOwnerOf(ctx, key).config[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 /** アダプターが Worker の設定の文字列を読む。無ければ補わずに投げる */

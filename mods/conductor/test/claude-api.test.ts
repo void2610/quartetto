@@ -22,6 +22,31 @@ function ctx(externalRef: Record<string, unknown> = {}): LeaseWithContext {
   };
 }
 
+/** base_url のある提供元の行 (エージェントの行 + 台の行) */
+function providerCtx(authEnv?: string): LeaseWithContext {
+  const base = ctx();
+  return {
+    ...base,
+    executor: { ...base.executor, config: { one_lease_per_project: false } },
+    agent: {
+      id: "provider-a",
+      kind: "claude-api",
+      config: {
+        api_key_file: "~/.config/quartetto/keys/provider-a",
+        cli_path: "~/.local/libexec/claude-code/claude",
+        model: "provider/model-x:free",
+        base_url: "https://api.example.com/anthropic",
+        ...(authEnv ? { auth_env: authEnv } : {}),
+      },
+    },
+    host: {
+      id: "mac-a",
+      access_policy: null,
+      config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/Documents/GitHub" },
+    },
+  };
+}
+
 function fakeCaps(snapshot = "") {
   const scripts: string[] = [];
   const caps = {
@@ -142,6 +167,72 @@ describe("claude-api アダプター", () => {
     expect(run).toContain("--permission-mode bypassPermissions");
     expect(run).toContain("--model 'sonnet'");
     expect(run).toContain("# CLI 実行先への決まり (Claude（API）)");
+    // base_url の無い行は提供元の変数を何も足さない
+    expect(run).not.toContain("ANTHROPIC_BASE_URL");
+    expect(run).not.toContain("ANTHROPIC_AUTH_TOKEN");
+    expect(run).not.toContain("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
+  });
+
+  it("base_url のある行は提供元へつなぎ、鍵・モデル・余分な通信の止めを渡して Anthropic の鍵を残さない", async () => {
+    const { caps, scripts } = fakeCaps();
+    const out = await createClaudeApiAdapter(caps).start(
+      providerCtx("ANTHROPIC_AUTH_TOKEN"),
+      "QT-BRANCH: qt/tsk_0123456789abcdef-work\n# 目的\nやる\n# 報告\n```qt-report\n{}\n```\n",
+      { model: "sonnet" },
+    );
+    const run = decodedLaunch(scripts);
+    // 鍵はファイルの中身そのもの (claude-sdk-chat の設定ではないので plutil を使わない)
+    expect(run).toContain("tr -d '[:space:]' < \"$HOME\"/'.config/quartetto/keys/provider-a'");
+    expect(run).not.toContain("plutil");
+    expect(run).toContain(
+      "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN",
+    );
+    expect(run).toContain("ANTHROPIC_BASE_URL='https://api.example.com/anthropic'");
+    expect(run).toContain('ANTHROPIC_AUTH_TOKEN="$KEY"');
+    // Anthropic の鍵の変数には何も入れない (外す指定だけ)
+    expect(run).not.toContain('ANTHROPIC_API_KEY="$KEY"');
+    expect(run).not.toMatch(/ANTHROPIC_API_KEY=/);
+    for (const name of [
+      "ANTHROPIC_MODEL",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    ]) {
+      expect(run).toContain(`${name}='provider/model-x:free'`);
+    }
+    expect(run).toContain("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1");
+    // work_kind の別名でなく提供元のモデルで起こす
+    expect(run).toContain("--model 'provider/model-x:free'");
+    expect(run).not.toContain("--model 'sonnet'");
+    expect(out.external_ref).toMatchObject({ model: "provider/model-x:free" });
+  });
+
+  it("auth_env が無ければ提供元の鍵も ANTHROPIC_API_KEY で渡す", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeApiAdapter(caps).start(
+      providerCtx(),
+      "QT-BRANCH: qt/tsk_0123456789abcdef-work\n# 目的\nやる\n# 報告\n```qt-report\n{}\n```\n",
+      { model: "opus" },
+    );
+    const run = decodedLaunch(scripts);
+    expect(run).toContain('ANTHROPIC_API_KEY="$KEY"');
+    expect(run).not.toContain('ANTHROPIC_AUTH_TOKEN="$KEY"');
+    expect(run).toContain("ANTHROPIC_BASE_URL='https://api.example.com/anthropic'");
+  });
+
+  it("ANTHROPIC_AUTH_TOKEN で動いた init は契約のログインとみなさない", () => {
+    const out = parseClaudeStreamEvents(
+      [
+        ev({
+          type: "system",
+          subtype: "init",
+          session_id: "s-2",
+          apiKeySource: "ANTHROPIC_AUTH_TOKEN",
+        }),
+        ev({ type: "result", subtype: "success", is_error: false, result: "済み" }),
+      ].join("\n"),
+    );
+    expect(out).toMatchObject({ finalText: "済み", errorText: null });
   });
 
   it("書きかけのあるフォルダでは起こさない", async () => {
@@ -151,6 +242,43 @@ describe("claude-api アダプター", () => {
     await expect(
       createClaudeApiAdapter(caps).start(ctx(), "# 目的\nやる\n", { model: "sonnet" }),
     ).rejects.toThrow("未コミットの変更が 3 件");
+  });
+
+  it("提供元が 429 で断って止まったら usage_limited にする", async () => {
+    const snapshot = (events: string, err: string) =>
+      [
+        "QT_DEAD",
+        "QT_EXIT:1",
+        "QT_MTIME:0",
+        "QT_EVENTS_BEGIN",
+        events,
+        "QT_EVENTS_END",
+        "QT_LAST_BEGIN",
+        "QT_LAST_END",
+        "QT_ERR_BEGIN",
+        err,
+        "QT_ERR_END",
+      ].join("\n");
+    const ref = { run_dir: `/Users/test/.local/share/quartetto/claude-api/${LEASE}` };
+    const fromResult = fakeCaps(
+      snapshot(
+        ev({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "API Error: 429 Too Many Requests",
+        }),
+        "",
+      ),
+    );
+    expect(await createClaudeApiAdapter(fromResult.caps).status(ctx(ref))).toEqual({
+      state: "usage_limited",
+    });
+    // イベントを出さず stderr だけに 429 が残る止まり方でも同じ
+    const fromStderr = fakeCaps(snapshot("", "API Error: 429 rate limit exceeded"));
+    expect(await createClaudeApiAdapter(fromStderr.caps).status(ctx(ref))).toEqual({
+      state: "usage_limited",
+    });
   });
 
   it("差し戻しは同じセッションを start のモデルで続ける", async () => {
