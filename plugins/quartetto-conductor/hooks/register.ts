@@ -2,6 +2,7 @@
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
 import { requireBranchPolicy } from "./lib/pure/executor.js";
+import type { AutoPermissionApproval } from "./lib/pure/permission-approval.js";
 import { CLAUDE_USAGE_POOL_ID, usageWindowText } from "./lib/pure/usage.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { ACCEPT_TOOLS, isAcceptToolName, recordViewedRead, runAcceptTool } from "./lib/acceptance.js";
@@ -36,6 +37,7 @@ import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from ".
 import { smokeAfterDeploy } from "./lib/deploy-smoke.js";
 import {
   EXEC_TOOLS,
+  execApproveAutoForLease,
   execNudgeForLease,
   execSendForLease,
   execStatusForLease,
@@ -360,6 +362,8 @@ function ensureWake($: EngineInterface): void {
     sendExec: (lease: ActiveLease, text: string) => execSendForLease(caps, reg.hubUrl, lease, text),
     nudgeExec: (lease: ActiveLease, text: string) =>
       execNudgeForLease(caps, reg.hubUrl, lease, text),
+    approveAutoExec: (lease: ActiveLease, approval: AutoPermissionApproval) =>
+      execApproveAutoForLease(caps, reg.hubUrl, lease, approval),
   };
   void wakeOnSessionStart(caps, reg.hubUrl, deps).catch(() => undefined);
   startWakeLoop(caps, reg.hubUrl, deps);

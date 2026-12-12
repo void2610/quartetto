@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   approveBlockedReason,
   approveSiteBlockedReason,
+  autoApproveBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
@@ -135,6 +136,19 @@ describe("許可のカードの検出", () => {
       ),
     ).toContain("サインイン");
     expect(approveSiteBlockedReason(null, "googlevideo.com")).not.toBeNull();
+  });
+
+  it("autoApproveBlockedReason は、表にある github への SSH のカードだけを通す", () => {
+    const github =
+      "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+    expect(autoApproveBlockedReason(github)).toBeNull();
+    // Cloudflare の execute など表に無い求めは、「一度だけ許可」も含め押さない
+    expect(
+      autoApproveBlockedReason(
+        "Muse に Cloudflare で execute を実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
+      ),
+    ).toContain("自動で押してよい表に無い");
+    expect(autoApproveBlockedReason(null)).toContain("自動で押してよい表に無い");
   });
 
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {

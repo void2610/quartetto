@@ -27,6 +27,8 @@ interface QtMuseOutput {
   permission_request?: string;
   /** 許可の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
   permission_chat_title?: string;
+  /** approve で別のサイドチャットのボタンを押したとき、その見出し */
+  chat_title?: string;
   /** Muse 側の応答エラーの文 */
   muse_error?: string;
   report?: Record<string, unknown> | null;
@@ -417,10 +419,17 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
             : { state: "working", ...museWatchSignals(out) };
         }
         case "needs_approval":
-          // 許可のカードは求めている内容の文ごと Conductor に渡して判断させる
+          // 許可のカードは求めている内容の文ごと Conductor に渡して判断させる。
+          // 求めの文そのものも渡し、見張りが自動で押してよい表と照らせるようにする
           return {
             state: "needs_input",
             approval_waiting: true,
+            ...((out.permission_request ?? out.approval_request)
+              ? { permission_request: out.permission_request ?? out.approval_request }
+              : {}),
+            ...(out.permission_chat_title
+              ? { permission_chat_title: out.permission_chat_title }
+              : {}),
             questions: [
               `承認待ち：${out.permission_chat_title ? `サイドチャット「${out.permission_chat_title}」で` : ""}${
                 out.permission_request ?? out.approval_request ?? "Muse が承認を求めています"
@@ -525,6 +534,25 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           `qt-muse の承認操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
         );
       }
+    },
+
+    async approveAuto(lease) {
+      // 自動で押してよい表に合う承認だけを、見張りが Conductor を起こさずに押す。
+      // qt-muse が押す直前に実際のカードの文を表と照らし直すので、
+      // 表に無い求めでは押さずに driver_error になる
+      const out = await qtMuse(lease, [
+        "approve",
+        "--task",
+        taskUrl(lease),
+        "--auto-approve",
+        "true",
+      ]);
+      if (out.state === "driver_error" || out.error) {
+        throw new Error(
+          `qt-muse の自動承認に失敗しました。${diagnosticsNote(out)}(${out.error ?? out.state ?? ""})`,
+        );
+      }
+      return { chat_title: out.chat_title ?? null };
     },
 
     async deny(lease) {

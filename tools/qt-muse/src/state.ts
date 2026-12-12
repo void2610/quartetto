@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { autoPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type PanelAttributionState, isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
@@ -81,6 +82,17 @@ export function approveSiteBlockedReason(cardText: string | null, domain: string
     return `許可のカードの先（${cardDomain ?? "読めません"}）が ${domain} と違うので、常に許可は押しません`;
   }
   return null;
+}
+
+/**
+ * 見張りが自動で「このサイトで常に許可」を押してよいか。
+ * 押す直前に実際のカードの文を自動で押してよい表と照らし、合うときだけ null。
+ * 表に無い求め (Cloudflare の execute など) は「一度だけ許可」も含め押さない
+ */
+export function autoApproveBlockedReason(cardText: string | null): string | null {
+  if (autoPermissionApproval(cardText)) return null;
+  const head = (cardText ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+  return `自動で押してよい表に無い承認なので押しません${head ? `: ${head}` : "（カードの文が読めません）"}`;
 }
 
 /** ボタンの文が探す語に合うか。exact は前後の空白を除いた全体の一致 (素の「許可」が「このサイトで常に許可」に当たらないように) */
