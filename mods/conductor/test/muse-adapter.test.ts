@@ -285,6 +285,20 @@ describe("muse アダプター (9.4, MU-04)", () => {
       state: "needs_input",
       questions: [card],
     });
+    // 別のサイドチャットに出ている許可の求めは、どのサイドチャットかを見出しで添える
+    const side = fakeCaps(
+      JSON.stringify({
+        state: "needs_approval",
+        approval_request: card,
+        permission_request: card,
+        permission_chat_title: "許可待ちのサイドチャット",
+        last_messages: [],
+      }),
+    );
+    expect(await createMuseAdapter(side).status(ctx)).toEqual({
+      state: "needs_input",
+      questions: [`サイドチャット「許可待ちのサイドチャット」で${card}`],
+    });
   });
 
   it("needs_approval は needs_input へ、driver_error は failed (保存先つき) へ", async () => {
