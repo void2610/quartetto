@@ -25,19 +25,18 @@ import {
 } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
+import { createActionSender, postJson, readAction } from "./console-actions.js";
+import { showToast } from "./context-menu.js";
 import { DetailStore } from "./detail-store.js";
 import { processImageFile } from "./image.js";
 import { apiFetch } from "./session.js";
-import { notifyTaskResult } from "./task-results.js";
 import { AppView } from "./ui.js";
 import {
   type ConductorPowerAction,
   type ConductorPowerPending,
   type LocalSendState,
-  type WorkerAction,
   canAddAttachments,
   conductorPowerFailureText,
-  createGoGuard,
   enterKeyAction,
   isSearchShortcut,
   optimisticMessage,
@@ -104,19 +103,6 @@ async function loadFinishedTasksCount(projectId: string | null): Promise<number>
   if (!res.ok) throw new Error(`終わったタスクの件数を読み込めませんでした (${res.status})`);
   const page = (await res.json()) as ConsoleFinishedTasksPage;
   return page.total;
-}
-
-/** 失敗したら Hub の理由を読んで投げる (記憶の画面がトーストに出す) */
-async function postJson(path: string, body: unknown): Promise<void> {
-  const res = await apiFetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const parsed = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(parsed?.error?.message ?? `${res.status}`);
-  }
 }
 
 /** 成果物の画面の1ページを引く。cursor が無ければ最初のページ (種類ごとの件数つき) */
@@ -329,36 +315,6 @@ async function loadDetail(): Promise<void> {
   renderApp();
 }
 
-async function postMessage(
-  action: string,
-  ref?: string,
-  text?: string,
-  attachments?: { mime: string; data_base64: string }[],
-): Promise<string | null> {
-  const res = await apiFetch("/api/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      action,
-      ref: ref ?? null,
-      text: text ?? null,
-      ...(attachments?.length ? { attachments } : {}),
-    }),
-  });
-  if (!res.ok) {
-    let reason = `${res.status}`;
-    try {
-      const body = (await res.json()) as { error?: { message?: string } };
-      if (body.error?.message) reason = body.error.message;
-    } catch {
-      // 理由が読めなければ状態コードのまま
-    }
-    throw new Error(reason);
-  }
-  const created = (await res.json().catch(() => null)) as { id?: unknown } | null;
-  return typeof created?.id === "string" ? created.id : null;
-}
-
 async function refresh(): Promise<void> {
   if (!rootEl) return;
   const res = await apiFetch("/api/snapshot");
@@ -427,95 +383,58 @@ async function addImageFiles(files: File[]): Promise<void> {
 }
 
 /** CN-14: 送信の直後に一覧へ足し、失敗したらその場で出す。添付は blob URL のサムネイルで即座に出し、Hub に保存されて読み直されたら Hub の画像に差し替わる */
-async function sendNote(text: string): Promise<void> {
+function sendNote(text: string, ref?: string) {
   local.error = null;
-  const sending = pendingAttachments;
-  pendingAttachments = [];
-  const item = optimisticMessage(
-    text,
-    new Date(),
-    sending.map((a) => a.url),
-  );
+  const sending = ref ? [] : pendingAttachments;
+  if (!ref) pendingAttachments = [];
+  const item = {
+    ...optimisticMessage(
+      text,
+      new Date(),
+      sending.map((a) => a.url),
+    ),
+    ...(ref ? { ref } : {}),
+  };
   local.items = [...local.items, item];
-  composerKey += 1;
+  if (!ref) composerKey += 1;
   renderApp();
-  // FIX-52: 送信のあと入力欄にフォーカスを戻す (描き直し後の textarea を取り直す)
-  noteTextarea()?.focus();
-  requestAnimationFrame(() => noteTextarea()?.focus());
-  try {
-    const attachments = await Promise.all(
-      sending.map(async (a) => ({
-        mime: a.blob.type || "image/webp",
-        data_base64: await blobToBase64(a.blob),
-      })),
-    );
-    await postMessage("note", undefined, text, attachments.length ? attachments : undefined);
-    refreshAll();
-  } catch (err) {
-    item.send_state = "failed";
-    item.send_error = err instanceof Error ? err.message : String(err);
-    local.error = item.send_error;
-    renderApp();
+  if (!ref) {
+    // FIX-52: 送信のあと入力欄にフォーカスを戻す (描き直し後の textarea を取り直す)
+    noteTextarea()?.focus();
+    requestAnimationFrame(() => noteTextarea()?.focus());
   }
+  return sendAction(
+    { action: "note", ref, text },
+    {
+      attachments: sending.length
+        ? () =>
+            Promise.all(
+              sending.map(async (a) => ({
+                mime: a.blob.type || "image/webp",
+                data_base64: await blobToBase64(a.blob),
+              })),
+            )
+        : undefined,
+      failed(error) {
+        item.send_state = "failed";
+        item.send_error = error;
+        local.error = error;
+        renderApp();
+      },
+    },
+  );
 }
 
-/** 判断待ちのカードの返信。送った直後に入力欄を空けて会話に出し、カードにも送れたかを出す (二重送信を防ぐ) */
-async function sendTaskNote(ref: string, input: HTMLTextAreaElement): Promise<void> {
+function sendTaskNote(ref: string, input: HTMLTextAreaElement) {
+  if (!ref || input.dataset.taskNoteInput !== ref || !input.value.trim()) return;
   const text = input.value;
   input.value = "";
-  local.error = null;
-  const item = { ...optimisticMessage(text, new Date()), ref };
-  local.items = [...local.items, item];
-  notifyTaskResult("note", ref, { state: "sending", text });
-  renderApp();
-  try {
-    await postMessage("note", ref, text);
-    notifyTaskResult("note", ref, { state: "sent", text });
-    refreshAll();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    item.send_state = "failed";
-    item.send_error = message;
-    local.error = message;
-    notifyTaskResult("note", ref, { state: "failed", text, error: message });
-    renderApp();
-  }
+  void sendNote(text, ref);
 }
 
-const goGuard = createGoGuard();
-
-/** 「止める」「現状確認」は mod が拾った場で処理する。何度でも押せ、押せない間はボタンが mod の返事を待つ */
-async function sendWorkerAction(action: WorkerAction, ref: string): Promise<void> {
-  notifyTaskResult("worker", ref, { action, state: "sending" });
-  try {
-    const messageId = await postMessage(action, ref);
-    notifyTaskResult("worker", ref, { action, state: "sent", messageId });
-    refreshAll();
-  } catch (err) {
-    notifyTaskResult("worker", ref, {
-      action,
-      state: "failed",
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
-/** go は同じタスクへ一度だけ送る。押しても変わらないと人間が何度も押してしまう */
-async function sendGo(ref: string, text: string | undefined): Promise<void> {
-  if (!goGuard.begin(ref)) return;
-  notifyTaskResult("go", ref, { state: "sending" });
-  try {
-    await postMessage("go", ref, text);
-    notifyTaskResult("go", ref, { state: "sent" });
-    refreshAll();
-  } catch (err) {
-    goGuard.fail(ref);
-    notifyTaskResult("go", ref, {
-      state: "failed",
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
+const sendAction = createActionSender(refreshAll, (_command, error) =>
+  showToast(`送信できませんでした（${error}）`),
+);
 
 function noteTextarea(): HTMLTextAreaElement | null {
   return document.querySelector("textarea[data-note-text]");
@@ -584,52 +503,37 @@ document.addEventListener("click", (event) => {
     // FIX-58: プロジェクトの目印と表示名を保存する。値は保存ボタン自身の data-* から読む
     // (React の onClick でダイアログが閉じたあとでは入力欄がもう無いため)
     const id = labelSave.dataset.projectLabelSave ?? "";
-    void apiFetch(`/api/projects/${encodeURIComponent(id)}/label`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        emoji: labelSave.dataset.emoji || null,
-        display_name: labelSave.dataset.name || null,
-      }),
+    void postJson(`/api/projects/${encodeURIComponent(id)}/label`, {
+      emoji: labelSave.dataset.emoji || null,
+      display_name: labelSave.dataset.name || null,
     })
-      .then(() => refreshAll())
-      .catch(() => undefined);
+      .then(refreshAll)
+      .catch((err) =>
+        showToast(`保存できませんでした（${err instanceof Error ? err.message : String(err)}）`),
+      );
     return;
   }
   const button = target.closest("button[data-action]") as HTMLElement | null;
   if (!button) return;
   const action = button.dataset.action ?? "";
   const ref = button.dataset.ref ?? "";
-  if (action === "answer") {
-    void postMessage("answer", ref, button.dataset.text ?? "")
-      .then(() => refreshAll())
-      .catch(() => undefined);
-  } else if (action === "unanswer") {
-    // CN-29: 判断の取り消しは Hub の unanswer RPC で行う
-    void apiFetch("/api/unanswer", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ref }),
-    })
-      .then(() => refreshAll())
-      .catch(() => undefined);
-  } else if (action === "answer-input") {
-    const input = document.querySelector(
+  if (action === "answer-input") {
+    const input = document.querySelector<HTMLInputElement>(
       `input[data-answer-input="${CSS.escape(ref)}"]`,
-    ) as HTMLInputElement | null;
-    if (input?.value)
-      void postMessage("answer", ref, input.value)
-        .then(() => refreshAll())
-        .catch(() => undefined);
-  } else if (action === "task-note") {
+    );
+    if (input?.value) void sendAction({ action: "answer", ref, text: input.value });
+    return;
+  }
+  if (action === "task-note") {
     // CN-21: 「返事を書く」はその場の入力欄から note を送る (ref はタスクの id)
     const input = button
       .closest("form")
       ?.querySelector<HTMLTextAreaElement>("textarea[data-task-note-input]");
-    if (input?.dataset.taskNoteInput === ref && input.value.trim()) void sendTaskNote(ref, input);
-  } else if (action === "go" || action === "check" || action === "stop" || action === "retry") {
-    sendAction(action, ref, button.dataset.text);
+    if (input) sendTaskNote(ref, input);
+    return;
   }
+  const command = readAction(button.dataset);
+  if (command) void sendAction(command);
 });
 
 // CN-24 (6): 細かいポインタの端末は Enter で送り Shift+Enter で改行する。変換の確定と粗いポインタでは送らない
@@ -653,7 +557,7 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   const input = target as HTMLTextAreaElement;
   const ref = input.dataset.taskNoteInput ?? "";
-  if (ref && input.value.trim()) void sendTaskNote(ref, input);
+  sendTaskNote(ref, input);
 });
 
 // CN-26: ファイルの選択と入力欄への貼り付けで画像を添付する
@@ -711,19 +615,9 @@ document.addEventListener("dragend", () => setDropActive(false));
 
 // CN-27: メニューの「済んだ」など、data-action のボタン経由でない操作を受ける
 window.addEventListener("qt-menu-action", (event) => {
-  const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
-  if (!detail?.action) return;
-  sendAction(detail.action, detail.ref, detail.text);
+  const command = readAction((event as CustomEvent<unknown>).detail);
+  if (command) void sendAction(command);
 });
-
-function sendAction(action: string, ref: string, text?: string) {
-  // メニューとボタンのどちらからでも送信中の状態を同じ欄に出す
-  if (action === "go") return void sendGo(ref, text);
-  if (action === "stop" || action === "check") return void sendWorkerAction(action, ref);
-  void postMessage(action, ref, text)
-    .then(() => refreshAll())
-    .catch(() => undefined);
-}
 
 // 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
 window.addEventListener("keydown", (event) => {

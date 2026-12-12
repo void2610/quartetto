@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { AttachmentImages, AttachmentThumb } from "./attachments.js";
+import { requestAction } from "./console-actions.js";
 import type { DecisionSession } from "./decision-session.js";
 import { LinkedText } from "./linked-text.js";
 import { Markdown } from "./markdown.js";
@@ -242,15 +243,11 @@ export function DecisionStack({
             disabled={asking}
             onClick={() => {
               ask();
-              window.dispatchEvent(
-                new CustomEvent("qt-menu-action", {
-                  detail: {
-                    action: "note",
-                    ref: current.id,
-                    text: askAboutText(parsed.question),
-                  },
-                }),
-              );
+              requestAction({
+                action: "note",
+                ref: current.id,
+                text: askAboutText(parsed.question),
+              });
             }}
           >
             <CircleHelp size={16} /> 詳しく聞く
