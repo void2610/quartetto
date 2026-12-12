@@ -57,7 +57,7 @@ export function motionKey(status: MotionStatus): string {
   );
 }
 
-/** 引いた status を残す。初めて見る lease は Worker の最後の動きの時刻 (無ければいま) から数える */
+/** 引いた status を残す。停滞は見張りが実際に観測した時刻から数える */
 export function observeMotion(leaseId: string, status: MotionStatus, now: Date): void {
   const key = motionKey(status);
   const prev = state.leaseMotion[leaseId];
@@ -80,7 +80,11 @@ export function observeMotion(leaseId: string, status: MotionStatus, now: Date):
     state.leaseMotion = { ...state.leaseMotion, [leaseId]: next };
     return;
   }
-  const since = prev ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
+  const museWorking =
+    status.state === "working" &&
+    (status.stop_visible !== undefined || status.thread_open_items !== undefined);
+  const since =
+    prev || museWorking ? now.toISOString() : (status.last_activity_at ?? now.toISOString());
   state.leaseMotion = {
     ...state.leaseMotion,
     [leaseId]: { key, since, ...(running ? { running } : {}), ...signals },
@@ -180,7 +184,12 @@ export type StillAction =
     };
 
 /** 動かない長さから、いま取る手を決める。canNudge は作業中で mod が急かせる実行先のとき */
-export function stillAction(leaseId: string, now: Date, canNudge: boolean): StillAction | null {
+export function stillAction(
+  leaseId: string,
+  now: Date,
+  canNudge: boolean,
+  workerState?: string,
+): StillAction | null {
   const m = state.leaseMotion[leaseId];
   if (!m) return null;
   const since = Date.parse(m.since);
@@ -212,6 +221,9 @@ export function stillAction(leaseId: string, now: Date, canNudge: boolean): Stil
       return { kind: "defer", silentMinutes, since: m.since };
     }
     return { kind: "nudge", silentMinutes };
+  }
+  if (workerState === "working" && !nudged && still >= NUDGE_STILL_MS && still <= ACTIVE_DEFER_MS) {
+    return { kind: "defer", silentMinutes: Math.floor(still / 60_000), since: m.since };
   }
   if (still < LEASE_STILL_MS) return null;
   if (handled && !state.conductorWorking && now.getTime() - handledBase < LEASE_STILL_MS) {

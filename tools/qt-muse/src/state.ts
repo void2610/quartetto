@@ -160,7 +160,7 @@ export interface MuseStatus {
    *  項目が拾えなかったときに、どの時刻で照合したかを外から見分けられるようにする */
   sent_ats?: string[];
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
-  thread_open_items?: number;
+  thread_open_items?: number | null;
   /** 照合できた未完了項目があり、このスレッドが作業中と読めるか。照合できない項目では true にならない */
   thread_item_running?: boolean;
   /** 実行中に送って控えた文のうち、実行が終わっても会話に入らなかったものの頭 */
@@ -201,7 +201,7 @@ export interface RawObservation {
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。
    *  1 以上なら、停止ボタンも panel の作業中表示も出ない長いコマンドの実行中でも running と読む
    *  (2026-12-12 実測: ツール実行中は停止ボタン自体が DOM に無く、アバターの下は「リンク済み」) */
-  threadOpenItems?: number;
+  threadOpenItems?: number | null;
   /** 実行中に送って控えた文のうち、会話に入らずに消えたものの頭 */
   queuedLost?: string[];
 }
@@ -265,14 +265,14 @@ export function sideChatScanFingerprint(parts: {
   messages: readonly string[];
   panelStatus?: string | null;
   panelActiveLines?: readonly string[];
-  threadOpenItems?: number;
+  threadOpenItems?: number | null;
   stopVisible?: boolean;
 }): string {
   const raw = JSON.stringify([
     parts.messages,
     parts.panelStatus ?? null,
     parts.panelActiveLines ?? [],
-    parts.threadOpenItems ?? 0,
+    parts.threadOpenItems ?? null,
     parts.stopVisible ?? false,
   ]);
   return createHash("sha256").update(raw).digest("hex").slice(0, 16);
