@@ -2188,12 +2188,12 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
       id: "tsk_child00000000000",
       project_id: "demo",
       parent_id: "tsk_0123456789abcdef",
-      title: "m1 で codex にログイン",
+      title: "codex にログイン",
       status: "waiting",
       notes: "",
       data: {
         waiting_on: "human",
-        human_action: "m1 で codex のログインを通してください",
+        human_action: "codex のログインを通してください",
         why_human: "認証は人の手でしか通せないため",
       },
       created_at: now.toISOString(),
@@ -2214,7 +2214,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(panel.querySelector('[data-waiting-section="判断"]')?.textContent).toContain("1 件");
     expect(panel.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
     const item = panel.querySelector(`[data-waiting-task="${child.id}"]`);
-    expect(item?.textContent).toContain("m1 で codex のログインを通してください");
+    expect(item?.textContent).toContain("codex のログインを通してください");
     expect(item?.textContent).toContain("なぜあなたか");
     expect(item?.textContent).toContain("認証は人の手でしか通せないため");
     // スマホの入口から開くシートにも、判断と並んで作業が出る
@@ -2223,7 +2223,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     expect(sheet.textContent).toContain("あなた待ち 2 件");
     expect(sheet.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
     expect(sheet.querySelector(`[data-waiting-task="${child.id}"]`)?.textContent).toContain(
-      "m1 で codex のログインを通してください",
+      "codex のログインを通してください",
     );
   });
   it("タブのカードは 0 でも3枚とも出て、件数の無いカードのアイコンは色を付けない", () => {
