@@ -8,6 +8,7 @@ import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
 import { consoleRoutes } from "./routes/console.js";
+import { deploymentRoutes } from "./routes/deployments.js";
 import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
@@ -120,6 +121,7 @@ export function createApp(): HubApp {
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
   v1.route("/", recordRoutes());
+  v1.route("/", deploymentRoutes());
   v1.route("/", memoryReviewRoutes());
   v1.route("/", dreamingRoutes());
   v1.route("/", systemRoutes());
