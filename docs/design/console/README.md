@@ -75,3 +75,11 @@ Console の画面の手本。値（色・文字・余白・角丸・部品の形
 Hub の `createConsoleService` が RPC とスナップショットを組み立てる。議題は `console-agenda`、会話は `console-conversation`、タスク・成果物・lease は `console-tasks`、実行先と台は `console-resources`、設定変更は `console-settings`、記憶は `console-memory` が担当する。台とタスクで担当の表示が揃うように、lease と直近の状態は同じ `leasesFor` で取得する。
 
 `@quartetto/core/pure/console` が RPC の型、会話、入力検証、タスク、イベントの共通の入口になる。ブラウザは URL で詳細の種類と ID を決め、同じ対象の読み直しが重なった場合は最後に開始した取得の結果を表示する。
+
+## 実装の分担
+
+- 記憶の読み込みと選択は `memory.tsx`、一覧は `memory-list`、追加と詳細は `memory-editor`、整理と見直しは `memory-review` が扱う。
+- 台とエージェントの詳細は `host-detail` と `agent-detail` に置き、作業中の行や経過は `resource-parts` を共有する。
+- 会話の読み込みとスクロール制御は `conversation`、発言の描画は `conversation-messages`、入力欄は `conversation-composer` が扱う。
+- 判断の進み具合は `decision-session` を画面全体で一つ持つ。パネルとシートを切り替えても回答済みの判断を再表示しないため、カードごとに状態を作らない。
+- `view.ts` は一覧の組み立てと既存の公開関数の窓口。時刻は `view-format`、検索は `view-search`、送信状態は `message-state`、判断文の解釈は `decision-content` に置く。
