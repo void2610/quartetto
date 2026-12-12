@@ -325,6 +325,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: true,
       panel_status: "編集中",
       last_message_head: "作業を始めました",
+      thread_open_items: null,
+      panel_active_last: null,
     });
     // WK-10 改: panel_active_last (他のスレッドの項目かもしれない) は note に入れない。
     // 停滞の検知はスレッドの中身の変化で数える
@@ -344,6 +346,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "編集中",
       last_message_head: "自分の作業中です",
+      thread_open_items: null,
+      panel_active_last: null,
     });
     expect(JSON.stringify(st)).not.toContain("cd ~/workspace/other");
     // qt-muse がこのスレッドのものと確定した経過 (panel_active_lines) は、会話に出ない作業の進みとして入れる
@@ -367,6 +371,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "ポーリングを実行中",
       last_message_head: "自分: 銃の動きを直してください。",
+      thread_open_items: null,
+      panel_active_last: null,
     });
     // mod の急かしの文は Muse の動きではないので、その前の発言で数える
     const afterNudge = fakeCaps(
@@ -386,6 +392,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "再実行中",
       last_message_head: "自分: 銃の動きを直してください。",
+      thread_open_items: null,
+      panel_active_last: null,
     });
     // 発言が無ければ note は付けない (パネルの文で代用しない)
     const noMessages = fakeCaps(
@@ -397,6 +405,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "編集中",
       last_message_head: null,
+      thread_open_items: null,
+      panel_active_last: null,
     });
     const idle = fakeCaps(
       JSON.stringify({
@@ -415,6 +425,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "リンク済み",
       last_message_head: null,
+      thread_open_items: null,
+      panel_active_last: null,
     });
     t = MUSE_DONE_NO_REPORT_GRACE_MS;
     expect(await idleAdapter.status(ctx)).toEqual({
@@ -498,6 +510,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "リンク済み",
       last_message_head: "待っているのは PlayMode の再実行と WebGL のビルドです",
+      thread_open_items: null,
+      panel_active_last: null,
     });
   });
 
@@ -512,6 +526,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: null,
       last_message_head: "自分: 指示書",
+      thread_open_items: null,
+      panel_active_last: null,
     });
   });
 

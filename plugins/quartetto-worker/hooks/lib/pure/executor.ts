@@ -20,6 +20,10 @@ export type ExecStatus =
       busy?: boolean | null;
       panel_status?: string | null;
       last_message_head?: string | null;
+      /** スレッドと照合できた未完了の活動項目の数。読めなければ null (急かしの判断と記録に使う) */
+      thread_open_items?: number | null;
+      /** 照合できた項目の最後の経過。無ければ null */
+      panel_active_last?: string | null;
     }
   | { state: "needs_input"; questions: string[] }
   | { state: "usage_limited"; resets_at?: string }
