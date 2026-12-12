@@ -19,21 +19,60 @@ export interface OtherThreadProbe<T> {
 /** 走査する行の上限。診断の画面では一覧は10行だった */
 export const SIDE_CHAT_SCAN_LIMIT = 15;
 
-/** 開いているスレッド以外の行を順に開いて check し、終わったら元の表示に戻す */
+/** 時間切れで元の表示に戻すのを待つ上限。戻せなくても結果は返す */
+const RESTORE_TIMEOUT_MS = 5_000;
+
+const TIMED_OUT = Symbol("timed-out");
+
+/** ms 以内に終わらなければ TIMED_OUT。ms が有限でなければそのまま待つ */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  if (!Number.isFinite(ms)) return promise;
+  if (ms <= 0) return TIMED_OUT;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    // 時間切れで置いていった操作が後で失敗しても、未処理の例外にしない
+    promise.catch(() => {});
+  }
+}
+
+/**
+ * 開いているスレッド以外の行を順に開いて check し、終わったら元の表示に戻す。
+ * timeoutMs を付けると、その時間を超えたらそこまでの結果 (見つかっていなければ
+ * null) で返し、プロファイルを握り続けない。approve・deny の走査は付けない。
+ */
 export async function scanOtherThreads<T>(
   probe: OtherThreadProbe<T>,
   limit: number = SIDE_CHAT_SCAN_LIMIT,
+  timeoutMs: number = Number.POSITIVE_INFINITY,
 ): Promise<{ title: string; value: T } | null> {
-  const rows = (await probe.rows()).filter((r) => !r.current && r.title).slice(0, limit);
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => deadline - Date.now();
   try {
+    const rowsResult = await within(probe.rows(), remaining());
+    if (rowsResult === TIMED_OUT) return null;
+    const rows = rowsResult.filter((r) => !r.current && r.title).slice(0, limit);
     for (const row of rows) {
-      await probe.open(row);
-      const value = await probe.check(row);
+      if (remaining() <= 0) return null;
+      if ((await within(probe.open(row), remaining())) === TIMED_OUT) return null;
+      const value = await within(probe.check(row), remaining());
+      if (value === TIMED_OUT) return null;
       if (value !== null) return { title: row.title, value };
     }
     return null;
   } finally {
-    // 戻すのに失敗しても、見つけた結果や元の例外を潰さない
-    await probe.restore().catch(() => {});
+    // 戻すのに失敗しても、見つけた結果や元の例外を潰さない。
+    // 時間切れのときも戻しは試みるが、待ちは RESTORE_TIMEOUT_MS までにする
+    await within(
+      probe.restore().catch(() => {}),
+      Number.isFinite(timeoutMs) ? RESTORE_TIMEOUT_MS : Number.POSITIVE_INFINITY,
+    ).catch(() => {});
   }
 }
