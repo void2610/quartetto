@@ -897,6 +897,7 @@ export async function execStatusForLease(
   stop_visible?: boolean | null;
   busy?: boolean | null;
   panel_status?: string | null;
+  panel_state?: "unknown";
   last_message_head?: string | null;
   thread_open_items?: number | null;
   panel_active_last?: string | null;
@@ -920,6 +921,7 @@ export async function execStatusForLease(
     stop_visible?: boolean | null;
     busy?: boolean | null;
     panel_status?: string | null;
+    panel_state?: "unknown";
     last_message_head?: string | null;
     thread_open_items?: number | null;
     panel_active_last?: string | null;

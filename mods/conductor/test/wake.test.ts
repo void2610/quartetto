@@ -9,8 +9,10 @@ import {
   STILL_REWAKE_MS,
   noteHandled,
   noteSent,
+  observeMotion,
   runningCommand,
   stillAction,
+  watchSignalPayload,
 } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import {
@@ -1758,6 +1760,7 @@ describe("起床ループ (7.7)", () => {
         stop_visible: true,
         busy: false,
         panel_status: "リンク済み",
+        panel_state: null,
         last_message_head: "検証の終わりを待っています",
         thread_open_items: null,
         panel_active_last: null,
@@ -1884,6 +1887,50 @@ describe("起床ループ (7.7)", () => {
         panel_active_last: null,
         silent_minutes: 31,
       });
+    });
+
+    it("panel_state unknown は急かしを早めも遅らせもせず、会話の変化だけで数え直す", async () => {
+      const { caps, posted } = fakeCaps(routes);
+      const nudged: string[] = [];
+      let note = "Muse のスレッド: 自分: 指示書";
+      const deps = {
+        getExecStatus: async () => ({
+          state: "working",
+          note,
+          stop_visible: false,
+          busy: null,
+          panel_status: "unknown",
+          panel_state: "unknown" as const,
+          last_message_head: "自分: 指示書",
+          thread_open_items: null,
+          panel_active_last: "別のコマンドを実行していますは実行中です。",
+        }),
+        nudgeExec: async (_lease: unknown, text: string) => {
+          nudged.push(text);
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(4);
+      expect(nudged).toHaveLength(0);
+      note = "Muse のスレッド: 作業を始めました";
+      await tick(4);
+      await tick(8);
+      expect(nudged).toHaveLength(0);
+      await tick(9);
+      expect(nudged).toHaveLength(1);
+      expect(posted.filter((p) => p.body.type === "worker.urge_deferred")).toHaveLength(0);
+      const watch = posted.filter((p) => p.body.type === "lease.watch");
+      expect(watch[0]?.body.payload).toMatchObject({
+        action: "nudge",
+        panel_status: "unknown",
+        panel_state: "unknown",
+        thread_open_items: null,
+        panel_active_last: null,
+        silent_minutes: 5,
+      });
+      expect(JSON.stringify(watch)).not.toContain("別のコマンド");
     });
 
     it("照合できた未完了項目がある間は、停止ボタンも busy も false でも30分まで急かさない", async () => {
@@ -3056,6 +3103,35 @@ describe("休みの lease も含めて、Worker 側が10分動かなければ起
     state.turnCompletedAt = new Date(base + 20 * min).toISOString();
     expect(stillAction("lse_a", new Date(base + 29 * min), false)).toBeNull();
     expect(stillAction("lse_a", new Date(base + 30 * min), false)?.kind).toBe("wake");
+  });
+
+  it("panel_state unknown でも last_activity_at の変化で止まりを数え直す", () => {
+    const status = (lastActivityAt: string) => ({
+      state: "working",
+      note: "Muse のスレッド: 自分: 指示書",
+      last_activity_at: lastActivityAt,
+      stop_visible: false,
+      busy: null,
+      panel_status: "unknown",
+      panel_state: "unknown" as const,
+      thread_open_items: null,
+      panel_active_last: "別のコマンドを実行していますは実行中です。",
+    });
+    observeMotion("lse_unknown", status(new Date(base).toISOString()), new Date(base));
+    expect(stillAction("lse_unknown", new Date(base + 4 * min), true)).toBeNull();
+    observeMotion(
+      "lse_unknown",
+      status(new Date(base + 4 * min).toISOString()),
+      new Date(base + 4 * min),
+    );
+    expect(stillAction("lse_unknown", new Date(base + 8 * min), true)).toBeNull();
+    expect(stillAction("lse_unknown", new Date(base + 9 * min), true)?.kind).toBe("nudge");
+    expect(watchSignalPayload("lse_unknown", 5)).toMatchObject({
+      panel_status: "unknown",
+      panel_state: "unknown",
+      thread_open_items: null,
+      panel_active_last: null,
+    });
   });
 
   it("finished のまま 10 分で1回だけ、lease・実行先・タスクの題と決めることを書いて要対応で起こす", async () => {

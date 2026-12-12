@@ -34,6 +34,8 @@ interface QtMuseOutput {
   error?: string;
   /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
+  /** 活動項目の候補はあるが、この lease のものと確定できないときだけ unknown */
+  panel_state?: "unknown";
   /** 会話の列に停止ボタンが見えるか。古い qt-muse では来ない */
   stop_visible?: boolean;
   /** panel が作業中表示か。読めなければ null */
@@ -63,9 +65,12 @@ const ACTIVE_LINES_IN_CONTENT = 3;
  *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、表示や経過の手順が進めば動いているとみなす */
 /** 報告なしの done と読んだときの手がかり。作業中を取り違えたときに、どの信号が外れたかを Hub の記録から見分ける */
 export function museDoneSignals(out: QtMuseOutput): string {
+  if (out.panel_state === "unknown" || out.panel_status === "unknown") {
+    return "（Muse のパネル: unknown）";
+  }
   const parts = [
     ...(out.panel_status ? [`Muse のパネル: ${out.panel_status}`] : []),
-    ...(out.thread_open_items === undefined
+    ...(out.thread_open_items === undefined || out.thread_open_items === null
       ? []
       : [`このスレッドの済んでいない項目: ${out.thread_open_items} 件`]),
   ];
@@ -80,9 +85,10 @@ export function museThreadContent(out: QtMuseOutput): string {
   const message = last.replace(/\s+/g, " ").trim().slice(0, 500);
   if (!message) return "";
   const parts = [message];
-  const shown = out.panel_status?.trim();
+  const panelUnknown = out.panel_state === "unknown" || out.panel_status === "unknown";
+  const shown = panelUnknown ? "" : (out.panel_status?.trim() ?? "");
   if (shown) parts.push(`表示: ${shown}`);
-  const steps = (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
+  const steps = panelUnknown ? [] : (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
   if (steps.length > 0) parts.push(`経過: ${steps.join(" → ")}`);
   return parts.join(" / ");
 }
@@ -92,6 +98,7 @@ export function museWatchSignals(out: QtMuseOutput): {
   stop_visible: boolean | null;
   busy: boolean | null;
   panel_status: string | null;
+  panel_state?: "unknown";
   last_message_head: string | null;
   thread_open_items: number | null;
   panel_active_last: string | null;
@@ -100,14 +107,17 @@ export function museWatchSignals(out: QtMuseOutput): {
     [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
     "";
   const head = last.replace(/\s+/g, " ").trim().slice(0, 40);
+  const panelUnknown = out.panel_state === "unknown" || out.panel_status === "unknown";
   return {
     stop_visible: out.stop_visible ?? null,
-    busy: out.busy ?? null,
-    panel_status: out.panel_status ?? null,
+    busy: panelUnknown ? null : (out.busy ?? null),
+    panel_status: panelUnknown ? "unknown" : (out.panel_status ?? null),
+    ...(panelUnknown ? { panel_state: "unknown" as const } : {}),
     last_message_head: head || null,
-    thread_open_items: out.thread_open_items ?? null,
+    thread_open_items: panelUnknown ? null : (out.thread_open_items ?? null),
     // 経過の行は照合できた項目のものと分かるときだけ運ぶ (ほかのスレッドの行を混ぜない)
-    panel_active_last: (out.thread_open_items ?? 0) >= 1 ? (out.panel_active_last ?? null) : null,
+    panel_active_last:
+      !panelUnknown && (out.thread_open_items ?? 0) >= 1 ? (out.panel_active_last ?? null) : null,
   };
 }
 
@@ -146,6 +156,48 @@ function taskUrl(lease: LeaseWithContext): string {
   const url = lease.lease.external_ref?.task_url;
   if (typeof url !== "string" || !url) throw new Error("lease に task_url がありません");
   return url;
+}
+
+const GENERIC_BRANCHES = new Set(["main", "master", "develop", "development", "trunk"]);
+
+/**
+ * 活動項目やその詳細に出れば、この lease のものと確定できる固有文字列。
+ * Muse は発言を出さずに作業することがあるため、会話側の跡の代わりの裏付けとして使う。
+ * 作業場所は Muse が clone 先を選ぶことが多いので、task の短い形を含む名前も入れる
+ * (例: 作業場所の末尾が task の頭4文字を含む形)。
+ */
+export function musePanelIdentityTokens(lease: LeaseWithContext): string[] {
+  const tokens = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value !== "string") return;
+    const token = value.trim();
+    if (token.length >= 7 && !GENERIC_BRANCHES.has(token.toLowerCase())) tokens.add(token);
+  };
+  const addId = (id: string | null | undefined) => {
+    add(id);
+    const match = /^(lse|tsk)_([0-9a-z]+)$/i.exec(id ?? "");
+    if (!match) return;
+    const prefix = (match[1] ?? "").toLowerCase();
+    const suffix = (match[2] ?? "").toLowerCase();
+    add(`${prefix}_${suffix.slice(0, 8)}`);
+    add(`${prefix}${suffix.slice(0, 4)}`);
+  };
+  addId(lease.lease.id);
+  addId(lease.task?.id ?? lease.lease.task_id);
+  add(lease.lease.external_ref?.brief_branch);
+  add(lease.lease.external_ref?.branch);
+  for (const key of ["prepared_workdir", "workdir"] as const) {
+    const workdir = lease.lease.external_ref?.[key];
+    add(workdir);
+    if (typeof workdir === "string") {
+      const base = workdir.replace(/\/+$/, "").split("/").at(-1);
+      // 末尾だけではリポジトリ名のような共通名と区別できないため、固有の断片を含むときだけ使う
+      if (base && [...tokens].some((token) => base.toLowerCase().includes(token.toLowerCase()))) {
+        add(base);
+      }
+    }
+  }
+  return [...tokens];
 }
 
 /** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
@@ -322,7 +374,11 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
 
     async status(lease): Promise<ExecStatus> {
       const owner = lease.task ? ["--lease-id", lease.lease.id, "--task-id", lease.task.id] : [];
-      const out = await qtMuse(lease, ["status", "--task", taskUrl(lease), ...owner]);
+      const identity = musePanelIdentityTokens(lease).flatMap((token) => [
+        "--identity-token",
+        token,
+      ]);
+      const out = await qtMuse(lease, ["status", "--task", taskUrl(lease), ...owner, ...identity]);
       // ほかの qt-muse がプロファイルを使っていて読めなかっただけなので、Muse の状態は前のまま次の見回りで取り直す
       if (out.state === "busy") {
         return {
@@ -379,7 +435,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
           return {
             state: "working",
             note:
-              content && (out.panel_active_lines?.length ?? 0) > 0
+              content &&
+              out.panel_state !== "unknown" &&
+              out.panel_status !== "unknown" &&
+              (out.panel_active_lines?.length ?? 0) > 0
                 ? `Muse のスレッド: ${content}`
                 : "Muse の返事待ち (最後の発言は Conductor)",
             ...museWatchSignals(out),

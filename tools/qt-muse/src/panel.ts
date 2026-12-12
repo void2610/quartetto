@@ -9,8 +9,11 @@
 // - スレッドの中の作業のカードは会話の列のバブルとして出るため、そちらはスレッド固有。
 // - Muse は指示を受けた分 (スレッドの会話に出る時刻の区切り) に項目を作り、作業中も項目の時刻は変わらない (2026-12-08 実測)。
 // したがって項目とスレッドの対応は、link にスレッドの URL が含まれるときと、
-// 今日の項目のうち最後の指示と同じ時刻のものが1件だけのときに確定できる。
-// 確定できない項目は「どのスレッドのものか分からない」ものとして、状態の判定には使わない。
+// 指示の時刻に近く今日の項目が1件だけで、その指示の後に会話へ Muse の発言や作業の跡が出たとき、
+// または項目やその詳細に lease・task・作業ブランチ・作業場所の固有の文字列が出たときに確定できる。
+// Muse は発言を出さずに道具や裏のコマンドだけを進めることがあるため、会話側の跡が無いことだけでは
+// 他のスレッドの項目とは決められない。時刻だけが合って裏付けが無い項目は unknown とし、
+// 項目の文は返さず、作業中かどうかの判定にも使わない。
 // 他のスレッドの項目の文 (実行中のコマンドなど) をこのスレッドの状態として返す事故
 // (2026-11-30 00:10〜04:58 に Conductor が確認) はこの規則で防ぐ。
 import { SELECTORS } from "./selectors.js";
@@ -40,6 +43,22 @@ export interface PanelSnapshot {
   active: PanelActive[];
 }
 
+/** 活動項目をこのスレッドのものと確定できたか。候補はあるが確定できなければ unknown */
+export type PanelAttributionState = "matched" | "unknown" | "none";
+
+export interface PanelAttribution<T extends RawPanelItem> {
+  state: PanelAttributionState;
+  items: T[];
+  /** 送った時刻に合う今日の項目。詳細の固有文字列を確かめる候補として使う */
+  candidates: T[];
+}
+
+/** 会話の発言の並び。human の sentAt は、その発言の前にある今日の時刻の区切り */
+export interface ConversationEntry {
+  role: "human" | "assistant";
+  sentAt?: string | null;
+}
+
 /** ページの評価で取る、項目1つ分の生の値 */
 export interface RawPanelItem {
   lines: string[];
@@ -47,6 +66,8 @@ export interface RawPanelItem {
   day: string | null;
   /** 項目やその中にある、スレッドを指すリンク・属性。実画面では付いていないため null */
   link?: string | null;
+  /** 項目を押して開いた詳細の行。固有文字列の照合だけに使い、確定できない項目では返さない */
+  detailLines?: string[];
 }
 
 const TIME_RE = /^\d{1,2}:\d{2}$/;
@@ -62,7 +83,7 @@ export function panelStatus(lines: readonly string[]): string | null {
 
 /** パネルの状態が作業中かどうか分からない表示か (接続中… など)。読めなかった null も分からない側に倒す */
 export function isPanelStatusUnknown(status: string | null): boolean {
-  if (!status) return true;
+  if (!status || status === "unknown") return true;
   return SELECTORS.panelUnknownStatusParts.some((part) => status.includes(part));
 }
 
@@ -94,19 +115,92 @@ export function minutesOfDay(time: string): number {
 }
 
 /**
- * 指示の時刻 (会話の時刻の区切り、今日の分は HH:MM) から数分のうちに始まった今日の項目を返す。
- * 送った時刻が複数あるときは、時刻ごとに近くがちょうど 1 件のときだけその項目を採る。
- * 追記で最後の時刻が進んでも、最初の指示で始まった項目を拾い続けるため。
- * ある時刻の間に他のスレッドの項目もあれば、どちらのものか分からないのでその時刻では返さない。
+ * 送った時刻のうち、その指示の後に会話へ Muse の発言や作業の跡が出たものを返す。
+ * 区切りと送った時刻が合えばその区切りの最初の human 発言、合わなければ区切りが送った時刻より前の最後の human 発言をその指示とみなす。
+ * activeTrace は停止ボタン・生成中・許可のカードのような、いま会話の列にある作業の跡。
  */
-export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
+export function backedSentAts(
+  entries: readonly ConversationEntry[],
+  sentAts: readonly string[],
+  activeTrace = false,
+): string[] {
+  let latestHuman = -1;
+  entries.forEach((entry, index) => {
+    if (entry.role === "human") latestHuman = index;
+  });
+  const backed: string[] = [];
+  for (const sentAt of new Set(sentAts)) {
+    if (!TIME_RE.test(sentAt)) continue;
+    const sent = minutesOfDay(sentAt);
+    let candidate = entries.findIndex(
+      (entry) =>
+        entry.role === "human" &&
+        typeof entry.sentAt === "string" &&
+        TIME_RE.test(entry.sentAt) &&
+        minutesOfDay(entry.sentAt) === sent,
+    );
+    if (candidate < 0) {
+      entries.forEach((entry, index) => {
+        if (
+          entry.role === "human" &&
+          typeof entry.sentAt === "string" &&
+          TIME_RE.test(entry.sentAt) &&
+          minutesOfDay(entry.sentAt) < sent
+        ) {
+          candidate = index;
+        }
+      });
+    }
+    if (candidate < 0) continue;
+    const hasAssistantAfter = entries
+      .slice(candidate + 1)
+      .some((entry) => entry.role === "assistant");
+    if (hasAssistantAfter || (activeTrace && candidate === latestHuman)) backed.push(sentAt);
+  }
+  return backed;
+}
+
+const GENERIC_IDENTITY_TOKENS = new Set([
+  "main",
+  "master",
+  "develop",
+  "development",
+  "trunk",
+  "workspace",
+]);
+
+/** 項目や詳細に lease・task・作業ブランチ・作業場所の固有の文字列が出ているか */
+export function panelItemHasIdentity<T extends RawPanelItem>(
+  item: T,
+  identityTokens: readonly string[] = [],
+): boolean {
+  const tokens = [...new Set(identityTokens.map((token) => token.trim().toLowerCase()))].filter(
+    (token) => token.length >= 7 && !GENERIC_IDENTITY_TOKENS.has(token),
+  );
+  if (tokens.length === 0) return false;
+  const text = [...item.lines, ...(item.detailLines ?? [])].join("\n").toLowerCase();
+  return tokens.some((token) => text.includes(token));
+}
+
+/**
+ * 指示の時刻から数分のうちに始まった今日の項目を、会話側の裏付けがある時刻か、
+ * 項目・詳細の固有文字列でこの lease のものと分かる場合だけ返す。
+ * 時刻に合う候補があっても裏付けが無い、または候補が複数あって絞れないときは unknown とする。
+ * 追記で最後の時刻が進んでも、最初の指示に裏付けがあればその項目を拾い続ける。
+ */
+export function attributeThreadPanelItemsBySentAt<T extends RawPanelItem>(
   items: readonly T[],
   sentAt: string | null | readonly string[],
-): T[] {
+  backedSentAt: readonly string[],
+  identityTokens: readonly string[] = [],
+): PanelAttribution<T> {
   const sentAts = (Array.isArray(sentAt) ? sentAt : [sentAt]).filter(
     (s): s is string => typeof s === "string" && TIME_RE.test(s),
   );
+  const backed = new Set(backedSentAt.filter((s) => TIME_RE.test(s)));
   const picked = new Set<T>();
+  const candidates = new Set<T>();
+  let unknown = false;
   for (const one of new Set(sentAts)) {
     const sent = minutesOfDay(one);
     const near = items.filter((item) => {
@@ -115,9 +209,31 @@ export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
       const lag = minutesOfDay(parsed.time) - sent;
       return lag >= 0 && lag <= START_LAG_MINUTES;
     });
-    if (near.length === 1 && near[0]) picked.add(near[0]);
+    for (const item of near) candidates.add(item);
+    const identified = near.filter((item) => panelItemHasIdentity(item, identityTokens));
+    if (identified.length > 0) {
+      for (const item of identified) picked.add(item);
+    } else if (near.length === 1 && near[0] && backed.has(one)) {
+      picked.add(near[0]);
+    } else if (near.length > 0) {
+      unknown = true;
+    }
   }
-  return items.filter((item) => picked.has(item));
+  const selected = items.filter((item) => picked.has(item));
+  return {
+    state: selected.length > 0 ? "matched" : unknown ? "unknown" : "none",
+    items: selected,
+    candidates: items.filter((item) => candidates.has(item)),
+  };
+}
+
+export function selectThreadPanelItemsBySentAt<T extends RawPanelItem>(
+  items: readonly T[],
+  sentAt: string | null | readonly string[],
+  backedSentAt: readonly string[],
+  identityTokens: readonly string[] = [],
+): T[] {
+  return attributeThreadPanelItemsBySentAt(items, sentAt, backedSentAt, identityTokens).items;
 }
 
 /**

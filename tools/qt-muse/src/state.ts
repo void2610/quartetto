@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
-import { isPanelBusy, isPanelStatusUnknown } from "./panel.js";
+import { type PanelAttributionState, isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
 export type MuseTaskState =
   | "running"
@@ -145,8 +145,10 @@ export interface MuseStatus {
   muse_error?: string;
   report?: QtReport | null;
   diagnostics?: string;
-  /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
+  /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態)。活動項目を確定できなければ unknown */
   panel_status?: string | null;
+  /** 活動項目の候補はあるが、このスレッドのものと確定できないときだけ unknown */
+  panel_state?: "unknown";
   /** 会話の列に停止ボタン (または生成中属性) が見えるか。panel の busy とは別信号 */
   stop_visible?: boolean;
   /** panel_status が作業中の表示なら true、idle なら false、読めなければ null */
@@ -159,7 +161,7 @@ export interface MuseStatus {
   /** 項目の照合に使った、送った時刻の並び (画面の区切りと控えを合わせたもの)。
    *  項目が拾えなかったときに、どの時刻で照合したかを外から見分けられるようにする */
   sent_ats?: string[];
-  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
+  /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数。確定できない候補だけなら null */
   thread_open_items?: number | null;
   /** 照合できた未完了項目があり、このスレッドが作業中と読めるか。照合できない項目では true にならない */
   thread_item_running?: boolean;
@@ -191,6 +193,8 @@ export interface RawObservation {
   } | null;
   /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
+  /** 活動項目とこのスレッドの対応。unknown のときは項目の文を status に出さない */
+  panelState?: PanelAttributionState;
   /** このスレッドのものと確定できた項目の経過の行だけ (driver が照合して入れる)。
    *  確定できない項目の行をここへ入れてはいけない (ほかのスレッドの実行中で running にしないため) */
   panelActiveLines?: string[];
@@ -376,22 +380,29 @@ export function writeSideChatScanRecord(
 /** 照合できた未完了項目から、このスレッドが作業中と読めるか。
  *  経過の行だけ (threadOpenItems 無し) では作業中としない: 行が照合を通った証拠にならないため */
 export function threadItemRunning(obs: RawObservation): boolean {
-  return (obs.threadOpenItems ?? 0) >= 1;
+  return (
+    obs.panelState !== "unknown" && obs.panelStatus !== "unknown" && (obs.threadOpenItems ?? 0) >= 1
+  );
 }
 
 /** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
+  const panelUnknown = obs.panelState === "unknown" || obs.panelStatus === "unknown";
+  const panelStatus = panelUnknown ? "unknown" : obs.panelStatus;
+  const threadOpenItems = panelUnknown ? null : obs.threadOpenItems;
   // 照合に使った時刻の並びは、どの状態でも返す (項目が拾えなかったときの見分けのため)
   const sent = {
     ...(obs.sentAts === undefined ? {} : { sent_ats: obs.sentAts }),
     ...(obs.queuedLost?.length ? { queued_reply_lost: obs.queuedLost } : {}),
     // 判定には使わず、見張りが急かしの判断に使う信号としてそのまま返す
     stop_visible: obs.stopVisible,
-    busy: isPanelStatusUnknown(obs.panelStatus ?? null)
-      ? null
-      : isPanelBusy(obs.panelStatus ?? null),
-    ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
-    ...(obs.threadOpenItems === undefined ? {} : { thread_open_items: obs.threadOpenItems }),
+    busy:
+      panelUnknown || isPanelStatusUnknown(panelStatus ?? null)
+        ? null
+        : isPanelBusy(panelStatus ?? null),
+    ...(panelStatus === undefined ? {} : { panel_status: panelStatus }),
+    ...(panelUnknown ? { panel_state: "unknown" as const } : {}),
+    ...(threadOpenItems === undefined ? {} : { thread_open_items: threadOpenItems }),
     thread_item_running: threadItemRunning(obs),
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
@@ -431,12 +442,16 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     return { state: "muse_error", last_messages: obs.messages, muse_error: museError, ...sent };
   }
   const panel = {
-    ...(obs.panelStatus === undefined ? {} : { panel_status: obs.panelStatus }),
-    ...(obs.panelActiveLast === undefined ? {} : { panel_active_last: obs.panelActiveLast }),
-    ...(obs.panelActiveLines === undefined || obs.panelActiveLines.length === 0
+    ...(panelStatus === undefined ? {} : { panel_status: panelStatus }),
+    ...(panelUnknown
+      ? { panel_active_last: null }
+      : obs.panelActiveLast === undefined
+        ? {}
+        : { panel_active_last: obs.panelActiveLast }),
+    ...(panelUnknown || obs.panelActiveLines === undefined || obs.panelActiveLines.length === 0
       ? {}
       : { panel_active_lines: obs.panelActiveLines }),
-    ...(obs.threadOpenItems === undefined ? {} : { thread_open_items: obs.threadOpenItems }),
+    ...(threadOpenItems === undefined ? {} : { thread_open_items: threadOpenItems }),
     ...sent,
   };
   if (obs.stopVisible) {
@@ -450,21 +465,22 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
   // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Conductor の指示書なら、
   // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
   if (isConductorMessage(last)) {
-    // FIX-51 (取りこぼし): パネルの状態が分からない (null や「接続中…」) ときも running に倒す。
-    // needs_input は、パネルの状態が読めていて idle のときだけ (isPanelBusy が false で
-    // isPanelStatusUnknown でもない場合に限る)
-    return isPanelBusy(obs.panelStatus ?? null) || isPanelStatusUnknown(obs.panelStatus ?? null)
+    // 活動項目を確定できない unknown 自体は、作業中とも返事待ちとも決める信号にしない。
+    // 最後の発言が Conductor という従来の形で返し、見張り側では unknown で判定を早めも遅らせもしない。
+    // パネル自体が読めない null や「接続中…」は、従来どおり running に倒す
+    if (panelUnknown) return { state: "needs_input", last_messages: obs.messages, ...panel };
+    return isPanelBusy(panelStatus ?? null) || isPanelStatusUnknown(panelStatus ?? null)
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
   const report = reportSinceConductor(obs.messages, obs.owner);
   // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
   // 活動の項目は照合できたものだけを上の threadItemRunning で使う
-  if (!report && isPanelBusy(obs.panelStatus ?? null)) {
+  if (!report && !panelUnknown && isPanelBusy(panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   // FIX-44: パネルの状態が分からない (接続中… や null) ときは done に倒さず running とする
-  if (!report && isPanelStatusUnknown(obs.panelStatus ?? null)) {
+  if (!report && !panelUnknown && isPanelStatusUnknown(panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   // 応答が済んでいて報告があるか、少なくとも発言があれば done とみなす

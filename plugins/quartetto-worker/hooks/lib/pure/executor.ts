@@ -19,6 +19,8 @@ export type ExecStatus =
       /** Muse の panel が作業中表示か。読めなければ null */
       busy?: boolean | null;
       panel_status?: string | null;
+      /** 活動項目の候補はあるが、この lease のものと確定できないときだけ unknown */
+      panel_state?: "unknown";
       last_message_head?: string | null;
       /** スレッドと照合できた未完了の活動項目の数。読めなければ null (急かしの判断と記録に使う) */
       thread_open_items?: number | null;

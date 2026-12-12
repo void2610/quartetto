@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  attributeThreadPanelItemsBySentAt,
+  backedSentAts,
   isPanelBusy,
   panelStatus,
   parsePanelItem,
@@ -112,8 +114,8 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
       day: "今日",
       link: null,
     };
-    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:36")).toEqual([fixing]);
-    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:40")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:36", ["12:36"])).toEqual([fixing]);
+    expect(selectThreadPanelItemsBySentAt([fixing, earlier], "12:40", ["12:40"])).toEqual([]);
   });
 
   it("指示の次の分に始まった項目も拾い、数分より後か、その間に他の項目もあれば拾わない", () => {
@@ -124,18 +126,22 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
       link: null,
     };
     const earlier = { ...started, lines: ["前の作業", "済み", "8:37"], iconPath: DONE_ICON };
-    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:51")).toEqual([started]);
-    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:48")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:51", ["11:51"])).toEqual([
+      started,
+    ]);
+    expect(selectThreadPanelItemsBySentAt([started, earlier], "11:48", ["11:48"])).toEqual([]);
     const other = { ...started, lines: ["別のスレッド", "実行中", "11:53"] };
-    expect(selectThreadPanelItemsBySentAt([started, other], "11:51")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([started, other], "11:51", ["11:51"])).toEqual([]);
   });
 
   it("同じ時刻の項目が他にもあるか、昨日の項目か、時刻が読めなければ拾わない", () => {
     const mine = { lines: ["作業", "実行中", "05:03"], iconPath: null, day: "今日", link: null };
-    expect(selectThreadPanelItemsBySentAt([mine, itemNoLink], "05:03")).toEqual([]);
-    expect(selectThreadPanelItemsBySentAt([{ ...mine, day: "昨日" }], "05:03")).toEqual([]);
-    expect(selectThreadPanelItemsBySentAt([mine], null)).toEqual([]);
-    expect(selectThreadPanelItemsBySentAt([mine], "昨日 05:03")).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, itemNoLink], "05:03", ["05:03"])).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([{ ...mine, day: "昨日" }], "05:03", ["05:03"])).toEqual(
+      [],
+    );
+    expect(selectThreadPanelItemsBySentAt([mine], null, [])).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine], "昨日 05:03", [])).toEqual([]);
   });
 
   it("追記を送って最後の時刻が進んでも、最初の指示で始まった項目を拾い続ける", () => {
@@ -147,12 +153,14 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
       link: null,
     };
     const earlier = { ...mine, lines: ["前の作業", "済み", "8:37"], iconPath: DONE_ICON };
-    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50", "15:48"])).toEqual([
-      mine,
-    ]);
+    expect(
+      selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50", "15:48"], ["15:48"]),
+    ).toEqual([mine]);
     // 最後の時刻 (16:01) だけでは拾えないことも確かめる
-    expect(selectThreadPanelItemsBySentAt([mine, earlier], "16:01")).toEqual([]);
-    expect(selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50"])).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, earlier], "16:01", ["16:01"])).toEqual([]);
+    expect(
+      selectThreadPanelItemsBySentAt([mine, earlier], ["16:01", "15:50"], ["16:01", "15:50"]),
+    ).toEqual([]);
   });
 
   it("送った時刻の並びでも、同じ時刻の近くに他のスレッドの項目があれば選ばない", () => {
@@ -163,8 +171,81 @@ describe("スレッドと項目の照合 (2026-11-30)", () => {
       link: null,
     };
     const other = { ...mine, lines: ["別のスレッド", "実行中", "15:49"] };
-    expect(selectThreadPanelItemsBySentAt([mine, other], ["16:01", "15:50", "15:48"])).toEqual([]);
-    expect(selectThreadPanelItemsBySentAt([mine, other], ["15:48"])).toEqual([]);
+    expect(
+      selectThreadPanelItemsBySentAt([mine, other], ["16:01", "15:50", "15:48"], ["15:48"]),
+    ).toEqual([]);
+    expect(selectThreadPanelItemsBySentAt([mine, other], ["15:48"], ["15:48"])).toEqual([]);
+  });
+
+  it("同じ活動項目に2つのスレッドの sentAt が当たっても、会話側の裏付けがある方だけが受け取る", () => {
+    const item = {
+      lines: ["検証", "別のコマンドを実行しています", "19:08"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const backedEntries = [
+      { role: "human" as const, sentAt: "19:08" },
+      { role: "assistant" as const },
+    ];
+    const unbackedEntries = [{ role: "human" as const, sentAt: "19:08" }];
+    expect(backedSentAts(backedEntries, ["19:08"])).toEqual(["19:08"]);
+    expect(backedSentAts(unbackedEntries, ["19:08"])).toEqual([]);
+    expect(
+      attributeThreadPanelItemsBySentAt([item], ["19:08"], backedSentAts(backedEntries, ["19:08"])),
+    ).toEqual({ state: "matched", items: [item], candidates: [item] });
+    expect(
+      attributeThreadPanelItemsBySentAt(
+        [item],
+        ["19:08"],
+        backedSentAts(unbackedEntries, ["19:08"]),
+      ),
+    ).toEqual({ state: "unknown", items: [], candidates: [item] });
+  });
+
+  it("会話側の跡が無くても、項目や詳細の固有文字列が合えばその lease の項目として受け取る", () => {
+    const item = {
+      lines: ["検証", "コマンドを実行しています", "19:08"],
+      detailLines: ["cd ~/workspace/demo-tsk0123 && pnpm test を実行していますは実行中です。"],
+      iconPath: SPINNER_ICON,
+      day: "今日",
+      link: null,
+    };
+    const other = {
+      ...item,
+      lines: ["別の検証", "work/tsk_9999999999999999 を確認しています", "19:09"],
+      detailLines: ["cd ~/workspace/demo-tsk9999 && pnpm test を実行していますは実行中です。"],
+    };
+    expect(
+      attributeThreadPanelItemsBySentAt(
+        [item, other],
+        ["19:08"],
+        [],
+        ["tsk0123", "work/tsk_0123456789abcdef"],
+      ),
+    ).toEqual({ state: "matched", items: [item], candidates: [item, other] });
+    expect(attributeThreadPanelItemsBySentAt([item, other], ["19:08"], [], ["tsk9999"])).toEqual({
+      state: "matched",
+      items: [other],
+      candidates: [item, other],
+    });
+    expect(attributeThreadPanelItemsBySentAt([item], ["19:08"], [], ["main"])).toEqual({
+      state: "unknown",
+      items: [],
+      candidates: [item],
+    });
+  });
+
+  it("追記の後に返事が無くても、最初の指示の後に作業の跡があればその時刻は裏付けられる", () => {
+    const entries = [
+      { role: "human" as const, sentAt: "15:48" },
+      { role: "assistant" as const },
+      // 続けて送った発言の前には新しい区切りが出ず、前の区切りが見える
+      { role: "human" as const, sentAt: "15:48" },
+    ];
+    expect(backedSentAts(entries, ["16:01", "15:50", "15:48"])).toEqual(["15:48"]);
+    // 停止ボタンなどの作業の跡が会話の列にあれば、返事の発言がまだ無くても裏付けになる
+    expect(backedSentAts([{ role: "human", sentAt: "19:08" }], ["19:08"], true)).toEqual(["19:08"]);
   });
 
   it("印のない項目 (実画面の通常の形) は、どのスレッドのものとも確定できないので拾わない", () => {
@@ -269,6 +350,29 @@ describe("MU-20 状態の変換", () => {
         panelActiveLast: "cd ~/workspace/other && sed … を実行中",
       }).state,
     ).toBe("needs_input");
+  });
+
+  it("裏付けが無く unknown のときは、活動項目の文を panel_status と経過に出さず作業中にもしない", () => {
+    const status = toMuseStatus({
+      ...base,
+      messages: ["自分:\n\n指示書"],
+      panelStatus: "別のコマンドを実行しています",
+      panelState: "unknown",
+      panelActiveLines: ["別のコマンドを実行していますは実行中です。"],
+      panelActiveLast: "別のコマンドを実行していますは実行中です。",
+      threadOpenItems: 1,
+    });
+    expect(status).toMatchObject({
+      state: "needs_input",
+      panel_status: "unknown",
+      panel_state: "unknown",
+      busy: null,
+      panel_active_last: null,
+      thread_open_items: null,
+      thread_item_running: false,
+    });
+    expect(status).not.toHaveProperty("panel_active_lines");
+    expect(JSON.stringify(status)).not.toContain("別のコマンド");
   });
 
   it("照合できた未完了項目があれば、停止ボタンも busy も無くても running (長いコマンドの実行中)", () => {
