@@ -1,3 +1,4 @@
+import { workerProfile } from "./pure/worker-profile.js";
 import { MUSE_ERROR_MESSAGE, MUSE_NUDGE_HEAD } from "./executors/muse.js";
 import { NUDGE_STILL_MS } from "./lease-motion.js";
 import { state } from "./state.js";
@@ -38,7 +39,7 @@ export function museRunningNudgeText(minutes: number): string {
   return `${MUSE_NUDGE_HEAD}コマンドの実行が${minutes}分続いていますが、止めていません。このコマンドが終わったら、出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 }
 
-export async function recoverResponse(
+async function recoverMuseResponse(
   ctx: WakeContext,
   lease: ActiveLease,
   label: string,
@@ -82,4 +83,31 @@ export async function recoverResponse(
     return true;
   }
   return false;
+}
+
+interface RecoveryPolicy {
+  skipResting: boolean;
+  nudge?: {
+    text: (minutes: number) => string;
+    runningText: (minutes: number) => string;
+    failureText: typeof museNudgeFailedText;
+  };
+  recover?: typeof recoverMuseResponse;
+}
+
+const policies: Record<"passive" | "thread", RecoveryPolicy> = {
+  passive: { skipResting: false },
+  thread: {
+    skipResting: true,
+    nudge: {
+      text: museNudgeText,
+      runningText: museRunningNudgeText,
+      failureText: museNudgeFailedText,
+    },
+    recover: recoverMuseResponse,
+  },
+};
+
+export function recoveryFor(kind: string | undefined): RecoveryPolicy {
+  return policies[workerProfile(kind ?? "")?.recovery ?? "passive"];
 }
