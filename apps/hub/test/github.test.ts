@@ -1,8 +1,5 @@
 // FIX-22: GitHub webhook (10節) と PJ-01〜PJ-03、GH-06 のテスト
 import { createHmac, generateKeyPairSync } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
@@ -18,6 +15,7 @@ import {
 } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 import { PROJECT_CONFIG, executorBody, projectBody } from "./fixtures.js";
+import { applyMigrations } from "./read-cost.js";
 
 const TOKEN = "test-token";
 const SECRET = "test-webhook-secret";
@@ -100,25 +98,7 @@ beforeAll(async () => {
     d1Databases: { DB: "quartetto-github-test" },
   });
   db = wrapD1Database(await mf.getD1Database("DB"));
-  const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-  const sql = [
-    await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
-  ].join("\n");
-  const statements: string[] = [];
-  let current = "";
-  let inTrigger = false;
-  for (const line of sql.split("\n")) {
-    current += `${line}\n`;
-    if (/CREATE TRIGGER/i.test(line)) inTrigger = true;
-    if (line.trimEnd().endsWith(";")) {
-      if (inTrigger && !/^\s*END;/.test(line)) continue;
-      inTrigger = false;
-      statements.push(current.trim().replace(/;$/, ""));
-      current = "";
-    }
-  }
-  await db.batch(statements.filter((s) => s.length > 0).map((s) => db.prepare(s)));
+  await applyMigrations(db);
   env = {
     DB: db,
     HUB_TOKEN: TOKEN,
@@ -561,10 +541,11 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     const second = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
     expect(second.status).toBe(409);
     expect((second.body as { error: { code: string } }).error.code).toBe("project_archived");
-    await req("/v1/executors/mac-a", {
+    const executor = await req("/v1/executors/mac-a", {
       method: "PUT",
       body: JSON.stringify(executorBody("claude-local", "mac-a", { capabilities: ["coding"] })),
     });
+    expect(executor.status).toBe(200);
     const lease = await req("/v1/leases", {
       method: "POST",
       body: JSON.stringify({ project_id: "demo", executor_id: "mac-a" }),
