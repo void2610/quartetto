@@ -106,6 +106,13 @@ export function stopUntilOf(windows: readonly UsageWindow[]): string | null {
 export function usageWindowLabel(kind: string): string {
   if (kind === "five_hour") return "5時間";
   if (kind === "seven_day") return "1週間";
+  if (kind === "primary") return "第1枠";
+  if (kind === "secondary") return "第2枠";
+  if (/^minutes_\d+$/.test(kind)) {
+    const minutes = Number(kind.slice("minutes_".length));
+    if (minutes % 1440 === 0) return `${minutes / 1440}日`;
+    return minutes % 60 === 0 ? `${minutes / 60}時間` : `${minutes}分`;
+  }
   if (kind === "spend_limit") return "利用額";
   if (kind === "extra_tokens") return "追加トークン";
   return kind;
