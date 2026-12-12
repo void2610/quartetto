@@ -96,6 +96,7 @@ function fakeCapsWithPolicy(
       return jsonResponse(201, {
         id: "lse_bbbbbbbbbbbbbbbb",
         executor_id: "ex1",
+        ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
@@ -108,6 +109,7 @@ function fakeCapsWithPolicy(
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
         executor_id: "ex1",
+        ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
