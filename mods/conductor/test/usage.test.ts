@@ -1,6 +1,6 @@
 import { AGENT_CATALOG, METERED_KINDS } from "@quartetto/core/pure/agent-catalog";
 import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartetto/core/pure/usage";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
 import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
@@ -597,4 +597,39 @@ it("計測対象の全種類で実行と使用量の両方の処理を解決で�
       createAdapter({} as Caps, source.kind === "claude" ? "claude-local" : source.kind),
     ).not.toBeNull();
   }
+});
+
+it("Muse の応答待ちでも Claude の通知を渡し、同じ枠は重ねずにほかの枠を再測定する", async () => {
+  state.poolUsage = {};
+  const { caps } = fakeCaps();
+  const fetch = caps.fetch;
+  caps.fetch = async (url, init) =>
+    url.endsWith("/agents")
+      ? { ok: true, status: 200, text: JSON.stringify({ items: [{ id: "muse", kind: "muse" }] }) }
+      : fetch(url, init);
+  let finish!: (windows: UsageWindow[]) => void;
+  const pending = new Promise<UsageWindow[]>((resolve) => {
+    finish = resolve;
+  });
+  const slow = vi.fn(() => pending);
+  const quick = vi.fn(async () => windows(85, 20));
+  const report = vi.fn(async () => {});
+  const tick = (time: number) =>
+    usageTicks(
+      caps,
+      "https://hub",
+      new Date(time),
+      { [CLAUDE_USAGE_POOL_ID]: quick, [MUSE_POOL_ID]: slow },
+      report,
+    );
+  const start = Date.parse("2026-11-30T01:00:00Z");
+  const first = tick(start);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  await tick(start + AGENT_CATALOG.muse.usage.measureEveryMs);
+  expect(quick).toHaveBeenCalledTimes(2);
+  expect(slow).toHaveBeenCalledTimes(1);
+  finish([]);
+  await first;
+  await tick(start + 2 * AGENT_CATALOG.muse.usage.measureEveryMs);
+  expect(slow).toHaveBeenCalledTimes(2);
 });

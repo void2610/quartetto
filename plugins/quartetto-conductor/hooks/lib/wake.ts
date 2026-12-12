@@ -3,6 +3,7 @@ import { hubGet } from "./hub-client.js";
 import { RUNNER_CHECK_EVERY_MS } from "./infra-watch.js";
 import { organizerTick } from "./organizer.js";
 import { state } from "./state.js";
+import { usageTicks } from "./usage.js";
 import { monitorAgenda, monitorInstructions } from "./wake-agenda.js";
 import {
   type HubEvent,
@@ -13,7 +14,7 @@ import {
 } from "./wake-context.js";
 import { readHubEvents } from "./wake-events.js";
 import { monitorPrs, monitorRunners } from "./wake-github.js";
-import { monitorMemory, monitorUsage, sweepHosts } from "./wake-infrastructure.js";
+import { monitorMemory, sweepHosts } from "./wake-infrastructure.js";
 import {
   type EnqueueInput,
   type WakeRecheck,
@@ -115,7 +116,6 @@ const monitors: readonly WakeMonitor[] = [
   { run: monitorAgenda },
   { run: sweepHosts },
   { run: monitorMemory },
-  { run: monitorUsage },
 ];
 
 export async function wakeTick(
@@ -186,9 +186,30 @@ export function skipWhileRunning(run: () => Promise<unknown>): () => void {
   };
 }
 
+async function monitorUsage(caps: Caps, hubUrl: string) {
+  await usageTicks(caps, hubUrl, new Date(), {}, async (wake) => {
+    const added = enqueue({
+      kind: "usage",
+      ref: wake.poolId,
+      action: wake.level,
+      category: wake.attention ? "attention" : "info",
+      text: wake.reason,
+      dedupe: wake.key,
+      replaceRef: true,
+    });
+    if (!added) return;
+    await persistWakeQueue(caps);
+    armFlush(caps, hubUrl);
+  });
+}
+
 /** WK-01: 起床ループを始める */
 export function startWakeLoop(caps: Caps, hubUrl: string, deps: WakeDeps = {}): void {
   void initEventCursor(caps, hubUrl).catch(() => undefined);
+  // 2分単位の見回りで5分の測定周期が6分に延びないよう、契約ごとの時刻は毎分確認する。
+  caps.clockEvery(60_000, () => {
+    void monitorUsage(caps, hubUrl).catch(() => undefined);
+  });
   caps.clockEvery(
     WAKE_INTERVAL_MS,
     skipWhileRunning(() => wakeTick(caps, hubUrl, deps)),
