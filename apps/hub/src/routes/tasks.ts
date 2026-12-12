@@ -16,6 +16,7 @@ import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, seedTaskStates, syncHumanWait } from "../task-state.js";
 import { writeTask } from "../task-write.js";
+import { writeWaiting } from "../waiting-write.js";
 
 /** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
 const DIRECT_STATUS_ERROR =
@@ -59,17 +60,21 @@ async function dropFollowupsOnHold(db: D1Database, taskId: string): Promise<void
     .all<{ id: string }>();
   if (results.length === 0) return;
   const at = now();
-  await db.batch(
-    results.map((r) =>
-      db
-        .prepare(
-          "UPDATE agenda SET status = 'dropped', resolved_at = ?, updated_at = ? WHERE id = ? AND status = 'open'",
-        )
-        .bind(at, at, r.id),
-    ),
-  );
-  await addEvent(db, { taskId }, "agenda.dropped_by_hold", {
-    agenda_ids: results.map((r) => r.id),
+  // 知らせは呼び出し側 (タスクの更新) の writeTask が最後に1回出すので、ここでは inbox を渡さない
+  await writeWaiting({ DB: db }, async (writeRow) => {
+    for (const r of results) {
+      await writeRow({
+        kind: "agenda-update",
+        id: r.id,
+        status: "dropped",
+        resolvedAt: at,
+        updatedAt: at,
+        onlyIfOpen: true,
+      });
+    }
+    await addEvent(db, { taskId }, "agenda.dropped_by_hold", {
+      agenda_ids: results.map((r) => r.id),
+    });
   });
 }
 
