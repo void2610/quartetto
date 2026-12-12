@@ -328,7 +328,7 @@ export const MUSE_ERROR_WAKE_COUNT = 3;
 /** Muse 側の応答エラーを見たとき、mod が Conductor を起こさずに自分で送る続きの催促 */
 export const MUSE_ERROR_RETRY_TEXT = "前の応答がエラーで途切れました。続きから進めてください";
 export function museNudgeText(minutes: number): string {
-  return `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${minutes}分変わらないので、いまの作業を止めました。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
+  return `${MUSE_NUDGE_HEAD}発言も作業中の表示も手順も${minutes}分変わらないので、見回りに来ました。作業は止めていません。走らせていたコマンドの出力と終了状態を直接見て、続きから進めてください。結果が自動で届くのを待たないでください。長いコマンドは出力をファイルに書かせて裏で走らせ、そのファイルを見に行ってください。止まる必要があるなら、何を待っているかを1行で返してください。`;
 }
 export const MUSE_NUDGE_TEXT = museNudgeText(NUDGE_STILL_MS / 60_000);
 /** 実行中のコマンドを止めずに送る急かし。Muse はコマンドの区切りで読む */
@@ -406,7 +406,7 @@ export interface WakeDeps {
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
-  /** 停滞した Worker の作業を止めてから送る急かし。無ければ sendExec で送る */
+  /** 停滞した Worker へ作業を止めずに送る急かし。無ければ sendExec で送る */
   nudgeExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
 
@@ -921,7 +921,7 @@ export async function wakeTick(
           "nudge",
           running
             ? `${waited} 分動かず、コマンドを止めずに急かした（実行中: ${running}）`
-            : `${waited} 分動かず、作業を止めて急かした`,
+            : `${waited} 分動かず、作業を止めずに急かした`,
           watchSignalPayload(lease.id, act.silentMinutes),
         );
         // 止めても同じ待ち方を繰り返すなら、急かしでは直らないので Conductor にやり方を指示し直させる
@@ -942,7 +942,7 @@ export async function wakeTick(
           "mod",
           lease.id,
           "nudge",
-          `${label}が${waited}分動かないため、mod が${running ? "コマンドを止めずに" : "作業を止めて"}急かしました`,
+          `${label}が${waited}分動かないため、mod が作業を止めずに急かしました`,
           leaseOpen(lease.id),
         );
         return;

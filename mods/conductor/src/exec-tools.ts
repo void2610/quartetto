@@ -870,6 +870,8 @@ export async function execStatusForLease(
   busy?: boolean | null;
   panel_status?: string | null;
   last_message_head?: string | null;
+  thread_open_items?: number | null;
+  panel_active_last?: string | null;
 } | null> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = createAdapter(caps, adapterKindOf(ctx));
@@ -887,11 +889,14 @@ export async function execStatusForLease(
     busy?: boolean | null;
     panel_status?: string | null;
     last_message_head?: string | null;
+    thread_open_items?: number | null;
+    panel_active_last?: string | null;
   };
 }
 
 /** FIX-11 用: 起床ループから Worker へ文章を送る */
-/** 作業中の Worker は送られた文を作業が終わるまで読まないので、いまの作業を止めてから送る */
+/** 急かしでも作業は止めない (2026-12-12: 長いコマンドの最中を止めてしまった)。
+ *  送った文は区切りで読まれる。止めるかどうかは Conductor が決める */
 export async function execNudgeForLease(
   caps: Caps,
   hubUrl: string,
@@ -899,9 +904,7 @@ export async function execNudgeForLease(
   text: string,
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
-  const adapter = adapterFor(caps, ctx);
-  await adapter.interrupt?.(ctx);
-  await adapter.send(ctx, text);
+  await adapterFor(caps, ctx).send(ctx, text);
   noteSent(lease.id, new Date());
 }
 

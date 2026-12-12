@@ -76,7 +76,7 @@ export const DIAGNOSTICS_DIR =
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
 export const NEW_SIDE_CHAT_TIMEOUT_MS = 30_000;
-const REPLY_PERSISTED_WAIT_MS = 10_000;
+const REPLY_PERSISTED_WAIT_MS = 20_000;
 
 /** 送信の要求が 2 秒続けて無くなるまで待つ。30 秒で諦める */
 async function waitSendsSettled(page: Page, pending: () => number): Promise<void> {
@@ -895,6 +895,13 @@ export class MuseDriver {
           }
         }
       }
+      // needs_approval を返す前に、承認側のボタンが会話の列に実際に見えることを確かめる。
+      // 許可しない側だけ・一瞬だけ出たカードで返すと、承認操作がボタンを見つけられず失敗する
+      // (2026-12-12 実測)。確かめ直して無ければ、カードは無かったものとして通常の判定に回す
+      let approvalButtonPresent: boolean | undefined;
+      if (permissionText || approvalText) {
+        approvalButtonPresent = await this.approveButtonPresent(page);
+      }
       // Muse 側の応答エラーは発言だけでなく画面の表示からも探す
       let errorText = detectMuseError(messages[messages.length - 1] ?? "");
       if (!errorText) {
@@ -935,13 +942,16 @@ export class MuseDriver {
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
           : [];
       const activeLines = active.flatMap((a) => a.lines);
-      const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null);
+      const threadOpenItems = parsedPanel.filter((p) => p.item && !p.item.done).length;
+      // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
+      const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null || threadOpenItems >= 1);
       const obs: RawObservation = {
         ...(owner ? { owner } : {}),
         ...(queuedLost.length > 0 ? { queuedLost } : {}),
         stopVisible: stop !== null && !hasReport,
         approvalText,
         permissionText,
+        ...(approvalButtonPresent === undefined ? {} : { approvalButtonPresent }),
         messages,
         errorText,
         panelStatus: panelRaw ? panelStatus(panelRaw.lines) : null,
@@ -949,7 +959,7 @@ export class MuseDriver {
         panelActiveLast:
           activeLines.length > 0 ? (activeLines[activeLines.length - 1] ?? null) : null,
         sentAts,
-        threadOpenItems: parsedPanel.filter((p) => p.item && !p.item.done).length,
+        threadOpenItems,
       };
       return toMuseStatus(obs);
     } catch (err) {
@@ -1327,6 +1337,17 @@ export class MuseDriver {
     return pickPermissionCardText(ancestorTexts) ?? "許可を求められています";
   }
 
+  /** 会話の列に承認側のボタン (許可する・承認する・一度だけ許可・素の許可) が見えるか */
+  private async approveButtonPresent(page: Page): Promise<boolean> {
+    for (const part of SELECTORS.approvalNameParts) {
+      if (await findButtonInConversation(page, part)) return true;
+    }
+    for (const name of SELECTORS.approvalExactNames) {
+      if (await findButtonInConversation(page, name, true)) return true;
+    }
+    return false;
+  }
+
   /** 会話の列に許可/承認のボタンが残っているか (カードが消えたかの確認用) */
   private async permissionButtonPresent(page: Page): Promise<boolean> {
     const labels: string[] = [];
@@ -1432,25 +1453,22 @@ export class MuseDriver {
     );
   }
 
-  /** 読み直した会話に送った文が残っているか。読み込みに 3 秒以上かかることがある (2026-12-10 実測) ので、2 回読み直して待つ */
+  /** 読み直した会話に送った文が残っているか。VM 接続と履歴の描画に時間がかかることがあるので
+   *  2 回読み直して待つ。バブルの素の innerText は content-visibility で画面外が空になるため、
+   *  history と同じ読み手 (readRawWindow) で読む (2026-12-12: 残っていた文を残っていないと判定した) */
   private async persistedAfterReload(page: Page, text: string): Promise<boolean> {
     for (let reload = 0; reload < 2; reload++) {
       await page.reload({ waitUntil: "domcontentloaded" });
       const deadline = Date.now() + REPLY_PERSISTED_WAIT_MS;
       while (Date.now() < deadline) {
         await page.waitForTimeout(1_000);
-        if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text, 20)) {
-          return true;
-        }
+        const window = await readRawWindow(page).catch(() => null);
+        if (!window) continue;
+        const texts = messagesFromWindow(window.order, window.raw).map((m) => m.text);
+        if (replyLanded(texts, text, 20)) return true;
       }
     }
     return false;
-  }
-
-  /** スレッドが実行中か (生成中か、会話の列に停止ボタンがある) */
-  private async threadRunning(page: Page): Promise<boolean> {
-    if ((await page.locator(SELECTORS.streamingSelector).count()) > 0) return true;
-    return (await findButtonInConversation(page, SELECTORS.stopNamePart)) !== null;
   }
 
   /** 承認や追加指示への返信を送る。実行中の Muse へ送って区切りまで会話に出ないときは queued を返す */
@@ -1472,28 +1490,17 @@ export class MuseDriver {
         await loc.waitFor({ state: "visible", timeout: 15_000 });
         return loc;
       });
-      // 送信の要求を記録し、終わるまで待ってから読み直す。残らなかったときの手がかりにもする
-      const sendLog: string[] = [];
+      // 送信の要求が終わるまで待ってから読み直す
       let pendingSends = 0;
-      const sendPath = (url: string) => new URL(url).pathname;
       page.on("request", (req) => {
         if (req.method() !== "GET") pendingSends++;
       });
       page.on("requestfinished", (req) => {
-        if (req.method() === "GET") return;
-        pendingSends--;
-        void req.response().then((res) => {
-          sendLog.push(`${req.method()} ${sendPath(req.url())} ${res?.status() ?? "?"}`);
-        });
+        if (req.method() !== "GET") pendingSends--;
       });
       page.on("requestfailed", (req) => {
-        if (req.method() === "GET") return;
-        pendingSends--;
-        sendLog.push(
-          `${req.method()} ${sendPath(req.url())} 失敗: ${req.failure()?.errorText ?? "?"}`,
-        );
+        if (req.method() !== "GET") pendingSends--;
       });
-      const runningAtSend = await this.threadRunning(page);
       await input.click();
       await page.keyboard.insertText(text);
       await page.waitForTimeout(500);
@@ -1509,16 +1516,12 @@ export class MuseDriver {
             recordSentAt(taskUrl);
             return { ok: true };
           }
-          if (runningAtSend || (await this.threadRunning(page))) {
-            recordSentAt(taskUrl);
-            recordQueuedReply(taskUrl, text);
-            return { ok: true, queued: true };
-          }
-          const diagnostics = await saveDiagnostics(page, "reply-not-persisted");
-          throw new DriverError(
-            `送った文は画面に一度出ましたが、読み直すと会話に残っていません（送信の要求: ${sendLog.join(", ") || "なし"}）`,
-            diagnostics,
-          );
+          // 読み直しで見つからなくても、一度画面に出た文は例外にしない。描画の遅れで
+          // 照合が外れることがあり (2026-12-12: 後で history に残っていた)、本当に消えた文は
+          // 控え (queued) を後の status で照らして queued_reply_lost として出す
+          recordSentAt(taskUrl);
+          recordQueuedReply(taskUrl, text);
+          return { ok: true, queued: true };
         }
       }
       const diagnostics = await saveDiagnostics(page, "reply-not-landed");

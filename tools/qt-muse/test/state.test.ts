@@ -160,6 +160,37 @@ describe("許可のカードの検出", () => {
   });
 });
 
+describe("承認ボタンの実在の確かめ", () => {
+  it("承認ボタンが無ければ needs_approval を返さない", () => {
+    // 2026-12-12: needs_approval を返したが承認ボタンが見つからず承認に失敗し、running に戻った
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: "承認を求められています (承認する)",
+      permissionText: CARD_TEXT,
+      approvalButtonPresent: false,
+      messages: ["作業中です"],
+      errorText: null,
+      panelStatus: "リンク済み",
+      threadOpenItems: 1,
+    });
+    expect(status.state).toBe("running");
+    expect(status.approval_request).toBeUndefined();
+  });
+
+  it("承認ボタンがあれば needs_approval を返す", () => {
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      permissionText: CARD_TEXT,
+      approvalButtonPresent: true,
+      messages: ["作業中です"],
+      errorText: null,
+    });
+    expect(status.state).toBe("needs_approval");
+    expect(status.permission_request).toBe(CARD_TEXT);
+  });
+});
+
 describe("status の sent_ats", () => {
   it("照合に使った時刻の並びを、どの状態でもそのまま返す", () => {
     const base = {
@@ -224,7 +255,7 @@ describe("吹き出しに分かれた Muse の応答の報告", () => {
     expect(status.report).toBeNull();
   });
 
-  it("このスレッドの済んでいない項目の数は、判定に使わず返す", () => {
+  it("このスレッドの済んでいない項目があれば、報告が無くても running で返す", () => {
     const status = toMuseStatus({
       stopVisible: false,
       approvalText: null,
@@ -233,8 +264,9 @@ describe("吹き出しに分かれた Muse の応答の報告", () => {
       panelStatus: "リンク済み",
       threadOpenItems: 1,
     });
-    expect(status.state).toBe("done");
+    expect(status.state).toBe("running");
     expect(status.thread_open_items).toBe(1);
+    expect(status.thread_item_running).toBe(true);
   });
 });
 
