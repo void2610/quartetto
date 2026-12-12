@@ -68,6 +68,8 @@ export interface CliRunOptions {
   /** run.sh や出力ファイルの置き場所 (絶対パス) */
   dir: string;
   resumeSessionId: string | null;
+  /** 実行コマンドに足す引数のシェルの断片 (引用済み)。spec の extraRunArgs が返したもの、無ければ空 */
+  extraArgs: string;
 }
 
 export interface HeadlessCliSpec {
@@ -78,6 +80,13 @@ export interface HeadlessCliSpec {
   extraRules: readonly string[];
   /** 実行コマンドのシェル断片。作業フォルダへ cd 済みの場所で走る */
   runCommand(lease: LeaseWithContext, opts: CliRunOptions): string;
+  /** 起動前にホストで確かめて runCommand へ渡す追加引数のシェルの断片。作業フォルダの実物で決まる引数 (codex の --add-dir) に使う */
+  extraRunArgs?(
+    caps: Caps,
+    lease: LeaseWithContext,
+    host: string,
+    resumeSessionId: string | null,
+  ): Promise<string>;
   /** Mac の台では GUI のセッションで動かす。ssh のセッションからはログインキーチェーンのサインインが見えない CLI (agy) に付ける */
   macGuiSession?: boolean;
   /** Mac の台で優先する、版の番号を含まない本体の写し ($HOME から)。書類フォルダの許可は実行パスに付くため */
@@ -211,18 +220,22 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
   const leaseModel = (lease: LeaseWithContext): string | null =>
     (acceptsModel ? str(lease.lease.external_ref?.model) : null) ?? modelOf(lease);
 
-  const runScript = (
+  const runScript = async (
     lease: LeaseWithContext,
     dir: string,
     resumeSessionId: string | null,
     model: string | null,
-  ) => {
+  ): Promise<string> => {
+    const extraArgs = spec.extraRunArgs
+      ? await spec.extraRunArgs(caps, lease, hostOf(lease), resumeSessionId)
+      : "";
     const command = spec.runCommand(lease, {
       binary: binaryOf(lease),
       binaryShell: '"$qt_bin"',
       model,
       dir,
       resumeSessionId,
+      extraArgs,
     });
     const fixedPath = spec.macFixedPath && onMacGui(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
     return [
@@ -248,7 +261,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const script = [
       `mkdir -p ${shellQuote(dir)}`,
       writeFileB64(`${dir}/${promptFile}`, prompt),
-      writeFileB64(`${dir}/run.sh`, runScript(lease, dir, resumeSessionId, model)),
+      writeFileB64(`${dir}/run.sh`, await runScript(lease, dir, resumeSessionId, model)),
       // 続きの実行は events.jsonl を上書きするので、続きが失敗しても会話を見失わないよう控える
       ...(resumeSessionId ? [writeFileB64(`${dir}/session_id`, resumeSessionId)] : []),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
