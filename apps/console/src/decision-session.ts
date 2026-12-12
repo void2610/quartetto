@@ -1,5 +1,6 @@
 import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
 import * as React from "react";
+import { onActionFailure } from "./console-actions.js";
 
 /**
  * FIX-56 / FIX-61: 判断の進み具合 (束・済ませた記録・帯・選択) は AppView に1つだけ持つ。
@@ -121,18 +122,38 @@ export function useDecisionSession(questions: ConsoleSnapshot["agenda"]): Decisi
     timerRef.current = setTimeout(() => setBanner(null), 5000);
   };
 
-  const undo = () => {
-    if (!banner) return;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    const id = banner.id;
+  const reopen = React.useCallback((id: string) => {
     decidedRef.current.delete(id);
-    setBanner(null);
+    setBanner((prev) => (prev?.id === id ? null : prev));
+    // 最後の一件を決めた時点で束を作り直している場合もある
+    setBundle((prev) => (prev && !prev.includes(id) ? [...prev, id] : prev));
     setStates((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
-    setCursorId(id);
+  }, []);
+
+  React.useEffect(
+    () =>
+      onActionFailure(({ action, ref }) => {
+        if (!ref) return;
+        if (action === "note")
+          setAskedIds((prev) => (prev.includes(ref) ? prev.filter((id) => id !== ref) : prev));
+        if (action === "answer" && decidedRef.current.has(ref)) reopen(ref);
+        if (action === "unanswer") {
+          decidedRef.current.add(ref);
+          setStates((prev) => ({ ...prev, [ref]: "decided" }));
+        }
+      }),
+    [reopen],
+  );
+
+  const undo = () => {
+    if (!banner) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    reopen(banner.id);
+    setCursorId(banner.id);
     resetChoice();
   };
 
