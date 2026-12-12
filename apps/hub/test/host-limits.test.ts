@@ -1,6 +1,9 @@
+import { GUARD_EVENT, GUARD_HISTORY_LIMIT } from "@quartetto/core/pure/guard-rules";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { createConsoleService } from "../src/console-service.js";
+import { addEvent } from "../src/db/helpers.js";
 import type { Env } from "../src/env.js";
 import { computeCandidates } from "../src/routes/leases.js";
 import { executorBody, projectBody } from "./fixtures.js";
@@ -206,5 +209,30 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     const failed = await lease({ project_id: "game", executor_id: "claude-mac" });
     expect(candidate?.reason).toBe("capacity_exceeded");
     expect(failed.body.error.code).toBe(candidate?.reason);
+  });
+
+  it("Conductor 詳細だけが索引から直近の拒否を読み、入力や未知の識別子は返さない", async () => {
+    expect(
+      (
+        await req("/v1/events", {
+          method: "POST",
+          body: JSON.stringify({
+            type: GUARD_EVENT,
+            payload: { rule: "G-17", command: "private" },
+          }),
+        })
+      ).status,
+    ).toBe(201);
+    await addEvent(db, {}, GUARD_EVENT, { rule: "unknown" });
+    const recorder = recordReads(db);
+    const api = createConsoleService(recorder.db);
+    expect((await api.agent("claude")).guard_history).toBeUndefined();
+    expect(recorder.records.some((r) => r.binds.includes(GUARD_EVENT))).toBe(false);
+    const detail = await api.agent("conductor");
+    expect(detail.guard_history).toEqual([{ rule: "G-17", created_at: expect.any(String) }]);
+    const lookup = recorder.records.find((r) => r.binds.includes(GUARD_EVENT));
+    if (!lookup) throw new Error("履歴の問い合わせがありません");
+    expect(lookup.binds).toContain(GUARD_HISTORY_LIMIT);
+    expect(await queryPlan(db, lookup.sql, lookup.binds)).toContain("events_type_created");
   });
 });

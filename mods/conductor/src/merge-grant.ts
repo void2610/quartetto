@@ -1,10 +1,11 @@
+import { MERGE_GRANT_MS, USAGE_GRANT_MS, USAGE_WAIVER_MS } from "@quartetto/core/pure/guard-rules";
 // G-08 の例外: 人間が Console で「マージしろ」と言った PR だけを、しばらく Conductor のマージに通す
 import { isModText } from "@quartetto/core/pure/origin";
 import type { HubFetch } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 
 /** 人間がマージを言いつけてから、Conductor のマージを通す長さ */
-export const MERGE_GRANT_MS = 60 * 60_000;
+export { MERGE_GRANT_MS };
 
 const MERGE_INSTRUCTION = /マージ(しろ|して|しといて|お願い|頼む)/;
 const MERGE_REFUSAL = /マージ(しない|するな|しては|しちゃ|しなくて|は待|を待)/;
@@ -103,10 +104,10 @@ export function isMergeGranted(grant: MergeGrant, target: PrRef, now: number): b
 }
 
 /** 人間が Claude の Worker を言いつけてから、G-15 を通す長さ */
-export const USAGE_GRANT_MS = 60 * 60_000;
+export { USAGE_GRANT_MS };
 
 /** 人間が使用量を気にするなと言ってから、G-15 を通す長さ */
-export const USAGE_WAIVER_MS = 12 * 60 * 60_000;
+export { USAGE_WAIVER_MS };
 
 // 「一旦気にするな」は1件の Worker ではなく作業の続く間の言いつけなので、夜を越える長さにする
 const USAGE_GRANTS: readonly { pattern: RegExp; ms: number }[] = [

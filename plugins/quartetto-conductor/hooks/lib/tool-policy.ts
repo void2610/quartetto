@@ -1,3 +1,4 @@
+import { GUARD_EVENT, type GuardId } from "./pure/guard-rules.js";
 import type { Caps } from "./caps.js";
 import { forgetViewedImagesForConsole } from "./console-images.js";
 import { checkUnansweredConsole, isConsoleReplyTool } from "./console-reply-guard.js";
@@ -16,8 +17,14 @@ export async function toolRefusal(
   ctx: GuardContext,
   main: boolean,
 ): Promise<string | null> {
-  const record = (rule: string | null) => {
+  const record = (rule: GuardId | null) => {
     if (main) guardStats.record(call, rule);
+    // 理由には入力やコマンド出力が混ざるため、履歴には識別子だけを送る
+    if (rule && hubUrl)
+      void hubPost(caps.fetch, hubUrl, "/v1/events", {
+        type: GUARD_EVENT,
+        payload: { rule },
+      }).catch(() => undefined);
   };
   const decision = await checkToolCall(call, ctx, record);
   if (decision.action !== "allow") return decision.reason;
@@ -47,13 +54,6 @@ export async function toolRefusal(
   }
   const search = checkSearchGuard(call.tool, input);
   if (search) {
-    // 止めた跡を Hub の出来事に残す。記録に失敗しても止めることは変えない
-    if (hubUrl) {
-      void hubPost(caps.fetch, hubUrl, "/v1/events", {
-        type: "conductor.search_denied",
-        payload: { tool: call.tool, count: state.searchCalls },
-      }).catch(() => undefined);
-    }
     record("search");
     return search.deny;
   }

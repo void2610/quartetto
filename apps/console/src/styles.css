@@ -7085,3 +7085,42 @@ button.decision-rest-title::after {
 .memory-result a {
   text-decoration: underline;
 }
+
+.guard-rules {
+  font-size: var(--fs-13);
+  line-height: var(--lh-21);
+  overflow-wrap: anywhere;
+}
+.guard-rules p {
+  margin: 0 0 var(--space-8);
+}
+.guard-rules details {
+  border-top: 1px solid var(--line);
+}
+.guard-rules summary {
+  cursor: pointer;
+  padding: var(--space-10) 0;
+}
+.guard-rules summary span,
+.guard-caption,
+.guard-rules dt {
+  color: var(--muted);
+}
+.guard-rules summary span {
+  display: inline-block;
+  min-width: 4em;
+  font-variant-numeric: tabular-nums;
+}
+.guard-rules strong {
+  float: right;
+  margin-left: var(--space-8);
+}
+.guard-rules dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-8) var(--space-12);
+  margin: 0 0 var(--space-12);
+}
+.guard-rules dd {
+  margin: 0;
+}

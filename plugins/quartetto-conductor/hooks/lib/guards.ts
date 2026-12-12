@@ -1,3 +1,4 @@
+import { type GuardId, SYNC_RULES, type SyncRuleId } from "./pure/guard-rules.js";
 // ガード (7.2)。人間の手を要する判定は置かず、機械で決まる規律だけを止める (例外時の拒否は register.ts の .catch)
 import {
   ALLOW,
@@ -34,27 +35,27 @@ export function applyG01(tools: string[]): string[] {
 type Guard = (call: ToolCallLike, ctx: GuardContext) => GuardDecision | null;
 
 // 一度に複数の条件に当てはまるとき、先に解消すべき理由を一つだけ返す
-const rules: readonly [string, Guard][] = [
-  ["G-12", checkG12],
-  ["G-08", checkG08],
-  ["G-10", checkG10],
-  ["G-06", checkG06],
-  ["G-09", checkG09],
-  ["G-15", checkG15],
-  ["G-16", checkG16],
-  ["G-17", checkG17],
-  ["G-18", checkG18],
-  ["G-19", checkG19],
-  ["G-20", checkG20],
-];
+const checks: Record<SyncRuleId, Guard> = {
+  "G-12": checkG12,
+  "G-08": checkG08,
+  "G-10": checkG10,
+  "G-06": checkG06,
+  "G-09": checkG09,
+  "G-15": checkG15,
+  "G-16": checkG16,
+  "G-17": checkG17,
+  "G-18": checkG18,
+  "G-19": checkG19,
+  "G-20": checkG20,
+};
 
 export function checkToolCallSync(
   call: ToolCallLike,
   ctx: GuardContext,
-  denied?: (rule: string) => void,
+  denied?: (rule: GuardId) => void,
 ): GuardDecision {
-  for (const [rule, check] of rules) {
-    const decision = check(call, ctx);
+  for (const rule of SYNC_RULES) {
+    const decision = checks[rule](call, ctx);
     if (decision && decision.action !== "allow") {
       denied?.(rule);
       return decision;
@@ -67,7 +68,7 @@ export function checkToolCallSync(
 export async function checkToolCall(
   call: ToolCallLike,
   ctx: GuardContext,
-  denied?: (rule: string) => void,
+  denied?: (rule: GuardId) => void,
 ): Promise<GuardDecision> {
   const decision = checkToolCallSync(call, ctx, denied);
   if (decision.action !== "allow") return decision;
