@@ -67,7 +67,7 @@ export function AgentDetailView({
   );
   const model =
     operations?.model ??
-    (operations?.model_source === "config" ? "CLI の既定" : "作業の種類で決まる");
+    (operations?.model_source === "config" ? "CLI の既定" : "タスク種別に応じて選択");
   return (
     <div className="page-wrap">
       <div className="page-inner rd-inner">
@@ -96,18 +96,18 @@ export function AgentDetailView({
                 ) : (
                   <span className="chip chip-amber">
                     <span className="dot" />
-                    止まっている
+                    停止中
                   </span>
                 )
               ) : agent.enabled ? (
                 <span className="chip chip-green">
                   <span className="dot" />
-                  使う
+                  有効
                 </span>
               ) : (
                 <span className="chip chip-gray">
                   <span className="dot" />
-                  使わない
+                  無効
                 </span>
               )}
               <span className="chip chip-blue">
@@ -148,9 +148,9 @@ export function AgentDetailView({
           </section>
         ) : null}
 
-        <RdSection title="組める台">
+        <RdSection title="対応ホスト">
           {fitHosts.length === 0 ? (
-            <RdEmpty icon={<Server size={16} />}>組める台はありません</RdEmpty>
+            <RdEmpty icon={<Server size={16} />}>対応ホストはありません</RdEmpty>
           ) : (
             fitHosts.map((host) => {
               const leases = detail.leases.filter((l) => l.host_id === host.id);
@@ -168,7 +168,7 @@ export function AgentDetailView({
                     ) : host.connected === false ? (
                       <span className="chip chip-red">
                         <span className="dot" />
-                        切れている
+                        切断
                       </span>
                     ) : (
                       <span className="chip chip-gray">
@@ -198,7 +198,7 @@ export function AgentDetailView({
             })
           )}
           {unfitHosts.length > 0 ? (
-            <RdUnfitBundle label={`組めない台 ${unfitHosts.length}`}>
+            <RdUnfitBundle label={`要件を満たさないホスト ${unfitHosts.length}`}>
               {unfitHosts.map((host) => (
                 <div key={host.id} className="rd-row rd-row-unfit">
                   <a className="rd-row-name" href={routeHash({ kind: "host", hostId: host.id })}>
@@ -214,12 +214,12 @@ export function AgentDetailView({
         {agent.needs.length > 0 || agent.abilities.length > 0 ? (
           <RdSection title="条件">
             {agent.needs.length > 0 ? (
-              <RdKvRow label="要るもの">
+              <RdKvRow label="必須ラベル">
                 <RdMonoChips items={agent.needs} />
               </RdKvRow>
             ) : null}
             {agent.abilities.length > 0 ? (
-              <RdKvRow label="できること">
+              <RdKvRow label="対応機能">
                 <RdMonoChips items={agent.abilities} />
               </RdKvRow>
             ) : null}
@@ -228,7 +228,7 @@ export function AgentDetailView({
 
         <RdSection title="設定">
           {usesBrowser || agent.kind === "conductor" ? (
-            <RdKvRow label={usesBrowser ? "操作する台" : "動いている台"}>
+            <RdKvRow label={usesBrowser ? "ブラウザのホスト" : "稼働ホスト"}>
               {controlHost ? (
                 <a
                   className="rd-kv-link"

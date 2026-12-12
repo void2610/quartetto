@@ -75,14 +75,14 @@ class Component extends DCLogic {
       red: '#E5484D', redBg: '#3D1A1C', redText: '#FF9A9D'
     };
     var t = dark ? night : light;
-    // 状態ごとのチップとボタン。失敗の行は「止まっている」で起動を頼めなかった例
+    // 状態ごとのチップとボタン。失敗の行は「停止中」で起動を頼めなかった例
     var s = {
       running: { chip: '作業中 · 15:19 から', phoneChip: '作業中', chipBg: t.greenBg, chipFg: t.green, dot: t.green, btn: '終了', icon: 'power', start: false },
       stopping: { chip: '終了しています', phoneChip: '終了しています', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '終了しています', icon: 'none', start: false, busy: true },
       stopped: { chip: '終了中 · 15:40 にあなたが終了', phoneChip: '終了中 · 15:40', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '起動', icon: 'play', start: true },
-      stale: { chip: '止まっている · 14:30 から', phoneChip: '止まっている · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true },
+      stale: { chip: '停止中 · 14:30 から', phoneChip: '停止中 · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true },
       starting: { chip: '起動しています', phoneChip: '起動しています', chipBg: t.surface, chipFg: t.muted, dot: t.faint, btn: '起動しています', icon: 'none', start: true, busy: true },
-      failed: { chip: '止まっている · 14:30 から', phoneChip: '止まっている · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true, failed: true }
+      failed: { chip: '停止中 · 14:30 から', phoneChip: '停止中 · 14:30 から', chipBg: t.redBg, chipFg: t.red, dot: t.red, btn: '起動', icon: 'play', start: true, failed: true }
     }[state];
     return {
       t: t,

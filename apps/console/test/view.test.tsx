@@ -545,14 +545,14 @@ describe("画面の描画 (CN-11, CN-24)", () => {
     expect(panel).toContain("panel-tabs");
     expect(panel).toContain('role="tab"');
     expect(panel).toContain('data-panel-pill="waiting"');
-    expect(panel).toContain("あなた待ち");
+    expect(panel).toContain("要対応");
     expect(panel).toContain("稼働中");
-    expect(panel).not.toContain("止まっている");
+    expect(panel).not.toContain("停止中");
     expect(panel).toContain("進めてよいですか");
     expect(panel).toContain('data-action="answer"');
     expect(panel).toContain("はい");
     expect(panel).toContain("判断待ちの作業");
-    // マージ可の PR はあなた待ちでなく下のレビュー待ちに出る
+    // マージ可の PR は要対応でなく下のレビュー待ちに出る
     expect(panel).not.toContain("マージ可です");
     expect(panel).toContain("https://github.com/sample-team/demo/pull/12");
     expect(panel).toContain('data-panel-tab="waiting"');
@@ -564,8 +564,8 @@ describe("画面の描画 (CN-11, CN-24)", () => {
     const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]');
     expect(row?.textContent).toContain("シナリオの直し");
     expect(row?.textContent).toContain("進行中");
-    // 動きの無いタスクでも「止まっている」は出さない (止まった作業は Conductor が起こしで拾う)
-    expect(row?.textContent).not.toContain("止まっている");
+    // 動きの無いタスクでも「停止中」は出さない (止まった作業は Conductor が起こしで拾う)
+    expect(row?.textContent).not.toContain("停止中");
     expect(row?.textContent).toContain("45分前");
     expect(row?.querySelector(".status-circle")).not.toBeNull();
   });
@@ -920,30 +920,32 @@ describe("Conductor の様子 (CN-15)", () => {
     });
     expect(panelOf(page)).toContain("作業中 · 12:00 から");
   });
-  it("使用量の上限の間は「上限で止まっている（HH:MM まで）」を出し、過ぎたら通常に戻る", () => {
+  it("使用量の上限の間は「使用量上限のため停止中（HH:MM まで）」を出し、過ぎたら通常に戻る", () => {
     const limited = conductor({
       usage_limit_until: new Date(now.getTime() + 60 * 60_000).toISOString(),
     });
-    expect(conductorStatusText(limited, now)).toBe("Conductor：上限で止まっている（13:00 まで）");
+    expect(conductorStatusText(limited, now)).toBe(
+      "Conductor：使用量上限のため停止中（13:00 まで）",
+    );
     const page = html({ ...snapshot, conductor: limited });
-    expect(panelOf(page)).toContain("上限で止まっている（13:00 まで）");
-    expect(page).toContain("上限で止まっている（13:00 まで）");
+    expect(panelOf(page)).toContain("使用量上限のため停止中（13:00 まで）");
+    expect(page).toContain("使用量上限のため停止中（13:00 まで）");
     const passed = conductor({
       usage_limit_until: new Date(now.getTime() - 60_000).toISOString(),
       turn_completed_at: now.toISOString(),
     });
     expect(conductorStatusText(passed, now)).toBe("Conductor：待機中（最後の返事 12:00）");
   });
-  it("heartbeat_at が5分より古いと「Conductor が止まっている」と目立たせる", () => {
+  it("heartbeat_at が5分より古いと「Conductor が停止中」と目立たせる", () => {
     const stale = conductor({
       heartbeat_at: new Date(now.getTime() - 6 * 60_000).toISOString(),
     });
-    expect(conductorStatusText(stale, now)).toBe("Conductor が止まっている");
+    expect(conductorStatusText(stale, now)).toBe("Conductor が停止中");
     const page = html({ ...snapshot, conductor: stale });
-    expect(panelOf(page)).toContain("止まっている");
+    expect(panelOf(page)).toContain("停止中");
     expect(page).toContain("conductor-stale");
     const fresh = conductor({ heartbeat_at: new Date(now.getTime() - 4 * 60_000).toISOString() });
-    expect(conductorStatusText(fresh, now)).not.toBe("Conductor が止まっている");
+    expect(conductorStatusText(fresh, now)).not.toBe("Conductor が停止中");
   });
 });
 
@@ -980,7 +982,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(under768).toContain(".sidebar");
     expect(under768).toContain(".mobile-header");
     expect(css).toContain(".mobile-header {\n  display: none;");
-    // 入力欄は浮かせた入れ物で画面の下に出る
+    // 入力欄は浮かせたコンテナで画面の下に出る
     expect(css).toContain(".composer");
     expect(css).toContain(".composer-wrap");
     expect(css).toContain("border-radius: var(--radius-26)");
@@ -1022,7 +1024,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(demo?.textContent).toContain("Demo");
     expect(demo?.textContent).toContain("2");
     expect(demo?.textContent).not.toContain("タスク");
-    // 止まっている件数の点は出さない
+    // 停止中件数の点は出さない
     expect(demo?.querySelector(".status-dot")).toBeNull();
     const none = sidebar?.querySelector('[href="#/projects/none"]');
     expect(none?.textContent?.trim()).toBe("未分類");
@@ -1059,7 +1061,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const panelEl = container.querySelector("[data-panel]") as HTMLElement;
     fireEvent.click(panelEl.querySelector('[data-panel-tab="running"]') as HTMLElement);
     const card = panelEl.querySelector("[data-panel-lease]") as HTMLElement;
-    // 稼働中の行も、右クリックと「…」が同じ最前面のメニューを開く (パネルの中の自前ポップは使わない)
+    // 稼働中の行も、右クリックと「…」が同じ最前面のメニューを開く (パネルの中の自前ポップは無効)
     const menuLabels = () =>
       [...container.querySelectorAll("[data-ctx-item]")].map((el) => el.textContent.trim());
     fireEvent.contextMenu(card);
@@ -1293,7 +1295,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const pill = container.querySelector('[data-panel-pill="recent"]') as HTMLElement;
     expect(pill.getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector(".panel-tab-pill")?.getAttribute("data-index")).toBe("2");
-    // 最近の数字は直近24時間の出来事の数
+    // 最近の数字は直近24時間のイベントの数
     expect(active.querySelector(".panel-card-num")?.textContent).toBe("4");
     // タスクの無い PR は GitHub の PR 自体へリンクする
     const prLink = container.querySelector(
@@ -1506,7 +1508,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(owner).not.toContain("spin");
     expect(owner).not.toContain("続けさせる");
   });
-  it("リソースは上の段に枠ごとのエージェント、下の段に台を出す (Resources.dc.html)", () => {
+  it("リソースは上の段に枠ごとのエージェント、下の段にホストを出す (Resources.dc.html)", () => {
     const { container } = render(
       <AppView snapshot={resourcesSnapshot} now={now} route="#/resources" />,
     );
@@ -1516,7 +1518,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const labels = [...container.querySelectorAll(".res-label")].map((el) =>
       el.textContent?.replace(/\s+/g, ""),
     );
-    expect(labels).toEqual(["エージェント4", "台4"]);
+    expect(labels).toEqual(["エージェント4", "ホスト4"]);
     // 枠の並びと状態
     const pools = [...container.querySelectorAll(".res-pool")];
     expect(pools.map((el) => el.querySelector(".res-pool-name")?.textContent)).toEqual([
@@ -1535,65 +1537,61 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(pools[2]?.textContent).toContain("89%");
     expect(pools[2]?.textContent).toContain("追加の枠");
     expect(pools[2]?.textContent).toContain("22%");
-    // エージェントの行: 組める台の札と、作業している台の点
+    // エージェントの行: 対応ホストの札と、稼働ホストの点
     const agent = (id: string) => container.querySelector(`[data-agent="${id}"]`);
     const tags = (id: string) =>
       [...(agent(id)?.querySelectorAll(".res-host-tag") ?? [])].map((el) => [
         el.textContent,
         el.classList.contains("is-on"),
       ]);
-    expect(agent("conductor")?.textContent).toContain("配る・見る · 画像を見る");
+    expect(agent("conductor")?.textContent).toContain("タスクの割り当てと進捗管理 · 画像対応");
     expect(agent("conductor")?.textContent).toContain("動作中");
     expect(agent("conductor")?.querySelector("button")).toBeNull();
     expect(tags("conductor")).toEqual([["mac-a", true]]);
-    expect(agent("claude")?.textContent).toContain(
-      "台の上で claude を起こす · 作業中も指示を受け取る",
-    );
-    expect(agent("claude")?.textContent).toContain("作業はありません");
+    expect(agent("claude")?.textContent).toContain("claude で起動 · 実行中も指示可能");
+    expect(agent("claude")?.textContent).toContain("実行中のタスクはありません");
     expect(tags("claude")).toEqual([
       ["mac-a", false],
       ["mac-b", false],
       ["win-a", false],
       ["クラウド", false],
     ]);
-    expect(agent("claude-api")?.textContent).toContain(
-      "台の上で claude -p を起こす · 作業中は指示を送れない",
-    );
+    expect(agent("claude-api")?.textContent).toContain("claude -p で起動 · 実行中の追加指示は不可");
     expect(agent("claude-api")?.textContent).toContain("0 / 1");
     expect(tags("claude-api")).toEqual([
       ["mac-a", false],
       ["mac-b", false],
       ["win-a", false],
     ]);
-    expect(agent("muse")?.textContent).toContain("mac-a のブラウザから操作 · 動画は見られない");
+    expect(agent("muse")?.textContent).toContain("mac-a のブラウザから操作 · 動画非対応");
     expect(agent("muse")?.textContent).toContain("2 / 上限なし");
     expect(tags("muse")).toEqual([
       ["mac-a", false],
       ["mac-b", true],
       ["win-a", true],
     ]);
-    // 台のカード: 接続・同時に動かせる数・作業の行・最後の動き
+    // ホストのカード: 接続・同時実行数・作業の行・最後の動き
     const host = (id: string) => container.querySelector(`[data-host="${id}"]`);
     expect(host("mac-a")?.textContent).toContain("macOS · Unity · Conductor");
     expect(host("mac-a")?.textContent).toContain("接続中");
     expect(host("mac-a")?.textContent).toContain("0 / 4");
-    expect(host("mac-a")?.textContent).toContain("作業はありません");
+    expect(host("mac-a")?.textContent).toContain("実行中のタスクはありません");
     expect(host("mac-b")?.textContent).toContain("macOS · Unity · Xcode · Unreal");
     expect(host("mac-b")?.textContent).toContain("1 / 2");
     expect(host("mac-b")?.textContent).toContain(
       "SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
     );
     expect(host("mac-b")?.textContent).toContain("Muse · UE5 · 55分前から");
-    expect(host("mac-b")?.textContent).toContain("実装中 · 最後の動き 6分前");
+    expect(host("mac-b")?.textContent).toContain("実装中 · 最終更新 6分前");
     expect(host("win-a")?.textContent).toContain("Windows（WSL）· Unity · Unreal");
     expect(host("win-a")?.textContent).toContain("1 / 3");
     expect(host("win-a")?.textContent).toContain("Muse · UE5 · 51分前から");
-    expect(host("win-a")?.textContent).toContain("実装中 · 最後の動き 2分前");
-    expect(host("cloud")?.textContent).toContain("Linux · 作業ごとに作る入れ物");
-    expect(host("cloud")?.textContent).toContain("作業はありません");
-    expect(host("cloud")?.textContent).not.toContain("同時に動かせる数");
+    expect(host("win-a")?.textContent).toContain("実装中 · 最終更新 2分前");
+    expect(host("cloud")?.textContent).toContain("Linux · タスクごとにコンテナを作成");
+    expect(host("cloud")?.textContent).toContain("実行中のタスクはありません");
+    expect(host("cloud")?.textContent).not.toContain("同時実行数");
     expect(host("cloud")?.querySelector(".chip")).toBeNull();
-    // 台の名前から台の詳細へ行ける。エージェントの名前と組める台の札も詳細へのリンク
+    // 台の名前からホストの詳細へ行ける。エージェントの名前と対応ホストの札も詳細へのリンク
     expect(host("mac-b")?.querySelector("a")?.getAttribute("href")).toBe("#/resources/hosts/mac-b");
     expect(agent("claude")?.querySelector(".res-name a")?.getAttribute("href")).toBe(
       "#/resources/agents/claude",
@@ -1602,7 +1600,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       "#/resources/hosts/mac-a",
     );
   });
-  it("切れている台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
+  it("切断台は赤い「切断」チップ、実行先の詳細はそのまま出る (CN-23, 手本)", () => {
     const disconnected: ConsoleSnapshot = {
       ...resourcesSnapshot,
       hosts: (resourcesSnapshot.hosts ?? []).map((h) =>
@@ -1714,7 +1712,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} route="#/conductor" />);
     expect(container.querySelector("[data-sidebar-claude-usage]")).toBeNull();
   });
-  it("作業の無い台は空の状態、上限が無い台は同時に動かせる数を出さない (手本)", () => {
+  it("作業の無い台は空の状態、上限が無いホストは同時実行数を出さない (手本)", () => {
     const idle: ConsoleSnapshot = {
       ...resourcesSnapshot,
       leases: [],
@@ -1724,8 +1722,8 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     };
     const { container } = render(<AppView snapshot={idle} now={now} route="#/resources" />);
     const card = container.querySelector('[data-host="cloud"]');
-    expect(card?.textContent).toContain("作業はありません");
-    expect(card?.textContent).not.toContain("同時に動かせる数");
+    expect(card?.textContent).toContain("実行中のタスクはありません");
+    expect(card?.textContent).not.toContain("同時実行数");
     expect(card?.querySelector(".chip")).toBeNull();
   });
   it("経過に relay.* と ssh.* と JSON が出ず、worker.status が日本語の文で出る (CN-22, 手本)", () => {
@@ -2112,7 +2110,7 @@ describe("経過の並び (新しい順)", () => {
     ]);
   });
 
-  it("最近の出来事は新しい順の先頭8件で、いちばん上が最も新しい", () => {
+  it("最近のイベントは新しい順の先頭8件で、いちばん上が最も新しい", () => {
     const many: ConsoleSnapshot["events"] = Array.from({ length: 10 }, (_, i) => ({
       seq: 10 - i,
       task_id: null,
@@ -2210,11 +2208,11 @@ describe("検索のパレット (Search.dc.html)", () => {
 });
 
 describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
-  it("スマホのあなた待ちカードが会話の上に出る (Waiting.dc.html)", () => {
+  it("スマホの要対応カードが会話の上に出る (Waiting.dc.html)", () => {
     const { container } = render(<AppView snapshot={snapshot} now={now} />);
     const card = container.querySelector(".waiting-card");
     expect(card).not.toBeNull();
-    expect(card?.textContent).toContain("あなた待ちが 2 件");
+    expect(card?.textContent).toContain("要対応 2 件");
     // 内訳のチップと、要約の1行 (先頭の問いと作業の並び。判断があっても作業を落とさない)
     expect(card?.textContent).toContain("判断 1 件");
     expect(card?.textContent).toContain("作業 1 件");
@@ -2223,7 +2221,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     // 作業があるときの左のアイコンは人 (Waiting.dc.html)
     expect(card?.querySelector("svg")?.getAttribute("class")).toContain("lucide-user-round");
   });
-  it("parent_id を持つ human 待ちタスクが、あなた待ちの作業の節と数とシートに出る", () => {
+  it("parent_id を持つ human 待ちタスクが、要対応の作業の節と数とシートに出る", () => {
     const child = {
       id: "tsk_child00000000000",
       project_id: "demo",
@@ -2264,7 +2262,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     // スマホの入口から開くシートにも、判断と並んで作業が出る
     fireEvent.click(container.querySelector("[data-waiting-open]") as HTMLElement);
     const sheet = container.querySelector(".decision-sheet") as HTMLElement;
-    expect(sheet.textContent).toContain("あなた待ち 2 件");
+    expect(sheet.textContent).toContain("要対応 2 件");
     expect(sheet.querySelector('[data-waiting-section="作業"]')?.textContent).toContain("1 件");
     const sheetItem = sheet.querySelector(`[data-waiting-task="${child.id}"]`);
     expect(sheetItem?.textContent).toContain("作業機 で codex のログインを通してください");
@@ -2287,7 +2285,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
     const panel = container.querySelector("[data-panel]");
     const cards = [...(panel?.querySelectorAll(".panel-card") ?? [])];
     expect(cards.map((c) => c.querySelector(".panel-card-label")?.textContent)).toEqual([
-      "あなた待ち",
+      "要対応",
       "稼働中",
       "最近",
     ]);
@@ -2349,7 +2347,7 @@ describe("手本の部品 (Main.dc.html / Phone.dc.html)", () => {
   });
 });
 
-describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", () => {
+describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9枚)", () => {
   const minsAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
   const task = (id: string, project_id: string, title: string) => ({
     id,
@@ -2390,8 +2388,8 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     ...resourcesSnapshot,
     tasks: [
       ...resourcesSnapshot.tasks,
-      task("tsk_rd1", "quartetto", "控え画面の期限のチップを、残り時間で出し分ける"),
-      task("tsk_rd2", "quartetto", "Console：エージェントと台の詳細画面を描く"),
+      task("tsk_rd1", "quartetto", "確認事項画面の期限のチップを、残り時間で出し分ける"),
+      task("tsk_rd2", "quartetto", "Console：エージェントとホストの詳細画面を描く"),
       task("tsk_rd3", "quartetto", "作業の配り方を見直す"),
     ],
     projects: [
@@ -2456,7 +2454,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     host_id,
     executor_id: agent_id,
   });
-  it("取得済みの一覧からエージェントと台の経過を補うときは、該当する作業だけを新しい順に出す", () => {
+  it("取得済みの一覧からエージェントとホストの経過を補うときは、該当する作業だけを新しい順に出す", () => {
     const data = {
       ...detailSnapshot,
       events: [3, 2, 1].map((seq) => ({
@@ -2469,7 +2467,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(agent?.events.map((e) => e.seq)).toEqual([2, 1]);
     expect(host?.events.map((e) => e.seq)).toEqual([3, 2]);
     expect(host?.events[1]).toMatchObject({
-      task_title: "Console：エージェントと台の詳細画面を描く",
+      task_title: "Console：エージェントとホストの詳細画面を描く",
       agent_id: "claude",
       host_id: "mac-b",
     });
@@ -2482,7 +2480,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       "mac-a",
       "worker.status",
       { state: "needs_input" },
-      "控え画面の期限のチップを、残り時間で出し分ける",
+      "確認事項画面の期限のチップを、残り時間で出し分ける",
       3,
     ),
     event(
@@ -2491,7 +2489,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       "mac-b",
       "worker.status",
       { state: "working" },
-      "Console：エージェントと台の詳細画面を描く",
+      "Console：エージェントとホストの詳細画面を描く",
       12,
     ),
     event(
@@ -2541,7 +2539,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
   const section = (container: HTMLElement, title: string) =>
     container.querySelector(`section[aria-label="${title}"]`);
 
-  it("Claude: 見出し・枠の帯・組める台・条件・設定・作業中・経過", () => {
+  it("Claude: 見出し・枠の帯・対応ホスト・条件・設定・作業中・経過", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2552,7 +2550,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     );
     const text = container.textContent ?? "";
     expect(container.querySelector(".rd-head-name")?.textContent).toBe("Claude");
-    expect(text).toContain("使う");
+    expect(text).toContain("有効");
     expect(text).toContain("作業中 2 / 上限なし");
     const pool = section(container, "枠");
     expect(pool?.textContent).toContain("Claude の契約枠");
@@ -2563,41 +2561,41 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(pool?.textContent).toContain("7 日");
     expect(pool?.textContent).toContain("32%");
     expect(pool?.textContent).toContain("12/16 に戻る");
-    const fit = section(container, "組める台");
+    const fit = section(container, "対応ホスト");
     // 台の数は Conductor を数えない空きの数 (mac-a は Claude の1件だけ)
     expect(fit?.textContent).toContain("mac-a");
     expect(fit?.textContent).toContain("1 / 2");
     expect(fit?.textContent).toContain("2 / 2");
     expect(fit?.textContent).toContain("未接続");
     expect(fit?.textContent).toContain("0 / 上限なし");
-    expect(fit?.textContent).toContain("控え画面の期限のチップを、残り時間で出し分ける");
-    expect(fit?.textContent).not.toContain("組めない台");
+    expect(fit?.textContent).toContain("確認事項画面の期限のチップを、残り時間で出し分ける");
+    expect(fit?.textContent).not.toContain("要件を満たさないホスト");
     const cond = section(container, "条件");
-    expect(cond?.textContent).toContain("要るもの");
+    expect(cond?.textContent).toContain("必須ラベル");
     expect(cond?.textContent).toContain("tool:claude");
-    expect(cond?.textContent).toContain("できること");
+    expect(cond?.textContent).toContain("対応機能");
     expect(cond?.textContent).toContain("see:image");
     expect(cond?.textContent).toContain("send:midway");
-    expect(section(container, "設定")?.textContent).toContain("作業の種類で決まる");
+    expect(section(container, "設定")?.textContent).toContain("タスク種別に応じて選択");
     const work = section(container, "作業中");
-    expect(work?.textContent).toContain("あなた待ち");
+    expect(work?.textContent).toContain("要対応");
     expect(work?.textContent).toContain("18分前から");
     expect(work?.textContent).toContain("42分前から");
     expect(work?.textContent).toContain("quartetto");
-    // あなた待ちが先
-    expect((work?.textContent ?? "").indexOf("控え画面")).toBeLessThan(
+    // 要対応が先
+    expect((work?.textContent ?? "").indexOf("確認事項画面")).toBeLessThan(
       (work?.textContent ?? "").indexOf("Console："),
     );
-    const timeline = section(container, "経過");
-    expect(timeline?.textContent).toContain("Claude があなた待ちになりました");
+    const timeline = section(container, "実行履歴");
+    expect(timeline?.textContent).toContain("Claude が対応を求めています");
     expect(timeline?.textContent).toContain("3分前");
     expect(timeline?.textContent).toContain(
-      "控え画面の期限のチップを、残り時間で出し分ける · mac-a",
+      "確認事項画面の期限のチップを、残り時間で出し分ける · mac-a",
     );
     expect(timeline?.textContent).toContain("Claude が作業中です");
   });
 
-  it("Claude API: 帯の無い枠・組める台なし・組めない束の足りないもの", () => {
+  it("Claude API: 帯の無い枠・対応ホストなし・要件を満たさないグループの足りないもの", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2612,10 +2610,10 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(pool?.textContent).toContain("API の枠");
     expect(pool?.textContent).toContain("利用できます");
     expect(pool?.querySelector(".res-meter")).toBeNull();
-    const fit = section(container, "組める台");
-    expect(fit?.textContent).toContain("組める台はありません");
+    const fit = section(container, "対応ホスト");
+    expect(fit?.textContent).toContain("対応ホストはありません");
     const bundle = fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement;
-    expect(bundle.textContent).toContain("組めない台 4");
+    expect(bundle.textContent).toContain("要件を満たさないホスト 4");
     expect(bundle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(bundle);
     expect(bundle.getAttribute("aria-expanded")).toBe("true");
@@ -2625,12 +2623,12 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(rows[3]).toContain("cloud");
     expect(rows[3]).toContain("reach:ssh");
     expect(rows[3]).toContain("key:anthropic-api");
-    expect(section(container, "作業中")?.textContent).toContain("作業はありません");
-    expect(section(container, "経過")?.textContent).toContain("Claude API が作業を終えました");
-    expect(section(container, "経過")?.textContent).toContain("終わった作業 · cloud");
+    expect(section(container, "作業中")?.textContent).toContain("実行中のタスクはありません");
+    expect(section(container, "実行履歴")?.textContent).toContain("Claude API が作業を終えました");
+    expect(section(container, "実行履歴")?.textContent).toContain("終わった作業 · cloud");
   });
 
-  it("Muse: 節約中の枠は5時間と7日だけ・操作する台・組めない束", () => {
+  it("Muse: 節約中の枠は5時間と7日だけ・ブラウザのホスト・要件を満たさないグループ", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2645,20 +2643,20 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(pool?.textContent).toContain("7 日");
     expect(pool?.textContent).toContain("89%");
     expect(pool?.textContent).not.toContain("追加の枠");
-    const fit = section(container, "組める台");
-    expect(fit?.textContent).toContain("組めない台 1");
+    const fit = section(container, "対応ホスト");
+    expect(fit?.textContent).toContain("要件を満たさないホスト 1");
     fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
     expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("cloud");
     expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("reach:ssh");
     const setting = section(container, "設定");
-    expect(setting?.textContent).toContain("操作する台");
+    expect(setting?.textContent).toContain("ブラウザのホスト");
     expect(setting?.querySelector("a")?.getAttribute("href")).toBe("#/resources/hosts/mac-a");
     expect(section(container, "作業中")?.textContent).toContain("55分前から");
     expect(section(container, "作業中")?.textContent).toContain("51分前から");
-    expect(section(container, "経過")?.textContent).toContain("Muse が作業を始めました");
+    expect(section(container, "実行履歴")?.textContent).toContain("Muse が作業を始めました");
   });
 
-  it("mac-a: ラベル・設定・Conductor を含む組めるエージェントと作業中", () => {
+  it("mac-a: ラベル・設定・Conductor を含む対応エージェントと作業中", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2669,7 +2667,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     );
     const text = container.textContent ?? "";
     expect(container.querySelector(".rd-head-name")?.textContent).toBe("mac-a");
-    expect(text).toContain("中継の ssh");
+    expect(text).toContain("SSH リレー");
     expect(text).toContain("接続中");
     expect(text).toContain("作業中 2 / 2");
     const labels = section(container, "ラベル");
@@ -2678,28 +2676,28 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(labels?.textContent).toContain("tool:unity");
     expect(labels?.textContent).toContain("reach:ssh");
     const setting = section(container, "設定");
-    expect(setting?.textContent).toContain("同時に動かせる数");
-    expect(setting?.textContent).toContain("1 台に同じプロジェクトを 1 つ");
+    expect(setting?.textContent).toContain("同時実行数");
+    expect(setting?.textContent).toContain("同一プロジェクトの同時実行を禁止");
     expect(setting?.textContent).toContain("はい");
-    const fit = section(container, "組めるエージェント");
+    const fit = section(container, "対応エージェント");
     expect(fit?.textContent).toContain("Conductor");
     expect(fit?.textContent).toContain("作業中 1");
     expect(fit?.textContent).toContain("Claude");
     expect(fit?.textContent).toContain("Muse");
-    expect(fit?.textContent).toContain("組めないエージェント 1");
+    expect(fit?.textContent).toContain("要件を満たさないエージェント 1");
     fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
     expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("Claude API");
     expect(fit?.querySelector(".rd-row-unfit")?.textContent).toContain("key:anthropic-api");
     const work = section(container, "作業中");
     // Conductor の作業は最後に灰のチップつき
-    expect((work?.textContent ?? "").indexOf("控え画面")).toBeLessThan(
+    expect((work?.textContent ?? "").indexOf("確認事項画面")).toBeLessThan(
       (work?.textContent ?? "").indexOf("作業の配り方を見直す"),
     );
     expect(work?.querySelector(".chip-gray")?.textContent).toContain("Conductor");
-    expect(section(container, "経過")?.textContent).toContain("Conductor が作業中です");
+    expect(section(container, "実行履歴")?.textContent).toContain("Conductor が作業中です");
   });
 
-  it("mac-b: 組めない束に Conductor の host:mac-a が出る", () => {
+  it("mac-b: 要件を満たさないグループに Conductor の host:mac-a が出る", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2712,8 +2710,8 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     expect(section(container, "ラベル")?.textContent).toContain("tool:xcode");
     expect(section(container, "ラベル")?.textContent).toContain("tool:unreal");
     expect(section(container, "設定")?.textContent).toContain("いいえ");
-    const fit = section(container, "組めるエージェント");
-    expect(fit?.textContent).toContain("組めないエージェント 2");
+    const fit = section(container, "対応エージェント");
+    expect(fit?.textContent).toContain("要件を満たさないエージェント 2");
     fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
     const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
     expect(rows[0]).toContain("Conductor");
@@ -2725,7 +2723,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     );
   });
 
-  it("cloud: 入れ物・接続チップなし・上限なし・組めるのは Claude だけ", () => {
+  it("cloud: コンテナ・接続チップなし・上限なし・組めるのは Claude だけ", () => {
     const { container } = render(
       <AppView
         snapshot={detailSnapshot}
@@ -2735,26 +2733,26 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       />,
     );
     const head = container.querySelector(".rd-head");
-    expect(head?.textContent).toContain("入れ物");
+    expect(head?.textContent).toContain("コンテナ");
     expect(head?.textContent).not.toContain("接続中");
-    expect(head?.textContent).not.toContain("切れている");
+    expect(head?.textContent).not.toContain("切断");
     expect(head?.textContent).toContain("作業中 0");
     expect(head?.textContent).not.toContain("上限なし");
     expect(section(container, "ラベル")?.textContent).toContain("報告 26分前");
     expect(section(container, "ラベル")?.textContent).toContain("os:linux");
     expect(section(container, "設定")?.textContent).toContain("上限なし");
-    const fit = section(container, "組めるエージェント");
+    const fit = section(container, "対応エージェント");
     expect(fit?.textContent).toContain("Claude");
-    expect(fit?.textContent).toContain("組めないエージェント 3");
+    expect(fit?.textContent).toContain("要件を満たさないエージェント 3");
     fireEvent.click(fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement);
     const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
     expect(rows[0]).toContain("host:mac-a");
     expect(rows[2]).toContain("Muse");
     expect(rows[2]).toContain("reach:ssh");
-    expect(section(container, "作業中")?.textContent).toContain("作業はありません");
+    expect(section(container, "作業中")?.textContent).toContain("実行中のタスクはありません");
     // 台の経過の説明はタスク名だけ
-    expect(section(container, "経過")?.textContent).toContain("Claude API が作業を終えました");
-    expect(section(container, "経過")?.textContent).not.toContain("終わった作業 ·");
+    expect(section(container, "実行履歴")?.textContent).toContain("Claude API が作業を終えました");
+    expect(section(container, "実行履歴")?.textContent).not.toContain("終わった作業 ·");
   });
 
   it("「…」の設定: 上限なしでは数を出す項目自体が無く、上限ありでは − / + が出る", () => {
@@ -2767,11 +2765,11 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       />,
     );
     fireEvent.click(screen.getByLabelText("Claude の設定"));
-    expect(screen.getByLabelText("Claude を使う")).toBeTruthy();
-    expect(screen.queryByText("同時に動かせる数")).toBeNull();
+    expect(screen.getByLabelText("Claude を有効にする")).toBeTruthy();
+    expect(screen.queryByText("同時実行数")).toBeNull();
   });
 
-  it("「…」の設定: 上限ありのエージェントと台は数を変えられる", () => {
+  it("「…」の設定: 上限ありのエージェントとホストは数を変えられる", () => {
     render(
       <AppView
         snapshot={detailSnapshot}
@@ -2781,13 +2779,13 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       />,
     );
     fireEvent.click(screen.getByLabelText("mac-a の設定"));
-    expect(screen.getByLabelText("mac-a を使う")).toBeTruthy();
-    expect(document.querySelector(".exec-menu")?.textContent).toContain("同時に動かせる数");
+    expect(screen.getByLabelText("mac-a を有効にする")).toBeTruthy();
+    expect(document.querySelector(".exec-menu")?.textContent).toContain("同時実行数");
     expect(screen.getByLabelText("減らす")).toBeTruthy();
     expect(screen.getByLabelText("増やす")).toBeTruthy();
   });
 
-  it("エージェント詳細の「…」で優先を下げると隣と入れ替えて保存し、位置がすぐ変わる", async () => {
+  it("エージェント詳細の「…」で優先順位を下げると隣と入れ替えて保存し、位置がすぐ変わる", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -2808,14 +2806,14 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       fireEvent.click(screen.getByLabelText("Claude の設定"));
       const menu = document.body.querySelector(".exec-menu");
       // Conductor は数えず、Claude が上から 1 番目
-      expect(menu?.textContent).toContain("優先の順");
+      expect(menu?.textContent).toContain("優先順位");
       expect(menu?.textContent).toContain("上から 1 番目");
       expect(
-        (document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLButtonElement)
+        (document.body.querySelector('button[aria-label="優先順位を上げる"]') as HTMLButtonElement)
           .disabled,
       ).toBe(true);
       fireEvent.click(
-        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+        document.body.querySelector('button[aria-label="優先順位を下げる"]') as HTMLElement,
       );
       await act(async () => {});
       expect(sent[0]?.url).toBe("/api/agents/reorder");
@@ -2828,7 +2826,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
     }
   });
 
-  it("台詳細の「…」で優先を上げると隣と入れ替えて保存し、保存できなければ戻して知らせる", async () => {
+  it("ホスト詳細の「…」で優先順位を上げると隣と入れ替えて保存し、保存できなければ戻して知らせる", async () => {
     const sent: { url: string; body: string }[] = [];
     let fail = false;
     vi.stubGlobal(
@@ -2855,7 +2853,7 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       fireEvent.click(screen.getByLabelText("mac-b の設定"));
       expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 2 番目");
       fireEvent.click(
-        document.body.querySelector('button[aria-label="優先を上げる"]') as HTMLElement,
+        document.body.querySelector('button[aria-label="優先順位を上げる"]') as HTMLElement,
       );
       await act(async () => {});
       expect(sent[0]?.url).toBe("/api/hosts/reorder");
@@ -2866,11 +2864,11 @@ describe("エージェントと台の詳細 (ResourceDetail.dc.html の9枚)", (
       // 保存に失敗したら元の位置に戻り、トーストが出る
       fail = true;
       fireEvent.click(
-        document.body.querySelector('button[aria-label="優先を下げる"]') as HTMLElement,
+        document.body.querySelector('button[aria-label="優先順位を下げる"]') as HTMLElement,
       );
       await act(async () => {});
       expect(document.body.querySelector(".exec-menu")?.textContent).toContain("上から 1 番目");
-      expect(toasts).toContain("優先の順を保存できませんでした");
+      expect(toasts).toContain("優先順位を保存できませんでした");
     } finally {
       window.removeEventListener("qt-toast", onToast);
       vi.unstubAllGlobals();
@@ -2961,7 +2959,7 @@ describe("スマホの直し (390px) と Enter の扱い", () => {
     expect(css.slice(0, start)).not.toContain("user-select: none");
   });
 
-  it("台のグリッドは2段でスマホは1段、題名は1行で省略される", async () => {
+  it("ホストのグリッドは2段でスマホは1段、題名は1行で省略される", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = await readFile(join(here, "../src/styles.css"), "utf8");
     expect(css).toContain(".res-host-grid");
@@ -3884,9 +3882,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(sheet().querySelector(".decision-banner")?.textContent).toContain("と伝えました");
     expect(card().textContent).toContain("色を変えますか");
     expect(card().textContent).toContain("2 / 3");
-    fireEvent.click(
-      container.querySelector('button[aria-label="あなた待ちを閉じる"]') as HTMLElement,
-    );
+    fireEvent.click(container.querySelector('button[aria-label="要対応を閉じる"]') as HTMLElement);
     expect(container.querySelector(".decision-sheet")).toBeNull();
     openSheet();
     expect(sheet()).not.toBeNull();
@@ -4224,7 +4220,7 @@ describe("動き (CN-28, FIX-54)", () => {
     expect(css).toContain("@keyframes qt-sheet-right-out");
   });
 
-  it("画面と項目の入場は浮かせず透明度だけ (translate / scale を使わない)", async () => {
+  it("画面と項目の入場は浮かせず透明度だけ (translate / scale を無効)", async () => {
     const css = await readFile(cssPath, "utf8");
     for (const name of ["qt-screen-in", "qt-item-in", "qt-card-in"]) {
       const start = css.indexOf(`@keyframes ${name}`);
@@ -4371,7 +4367,7 @@ describe("FIX-61", () => {
     expect(container.querySelectorAll(".tl-subrow").length).toBe(5);
   });
 
-  it("enabled が false の実行先は「使わない」と出て、接続中とは出ない", () => {
+  it("enabled が false の実行先は「無効」と出て、接続中とは出ない", () => {
     const snap: ConsoleSnapshot = {
       ...snapshot,
       executors: [
@@ -4407,11 +4403,11 @@ describe("FIX-61", () => {
       ],
     };
     const resources = html(snap, { route: "#/resources" });
-    expect(resources).toContain("mac-b：使わない");
+    expect(resources).toContain("mac-b：無効");
     expect(resources).not.toContain("mac-b：接続中");
-    expect(resources).toContain('<span class="dot"></span>使わない');
+    expect(resources).toContain('<span class="dot"></span>無効');
     const conductor = html(snap, { route: "#/conductor" });
-    expect(conductor).toContain("使わない");
+    expect(conductor).toContain("無効");
   });
 
   it("タスクのメモは要約があれば先に出て、全文は「全文を見る」で開く", () => {
@@ -4454,7 +4450,7 @@ describe("Worker のいまの作業と最後の動き", () => {
     const el2 = second.container.querySelector("[data-lease-activity]");
     expect(el2?.className).toBe("lease-activity");
     expect(el2?.textContent).toContain("最後の動き 20分前");
-    expect(el2?.textContent).not.toContain("止まっている");
+    expect(el2?.textContent).not.toContain("停止中");
   });
   it("実行先カードに作業の1行が出て、動きの止まった lease も作業パネルの稼働中に出る", () => {
     const lease = leaseWith(20);
@@ -5406,7 +5402,7 @@ describe("作業パネルの下の欄 (WorkPanel.dc.html)", () => {
   });
 });
 
-describe("エージェントと台の設定 (Resources.dc.html の「…」)", () => {
+describe("エージェントとホストの設定 (Resources.dc.html の「…」)", () => {
   const snap: ConsoleSnapshot = {
     ...resourcesSnapshot,
     leases: [],
@@ -5415,21 +5411,21 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
     ),
   };
 
-  it("使わないエージェントは薄く「使わない」と出て、一覧の「…」にも優先の順の行がある", () => {
+  it("無効エージェントは薄く「無効」と出て、一覧の「…」にも優先順位の行がある", () => {
     const { container } = render(<AppView snapshot={snap} now={now} route="#/resources" />);
     const row = container.querySelector('[data-agent="claude-api"]');
     expect(row?.classList.contains("res-dim")).toBe(true);
-    expect(row?.textContent).toContain("使わない");
+    expect(row?.textContent).toContain("無効");
     fireEvent.click(container.querySelector('button[aria-label="Claude の設定"]') as HTMLElement);
     const menu = document.body.querySelector(".exec-menu");
-    expect(menu?.textContent).toContain("使う");
-    expect(menu?.textContent).toContain("同時に動かせる数");
+    expect(menu?.textContent).toContain("有効");
+    expect(menu?.textContent).toContain("同時実行数");
     expect(menu?.textContent).toContain("上限なし");
-    expect(menu?.textContent).toContain("優先の順");
+    expect(menu?.textContent).toContain("優先順位");
     expect(menu?.textContent).toContain("上から 1 番目");
   });
 
-  it("エージェントと台の一覧は sort_order の順に並ぶ", () => {
+  it("エージェントとホストの一覧は sort_order の順に並ぶ", () => {
     const shuffled: ConsoleSnapshot = {
       ...snap,
       agents: [...(snap.agents ?? [])].reverse(),
@@ -5442,11 +5438,11 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
     const agentIds = [...container.querySelectorAll("[data-agent]")].map((el) =>
       el.getAttribute("data-agent"),
     );
-    // 枠ごとに分かれるが、枠の中と枠の並びは優先の順
+    // 枠ごとに分かれるが、枠の中と枠の並びは優先順位
     expect(agentIds).toEqual(["conductor", "claude", "claude-api", "muse"]);
   });
 
-  it("エージェントを使わないにすると保存が呼ばれ、「元に戻す」で戻る", async () => {
+  it("エージェントを無効にすると保存が呼ばれ、「元に戻す」で戻る", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -5461,7 +5457,7 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
         container.querySelector('button[aria-label="Claude API の設定"]') as HTMLElement,
       );
       fireEvent.click(
-        document.body.querySelector('button[aria-label="Claude API を使う"]') as HTMLElement,
+        document.body.querySelector('button[aria-label="Claude API を有効にする"]') as HTMLElement,
       );
       await act(async () => {});
       expect(sent[0]?.url).toBe("/api/agents/claude-api/settings");
@@ -5470,15 +5466,13 @@ describe("エージェントと台の設定 (Resources.dc.html の「…」)", (
       fireEvent.click(screen.getByLabelText("元に戻す"));
       await act(async () => {});
       expect(JSON.parse(sent[1]?.body ?? "{}")).toEqual({ enabled: false, max_concurrency: 1 });
-      expect(container.querySelector('[data-agent="claude-api"]')?.textContent).toContain(
-        "使わない",
-      );
+      expect(container.querySelector('[data-agent="claude-api"]')?.textContent).toContain("無効");
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("台の同時に動かせる数を増やすと、変えない enabled もいまの値で送られる", async () => {
+  it("台の同時実行数を増やすと、変えない enabled もいまの値で送られる", async () => {
     const sent: { url: string; body: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -5859,11 +5853,11 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
   });
 });
 
-describe("控えの画面 (Agenda.dc.html)", () => {
+describe("確認事項の画面 (Agenda.dc.html)", () => {
   const item = (over: Record<string, unknown>) => ({
     id: "agd_x",
     kind: "followup",
-    content: "確かめることの本文",
+    content: "フォローアップの本文",
     ref: null,
     due_at: null,
     status: "open",
@@ -5875,7 +5869,7 @@ describe("控えの画面 (Agenda.dc.html)", () => {
     ref_message_id: null,
     ...over,
   });
-  it("左の一覧の「記憶」の下の「控え」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
+  it("左の一覧の「記憶」の下の「確認事項」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
     const onLoad = vi.fn(async (q: { status: string; cursor?: string | null }) => ({
       items:
         q.status === "done"
@@ -5883,17 +5877,17 @@ describe("控えの画面 (Agenda.dc.html)", () => {
               item({
                 id: "agd_done1",
                 kind: "waiting_on",
-                content: "済んだ控え",
+                content: "完了した確認事項",
                 status: "done",
                 resolved_at: new Date(now.getTime() - 60 * 60_000).toISOString(),
               }),
             ]
           : q.cursor
-            ? [item({ id: "agd_more", content: "続きの控え" })]
+            ? [item({ id: "agd_more", content: "続きの確認事項" })]
             : [
                 item({
                   id: "agd_over",
-                  content: "期限が過ぎた控え",
+                  content: "期限超過確認事項",
                   ref: "tsk_0123456789abcdef",
                   ref_title: "シナリオの直し",
                   due_at: new Date(now.getTime() - 36 * 60 * 60_000).toISOString(),
@@ -5901,7 +5895,7 @@ describe("控えの画面 (Agenda.dc.html)", () => {
                 }),
                 item({
                   id: "agd_soon",
-                  content: "期限が近い控え",
+                  content: "期限が近い確認事項",
                   due_at: new Date(now.getTime() + 12 * 60 * 60_000).toISOString(),
                 }),
                 item({
@@ -5921,24 +5915,24 @@ describe("控えの画面 (Agenda.dc.html)", () => {
     );
     const nav = container.querySelector('[data-nav="agenda"]');
     expect(nav?.classList.contains("is-active")).toBe(true);
-    expect(nav?.textContent).toContain("控え");
+    expect(nav?.textContent).toContain("確認事項");
     expect(nav?.textContent).toContain("7");
     // 「記憶」のすぐ下に置く
     expect(container.querySelector('[data-nav="memory"]')?.nextElementSibling).toBe(nav);
     expect(container.querySelector(".center-header")).toBeNull();
     expect(container.querySelector(".mobile-header [data-panel-toggle]")).toBeNull();
-    await findByText("期限が過ぎた控え");
+    await findByText("期限超過確認事項");
     expect(onLoad).toHaveBeenCalledWith({ status: "open" });
     expect(
       [...container.querySelectorAll(".agenda-group-label")].map((g) => g.textContent),
-    ).toEqual(["期限が過ぎた", "期限つき", "期限なし"]);
+    ).toEqual(["期限超過", "期限あり", "期限なし"]);
     expect([...container.querySelectorAll("[data-agenda-tab]")].map((t) => t.textContent)).toEqual([
-      "開いている 7",
-      "済んだ",
+      "未完了 7",
+      "完了",
     ]);
     const rows = [...container.querySelectorAll<HTMLElement>("[data-agenda-item]")];
     // 期限のチップは日本時間で、過ぎたものは赤・24時間を切るものは琥珀
-    expect(rows[0]?.querySelector(".agenda-chip")?.textContent).toContain("1日過ぎ");
+    expect(rows[0]?.querySelector(".agenda-chip")?.textContent).toContain("1日超過");
     expect(rows[0]?.querySelector(".agenda-chip")?.classList.contains("chip-red")).toBe(true);
     expect(rows[0]?.querySelector(".agenda-meta-desktop a")?.getAttribute("href")).toBe(
       "#/tasks/tsk_0123456789abcdef",
@@ -5951,7 +5945,7 @@ describe("控えの画面 (Agenda.dc.html)", () => {
     expect(rows[2]?.querySelector(".agenda-body")?.textContent).toBe(
       "「hubにあるならコンソールでも見れるようにしろ」",
     );
-    expect(rows[2]?.querySelector(".agenda-meta-desktop")?.textContent).toContain("あなたの発言");
+    expect(rows[2]?.querySelector(".agenda-meta-desktop")?.textContent).toContain("ルール候補");
     expect(rows[2]?.querySelector(".agenda-meta-desktop a")?.getAttribute("href")).toBe(
       "#/conductor?message=con_0123456789abcdef",
     );
@@ -5963,18 +5957,18 @@ describe("控えの画面 (Agenda.dc.html)", () => {
     expect(rows[2]?.classList.contains("is-open")).toBe(false);
     // 続きは cursor で引く
     fireEvent.click(container.querySelector("[data-agenda-more]") as HTMLElement);
-    await findByText("続きの控え");
+    await findByText("続きの確認事項");
     expect(onLoad).toHaveBeenLastCalledWith({ status: "open", cursor: "cursor-1" });
     expect(container.querySelector("[data-agenda-more]")).toBeNull();
-    // 「済んだ」は区切らず、チップを出さず、閉じた時刻を出す
+    // 「完了」は区切らず、チップを出さず、閉じた時刻を出す
     fireEvent.click(container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
-    await findByText("済んだ控え");
+    await findByText("完了した確認事項");
     expect(onLoad).toHaveBeenLastCalledWith({ status: "done" });
     expect(container.querySelector(".agenda-group-label")).toBeNull();
     const doneRow = container.querySelector("[data-agenda-item]");
     expect(doneRow?.querySelector(".agenda-chip")).toBeNull();
     expect(doneRow?.querySelector(".agenda-time")?.textContent).toBe("1時間前");
-    expect(doneRow?.querySelector(".agenda-meta-desktop")?.textContent).toContain("待っていること");
+    expect(doneRow?.querySelector(".agenda-meta-desktop")?.textContent).toContain("結果待ち");
   });
   it("空と読み込みの失敗を出す。0件なら左の一覧に数を出さない", async () => {
     const empty = render(
@@ -5985,10 +5979,10 @@ describe("控えの画面 (Agenda.dc.html)", () => {
         onLoadAgenda={async () => ({ items: [], next_cursor: null })}
       />,
     );
-    await empty.findByText("開いている控えはありません");
+    await empty.findByText("未完了の確認事項はありません");
     expect(empty.container.querySelector('[data-nav="agenda"]')?.textContent).not.toContain("0");
     fireEvent.click(empty.container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
-    await empty.findByText("直近 7 日に済んだ控えはありません");
+    await empty.findByText("過去 7 日間に完了した確認事項はありません");
     const failed = render(
       <AppView
         snapshot={snapshot}

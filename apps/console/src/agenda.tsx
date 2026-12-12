@@ -1,5 +1,5 @@
-// 控えの画面 (Agenda.dc.html)。判断のカード以外の控えを、開いているものと
-// 直近7日に済んだものに分けて出す。操作のボタンは置かない
+// 確認事項の画面 (Agenda.dc.html)。判断のカード以外の確認事項を、未完了の項目と
+// 直近7日に完了した項目に分けて出す。操作のボタンは置かない
 import type {
   ConsoleAgendaListItem,
   ConsoleAgendaListPage,
@@ -14,23 +14,23 @@ import { LinkedText } from "./linked-text.js";
 import { formatJst, relativeText } from "./view.js";
 
 export interface AgendaViewProps {
-  /** 開いている控え (判断のカード以外) の件数。タブと左の一覧で同じ数を使う */
+  /** 未完了の確認事項 (判断のカード以外) の件数。タブと左の一覧で同じ数を使う */
   openCount?: number;
   now: Date;
   onLoad: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
 }
 
 const KIND_LABELS: Record<string, string> = {
-  followup: "確かめること",
-  rule_candidate: "あなたの発言",
-  waiting_on: "待っていること",
+  followup: "フォローアップ",
+  rule_candidate: "ルール候補",
+  waiting_on: "結果待ち",
 };
 
 type AgendaGroup = "overdue" | "upcoming" | "none";
 
 const GROUP_LABELS: Record<AgendaGroup, string> = {
-  overdue: "期限が過ぎた",
-  upcoming: "期限つき",
+  overdue: "期限超過",
+  upcoming: "期限あり",
   none: "期限なし",
 };
 
@@ -73,8 +73,8 @@ function dueChip(item: ConsoleAgendaListItem, now: Date): DueChip | null {
     const days = Math.max(1, Math.floor(-diff / (24 * 60 * 60_000)));
     return {
       tone: "chip-red",
-      text: `期限 ${at}・${days}日過ぎ`,
-      phoneText: `${days}日過ぎ`,
+      text: `期限 ${at}・${days}日超過`,
+      phoneText: `${days}日超過`,
     };
   }
   if (diff < 24 * 60 * 60_000) {
@@ -101,19 +101,19 @@ function refLink(item: ConsoleAgendaListItem): { href: string; label: string } |
   if (item.ref_message_id) {
     return {
       href: routeHash({ kind: "conductor", messageId: item.ref_message_id }),
-      label: "会話のこの発言へ",
+      label: "元の発言を表示",
     };
   }
   return null;
 }
 
 function bodyText(item: ConsoleAgendaListItem): string {
-  // rule_candidate はもとの発言の原文をかぎ括弧で出す。引けなければ控えの本文のまま
+  // rule_candidate はもとの発言の原文をかぎ括弧で出す。引けなければ確認事項の本文のまま
   if (item.kind === "rule_candidate" && item.ref_text) return `「${item.ref_text}」`;
   return item.content;
 }
 
-/** 控えの画面 (左の一覧の「控え」)。開いたときとタブを押したときだけ読む */
+/** 確認事項の画面 (左の一覧の「確認事項」)。開いたときとタブを押したときだけ読む */
 export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
   const [status, setStatus] = React.useState<ConsoleAgendaListStatus>("open");
   const [openIds, setOpenIds] = React.useState<ReadonlySet<string>>(new Set());
@@ -135,8 +135,8 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
       return next;
     });
 
-  // 開いているものは3つの区切りに分け、行の無い区切りは見出しごと出さない。
-  // 済んだものは区切らずに並べる
+  // 未完了の項目は3つの区切りに分け、行の無い区切りは見出しごと出さない。
+  // 完了した項目は区切らずに並べる
   const groups: { group: AgendaGroup | null; items: ConsoleAgendaListItem[] }[] =
     status === "done"
       ? [{ group: null, items: state.items }]
@@ -150,9 +150,9 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
   return (
     <div className="page-wrap agenda-page" data-agenda-view>
       <div className="page-inner agenda-inner">
-        <h1 className="task-title agenda-heading">控え</h1>
+        <h1 className="task-title agenda-heading">確認事項</h1>
         <div className="agenda-tools">
-          <div className="art-seg" role="tablist" aria-label="控えの状態">
+          <div className="art-seg" role="tablist" aria-label="確認事項の状態">
             <button
               type="button"
               role="tab"
@@ -161,7 +161,7 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
               data-agenda-tab="open"
               onClick={() => setStatus("open")}
             >
-              開いている{openCount !== undefined && openCount > 0 ? ` ${openCount}` : ""}
+              未完了{openCount !== undefined && openCount > 0 ? ` ${openCount}` : ""}
             </button>
             <button
               type="button"
@@ -171,7 +171,7 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
               data-agenda-tab="done"
               onClick={() => setStatus("done")}
             >
-              済んだ
+              完了
             </button>
           </div>
         </div>
@@ -192,8 +192,8 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
             <ClipboardList size={24} />
             <span>
               {status === "open"
-                ? "開いている控えはありません"
-                : "直近 7 日に済んだ控えはありません"}
+                ? "未完了の確認事項はありません"
+                : "過去 7 日間に完了した確認事項はありません"}
             </span>
           </div>
         ) : (
@@ -202,7 +202,7 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
               <section
                 key={group ?? "done"}
                 className="agenda-group"
-                aria-label={group ? GROUP_LABELS[group] : "済んだ控え"}
+                aria-label={group ? GROUP_LABELS[group] : "完了した確認事項"}
               >
                 {group ? <h2 className="agenda-group-label">{GROUP_LABELS[group]}</h2> : null}
                 {items.map((item) => (
@@ -249,7 +249,7 @@ function AgendaRow({
   const chip = status === "open" ? dueChip(item, now) : null;
   const link = refLink(item);
   const kindLabel = KIND_LABELS[item.kind] ?? item.kind;
-  // 右端の時刻。開いているものは書いた時刻、済んだものは閉じた時刻 (相対)
+  // 右端の時刻。未完了の項目は書いた時刻、完了した項目は閉じた時刻 (相対)
   const time = relativeText(
     status === "done" ? (item.resolved_at ?? item.created_at) : item.created_at,
     now,

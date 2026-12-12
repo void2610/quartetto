@@ -38,7 +38,7 @@ export function ConductorChip({
     return (
       <span className="chip chip-amber">
         <span className="dot" />
-        {`上限で止まっている（${formatHm(limitUntil)} まで）`}
+        {`使用量上限のため停止中（${formatHm(limitUntil)} まで）`}
       </span>
     );
   }
@@ -46,7 +46,7 @@ export function ConductorChip({
     return (
       <span className="chip chip-red">
         <span className="dot" />
-        止まっている
+        停止中
         {power.since ? ` · ${formatHm(power.since)} から` : ""}
       </span>
     );

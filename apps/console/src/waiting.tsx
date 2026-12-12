@@ -20,7 +20,7 @@ import { WaitingTaskActions } from "./task-actions.js";
 import type { ConsoleViewModel } from "./view.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
-/** あなた待ちの節の見出し (判断・作業)。件数は入口・タブの数と同じ選び方で数えたもの */
+/** 要対応の節の見出し (判断・作業)。件数は入口・タブの数と同じ選び方で数えたもの */
 function WaitingSectionHead({ label, count }: { label: string; count: number }) {
   return (
     <div className="waiting-section-head" data-waiting-section={label}>

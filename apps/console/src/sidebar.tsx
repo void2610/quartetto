@@ -218,7 +218,7 @@ export function SidebarContent({
         <MessageSquare size={18} />
         <span style={{ flex: 1 }}>Conductor</span>
         {vm.counts.waiting > 0 ? (
-          <span className="count-badge" aria-label={`あなた待ち ${vm.counts.waiting} 件`}>
+          <span className="count-badge" aria-label={`要対応 ${vm.counts.waiting} 件`}>
             {vm.counts.waiting}
           </span>
         ) : null}
@@ -453,7 +453,7 @@ export function SidebarContent({
         aria-current={route.kind === "agenda" ? "page" : undefined}
       >
         <ClipboardList size={18} strokeWidth={1.8} />
-        <span style={{ flex: 1 }}>控え</span>
+        <span style={{ flex: 1 }}>確認事項</span>
         {(snapshot.agenda_open_count ?? 0) > 0 ? (
           <span className="count-num">{snapshot.agenda_open_count}</span>
         ) : null}
