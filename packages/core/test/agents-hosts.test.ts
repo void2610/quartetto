@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agentFitHostIds, agentFitsHost, agentMissingLabels } from "../src/pure/agents-hosts.js";
+import {
+  agentConfigProblems,
+  agentFitHostIds,
+  agentFitsHost,
+  agentMissingLabels,
+  providerConfigProblems,
+  providerKeyLabel,
+} from "../src/pure/agents-hosts.js";
 
 // 組める台の計算 (docs/design/agents-hosts.md)。台の名前は mac-a・mac-b・win-a とクラウド
 const hosts = [
@@ -70,5 +77,39 @@ describe("agentFitsHost / agentFitHostIds", () => {
       "key:anthropic-api",
     ]);
     expect(agentMissingLabels({ needs: ["tool"] }, hosts[0] as (typeof hosts)[number])).toEqual([]);
+  });
+});
+
+describe("providers (API 提供先)", () => {
+  it("Claude API エージェントの config は cli_path だけ", () => {
+    expect(agentConfigProblems("claude-api", { cli_path: "claude" })).toEqual([]);
+    expect(agentConfigProblems("claude-api", {})).toEqual(["cli_path"]);
+  });
+
+  it("base_url のある提供先は model が要り、auth_env は決まった 2 つだけ", () => {
+    const base = {
+      base_url: "https://example.com/api",
+      auth_env: "ANTHROPIC_AUTH_TOKEN",
+      api_key_file: "~/.config/quartetto/keys/example",
+      model: "example/model",
+    };
+    expect(providerConfigProblems(base)).toEqual([]);
+    expect(providerConfigProblems({ ...base, model: null })).toEqual(["model"]);
+    expect(providerConfigProblems({ ...base, base_url: "not-a-url" })).toEqual(["base_url"]);
+    expect(providerConfigProblems({ ...base, auth_env: "SOME_KEY" })).toEqual(["auth_env"]);
+    expect(
+      providerConfigProblems({
+        ...base,
+        base_url: null,
+        model: null,
+        auth_env: "ANTHROPIC_API_KEY",
+      }),
+    ).toEqual([]);
+  });
+
+  it("鍵のラベルは台の報告と同じ規則で計算する", () => {
+    expect(providerKeyLabel("~/.config/claude-sdk-chat/config.json")).toBe("key:anthropic-api");
+    expect(providerKeyLabel("~/.config/quartetto/keys/tokenharbor")).toBe("key:tokenharbor");
+    expect(providerKeyLabel("openrouter")).toBe("key:openrouter");
   });
 });

@@ -1103,7 +1103,13 @@ export function createConsoleService(
       }>(),
       db
         .prepare(
-          "SELECT e.pool_id AS pool_id, COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE l.status = 'active' AND e.pool_id IS NOT NULL GROUP BY e.pool_id",
+          `SELECT pool_id, COUNT(*) AS n FROM (
+             SELECT l.id AS lease_id, a.pool_id AS pool_id FROM leases l JOIN agents a ON a.id = l.agent_id
+             WHERE l.status = 'active' AND a.pool_id IS NOT NULL
+             UNION
+             SELECT l.id AS lease_id, pr.pool_id AS pool_id FROM leases l JOIN providers pr ON pr.id = l.provider_id
+             WHERE l.status = 'active' AND pr.pool_id IS NOT NULL
+           ) GROUP BY pool_id`,
         )
         .all<{ pool_id: string; n: number }>(),
     ]);

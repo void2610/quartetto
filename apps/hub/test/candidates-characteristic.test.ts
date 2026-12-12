@@ -307,12 +307,12 @@ describe("配り先の特性 (案A の段1)", () => {
       "claude-api@mac-a",
       "claude-api-tokenharbor@mac-a",
       "claude-api-tokenharbor@mac-b",
-      "antigravity@mac-a",
-      "antigravity@mac-b",
       "claude-api-openrouter@mac-a",
       "claude-api-openrouter@mac-b",
       "claude-api-zai@mac-a",
       "claude-api-zai@mac-b",
+      "antigravity@mac-a",
+      "antigravity@mac-b",
     ]);
     expect(list.every((c) => c.available && c.reason === null)).toBe(true);
   });
