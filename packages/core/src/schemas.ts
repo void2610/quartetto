@@ -264,6 +264,15 @@ export const artifactPutSchema = z.object({
     .optional(),
 });
 
+// --- デプロイの記録 ---
+// git を持つ側が、デプロイした版 (sha) と、その版に含まれる待ちコミット (includes) を渡す。
+// Hub は git を持たないので、含むかどうかはここで判定しない
+export const deploymentRecordSchema = z.object({
+  surface: z.enum(["hub", "console"]),
+  sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
+  includes: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(500),
+});
+
 // --- Utterance ---
 export const utteranceCreateSchema = z.object({
   session_id: z.string().min(1),
