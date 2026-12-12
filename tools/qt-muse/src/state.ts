@@ -137,16 +137,88 @@ export function classifyApprovalSurfaces(
   surfaces: readonly ApprovalSurface[],
   names: PermissionNameSets,
 ): { ownCardText: string | null; otherCardText: string | null } {
-  let ownCardText: string | null = null;
-  let otherCardText: string | null = null;
-  for (const surface of surfaces) {
+  const classified = classifyApprovalSurfacesIndexed(surfaces, names);
+  return {
+    ownCardText: classified.own?.text ?? null,
+    otherCardText: classified.other?.text ?? null,
+  };
+}
+
+function classifyApprovalSurfacesIndexed(
+  surfaces: readonly ApprovalSurface[],
+  names: PermissionNameSets,
+): {
+  own: { index: number; text: string } | null;
+  other: { index: number; text: string } | null;
+} {
+  let own: { index: number; text: string } | null = null;
+  let other: { index: number; text: string } | null = null;
+  surfaces.forEach((surface, index) => {
     const text = stripBidiMarks(surface.text).trim().slice(0, 1000);
-    if (!text) continue;
-    if (!permissionCardPaired([surface.labels]) && !permissionCardTextHasButtonPair(text)) continue;
-    if (permissionCardBelongsToNames(text, names)) ownCardText ??= text;
-    else otherCardText ??= text;
+    if (!text) return;
+    if (!permissionCardPaired([surface.labels]) && !permissionCardTextHasButtonPair(text)) return;
+    if (permissionCardBelongsToNames(text, names)) own ??= { index, text };
+    else other ??= { index, text };
+  });
+  return { own, other };
+}
+
+/** 押すボタンの候補。候補の決め方は呼び出し側 (approve はカード本文で決める) が持つ */
+export interface PermissionPressCandidate {
+  part: string;
+  exact: boolean;
+}
+
+export type PermissionPressDecision =
+  | { kind: "press"; surfaceIndex: number; cardText: string; buttonLabel: string | null }
+  | { kind: "other"; surfaceIndex: number; cardText: string; originTitle: string | null }
+  | { kind: "none" };
+
+/** ほかのスレッドのカードを押さないよう、押してよいのは自分のものと持ち主を決められないものだけにする */
+export function decidePermissionPress(
+  surfaces: readonly ApprovalSurface[],
+  names: PermissionNameSets,
+  candidatesForCard: (cardText: string) => readonly PermissionPressCandidate[],
+): PermissionPressDecision {
+  const classified = classifyApprovalSurfacesIndexed(surfaces, names);
+  if (classified.own) {
+    const labels = surfaces[classified.own.index]?.labels ?? [];
+    let buttonLabel: string | null = null;
+    for (const candidate of candidatesForCard(classified.own.text)) {
+      const label = labels.find((l) =>
+        buttonLabelMatches(l.trim(), candidate.part, candidate.exact),
+      );
+      if (label) {
+        buttonLabel = label.trim();
+        break;
+      }
+    }
+    return {
+      kind: "press",
+      surfaceIndex: classified.own.index,
+      cardText: classified.own.text,
+      buttonLabel,
+    };
   }
-  return { ownCardText, otherCardText };
+  if (classified.other) {
+    return {
+      kind: "other",
+      surfaceIndex: classified.other.index,
+      cardText: classified.other.text,
+      originTitle: permissionCardOriginTitle(classified.other.text),
+    };
+  }
+  return { kind: "none" };
+}
+
+/** ほかのスレッドのカードしか見えないときに、押さなかった理由と持ち主を書く */
+export function permissionOtherThreadMessage(
+  label: string,
+  originTitle: string | null,
+  cardText: string,
+): string {
+  const head = cardText.replace(/\s+/g, " ").trim().slice(0, 160);
+  return `${label}ボタンは押しません。見えている許可のカードは別のスレッド「${originTitle ?? "不明"}」のものです: ${head}`;
 }
 
 /** 「このサイトで常に許可」を押してよいか。カードの先が指定のドメインそのものの情報共有のときだけ null */

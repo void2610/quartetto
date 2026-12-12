@@ -76,13 +76,14 @@ import {
   buildPermissionNameSets,
   buttonLabelMatches,
   classifyApprovalSurfaces,
+  decidePermissionPress,
   decideSideChatScan,
   detectMuseError,
   permissionButtonMissingMessage,
   permissionCardBelongsToNames,
   permissionCardPaired,
-  permissionCardPresent,
   permissionCardTextHasButtonPair,
+  permissionOtherThreadMessage,
   pickPermissionCardText,
   readSideChatScanRecord,
   shouldScanSideChats,
@@ -118,6 +119,12 @@ async function waitSendsSettled(page: Page, pending: () => number): Promise<void
 }
 
 export type ApproveResult = { ok: true; chat_title?: string } & Partial<PressedPermissionApproval>;
+
+type PermissionPressTarget =
+  | { kind: "press"; button: Locator; cardText: string }
+  | { kind: "missing-button"; cardText: string }
+  | { kind: "other"; cardText: string; originTitle: string | null }
+  | { kind: "none" };
 
 /** archived が false のときの reason: 一覧に無い (アーカイブ済み・削除済み) か、メインのスレッド */
 export interface ArchiveResult {
@@ -1679,7 +1686,14 @@ export class MuseDriver {
 
   /** 両方の形 (背景の属性があるものと無いもの) の許可カード要素をすべて読む。先頭1件で本物を隠さない */
   private async approvalSurfaces(page: Page): Promise<ApprovalSurface[]> {
-    const surfaces: ApprovalSurface[] = [];
+    return (await this.approvalSurfaceEntries(page)).map((entry) => entry.surface);
+  }
+
+  /** 押すボタンを自分のカードの中から選ぶため、本文と要素を対応付けて読む */
+  private async approvalSurfaceEntries(
+    page: Page,
+  ): Promise<{ surface: ApprovalSurface; card: Locator }[]> {
+    const entries: { surface: ApprovalSurface; card: Locator }[] = [];
     for (const [css, background] of [
       [SELECTORS.approvalCardCss, false],
       [SELECTORS.backgroundApprovalCardCss, true],
@@ -1695,13 +1709,13 @@ export class MuseDriver {
           .allInnerTexts()
           .catch(() => [] as string[]);
         const text = (await card.innerText().catch(() => "")).trim();
-        if (text) surfaces.push({ background, text, labels });
+        if (text) entries.push({ surface: { background, text, labels }, card });
       }
     }
-    return surfaces;
+    return entries;
   }
 
-  /** 名前の集まりを作る (reply 用)。パネル項目の帰属は送信時刻による判定で確定したものだけ使う */
+  /** 名前の集まりを作る (reply・approve・deny 用)。パネル項目の帰属は送信時刻による判定で確定したものだけ使う */
   private async permissionNameSets(page: Page, taskUrl: string): Promise<PermissionNameSets> {
     const rows = await this.threadRows(page).catch(() => [] as ThreadRowRef[]);
     const panelRaw = await readPanelRaw(page).catch(() => null);
@@ -1756,8 +1770,7 @@ export class MuseDriver {
       .ownCardText;
   }
 
-  /** 許可のカードの本文を読む。カードが無ければ null (approve 用。持ち主は見ない)。
-   *  両方の形の要素をすべて読み、対のあるものを返す。無ければ迂回路で読む */
+  /** status の走査用に許可のカードの本文を読む。持ち主は呼び出し側が名前の集まりで照らす */
   private async permissionCardText(page: Page): Promise<string | null> {
     const classified = classifyApprovalSurfaces(await this.approvalSurfaces(page), {
       own: [],
@@ -1799,29 +1812,71 @@ export class MuseDriver {
   }
 
   /** カードの中では「常に許可」のような候補外のボタンを拾わないため、候補の文で探す */
+  private async findPermissionButtonInCard(
+    card: Locator,
+    candidates: readonly { part: string; exact: boolean }[],
+  ): Promise<Locator | null> {
+    const buttons = await card.getByRole("button").all();
+    for (const { part, exact } of candidates) {
+      for (const button of buttons) {
+        const label =
+          (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
+          (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
+          "";
+        if (!buttonLabelMatches(label, part, exact)) continue;
+        if (await button.isVisible().catch(() => false)) return button;
+      }
+    }
+    return null;
+  }
+
   private async findPermissionButton(
     page: Page,
     candidates: readonly { part: string; exact: boolean }[],
   ): Promise<Locator | null> {
     const card = await this.approvalCard(page);
     if (card) {
-      const buttons = await card.getByRole("button").all();
-      for (const { part, exact } of candidates) {
-        for (const button of buttons) {
-          const label =
-            (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
-            (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
-            "";
-          if (!buttonLabelMatches(label, part, exact)) continue;
-          if (await button.isVisible().catch(() => false)) return button;
-        }
-      }
+      const found = await this.findPermissionButtonInCard(card, candidates);
+      if (found) return found;
     }
     for (const { part, exact } of candidates) {
       const found = await findButtonInConversation(page, part, exact);
       if (found) return found;
     }
     return null;
+  }
+
+  /** ほかのスレッドのカードのボタンを拾わないよう、持ち主を照らしてから自分のカードの中で探す */
+  private async permissionPressTarget(
+    page: Page,
+    names: PermissionNameSets,
+    candidatesForCard: (cardText: string) => readonly ApproveButtonCandidate[],
+  ): Promise<PermissionPressTarget> {
+    const entries = await this.approvalSurfaceEntries(page);
+    let surfaces = entries.map((entry) => entry.surface);
+    const classified = classifyApprovalSurfaces(surfaces, names);
+    if (!classified.ownCardText && !classified.otherCardText) {
+      const fallback = await this.permissionCardFallbackText(page);
+      if (fallback) surfaces = [...surfaces, { background: false, text: fallback, labels: [] }];
+    }
+    const decision = decidePermissionPress(surfaces, names, candidatesForCard);
+    if (decision.kind === "other") {
+      return { kind: "other", cardText: decision.cardText, originTitle: decision.originTitle };
+    }
+    if (decision.kind === "none") return { kind: "none" };
+    const candidates = candidatesForCard(decision.cardText);
+    const entry = entries[decision.surfaceIndex];
+    let button = entry ? await this.findPermissionButtonInCard(entry.card, candidates) : null;
+    // ほかのカードがあるときは会話全体から拾うとそちらのボタンを押しかねないため、自分のカードの中だけに限る
+    if (!button && !classified.otherCardText) {
+      for (const { part, exact } of candidates) {
+        button = await findButtonInConversation(page, part, exact);
+        if (button) break;
+      }
+    }
+    return button
+      ? { kind: "press", button, cardText: decision.cardText }
+      : { kind: "missing-button", cardText: decision.cardText };
   }
 
   /** 承認側のボタン (このタスクに許可・許可する・承認する・一度だけ許可・素の許可) が見えるか */
@@ -1844,18 +1899,8 @@ export class MuseDriver {
     );
   }
 
-  /** 許可/承認のボタンが残っているか (カードが消えたかの確認用) */
-  private async permissionButtonPresent(page: Page): Promise<boolean> {
-    if (await this.approvalCard(page)) return true;
-    const labels: string[] = [];
-    for (const part of [...SELECTORS.approvalNameParts, ...SELECTORS.denyNameParts]) {
-      if (await findButtonInConversation(page, part)) labels.push(part);
-    }
-    return permissionCardPresent(labels);
-  }
-
   /**
-   * 許可のカードのボタンを押し、カードが消えたことを確かめてから ok を返す。
+   * 宛先のスレッドの許可のカードのボタンを押し、カードが消えたことを確かめてから ok を返す。
    * 別のサイドチャットで押したときは、その見出しを chat_title で返す
    * (見張りが Hub の記録に「どのサブチャットで押したか」を書くため)
    */
@@ -1875,41 +1920,70 @@ export class MuseDriver {
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
+      // 名前は宛先を開いている間に作る。ほかのスレッドを開いた後では開いている行が替わってしまうため
+      const names = await this.permissionNameSets(page, taskUrl);
       const candidates = [
         ...parts.map((part) => ({ part, exact: false })),
         ...exactNames.map((part) => ({ part, exact: true })),
       ];
-      const findButton = async (): Promise<Locator | null> =>
-        this.findPermissionButton(
-          page,
-          candidatesForCard ? candidatesForCard(await this.permissionCardText(page)) : candidates,
-        );
-      // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、ボタンが出るまで探し直す
-      const button = await pollUntilFound(findButton, PERMISSION_CARD_APPEAR_ATTEMPTS, (ms) =>
-        page.waitForTimeout(ms),
-      );
+      const candidatesFor = candidatesForCard ?? (() => candidates);
+      const noted: {
+        otherThreadCard: { title: string; text: string } | null;
+        ownMissingCardText: string | null;
+      } = { otherThreadCard: null, ownMissingCardText: null };
+      const noteOutcome = (outcome: PermissionPressTarget, scannedTitle?: string): void => {
+        if (outcome.kind === "other" && !noted.otherThreadCard) {
+          noted.otherThreadCard = {
+            title: outcome.originTitle ?? scannedTitle ?? "不明",
+            text: outcome.cardText,
+          };
+        }
+        if (outcome.kind === "missing-button" && !noted.ownMissingCardText) {
+          noted.ownMissingCardText = outcome.cardText;
+        }
+      };
+      const findTarget = async (
+        attempts: number,
+        scannedTitle?: string,
+      ): Promise<{ button: Locator; cardText: string } | null> => {
+        for (let i = 0; i < attempts; i++) {
+          const outcome = await this.permissionPressTarget(page, names, candidatesFor);
+          if (outcome.kind === "press") return outcome;
+          noteOutcome(outcome, scannedTitle);
+          if (i + 1 < attempts) await page.waitForTimeout(PERMISSION_CARD_GONE_INTERVAL_MS);
+        }
+        return null;
+      };
       let pressedInfo: PressedPermissionApproval | undefined;
-      const press = async (found: Locator): Promise<void> => {
-        // 断る条件はカードの文で決まるので、カードが出たのを見てから確かめる
-        const cardBefore = await this.permissionCardText(page);
+      const press = async (): Promise<void> => {
+        // 探した後にカードが入れ替わっていたら押さないよう、押す直前に持ち主を照らし直す
+        const outcome = await this.permissionPressTarget(page, names, candidatesFor);
+        if (outcome.kind === "other") {
+          const diagnostics = await saveDiagnostics(page, `${label}-other-thread`);
+          throw new DriverError(
+            permissionOtherThreadMessage(missingName, outcome.originTitle, outcome.cardText),
+            diagnostics,
+          );
+        }
+        if (outcome.kind !== "press") {
+          const diagnostics = await saveDiagnostics(page, label);
+          const head =
+            outcome.kind === "missing-button"
+              ? outcome.cardText.replace(/\s+/g, " ").trim().slice(0, 160)
+              : "";
+          throw new DriverError(
+            `${missingName}ボタンが見つかりません。押す直前のカード: ${head}`,
+            diagnostics,
+          );
+        }
+        const cardBefore = outcome.cardText;
+        // 断る条件はカードの文で決まるので、自分のカードが出たのを見てから確かめる
         const blocked = blockedReason(cardBefore);
         if (blocked) {
           const diagnostics = await saveDiagnostics(page, `${label}-blocked`);
           throw new DriverError(blocked, diagnostics);
         }
-        // 探した後にカードが入れ替わっていたら、押す直前の本文で候補を決め直す
-        let target = found;
-        if (candidatesForCard) {
-          const resolved = await this.findPermissionButton(page, candidatesForCard(cardBefore));
-          if (!resolved) {
-            const diagnostics = await saveDiagnostics(page, label);
-            throw new DriverError(
-              `${missingName}ボタンが見つかりません。押す直前のカード: ${(cardBefore ?? "").replace(/\s+/g, " ").trim().slice(0, 160)}`,
-              diagnostics,
-            );
-          }
-          target = resolved;
-        }
+        const target = outcome.button;
         if (recordPressed) {
           const buttonLabel =
             (await target.textContent({ timeout: 1_000 }).catch(() => null))?.trim() ||
@@ -1921,9 +1995,15 @@ export class MuseDriver {
         await target.click();
         // Muse は許可を受けると次の許可のカードをすぐ出すことがあり、本文が替われば押したカードは消えている
         const gone = await pollUntilCardGone(
-          async () =>
-            (await this.permissionButtonPresent(page)) &&
-            (await this.permissionCardText(page)) === cardBefore,
+          async () => {
+            const now = await this.permissionPressTarget(page, names, candidatesFor).catch(
+              () => null,
+            );
+            return (
+              (now?.kind === "press" || now?.kind === "missing-button") &&
+              now.cardText === cardBefore
+            );
+          },
           PERMISSION_CARD_GONE_ATTEMPTS,
           (ms) => page.waitForTimeout(ms),
         );
@@ -1935,33 +2015,37 @@ export class MuseDriver {
           );
         }
       };
-      if (button) {
-        await press(button);
+      // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、自分のボタンが出るまで探し直す
+      if (await findTarget(PERMISSION_CARD_APPEAR_ATTEMPTS)) {
+        await press();
         return { ok: true, ...pressedInfo };
       }
-      // 見つからなかった理由を分けるため、指定スレッドのカードとパネルの表示を控える
-      const targetCardText = await this.permissionCardText(page);
+      // 見つからなかった理由を分けるため、パネルの表示を控える
       const panelRaw = await readPanelRaw(page).catch(() => null);
       const targetPanelStatus = panelRaw ? panelStatus(panelRaw.lines) : null;
-      // 本流にボタンが無ければ、許可の求めが出ているサイドチャットを開いて押し、元の表示に戻す (2026-12-12)
-      let otherThreadCard: { title: string; text: string } | null = null;
+      // 宛先のカードを探すためだけにほかのサイドチャットを開き、宛先以外のカードは押さない
       const pressed = await this.scanOtherThreads(page, taskUrl, async (title) => {
-        const sideButton = await pollUntilFound(findButton, 3, (ms) => page.waitForTimeout(ms));
-        if (!sideButton) {
-          const cardText = await this.permissionCardText(page);
-          if (cardText && !otherThreadCard) otherThreadCard = { title, text: cardText };
-          return null;
-        }
-        await press(sideButton);
+        if (!(await findTarget(3, title))) return null;
+        await press();
         return true;
       });
       if (!pressed) {
         const diagnostics = await saveDiagnostics(page, label);
+        if (!noted.ownMissingCardText && noted.otherThreadCard) {
+          throw new DriverError(
+            permissionOtherThreadMessage(
+              missingName,
+              noted.otherThreadCard.title,
+              noted.otherThreadCard.text,
+            ),
+            diagnostics,
+          );
+        }
         throw new DriverError(
           permissionButtonMissingMessage({
             label: missingName,
-            targetCardText,
-            otherThreadCard,
+            targetCardText: noted.ownMissingCardText,
+            otherThreadCard: noted.otherThreadCard,
             panelStatus: targetPanelStatus,
           }),
           diagnostics,
