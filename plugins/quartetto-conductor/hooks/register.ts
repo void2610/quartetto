@@ -476,14 +476,16 @@ export const register: Register = (on, _options) => {
         caps.processRun,
       )
         .catch(() => undefined)
-        // 判断を文で求めてカードが無ければ、次の起こしで直させる
-        .then(() =>
-          e.agentId ? undefined : checkTextAsk(caps, hubUrl, e.answer, e.turnId).catch(() => false),
-        )
+        // ターンの文に人間に出す文の禁じ語 (判断を文で求める言い回しを含む) があれば、1回だけ差し戻す。
+        // 差し戻したターンは、同じ文を text-ask でも起こさない (2回目は禁じ語を通すので、そちらで拾う)
+        .then(() => {
+          if (e.agentId) return undefined;
+          if (checkForbiddenHumanWords(e.answer, e.turnId) === "bounced") return undefined;
+          // 判断を文で求めてカードが無ければ、次の起こしで直させる
+          return checkTextAsk(caps, hubUrl, e.answer, e.turnId).catch(() => false);
+        })
         // publish した Artifact をタスクの成果物に登録しないまま終えたら、次の起こしで直させる
         .then(() => checkPublishedArtifactsRegistered(caps, hubUrl, published).catch(() => []))
-        // ターンの文に人間に出す文の禁じ語があれば、1回だけ差し戻す
-        .then(() => (e.agentId ? undefined : checkForbiddenHumanWords(e.answer, e.turnId)))
         // 動いている Worker も「あなた待ち」も無いまま終えたら、1回だけ差し戻す
         .then(() =>
           e.agentId ? undefined : checkIdleStop(caps, hubUrl, e.turnId).catch(() => "skipped"),
