@@ -201,7 +201,6 @@ describe("組み込みの段", () => {
     expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity", "recording"]);
     // Codex も台のフォルダで動くので同じ段が当たる。プラグインと Artifact の段は当たらない
     expect(names("codex")).toEqual([
-      "unity-slots",
       "served-folder",
       "leftover-work",
       "symptom-acceptance",
