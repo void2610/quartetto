@@ -1,5 +1,5 @@
 // Console の人間の発言の待ち受け (CN-12)。ポーリングではなく、届いた時点で控えに入れて送り出しを予約する
-import type { ConsoleAttachmentMeta } from "@quartetto/core/pure/console";
+import { type ConsoleAttachmentMeta, consoleMessageHead } from "@quartetto/core/pure/console";
 import type { Caps } from "./caps.js";
 import { checkTaskWorkers } from "./console-check.js";
 import { noticeStaleHumans } from "./console-stale.js";
@@ -28,7 +28,9 @@ export interface ConsoleWaitMessage {
 
 /** 起こす文の「人間」の節の1行。会話に入ったかは起こす文の連番の目印で確かめる */
 export function humanEventText(msg: ConsoleWaitMessage, attachmentPaths: string[] = []): string {
-  const parts = [msg.action, msg.ref ?? "", msg.text ?? ""].filter((p) => p.length > 0);
+  const parts = [consoleMessageHead(msg.action, msg.ref), msg.text ?? ""].filter(
+    (p) => p.length > 0,
+  );
   const base = `(${msg.id}) ${parts.join(" ")}`;
   if (attachmentPaths.length === 0) return base;
   return `${base}\n  添付画像:\n${attachmentPaths.map((p) => `  - ${p}`).join("\n")}`;
