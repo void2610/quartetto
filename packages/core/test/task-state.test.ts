@@ -257,17 +257,20 @@ describe("タスクの状態機械", () => {
     expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
+      deploy_surfaces: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("interrupted");
     expect(foldTaskStateDetail([acquired("l1"), released("l1", "reassigned")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
+      deploy_surfaces: [],
     });
     // URL があれば完了し、理由は付かない
     expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
     expect(foldTaskStateDetail([acquired("l1"), doc(), released("l1", "closed")])).toEqual({
       state: "done",
       reason: null,
+      deploy_surfaces: [],
     });
     // コミットの URL も成果物になる
     expect(
@@ -281,6 +284,7 @@ describe("タスクの状態機械", () => {
     expect(foldTaskStateDetail([acquired("l1"), released("l1", "stopped")])).toEqual({
       state: "interrupted",
       reason: null,
+      deploy_surfaces: [],
     });
   });
 
@@ -288,6 +292,7 @@ describe("タスクの状態機械", () => {
     expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished"), doc()])).toEqual({
       state: "done",
       reason: null,
+      deploy_surfaces: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed"), doc()])).toBe("done");
     expect(foldTaskState([acquired("l1"), released("l1", "stopped"), doc()])).toBe("interrupted");
@@ -313,7 +318,7 @@ describe("タスクの状態機械", () => {
         released("l1", "stopped"),
         pr("r#1", "merged"),
       ]),
-    ).toEqual({ state: "done", reason: null });
+    ).toEqual({ state: "done", reason: null, deploy_surfaces: [] });
   });
 });
 
@@ -327,6 +332,7 @@ describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
     expect(foldTaskStateDetail(events)).toEqual({
       state: "in_progress",
       reason: "awaiting_acceptance",
+      deploy_surfaces: [],
     });
     expect(foldTaskState([...events, accepted])).toBe("done");
   });
@@ -368,6 +374,7 @@ describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
     expect(foldTaskStateDetail([sym("sym_a"), acquired("l1"), worker("l1", "finished")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
+      deploy_surfaces: [],
     });
   });
 
@@ -413,5 +420,129 @@ describe("human_done (人の手の作業の済みの記録)", () => {
   it("取り消したタスクは human_done で戻さない。開き直したら未着手に戻る", () => {
     expect(foldTaskState([ev("task.cancelled"), humanDone()])).toBe("cancelled");
     expect(foldTaskState([humanDone(), ev("task.reopened")])).toBe("open");
+  });
+});
+
+describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
+  const commit = (sha: string, surfaces: string[] | null): TaskStateEvent => ({
+    type: "artifact",
+    lease_id: null,
+    payload: {
+      kind: "commit",
+      ref: `https://github.com/void2610/quartetto/commit/${sha}`,
+      deploy: { sha, surfaces },
+    },
+  });
+  const deployed = (surface: string, includes: string[]): TaskStateEvent =>
+    ev("deploy.recorded", { surface, sha: "f".repeat(40), includes });
+  const shaA = "a".repeat(40);
+  const shaB = "b".repeat(40);
+
+  it("面を変えたコミットを持つタスクは、デプロイの記録が含むまで完了にせずデプロイ待ちにする", () => {
+    const events = [acquired("l1"), commit(shaA, ["console"]), worker("l1", "finished")];
+    expect(foldTaskStateDetail(events)).toEqual({
+      state: "deploy_waiting",
+      reason: "awaiting_deploy",
+      deploy_surfaces: ["console"],
+    });
+    expect(foldTaskState([...events, deployed("console", [shaA])])).toBe("done");
+    // 別のコミットを含む記録では解けない
+    expect(foldTaskState([...events, deployed("console", [shaB])])).toBe("deploy_waiting");
+    // デプロイが報告より先でも、含んでいればそのまま完了
+    expect(
+      foldTaskState([
+        deployed("console", [shaA]),
+        acquired("l1"),
+        commit(shaA, ["console"]),
+        worker("l1", "finished"),
+      ]),
+    ).toBe("done");
+  });
+
+  it("両面を変えたコミットは、片面だけ出しても残りの面で待ち続ける", () => {
+    const events = [acquired("l1"), commit(shaA, ["hub", "console"]), released("l1", "closed")];
+    expect(foldTaskStateDetail([...events, deployed("console", [shaA])])).toEqual({
+      state: "deploy_waiting",
+      reason: "awaiting_deploy",
+      deploy_surfaces: ["hub"],
+    });
+    expect(foldTaskState([...events, deployed("console", [shaA]), deployed("hub", [shaA])])).toBe(
+      "done",
+    );
+  });
+
+  it("複数のコミットは面ごとに見る。判定できなかったコミットは両面待ちにする", () => {
+    const events = [
+      acquired("l1"),
+      commit(shaA, ["console"]),
+      commit(shaB, null),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskStateDetail([...events, deployed("console", [shaA, shaB])])).toEqual({
+      state: "deploy_waiting",
+      reason: "awaiting_deploy",
+      deploy_surfaces: ["hub"],
+    });
+    // 分類し直して面が無くなれば解ける
+    expect(foldTaskState([...events, deployed("console", [shaA]), commit(shaB, [])])).toBe("done");
+  });
+
+  it("面の無いコミットと、分類の無いコミットは今までどおり完了にする", () => {
+    expect(foldTaskState([acquired("l1"), commit(shaA, []), worker("l1", "finished")])).toBe(
+      "done",
+    );
+    expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
+  });
+
+  it("レビュー・取り消し・進行中・中断にはかけない。人間待ちの裏側はデプロイ待ちになる", () => {
+    const base = [acquired("l1"), commit(shaA, ["console"])];
+    expect(foldTaskState([...base, pr("o/r#1", "open"), worker("l1", "finished")])).toBe("review");
+    expect(foldTaskState([...base, worker("l1", "finished"), ev("task.cancelled")])).toBe(
+      "cancelled",
+    );
+    expect(foldTaskState(base)).toBe("in_progress");
+    // 成果物が付いた後の stopped は済みと同じ扱いなので、済まずに外れた理由で見る
+    expect(foldTaskState([...base, released("l1", "start_failed: x")])).toBe("interrupted");
+    const asked = [...base, worker("l1", "finished"), ev("task.human_request")];
+    expect(foldTaskState(asked)).toBe("waiting");
+    expect(foldTaskState([...asked, ev("task.human_answered")])).toBe("deploy_waiting");
+  });
+
+  it("受け取り待ちの後に受け取っても、デプロイ待ちが残れば完了にしない", () => {
+    const events = [
+      ev("task.symptom_added", { symptom_id: "sym_a" }),
+      acquired("l1"),
+      commit(shaA, ["hub"]),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskState(events)).toBe("in_progress");
+    expect(foldTaskState([...events, ev("task.accepted")])).toBe("deploy_waiting");
+  });
+
+  it("古い版へのロールバックの記録では、完了していたタスクがデプロイ待ちに戻る", () => {
+    const events = [
+      acquired("l1"),
+      commit(shaA, ["console"]),
+      worker("l1", "finished"),
+      deployed("console", [shaA]),
+    ];
+    expect(foldTaskState(events)).toBe("done");
+    expect(foldTaskState([...events, deployed("console", [])])).toBe("deploy_waiting");
+  });
+
+  it("human_done で閉じた人の手の作業は、面を変えたコミットがあってもデプロイ待ちにしない", () => {
+    const humanDone: TaskStateEvent = {
+      type: "artifact",
+      lease_id: null,
+      payload: { kind: "human_done", ref: "evt_42" },
+    };
+    expect(foldTaskState([commit(shaA, ["console"]), humanDone])).toBe("done");
+    expect(
+      foldTaskState([ev("task.human_request"), commit(shaA, ["hub", "console"]), humanDone]),
+    ).toBe("done");
+    // 開いた PR があれば human_done でもレビュー (デプロイ待ちにはしない)
+    expect(foldTaskState([commit(shaA, ["console"]), pr("o/r#1", "open"), humanDone])).toBe(
+      "review",
+    );
   });
 });
