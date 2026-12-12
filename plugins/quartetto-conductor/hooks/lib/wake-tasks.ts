@@ -1,8 +1,10 @@
 import { readDeployed } from "./brief.js";
 import { deployWaitingText, syncDeployments } from "./deploy-gate.js";
 import { hubGet } from "./hub-client.js";
+import { checkPrimaryWaits } from "./primary-wait.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
 import { type WakeContext, runMonitors } from "./wake-context.js";
+import { wq } from "./wake-pending.js";
 
 /** 未着手のタスクを洗う間隔と、Worker が付かないまま放っておかれたとみなす長さ */
 export const UNSTARTED_CHECK_EVERY_MS = 30 * 60_000;
@@ -67,13 +69,17 @@ export function unstartedLabel(task: OpenTaskLike): string {
 
 export async function monitorTasks(ctx: WakeContext): Promise<void> {
   const { caps, hubUrl, t, fetch, add } = ctx;
+  const waiting = new Set(Object.keys(wq().primaryWaits ?? {}));
+  await checkPrimaryWaits(ctx);
   // 中断のまま残ったタスクは、続けるか取り消すかを Conductor が決める (人間に「止まっている」と見せない)
   const interruptedOut = (await hubGet(fetch, hubUrl, "/v1/tasks", {
     status: "interrupted",
   }).catch(() => ({ items: [] }))) as {
     items?: (Omit<OpenTaskLike, "updated_at"> & { updated_at?: string })[];
   };
-  for (const task of (interruptedOut.items ?? []).filter((t) => !waitsOutsideConductor(t))) {
+  for (const task of (interruptedOut.items ?? []).filter(
+    (t) => !waiting.has(t.id) && !waitsOutsideConductor(t),
+  )) {
     add({
       kind: "task",
       ref: task.id,
@@ -135,7 +141,9 @@ export async function monitorTasks(ctx: WakeContext): Promise<void> {
               for (const task of out.items ?? []) unfinished.add(task.id);
             }
           }
-          const idle = unstartedTasks(openOut.items ?? [], t, unfinished);
+          const idle = unstartedTasks(openOut.items ?? [], t, unfinished).filter(
+            (task) => !waiting.has(task.id),
+          );
           if (idle.length > 0) {
             const head = idle.slice(0, 5).map(unstartedLabel).join("、");
             add({
