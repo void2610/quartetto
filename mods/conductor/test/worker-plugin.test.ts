@@ -329,6 +329,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
       model: null,
       dir: "/home/user/.local/share/quartetto/claude-api/x",
       resumeSessionId: null,
+      extraArgs: "",
     });
     expect(command).toContain(`--plugin-dir "${PLUGIN_DIR}"`);
     expect(command).not.toContain("--scope user");
