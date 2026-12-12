@@ -1,4 +1,5 @@
 // 発言の記録と分類 (7.6)。記録は非同期で、発言の送信は妨げない (UT-01)。
+import { type AgendaStaleRef, staleAgendaNote } from "./agenda-stale.js";
 import type { HubFetch, ModelComplete } from "./caps.js";
 import { hubPatch, hubPost } from "./hub-client.js";
 import { state } from "./state.js";
@@ -180,6 +181,7 @@ export interface UnprocessedRequest {
   utteranceId?: string | null;
   agendaId?: string | null;
   text: string;
+  staleRefs?: readonly AgendaStaleRef[];
 }
 
 /** 期日が先の followup はまだ起こさない。人間の都合で時刻を決めた頼み (夜に Windows の台で、など) を早く出さないため */
@@ -201,7 +203,9 @@ export function unprocessedRequestLines(requests: readonly UnprocessedRequest[])
     if (seen.has(key)) continue;
     seen.add(key);
     const excerpt = utteranceExcerpt(r.text, 80);
-    lines.push(r.agendaId ? `${excerpt}（agenda ${r.agendaId}）` : excerpt);
+    const note = staleAgendaNote(r.staleRefs);
+    const line = r.agendaId ? `${excerpt}（agenda ${r.agendaId}）` : excerpt;
+    lines.push(note ? `${line}\n    ${note}` : line);
   }
   return lines;
 }

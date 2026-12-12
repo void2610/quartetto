@@ -2,6 +2,7 @@ import { limitHandoffOf } from "@quartetto/core/pure/agents-hosts";
 import { activityLine, consoleMessageHead } from "@quartetto/core/pure/console";
 import { deliverableUrls } from "@quartetto/core/pure/deliverable";
 import { symptomsDetail } from "./acceptance.js";
+import { type AgendaStaleRef, staleAgendaNote } from "./agenda-stale.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
 // 起床ループ (7.7) と PR 追跡の機械部分 (10節 PR-05)。
 // session.start で clock.every を120秒間隔で始める (WK-01)。
@@ -1319,6 +1320,7 @@ export async function wakeTick(
       id: string;
       content: string;
       due_at?: string | null;
+      stale_refs?: AgendaStaleRef[];
     };
     const agendaGet = (query: Record<string, string>) =>
       (
@@ -1354,6 +1356,7 @@ export async function wakeTick(
         utteranceId: a.ref,
         agendaId: a.id,
         text: (a.ref ? textById.get(a.ref) : undefined) || a.content,
+        staleRefs: a.stale_refs,
       });
     }
     for (const u of missing) {
@@ -1418,12 +1421,13 @@ export async function wakeTick(
     state.summaryCache = summary as Record<string, unknown>;
     caps.uiStatus(statusLineText(summary));
     for (const due of summary.agenda?.due ?? []) {
+      const note = staleAgendaNote(due.stale_refs);
       add({
         kind: "agenda",
         ref: due.id,
         action: "due",
         category: "attention",
-        text: `agenda の期限が来ました: ${due.content}`,
+        text: `agenda の期限が来ました: ${due.content}${note ? `\n${note}` : ""}`,
         dedupe: `agenda:${due.id}`,
         recheck: { check: "agenda-open", refs: [due.id] },
       });
@@ -1637,7 +1641,10 @@ export async function resumeLines(
     const executor = lease.host_id ? `${name}・${lease.host_id}` : name;
     lines.push(`  - lease ${lease.id}（${executor}）${title ? `: ${title}` : ""}`);
   }
-  for (const d of due) lines.push(`  - agenda: ${d.content}`);
+  for (const d of due) {
+    const note = staleAgendaNote(d.stale_refs);
+    lines.push(`  - agenda: ${d.content}${note ? `\n    ${note}` : ""}`);
+  }
   const memOut = (await hubGet(fetch, hubUrl, "/v1/memories", { status: "active" }).catch(() => ({
     items: [] as { id: string; kind: string; scope: string; content: string }[],
   }))) as { items?: { id: string; kind: string; scope: string; content: string }[] };
@@ -1650,6 +1657,7 @@ export async function resumeLines(
     content: string;
     ref: string | null;
     due_at?: string | null;
+    stale_refs?: AgendaStaleRef[];
   };
   const agendaOut = (await hubGet(fetch, hubUrl, "/v1/agenda", { status: "open" }).catch(() => ({
     items: [] as AgendaItem[],
@@ -1658,7 +1666,12 @@ export async function resumeLines(
     (a) => a.kind === "followup" && followupIsDue(a, Date.now()) && !isOrganizerAgenda(a),
   );
   const requestLines = unprocessedRequestLines(
-    followups.map((a) => ({ utteranceId: a.ref, agendaId: a.id, text: a.content })),
+    followups.map((a) => ({
+      utteranceId: a.ref,
+      agendaId: a.id,
+      text: a.content,
+      staleRefs: a.stale_refs,
+    })),
   );
   if (requestLines.length) {
     lines.push(`  未処理の依頼 (${requestLines.length}件)：`);
