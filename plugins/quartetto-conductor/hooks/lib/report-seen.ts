@@ -46,6 +46,7 @@ export function reportPayload(
 ): Record<string, unknown> {
   return {
     ...(report?.status ? { report_status: report.status } : {}),
+    ...(state === "needs_input" && report?.status === "done" ? { deliverable_missing: true } : {}),
     ...(state === "finished" && report
       ? {
           deliverables: (report.artifacts ?? [])

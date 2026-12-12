@@ -196,7 +196,7 @@ export async function briefItems(
       const since = cached?.since ? `（${elapsed(cached.since, now)}前から）` : "";
       items.push({
         label: `Worker ${lease.id}（${lease.executor_id}${title ? `・${title}` : ""}）`,
-        value: `${cached?.state && cached.state !== "unknown" ? cached.state : "不明"}${since}`,
+        value: `${cached?.deliverableWaiting ? "成果物待ち" : cached?.state && cached.state !== "unknown" ? cached.state : "不明"}${since}`,
       });
     }
     items.push({ label: "判断待ち", value: `${summary.agenda?.open_questions ?? 0} 件` });

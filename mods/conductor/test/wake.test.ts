@@ -296,7 +296,7 @@ describe("起床ループ (7.7)", () => {
     expect(submitted[0]).toContain("報告のないまま");
   });
 
-  it("成果物の URL の無い済み報告は needs_input にして Worker へ URL を求め、done で記録しない", async () => {
+  it("成果物の URL の無い済み報告は成果物待ちとして分け、報告は done のまま記録する", async () => {
     const lease = {
       id: "lse_0123456789abcdef",
       executor_id: "cloud",
@@ -310,7 +310,7 @@ describe("起床ループ (7.7)", () => {
         respond: () => ({ items: [lease] }),
       },
     ];
-    const { caps, posted } = fakeCaps(routes);
+    const { caps, posted, submitted } = fakeCaps(routes);
     const sent: string[] = [];
     const watchBeforeSend: unknown[] = [];
     const deps = {
@@ -338,9 +338,14 @@ describe("起床ループ (7.7)", () => {
       .filter((b) => b.type === "worker.status");
     expect(workerEvents).toEqual([
       expect.objectContaining({
-        payload: expect.objectContaining({ state: "needs_input", report_status: "needs_input" }),
+        payload: expect.objectContaining({
+          state: "needs_input",
+          report_status: "done",
+          deliverable_missing: true,
+        }),
       }),
     ]);
+    expect(submitted.join("\n")).toContain("成果物待ち");
     await wakeTick(caps, "https://hub.example", deps, new Date(base + 20 * 60_000));
     expect(sent.length).toBe(REPORT_RETRY_LIMIT);
   });
