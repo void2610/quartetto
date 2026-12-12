@@ -7,7 +7,7 @@ import { createAdapter } from "../src/executors/registry.js";
 import { awaitingReaction } from "../src/lease-motion.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const TASK = "tsk_aaaaaaaaaaaaaaaa";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -35,7 +35,8 @@ function fakeCaps(
   const tools: string[] = [];
   const lease = {
     id: LEASE,
-    executor_id: "ex1",
+    agent_id: "ex1",
+    host_id: "mac-a",
     project_id: "demo",
     task_id: TASK,
     status: "active",
@@ -50,13 +51,15 @@ function fakeCaps(
     if (method === "GET" && url.includes("/v1/leases?"))
       return json({ items: opts.leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
-    if (url.includes("/v1/executors/ex1"))
-      return json({
-        id: "ex1",
-        kind,
-        capabilities: [],
-        config: (EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] ?? {},
-      });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return json(
+        resourceBody(url, {
+          id: "ex1",
+          kind,
+          capabilities: [],
+          config: (EXECUTOR_CONFIG as Record<string, Record<string, unknown>>)[kind] ?? {},
+        }),
+      );
     if (url.includes("/v1/projects/"))
       return json({ id: "demo", repo: null, config: PROJECT_CONFIG });
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });

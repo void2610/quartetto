@@ -7,7 +7,6 @@ import type {
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
   ConsoleConversationPage,
-  ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
   ConsoleHostDetail,
   ConsoleMemoryCreate,
@@ -26,7 +25,6 @@ export interface AppProps {
   local?: LocalSendState;
   route?: ConsoleRoute | string;
   taskDetail?: ConsoleTaskDetail | null;
-  executorDetail?: ConsoleExecutorDetail | null;
   agentDetail?: ConsoleAgentDetail | null;
   hostDetail?: ConsoleHostDetail | null;
   /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */

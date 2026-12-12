@@ -13,7 +13,7 @@ import {
 const ctx = {
   lease: {
     id: "lse_00000000000000aa",
-    executor_id: "muse",
+    agent_id: "muse",
     task_id: "tsk_00000000000000bb",
     external_ref: {},
   },

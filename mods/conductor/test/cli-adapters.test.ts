@@ -39,7 +39,7 @@ function ctx(kind: string, platform = "darwin"): LeaseWithContext {
   return {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: `${kind}-mac-b`,
+      agent_id: `${kind}-mac-b`,
       task_id: "tsk_0123456789abcdef",
       external_ref: { run_dir: `/Users/test/.local/share/quartetto/${kind}/lse_0123456789abcdef` },
     },

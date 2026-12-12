@@ -9,7 +9,6 @@ import type {
   ConsoleMessage,
   ConsoleMessageCreate,
 } from "./console-conversation.js";
-import type { GuardId } from "./guard-rules.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage } from "./usage.js";
 
@@ -29,16 +28,10 @@ export interface ConsoleAgendaItem {
   attachments?: ConsoleAttachmentMeta[];
 }
 
-/** 確認事項の画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
+/** 控えの画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
 export type ConsoleAgendaListStatus = "open" | "done";
 
-export type ConsoleAgendaChange = { id: string; updated_at: string } & (
-  | { action: "delete"; status: ConsoleAgendaListStatus }
-  | { action: "remind"; at: string }
-  | { action: "clear" }
-);
-
-/** 確認事項の画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
+/** 控えの画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
 export interface ConsoleAgendaListItem {
   id: string;
   kind: string;
@@ -57,19 +50,19 @@ export interface ConsoleAgendaListItem {
   ref_message_id: string | null;
 }
 
-/** 確認事項の画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
+/** 控えの画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
 export interface ConsoleAgendaListQuery {
   status: ConsoleAgendaListStatus;
   cursor?: string | null;
 }
 
-/** 確認事項の画面の1ページ (30件)。続きがあれば next_cursor が付く */
+/** 控えの画面の1ページ (30件)。続きがあれば next_cursor が付く */
 export interface ConsoleAgendaListPage {
   items: ConsoleAgendaListItem[];
   next_cursor: string | null;
 }
 
-/** 確認事項の画面の1ページの件数 */
+/** 控えの画面の1ページの件数 */
 export const AGENDA_LIST_PAGE_SIZE = 30;
 
 export interface ConsoleTaskItem {
@@ -87,10 +80,9 @@ export interface ConsoleTaskItem {
 /** active な lease と、その最新の worker.status (CN-05) */
 export interface ConsoleLeaseItem {
   id: string;
-  executor_id: string;
-  /** lease のエージェント (leases.agent_id)。古い Hub では届かない */
-  agent_id?: string | null;
-  /** lease のホスト (leases.host_id)。ホストが決まらない lease と古い Hub では null / 無し */
+  /** lease のエージェント (leases.agent_id) */
+  agent_id: string | null;
+  /** lease の台 (leases.host_id)。台が決まらない lease と古い Hub では null / 無し */
   host_id?: string | null;
   project_id: string;
   task_id: string | null;
@@ -99,7 +91,7 @@ export interface ConsoleLeaseItem {
   acquired_at: string;
   updated_at: string;
   latest_worker_status: string | null;
-  /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */
+  /** 最新の worker.status の時刻 (CN-19 の「止まっている」判定の基準) */
   latest_worker_status_at: string | null;
   /** mod の見回りが送った「いまの作業の1行」(120字まで)。まだ送られていなければ null */
   activity_text: string | null;
@@ -219,29 +211,6 @@ export interface ConsolePoolItem {
   updated_at: string;
 }
 
-/** Hub の executors の1件 (CN-23)。ssh_host を持つものは中継エージェントの接続の有無を付ける */
-export interface ConsoleExecutorItem {
-  id: string;
-  kind: string;
-  name: string;
-  pool_id: string | null;
-  capabilities: string[];
-  max_concurrency: number | null;
-  config: Record<string, unknown>;
-  enabled: boolean;
-  /** 優先の順 (小さいほど先に配る。登録で必須) */
-  sort_order: number;
-  active: number;
-  created_at: string;
-  updated_at: string;
-  ssh_host: string | null;
-  /** ssh_host を持たないものは null、持つものは接続中なら true、切れていれば false */
-  agent_connected: boolean | null;
-  /** この実行先のエージェントとホスト (executors.agent_id / host_id)。古い Hub では届かない */
-  agent_id?: string | null;
-  host_id?: string | null;
-}
-
 /** Hub の agents の1件 (docs/design/agents-hosts.md)。active は active な lease の数 */
 export interface ConsoleAgentItem {
   id: string;
@@ -255,7 +224,7 @@ export interface ConsoleAgentItem {
   enabled: boolean;
   sort_order: number;
   active: number;
-  /** 対応ホスト ID (agentFitHostIds の計算結果。ホストの並びのまま) */
+  /** 組める台の id (agentFitHostIds の計算結果。台の並びのまま) */
   fit_host_ids: string[];
   created_at: string;
   updated_at: string;
@@ -270,7 +239,7 @@ export interface ConsoleProviderItem {
   sort_order: number;
   max_concurrency: number | null;
   active: number;
-  /** 鍵のあるホストの数 (鍵のラベルを持つホスト) */
+  /** 鍵のある台の数 (鍵のラベルを持つ台) */
   key_host_count: number;
   /** 最後に使った時刻 (その提供先の lease の acquired_at の最大)。無ければ null */
   last_used_at: string | null;
@@ -278,7 +247,7 @@ export interface ConsoleProviderItem {
   updated_at: string;
 }
 
-/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (ホストの空きに数えない) */
+/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (台の空きに数えない) */
 export interface ConsoleHostItem {
   id: string;
   name: string;
@@ -291,7 +260,7 @@ export interface ConsoleHostItem {
   enabled: boolean;
   sort_order: number;
   active: number;
-  /** 中継で入るホストは接続中なら true、切れていれば false。コンテナを作るホストは null */
+  /** 中継で入る台は接続中なら true、切れていれば false。入れ物を作る台は null */
   connected: boolean | null;
   created_at: string;
   updated_at: string;
@@ -318,30 +287,21 @@ export interface ConsoleTaskDetail {
   events: ConsoleEventItem[];
 }
 
-/** executor(id) の中身 (CN-23)。実行先本体と active な lease・直近の出来事 */
-export interface ConsoleExecutorDetail {
-  executor: ConsoleExecutorItem;
-  leases: ConsoleLeaseItem[];
-  events: ConsoleEventItem[];
-}
-
-/** エージェントとホストの詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
+/** エージェントと台の詳細の経過の1件。閉じた lease のタスク名も出すため、lease の結びつきを付ける */
 export interface ConsoleResourceEventItem extends ConsoleEventItem {
   task_title: string | null;
   agent_id: string | null;
   host_id: string | null;
-  executor_id: string | null;
 }
 
 /** agent(id) の中身。エージェント本体と active な lease・経過 (新しい順、上限50件) */
 export interface ConsoleAgentDetail {
-  guard_history?: { rule: GuardId; created_at: string }[];
   agent: ConsoleAgentItem;
   leases: ConsoleLeaseItem[];
   events: ConsoleResourceEventItem[];
 }
 
-/** host(id) の中身。ホスト本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
+/** host(id) の中身。台本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
 export interface ConsoleHostDetail {
   host: ConsoleHostItem;
   leases: ConsoleLeaseItem[];
@@ -375,7 +335,7 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / executors / pools は CN-23 で追加 */
+/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / pools は CN-23 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
@@ -392,9 +352,8 @@ export interface ConsoleSnapshot {
   conversation: ConsoleConversationItem[];
   conductor: ConductorState | null;
   projects: ConsoleProjectItem[];
-  executors: ConsoleExecutorItem[];
   pools: ConsolePoolItem[];
-  /** エージェントとホスト (リソース画面)。古い Hub では届かない */
+  /** エージェントと台 (リソース画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
   hosts?: ConsoleHostItem[];
   /** API 提供先 (リソース画面)。古い Hub では届かない */
@@ -403,7 +362,7 @@ export interface ConsoleSnapshot {
   conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
   memory_review_count?: number;
-  /** 未完了の確認事項 (判断のカード以外) の件数。左の一覧の「確認事項」に出す。古い Hub では届かない */
+  /** 開いている控え (判断のカード以外) の件数。左の一覧の「控え」に出す。古い Hub では届かない */
   agenda_open_count?: number;
 }
 
@@ -542,8 +501,7 @@ export interface ConsoleMediaRead {
 export interface ConsoleApiShape {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
-  /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
-  changeAgenda(change: ConsoleAgendaChange): Promise<{ ok: true }>;
+  /** 控えの画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
   agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
@@ -556,16 +514,14 @@ export interface ConsoleApiShape {
   prs(): Promise<ConsolePrItem[]>;
   events(): Promise<ConsoleEventItem[]>;
   projects(): Promise<ConsoleProjectItem[]>;
-  executors(): Promise<ConsoleExecutorItem[]>;
   pools(): Promise<ConsolePoolItem[]>;
   agents(): Promise<ConsoleAgentItem[]>;
   providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
-  executor(id: string): Promise<ConsoleExecutorDetail>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   agent(id: string): Promise<ConsoleAgentDetail>;
-  /** ホストの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
+  /** 台の詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   host(id: string): Promise<ConsoleHostDetail>;
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
@@ -587,17 +543,10 @@ export interface ConsoleApiShape {
   reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
   /** 左の一覧からプロジェクトを隠す (true) か戻す (false)。並び順は変えない */
   setProjectHidden(id: string, hidden: boolean): Promise<{ ok: boolean }>;
-  /** 実行先の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
-  updateExecutorSettings(
-    id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
-  ): Promise<{ ok: boolean }>;
-  /** 実行先の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
-  reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderAgents(ids: string[]): Promise<{ ok: boolean }>;
   reorderProviders(ids: string[]): Promise<{ ok: boolean }>;
-  /** ホストの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
+  /** 台の優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderHosts(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateAgentSettings(
@@ -608,7 +557,7 @@ export interface ConsoleApiShape {
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }>;
-  /** ホストの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
+  /** 台の使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateHostSettings(
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
@@ -635,6 +584,6 @@ export interface ConsoleApiShape {
   cancelTask(id: string): Promise<{ ok: boolean }>;
   /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
   artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;
-  /** Conductor の稼働ホストの中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
+  /** Conductor の台の中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
   conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }

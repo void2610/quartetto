@@ -10,7 +10,6 @@ import type {
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
   ConsoleConversationPage,
-  ConsoleExecutorDetail,
   ConsoleFinishedTasksPage,
   ConsoleHostDetail,
   ConsoleMemoryCreate,
@@ -48,7 +47,6 @@ import "./styles.css";
 let lastSnapshot: ConsoleSnapshot | null = null;
 // FIX-60: 詳細は id ごとに覚えておく。読み直しで消さないので画面がスケルトンに戻らない
 const taskStore = new DetailStore<ConsoleTaskDetail>();
-const executorStore = new DetailStore<ConsoleExecutorDetail>();
 const agentStore = new DetailStore<ConsoleAgentDetail>();
 const hostStore = new DetailStore<ConsoleHostDetail>();
 let searchOpen = false;
@@ -291,10 +289,6 @@ function currentDetail(route: ReturnType<typeof parseRoute>) {
       const detail = detailFor(taskStore, "tasks", route.taskId);
       return { ...detail, props: { taskDetail: detail.data } };
     }
-    case "resource": {
-      const detail = detailFor(executorStore, "executors", route.executorId);
-      return { ...detail, props: { executorDetail: detail.data } };
-    }
     case "agent": {
       const detail = detailFor(agentStore, "agents", route.agentId);
       return { ...detail, props: { agentDetail: detail.data } };
@@ -309,7 +303,7 @@ function currentDetail(route: ReturnType<typeof parseRoute>) {
 }
 
 /**
- * CN-23: # がタスク / 実行先の詳細なら、その中身を引く。
+ * CN-23: # がタスク / エージェント / 台の詳細なら、その中身を引く。
  * FIX-60: 覚えている詳細は消さない。裏で取り直して、届いたら差し替えるだけ。
  * スケルトンになるのは、その id の詳細をまだ一度も持っていないときだけ。
  */

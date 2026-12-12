@@ -20,9 +20,9 @@ export async function fetchLeaseContext(
   const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
   const ctx: LeaseWithContext = {
     lease: lease as LeaseWithContext["lease"],
-    // 互換の置き場。値はエージェント・台・提供先の行から組み立て、実行先の行は読まない (段6で外す)
+    // 値はエージェント・台・提供先の行から組み立てる
     executor: {
-      id: String(lease.agent_id ?? lease.executor_id),
+      id: String(lease.agent_id),
       kind: "",
       capabilities: [],
       config: {},
@@ -69,7 +69,7 @@ export async function fetchLeaseContext(
     )) as LeaseWithContext["provider"];
   }
   ctx.executor = {
-    id: ctx.agent?.id ?? String(lease.executor_id),
+    id: ctx.agent?.id ?? String(lease.agent_id),
     kind: adapterKindOf(ctx),
     capabilities: (ctx.agent?.abilities as string[] | undefined) ?? [],
     config: {

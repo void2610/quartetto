@@ -76,21 +76,6 @@ export const poolPutSchema = z.object({
 });
 export const POOL_CREATE_REQUIRED = ["capacity", "paused_until", "description"] as const;
 
-/** PUT /executors/:id は行をまるごと置き換える。動きを変える項目はすべて必須 (無しは null・[] を書く) */
-export const executorPutSchema = z.object({
-  kind: z.string().min(1),
-  name: z.string().min(1),
-  pool_id: slugSchema.nullable(),
-  capabilities: labelsSchema,
-  max_concurrency: z.number().int().min(1).nullable(),
-  config: jsonObjectSchema,
-  enabled: z.boolean(),
-  /** 優先の順 (小さいほど先に配る。M-03) */
-  sort_order: z.number().int(),
-  /** エージェントの行 (docs/design/agents-hosts.md)。つながりはエージェントと台の行が持つので、config は共通の鍵だけでよい */
-  agent_id: slugSchema.nullable().optional(),
-});
-
 /** PUT /agents/:id は行をまるごと置き換える (docs/design/agents-hosts.md) */
 export const agentPutSchema = z.object({
   kind: z.enum(AGENT_KINDS),
@@ -231,8 +216,6 @@ export const leaseCreateSchema = z.object({
   agent_id: slugSchema.optional(),
   /** API 提供先の行 (Claude API のとき)。省くと使うになっている提供先を優先の順に試す */
   provider_id: slugSchema.optional(),
-  /** 互換: 旧い実行先の id。提供元エージェントの id は agent_id + provider_id に読み替える */
-  executor_id: slugSchema.optional(),
   /** 台の決まっていないエージェント (Muse) がどの台で動くか。agent_id と一緒に渡す */
   host_id: slugSchema.optional(),
 });

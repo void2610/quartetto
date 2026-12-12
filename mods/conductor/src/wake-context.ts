@@ -13,7 +13,7 @@ export interface HubEvent {
 
 export interface ActiveLease {
   id: string;
-  executor_id: string;
+  agent_id: string;
   project_id: string;
   task_id: string | null;
   acquired_at?: string;

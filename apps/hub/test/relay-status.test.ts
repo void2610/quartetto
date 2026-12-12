@@ -175,12 +175,6 @@ describe("中継エージェントの接続の有無 (D1)", () => {
       )
       .bind(JSON.stringify({ ssh_host: "host-a" }), TS, TS)
       .run();
-    await db
-      .prepare(
-        "INSERT INTO executors (id, kind, name, capabilities, config, enabled, created_at, updated_at) VALUES ('exec-a', 'claude-local', 'exec-a', '[]', ?, 1, ?, ?)",
-      )
-      .bind(JSON.stringify({ ssh_host: "host-a" }), TS, TS)
-      .run();
 
     const ctx = new FakeCtx("host-a");
     const hub = new RelayHub(ctx, env);
@@ -194,7 +188,6 @@ describe("中継エージェントの接続の有無 (D1)", () => {
     expect(await statusViaHttp("host-a")).toEqual({ agent_connected: true });
     const svc = createConsoleService(db);
     expect((await svc.hosts()).find((h) => h.id === "host-a")?.connected).toBe(true);
-    expect((await svc.executors()).find((e) => e.id === "exec-a")?.agent_connected).toBe(true);
     expect(relayHubCalls).toBe(0);
 
     ctx.sockets = [];

@@ -1,6 +1,5 @@
 // leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)。
 // 配り先はエージェントと台の 2 つから計算し、Claude API は提供先 (providers) ごとに開く。
-// executors の影の行は配り先の計算には使わない (lease の executor_id の参照先としてだけ残す)
 import {
   agentFitHostIds,
   agentFitsHost,
@@ -24,7 +23,6 @@ import { getTask } from "./tasks.js";
 
 export interface LeaseRow {
   id: string;
-  executor_id: string;
   project_id: string;
   task_id: string | null;
   status: string;
@@ -42,7 +40,6 @@ export interface LeaseRow {
 
 export const leaseOut = (r: LeaseRow) => ({
   id: r.id,
-  executor_id: r.executor_id,
   project_id: r.project_id,
   task_id: r.task_id,
   status: r.status,
@@ -129,17 +126,8 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
   const [agentRows, hostRows, providerRows] = await Promise.all([
     db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
     db
-      .prepare(
-        "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
-      )
-      .all<{
-        id: string;
-        start: string;
-        labels: string;
-        config: string;
-        enabled: number;
-        sort_order: number;
-      }>(),
+      .prepare("SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id")
+      .all<{ id: string; start: string; labels: string; config: string; enabled: number; sort_order: number }>(),
     db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<ProviderRow>(),
   ]);
   return {
@@ -205,17 +193,12 @@ function placementsFor(
 
 export interface Candidate {
   operations: ReturnType<typeof workerOperations>;
-  /** 互換: 旧い実行先の id。提供先は claude-api / claude-api-<提供先>、ほかはエージェント id */
-  executor_id: string;
   kind: string;
   name: string;
   pool_id: string | null;
   capabilities: string[];
   available: boolean;
   reason: string | null;
-  executor_active: number;
-  executor_max: number | null;
-  sort_order: number;
   /** 優先の順: エージェントの sort_order */
   agent_sort_order: number;
   /** 優先の順: 提供先の sort_order (提供先の無い候補は null) */
@@ -242,40 +225,16 @@ export async function computeCandidates(
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
-  const options: {
-    agent: PlacementAgent;
-    provider: ProviderRow | null;
-    placement: Placement;
-    fixedReason: string | null;
-  }[] = [];
-  const push = async (
-    agent: PlacementAgent,
-    provider: ProviderRow | null,
-    placement: Placement,
-    fixedReason: string | null,
-  ) => {
+  const options: { agent: PlacementAgent; provider: ProviderRow | null; placement: Placement; fixedReason: string | null }[] = [];
+  const push = async (agent: PlacementAgent, provider: ProviderRow | null, placement: Placement, fixedReason: string | null) => {
     options.push({ agent, provider, placement, fixedReason });
   };
-  const build = (
-    agent: PlacementAgent,
-    provider: ProviderRow | null,
-    placement: Placement,
-    reason: string | null,
-    row: Capacity,
-  ) => {
+  const build = (agent: PlacementAgent, provider: ProviderRow | null, placement: Placement, reason: string | null, row: Capacity) => {
     const poolId = provider?.pool_id ?? agent.pool_id;
     const pool = provider?.pool_id
-      ? {
-          active: row.provider_pool_active,
-          capacity: row.provider_pool_capacity,
-          paused_until: row.provider_pool_paused_until,
-        }
+      ? { active: row.provider_pool_active, capacity: row.provider_pool_capacity, paused_until: row.provider_pool_paused_until }
       : agent.pool_id
-        ? {
-            active: row.agent_pool_active,
-            capacity: row.agent_pool_capacity,
-            paused_until: row.agent_pool_paused_until,
-          }
+        ? { active: row.agent_pool_active, capacity: row.agent_pool_capacity, paused_until: row.agent_pool_paused_until }
         : undefined;
     const agentActive = row.agent_active;
     const providerActive = provider ? (row.provider_active ?? 0) : null;
@@ -286,20 +245,12 @@ export async function computeCandidates(
         adapter,
         provider ? { base_url: provider.base_url, model: provider.model } : agent.config,
       ),
-      executor_id: provider
-        ? provider.id === "anthropic"
-          ? "claude-api"
-          : `claude-api-${provider.id}`
-        : agent.id,
       kind: agent.kind,
       name: provider?.name ?? agent.name,
       pool_id: poolId,
       capabilities: placement.labels,
       available: reason === null,
       reason,
-      executor_active: providerActive ?? agentActive,
-      executor_max: provider?.max_concurrency ?? agent.max_concurrency,
-      sort_order: provider?.sort_order ?? agent.sort_order,
       agent_sort_order: agent.sort_order,
       provider_sort_order: provider?.sort_order ?? null,
       host_sort_order: placement.hostSortOrder,
@@ -359,25 +310,10 @@ export async function computeCandidates(
     );
     for (const placement of placements) await push(agent, null, placement, null);
   }
-  const rows = await capacities(
-    db,
-    projectId,
-    options.map(({ agent, provider, placement }) => ({
-      agentId: agent.id,
-      providerId: provider?.id ?? null,
-      hostId: placement.hostId,
-    })),
-  );
+  const rows = await capacities(db, projectId, options.map(({ agent, provider, placement }) => ({ agentId: agent.id, providerId: provider?.id ?? null, hostId: placement.hostId })));
   for (const row of rows) {
     const option = options[row.position];
-    if (option)
-      build(
-        option.agent,
-        option.provider,
-        option.placement,
-        option.fixedReason ?? row.error?.code ?? null,
-        row,
-      );
+    if (option) build(option.agent, option.provider, option.placement, option.fixedReason ?? row.error?.code ?? null, row);
   }
   // 並び: (1) 今すぐ取れるもの (2) エージェントの優先の順 (3) 提供先の優先の順
   // (4) 台の優先の順 (台なしは同じエージェント・提供先の中で先) (5) id 昇順
@@ -400,7 +336,7 @@ export async function computeCandidates(
   return candidates;
 }
 
-/** 台を渡すときは、台が使えて、エージェント (と提供先の鍵) が台に要るものを台が出すこと */
+/** ホストを渡すときは、台が使えて、エージェント (と提供先の鍵) が台に要るものを台が出すこと */
 async function assertHostFits(
   db: D1Database,
   agent: PlacementAgent,
@@ -492,51 +428,9 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     if (input.task_id) await getTask(db, input.task_id);
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
-    // 指定の読み替え。executor_id は互換で、提供元エージェントの id は提供先に読み替える
-    let agentId = input.agent_id ?? null;
-    let providerId = input.provider_id ?? null;
-    let hostId = input.host_id ?? null;
-    if (input.executor_id) {
-      if (agentId || providerId) {
-        throw new ApiError(
-          "validation_failed",
-          "executor_id は agent_id / provider_id と一緒に渡さない",
-          {
-            issues: ["executor_id: agent_id / provider_id と重なる"],
-          },
-        );
-      }
-      const legacy = input.executor_id;
-      const providerCandidate =
-        legacy === "claude-api"
-          ? "anthropic"
-          : legacy.startsWith("claude-api-")
-            ? legacy.slice("claude-api-".length)
-            : null;
-      const provider = providerCandidate
-        ? await db
-            .prepare("SELECT id FROM providers WHERE id = ?")
-            .bind(providerCandidate)
-            .first<{ id: string }>()
-        : null;
-      if (provider) {
-        agentId = "claude-api";
-        providerId = provider.id;
-      } else {
-        const shadow = await db
-          .prepare("SELECT agent_id, host_id FROM executors WHERE id = ?")
-          .bind(legacy)
-          .first<{ agent_id: string | null; host_id: string | null }>();
-        // 互換: 影の行に台が決まっていたら、その台で取る
-        if (!hostId && shadow?.host_id) hostId = shadow.host_id;
-        const agent = await db
-          .prepare("SELECT id FROM agents WHERE id = ?")
-          .bind(shadow?.agent_id ?? legacy)
-          .first<{ id: string }>();
-        if (!agent) throw notFound("executor");
-        agentId = agent.id;
-      }
-    }
+    let agentId: string | null = input.agent_id ?? null;
+    const providerId = input.provider_id ?? null;
+    const hostId = input.host_id ?? null;
     if (providerId && !agentId) agentId = "claude-api";
     if (hostId && !agentId) {
       throw new ApiError("validation_failed", "host_id は agent_id と一緒に渡す", {
@@ -546,16 +440,11 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
 
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
-      const placement = {
-        agentId: candidate.agent_id,
-        providerId: candidate.provider_id,
-        hostId: candidate.host_id,
-      };
+      const placement = { agentId: candidate.agent_id, providerId: candidate.provider_id, hostId: candidate.host_id };
       const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
-        executor_id: candidate.agent_id,
         agent_id: candidate.agent_id,
         provider_id: candidate.provider_id,
         host_id: candidate.host_id,
@@ -619,12 +508,12 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
         if (!(err instanceof ApiError)) throw err;
         if (targets.length === 1) throw err;
         const key = candidate.host_id
-          ? `${candidate.executor_id}@${candidate.host_id}`
-          : candidate.executor_id;
+          ? `${candidate.agent_id}@${candidate.host_id}`
+          : candidate.agent_id;
         failures[key] = err.code;
       }
     }
-    throw new ApiError("no_executor_available", "no executor could take the lease", {
+    throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });
   });
@@ -635,7 +524,6 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const binds: unknown[] = [];
     for (const key of [
       "status",
-      "executor_id",
       "agent_id",
       "provider_id",
       "host_id",

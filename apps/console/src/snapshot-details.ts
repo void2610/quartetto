@@ -1,23 +1,10 @@
 import type {
   ConsoleAgentDetail,
-  ConsoleExecutorDetail,
   ConsoleHostDetail,
   ConsoleResourceEventItem,
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
-
-export function executorFromSnapshot(
-  snapshot: ConsoleSnapshot,
-  id: string,
-): ConsoleExecutorDetail | null {
-  const executor = snapshot.executors?.find((e) => e.id === id);
-  if (!executor) return null;
-  const leases = snapshot.leases.filter((lease) => lease.executor_id === id);
-  const ids = new Set(leases.map((lease) => lease.id));
-  const events = snapshot.events.filter((e) => e.lease_id !== null && ids.has(e.lease_id));
-  return { executor, leases, events };
-}
 
 export function taskFromSnapshot(snapshot: ConsoleSnapshot, id: string): ConsoleTaskDetail | null {
   const task = snapshot.tasks.find((t) => t.id === id);
@@ -43,7 +30,6 @@ function activeWork(snapshot: ConsoleSnapshot, key: "agent_id" | "host_id", id: 
       task_title: event.task_id === null ? null : (titles.get(event.task_id) ?? null),
       agent_id: lease.agent_id ?? null,
       host_id: lease.host_id ?? null,
-      executor_id: lease.executor_id,
     });
   }
   return { leases, events };

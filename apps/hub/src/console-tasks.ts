@@ -40,7 +40,6 @@ interface TaskRow {
 
 interface LeaseRow {
   id: string;
-  executor_id: string;
   agent_id?: string | null;
   host_id?: string | null;
   project_id: string;
@@ -152,7 +151,6 @@ export function taskQueries(db: D1Database) {
     const payload = ev ? parseJson<Record<string, unknown>>(ev.payload, {}) : {};
     return {
       id: r.id,
-      executor_id: r.executor_id,
       agent_id: r.agent_id ?? null,
       host_id: r.host_id ?? null,
       project_id: r.project_id,
@@ -283,11 +281,11 @@ export function taskQueries(db: D1Database) {
     const listStmt = db
       .prepare(
         `SELECT ${ARTIFACT_BRIEF_COLUMNS}, t.title AS task_title,
-           COALESCE(t.project_id, l.project_id) AS project_id, e.name AS executor_name
+           COALESCE(t.project_id, l.project_id) AS project_id, ag.name AS executor_name
          FROM (${page}) a
          LEFT JOIN tasks t ON t.id = a.task_id
          LEFT JOIN leases l ON l.id = a.lease_id
-         LEFT JOIN executors e ON e.id = l.executor_id
+         LEFT JOIN agents ag ON ag.id = l.agent_id
          ORDER BY a.created_at DESC, a.id DESC`,
       )
       .bind(...binds, limit + 1);

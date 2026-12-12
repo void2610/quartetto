@@ -250,7 +250,7 @@ export async function recordWorkerStatus(
     lease.id,
     label,
     status.state,
-    workerStateDetail(status, lease.executor_id) + symptoms,
+    workerStateDetail(status, lease.agent_id) + symptoms,
     t,
     {
       reportKey: status.state === "finished" ? reportKey : undefined,

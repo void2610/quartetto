@@ -72,10 +72,10 @@ describe.skipIf(!OUT)("読み取り行数の計測", () => {
       ["GET /v1/memories", () => get("/v1/memories")],
       ["GET /v1/memory-reviews", () => get("/v1/memory-reviews")],
       ["GET /v1/projects", () => get("/v1/projects")],
-      ["GET /v1/executors", () => get("/v1/executors")],
+      ["GET /v1/agents", () => get("/v1/agents")],
       ["GET /v1/pools", () => get("/v1/pools")],
       ["console task(t003)", () => svc.task("t003")],
-      ["console executor(e0)", () => svc.executor("e0")],
+      ["console agent(e0)", () => svc.agent("e0")],
       ["console finishedTasks", () => svc.finishedTasks(null)],
       ["console memoryData", () => svc.memoryData()],
     ];

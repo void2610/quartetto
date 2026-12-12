@@ -82,7 +82,7 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
           ref: lease.id,
           action: "task_cancelled",
           category: "attention",
-          text: `取り消したタスク ${ev.task_id} に Worker ${lease.id}（${lease.executor_id}）が付いたまま。qt_exec_cancel で閉じる`,
+          text: `取り消したタスク ${ev.task_id} に Worker ${lease.id}（${lease.agent_id}）が付いたまま。qt_exec_cancel で閉じる`,
           dedupe: `task-cancelled:${ev.task_id}:${lease.id}`,
           recheck: leaseOpen(lease.id),
         });

@@ -51,7 +51,7 @@ function PanelLeaseItem({
   tinted,
 }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date; tinted: boolean }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
-  const executor = (snapshot.executors ?? []).find((e) => e.id === lease.executor_id);
+  const executor = (snapshot.agents ?? []).find((e) => e.id === lease.agent_id);
   const last = lease.last_activity_at ?? lease.latest_worker_status_at ?? lease.acquired_at;
   const card = (
     <article className={`panel-item${tinted ? " tinted" : ""}`} data-panel-lease={lease.id}>
@@ -73,9 +73,7 @@ function PanelLeaseItem({
         </div>
         <div className="panel-chips">
           <ProjectChip snapshot={snapshot} projectId={lease.project_id} />
-          <span className="chip-project panel-chip-muted">
-            {executor?.name ?? lease.executor_id}
-          </span>
+          <span className="chip-project panel-chip-muted">{executor?.name ?? lease.agent_id}</span>
         </div>
         {lease.activity_text ? <p className="panel-item-now">{lease.activity_text}</p> : null}
         <div className="panel-item-last">最後の動き {relativeText(last, now)}</div>

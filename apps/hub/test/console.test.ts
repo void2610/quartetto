@@ -11,7 +11,7 @@ import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { writeRelayAgentStatus } from "../src/relay-status.js";
 import { wrapD1Database } from "./d1-limit.js";
-import { executorBody, projectBody } from "./fixtures.js";
+import { projectBody } from "./fixtures.js";
 
 const TOKEN = "test-token";
 let mf: Miniflare;
@@ -1023,30 +1023,41 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     ).toBe(200);
     expect(
       (
-        await put(
-          "/v1/executors/m42",
-          executorBody("claude-local", "Mac42", {
-            pool_id: "pool42",
-            max_concurrency: 3,
-            config: { ssh_host: "m42" },
-          }),
-        )
+        await put("/v1/agents/m42", {
+          kind: "claude",
+          name: "Mac42",
+          pool_id: "pool42",
+          needs: ["tool:claude"],
+          abilities: ["coding"],
+          max_concurrency: 3,
+          config: {},
+          enabled: true,
+          sort_order: 10,
+        })
       ).status,
     ).toBe(200);
-    expect(
-      (await put("/v1/executors/cloud42", executorBody("claude-cloud", "Cloud42"))).status,
-    ).toBe(200);
-    expect(
-      (
-        await put(
-          "/v1/executors/w42",
-          executorBody("claude-local", "W42", {
-            pool_id: "pool42",
-            config: { ssh_host: "ssh://u@w42:2222" },
-          }),
-        )
-      ).status,
-    ).toBe(200);
+    for (const [id, name, ssh] of [
+      ["m42", "Mac42", "m42"],
+      ["cloud42", "Cloud42", null],
+      ["w42", "W42", "ssh://u@w42:2222"],
+    ] as const) {
+      expect(
+        (
+          await put(`/v1/hosts/${id}`, {
+            name,
+            start: ssh ? "relay" : "container",
+            max_concurrency: null,
+            one_lease_per_project: true,
+            access_policy: null,
+            config: ssh
+              ? { ssh_host: ssh, platform: "darwin", repo_root: "~/src" }
+              : { environment_id: "env_x" },
+            enabled: true,
+            sort_order: 10,
+          })
+        ).status,
+      ).toBe(200);
+    }
 
     // つながりは D1 の relay_agent_status から読む (RelayHub は呼ばない)
     await writeRelayAgentStatus(env.DB, "m42", true);
@@ -1055,21 +1066,21 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     const projects = await svc.projects();
     expect(projects.map((p) => p.id)).toContain("demo42");
     expect(projects.map((p) => p.id)).not.toContain("archived42");
-    const executors = await svc.executors();
-    const m42 = executors.find((e) => e.id === "m42");
-    expect(m42?.ssh_host).toBe("m42");
-    expect(m42?.agent_connected).toBe(true);
-    expect(m42?.max_concurrency).toBe(3);
+    const hosts = await svc.hosts();
+    const m42 = hosts.find((e) => e.id === "m42");
+    expect(m42?.config.ssh_host).toBe("m42");
+    expect(m42?.connected).toBe(true);
+    expect((await svc.agents()).find((e) => e.id === "m42")?.max_concurrency).toBe(3);
     expect(m42?.enabled).toBe(true);
-    expect(executors.find((e) => e.id === "cloud42")?.agent_connected).toBeNull();
-    expect(executors.find((e) => e.id === "w42")?.agent_connected).toBe(true);
+    expect(hosts.find((e) => e.id === "cloud42")?.connected).toBeNull();
+    expect(hosts.find((e) => e.id === "w42")?.connected).toBe(true);
     await writeRelayAgentStatus(env.DB, "m42", false);
-    expect((await svc.executors()).find((e) => e.id === "m42")?.agent_connected).toBe(false);
+    expect((await svc.hosts()).find((e) => e.id === "m42")?.connected).toBe(false);
     const pools = await svc.pools();
     expect(pools.find((p) => p.id === "pool42")).toMatchObject({ capacity: 2, active: 0 });
     const snap = await svc.snapshot();
     expect(snap.projects.map((p) => p.id)).toContain("demo42");
-    expect(snap.executors.map((e) => e.id)).toContain("m42");
+    expect(snap.hosts?.map((e) => e.id)).toContain("m42");
     expect(snap.pools.map((p) => p.id)).toContain("pool42");
   });
   it("task(id) は notes・lease と実行先・最新の worker.status・artifact・直近のイベントを出す", async () => {
@@ -1082,7 +1093,7 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     const taskId = (created.body as { id: string }).id;
     const ts = new Date().toISOString();
     await env.DB.prepare(
-      "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, ?, ?, ?, 'active', '{}', ?, ?)",
+      "INSERT INTO leases (id, agent_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, ?, ?, ?, 'active', '{}', ?, ?)",
     )
       .bind("lse_4242424242424242", "m42", "demo42", taskId, ts, ts)
       .run();
@@ -1103,7 +1114,7 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     const detail = await svc.task(taskId);
     expect(detail.task.notes).toBe("1行目\n2行目");
     expect(detail.leases).toHaveLength(1);
-    expect(detail.leases[0]?.executor_id).toBe("m42");
+    expect(detail.leases[0]?.agent_id).toBe("m42");
     expect(detail.leases[0]?.latest_worker_status).toBe("working");
     expect(detail.leases[0]?.latest_worker_status_at).toBe(ts);
     // 返事を待って手を止めた報告は、Console の作業カードに完了ではなく返事待ちとして出す
@@ -1141,11 +1152,11 @@ describe("FIX-42: projects / executors / pools / task(id) / executor(id) (CN-23)
     const otherDetail = await svc.task(otherId);
     expect(otherDetail.leases.map((l) => l.id)).toEqual(["lse_4242424242424242"]);
 
-    const exDetail = await svc.executor("m42");
-    expect(exDetail.executor.id).toBe("m42");
+    const exDetail = await svc.agent("m42");
+    expect(exDetail.agent.id).toBe("m42");
     expect(exDetail.leases.map((l) => l.id)).toContain("lse_4242424242424242");
     expect(exDetail.events.map((e) => e.type)).toContain("worker.status");
-    await expect(svc.executor("no-such")).rejects.toBeTruthy();
+    await expect(svc.agent("no-such")).rejects.toBeTruthy();
   });
 });
 
@@ -1508,7 +1519,7 @@ describe("snapshot のタスク (FIX-61)", () => {
       .bind(ts, ts)
       .run();
     await env.DB.prepare(
-      "INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, created_at, updated_at) VALUES ('e61', 'muse', 'E61', NULL, '[]', NULL, '{}', 1, ?, ?)",
+      "INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('e61', 'muse', 'E61', NULL, '[]', '[]', NULL, '{}', 1, 10, ?, ?)",
     )
       .bind(ts, ts)
       .run();
@@ -1523,7 +1534,7 @@ describe("snapshot のタスク (FIX-61)", () => {
       .bind(ts, ts)
       .run();
     await env.DB.prepare(
-      "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES ('lse_61', 'e61', 'p61', 'tsk_61leased', 'active', '{}', ?, ?)",
+      "INSERT INTO leases (id, agent_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES ('lse_61', 'e61', 'p61', 'tsk_61leased', 'active', '{}', ?, ?)",
     )
       .bind(ts, ts)
       .run();
@@ -1718,80 +1729,80 @@ describe("プロジェクトを左の一覧から隠す", () => {
   });
 });
 
-describe("実行先の設定の変更", () => {
+describe("エージェントの設定の変更", () => {
   const ids = ["exset-a", "exset-b", "exset-c"];
   afterAll(async () => {
-    await env.DB.prepare("DELETE FROM executors WHERE id LIKE 'exset-%'").run();
+    await env.DB.prepare("DELETE FROM agents WHERE id LIKE 'exset-%'").run();
   });
   it("優先の順を保存でき、一覧がその順で返る", async () => {
     const svc = createConsoleService(env.DB);
     for (const id of ids) {
       await env.DB.prepare(
-        "INSERT INTO executors (id, kind, name, capabilities, config, enabled, created_at, updated_at) VALUES (?, 'claude-cloud', ?, '[]', '{}', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        "INSERT INTO agents (id, kind, name, needs, abilities, config, enabled, sort_order, created_at, updated_at) VALUES (?, 'claude', ?, '[]', '[]', '{}', 1, 100, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
       )
         .bind(id, id)
         .run();
     }
     // 優先の順が無い行は末尾に寄り、その中は id の順
-    const before = (await svc.executors()).filter((e) => ids.includes(e.id));
+    const before = (await svc.agents()).filter((e) => ids.includes(e.id));
     expect(before.map((e) => e.id)).toEqual(["exset-a", "exset-b", "exset-c"]);
-    // すべての実行先を1回ずつ並べる。exset の3件を先頭に置き、ほかはいまの順のまま後ろへ
-    const others = (await svc.executors()).map((e) => e.id).filter((id) => !ids.includes(id));
-    expect(await svc.reorderExecutors(["exset-c", "exset-a", "exset-b", ...others])).toEqual({
+    // すべてのエージェントを1回ずつ並べる。exset の3件を先頭に置き、ほかはいまの順のまま後ろへ
+    const others = (await svc.agents()).map((e) => e.id).filter((id) => !ids.includes(id));
+    expect(await svc.reorderAgents(["exset-c", "exset-a", "exset-b", ...others])).toEqual({
       ok: true,
     });
-    const after = (await svc.executors()).filter((e) => ids.includes(e.id));
+    const after = (await svc.agents()).filter((e) => ids.includes(e.id));
     expect(after.map((e) => e.id)).toEqual(["exset-c", "exset-a", "exset-b"]);
     expect(after.map((e) => e.sort_order)).toEqual([10, 20, 30]);
-    await expect(svc.reorderExecutors([])).rejects.toThrow("並びの指定が不正");
+    await expect(svc.reorderAgents([])).rejects.toThrow("並びの指定が不正");
     // 抜け・知らない id・重なりは、前の順を残さずに断る
-    await expect(svc.reorderExecutors(["exset-c", "exset-a", ...others])).rejects.toThrow(
+    await expect(svc.reorderAgents(["exset-c", "exset-a", ...others])).rejects.toThrow(
       "抜け: exset-b",
     );
     await expect(
-      svc.reorderExecutors(["exset-c", "exset-a", "exset-b", "exset-x", ...others]),
+      svc.reorderAgents(["exset-c", "exset-a", "exset-b", "exset-x", ...others]),
     ).rejects.toThrow("知らない: exset-x");
     await expect(
-      svc.reorderExecutors(["exset-c", "exset-a", "exset-b", "exset-b", ...others]),
+      svc.reorderAgents(["exset-c", "exset-a", "exset-b", "exset-b", ...others]),
     ).rejects.toThrow("並びの指定が不正");
   });
   it("使う／使わないと同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
     const svc = createConsoleService(env.DB);
     expect(
-      await svc.updateExecutorSettings("exset-a", { enabled: false, max_concurrency: null }),
+      await svc.updateAgentSettings("exset-a", { enabled: false, max_concurrency: null }),
     ).toEqual({ ok: true });
-    let a = (await svc.executors()).find((e) => e.id === "exset-a");
+    let a = (await svc.agents()).find((e) => e.id === "exset-a");
     expect(a?.enabled).toBe(false);
     expect(a?.max_concurrency).toBeNull();
-    expect(
-      await svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 3 }),
-    ).toEqual({
-      ok: true,
-    });
-    a = (await svc.executors()).find((e) => e.id === "exset-a");
+    expect(await svc.updateAgentSettings("exset-a", { enabled: true, max_concurrency: 3 })).toEqual(
+      {
+        ok: true,
+      },
+    );
+    a = (await svc.agents()).find((e) => e.id === "exset-a");
     expect(a?.enabled).toBe(true);
     expect(a?.max_concurrency).toBe(3);
     expect(
-      await svc.updateExecutorSettings("exset-none", { enabled: false, max_concurrency: null }),
+      await svc.updateAgentSettings("exset-none", { enabled: false, max_concurrency: null }),
     ).toEqual({ ok: false });
     // どちらの項目も補わない。欠けた項目の名前を付けて断る
-    await expect(svc.updateExecutorSettings("exset-a", {})).rejects.toThrow(
+    await expect(svc.updateAgentSettings("exset-a", {})).rejects.toThrow(
       "指定がありません: enabled, max_concurrency",
     );
-    await expect(svc.updateExecutorSettings("exset-a", { enabled: false })).rejects.toThrow(
+    await expect(svc.updateAgentSettings("exset-a", { enabled: false })).rejects.toThrow(
       "指定がありません: max_concurrency",
     );
-    await expect(svc.updateExecutorSettings("exset-a", { max_concurrency: 2 })).rejects.toThrow(
+    await expect(svc.updateAgentSettings("exset-a", { max_concurrency: 2 })).rejects.toThrow(
       "指定がありません: enabled",
     );
     await expect(
-      svc.updateExecutorSettings("exset-a", { enabled: "yes", max_concurrency: null }),
+      svc.updateAgentSettings("exset-a", { enabled: "yes", max_concurrency: null }),
     ).rejects.toThrow("不正");
     await expect(
-      svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 0 }),
+      svc.updateAgentSettings("exset-a", { enabled: true, max_concurrency: 0 }),
     ).rejects.toThrow("不正");
     await expect(
-      svc.updateExecutorSettings("exset-a", { enabled: true, max_concurrency: 1.5 }),
+      svc.updateAgentSettings("exset-a", { enabled: true, max_concurrency: 1.5 }),
     ).rejects.toThrow("不正");
   });
 });
@@ -1804,7 +1815,7 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     await env.DB.prepare("DELETE FROM events WHERE lease_id LIKE 'lse_res%'").run();
     await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_res%'").run();
     await env.DB.prepare("DELETE FROM tasks WHERE id = 'res-task'").run();
-    await env.DB.prepare("DELETE FROM executors WHERE id LIKE 'res-%'").run();
+    await env.DB.prepare("DELETE FROM hosts WHERE id LIKE 'res-%'").run();
     await env.DB.prepare("DELETE FROM agents WHERE id LIKE 'res-%'").run();
     await env.DB.prepare(
       "DELETE FROM hosts WHERE id IN ('mac-a', 'mac-b', 'win-a', 'cloud')",
@@ -1905,16 +1916,10 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
       30,
     );
     await agent("res-muse", "muse", "Muse", ["reach:ssh"], null, { control_host: "mac-a" }, 40);
-    await db
-      .prepare(
-        "INSERT INTO executors (id, kind, name, capabilities, config, enabled, agent_id, host_id, created_at, updated_at) VALUES ('res-muse-exec', 'muse', 'Muse', '[]', '{}', 1, 'res-muse', NULL, ?, ?)",
-      )
-      .bind(TS, TS)
-      .run();
     const lease = (id: string, agentId: string, hostId: string) =>
       db
         .prepare(
-          "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES (?, 'res-muse-exec', 'res-proj', NULL, 'active', '{}', ?, ?, ?, ?)",
+          "INSERT INTO leases (id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES (?, 'res-proj', NULL, 'active', '{}', ?, ?, ?, ?)",
         )
         .bind(id, agentId, hostId, TS, TS)
         .run();
@@ -1955,9 +1960,7 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
       ["res-muse", "win-a"],
       ["res-conductor", "mac-a"],
     ]);
-    const executor = snap.executors.find((e) => e.id === "res-muse-exec");
-    expect(executor?.agent_id).toBe("res-muse");
-    expect(executor?.host_id).toBeNull();
+    expect(snap.agents?.find((e) => e.id === "res-muse")?.fit_host_ids).toContain("mac-b");
   });
   it("エージェントと台の使う／使わない・同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
     const svc = createConsoleService(env.DB);
@@ -2047,7 +2050,7 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     // 閉じた lease の経過も詳細に出る (cloud で終わった Claude API の作業)
     await db
       .prepare(
-        "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES ('lse_res9', 'res-muse-exec', 'res-proj', 'res-task', 'released', '{}', 'res-claude-api', 'cloud', ?, ?)",
+        "INSERT INTO leases (id, project_id, task_id, status, external_ref, agent_id, host_id, acquired_at, updated_at) VALUES ('lse_res9', 'res-proj', 'res-task', 'released', '{}', 'res-claude-api', 'cloud', ?, ?)",
       )
       .bind(TS, TS)
       .run();
@@ -2147,7 +2150,7 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     expect(
       await plan(
         `SELECT e.*, t.title AS task_title, l.agent_id AS agent_id, l.host_id AS host_id,
-                l.executor_id AS executor_id
+                l.agent_id AS agent_id
          FROM events AS e INDEXED BY events_lease
          JOIN leases l ON l.id = e.lease_id
          LEFT JOIN tasks t ON t.id = COALESCE(e.task_id, l.task_id)
@@ -2265,13 +2268,13 @@ describe("D1 の値の数の上限 (1文100個まで)", () => {
       .bind(ts, ts)
       .run();
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, created_at, updated_at) VALUES ('d1lim-exec', 'test', 'd1lim', NULL, '[]', NULL, '{}', 1, ?, ?)",
+      "INSERT OR IGNORE INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('d1lim-exec', 'claude', 'd1lim', NULL, '[]', '[]', NULL, '{}', 1, 10, ?, ?)",
     )
       .bind(ts, ts)
       .run();
     const statements = Array.from({ length: 120 }, (_, i) =>
       env.DB.prepare(
-        "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'd1lim-exec', 'd1lim-proj', NULL, 'active', '{}', ?, ?)",
+        "INSERT INTO leases (id, agent_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'd1lim-exec', 'd1lim-proj', NULL, 'active', '{}', ?, ?)",
       ).bind(`lse_d1lim${String(i).padStart(4, "0")}`, ts, ts),
     );
     await env.DB.batch(statements);
@@ -2279,11 +2282,11 @@ describe("D1 の値の数の上限 (1文100個まで)", () => {
       const svc = createConsoleService(env.DB);
       const leases = await svc.leases();
       expect(leases.filter((l) => l.id.startsWith("lse_d1lim"))).toHaveLength(120);
-      const detail = await svc.executor("d1lim-exec");
+      const detail = await svc.agent("d1lim-exec");
       expect(detail.leases).toHaveLength(120);
     } finally {
       await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_d1lim%'").run();
-      await env.DB.prepare("DELETE FROM executors WHERE id = 'd1lim-exec'").run();
+      await env.DB.prepare("DELETE FROM agents WHERE id = 'd1lim-exec'").run();
       await env.DB.prepare("DELETE FROM projects WHERE id = 'd1lim-proj'").run();
     }
   });

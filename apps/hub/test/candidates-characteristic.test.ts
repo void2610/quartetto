@@ -45,9 +45,15 @@ describe("配り先の特性 (案A の段1)", () => {
     expect(res.status).toBe(200);
     return res.body.candidates as Body[];
   };
-  const seq = (list: Body[]) => list.map((c) => `${c.executor_id}@${c.host_id ?? "-"}`);
+  const label = (c: Body) =>
+    c.provider_id
+      ? c.provider_id === "anthropic"
+        ? "claude-api"
+        : `claude-api-${c.provider_id}`
+      : c.agent_id;
+  const seq = (list: Body[]) => list.map((c) => `${label(c)}@${c.host_id ?? "-"}`);
   const find = (list: Body[], executorId: string, hostId: string | null) =>
-    list.find((c) => c.executor_id === executorId && c.host_id === hostId);
+    list.find((c) => label(c) === executorId && c.host_id === hostId);
 
   /** active な lease を直接置く。提供元の lease は、providers 表があれば提供先で数える形に寄せる */
   const insertLease = async (
@@ -63,32 +69,13 @@ describe("配り先の特性 (案A の段1)", () => {
       "claude-api-zai": "zai",
     };
     const provider = providerOf[executorId];
-    if (hasProviders && provider && !legacyProviderAgents) {
-      await db
-        .prepare(
-          `INSERT INTO leases (id, executor_id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
-           VALUES (?, 'claude-api', 'claude-api', ?, ?, ?, 'active', ?, ?)`,
-        )
-        .bind(id, provider, hostId, projectId, TS, TS)
-        .run();
-    } else if (hasProviders && provider) {
-      // 段2: 読む側はまだ提供元エージェントで数えるので、旧い形に provider_id も添える
-      await db
-        .prepare(
-          `INSERT INTO leases (id, executor_id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-        )
-        .bind(id, executorId, executorId, provider, hostId, projectId, TS, TS)
-        .run();
-    } else {
-      await db
-        .prepare(
-          `INSERT INTO leases (id, executor_id, agent_id, host_id, project_id, status, acquired_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-        )
-        .bind(id, executorId, executorId, hostId, projectId, TS, TS)
-        .run();
-    }
+    await db
+      .prepare(
+        `INSERT INTO leases (id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+      )
+      .bind(id, provider ? "claude-api" : executorId, provider ?? null, hostId, projectId, TS, TS)
+      .run();
   };
   const deleteLease = async (id: string) => {
     await db.prepare("DELETE FROM leases WHERE id = ?").bind(id).run();
@@ -319,9 +306,7 @@ describe("配り先の特性 (案A の段1)", () => {
 
   it("Conductor は relay_host の台にだけ、Muse は台なしでも組める", async () => {
     const list = await candidates();
-    expect(list.filter((c) => c.executor_id === "conductor").map((c) => c.host_id)).toEqual([
-      "mac-a",
-    ]);
+    expect(list.filter((c) => c.agent_id === "conductor").map((c) => c.host_id)).toEqual(["mac-a"]);
     expect(find(list, "muse", null)?.available).toBe(true);
   });
 
@@ -347,7 +332,7 @@ describe("配り先の特性 (案A の段1)", () => {
     try {
       const list = await candidates();
       expect(list.some((c) => c.host_id === "mac-b")).toBe(false);
-      const claude = list.filter((c) => c.executor_id === "claude");
+      const claude = list.filter((c) => c.agent_id === "claude");
       expect(claude.length).toBeGreaterThan(0);
       expect(claude.every((c) => !c.available && c.reason === "agent_disabled")).toBe(true);
       expect(find(list, "muse", "mac-a")?.available).toBe(true);
@@ -427,10 +412,10 @@ describe("配り先の特性 (案A の段1)", () => {
     }
   });
 
-  it("executor_id で提供元を指定して lease が取れる", async () => {
+  it("provider_id で提供元を指定して lease が取れる", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      executor_id: "claude-api-tokenharbor",
+      provider_id: "tokenharbor",
       requires: ["coding"],
     });
     expect(res.status).toBe(201);

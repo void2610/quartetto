@@ -156,7 +156,7 @@ export function executorConfigString(
   const value = executor.config[key];
   if (typeof value !== "string" || !value) {
     throw new Error(
-      `executor ${executor.id} の config.${key} がありません。qt_executor_put で登録する`,
+      `executor ${executor.id} の config.${key} がありません。qt_agent_put / qt_host_put / qt_provider_put で登録する`,
     );
   }
   return value;
@@ -176,7 +176,9 @@ export function executorConfigNullable(
 export interface LeaseWithContext {
   lease: {
     id: string;
-    executor_id: string;
+    agent_id?: string | null;
+    provider_id?: string | null;
+    host_id?: string | null;
     task_id: string | null;
     external_ref: Record<string, unknown> | null;
     [key: string]: unknown;

@@ -11,7 +11,7 @@ import { noteSent } from "./lease-motion.js";
 
 interface ActiveLeaseRow {
   id: string;
-  executor_id: string;
+  agent_id: string;
 }
 
 export interface StopOutcome {
@@ -27,7 +27,7 @@ async function interruptLease(
   hubUrl: string,
   row: ActiveLeaseRow,
 ): Promise<{ ok: boolean; line: string }> {
-  const label = `${row.id}（${row.executor_id}）`;
+  const label = `${row.id}（${row.agent_id}）`;
   try {
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
     const adapter = createAdapter(caps, adapterKindOf(ctx));

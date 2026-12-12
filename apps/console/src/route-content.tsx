@@ -7,17 +7,11 @@ import { AgendaView } from "./agenda.js";
 import type { AppProps } from "./app-props.js";
 import { ArtifactsView } from "./artifacts.js";
 import { Conversation } from "./conversation.js";
-import { ExecutorDetailView } from "./executor-detail.js";
 import { MemoryView } from "./memory.js";
 import { ProjectView } from "./project-view.js";
 import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-detail.js";
 import { ResourcesView } from "./resources.js";
-import {
-  agentFromSnapshot,
-  executorFromSnapshot,
-  hostFromSnapshot,
-  taskFromSnapshot,
-} from "./snapshot-details.js";
+import { agentFromSnapshot, hostFromSnapshot, taskFromSnapshot } from "./snapshot-details.js";
 import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
 import type { ConsoleViewModel } from "./view.js";
 
@@ -138,15 +132,6 @@ export function RouteContent({
         <HostDetailView detail={detail} snapshot={snapshot} now={now} />
       ) : (
         <Missing name="ホスト" />
-      );
-    }
-    case "resource": {
-      if (detailLoading && !props.executorDetail) return <ResourceSkeleton />;
-      const detail = props.executorDetail ?? executorFromSnapshot(snapshot, route.executorId);
-      return detail ? (
-        <ExecutorDetailView detail={detail} snapshot={snapshot} now={now} />
-      ) : (
-        <Missing name="実行先" />
       );
     }
   }
