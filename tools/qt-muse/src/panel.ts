@@ -81,11 +81,7 @@ export function panelStatus(lines: readonly string[]): string | null {
   return second;
 }
 
-/**
- * 宛先スレッドの表示として返してよいパネルの状態。パネルは前に出ている
- * スレッドの表示のままのことがあるため、名前の行が宛先の見出しと合うときだけ
- * 状態を返し、合わないときは unknown にする
- */
+/** パネルは前に出ているスレッドの表示のままのことがあるため、名前が宛先と合うときだけ状態を返す */
 export function panelStatusForThread(
   lines: readonly string[],
   targetTitle: string | null | undefined,
@@ -104,12 +100,7 @@ function taskSuffixesIn(text: string): string[] {
   return suffixes;
 }
 
-/**
- * 文に別のタスクの作業場所や task id が出ているか。作業場所は task id の
- * 頭の数文字だけを含むことがある (quartetto-tskXXXX) ため、前方一致で合えば
- * 自分のものとする。自分の task id が分からないときは、タスクの印が出た
- * 文を自分のものとは決められないため true にする
- */
+/** 作業場所は task id の頭だけのことがあるため前方一致で自分のものとし、自分の id が無ければ別タスクとして扱う */
 export function textHasForeignTask(text: string, ownTaskId: string | null | undefined): boolean {
   const suffixes = taskSuffixesIn(text);
   if (suffixes.length === 0) return false;
