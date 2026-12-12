@@ -2,11 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { manualApproveCandidates } from "../src/approve-choice.js";
 import { DriverError, replyBlockedByPermissionCard, saveDiagnosticsTo } from "../src/driver.js";
 import { SELECTORS } from "../src/selectors.js";
 import {
   buildPermissionNameSets,
   classifyApprovalSurfaces,
+  decidePermissionPress,
   permissionButtonMissingMessage,
   permissionCardBelongsToNames,
   permissionCardDomain,
@@ -14,6 +16,7 @@ import {
   permissionCardPaired,
   permissionCardPresent,
   permissionCardTextHasButtonPair,
+  permissionOtherThreadMessage,
   pickPermissionCardText,
   stripBidiMarks,
   toMuseStatus,
@@ -261,6 +264,87 @@ describe("両方の形のカードの分類と持ち主の判定", () => {
     });
     expect(names.other).not.toContain("同じ名前");
     expect(permissionCardBelongsToNames(cardFrom("同じ名前"), names)).toBe(true);
+  });
+});
+
+describe("approve・deny の持ち主判定", () => {
+  const names = buildPermissionNameSets({
+    currentTitle: "宛先スレッド",
+    otherTitles: ["別のスレッド"],
+    ownPanelTitles: ["宛先の作業名"],
+    otherPanelTitles: ["ほかの作業名"],
+  });
+  const cardFrom = (origin: string | null) =>
+    [
+      "MuseにBrowserを使用してこのウェブサイトを開くを許可しますか？",
+      ...(origin ? [`このタスクはサイドチャット「${origin}」から来ています。`] : []),
+      "このタスクに許可",
+      "常に許可",
+      "許可しない",
+    ].join("\n");
+  const surface = (origin: string | null) => ({
+    background: false,
+    text: cardFrom(origin),
+    labels: REAL_BUTTON_LABELS,
+  });
+  const cases = [
+    {
+      name: "approve",
+      missingName: "承認",
+      candidatesForCard: (cardText: string) => manualApproveCandidates(cardText),
+      buttonLabel: "このタスクに許可",
+    },
+    {
+      name: "deny",
+      missingName: "許可しない",
+      candidatesForCard: () => SELECTORS.denyNameParts.map((part) => ({ part, exact: false })),
+      buttonLabel: "許可しない",
+    },
+  ] as const;
+
+  for (const { name, missingName, candidatesForCard, buttonLabel } of cases) {
+    it(`${name}: 自分の作業名のカードは押す`, () => {
+      const decision = decidePermissionPress([surface("宛先の作業名")], names, candidatesForCard);
+      expect(decision.kind).toBe("press");
+      if (decision.kind === "press") expect(decision.buttonLabel).toBe(buttonLabel);
+      const byTitle = decidePermissionPress([surface("宛先スレッド")], names, candidatesForCard);
+      expect(byTitle.kind).toBe("press");
+    });
+
+    it(`${name}: 持ち主を決められないカードは押す`, () => {
+      expect(
+        decidePermissionPress([surface("知らない作業名")], names, candidatesForCard).kind,
+      ).toBe("press");
+      expect(decidePermissionPress([surface(null)], names, candidatesForCard).kind).toBe("press");
+    });
+
+    it(`${name}: ほかのスレッドの名前だけのカードは押さずにエラーになる`, () => {
+      const decision = decidePermissionPress([surface("別のスレッド")], names, candidatesForCard);
+      expect(decision.kind).toBe("other");
+      if (decision.kind === "other") {
+        expect(decision.originTitle).toBe("別のスレッド");
+        const message = permissionOtherThreadMessage(
+          missingName,
+          decision.originTitle,
+          decision.cardText,
+        );
+        expect(message).toContain("押しません");
+        expect(message).toContain("別のスレッド「別のスレッド」");
+      }
+      expect(decidePermissionPress([surface("ほかの作業名")], names, candidatesForCard).kind).toBe(
+        "other",
+      );
+    });
+  }
+
+  it("ほかのカードが先にあっても、自分のカードのボタンを選ぶ", () => {
+    const decision = decidePermissionPress(
+      [surface("別のスレッド"), surface("宛先の作業名")],
+      names,
+      (cardText) => manualApproveCandidates(cardText),
+    );
+    expect(decision.kind).toBe("press");
+    if (decision.kind === "press") expect(decision.surfaceIndex).toBe(1);
   });
 });
 
