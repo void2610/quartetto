@@ -229,31 +229,15 @@ function renderApp(): void {
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
   // AppView はスケルトンにしない (スケルトンは詳細が無い間だけ)
   const route = parseRoute(window.location.hash);
-  const taskDetail = route.kind === "task" ? taskStore.get(route.taskId) : null;
-  const executorDetail = route.kind === "resource" ? executorStore.get(route.executorId) : null;
-  const agentDetail = route.kind === "agent" ? agentStore.get(route.agentId) : null;
-  const hostDetail = route.kind === "host" ? hostStore.get(route.hostId) : null;
-  const detailLoading =
-    route.kind === "task"
-      ? taskStore.isLoading(route.taskId)
-      : route.kind === "resource"
-        ? executorStore.isLoading(route.executorId)
-        : route.kind === "agent"
-          ? agentStore.isLoading(route.agentId)
-          : route.kind === "host"
-            ? hostStore.isLoading(route.hostId)
-            : false;
+  const detail = currentDetail(route);
   root.render(
     <AppView
       snapshot={lastSnapshot}
       now={new Date()}
       local={local}
       route={window.location.hash}
-      taskDetail={taskDetail}
-      executorDetail={executorDetail}
-      agentDetail={agentDetail}
-      hostDetail={hostDetail}
-      detailLoading={detailLoading}
+      {...detail?.props}
+      detailLoading={detail?.loading ?? false}
       searchOpen={searchOpen}
       onSearchOpenChange={(open) => {
         searchOpen = open;
@@ -297,50 +281,52 @@ function renderApp(): void {
   );
 }
 
+function detailFor<D>(store: DetailStore<D>, collection: string, id: string) {
+  return {
+    data: store.get(id),
+    loading: store.isLoading(id),
+    load: () =>
+      store.load(id, async () => {
+        const res = await apiFetch(`/api/${collection}/${encodeURIComponent(id)}`);
+        return res.ok ? ((await res.json()) as D) : null;
+      }),
+  };
+}
+function currentDetail(route: ReturnType<typeof parseRoute>) {
+  switch (route.kind) {
+    case "task": {
+      const detail = detailFor(taskStore, "tasks", route.taskId);
+      return { ...detail, props: { taskDetail: detail.data } };
+    }
+    case "resource": {
+      const detail = detailFor(executorStore, "executors", route.executorId);
+      return { ...detail, props: { executorDetail: detail.data } };
+    }
+    case "agent": {
+      const detail = detailFor(agentStore, "agents", route.agentId);
+      return { ...detail, props: { agentDetail: detail.data } };
+    }
+    case "host": {
+      const detail = detailFor(hostStore, "hosts", route.hostId);
+      return { ...detail, props: { hostDetail: detail.data } };
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * CN-23: # がタスク / 実行先の詳細なら、その中身を引く。
  * FIX-60: 覚えている詳細は消さない。裏で取り直して、届いたら差し替えるだけ。
  * スケルトンになるのは、その id の詳細をまだ一度も持っていないときだけ。
  */
 async function loadDetail(): Promise<void> {
-  const route = parseRoute(window.location.hash);
-  if (route.kind === "task") {
-    const id = route.taskId;
-    const pending = taskStore.load(id, async () => {
-      const res = await apiFetch(`/api/tasks/${encodeURIComponent(id)}`);
-      return res.ok ? ((await res.json()) as ConsoleTaskDetail) : null;
-    });
-    renderApp();
-    await pending;
-    renderApp();
-  } else if (route.kind === "resource") {
-    const id = route.executorId;
-    const pending = executorStore.load(id, async () => {
-      const res = await apiFetch(`/api/executors/${encodeURIComponent(id)}`);
-      return res.ok ? ((await res.json()) as ConsoleExecutorDetail) : null;
-    });
-    renderApp();
-    await pending;
-    renderApp();
-  } else if (route.kind === "agent") {
-    const id = route.agentId;
-    const pending = agentStore.load(id, async () => {
-      const res = await apiFetch(`/api/agents/${encodeURIComponent(id)}`);
-      return res.ok ? ((await res.json()) as ConsoleAgentDetail) : null;
-    });
-    renderApp();
-    await pending;
-    renderApp();
-  } else if (route.kind === "host") {
-    const id = route.hostId;
-    const pending = hostStore.load(id, async () => {
-      const res = await apiFetch(`/api/hosts/${encodeURIComponent(id)}`);
-      return res.ok ? ((await res.json()) as ConsoleHostDetail) : null;
-    });
-    renderApp();
-    await pending;
-    renderApp();
-  }
+  const detail = currentDetail(parseRoute(window.location.hash));
+  if (!detail) return;
+  const pending = detail.load();
+  renderApp();
+  await pending;
+  renderApp();
 }
 
 async function postMessage(
@@ -641,14 +627,8 @@ document.addEventListener("click", (event) => {
       .closest("form")
       ?.querySelector<HTMLTextAreaElement>("textarea[data-task-note-input]");
     if (input?.dataset.taskNoteInput === ref && input.value.trim()) void sendTaskNote(ref, input);
-  } else if (action === "go") {
-    void sendGo(ref, button.dataset.text);
-  } else if (action === "stop" || action === "check") {
-    void sendWorkerAction(action, ref);
-  } else if (action === "retry") {
-    void postMessage(action, ref, button.dataset.text)
-      .then(() => refreshAll())
-      .catch(() => undefined);
+  } else if (action === "go" || action === "check" || action === "stop" || action === "retry") {
+    sendAction(action, ref, button.dataset.text);
   }
 });
 
@@ -733,15 +713,17 @@ document.addEventListener("dragend", () => setDropActive(false));
 window.addEventListener("qt-menu-action", (event) => {
   const detail = (event as CustomEvent<{ action: string; ref: string; text?: string }>).detail;
   if (!detail?.action) return;
-  // メニューの「止めて」「現状確認」も担当の欄のボタンと同じ送り方にし、詳細を開いていればボタンにも出す
-  if (detail.action === "stop" || detail.action === "check") {
-    void sendWorkerAction(detail.action, detail.ref);
-    return;
-  }
-  void postMessage(detail.action, detail.ref, detail.text)
+  sendAction(detail.action, detail.ref, detail.text);
+});
+
+function sendAction(action: string, ref: string, text?: string) {
+  // メニューとボタンのどちらからでも送信中の状態を同じ欄に出す
+  if (action === "go") return void sendGo(ref, text);
+  if (action === "stop" || action === "check") return void sendWorkerAction(action, ref);
+  void postMessage(action, ref, text)
     .then(() => refreshAll())
     .catch(() => undefined);
-});
+}
 
 // 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
 window.addEventListener("keydown", (event) => {

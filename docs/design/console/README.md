@@ -73,3 +73,5 @@ Console の画面の手本。値（色・文字・余白・角丸・部品の形
 ## データの取得
 
 Hub の `createConsoleService` が RPC とスナップショットを組み立てる。議題は `console-agenda`、会話は `console-conversation`、タスク・成果物・lease は `console-tasks`、実行先と台は `console-resources`、設定変更は `console-settings`、記憶は `console-memory` が担当する。台とタスクで担当の表示が揃うように、lease と直近の状態は同じ `leasesFor` で取得する。
+
+`@quartetto/core/pure/console` が RPC の型、会話、入力検証、タスク、イベントの共通の入口になる。ブラウザは URL で詳細の種類と ID を決め、同じ対象の読み直しが重なった場合は最後に開始した取得の結果を表示する。
