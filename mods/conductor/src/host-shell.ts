@@ -9,6 +9,14 @@ export function shellJoin(argv: readonly string[]): string {
   return argv.map(shellQuote).join(" ");
 }
 
+/**
+ * ホストのパスをシェルで読める形にする。~/ で始まるパスは単引用符の中では展開されないので、
+ * $HOME を引用符の外に出し、残りを単引用符で包む。~/ で始まらなければ shellQuote そのまま
+ */
+export function shellQuoteHomePath(path: string): string {
+  return path.startsWith("~/") ? `"$HOME"/${shellQuote(path.slice(2))}` : shellQuote(path);
+}
+
 // Mac の pgrep は自分の祖先を一覧から外し、Conductor の子から Conductor 自身の remote-control を見落とすので ps で探す。
 // 正規表現を [^ ]* にして、この行を引数に含むシェル自身に当たらないようにする
 export const REMOTE_CONTROL_PIDS_SHELL = `ps -axo pid=,args= 2>/dev/null | grep -E "claude[^ ]* remote-control" | awk '{print $1}'`;
