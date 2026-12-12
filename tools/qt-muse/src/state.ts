@@ -67,9 +67,15 @@ export function approveBlockedReason(cardText: string | null): string | null {
     : null;
 }
 
-/** 「Museに⁨X⁩との情報共有を許可しますか」のカードから X を取り出す。その形でなければ null */
+/** カードの本文に混ざる双方向分離記号 (U+2066〜U+2069・U+200E・U+200F) を取り除く */
+export function stripBidiMarks(text: string): string {
+  return text.replace(/[\u2066-\u2069\u200e\u200f]/g, "");
+}
+
+/** 「MuseにXとの情報共有を許可しますか」のカードから X を取り出す。記号で包まれた形でも読む */
 export function permissionCardDomain(cardText: string | null): string | null {
-  return cardText?.match(/\u2068([^\u2069]+)\u2069との情報共有/)?.[1] ?? null;
+  if (!cardText) return null;
+  return stripBidiMarks(cardText).match(/Museに([^\s]+?)との情報共有/)?.[1] ?? null;
 }
 
 /** カードは発生元以外の画面にも出るため、本文の発生元の行から持ち主の見出しを取り出す */
@@ -121,6 +127,16 @@ export function permissionCardPresent(buttonLabels: readonly string[]): boolean 
   return buttonLabels.some((label) =>
     [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS].some((part) => label.includes(part)),
   );
+}
+
+/** カードの本文に許可と許可しないのボタンの対があるか。対の無い表示 (審査だけのバナー等) は許可の求めとしない */
+export function permissionCardTextHasButtonPair(text: string | null): boolean {
+  if (!text) return false;
+  const approve =
+    APPROVE_BUTTON_PARTS.some((part) => text.includes(part)) ||
+    text.split("\n").some((line) => line.trim() === "許可" || line.trim() === "Allow");
+  const deny = DENY_BUTTON_PARTS.some((part) => text.includes(part));
+  return approve && deny;
 }
 
 const PERMISSION_CARD_TEXT_MAX = 1000;
