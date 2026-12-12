@@ -10,7 +10,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
-| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` はさらに鍵のラベル（Anthropic の行は `key:anthropic-api`、提供元の行は `key:<鍵のファイル名>`）と `os:macos`、Muse は `reach:ssh` |
+| `needs` | 台に要るもの（ラベル）。`claude` は `tool:claude`、`claude-api` は `tool:claude` と `os:macos`（鍵の条件は提供先が持つ）、Muse は `reach:ssh` |
 | `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
@@ -19,7 +19,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 |---|---|
 | `conductor` | `relay_host`（Conductor がいま動いている台。起こし直しで変わる） |
 | `claude` | なし |
-| `claude-api` | `api_key_file`・`cli_path`・`model`（`null` なら work_kind で決まる）。ほかに省略できる `base_url`（Anthropic 互換の提供元の接続先。あれば Worker の claude に `ANTHROPIC_BASE_URL` として渡し、`model` は必須）と `auth_env`（鍵を渡す環境変数。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN`、既定は `ANTHROPIC_API_KEY`） |
+| `claude-api` | `cli_path` だけ。提供元の違いは providers の行が持つ |
 | `muse` | `control_host`（Muse を操作するブラウザが動く台） |
 | `antigravity`・`codex` | `cli_path`・`model`（`null` なら CLI の既定のモデル） |
 
@@ -37,6 +37,22 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 人が書くのは、使う／使わない・同時に動かせる数・許す使い方・つながりだけ。
 
+### providers
+
+Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Harbor・OpenRouter・Z.AI のような API 提供元は providers の表に 1 行ずつ載せる。アダプターは claude-api のものを共通で使い、Worker を起こすときに使うになっている提供先を優先の順に選ぶ。選んだ提供先は `leases.provider_id` に残す。
+
+| 列 | 意味 |
+|---|---|
+| `pool_id` | 使用量の枠。Anthropic のクレジットと無料の提供元は別の財布なので、提供先ごとに持つ（`null` 可） |
+| `base_url` | つなぐ先。`null` は Anthropic 本体。あれば Worker の claude に `ANTHROPIC_BASE_URL` として渡す |
+| `auth_env` | 鍵を渡す環境変数。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` |
+| `api_key_file` | 鍵のファイルの名前（値は持たない）。組める台は、その鍵のラベル（claude-sdk-chat の設定なら `key:anthropic-api`、鍵の置き場のファイルなら `key:<ファイル名>`）を持つ台 |
+| `model` | 提供元のモデル。`base_url` がある行では必須。`null` は work_kind の別名で決まる |
+| `max_concurrency` | 提供先が同時に持てる Worker の数。上限なしは `null` |
+| `enabled`・`sort_order` | 使う／使わないと優先の順。候補の並びはエージェントの優先の順、次に提供先の優先の順、次に台の優先の順 |
+
+提供先の枠の停止・枠の上限・同時に動かせる数は、エージェントのものと同じように候補の理由（`pool_paused`・`capacity_exceeded`・`provider_disabled`）として効かせる。429 で止まったときに次の提供先へ自動で切り替えることはしない（`usage_limited` として起こしに出す）。
+
 ## 台の報告
 
 台の中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびに台の OS と入っている物を調べ、`POST /v1/relay/:host/report`（その台の中継の鍵で認証）で送る。Hub はその台の行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）を書き換える。台の行は人が作るので、行の無い台の報告は 404 で断る。
@@ -49,12 +65,12 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いている台には `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがある台には `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
 
-提供元を 1 つ足すのは、鍵のファイルとエージェントの行だけにする。
+提供先を 1 つ足すのは、鍵のファイルと提供先の行だけにする。
 
 1. 台の `~/.config/quartetto/keys/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次の台の報告で `key:<名前>` が付く）。
-2. `PUT /v1/agents/:id` で `kind: "claude-api"` の行を 1 つ足す。`needs` に `tool:claude`・`key:<名前>`・`os:macos`、`config` に `api_key_file`（鍵のファイル）・`cli_path`・`model`（提供元のモデル）・`base_url`（提供元の接続先）と、要れば `auth_env` を書く。
+2. `PUT /v1/providers/:id` で提供先の行を 1 つ足す。`api_key_file`（鍵のファイル）・`model`（提供元のモデル）・`base_url`（提供元の接続先）と、要れば `auth_env`・`pool_id`・`max_concurrency` を書く。
 
-`base_url` のある行の Worker は、継いだ Anthropic の鍵を外し、`ANTHROPIC_BASE_URL` と `auth_env` で選んだ変数の鍵、`ANTHROPIC_MODEL`・`ANTHROPIC_DEFAULT_OPUS_MODEL`・`ANTHROPIC_DEFAULT_SONNET_MODEL`・`ANTHROPIC_DEFAULT_HAIKU_MODEL` のすべてに `config.model`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` を渡して起こす（サブエージェントも同じ提供元のモデルで動く）。鍵の読み方は、`api_key_file` が claude-sdk-chat の設定なら plutil で `apiKey` を抜き、それ以外はファイルの中身を前後の空白を除いてそのまま鍵とする。提供元が 429（回数・枠の上限）を返して止まったら、今の Claude の上限と同じく `usage_limited` として起こしに出す。
+`base_url` のある提供先の Worker は、継いだ Anthropic の鍵を外し、`ANTHROPIC_BASE_URL` と `auth_env` で選んだ変数の鍵、`ANTHROPIC_MODEL`・`ANTHROPIC_DEFAULT_OPUS_MODEL`・`ANTHROPIC_DEFAULT_SONNET_MODEL`・`ANTHROPIC_DEFAULT_HAIKU_MODEL` のすべてに提供先の `model`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` を渡して起こす（サブエージェントも同じ提供元のモデルで動く）。鍵の読み方は、`api_key_file` が claude-sdk-chat の設定なら plutil で `apiKey` を抜き、それ以外はファイルの中身を前後の空白を除いてそのまま鍵とする。提供元が 429（回数・枠の上限）を返して止まったら、今の Claude の上限と同じく `usage_limited` として起こしに出す。
 
 ## 組めるか
 
@@ -66,14 +82,13 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 lease は、タスク 1 件を、あるエージェントが、ある台で行う。`leases.agent_id` と `leases.host_id` に両方を残す。
 
-- `executors` はエージェントごとに 1 行（`agent_id` がそのエージェント、`host_id` は無い）で、使用量の枠と並び順を持つ。台はこの行に書かず、lease ごとに決める。Conductor の行だけは、いま動いている台（`relay_host`）を `host_id` に持つ。
-- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。`executor_id` を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台を lease に残す。
-- エージェントの無い行（`agent_id` が null）は、行の `capabilities` で照らす。
+- 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。Claude API は提供先ごとに開き、候補の `provider_id` に提供先を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。指定を省いた `POST /v1/leases` は、この候補を並び順に試し、選んだ候補の台と提供先を lease に残す。
+- `POST /v1/leases` の指定は `agent_id`（と Claude API では `provider_id`）が正で、旧い `executor_id` も互換として受ける。提供元エージェントの旧い id（`claude-api-tokenharbor` など）は `agent_id: "claude-api"` と `provider_id` に読み替える。
 - lease を取れるのは、実行先の行・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。
   - Conductor の作業の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えず、台の決まりも受けない。
-- `POST /v1/leases` に `executor_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェントが台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。
+- `POST /v1/leases` に `agent_id` と一緒に `host_id` を渡すと、台が使うになっていて、エージェント（と提供先の鍵）が台に要るものを台が出すときだけ、その台を lease に残す。合わなければ 409 `requirements_unmet`、台を使わないにしていれば 409 `host_disabled`。台の要るエージェントに `host_id` を渡さなければ、条件を満たす組める台を並び順に試す。台なしで動ける Muse は、台を渡されなければ台なしで照らす。
 - Conductor は、台に入る作業を渡すとき `qt_exec_start` の `executor_id`（エージェントの行）と `host_id` で台を渡す。Muse の指示書には、その台だけに入ってよいことと、台の `access_policy` を書く（`access_policy` が `null` なら人の Mac に入らないと書く）。`qt_exec_assign` は前の lease と同じ台で続ける。
 - `GET /v1/agents`・`GET /v1/hosts` の `active` は、そのエージェント・台の active な lease の数。
 - 使用量の上限で止まったときの渡し先は、エージェントの種類ごとに決める（`limitHandoffOf`。Antigravity は Muse）。渡し先のある Worker が `usage_limited` になったら、見張りの起こしの行に渡し先を添え、Conductor は枠が戻るのを待たず、その lease を `qt_exec_cancel` で閉じ（タスクの受け取りは渡し先の報告で行うので、受け取りを求める `qt_exec_close` は使わない）、進み具合を書き添えた指示書で同じ台の渡し先に続きを渡す。
@@ -89,7 +104,8 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 
 ## API
 
-- `GET /v1/agents`・`GET /v1/agents/:id`・`PUT /v1/agents/:id`（行をまるごと置き換える）
-- `GET /v1/hosts`・`GET /v1/hosts/:id`・`PUT /v1/hosts/:id`（`labels` は残す）
+- `GET /v1/agents`・`GET /v1/agents/:id`・`PUT /v1/agents/:id`（行をまるごと置き換える）・`PATCH /v1/agents/:id`（`sort_order` だけ）
+- `GET /v1/providers`・`GET /v1/providers/:id`・`PUT /v1/providers/:id`（行をまるごと置き換える）・`PATCH /v1/providers/:id`（`sort_order` だけ）
+- `GET /v1/hosts`・`GET /v1/hosts/:id`・`PUT /v1/hosts/:id`（`labels` は残す）・`PATCH /v1/hosts/:id`（`sort_order` だけ）
 
 欠けた `config` の鍵は 400 `validation_failed` の `details.missing` に名前で返す（[registration.md](registration.md) と同じ）。
