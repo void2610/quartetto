@@ -1,4 +1,4 @@
-# CI verify（G-11 の push 前の確かめ）
+# CI verify（G-11 の push 前の確かめと、報告の受け取りの関門）
 
 G-11 は main への push とデプロイの前に `pnpm verify`（型検査・biome・テスト・生成物の確かめ）を通すことを確かめるガードである。実行は GitHub の hosted ランナーで行い、結果は Hub の記録から読む。
 
@@ -19,6 +19,17 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 
 フックの中では結果を待たない。mod のフックの持ち時間は自分の時間で10秒で、`$.clock.sleep` の待ちもそこに数えられるため、Actions の数分を待つと必ず時間切れになる。待たずに断る形なら、Conductor が push の間ふさがらず、人間の発言にも返せる。
 
+## 報告の受け取りの関門
+
+Worker が済みの報告でコミットを出したら、mod は `finished` で返す前にそのコミットの CI verify を見る（`mods/conductor/src/report-ci.ts` の `gateFinishedReport`。`qt_exec_status` と見回りの status の両方が通る）。対象は、CI verify を使うプロジェクト（push の関門が `verify/<sha>` を流すのと同じ条件）で、報告にそのリポジトリのコミットがある済みの報告だけである。返却済みの lease は受け取りが済んでいるため対象にしない。
+
+- CI を見るコミットは、報告のブランチの先頭が報告のコミットを含むならその先頭、含まない・読めないときは報告のコミット（複数あれば最後のもの）である。先頭のオブジェクトを手元に取るため Conductor の作業コピーで `git fetch` してから、push の関門と同じ `runCiVerify`（`mods/conductor/src/verify-ci.ts`）を呼んで `verify/<sha>` で始め、Hub の `GET /v1/ci/verify` の結果を見る。新しい CI の口は作らない。
+- pending のあいだは報告を `finished` にせず、`working` のまま note に「報告のコミット <sha> の CI を待っています」と出す。
+- passed なら今までどおり `finished` で報告を返す。
+- failed なら `needs_input` にし、questions に落ちた job の名前と、その job の出力の末尾（Conductor の台の `gh run view <run> --log-failed` から job ごとに30行まで。run は `gh run list --branch verify/<sha> --commit <sha>` で引く）を入れる。gh で読めなければ Hub の記録の段と末尾を入れる。差し戻しは Conductor が行い、mod は Worker に自動で送らない（落ちた原因が報告の前のコミットにあることがあるため）。
+- 同じ sha の CI は1回だけ始める。結果は sha ごとに覚え、status を呼ぶたびに始め直さない（結果が来ないまま20分過ぎたときの走らせ直しは、push の関門と同じ `runCiVerify` の仕組みに従う）。
+- CI を始められない・結果を読めないときは受け取りを止めず、`finished` で返して note に「CI を確かめられなかった：理由」を添える。
+
 ## ほかの案と比べた理由
 
 - **Muse の VM で走らせる案**: Conductor は Conductor の台で動いており、Muse の VM は別の実行系である。push の判定のために Conductor から Muse の VM へ実行を渡す受け口が無く、VM の空き具合に依存する点も残る。却下。
@@ -36,5 +47,5 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 ## 確かめ
 
 - Hub: `apps/hub/test/github.test.ts` の「G-11 の CI verify の記録と読み口」（記録・段と末尾・対象外ブランチの無視・unknown）。
-- Conductor: `mods/conductor/test/verify-ci.test.ts`（開始・走行中・起動し直した後の pending・通過と失敗での一時ブランチの削除・20分たった後の走らせ直し・Hub 不達）。
+- Conductor: `mods/conductor/test/verify-ci.test.ts`（開始・走行中・起動し直した後の pending・通過と失敗での一時ブランチの削除・20分たった後の走らせ直し・Hub 不達）と `mods/conductor/test/report-ci.test.ts`（報告の受け取りの関門。pending・passed・failed の job と末尾・同じ sha で開始は1回・始められないときの finished）。
 - ワークフロー: この変更自体の push で `verify/<sha>` が作られ、Actions が走ることが実地の確かめになる（PR の監視は Conductor が行う）。
