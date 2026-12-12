@@ -1,7 +1,7 @@
 // 人間は録画を Console のタスクから再生し、Conductor は画像を qt_video_frames で開くので、受け渡しに Conductor の呼び出しを使わない (docs/design/worker-recordings.md)
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
-import { shellQuote } from "./host-shell.js";
+import { shellQuote, shellQuoteHomePath } from "./host-shell.js";
 import { hubPut } from "./hub-client.js";
 
 const MEDIA_MIMES: Record<string, Record<string, string>> = {
@@ -36,7 +36,7 @@ export function hostPathShell(ref: string): string | null {
     const rest = (win[2] as string).replace(/\\/g, "/");
     return shellQuote(`/mnt/${(win[1] as string).toLowerCase()}/${rest}`);
   }
-  if (ref.startsWith("~/")) return `"$HOME"/${shellQuote(ref.slice(2))}`;
+  if (ref.startsWith("~/")) return shellQuoteHomePath(ref);
   if (ref.startsWith("/")) return shellQuote(ref);
   return null;
 }

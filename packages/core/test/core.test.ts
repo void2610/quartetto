@@ -260,13 +260,34 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
   });
 
   it("Muse のつながりは、入る台ではなく操作するブラウザの台から読む", () => {
-    const control = { id: "mac-a", config: { ssh_host: "mac-a" } };
+    const control = { id: "mac-a", config: { ssh_host: "mac-a", repo_root: "~/src" } };
     const ctx = withAgent(
-      { id: "muse", kind: "muse", config: { control_host: "mac-a" } },
+      {
+        id: "muse",
+        kind: "muse",
+        config: { control_host: "mac-a", mac_access: "mac-a に入ってよい" },
+      },
       relay,
       control,
     );
     expect(leaseConfigString(ctx, "ssh_host")).toBe("mac-a");
+    expect(leaseConfigString(ctx, "repo_root")).toBe("~/src");
+    // 台の決まらない lease の mac_access はエージェントの行が持つ (旧 executors の行は読まない)
+    expect(leaseConfigNullable(ctx, "mac_access")).toBe("mac-a に入ってよい");
+  });
+
+  it("設定が無いときの文言は、いまある登録の道具を指す", () => {
+    const ctx = withAgent(
+      { id: "muse", kind: "muse", config: { control_host: "mac-a" } },
+      undefined,
+      { id: "mac-a", config: {} },
+    );
+    expect(() => leaseConfigNullable(ctx, "mac_access")).toThrow(
+      "agent muse の config.mac_access がありません。qt_agent_put で登録する",
+    );
+    expect(() => leaseConfigString(ctx, "ssh_host")).toThrow(
+      "host mac-a の config.ssh_host がありません。qt_host_put で登録する",
+    );
   });
 
   it("エージェントの無い古い lease はエージェントの行から読む", () => {

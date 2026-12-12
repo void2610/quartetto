@@ -10,6 +10,7 @@ import {
   sentInHistory,
   sshHost,
 } from "../src/adapters/muse.js";
+import { workDirShell } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { shellJoin } from "../src/host-shell.js";
 import { state } from "../src/state.js";
@@ -134,17 +135,31 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[4] ?? "").toContain("人間の Mac へ SSH しない");
   });
 
-  it("agent の config.mac_access があれば、Mac の禁止の代わりに許可の範囲と qt-muse-ssh での入り方を書く", async () => {
+  it("旧 executors の行が無くても、エージェントの mac_access と control_host の台の ssh_host・repo_root で起動できる", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
-    const allowed = {
+    // 0045 で executors を落とした後の形。worker の config は空で、
+    // mac_access はエージェントの行、ssh_host・repo_root は control_host の台の行が持つ
+    const allowed: LeaseWithContext = {
       ...ctx,
-      worker: {
-        ...ctx.worker,
-        config: { ...ctx.worker.config, mac_access: "mac-a・mac-b に入って Unity を使う" },
+      worker: { ...ctx.worker, config: {} },
+      project: { ...ctx.project, repo: "void2610/demo" },
+      agent: {
+        id: "muse",
+        kind: "muse",
+        config: {
+          control_host: "mac-b",
+          mac_access: "mac-a・mac-b に入って Unity を使う",
+        },
+      },
+      controlHost: {
+        id: "mac-b",
+        config: { ssh_host: "mac-b", platform: "darwin", repo_root: "~/Documents/GitHub" },
       },
     };
     await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n");
+    expect(seen[0]?.[0]).toBe("mac-b");
+    expect(workDirShell(allowed)).toBe("$HOME/Documents/GitHub/demo");
     const sent = seen[0]?.[4] ?? "";
     expect(sent).toContain("次の範囲で許可されている：mac-a・mac-b に入って Unity を使う");
     expect(sent).toContain("Tailscale の ssh を使わず、qt-muse-ssh で入る");
@@ -153,6 +168,19 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh <host> hostname");
     expect(sent).not.toContain("人間の Mac へ SSH しない");
+  });
+
+  it("台の決まらない lease でエージェントの mac_access が無ければ、qt_agent_put を指して断る", async () => {
+    const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }));
+    const missing: LeaseWithContext = {
+      ...ctx,
+      worker: { ...ctx.worker, config: {} },
+      agent: { id: "muse", kind: "muse", config: { control_host: "mac-b" } },
+      controlHost: { id: "mac-b", config: { ssh_host: "mac-b", repo_root: "~/src" } },
+    };
+    await expect(createMuseAdapter(caps).start(missing, "# 目的\nやる\n# 報告\n")).rejects.toThrow(
+      "agent muse の config.mac_access がありません。qt_agent_put で登録する",
+    );
   });
 
   it("指示書や返信の改行・引用符・$ などは、相手のシェルで分割・展開されず1つの引数で届く", async () => {
