@@ -77,10 +77,8 @@ export function createConsoleService(
     notifyInbox,
   );
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
-  const { projects, pools, executors, hosts, agents, agent, host, executor } = resourceQueries(
-    db,
-    leasesFor,
-  );
+  const { projects, pools, executors, hosts, agents, providers, agent, host, executor } =
+    resourceQueries(db, leasesFor);
   const { postMessage, unanswer } = messageActions(db, notifyInbox);
   const {
     updateProjectLabel,
@@ -89,9 +87,11 @@ export function createConsoleService(
     updateExecutorSettings,
     updateAgentSettings,
     updateHostSettings,
+    updateProviderSettings,
     reorderExecutors,
     reorderAgents,
     reorderHosts,
+    reorderProviders,
   } = settingsActions(db, notifyInbox);
   const {
     memoryReviewCount,
@@ -191,6 +191,7 @@ export function createConsoleService(
       poolsR,
       agentsR,
       hostsR,
+      providersR,
       wakesR,
       memoryReviewR,
       agendaOpenCountR,
@@ -209,6 +210,7 @@ export function createConsoleService(
       pools(),
       agents(),
       hosts(),
+      providers(),
       conductorWakes(),
       memoryReviewCount(),
       agendaOpenCount(),
@@ -228,6 +230,7 @@ export function createConsoleService(
       pools: poolsR,
       agents: agentsR,
       hosts: hostsR,
+      providers: providersR,
       conductor_wakes: wakesR,
       memory_review_count: memoryReviewR,
       agenda_open_count: agendaOpenCountR,
@@ -249,6 +252,7 @@ export function createConsoleService(
     pools,
     agents,
     hosts,
+    providers,
     task,
     executor,
     agent,
@@ -266,8 +270,10 @@ export function createConsoleService(
     reorderExecutors,
     reorderAgents,
     reorderHosts,
+    reorderProviders,
     updateAgentSettings,
     updateHostSettings,
+    updateProviderSettings,
     attachment,
     waitForChange,
     memoryData,

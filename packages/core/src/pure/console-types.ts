@@ -99,7 +99,7 @@ export interface ConsoleLeaseItem {
   acquired_at: string;
   updated_at: string;
   latest_worker_status: string | null;
-  /** 最新の worker.status の時刻 (CN-19 の「止まっている」判定の基準) */
+  /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */
   latest_worker_status_at: string | null;
   /** mod の見回りが送った「いまの作業の1行」(120字まで)。まだ送られていなければ null */
   activity_text: string | null;
@@ -261,6 +261,23 @@ export interface ConsoleAgentItem {
   updated_at: string;
 }
 
+/** Hub の providers の1件。Claude API の行の下に一段下げて並べる (Resources.dc.html) */
+export interface ConsoleProviderItem {
+  id: string;
+  name: string;
+  pool_id: string | null;
+  enabled: boolean;
+  sort_order: number;
+  max_concurrency: number | null;
+  active: number;
+  /** 鍵のあるホストの数 (鍵のラベルを持つホスト) */
+  key_host_count: number;
+  /** 最後に使った時刻 (その提供先の lease の acquired_at の最大)。無ければ null */
+  last_used_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (ホストの空きに数えない) */
 export interface ConsoleHostItem {
   id: string;
@@ -380,6 +397,8 @@ export interface ConsoleSnapshot {
   /** エージェントとホスト (リソース画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
   hosts?: ConsoleHostItem[];
+  /** API 提供先 (リソース画面)。古い Hub では届かない */
+  providers?: ConsoleProviderItem[];
   /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
   conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
@@ -540,6 +559,7 @@ export interface ConsoleApiShape {
   executors(): Promise<ConsoleExecutorItem[]>;
   pools(): Promise<ConsolePoolItem[]>;
   agents(): Promise<ConsoleAgentItem[]>;
+  providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
   executor(id: string): Promise<ConsoleExecutorDetail>;
@@ -576,10 +596,15 @@ export interface ConsoleApiShape {
   reorderExecutors(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderAgents(ids: string[]): Promise<{ ok: boolean }>;
+  reorderProviders(ids: string[]): Promise<{ ok: boolean }>;
   /** ホストの優先の順をまとめて保存する。渡された順に sort_order を振り直す */
   reorderHosts(ids: string[]): Promise<{ ok: boolean }>;
   /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateAgentSettings(
+    id: string,
+    input: { enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }>;
+  updateProviderSettings(
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }>;

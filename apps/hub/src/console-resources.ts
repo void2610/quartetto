@@ -1,5 +1,5 @@
 import { relayHostOf } from "@quartetto/core";
-import { agentFitHostIds } from "@quartetto/core/pure/agents-hosts";
+import { agentFitHostIds, providerKeyLabel } from "@quartetto/core/pure/agents-hosts";
 import type {
   ConsoleAgentDetail,
   ConsoleAgentItem,
@@ -10,6 +10,7 @@ import type {
   ConsoleHostItem,
   ConsolePoolItem,
   ConsoleProjectItem,
+  ConsoleProviderItem,
   ConsoleResourceEventItem,
 } from "@quartetto/core/pure/console";
 import { GUARD_EVENT, GUARD_HISTORY_LIMIT, isGuardId } from "@quartetto/core/pure/guard-rules";
@@ -273,6 +274,49 @@ export function resourceQueries(
     return results.map((r) => agentItem(r, activeByAgent.get(r.id) ?? 0, fitHosts));
   };
 
+  const providers = async (): Promise<ConsoleProviderItem[]> => {
+    const [{ results }, { results: usage }, hostList] = await Promise.all([
+      db.prepare("SELECT * FROM providers ORDER BY sort_order, id").all<{
+        id: string;
+        name: string;
+        pool_id: string | null;
+        api_key_file: string;
+        enabled: number;
+        sort_order: number;
+        max_concurrency: number | null;
+        created_at: string;
+        updated_at: string;
+      }>(),
+      db
+        .prepare(
+          `SELECT provider_id AS id,
+                  SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS n,
+                  MAX(acquired_at) AS at
+           FROM leases WHERE provider_id IS NOT NULL GROUP BY provider_id`,
+        )
+        .all<{ id: string; n: number; at: string | null }>(),
+      hostRows(),
+    ]);
+    const activeByProvider = new Map(usage.map((c) => [c.id, c.n]));
+    const lastByProvider = new Map(usage.map((c) => [c.id, c.at]));
+    const hostLabels = hostList.map((h) => parseJson<string[]>(h.labels, []));
+    return results.map((r) => ({
+      id: r.id,
+      name: r.name,
+      pool_id: r.pool_id,
+      enabled: r.enabled === 1,
+      sort_order: r.sort_order,
+      max_concurrency: r.max_concurrency,
+      active: activeByProvider.get(r.id) ?? 0,
+      key_host_count: hostLabels.filter((labels) =>
+        labels.includes(providerKeyLabel(r.api_key_file)),
+      ).length,
+      last_used_at: lastByProvider.get(r.id) ?? null,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }));
+  };
+
   // 詳細の経過: そのエージェント／台の lease (閉じたものを含む) の lease.* と worker.status を新しい順に50件。
   // lease は leases_agent_active / leases_host_active (status が先頭) で、出来事は events_lease で引く
   const resourceEvents = async (
@@ -403,5 +447,5 @@ export function resourceQueries(
     return { executor: await executorOut(row), leases: activeLeases, events: detailEvents };
   };
 
-  return { projects, pools, executors, hosts, agents, agent, host, executor };
+  return { projects, pools, executors, hosts, agents, providers, agent, host, executor };
 }

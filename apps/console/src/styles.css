@@ -3797,6 +3797,67 @@ a.art-link:hover {
 .res-agent.res-dim .res-agent-main {
   opacity: 0.55;
 }
+.res-agent-wrap {
+  border-bottom: 1px solid var(--line);
+}
+.res-agent-wrap:last-child {
+  border-bottom: 0;
+}
+.res-agent-wrap .res-agent {
+  border-bottom: 0;
+}
+.res-prov {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: 8px 14px 8px 62px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-13);
+}
+.res-prio {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 14px;
+  text-align: right;
+}
+.res-prov-name {
+  font-weight: var(--fw-semibold);
+}
+.res-prov-meta {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.res-prov .exec-mwrap {
+  margin-left: auto;
+}
+.res-prov.res-dim .res-prio,
+.res-prov.res-dim .res-prov-name,
+.res-prov.res-dim .res-prov-meta {
+  opacity: 0.55;
+}
+@media (max-width: 767px) {
+  .res-prov {
+    padding-left: 30px;
+  }
+  .res-prov-name {
+    flex: 1;
+  }
+  .res-prov::after {
+    content: "";
+    order: 3;
+    flex-basis: 100%;
+  }
+  .res-prov .chip {
+    order: 4;
+  }
+  .res-prov-meta {
+    order: 5;
+  }
+  .res-prov .exec-mwrap {
+    order: 2;
+  }
+}
 .res-host-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
