@@ -13,7 +13,7 @@
   outputs =
     { self, nixpkgs }:
     let
-      # Apple Silicon の Mac (mac01・mac02) と、控えの Conductor を置く win01 (NixOS-WSL) に配る
+      # Apple Silicon の Mac (Conductor の台・もう1台の Mac) と、控えの Conductor を置く Windows の台 (NixOS-WSL) に配る
       systems = [
         "aarch64-darwin"
         "x86_64-linux"
@@ -108,7 +108,7 @@
             meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)";
           };
 
-          # Conductor (R-37) が mac02 への ssh の ProxyCommand に使う (FIX-32)
+          # Conductor (R-37) がもう1台の Mac への ssh の ProxyCommand に使う (FIX-32)
           qt-relay = pkgs.stdenv.mkDerivation {
             pname = "quartetto-qt-relay";
             version = "0.1.0";
