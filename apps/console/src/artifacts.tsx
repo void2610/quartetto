@@ -37,6 +37,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import * as React from "react";
+import { MoreButton, useCursorList } from "./cursor-list.js";
 import { ProjectMark } from "./project-mark.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast, isCoarsePointer, useCtxMenu } from "./ui.js";
 import { projectDisplayName, relativeText } from "./view.js";
@@ -156,78 +157,17 @@ export interface ArtifactsViewProps {
   onLoad: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
 }
 
-interface ArtifactsState {
-  items: ConsoleArtifactListItem[];
-  counts: Record<ArtifactGroup, number> | null;
-  next: ConsoleArtifactCursor | null;
-  loading: boolean;
-  loadingMore: boolean;
-  error: string | null;
-}
-
-const INITIAL_STATE: ArtifactsState = {
-  items: [],
-  counts: null,
-  next: null,
-  loading: true,
-  loadingMore: false,
-  error: null,
-};
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** 成果物の画面 (左の一覧の「成果物」)。開いたときとタブ・絞り込みを変えたときだけ読む */
 export function ArtifactsView({ projects, now, onLoad }: ArtifactsViewProps) {
   const [group, setGroup] = React.useState<ArtifactGroup>("report");
   const [projectId, setProjectId] = React.useState<string | null>(null);
-  const [state, setState] = React.useState<ArtifactsState>(INITIAL_STATE);
-  const requestRef = React.useRef(0);
   const api = useCtxMenu();
-
-  React.useEffect(() => {
-    const req = ++requestRef.current;
-    setState((s) => ({ ...INITIAL_STATE, counts: s.counts }));
-    onLoad({ group, project_id: projectId }).then(
-      (page) => {
-        if (req !== requestRef.current) return;
-        setState({
-          items: page.items,
-          counts: page.counts,
-          next: page.next_cursor,
-          loading: false,
-          loadingMore: false,
-          error: null,
-        });
-      },
-      (err: unknown) => {
-        if (req !== requestRef.current) return;
-        setState({ ...INITIAL_STATE, loading: false, error: errorText(err) });
-      },
-    );
-  }, [group, projectId, onLoad]);
-
-  const loadMore = () => {
-    if (!state.next || state.loadingMore) return;
-    const req = requestRef.current;
-    setState((s) => ({ ...s, loadingMore: true, error: null }));
-    onLoad({ group, project_id: projectId, cursor: state.next }).then(
-      (page) => {
-        if (req !== requestRef.current) return;
-        setState((s) => ({
-          ...s,
-          items: [...s.items, ...page.items],
-          next: page.next_cursor,
-          loadingMore: false,
-        }));
-      },
-      (err: unknown) => {
-        if (req !== requestRef.current) return;
-        setState((s) => ({ ...s, loadingMore: false, error: errorText(err) }));
-      },
-    );
-  };
+  const load = React.useCallback(
+    (cursor?: ConsoleArtifactCursor) =>
+      onLoad({ group, project_id: projectId, ...(cursor ? { cursor } : {}) }),
+    [group, projectId, onLoad],
+  );
+  const { state, loadMore } = useCursorList(load);
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const selectedProject = projectId ? projectById.get(projectId) : undefined;
@@ -326,15 +266,7 @@ export function ArtifactsView({ projects, now, onLoad }: ArtifactsViewProps) {
               </section>
             ))}
             {state.next ? (
-              <button
-                type="button"
-                className="art-more-btn"
-                data-artifacts-more
-                disabled={state.loadingMore}
-                onClick={loadMore}
-              >
-                {state.loadingMore ? "読み込み中…" : "もっと見る"}
-              </button>
+              <MoreButton data-artifacts-more loading={state.loadingMore} onClick={loadMore} />
             ) : null}
           </div>
         )}

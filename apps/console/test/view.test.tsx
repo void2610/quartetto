@@ -5630,7 +5630,9 @@ describe("成果物 (ChatArtifacts.dc.html・Artifacts.dc.html)", () => {
       cursor: { created_at: minutesAgo(60 * 20), id: "r2" },
     });
     expect(container.querySelector("[data-artifacts-more]")).toBeNull();
-    fireEvent.click(container.querySelector('[data-artifact-tab="pr"]') as HTMLElement);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-artifact-tab="pr"]') as HTMLElement);
+    });
     expect(onLoad).toHaveBeenLastCalledWith({ group: "pr", project_id: null });
   });
 
