@@ -1299,7 +1299,11 @@ describe("起床ループ (7.7)", () => {
           getExecStatus: async () => (approval ? approvalStatus(githubCard) : { state: "working" }),
           approveAutoExec: async (_lease: unknown, rule: unknown) => {
             pressed.push(rule);
-            return { chat_title: "許可待ちのサイドチャット" };
+            return {
+              chat_title: "許可待ちのサイドチャット",
+              card_kind: "ssh-github-port-22",
+              button: "このサイトで常に許可",
+            };
           },
         };
         await wakeTick(caps, "https://hub.example", deps, new Date(base));
@@ -1328,6 +1332,7 @@ describe("起床ループ (7.7)", () => {
           payload: {
             action: "permission_auto_approved",
             rule: "ssh-github-port-22",
+            card_kind: "ssh-github-port-22",
             button: "このサイトで常に許可",
             permission_request: githubCard,
             permission_chat_title: "許可待ちのサイドチャット",

@@ -212,10 +212,21 @@ describe("muse アダプター (9.4, MU-04)", () => {
     }
   });
 
-  it("approve は qt-muse approve を呼び、driver_error は例外にする", async () => {
+  it("approve は qt-muse approve を呼び、押したカードとボタンを返す", async () => {
     const seen: string[][] = [];
-    const caps = fakeCaps(JSON.stringify({ ok: true }), seen);
-    await createMuseAdapter(caps).approve?.(ctx);
+    const caps = fakeCaps(
+      JSON.stringify({
+        ok: true,
+        card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
+        button: "一度だけ許可",
+      }),
+      seen,
+    );
+    expect(await createMuseAdapter(caps).approve?.(ctx)).toEqual({
+      chat_title: null,
+      card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
+      button: "一度だけ許可",
+    });
     expect(seen[0]?.[2]).toBe("approve");
     const driver = fakeCaps(
       JSON.stringify({
@@ -230,7 +241,12 @@ describe("muse アダプター (9.4, MU-04)", () => {
   it("approveAuto は qt-muse approve --auto-approve true を呼び、押したサイドチャットを返す", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(
-      JSON.stringify({ ok: true, chat_title: "自動承認のサイドチャット" }),
+      JSON.stringify({
+        ok: true,
+        chat_title: "自動承認のサイドチャット",
+        card_kind: "ssh-github-port-22",
+        button: "このサイトで常に許可",
+      }),
       seen,
     );
     const approval = {
@@ -241,6 +257,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
     };
     expect(await createMuseAdapter(caps).approveAuto?.(ctx, approval)).toEqual({
       chat_title: "自動承認のサイドチャット",
+      card_kind: "ssh-github-port-22",
+      button: "このサイトで常に許可",
     });
     expect(seen[0]).toEqual([
       "mac-b",

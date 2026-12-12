@@ -1,3 +1,4 @@
+import { pressedPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { describe, expect, it } from "vitest";
 import { manualApproveCandidates } from "../src/approve-choice.js";
 import { buttonLabelMatches } from "../src/state.js";
@@ -42,5 +43,29 @@ describe("手動の approve で押すボタン", () => {
     }
     // カードの文が読めないときも、常に許可は候補に入れない
     expect(manualApproveCandidates(null).map((c) => c.part)).not.toContain("このサイトで常に許可");
+  });
+});
+
+describe("押した結果に載せるカードの種類とボタン", () => {
+  it("SSH github:22 を --auto-approve true で押す例は、表の項目名と常に許可を返す", () => {
+    const card =
+      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+    // 自動承認の候補は表のボタンだけなので、その文で押したものとして組にする
+    expect(pressedPermissionApproval(card, "このサイトで常に許可")).toEqual({
+      card_kind: "ssh-github-port-22",
+      button: "このサイトで常に許可",
+    });
+  });
+
+  it("表に無いカードを --auto-approve なしで押す例は、本文の先頭と一度だけ許可を返す", () => {
+    const card =
+      "MuseにCloudflareでexecuteを実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+    const button = pressedButton(card, BUTTONS);
+    expect(button).toBe("一度だけ許可");
+    expect(pressedPermissionApproval(card, button ?? "")).toEqual({
+      card_kind:
+        "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
+      button: "一度だけ許可",
+    });
   });
 });

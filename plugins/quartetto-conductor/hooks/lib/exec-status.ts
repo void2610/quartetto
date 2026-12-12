@@ -112,7 +112,7 @@ export async function execApproveAutoForLease(
   hubUrl: string,
   lease: { id: string },
   approval: AutoPermissionApproval,
-): Promise<{ chat_title: string | null }> {
+): Promise<{ chat_title: string | null; card_kind?: string; button?: string }> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
   const adapter = adapterFor(caps, ctx);
   if (!adapter.approveAuto) {

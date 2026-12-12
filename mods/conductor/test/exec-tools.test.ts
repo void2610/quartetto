@@ -820,6 +820,74 @@ describe("qt_exec_send の deny (許可のカード)", () => {
     );
   });
 
+  it("approve: true で押したカードとボタンを Hub の出来事に残す", async () => {
+    const posts: Record<string, unknown>[] = [];
+    const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST" && init.body) posts.push(JSON.parse(init.body));
+      if (url.includes("/v1/leases/"))
+        return jsonResponse(200, {
+          id: "lse_bbbbbbbbbbbbbbbb",
+          agent_id: "ex1",
+          host_id: "mac-a",
+          project_id: "demo",
+          task_id: "tsk_aaaaaaaaaaaaaaaa",
+          external_ref: { task_url: "https://muse.ai/task/9" },
+        });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return jsonResponse(
+          200,
+          resourceBody(url, {
+            id: "ex1",
+            kind: "muse",
+            capabilities: [],
+            config: { ...AGENT_CONFIG.muse, ssh_host: "mac-b" },
+          }),
+        );
+      if (url.includes("/v1/projects/"))
+        return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
+      if (url.includes("/v1/tasks/"))
+        return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(404, { error: { code: "not_found", message: url } });
+    };
+    const caps = {
+      fetch: askedByHuman(fetch),
+      processRun: async () => ({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          card_kind:
+            "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
+          button: "一度だけ許可",
+        }),
+        stderr: "",
+      }),
+      toolCall: async () => ({}),
+    } as unknown as Caps;
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_send", {
+      lease_id: "lse_bbbbbbbbbbbbbbbb",
+      approve: true,
+    });
+    expect(out).toEqual({
+      ok: true,
+      card_kind:
+        "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
+      button: "一度だけ許可",
+    });
+    expect(posts).toContainEqual(
+      expect.objectContaining({
+        type: "lease.watch",
+        lease_id: "lse_bbbbbbbbbbbbbbbb",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        payload: expect.objectContaining({
+          action: "permission_approved",
+          card_kind:
+            "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
+          button: "一度だけ許可",
+        }),
+      }),
+    );
+  });
+
   it("deny に対応しない kind ではエラーを返す", async () => {
     const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG);
     // claude-cloud アダプターには deny が無い

@@ -78,9 +78,18 @@ const fakeDriver: DriverLike = {
     })),
   }),
   reply: async () => ({ ok: true }),
-  approve: async () => ({ ok: true }),
+  approve: async () => ({
+    ok: true as const,
+    card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
+    button: "一度だけ許可",
+  }),
   approveSite: async (_url, domain) => ({ ok: true, site: domain }) as { ok: true },
-  approveAuto: async () => ({ ok: true, chat_title: "自動承認のサイドチャット" }),
+  approveAuto: async () => ({
+    ok: true as const,
+    chat_title: "自動承認のサイドチャット",
+    card_kind: "ssh-github-port-22",
+    button: "このサイトで常に許可",
+  }),
   deny: async () => ({ ok: true }),
   cancel: async () => ({ ok: true, diagnostics: "d" }),
   archive: async () => ({ ok: true, archived: true }),
@@ -144,6 +153,8 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     ).rejects.toThrow(UsageError);
     expect(await runCommand(fakeDriver, parseArgs(["approve", "--task", "u"]))).toEqual({
       ok: true,
+      card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
+      button: "一度だけ許可",
     });
     expect(await runCommand(fakeDriver, parseArgs(["deny", "--task", "u"]))).toEqual({
       ok: true,
@@ -159,10 +170,15 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     ).toEqual({ ok: true, site: "googlevideo.com" });
   });
 
-  it("approve に --auto-approve true があれば、自動承認へ渡し押したサイドチャットを返す", async () => {
+  it("approve に --auto-approve true があれば、自動承認へ渡し押したカードとボタンを返す", async () => {
     expect(
       await runCommand(fakeDriver, parseArgs(["approve", "--task", "u", "--auto-approve", "true"])),
-    ).toEqual({ ok: true, chat_title: "自動承認のサイドチャット" });
+    ).toEqual({
+      ok: true,
+      chat_title: "自動承認のサイドチャット",
+      card_kind: "ssh-github-port-22",
+      button: "このサイトで常に許可",
+    });
   });
 
   it("archive は --task のスレッドをドライバへ渡す", async () => {
