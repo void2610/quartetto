@@ -11,11 +11,17 @@ const SHA = "a".repeat(40);
 const REF = `https://github.com/void2610/quartetto/commit/${SHA}`;
 
 /** git の応答を差し替える。diff のパスと、sha が手元にあるかどうかを決める */
-function fakeGit(paths: string[], opts: { known?: boolean; fetchFixes?: boolean } = {}) {
+function fakeGit(
+  paths: string[],
+  opts: { known?: boolean; fetchFixes?: boolean; ancestor?: boolean } = {},
+) {
   const calls: (readonly string[])[] = [];
   let fetched = false;
   const run = (async (argv: readonly string[]) => {
     calls.push(argv);
+    if (argv.includes("merge-base")) {
+      return { exitCode: opts.ancestor ? 0 : 1, stdout: "", stderr: "" };
+    }
     if (argv.includes("fetch")) {
       fetched = true;
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -111,6 +117,50 @@ describe("コミットの面判定", () => {
     expect(
       await artifactDataWithDeploy(run, "/repo", "commit", `https://github.com/o/r/commit/${SHA}`),
     ).toBeUndefined();
+  });
+
+  it("artifactDataWithDeploy は記録の祖先の面を satisfied に書き、新しい sha には書かない", async () => {
+    const deployedSha = "f".repeat(40);
+    const hub = {
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        text: JSON.stringify({
+          deployed: { console: { sha: deployedSha, at: "2026-12-13T00:00:00.000Z" } },
+          waiting: [],
+        }),
+      }),
+      url: "https://hub.example",
+    };
+    // 記録の祖先なら、その面は済みとして書く
+    const ancestor = fakeGit(["apps/console/src/ui.tsx"], { ancestor: true });
+    expect(
+      await artifactDataWithDeploy(ancestor.run, "/repo", "commit", REF, undefined, hub),
+    ).toEqual({ deploy: { sha: SHA, surfaces: ["console"], satisfied: ["console"] } });
+    expect(
+      ancestor.calls.some((argv) => argv.includes("merge-base") && argv.includes("--is-ancestor")),
+    ).toBe(true);
+    // 記録より新しい sha (祖先でない) には書かない。待ちに入って同期で解ける
+    const newer = fakeGit(["apps/console/src/ui.tsx"], { ancestor: false });
+    expect(await artifactDataWithDeploy(newer.run, "/repo", "commit", REF, undefined, hub)).toEqual(
+      { deploy: { sha: SHA, surfaces: ["console"] } },
+    );
+    // 記録と同じ sha は祖先判定なしで済みとして書く
+    const sameHub = {
+      ...hub,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        text: JSON.stringify({
+          deployed: { console: { sha: SHA, at: "2026-12-13T00:00:00.000Z" } },
+          waiting: [],
+        }),
+      }),
+    };
+    const same = fakeGit(["apps/console/src/ui.tsx"], { ancestor: false });
+    expect(
+      await artifactDataWithDeploy(same.run, "/repo", "commit", REF, undefined, sameHub),
+    ).toEqual({ deploy: { sha: SHA, surfaces: ["console"], satisfied: ["console"] } });
   });
 });
 
@@ -234,6 +284,30 @@ describe("デプロイの記録の同期", () => {
         ref: REF,
         task_id: "tsk_0123456789abcdef",
         data: { deploy: { sha: SHA, surfaces: [] } },
+      },
+    ]);
+  });
+
+  it("面が空になった待ちコミットも includes の候補に入れて記録を送り直す", async () => {
+    // 面がすべて済んだのに status が待ちのままのタスク。sha が変わらなくても
+    // POST して Hub に決め直させる (changed:false でも決め直す)
+    const { caps, posts } = syncCaps({
+      deployed: {
+        hub: { sha: HEAD, at: "2026-12-13T00:00:00.000Z" },
+        console: { sha: HEAD, at: "2026-12-13T00:00:00.000Z" },
+      },
+      waiting: [waitingTask([])],
+      ancestors: { [`${SHA}..${HEAD}`]: true },
+    });
+    await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD, console: HEAD });
+    expect(posts).toEqual([
+      {
+        url: "https://hub.example/v1/deploys",
+        body: { surface: "hub", sha: HEAD, includes: [SHA] },
+      },
+      {
+        url: "https://hub.example/v1/deploys",
+        body: { surface: "console", sha: HEAD, includes: [SHA] },
       },
     ]);
   });

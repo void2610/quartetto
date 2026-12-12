@@ -491,11 +491,15 @@ describe("qt_artifact_upsert の面判定", () => {
   it("quartetto のコミットは面の判定を付けて登録する", async () => {
     const sha = "a".repeat(40);
     const seen: { method: string; body: Record<string, unknown> }[] = [];
-    const fetch = fakeFetch(async (_url, init) => {
+    const fetch = fakeFetch(async (url, init) => {
       seen.push({
         method: init?.method ?? "GET",
         body: init?.body ? JSON.parse(init.body) : {},
       });
+      // 本番の記録はまだ無い。祖先判定の対象が無いので satisfied は付かない
+      if (String(url).endsWith("/v1/deploys")) {
+        return jsonResponse(200, { deployed: {}, waiting: [] });
+      }
       return jsonResponse(200, { ok: true });
     });
     const processRun = (async (argv: readonly string[]) => {
@@ -518,6 +522,8 @@ describe("qt_artifact_upsert の面判定", () => {
       () => "/repo",
     );
     expect(seen).toEqual([
+      // 登録の前に本番のデプロイの記録を引いて、祖先かどうかを判定する
+      { method: "GET", body: {} },
       {
         method: "PUT",
         body: {

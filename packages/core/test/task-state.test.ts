@@ -431,17 +431,23 @@ describe("human_done (人の手の作業の済みの記録)", () => {
 });
 
 describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
-  const commit = (sha: string, surfaces: string[] | null): TaskStateEvent => ({
+  const commit = (
+    sha: string,
+    surfaces: string[] | null,
+    satisfied?: string[],
+  ): TaskStateEvent => ({
     type: "artifact",
     lease_id: null,
     payload: {
       kind: "commit",
       ref: `https://github.com/void2610/quartetto/commit/${sha}`,
-      deploy: { sha, surfaces },
+      deploy: { sha, surfaces, ...(satisfied ? { satisfied } : {}) },
     },
   });
   const deployed = (surface: string, includes: string[]): TaskStateEvent =>
     ev("deploy.recorded", { surface, sha: "f".repeat(40), includes });
+  const deployedSha = (surface: string, sha: string): TaskStateEvent =>
+    ev("deploy.recorded", { surface, sha, includes: [] });
   const shaA = "a".repeat(40);
   const shaB = "b".repeat(40);
 
@@ -547,6 +553,69 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     const satisfied = ev("deploy.satisfied", { sha: shaA, surfaces: ["console"] });
     expect(foldTaskState([...events, satisfied, deployed("console", [])])).toBe("done");
     expect(foldTaskState([...events, satisfied, deployed("console", [shaB])])).toBe("done");
+  });
+
+  it("記録と同じ sha を後から付けてもデプロイ待ちに入らない。記録より新しい sha は待ちに入る", () => {
+    // includes が空でも、記録の sha 自身はその版に含まれる
+    const same = [
+      deployedSha("hub", shaA),
+      deployedSha("console", shaA),
+      acquired("l1"),
+      commit(shaA, ["hub", "console"]),
+      worker("l1", "finished"),
+    ];
+    expect(foldTaskStateDetail(same)).toEqual({
+      state: "done",
+      reason: null,
+      deploy_surfaces: [],
+      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["hub", "console"] }],
+    });
+    // 片面だけ記録と同じ sha なら、残りの面で待ち続ける
+    expect(
+      foldTaskState([
+        deployedSha("console", shaA),
+        acquired("l1"),
+        commit(shaA, ["hub", "console"]),
+        worker("l1", "finished"),
+      ]),
+    ).toBe("deploy_waiting");
+    // 記録の sha と違うコミット (記録より新しいもの) は、includes に無ければ待ちに入る
+    expect(
+      foldTaskState([
+        deployedSha("console", shaA),
+        acquired("l1"),
+        commit(shaB, ["console"]),
+        worker("l1", "finished"),
+      ]),
+    ).toBe("deploy_waiting");
+  });
+
+  it("記録の祖先と判定された面 (data.deploy.satisfied) は済みとして数える", () => {
+    expect(
+      foldTaskStateDetail([
+        acquired("l1"),
+        commit(shaA, ["hub", "console"], ["hub", "console"]),
+        worker("l1", "finished"),
+      ]),
+    ).toEqual({
+      state: "done",
+      reason: null,
+      deploy_surfaces: [],
+      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["hub", "console"] }],
+    });
+    // 片面だけ祖先なら、残りの面で待ち続ける
+    expect(
+      foldTaskStateDetail([
+        acquired("l1"),
+        commit(shaA, ["hub", "console"], ["console"]),
+        worker("l1", "finished"),
+      ]),
+    ).toEqual({
+      state: "deploy_waiting",
+      reason: "awaiting_deploy",
+      deploy_surfaces: ["hub"],
+      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["console"] }],
+    });
   });
 
   it("human_done で閉じた人の手の作業は、面を変えたコミットがあってもデプロイ待ちにしない", () => {
