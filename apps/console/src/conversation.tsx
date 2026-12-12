@@ -19,6 +19,7 @@ import {
   CircleHelp,
   ImagePlus,
   Inbox,
+  UserRound,
   X,
 } from "lucide-react";
 import * as React from "react";
@@ -37,12 +38,12 @@ import {
   type LocalConversationItem,
   type LocalSendState,
   conversationTailKey,
+  decisionTitle,
   formatHm,
   isNearBottom,
   isOwnSendingItem,
   messageDeliveryLabel,
   nextNewMessageCount,
-  parseDecisionContent,
   projectDisplayName,
 } from "./view.js";
 
@@ -324,9 +325,7 @@ function WaitingCard({
 }) {
   if (vm.counts.waiting === 0) return null;
   // 要約の1行は先頭の問いと、作業の human_action の並び (判断があるときも作業を落とさない)
-  const firstQuestion = vm.questions[0]
-    ? parseDecisionContent(vm.questions[0].content).question
-    : null;
+  const firstQuestion = vm.questions[0] ? decisionTitle(vm.questions[0].content) : null;
   const names = [
     ...(firstQuestion ? [firstQuestion] : []),
     ...vm.waitingTasks.map((t) => taskHumanAction(t.data) ?? taskSummary(t.data) ?? t.title),
@@ -334,7 +333,11 @@ function WaitingCard({
   return (
     <button type="button" className="waiting-card" data-waiting-open onClick={onOpenWaiting}>
       <span className="activity-icon amber" style={{ flexBasis: 32, height: 32 }}>
-        <CircleHelp size={16} />
+        {vm.waitingTasks.length > 0 ? (
+          <UserRound size={16} strokeWidth={2} />
+        ) : (
+          <CircleHelp size={16} strokeWidth={2} />
+        )}
       </span>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
         <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>

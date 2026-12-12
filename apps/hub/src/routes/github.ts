@@ -425,11 +425,12 @@ async function resolveBranchLink(
 
 /** PR の artifact を作成または更新する。head のブランチが work/tsk_… ならタスクと lease に結ぶ。Conductor が付け替えたものは触らない */
 async function upsertPrArtifact(
-  db: D1Database,
+  env: Env,
   ref: string,
   state: PrStateName,
   data: Partial<PrData>,
 ): Promise<void> {
+  const db = env.DB;
   const existing = await db
     .prepare("SELECT * FROM artifacts WHERE kind = 'pr' AND ref = ?")
     .bind(ref)
@@ -481,7 +482,7 @@ async function upsertPrArtifact(
         from: linked ? null : existing.state,
         to: state,
       });
-      await recomputeTaskState(db, taskId);
+      await recomputeTaskState(env, taskId);
     }
     return;
   }
@@ -508,7 +509,7 @@ async function upsertPrArtifact(
     from: null,
     to: state,
   });
-  if (link) await recomputeTaskState(db, link.taskId);
+  if (link) await recomputeTaskState(env, link.taskId);
 }
 
 async function findProjectByRepo(
@@ -745,7 +746,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
         if (event === "pull_request" && HEAD_MOVING_ACTIONS.has(action)) {
           data.ci = (await repoHasCi(db, repoFullName)) ? "pending" : null;
         }
-        await upsertPrArtifact(db, ref, next, data);
+        await upsertPrArtifact(c.env, ref, next, data);
         return c.json({ ok: true }, 202);
       }
 
@@ -876,7 +877,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           const ci = sameHead ? (suitesCi ?? ciFromCheck(ev)) : null;
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
           if (next !== current || (ci !== null && ci !== prev.ci)) {
-            await upsertPrArtifact(db, ref, next, {
+            await upsertPrArtifact(c.env, ref, next, {
               ...(active ? { project_id: active.id } : {}),
               ...(ci !== null ? { ci } : {}),
             });
@@ -1006,7 +1007,7 @@ export async function reconcilePrs(
           .run();
         continue;
       }
-      await upsertPrArtifact(db, row.ref, next, wanted);
+      await upsertPrArtifact(env, row.ref, next, wanted);
       if (next !== current) {
         const task = await db
           .prepare("SELECT task_id, lease_id FROM artifacts WHERE id = ?")

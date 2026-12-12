@@ -25,6 +25,8 @@ import { attachmentMetasFor, decodeAttachments, insertAttachments } from "./atta
 import { now, parseJson, stringifyJson } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 import { humanActionTaskData, registerHumanDoneArtifact, syncHumanWait } from "./task-state.js";
+import { writeTask } from "./task-write.js";
+import { writeWaiting } from "./waiting-write.js";
 
 interface ConsoleMessageRow {
   id: string;
@@ -294,11 +296,16 @@ async function passBallToConductor(db: D1Database, ref: string, ts: string): Pro
   const data = parseJson<Record<string, unknown>>(task.data, {});
   if (data.waiting_on !== "human") return;
   const { human_action: _done, ...rest } = data;
-  await db
-    .prepare("UPDATE tasks SET data = ?, updated_at = ? WHERE id = ?")
-    .bind(stringifyJson({ ...rest, waiting_on: "conductor" }), ts, ref)
-    .run();
-  await syncHumanWait(db, ref);
+  // 知らせは呼び出し側 (postMessage) の notifyInbox が最後に1回出すので、ここでは inbox を渡さない
+  await writeTask({ DB: db }, async (writeRow) => {
+    await writeRow({
+      kind: "data",
+      id: ref,
+      data: stringifyJson({ ...rest, waiting_on: "conductor" }),
+      updatedAt: ts,
+    });
+    await syncHumanWait({ DB: db }, ref, writeRow);
+  });
 }
 
 /** CN-15: Conductor の様子を上書きする (1行だけ) */
@@ -351,6 +358,8 @@ export async function putConductorState(
 const STOP_SETTLE_MS = 2 * 60_000;
 
 export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>) {
+  // タスクの行の書き込みは writeTask を通す。知らせは各操作の最後の notifyInbox が1回出すので inbox は渡さない
+  const taskEnv = { DB: db };
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
     const parsed = consoleMessageCreateSchema.parse(input);
     // CN-26: 添付は実バイトで大きさを判定し、1.5MBを超えたら 413 で断る
@@ -373,13 +382,17 @@ export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>
         .bind(parsed.ref)
         .first<{ kind: string; status: string; ref: string | null }>();
       if (ag?.kind === "question_to_human" && ag.status === "open") {
-        await db
-          .prepare(
-            "UPDATE agenda SET status = 'done', resolved_at = ?, updated_at = ? WHERE id = ?",
-          )
-          .bind(ts, ts, parsed.ref)
-          .run();
-        await syncHumanWait(db, ag.ref);
+        // 知らせは postMessage の最後の notifyInbox が1回出すので、ここでは inbox を渡さない
+        await writeWaiting(taskEnv, async (writeRow) => {
+          await writeRow({
+            kind: "agenda-update",
+            id: parsed.ref as string,
+            status: "done",
+            resolvedAt: ts,
+            updatedAt: ts,
+          });
+          await syncHumanWait(taskEnv, ag.ref);
+        });
       }
     }
     // 人の手の作業のタスクへの go で文が済んだことを言うなら、その発言を human_done として
@@ -400,7 +413,7 @@ export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>
       await passBallToConductor(db, parsed.ref, ts);
     }
     if (humanDone && parsed.ref) {
-      await registerHumanDoneArtifact(db, { taskId: parsed.ref, ref: id });
+      await registerHumanDoneArtifact(taskEnv, { taskId: parsed.ref, ref: id });
     }
     const row = await db
       .prepare("SELECT * FROM console_messages WHERE id = ?")
@@ -423,21 +436,24 @@ export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>
     if (!row) return { ok: false };
     await db.prepare("DELETE FROM console_attachments WHERE message_id = ?").bind(row.id).run();
     await db.prepare("DELETE FROM console_messages WHERE id = ?").bind(row.id).run();
-    await db
-      .prepare("UPDATE agenda SET status = 'open', resolved_at = NULL, updated_at = ? WHERE id = ?")
-      .bind(now(), ref)
-      .run();
     const card = await db
       .prepare("SELECT ref FROM agenda WHERE id = ?")
       .bind(ref)
       .first<{ ref: string | null }>();
-    await syncHumanWait(db, card?.ref);
+    // 知らせは unanswer の最後の notifyInbox が1回出すので、ここでは inbox を渡さない
+    await writeWaiting(taskEnv, async (writeRow) => {
+      await writeRow({
+        kind: "agenda-update",
+        id: ref,
+        status: "open",
+        resolvedAt: null,
+        updatedAt: now(),
+      });
+      await syncHumanWait(taskEnv, card?.ref);
+    });
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
   };
-
-  // FIX-58: プロジェクトの目印 (絵文字1つ) と表示名 (最大40字) だけを変える。
-  // id と repo は変えない。空 (null / 空文字) は「無し」として保存する
 
   return { postMessage, unanswer };
 }

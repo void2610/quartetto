@@ -5,6 +5,7 @@ import {
   workerHostConfigOf,
 } from "@quartetto/core/pure/executor";
 import { acceptanceRefusal } from "./acceptance.js";
+import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
 
@@ -163,6 +164,17 @@ export const RECORDING_STEP: LifecycleStep = {
   brief: async () => ({ brief: RECORDING_BRIEF }),
 };
 
+// プロジェクトごとの決まり (Hub のプロジェクトの行の config.brief_rules) を、
+// 指示書の末尾の「プロジェクトの決まり」の節に載せる。行に無ければ何も足さない
+export const BRIEF_RULES_STEP: LifecycleStep = {
+  name: "brief-rules",
+  appliesTo: (lease) => briefRulesOf(lease.project).length > 0,
+  brief: async (_caps, lease) => {
+    const brief = briefRulesBrief(lease.project);
+    return brief ? { brief } : null;
+  },
+};
+
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   WORKLOAD_BUDGET_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
@@ -181,4 +193,6 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   MUSE_THREAD_WORDS_STEP,
   PROGRESS_ARTIFACT_STEP,
   RECORDING_STEP,
+  // プロジェクトの決まりの節は指示書の末尾に置く
+  BRIEF_RULES_STEP,
 ];
