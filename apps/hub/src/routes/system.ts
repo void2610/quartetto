@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { staleRefsForAgenda } from "../agenda-stale.js";
 import { UNFINISHED_TASK_STATUS, now, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
+import { agentPoolSql } from "../pool-sql.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
 
 export function buildContextText(
@@ -193,7 +194,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
            (SELECT COUNT(DISTINCT l.id) FROM leases l
              LEFT JOIN agents a ON a.id = l.agent_id
              LEFT JOIN providers pr ON pr.id = l.provider_id
-             WHERE l.status = 'active' AND (a.pool_id = p.id OR pr.pool_id = p.id)) AS active
+             WHERE l.status = 'active' AND (${agentPoolSql("a")} = p.id OR pr.pool_id = p.id)) AS active
          FROM pools p ORDER BY p.id`,
         )
         .all<{

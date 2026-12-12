@@ -1,4 +1,9 @@
-import { AGENT_CATALOG, METERED_KINDS, type MeteredKind } from "@quartetto/core/pure/agent-catalog";
+import {
+  AGENT_CATALOG,
+  METERED_KINDS,
+  type MeteredKind,
+  agentPoolId,
+} from "@quartetto/core/pure/agent-catalog";
 import { readAgyUsage } from "./antigravity-usage.js";
 import { readClaudeUsage } from "./claude-usage.js";
 import { readCodexUsage } from "./codex-usage.js";
@@ -26,7 +31,7 @@ export function usageSources(agents: readonly AgentSummary[]) {
         kind,
         agent,
         label,
-        poolId: agent.pool_id ?? usage.poolId,
+        poolId: agentPoolId(agent) ?? usage.poolId,
         measureEveryMs: usage.measureEveryMs,
         measure: readers[kind],
       },

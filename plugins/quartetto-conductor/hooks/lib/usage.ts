@@ -1,4 +1,4 @@
-import { AGENT_CATALOG, type MeteredKind } from "./pure/agent-catalog.js";
+import { AGENT_CATALOG, type MeteredKind, agentPoolId } from "./pure/agent-catalog.js";
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
@@ -191,7 +191,9 @@ export interface UsageWake {
 }
 
 function setClaudeAgentIds(items: readonly AgentSummary[]): void {
-  state.claudeAgentIds = items.filter((e) => e.pool_id === CLAUDE_USAGE_POOL_ID).map((e) => e.id);
+  state.claudeAgentIds = items
+    .filter((e) => agentPoolId(e) === CLAUDE_USAGE_POOL_ID)
+    .map((e) => e.id);
 }
 
 /** G-15・G-17 が使う Claude の id を、まだ読んでいなければその場で読む (起動直後は使用量の見回りが一度も走っていない) */
