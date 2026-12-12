@@ -2,7 +2,7 @@ import { activityLine } from "./pure/console.js";
 import { deliverableUrls } from "./pure/deliverable.js";
 import { NO_REPORT_MESSAGE } from "./adapters/verify.js";
 import type { Caps } from "./caps.js";
-import { artifactDataWithDeploy } from "./deploy-gate.js";
+import { artifactDataWithDeploy, supersedeReplacedCommits } from "./deploy-gate.js";
 import { hubPatch, hubPut } from "./hub-client.js";
 import { reportKeyOf } from "./report-seen.js";
 import { state } from "./state.js";
@@ -117,6 +117,7 @@ export async function reportDeliverables(
   const urls = deliverableUrls(report);
   if (urls.length === 0) return;
   const sent = new Set(state.publishedArtifactRefs[lease.id] ?? []);
+  const registeredCommits: string[] = [];
   for (const url of urls) {
     // quartetto のコミットは面の判定を付けて登録する。判定が変わったら送り直せるよう控えの鍵に判定も入れる
     const data = await artifactDataWithDeploy(
@@ -128,7 +129,10 @@ export async function reportDeliverables(
       { fetch: caps.fetch, url: hubUrl },
     );
     const sentKey = data ? `${url.ref}|${JSON.stringify(data.deploy)}` : url.ref;
-    if (sent.has(sentKey)) continue;
+    if (sent.has(sentKey)) {
+      if (url.kind === "commit") registeredCommits.push(url.ref);
+      continue;
+    }
     const ok = await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
       kind: url.kind,
       ref: url.ref,
@@ -140,12 +144,21 @@ export async function reportDeliverables(
       () => false,
     );
     if (!ok) continue;
+    if (url.kind === "commit") registeredCommits.push(url.ref);
     sent.add(sentKey);
     state.publishedArtifactRefs = {
       ...state.publishedArtifactRefs,
       [lease.id]: [...sent],
     };
   }
+  await supersedeReplacedCommits(
+    caps.processRun,
+    caps.sessionRoot?.() ?? null,
+    { fetch: caps.fetch, url: hubUrl },
+    lease.id,
+    lease.task_id,
+    registeredCommits,
+  );
 }
 
 /** FIX-11: 報告が無い Worker へやり直しを求める上限 */

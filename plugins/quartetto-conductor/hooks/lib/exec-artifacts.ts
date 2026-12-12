@@ -1,7 +1,7 @@
 import { isServiceOnlyUrl, normalizeArtifactKind } from "./pure/deliverable.js";
 import type { LeaseWithContext } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
-import { artifactDataWithDeploy } from "./deploy-gate.js";
+import { artifactDataWithDeploy, supersedeReplacedCommits } from "./deploy-gate.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
 import { linkReportedVideos, reportKeyOf } from "./report-videos.js";
 
@@ -57,7 +57,13 @@ export async function linkReportedArtifacts(
     task_id: taskId,
     limit: "200",
   }).catch(() => null)) as {
-    items?: { kind: string; ref: string; data?: Record<string, unknown> | null }[];
+    items?: {
+      kind: string;
+      ref: string;
+      lease_id?: string | null;
+      state?: string | null;
+      data?: Record<string, unknown> | null;
+    }[];
   } | null;
   if (!linked) return;
   if (hasMedia) {
@@ -71,11 +77,15 @@ export async function linkReportedArtifacts(
     );
   }
   const have = new Map((linked.items ?? []).map((a) => [`${a.kind} ${a.ref}`, a]));
+  const registeredCommits: string[] = [];
   for (const a of wanted) {
     const kind = normalizeArtifactKind(a.kind, a.ref);
     const existing = have.get(`${kind} ${a.ref}`);
     // もう結んであるものは飛ばす。ただし面の判定の無いコミットは、判定を付けて上書き登録する
-    if (existing && (kind !== "commit" || existing.data?.deploy)) continue;
+    if (existing && (kind !== "commit" || existing.data?.deploy)) {
+      if (kind === "commit") registeredCommits.push(a.ref);
+      continue;
+    }
     const data = await artifactDataWithDeploy(
       caps.processRun,
       caps.sessionRoot?.() ?? null,
@@ -85,12 +95,25 @@ export async function linkReportedArtifacts(
       { fetch: caps.fetch, url: hubUrl },
     );
     if (existing && !data) continue;
-    await hubPut(fetch, hubUrl, "/v1/artifacts", {
+    const ok = await hubPut(fetch, hubUrl, "/v1/artifacts", {
       kind: a.kind,
       ref: a.ref,
       task_id: taskId,
       lease_id: ctx.lease.id,
       ...(data ? { data } : {}),
-    }).catch(() => undefined);
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (ok && kind === "commit") registeredCommits.push(a.ref);
   }
+  await supersedeReplacedCommits(
+    caps.processRun,
+    caps.sessionRoot?.() ?? null,
+    { fetch: caps.fetch, url: hubUrl },
+    ctx.lease.id,
+    taskId,
+    registeredCommits,
+    linked.items ?? [],
+  );
 }
