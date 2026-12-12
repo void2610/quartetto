@@ -207,7 +207,7 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     if (!lookup) throw new Error("空きの問い合わせがありません");
     const plan = await queryPlan(db, lookup.sql, lookup.binds);
     expect(plan).toContain("leases_host_active");
-    expect(plan).toContain("leases_active");
+    expect(plan).toContain("leases_agent_active");
     expect(recorder.records).toHaveLength(4);
     expect(lookup.rowsRead).toBeLessThan(100);
     const attempts = await Promise.all(
@@ -217,7 +217,7 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     );
     expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
     const [candidate] = (await computeCandidates(db, [], "game")).filter(
-      (c) => c.executor_id === "claude-mac",
+      (c) => c.agent_id === "claude" && c.host_id === "mac",
     );
     const failed = await lease({ project_id: "game", executor_id: "claude-mac" });
     expect(candidate?.reason).toBe("capacity_exceeded");

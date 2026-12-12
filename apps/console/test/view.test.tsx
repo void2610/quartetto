@@ -1689,7 +1689,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(rows[0]?.textContent).toContain("使う");
     expect(rows[0]?.textContent).toContain("鍵のあるホスト 2 台");
     expect(rows[0]?.textContent).toContain("最後に使った 2時間前");
-    expect(rows[2]?.textContent).toContain("使わない");
+    expect(rows[2]?.textContent).toContain("無効");
     expect(rows[2]?.classList.contains("res-dim")).toBe(true);
     expect(container.querySelector('button[aria-label="OpenRouter の設定"]')).not.toBeNull();
     const codex = container.querySelector('[data-agent="codex"]');

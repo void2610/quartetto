@@ -2,7 +2,7 @@ import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 
 export type Placement = { agentId: string; providerId: string | null; hostId: string | null };
-interface Capacity {
+export interface Capacity {
   position: number;
   agent_id: string;
   provider_id: string | null;
