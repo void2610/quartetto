@@ -560,7 +560,9 @@ describe("qt_exec_send の deny (許可のカード)", () => {
 
   it("muse アダプターへ deny: true で qt-muse deny を呼ぶ", async () => {
     const calls: string[][] = [];
+    const posts: Record<string, unknown>[] = [];
     const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST" && init.body) posts.push(JSON.parse(init.body));
       if (url.includes("/v1/leases/"))
         return jsonResponse(200, {
           id: "lse_bbbbbbbbbbbbbbbb",
@@ -596,6 +598,12 @@ describe("qt_exec_send の deny (許可のカード)", () => {
     });
     expect(out).toEqual({ ok: true });
     expect(calls.flat().join(" ")).toContain("deny");
+    expect(posts).toContainEqual(
+      expect.objectContaining({
+        type: "worker.status",
+        payload: expect.objectContaining({ state: "working" }),
+      }),
+    );
   });
 
   it("deny に対応しない kind ではエラーを返す", async () => {
