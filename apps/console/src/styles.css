@@ -3392,6 +3392,7 @@ a.art-link:hover {
   align-items: center;
 }
 .agenda-list {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
 }
@@ -3464,8 +3465,10 @@ a.art-link:hover {
 }
 .agenda-meta {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
   align-items: center;
-  gap: var(--space-6);
+  column-gap: var(--space-6);
   min-width: 0;
   white-space: nowrap;
   font-size: var(--fs-12);
@@ -3526,6 +3529,11 @@ a.art-link:hover {
     height: 32px;
     padding: 0 16px;
   }
+  .agenda-error {
+    padding: 0 8px;
+  }
+}
+@container (max-width: 620px) {
   .agenda-row {
     gap: var(--space-12);
     padding: 10px 8px;
@@ -3546,9 +3554,6 @@ a.art-link:hover {
     height: 20px;
     padding: 0 8px;
     font-size: var(--fs-11);
-  }
-  .agenda-error {
-    padding: 0 8px;
   }
 }
 .task-row {
