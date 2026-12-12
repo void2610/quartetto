@@ -9,7 +9,7 @@ Conductor は起こされるたびに約42万トークンの文脈を読み直�
 | # | 経路 | 契機 | 文の形 | 間隔 | 重複の防ぎ方 |
 |---|---|---|---|---|---|
 | A | `wakeOnSessionStart` (wake.ts) | セッションの開始 (最初の prompt.submit か session.start) | `[qt-wake] 起動し直しました…` + 起動後にやること + lease 一覧 + 期限の agenda + ブリーフ | セッションに1回 | `reg.wakeStarted` |
-| B | `wakeTick` (wake.ts) | 120 秒ごとの見回り。理由は下の B1〜B12 | `[qt-wake] 確認してください:` + 理由の箇条書き + ブリーフ | 最短 5 分 (使用量の変化は例外) | `state.wakeLog` の鍵 (直近 200 件・メモリのみ) |
+| B | `wakeTick` (wake.ts) | 120 秒ごとの見回り。B12 の使用量測定は別のタイマーで毎分判定 | `[qt-wake] 確認してください:` + 理由の箇条書き + ブリーフ | 最短 5 分 (使用量の変化は例外) | `state.wakeLog` の鍵 (直近 200 件・メモリのみ) |
 | C | `consoleWaitLoop` (console-wait.ts) | ConsoleInbox への長命の WebSocket に知らせが届き、未読を取り込んだ | `[qt-wake] 人間（Console・id）から：…` + 添付 + ブリーフ | 発言1件ごとに1回。間隔なし | Hub の pick。ターンの途中は見送り |
 | D | `wakeTick` 内の未読 (CN-08) | 見回りで未読の発言を見つけた | C と同じ | 発言1件ごとに1回 | Hub の pick |
 | E | `confirmAndRedeliver` (console-wait.ts) | 渡した発言の目印が 60 秒たっても会話に無い | C と同じ文を再送 (止めたセッションは asUser) | 60 秒ごと、最大 5 回 | 会話の直近 40 件の目印 |
@@ -43,7 +43,7 @@ B の理由 (wake.ts の `reasons`):
 | B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
 | B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
 | B11 | gh の認証が切れて自動で直せない (API の上限は含めない。下の「GitHub の API の上限」) | `gh-auth:host:日付` |
-| B12 | 使用量の水準が変わった (最短間隔の例外) | `usage:pool:level:窓` |
+| B12 | 使用量の水準が変わった (最短間隔の例外)。各枠を並行して測り、同じ枠の実行中はその枠だけを見送る。結果ごとに通知キューに登録する | `usage:pool:level:窓` |
 
 ブリーフ (brief.ts `stateBrief`) は、起こす文と F の文の1件ごとに作り直して全部を添える。中身は Worker ごとの状態と経過・最後の動き、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。作るたびに Hub の summary・task・`gh pr checks`・`git fetch` を呼ぶ。
 

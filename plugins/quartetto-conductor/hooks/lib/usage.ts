@@ -42,6 +42,7 @@ function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boo
 /** pool ごとの測った記録 (state.poolUsage の値) */
 export interface PoolUsageEntry {
   kind?: MeteredKind;
+  measuring?: boolean;
   usage: PoolUsage | null;
   loaded: boolean;
   poolKnown: boolean;
@@ -237,20 +238,38 @@ export async function usageTicks(
   hubUrl: string,
   now: Date = new Date(),
   measures: Partial<Record<string, UsageSource["measure"]>> = {},
+  onWake?: (wake: UsageWake) => Promise<void>,
 ): Promise<{ wakes: UsageWake[] }> {
   const agents = (await hubGet(caps.fetch, hubUrl, "/v1/agents").catch(() => null)) as {
     items?: AgentSummary[];
   } | null;
   const items = agents?.items ?? [];
   if (agents?.items) setClaudeAgentIds(items);
-  const wakes: UsageWake[] = [];
-  for (const source of usageSources(items)) {
-    const r = await poolUsageTick(source, caps, hubUrl, now, measures[source.poolId], () =>
-      fetchUsageGrant(caps.fetch, hubUrl),
-    ).catch(() => null);
-    if (r?.wake) wakes.push(r.wake);
-  }
-  return { wakes };
+  const results = await Promise.all(
+    usageSources(items).map(async (source) => {
+      const entry = poolUsageEntry(source.poolId);
+      // 起床ループと独立した計測で、応答の遅い枠だけが次の回を見送る。
+      if (entry.measuring) return null;
+      entry.measuring = true;
+      try {
+        const { wake } = await poolUsageTick(
+          source,
+          caps,
+          hubUrl,
+          now,
+          measures[source.poolId],
+          () => fetchUsageGrant(caps.fetch, hubUrl),
+        );
+        if (wake) await onWake?.(wake);
+        return wake;
+      } catch {
+        return null;
+      } finally {
+        entry.measuring = false;
+      }
+    }),
+  );
+  return { wakes: results.filter((wake): wake is UsageWake => wake !== null) };
 }
 
 /** 通知のブリーフの使用量の行 (source の並び順) */
