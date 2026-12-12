@@ -42,8 +42,11 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
 
 ## Conductor の台での準備
 
-- Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`dist/cli.js` を
+- Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`bin/qt-muse.mjs` を
   `qt-muse` として PATH に置く (例: `~/.local/bin/qt-muse` へのシンボリックリンク)。
+  起動のたびに src と packages/core が dist より新しければ作り直し、成功したときだけ
+  dist に入れ替える。作り直しに失敗したら前の dist で動き、失敗は標準エラーに
+  `qt-muse: rebuild-failed:` で始まる1行を出す (標準出力の JSON は壊さない)。
 - 初回だけ人間が手動で muse.ai にログインする。そのときだけ画面ありで起動する:
   `QT_MUSE_HEADFUL=1 qt-muse status --task https://muse.ai/` を実行し、開いた
   ウィンドウでログインする。以後の通常実行は headless でウィンドウは開かない。
