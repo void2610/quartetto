@@ -10,6 +10,7 @@ import {
   type ConsoleSnapshot,
   jstDayStart,
 } from "@quartetto/core/pure/console";
+import { GUARD_EVENT } from "@quartetto/core/pure/guard-rules";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { getConsoleAttachment } from "./attachments.js";
 import { agendaQueries } from "./console-agenda.js";
@@ -129,7 +130,10 @@ export function createConsoleService(
 
   const events = async (): Promise<ConsoleEventItem[]> => {
     const { results } = await db
-      .prepare("SELECT * FROM events WHERE type != 'conductor.wake' ORDER BY seq DESC LIMIT 30")
+      .prepare(
+        "SELECT * FROM events WHERE type NOT IN ('conductor.wake', ?) ORDER BY seq DESC LIMIT 30",
+      )
+      .bind(GUARD_EVENT)
       .all<EventRow>();
     return results.map(eventOut);
   };

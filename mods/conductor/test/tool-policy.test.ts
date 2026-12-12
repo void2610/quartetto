@@ -56,3 +56,23 @@ describe("Conductor の判定順", () => {
     expect(state.searchCalls).toBe(2);
   });
 });
+
+it("拒否の記録はルール ID だけで、記録に失敗しても拒否を保つ", async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => {
+    throw new Error("offline");
+  });
+  const caps = { fetch } as unknown as Caps;
+  const reason = await toolRefusal(
+    caps,
+    "https://hub.example",
+    { tool: "qt_exec_start", input: { task_id: "private", description: "private" } },
+    {},
+    true,
+  );
+  expect(reason).toContain("G-17");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toEqual({
+    type: "conductor.guard_denied",
+    payload: { rule: "G-17" },
+  });
+});

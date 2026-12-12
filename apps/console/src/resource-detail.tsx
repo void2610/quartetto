@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
+import { GuardRules } from "./guard-rules.js";
 import { ProjectMark } from "./project-mark.js";
 import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-settings.js";
 import { isConductorLeaseOf, poolStatusChip } from "./resource-status.js";
@@ -624,6 +625,11 @@ export function AgentDetailView({
         </RdSection>
 
         <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="agent" />
+        {agent.kind === "conductor" && (
+          <RdSection title="操作の判定ルール">
+            <GuardRules history={detail.guard_history} />
+          </RdSection>
+        )}
         <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="agent" />
       </div>
     </div>
