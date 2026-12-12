@@ -7,7 +7,7 @@ import { sshHost as museHost } from "./executors/muse.js";
 import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
-import { HUMAN_ACTIVE_SEC, HUMAN_USE_SCAN_LINES, parseUnityScan } from "./unity-budget.js";
+import { HUMAN_ACTIVE_SEC, HUMAN_USE_SCAN_LINES, parseHostScan } from "./workload-budget.js";
 
 /** 同じプロジェクトで動いているほかの lease。本クローンは Worker と Muse で共用なので、あればその Unity を使っている */
 export function otherLeaseOnProject(leasesOut: unknown, lease: LeaseWithContext): string | null {
@@ -22,7 +22,7 @@ export function otherLeaseOnProject(leasesOut: unknown, lease: LeaseWithContext)
 
 /** 人間がその Mac で Unity を前面にして最近操作していれば、作業に使っている */
 export function humanUsingUnity(scanOut: string): boolean {
-  const scan = parseUnityScan(scanOut);
+  const scan = parseHostScan(scanOut);
   if (scan.humanIdleSec === null || scan.humanIdleSec >= HUMAN_ACTIVE_SEC) return false;
   return /^Unity\b/.test(scan.frontApp ?? "");
 }

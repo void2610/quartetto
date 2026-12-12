@@ -7,7 +7,7 @@ import {
 import { acceptanceRefusal } from "./acceptance.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 import { leaseWorkdir, runOnLeaseHost, unpushedWorkRefusal } from "./executors/claude-local.js";
-import { hostPlatformOf } from "./executors/host-platform.js";
+
 import { archiveMuseThread } from "./executors/muse.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
@@ -16,27 +16,26 @@ import { closeMuseUnity } from "./muse-unity.js";
 import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { archiveLeaseSession } from "./session-archive.js";
-import { unitySlotCheck } from "./unity-budget.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
+import { checkWorkloadBudget } from "./workload-budget.js";
 
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
 const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
-// Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
-const checksUnitySlots = (lease: LeaseWithContext): boolean => {
+// WSL から Windows のプロセスは見えない。ブラウザの操作先やコンテナは実際の作業先と一致しない
+const checksWorkload = (lease: LeaseWithContext): boolean => {
   const profile = profileOf(lease);
-  return (
-    profile?.session === "claude" &&
-    profile.hostFolder &&
-    hostPlatformOf(workerHostConfigOf(lease)) === "darwin"
+  return Boolean(
+    profile &&
+      (profile.hostFolder || profile.session === "cli") &&
+      workerHostConfigOf(lease).platform === "darwin",
   );
 };
 
-export const UNITY_SLOTS_STEP: LifecycleStep = {
-  name: "unity-slots",
-  refuseCode: "unity_slots_full",
-  appliesTo: checksUnitySlots,
+export const WORKLOAD_BUDGET_STEP: LifecycleStep = {
+  name: "workload-budget",
+  appliesTo: checksWorkload,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
-  prepare: (caps, lease) => unitySlotCheck(caps, lease).catch(() => null),
+  prepare: (caps, lease) => checkWorkloadBudget(caps, lease).catch(() => null),
 };
 
 // Remote Control (Claude アプリ・端末の claude remote-control) が使っているフォルダでは Worker を起こせないので、
@@ -165,7 +164,7 @@ export const RECORDING_STEP: LifecycleStep = {
 };
 
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
-  UNITY_SLOTS_STEP,
+  WORKLOAD_BUDGET_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
   SERVED_FOLDER_STEP,
   // 別の clone を用意した後に、Worker が実際に使う作業フォルダを見る

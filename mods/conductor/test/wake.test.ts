@@ -964,7 +964,7 @@ describe("起床ループ (7.7)", () => {
   });
 
   it("Unity のプロセスが8GBを超えたら、プロジェクトと量を含むお知らせにして起こさない", async () => {
-    state.unityCheckedAt = null;
+    state.memoryCheckedAt = null;
     state.wakeQueue = emptyWakeQueue();
     const BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
     const { caps } = fakeCaps([

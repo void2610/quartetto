@@ -104,7 +104,7 @@ interface HostRow {
   config?: Record<string, unknown>;
 }
 
-function relayHostsOf(hostsOut: unknown): (HostRow & { sshHost: string })[] {
+export function relayHostsOf(hostsOut: unknown): (HostRow & { sshHost: string })[] {
   const out: (HostRow & { sshHost: string })[] = [];
   for (const h of (hostsOut as { items?: HostRow[] }).items ?? []) {
     const sshHost = h.config?.ssh_host;

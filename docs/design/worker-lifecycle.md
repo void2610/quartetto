@@ -59,7 +59,7 @@ interface LifecycleStep {
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
-| `unity-slots` | claude-local | prepare | Mac の Unity の枠がいっぱいなら始めない（`unity_slots_full`）。枠を読めなければ通す |
+| `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `workloads.ts` の見積もりと実測を合算し、重い作業の予算不足なら lease を返す。台を読めなければ通す |
 | `served-folder` | claude-local・claude-api（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | claude-local・claude-api | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local・claude-api | prepare | 実行先に `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
@@ -130,7 +130,7 @@ interface LifecycleStep {
 - **渡し方。** claude-api は `claude -p` の引数に `--plugin-dir <置き場>` を足す。claude-local は `claude --plugin-dir <置き場> remote-control --spawn session …` と、claude 本体の引数として `remote-control` の前に置く（`remote-control` 自身の引数には無い）。使い回し（`qt_exec_assign`）では起動し直さないので、最初に読み込んだ版のままである。
 - **二重に読み込ませない。** 置き場を渡すときは、lease ごとの settings の `enabledPlugins` で `quartetto-worker@quartetto` と `quartetto-worker@synced` を止める。user スコープや同期で入っている台でも、読み込むのは `--plugin-dir` の写しだけになる。置き場を用意できなかったときは止めない（入っている台ではそちらでガードが効く）。
 - **失敗しても Worker は起こす。** clone・fetch・写しの失敗、`claude` に `--plugin-dir` が無いときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。前に置いた版があれば、最新にできなくてもそれを渡し、その旨を出す。置き場が何も無ければ「Worker のガードが効きません」と出す。user スコープへ入れることはしない。
-- **準備の最後に置く。** 前の段（`unity-slots`・`served-folder`・`leftover-work`）が断ったときに無駄に置かない。片付けの口は持たない。
+- **準備の最後に置く。** 前の段（`workload-budget`・`served-folder`・`leftover-work`）が断ったときに無駄に置かない。片付けの口は持たない。
 - **Mac と Windows の台の両方で動く。** `/bin/sh` で動く形だけを使い、launchd や ssh の非対話のシェルで `claude` が PATH に無いときのために、NixOS の profile・`/opt/homebrew/bin`・`~/.local/bin` を PATH に足す。`~/.claude` には何も書かない。
 
 ## 9. テスト
