@@ -7,7 +7,7 @@ import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
 import { createAdapter } from "../src/adapters/registry.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";
-import { checkG15 } from "../src/guards.js";
+import { checkG15, checkG17 } from "../src/guards.js";
 import { USAGE_GRANT_MS, USAGE_WAIVER_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
 import { formatHmJst, usageDecision, usageLimitMessage } from "../src/usage-policy.js";
@@ -316,6 +316,14 @@ describe("G-15: 節約の間は Claude の Worker を新しく立てない", () 
     expect(checkG15(call({ agent_id: "muse" }), ctx)).toBeNull();
     expect(checkG15(call({ agent_id: "mac-a" }), { ...ctx, usageLevel: "ok" })).toBeNull();
     expect(checkG15({ tool: "Bash", input: { command: "ls" } }, ctx)).toBeNull();
+  });
+
+  it("使用量を無視する指示は新規起動の制限だけを外し、理由は引き続き確認する", () => {
+    const granted = { ...ctx, usageGrantedUntil: 2000, nowMs: 1000 };
+    expect(checkG15(call({}), granted)).toBeNull();
+    expect(checkG17(call({}), granted)?.action).toBe("deny");
+    expect(checkG17(call({ claude_reason: "実行環境の指定あり" }), granted)).toBeNull();
+    expect(checkG15(call({}), { ...granted, nowMs: 2000 })?.action).toBe("deny");
   });
 
   it("人間が Claude の Worker を言いつけた後の1時間だけ通す", () => {
