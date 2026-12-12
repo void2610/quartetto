@@ -28,7 +28,7 @@
 |---|---|
 | `lease.acquired` | 進行中 |
 | `lease.released`（最後の Worker、理由が `closed` か `reassigned`） | 開いた PR があればレビュー、無ければ、成果物の URL があれば完了、無ければ中断（理由 `no_deliverable`） |
-| `lease.released`（最後の Worker、それ以外の理由。済む前に止めて閉じた `stopped`・起動の失敗・取り消しなど） | 開いた PR があればレビュー、無ければ中断 |
+| `lease.released`（最後の Worker、それ以外の理由。済む前に止めて閉じた `stopped`・起動の失敗・取り消しなど） | 開いた PR があればレビュー。無ければ、`stopped` で最後の作業開始（取得か `working`）の後に http(s) の成果物が付いていれば完了、それ以外は中断 |
 | `worker.status` の `finished`（最後の Worker。報告の `report_status` が `done`。使い回しのため lease は開いたまま） | 開いた PR があればレビュー、無ければ、成果物の URL があれば完了、無ければ中断（理由 `no_deliverable`）。その lease を後で閉じても変えない |
 | `worker.status` の `finished`（報告の `report_status` が `needs_input` か `blocked`） | 変えない（Worker は手を止めただけで、作業は済んでいない） |
 | 終えた Worker の `worker.status` の `working` | 進行中に戻る |
@@ -95,6 +95,7 @@
 - 済んでいない（報告が無い、報告の status が done でない、いまの状態が引けない）: `stopped`
 
 報告で済みにした lease（`worker.status` の `finished` が Hub にある）は、`stopped` で閉じても状態を変えない。
+`stopped` でも、その lease の最後の作業開始の後に http(s) の成果物がタスクに付いていれば、Hub は済み報告と同じく完了（開いた PR があればレビュー）にし、返却の理由そのものは `stopped` のままである。
 
 ## 5. Conductor 自身の作業
 

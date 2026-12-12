@@ -59,6 +59,9 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
   const prs = new Map<string, string>();
   // 成果物の URL (http(s) の ref を持つ artifact) がタスクに付いたか
   let hasDeliverable = false;
+  // lease ごとの最後の作業開始 (取得か working) と、最後に付いた http(s) 成果物の出来事の位置
+  const workStartedAt = new Map<string, number>();
+  let deliverableAt = -1;
   let gated = false;
   // 完了へ移る直前で関門をかける。PR のマージは PR そのものが成果物なので通す
   const gateDone = (after: TaskState): TaskState => {
@@ -104,10 +107,13 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
     return anyMerged() ? "done" : "interrupted";
   };
 
-  for (const ev of events) {
+  for (const [index, ev] of events.entries()) {
     switch (ev.type) {
       case "lease.acquired": {
-        if (ev.lease_id) active.add(ev.lease_id);
+        if (ev.lease_id) {
+          active.add(ev.lease_id);
+          workStartedAt.set(ev.lease_id, index);
+        }
         state = "in_progress";
         beforeHuman = null;
         resetAcceptance();
@@ -130,7 +136,9 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
             break;
           }
           state = after;
-        } else if (str(ev.payload.state) === "working" && finishedOpen.has(lease)) {
+        } else if (str(ev.payload.state) === "working") {
+          workStartedAt.set(lease, index);
+          if (!finishedOpen.has(lease)) break;
           // 終えた Worker にまた作業を渡すと、ふたたび作業中に戻る
           finishedOpen.delete(lease);
           active.add(lease);
@@ -145,12 +153,16 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         if (ev.lease_id && finishedOpen.delete(ev.lease_id)) break;
         if (active.size > 0 || state === "cancelled") break;
         const reason = str(ev.payload.reason) ?? "";
-        const finished = FINISHED_RELEASE.has(reason);
+        const startedAt = ev.lease_id ? workStartedAt.get(ev.lease_id) : undefined;
+        // 作業開始の後に成果物が付いてから閉じられた (stopped) ものは、済み報告と同じ扱いにする
+        const finished =
+          FINISHED_RELEASE.has(reason) ||
+          (reason === "stopped" && startedAt !== undefined && deliverableAt > startedAt);
         // 済まずに外れても、開いた PR があれば Worker のいない PR の決まりと同じくレビューにする
-        const after: TaskState = hasOpenPr()
-          ? gateAcceptance("review")
-          : finished
-            ? gateAcceptance(gateDone("done"))
+        const after: TaskState = finished
+          ? gateAcceptance(gateDone(hasOpenPr() ? "review" : "done"))
+          : hasOpenPr()
+            ? gateAcceptance("review")
             : "interrupted";
         if (after === "interrupted" && !finished) gated = false;
         // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
@@ -163,7 +175,10 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
       }
       case "artifact": {
         const anyRef = str(ev.payload.ref);
-        if (anyRef && /^https?:\/\//.test(anyRef)) hasDeliverable = true;
+        if (anyRef && /^https?:\/\//.test(anyRef)) {
+          hasDeliverable = true;
+          deliverableAt = index;
+        }
         // 関門で中断したタスクに後から成果物の URL が付いたら、関門が無ければ移っていた先へ移す
         if (
           anyRef &&
