@@ -130,6 +130,7 @@ import {
   Plus,
   Power,
   Reply,
+  Rocket,
   RotateCcw,
   Search,
   SearchX,
@@ -1863,6 +1864,8 @@ function statusIcon(status: string): React.ReactNode {
       return <CircleHelp size={16} />;
     case "review":
       return <Eye size={16} />;
+    case "deploy_waiting":
+      return <Rocket size={16} />;
     case "done":
       return <CircleCheck size={16} />;
     case "cancelled":
@@ -2178,6 +2181,7 @@ function statusTone(status: string): string {
     case "in_progress":
       return "blue";
     case "waiting":
+    case "deploy_waiting":
       return "amber";
     case "review":
       return "violet";

@@ -4760,6 +4760,12 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
       finishedTask("tsk_done_1", "終わった作業その1", "done", "2026-11-28T03:00:00.000Z"),
       finishedTask("tsk_cancel_1", "取り消した作業", "cancelled", "2026-11-29T02:00:00.000Z"),
       finishedTask("tsk_done_2", "終わった作業その2", "done", "2026-11-27T03:00:00.000Z"),
+      finishedTask(
+        "tsk_deploy_1",
+        "デプロイ待ちの作業",
+        "deploy_waiting",
+        "2026-11-29T02:30:00.000Z",
+      ),
     ],
   };
 
@@ -4767,6 +4773,14 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     const list = finishedTasksOf(withFinished.tasks, "demo");
     expect(list.map((t) => t.id)).toEqual(["tsk_cancel_1", "tsk_done_1", "tsk_done_2"]);
     expect(finishedTasksOf(withFinished.tasks, null)).toEqual([]);
+    // デプロイ待ちは終わったタスクに入れず、進行中の一覧にチップつきで残す
+    const { container } = render(
+      <AppView snapshot={withFinished} now={now} route="#/projects/demo" />,
+    );
+    const row = container.querySelector('[data-task-row="tsk_deploy_1"]');
+    expect(row?.textContent).toContain("デプロイ待ちの作業");
+    expect(row?.textContent).toContain("デプロイ待ち");
+    expect(row?.querySelector(".tone-amber")).not.toBeNull();
     const merged = mergeFinishedTasks(list.slice(0, 2), list.slice(1));
     expect(merged.map((t) => t.id)).toEqual(["tsk_cancel_1", "tsk_done_1", "tsk_done_2"]);
   });
