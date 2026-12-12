@@ -621,8 +621,20 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(out.code).toBe("unity_slots_full");
     expect(out.error).toContain("枠 (2) がいっぱい");
     expect(prompts).toHaveLength(0);
-    expect(patches[0]?.url).toContain("/release");
-    expect(String(patches[0]?.body.reason)).toMatch(/^unity_slots_full: /);
+    expect(patches[0]?.body).toMatchObject({
+      external_ref_patch: {
+        workload_check: {
+          outcome: "block",
+          label: "Unity",
+          usedMb: 8192,
+          budgetMb: 10240,
+          estimateMb: 4096,
+          matchedBy: "ProjectSettings/ProjectVersion.txt",
+        },
+      },
+    });
+    expect(patches[1]?.url).toContain("/release");
+    expect(String(patches[1]?.body.reason)).toMatch(/^unity_slots_full: /);
   });
 
   it("quartetto の改善は、task_id が無ければ goal からタスクを作って lease に結ぶ", async () => {

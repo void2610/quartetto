@@ -1,4 +1,4 @@
-import { WORKLOADS } from "../src/workloads.js";
+import { WORKLOADS } from "@quartetto/core/pure/workloads";
 const unity = WORKLOADS.find((w) => w.id === "unity");
 if (!unity) throw new Error("Unity の設定が必要です");
 const UNITY_BIG_MB = unity.alertMb;

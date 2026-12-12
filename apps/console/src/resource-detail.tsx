@@ -38,6 +38,7 @@ import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-s
 import { isConductorLeaseOf, poolStatusChip } from "./resource-status.js";
 import { PoolUsageMeters } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
+import { WorkloadRules } from "./workload.js";
 
 /** 実行先詳細の読み込み中の形 (Loading.dc.html) */
 export function ResourceSkeleton() {
@@ -741,6 +742,14 @@ export function HostDetailView({
           )}
         </RdSection>
 
+        {host.config.platform === "darwin" && (
+          <RdSection
+            title="メモリの判定基準"
+            right={<span className="rd-card-note">Worker 起動時</span>}
+          >
+            <WorkloadRules />
+          </RdSection>
+        )}
         <RdSection title="設定">
           <RdKvRow label="同時に動かせる数">
             {host.max_concurrency === null ? "上限なし" : host.max_concurrency}

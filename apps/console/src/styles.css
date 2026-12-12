@@ -7010,3 +7010,58 @@ button.decision-rest-title::after {
 .chat-older-status {
   text-align: center;
 }
+
+.memory-check {
+  font-size: var(--fs-13);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.memory-check + .memory-check {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.memory-check p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.memory-check table {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0;
+}
+.memory-check :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.memory-check th:first-child {
+  text-align: left;
+}
+.memory-check :is(td, th:not(:first-child)) {
+  white-space: nowrap;
+  padding-left: 10px;
+}
+.memory-check code {
+  display: block;
+  font-size: var(--fs-12);
+  font-weight: normal;
+  color: var(--muted);
+}
+.memory-check summary {
+  cursor: pointer;
+}
+.memory-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.memory-result time {
+  margin-left: auto;
+  color: var(--muted);
+}
+.memory-result a {
+  text-decoration: underline;
+}

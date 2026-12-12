@@ -59,7 +59,7 @@ interface LifecycleStep {
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
-| `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `workloads.ts` の見積もりと実測を合算し、重い作業の予算不足なら lease を返す。台を読めなければ通す |
+| `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `@quartetto/core/pure/workloads` の基準で判定し、予算不足なら lease を返す。台を読めなければ通す。Console は lease の `external_ref.workload_check` から当時の判定と根拠を表示する |
 | `served-folder` | claude-local・claude-api（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
 | `leftover-work` | claude-local・claude-api | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local・claude-api | prepare | 実行先に `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
