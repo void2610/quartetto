@@ -403,23 +403,26 @@ describe("エージェントと台の登録と lease", () => {
       max_concurrency: null,
       enabled: true,
       sort_order: 10,
-      config: {
-        api_key_file: "~/keys/sample",
-        cli_path: "~/bin/claude",
-        base_url: "https://api.example.com/anthropic",
-        model: "provider/model-x:free",
-      },
+      config: { cli_path: "~/bin/claude" },
     });
     expect(agent.status).toBe(200);
-    const row = await put(
-      "/v1/executors/sample",
-      executorBody("claude-api", "sample", {
-        agent_id: "provider-sample",
-        config: { one_lease_per_project: false },
-      }),
-    );
-    expect(row.status).toBe(200);
+    const provider = await put("/v1/providers/sample", {
+      name: "sample",
+      pool_id: null,
+      base_url: "https://api.example.com/anthropic",
+      auth_env: "ANTHROPIC_AUTH_TOKEN",
+      api_key_file: "sample",
+      model: "provider/model-x:free",
+      max_concurrency: null,
+      enabled: true,
+      sort_order: 10,
+    });
+    expect(provider.status).toBe(200);
+    await env.DB.prepare("UPDATE hosts SET labels = ? WHERE id = 'mac-a'")
+      .bind(JSON.stringify(["os:macos", "tool:claude", "tool:unity", "reach:ssh", "key:sample"]))
+      .run();
     const res = await req("/v1/candidates?project_id=game&requires=sample:api");
+    expect(res.body.candidates[0].provider_id).toBe("sample");
     expect(res.body.candidates[0].operations).toEqual({
       adapter: "claude-api",
       send: "after_turn",
@@ -430,7 +433,7 @@ describe("エージェントと台の登録と lease", () => {
       model_source: "config",
       model: "provider/model-x:free",
     });
-    expect(JSON.stringify(res.body)).not.toMatch(/keys\/sample|api\.example|bin\/claude/);
+    expect(JSON.stringify(res.body)).not.toMatch(/api\.example|bin\/claude/);
   });
 
   it("台の要るエージェントの行は組める台ごとにだけ開き、台を渡されなければ組める台を選ぶ", async () => {
