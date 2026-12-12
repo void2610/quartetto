@@ -14,7 +14,7 @@ import { state } from "./state.js";
 import type { ActiveLease, WakeContext } from "./wake-context.js";
 import { STATUS_ERROR_HEAD } from "./wake-context.js";
 import { hasSeen } from "./wake-queue.js";
-import { museNudgeFailedText, museNudgeText, museRunningNudgeText } from "./worker-recovery.js";
+import { recoveryFor } from "./worker-recovery.js";
 
 export function makeWatch(ctx: WakeContext) {
   const { caps, hubUrl, deps, now, t, fetch, info, add, leaseOpen } = ctx;
@@ -45,12 +45,13 @@ export function makeWatch(ctx: WakeContext) {
     workerState: string,
     content: string,
   ): Promise<void> => {
+    const strategy = recoveryFor(kind).nudge;
     const nudge = deps.nudgeExec ?? deps.sendExec;
     const act = stillAction(
       lease.id,
       now,
-      kind === "muse" && workerState === "working" && nudge !== undefined,
-      kind === "muse" || kind === undefined ? workerState : undefined,
+      strategy !== undefined && workerState === "working" && nudge !== undefined,
+      strategy !== undefined || kind === undefined ? workerState : undefined,
     );
     if (act?.kind === "defer") {
       // 同じ停滞では1回だけ残す。書けなければ控えに入れて次の見回りで送り直す
@@ -75,12 +76,12 @@ export function makeWatch(ctx: WakeContext) {
       }
       return;
     }
-    if (act?.kind === "nudge") {
+    if (act?.kind === "nudge" && strategy) {
       const running = state.leaseMotion[lease.id]?.running;
       const waited = (running ? COMMAND_STILL_MS : NUDGE_STILL_MS) / 60_000;
       // 止めると UE のビルドなどを途中で殺すので、コマンドの実行中は止めずに送る
       const send = (running ? deps.sendExec : undefined) ?? nudge;
-      const text = running ? museRunningNudgeText(waited) : museNudgeText(waited);
+      const text = running ? strategy.runningText(waited) : strategy.text(waited);
       const failed = await send?.(lease, text).then(
         () => null,
         (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, STATUS_ERROR_HEAD),
@@ -100,7 +101,7 @@ export function makeWatch(ctx: WakeContext) {
             ref: `${lease.id}#still`,
             action: "nudge_failed",
             category: "attention",
-            text: museNudgeFailedText({
+            text: strategy.failureText({
               label,
               waitedMinutes: waited,
               failed,

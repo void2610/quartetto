@@ -127,7 +127,7 @@ async function pollWorker(
     }
   }
 
-  const checked = await checkWorkerReport(ctx, lease, label, status, recordWatch);
+  const checked = await checkWorkerReport(ctx, lease, label, status, kind, recordWatch);
   if (checked) await recordWorkerStatus(ctx, lease, label, checked, kind, approvalKey, watchStill);
 }
 
