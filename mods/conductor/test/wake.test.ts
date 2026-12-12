@@ -1282,7 +1282,7 @@ describe("起床ループ (7.7)", () => {
 
     describe("自動で押してよい承認 (github への SSH)", () => {
       const githubCard =
-        "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）\n一度だけ許可\nこのサイトで常に許可\n許可しない";
+        "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
       const approvalStatus = (card: string) => ({
         state: "needs_input",
         approval_waiting: true,
@@ -1309,7 +1309,7 @@ describe("起床ループ (7.7)", () => {
           {
             id: "ssh-github-port-22",
             request:
-              "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）",
+              "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。",
             button: "このサイトで常に許可",
           },
         ]);
@@ -1343,7 +1343,7 @@ describe("起床ループ (7.7)", () => {
         expect(submitted).toHaveLength(0);
         expect(
           state.wakeQueue.items.filter(
-            (item) => item.action === "approval_waiting" || item.text.includes("SSH 経由"),
+            (item) => item.action === "approval_waiting" || item.text.includes("SSH経由"),
           ),
         ).toHaveLength(0);
         // 走査の控えから同じ求めがもう一度返っても、押し直さず起こさない
@@ -1396,7 +1396,7 @@ describe("起床ループ (7.7)", () => {
         await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
         expect(presses).toBe(1);
         expect(submitted).toHaveLength(1);
-        expect(submitted[0]).toContain("SSH 経由で github");
+        expect(submitted[0]).toContain("SSH経由でgithub");
         const failedEvents = () =>
           posted.filter(
             (p) =>

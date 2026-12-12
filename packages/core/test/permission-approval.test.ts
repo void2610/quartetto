@@ -25,6 +25,12 @@ describe("自動で押してよい承認の表", () => {
     expect(autoPermissionApproval(card)?.id).toBe("ssh-github-port-22");
   });
 
+  it("空行で分かれた実カードの本文が表に合う", () => {
+    const card =
+      "MuseにSSH経由でgithubに接続することを許可しますか？\n\n「常に許可」はポート22のgithubのみを対象とします。\n\nMuseはGitHubに接続してリポジトリ操作を行いたいと考えています。. このタスクはサイドチャット「Console 画面比較画像を作成」から来ています。";
+    expect(autoPermissionApproval(card)?.id).toBe("ssh-github-port-22");
+  });
+
   it("双方向記号で包んだ実カードが表に合う", () => {
     const card =
       "Museに\u2068SSH\u2069経由で\u2068github\u2069に接続することを許可しますか？ 「常に許可」はポート\u206822\u2069の\u2068github\u2069のみを対象とします。 MuseはGitHubに接続してリポジトリ操作を行いたいと考えています。. このタスクはサイドチャット「\u2068Console 画面比較画像を作成\u2069」から来ています。 詳細を見る 一度だけ許可 このサイトで常に許可 許可しない";
