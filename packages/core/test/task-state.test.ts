@@ -258,12 +258,14 @@ describe("タスクの状態機械", () => {
       state: "interrupted",
       reason: "no_deliverable",
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("interrupted");
     expect(foldTaskStateDetail([acquired("l1"), released("l1", "reassigned")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
     // URL があれば完了し、理由は付かない
     expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
@@ -271,6 +273,7 @@ describe("タスクの状態機械", () => {
       state: "done",
       reason: null,
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
     // コミットの URL も成果物になる
     expect(
@@ -285,6 +288,7 @@ describe("タスクの状態機械", () => {
       state: "interrupted",
       reason: null,
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
   });
 
@@ -293,6 +297,7 @@ describe("タスクの状態機械", () => {
       state: "done",
       reason: null,
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed"), doc()])).toBe("done");
     expect(foldTaskState([acquired("l1"), released("l1", "stopped"), doc()])).toBe("interrupted");
@@ -318,7 +323,7 @@ describe("タスクの状態機械", () => {
         released("l1", "stopped"),
         pr("r#1", "merged"),
       ]),
-    ).toEqual({ state: "done", reason: null, deploy_surfaces: [] });
+    ).toEqual({ state: "done", reason: null, deploy_surfaces: [], deploy_newly_satisfied: [] });
   });
 });
 
@@ -333,6 +338,7 @@ describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
       state: "in_progress",
       reason: "awaiting_acceptance",
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([...events, accepted])).toBe("done");
   });
@@ -375,6 +381,7 @@ describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
       state: "interrupted",
       reason: "no_deliverable",
       deploy_surfaces: [],
+      deploy_newly_satisfied: [],
     });
   });
 
@@ -444,6 +451,7 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
       state: "deploy_waiting",
       reason: "awaiting_deploy",
       deploy_surfaces: ["console"],
+      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([...events, deployed("console", [shaA])])).toBe("done");
     // 別のコミットを含む記録では解けない
@@ -465,6 +473,7 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
       state: "deploy_waiting",
       reason: "awaiting_deploy",
       deploy_surfaces: ["hub"],
+      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["console"] }],
     });
     expect(foldTaskState([...events, deployed("console", [shaA]), deployed("hub", [shaA])])).toBe(
       "done",
@@ -482,6 +491,10 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
       state: "deploy_waiting",
       reason: "awaiting_deploy",
       deploy_surfaces: ["hub"],
+      deploy_newly_satisfied: [
+        { sha: shaA, surfaces: ["console"] },
+        { sha: shaB, surfaces: ["console"] },
+      ],
     });
     // 分類し直して面が無くなれば解ける
     expect(foldTaskState([...events, deployed("console", [shaA]), commit(shaB, [])])).toBe("done");
@@ -519,7 +532,7 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     expect(foldTaskState([...events, ev("task.accepted")])).toBe("deploy_waiting");
   });
 
-  it("古い版へのロールバックの記録では、完了していたタスクがデプロイ待ちに戻る", () => {
+  it("一度含まれたコミットは、後の記録が含む一覧から外れても待ちに戻らない", () => {
     const events = [
       acquired("l1"),
       commit(shaA, ["console"]),
@@ -527,7 +540,13 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
       deployed("console", [shaA]),
     ];
     expect(foldTaskState(events)).toBe("done");
-    expect(foldTaskState([...events, deployed("console", [])])).toBe("deploy_waiting");
+    expect(foldTaskStateDetail(events).deploy_newly_satisfied).toEqual([
+      { sha: shaA, surfaces: ["console"] },
+    ]);
+    // Hub が deploy.satisfied を残した後は、記録が置き換わっても完了のまま
+    const satisfied = ev("deploy.satisfied", { sha: shaA, surfaces: ["console"] });
+    expect(foldTaskState([...events, satisfied, deployed("console", [])])).toBe("done");
+    expect(foldTaskState([...events, satisfied, deployed("console", [shaB])])).toBe("done");
   });
 
   it("human_done で閉じた人の手の作業は、面を変えたコミットがあってもデプロイ待ちにしない", () => {

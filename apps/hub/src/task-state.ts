@@ -215,11 +215,13 @@ async function foldFor(db: D1Database, taskId: string) {
   // human_done も同じく数えるが、人の手の作業のタスクに付いたものだけにする
   const artifacts = await db
     .prepare(
-      "SELECT kind, ref, lease_id FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%' OR kind = 'human_done')",
+      "SELECT kind, ref, lease_id, data FROM artifacts WHERE task_id = ? AND kind != 'pr' AND (ref LIKE 'http://%' OR ref LIKE 'https://%' OR kind = 'human_done')",
     )
     .bind(taskId)
-    .all<{ kind: string; ref: string; lease_id: string | null }>()
-    .catch(() => ({ results: [] as { kind: string; ref: string; lease_id: string | null }[] }));
+    .all<{ kind: string; ref: string; lease_id: string | null; data: string }>()
+    .catch(() => ({
+      results: [] as { kind: string; ref: string; lease_id: string | null; data: string }[],
+    }));
   const humanData = artifacts.results.some((a) => isHumanDoneArtifact(a))
     ? await humanActionTaskData(db, taskId)
     : null;
@@ -228,9 +230,31 @@ async function foldFor(db: D1Database, taskId: string) {
     .map((a) => ({
       type: "artifact",
       lease_id: a.lease_id,
-      payload: { kind: a.kind, ref: a.ref },
+      payload: {
+        kind: a.kind,
+        ref: a.ref,
+        // デプロイの面の判定は登録した側が data.deploy に書く。fold の関門にそのまま渡す
+        deploy: parseJson<Record<string, unknown>>(a.data, {}).deploy,
+      },
     }));
-  return foldTaskStateDetail([...deliverables, ...events]);
+  // 本番のデプロイの記録は面ごとに1行 (kind: deployment)。出来事の順によらず関門に効くので最後に足す
+  const deployments = await db
+    .prepare("SELECT ref, data FROM artifacts WHERE kind = 'deployment'")
+    .all<{ ref: string; data: string }>()
+    .catch(() => ({ results: [] as { ref: string; data: string }[] }));
+  const deployEvents = deployments.results.map((d) => {
+    const data = parseJson<Record<string, unknown>>(d.data, {});
+    return {
+      type: "deploy.recorded",
+      lease_id: null,
+      payload: {
+        surface: d.ref.replace(/^deployment:/, ""),
+        sha: data.sha,
+        includes: data.includes,
+      },
+    };
+  });
+  return foldTaskStateDetail([...deliverables, ...events, ...deployEvents]);
 }
 
 /** 状態機械を入れる前のタスクは出来事から今の状態にならないので、今の状態を task.state_seed で引き継ぐ (一度だけ流す) */
@@ -259,7 +283,13 @@ export async function recomputeTaskState(
     .prepare("SELECT status FROM tasks WHERE id = ?")
     .bind(taskId)
     .first<{ status: string }>();
-  if (!current || current.status === next) return;
+  if (!current) return;
+  // デプロイに含まれたことが分かった分は、状態が変わらなくても出来事に残す。
+  // 後の記録が含む一覧から外れても待ちに戻さないため (片面だけ出たときも含む)
+  for (const s of folded.deploy_newly_satisfied) {
+    await addEvent(db, { taskId }, "deploy.satisfied", { sha: s.sha, surfaces: s.surfaces });
+  }
+  if (current.status === next) return;
   await db
     .prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
     .bind(next, now(), taskId)
@@ -268,6 +298,7 @@ export async function recomputeTaskState(
     from: current.status,
     to: next,
     ...(folded.reason ? { reason: folded.reason } : {}),
+    ...(folded.deploy_surfaces.length > 0 ? { surfaces: folded.deploy_surfaces } : {}),
   });
 }
 
