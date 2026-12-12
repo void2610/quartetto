@@ -18,7 +18,7 @@ import { prepareWorkerPlugin } from "./worker-plugin.js";
 // claude-api も人間の普段のフォルダで動くので、フォルダの準備と片付けは claude-local と同じ段を通す
 const onHostFolder = (lease: LeaseWithContext): boolean =>
   lease.executor.kind === "claude-local" || lease.executor.kind === "claude-api";
-// w1 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
+// Windows の台 (Linux) の Unity は Windows 側で常駐し、WSL の ps からは見えないので枠を数えない
 const onMac = (lease: LeaseWithContext): boolean =>
   onHostFolder(lease) && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
 

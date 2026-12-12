@@ -1,4 +1,4 @@
-// claude-local の Worker を常駐させる仕組みの OS ごとの違い。Mac は launchd の GUI セッション、Linux (w1 の WSL) は systemd --user
+// claude-local の Worker を常駐させる仕組みの OS ごとの違い。Mac は launchd の GUI セッション、Linux (Windows の台の WSL) は systemd --user
 export type HostPlatform = "darwin" | "linux";
 
 /** executor の config.platform (claude-local の登録で必須)。無い・知らない値は補わずに投げる */

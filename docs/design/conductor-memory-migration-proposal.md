@@ -13,7 +13,7 @@ Conductor の長期記憶の設計 (docs/design/conductor-memory.md 3.2/6節) �
 |---|---|---|---|
 | 1 | rules-exist-to-spare-the-human.md | lesson | ルールは人間の手を煩わせないためにある。人間の要望やスムーズな動作を損なうルールは不要で、外すか直し、ルールを理由に止まらない・選ばせない |
 | 2 | every-utterance-intent-and-cause.md | lesson | 人間の発言は意図と原因を考えて仕組みを直す。「〇〇は？」にも答えて終えず、言わせた原因を Quartetto で自分から直す |
-| 3 | <Mac の名前>-node24-for-verify.md | fact | m1 で verify には Node 24 を使う。m1 の既定 node は v22 で、nixpkgs#nodejs_24 を PATH に足してから pnpm verify を回す |
+| 3 | <Mac の名前>-node24-for-verify.md | fact | Conductor の台で verify には Node 24 を使う。Conductor の台の既定 node は v22 で、nixpkgs#nodejs_24 を PATH に足してから pnpm verify を回す |
 | 4 | console-is-the-only-window.md | preference | 人間は Console だけを見る。ポーリングの一時しのぎを解決策にしない |
 | 5 | plugin-reload-drops-mcp-tools.md | fact | mod の登録ツールが本体から外れることがある。外からの plugin の入れ直しや Remote Control の最初の発言で qt_* だけ消え、FIX-33 で登録し直す |
 | 6 | restart-burdens-human.md | lesson | セッションを変えない。引き継ぎの Markdown は作らない。状態は Hub、方針は Hub の memory、手順は docs/operations.md に置く |
@@ -22,8 +22,8 @@ Conductor の長期記憶の設計 (docs/design/conductor-memory.md 3.2/6節) �
 | 9 | dotfiles-stash-breaks-live-settings.md | fact | dotfiles の stash で動いている設定が外れる。~/.claude は dotfiles そのもので、stash や pull で settings.json が書き換わる |
 | 10 | verify-ui-all-screens-scrolled.md | lesson | 画面は全画面をスクロールして撮る。スマホとデスクトップ、ライトとダーク、スケルトンが消えてから撮り、遅さは測って不具合にする |
 | 11 | conductor-touches-quartetto-not-games.md | lesson | Conductor は mods は直すがゲームは触らない。ゲームは Worker に任せ、穴は仕組みを直す。Mac の使用可否は人間の言葉を Hub の enabled に写す |
-| 12 | <Mac の名前>-verify-stacking-crash.md | lesson | m1 で verify を積み重ねない。push のやり直しで vitest が残り Unity と重なって m1 が落ちた。落ちたら1回で止めて片付ける |
-| 13 | no-assumed-human-ownership.md | lesson | 人間は m1 を触らない。m1 のプロセスを人間のものと決めつけない。Unity は本クローンで1つだけにする |
+| 12 | <Mac の名前>-verify-stacking-crash.md | lesson | Conductor の台で verify を積み重ねない。push のやり直しで vitest が残り Unity と重なって Conductor の台が落ちた。落ちたら1回で止めて片付ける |
+| 13 | no-assumed-human-ownership.md | lesson | 人間は Conductor の台を触らない。Conductor の台のプロセスを人間のものと決めつけない。Unity は本クローンで1つだけにする |
 
 ## 移行の手順 (承認後)
 
@@ -43,4 +43,4 @@ Hub へ移したもの（同内容が Hub に無かった5件）:
 | 10 | verify-ui-all-screens-scrolled.md | mem_fa2181b8652f49c3 |
 | 12 | <Mac の名前>-verify-stacking-crash.md | mem_bf272dc2797643ef |
 
-Hub に同内容があり移さなかったもの: 1（mem_afd03c1e1c934668）、2（mem_a69a1f844a364248）、4（mem_148898f63bf54953）、5（m1 で mod のツールが外れる件の fact）、6（mem_4aecd9603c0448ed）、8（mem_99d4d3d1c77f4aff）、11（mem_652eb7b095fe4d14）、13（mem_62556d917f13456f）。
+Hub に同内容があり移さなかったもの: 1（mem_afd03c1e1c934668）、2（mem_a69a1f844a364248）、4（mem_148898f63bf54953）、5（Conductor の台で mod のツールが外れる件の fact）、6（mem_4aecd9603c0448ed）、8（mem_99d4d3d1c77f4aff）、11（mem_652eb7b095fe4d14）、13（mem_62556d917f13456f）。

@@ -388,7 +388,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_console_reply",
     description:
-      "Console の会話に返事を足す (POST /v1/console/replies)。ターンの文は自動で Console に出るので、ここには人間の発言への先の一言かターン途中の急ぎだけを書き、同じことをターンの文で繰り返さない。台は名前（m1・m5・w1）で書く。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く。in_reply_to の発言が作業の症状・不具合・直してほしい点なら、symptom_task_id にそのタスクの id (場面は symptom_scene) を渡すと、発言の原文がそのタスクの症状に写り、受け取りで1件ずつ見ることになる",
+      "Console の会話に返事を足す (POST /v1/console/replies)。ターンの文は自動で Console に出るので、ここには人間の発言への先の一言かターン途中の急ぎだけを書き、同じことをターンの文で繰り返さない。台は Hub の台の id で書く。image_paths に手元の画像の絶対パス (png/jpg/webp) を渡すと返事に画像が付く。in_reply_to の発言が作業の症状・不具合・直してほしい点なら、symptom_task_id にそのタスクの id (場面は symptom_scene) を渡すと、発言の原文がそのタスクの症状に写り、受け取りで1件ずつ見ることになる",
     schema: {
       type: "object",
       properties: {

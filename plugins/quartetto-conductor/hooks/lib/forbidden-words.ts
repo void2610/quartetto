@@ -1,4 +1,4 @@
-// 人間に出す文の禁じ語。台は名前 (m1・m5・w1) で書く。qt_console_reply は断り、ターンの文は1回だけ差し戻す
+// 人間に出す文の禁じ語。台は Hub の台の id で書く。qt_console_reply は断り、ターンの文は1回だけ差し戻す
 import { enqueue } from "./wake-queue.js";
 
 /** 禁じ語の一覧はここ1か所にまとめる。長い語を先に置き、見つけた語をそのまま返す */
@@ -11,7 +11,7 @@ export function findForbiddenHumanWord(text: string): string | null {
 
 /** qt_console_reply を断るときの文 */
 export function forbiddenHumanWordRefusal(word: string): string {
-  return `「${word}」は使わないでください。台は名前（m1・m5・w1）で書く`;
+  return `「${word}」は使わないでください。台は Hub の台の id で書く`;
 }
 
 export type ForbiddenWordsResult = "bounced" | "passed";
@@ -42,7 +42,7 @@ export function checkForbiddenHumanWords(
       ref: "forbidden-words",
       action: "ask",
       category: "attention",
-      text: `ターンの文に「${word}」があります。人間にはどの台か分かりません。台は名前（m1・m5・w1）で書き、必要なら訂正を出してください。`,
+      text: `ターンの文に「${word}」があります。人間にはどの台か分かりません。台は Hub の台の id で書き、必要なら訂正を出してください。`,
       dedupe: `forbidden-words:${turnId ?? now}`,
     },
     now,
