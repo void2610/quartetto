@@ -5,6 +5,7 @@ import {
   replyBlockedByPermissionCard,
   replyLanded,
 } from "../src/driver.js";
+import { buildPermissionNameSets } from "../src/state.js";
 
 describe("replyLanded (reply が会話に届いたかの確認)", () => {
   const sent =
@@ -61,15 +62,26 @@ describe("許可のカードへの対応 (approve / deny / reply)", () => {
   it("ほかのスレッドのカードでは B への reply を止めず、A への reply は止める", () => {
     const cardFromA =
       "MuseにBrowserを使用してこのウェブサイトを開くを許可しますか？\nこのタスクはサイドチャット「スレッドA」から来ています。\n一度だけ許可\n許可しない";
-    expect(replyBlockedByPermissionCard(cardFromA, "スレッドB")).toBeNull();
-    expect(replyBlockedByPermissionCard(cardFromA, "スレッドA")).toContain(
-      "許可のカードが出ているため返信できません",
-    );
+    expect(
+      replyBlockedByPermissionCard(
+        cardFromA,
+        buildPermissionNameSets({ currentTitle: "スレッドB", otherTitles: ["スレッドA"] }),
+      ),
+    ).toBeNull();
+    expect(
+      replyBlockedByPermissionCard(
+        cardFromA,
+        buildPermissionNameSets({ currentTitle: "スレッドA", otherTitles: ["スレッドB"] }),
+      ),
+    ).toContain("許可のカードが出ているため返信できません");
   });
 
   it("見出しの行が無いカードは今どおり reply を止める", () => {
     expect(
-      replyBlockedByPermissionCard("許可しますか？\n許可する\n許可しない", "スレッドB"),
+      replyBlockedByPermissionCard(
+        "許可しますか？\n許可する\n許可しない",
+        buildPermissionNameSets({ currentTitle: "スレッドB" }),
+      ),
     ).toContain("許可のカードが出ているため返信できません");
   });
 
@@ -80,5 +92,19 @@ describe("許可のカードへの対応 (approve / deny / reply)", () => {
       "許可のカードが出ているため返信できません",
     );
     expect(replyBlockedByPermissionCard(card)).toContain("許可しますか？");
+  });
+
+  it("reply の時間切れ直前の読み直しで自分のカードが見つかれば承認待ちの文で返る", () => {
+    // 送信前はカードが見えず、時間切れ直前の読み直しで初めて自分のカードが読めた形
+    const names = buildPermissionNameSets({
+      currentTitle: "SSH github:22 自動承認の原因調査",
+      ownPanelTitles: ["SSH 許可カードを自動承認表に合わせる"],
+      otherTitles: ["別のスレッド"],
+    });
+    const lateCard =
+      "MuseにSSH経由でgithubに接続することを許可しますか？\nこのタスクはサイドチャット「SSH 許可カードを自動承認表に合わせる」から来ています。\n一度だけ許可\n許可しない";
+    expect(replyBlockedByPermissionCard(lateCard, names)).toContain(
+      "許可のカードが出ているため返信できません",
+    );
   });
 });

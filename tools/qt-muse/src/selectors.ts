@@ -44,6 +44,9 @@ export const SELECTORS = {
   /** 入力欄の上に出る承認カード (2026-12-12 実測)。同じ testid の背景承認バナー (審査だけ、2026-12-13 実測) は除く */
   approvalCardCss:
     '[data-testid="hatch-inline-approval-card"]:not([data-hatch-background-approval-surface="true"])',
+  /** 同じ testid の背景の形。審査だけのバナーと、ボタン対のある本物の求めの両方があるため分けて読む */
+  backgroundApprovalCardCss:
+    '[data-testid="hatch-inline-approval-card"][data-hatch-background-approval-surface="true"]',
   /** 承認カードの主ボタン (2026-12-12 実測: 「このタスクに許可」に付く印。「常に許可」には付かない) */
   approvalPrimaryCss: '[data-hatch-approval-primary-action="true"]',
   /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある。接続の許可のカードは「一度だけ許可」。
