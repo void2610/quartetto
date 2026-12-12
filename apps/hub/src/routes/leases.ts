@@ -255,14 +255,14 @@ export async function computeCandidates(
     reason: string | null,
     row: Capacity,
   ) => {
-    const poolId = provider?.pool_id ?? agent.pool_id;
+    const poolId = row.provider_pool_id ?? row.agent_pool_id;
     const pool = provider?.pool_id
       ? {
           active: row.provider_pool_active,
           capacity: row.provider_pool_capacity,
           paused_until: row.provider_pool_paused_until,
         }
-      : agent.pool_id
+      : row.agent_pool_id
         ? {
             active: row.agent_pool_active,
             capacity: row.agent_pool_capacity,

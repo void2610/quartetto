@@ -17,6 +17,7 @@ import { type EventRow, eventOut } from "./console-events.js";
 import type { taskQueries } from "./console-tasks.js";
 import { parseJson } from "./db/helpers.js";
 import { notFound } from "./errors.js";
+import { agentPoolSql } from "./pool-sql.js";
 import { readRelayAgentConnected } from "./relay-status.js";
 
 /** D1 は1つの文に100個までしか値を結べないため、IN (...) はこの件数ずつに分ける */
@@ -68,8 +69,8 @@ export function resourceQueries(
       db
         .prepare(
           `SELECT pool_id, COUNT(*) AS n FROM (
-             SELECT l.id AS lease_id, a.pool_id AS pool_id FROM leases l JOIN agents a ON a.id = l.agent_id
-             WHERE l.status = 'active' AND a.pool_id IS NOT NULL
+             SELECT l.id AS lease_id, ${agentPoolSql("a")} AS pool_id FROM leases l JOIN agents a ON a.id = l.agent_id
+             WHERE l.status = 'active' AND ${agentPoolSql("a")} IS NOT NULL
              UNION
              SELECT l.id AS lease_id, pr.pool_id AS pool_id FROM leases l JOIN providers pr ON pr.id = l.provider_id
              WHERE l.status = 'active' AND pr.pool_id IS NOT NULL

@@ -1,6 +1,4 @@
-import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import type {
-  ConsoleAgentItem,
   ConsoleHostItem,
   ConsoleLeaseItem,
   ConsoleSnapshot,
@@ -9,9 +7,7 @@ import type {
 import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
 
 export { agentKindLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
-export function displayedPoolId(agent: ConsoleAgentItem) {
-  return agent.pool_id ?? agentDefinition(agent.kind)?.usage?.poolId;
-}
+export { agentPoolId as displayedPoolId } from "@quartetto/core/pure/agent-catalog";
 
 export function poolStatusChip(pool: ConsoleSnapshot["pools"][number], now: Date) {
   const paused = pool.paused_until !== null && new Date(pool.paused_until) > now;
