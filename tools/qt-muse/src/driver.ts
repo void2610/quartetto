@@ -956,9 +956,17 @@ export class MuseDriver {
           ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
           : [];
       const activeLines = active.flatMap((a) => a.lines);
-      const threadOpenItems = parsedPanel.filter((p) => p.item && !p.item.done).length;
+      const matchedItems = parsedPanel.filter((p) => p.item);
+      const threadOpenItems =
+        !panelRaw || (panelRaw.items.length > 0 && matchedItems.length === 0)
+          ? null
+          : matchedItems.filter((p) => !p.item?.done).length;
       // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
-      const queuedLost = settleQueuedReplies(taskUrl, texts, stop !== null || threadOpenItems >= 1);
+      const queuedLost = settleQueuedReplies(
+        taskUrl,
+        texts,
+        stop !== null || (threadOpenItems ?? 0) >= 1,
+      );
       // 別のサイドチャットの走査は、状態の取り出しのたびにはしない。
       // 作業中の信号があるのにカードが見えず、最後の発言と表示が5分以上
       // 変わっていないときだけ、30秒を上限に走査する。同じ lease で一度

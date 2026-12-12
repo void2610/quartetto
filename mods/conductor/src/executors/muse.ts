@@ -52,7 +52,7 @@ interface QtMuseOutput {
   /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過 */
   panel_active_lines?: string[];
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
-  thread_open_items?: number;
+  thread_open_items?: number | null;
   panel_active_last?: string | null;
 }
 
