@@ -80,6 +80,7 @@ const fakeDriver: DriverLike = {
   reply: async () => ({ ok: true }),
   approve: async () => ({ ok: true }),
   approveSite: async (_url, domain) => ({ ok: true, site: domain }) as { ok: true },
+  approveAuto: async () => ({ ok: true, chat_title: "自動承認のサイドチャット" }),
   deny: async () => ({ ok: true }),
   cancel: async () => ({ ok: true, diagnostics: "d" }),
   archive: async () => ({ ok: true, archived: true }),
@@ -156,6 +157,12 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
         parseArgs(["approve", "--task", "u", "--site", "googlevideo.com"]),
       ),
     ).toEqual({ ok: true, site: "googlevideo.com" });
+  });
+
+  it("approve に --auto-approve true があれば、自動承認へ渡し押したサイドチャットを返す", async () => {
+    expect(
+      await runCommand(fakeDriver, parseArgs(["approve", "--task", "u", "--auto-approve", "true"])),
+    ).toEqual({ ok: true, chat_title: "自動承認のサイドチャット" });
   });
 
   it("archive は --task のスレッドをドライバへ渡す", async () => {

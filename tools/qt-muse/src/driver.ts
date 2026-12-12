@@ -62,6 +62,7 @@ import {
   SIDE_CHAT_SCAN_TIMEOUT_MS,
   approveBlockedReason,
   approveSiteBlockedReason,
+  autoApproveBlockedReason,
   buttonLabelMatches,
   decideSideChatScan,
   detectMuseError,
@@ -1683,7 +1684,11 @@ export class MuseDriver {
     return permissionCardPresent(labels);
   }
 
-  /** 許可のカードのボタンを押し、カードが消えたことを確かめてから ok を返す */
+  /**
+   * 許可のカードのボタンを押し、カードが消えたことを確かめてから ok を返す。
+   * 別のサイドチャットで押したときは、その見出しを chat_title で返す
+   * (見張りが Hub の記録に「どのサブチャットで押したか」を書くため)
+   */
   private async pressPermissionButton(
     taskUrl: string,
     parts: readonly string[],
@@ -1691,7 +1696,7 @@ export class MuseDriver {
     missingName: string,
     exactNames: readonly string[] = [],
     blockedReason: (cardText: string | null) => string | null = () => null,
-  ): Promise<{ ok: true }> {
+  ): Promise<{ ok: true; chat_title?: string }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
@@ -1767,14 +1772,14 @@ export class MuseDriver {
           diagnostics,
         );
       }
-      return { ok: true };
+      return { ok: true, chat_title: pressed.title };
     } finally {
       await this.close();
     }
   }
 
   /** 承認カードのボタンを押す。会話の列の中にある承認ボタンだけを押す */
-  async approve(taskUrl: string): Promise<{ ok: true }> {
+  async approve(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
     return this.pressPermissionButton(
       taskUrl,
       SELECTORS.approvalNameParts,
@@ -1786,7 +1791,7 @@ export class MuseDriver {
   }
 
   /** 指定のドメインの情報共有のカードで「このサイトで常に許可」を押す。動画を 1 本取るたびにカードが出て一度だけの許可では進まないため */
-  async approveSite(taskUrl: string, domain: string): Promise<{ ok: true }> {
+  async approveSite(taskUrl: string, domain: string): Promise<{ ok: true; chat_title?: string }> {
     return this.pressPermissionButton(
       taskUrl,
       [],
@@ -1797,8 +1802,25 @@ export class MuseDriver {
     );
   }
 
+  /**
+   * 自動で押してよい表に合う承認だけを「このサイトで常に許可」で押す。
+   * 押す直前に実際のカードの文を表と照らし直すので、表に無い求め
+   * (Cloudflare の execute など) では「一度だけ許可」も押さずに失敗する。
+   * 押せなかったら呼び出し側 (mod) がいまどおり Conductor を起こす
+   */
+  async approveAuto(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
+    return this.pressPermissionButton(
+      taskUrl,
+      [],
+      "approve-auto",
+      "このサイトで常に許可の",
+      SELECTORS.approvalSiteExactNames,
+      autoApproveBlockedReason,
+    );
+  }
+
   /** 許可のカードで「許可しない」を押す */
-  async deny(taskUrl: string): Promise<{ ok: true }> {
+  async deny(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
     return this.pressPermissionButton(taskUrl, SELECTORS.denyNameParts, "deny", "許可しない");
   }
 

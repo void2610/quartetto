@@ -1,6 +1,10 @@
 import { limitHandoffOf } from "@quartetto/core/pure/agents-hosts";
 import { activityLine, consoleMessageHead } from "@quartetto/core/pure/console";
 import { deliverableUrls } from "@quartetto/core/pure/deliverable";
+import {
+  type AutoPermissionApproval,
+  autoPermissionApproval,
+} from "@quartetto/core/pure/permission-approval";
 import { symptomsDetail } from "./acceptance.js";
 import { type AgendaStaleRef, staleAgendaNote } from "./agenda-stale.js";
 import { closeCancelledTaskLeases } from "./cancelled-leases.js";
@@ -430,9 +434,19 @@ export interface WakeDeps {
     observed_at?: number;
     deliverable_waiting?: boolean;
     approval_waiting?: boolean;
+    permission_request?: string;
+    permission_chat_title?: string;
   } | null>;
   /** FIX-11: 報告のやり直しを求める送信 (register が差し込む) */
   sendExec?: (lease: ActiveLease, text: string) => Promise<void>;
+  /**
+   * 自動で押してよい表に合う承認を、Conductor を起こさずに押す (register が差し込む)。
+   * 押したサイドチャットの見出しが分かれば返す。押せなければ例外にする
+   */
+  approveAutoExec?: (
+    lease: ActiveLease,
+    approval: AutoPermissionApproval,
+  ) => Promise<{ chat_title: string | null }>;
   /** 停滞した Worker へ作業を止めずに送る急かし。無ければ sendExec で送る */
   nudgeExec?: (lease: ActiveLease, text: string) => Promise<void>;
 }
@@ -1103,6 +1117,51 @@ export async function wakeTick(
       }
       if ((status.note ?? "").includes("状態を読めませんでした")) continue;
       observeMotion(lease.id, status, now);
+      // 自動で押してよい表に合う承認 (いまは SSH 経由で github・ポート 22 の1行) は、
+      // Conductor を起こさずに見張りが「このサイトで常に許可」を押す。
+      // 表に無い求めは「一度だけ許可」も押さず、いまどおり起こしに出す。
+      // 押せなかったときもいまどおり起こしに出し、同じ求めは押し直さない
+      // (控えの approvalRequest で見分ける)
+      const approvalKey = status.approval_waiting
+        ? `${status.permission_chat_title ?? ""}\n${status.permission_request ?? ""}`
+        : undefined;
+      const autoApproval =
+        status.state === "needs_input" && status.approval_waiting
+          ? autoPermissionApproval(status.permission_request)
+          : null;
+      // 押した求めが走査の控えからもう一度返っても、押し直さず起こしにも出さない
+      if (autoApproval && state.execStatusCache[lease.id]?.autoApprovedRequest === approvalKey) {
+        continue;
+      }
+      if (
+        autoApproval &&
+        deps.approveAutoExec &&
+        state.execStatusCache[lease.id]?.approvalRequest !== approvalKey
+      ) {
+        const pressed = await deps.approveAutoExec(lease, autoApproval).catch(() => null);
+        if (pressed) {
+          state.execStatusCache = {
+            ...state.execStatusCache,
+            [lease.id]: {
+              ...state.execStatusCache[lease.id],
+              autoApprovedRequest: approvalKey,
+            },
+          };
+          const chatTitle = pressed.chat_title ?? status.permission_chat_title ?? null;
+          await recordWatch(
+            lease,
+            "permission_auto_approved",
+            `${chatTitle ? `サイドチャット「${chatTitle}」` : "この lease のサブチャット"}で承認「${autoApproval.request}」を「${autoApproval.button}」で自動で許可しました`,
+            {
+              rule: autoApproval.id,
+              button: autoApproval.button,
+              permission_request: status.permission_request ?? autoApproval.request,
+              permission_chat_title: chatTitle,
+            },
+          );
+          continue;
+        }
+      }
       // 途中で公開した Artifact は、状態が変わらなくてもタスクの成果物へ載せる
       await reportPublishedArtifacts(caps, hubUrl, lease, status.published_artifacts);
       // 完了の関門: 済んだ報告に成果物の URL が無ければ完了として受けず、URL を求めて needs_input にする
@@ -1261,7 +1320,12 @@ export async function wakeTick(
         status.state === "finished" &&
         reportKey !== undefined &&
         reportKey !== prev.reportKey;
-      if (prev?.state === status.state && !reportedAgain) {
+      // 承認の求めが出た・替わったときは、状態が同じ needs_input でも変化として扱う
+      // (自動承認に失敗した求めを起こしに出すため)
+      const approvalChanged =
+        (prev?.approvalWaiting ?? false) !== (status.approval_waiting ?? false) ||
+        prev?.approvalRequest !== approvalKey;
+      if (prev?.state === status.state && !reportedAgain && !approvalChanged) {
         state.execStatusCache = {
           ...state.execStatusCache,
           [lease.id]: {
@@ -1272,6 +1336,11 @@ export async function wakeTick(
             epoch: state.leaseEpoch[lease.id] ?? 0,
             deliverableWaiting: status.deliverable_waiting ?? prev.deliverableWaiting,
             approvalWaiting: status.approval_waiting ?? prev.approvalWaiting,
+            approvalRequest: approvalKey,
+            autoApprovedRequest:
+              approvalKey && prev.autoApprovedRequest === approvalKey
+                ? prev.autoApprovedRequest
+                : undefined,
           },
         };
         if (state.execStatusPending[lease.id]) {
@@ -1331,6 +1400,11 @@ export async function wakeTick(
           epoch: state.leaseEpoch[lease.id] ?? 0,
           deliverableWaiting: status.deliverable_waiting ?? false,
           approvalWaiting: status.approval_waiting ?? false,
+          approvalRequest: approvalKey,
+          autoApprovedRequest:
+            approvalKey && prev?.autoApprovedRequest === approvalKey
+              ? prev.autoApprovedRequest
+              : undefined,
         },
       };
       if (reportedAgain) {
