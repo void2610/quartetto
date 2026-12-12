@@ -1,6 +1,10 @@
 // EX-05: 契約は実行先の外でも検証する。qt-report を core のスキーマで検証し、
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
 // PR の head がそのブランチであることを確かめる (FIX-22)。
+// 報告のブランチが `<QT-BRANCH>-` で始まる別名も受け入れる。前の段のコミットが
+// main に入って元の作業ブランチへ早送りで押せないとき、Worker は main の上に
+// 作り直して別名へ押すのが正しい振る舞いのため。受け入れたら exec-tools が
+// lease の brief_branch をその名前に更新する。
 // FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
 // FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
 // FIX-32 (4): GitHub の MCP が無いローカルの Conductor では gh で確かめる (github.ts)。
@@ -159,6 +163,11 @@ function reportCommits(report: { artifacts?: { kind: string; ref: string }[] | n
   return (report.artifacts ?? []).filter((a) => normalizeArtifactKind(a.kind, a.ref) === "commit");
 }
 
+/** 報告のブランチを受け入れるか。QT-BRANCH と同じか、`<QT-BRANCH>-` で始まる別名なら受け入れる */
+export function isAcceptedReportBranch(expectedBranch: string, reportBranch: string): boolean {
+  return reportBranch === expectedBranch || reportBranch.startsWith(`${expectedBranch}-`);
+}
+
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
   toolCall: ToolCall,
@@ -191,7 +200,7 @@ export async function verifyFinished(
     typeof lease.lease.external_ref?.brief_branch === "string"
       ? (lease.lease.external_ref.brief_branch as string)
       : null;
-  if (report.branch && expectedBranch && report.branch !== expectedBranch) {
+  if (report.branch && expectedBranch && !isAcceptedReportBranch(expectedBranch, report.branch)) {
     problems.push(
       `報告のブランチ (${report.branch}) が指示書の QT-BRANCH (${expectedBranch}) と一致しません`,
     );
@@ -226,8 +235,11 @@ export async function verifyFinished(
         `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,
       );
     }
+    // コミットの在りかは、受け入れた報告のブランチ (別名ならその名前) で確かめる
     const target =
-      expectedBranch ?? requireBranchPolicy(lease.project.config, lease.project.id).base;
+      report.branch && expectedBranch && isAcceptedReportBranch(expectedBranch, report.branch)
+        ? report.branch
+        : (expectedBranch ?? requireBranchPolicy(lease.project.config, lease.project.id).base);
     const repoFull = parseRepoFull(lease.project.repo);
     const commits = reportCommits(report).map((a) => a.ref);
     // 上限の最中は GitHub を叩かず、戻る時刻まで確かめを延ばす (上限を分け合っているため)
