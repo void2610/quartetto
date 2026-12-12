@@ -530,6 +530,100 @@ describe("EX-05 検証", () => {
     );
     expect(listed).toEqual(["work/tsk_0123456789abcdef"]);
   });
+
+  it("EX-05: コミットの URL が指すリポジトリで確かめる (プロジェクトは作業ブランチ、別は既定のブランチ)", async () => {
+    const branchCtx: LeaseWithContext = {
+      ...ctx,
+      lease: {
+        ...ctx.lease,
+        external_ref: {
+          session_id: "sess-1",
+          brief_branch: "work/tsk_0123456789abcdef",
+          brief_pr: "none",
+        },
+      },
+      project: {
+        id: "demo",
+        repo: "https://github.com/sample-team/demo",
+        config: { branch_policy: { mode: "direct", base: "main" } },
+      },
+    };
+    const report = (ref: string) =>
+      [
+        "```qt-report",
+        JSON.stringify({
+          lease_id: "lse_0123456789abcdef",
+          task_id: "tsk_0123456789abcdef",
+          status: "done",
+          summary: "push しました",
+          branch: "work/tsk_0123456789abcdef",
+          questions: [],
+          artifacts: [{ kind: "commit", ref }],
+        }),
+        "```",
+      ].join("\n");
+    // demo の作業ブランチと nix-config の main のどちらも、先端 aaaa1111 の親が bbbb2222
+    const listed: string[] = [];
+    const git = (tool: string, input: Record<string, unknown>) => {
+      if (tool.endsWith("get_repository")) {
+        expect(`${input.owner}/${input.repo}`).toBe("sample-team/nix-config");
+        return { default_branch: "main" };
+      }
+      if (tool.endsWith("list_commits")) {
+        listed.push(`${input.owner}/${input.repo}@${input.sha}`);
+        return [{ sha: "aaaa1111" }];
+      }
+      if (tool.endsWith("get_commit")) {
+        return input.sha === "aaaa1111" ? { parents: [{ sha: "bbbb2222" }] } : { parents: [] };
+      }
+      throw new Error(`unexpected ${tool}`);
+    };
+    const caps = fakeCaps(git);
+    // プロジェクトのリポジトリの作業ブランチにあるコミットは通り、無いものは断る
+    expect(
+      (
+        await verifyFinished(
+          caps.toolCall,
+          branchCtx,
+          report("https://github.com/sample-team/demo/commit/bbbb2222"),
+        )
+      ).state,
+    ).toBe("finished");
+    const demoMissing = await verifyFinished(
+      caps.toolCall,
+      branchCtx,
+      report("https://github.com/sample-team/demo/commit/cccc3333"),
+    );
+    expect(demoMissing.state).toBe("needs_input");
+    if (demoMissing.state === "needs_input") {
+      expect(demoMissing.questions.join(" ")).toContain(
+        "sample-team/demo の work/tsk_0123456789abcdef",
+      );
+    }
+    // 別のリポジトリ (nix-config) の既定のブランチにあるコミットは、作業ブランチを見ずに通る
+    listed.length = 0;
+    expect(
+      (
+        await verifyFinished(
+          caps.toolCall,
+          branchCtx,
+          report("https://github.com/sample-team/nix-config/commit/bbbb2222"),
+        )
+      ).state,
+    ).toBe("finished");
+    expect(listed).toEqual(["sample-team/nix-config@main"]);
+    // そのリポジトリに無いコミットは、見たリポジトリとブランチを書いて断る
+    const otherMissing = await verifyFinished(
+      caps.toolCall,
+      branchCtx,
+      report("https://github.com/sample-team/nix-config/commit/cccc3333"),
+    );
+    expect(otherMissing.state).toBe("needs_input");
+    if (otherMissing.state === "needs_input") {
+      expect(otherMissing.questions.join(" ")).toContain("sample-team/nix-config の main");
+      expect(otherMissing.questions.join(" ")).toContain("EX-05");
+    }
+  });
 });
 
 describe("応答の本文が読めないとき", () => {
