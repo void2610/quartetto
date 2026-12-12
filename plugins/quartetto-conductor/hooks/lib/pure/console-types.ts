@@ -223,6 +223,7 @@ export interface ConsolePoolItem {
 
 /** Hub の agents の1件 (docs/design/agents-hosts.md)。active は active な lease の数 */
 export interface ConsoleAgentItem {
+  is_primary?: boolean;
   id: string;
   kind: string;
   name: string;
@@ -565,7 +566,7 @@ export interface ConsoleApiShape {
   /** エージェントの使う／使わない・同時に動かせる数を変える。指定した項目だけ変え、無ければ断る */
   updateAgentSettings(
     id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
+    input: { is_primary?: unknown; enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }>;
   updateProviderSettings(
     id: string,

@@ -85,10 +85,30 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
   };
 
   // エージェントと台の使う／使わない・同時に動かせる数 (リソース画面の「…」)
-  const updateAgentSettings = (
+  const updateAgentSettings = async (
     id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
-  ): Promise<{ ok: boolean }> => updateSettings("agents", id, input);
+    input: { is_primary?: unknown; enabled?: unknown; max_concurrency?: unknown },
+  ): Promise<{ ok: boolean }> => {
+    if (input.is_primary === undefined) return updateSettings("agents", id, input);
+    if (
+      input.is_primary !== true ||
+      input.enabled !== undefined ||
+      input.max_concurrency !== undefined
+    ) {
+      throw new Error("プライマリの変更は単独で指定してください");
+    }
+    const result = await db
+      .prepare(
+        `INSERT INTO primary_agent (singleton,agent_id)
+       SELECT 1,id FROM agents WHERE id = ? AND kind <> 'conductor' AND enabled = 1
+       ON CONFLICT(singleton) DO UPDATE SET agent_id = excluded.agent_id`,
+      )
+      .bind(id)
+      .run();
+    if (!result.meta.changes) return { ok: false };
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
 
   const updateHostSettings = (
     id: string,
