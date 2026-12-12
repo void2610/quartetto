@@ -289,6 +289,36 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     expect((await req("/v1/providers/nope")).status).toBe(404);
   });
 
+  it("新しい提供先は 1 行足すだけで候補に出て lease が取れる", async () => {
+    expect(
+      (
+        await put(
+          "/v1/providers/new-provider",
+          providerBody({
+            name: "New Provider",
+            base_url: "https://new.example/anthropic",
+            api_key_file: "openrouter",
+            model: "new/model",
+            sort_order: 5,
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    const list = (await req("/v1/candidates?project_id=game&requires=coding")).body
+      .candidates as Body[];
+    const mine = list.filter((c) => c.provider_id === "new-provider");
+    expect(mine.map((c) => `${c.host_id}:${c.available}`)).toEqual(["mac-a:true", "mac-b:true"]);
+    const res = await post("/v1/leases", {
+      project_id: "game",
+      agent_id: "claude-api",
+      provider_id: "new-provider",
+      requires: ["coding"],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.provider_id).toBe("new-provider");
+    await post(`/v1/leases/${res.body.id}/release`, {});
+  });
+
   it("新しいエージェントは 1 行足すだけで候補に出て lease が取れる (Codex)", async () => {
     expect(
       (
