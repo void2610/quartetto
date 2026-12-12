@@ -1,4 +1,5 @@
 import type {
+  ConsoleAgendaChange,
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
   ConsoleAgentDetail,
@@ -52,7 +53,8 @@ export interface AppProps {
   onLoadMemory?: () => Promise<ConsoleMemoryData>;
   /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
   onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
-  /** 控えの画面の1ページを引く。無ければ空の画面を出す */
+  onChangeAgenda?: (command: ConsoleAgendaChange) => Promise<void>;
+  /** 確認事項の画面の1ページを引く。無ければ空の画面を出す */
   onLoadAgenda?: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
   onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;

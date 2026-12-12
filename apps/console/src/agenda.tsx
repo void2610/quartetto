@@ -1,6 +1,7 @@
 // 確認事項の画面 (Agenda.dc.html)。判断のカード以外の確認事項を、未完了の項目と
-// 直近7日に完了した項目に分けて出す。操作のボタンは置かない
+// 直近7日に完了した項目に分けて出す。
 import type {
+  ConsoleAgendaChange,
   ConsoleAgendaListItem,
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
@@ -9,6 +10,7 @@ import type {
 import { routeHash } from "@quartetto/core/pure/console";
 import { ClipboardList, Clock, Hourglass, MessageCircle, SquareCheckBig } from "lucide-react";
 import * as React from "react";
+import { AgendaActions } from "./agenda-actions.js";
 import { MoreButton, useCursorList } from "./cursor-list.js";
 import { LinkedText } from "./linked-text.js";
 import { formatJst, relativeText } from "./view.js";
@@ -17,6 +19,7 @@ export interface AgendaViewProps {
   /** 未完了の確認事項 (判断のカード以外) の件数。タブと左の一覧で同じ数を使う */
   openCount?: number;
   now: Date;
+  onChange?: (command: ConsoleAgendaChange) => Promise<void>;
   onLoad: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
 }
 
@@ -114,16 +117,19 @@ function bodyText(item: ConsoleAgendaListItem): string {
 }
 
 /** 確認事項の画面 (左の一覧の「確認事項」)。開いたときとタブを押したときだけ読む */
-export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
-  const [status, setStatus] = React.useState<ConsoleAgendaListStatus>("open");
+export function AgendaView({ openCount, now, onLoad, onChange }: AgendaViewProps) {
+  const [query, setQuery] = React.useState<{ status: ConsoleAgendaListStatus }>({ status: "open" });
+  const { status } = query;
+  const setStatus = (status: ConsoleAgendaListStatus) => setQuery({ status });
+  const reload = () => setQuery((prev) => ({ ...prev }));
   const [openIds, setOpenIds] = React.useState<ReadonlySet<string>>(new Set());
   const load = React.useCallback(
     (cursor?: string) => {
-      if (cursor !== undefined) return onLoad({ status, cursor });
+      if (cursor !== undefined) return onLoad({ ...query, cursor });
       setOpenIds(new Set());
-      return onLoad({ status });
+      return onLoad(query);
     },
-    [status, onLoad],
+    [query, onLoad],
   );
   const { state, loadMore } = useCursorList(load);
 
@@ -206,14 +212,23 @@ export function AgendaView({ openCount, now, onLoad }: AgendaViewProps) {
               >
                 {group ? <h2 className="agenda-group-label">{GROUP_LABELS[group]}</h2> : null}
                 {items.map((item) => (
-                  <AgendaRow
-                    key={item.id}
-                    item={item}
-                    status={status}
-                    now={now}
-                    open={openIds.has(item.id)}
-                    onToggle={() => toggle(item.id)}
-                  />
+                  <div className="agenda-entry" key={item.id}>
+                    <AgendaRow
+                      item={item}
+                      status={status}
+                      now={now}
+                      open={openIds.has(item.id)}
+                      onToggle={() => toggle(item.id)}
+                    />
+                    {onChange && (
+                      <AgendaActions
+                        item={item}
+                        status={status}
+                        change={onChange}
+                        reload={reload}
+                      />
+                    )}
+                  </div>
                 ))}
               </section>
             ))}
