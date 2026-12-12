@@ -560,12 +560,12 @@ export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   const level = ctx.usageLevel ?? "ok";
   if (level === "ok") return null;
   // executor を省くと候補順に Claude の Worker が選ばれうるので、それも止める
-  const executor = inputString(call.input, "executor_id");
+  const executor = inputString(call.input, "agent_id") || inputString(call.input, "executor_id");
   if (executor && !(ctx.claudeExecutorIds ?? []).includes(executor)) return null;
   if (ctx.usageGrantedUntil && (ctx.nowMs ?? Date.now()) < ctx.usageGrantedUntil) return null;
   const where = level === "stop" ? "上限の手前" : "節約の水準";
   return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（executor_id: "muse"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
+    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。新しい作業は Muse（agent_id: "muse"）に渡してください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
   );
 }
 
@@ -612,11 +612,11 @@ export function checkG16(call: ToolCallLike): GuardDecision | null {
 // --- G-17: Claude の Worker は Conductor と使用量を取り合うので、Muse にできない作業にだけ使う ---
 export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
   if (!/qt_exec_start$/.test(call.tool)) return null;
-  const executor = inputString(call.input, "executor_id");
+  const executor = inputString(call.input, "agent_id") || inputString(call.input, "executor_id");
   if (executor && !(ctx.claudeExecutorIds ?? []).includes(executor)) return null;
   if (inputString(call.input, "claude_reason").trim()) return null;
   return deny(
-    'Worker はまず Muse（executor_id: "muse"）に渡します。Mac や Windows の上でしかできない（Unity・UE・実機・その台の手元の道具）、人間が Claude の Worker を名指しした、のように Muse にできない理由があるときだけ、claude_reason にその理由を書いて呼び直してください。executor_id を省くと Claude の Worker が選ばれうるので、Muse なら executor_id: "muse" を書いてください (G-17)',
+    'Worker はまず Muse（agent_id: "muse"）に渡します。Mac や Windows の上でしかできない（Unity・UE・実機・その台の手元の道具）、人間が Claude の Worker を名指しした、のように Muse にできない理由があるときだけ、claude_reason にその理由を書いて呼び直してください。agent_id を省くと Claude の Worker が選ばれうるので、Muse なら agent_id: "muse" を書いてください (G-17)',
   );
 }
 
