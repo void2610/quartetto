@@ -42,6 +42,34 @@ async function makeExecutor(id: string, opts: Record<string, unknown> = {}): Pro
     executorBody(typeof kind === "string" ? kind : "claude-cloud", id, rest),
   );
   expect(res.status).toBe(200);
+  // 配り先はエージェントと台の計算で決まるので、同じ id のエージェントと専用の台も作る
+  const config = (rest.config ?? {}) as Record<string, unknown>;
+  const host = await put(`/v1/hosts/${id}-host`, {
+    name: `${id}-host`,
+    start: "relay",
+    max_concurrency: null,
+    one_lease_per_project: config.one_lease_per_project === true,
+    access_policy: null,
+    config: { ssh_host: `${id}-host`, platform: "darwin", repo_root: "~/src" },
+    enabled: true,
+    sort_order: 10,
+  });
+  expect(host.status).toBe(200);
+  await env.DB.prepare("UPDATE hosts SET labels = ? WHERE id = ?")
+    .bind(JSON.stringify([`tool:${id}`]), `${id}-host`)
+    .run();
+  const agent = await put(`/v1/agents/${id}`, {
+    kind: "claude",
+    name: id,
+    pool_id: (rest.pool_id as string | null | undefined) ?? null,
+    needs: [`tool:${id}`],
+    abilities: (rest.capabilities as string[] | undefined) ?? [],
+    max_concurrency: (rest.max_concurrency as number | null | undefined) ?? null,
+    config: {},
+    enabled: rest.enabled !== false,
+    sort_order: (rest.sort_order as number | undefined) ?? 100,
+  });
+  expect(agent.status).toBe(200);
 }
 
 async function makeHost(
@@ -736,11 +764,11 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect((res.body as { error: { code: string } }).error.code).toBe("requirements_unmet");
   });
 
-  it("無効化した executor は 409 executor_disabled", async () => {
-    await makeExecutor("ex-off", { enabled: false });
+  it("使わないにしたエージェントは 409 agent_disabled", async () => {
+    await makeExecutor("ex-off", { enabled: false, capabilities: ["coding"] });
     const res = await makeLease({ project_id: "demo", executor_id: "ex-off" });
     expect(res.status).toBe(409);
-    expect((res.body as { error: { code: string } }).error.code).toBe("executor_disabled");
+    expect((res.body as { error: { code: string } }).error.code).toBe("agent_disabled");
   });
 
   it("executor の上限で capacity_exceeded、返せば再び取れる", async () => {
@@ -846,7 +874,8 @@ describe("候補選び (6.7)", () => {
       }
     ).candidates;
     expect(candidates.map((c) => c.executor_id)).toContain("ex-a");
-    expect(candidates.every((c) => c.executor_id !== "ex-off")).toBe(true);
+    // 使わないエージェントは理由付きで出る
+    expect(candidates.find((c) => c.executor_id === "ex-off")?.reason).toBe("agent_disabled");
     const first = candidates[0];
     expect(first?.available).toBe(true);
   });
@@ -854,9 +883,9 @@ describe("候補選び (6.7)", () => {
 
 describe("候補の並び (M-03: 今すぐ取れる → エージェントの順 → 台の順 → id)", () => {
   it("executors.sort_order では並ばず、塞がったものは後ろへ回る", async () => {
-    // エージェントの無い行は id の順。executors.sort_order は並びに使わない
-    await makeExecutor("ord-z", { capabilities: ["ord"], sort_order: 10 });
-    await makeExecutor("ord-a", { capabilities: ["ord"], sort_order: 30 });
+    // エージェントの優先の順で並ぶ。executors.sort_order は並びに使わない
+    await makeExecutor("ord-z", { capabilities: ["ord"], sort_order: 30 });
+    await makeExecutor("ord-a", { capabilities: ["ord"], sort_order: 10 });
     await makeExecutor("ord-full", { capabilities: ["ord"], max_concurrency: 1, sort_order: 20 });
     const task = await makeTask();
     const lease = await post("/v1/leases", {

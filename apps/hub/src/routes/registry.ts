@@ -94,12 +94,16 @@ async function executorActive(db: D1Database, executorId: string): Promise<numbe
   return row?.n ?? 0;
 }
 
+/** 枠の active な lease の数。枠はエージェントと提供先のどちらにも付きうるので、両方から数える */
 async function poolActive(db: D1Database, poolId: string): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS n FROM leases l JOIN executors e ON e.id = l.executor_id WHERE e.pool_id = ? AND l.status = 'active'",
+      `SELECT COUNT(DISTINCT l.id) AS n FROM leases l
+       LEFT JOIN agents a ON a.id = l.agent_id
+       LEFT JOIN providers pr ON pr.id = l.provider_id
+       WHERE l.status = 'active' AND (a.pool_id = ? OR pr.pool_id = ?)`,
     )
-    .bind(poolId)
+    .bind(poolId, poolId)
     .first<{ n: number }>();
   return row?.n ?? 0;
 }

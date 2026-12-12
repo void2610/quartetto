@@ -1,6 +1,6 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
-import { AGENT_KINDS, HOST_STARTS } from "./pure/agents-hosts.js";
+import { AGENT_KINDS, HOST_STARTS, PROVIDER_AUTH_ENVS } from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 
@@ -101,6 +101,25 @@ export const agentPutSchema = z.object({
   abilities: labelsSchema,
   max_concurrency: z.number().int().min(1).nullable(),
   config: jsonObjectSchema,
+  enabled: z.boolean(),
+  sort_order: z.number().int(),
+});
+
+/**
+ * PUT /providers/:id は行をまるごと置き換える。Claude API エージェントの下の API 提供先で、
+ * つなぐ先・鍵のありか・モデル・枠・上限・使う／使わない・優先の順を持つ
+ */
+export const providerPutSchema = z.object({
+  name: z.string().min(1),
+  pool_id: slugSchema.nullable(),
+  /** つなぐ先。null は Anthropic 本体 */
+  base_url: z.string().min(1).nullable(),
+  auth_env: z.enum(PROVIDER_AUTH_ENVS),
+  /** 鍵のファイルの名前 (値は持たない) */
+  api_key_file: z.string().min(1),
+  /** base_url がある行では必須。null は work_kind の別名で決まる */
+  model: z.string().min(1).nullable(),
+  max_concurrency: z.number().int().min(1).nullable(),
   enabled: z.boolean(),
   sort_order: z.number().int(),
 });
@@ -208,8 +227,13 @@ export const leaseCreateSchema = z.object({
     .nullable()
     .optional(),
   requires: labelsSchema.optional(),
+  /** エージェントの行。省くと候補の並び順に試す */
+  agent_id: slugSchema.optional(),
+  /** API 提供先の行 (Claude API のとき)。省くと使うになっている提供先を優先の順に試す */
+  provider_id: slugSchema.optional(),
+  /** 互換: 旧い実行先の id。提供元エージェントの id は agent_id + provider_id に読み替える */
   executor_id: slugSchema.optional(),
-  /** 台の決まっていないエージェント (Muse) がどの台で動くか。executor_id と一緒に渡す */
+  /** 台の決まっていないエージェント (Muse) がどの台で動くか。agent_id と一緒に渡す */
   host_id: slugSchema.optional(),
 });
 

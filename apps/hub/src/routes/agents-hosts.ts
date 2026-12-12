@@ -6,6 +6,8 @@ import {
   agentPutSchema,
   hostConfigProblems,
   hostPutSchema,
+  providerConfigProblems,
+  providerPutSchema,
   slugSchema,
 } from "@quartetto/core";
 import { Hono } from "hono";
@@ -79,9 +81,40 @@ export const hostOut = (r: HostRow, active = 0) => ({
   updated_at: r.updated_at,
 });
 
+export interface ProviderRow {
+  id: string;
+  name: string;
+  pool_id: string | null;
+  base_url: string | null;
+  auth_env: string;
+  api_key_file: string;
+  model: string | null;
+  max_concurrency: number | null;
+  enabled: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const providerOut = (r: ProviderRow, active = 0) => ({
+  id: r.id,
+  name: r.name,
+  pool_id: r.pool_id,
+  base_url: r.base_url,
+  auth_env: r.auth_env,
+  api_key_file: r.api_key_file,
+  model: r.model,
+  max_concurrency: r.max_concurrency,
+  enabled: r.enabled === 1,
+  sort_order: r.sort_order,
+  active,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+});
+
 async function activeCounts(
   db: D1Database,
-  column: "agent_id" | "host_id",
+  column: "agent_id" | "host_id" | "provider_id",
 ): Promise<Map<string, number>> {
   const { results } = await db
     .prepare(
@@ -281,6 +314,103 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
     const updated = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
     const active = await activeCounts(db, "host_id");
     return c.json(hostOut(updated as HostRow, active.get(id) ?? 0));
+  });
+
+  // API 提供先 (providers)。Claude API エージェントの下に並び、優先の順に選ばれる
+  app.get("/providers", async (c) => {
+    const db = c.env.DB;
+    const { results } = await db
+      .prepare("SELECT * FROM providers ORDER BY sort_order, id")
+      .all<ProviderRow>();
+    const active = await activeCounts(db, "provider_id");
+    return c.json({
+      items: results.map((r) => providerOut(r, active.get(r.id) ?? 0)),
+      next_cursor: null,
+    });
+  });
+
+  app.get("/providers/:id", async (c) => {
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM providers WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<ProviderRow>();
+    if (!row) throw notFound("provider");
+    const active = await activeCounts(db, "provider_id");
+    return c.json(providerOut(row, active.get(row.id) ?? 0));
+  });
+
+  app.put("/providers/:id", async (c) => {
+    const id = c.req.param("id");
+    assertSlug(id, "provider");
+    const input = providerPutSchema.parse(await c.req.json());
+    assertNoProblems("provider", providerConfigProblems(input));
+    const db = c.env.DB;
+    if (input.pool_id) {
+      const pool = await db
+        .prepare("SELECT id FROM pools WHERE id = ?")
+        .bind(input.pool_id)
+        .first();
+      if (!pool) throw notFound("pool");
+    }
+    const ts = now();
+    await db
+      .prepare(
+        `INSERT INTO providers (id, name, pool_id, base_url, auth_env, api_key_file, model, max_concurrency, enabled, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, pool_id = excluded.pool_id,
+           base_url = excluded.base_url, auth_env = excluded.auth_env,
+           api_key_file = excluded.api_key_file, model = excluded.model,
+           max_concurrency = excluded.max_concurrency, enabled = excluded.enabled,
+           sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
+      )
+      .bind(
+        id,
+        input.name,
+        input.pool_id,
+        input.base_url,
+        input.auth_env,
+        input.api_key_file,
+        input.model,
+        input.max_concurrency,
+        input.enabled ? 1 : 0,
+        input.sort_order,
+        ts,
+        ts,
+      )
+      .run();
+    const row = await db
+      .prepare("SELECT * FROM providers WHERE id = ?")
+      .bind(id)
+      .first<ProviderRow>();
+    const active = await activeCounts(db, "provider_id");
+    return c.json(providerOut(row as ProviderRow, active.get(id) ?? 0));
+  });
+
+  app.patch("/providers/:id", async (c) => {
+    const id = c.req.param("id");
+    const input = (await c.req.json().catch(() => null)) as { sort_order?: unknown } | null;
+    if (!input || typeof input.sort_order !== "number" || !Number.isInteger(input.sort_order)) {
+      throw new ApiError("validation_failed", "sort_order は整数で指定する", {
+        issues: ["sort_order: 整数が要る"],
+      });
+    }
+    const db = c.env.DB;
+    const row = await db
+      .prepare("SELECT * FROM providers WHERE id = ?")
+      .bind(id)
+      .first<ProviderRow>();
+    if (!row) throw notFound("provider");
+    await db
+      .prepare("UPDATE providers SET sort_order = ?, updated_at = ? WHERE id = ?")
+      .bind(input.sort_order, now(), id)
+      .run();
+    const updated = await db
+      .prepare("SELECT * FROM providers WHERE id = ?")
+      .bind(id)
+      .first<ProviderRow>();
+    const active = await activeCounts(db, "provider_id");
+    return c.json(providerOut(updated as ProviderRow, active.get(id) ?? 0));
   });
 
   return app;
