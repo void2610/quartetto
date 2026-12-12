@@ -2,15 +2,18 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DriverError, saveDiagnosticsTo } from "../src/driver.js";
+import { DriverError, replyBlockedByPermissionCard, saveDiagnosticsTo } from "../src/driver.js";
 import { SELECTORS } from "../src/selectors.js";
 import {
   permissionButtonMissingMessage,
   permissionCardBelongsTo,
+  permissionCardDomain,
   permissionCardOriginTitle,
   permissionCardPaired,
   permissionCardPresent,
+  permissionCardTextHasButtonPair,
   pickPermissionCardText,
+  stripBidiMarks,
   toMuseStatus,
 } from "../src/state.js";
 
@@ -28,7 +31,9 @@ const REAL_BUTTON_LABELS = ["このタスクに許可", "常に許可", "許可�
 
 describe("入力欄の上の承認カード (2026-12-12 実測の形)", () => {
   it("カードと主ボタンの印で探し、通常の承認では「常に許可」を押さない", () => {
-    expect(SELECTORS.approvalCardCss).toBe('[data-testid="hatch-inline-approval-card"]');
+    expect(SELECTORS.approvalCardCss).toBe(
+      '[data-testid="hatch-inline-approval-card"]:not([data-hatch-background-approval-surface="true"])',
+    );
     expect(SELECTORS.approvalPrimaryCss).toBe('[data-hatch-approval-primary-action="true"]');
     expect(SELECTORS.approvalNameParts[0]).toBe("このタスクに許可");
     expect(SELECTORS.approvalNameParts).not.toContain("常に許可");
@@ -84,6 +89,60 @@ describe("入力欄の上の承認カード (2026-12-12 実測の形)", () => {
     expect(status.state).toBe("needs_approval");
     expect(status.permission_request).toBe(REAL_CARD_TEXT);
     expect(status.panel_status).toBe("承認が必要です");
+  });
+});
+
+// 2026-12-13 実測: ほかのスレッドで承認待ちがあると、同じ testid の背景バナー
+// (data-hatch-background-approval-surface="true"、ボタンは「審査」だけ) が入力欄の上に出る
+const BANNER_TEXT = "確認が必要なタスクがあります\n\n審査";
+// 2026-12-13 実測の本物のカード。本文の所々に双方向分離記号が入る
+const SSH_CARD_TEXT = [
+  "Museに\u2068SSH\u2069経由で\u2068github\u2069に接続することを許可しますか？",
+  "「常に許可」はポート\u206822\u2069の\u2068github\u2069のみを対象とします。",
+  "Museは、コードを新しいブランチへプッシュしたいです。. このタスクはサイドチャット「\u2068Hub deploy_waiting の原因調査\u2069」から来ています。",
+  "詳細を見る",
+  "一度だけ許可",
+  "このサイトで常に許可",
+  "許可しない",
+].join("\n\n");
+
+describe("背景承認バナーと双方向分離記号 (2026-12-13 実測の形)", () => {
+  it("審査だけのバナーは許可の求めとせず、reply を止めず status も needs_approval にしない", () => {
+    expect(permissionCardTextHasButtonPair(BANNER_TEXT)).toBe(false);
+    expect(replyBlockedByPermissionCard(BANNER_TEXT, "Codex のプッシュと再実行を修正")).toBeNull();
+    // driver はバナーを permissionText に入れないため、通常の判定になる
+    const status = toMuseStatus({
+      stopVisible: false,
+      approvalText: null,
+      permissionText: null,
+      approvalButtonPresent: false,
+      messages: ["作業が済みました。"],
+      errorText: null,
+      panelStatus: "リンク済み",
+      threadOpenItems: 0,
+    });
+    expect(status.state).not.toBe("needs_approval");
+    expect(status.permission_request).toBeUndefined();
+  });
+
+  it("記号を取り除いた本文では、発生元の見出しが宛先と一致して reply が止まる", () => {
+    const text = stripBidiMarks(SSH_CARD_TEXT);
+    expect(text).not.toMatch(/[\u2066-\u2069\u200e\u200f]/);
+    expect(permissionCardOriginTitle(text)).toBe("Hub deploy_waiting の原因調査");
+    expect(permissionCardBelongsTo(text, "Hub deploy_waiting の原因調査")).toBe(true);
+    expect(permissionCardBelongsTo(text, "別のスレッド")).toBe(false);
+    expect(permissionCardTextHasButtonPair(text)).toBe(true);
+    expect(replyBlockedByPermissionCard(text, "Hub deploy_waiting の原因調査")).toContain(
+      "許可のカードが出ているため返信できません",
+    );
+    expect(replyBlockedByPermissionCard(text, "別のスレッド")).toBeNull();
+  });
+
+  it("記号を取り除いた情報共有のカードからも、相手のドメインが読める", () => {
+    const card = stripBidiMarks(
+      "Museに\u2068googlevideo.com\u2069との情報共有を許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
+    );
+    expect(permissionCardDomain(card)).toBe("googlevideo.com");
   });
 });
 

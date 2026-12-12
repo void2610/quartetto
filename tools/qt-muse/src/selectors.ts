@@ -41,8 +41,9 @@ export const SELECTORS = {
   stopNamePart: "停止",
   /** 生成中は最後の発言の markdown 要素に付く属性 */
   streamingSelector: '[data-hatch-markdown-streaming="true"]',
-  /** 入力欄の上に出る承認カード (2026-12-12 実測: data-testid と role=group「ブラウザーの承認リクエスト」) */
-  approvalCardCss: '[data-testid="hatch-inline-approval-card"]',
+  /** 入力欄の上に出る承認カード (2026-12-12 実測)。同じ testid の背景承認バナー (審査だけ、2026-12-13 実測) は除く */
+  approvalCardCss:
+    '[data-testid="hatch-inline-approval-card"]:not([data-hatch-background-approval-surface="true"])',
   /** 承認カードの主ボタン (2026-12-12 実測: 「このタスクに許可」に付く印。「常に許可」には付かない) */
   approvalPrimaryCss: '[data-hatch-approval-primary-action="true"]',
   /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある。接続の許可のカードは「一度だけ許可」。

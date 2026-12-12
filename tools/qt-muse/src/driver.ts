@@ -73,10 +73,12 @@ import {
   permissionCardOriginTitle,
   permissionCardPaired,
   permissionCardPresent,
+  permissionCardTextHasButtonPair,
   pickPermissionCardText,
   readSideChatScanRecord,
   shouldScanSideChats,
   sideChatScanFingerprint,
+  stripBidiMarks,
   toMuseStatus,
   writeSideChatScanRecord,
 } from "./state.js";
@@ -147,12 +149,13 @@ export async function pollUntilCardGone(
   return !(await isPresent());
 }
 
-/** ほかのスレッドのカードで宛先への送信を止めないよう、持ち主のときだけ止める理由を返す */
+/** ほかのスレッドのカードや対の無いバナーで宛先への送信を止めないよう、持ち主の本物のカードのときだけ止める理由を返す */
 export function replyBlockedByPermissionCard(
   cardText: string | null,
   targetTitle?: string | null,
 ): string | null {
-  if (!cardText || !permissionCardBelongsTo(cardText, targetTitle)) return null;
+  if (!permissionCardTextHasButtonPair(cardText)) return null;
+  if (!permissionCardBelongsTo(cardText, targetTitle)) return null;
   return `許可のカードが出ているため返信できません: ${cardText}`;
 }
 
@@ -1627,8 +1630,14 @@ export class MuseDriver {
   private async permissionCardText(page: Page): Promise<string | null> {
     const card = await this.approvalCard(page);
     if (card) {
+      // 許可と許可しないの対が無い要素は許可の求めではない (審査だけのバナーの二重の守り)
+      const labels = await card
+        .locator('button, [role="button"]')
+        .allInnerTexts()
+        .catch(() => [] as string[]);
+      if (!permissionCardPaired([labels])) return null;
       const text = (await card.innerText().catch(() => "")).trim();
-      if (text) return text.slice(0, 1000);
+      if (text) return stripBidiMarks(text).slice(0, 1000);
     }
     let denyButton: Locator | null = null;
     for (const part of SELECTORS.denyNameParts) {
@@ -1654,7 +1663,10 @@ export class MuseDriver {
       })
       .catch(() => ({ texts: [] as string[], labels: [] as string[][] }));
     if (!permissionCardPaired(ancestors.labels)) return null;
-    return pickPermissionCardText(ancestors.texts) ?? "許可を求められています";
+    const picked = pickPermissionCardText(ancestors.texts);
+    if (!picked) return "許可を求められています";
+    const text = stripBidiMarks(picked);
+    return permissionCardTextHasButtonPair(text) ? text : null;
   }
 
   /** 承認カードの中、次に会話の列で、候補の文に合うボタンを探す。
