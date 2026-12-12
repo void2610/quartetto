@@ -1188,6 +1188,15 @@ export function isWaitingOnHuman(task: ConsoleTaskItem): boolean {
   return task.status === "waiting" && task.data?.waiting_on === "human";
 }
 
+/**
+ * 「あなた待ち」の作業の節に載せるタスク。入口・タブの数 (consoleCounts) と
+ * 一覧 (Console の view model) は、どちらもこの1つの選び方で snapshot.tasks から選ぶ。
+ * 親子 (parent_id)・プロジェクト・表示の絞り込みなど、ほかの条件はかけない
+ */
+export function waitingOnHumanTasks(tasks: readonly ConsoleTaskItem[]): ConsoleTaskItem[] {
+  return tasks.filter(isWaitingOnHuman);
+}
+
 /** CN-21: 判断待ちの要約 (data.summary) の上限 */
 export const WAITING_SUMMARY_MAX_LENGTH = 100;
 
@@ -1224,6 +1233,12 @@ export function validateAfterTask(data: Record<string, unknown> | null | undefin
 export function taskHumanAction(data: Record<string, unknown> | null | undefined): string | null {
   const action = data?.human_action;
   return typeof action === "string" && action.trim().length > 0 ? action : null;
+}
+
+/** 人間にしかできない理由の1行 (data.why_human)。文字列でなければ null */
+export function taskWhyHuman(data: Record<string, unknown> | null | undefined): string | null {
+  const why = data?.why_human;
+  return typeof why === "string" && why.trim().length > 0 ? why : null;
 }
 
 /** PR の artifact の ref (owner/repo#123) から番号を取る */
@@ -1383,7 +1398,7 @@ export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
   ).length;
-  const waitingTasks = snapshot.tasks.filter(isWaitingOnHuman).length;
+  const waitingTasks = waitingOnHumanTasks(snapshot.tasks).length;
   return {
     // マージ可の PR は作業パネルのレビュー待ちに出すので、あなた待ちには数えない
     waiting: questions + waitingTasks,
