@@ -654,7 +654,7 @@ export const register: Register = (on, _options) => {
       reg.sessionRoot &&
       /Current Version ID/.test(JSON.stringify(result))
     ) {
-      await recordDeployed(caps, reg.sessionRoot, targets).catch(() => undefined);
+      await recordDeployed(caps, reg.sessionRoot, targets, reg.hubUrl).catch(() => undefined);
       // デプロイ直後のスモーク: 本番の Console が読めるかをその場で確かめ、落ちたら起こす
       await smokeAfterDeploy(caps, reg.hubUrl, reg.sessionRoot).catch(() => undefined);
     }
