@@ -1916,19 +1916,19 @@ describe("画像の添付 (CN-26)", () => {
     const { container } = render(<AppView snapshot={snap} now={now} />);
     const img = container.querySelector(".bubble-reply .bubble-attachments img");
     expect(img?.getAttribute("src")).toBe("/api/attachments/att_fedcba9876543210");
-    expect(container.querySelector("[data-image-viewer]")).toBeNull();
+    expect(document.querySelector("[data-image-viewer]")).toBeNull();
     fireEvent.click(img?.closest("button") as HTMLButtonElement);
-    const viewer = container.querySelector("[data-image-viewer]");
+    const viewer = document.querySelector("[data-image-viewer]");
     expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
       "/api/attachments/att_fedcba9876543210",
     );
     // Esc で閉じる
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(container.querySelector("[data-image-viewer]")).toBeNull();
+    expect(document.querySelector("[data-image-viewer]")).toBeNull();
     // 背景を押しても閉じる
     fireEvent.click(img?.closest("button") as HTMLButtonElement);
-    fireEvent.click(container.querySelector(".image-viewer-backdrop") as HTMLElement);
-    expect(container.querySelector("[data-image-viewer]")).toBeNull();
+    fireEvent.click(document.querySelector(".image-viewer-backdrop") as HTMLElement);
+    expect(document.querySelector("[data-image-viewer]")).toBeNull();
   });
 
   it("判断のカードと判断待ちの一覧に画像が出る", () => {
@@ -1964,7 +1964,9 @@ describe("画像の添付 (CN-26)", () => {
         },
       ],
     };
-    const { container } = render(<AppView snapshot={snap} now={now} route="#/conductor" />);
+    const { container, rerender } = render(
+      <AppView snapshot={snap} now={now} route="#/conductor" />,
+    );
     const cardImg = container.querySelector(".decision-card .decision-attachments img");
     expect(cardImg?.getAttribute("src")).toBe("/api/attachments/att_aaaaaaaaaaaaaaaa");
     expect(cardImg?.closest("a")).toBeNull();
@@ -1975,12 +1977,22 @@ describe("画像の添付 (CN-26)", () => {
     expect(thumb?.getAttribute("src")).toBe("/api/attachments/att_bbbbbbbbbbbbbbbb");
     expect(container.querySelector(".decision-rest-item button button")).toBeNull();
     fireEvent.click(thumb as HTMLElement);
+    expect(screen.getByRole("dialog", { name: "画像" })).toBeTruthy();
     expect(container.querySelector(".decision-card")?.textContent).toContain(
       "この説明欄で合っていますか",
     );
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(container.querySelector("[data-decision-rest]") as HTMLElement);
     expect(container.querySelector(".decision-card")?.textContent).toContain("次の判断です");
+    const onPanelOpenChange = vi.fn();
+    rerender(<AppView snapshot={snap} now={now} panelOpen onPanelOpenChange={onPanelOpenChange} />);
+    const panelImage = document.querySelector(".panel-sheet [data-attachment-thumb]");
+    fireEvent.click(panelImage as HTMLElement);
+    const viewer = screen.getByRole("dialog", { name: "画像" });
+    expect(viewer.closest('[aria-hidden="true"]')).toBeNull();
+    fireEvent.click(viewer.querySelector(".image-viewer-close") as HTMLElement);
+    expect(document.querySelector("[data-image-viewer]")).toBeNull();
+    expect(onPanelOpenChange).not.toHaveBeenCalled();
   });
 });
 
