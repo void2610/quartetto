@@ -1,9 +1,10 @@
-import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
+import { AGENT_CATALOG, METERED_KINDS } from "@quartetto/core/pure/agent-catalog";
 import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
 import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
+import { createAdapter } from "../src/adapters/registry.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15 } from "../src/guards.js";
@@ -576,4 +577,16 @@ it("同じ使用率でも観測だけの契約には停止も配分指示も出�
   });
   expect(usageDecision("antigravity", null, usage, false, null, now)).toEqual({});
   expect(usageDecision("muse", null, usage, false, null, now)).toEqual({});
+});
+
+it("計測対象の全種類で実行と使用量の両方の処理を解決できる", () => {
+  const agents = METERED_KINDS.map((kind) => ({ kind, id: kind }));
+  const sources = usageSources(agents);
+  expect(sources.map((s) => s.kind)).toEqual(METERED_KINDS);
+  for (const source of sources) {
+    expect(source.measure).toBeTypeOf("function");
+    expect(
+      createAdapter({} as Caps, source.kind === "claude" ? "claude-local" : source.kind),
+    ).not.toBeNull();
+  }
 });

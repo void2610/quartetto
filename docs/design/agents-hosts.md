@@ -135,7 +135,7 @@ lease は、タスク 1 件を、あるエージェントが、あるホスト�
 
 ## Worker の復旧
 
-WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。エージェントの種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。契約枠を測る種類、標準の枠 ID、測定周期は `AGENT_CATALOG` の `usage` で宣言する。Conductor の `adapters/usage.ts` はこの定義から測定対象を導出し、各アダプターに対応する読み取り関数があることを型で検査する。測定値は `UsageWindow` にそろえ、測定に失敗した場合は最後に取得できた値を残す。
+WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。エージェントの種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。契約枠を測る種類、標準の枠 ID、測定周期は `AGENT_CATALOG` の `usage` で宣言する。Conductor の `adapters/registry.ts` は実行アダプターの生成関数と使用量の読み取り関数を同じ行に登録する。カタログで測定対象に含めた種類には読み取り関数が必須で、欠けると型検査で検出する。測定値は `UsageWindow` にそろえ、測定に失敗した場合は最後に取得できた値を残す。
 
 `usage-policy.ts` は測定値と前回の状態から、枠の停止・解除、使用量を無視する指示の適用、Conductor に伝える配分方針を決める。Conductor と契約枠を共有する Claude だけが自動停止の対象。ほかの契約の使用率は表示用で、手動の停止期限を変更しない。
 
