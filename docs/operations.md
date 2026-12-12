@@ -278,9 +278,9 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
 - 窓 (5時間・1週間) が 100% になったら、mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
-### Muse の使用量
+## Muse の使用量
 
-Conductor は15分ごとに Muse の `control_host` に対応するホストで `qt-muse usage` を実行する。接続先はそのホストの `config.ssh_host` から取得する。ホストを特定できなければ前回の使用量を保つ。
+Conductor は15分ごとに Muse の `control_host` に対応するホストで `qt-muse usage` を実行する。接続先はそのホストの `config.ssh_host` から取得する。ホストを特定できなければ前回の使用量を保つ。追加の枠に残量の表示があれば、Hub はその文を `remaining` に保存し、Console はリセット時刻の位置に表示する。
 
 ## agy の使用量
 

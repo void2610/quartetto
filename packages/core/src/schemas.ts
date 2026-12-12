@@ -55,6 +55,7 @@ export const poolUsageSchema = z.object({
       kind: z.string().min(1),
       percent_used: z.number().min(0),
       resets_at: z.string().nullable(),
+      remaining: z.string().nullable().optional(),
     }),
   ),
   level: z.enum(["ok", "save", "stop"]),
