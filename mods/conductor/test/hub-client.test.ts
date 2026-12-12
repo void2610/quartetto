@@ -177,8 +177,8 @@ describe("設定の口の期限付きキャッシュ", () => {
     for (const path of [
       "/v1/projects/quartetto",
       "/v1/agents/muse",
-      "/v1/executors/muse",
-      "/v1/executors",
+      "/v1/providers/anthropic",
+      "/v1/providers",
     ]) {
       expect(await hubGet(fetch, HUB, path)).toEqual({ path, n: 1 });
       vi.setSystemTime(Date.now() + 5 * 60_000 - 1_000);
@@ -222,8 +222,8 @@ describe("設定の口の期限付きキャッシュ", () => {
     const { fetch, counts } = countingFetch();
     await hubGet(fetch, HUB, "/v1/projects/quartetto");
     await hubGet(fetch, HUB, "/v1/agents/muse");
-    await hubGet(fetch, HUB, "/v1/executors/muse");
-    await hubGet(fetch, HUB, "/v1/executors");
+    await hubGet(fetch, HUB, "/v1/providers/anthropic");
+    await hubGet(fetch, HUB, "/v1/providers");
 
     // qt_project_put 相当
     await hubPut(fetch, HUB, "/v1/projects/quartetto", {});
@@ -236,21 +236,21 @@ describe("設定の口の期限付きキャッシュ", () => {
       n: 1,
     });
 
-    // qt_executor_put 相当。一覧の控えも捨てる
-    await hubPut(fetch, HUB, "/v1/executors/muse", {});
-    expect(await hubGet(fetch, HUB, "/v1/executors/muse")).toEqual({
-      path: "/v1/executors/muse",
+    // qt_agent_put 相当。一覧の控えも捨てる
+    await hubPut(fetch, HUB, "/v1/agents/muse", {});
+    expect(await hubGet(fetch, HUB, "/v1/agents/muse")).toEqual({
+      path: "/v1/agents/muse",
       n: 2,
     });
-    expect(await hubGet(fetch, HUB, "/v1/executors")).toEqual({ path: "/v1/executors", n: 2 });
+    expect(await hubGet(fetch, HUB, "/v1/providers")).toEqual({ path: "/v1/providers", n: 1 });
 
     // qt_pool_put 相当。表の口ではないので、ほかの控えは捨てない
     await hubPut(fetch, HUB, "/v1/pools/claude", {});
     expect(await hubGet(fetch, HUB, "/v1/agents/muse")).toEqual({
       path: "/v1/agents/muse",
-      n: 1,
+      n: 2,
     });
-    expect(counts.get("GET /v1/agents/muse")).toBe(1);
+    expect(counts.get("GET /v1/agents/muse")).toBe(2);
   });
 
   it("失敗した読みは控えず、次の読みで取り直す", async () => {
@@ -295,7 +295,7 @@ describe("設定の口の期限付きキャッシュ", () => {
     const paths = [
       "/v1/projects/quartetto",
       "/v1/agents/muse",
-      "/v1/executors/muse",
+      "/v1/agents/muse",
       "/v1/hosts/host-a",
     ];
     for (let t = 0; t < 3_600; t += 26) {

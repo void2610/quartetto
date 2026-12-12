@@ -91,7 +91,7 @@ export async function checkTaskWorkers(
   const listed = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
     status: "active",
     task_id: msg.ref,
-  }).catch(() => null)) as { items?: { id: string; executor_id: string }[] } | null;
+  }).catch(() => null)) as { items?: { id: string; agent_id: string }[] } | null;
   let reply: string;
   const states: string[] = [];
   if (!listed) {
@@ -110,7 +110,7 @@ export async function checkTaskWorkers(
         states.push(`${row.id} ${STATE_LABEL[status.state] ?? status.state}`);
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
-        sections.push(`${row.id}（${row.executor_id}）\n状態を取れませんでした（${reason}）`);
+        sections.push(`${row.id}（${row.agent_id}）\n状態を取れませんでした（${reason}）`);
         states.push(`${row.id} 状態を取れず`);
       }
     }

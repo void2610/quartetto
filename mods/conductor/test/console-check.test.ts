@@ -6,7 +6,7 @@ import { checkUnansweredConsole } from "../src/console-reply-guard.js";
 import { pickConsoleMessages } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wake-queue.js";
-import { askedByHuman } from "./fixtures.js";
+import { askedByHuman, resourceBody } from "./fixtures.js";
 
 let currentStatus: ExecStatus = { state: "working" };
 vi.mock("../src/executors/registry.js", () => ({
@@ -34,7 +34,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
   const calls: Call[] = [];
   const lease = {
     id: LEASE,
-    executor_id: "mac-a-muse",
+    agent_id: "mac-a-muse",
     project_id: "demo",
     task_id: TASK,
     status: "active",
@@ -49,7 +49,8 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
     if (url.includes("/v1/console/replies")) return json({ id: "con_reply" });
     if (method === "GET" && url.includes("/v1/leases?")) return json({ items: leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
-    if (url.includes("/v1/executors/")) return json({ id: "mac-a-muse", kind: "muse", config: {} });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return json(resourceBody(url, { id: "mac-a-muse", kind: "muse", config: {} }));
     if (url.includes("/v1/projects/")) return json({ id: "demo", repo: null, config: {} });
     if (url.includes(`/v1/tasks/${TASK}`)) return json({ id: TASK, title: "題" });
     return json({});

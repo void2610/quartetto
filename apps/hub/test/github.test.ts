@@ -14,7 +14,7 @@ import {
   verifyStatusOf,
 } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
-import { PROJECT_CONFIG, executorBody, projectBody } from "./fixtures.js";
+import { PROJECT_CONFIG, projectBody } from "./fixtures.js";
 import { applyMigrations } from "./read-cost.js";
 
 const TOKEN = "test-token";
@@ -541,14 +541,36 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     const second = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
     expect(second.status).toBe(409);
     expect((second.body as { error: { code: string } }).error.code).toBe("project_archived");
-    const executor = await req("/v1/executors/mac-a", {
+    await req("/v1/agents/mac-a", {
       method: "PUT",
-      body: JSON.stringify(executorBody("claude-local", "mac-a", { capabilities: ["coding"] })),
+      body: JSON.stringify({
+        kind: "claude",
+        name: "mac-a",
+        pool_id: null,
+        needs: ["tool:claude"],
+        abilities: ["coding"],
+        max_concurrency: null,
+        config: {},
+        enabled: true,
+        sort_order: 10,
+      }),
     });
-    expect(executor.status).toBe(200);
+    await req("/v1/hosts/mac-a", {
+      method: "PUT",
+      body: JSON.stringify({
+        name: "mac-a",
+        start: "relay",
+        labels: ["tool:claude"],
+        max_concurrency: null,
+        one_lease_per_project: true,
+        config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" },
+        enabled: true,
+        sort_order: 10,
+      }),
+    });
     const lease = await req("/v1/leases", {
       method: "POST",
-      body: JSON.stringify({ project_id: "demo", executor_id: "mac-a" }),
+      body: JSON.stringify({ project_id: "demo", agent_id: "mac-a" }),
     });
     expect(lease.status).toBe(409);
     expect((lease.body as { error: { code: string } }).error.code).toBe("project_archived");
@@ -807,7 +829,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
     });
     await db
       .prepare(
-        "INSERT OR IGNORE INTO executors (id, kind, name, created_at, updated_at) VALUES ('ax', 'claude-local', 'ax', ?, ?)",
+        "INSERT OR IGNORE INTO agents (id, kind, name, needs, abilities, config, enabled, sort_order, created_at, updated_at) VALUES ('ax', 'claude', 'ax', '[]', '[]', '{}', 1, 10, ?, ?)",
       )
       .bind(ts, ts)
       .run();
@@ -822,7 +844,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
     const lease = (id: string, task: string, status: string, ref: object, at: string) =>
       db
         .prepare(
-          "INSERT INTO leases (id, executor_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'ax', 'auto', ?, ?, ?, ?, ?)",
+          "INSERT INTO leases (id, agent_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES (?, 'ax', 'auto', ?, ?, ?, ?, ?)",
         )
         .bind(id, task, status, JSON.stringify(ref), at, at)
         .run();

@@ -15,7 +15,7 @@ import {
 } from "../src/exec-tools.js";
 import { verifyFinished } from "../src/executors/verify.js";
 import { state } from "../src/state.js";
-import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman } from "./fixtures.js";
+import { EXECUTOR_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -42,7 +42,8 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
       if (url.endsWith("/v1/leases"))
         return jsonResponse(201, {
           id: "lse_bbbbbbbbbbbbbbbb",
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: body.task_id,
         });
@@ -50,12 +51,16 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
-    if (url.includes("/v1/executors/"))
-      return jsonResponse(200, { id: "ex1", kind: "no-such-kind", capabilities: [], config: {} });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return jsonResponse(
+        200,
+        resourceBody(url, { id: "ex1", kind: "no-such-kind", capabilities: [], config: {} }),
+      );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
@@ -95,7 +100,8 @@ function fakeCapsWithPolicy(
     if (method === "POST" && url.endsWith("/v1/leases"))
       return jsonResponse(201, {
         id: "lse_bbbbbbbbbbbbbbbb",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
@@ -108,28 +114,39 @@ function fakeCapsWithPolicy(
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         ...(executor?.kind === "claude-api" ? { provider_id: "anthropic" } : {}),
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
       });
-    if (url.includes("/v1/executors/"))
+    if (/\/(agents|hosts|providers)\//.test(url))
       return jsonResponse(
         200,
-        executor ??
-          (local
-            ? {
-                id: "ex1",
-                kind: "claude-local",
-                capabilities: [],
-                config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+        resourceBody(
+          url,
+          (executor as
+            | {
+                id: string;
+                kind: string;
+                capabilities?: string[];
+                config?: Record<string, unknown>;
               }
-            : {
-                id: "ex1",
-                kind: "claude-cloud",
-                capabilities: [],
-                config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
-              }),
+            | undefined) ??
+            (local
+              ? {
+                  id: "ex1",
+                  kind: "claude-local",
+                  capabilities: [],
+                  config: { ...EXECUTOR_CONFIG["claude-local"], ssh_host: "mac-b" },
+                }
+              : {
+                  id: "ex1",
+                  kind: "claude-cloud",
+                  capabilities: [],
+                  config: { ...EXECUTOR_CONFIG["claude-cloud"], environment_id: "env-1" },
+                }),
+        ),
       );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
@@ -220,7 +237,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -238,7 +256,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -255,7 +274,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -272,7 +292,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -292,7 +313,8 @@ describe("qt_exec_start (FIX-08)", () => {
     );
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -310,7 +332,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -328,7 +351,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -346,7 +370,8 @@ describe("qt_exec_start (FIX-08)", () => {
     ]);
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -361,7 +386,8 @@ describe("qt_exec_start (FIX-08)", () => {
     ]);
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -423,13 +449,17 @@ describe("qt_exec_start (FIX-08)", () => {
       if (url.includes("/v1/leases/"))
         return jsonResponse(200, {
           id: "lse_bbbbbbbbbbbbbbbb",
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_aaaaaaaaaaaaaaaa",
           external_ref: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
         });
-      if (url.includes("/v1/executors/"))
-        return jsonResponse(200, { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return jsonResponse(
+          200,
+          resourceBody(url, { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} }),
+        );
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
       if (url.includes("/v1/tasks/"))
@@ -447,7 +477,8 @@ describe("qt_exec_start (FIX-08)", () => {
     const ctx: LeaseWithContext = {
       lease: {
         id: "lse_bbbbbbbbbbbbbbbb",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
         external_ref: { brief_branch: "work/tsk_aaaaaaaaaaaaaaaa", brief_pr: "none" },
       },
@@ -493,7 +524,8 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts, patches } = fakeCapsWithPolicy({});
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -519,7 +551,8 @@ describe("qt_exec_start (FIX-08)", () => {
       const { caps, models } = fakeCapsWithPolicy(PROJECT_CONFIG);
       const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
         project_id: "demo",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
         goal: "目的",
         acceptance: ["条件"],
@@ -544,7 +577,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       work_kind: "research",
       goal: "目的",
@@ -563,7 +597,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -590,7 +625,8 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -612,7 +648,7 @@ describe("qt_exec_start (FIX-08)", () => {
     });
     await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -633,7 +669,8 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, patches, prompts } = fakeCapsWithPolicy(PROJECT_CONFIG, { stdout });
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
-      executor_id: "ex1",
+      agent_id: "ex1",
+      host_id: "mac-a",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
       goal: "目的",
       acceptance: ["条件"],
@@ -689,7 +726,7 @@ describe("qt_exec_start (FIX-08)", () => {
     await runExecTool(caps, "https://hub.example", "qt_exec_start", {
       project_id: "demo",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
-      executor_id: "muse",
+      agent_id: "muse",
       host_id: "mac-b",
       goal: "台を決めて始める",
       acceptance: ["条件1"],
@@ -726,18 +763,22 @@ describe("qt_exec_send の deny (許可のカード)", () => {
       if (url.includes("/v1/leases/"))
         return jsonResponse(200, {
           id: "lse_bbbbbbbbbbbbbbbb",
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_aaaaaaaaaaaaaaaa",
           external_ref: { task_url: "https://muse.ai/task/9" },
         });
-      if (url.includes("/v1/executors/"))
-        return jsonResponse(200, {
-          id: "ex1",
-          kind: "muse",
-          capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
-        });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return jsonResponse(
+          200,
+          resourceBody(url, {
+            id: "ex1",
+            kind: "muse",
+            capabilities: [],
+            config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
+          }),
+        );
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
       if (url.includes("/v1/tasks/"))
@@ -819,18 +860,22 @@ function fakeLifecycleCaps(opts: {
     if (url.includes("/v1/leases/"))
       return jsonResponse(200, {
         id: "lse_bbbbbbbbbbbbbbbb",
-        executor_id: "ex1",
+        agent_id: "ex1",
+        host_id: "mac-a",
         project_id: "demo",
         task_id: "tsk_aaaaaaaaaaaaaaaa",
         external_ref: externalRef,
       });
-    if (url.includes("/v1/executors/"))
-      return jsonResponse(200, {
-        id: "ex1",
-        kind: opts.kind,
-        capabilities: [],
-        config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac-b" },
-      });
+    if (/\/(agents|hosts|providers)\//.test(url))
+      return jsonResponse(
+        200,
+        resourceBody(url, {
+          id: "ex1",
+          kind: opts.kind,
+          capabilities: [],
+          config: { ...EXECUTOR_CONFIG[opts.kind], ssh_host: "mac-b" },
+        }),
+      );
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, {
         id: "demo",
@@ -1175,7 +1220,8 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
       if (url.includes("/v1/leases/"))
         return jsonResponse(200, {
           id: "lse_bbbbbbbbbbbbbbbb",
-          executor_id: "ex1",
+          agent_id: "ex1",
+          host_id: "mac-a",
           project_id: "demo",
           task_id: "tsk_aaaaaaaaaaaaaaaa",
           status,
@@ -1183,13 +1229,16 @@ describe("返却済み lease への qt_exec_send / qt_exec_status", () => {
           release_reason: "closed",
           external_ref: { task_url: "https://muse.ai/task/9" },
         });
-      if (url.includes("/v1/executors/"))
-        return jsonResponse(200, {
-          id: "ex1",
-          kind: "muse",
-          capabilities: [],
-          config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
-        });
+      if (/\/(agents|hosts|providers)\//.test(url))
+        return jsonResponse(
+          200,
+          resourceBody(url, {
+            id: "ex1",
+            kind: "muse",
+            capabilities: [],
+            config: { ...EXECUTOR_CONFIG.muse, ssh_host: "mac-b" },
+          }),
+        );
       if (url.includes("/v1/projects/"))
         return jsonResponse(200, { id: "demo", repo: null, config: { ...PROJECT_CONFIG } });
       if (url.includes("/v1/tasks/"))

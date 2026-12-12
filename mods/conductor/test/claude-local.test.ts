@@ -35,7 +35,7 @@ const SESSION_ID = "session_example";
 const ctx: LeaseWithContext = {
   lease: {
     id: "lse_0123456789abcdef",
-    executor_id: "mac-a",
+    agent_id: "mac-a",
     task_id: "tsk_0123456789abcdef",
     external_ref: {
       session_id: SESSION_ID,

@@ -59,14 +59,10 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && url.pathname === "/api/snapshot") {
       return Response.json(await env.HUB.snapshot());
     }
-    // CN-23: タスクと実行先の詳細は task(id) / executor(id) の RPC で引く
+    // CN-23: タスクの詳細は task(id) の RPC で引く
     const taskMatch = /^\/api\/tasks\/(.+)$/.exec(url.pathname);
     if (request.method === "GET" && taskMatch) {
       return Response.json(await env.HUB.task(decodeURIComponent(taskMatch[1] ?? "")));
-    }
-    const executorMatch = /^\/api\/executors\/(.+)$/.exec(url.pathname);
-    if (request.method === "GET" && executorMatch) {
-      return Response.json(await env.HUB.executor(decodeURIComponent(executorMatch[1] ?? "")));
     }
     // エージェントと台の詳細は agent(id) / host(id) の RPC で引く
     const agentMatch = /^\/api\/agents\/([^/]+)$/.exec(url.pathname);
@@ -171,14 +167,6 @@ export async function handleConsoleRequest(
         : [];
       return Response.json(await env.HUB.reorderProjects(ids));
     }
-    // 実行先の優先の順の保存
-    if (request.method === "POST" && url.pathname === "/api/executors/reorder") {
-      const input = (await request.json()) as { ids?: unknown };
-      const ids = Array.isArray(input.ids)
-        ? input.ids.filter((x): x is string => typeof x === "string")
-        : [];
-      return Response.json(await env.HUB.reorderExecutors(ids));
-    }
     // エージェントと台の優先の順の保存 (詳細の「…」)
     if (request.method === "POST" && url.pathname === "/api/agents/reorder") {
       const input = (await request.json()) as { ids?: unknown };
@@ -200,17 +188,6 @@ export async function handleConsoleRequest(
         ? input.ids.filter((x): x is string => typeof x === "string")
         : [];
       return Response.json(await env.HUB.reorderHosts(ids));
-    }
-    // 実行先の使う／使わない・同時に動かせる数の変更
-    const execSettingsMatch = /^\/api\/executors\/([^/]+)\/settings$/.exec(url.pathname);
-    if (request.method === "POST" && execSettingsMatch) {
-      const input = (await request.json()) as { enabled?: unknown; max_concurrency?: unknown };
-      return Response.json(
-        await env.HUB.updateExecutorSettings(decodeURIComponent(execSettingsMatch[1] as string), {
-          enabled: input.enabled,
-          max_concurrency: input.max_concurrency,
-        }),
-      );
     }
     // エージェントと台の使う／使わない・同時に動かせる数の変更 (リソース画面の「…」)
     const agentSettingsMatch = /^\/api\/agents\/([^/]+)\/settings$/.exec(url.pathname);

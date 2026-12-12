@@ -17,7 +17,6 @@ describe("fetchLeaseContext", () => {
       if (url.includes("/v1/leases/"))
         return json({
           id: "lse_1",
-          executor_id: "claude-api",
           agent_id: "claude-api",
           provider_id: "openrouter",
           host_id: "mac-a",

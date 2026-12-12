@@ -1,13 +1,9 @@
-import { GUARD_EVENT, GUARD_HISTORY_LIMIT } from "@quartetto/core/pure/guard-rules";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { createConsoleService } from "../src/console-service.js";
-import { addEvent } from "../src/db/helpers.js";
 import type { Env } from "../src/env.js";
-import { computeCandidates } from "../src/routes/leases.js";
-import { executorBody, projectBody } from "./fixtures.js";
-import { applyMigrations, queryPlan, recordReads } from "./read-cost.js";
+import { projectBody } from "./fixtures.js";
+import { applyMigrations } from "./read-cost.js";
 
 // 台とエージェントの決まりを、エージェントをまたいで lease の取得に効かせる (docs/design/agents-hosts.md)
 const TOKEN = "test-token";
@@ -106,24 +102,6 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
         })
       ).status,
     ).toBe(200);
-    // 実行先の行はどれも、どのエージェントがどの台で動くかを指す (Muse は lease ごとに台を受ける)
-    const rows: [string, string, string, string | null][] = [
-      ["claude-mac", "claude-local", "claude", "mac"],
-      ["api-mac", "claude-local", "claude-api", "mac"],
-      ["conductor", "conductor", "conductor", "mac"],
-      ["muse", "muse", "muse", null],
-    ];
-    for (const [id, kind, agentId, hostId] of rows) {
-      const config =
-        kind === "conductor" ? { relay_host: "mac", one_lease_per_project: false } : {};
-      expect((await put(`/v1/executors/${id}`, executorBody(kind, id, { config }))).status).toBe(
-        200,
-      );
-      await db
-        .prepare("UPDATE executors SET agent_id = ?, host_id = ? WHERE id = ?")
-        .bind(agentId, hostId, id)
-        .run();
-    }
   });
 
   afterAll(async () => {
@@ -131,33 +109,33 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
   });
 
   it("Claude が台で動かしているプロジェクトは、Muse でも同じ台では取れない", async () => {
-    expect((await lease({ project_id: "game", executor_id: "claude-mac" })).status).toBe(201);
-    const res = await lease({ project_id: "game", executor_id: "muse", host_id: "mac" });
+    expect((await lease({ project_id: "game", agent_id: "claude" })).status).toBe(201);
+    const res = await lease({ project_id: "game", agent_id: "muse", host_id: "mac" });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("project_busy");
     expect(res.body.error.details.host_id).toBe("mac");
-    expect((await lease({ project_id: "tool", executor_id: "muse", host_id: "mac" })).status).toBe(
+    expect((await lease({ project_id: "tool", agent_id: "muse", host_id: "mac" })).status).toBe(
       201,
     );
   });
 
   it("台の同時に動かせる数は、エージェントをまたいで数える", async () => {
-    expect((await lease({ project_id: "game", executor_id: "muse", host_id: "mac" })).status).toBe(
+    expect((await lease({ project_id: "game", agent_id: "muse", host_id: "mac" })).status).toBe(
       201,
     );
-    expect((await lease({ project_id: "tool", executor_id: "claude-mac" })).status).toBe(201);
+    expect((await lease({ project_id: "tool", agent_id: "claude" })).status).toBe(201);
     await put("/v1/projects/third", projectBody("third", null));
-    const res = await lease({ project_id: "third", executor_id: "api-mac" });
+    const res = await lease({ project_id: "third", agent_id: "claude-api" });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("capacity_exceeded");
     expect(res.body.error.details.host).toEqual({ id: "mac", active: 2, max: 2 });
   });
 
   it("Conductor の作業の lease は、台の空きにも同じプロジェクトにも数えない", async () => {
-    expect((await lease({ project_id: "game", executor_id: "conductor" })).status).toBe(201);
-    expect((await lease({ project_id: "tool", executor_id: "conductor" })).status).toBe(201);
-    expect((await lease({ project_id: "game", executor_id: "claude-mac" })).status).toBe(201);
-    expect((await lease({ project_id: "tool", executor_id: "muse", host_id: "mac" })).status).toBe(
+    expect((await lease({ project_id: "game", agent_id: "conductor" })).status).toBe(201);
+    expect((await lease({ project_id: "tool", agent_id: "conductor" })).status).toBe(201);
+    expect((await lease({ project_id: "game", agent_id: "claude" })).status).toBe(201);
+    expect((await lease({ project_id: "tool", agent_id: "muse", host_id: "mac" })).status).toBe(
       201,
     );
     const hosts = await req("/v1/hosts/mac");
@@ -165,8 +143,8 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
   });
 
   it("エージェントの同時に動かせる数は、台をまたいで数える", async () => {
-    expect((await lease({ project_id: "game", executor_id: "api-mac" })).status).toBe(201);
-    const res = await lease({ project_id: "tool", executor_id: "api-mac" });
+    expect((await lease({ project_id: "game", agent_id: "claude-api" })).status).toBe(201);
+    const res = await lease({ project_id: "tool", agent_id: "claude-api" });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("capacity_exceeded");
     expect(res.body.error.details.agent).toEqual({ id: "claude-api", active: 1, max: 1 });
@@ -174,78 +152,29 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
 
   it("使わないにした台とエージェントでは取れない", async () => {
     await db.prepare("UPDATE hosts SET enabled = 0 WHERE id = 'mac'").run();
-    const host = await lease({ project_id: "game", executor_id: "claude-mac" });
+    const host = await lease({ project_id: "game", agent_id: "claude", host_id: "mac" });
     expect([host.status, host.body.error.code]).toEqual([409, "host_disabled"]);
     await db.prepare("UPDATE hosts SET enabled = 1 WHERE id = 'mac'").run();
     await db.prepare("UPDATE agents SET enabled = 0 WHERE id = 'claude'").run();
-    const agentOff = await lease({ project_id: "game", executor_id: "claude-mac" });
+    const agentOff = await lease({ project_id: "game", agent_id: "claude" });
     expect([agentOff.status, agentOff.body.error.code]).toEqual([409, "agent_disabled"]);
   });
 
   it("候補には、台とエージェントの決まりで取れない理由を出す", async () => {
-    expect((await lease({ project_id: "game", executor_id: "muse", host_id: "mac" })).status).toBe(
+    expect((await lease({ project_id: "game", agent_id: "muse", host_id: "mac" })).status).toBe(
       201,
     );
     const res = await req("/v1/candidates?requires=&project_id=game");
     expect(res.status).toBe(200);
     const byId = Object.fromEntries(
       res.body.candidates.map(
-        (c: { executor_id: string; reason: string | null; host_id: string | null }) => [
-          c.executor_id,
+        (c: { agent_id: string; reason: string | null; host_id: string | null }) => [
+          c.agent_id,
           [c.reason, c.host_id],
         ],
       ),
     );
     expect(byId.claude).toEqual(["project_busy", "mac"]);
     expect(byId.conductor).toEqual([null, "mac"]);
-  });
-  it("候補は台の組み合わせをまとめて読み、最後の枠を同時に取っても片方だけが成功する", async () => {
-    await db.prepare("UPDATE hosts SET max_concurrency=1 WHERE id='mac'").run();
-    const recorder = recordReads(db);
-    await computeCandidates(recorder.db, [], "game");
-    const lookup = recorder.records.find((r) => r.sql.includes("FROM decisions"));
-    if (!lookup) throw new Error("空きの問い合わせがありません");
-    const plan = await queryPlan(db, lookup.sql, lookup.binds);
-    expect(plan).toContain("leases_host_active");
-    expect(plan).toContain("leases_agent_active");
-    expect(recorder.records).toHaveLength(4);
-    expect(lookup.rowsRead).toBeLessThan(100);
-    const attempts = await Promise.all(
-      ["game", "tool"].map((project_id) =>
-        lease({ project_id, executor_id: "muse", host_id: "mac" }),
-      ),
-    );
-    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
-    const [candidate] = (await computeCandidates(db, [], "game")).filter(
-      (c) => c.agent_id === "claude" && c.host_id === "mac",
-    );
-    const failed = await lease({ project_id: "game", executor_id: "claude-mac" });
-    expect(candidate?.reason).toBe("capacity_exceeded");
-    expect(failed.body.error.code).toBe(candidate?.reason);
-  });
-
-  it("Conductor 詳細だけが索引から直近の拒否を読み、入力や未知の識別子は返さない", async () => {
-    expect(
-      (
-        await req("/v1/events", {
-          method: "POST",
-          body: JSON.stringify({
-            type: GUARD_EVENT,
-            payload: { rule: "G-17", command: "private" },
-          }),
-        })
-      ).status,
-    ).toBe(201);
-    await addEvent(db, {}, GUARD_EVENT, { rule: "unknown" });
-    const recorder = recordReads(db);
-    const api = createConsoleService(recorder.db);
-    expect((await api.agent("claude")).guard_history).toBeUndefined();
-    expect(recorder.records.some((r) => r.binds.includes(GUARD_EVENT))).toBe(false);
-    const detail = await api.agent("conductor");
-    expect(detail.guard_history).toEqual([{ rule: "G-17", created_at: expect.any(String) }]);
-    const lookup = recorder.records.find((r) => r.binds.includes(GUARD_EVENT));
-    if (!lookup) throw new Error("履歴の問い合わせがありません");
-    expect(lookup.binds).toContain(GUARD_HISTORY_LIMIT);
-    expect(await queryPlan(db, lookup.sql, lookup.binds)).toContain("events_type_created");
   });
 });

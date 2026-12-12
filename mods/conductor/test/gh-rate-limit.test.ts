@@ -80,7 +80,7 @@ describe("報告の確かめ (EX-05)", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
-      executor_id: "cloud",
+      agent_id: "cloud",
       task_id: "tsk_0123456789abcdef",
       external_ref: { session_id: "s", brief_branch: "main", brief_pr: "none" },
     },

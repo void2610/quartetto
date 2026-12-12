@@ -7,7 +7,7 @@ describe("画面 (7.8)", () => {
     active_leases: [
       {
         id: "lse_1",
-        executor_id: "cloud",
+        agent_id: "cloud",
         project_id: "demo",
         task_id: null,
         acquired_at: "2026-11-27T00:00:00.000Z",

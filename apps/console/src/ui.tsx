@@ -48,7 +48,6 @@ export {
   MessageActions,
   taskMenuItems,
   projectMenuItems,
-  executorMenuItems,
 } from "./action-menus.js";
 export {
   openImageViewer,
@@ -59,7 +58,6 @@ export {
 export { LeaseActivity } from "./lease-activity.js";
 export { FinishedTasksSection } from "./project-view.js";
 export { TaskDetailView } from "./task-detail.js";
-export { ExecutorDetailView } from "./executor-detail.js";
 export { AgentDetailView, HostDetailView } from "./resource-detail.js";
 export { PROJECT_EMOJI_CANDIDATES, firstGrapheme, ProjectLabelDialog } from "./project-label.js";
 
@@ -83,8 +81,6 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
     case "agent":
     case "host":
       return "リソース";
-    case "resource":
-      return (snapshot.executors ?? []).find((e) => e.id === route.executorId)?.name ?? "リソース";
     case "memory":
       return "記憶";
     case "agenda":
@@ -136,13 +132,11 @@ export function AppView(props: AppProps) {
       ? `task:${route.taskId}`
       : route.kind === "project"
         ? `project:${route.projectId}`
-        : route.kind === "resource"
-          ? `resource:${route.executorId}`
-          : route.kind === "agent"
-            ? `agent:${route.agentId}`
-            : route.kind === "host"
-              ? `host:${route.hostId}`
-              : route.kind;
+        : route.kind === "agent"
+          ? `agent:${route.agentId}`
+          : route.kind === "host"
+            ? `host:${route.hostId}`
+            : route.kind;
   return (
     <CtxMenuHost>
       <ImageViewerHost />

@@ -112,8 +112,8 @@ export interface HubRequestOptions {
  * 作業の状態を読む口 (tasks・leases・console など) は表に入れない。
  */
 const CONFIG_CACHE_TTL_MS: readonly { pattern: RegExp; ttlMs: number }[] = [
-  { pattern: /^\/v1\/(?:projects|agents|executors)\/[^/]+$/, ttlMs: 5 * 60_000 },
-  { pattern: /^\/v1\/executors$/, ttlMs: 5 * 60_000 },
+  { pattern: /^\/v1\/(?:projects|agents|providers)\/[^/]+$/, ttlMs: 5 * 60_000 },
+  { pattern: /^\/v1\/providers$/, ttlMs: 5 * 60_000 },
   { pattern: /^\/v1\/hosts\/[^/]+$/, ttlMs: 60_000 },
 ];
 
@@ -152,9 +152,9 @@ function cloneJson(value: unknown): unknown {
   return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as unknown);
 }
 
-/** 書いた口と、その親・子に当たる控えを捨てる (例: PUT /v1/executors/:id で一覧も捨てる) */
+/** 書いた口と、その親・子に当たる控えを捨てる (例: PUT /v1/agents/:id で一覧も捨てる) */
 function invalidateConfigCache(baseUrl: string, path: string): void {
-  if (/^\/v1\/(?:projects|agents|executors|hosts|pools)(?:\/|$)/.test(path)) {
+  if (/^\/v1\/(?:projects|agents|providers|hosts|pools)(?:\/|$)/.test(path)) {
     configWriteGeneration += 1;
   }
   for (const [key, entry] of configCache) {
@@ -205,7 +205,7 @@ export async function hubRequest(
     try {
       return await hubRequestOnce(fetch, baseUrl, method, path, options);
     } finally {
-      // 同じ mod の書き込み (qt_project_put・qt_executor_put・qt_pool_put など) の後は取り直す
+      // 同じ mod の書き込み (qt_project_put・qt_agent_put・qt_pool_put など) の後は取り直す
       invalidateConfigCache(baseUrl, path);
     }
   }

@@ -56,11 +56,11 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  // 実行先・エージェント・ホストの使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
+  // 実行先・エージェント・台の使う／使わない・同時に動かせる数。どちらも必須で、欠けていれば項目の名前を付けて断る
   // (補わない。上限なしは max_concurrency: null で明示する)。
   // 使わないにしても動いている lease は止めない (新しい lease を取らないだけ)
   const updateSettings = async (
-    table: "executors" | "agents" | "hosts" | "providers",
+    table: "agents" | "hosts" | "providers",
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }> => {
@@ -84,12 +84,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  const updateExecutorSettings = (
-    id: string,
-    input: { enabled?: unknown; max_concurrency?: unknown },
-  ): Promise<{ ok: boolean }> => updateSettings("executors", id, input);
-
-  // エージェントとホストの使う／使わない・同時に動かせる数 (リソース画面の「…」)
+  // エージェントと台の使う／使わない・同時に動かせる数 (リソース画面の「…」)
   const updateAgentSettings = (
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
@@ -108,7 +103,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
   // 優先の順をまとめて保存する (10, 20, 30… に振り直す)。
   // すべての行をちょうど1回ずつ並べさせる。抜けた実行先の順を前のまま残さない
   const reorderRows = async (
-    table: "executors" | "agents" | "hosts" | "providers",
+    table: "agents" | "hosts" | "providers",
     label: string,
     ids: string[],
   ): Promise<{ ok: boolean }> => {
@@ -133,12 +128,9 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  const reorderExecutors = (ids: string[]): Promise<{ ok: boolean }> =>
-    reorderRows("executors", "実行先", ids);
   const reorderAgents = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("agents", "エージェント", ids);
-  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> =>
-    reorderRows("hosts", "ホスト", ids);
+  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> => reorderRows("hosts", "台", ids);
   const reorderProviders = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("providers", "提供先", ids);
 
@@ -146,11 +138,9 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     updateProjectLabel,
     reorderProjects,
     setProjectHidden,
-    updateExecutorSettings,
     updateAgentSettings,
     updateHostSettings,
     updateProviderSettings,
-    reorderExecutors,
     reorderAgents,
     reorderHosts,
     reorderProviders,

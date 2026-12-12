@@ -10,7 +10,7 @@ const TASK = "tsk_0123456789abcdef";
 
 function ctx(externalRef: Record<string, unknown> = {}): LeaseWithContext {
   return {
-    lease: { id: LEASE, executor_id: "api-mac", task_id: TASK, external_ref: externalRef },
+    lease: { id: LEASE, agent_id: "api-mac", task_id: TASK, external_ref: externalRef },
     executor: {
       id: "api-mac",
       kind: "claude-api",
