@@ -14,6 +14,7 @@ import {
 import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
+import { delegation, exhausted, isBusy } from "../delegation.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
@@ -62,6 +63,7 @@ export async function getLease(db: D1Database, id: string): Promise<LeaseRow> {
 }
 
 interface AgentRowFull {
+  is_primary: number;
   id: string;
   kind: string;
   name: string;
@@ -75,6 +77,7 @@ interface AgentRowFull {
 }
 
 interface PlacementAgent {
+  is_primary: boolean;
   id: string;
   kind: string;
   name: string;
@@ -107,6 +110,7 @@ interface PlacementTables {
 const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
   const config = parseJson<Record<string, unknown>>(a.config, {});
   return {
+    is_primary: a.is_primary === 1,
     id: a.id,
     kind: a.kind,
     name: a.name,
@@ -124,7 +128,7 @@ const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
 /** 配り先を計算するためのエージェント・ホスト・提供先。空きは lease-capacity の集約 SQL でまとめて読む */
 async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
   const [agentRows, hostRows, providerRows] = await Promise.all([
-    db.prepare("SELECT * FROM agents ORDER BY sort_order, id").all<AgentRowFull>(),
+    db.prepare("SELECT * FROM dispatch_agents ORDER BY sort_order, id").all<AgentRowFull>(),
     db
       .prepare(
         "SELECT id, start, labels, config, enabled, sort_order FROM hosts ORDER BY sort_order, id",
@@ -205,6 +209,7 @@ export interface Candidate {
   kind: string;
   name: string;
   pool_id: string | null;
+  is_primary: boolean;
   capabilities: string[];
   available: boolean;
   reason: string | null;
@@ -234,6 +239,7 @@ export async function computeCandidates(
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
+  const nowMs = Date.now();
   const options: {
     agent: PlacementAgent;
     provider: ProviderRow | null;
@@ -252,7 +258,7 @@ export async function computeCandidates(
     agent: PlacementAgent,
     provider: ProviderRow | null,
     placement: Placement,
-    reason: string | null,
+    blocked: string | null,
     row: Capacity,
   ) => {
     const poolId = row.provider_pool_id ?? row.agent_pool_id;
@@ -273,7 +279,13 @@ export async function computeCandidates(
     const providerActive = provider ? (row.provider_active ?? 0) : null;
     const start = tables.hosts.find((h) => h.id === placement.hostId)?.start;
     const adapter = resolveAdapterKind(agent.kind, agent.kind, start);
+    let reason = blocked;
+    if (!agent.enabled) reason = "agent_disabled";
+    else if (provider && !provider.enabled) reason = "provider_disabled";
+    else if (exhausted(row.agent_usage, nowMs) || exhausted(row.provider_usage, nowMs))
+      reason = "usage_exhausted";
     candidates.push({
+      is_primary: agent.is_primary,
       operations: workerOperations(
         adapter,
         provider ? { base_url: provider.base_url, model: provider.model } : agent.config,
@@ -363,10 +375,11 @@ export async function computeCandidates(
         row,
       );
   }
-  // 並び: (1) 今すぐ取れるもの (2) エージェントの優先の順 (3) 提供先の優先の順
+  // 並び: (1) 今すぐ取れるもの (2) プライマリ、次にセカンダリの優先順 (3) 提供先の優先の順
   // (4) 台の優先の順 (台なしは同じエージェント・提供先の中で先) (5) id 昇順
   candidates.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
+    if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
     if (a.agent_sort_order !== b.agent_sort_order) return a.agent_sort_order - b.agent_sort_order;
     const providerA = a.provider_sort_order ?? Number.NEGATIVE_INFINITY;
     const providerB = b.provider_sort_order ?? Number.NEGATIVE_INFINITY;
@@ -457,7 +470,15 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
       requires = projectDefaultRequires(projectId, project.config);
     }
     const candidates = await computeCandidates(c.env.DB, requires, projectId);
-    return c.json({ candidates });
+    const plan = delegation(candidates, {
+      parallel: url.searchParams.get("parallel") === "true",
+      exclude_pool_id: url.searchParams.get("exclude_pool_id") ?? undefined,
+    });
+    return c.json({
+      candidates,
+      wait_for: plan.waitFor,
+      recommended_agent_id: plan.targets[0]?.agent_id ?? null,
+    });
   });
 
   // lease の取得 (L-01, L-02, L-03)
@@ -507,7 +528,13 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     };
 
     const candidates = await computeCandidates(db, requires, input.project_id);
-    let targets = candidates;
+    const busy = (id: string) =>
+      new ApiError(
+        "primary_busy",
+        "プライマリが使用中です。空きができたら同じタスクで再試行してください",
+        { agent_id: id, task_id: input.task_id ?? null },
+      );
+    let targets: Candidate[];
     if (agentId) {
       const agentRow = await db
         .prepare("SELECT * FROM agents WHERE id = ?")
@@ -550,21 +577,30 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
           host_id: hostId,
         });
       }
+    } else {
+      const plan = delegation(candidates, input);
+      if (plan.waitFor) throw busy(plan.waitFor);
+      targets = plan.targets;
     }
 
+    let waitingFor: string | null = null;
     const failures: Record<string, string> = {};
     for (const candidate of targets) {
       try {
         return c.json(leaseOut(await acquireFor(candidate)), 201);
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
-        if (targets.length === 1) throw err;
+        // 候補を読んだ直後に別の Worker が最後の空きを使った場合も同じ待機方針にする。
+        if (!agentId && !input.parallel && candidate.is_primary && isBusy(err.code)) {
+          waitingFor = candidate.agent_id;
+        } else if (targets.length === 1) throw err;
         const key = candidate.host_id
           ? `${candidate.agent_id}@${candidate.host_id}`
           : candidate.agent_id;
         failures[key] = err.code;
       }
     }
+    if (waitingFor) throw busy(waitingFor);
     throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });

@@ -215,6 +215,8 @@ export const leaseCreateSchema = z.object({
     .nullable()
     .optional(),
   requires: labelsSchema.optional(),
+  parallel: z.boolean().optional(),
+  exclude_pool_id: slugSchema.optional(),
   /** エージェントの行。省くと候補の並び順に試す */
   agent_id: slugSchema.optional(),
   /** API 提供先の行 (Claude API のとき)。省くと使うになっている提供先を優先の順に試す */
