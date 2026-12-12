@@ -625,9 +625,9 @@ export async function linkReportedArtifacts(
   const wanted = reported.filter(
     (a) => a.kind !== "pr" && /^https:\/\//.test(a.ref) && !isServiceOnlyUrl(a.ref),
   );
-  const hasVideo = reported.some((a) => a.kind === "video");
+  const hasMedia = reported.some((a) => a.kind === "video" || a.kind === "image");
   const taskId = ctx.lease.task_id;
-  if ((wanted.length === 0 && !hasVideo) || !taskId) return;
+  if ((wanted.length === 0 && !hasMedia) || !taskId) return;
   const fetch = caps.fetch;
   // 見回りのたびに書き直さないよう、もう結んだものは飛ばす
   const linked = (await hubGet(fetch, hubUrl, "/v1/artifacts", {
@@ -637,7 +637,7 @@ export async function linkReportedArtifacts(
     items?: { kind: string; ref: string; data?: Record<string, unknown> | null }[];
   } | null;
   if (!linked) return;
-  if (hasVideo) {
+  if (hasMedia) {
     await linkReportedVideos(
       caps,
       hubUrl,

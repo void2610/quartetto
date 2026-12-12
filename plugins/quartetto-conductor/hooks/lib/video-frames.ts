@@ -1,4 +1,4 @@
-// 届いた録画を Conductor が自分で見る道具と、見ないまま Worker へ返すのを止める関門 (docs/design/worker-recordings.md)。Worker が選んだコマだけでは崩れが抜け落ちる
+// 届いた録画・画像を Conductor が自分で見る道具と、見ていない録画のまま Worker へ返すのを止める関門 (docs/design/worker-recordings.md)。Worker が選んだコマだけでは崩れが抜け落ちる
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import type { Caps } from "./caps.js";
 import { HubRequestError, curlConfigQuote, hubGet, hubPut } from "./hub-client.js";
@@ -18,14 +18,14 @@ const GUARDED_TOOLS = new Set([
   "qt_task_accept",
 ]);
 
-// 一覧画像のパス → 録画の成果物の ref。Read で開いたら、その録画を見たことにする
-const sheets = new Map<string, string>();
+// 一覧画像・落とした画像のパス → 成果物の kind と ref。Read で開いたら、その録画・画像を見たことにする
+const sheets = new Map<string, { kind: string; ref: string }>();
 
 export const VIDEO_TOOLS = [
   {
     name: "qt_video_frames",
     description:
-      "Worker の録画 (Hub の media の URL か med_…) から、from_frame〜to_frame のコマを抜いて全体のまま 4 列の一覧画像を作り、そのパスを返す (16 コマを超えると等間隔に間引く。並びは左上から右へ frames の順)。返したパスを Read で開くと、その録画を Conductor が見たことが Hub の成果物に残る。見ていない録画が付いたタスクへは qt_exec_send・qt_exec_close・qt_exec_assign・qt_task_accept が断られる。Worker が選んだコマや切り出しだけで通さず、症状の出る場面の前後を、写っているもの全体 (腕・手・銃・飛ぶ物) が入る範囲で見る。crop は [x, y, 幅, 高さ] (px) で、写っているもの全体を入れたまま寄るときだけ使う",
+      "Worker の録画 (Hub の media の URL か med_…) から、from_frame〜to_frame のコマを抜いて全体のまま 4 列の一覧画像を作り、そのパスを返す (16 コマを超えると等間隔に間引く。並びは左上から右へ frames の順)。画像の media (kind: image の成果物) を渡すと、コマを抜かずにその画像を手元に落としてパスを返す。返したパスを Read で開くと、その録画・画像を Conductor が見たことが Hub の成果物に残る。見ていない録画が付いたタスクへは qt_exec_send・qt_exec_close・qt_exec_assign・qt_task_accept が断られる。Worker が選んだコマや切り出しだけで通さず、症状の出る場面の前後を、写っているもの全体 (腕・手・銃・飛ぶ物) が入る範囲で見る。crop は [x, y, 幅, 高さ] (px) で、写っているもの全体を入れたまま寄るときだけ使う",
     inputSchema: {
       type: "object",
       properties: {
@@ -89,6 +89,16 @@ function sh(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+/** 成果物の題 (元のファイル名) から画像の拡張子を取る。分からなければ .jpg */
+function imageExtOf(title: unknown): string {
+  if (typeof title !== "string") return ".jpg";
+  const dot = title.lastIndexOf(".");
+  const ext = dot < 0 ? "" : title.slice(dot).toLowerCase();
+  return IMAGE_EXTS.has(ext) ? ext : ".jpg";
+}
+
 export async function runVideoFramesTool(
   caps: Caps,
   hubUrl: string,
@@ -109,6 +119,42 @@ export async function runVideoFramesTool(
     const ref = mediaRefOf(hubUrl, mediaId);
     const token = caps.hubToken ? await caps.hubToken() : null;
     const dir = '"$HOME"/.cache/quartetto/video-frames';
+    // 画像の media はコマを抜かず、そのまま落として返す。成果物で見分ける (読めなければ録画として進める)
+    const found = (await hubGet(
+      caps.fetch,
+      hubUrl,
+      `/v1/artifacts?ref_prefix=${encodeURIComponent(ref)}&limit=5`,
+    ).catch(() => null)) as {
+      items?: { kind: string; ref: string; data?: { title?: unknown } | null }[];
+    } | null;
+    const artifact = (found?.items ?? []).find((a) => a.ref === ref);
+    if (artifact?.kind === "image") {
+      const name = `${mediaId}${imageExtOf(artifact.data?.title)}`;
+      const image = `${dir}/${name}`;
+      const fetchScript = [
+        `mkdir -p ${dir}`,
+        `if [ ! -s ${image} ]; then curl -sS --fail --max-time 150 -K - -o ${image}.part ${sh(ref)} && mv ${image}.part ${image}; fi`,
+        `cd ${dir} && pwd -P`,
+      ].join(" && ");
+      const got = await caps.processRun(["/bin/bash", "-c", fetchScript], {
+        timeoutMs: RUN_TIMEOUT_MS,
+        stdin: token ? `header = ${curlConfigQuote(`Authorization: Bearer ${token}`)}\n` : "",
+      });
+      if (got.exitCode !== 0) {
+        throw new HubRequestError(
+          502,
+          "image_fetch_failed",
+          `画像を取れませんでした: ${got.stderr.slice(0, 300)}`,
+        );
+      }
+      const imagePath = `${got.stdout.trim()}/${name}`;
+      sheets.set(imagePath, { kind: "image", ref });
+      return {
+        image_path: imagePath,
+        kind: "image",
+        next: "image_path を Read で開いて見てください",
+      };
+    }
     const video = `${dir}/${mediaId}.mp4`;
     const fetchScript = [
       `mkdir -p ${dir}`,
@@ -149,7 +195,7 @@ export async function runVideoFramesTool(
       );
     }
     const imagePath = `${made.stdout.trim()}/${name}`;
-    sheets.set(imagePath, ref);
+    sheets.set(imagePath, { kind: "video", ref });
     return {
       image_path: imagePath,
       frames,
@@ -163,7 +209,7 @@ export async function runVideoFramesTool(
   }
 }
 
-/** Conductor が一覧画像を Read したら、その録画の成果物に見た時刻を残す (再起動しても見直しを求めないよう Hub に置く) */
+/** Conductor が一覧画像・落とした画像を Read したら、その録画・画像の成果物に見た時刻を残す (再起動しても見直しを求めないよう Hub に置く) */
 export async function recordVideoSheetRead(
   caps: Caps,
   hubUrl: string,
@@ -172,18 +218,18 @@ export async function recordVideoSheetRead(
 ): Promise<void> {
   const path = input.file_path;
   if (typeof path !== "string") return;
-  const ref = sheets.get(path);
-  if (!ref) return;
+  const sheet = sheets.get(path);
+  if (!sheet) return;
   const found = (await hubGet(
     caps.fetch,
     hubUrl,
-    `/v1/artifacts?kind=video&ref_prefix=${encodeURIComponent(ref)}&limit=5`,
+    `/v1/artifacts?kind=${sheet.kind}&ref_prefix=${encodeURIComponent(sheet.ref)}&limit=5`,
   )) as { items?: { ref: string }[] };
-  // 無い成果物を作らないよう、タスクに付いた録画だけを書き換える
-  if (!(found.items ?? []).some((a) => a.ref === ref)) return;
+  // 無い成果物を作らないよう、タスクに付いた録画・画像だけを書き換える
+  if (!(found.items ?? []).some((a) => a.ref === sheet.ref)) return;
   await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
-    kind: "video",
-    ref,
+    kind: sheet.kind,
+    ref: sheet.ref,
     data: { conductor_viewed_at: at.toISOString() },
   });
 }

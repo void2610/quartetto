@@ -449,6 +449,48 @@ describe("撮り直した録画の成果物", () => {
   });
 });
 
+describe("撮り直した画像の成果物", () => {
+  it("同じタスクに同じ元のパスの画像を上げ直したら、最新の 1 件だけを残す", async () => {
+    const task = await makeTask({ title: "画像の上げ直し" });
+    const hub = "https://quartetto-hub.example/v1/media/";
+    const hostPath = "C:\\P\\Saved\\before_after.jpg";
+    const first = `${hub}med_00000000000000b1`;
+    const keep = `${hub}med_00000000000000b2`;
+    const retake = `${hub}med_00000000000000b3`;
+    await put("/v1/artifacts", {
+      kind: "image",
+      ref: first,
+      task_id: task,
+      data: { host_path: hostPath },
+    });
+    await put("/v1/artifacts", {
+      kind: "image",
+      ref: keep,
+      task_id: task,
+      data: { host_path: "C:\\P\\Saved\\other.jpg" },
+    });
+    // 同じ元のパスの録画は画像の上げ直しで消えない
+    await put("/v1/artifacts", {
+      kind: "video",
+      ref: `${hub}med_00000000000000b4`,
+      task_id: task,
+      data: { host_path: hostPath },
+    });
+    await put("/v1/artifacts", {
+      kind: "image",
+      ref: retake,
+      task_id: task,
+      data: { host_path: hostPath },
+    });
+    const refs = (
+      (await req(`/v1/artifacts?task_id=${task}&limit=50`)).body as { items: { ref: string }[] }
+    ).items
+      .map((a) => a.ref)
+      .sort();
+    expect(refs).toEqual([keep, retake, `${hub}med_00000000000000b4`].sort());
+  });
+});
+
 describe("人間の訂正 (rule_candidate) の閉じ方", () => {
   const rule = async () => {
     const res = await post("/v1/agenda", {

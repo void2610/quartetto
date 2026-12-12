@@ -36,6 +36,11 @@ function fakeCaps(
       puts.push(JSON.parse(init.body ?? "{}"));
       return { ok: true, status: 200, text: "{}" };
     },
+    processRun: async () => ({
+      stdout: JSON.stringify({ id: "med_00000000000000aa" }),
+      stderr: "",
+      exitCode: 0,
+    }),
   } as unknown as Caps;
 }
 
@@ -78,6 +83,21 @@ describe("途中経過の画や動きを Console のタスクから見られる�
       { kind: "doc", ref: ART, task_id: "tsk_0123456789abcdef", lease_id: "lse_0123456789abcdef" },
     ]);
     expect(gets[0]).toContain("task_id=tsk_0123456789abcdef");
+  });
+
+  it("画像だけの報告でも実行先から取って Hub の media の URL に差し替える", async () => {
+    const puts: unknown[] = [];
+    await linkReportedArtifacts(fakeCaps([], puts), HUB, lease("muse"), {
+      state: "finished",
+      report: { artifacts: [{ kind: "image", ref: "C:\\P\\Saved\\before_after.jpg" }] },
+    });
+    expect(puts).toEqual([
+      expect.objectContaining({
+        kind: "image",
+        ref: `${HUB}/v1/media/med_00000000000000aa`,
+        task_id: "tsk_0123456789abcdef",
+      }),
+    ]);
   });
 
   it("報告が無いか、URL の成果物が無ければ Hub を読まない", async () => {
