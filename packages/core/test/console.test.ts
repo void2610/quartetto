@@ -377,7 +377,7 @@ describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, 
     expect(cut.text).not.toContain("行21");
     expect(truncateLines("a\nb", 20)).toEqual({ text: "a\nb", truncated: false });
   });
-  it("heartbeat_at が5分より古いと止まっている (CN-15)", () => {
+  it("heartbeat_at が5分より古いと停止中 (CN-15)", () => {
     const now = new Date("2026-11-29T03:00:00.000Z");
     const base = {
       id: "conductor" as const,
@@ -430,7 +430,7 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   ...over,
 });
 
-describe("画面の数と止まっている判定 (CN-04)", () => {
+describe("画面の数と停止中判定 (CN-04)", () => {
   const now = new Date("2026-11-29T03:00:00.000Z");
   it("判断待ちは質問 + human 待ちタスクで、マージ可の PR は数えない", () => {
     const s = snapshot({
@@ -484,7 +484,7 @@ describe("画面の数と止まっている判定 (CN-04)", () => {
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
-  it("parent_id を持つ human 待ちタスクも、あなた待ちの作業と数に入る", () => {
+  it("parent_id を持つ human 待ちタスクも、要対応の作業と数に入る", () => {
     const parent = {
       id: "tsk_parent0000000000",
       project_id: "demo",
@@ -636,7 +636,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
   });
 });
 
-describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", () => {
+describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
   const now = new Date("2026-11-29T03:00:00.000Z");
   const task = (over: Record<string, unknown> = {}) => ({
     id: "tsk_0123456789abcdef",
@@ -665,7 +665,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     last_activity_at: null,
     ...over,
   });
-  it("lease の無い open / waiting のタスクに「止まっている」は付かない (CN-19)", () => {
+  it("lease の無い open / waiting のタスクに「停止中」は付かない (CN-19)", () => {
     expect(
       isTaskStalled(
         task({ status: "open", updated_at: new Date(now.getTime() - 90 * 60_000).toISOString() }),
@@ -848,7 +848,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
     expect(
       describeRecentEvent(ev("lease.watch", { action: "nudge", detail: "10 分動かず" }), s),
     ).toMatchObject({
-      title: "「請求書の確認」見張りが急かした",
+      title: "「請求書の確認」進捗報告を依頼",
       desc: "10 分動かず",
       tone: "amber",
     });
@@ -856,7 +856,7 @@ describe("FIX-42: 止まっている・文言・出来事・# (CN-19〜CN-23)", 
       describeRecentEvent(ev("lease.watch", { action: "nudge_failed", detail: "busy" }), s, {
         withinTask: true,
       }),
-    ).toMatchObject({ title: "見張りの急かしが届かなかった", desc: "busy", tone: "red" });
+    ).toMatchObject({ title: "進捗報告の依頼に失敗", desc: "busy", tone: "red" });
     // タスクの画面の経過ではタスク名を繰り返さず、担当の名前で始める
     expect(
       describeRecentEvent(ev("worker.status", { state: "finished" }), s, { withinTask: true }),
@@ -1068,7 +1068,7 @@ describe("タスクがいま何を待っているか", () => {
         [],
         null,
       ),
-    ).toBe("あなた待ち: win-a で claude にログインする");
+    ).toBe("要対応: win-a で claude にログインする");
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "active" }], [], "Muse"),
     ).toBe("Muse が作業しています");

@@ -11,7 +11,7 @@ import { errorText, useEscape } from "./memory-hooks.js";
 import { MEMORY_ADD_KINDS, memoryDate, memoryKindLabel, memoryScopeLabel } from "./memory-view.js";
 import { projectDisplayName } from "./view.js";
 
-/** 記憶を足す1枚。右から出し (スマホは下から)、本文・種類・範囲を選んで足す */
+/** 記憶を追加1枚。右から出し (スマホは下から)、本文・種類・範囲を選んで足す */
 export function MemoryAddPanel({
   projects,
   onClose,
@@ -46,7 +46,7 @@ export function MemoryAddPanel({
     <div className="mem-detail-wrap">
       <button type="button" className="mem-detail-scrim" aria-label="閉じる" onClick={onClose} />
       {/* biome-ignore lint/a11y/useSemanticElements: 横から出る1枚は aside で組み、開閉は state で持つ */}
-      <aside className="mem-detail" role="dialog" aria-label="記憶を足す">
+      <aside className="mem-detail" role="dialog" aria-label="記憶を追加">
         <form
           className="mem-add"
           data-memory-add
@@ -56,7 +56,7 @@ export function MemoryAddPanel({
           }}
         >
           <div className="mem-detail-top">
-            <h2 className="mem-add-title">記憶を足す</h2>
+            <h2 className="mem-add-title">記憶を追加</h2>
             <span className="mem-spacer" />
             <button
               type="button"
@@ -120,7 +120,7 @@ export function MemoryAddPanel({
             </button>
             <span className="mem-spacer" />
             <button type="submit" className="mem-decide" data-memory-add-send disabled={sending}>
-              足す
+              追加
             </button>
           </div>
         </form>
@@ -158,7 +158,7 @@ export function MemoryDetail({
     try {
       await onInstruction(memory.id, body);
       setText("");
-      showToast("整理役に送りました");
+      showToast("修正を依頼しました");
     } catch (err) {
       showToast(`送れませんでした（${errorText(err)}）`);
     } finally {
@@ -216,13 +216,13 @@ export function MemoryDetail({
           </section>
         ) : null}
         {sent.length > 0 ? (
-          <section className="mem-detail-sent" aria-label="整理役に送った指示">
-            <span className="mem-detail-cap">整理役に送った指示</span>
+          <section className="mem-detail-sent" aria-label="修正依頼">
+            <span className="mem-detail-cap">修正依頼</span>
             {sent.map((w) => (
               <div key={w.id} className="mem-detail-sent-item" data-memory-detail-sent={w.id}>
                 <span className="mem-detail-sent-text">{w.instruction ?? w.title}</span>
                 <span className="mem-detail-sent-meta">
-                  <span className="mem-detail-sent-state">整理役の返事待ち</span>
+                  <span className="mem-detail-sent-state">処理待ち</span>
                   <span>{memoryDate(w.answered_at)}</span>
                 </span>
               </div>
@@ -237,7 +237,7 @@ export function MemoryDetail({
           }}
         >
           <label htmlFor="memory-instruction" className="mem-field">
-            <span className="mem-detail-cap">この記憶について整理役に指示する</span>
+            <span className="mem-detail-cap">修正内容</span>
             <textarea
               id="memory-instruction"
               className="mem-textarea"
@@ -254,7 +254,7 @@ export function MemoryDetail({
               data-memory-instruction-send
               disabled={sending}
             >
-              整理役に送る
+              修正を依頼
             </button>
           </div>
         </form>

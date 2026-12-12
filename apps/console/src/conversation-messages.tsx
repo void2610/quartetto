@@ -204,7 +204,7 @@ export function ReplyBubble({
   );
 }
 
-/** スマホで会話の上に出るあなた待ちのカード (Waiting.dc.html の手本) */
+/** スマホで会話の上に出る要対応のカード (Waiting.dc.html の手本) */
 export function WaitingCard({
   vm,
   onOpenWaiting,
@@ -230,7 +230,7 @@ export function WaitingCard({
       </span>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
         <span style={{ fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
-          あなた待ちが {vm.counts.waiting} 件
+          要対応 {vm.counts.waiting} 件
         </span>
         <span style={{ display: "flex", gap: 6 }}>
           {vm.questions.length > 0 ? (

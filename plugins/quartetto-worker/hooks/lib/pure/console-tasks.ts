@@ -5,7 +5,7 @@ import type {
   ConsoleTaskItem,
 } from "./console-types.js";
 
-/** CN-19: 最後の変化から30分以上変化が無いものを「止まっている」とする */
+/** CN-19: 最後の変化から30分以上変化が無いものを「停止中」とする */
 export const STALLED_AFTER_MS = 30 * 60_000;
 
 export function isStalled(updatedAt: string, now: Date): boolean {
@@ -19,7 +19,7 @@ export function isWaitingOnHuman(task: ConsoleTaskItem): boolean {
 }
 
 /**
- * 「あなた待ち」の作業の節に載せるタスク。入口・タブの数 (consoleCounts) と
+ * 「要対応」の作業の節に載せるタスク。入口・タブの数 (consoleCounts) と
  * 一覧 (Console の view model) は、どちらもこの1つの選び方で snapshot.tasks から選ぶ。
  * 親子 (parent_id)・プロジェクト・表示の絞り込みなど、ほかの条件はかけない
  */
@@ -122,7 +122,7 @@ export function taskNowLine(
       return "あなたのレビュー待ちです";
     case "waiting": {
       const action = taskHumanAction(task.data);
-      return action ? `あなた待ち: ${action}` : "人の返事か、外の出来事を待っています";
+      return action ? `要対応: ${action}` : "人の返事か、外の出来事を待っています";
     }
     case "interrupted":
       return "Worker が済まずに外れました（Conductor が次を決めます）";
@@ -132,7 +132,7 @@ export function taskNowLine(
   return "まだ誰も手を付けていません";
 }
 
-/** CN-19: 「止まっている」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
+/** CN-19: 「停止中」は active な lease を持つタスクだけに付け、その lease の最新の worker.status から30分以上変化が無いものとする */
 export function isTaskStalled(
   task: ConsoleTaskItem,
   leases: ConsoleLeaseItem[],
@@ -170,7 +170,7 @@ export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   ).length;
   const waitingTasks = waitingOnHumanTasks(snapshot.tasks).length;
   return {
-    // マージ可の PR は作業パネルのレビュー待ちに出すので、あなた待ちには数えない
+    // マージ可の PR は作業パネルのレビュー待ちに出すので、要対応には数えない
     waiting: questions + waitingTasks,
     running: snapshot.leases.filter((l) => l.status === "active").length,
   };

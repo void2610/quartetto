@@ -4,13 +4,13 @@ import { createPortal } from "react-dom";
 import { showToast, showUndoToast } from "./context-menu.js";
 import { apiFetch } from "./session.js";
 
-/** リソース画面の「…」から変えられる設定 (使う／使わない・同時に動かせる数)。
- * 優先の順 (上から N 番目・上げる／下げる) も付く */
+/** リソース画面の「…」から変えられる設定 (有効／無効・同時実行数)。
+ * 優先順位 (上から N 番目・上げる／下げる) も付く */
 interface SettingsControls {
   onToggle: () => void;
   onStep: (dir: -1 | 1) => void;
   order?: {
-    /** 使うものの中での位置 (1 始まり)。使わないものは null */
+    /** 有効ものの中での位置 (1 始まり)。無効ものは null */
     position: number | null;
     canUp: boolean;
     canDown: boolean;
@@ -80,13 +80,13 @@ export function SettingsMenu({
                 <div className="exec-grab" />
                 <div className="exec-menu-head">{name}</div>
                 <div className="exec-mrw">
-                  <span className="exec-ml">使う</span>
+                  <span className="exec-ml">有効</span>
                   <button
                     type="button"
                     className="exec-sw"
                     role="switch"
                     aria-checked={enabled}
-                    aria-label={`${name} を使う`}
+                    aria-label={`${name} を有効にする`}
                     onClick={controls.onToggle}
                   >
                     <span className="exec-track">
@@ -97,10 +97,10 @@ export function SettingsMenu({
                 {controls.order ? (
                   <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
                     <span className="exec-ml">
-                      優先の順
+                      優先順位
                       <span className="exec-ms">
                         {controls.order.position === null
-                          ? "使わない"
+                          ? "無効"
                           : `上から ${controls.order.position} 番目`}
                       </span>
                     </span>
@@ -108,7 +108,7 @@ export function SettingsMenu({
                       <button
                         type="button"
                         className="exec-rb"
-                        aria-label="優先を上げる"
+                        aria-label="優先順位を上げる"
                         disabled={dis || !controls.order.canUp}
                         onClick={() => controls.order?.onMove(-1)}
                       >
@@ -117,7 +117,7 @@ export function SettingsMenu({
                       <button
                         type="button"
                         className="exec-rb"
-                        aria-label="優先を下げる"
+                        aria-label="優先順位を下げる"
                         disabled={dis || !controls.order.canDown}
                         onClick={() => controls.order?.onMove(1)}
                       >
@@ -129,7 +129,7 @@ export function SettingsMenu({
                 {hideUnlimitedCount && max === null ? null : (
                   <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
                     <span className="exec-ml">
-                      同時に動かせる数
+                      同時実行数
                       <span className="exec-ms">{max === null ? "上限なし" : max}</span>
                     </span>
                     <span className="exec-step">
@@ -171,14 +171,14 @@ type SettingsItem = {
   sort_order: number;
 };
 
-/** 優先の順 (sort_order、同点は id) に並べる */
+/** 優先順位 (sort_order、同点は id) に並べる */
 export function inPriorityOrder<T extends { id: string; sort_order: number }>(items: T[]): T[] {
   return [...items].sort((a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id));
 }
 
-/** エージェントと台の使う／使わない・同時に動かせる数・優先の順の変更。
+/** エージェントとホストの有効／無効・同時実行数・優先順位の変更。
  * すぐ画面に出し、保存できなければ戻す。並びは sort_order の順。
- * reorderUrl を渡すと優先の順の行を出す。
+ * reorderUrl を渡すと優先順位の行を出す。
  * excludeFromOrder のもの (Conductor) は位置の数え方と隣の選び方から外すが、
  * 保存する並び全体にはそのまま入れる */
 export function useSettingsControls<T extends SettingsItem>(
@@ -254,7 +254,7 @@ export function useSettingsControls<T extends SettingsItem>(
     }
     if (!ok) {
       setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...prev } }));
-      showToast("変えられませんでした");
+      showToast("設定を保存できませんでした");
       return;
     }
     if (message) showUndoToast(message, () => void changeSettings(id, prev, null));
@@ -279,7 +279,7 @@ export function useSettingsControls<T extends SettingsItem>(
     }
     if (!ok) {
       setLocalIds(prev);
-      showToast("優先の順を保存できませんでした");
+      showToast("優先順位を保存できませんでした");
       return;
     }
     if (message) showUndoToast(message, () => void applyOrder(prev, null));
@@ -318,7 +318,7 @@ export function useSettingsControls<T extends SettingsItem>(
       void changeSettings(
         item.id,
         { enabled: !item.enabled },
-        `${item.name} を${item.enabled ? "使わない" : "使う"}にしました`,
+        `${item.name} を${item.enabled ? "無効" : "有効"}にしました`,
       ),
     onStep: (dir) => {
       const cur = item.max_concurrency;
@@ -328,7 +328,7 @@ export function useSettingsControls<T extends SettingsItem>(
       void changeSettings(
         item.id,
         { max_concurrency: to },
-        `${item.name} の同時に動かせる数を ${to} にしました`,
+        `${item.name} の同時実行数を ${to} にしました`,
       );
     },
   });

@@ -442,7 +442,7 @@ function noteTextarea(): HTMLTextAreaElement | null {
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
-  // あなた待ちのシートを開くカードは React 側で扱うので、パネルの開閉に触れない
+  // 要対応のシートを開くカードは React 側で扱うので、パネルの開閉に触れない
   if (target.closest("[data-waiting-open]")) return;
   if (target.closest("[data-search-open]")) {
     searchOpen = true;

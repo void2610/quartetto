@@ -63,7 +63,7 @@ export function WorkloadRules() {
         </p>
         <p>
           起動中の対象プロセスは見積もりと RSS の大きい方で計上します。総メモリが不明なら{" "}
-          {size(FALLBACK_MEMORY_MB)} と仮定し、台を調べられなければ起動を許可します。
+          {size(FALLBACK_MEMORY_MB)} と仮定し、ホストの情報を取得できない場合は起動を許可します。
         </p>
         {WORKLOADS.map((w) => (
           <p key={w.id}>
@@ -143,7 +143,7 @@ export function WorkloadHistory({
         </div>
         {decision.matchedBy && <code>{decision.matchedBy}</code>}
         {decision.outcome === "unavailable" ? (
-          <p>台の状態を取得できなかったため、メモリによる制限は適用していません。</p>
+          <p>ホストの状態を取得できなかったため、メモリによる制限は適用していません。</p>
         ) : decision.outcome === "unmatched" ? (
           <p>該当する作業の定義がありません。</p>
         ) : (

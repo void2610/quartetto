@@ -25,7 +25,7 @@ export interface MemoryViewProps {
   onInstruction: (memoryId: string, text: string) => Promise<void>;
   onAdd: (input: ConsoleMemoryCreate) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-  /** 「いま整理する」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
+  /** 「今すぐ整理」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
   onDreamingRun: () => Promise<void>;
 }
 
@@ -181,7 +181,7 @@ export function MemoryView({
           <h1>記憶</h1>
           <p>
             Conductor
-            が覚えている決まりと事実です。食い違いや重なりは整理役が洗い出して「見直し」に出し、あなたの指示を受けて整理役が直します。
+            が参照するルールや事実を管理します。矛盾や重複が見つかると、「見直し」に修正案が表示されます。
           </p>
         </header>
         {split ? null : (

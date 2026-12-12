@@ -88,7 +88,7 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
     case "memory":
       return "記憶";
     case "agenda":
-      return "控え";
+      return "確認事項";
     case "artifacts":
       return "成果物";
   }
@@ -115,7 +115,7 @@ export function AppView(props: AppProps) {
   const vm = buildViewModel(snapshot, now);
   const conductor = snapshot.conductor ?? null;
   const power = conductorPowerView(conductor, props.powerPending ?? null, now);
-  // スマホではあなた待ち (判断と作業) を下から出る1枚で扱う (Waiting.dc.html)
+  // スマホでは要対応 (判断と作業) を下から出る1枚で扱う (Waiting.dc.html)
   const [waitingOpen, setWaitingOpen] = React.useState(false);
   // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
   const [labelProjectId, setLabelProjectId] = React.useState<string | null>(null);
@@ -174,9 +174,9 @@ export function AppView(props: AppProps) {
                     : power.kind === "stopped"
                       ? `終了中 · ${formatHm(power.at)}`
                       : conductorUsageLimitUntil(conductor, now)
-                        ? `上限で止まっている（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`
+                        ? `使用量上限のため停止中（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`
                         : power.kind === "stale"
-                          ? `止まっている${power.since ? ` · ${formatHm(power.since)} から` : ""}`
+                          ? `停止中${power.since ? ` · ${formatHm(power.since)} から` : ""}`
                           : conductor.state === "working"
                             ? "作業中"
                             : "待機中"}
@@ -311,14 +311,14 @@ export function AppView(props: AppProps) {
           <button
             type="button"
             className="ctx-backdrop"
-            aria-label="あなた待ちを閉じる"
+            aria-label="要対応を閉じる"
             onClick={() => setWaitingOpen(false)}
           />
           {/* biome-ignore lint/a11y/useSemanticElements: 下から出るシートは div で組み、開閉は state で持つ */}
-          <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="あなた待ち">
+          <div className="decision-sheet" role="dialog" aria-modal="true" aria-label="要対応">
             <div className="ctx-grab" aria-hidden="true" />
             <div className="waiting-sheet-head">
-              <span className="waiting-sheet-title">あなた待ち {vm.counts.waiting} 件</span>
+              <span className="waiting-sheet-title">要対応 {vm.counts.waiting} 件</span>
               <button
                 type="button"
                 className="icon-button"

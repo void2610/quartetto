@@ -24,16 +24,16 @@ export function organizerRelative(iso: string, now: Date): string {
   return relativeText(iso, now);
 }
 
-/** 「その回」の文言。0 の件数は出さず、両方 0 なら「直しなし」 */
+/** 「処理結果」の文言。0 の件数は出さず、両方 0 なら「変更なし」 */
 export function organizerRunSummary(changed: number, reviews: number): string {
   const parts: string[] = [];
-  if (changed > 0) parts.push(`直した ${changed} 件`);
+  if (changed > 0) parts.push(`更新 ${changed} 件`);
   if (reviews > 0) parts.push(`見直し ${reviews} 件`);
-  return parts.length > 0 ? parts.join("・") : "直しなし";
+  return parts.length > 0 ? parts.join("・") : "変更なし";
 }
 
 /**
- * 次の日次。日次は日本時間で日付が変わった最初の cron (10分ごと) で走るので、
+ * 次回の自動整理。日次は日本時間で日付が変わった最初の cron (10分ごと) で走るので、
  * 次の日本時間 0時台までの相対で出す (例: 「0時台・6時間後」)
  */
 export function nextDailyText(now: Date): string {
@@ -44,7 +44,7 @@ export function nextDailyText(now: Date): string {
   return `0時台・${rel}`;
 }
 
-/** 整理役のカードの項目 (手本の4項目)。記録が無ければ「次の日次」だけ */
+/** 整理役のカードの項目 (手本の4項目)。記録が無ければ「次回の自動整理」だけ */
 export function organizerFacts(
   organizer: ConsoleOrganizerInfo | null | undefined,
   now: Date,
@@ -54,18 +54,18 @@ export function organizerFacts(
     facts.push({
       label: "前回の整理",
       value: organizerRelative(organizer.last_run_at, now),
-      chip: organizer.trigger === "daily" ? "日次" : organizer.trigger === "now" ? "その場" : null,
+      chip: organizer.trigger === "daily" ? "日次" : organizer.trigger === "now" ? "手動" : null,
     });
     facts.push({
-      label: "その回",
+      label: "処理結果",
       value: organizerRunSummary(organizer.changed, organizer.reviews),
       chip: null,
     });
     if (organizer.added_since > 0) {
-      facts.push({ label: "その後に足した記憶", value: `${organizer.added_since} 件`, chip: null });
+      facts.push({ label: "前回以降の追加", value: `${organizer.added_since} 件`, chip: null });
     }
   }
-  facts.push({ label: "次の日次", value: nextDailyText(now), chip: null });
+  facts.push({ label: "次回の自動整理", value: nextDailyText(now), chip: null });
   return facts;
 }
 
@@ -92,10 +92,10 @@ export function waitingKindLabel(kind: string): string {
 }
 
 export const REVIEW_KIND_LABELS: Record<ConsoleMemoryReviewItem["kind"], string> = {
-  conflict: "食い違い",
-  overlap: "重なり",
-  empty: "中身が分からない",
-  stale: "古くなった",
+  conflict: "矛盾",
+  overlap: "重複",
+  empty: "内容不明",
+  stale: "情報が古い可能性",
 };
 
 /** 記憶の scope を、場所の名前 (全体・プロジェクトの表示名) にする */
@@ -131,14 +131,14 @@ export interface ReviewOption {
 export function reviewOptions(review: ConsoleMemoryReviewItem): ReviewOption[] {
   if (review.kind === "conflict") {
     return [
-      { key: "newer", label: "新しい方に合わせる", sub: "整理役が古い方を置き換え済みにする" },
-      { key: "older", label: "古い方に合わせる", sub: "整理役が新しい方を置き換え済みにする" },
+      { key: "newer", label: "新しい方に合わせる", sub: "古い記憶を「置き換え済み」にします" },
+      { key: "older", label: "古い方に合わせる", sub: "新しい記憶を「置き換え済み」にします" },
       ...(review.proposal
         ? [
             {
               key: "merge",
               label: "1つにまとめ直す",
-              sub: "整理役が2つとも、下の文の1件に置き換える",
+              sub: "両方の記憶を下の文章にまとめます",
             },
           ]
         : []),
@@ -150,19 +150,19 @@ export function reviewOptions(review: ConsoleMemoryReviewItem): ReviewOption[] {
       {
         key: "merge",
         label: "この文で1つにまとめる",
-        sub: "整理役が選んだ記憶を置き換え済みにする",
+        sub: "選択した記憶を「置き換え済み」にします",
       },
       { key: "keep", label: "まとめない", sub: "そのまま残す" },
     ];
   }
   if (review.kind === "stale") {
     return [
-      { key: "delete", label: "消す", sub: "整理役が消す。置き換え済みにも残らない" },
+      { key: "delete", label: "消す", sub: "「置き換え済み」にも残りません" },
       { key: "keep", label: "残す", sub: "まだ当てはまる。そのまま残す" },
     ];
   }
   return [
-    { key: "delete", label: "選んだものを消す", sub: "整理役が消す。置き換え済みにも残らない" },
+    { key: "delete", label: "選んだものを消す", sub: "「置き換え済み」にも残りません" },
     { key: "keep", label: "残す", sub: "そのまま残す" },
   ];
 }
@@ -176,10 +176,10 @@ export function reviewQuestion(review: ConsoleMemoryReviewItem): string {
   return `元の話が分からない自動の記録が${n}件あります。消しますか`;
 }
 
-/** 問いの下の説明。stale の why は整理役の見立てで、カードの中の枠に出すので、ここは種類の決まり文句 */
+/** 問いの下の説明。stale の why は見直しの理由で、カードの中の枠に出すので、ここは種類の決まり文句 */
 export function reviewWhy(review: ConsoleMemoryReviewItem): string {
   return review.kind === "stale"
-    ? "後の決まりや今の作りでは、もう当てはまらないと整理役は見ています。消すか残すかを選んでください。"
+    ? "現在のルールや実装と一致しない可能性があります。削除するか残すかを選んでください。"
     : review.why;
 }
 

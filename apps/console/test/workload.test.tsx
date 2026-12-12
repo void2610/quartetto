@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { WorkloadHistory, WorkloadRules } from "../src/workload.js";
 
-it("判定の定義をすべて台の画面に載せる", () => {
+it("判定の定義をすべてホストの画面に載せる", () => {
   const { container } = render(<WorkloadRules />);
   for (const rule of WORKLOADS) {
     expect(container.textContent).toContain(rule.projectMarker ?? `workload = ${rule.id}`);

@@ -7,12 +7,12 @@ import type {
 
 export { executorLabel as kindLabel } from "@quartetto/core/pure/agent-catalog";
 export function connectionChip(executor: ConsoleExecutorItem) {
-  // FIX-61 (追加): enabled が false の実行先は灰の丸で「使わない」
+  // FIX-61 (追加): enabled が false の実行先は灰の丸で「無効」
   if (!executor.enabled)
     return (
       <span className="chip chip-gray">
         <span className="dot" />
-        使わない
+        無効
       </span>
     );
   if (executor.agent_connected === null)
@@ -82,7 +82,7 @@ export function workingLeaseCount(snapshot: ConsoleSnapshot): number {
 
 /** サイドバーの台のチップの色と文 (Resources.dc.html)。接続中は緑、切断は赤、それ以外は灰 */
 export function hostStateOf(host: ConsoleHostItem): { label: string; color: string } {
-  if (!host.enabled) return { label: "使わない", color: "var(--faint)" };
+  if (!host.enabled) return { label: "無効", color: "var(--faint)" };
   if (host.connected === true) return { label: "接続中", color: "var(--green)" };
   if (host.connected === false) return { label: "切断", color: "var(--red)" };
   return { label: "待機", color: "var(--faint)" };
