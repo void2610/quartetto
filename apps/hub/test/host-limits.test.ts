@@ -2,8 +2,9 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
+import { computeCandidates } from "../src/routes/leases.js";
 import { executorBody, projectBody } from "./fixtures.js";
-import { applyMigrations } from "./read-cost.js";
+import { applyMigrations, queryPlan, recordReads } from "./read-cost.js";
 
 // 台とエージェントの決まりを、エージェントをまたいで lease の取得に効かせる (docs/design/agents-hosts.md)
 const TOKEN = "test-token";
@@ -181,5 +182,29 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     );
     expect(byId["claude-mac"]).toEqual(["project_busy", "mac"]);
     expect(byId.conductor).toEqual([null, "mac"]);
+  });
+  it("候補は台の組み合わせをまとめて読み、最後の枠を同時に取っても片方だけが成功する", async () => {
+    await db.prepare("UPDATE hosts SET max_concurrency=1 WHERE id='mac'").run();
+    const recorder = recordReads(db);
+    await computeCandidates(recorder.db, [], "game");
+    const lookup = recorder.records.find((r) => r.sql.includes("FROM decisions"));
+    if (!lookup) throw new Error("空きの問い合わせがありません");
+    const plan = await queryPlan(db, lookup.sql, lookup.binds);
+    expect(plan).toContain("leases_host_active");
+    expect(plan).toContain("leases_active");
+    expect(recorder.records).toHaveLength(4);
+    expect(lookup.rowsRead).toBeLessThan(100);
+    const attempts = await Promise.all(
+      ["game", "tool"].map((project_id) =>
+        lease({ project_id, executor_id: "muse", host_id: "mac" }),
+      ),
+    );
+    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
+    const [candidate] = (await computeCandidates(db, [], "game")).filter(
+      (c) => c.executor_id === "claude-mac",
+    );
+    const failed = await lease({ project_id: "game", executor_id: "claude-mac" });
+    expect(candidate?.reason).toBe("capacity_exceeded");
+    expect(failed.body.error.code).toBe(candidate?.reason);
   });
 });
