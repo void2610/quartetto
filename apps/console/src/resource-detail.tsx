@@ -12,6 +12,7 @@ import {
   routeHash,
   shownWorkerState,
 } from "@quartetto/core/pure/console";
+import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import {
   Activity,
   Check,
@@ -455,12 +456,13 @@ export function AgentDetailView({
         ? (agent.fit_host_ids[0] ?? null)
         : null;
   const controlHost = hosts.find((h) => h.id === controlHostId) ?? null;
+  const operations = workerOperations(
+    resolveAdapterKind(agent.kind, agent.kind),
+    agent.config ?? {},
+  );
   const model =
-    typeof agent.config?.model === "string" && agent.config.model
-      ? agent.config.model
-      : agent.kind === "antigravity" || agent.kind === "codex"
-        ? "CLI の既定"
-        : "作業の種類で決まる";
+    operations?.model ??
+    (operations?.model_source === "config" ? "CLI の既定" : "作業の種類で決まる");
   return (
     <div className="page-wrap">
       <div className="page-inner rd-inner">

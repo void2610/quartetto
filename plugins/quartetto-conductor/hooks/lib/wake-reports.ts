@@ -9,7 +9,7 @@ import { state } from "./state.js";
 import type { ActiveLease, ObservedWorker, WakeContext } from "./wake-context.js";
 import { forgetSeen } from "./wake-queue.js";
 import type { makeWatch } from "./wake-stall.js";
-import { recoverResponse } from "./worker-recovery.js";
+import { recoveryFor } from "./worker-recovery.js";
 
 export interface LeaseActivity {
   activity_text: string | null;
@@ -176,6 +176,7 @@ export async function checkWorkerReport(
   lease: ActiveLease,
   label: string,
   observed: ObservedWorker,
+  kind: string | undefined,
   recordWatch: ReturnType<typeof makeWatch>["recordWatch"],
 ): Promise<ObservedWorker | null> {
   const { caps, hubUrl, deps, add, info, leaseOpen } = ctx;
@@ -229,7 +230,7 @@ export async function checkWorkerReport(
       await reportDeliverables(caps, hubUrl, lease, status.report);
     }
   }
-  if (await recoverResponse(ctx, lease, label, status)) return null;
+  if (await recoveryFor(kind).recover?.(ctx, lease, label, status)) return null;
   // FIX-11: 報告が無い needs_input は、まず Worker へ報告のやり直しを求める (最大2回)
   const noReportQ =
     status.state === "needs_input"

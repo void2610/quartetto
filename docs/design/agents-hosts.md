@@ -109,3 +109,7 @@ lease は、タスク 1 件を、あるエージェントが、ある台で行�
 - `GET /v1/hosts`・`GET /v1/hosts/:id`・`PUT /v1/hosts/:id`（`labels` は残す）
 
 欠けた `config` の鍵は 400 `validation_failed` の `details.missing` に名前で返す（[registration.md](registration.md) と同じ）。
+
+## Worker の復旧
+
+WorkerProfile の recovery は待機中の照会を省くか、停滞した作業に送る文、応答エラーの再試行を選ぶ。具体の操作は worker-recovery.ts に置く。実行先の種類が読めないときは再試行の送信をせず、状態の照会を続ける。モデルの表示は候補と同じ workerOperations から得る。使用枠の測定周期・停止は利用契約ごとの UsageSource が扱う。

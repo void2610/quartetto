@@ -7,6 +7,7 @@ export type WorkerKind =
   | "claude-cloud";
 
 interface WorkerProfile {
+  recovery: "passive" | "thread";
   session: "claude" | "muse" | "cli";
   hostFolder: boolean;
   model: "work_kind" | "api" | "config" | "none";
@@ -18,6 +19,7 @@ interface WorkerProfile {
 }
 
 const claudeSession = {
+  recovery: "passive",
   session: "claude",
   hostFolder: false,
   model: "work_kind",
@@ -29,6 +31,7 @@ const claudeSession = {
 } as const;
 
 const headless = {
+  recovery: "passive",
   session: "cli",
   hostFolder: false,
   model: "config",
@@ -46,6 +49,7 @@ export const WORKER_PROFILES: Readonly<Record<WorkerKind, WorkerProfile>> = {
   codex: headless,
   antigravity: headless,
   muse: {
+    recovery: "thread",
     session: "muse",
     hostFolder: false,
     model: "none",
