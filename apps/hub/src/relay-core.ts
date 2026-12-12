@@ -12,7 +12,47 @@ import { ApiError } from "./errors.js";
 export const RELAY_MAX_STREAMS = 16; // 1台あたり同時 16 stream (RL-06)
 export const RELAY_DOWN_BUFFER_LIMIT = 4 * 1024 * 1024; // down の未受信バッファ上限 4MiB (RL-04)
 export const RELAY_IDLE_TIMEOUT_MS = 10 * 60_000; // 無通信10分で閉じる (RL-06)
+export const RELAY_CLOSED_DROP_MS = 60_000; // 閉じてから60秒で破棄する (RL-06)
+// つながっている間、D1 の接続の時刻を新しくし直す間隔。無通信の期限 (10分) より短くする。
+// エージェントの ping は休止中の DO を起こさないので、通信が無くても時刻が古くならないよう
+// alarm で確かめる
+export const RELAY_STATUS_HEARTBEAT_MS = 5 * 60_000;
 export const RELAY_PENDING_UP_LIMIT = 512; // 順番待ちの up チャンクの上限
+
+/** 次の alarm の時刻を決めるための、セッション1本分の時刻 */
+export interface RelayAlarmStream {
+  /** 最後に通信があった時刻。開いているセッションの無通信の期限はここから数える */
+  lastActivityAt: number;
+  /** 閉じた時刻。開いている間は null。片付けの期限はここから数える */
+  closedAt: number | null;
+}
+
+export interface RelayAlarmState {
+  streams: readonly RelayAlarmStream[];
+  /** 台 (エージェント) がつながっているか */
+  agentConnected: boolean;
+  /** D1 の接続の時刻を最後に新しくした時刻。書いたことが無ければ 0 (期限切れとしてすぐ alarm) */
+  lastStatusWriteAt: number;
+}
+
+/**
+ * 次に alarm を張る時刻。期限は、開いているセッションの無通信10分、閉じたセッションの
+ * 片付け60秒、つながっている台の D1 の時刻の更新5分のうち最も早いもの。
+ * 何もつながっていずセッションも無ければ null (alarm を張らない)。
+ * 期限がすでに過ぎていればその時刻をそのまま返す (すぐ alarm が起きる)。
+ */
+export function nextRelayAlarmAt(state: RelayAlarmState): number | null {
+  let next: number | null = null;
+  const consider = (at: number) => {
+    if (next === null || at < next) next = at;
+  };
+  for (const stream of state.streams) {
+    if (stream.closedAt !== null) consider(stream.closedAt + RELAY_CLOSED_DROP_MS);
+    else consider(stream.lastActivityAt + RELAY_IDLE_TIMEOUT_MS);
+  }
+  if (state.agentConnected) consider(state.lastStatusWriteAt + RELAY_STATUS_HEARTBEAT_MS);
+  return next;
+}
 
 export interface RelayCoreDeps {
   /** エージェントの WebSocket へフレームを送る。送れたら true */
@@ -21,6 +61,8 @@ export interface RelayCoreDeps {
   recordEvent: (type: string, payload: Record<string, unknown>) => Promise<void> | void;
   /** この RelayHub が担当するホスト名 (ssh_host) */
   host: string;
+  /** セッションが閉じたときの知らせ。片付けの期限に alarm を張り直すために使う */
+  onStreamClosed?: () => void;
   now?: () => number;
 }
 
@@ -73,6 +115,19 @@ export class RelayCore {
 
   isAgentConnected(): boolean {
     return this.agentConnected;
+  }
+
+  /**
+   * いまのセッションと台の接続から、次の alarm の時刻を返す (nextRelayAlarmAt)。
+   * agentConnected を渡すと、台の接続の有無はそちらで数える (切断の処理中など、
+   * core の記録と実際の接続がずれる場面で使う)
+   */
+  nextAlarmAt(lastStatusWriteAt: number, agentConnected = this.agentConnected): number | null {
+    return nextRelayAlarmAt({
+      streams: [...this.streams.values()],
+      agentConnected,
+      lastStatusWriteAt,
+    });
   }
 
   /** エージェントの WebSocket がつながった / 切れた */
@@ -222,7 +277,7 @@ export class RelayCore {
 
   /**
    * 無通信10分の stream を閉じ、閉じてから60秒過ぎた stream を破棄する (RL-06)。
-   * DO の alarm から定期的に呼ばれる。
+   * DO の alarm から、期限の時刻に呼ばれる。
    */
   async sweep(nowMs: number): Promise<{ closedIdle: string[]; dropped: string[] }> {
     const closedIdle: string[] = [];
@@ -233,7 +288,11 @@ export class RelayCore {
         await this.markClosed(stream, "idle_timeout");
         closedIdle.push(stream.id);
       }
-      if (stream.closed && stream.closedAt !== null && nowMs - stream.closedAt >= 60_000) {
+      if (
+        stream.closed &&
+        stream.closedAt !== null &&
+        nowMs - stream.closedAt >= RELAY_CLOSED_DROP_MS
+      ) {
         this.streams.delete(stream.id);
         dropped.push(stream.id);
       }
@@ -269,6 +328,7 @@ export class RelayCore {
     stream.closed = true;
     stream.closedAt = this.nowFn();
     this.wakeDown(stream);
+    this.deps.onStreamClosed?.();
     if (!stream.closeEventRecorded) {
       stream.closeEventRecorded = true;
       await this.deps.recordEvent("relay.close", {

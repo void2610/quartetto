@@ -19,16 +19,14 @@ import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { type ClientSocketLike, bridgeClientSocket } from "./relay-client-socket.js";
-import { RelayCore } from "./relay-core.js";
+import { RelayCore, nextRelayAlarmAt } from "./relay-core.js";
 import { readRelayAgentConnected, writeRelayAgentStatus } from "./relay-status.js";
 
-const SWEEP_INTERVAL_MS = 30_000;
-// つながっている間、D1 の接続の時刻を新しくし直す間隔。無通信の期限 (10分) より短くする。
-// エージェントの ping は休止中の DO を起こさないので、通信が無くても時刻が古くならないよう
-// alarm で確かめる (stream の掃除の周期は変えない)
-const STATUS_HEARTBEAT_MS = 5 * 60_000;
 // 通信のたびに D1 へ書かないための間引き
 const STATUS_WRITE_THROTTLE_MS = 60_000;
+// alarm の処理で期限を解消できなかったとき (D1 へ書けないなど) の再試行までの間隔。
+// 過ぎた期限のまま張り直すと alarm がすぐ起きて回り続けるため
+const ALARM_RETRY_MS = 30_000;
 
 /** DurableObjectState のうち RelayHub が使う部分 */
 export interface RelayHubState {
@@ -62,6 +60,10 @@ export class RelayHub {
         recordEvent: async (type, payload) => {
           await addEvent(this.env.DB, {}, type, payload);
         },
+        // 閉じたセッションの片付け (60秒) に alarm を合わせる。down の溢れで閉じる場合もここを通る
+        onStreamClosed: () => {
+          void this.syncAlarm().catch((err) => console.error(err));
+        },
       });
       const existing = this.ctx.getWebSockets()[0];
       if (existing) {
@@ -76,22 +78,24 @@ export class RelayHub {
     return this.core?.host ?? this.ctx.id?.name ?? null;
   }
 
-  /** 接続の有無を D1 に書く。書けなくても中継そのものは止めない */
-  private async writeStatus(connected: boolean): Promise<void> {
+  /** 接続の有無を D1 に書く。書けなくても中継そのものは止めない。書けたら true */
+  private async writeStatus(connected: boolean): Promise<boolean> {
     const host = this.hostName();
-    if (!host) return;
+    if (!host) return false;
     try {
       await writeRelayAgentStatus(this.env.DB, host, connected);
       this.lastStatusWriteAt = Date.now();
+      return true;
     } catch (err) {
       console.error(err);
+      return false;
     }
   }
 
-  /** 通信があったことを、間引いて D1 の時刻に反映する */
-  private async refreshStatus(): Promise<void> {
-    if (Date.now() - this.lastStatusWriteAt < STATUS_WRITE_THROTTLE_MS) return;
-    await this.writeStatus(true);
+  /** 通信があったことを、間引いて D1 の時刻に反映する。書いたら true */
+  private async refreshStatus(): Promise<boolean> {
+    if (Date.now() - this.lastStatusWriteAt < STATUS_WRITE_THROTTLE_MS) return false;
+    return this.writeStatus(true);
   }
 
   private sendToAgent(frame: Uint8Array): boolean {
@@ -139,7 +143,7 @@ export class RelayHub {
       // POST /relay/:host/open
       if (parts[2] === "open" && request.method === "POST") {
         const { stream } = await core.openStream();
-        await this.ensureAlarm();
+        await this.syncAlarm();
         return Response.json({ stream });
       }
       const streamId = parts[2] ?? "";
@@ -159,6 +163,7 @@ export class RelayHub {
       // POST /relay/:host/:stream/close
       if (action === "close" && request.method === "POST") {
         const counts = await core.closeStream(streamId);
+        await this.syncAlarm();
         return Response.json({ ok: true, ...counts });
       }
       throw new ApiError("not_found", "relay route not found");
@@ -191,7 +196,7 @@ export class RelayHub {
     this.agentSocket = server;
     core.setAgentConnected(true);
     await this.writeStatus(true);
-    await this.scheduleAlarm(STATUS_HEARTBEAT_MS);
+    await this.syncAlarm();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -200,7 +205,7 @@ export class RelayHub {
       return new Response("expected websocket", { status: 426 });
     }
     const { stream } = await core.openStream();
-    await this.ensureAlarm();
+    await this.syncAlarm();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     // acceptWebSocket (休止の API) に渡すとエージェントの接続と区別できず、休止で stream の状態も消えるので accept で受ける
@@ -251,7 +256,8 @@ export class RelayHub {
     const frame = decodeRelayFrame(new Uint8Array(message));
     if (!frame) return;
     if (ws !== this.agentSocket && ws !== this.ctx.getWebSockets()[0]) return;
-    await this.refreshStatus();
+    // D1 の時刻を新しくしたら、その分 alarm の期限も後ろへずれるので張り直す (間引きで最大1分に1回)
+    const statusWrote = await this.refreshStatus();
     // 起動・終了の結果は、DO が休んで core を失っていても Console に届ける
     if (frame.type === RELAY_FRAME_REVIVE_RESULT || frame.type === RELAY_FRAME_STOP_RESULT) {
       const host = this.hostName();
@@ -274,12 +280,17 @@ export class RelayHub {
         text: revive ? reviveResultText(host, result) : stopResultText(host, result),
         finalized: true,
       });
+      if (statusWrote) await this.syncAlarm();
       return;
     }
     const core = this.core;
-    if (!core) return;
+    if (!core) {
+      if (statusWrote) await this.syncAlarm();
+      return;
+    }
     if (frame.type === 2) core.agentData(frame.streamId, frame.payload);
     else if (frame.type === 3) await core.agentClose(frame.streamId);
+    if (statusWrote || frame.type === 3) await this.syncAlarm();
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -301,9 +312,9 @@ export class RelayHub {
     this.agentSocket = null;
     this.core?.setAgentConnected(false);
     await this.writeStatus(false);
-    if (!this.core || this.core.streamCount === 0) {
-      await this.ctx.storage.deleteAlarm().catch(() => undefined);
-    }
+    // セッションが残っていればその期限に、無ければ alarm を消す。
+    // 閉じている最中の接続が getWebSockets に残っていても、つながっているものとして数えない
+    await this.syncAlarm(false).catch(() => undefined);
   }
 
   async alarm(): Promise<void> {
@@ -323,23 +334,34 @@ export class RelayHub {
       core.setAgentConnected(false);
       await this.writeStatus(false);
     }
-    if (core.streamCount > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
-    } else if (sockets.length > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + STATUS_HEARTBEAT_MS);
-    }
+    // 次の期限に1回だけ張る。掃除と D1 の更新で解消できなかった期限が残っていたら
+    // (D1 へ書けなかったなど)、すぐ起きて回り続けないよう再試行の間隔を空ける
+    await this.syncAlarm(sockets.length > 0, ALARM_RETRY_MS);
   }
 
-  private async ensureAlarm(): Promise<void> {
-    await this.scheduleAlarm(SWEEP_INTERVAL_MS);
-  }
-
-  /** いまの alarm より早いときだけ寄せる (掃除の alarm を接続の時刻更新の alarm で遅らせない) */
-  private async scheduleAlarm(delayMs: number): Promise<void> {
-    const target = Date.now() + delayMs;
-    const current = await this.ctx.storage.getAlarm();
-    if (current === null || current > target) {
-      await this.ctx.storage.setAlarm(target);
+  /**
+   * alarm を、いまの状態から決まる次の期限 (nextRelayAlarmAt) に張り直す。
+   * 期限が無ければ消す。agentConnected を渡さなければ、core の記録と残っている接続の
+   * どちらかでつながっているものとして数える (送信の失敗で core の記録だけ切れている場合も、
+   * D1 の時刻の更新の alarm を消さないため)。
+   * minDelayMs は、期限がすでに過ぎているときに空ける間隔 (alarm の再試行用)
+   */
+  private async syncAlarm(agentConnected?: boolean, minDelayMs = 0): Promise<void> {
+    const connected =
+      agentConnected ??
+      ((this.core?.isAgentConnected() ?? false) || this.ctx.getWebSockets().length > 0);
+    const next = this.core
+      ? this.core.nextAlarmAt(this.lastStatusWriteAt, connected)
+      : nextRelayAlarmAt({
+          streams: [],
+          agentConnected: connected,
+          lastStatusWriteAt: this.lastStatusWriteAt,
+        });
+    if (next === null) {
+      await this.ctx.storage.deleteAlarm();
+      return;
     }
+    const now = Date.now();
+    await this.ctx.storage.setAlarm(next <= now ? now + minDelayMs : next);
   }
 }

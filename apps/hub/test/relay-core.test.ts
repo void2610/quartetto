@@ -1,7 +1,7 @@
 import { decodeRelayFrame } from "@quartetto/core/pure/relay";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../src/errors.js";
-import { RELAY_DOWN_BUFFER_LIMIT, RelayCore } from "../src/relay-core.js";
+import { RELAY_DOWN_BUFFER_LIMIT, RelayCore, nextRelayAlarmAt } from "../src/relay-core.js";
 
 interface SentFrame {
   type: number;
@@ -178,5 +178,101 @@ describe("RelayCore (6.13)", () => {
     const result = await core.sweep(start + 10 * 60_000 + 1);
     expect(result.closedIdle).toEqual([stream]);
     expect(events.some((e) => e.type === "relay.close")).toBe(true);
+  });
+});
+
+describe("nextRelayAlarmAt (次の alarm の時刻)", () => {
+  const t0 = 1_000_000;
+
+  it("無通信10分が最も早ければ、その期限を返す", () => {
+    // D1 の更新は t0+11分、無通信の期限は t0+10分
+    expect(
+      nextRelayAlarmAt({
+        streams: [{ lastActivityAt: t0, closedAt: null }],
+        agentConnected: true,
+        lastStatusWriteAt: t0 + 6 * 60_000,
+      }),
+    ).toBe(t0 + 10 * 60_000);
+  });
+
+  it("閉じて60秒の片付けが最も早ければ、その期限を返す", () => {
+    // 片付けは t0+60秒、もう1本の無通信は t0+10分、D1 の更新は t0+5分
+    expect(
+      nextRelayAlarmAt({
+        streams: [
+          { lastActivityAt: t0 - 60_000, closedAt: t0 },
+          { lastActivityAt: t0, closedAt: null },
+        ],
+        agentConnected: true,
+        lastStatusWriteAt: t0,
+      }),
+    ).toBe(t0 + 60_000);
+  });
+
+  it("D1 の更新5分が最も早ければ、その期限を返す", () => {
+    // D1 の更新は t0+5分、無通信の期限は t0+10分
+    expect(
+      nextRelayAlarmAt({
+        streams: [{ lastActivityAt: t0, closedAt: null }],
+        agentConnected: true,
+        lastStatusWriteAt: t0,
+      }),
+    ).toBe(t0 + 5 * 60_000);
+  });
+
+  it("セッションが無く台だけがつながっていれば、D1 の更新の時刻を返す", () => {
+    expect(nextRelayAlarmAt({ streams: [], agentConnected: true, lastStatusWriteAt: t0 })).toBe(
+      t0 + 5 * 60_000,
+    );
+  });
+
+  it("何もつながっていずセッションも無ければ、alarm を張らない (null)", () => {
+    expect(
+      nextRelayAlarmAt({ streams: [], agentConnected: false, lastStatusWriteAt: t0 }),
+    ).toBeNull();
+  });
+
+  it("台が切れていてもセッションが残っていれば、その期限を返す", () => {
+    expect(
+      nextRelayAlarmAt({
+        streams: [{ lastActivityAt: t0, closedAt: null }],
+        agentConnected: false,
+        lastStatusWriteAt: t0,
+      }),
+    ).toBe(t0 + 10 * 60_000);
+  });
+
+  it("期限で閉じるのが、30秒周期の掃除より遅れない", async () => {
+    const start = 1_000_000;
+    const { core, setNow } = setup(start);
+    core.setAgentConnected(true);
+    const { stream } = await core.openStream();
+    // 最後の通信が周期の途中 (start+7秒) だと、30秒周期では start+10分30秒の掃除で
+    // 初めて閉じる。期限の alarm は start+10分7秒で、それより早い
+    setNow(start + 7_000);
+    core.agentData(stream, new Uint8Array([1]));
+    const next = core.nextAlarmAt(start + 6 * 60_000); // D1 の更新は start+11分で、無通信が先
+    expect(next).toBe(start + 10 * 60_000 + 7_000);
+    expect(next).toBeLessThan(start + 10 * 60_000 + 30_000);
+    setNow(next ?? 0);
+    const result = await core.sweep(next ?? 0);
+    expect(result.closedIdle).toEqual([stream]);
+  });
+
+  it("閉じたセッションの片付けが、30秒周期の掃除より遅れない", async () => {
+    const start = 1_000_000;
+    const { core, setNow } = setup(start);
+    core.setAgentConnected(true);
+    const { stream } = await core.openStream();
+    // start+7秒に閉じると、30秒周期では start+90秒の掃除で初めて片付く。
+    // 期限の alarm は start+67秒で、それより早い
+    setNow(start + 7_000);
+    await core.closeStream(stream);
+    const next = core.nextAlarmAt(start); // D1 の更新は start+5分で、片付けが先
+    expect(next).toBe(start + 67_000);
+    expect(next).toBeLessThan(start + 90_000);
+    const result = await core.sweep(next ?? 0);
+    expect(result.dropped).toEqual([stream]);
+    expect(core.streamCount).toBe(0);
   });
 });
