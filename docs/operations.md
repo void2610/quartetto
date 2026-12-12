@@ -16,7 +16,7 @@ pnpm run deploy:console
 pnpm smoke:console       # デプロイ後のスモーク (下記)
 ```
 
-`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の台でデプロイしても記録が残ります。終わったら `qt_event_add` で `hub.deployed` を記録します。
+`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の台でデプロイしても記録が残ります。mod はデプロイのコマンドが通った続きで、手元の記録と Hub のデプロイの記録（`POST /v1/deploys`）を突き合わせて同期し、デプロイ待ちのタスクを完了にします（docs/design/task-state.md 2.3）。Conductor 以外がデプロイした分も、見回りの同期が手元の記録から拾います。終わったら `qt_event_add` で `hub.deployed` を記録します。
 
 ### デプロイ後のスモーク
 
