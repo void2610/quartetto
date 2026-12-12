@@ -1,5 +1,4 @@
 import type { MeteredKind } from "./pure/agent-catalog.js";
-import { DELEGATE } from "./pure/guard-rules.js";
 import {
   type PoolUsage,
   type UsageLevel,
@@ -52,19 +51,19 @@ function levelChangeText(
       pausedUntil
         ? `Hub の契約枠を ${pausedUntil} まで止めたので、新しい Claude の Worker は立ちません。`
         : "",
-      `動いている Claude の Worker を安全に止め（未コミットの変更は残し、タスクの data.paused に記録）、続きを ${DELEGATE.label} に渡してください。自分のターンは最小限にしてください。`,
+      "動いている Claude の Worker を安全に止め（未コミットの変更は残し、タスクの data.paused に記録）、続きは agent_id を省いて自動割り当てに任せてください。自分のターンは最小限にしてください。",
     ].join("");
   }
   if (next === "save") {
     return LEVEL_RANK[prev] > LEVEL_RANK[next]
-      ? `Claude の使用量が上限の手前を抜けました（${figures}）。使用量による停止を解除しました。節約は続け、新しい作業は ${DELEGATE.label} に渡してください。`
-      : `Claude の使用量が節約の水準に入りました（${figures}）。新しい作業は ${DELEGATE.label} に渡し、Claude の Worker は新しく立てないでください。自分のターンも短くしてください。`;
+      ? `Claude の使用量が上限の手前を抜けました（${figures}）。使用量による停止を解除しました。節約は続け、新しい作業は自動割り当てに任せてください。`
+      : `Claude の使用量が節約の水準に入りました（${figures}）。新しい作業は自動割り当てに任せ、Claude の Worker は新しく立てないでください。自分のターンも短くしてください。`;
   }
-  return `Claude の使用量が戻りました（${figures}）。${DELEGATE.label} に回した作業や止めた Worker を、必要なら Claude の Worker に戻せます。`;
+  return `Claude の使用量が戻りました（${figures}）。ほかの担当に回した作業や止めた Worker を、必要なら Claude の Worker に戻せます。`;
 }
 
 export function briefTag(kind: MeteredKind, level: UsageLevel): string {
-  if (kind === "claude" && level === "save") return `（節約中：新しい作業は ${DELEGATE.label} へ）`;
+  if (kind === "claude" && level === "save") return "（節約中：新しい作業は自動割り当てへ）";
   if (level !== "stop") return "";
   if (kind === "claude") return "（上限の手前：Claude の Worker は止める）";
   return kind === "muse" ? "（週間の上限に到達）" : "（上限の手前）";
@@ -85,7 +84,7 @@ export function workerUsagePolicy(
   grant: number | null,
   now: number,
 ) {
-  // 使用量の例外で G-15 を通しても、Muse に任せられない理由は G-17 で必要。
+  // 使用量の例外で G-15 を通しても、Claude が必要な理由は G-17 で必要。
   return {
     restrictStart: shared && usageRestrictions(level, grant, now).restrictStart,
     needsReason: shared,

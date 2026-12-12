@@ -241,6 +241,6 @@ export function checkSearchGuard(
   state.searchCalls += 1;
   if (state.searchCalls <= SEARCH_FREE_CALLS) return null;
   return {
-    deny: "探しは Muse に渡す。人間の言葉を写した指示書で qt_exec_start（続きなら qt_exec_assign・qt_exec_send）を呼んでから続ける",
+    deny: "調査は自動割り当てで Worker に任せる。人間の言葉を写した指示書で qt_exec_start（続きなら qt_exec_assign・qt_exec_send）を呼んでから続ける",
   };
 }

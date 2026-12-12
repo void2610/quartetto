@@ -18,15 +18,15 @@ describe("Conductor の判定順", () => {
       tool: "mcp__quartetto-conductor__qt_exec_start",
       input,
     });
-    for (const input of [{}, { agent_id: "shared" }]) {
-      expect(checkToolCallSync(start(input), ctx)).toMatchObject({
-        action: "deny",
-        reason: expect.stringContaining("G-15"),
-      });
-      expect(
-        checkToolCallSync(start(input), { ...ctx, nowMs: 1, usageGrantedUntil: 2 }),
-      ).toMatchObject({ action: "deny", reason: expect.stringContaining("G-17") });
-    }
+    expect(checkToolCallSync(start({}), ctx).action).toBe("allow");
+    const input = { agent_id: "shared" };
+    expect(checkToolCallSync(start(input), ctx)).toMatchObject({
+      action: "deny",
+      reason: expect.stringContaining("G-15"),
+    });
+    expect(
+      checkToolCallSync(start(input), { ...ctx, nowMs: 1, usageGrantedUntil: 2 }),
+    ).toMatchObject({ action: "deny", reason: expect.stringContaining("G-17") });
     expect(checkToolCallSync(start({ agent_id: "provider-a" }), ctx).action).toBe("allow");
   });
 
@@ -65,8 +65,11 @@ it("拒否の記録はルール ID だけで、記録に失敗しても拒否を
   const reason = await toolRefusal(
     caps,
     "https://hub.example",
-    { tool: "qt_exec_start", input: { task_id: "private", description: "private" } },
-    {},
+    {
+      tool: "qt_exec_start",
+      input: { agent_id: "shared", task_id: "private", description: "private" },
+    },
+    { claudeAgentIds: ["shared"] },
     true,
   );
   expect(reason).toContain("G-17");

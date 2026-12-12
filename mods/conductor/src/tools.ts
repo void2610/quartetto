@@ -9,6 +9,7 @@ import {
   validateJsonSchema,
 } from "@quartetto/core/pure/json-schemas";
 import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
+import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
 import { acceptanceRefusal } from "./acceptance.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
@@ -250,14 +251,20 @@ export const HUB_TOOLS: ToolSpec[] = [
   {
     name: "qt_candidates",
     description:
-      "エージェント×台（Claude API は提供先ごと）の候補 (GET /v1/candidates, 6.7)。並びはエージェントの優先、提供先の優先、台の優先。available と capabilities を確認し、operations で途中送信 (send: midway / after_turn)、再利用 (reuse)、中断 (interrupt)、承認 (approval)、Artifact 公開 (publish)、モデルの選び方 (model_source) を比較する",
+      "エージェント×台（Claude API は提供先ごと）の候補 (GET /v1/candidates, 6.7)。is_primary はプライマリ、recommended_agent_id は共有枠を除く自動割り当て先、wait_for は空きを待つ担当。並列実行時は parallel: true。available と capabilities を確認し、operations で途中送信 (send: midway / after_turn)、再利用 (reuse)、中断 (interrupt)、承認 (approval)、Artifact 公開 (publish)、モデルの選び方 (model_source) を比較する",
     schema: {
       type: "object",
-      properties: { project_id: { type: "string" }, requires: { type: "string" } },
+      properties: {
+        project_id: { type: "string" },
+        requires: { type: "string" },
+        parallel: { type: "boolean" },
+      },
       additionalProperties: false,
     },
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/candidates", {
+        exclude_pool_id: CLAUDE_USAGE_POOL_ID,
+        parallel: input.parallel === true ? "true" : undefined,
         project_id: input.project_id as string | undefined,
         requires: input.requires as string | undefined,
       }),

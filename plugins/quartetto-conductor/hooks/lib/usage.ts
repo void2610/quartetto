@@ -227,7 +227,7 @@ export async function usageGuardContext(
   hubUrl: string,
   call: ToolCallLike,
 ): Promise<GuardContext> {
-  if (!isWorkerStart(call)) return {};
+  if (!isWorkerStart(call) || !call.input?.agent_id) return {};
   await ensureClaudeAgentIds(caps, hubUrl);
   const usage = currentUsage(CLAUDE_USAGE_POOL_ID);
   const now = new Date();
