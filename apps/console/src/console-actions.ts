@@ -61,6 +61,13 @@ async function submit({ action, ref, text }: ConsoleAction, options?: NoteOption
   return typeof created?.id === "string" ? created.id : null;
 }
 
+const failedEvent = "qt-action-failed";
+export function onActionFailure(handle: (command: ConsoleAction) => void) {
+  const listener = (event: Event) => handle((event as CustomEvent<ConsoleAction>).detail);
+  window.addEventListener(failedEvent, listener);
+  return () => window.removeEventListener(failedEvent, listener);
+}
+
 export function createActionSender(
   refresh: () => void,
   report: (command: ConsoleAction, error: string) => void,
@@ -90,7 +97,10 @@ export function createActionSender(
       if (action === "go") goGuard.fail(ref);
       notify("failed", error);
       if (options) options.failed(error);
-      else report(command, error);
+      else {
+        window.dispatchEvent(new CustomEvent<ConsoleAction>(failedEvent, { detail: command }));
+        report(command, error);
+      }
       return;
     }
     notify("sent", undefined, messageId);
