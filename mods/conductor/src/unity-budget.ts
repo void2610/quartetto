@@ -14,7 +14,7 @@ export const UNITY_CHECK_EVERY_MS = 5 * 60_000;
 export const UNITY_RESERVED_MB = 6144;
 /** Unity のエディター1つが PlayMode のテストを回すときの見積り (実測は docs/operations.md) */
 export const UNITY_PER_EDITOR_MB = 4096;
-/** メモリが読めなかった Mac で使う枠 (16GB の mac01 と同じ) */
+/** メモリが読めなかった Mac で使う枠 (16GB の Conductor の台と同じ) */
 export const UNITY_FALLBACK_SLOTS = 2;
 
 export interface UnityProc {
