@@ -98,6 +98,10 @@ describe("Console Worker の 403 (CN-02)", () => {
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
       executor: async (id: string) => ({ executor: { id } }) as never,
+      changeAgenda: async (input: unknown) => {
+        rpcCalls.push({ agenda: input });
+        return { ok: true };
+      },
       postMessage: async (input: unknown) => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
@@ -159,6 +163,34 @@ describe("Console Worker の 403 (CN-02)", () => {
     } as unknown as ConsoleEnv["HUB"],
   };
 
+  it("確認事項の変更は認証したリクエストだけを Hub に渡す", async () => {
+    const input = {
+      id: "agd_test",
+      action: "remind",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      at: "now",
+    };
+    const request = () =>
+      new Request("https://console.example/api/agenda", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    const count = rpcCalls.length;
+    expect(
+      (
+        await handleConsoleRequest(request(), env, {
+          verify: async () => {
+            throw new Error("missing");
+          },
+        })
+      ).status,
+    ).toBe(403);
+    expect(rpcCalls).toHaveLength(count);
+    expect((await handleConsoleRequest(request(), env, { verify: async () => ({}) })).status).toBe(
+      200,
+    );
+    expect(rpcCalls.pop()).toEqual({ agenda: input });
+  });
   it("JWT が無ければ /api/snapshot は 403", async () => {
     const res = await handleConsoleRequest(new Request("https://console.example/api/snapshot"), {
       ...env,

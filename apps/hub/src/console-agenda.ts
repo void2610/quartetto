@@ -1,13 +1,16 @@
 import {
   AGENDA_LIST_PAGE_SIZE,
+  type ConsoleAgendaChange,
   type ConsoleAgendaItem,
   type ConsoleAgendaListItem,
   type ConsoleAgendaListPage,
   type ConsoleAgendaListQuery,
 } from "@quartetto/core/pure/console";
+import { z } from "zod";
 import { attachmentMetasFor } from "./attachments.js";
 import { now } from "./db/helpers.js";
 import { agendaOut } from "./routes/records.js";
+import { AGENDA_LIST_KINDS_SQL, writeWaiting } from "./waiting-write.js";
 
 interface AgendaRowFull {
   id: string;
@@ -22,7 +25,49 @@ interface AgendaRowFull {
   resolved_at: string | null;
 }
 
-export function agendaQueries(db: D1Database) {
+const version = { id: z.string().min(1), updated_at: z.string().datetime() };
+const changeSchema = z.discriminatedUnion("action", [
+  z.object({ ...version, action: z.literal("delete"), status: z.enum(["open", "done"]) }).strict(),
+  z
+    .object({
+      ...version,
+      action: z.literal("remind"),
+      at: z.union([z.literal("now"), z.string().datetime()]),
+    })
+    .strict(),
+  z.object({ ...version, action: z.literal("clear") }).strict(),
+]);
+
+export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>) {
+  const changeAgenda = async (input: ConsoleAgendaChange) => {
+    const parsed = changeSchema.safeParse(input);
+    if (!parsed.success) throw new Error("確認事項の操作または日時が不正です。");
+    const change = parsed.data;
+    const ts = Date.now();
+    const updatedAt = new Date(Math.max(ts, Date.parse(change.updated_at) + 1)).toISOString();
+    let dueAt: string | null = null;
+    if (change.action === "remind") {
+      if (change.at === "now") dueAt = new Date(ts).toISOString();
+      else {
+        const at = Date.parse(change.at);
+        if (!Number.isFinite(at) || at <= ts)
+          throw new Error("現在より後の日時を指定してください。");
+        dueAt = new Date(at).toISOString();
+      }
+    }
+    await writeWaiting({ DB: db }, (write) =>
+      write({
+        kind: "agenda-manage",
+        id: change.id,
+        version: change.updated_at,
+        updatedAt,
+        expected: change.action === "delete" ? change.status : "open",
+        change: change.action === "delete" ? { action: "delete" } : { action: "remind", dueAt },
+      }),
+    );
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true as const };
+  };
   const agenda = async (): Promise<ConsoleAgendaItem[]> => {
     const { results } = await db
       .prepare("SELECT * FROM agenda WHERE status = 'open' ORDER BY due_at, created_at")
@@ -63,7 +108,7 @@ export function agendaQueries(db: D1Database) {
     }));
   };
 
-  // 控えの画面 (Agenda.dc.html): 判断のカード以外の控えを状態ごとに30件ずつ返す。
+  // 確認事項の画面 (Agenda.dc.html): 判断のカード以外の確認事項を状態ごとに30件ずつ返す。
   // open は「期限が過ぎた (due_at の古い順) → 期限つき (due_at の近い順) →
   // 期限なし (created_at の新しい順)」。区切りごとに agenda_open_list の索引の順で
   // 31件まで読み、並べ直さずに頭から取るので、読む行は区切りごとの31件までに収まる
@@ -84,7 +129,6 @@ export function agendaQueries(db: D1Database) {
         id: string;
       }
     | { v: 1; status: "done"; since: string; resolved_at: string; id: string };
-  const AGENDA_LIST_KINDS_SQL = "('followup', 'rule_candidate', 'waiting_on')";
   const AGENDA_LIST_COLUMNS =
     "id, kind, content, ref, due_at, status, created_at, updated_at, resolved_at";
   const encodeAgendaCursor = (cursor: AgendaListCursor): string =>
@@ -276,7 +320,7 @@ export function agendaQueries(db: D1Database) {
     };
   };
 
-  // 左の一覧の「控え」の件数。kind ごとの索引 (agenda_kind_status_resolved) で数える
+  // 左の一覧の「確認事項」の件数。kind ごとの索引 (agenda_kind_status_resolved) で数える
   const agendaOpenCount = async (): Promise<number> => {
     const row = await db
       .prepare(
@@ -286,5 +330,5 @@ export function agendaQueries(db: D1Database) {
     return row?.n ?? 0;
   };
 
-  return { agenda, decidedAgenda, agendaList, agendaOpenCount };
+  return { changeAgenda, agenda, decidedAgenda, agendaList, agendaOpenCount };
 }

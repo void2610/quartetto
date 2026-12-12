@@ -145,8 +145,8 @@ export async function monitorAgenda(ctx: WakeContext): Promise<void> {
         action: "due",
         category: "attention",
         text: `agenda の期限が来ました: ${due.content}${note ? `\n${note}` : ""}`,
-        dedupe: `agenda:${due.id}`,
-        recheck: { check: "agenda-open", refs: [due.id] },
+        dedupe: `agenda:${due.id}:${due.due_at}`,
+        recheck: { check: "agenda-open", refs: [due.id], state: due.due_at },
       });
     }
     for (const pool of summary.pools ?? []) {

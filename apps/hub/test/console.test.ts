@@ -258,7 +258,7 @@ describe("判断の束の決めたもの (FIX-59)", () => {
   });
 });
 
-describe("控えの画面の agendaList (Agenda.dc.html)", () => {
+describe("確認事項の agendaList (Agenda.dc.html)", () => {
   afterAll(async () => {
     // ほかのテストの数え方へ漏らさない
     await env.DB.prepare(
@@ -291,6 +291,74 @@ describe("控えの画面の agendaList (Agenda.dc.html)", () => {
       )
       .run();
   };
+
+  it("確認事項を再通知・延期・解除・削除し、古い画面からの変更や判断カードへの操作は拒否する", async () => {
+    let notified = 0;
+    const svc = createConsoleService(env.DB, async () => {
+      notified++;
+    });
+    const id = "agd_aglist_manage";
+    const createdAt = new Date().toISOString();
+    await seed({ id, kind: "waiting_on", status: "open", createdAt });
+    const read = async () =>
+      env.DB.prepare("SELECT status,updated_at,due_at FROM agenda WHERE id=?")
+        .bind(id)
+        .first<{ status: string; updated_at: string; due_at: string | null }>();
+    const change = { id, updated_at: createdAt };
+    await expect(
+      svc.changeAgenda({ ...change, action: "remind", at: "invalid" }),
+    ).rejects.toThrow();
+    await expect(
+      svc.changeAgenda({ ...change, action: "remind", at: "2000-01-01T00:00:00.000Z" }),
+    ).rejects.toThrow();
+    await svc.changeAgenda({ ...change, action: "remind", at: "now" });
+    expect((await svc.summary()).agenda.due.some((x) => x.id === id)).toBe(true);
+    await expect(
+      svc.changeAgenda({ ...change, action: "delete", status: "open" }),
+    ).rejects.toThrow();
+    const at = new Date(Date.now() + 3600000).toISOString();
+    await svc.changeAgenda({
+      id,
+      updated_at: (await read())?.updated_at ?? "",
+      action: "remind",
+      at,
+    });
+    expect((await read())?.due_at).toBe(at);
+    expect((await svc.summary()).agenda.due.some((x) => x.id === id)).toBe(false);
+    await svc.changeAgenda({ id, updated_at: (await read())?.updated_at ?? "", action: "clear" });
+    expect((await read())?.due_at).toBeNull();
+    await svc.changeAgenda({
+      id,
+      updated_at: (await read())?.updated_at ?? "",
+      action: "delete",
+      status: "open",
+    });
+    expect((await read())?.status).toBe("dropped");
+    const question = "agd_aglist_locked";
+    await seed({ id: question, kind: "question_to_human", status: "open", createdAt });
+    await expect(
+      svc.changeAgenda({ id: question, action: "delete", status: "open", updated_at: createdAt }),
+    ).rejects.toThrow();
+    await expect(
+      svc.changeAgenda({ id: question, action: "remind", at: "now", updated_at: createdAt }),
+    ).rejects.toThrow();
+    expect(notified).toBe(4);
+    await env.DB.prepare("DELETE FROM agenda WHERE id=?").bind(question).run();
+  });
+
+  it("完了した確認事項は再通知できず、削除しても完了一覧に残らない", async () => {
+    const id = "agd_aglist_done_delete";
+    const createdAt = new Date().toISOString();
+    await seed({ id, createdAt, kind: "followup", status: "done", resolvedAt: createdAt });
+    const svc = createConsoleService(env.DB);
+    await expect(
+      svc.changeAgenda({ id, updated_at: createdAt, action: "remind", at: "now" }),
+    ).rejects.toThrow();
+    await svc.changeAgenda({ id, updated_at: createdAt, action: "delete", status: "done" });
+    expect((await svc.agendaList({ status: "done" })).items.some((item) => item.id === id)).toBe(
+      false,
+    );
+  });
   // ほかのテストの控えと混ざるので、自分の行がそろうまでページを辿って相対の並びを見る
   const collectMine = async (
     svc: ReturnType<typeof createConsoleService>,
