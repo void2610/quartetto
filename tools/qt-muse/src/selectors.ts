@@ -41,8 +41,13 @@ export const SELECTORS = {
   stopNamePart: "停止",
   /** 生成中は最後の発言の markdown 要素に付く属性 */
   streamingSelector: '[data-hatch-markdown-streaming="true"]',
-  /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある。接続の許可のカードは「一度だけ許可」) */
-  approvalNameParts: ["承認する", "許可する", "一度だけ許可", "Allow once"],
+  /** 入力欄の上に出る承認カード (2026-12-12 実測: data-testid と role=group「ブラウザーの承認リクエスト」) */
+  approvalCardCss: '[data-testid="hatch-inline-approval-card"]',
+  /** 承認カードの主ボタン (2026-12-12 実測: 「このタスクに許可」に付く印。「常に許可」には付かない) */
+  approvalPrimaryCss: '[data-hatch-approval-primary-action="true"]',
+  /** 承認依頼のボタン候補 (動詞形で探す。素の「承認」「許可」は別 UI にもある。接続の許可のカードは「一度だけ許可」。
+   *  ブラウザを開く承認は「このタスクに許可／常に許可／許可しない」で、通常の承認では「常に許可」を押さない) */
+  approvalNameParts: ["このタスクに許可", "承認する", "許可する", "一度だけ許可", "Allow once"],
   /** 全体の一致で探す承認のボタン。ブラウザのログインの許可のカードは素の「許可」で、「このサイトで常に許可」は押さない (2026-12-08 実測) */
   approvalExactNames: ["許可", "Allow"],
   /** ドメインを指定した承認だけで押す、そのドメインを常に許すボタン (2026-12-09 実測) */

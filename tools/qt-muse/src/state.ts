@@ -43,8 +43,10 @@ export function museErrorInMessages(messages: readonly string[]): string | null 
   return detectMuseError(last);
 }
 
-/** 許可のカードのボタンの文 (部分一致) */
+/** 許可のカードのボタンの文 (部分一致)。「このタスクに許可」は入力欄の上の承認カードの主ボタン
+ *  (2026-12-12 実測。「常に許可」は通常の承認では押さないので入れない) */
 export const APPROVE_BUTTON_PARTS: readonly string[] = [
+  "このタスクに許可",
   "許可する",
   "承認する",
   "一度だけ許可",
@@ -112,7 +114,8 @@ export function permissionCardPaired(labelsByAncestor: readonly (readonly string
 /** 許可しないボタンから外へたどった祖先の文の並びから、カードの本文を選ぶ。ボタン2つだけを包む枠は本文を持たないので飛ばす */
 export function pickPermissionCardText(ancestorTexts: readonly string[]): string | null {
   const buttonsOnly = (t: string) =>
-    [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS]
+    // 「常に許可」は押さないボタンだが、ボタンだけの枠を見分けるためには取り除く
+    [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS, "常に許可", "許可", "Allow"]
       .reduce((rest, part) => rest.split(part).join(""), t)
       .trim().length === 0;
   let fallback = "";
@@ -126,6 +129,31 @@ export function pickPermissionCardText(ancestorTexts: readonly string[]): string
     if (hasApprove && hasDeny && !buttonsOnly(t)) return t;
   }
   return fallback ? fallback.slice(0, PERMISSION_CARD_TEXT_MAX) : null;
+}
+
+/** 承認ボタンが見つからなかったときの理由分け。求めがどこにも無いのか、
+ *  指定スレッド・別のスレッドにあるのに押せるボタンが無いのかを分けて書く */
+export function permissionButtonMissingMessage(input: {
+  /** 探したボタンの呼び名 (承認・許可しない など) */
+  label: string;
+  /** 指定スレッドで見えた承認カードの本文。無ければ null */
+  targetCardText: string | null;
+  /** 別のスレッドで見えた承認カード。無ければ null */
+  otherThreadCard: { title: string; text: string } | null;
+  /** パネルの表示 (アバターの下)。「承認が必要です」なら求め自体は出ている */
+  panelStatus?: string | null;
+}): string {
+  const head = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
+  if (input.targetCardText) {
+    return `${input.label}ボタンが見つかりません。指定したスレッドに承認の求めはありますが、押せるボタンが見えません: ${head(input.targetCardText)}`;
+  }
+  if (input.otherThreadCard) {
+    return `${input.label}ボタンが見つかりません。指定したスレッドには承認の求めが無く、別のスレッド「${input.otherThreadCard.title}」にあります: ${head(input.otherThreadCard.text)}`;
+  }
+  if (input.panelStatus?.includes("承認が必要")) {
+    return `${input.label}ボタンが見つかりません。パネルは「${input.panelStatus}」ですが、指定したスレッドにも他のサイドチャットにも承認カードが見えず、どのスレッドの求めか分かりません`;
+  }
+  return `${input.label}ボタンが見つかりません。承認の求めが画面のどこにもありません（指定したスレッドにも他のサイドチャットにもありません）`;
 }
 
 /** 発言が Conductor (人間側) のものか。Muse の画面では自分の発言が「自分:」で始まる */

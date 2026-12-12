@@ -58,6 +58,11 @@ interface QtMuseOutput {
   panel_active_last?: string | null;
 }
 
+/** 診断の保存先は、qt-muse が実際に書けたときだけ入れる。書けなかった理由は error の文に入っている */
+export function diagnosticsNote(out: QtMuseOutput): string {
+  return out.diagnostics ? `診断の保存先: ${out.diagnostics} ` : "";
+}
+
 /** 停滞の検知と note に入れる、パネルの経過の行の数 */
 const ACTIVE_LINES_IN_CONTENT = 3;
 
@@ -484,7 +489,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
         case "driver_error":
           return {
             state: "failed",
-            reason: `qt-muse の画面操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
+            reason: `qt-muse の画面操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
           };
         default:
           return { state: "failed", reason: out.error ?? `qt-muse status: ${out.state ?? "不明"}` };
@@ -517,7 +522,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
       const out = await qtMuse(lease, ["approve", "--task", taskUrl(lease)]);
       if (out.state === "driver_error") {
         throw new Error(
-          `qt-muse の承認操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
+          `qt-muse の承認操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
         );
       }
     },
@@ -527,7 +532,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Exe
       const out = await qtMuse(lease, ["deny", "--task", taskUrl(lease)]);
       if (out.state === "driver_error") {
         throw new Error(
-          `qt-muse の拒否操作に失敗しました。診断の保存先: ${out.diagnostics ?? "不明"} (${out.error ?? ""})`,
+          `qt-muse の拒否操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
         );
       }
     },

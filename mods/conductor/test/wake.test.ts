@@ -2010,6 +2010,36 @@ describe("起床ループ (7.7)", () => {
       ]);
     });
 
+    it("承認の求めが出ていて急かしが届かなければ、承認で答えるよう起こす", async () => {
+      const { caps, submitted } = fakeCaps(routes);
+      const deps = {
+        // 2026-12-12 実測の形: パネルは「承認が必要です」・busy で、急かしの文は
+        // 承認カードに止められて30秒たっても会話に現れない
+        getExecStatus: async () => ({
+          state: "working",
+          note: "Muse のスレッド: OpenRouter のアカウント作成を進めています / 表示: 承認が必要です",
+          stop_visible: false,
+          busy: true,
+          panel_status: "承認が必要です",
+          thread_open_items: 1,
+        }),
+        sendExec: async () => undefined,
+        nudgeExec: async () => {
+          throw new Error(
+            "qt-muse の返信が Muse に届きませんでした: 送った文が 30 秒たっても会話に現れません",
+          );
+        },
+      };
+      const tick = (atMin: number) =>
+        wakeTick(caps, "https://hub.example", deps, new Date(base + atMin * min));
+      await tick(0);
+      await tick(31);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]).toContain("承認の求めが出ていて急かしの文が届きませんでした");
+      expect(submitted[0]).toContain("qt_exec_send(approve: true) で答える");
+      expect(submitted[0]).toContain("どのスレッドの求めかはパネルの表示だけでは分からない");
+    });
+
     it("muse 以外は急かさずに10分で起こし、working 以外 (finished) も10分で起こす", async () => {
       const { caps, submitted } = fakeCaps([
         ...emptyRoutes,
