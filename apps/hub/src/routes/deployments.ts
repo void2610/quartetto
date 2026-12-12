@@ -97,6 +97,8 @@ async function waitingTasks(db: D1Database) {
   return tasks.results.map((task) => {
     const commits = (byTask.get(task.id) ?? []).map((commit) => ({
       sha: commit.sha,
+      // 面の判定ができなかったコミット。git を持つ側が分類し直す目印
+      ...(commit.surfaces === null ? { unclassified: true } : {}),
       // 判定できなかったコミット (surfaces: null) は両面待ちとして出す
       surfaces: (commit.surfaces ?? [...DEPLOY_SURFACE_NAMES]).filter(
         (surface) =>

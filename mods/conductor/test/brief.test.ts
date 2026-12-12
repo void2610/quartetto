@@ -27,14 +27,20 @@ const summary = {
   prs_needing_attention: [{ ref: "sample-team-org/demo#7", state: "ci_failing" }],
 };
 
-function fakeCaps(files: Record<string, string>, revCounts: Record<string, string>) {
+function fakeCaps(
+  files: Record<string, string>,
+  revCounts: Record<string, string>,
+  waiting: unknown[] = [],
+) {
   const written: Record<string, string> = {};
   const fetch = (async (url: string) => {
-    const body = url.endsWith("/v1/summary")
-      ? summary
-      : url.includes("/v1/tasks/")
-        ? { title: "色の日記：台詞を差し替える" }
-        : {};
+    const body = url.endsWith("/v1/deploys")
+      ? { deployed: {}, waiting }
+      : url.endsWith("/v1/summary")
+        ? summary
+        : url.includes("/v1/tasks/")
+          ? { title: "色の日記：台詞を差し替える" }
+          : {};
     return { ok: true, status: 200, text: JSON.stringify(body) };
   }) as unknown as HubFetch;
   const caps = {
@@ -148,6 +154,27 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
     await flushWake(withSubmit, "https://hub.example", { now: t2 });
     expect(briefSection(sent[2] ?? "")).toBe(
       "■ いまの状態（変わった分）\n- Worker lse_aaaaaaaaaaaaaaaa（mac-a・色の日記：台詞を差し替える）：working → finished（5分前から）",
+    );
+  });
+
+  it("未デプロイの行に、数の後ろへデプロイ待ちのタスクを題と面で添える", async () => {
+    const { caps } = fakeCaps(
+      {
+        "/home/t/.local/share/quartetto/deployed.json": JSON.stringify({ console: "c1" }),
+      },
+      { "c1..origin/main packages/core": "11" },
+      [
+        {
+          task_id: "tsk_0123456789abcdef",
+          title: "優先の順を戻す",
+          surfaces: ["console"],
+          commits: [],
+        },
+      ],
+    );
+    const items = await briefItems(caps, "https://hub.example", "/repo", new Date());
+    expect(items.find((i) => i.label === "未デプロイ")?.value).toBe(
+      "Console 11 コミット（デプロイ待ち：「優先の順を戻す」(Console)）",
     );
   });
 
