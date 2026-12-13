@@ -8,6 +8,7 @@ import {
   type CheckSuiteSummary,
   fetchCommitCheckSuites,
   fetchPullRequests,
+  fetchSuiteCheckRuns,
   redeliverFailedDeliveries,
 } from "../github-app.js";
 import { recomputeTaskState } from "../task-state.js";
@@ -144,7 +145,7 @@ export interface VerifyData {
   sha: string;
   branch: string;
   jobs: VerifyJob[];
-  /** GitHub Actions の check_suite の結論。check_run が届かない環境では全体の結果はこれで決まる */
+  /** GitHub Actions の check_suite の結論。段の一覧が読めないときも全体の結果を決めるため */
   suite_conclusion?: string | null;
 }
 
@@ -169,14 +170,19 @@ export function verifyStatusOf(
       j.status === "completed" && j.conclusion !== null && CI_FAILURE_CONCLUSIONS.has(j.conclusion),
   );
   if (failed) {
-    const tail = (failed.text || failed.summary || failed.title).split("\n").slice(-5).join("\n");
+    const output = (failed.text || failed.summary || failed.title).split("\n").slice(-5).join("\n");
+    // output の無い段でも落ちた場所へ辿れるよう、job の URL を末尾の代わりにする
+    const tail =
+      output ||
+      failed.url ||
+      `https://github.com/${opts.repo ?? ""}/commit/${opts.sha ?? ""}/checks で段を見る`;
     return { status: "failed", stage: failed.name, tail };
   }
   const aggregate = jobs.find((j) => j.name === "verify");
   if (aggregate?.status === "completed" && aggregate.conclusion === "success") {
     return { status: "passed", stage: "", tail: "" };
   }
-  // check_run が届かない環境では、GitHub Actions の check_suite の結論で全体を決める
+  // 段の一覧が読めないときも全体を決めるため、check_suite の結論で判定する
   if (opts.suiteConclusion === "success") return { status: "passed", stage: "", tail: "" };
   if (opts.suiteConclusion && CI_FAILURE_CONCLUSIONS.has(opts.suiteConclusion)) {
     return {
@@ -232,13 +238,14 @@ async function upsertVerifyJob(
     .run();
 }
 
-/** GitHub Actions の check_suite の結論を verify の記録に足す (check_run が届かない環境向け) */
+/** GitHub Actions の check_suite の結論と段の一覧を、verify の記録の同じ行に書く */
 async function upsertVerifySuite(
   db: D1Database,
   repo: string,
   sha: string,
   branch: string,
   conclusion: string | null,
+  jobs: VerifyJob[] | null,
 ): Promise<void> {
   const ref = `${repo}@${sha}`;
   const existing = await db
@@ -248,19 +255,22 @@ async function upsertVerifySuite(
   const ts = now();
   if (existing) {
     const prev = parseJson<VerifyData>(existing.data, { repo, sha, branch, jobs: [] });
-    const { status } = verifyStatusOf(prev.jobs, { suiteConclusion: conclusion, repo, sha });
+    // 段の一覧が読めないときに記録済みの段を消さないため、空なら前の jobs を残す
+    const nextJobs = jobs && jobs.length > 0 ? jobs : prev.jobs;
+    const { status } = verifyStatusOf(nextJobs, { suiteConclusion: conclusion, repo, sha });
     await db
       .prepare("UPDATE artifacts SET state = ?, data = ?, updated_at = ? WHERE id = ?")
       .bind(
         status,
-        stringifyJson({ ...prev, repo, sha, branch, suite_conclusion: conclusion }),
+        stringifyJson({ ...prev, repo, sha, branch, jobs: nextJobs, suite_conclusion: conclusion }),
         ts,
         existing.id,
       )
       .run();
     return;
   }
-  const { status } = verifyStatusOf([], { suiteConclusion: conclusion, repo, sha });
+  const nextJobs = jobs ?? [];
+  const { status } = verifyStatusOf(nextJobs, { suiteConclusion: conclusion, repo, sha });
   await db
     .prepare(
       "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'verify_check', ?, ?, ?, ?, ?)",
@@ -269,7 +279,7 @@ async function upsertVerifySuite(
       generateId("artifact"),
       ref,
       status,
-      stringifyJson({ repo, sha, branch, jobs: [], suite_conclusion: conclusion }),
+      stringifyJson({ repo, sha, branch, jobs: nextJobs, suite_conclusion: conclusion }),
       ts,
       ts,
     )
@@ -784,8 +794,8 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       }
 
       if (event === "check_suite" || event === "status") {
-        // G-11: GitHub Actions の check_suite (completed) でも verify/<sha> の全体の結果を記録する。
-        // PR の追跡の扱いは変えず、この下の処理もそのまま続ける
+        const installationId = asNumber(asObj(payload.installation).id);
+        // G-11: GitHub Actions の check_suite (completed) で verify/<sha> の全体と段の一覧を記録する
         if (event === "check_suite") {
           const suite0 = asObj(payload.check_suite);
           const branch0 = asString(suite0.head_branch);
@@ -795,12 +805,45 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             sha0 &&
             asString(asObj(suite0.app).slug) === "github-actions"
           ) {
+            const suiteId = asNumber(suite0.id);
+            // 段の一覧は suite の完了を合図に1回だけ読み、読めなければ全体の結果だけを書く
+            const runs =
+              suiteId !== null && installationId !== null
+                ? await fetchSuiteCheckRuns(
+                    c.env,
+                    (url, init) => fetch(url, init),
+                    repoFullName,
+                    suiteId,
+                    installationId,
+                  )
+                : null;
+            const jobs: VerifyJob[] | null =
+              runs && runs.length > 0
+                ? runs.map((run) => ({
+                    name: run.name ?? "",
+                    status: run.status ?? "",
+                    conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+                    title: run.output?.title ?? "",
+                    summary: summarizeBody(run.output?.summary),
+                    // 末尾が deny の本文に要るので、秘密らしい行を落としてから後ろ 2000 文字を残す
+                    text:
+                      typeof run.output?.text === "string"
+                        ? run.output.text
+                            .split("\n")
+                            .filter((line) => !SECRET_PATTERNS.some((p) => line.includes(p)))
+                            .join("\n")
+                            .slice(-2000)
+                        : "",
+                    url: run.html_url ?? "",
+                  }))
+                : null;
             await upsertVerifySuite(
               db,
               repoFullName,
               sha0,
               branch0,
               typeof suite0.conclusion === "string" ? suite0.conclusion : null,
+              jobs,
             );
           }
         }
@@ -843,7 +886,6 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             : asString(payload.sha);
         // 1つの suite の成功だけでは、ほかの workflow が走っている途中でも通ったことになるので、コミットの suite をすべて見て決め直す
         let suitesCi: PrCi | null = null;
-        const installationId = asNumber(asObj(payload.installation).id);
         if (
           event === "check_suite" &&
           eventSha &&

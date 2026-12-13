@@ -105,6 +105,32 @@ export interface CheckSuiteSummary {
   latest_check_runs_count?: number;
 }
 
+/** installation のトークンを取る。読めないときは null */
+async function installationToken(
+  config: NonNullable<AppConfig>,
+  fetchFn: FetchFn,
+  installationId: number,
+): Promise<string | null> {
+  const tokenRes = await appFetch(
+    config,
+    fetchFn,
+    `/app/installations/${installationId}/access_tokens`,
+    { method: "POST" },
+  );
+  if (!tokenRes.ok) return null;
+  const { token } = (await tokenRes.json()) as { token?: string };
+  return token ?? null;
+}
+
+function installationHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "quartetto-hub",
+  };
+}
+
 /** コミットの check suite をすべて読む (installation のトークンで)。App が未設定・読めないときは null */
 export async function fetchCommitCheckSuites(
   env: Env,
@@ -115,30 +141,50 @@ export async function fetchCommitCheckSuites(
 ): Promise<CheckSuiteSummary[] | null> {
   const config = appConfig(env);
   if (!config) return null;
-  const tokenRes = await appFetch(
-    config,
-    fetchFn,
-    `/app/installations/${installationId}/access_tokens`,
-    { method: "POST" },
-  );
-  if (!tokenRes.ok) return null;
-  const { token } = (await tokenRes.json()) as { token?: string };
+  const token = await installationToken(config, fetchFn, installationId);
   if (!token) return null;
   const [owner, name] = repo.split("/");
   const res = await fetchFn(
     `${GITHUB_API}/repos/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/commits/${encodeURIComponent(sha)}/check-suites?per_page=100`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "quartetto-hub",
-      },
-    },
+    { headers: installationHeaders(token) },
   );
   if (!res.ok) return null;
   const body = (await res.json()) as { check_suites?: CheckSuiteSummary[] };
   return body.check_suites ?? null;
+}
+
+export interface CheckRunSummary {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+  output: { title: string | null; summary: string | null; text: string | null };
+}
+
+/** suite の check run をすべて読む (installation のトークンで)。App が未設定・読めないときは null */
+export async function fetchSuiteCheckRuns(
+  env: Env,
+  fetchFn: FetchFn,
+  repo: string,
+  suiteId: number,
+  installationId: number,
+): Promise<CheckRunSummary[] | null> {
+  const config = appConfig(env);
+  if (!config) return null;
+  try {
+    const token = await installationToken(config, fetchFn, installationId);
+    if (!token) return null;
+    const [owner, name] = repo.split("/");
+    const res = await fetchFn(
+      `${GITHUB_API}/repos/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/check-suites/${suiteId}/check-runs?per_page=100`,
+      { headers: installationHeaders(token) },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { check_runs?: CheckRunSummary[] };
+    return body.check_runs ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** PJ-01: リポジトリに App がインストールされているか。未設定なら "not_configured" */
