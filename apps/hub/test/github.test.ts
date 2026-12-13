@@ -1063,6 +1063,160 @@ describe("G-11 の CI verify の記録と読み口", () => {
     expect((res.body as { status: string }).status).toBe("unknown");
   });
 
+  // suite の check run 一覧の読み取りを差し替える。runs が "error" なら一覧は 500 を返す
+  const stubSuiteRuns = (runs: unknown[] | "error", conclusion: string) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/access_tokens")) {
+          return new Response(JSON.stringify({ token: "installation-token" }), { status: 200 });
+        }
+        if (url.includes("/check-runs")) {
+          if (runs === "error") return new Response("error", { status: 500 });
+          return new Response(JSON.stringify({ check_runs: runs }), { status: 200 });
+        }
+        if (url.includes("/check-suites")) {
+          return new Response(
+            JSON.stringify({
+              check_suites: [{ status: "completed", conclusion, latest_check_runs_count: 6 }],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }),
+    );
+  };
+  const suiteWithId = (shaX: string, conclusion: string) => ({
+    action: "completed",
+    repository: { id: 43, full_name: repo },
+    installation: { id: 99 },
+    check_suite: {
+      id: 777,
+      head_sha: shaX,
+      head_branch: `verify/${shaX}`,
+      status: "completed",
+      conclusion,
+      app: { slug: "github-actions" },
+      pull_requests: [],
+    },
+  });
+  const runOf = (name: string, conclusion: string) => ({
+    name,
+    status: "completed",
+    conclusion,
+    html_url: `https://github.com/${repo}/actions/runs/1/job/${name}`,
+    output: { title: null, summary: null, text: null },
+  });
+  const allRuns = (testConclusion = "success", verifyConclusion = "success") =>
+    ["typecheck", "lint", "test", "check-generated", "check-private", "verify"].map((name) =>
+      runOf(
+        name,
+        name === "test" ? testConclusion : name === "verify" ? verifyConclusion : "success",
+      ),
+    );
+
+  it("成功の check_suite で段の一覧を読み、jobs が6件返る", async () => {
+    const shaX = "1111111111111111111111111111111111111111";
+    stubSuiteRuns(allRuns(), "success");
+    try {
+      await webhook("check_suite", suiteWithId(shaX, "success"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaX}`);
+    const body = res.body as {
+      status: string;
+      jobs: { name: string; conclusion: string; url: string }[];
+    };
+    expect(body.status).toBe("passed");
+    expect(body.jobs.map((j) => j.name)).toEqual([
+      "typecheck",
+      "lint",
+      "test",
+      "check-generated",
+      "check-private",
+      "verify",
+    ]);
+    expect(body.jobs.every((j) => j.conclusion === "success")).toBe(true);
+    expect(body.jobs[5]?.url).toBe(`https://github.com/${repo}/actions/runs/1/job/verify`);
+  });
+
+  it("失敗の check_suite で output が null なら stage と job の URL が返る", async () => {
+    const shaX = "2222222222222222222222222222222222222222";
+    stubSuiteRuns(allRuns("failure", "skipped"), "failure");
+    try {
+      await webhook("check_suite", suiteWithId(shaX, "failure"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaX}`);
+    const body = res.body as { status: string; stage: string; tail: string; jobs: unknown[] };
+    expect(body.status).toBe("failed");
+    expect(body.stage).toBe("test");
+    expect(body.tail).toBe(`https://github.com/${repo}/actions/runs/1/job/test`);
+    expect(body.jobs).toHaveLength(6);
+  });
+
+  it("段の一覧が読めなくても suite だけで passed と failed になる", async () => {
+    const shaOk = "3333333333333333333333333333333333333333";
+    stubSuiteRuns("error", "success");
+    try {
+      await webhook("check_suite", suiteWithId(shaOk, "success"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    let res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaOk}`);
+    expect((res.body as { status: string; jobs: unknown[] }).status).toBe("passed");
+    expect((res.body as { jobs: unknown[] }).jobs).toEqual([]);
+
+    const shaNg = "4444444444444444444444444444444444444444";
+    stubSuiteRuns("error", "failure");
+    try {
+      await webhook("check_suite", suiteWithId(shaNg, "failure"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaNg}`);
+    const ng = res.body as { status: string; stage: string; tail: string };
+    expect(ng.status).toBe("failed");
+    expect(ng.stage).toBe("");
+    expect(ng.tail).toBe(`https://github.com/${repo}/commit/${shaNg}/checks で段を見る`);
+
+    // App が未設定でも全体の結果は記録される
+    const shaNoApp = "5555555555555555555555555555555555555555";
+    const appId = env.GITHUB_APP_ID;
+    env.GITHUB_APP_ID = undefined;
+    try {
+      await webhook("check_suite", suiteWithId(shaNoApp, "success"));
+    } finally {
+      env.GITHUB_APP_ID = appId;
+    }
+    res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaNoApp}`);
+    expect((res.body as { status: string }).status).toBe("passed");
+    expect((res.body as { jobs: unknown[] }).jobs).toEqual([]);
+  });
+
+  it("段の一覧が空で返っても既存の jobs は消えない", async () => {
+    const shaX = "6666666666666666666666666666666666666666";
+    stubSuiteRuns(allRuns(), "success");
+    try {
+      await webhook("check_suite", suiteWithId(shaX, "success"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    stubSuiteRuns([], "success");
+    try {
+      await webhook("check_suite", suiteWithId(shaX, "success"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const res = await req(`/v1/ci/verify?repo=${repo}&sha=${shaX}`);
+    const body = res.body as { status: string; jobs: unknown[] };
+    expect(body.status).toBe("passed");
+    expect(body.jobs).toHaveLength(6);
+  });
+
   it("記録が無ければ unknown、verify 以外のブランチは記録しない", async () => {
     const other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const res = await req(`/v1/ci/verify?repo=${repo}&sha=${other}`);
