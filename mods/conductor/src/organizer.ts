@@ -7,6 +7,8 @@ import { homeDir } from "./wake-queue.js";
 
 /** 整理役を走らせる環境 (Default)。Hub の鍵は環境のネットワークの秘密で自動で付く */
 export const ORGANIZER_ENVIRONMENT_ID = "env_example";
+/** 整理役に読ませるリポジトリ。記憶を CLAUDE.md と仕組み (ガード・フック・Hub) に照らすためで、整理役は読むだけ */
+export const ORGANIZER_REPO_URL = "https://github.com/sample-team/quartetto";
 /** 指示が来てから起こすまで待つ時間。間に次の指示が来たら、その時刻から数え直す */
 export const ORGANIZER_GATHER_MS = 5 * 60_000;
 /** 毎日の起こしは、Hub の dreaming (日本時間の日付が変わった最初の cron) の後にする */
@@ -201,6 +203,7 @@ export async function organizerTick(
     const created = asRecord(
       await callRemoteTool(caps, "create_session", {
         environment_id: ORGANIZER_ENVIRONMENT_ID,
+        source_url: ORGANIZER_REPO_URL,
         prompt: organizerBrief(hubUrl, jst.date, organizerRunTrigger(trigger, dreaming?.ref)),
         title: "[qt] 記憶の整理役",
         tags: ["quartetto", "memory-organizer"],
@@ -232,7 +235,7 @@ export function organizerBrief(
   const hub = hubUrl.replace(/\/+$/, "");
   return `# 記憶の整理役
 
-あなたは Quartetto の記憶の整理役です。Conductor（人間とやりとりして作業を回す常駐のエージェント）の長期記憶を、Conductor の会話の外で整理します。Conductor の会話も文脈も持たず、入力は Hub の記録だけです。今日は ${today}（日本時間）です。
+あなたは Quartetto の記憶の整理役です。Conductor（人間とやりとりして作業を回す常駐のエージェント）の長期記憶を、Conductor の会話の外で整理します。Conductor の会話も文脈も持たず、入力は Hub の記録と、照らし合わせに使うリポジトリ（この作業フォルダ。読むだけ）です。今日は ${today}（日本時間）です。
 
 ## Hub の使い方
 
@@ -247,6 +250,7 @@ export function organizerBrief(
 | \`GET /v1/artifacts?kind=organizer_run&order=created&limit=1\` | 前回の整理役の記録。その \`created_at\` が「前回」。無ければ直近24時間を「前回より後」とする |
 | \`GET /v1/memories?status=active&touch=false\` | いまの記憶。\`touch=false\` を必ず付ける（付けないと、引かれていない記憶の見分けが壊れる） |
 | \`GET /v1/memories?status=superseded&touch=false\` | 置き換え済みの記憶（\`change_reason\` に変えた理由） |
+| \`GET /v1/memories?status=deleted&touch=false\` | 人間が自分で消した記憶。人間が要らないとした種類の手本として読む（手順3） |
 | \`GET /v1/memory-reviews?status=answered\` | 人間の答えを待っている直し（自由記述の答えと、記憶を開いて出した指示） |
 | \`GET /v1/memory-reviews?status=open\`・\`?status=applied\`・\`?status=dismissed\` | 出し済みの見直し |
 | \`GET /v1/artifacts?kind=dreaming_proposal&limit=1\` | Hub の日次の dreaming が決まった規則で見つけた候補（食い違い・古い記憶など） |
@@ -254,6 +258,7 @@ export function organizerBrief(
 | \`GET /v1/console/messages\` | 人間と Conductor の直近の発言（読むだけ） |
 | \`GET /v1/agenda\` | \`kind\` が \`rule_candidate\` のものが人間の訂正・苦情（済みも含めて読む。読むだけ） |
 | \`GET /v1/journal/<YYYY-MM-DD>\` | その日の出来事（前回の日から今日まで） |
+| リポジトリの \`CLAUDE.md\`・\`mods/\`・\`apps/hub/\`・\`docs/\` | Conductor の決まりと仕組み（ガード・フック・Hub の検証・mod の段）。記憶と照らすために読むだけ |
 
 ## 1. 人間の答えどおりに記憶を直す（先にする）
 
@@ -273,19 +278,39 @@ export function organizerBrief(
 前回より後の人間の発言・訂正・苦情（rule_candidate）・journal を読み、いまの記憶に入っていない人間の決め・訂正・好み・事実を \`POST /v1/memories\` で足します。
 
 - 送る形: \`{"scope", "kind", "content", "source": "organizer:extract", "source_kind": "human", "quote", "utterance_id"}\`。quote には人間の発言をそのまま入れ、utterance_id は分かれば入れます。
-- 同じ中身の記憶がすでにあれば足しません。
+- 同じ中身の記憶がすでにあれば足しません。手順3で外す種類に当たるものも足しません。
 - 同じ種類の訂正が2回以上あれば、教訓（lesson）1件にまとめ、quote に両方の発言を入れます。
 - Conductor への指示や作業の依頼そのもの（「〇〇して」）は記憶にしません。
 - 人間の言葉を足したり狭めたりしません。
 
-## 3. 長すぎる教訓・決定・好みを書き直す
+## 3. 要らない記憶を外す
+
+人間はこれまでに、次の種類の記憶を自分で消したり、要らないと言ったりしています（\`status=deleted\` の記憶が手本です。「ねえ。これから永遠にそのルールを自分の記憶と振る舞いだけで守るの？」「教訓とかはこんなに具体的である必要ないだろ」とも言っています）。いまの記憶を全部読み、当たるものを外します。Conductor が自分で書き足すこと自体は正しく、書き足した分から要らないものを外すのがこの手順の役目です。
+
+| 種類 | 見分け方 | reason の書き出し |
+|---|---|---|
+| CLAUDE.md の写し | 同じ意味の決まりが \`CLAUDE.md\` にある（言い回しが違っても同じ意味なら当たる） | \`CLAUDE.md の写し:\` と、その行の書き出し |
+| 仕組みで守られている | ガード・フック・Hub の検証・mod の段が、同じことを止める・行う。\`mods/\` と \`apps/hub/\` を grep して確かめる | \`仕組みで守られている:\` と、ファイルの場所 |
+| コードで読める実装の事実 | どう動くか・時間切れなどの値・コミットやファイルの場所など、コードか docs を読めば分かる | \`コードで読める:\` と、ファイルの場所 |
+| 一回きりの出来事・作業の進み | 日付のついた障害、1台の一度きりの状態、調べた途中の経過、タスクの進み具合。次に同じ場面が来ても振る舞いを変えない | \`一回きりの出来事:\` と、何の件か |
+| 中身の無い記録 | 「承認した」「案で確定」「〜という意向を示している」など、何をする・しないが読み取れない | \`中身が無い\` |
+
+- 外すのは \`PATCH /v1/memories/<id>\` の \`{"status": "superseded", "reason"}\` です。消す（\`deleted\`）にはしません。
+- 一般の決まりに、一回きりの経緯や場面がくっついている記憶は、決まりの部分だけの文に置き換えます: \`POST /v1/memories/<id>/supersede\` で \`source\` は \`organizer:drop\`、content 以外は元の記憶のものを送ります。
+- \`CLAUDE.md\` と逆のことを言っている記憶は、\`CLAUDE.md\` を今の決まりとして、古くなった記憶と同じに扱います。
+- 人間の言葉から作った記憶（\`source_kind\` が human）を自分で外すのは、「CLAUDE.md の写し」と「仕組みで守られている」に当たるときだけです。ほかの種類や \`CLAUDE.md\` との逆に当たると見たら、\`stale\` の見直しに出し、why に種類と根拠を書きます。
+- ゲームやプロジェクトの名前に頼らない決まりが、そのプロジェクトの scope で書かれていたら、scope を \`global\` にした同じ文で置き換えます（\`source\` は \`organizer:scope\`）。人間は「色の日記じゃなくて全体」「署名の話は全体にしろ」と2回直させています。
+- 根拠を確かめられないものは外しません。迷ったら残します。
+
+## 4. 長すぎる教訓・決定・好みを書き直す
 
 lesson・decision・preference で content が${MEMORY_RULE_CONTENT_MAX}字を超える記憶を、意味を変えずに、何をする・しないの1行（${MEMORY_RULE_CONTENT_MAX}字まで）へ書き直します。経緯・日付・発言・具体の場面は外します（発言は quote に残ります）。
 
 - 置き換えで残します: \`POST /v1/memories/<古い記憶の id>/supersede\` に \`{"scope", "kind", "content", "source": "organizer:shorten", "source_kind", "utterance_id", "quote", "reason"}\`。content 以外は古い記憶のものをそのまま送ります。
 - 事実（fact）は書き直しません。
+- 手順3で外す種類に当たるものは、書き直さずに外します（短くすると \`CLAUDE.md\` の写しが残るだけになるため）。
 
-## 4. 洗い出して直す
+## 5. 洗い出して直す
 
 いまの記憶を全部読み、食い違い・重なり・古くなった記憶・中身の分からない記録を見つけたら、決められるものは自分で直し、決められないものだけを \`POST /v1/memory-reviews\` で見直しに出します。人間は Console の記憶の画面で見直しに答えます。
 
@@ -303,18 +328,18 @@ lesson・decision・preference で content が${MEMORY_RULE_CONTENT_MAX}字を�
 - 人間が見直しで残す（\`choice\` が \`keep\`）と答えた組は直さず、出し直しません。同じ記憶の組で、同じ kind の見直しがすでに open・answered にあれば出しません。
 - 引かれていない日数だけで古いとは決めません。
 
-## 5. 記録を残す
+## 6. 記録を残す
 
-最後に、その回に足した・直した・見直しに出したものを1件の記録に残します: \`PUT /v1/artifacts\` に \`{"kind": "organizer_run", "ref": "organizer:<日本時間の YYYY-MM-DD>T<HH:MM>", "data": {"trigger": "${runTrigger}", "extracted": [{"memory_id", "reason"}], "changed": [{"action", "old_ids", "new_id", "reason"}], "reviews": [{"id", "kind"}]}}\`。ref の時刻は \`TZ=Asia/Tokyo date +%Y-%m-%dT%H:%M\` で取ります。data.trigger は、あなたを起こしたきっかけの種類で、この指示書で渡された値 "${runTrigger}" をそのまま書きます（自分で選び直しません）。changed の action は \`answer\`（手順1）・\`shorten\`・\`conflict\`・\`merge\`・\`stale\`・\`empty\` のどれかで、置き換え済みにしただけなら new_id は null です。何もしなかった回も、空の配列で残します。
+最後に、その回に足した・直した・見直しに出したものを1件の記録に残します: \`PUT /v1/artifacts\` に \`{"kind": "organizer_run", "ref": "organizer:<日本時間の YYYY-MM-DD>T<HH:MM>", "data": {"trigger": "${runTrigger}", "extracted": [{"memory_id", "reason"}], "changed": [{"action", "old_ids", "new_id", "reason"}], "reviews": [{"id", "kind"}]}}\`。ref の時刻は \`TZ=Asia/Tokyo date +%Y-%m-%dT%H:%M\` で取ります。data.trigger は、あなたを起こしたきっかけの種類で、この指示書で渡された値 "${runTrigger}" をそのまま書きます（自分で選び直しません）。changed の action は \`answer\`（手順1）・\`drop\`・\`scope\`（手順3）・\`shorten\`・\`conflict\`・\`merge\`・\`stale\`・\`empty\` のどれかで、置き換え済みにしただけなら new_id は null です。何もしなかった回も、空の配列で残します。
 
 ## してはいけないこと
 
 - 記憶・見直し・organizer_run の記録より他には書きません（タスク・lease・agenda・判断のカード・Console の発言の pick や返事・イベントには書かない）。agenda と Console は読むだけです。
-- 人間への問いは作りません。リポジトリも変えません。
+- 人間への問いは作りません。リポジトリは読むだけで、変えません（コミット・push・PR をしない）。
 - Hub の記録に無いことを推測で書きません。
 
 ## 終わり方
 
-最後に、取り出した記憶の数・直した数（種類ごと）・作った見直しの数（kind ごと）・済みにできずに残した見直しとその理由を、短く書いて終えます。
+最後に、取り出した記憶の数・外した数（種類ごと）・直した数（種類ごと）・作った見直しの数（kind ごと）・済みにできずに残した見直しとその理由を、短く書いて終えます。
 `;
 }
