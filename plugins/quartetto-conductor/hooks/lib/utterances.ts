@@ -1,4 +1,5 @@
 // 発言の記録と分類 (7.6)。記録は非同期で、発言の送信は妨げない (UT-01)。
+import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 import { type AgendaStaleRef, staleAgendaNote } from "./agenda-stale.js";
 import type { HubFetch, ModelComplete } from "./caps.js";
 import { hubPatch, hubPost } from "./hub-client.js";
@@ -45,6 +46,8 @@ export function classificationPrompt(text: string): string {
     "次の人間の発言を decision / preference / correction / instruction / other のいずれかに分類し、",
     'JSON だけを返してください。形式: {"classification": "...", "summary": "1文の要約"}',
     "ただし次は instruction にしないでください (other にしてください): 短い叱責だけの発言、URL だけの発言、<artifact-view-context で始まる発言、承認の一言だけの発言 (「やれ」「はい」など)。",
+    `decision と preference の summary は、そのまま記憶の本文になります。人間が決めた・好むことを、何をする・しないの1行 (${MEMORY_RULE_CONTENT_MAX}字まで) で、主語を省いた決まりの形で書いてください (例: 「Console の画面は色を抑える」)。「ユーザーは〜と考えている」「〜を承認した」「〜と決めた発言」のような、発言の説明にしないでください。`,
+    "直前の提案への承認や一度きりの作業の指示 (「それでOK」「Aで」「別マシンで始めさせて」など、発言だけでは何を決めたか分からないもの) は decision と preference にしないでください (一度きりの指示は instruction、承認の一言は other)。",
     "",
     text,
   ].join("\n");
@@ -82,6 +85,23 @@ export function isInstructionExcluded(text: string): boolean {
   if (APPROVAL_ONLY_WORDS.has(stripped)) return true;
   if (stripped.length <= 12 && SHORT_SCOLDING_PATTERN.test(stripped)) return true;
   return false;
+}
+
+/**
+ * 発言の説明で、決まりの形になっていない要約 (人間が 12/3・12/11 に消した記録の形)。
+ * 「ユーザーは〜と考えている」「〜を承認した」「〜と決めた発言」「〜という意向」など
+ */
+const META_SUMMARY_PATTERN =
+  /ユーザー(は|が)|(示して|考えて|希望して|求めて|述べて)いる|示した|承認した|決定した|と決めた|発言(だ|である)?[。.]?$|意向/u;
+
+/**
+ * decision・preference の要約を、そのまま記憶にしてよいか。空・長すぎる・発言の説明の形は記憶にしない
+ * (発言は utterances に原文で残るので、整理役が会話から取り出し直せる)
+ */
+export function isRuleSummary(summary: string): boolean {
+  const s = summary.trim();
+  if (!s || s.length > MEMORY_RULE_CONTENT_MAX) return false;
+  return !META_SUMMARY_PATTERN.test(s);
 }
 
 /** followup の本文: 発言の本文を必ず含め、要約があれば後ろに添える */
@@ -254,11 +274,13 @@ export async function classifyAndStore(
     queuePendingHubWrite("PATCH", `/v1/utterances/${utteranceId}`, patchBody);
   });
   if (result.classification === "decision" || result.classification === "preference") {
+    // 決まりの形でない要約 (承認の言い換え・意向の説明など) は記憶にしない。人間が消した記録の大半がこの形だった
+    if (!isRuleSummary(result.summary)) return result;
     // UT-04: source は user、quote は原文、content は1文の要約。出所の種別は human
     const body = {
       scope: "global",
       kind: result.classification,
-      content: result.summary || text,
+      content: result.summary.trim(),
       source: "user",
       source_kind: "human",
       quote: text,
