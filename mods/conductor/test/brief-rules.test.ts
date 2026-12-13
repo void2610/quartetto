@@ -1,3 +1,4 @@
+import { buildBrief } from "@quartetto/core/pure/brief";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { briefRulesBrief, briefRulesOf } from "../src/brief-rules.js";
@@ -48,6 +49,43 @@ describe("brief-rules の段", () => {
     expect(briefRulesOf(ctx.project)).toEqual([]);
     const out = await runBrief([BRIEF_RULES_STEP], caps, ctx);
     expect(out.brief).toEqual([]);
+  });
+
+  it("quartetto の決まりの文は、受け入れ条件に無くても指示書に載り、ほかのプロジェクトには載らない", async () => {
+    // quartetto の行の config.brief_rules にある文 (0051 の移行で替えたもの)
+    const rule =
+      "pnpm verify は流さない（報告のコミットの CI は Conductor の側で流す）。代わりに、報告と push の前に pnpm test:verify（mods を含む全 workspace）を流す";
+    const assemble = async (ctx: LeaseWithContext) => {
+      const briefed = await runBrief(LIFECYCLE_STEPS, caps, ctx);
+      return buildBrief({
+        lease_id: "lse_0123456789abcdef",
+        task_id: "tsk_0123456789abcdef",
+        branch: "work/tsk_0123456789abcdef",
+        pr: "none",
+        goal: "やる",
+        acceptance: ["成果を確かめる"],
+        extra: briefed.brief.join("\n\n"),
+      });
+    };
+    const quartetto = await assemble(
+      lease({
+        id: "quartetto",
+        repo: "sample-team/quartetto",
+        config: { ...PROJECT_CONFIG, brief_rules: [rule, "確かめ甲を行う"] },
+      }),
+    );
+    expect(quartetto).toContain(`# プロジェクトの決まり\n- ${rule}`);
+    expect(quartetto).not.toContain("変えた所に関わるテストだけ");
+
+    const other = await assemble(
+      lease({
+        id: "demo",
+        repo: "sample-team/demo",
+        config: { ...PROJECT_CONFIG, brief_rules: ["確かめ甲を行う"] },
+      }),
+    );
+    expect(other).toContain("# プロジェクトの決まり\n- 確かめ甲を行う");
+    expect(other).not.toContain("pnpm test:verify");
   });
 
   it("文でないもの・空の文は除く", () => {
