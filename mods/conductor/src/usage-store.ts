@@ -3,6 +3,7 @@ import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
   USAGE_REPORT_EVERY_MS,
+  type UsageFailure,
   type UsageWindow,
   usageLevelOf,
   usageLimitUntilOf,
@@ -36,7 +37,8 @@ function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boo
 export interface PoolUsageEntry {
   kind?: MeteredKind;
   measuring?: boolean;
-  failed?: boolean;
+  failedAt?: string | null;
+  failure?: UsageFailure | null;
   usage: PoolUsage | null;
   loaded: boolean;
   loading?: Promise<boolean> | undefined;
@@ -61,7 +63,12 @@ export function currentUsage(poolId: string): PoolUsage | null {
   return state.poolUsage[poolId]?.usage ?? null;
 }
 
-type SavedPool = { id: string; usage?: PoolUsage | null; usage_failed_at?: string | null };
+type SavedPool = {
+  id: string;
+  usage?: PoolUsage | null;
+  usage_failed_at?: string | null;
+  usage_failure?: UsageFailure | null;
+};
 
 export async function loadUsage(caps: Caps, hubUrl: string, poolId: string) {
   const entry = poolUsageEntry(poolId);
@@ -75,7 +82,8 @@ export async function loadUsage(caps: Caps, hubUrl: string, poolId: string) {
         const pool = pools.find((p) => p.id === poolId);
         entry.poolKnown = !!pool;
         entry.usage = pool?.usage ?? null;
-        entry.failed = !!pool?.usage_failed_at;
+        entry.failedAt = pool?.usage_failed_at ?? null;
+        entry.failure = pool?.usage_failure ?? null;
         entry.loaded = entry.poolKnown;
         return true;
       })
@@ -103,13 +111,24 @@ export async function restoreClaudeUsage(caps: Caps, hubUrl: string, now = new D
   state.conductorUsageLimitUntil = usageLimitUntilOf(activeClaudeUsage(now)?.windows ?? []);
 }
 
-export async function reportFailure(caps: Caps, hubUrl: string, poolId: string, now: Date) {
+export async function reportFailure(
+  caps: Caps,
+  hubUrl: string,
+  poolId: string,
+  now: Date,
+  reason: UsageFailure,
+) {
   const entry = poolUsageEntry(poolId);
-  if (!entry.poolKnown || entry.failed) return;
+  if (!entry.poolKnown || (entry.failedAt && entry.failure === reason)) return;
+  const failedAt = entry.failedAt ?? now.toISOString();
   const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${poolId}`, {
-    usage_failed_at: now.toISOString(),
+    usage_failed_at: failedAt,
+    usage_failure: reason,
   }).catch(() => null);
-  entry.failed = !!put;
+  if (put) {
+    entry.failedAt = failedAt;
+    entry.failure = reason;
+  }
 }
 
 export async function saveUsage(
@@ -123,7 +142,7 @@ export async function saveUsage(
   const entry = poolUsageEntry(source.poolId);
   const prev = entry.usage;
   const changed =
-    entry.failed ||
+    !!entry.failedAt ||
     !prev ||
     usage.level !== prev.level ||
     windowsMoved(prev.windows, usage.windows) ||
@@ -141,7 +160,8 @@ export async function saveUsage(
     if (!put) return null;
     entry.poolKnown = true;
     entry.loaded = true;
-    entry.failed = false;
+    entry.failedAt = null;
+    entry.failure = null;
     entry.reportedAt = +now;
   }
   entry.usage = usage;

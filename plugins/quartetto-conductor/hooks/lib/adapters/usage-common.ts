@@ -1,4 +1,4 @@
-import type { UsageWindow } from "../pure/usage.js";
+import type { UsageFailure, UsageWindow } from "../pure/usage.js";
 import type { Caps } from "../caps.js";
 
 export interface AgentSummary {
@@ -14,6 +14,58 @@ export type UsageReader = (
   agent: AgentSummary,
   hubUrl: string,
 ) => Promise<UsageWindow[]>;
+
+export class UsageReadError extends Error {
+  constructor(
+    readonly reason: UsageFailure,
+    message: string = reason,
+  ) {
+    super(message);
+  }
+}
+
+export function checkUsageCommand(result: { exitCode: number; stderr?: string }): void {
+  if (result.exitCode === 0) return;
+  if (result.exitCode === 124) throw new UsageReadError("timeout");
+  if ([126, 127].includes(result.exitCode)) throw new UsageReadError("configuration");
+  if (
+    /not logged in|login required|not authenticated|unauthenticated|please (?:log|sign) in/i.test(
+      result.stderr ?? "",
+    )
+  )
+    throw new UsageReadError("unauthenticated");
+  throw new UsageReadError("command_failed");
+}
+
+export function usageFailureReason(error: unknown): UsageFailure {
+  if (error instanceof UsageReadError) return error.reason;
+  if (
+    error instanceof Error &&
+    (error.name === "TimeoutError" ||
+      /timed? ?out|時間切れ|タイムアウト|exit 28\b/i.test(error.message))
+  )
+    return "timeout";
+  return "unavailable";
+}
+
+export async function readUsage(
+  reader: UsageReader,
+  caps: Caps,
+  agent: AgentSummary,
+  hubUrl: string,
+): Promise<{ ok: true; windows: UsageWindow[] } | { ok: false; reason: UsageFailure }> {
+  try {
+    const windows = await reader(caps, agent, hubUrl);
+    if (
+      !windows.length ||
+      windows.some((w) => !w.kind || !Number.isFinite(w.percent_used) || w.percent_used < 0)
+    )
+      return { ok: false, reason: "invalid_response" };
+    return { ok: true, windows };
+  } catch (error) {
+    return { ok: false, reason: usageFailureReason(error) };
+  }
+}
 
 export function isoOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;

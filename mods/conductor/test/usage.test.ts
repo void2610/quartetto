@@ -5,6 +5,7 @@ import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
 import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
 import { createAdapter } from "../src/adapters/registry.js";
+import { readUsage } from "../src/adapters/usage-common.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { checkG15, checkG17 } from "../src/guards.js";
@@ -326,8 +327,63 @@ describe("Claude の契約枠の使用量", () => {
     const out = await tick(caps, now, async () => []);
     expect(out).toEqual({ wake: null, reported: false });
     await tick(caps, new Date(+now + claudeSource.measureEveryMs), async () => []);
-    expect(puts(calls).map((c) => c.body)).toEqual([{ usage_failed_at: now.toISOString() }]);
+    await tick(caps, new Date(+now + 2 * claudeSource.measureEveryMs), async () => {
+      throw new Error("timed out: private detail");
+    });
+    expect(puts(calls).map((c) => c.body)).toEqual([
+      { usage_failed_at: now.toISOString(), usage_failure: "invalid_response" },
+      { usage_failed_at: now.toISOString(), usage_failure: "timeout" },
+    ]);
     expect(poolUsageEntry(CLAUDE_USAGE_POOL_ID).usage).toEqual(usage);
+  });
+
+  it("Claude は代わりの値も取れないときだけ原因を返す", async () => {
+    const { caps } = fakeCaps();
+    caps.processRun = async (args) => ({
+      exitCode: 0,
+      stdout: args[0] === "curl" ? "{}\n401" : "{}",
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    const measure = () => readUsage(claudeSource.measure, caps, claudeSource.agent, "https://hub");
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+    caps.sessionRateLimits = async () => [{ kind: "five_hour", percentUsed: 15 }];
+    expect(await measure()).toEqual({
+      ok: true,
+      windows: [{ kind: "five_hour", percent_used: 15, resets_at: null }],
+    });
+  });
+
+  it("設定の不足、ログイン要求、原因不明を区別する", async () => {
+    const { caps } = fakeCaps();
+    const muse = sourceOf(MUSE_POOL_ID);
+    const agy = sourceOf(ANTIGRAVITY_POOL_ID);
+    expect(await readUsage(muse.measure, caps, { id: "missing" }, "")).toEqual({
+      ok: false,
+      reason: "configuration",
+    });
+    caps.processRun = async () => ({
+      exitCode: 1,
+      stdout: "",
+      stderr: "Please log in",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    expect(await readUsage(agy.measure, caps, agy.agent, "")).toEqual({
+      ok: false,
+      reason: "unauthenticated",
+    });
+    expect(
+      await readUsage(
+        async () => {
+          throw new Error("private detail");
+        },
+        caps,
+        agy.agent,
+        "",
+      ),
+    ).toEqual({ ok: false, reason: "unavailable" });
   });
 
   it("ブリーフに使用量と節約中を出す", () => {
