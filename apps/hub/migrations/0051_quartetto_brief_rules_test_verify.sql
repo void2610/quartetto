@@ -1,7 +1,4 @@
--- quartetto のプロジェクトの決まり (config.brief_rules) のうち、
--- 「変えた所に関わるテストだけを流す」の文を、報告と push の前に
--- 全 workspace のテストを流す文に替える。ほかの決まりと順序はそのまま残す。
--- 指示書の組み立ては今までどおり config.brief_rules を読むだけである。
+-- 変えた所のテストだけだと mods のテストが落ちても気づかないため、全 workspace を流させる
 UPDATE projects
 SET config = json_set(
   COALESCE(NULLIF(config, ''), '{}'),
