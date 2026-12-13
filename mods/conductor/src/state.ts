@@ -56,6 +56,7 @@ export interface WakeInflight {
 }
 
 export interface WakeQueueState {
+  pendingUsageNotice?: { until: string; attempt: number } | null;
   primaryWaits?: Record<string, { projectId: string; requires?: string; since: number }>;
   items: WakeEvent[];
   /** 起こす文の連番。目印 [qt-wake] #連番 に使う */

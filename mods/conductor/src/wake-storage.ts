@@ -28,6 +28,7 @@ export async function persistWakeQueue(caps: Caps): Promise<void> {
   const { items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped } = wq();
   const snapshot = JSON.stringify({
     primaryWaits: wq().primaryWaits,
+    pendingUsageNotice: wq().pendingUsageNotice,
     items,
     seq,
     lastWakeAt,
@@ -88,6 +89,7 @@ export async function restoreWakeQueue(caps: Caps): Promise<number> {
       if (recent.some((m) => m.text.includes(wakeMarker(saved.inflight?.seq ?? -1)))) back = [];
     }
     q.items = mergeWakeEvents([...back, ...(saved.items ?? []), ...q.items]);
+    q.pendingUsageNotice ??= saved.pendingUsageNotice ?? null;
     if (saved.primaryWaits) q.primaryWaits = { ...saved.primaryWaits, ...q.primaryWaits };
     q.seq = Math.max(q.seq, saved.seq ?? 0);
     q.lastWakeAt = Math.max(q.lastWakeAt, saved.lastWakeAt ?? 0);

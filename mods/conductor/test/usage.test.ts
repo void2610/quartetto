@@ -76,6 +76,7 @@ describe("Claude の契約枠の使用量", () => {
     state.poolUsage = {};
     state.claudeAgentIds = [];
     state.usageLimitNotifiedUntil = null;
+    state.wakeQueue.pendingUsageNotice = null;
     state.conductorUsageLimitUntil = null;
     state.conductorWorking = false;
   });
@@ -115,6 +116,41 @@ describe("Claude の契約枠の使用量", () => {
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
     const again = await tick(caps, now, async () => windows(4, 89));
     expect(again.wake).toBeNull();
+  });
+
+  it("通知の失敗で停止を遅らせず、次の見回りで通知だけを再送する", async () => {
+    const { caps, calls } = fakeCaps();
+    const fetch = caps.fetch;
+    let attempts = 0;
+    caps.fetch = async (url, init) => {
+      if (url.endsWith("/replies") && attempts++ === 0) {
+        expect(puts(calls).some((c) => c.body.usage_paused_until === FIVE)).toBe(true);
+        return { ok: false, status: 503, text: "{}" };
+      }
+      return fetch(url, init);
+    };
+    const now = new Date("2026-11-30T01:00:00Z");
+    const measure = vi.fn(async () => windows(100, 30));
+    const first = await tick(caps, now, measure);
+    expect(first.reported).toBe(true);
+    expect(first.wake?.attention).toBe(true);
+    expect(state.conductorUsageLimitUntil).toBe(FIVE);
+    expect(state.wakeQueue.pendingUsageNotice?.until).toBe(FIVE);
+    const count = puts(calls).length;
+    const retry = await tick(caps, new Date(+now + 60000), measure);
+    expect(retry).toEqual({ reported: false, wake: null, limitNotified: true });
+    await tick(caps, new Date(+now + 120000), measure);
+    expect(attempts).toBe(2);
+    expect(puts(calls)).toHaveLength(count);
+    expect(measure).toHaveBeenCalledTimes(1);
+  });
+
+  it("上限を過ぎた未送信通知は再送しない", async () => {
+    const { caps, calls } = fakeCaps();
+    state.wakeQueue.pendingUsageNotice = { until: FIVE, attempt: 1 };
+    await tick(caps, new Date(FIVE), async () => []);
+    expect(state.wakeQueue.pendingUsageNotice).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/replies"))).toBe(false);
   });
 
   it("起動し直した後は Hub に残る前回の水準を読み、同じ水準なら起こさない", async () => {
