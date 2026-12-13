@@ -45,6 +45,7 @@ export interface PoolUsageEntry {
   poolKnown: boolean;
   measuredAt: number | null;
   reportedAt: number | null;
+  usagePausedUntil?: string | null;
   /** 上限の手前で、人間の言いつけにより契約枠を止めずにいるか */
   waived?: boolean;
 }
@@ -66,6 +67,7 @@ export function currentUsage(poolId: string): PoolUsage | null {
 type SavedPool = {
   id: string;
   usage?: PoolUsage | null;
+  usage_paused_until?: string | null;
   usage_failed_at?: string | null;
   usage_failure?: UsageFailure | null;
 };
@@ -82,6 +84,9 @@ export async function loadUsage(caps: Caps, hubUrl: string, poolId: string) {
         const pool = pools.find((p) => p.id === poolId);
         entry.poolKnown = !!pool;
         entry.usage = pool?.usage ?? null;
+        entry.usagePausedUntil = pool?.usage_paused_until ?? null;
+        const reportedAt = Date.parse(entry.usage?.measured_at ?? "");
+        entry.reportedAt = Number.isFinite(reportedAt) ? reportedAt : null;
         entry.failedAt = pool?.usage_failed_at ?? null;
         entry.failure = pool?.usage_failure ?? null;
         entry.loaded = entry.poolKnown;
@@ -163,20 +168,25 @@ export async function saveUsage(
 ) {
   const entry = poolUsageEntry(source.poolId);
   const prev = entry.usage;
+  const pauseChanged = pausedUntil !== undefined && pausedUntil !== entry.usagePausedUntil;
   const changed =
     !!entry.failedAt ||
     !prev ||
     usage.level !== prev.level ||
     windowsMoved(prev.windows, usage.windows) ||
-    pausedUntil !== undefined ||
-    +now - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
+    pauseChanged ||
+    !!usage.paused_by_usage !== !!prev.paused_by_usage ||
+    entry.reportedAt === null ||
+    +now < entry.reportedAt ||
+    +now - entry.reportedAt >= USAGE_REPORT_EVERY_MS;
   if (changed) {
     const saved = await writeMeasurement(caps, hubUrl, source, {
       usage,
-      ...(pausedUntil === undefined ? {} : { usage_paused_until: pausedUntil }),
+      ...(pauseChanged ? { usage_paused_until: pausedUntil } : {}),
     });
     // 失敗した水準を次回の比較元にすると、再送が省かれる。
     if (!saved) return null;
+    if (pauseChanged) entry.usagePausedUntil = pausedUntil;
     entry.failedAt = null;
     entry.failure = null;
     entry.reportedAt = +now;

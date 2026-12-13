@@ -1,5 +1,10 @@
 import { AGENT_CATALOG, METERED_KINDS } from "@quartetto/core/pure/agent-catalog";
-import { CLAUDE_USAGE_POOL_ID, type PoolUsage, type UsageWindow } from "@quartetto/core/pure/usage";
+import {
+  CLAUDE_USAGE_POOL_ID,
+  type PoolUsage,
+  USAGE_REPORT_EVERY_MS,
+  type UsageWindow,
+} from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
@@ -32,7 +37,10 @@ interface Call {
   body: Record<string, unknown>;
 }
 
-function fakeCaps(hubUsage: unknown = null): { caps: Caps; calls: Call[] } {
+function fakeCaps(
+  hubUsage: unknown = null,
+  poolFields: { usage_paused_until?: string | null; manual_paused_until?: string | null } = {},
+): { caps: Caps; calls: Call[] } {
   const calls: Call[] = [];
   const fetch = (async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({
@@ -41,7 +49,7 @@ function fakeCaps(hubUsage: unknown = null): { caps: Caps; calls: Call[] } {
       body: init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {},
     });
     const body = url.endsWith("/v1/pools")
-      ? { items: [{ id: "claude-subscription", usage: hubUsage }] }
+      ? { items: [{ id: "claude-subscription", usage: hubUsage, ...poolFields }] }
       : url.endsWith("/v1/agents")
         ? {
             items: [
@@ -164,6 +172,66 @@ describe("Claude の契約枠の使用量", () => {
     expect(out.wake).toBeNull();
   });
 
+  it("自動停止中は同じ期限を再送せず、定期報告と使用率の変化だけを送る", async () => {
+    const { caps, calls } = fakeCaps();
+    const start = Date.parse("2026-11-30T01:00:00Z");
+    const measure = (elapsed: number, percent = 97) =>
+      tick(caps, new Date(start + elapsed), async () => windows(percent, 12));
+    await measure(0);
+    expect(puts(calls)[0]?.body.usage_paused_until).toBe(FIVE);
+    expect((await measure(USAGE_MEASURE_EVERY_MS)).reported).toBe(false);
+    expect(puts(calls)).toHaveLength(1);
+    expect((await measure(USAGE_REPORT_EVERY_MS)).reported).toBe(true);
+    expect((await measure(USAGE_REPORT_EVERY_MS + USAGE_MEASURE_EVERY_MS, 98)).reported).toBe(true);
+    expect(
+      puts(calls)
+        .slice(1)
+        .map((c) => Object.keys(c.body)),
+    ).toEqual([["usage"], ["usage"]]);
+  });
+
+  it("復元した自動停止の期限だけを比較し、再起動直後も期限が違うときだけ書き直す", async () => {
+    const now = new Date("2026-11-30T01:00:00Z");
+    const usage = {
+      windows: windows(97, 12),
+      level: "stop",
+      measured_at: new Date(+now - USAGE_MEASURE_EVERY_MS).toISOString(),
+      paused_by_usage: true,
+    };
+    for (const until of [FIVE, WEEK, null]) {
+      state.poolUsage = {};
+      const { caps, calls } = fakeCaps(usage, {
+        usage_paused_until: until,
+        manual_paused_until: WEEK,
+      });
+      const measure = vi.fn(async () => windows(97, 12));
+      await restoreClaudeUsage(caps, "https://hub", now);
+      const result = await tick(caps, now, measure);
+      expect(measure).toHaveBeenCalledOnce();
+      expect(result.reported).toBe(until !== FIVE);
+      expect(puts(calls).map((c) => c.body.usage_paused_until)).toEqual(
+        until === FIVE ? [] : [FIVE],
+      );
+    }
+  });
+
+  it("自動停止の保存に失敗したら、次回も同じ期限を送る", async () => {
+    const { caps, calls } = fakeCaps();
+    const fetch = caps.fetch;
+    let failed = false;
+    caps.fetch = async (url, init) => {
+      if (!failed && init.method === "PUT") {
+        failed = true;
+        return { ok: false, status: 503, text: "{}" };
+      }
+      return fetch(url, init);
+    };
+    const now = new Date("2026-11-30T01:00:00Z");
+    await tick(caps, now, async () => windows(97, 12));
+    await tick(caps, new Date(+now + USAGE_MEASURE_EVERY_MS), async () => windows(97, 12));
+    expect(puts(calls)[0]?.body.usage_paused_until).toBe(FIVE);
+  });
+
   it("上限の手前では契約枠を戻る時刻まで止め、抜けたら止めを外す", async () => {
     const { caps, calls } = fakeCaps({ windows: windows(3, 88), level: "save", measured_at: "x" });
     let now = new Date("2026-11-30T01:00:00.000Z");
@@ -182,12 +250,15 @@ describe("Claude の契約枠の使用量", () => {
   });
 
   it("人間が使用量を気にするなと言っている間は、上限の手前でも契約枠を止めず、止めていた枠も外す", async () => {
-    const { caps, calls } = fakeCaps({
-      windows: windows(3, 97),
-      level: "stop",
-      measured_at: "x",
-      paused_by_usage: true,
-    });
+    const { caps, calls } = fakeCaps(
+      {
+        windows: windows(3, 97),
+        level: "stop",
+        measured_at: "x",
+        paused_by_usage: true,
+      },
+      { usage_paused_until: WEEK },
+    );
     let now = new Date("2026-11-30T01:00:00.000Z");
     const waivedUntil = now.getTime() + 60 * 60_000;
     const waived = await poolUsageTick(
