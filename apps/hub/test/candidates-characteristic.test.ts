@@ -278,13 +278,17 @@ describe("配り先の特性 (案A の段1)", () => {
     env = { DB: db, HUB_TOKEN: TOKEN } as Env;
   });
 
-  it("プライマリは初期状態で Muse で、有効な Worker 1件だけに変更できる", async () => {
+  it("移行時のプライマリを保存し、有効な Worker 1件だけに変更できる", async () => {
     const select = (id: string) =>
       settingsActions(db).updateAgentSettings(id, { is_primary: true });
     const selected = async () =>
       (await req("/v1/agents")).body.items.filter((a: Body) => a.is_primary).map((a: Body) => a.id);
+    expect(await db.prepare("SELECT agent_id FROM primary_agent").first("agent_id")).toBe("muse");
     expect(await selected()).toEqual(["muse"]);
     try {
+      await db.prepare("DELETE FROM primary_agent").run();
+      expect(await selected()).toEqual([]);
+      expect((await candidates()).some((c) => c.is_primary)).toBe(false);
       expect(await select("antigravity")).toEqual({ ok: true });
       expect(await select("conductor")).toEqual({ ok: false });
       expect(await select("missing")).toEqual({ ok: false });
@@ -293,7 +297,7 @@ describe("配り先の特性 (案A の段1)", () => {
       expect(await selected()).toEqual(["antigravity"]);
     } finally {
       await db.prepare("UPDATE agents SET enabled=1 WHERE id='muse'").run();
-      await db.prepare("DELETE FROM primary_agent").run();
+      await select("muse");
     }
   });
 
@@ -512,7 +516,7 @@ describe("配り先の特性 (案A の段1)", () => {
       expect((await start()).body.agent_id).toBe("muse");
     } finally {
       await db.prepare("UPDATE agents SET enabled=1 WHERE id='antigravity'").run();
-      await db.prepare("DELETE FROM primary_agent").run();
+      await settingsActions(db).updateAgentSettings("muse", { is_primary: true });
     }
   });
 
