@@ -3,7 +3,7 @@ import { hubGet } from "./hub-client.js";
 import { RUNNER_CHECK_EVERY_MS } from "./infra-watch.js";
 import { organizerTick } from "./organizer.js";
 import { state } from "./state.js";
-import { usageTicks } from "./usage.js";
+import { usageTicks } from "./usage-scheduler.js";
 import { monitorAgenda, monitorInstructions } from "./wake-agenda.js";
 import {
   type HubEvent,
