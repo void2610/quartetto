@@ -11,11 +11,13 @@ import { checkG15, checkG17 } from "../src/guards.js";
 import { USAGE_GRANT_MS, USAGE_WAIVER_MS, usageGrantedUntil } from "../src/merge-grant.js";
 import { state } from "../src/state.js";
 import { formatHmJst, usageDecision, usageLimitMessage } from "../src/usage-policy.js";
+import { restoreClaudeUsage } from "../src/usage-store.js";
 import {
   ensureClaudeAgentIds,
   poolUsageEntry,
   poolUsageTick,
   usageBriefLines,
+  usageGuardContext,
   usageTicks,
 } from "../src/usage.js";
 
@@ -176,6 +178,42 @@ describe("Claude の契約枠の使用量", () => {
     expect(puts(calls).at(-1)?.body).toMatchObject({ usage_paused_until: WEEK });
     expect(expired.wake?.reason).toContain("上限の手前です");
     expect(expired.wake?.attention).toBe(true);
+  });
+
+  it("初回の測定前にも Hub の水準を復元し、リセット済みの期間は判定から外す", async () => {
+    const until = new Date(Date.now() + 3600000).toISOString();
+    const { caps, calls } = fakeCaps({
+      windows: [
+        {
+          kind: "five_hour",
+          percent_used: 100,
+          resets_at: new Date(Date.now() - 1000).toISOString(),
+        },
+        { kind: "seven_day", percent_used: 86, resets_at: until },
+      ],
+      level: "stop",
+      measured_at: new Date().toISOString(),
+    });
+    const call = { tool: "qt_exec_start", input: { agent_id: "mac-a" } };
+    const [, ctx] = await Promise.all([
+      restoreClaudeUsage(caps, "https://hub"),
+      usageGuardContext(caps, "https://hub", call),
+    ]);
+    expect(ctx.usageLevel).toBe("save");
+    expect(checkG15(call, ctx)?.action).toBe("deny");
+    expect(state.conductorUsageLimitUntil).toBeNull();
+    expect(calls.filter((c) => c.url.endsWith("/v1/pools"))).toHaveLength(1);
+    expect(puts(calls)).toEqual([]);
+  });
+
+  it("再起動時に上限の表示を復元しても初回測定は省かない", async () => {
+    const { caps } = fakeCaps({ windows: windows(100, 30), level: "stop", measured_at: FIVE });
+    const now = new Date("2026-11-30T01:00:00Z");
+    await restoreClaudeUsage(caps, "https://hub", now);
+    expect(state.conductorUsageLimitUntil).toBe(FIVE);
+    const measured = await tick(caps, now, async () => windows(5, 10));
+    expect(measured.reported).toBe(true);
+    expect(state.conductorUsageLimitUntil).toBeNull();
   });
 
   it("上限の知らせの文は戻る時刻を日本時間の HH:MM で出す", () => {
