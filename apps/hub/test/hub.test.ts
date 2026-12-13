@@ -866,6 +866,28 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await post(`/v1/leases/${(acquired.body as { id: string }).id}/release`, { reason: "done" });
   });
 
+  it("初回測定の失敗を未計測の契約として表示し、再送で契約の設定を戻さない", async () => {
+    const path = "/v1/pools/first-failure";
+    const failure = { usage_failed_at: "2026-12-13T00:00:00.000Z", usage_failure: "timeout" };
+    const initial = { description: "測定対象", capacity: null, paused_until: null, ...failure };
+    const created = await put(path, initial);
+    expect(created.body).toMatchObject({ ...initial, usage: null });
+    const settings = { description: "作業用", capacity: 2, paused_until: "2099-01-01T00:00:00Z" };
+    await put(path, settings);
+    expect((await put(path, initial)).body).toMatchObject({ ...settings, ...failure, usage: null });
+    const usage = {
+      windows: [{ kind: "seven_day", percent_used: 32, resets_at: null }],
+      level: "ok",
+      measured_at: "2026-12-13T00:05:00.000Z",
+    };
+    expect((await put(path, { usage })).body).toMatchObject({
+      ...settings,
+      usage,
+      usage_failure: null,
+      usage_failed_at: null,
+    });
+  });
+
   it("契約枠の使用率と残量を書き、ほかの項目を変えずに読み戻す", async () => {
     await put("/v1/pools/pool-u", { capacity: 3, paused_until: null, description: "契約枠" });
     const usage = {
