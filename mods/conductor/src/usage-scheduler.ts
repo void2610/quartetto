@@ -1,10 +1,5 @@
-import {
-  type PoolUsage,
-  type UsageLevel,
-  type UsageWindow,
-  usageLevelOf,
-} from "@quartetto/core/pure/usage";
-import type { AgentSummary, UsageReader } from "./adapters/usage-common.js";
+import { type PoolUsage, type UsageLevel, usageLevelOf } from "@quartetto/core/pure/usage";
+import { type AgentSummary, type UsageReader, readUsage } from "./adapters/usage-common.js";
 import { type UsageSource, usageSources } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
@@ -52,12 +47,13 @@ export async function poolUsageTick(
     return retryNotice();
   }
   entry.measuredAt = now.getTime();
-  const windows = await measure(caps, source.agent, hubUrl).catch(() => [] as UsageWindow[]);
+  const measurement = await readUsage(measure, caps, source.agent, hubUrl);
   if (!(await loadUsage(caps, hubUrl, source.poolId))) return result;
-  if (windows.length === 0) {
-    await reportFailure(caps, hubUrl, source.poolId, now);
+  if (!measurement.ok) {
+    await reportFailure(caps, hubUrl, source.poolId, now, measurement.reason);
     return retryNotice();
   }
+  const { windows } = measurement;
   const prev = entry.usage;
   const level = usageLevelOf(windows);
   const usage: PoolUsage = { windows, level, measured_at: now.toISOString() };
