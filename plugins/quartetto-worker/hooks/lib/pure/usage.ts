@@ -1,5 +1,15 @@
 import { AGENT_CATALOG } from "./agent-catalog.js";
 
+export const USAGE_FAILURES = [
+  "timeout",
+  "unauthenticated",
+  "command_failed",
+  "invalid_response",
+  "configuration",
+  "unavailable",
+] as const;
+export type UsageFailure = (typeof USAGE_FAILURES)[number];
+
 /** 1つの窓。kind は five_hour / seven_day (ゲートウェイでは spend_limit もありうる) */
 export interface UsageWindow {
   kind: string;
