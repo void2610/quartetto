@@ -43,14 +43,13 @@ export function resourceCards(
     const members = (id ? groups.get(groupId(id))?.members : undefined) ?? remaining;
     members.push(agent);
   }
-  // 枠の並びは、その枠のエージェントの並び順で決める。エージェントの無い枠は後ろ
   if (remaining.length) groups.set("", { pools: [], members: remaining });
-  const cards = [...groups.values()].map((group) => ({
-    ...group,
-    order: group.members.length
-      ? agents.indexOf(group.members[0] as ConsoleAgentItem)
-      : Number.POSITIVE_INFINITY,
-  }));
+  const cards = [...groups.values()].map((group) => {
+    // 共有契約では、順位を持たない Conductor が先頭にいても Worker の優先順位に合わせる。
+    const first =
+      group.members.find((a) => a.enabled && a.kind !== "conductor") ?? group.members[0];
+    return { ...group, order: first ? agents.indexOf(first) : Number.POSITIVE_INFINITY };
+  });
   cards.sort(
     (a, b) => a.order - b.order || (a.pools[0]?.id ?? "").localeCompare(b.pools[0]?.id ?? ""),
   );

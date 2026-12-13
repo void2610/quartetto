@@ -3059,6 +3059,56 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(screen.queryByRole("dialog", { name: "mac-a の設定" })).toBeNull();
   });
 
+  it("Conductor と契約を共有する Claude のカードも、セカンダリの順位と連動して動く", async () => {
+    const snapshot = structuredClone(resourcesSnapshot);
+    const claude = snapshot.agents?.find((a) => a.kind === "claude");
+    const pool = snapshot.pools.find((p) => p.id === claude?.pool_id);
+    if (!claude || !pool) throw new Error("Claude の契約がありません");
+    const order = ["muse", "antigravity", "claude-api", "conductor", "codex", "claude"];
+    for (const kind of ["codex", "antigravity"] as const) {
+      const pool_id = `${kind}-pool`;
+      snapshot.agents?.push({
+        ...claude,
+        id: kind,
+        kind,
+        name: kind === "codex" ? "Codex" : "Antigravity",
+        pool_id,
+      });
+      snapshot.pools.push({ ...pool, id: pool_id, description: kind });
+    }
+    for (const agent of snapshot.agents ?? []) {
+      agent.sort_order = order.indexOf(agent.kind) * 10;
+      agent.is_primary = agent.kind === "muse";
+    }
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { container } = render(<AppView snapshot={snapshot} now={now} route="#/resources" />);
+      const workers = () =>
+        Array.from(container.querySelectorAll("[data-agent]"), (e) =>
+          e.getAttribute("data-agent"),
+        ).filter((id) => id !== "conductor");
+      const shared = () =>
+        container
+          .querySelector('[data-agent="claude"]')
+          ?.closest(".res-pool")
+          ?.querySelector('[data-agent="conductor"]');
+      expect(workers()).toEqual(["muse", "antigravity", "claude-api", "codex", "claude"]);
+      expect(shared()).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Claude の設定"));
+      const menu = screen.getByRole("dialog", { name: "Claude の設定" });
+      expect(menu.textContent).toContain("上から 4 番目");
+      await act(async () => {
+        fireEvent.click(screen.getByLabelText("優先順位を上げる"));
+      });
+      expect(menu.textContent).toContain("上から 3 番目");
+      expect(workers()).toEqual(["muse", "antigravity", "claude-api", "claude", "codex"]);
+      expect(shared()).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("一覧でプライマリを切り替え、保存に失敗したら今の担当を保つ", async () => {
     const snapshot = structuredClone(detailSnapshot);
     for (const a of snapshot.agents ?? []) a.is_primary = a.kind === "muse";
