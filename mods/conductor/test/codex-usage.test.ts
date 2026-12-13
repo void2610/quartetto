@@ -99,7 +99,14 @@ it("100%でも通知・自動停止をせず、手動の停止や直前の測定
     if (init.method !== "GET") writes.push({ url, body: JSON.parse(init.body ?? "{}") });
     const items = url.endsWith("/agents")
       ? [agent]
-      : [{ id: poolId, paused_until: "2027-01-01T00:00:00Z" }];
+      : [
+          { id: poolId, paused_until: "2027-01-01T00:00:00Z" },
+          {
+            id: AGENT_CATALOG.claude.usage.poolId,
+            usage_failed_at: now.toISOString(),
+            usage_failure: "invalid_response",
+          },
+        ];
     return { ok: true, status: 200, text: JSON.stringify({ items }) };
   });
   const caps = { processRun, fetch } as unknown as Caps;

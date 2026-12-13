@@ -111,21 +111,43 @@ export async function restoreClaudeUsage(caps: Caps, hubUrl: string, now = new D
   state.conductorUsageLimitUntil = usageLimitUntilOf(activeClaudeUsage(now)?.windows ?? []);
 }
 
+async function writeMeasurement(
+  caps: Caps,
+  hubUrl: string,
+  source: UsageSource,
+  measurement:
+    | { usage: PoolUsage; usage_paused_until?: string | null }
+    | { usage_failed_at: string; usage_failure: UsageFailure },
+) {
+  const entry = poolUsageEntry(source.poolId);
+  const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
+    ...(entry.poolKnown
+      ? {}
+      : { description: `${source.label} の契約枠`, capacity: null, paused_until: null }),
+    ...measurement,
+  }).catch(() => null);
+  if (!put) return false;
+  entry.loaded = true;
+  entry.poolKnown = true;
+  return true;
+}
+
 export async function reportFailure(
   caps: Caps,
   hubUrl: string,
-  poolId: string,
+  source: UsageSource,
   now: Date,
   reason: UsageFailure,
 ) {
-  const entry = poolUsageEntry(poolId);
-  if (!entry.poolKnown || (entry.failedAt && entry.failure === reason)) return;
+  const entry = poolUsageEntry(source.poolId);
+  if (entry.failedAt && entry.failure === reason) return;
   const failedAt = entry.failedAt ?? now.toISOString();
-  const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${poolId}`, {
-    usage_failed_at: failedAt,
-    usage_failure: reason,
-  }).catch(() => null);
-  if (put) {
+  if (
+    await writeMeasurement(caps, hubUrl, source, {
+      usage_failed_at: failedAt,
+      usage_failure: reason,
+    })
+  ) {
     entry.failedAt = failedAt;
     entry.failure = reason;
   }
@@ -149,17 +171,12 @@ export async function saveUsage(
     pausedUntil !== undefined ||
     +now - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
   if (changed) {
-    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
-      ...(pausedUntil === undefined ? {} : { usage_paused_until: pausedUntil }),
-      ...(entry.poolKnown
-        ? {}
-        : { description: `${source.label} の契約枠`, capacity: null, paused_until: null }),
+    const saved = await writeMeasurement(caps, hubUrl, source, {
       usage,
-    }).catch(() => null);
+      ...(pausedUntil === undefined ? {} : { usage_paused_until: pausedUntil }),
+    });
     // 失敗した水準を次回の比較元にすると、再送が省かれる。
-    if (!put) return null;
-    entry.poolKnown = true;
-    entry.loaded = true;
+    if (!saved) return null;
     entry.failedAt = null;
     entry.failure = null;
     entry.reportedAt = +now;

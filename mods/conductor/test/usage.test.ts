@@ -540,6 +540,57 @@ describe("Muse の契約枠の使用量", () => {
     expect(parseQtMuseUsage(JSON.stringify({ state: "driver_error" }))).toEqual([]);
   });
 
+  it("初回失敗は契約を登録し、連続失敗では再登録せず最初の成功で復帰する", async () => {
+    const { caps, calls } = museCaps();
+    const start = Date.parse("2026-12-01T02:00:00Z");
+    const tick = (n: number, values: UsageWindow[]) =>
+      poolUsageTick(
+        museSource,
+        caps,
+        "https://hub",
+        new Date(start + n * museSource.measureEveryMs),
+        async () => values,
+      );
+    await tick(0, []);
+    await tick(1, []);
+    expect(puts(calls).map((c) => c.body)).toEqual([
+      {
+        description: `${museSource.label} の契約枠`,
+        capacity: null,
+        paused_until: null,
+        usage_failed_at: new Date(start).toISOString(),
+        usage_failure: "invalid_response",
+      },
+    ]);
+    expect(poolUsageEntry(MUSE_POOL_ID).usage).toBeNull();
+    await tick(2, museWindows);
+    expect(puts(calls)).toHaveLength(2);
+    expect(puts(calls)[1]?.body).toEqual({
+      usage: expect.objectContaining({ windows: museWindows }),
+    });
+    expect(poolUsageEntry(MUSE_POOL_ID).failedAt).toBeNull();
+  });
+
+  it("失敗通知を保存できなければ次の測定で再び登録する", async () => {
+    const { caps, calls } = museCaps();
+    const fetch = caps.fetch;
+    let offline = true;
+    caps.fetch = async (url, init) => {
+      if (init.method === "PUT" && offline) return { ok: false, status: 503, text: "{}" };
+      return fetch(url, init);
+    };
+    const now = new Date("2026-12-01T02:00:00Z");
+    const tick = (at: Date) => poolUsageTick(museSource, caps, "https://hub", at, async () => []);
+    await tick(now);
+    expect(poolUsageEntry(MUSE_POOL_ID).poolKnown).toBe(false);
+    offline = false;
+    await tick(new Date(+now + museSource.measureEveryMs));
+    expect(puts(calls)[0]?.body).toMatchObject({
+      description: `${museSource.label} の契約枠`,
+      usage_failure: "invalid_response",
+    });
+  });
+
   it("測って muse pool に書き、間隔内は測り直さない。止める・起こすはしない", async () => {
     const { caps, calls } = museCaps();
     const now = new Date("2026-12-01T02:00:00.000Z");
