@@ -3,10 +3,12 @@ import type { HubFetch, ModelComplete } from "../src/caps.js";
 import { HUB_UNREACHABLE_TEXT, contextSectionText, refreshContextCache } from "../src/context.js";
 import { state } from "../src/state.js";
 import {
+  classificationPrompt,
   classifyAndStore,
   findUnprocessedInstructions,
   followupIsDue,
   isInstructionExcluded,
+  isRuleSummary,
   parseClassification,
   recordUtterance,
   unprocessedRequestLines,
@@ -91,7 +93,7 @@ describe("発言の記録と分類 (7.6)", () => {
   it("decision は memories に source=user で登録する (UT-04)", async () => {
     const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
     const modelComplete = (async () =>
-      '{"classification":"decision","summary":"A に決めた"}') as unknown as ModelComplete;
+      '{"classification":"decision","summary":"画面の案は A の形で作る"}') as unknown as ModelComplete;
     await classifyAndStore(
       fetch,
       modelComplete,
@@ -106,7 +108,46 @@ describe("発言の記録と分類 (7.6)", () => {
     expect(body.kind).toBe("decision");
     expect(body.source).toBe("user");
     expect(body.quote).toBe("A にしよう");
-    expect(body.content).toBe("A に決めた");
+    expect(body.content).toBe("画面の案は A の形で作る");
+  });
+
+  it("決まりの形でない decision・preference の要約は記憶にしない (人間が消した記録の形)", async () => {
+    const meta = [
+      "直前の提案や質問に対して肯定・承認の意思を示した。",
+      "提示された案で確定することを決定した。",
+      "ユーザーが再起動することを決めた(または再起動を指示した)発言。",
+      "デザインにグラデーションなども使ってよいという許可・好みを伝えている意向。",
+      "FPSについては、実写動画よりもゲーム実況動画を参考にしたほうがよいと考えている。",
+      "",
+      "あ".repeat(121),
+    ];
+    for (const summary of meta) {
+      expect(isRuleSummary(summary)).toBe(false);
+      const { fetch, calls } = fakeFetch({ fetchImpl: async () => okJson({}) });
+      const modelComplete = (async () =>
+        JSON.stringify({ classification: "preference", summary })) as unknown as ModelComplete;
+      const result = await classifyAndStore(
+        fetch,
+        modelComplete,
+        "test-model",
+        "https://hub.example",
+        "utt_0123456789abcdef",
+        "それでOK",
+      );
+      // 分類は残し、記憶には書かない
+      expect(result.classification).toBe("preference");
+      expect(calls.some((c) => c.url.includes("/v1/utterances/"))).toBe(true);
+      expect(calls.some((c) => c.url.includes("/v1/memories"))).toBe(false);
+    }
+    expect(isRuleSummary("FPS の手本は実写よりゲーム実況の動画にする")).toBe(true);
+    expect(isRuleSummary("人間は Console だけを見る。見張りは mod で行う")).toBe(true);
+  });
+
+  it("分類の指示は、decision・preference の要約を決まりの形で書かせ、承認や一度きりの指示を外させる", () => {
+    const prompt = classificationPrompt("それでOK");
+    expect(prompt).toContain("何をする・しないの1行 (120字まで)");
+    expect(prompt).toContain("発言の説明にしないでください");
+    expect(prompt).toContain("一度きりの作業の指示");
   });
 
   it("correction は agenda の rule_candidate に登録し、記憶には書かない (UT-05)", async () => {
