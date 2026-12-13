@@ -4,6 +4,8 @@ import { AGENT_KINDS, HOST_STARTS, PROVIDER_AUTH_ENVS } from "./pure/agents-host
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 
+import { USAGE_FAILURES } from "./pure/usage.js";
+
 export const slugSchema = z.string().regex(SLUG_RE);
 export const labelSchema = z.string().regex(LABEL_RE);
 export const labelsSchema = z.array(labelSchema);
@@ -74,6 +76,7 @@ export const poolPutSchema = z.object({
   paused_until: z.string().nullable().optional(),
   usage_paused_until: z.string().nullable().optional(),
   usage_failed_at: z.string().nullable().optional(),
+  usage_failure: z.enum(USAGE_FAILURES).optional(),
   description: z.string().optional(),
   usage: poolUsageSchema.nullable().optional(),
 });

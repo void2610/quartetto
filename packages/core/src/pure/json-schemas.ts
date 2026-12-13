@@ -2,6 +2,8 @@
 // 外部依存なし (MR-02)。形は schemas.ts の zod スキーマと揃える。
 // mod は Hub ツールの入力スキーマとしてこれを使う (7.4)。
 
+import { USAGE_FAILURES } from "./usage.js";
+
 export interface JsonSchema {
   type?: string | string[];
   properties?: Record<string, JsonSchema>;
@@ -57,6 +59,7 @@ export const toolInputSchemas = {
       paused_until: { type: ["string", "null"] },
       usage_paused_until: { type: ["string", "null"] },
       usage_failed_at: { type: ["string", "null"] },
+      usage_failure: { type: "string", enum: USAGE_FAILURES },
       description: { type: "string" },
       usage: { type: ["object", "null"], additionalProperties: true },
     },

@@ -7,6 +7,7 @@ import {
   projectPutSchema,
   slugSchema,
 } from "@quartetto/core";
+import type { UsageFailure } from "@quartetto/core/pure/usage";
 import { Hono } from "hono";
 import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
@@ -30,6 +31,7 @@ interface PoolRow {
   manual_paused_until: string | null;
   usage_paused_until: string | null;
   usage_failed_at: string | null;
+  usage_failure: UsageFailure | null;
   description: string;
   usage: string | null;
   created_at: string;
@@ -52,6 +54,7 @@ const poolOut = (r: PoolRow, active = 0) => ({
   manual_paused_until: r.manual_paused_until,
   usage_paused_until: r.usage_paused_until,
   usage_failed_at: r.usage_failed_at,
+  usage_failure: r.usage_failure,
   description: r.description,
   usage: r.usage ? parseJson(r.usage, null) : null,
   active,
@@ -204,6 +207,8 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     if (!slugSchema.safeParse(id).success)
       throw new ApiError("validation_failed", "invalid pool id");
     const input = poolPutSchema.parse(await c.req.json());
+    if (input.usage_failure && !input.usage_failed_at)
+      throw new ApiError("validation_failed", "測定に失敗した時刻が必要です");
     const db = c.env.DB;
     const existing = await db
       .prepare("SELECT * FROM pool_state WHERE id = ?")
@@ -226,17 +231,19 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         (input.paused_until === null && input.capacity === undefined));
     const automatic = legacy ? input.paused_until : input.usage_paused_until;
     const manual = legacy ? undefined : input.paused_until;
+    const measured = Number(input.usage_failed_at !== undefined || input.usage !== undefined);
     // 読み取り後に別の更新が入っても、渡されなかった列はその時点の値を保つ。
     const ts = now();
     await db
       .prepare(
-        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, usage_failed_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, usage_failed_at, usage_failure, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
         capacity = CASE WHEN ? THEN excluded.capacity ELSE pools.capacity END,
         paused_until = CASE WHEN ? THEN excluded.paused_until ELSE pools.paused_until END,
         usage_paused_until = CASE WHEN ? THEN excluded.usage_paused_until ELSE pools.usage_paused_until END,
         usage_failed_at = CASE WHEN ? THEN excluded.usage_failed_at ELSE pools.usage_failed_at END,
+        usage_failure = CASE WHEN ? THEN excluded.usage_failure ELSE pools.usage_failure END,
         description = CASE WHEN ? THEN excluded.description ELSE pools.description END,
         usage = CASE WHEN ? THEN excluded.usage ELSE pools.usage END,
         updated_at = excluded.updated_at`,
@@ -248,13 +255,15 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         automatic ?? null,
         input.description ?? "",
         input.usage ? JSON.stringify(input.usage) : null,
-        input.usage_failed_at ?? null,
+        input.usage === undefined ? (input.usage_failed_at ?? null) : null,
+        input.usage === undefined ? (input.usage_failure ?? null) : null,
         ts,
         ts,
         Number(input.capacity !== undefined),
         Number(manual !== undefined),
         Number(automatic !== undefined),
-        Number(input.usage_failed_at !== undefined || input.usage !== undefined),
+        measured,
+        measured,
         Number(input.description !== undefined),
         Number(input.usage !== undefined),
       )
