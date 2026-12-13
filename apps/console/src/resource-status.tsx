@@ -10,6 +10,7 @@ import type {
 import {
   CLAUDE_USAGE_POOL_ID,
   USAGE_REPORT_EVERY_MS,
+  type UsageFailure,
   usageAvailability,
 } from "@quartetto/core/pure/usage";
 
@@ -70,14 +71,36 @@ export function agentPools(
   );
 }
 
+const failureLabels = {
+  timeout: "タイムアウト",
+  unauthenticated: "ログインが必要です",
+  command_failed: "コマンドの実行に失敗",
+  configuration: "測定の設定に不備があります",
+  invalid_response: "応答を読み取れません",
+  unavailable: "原因不明",
+} satisfies Record<UsageFailure, string>;
+
+function activePauses(pool: Pool, now: Date) {
+  const pauses: { label: string; until: string }[] = [];
+  function add(label: string, until?: string | null) {
+    if (until && Date.parse(until) > +now) pauses.push({ label, until });
+  }
+  add("手動停止", pool.manual_paused_until);
+  add("使用量による自動停止", pool.usage_paused_until);
+  if (!pauses.length) add("新しい作業を停止", pool.paused_until);
+  return pauses;
+}
+
 export function poolStatus(pool: Pool, now: Date) {
-  const paused = pool.paused_until && new Date(pool.paused_until) > now ? pool.paused_until : null;
+  const pauses = activePauses(pool, now);
+  const failure =
+    pool.usage_failed_at && pool.usage_failure ? failureLabels[pool.usage_failure] : null;
   // 変化がなくても定期報告がある。通信断で失敗時刻も届かない場合は2回分待つ。
   const stale =
     pool.usage && +now - Date.parse(pool.usage.measured_at) >= 2 * USAGE_REPORT_EVERY_MS;
   const warning = pool.usage_failed_at ? "使用量の取得に失敗" : stale ? "使用量の更新なし" : null;
   const availability = pool.usage ? usageAvailability(pool.usage, +now) : "available";
-  return { paused, warning, availability };
+  return { paused: pauses.length > 0, pauses, warning, failure, availability };
 }
 
 export function poolStatusChip(
