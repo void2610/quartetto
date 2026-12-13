@@ -373,7 +373,7 @@ export const HUB_TOOLS: ToolSpec[] = [
   },
   {
     name: "qt_memory_add",
-    description: `記憶を足す (POST /v1/memories)。lesson・decision・preference の content は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書き、経緯・日付・発言は書かない (発言は quote へ)。fact は1事実1行`,
+    description: `記憶を足す (POST /v1/memories)。人間の訂正・好み・判断の理由や、次に同じ場面で振る舞いを変える落とし穴は、気づいたその場で書き足す。書かないもの: CLAUDE.md にある決まり、ガード・フック・Hub が止める決まり (仕組みにしたら記憶は要らない)、コードや docs を読めば分かる実装の事実、一回きりの出来事や作業の進み (タスクと journal に置く)。ゲームやプロジェクトに頼らない決まりは scope を global にする。lesson・decision・preference の content は、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書き、経緯・日付・発言は書かない (発言は quote へ)。fact は1事実1行`,
     schema: toolInputSchemas.memoryCreate,
     run: (fetch, hub, input, toolUseId) => hubPost(fetch, hub, "/v1/memories", input, toolUseId),
   },

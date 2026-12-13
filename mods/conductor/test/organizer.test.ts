@@ -6,6 +6,7 @@ import {
   ORGANIZER_GATHER_MS,
   ORGANIZER_MAX_RUN_MS,
   ORGANIZER_QUIET_MS,
+  ORGANIZER_REPO_URL,
   noteConversation,
   organizerBrief,
   organizerRunTrigger,
@@ -115,7 +116,8 @@ describe("記憶の整理役の起動", () => {
       tags: ["quartetto", "memory-organizer"],
     });
     expect(String(created(w)[0]?.input.prompt)).toContain("# 記憶の整理役");
-    expect(created(w)[0]?.input).not.toHaveProperty("source_url");
+    // CLAUDE.md と仕組みに照らすため、リポジトリを読めるようにして起こす
+    expect(created(w)[0]?.input).toMatchObject({ source_url: ORGANIZER_REPO_URL });
   });
 
   it("同じ日のうちは、終わった後も毎日の分では起こし直さない", async () => {
@@ -333,6 +335,30 @@ describe("整理役への指示書", () => {
     expect(String(created(w4)[0]?.input.prompt)).toContain('"trigger": "now"');
   });
 
+  it("人間が消した記憶を手本に、要らない種類を外させる (消さずに置き換え済みにする)", () => {
+    const text = organizerBrief(HUB, "2026-12-04");
+    expect(text).toContain("GET /v1/memories?status=deleted&touch=false");
+    expect(text).toContain("## 3. 要らない記憶を外す");
+    for (const kind of [
+      "CLAUDE.md の写し",
+      "仕組みで守られている",
+      "コードで読める実装の事実",
+      "一回きりの出来事・作業の進み",
+      "中身の無い記録",
+    ]) {
+      expect(text).toContain(kind);
+    }
+    expect(text).toContain('`{"status": "superseded", "reason"}`');
+    expect(text).toContain("`organizer:drop`");
+    expect(text).toContain("`organizer:scope`");
+    // 人間の記憶を自分で外すのは、写しと仕組みのときだけ。ほかは見直しに出す
+    expect(text).toContain("「CLAUDE.md の写し」と「仕組みで守られている」に当たるときだけ");
+    // 短くする前に外す。短くした写しを残さない
+    expect(text).toContain("書き直さずに外します");
+    expect(text).toContain("`drop`・`scope`（手順3）");
+    expect(text).toContain("リポジトリは読むだけで、変えません");
+  });
+
   it("前回の記録を読み、会話から取り出し、直しの既定と記録の手順を書く", () => {
     const text = organizerBrief(HUB, "2026-12-04");
     expect(text).toContain("GET /v1/artifacts?kind=organizer_run&order=created&limit=1");
@@ -340,10 +366,10 @@ describe("整理役への指示書", () => {
     expect(text).toContain("## 2. 会話から記憶を取り出す");
     expect(text).toContain('"source": "organizer:extract", "source_kind": "human"');
     expect(text).toContain("同じ種類の訂正が2回以上あれば");
-    expect(text).toContain("## 4. 洗い出して直す");
+    expect(text).toContain("## 5. 洗い出して直す");
     expect(text).toContain("新しいほうに合わせ、古いほうを置き換え済みにする");
     expect(text).toContain("消す（`deleted`）のは人間が答えたときだけ");
-    expect(text).toContain("## 5. 記録を残す");
+    expect(text).toContain("## 6. 記録を残す");
     expect(text).toContain('"kind": "organizer_run"');
     expect(text).toContain("記憶・見直し・organizer_run の記録より他には書きません");
   });
