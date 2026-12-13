@@ -226,8 +226,8 @@ export interface ConductorState {
   } | null;
   /** CN-17: 会話の差し込みはセッションの最初のターンだけ */
   consoleContextInjected: boolean;
-  /** pool ごとの使用量の記録 (usage.ts の PoolUsageEntry)。起動し直した後の最初は Hub から読む */
-  poolUsage: Record<string, import("./usage.js").PoolUsageEntry>;
+  /** pool ごとの使用量の記録 (usage-store.ts の PoolUsageEntry)。起動し直した後の最初は Hub から読む */
+  poolUsage: Record<string, import("./usage-store.js").PoolUsageEntry>;
   /** 使用量の上限の知らせを出した窓の戻る時刻 (ISO)。同じ上限で二度出さないため */
   usageLimitNotifiedUntil: string | null;
   /** Conductor の様子に出している使用量の上限の戻る時刻 (ISO)。止まっていなければ null */

@@ -1,0 +1,143 @@
+import type { MeteredKind } from "./pure/agent-catalog.js";
+import {
+  CLAUDE_USAGE_POOL_ID,
+  type PoolUsage,
+  USAGE_REPORT_EVERY_MS,
+  type UsageWindow,
+  usageLevelOf,
+  usageLimitUntilOf,
+} from "./pure/usage.js";
+import type { UsageSource } from "./adapters/usage.js";
+import type { Caps } from "./caps.js";
+import { hubGet, hubPut } from "./hub-client.js";
+import { state } from "./state.js";
+
+function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boolean {
+  if (a.length !== b.length) return true;
+  return a.some((w, i) => {
+    const o = b[i];
+    return (
+      !o ||
+      o.kind !== w.kind ||
+      o.resets_at !== w.resets_at ||
+      o.remaining !== w.remaining ||
+      Math.floor(o.percent_used) !== Math.floor(w.percent_used)
+    );
+  });
+}
+/** pool ごとの測った記録 (state.poolUsage の値) */
+export interface PoolUsageEntry {
+  kind?: MeteredKind;
+  measuring?: boolean;
+  failed?: boolean;
+  usage: PoolUsage | null;
+  loaded: boolean;
+  loading?: Promise<boolean> | undefined;
+  poolKnown: boolean;
+  measuredAt: number | null;
+  reportedAt: number | null;
+  /** 上限の手前で、人間の言いつけにより契約枠を止めずにいるか */
+  waived?: boolean;
+}
+
+export function poolUsageEntry(poolId: string): PoolUsageEntry {
+  let entry = state.poolUsage[poolId];
+  if (!entry) {
+    entry = { usage: null, loaded: false, poolKnown: false, measuredAt: null, reportedAt: null };
+    state.poolUsage[poolId] = entry;
+  }
+  return entry;
+}
+
+/** いま分かっている pool の使用量 (G-15 などが読む) */
+export function currentUsage(poolId: string): PoolUsage | null {
+  return state.poolUsage[poolId]?.usage ?? null;
+}
+
+type SavedPool = { id: string; usage?: PoolUsage | null; usage_failed_at?: string | null };
+
+export async function loadUsage(caps: Caps, hubUrl: string, poolId: string) {
+  const entry = poolUsageEntry(poolId);
+  if (entry.loaded) return true;
+  // 起動と最初の起動判定が重なっても、遅れて届いた古い値で測定結果を上書きしない。
+  if (!entry.loading) {
+    entry.loading = hubGet(caps.fetch, hubUrl, "/v1/pools")
+      .then((raw) => {
+        const pools = (raw as { items?: SavedPool[] } | null)?.items;
+        if (!Array.isArray(pools)) return false;
+        const pool = pools.find((p) => p.id === poolId);
+        entry.poolKnown = !!pool;
+        entry.usage = pool?.usage ?? null;
+        entry.failed = !!pool?.usage_failed_at;
+        entry.loaded = entry.poolKnown;
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        entry.loading = undefined;
+      });
+  }
+  return entry.loading;
+}
+
+export function activeClaudeUsage(now: Date) {
+  const usage = currentUsage(CLAUDE_USAGE_POOL_ID);
+  if (!usage) return null;
+  const windows = usage.windows.filter((w) => !w.resets_at || Date.parse(w.resets_at) > +now);
+  return windows.length === usage.windows.length
+    ? usage
+    : { ...usage, windows, level: usageLevelOf(windows) };
+}
+
+export async function restoreClaudeUsage(caps: Caps, hubUrl: string, now = new Date()) {
+  if (!(await loadUsage(caps, hubUrl, CLAUDE_USAGE_POOL_ID))) return;
+  const entry = poolUsageEntry(CLAUDE_USAGE_POOL_ID);
+  entry.kind = "claude";
+  state.conductorUsageLimitUntil = usageLimitUntilOf(activeClaudeUsage(now)?.windows ?? []);
+}
+
+export async function reportFailure(caps: Caps, hubUrl: string, poolId: string, now: Date) {
+  const entry = poolUsageEntry(poolId);
+  if (!entry.poolKnown || entry.failed) return;
+  const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${poolId}`, {
+    usage_failed_at: now.toISOString(),
+  }).catch(() => null);
+  entry.failed = !!put;
+}
+
+export async function saveUsage(
+  caps: Caps,
+  hubUrl: string,
+  source: UsageSource,
+  usage: PoolUsage,
+  pausedUntil: string | null | undefined,
+  now: Date,
+) {
+  const entry = poolUsageEntry(source.poolId);
+  const prev = entry.usage;
+  const changed =
+    entry.failed ||
+    !prev ||
+    usage.level !== prev.level ||
+    windowsMoved(prev.windows, usage.windows) ||
+    pausedUntil !== undefined ||
+    +now - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
+  if (changed) {
+    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
+      ...(pausedUntil === undefined ? {} : { usage_paused_until: pausedUntil }),
+      ...(entry.poolKnown
+        ? {}
+        : { description: `${source.label} の契約枠`, capacity: null, paused_until: null }),
+      usage,
+    }).catch(() => null);
+    // 失敗した水準を次回の比較元にすると、再送が省かれる。
+    if (!put) return null;
+    entry.poolKnown = true;
+    entry.loaded = true;
+    entry.failed = false;
+    entry.reportedAt = +now;
+  }
+  entry.usage = usage;
+  entry.kind = source.kind;
+  return changed;
+}
