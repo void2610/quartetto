@@ -1,4 +1,4 @@
-import type { MeteredKind } from "./pure/agent-catalog.js";
+import { type MeteredKind, agentPoolId } from "./pure/agent-catalog.js";
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
@@ -7,10 +7,17 @@ import {
   usageLevelOf,
   usageLimitUntilOf,
 } from "./pure/usage.js";
+import type { AgentSummary } from "./adapters/usage-common.js";
 import type { UsageSource } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
 import { hubGet, hubPut } from "./hub-client.js";
 import { state } from "./state.js";
+
+export function setClaudeAgentIds(items: readonly AgentSummary[]): void {
+  state.claudeAgentIds = items
+    .filter((e) => agentPoolId(e) === CLAUDE_USAGE_POOL_ID)
+    .map((e) => e.id);
+}
 
 function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boolean {
   if (a.length !== b.length) return true;
