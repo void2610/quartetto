@@ -52,7 +52,7 @@ describe("brief-rules の段", () => {
   });
 
   it("quartetto の決まりの文は、受け入れ条件に無くても指示書に載り、ほかのプロジェクトには載らない", async () => {
-    // quartetto の行の config.brief_rules にある文 (0051 の移行で替えたもの)
+    // 決まりの文はプロジェクトの行の config.brief_rules が持つ
     const rule =
       "pnpm verify は流さない（報告のコミットの CI は Conductor の側で流す）。代わりに、報告と push の前に pnpm test:verify（mods を含む全 workspace）を流す";
     const assemble = async (ctx: LeaseWithContext) => {
