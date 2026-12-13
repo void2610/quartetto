@@ -3633,19 +3633,13 @@ a.art-link:hover {
 .res-pool-head {
   display: flex;
   align-items: center;
-  gap: var(--space-10);
+  gap: var(--space-4) var(--space-10);
   flex-wrap: wrap;
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
 }
-.res-pool-title {
-  display: grid;
-  flex: 1 1 132px;
-  min-width: 0;
-  gap: var(--space-4);
-  overflow-wrap: anywhere;
-}
 .res-pool-last {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-10);
@@ -3654,6 +3648,9 @@ a.art-link:hover {
   font-variant-numeric: tabular-nums;
 }
 .res-pool-name {
+  flex: 1 1 132px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
 }
@@ -3696,7 +3693,16 @@ a.art-link:hover {
 .res-meter[data-tone="stop"] .pool-usage-bar > span {
   background: var(--red);
 }
+.res-pool-note > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-10);
+  font-variant-numeric: tabular-nums;
+}
 .res-pool-note {
+  display: grid;
+  gap: var(--space-4);
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-12);

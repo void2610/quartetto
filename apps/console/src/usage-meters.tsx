@@ -19,30 +19,34 @@ export function PoolHeader({
   now: Date;
 }) {
   const status = poolStatus(pool, now);
-  const { paused, warning } = status;
+  const { paused, pauses, warning, failure } = status;
+  const detail = paused && warning ? (failure ? `${warning}（${failure}）` : warning) : failure;
   const usage = pool.usage;
   const windows = usage?.windows ?? [];
   const last = usage ? `最終取得 ${formatJst(usage.measured_at)}` : "取得履歴なし";
   return (
     <>
       <div className="res-pool-head">
-        <div className="res-pool-title">
-          <span className="res-pool-name">{pool.description || pool.id}</span>
-          {warning && (
-            <span className="res-pool-last">
-              {paused && <span>{warning}</span>}
-              <span>{last}</span>
-            </span>
-          )}
-        </div>
+        <span className="res-pool-name">{pool.description || pool.id}</span>
         {poolStatusChip(pool, status)}
+        {warning && (
+          <span className="res-pool-last">
+            {detail && <span>{detail}</span>}
+            <span>{last}</span>
+          </span>
+        )}
       </div>
       {usage && windows.length > 0 && (
         <PoolUsageMeters usage={{ ...usage, windows }} now={now} historical={!!warning} />
       )}
       {paused && (
         <div className="res-pool-note">
-          {formatJst(paused)} までこの枠を使う新しい作業を止めています
+          {pauses.map(({ label, until }) => (
+            <div key={label}>
+              <span>{label}</span>
+              <time dateTime={until}>{formatJst(until)} まで</time>
+            </div>
+          ))}
         </div>
       )}
     </>

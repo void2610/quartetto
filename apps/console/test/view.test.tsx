@@ -2748,7 +2748,9 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     const card = () => view.container.querySelector('[data-agent="muse"]')?.closest(".res-pool");
     expect(card()?.textContent).toContain("使用量の更新なし");
     pool.usage_failed_at = now.toISOString();
+    pool.usage_failure = "timeout";
     view.rerender(list(now));
+    expect(card()?.textContent).toContain("タイムアウト");
     expect(card()?.textContent).toContain("使用量の取得に失敗");
     expect(card()?.textContent).toContain("最終取得");
     expect(card()?.textContent).toContain("89%");
@@ -2767,10 +2769,34 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(detail?.textContent).toContain("一時停止中");
     expect(detail?.textContent).toContain("使用量の取得に失敗");
     expect(detail?.textContent).toContain("最終取得");
+    expect(detail?.textContent).toContain("タイムアウト");
+    expect(detail?.textContent).toContain("新しい作業を停止");
+    pool.manual_paused_until = pool.paused_until;
+    pool.usage_paused_until = new Date(+now + 1800_000).toISOString();
+    view.rerender(list(now));
+    expect(card()?.textContent).toContain("手動停止");
+    expect(card()?.textContent).toContain("使用量による自動停止");
+    expect(
+      Array.from(card()?.querySelectorAll(".res-pool-note time") ?? [], (t) =>
+        t.getAttribute("datetime"),
+      ),
+    ).toEqual([pool.manual_paused_until, pool.usage_paused_until]);
+    view.rerender(list(new Date(+now + 1800_000)));
+    expect(card()?.textContent).toContain("手動停止");
+    expect(card()?.textContent).not.toContain("自動停止");
+    view.rerender(list(new Date(+now + 3600_000)));
+    expect(card()?.textContent).not.toContain("一時停止中");
+    pool.manual_paused_until = null;
+    pool.usage_paused_until = null;
     pool.paused_until = null;
     pool.usage = null;
     view.rerender(list(now));
     expect(card()?.textContent).toContain("取得履歴なし");
+    pool.usage_failed_at = null;
+    view.rerender(list(now));
+    expect(card()?.textContent).not.toContain("タイムアウト");
+    pool.usage_failed_at = now.toISOString();
+    view.rerender(list(now));
     expect(card()?.querySelector('[role="meter"]')).toBeNull();
     expect(card()?.textContent).not.toContain("利用できます");
   });
