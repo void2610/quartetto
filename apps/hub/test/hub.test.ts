@@ -883,12 +883,25 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     const bad = await put("/v1/pools/pool-u", { usage: { level: "full" } });
     expect(bad.status).toBe(400);
     const usage_failed_at = "2026-11-30T01:05:00.000Z";
-    const failed = await put("/v1/pools/pool-u", { usage_failed_at });
-    expect(failed.body).toMatchObject({ usage, usage_failed_at });
+    const usage_failure = "timeout";
+    expect(
+      (await put("/v1/pools/pool-u", { usage_failed_at, usage_failure: "raw error" })).status,
+    ).toBe(400);
+    expect((await put("/v1/pools/pool-u", { usage_failure })).status).toBe(400);
+    const failed = await put("/v1/pools/pool-u", { usage_failed_at, usage_failure });
+    expect(failed.body).toMatchObject({ usage, usage_failed_at, usage_failure });
     const kept = await put("/v1/pools/pool-u", { capacity: 4 });
-    expect(kept.body).toMatchObject({ capacity: 4, usage, usage_failed_at });
+    expect(kept.body).toMatchObject({ capacity: 4, usage, usage_failed_at, usage_failure });
+    const legacy = await put("/v1/pools/pool-u", { usage_failed_at });
+    expect(legacy.body).toMatchObject({ usage_failed_at, usage_failure: null });
+    await put("/v1/pools/pool-u", { usage_failed_at, usage_failure });
     const recovered = await put("/v1/pools/pool-u", { usage });
-    expect(recovered.body).toMatchObject({ capacity: 4, usage, usage_failed_at: null });
+    expect(recovered.body).toMatchObject({
+      capacity: 4,
+      usage,
+      usage_failed_at: null,
+      usage_failure: null,
+    });
   });
 
   it("one_lease_per_project で project_busy (C-02, R-24)", async () => {

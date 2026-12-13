@@ -11,7 +11,7 @@ import type {
 } from "./console-conversation.js";
 import type { GuardId } from "./guard-rules.js";
 import type { SummaryResponse } from "./summary.js";
-import type { PoolUsage } from "./usage.js";
+import type { PoolUsage, UsageFailure } from "./usage.js";
 
 /** agenda の1件 (CN-05)。options は question_to_human の選択肢 (CN-07) */
 export interface ConsoleAgendaItem {
@@ -213,6 +213,7 @@ export interface ConsolePoolItem {
   manual_paused_until?: string | null;
   usage_paused_until?: string | null;
   usage_failed_at?: string | null;
+  usage_failure?: UsageFailure | null;
   description: string;
   /** 最後に取得できた契約枠の使用量。未計測なら null */
   usage?: PoolUsage | null;
