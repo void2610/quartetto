@@ -2,7 +2,7 @@ import type { UsageWindow } from "../pure/usage.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { hubGet } from "../hub-client.js";
 import { museHostOf } from "./muse.js";
-import type { UsageReader } from "./usage-common.js";
+import { UsageReadError, type UsageReader, checkUsageCommand } from "./usage-common.js";
 
 const MUSE_USAGE_TIMEOUT_MS = 120_000;
 
@@ -29,13 +29,19 @@ export function parseQtMuseUsage(stdout: string): UsageWindow[] {
 }
 
 export const readMuseUsage: UsageReader = async (caps, agent, hubUrl) => {
-  const host = agent.config?.control_host
-    ? museHostOf({ items: [agent] }, await hubGet(caps.fetch, hubUrl, "/v1/hosts"))
-    : agent.config?.ssh_host;
+  let host = agent.config?.ssh_host;
+  if (agent.config?.control_host) {
+    const hosts = await hubGet(caps.fetch, hubUrl, "/v1/hosts");
+    try {
+      host = museHostOf({ items: [agent] }, hosts);
+    } catch (err) {
+      throw new UsageReadError("configuration", String(err));
+    }
+  }
   if (typeof host !== "string" || !host) {
-    throw new Error(`agent ${agent.id} の config.ssh_host がありません`);
+    throw new UsageReadError("configuration", `agent ${agent.id} の config.ssh_host がありません`);
   }
   const { result } = await runArgvOnHost(caps, host, ["qt-muse", "usage"], MUSE_USAGE_TIMEOUT_MS);
-  if (result.exitCode !== 0) return [];
+  checkUsageCommand(result);
   return parseQtMuseUsage(result.stdout);
 };

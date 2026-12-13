@@ -6,6 +6,7 @@ import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
 import { usageWindowLabel } from "@quartetto/core/pure/usage";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parseCodexUsage, readCodexUsage } from "../src/adapters/codex-usage.js";
+import { readUsage } from "../src/adapters/usage-common.js";
 import type { AgentSummary } from "../src/adapters/usage-common.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps } from "../src/caps.js";
@@ -69,14 +70,18 @@ it("有効な Codex がある場合だけ、登録した枠を一度測る", () 
   expect(sources[0]?.poolId).toBe("work-plan");
 });
 
-it("測定失敗や未ログインでは空の結果を返す", async () => {
-  for (const result of [
-    { exitCode: 1, stdout: JSON.stringify(single) },
-    { exitCode: 0, stdout: "invalid" },
-    { exitCode: 0, stdout: "{}" },
-  ]) {
-    const caps = { processRun: async () => result } as unknown as Caps;
-    expect(await readCodexUsage(caps, agent, "")).toEqual([]);
+it("測定の失敗を分類し、コマンド出力を結果に含めない", async () => {
+  for (const [exitCode, stdout, reason] of [
+    [1, JSON.stringify(single), "command_failed"],
+    [77, "", "unauthenticated"],
+    [124, "", "timeout"],
+    [127, "", "configuration"],
+    [65, "", "invalid_response"],
+    [0, "invalid", "invalid_response"],
+    [0, "{}", "invalid_response"],
+  ] as const) {
+    const caps = { processRun: async () => ({ exitCode, stdout }) } as unknown as Caps;
+    expect(await readUsage(readCodexUsage, caps, agent, "")).toEqual({ ok: false, reason });
   }
 });
 
@@ -122,7 +127,10 @@ it("100%でも通知・自動停止をせず、手動の停止や直前の測定
   expect(processRun).toHaveBeenCalledTimes(2);
   expect(writes[1]).toEqual({
     url: `https://hub/v1/pools/${poolId}`,
-    body: { usage_failed_at: new Date(+now + measureEveryMs).toISOString() },
+    body: {
+      usage_failure: "timeout",
+      usage_failed_at: new Date(+now + measureEveryMs).toISOString(),
+    },
   });
   expect(state.poolUsage[poolId]?.usage?.measured_at).toBe(now.toISOString());
   processRun.mockResolvedValueOnce({

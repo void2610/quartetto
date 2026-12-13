@@ -1,7 +1,7 @@
 import type { UsageWindow } from "@quartetto/core/pure/usage";
 import type { Caps } from "../caps.js";
 import { createCurlHubFetch } from "../hub-client.js";
-import { isoOrNull } from "./usage-common.js";
+import { UsageReadError, isoOrNull, usageFailureReason } from "./usage-common.js";
 
 /** Claude Code の /usage と同じ、アカウント全体の使用量 (Worker が使った分も入る) */
 export const ACCOUNT_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
@@ -60,10 +60,14 @@ export async function readOauthToken(caps: Caps): Promise<string | null> {
 /** アカウント全体の使用量。読めなければ、このセッションの最後の応答が伝えた窓で代える */
 export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
   const fetch = createCurlHubFetch(caps.processRun, () => readOauthToken(caps));
+  let failure: unknown;
   const res = await fetch(ACCOUNT_USAGE_URL, {
     method: "GET",
     headers: { "anthropic-beta": "oauth-2025-04-20" },
-  }).catch(() => null);
+  }).catch((err) => {
+    failure = err;
+    return null;
+  });
   if (res?.ok) {
     try {
       const windows = parseAccountUsage(JSON.parse(res.text));
@@ -73,5 +77,9 @@ export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
     }
   }
   const raw = caps.sessionRateLimits ? await caps.sessionRateLimits().catch(() => []) : [];
-  return fromSessionRateLimits(raw);
+  const windows = fromSessionRateLimits(raw);
+  if (windows.length) return windows;
+  if (res?.status === 401 || res?.status === 403) throw new UsageReadError("unauthenticated");
+  if (!res?.ok) throw new UsageReadError(usageFailureReason(failure));
+  return [];
 }

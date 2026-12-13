@@ -1,5 +1,5 @@
 import type { UsageWindow } from "../pure/usage.js";
-import { type UsageReader, isoOrNull } from "./usage-common.js";
+import { type UsageReader, checkUsageCommand, isoOrNull } from "./usage-common.js";
 
 const ANTIGRAVITY_USAGE_TIMEOUT_MS = 60_000;
 /** agy usage の窓の名前を、Console と水準の境目が読む窓の種類へ */
@@ -36,11 +36,12 @@ export function parseAgyUsage(stdout: string, model: string | null): UsageWindow
 /** Conductor の台の agy で測る。枠はアカウントごとなので、どの台で測っても同じ値になる */
 export const readAgyUsage: UsageReader = async (caps, agent) => {
   const model = typeof agent.config?.model === "string" ? agent.config.model : null;
-  const r = await caps
-    .processRun(["sh", "-c", 'PATH="/opt/homebrew/bin:$PATH" exec agy usage --json'], {
+  const r = await caps.processRun(
+    ["sh", "-c", 'PATH="/opt/homebrew/bin:$PATH" exec agy usage --json'],
+    {
       timeoutMs: ANTIGRAVITY_USAGE_TIMEOUT_MS,
-    })
-    .catch(() => null);
-  if (!r || r.exitCode !== 0) return [];
+    },
+  );
+  checkUsageCommand(r);
   return parseAgyUsage(r.stdout, model);
 };

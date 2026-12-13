@@ -1,5 +1,5 @@
 import type { UsageWindow } from "../pure/usage.js";
-import type { UsageReader } from "./usage-common.js";
+import { UsageReadError, type UsageReader, checkUsageCommand } from "./usage-common.js";
 
 // process.run は標準入力を書き終えると閉じるが、App Server は初期化の応答後も接続を保つ必要がある。
 const READ_LIMITS = String.raw`
@@ -10,7 +10,7 @@ cli = os.path.expanduser(sys.argv[1])
 if "/" not in cli or not os.access(cli, os.X_OK):
     cli = shutil.which(os.path.basename(cli))
 if not cli:
-    sys.exit(1)
+    sys.exit(127)
 
 def timeout(*args):
     raise TimeoutError()
@@ -26,6 +26,13 @@ def request(msg):
     for line in proc.stdout:
         response = json.loads(line)
         if response.get("id") == msg["id"] and "method" not in response:
+            if "error" in response:
+                error = response["error"]
+                message = str(error.get("message", "")).lower()
+                if error.get("code") in (401, 403) or any(term in message for term in
+                    ("not logged in", "not authenticated", "login required", "unauthorized", "requires chatgpt authentication")):
+                    sys.exit(77)
+                sys.exit(1)
             return response["result"]
     raise EOFError()
 
@@ -35,6 +42,10 @@ try:
     send({"method":"initialized"})
     result = request({"id":2, "method":"account/rateLimits/read"})
     print(json.dumps(result))
+except TimeoutError:
+    sys.exit(124)
+except (json.JSONDecodeError, KeyError, AttributeError):
+    sys.exit(65)
 finally:
     signal.alarm(0)
     try:
@@ -99,9 +110,11 @@ export function parseCodexUsage(value: unknown): UsageWindow[] {
 
 export const readCodexUsage: UsageReader = async (caps, agent) => {
   const cli = agent.config?.cli_path;
-  if (typeof cli !== "string" || !cli) return [];
+  if (typeof cli !== "string" || !cli) throw new UsageReadError("configuration");
   const result = await caps.processRun(["python3", "-c", READ_LIMITS, cli], { timeoutMs: 15_000 });
-  if (result.exitCode !== 0) return [];
+  if (result.exitCode === 77) throw new UsageReadError("unauthenticated");
+  if (result.exitCode === 65) throw new UsageReadError("invalid_response");
+  checkUsageCommand(result);
   try {
     return parseCodexUsage(JSON.parse(result.stdout));
   } catch {
