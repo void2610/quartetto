@@ -2,7 +2,6 @@ import { AGENT_CATALOG, type MeteredKind, agentPoolId } from "./pure/agent-catal
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
-  USAGE_REPORT_EVERY_MS,
   type UsageLevel,
   type UsageWindow,
   usageLevelOf,
@@ -13,7 +12,7 @@ import type { Caps } from "./caps.js";
 import { updateConductorState } from "./console-sync.js";
 import type { GuardContext, ToolCallLike } from "./guard-context.js";
 import { isWorkerStart, usesSharedPool } from "./guard-delegation.js";
-import { hubGet, hubPost, hubPut } from "./hub-client.js";
+import { hubGet, hubPost } from "./hub-client.js";
 import { fetchUsageGrant } from "./merge-grant.js";
 import { state } from "./state.js";
 import {
@@ -25,46 +24,14 @@ import {
   workerUsagePolicy,
 } from "./usage-policy.js";
 
-function windowsMoved(a: readonly UsageWindow[], b: readonly UsageWindow[]): boolean {
-  if (a.length !== b.length) return true;
-  return a.some((w, i) => {
-    const o = b[i];
-    return (
-      !o ||
-      o.kind !== w.kind ||
-      o.resets_at !== w.resets_at ||
-      o.remaining !== w.remaining ||
-      Math.floor(o.percent_used) !== Math.floor(w.percent_used)
-    );
-  });
-}
-/** pool ごとの測った記録 (state.poolUsage の値) */
-export interface PoolUsageEntry {
-  kind?: MeteredKind;
-  measuring?: boolean;
-  failed?: boolean;
-  usage: PoolUsage | null;
-  loaded: boolean;
-  poolKnown: boolean;
-  measuredAt: number | null;
-  reportedAt: number | null;
-  /** 上限の手前で、人間の言いつけにより契約枠を止めずにいるか */
-  waived?: boolean;
-}
-
-export function poolUsageEntry(poolId: string): PoolUsageEntry {
-  let entry = state.poolUsage[poolId];
-  if (!entry) {
-    entry = { usage: null, loaded: false, poolKnown: false, measuredAt: null, reportedAt: null };
-    state.poolUsage[poolId] = entry;
-  }
-  return entry;
-}
-
-/** いま分かっている pool の使用量 (G-15 などが読む) */
-export function currentUsage(poolId: string): PoolUsage | null {
-  return state.poolUsage[poolId]?.usage ?? null;
-}
+import {
+  activeClaudeUsage,
+  loadUsage,
+  poolUsageEntry,
+  reportFailure,
+  saveUsage,
+} from "./usage-store.js";
+export { type PoolUsageEntry, currentUsage, poolUsageEntry } from "./usage-store.js";
 
 export interface PoolUsageTickResult {
   /** 水準が変わったときの、Conductor へ伝える文と起こす鍵 */
@@ -95,35 +62,16 @@ export async function poolUsageTick(
   }
   entry.measuredAt = now.getTime();
   const windows = await measure(caps, source.agent, hubUrl).catch(() => [] as UsageWindow[]);
-  if (!entry.loaded) {
-    const pools = (await hubGet(caps.fetch, hubUrl, "/v1/pools").catch(() => null)) as {
-      items?: { id: string; usage?: PoolUsage | null; usage_failed_at?: string | null }[];
-    } | null;
-    if (!pools) return result;
-    const pool = pools.items?.find((p) => p.id === source.poolId);
-    entry.poolKnown = !!pool;
-    entry.usage = pool?.usage ?? null;
-    entry.failed = !!pool?.usage_failed_at;
-    entry.loaded = entry.poolKnown || windows.length > 0;
-  }
+  if (!(await loadUsage(caps, hubUrl, source.poolId))) return result;
   if (windows.length === 0) {
-    // 連続失敗の開始時刻だけを残し、直近の測定値と停止期限を保つ。
-    if (entry.poolKnown && !entry.failed) {
-      const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
-        usage_failed_at: now.toISOString(),
-      }).catch(() => null);
-      entry.failed = !!put;
-    }
+    await reportFailure(caps, hubUrl, source.poolId, now);
     return result;
   }
   const prev = entry.usage;
-  const prevLevel = prev?.level ?? "ok";
   const level = usageLevelOf(windows);
   const usage: PoolUsage = { windows, level, measured_at: now.toISOString() };
   const grant = needsPauseGrant(source.kind, level) ? await waiver().catch(() => null) : null;
   const decision = usageDecision(source.kind, prev, usage, entry.waived === true, grant, now);
-  const body =
-    decision.pausedUntil === undefined ? {} : { usage_paused_until: decision.pausedUntil };
   if (decision.pausedByUsage) usage.paused_by_usage = true;
   // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
   // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
@@ -139,35 +87,9 @@ export async function poolUsageTick(
     state.usageLimitNotifiedUntil = limitUntil;
     result.limitNotified = true;
   }
-  const changed =
-    entry.failed ||
-    !prev ||
-    level !== prevLevel ||
-    windowsMoved(prev.windows, windows) ||
-    "usage_paused_until" in body ||
-    now.getTime() - (entry.reportedAt ?? 0) >= USAGE_REPORT_EVERY_MS;
-  if (changed) {
-    const put = await hubPut(caps.fetch, hubUrl, `/v1/pools/${source.poolId}`, {
-      ...body,
-      // まだ無い pool を作るときは、容量と止める期限を明示する (Hub は補わない)
-      ...(entry.poolKnown
-        ? {}
-        : {
-            description: `${source.label} の契約枠`,
-            capacity: null,
-            paused_until: null,
-          }),
-      usage,
-    }).catch(() => null);
-    // Hub に書けなければ水準も前のままにし、次の回でやり直す
-    if (!put) return result;
-    entry.poolKnown = true;
-    entry.failed = false;
-    entry.reportedAt = now.getTime();
-    result.reported = true;
-  }
-  entry.usage = usage;
-  entry.kind = source.kind;
+  const reported = await saveUsage(caps, hubUrl, source, usage, decision.pausedUntil, now);
+  if (reported === null) return result;
+  result.reported = reported;
   // Conductor の様子に上限で止まっていることと戻る時刻を載せ、窓が戻ったら消す
   if (decision.limit) {
     if (limitUntil && state.conductorUsageLimitUntil !== limitUntil) {
@@ -229,14 +151,11 @@ export async function usageGuardContext(
 ): Promise<GuardContext> {
   if (!isWorkerStart(call) || !call.input?.agent_id) return {};
   await ensureClaudeAgentIds(caps, hubUrl);
-  const usage = currentUsage(CLAUDE_USAGE_POOL_ID);
+  const shared = usesSharedPool(call, state);
+  if (shared) await loadUsage(caps, hubUrl, CLAUDE_USAGE_POOL_ID);
   const now = new Date();
-  const { restrictStart } = workerUsagePolicy(
-    usesSharedPool(call, state),
-    usage?.level ?? "ok",
-    null,
-    now.getTime(),
-  );
+  const usage = activeClaudeUsage(now);
+  const { restrictStart } = workerUsagePolicy(shared, usage?.level ?? "ok", null, now.getTime());
   return {
     claudeAgentIds: state.claudeAgentIds,
     usageLevel: usage?.level,

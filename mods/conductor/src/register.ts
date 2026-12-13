@@ -58,6 +58,7 @@ import { missingTools, ownToolNames } from "./tool-presence.js";
 import { toToolResultText } from "./tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./tools.js";
 import { paneLines, refreshSummaryUi } from "./ui.js";
+import { restoreClaudeUsage } from "./usage-store.js";
 import { usageGuardContext } from "./usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./utterances.js";
 import { runCiVerify } from "./verify-ci.js";
@@ -203,7 +204,7 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     state.consoleContextInjected = false;
     state.consoleContextCache = null;
     void refreshConsoleContextCache(caps.fetch, hubUrl);
-    void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
+    const restoringUsage = restoreClaudeUsage(caps, hubUrl);
     // CX-02: 文脈を取得してキャッシュする (非同期)
     void refreshContextCache(caps.fetch, hubUrl);
     void refreshSummaryUi(caps.fetch, hubUrl, caps.uiStatus);
@@ -218,7 +219,8 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
     void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
     // 前の mod が送り切れなかった出来事の控えと、二度起こさない鍵を読み戻す
-    await restoreWakeQueue(caps).catch(() => 0);
+    await Promise.all([restoreWakeQueue(caps).catch(() => 0), restoringUsage]);
+    void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
     // WK-01: 起床ループを始める
     ensureWake($);
     // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
