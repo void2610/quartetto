@@ -9,17 +9,16 @@ import {
 import type { AgentSummary, UsageReader } from "./adapters/usage-common.js";
 import { type UsageSource, usageSources } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
-import { updateConductorState } from "./console-sync.js";
 import type { GuardContext, ToolCallLike } from "./guard-context.js";
 import { isWorkerStart, usesSharedPool } from "./guard-delegation.js";
-import { hubGet, hubPost } from "./hub-client.js";
+import { hubGet } from "./hub-client.js";
 import { fetchUsageGrant } from "./merge-grant.js";
 import { state } from "./state.js";
+import { deliverUsageNotice, publishUsageLimit } from "./usage-notification.js";
 import {
   briefTag,
   needsPauseGrant,
   usageDecision,
-  usageLimitMessage,
   windowsText,
   workerUsagePolicy,
 } from "./usage-policy.js";
@@ -56,16 +55,21 @@ export async function poolUsageTick(
   waiver: () => Promise<number | null> = async () => null,
 ): Promise<PoolUsageTickResult> {
   const result: PoolUsageTickResult = { wake: null, reported: false };
+  const retryNotice = async () => {
+    if (source.kind === "claude" && (await deliverUsageNotice(caps, hubUrl, now)))
+      result.limitNotified = true;
+    return result;
+  };
   const entry = poolUsageEntry(source.poolId);
   if (entry.measuredAt !== null && now.getTime() - entry.measuredAt < source.measureEveryMs) {
-    return result;
+    return retryNotice();
   }
   entry.measuredAt = now.getTime();
   const windows = await measure(caps, source.agent, hubUrl).catch(() => [] as UsageWindow[]);
   if (!(await loadUsage(caps, hubUrl, source.poolId))) return result;
   if (windows.length === 0) {
     await reportFailure(caps, hubUrl, source.poolId, now);
-    return result;
+    return retryNotice();
   }
   const prev = entry.usage;
   const level = usageLevelOf(windows);
@@ -73,40 +77,11 @@ export async function poolUsageTick(
   const grant = needsPauseGrant(source.kind, level) ? await waiver().catch(() => null) : null;
   const decision = usageDecision(source.kind, prev, usage, entry.waived === true, grant, now);
   if (decision.pausedByUsage) usage.paused_by_usage = true;
-  // Claude の窓が 100% なら、Conductor が返事できないことを Console の会話に1回だけ出す。
-  // 前回の窓 (Hub に残る) と同じ戻る時刻なら出し直さない。出すのに失敗したら
-  // pool も前のままにして、次の回でやり直す
-  const limitUntil = decision.limit?.until;
-  const prevLimitUntil = decision.limit?.previous;
-  if (limitUntil && prevLimitUntil !== limitUntil && state.usageLimitNotifiedUntil !== limitUntil) {
-    const posted = await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
-      text: usageLimitMessage(limitUntil),
-      finalized: true,
-    }).catch(() => null);
-    if (!posted) return result;
-    state.usageLimitNotifiedUntil = limitUntil;
-    result.limitNotified = true;
-  }
   const reported = await saveUsage(caps, hubUrl, source, usage, decision.pausedUntil, now);
   if (reported === null) return result;
   result.reported = reported;
-  // Conductor の様子に上限で止まっていることと戻る時刻を載せ、窓が戻ったら消す
-  if (decision.limit) {
-    if (limitUntil && state.conductorUsageLimitUntil !== limitUntil) {
-      await updateConductorState(caps.fetch, hubUrl, {
-        state: state.conductorWorking ? "working" : "idle",
-        usageLimitUntil: limitUntil,
-        now,
-      }).catch(() => undefined);
-    } else if (!limitUntil && (prevLimitUntil || state.conductorUsageLimitUntil)) {
-      state.usageLimitNotifiedUntil = null;
-      await updateConductorState(caps.fetch, hubUrl, {
-        state: state.conductorWorking ? "working" : "idle",
-        usageLimitUntil: null,
-        now,
-      }).catch(() => undefined);
-    }
-  }
+  if (decision.limit && (await publishUsageLimit(caps, hubUrl, now, decision.limit)))
+    result.limitNotified = true;
   entry.waived = decision.waived ?? false;
   if (decision.reason) {
     const driving = windows.map((w) => w.resets_at ?? "").join(",");
