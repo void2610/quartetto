@@ -231,6 +231,8 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         (input.paused_until === null && input.capacity === undefined));
     const automatic = legacy ? input.paused_until : input.usage_paused_until;
     const manual = legacy ? undefined : input.paused_until;
+    // 初回測定の失敗通知と契約の登録が重なっても、作成用の初期値で設定を消さない。
+    const failureOnly = input.usage_failed_at != null && input.usage === undefined;
     const measured = Number(input.usage_failed_at !== undefined || input.usage !== undefined);
     // 読み取り後に別の更新が入っても、渡されなかった列はその時点の値を保つ。
     const ts = now();
@@ -259,12 +261,12 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         input.usage === undefined ? (input.usage_failure ?? null) : null,
         ts,
         ts,
-        Number(input.capacity !== undefined),
-        Number(manual !== undefined),
-        Number(automatic !== undefined),
+        Number(!failureOnly && input.capacity !== undefined),
+        Number(!failureOnly && manual !== undefined),
+        Number(!failureOnly && automatic !== undefined),
         measured,
         measured,
-        Number(input.description !== undefined),
+        Number(!failureOnly && input.description !== undefined),
         Number(input.usage !== undefined),
       )
       .run();

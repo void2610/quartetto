@@ -50,7 +50,7 @@ export async function poolUsageTick(
   const measurement = await readUsage(measure, caps, source.agent, hubUrl);
   if (!(await loadUsage(caps, hubUrl, source.poolId))) return result;
   if (!measurement.ok) {
-    await reportFailure(caps, hubUrl, source.poolId, now, measurement.reason);
+    await reportFailure(caps, hubUrl, source, now, measurement.reason);
     return retryNotice();
   }
   const { windows } = measurement;
