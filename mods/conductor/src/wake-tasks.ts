@@ -102,6 +102,21 @@ export async function monitorTasks(ctx: WakeContext): Promise<void> {
       hubUrl,
       deployRoot,
       await readDeployed(caps).catch(() => ({})),
+      // 置き換わりの見直しが決められないとデプロイ待ちに残り続けるので、起こしに出す
+      (failure) =>
+        add({
+          kind: "task",
+          ref: failure.task_id,
+          action: "deploy_supersede_failed",
+          category: "attention",
+          text: `デプロイ待ちの置き換わり見直しに失敗：${failure.task_id} のコミット ${failure.sha}。${failure.reason}。置き換わり前のコミットが残るとデプロイ待ちから抜けません`,
+          dedupe: `deploy-supersede-failed:${failure.task_id}:${failure.sha}:${failure.reason}:${Math.floor(t / UNSTARTED_REPEAT_MS)}`,
+          recheck: {
+            check: "task-status",
+            refs: [failure.task_id],
+            state: "deploy_waiting",
+          },
+        }),
     ).catch(() => []);
     if (waiting.length > 0) {
       add({

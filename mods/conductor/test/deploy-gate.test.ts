@@ -242,6 +242,8 @@ describe("デプロイの記録の同期", () => {
     ancestors: Record<string, boolean>;
     paths?: string[];
     artifacts?: unknown[];
+    unknownAncestors?: string[];
+    putError?: boolean;
   }) {
     const posts: { url: string; body: Record<string, unknown> }[] = [];
     const puts: Record<string, unknown>[] = [];
@@ -265,6 +267,15 @@ describe("デプロイの記録の同期", () => {
         const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
         if (init.method === "PUT") {
           puts.push(body);
+          if (opts.putError) {
+            return {
+              ok: false,
+              status: 500,
+              text: JSON.stringify({
+                error: { code: "internal", message: "登録できませんでした" },
+              }),
+            };
+          }
           waiting = [];
         } else {
           posts.push({ url: String(url), body });
@@ -276,6 +287,9 @@ describe("デプロイの記録の同期", () => {
         if (argv.includes("merge-base")) {
           const sha = argv[argv.length - 2] ?? "";
           const target = argv[argv.length - 1] ?? "";
+          if (opts.unknownAncestors?.includes(`${sha}..${target}`)) {
+            return { exitCode: 128, stdout: "", stderr: "unknown revision" };
+          }
           return {
             exitCode: opts.ancestors[`${sha}..${target}`] ? 0 : 1,
             stdout: "",
@@ -422,7 +436,14 @@ describe("デプロイの記録の同期", () => {
         artifact(oldSha, "2026-12-14T00:00:00.000Z", "lse_fedcba9876543210"),
       ],
     });
-    const waiting = await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD });
+    const failures: unknown[] = [];
+    const waiting = await syncDeployments(
+      caps,
+      "https://hub.example",
+      "/repo",
+      { hub: HEAD },
+      (f) => failures.push(f),
+    );
     expect(puts).toEqual([
       {
         kind: "commit",
@@ -433,6 +454,94 @@ describe("デプロイの記録の同期", () => {
       },
     ]);
     expect(waiting).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  // 置き換わり前のコミットと、後から登録された main 入りコミットを持つ待ちタスク
+  function replacedOnMainCaps(
+    opts: { oldState?: string | null; unknownAncestors?: string[]; putError?: boolean } = {},
+  ) {
+    const oldSha = "c".repeat(40);
+    const mainSha = "a".repeat(40);
+    const refOf = (sha: string) => `https://github.com/sample-team/quartetto/commit/${sha}`;
+    const artifact = (sha: string, createdAt: string, state: string | null = null) => ({
+      kind: "commit",
+      ref: refOf(sha),
+      lease_id: "lse_0123456789abcdef",
+      state,
+      created_at: createdAt,
+      data: { deploy: { sha, surfaces: ["hub"] } },
+    });
+    const { caps, puts } = syncCaps({
+      deployed: { hub: { sha: HEAD, at: "2026-12-14T00:00:00.000Z" } },
+      waiting: [
+        {
+          task_id: "tsk_0123456789abcdef",
+          title: "整理役の設定",
+          surfaces: ["hub"],
+          commits: [
+            ...(opts.oldState === "superseded" ? [] : [{ sha: oldSha, surfaces: ["hub"] }]),
+            { sha: mainSha, surfaces: opts.oldState === "superseded" ? ["hub"] : [] },
+          ],
+        },
+      ],
+      ancestors: {
+        [`${mainSha}..origin/main`]: true,
+        [`${mainSha}..${HEAD}`]: true,
+      },
+      artifacts: [
+        artifact(mainSha, "2026-12-14T01:00:00.000Z"),
+        artifact(oldSha, "2026-12-14T00:00:00.000Z", opts.oldState ?? null),
+      ],
+      unknownAncestors: opts.unknownAncestors,
+      putError: opts.putError,
+    });
+    return { caps, puts, oldSha, mainSha };
+  }
+
+  it("すでに superseded の前のコミットは触らない", async () => {
+    const { caps, puts } = replacedOnMainCaps({ oldState: "superseded" });
+    const failures: unknown[] = [];
+    await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD }, (f) =>
+      failures.push(f),
+    );
+    expect(puts).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  it("前のコミットが main に含まれるか判定できないときは起こしに出し、superseded にしない", async () => {
+    const oldSha = "c".repeat(40);
+    const { caps, puts } = replacedOnMainCaps({
+      unknownAncestors: [`${oldSha}..origin/main`],
+    });
+    const failures: { task_id: string; sha: string; reason: string }[] = [];
+    await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD }, (f) =>
+      failures.push(f),
+    );
+    expect(puts).toEqual([]);
+    expect(failures).toEqual([
+      {
+        task_id: "tsk_0123456789abcdef",
+        sha: oldSha,
+        reason: `コミット ${oldSha} が origin/main に含まれるか判定できませんでした`,
+      },
+    ]);
+  });
+
+  it("superseded の PUT が失敗したときは起こしに出す", async () => {
+    const { caps, puts, oldSha } = replacedOnMainCaps({ putError: true });
+    const failures: { task_id: string; sha: string; reason: string }[] = [];
+    await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD }, (f) =>
+      failures.push(f),
+    );
+    expect(puts).toHaveLength(1);
+    expect(failures).toEqual([
+      {
+        task_id: "tsk_0123456789abcdef",
+        sha: oldSha,
+        reason: "superseded の登録に失敗しました: 登録できませんでした",
+      },
+    ]);
   });
 
   it("前のコミットしかないタスクは、まだ main に入っていなくても superseded にしない", async () => {
