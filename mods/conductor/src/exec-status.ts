@@ -8,6 +8,7 @@ import { adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-co
 import { noteSent } from "./lease-motion.js";
 import { gateFinishedReport } from "./report-ci.js";
 import { recordReportSeen, staleObservation } from "./report-seen.js";
+import { acceptanceRefsFrom } from "./search-guard.js";
 import { state } from "./state.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
@@ -52,6 +53,7 @@ export async function observeWorker(
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, id);
   const adapter =
     mode === "manual" ? adapterFor(caps, ctx) : createAdapter(caps, adapterKindOf(ctx));
+  if (isReleased(ctx)) delete state.acceptanceRefs[id];
   if (!adapter || (mode === "poll" && isReleased(ctx))) return null;
   const raw = await adapter.status(ctx);
   const observation = { ...raw, observed_epoch, observed_at };
@@ -61,6 +63,13 @@ export async function observeWorker(
   const gated = isReleased(ctx) ? raw : await gateFinishedReport(caps, hubUrl, ctx, raw);
   if (stale()) return null;
   const status = { ...gated, observed_epoch, observed_at };
+  // 検収の git 操作を探しに数えないため、active な lease の報告のコミットと QT-BRANCH を控える
+  if (!isReleased(ctx)) {
+    state.acceptanceRefs[id] = acceptanceRefsFrom(
+      ctx.lease.external_ref?.brief_branch,
+      "report" in status ? status.report : undefined,
+    );
+  }
   // 定期監視は起床側で記録し、手動の確認だけはここで見た時刻を確定する
   if (mode === "manual" && !isReleased(ctx))
     await recordReportSeen(caps.fetch, hubUrl, ctx.lease, status).catch(() => false);

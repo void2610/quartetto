@@ -9,6 +9,42 @@ const EXEC_TOOL_RE = /(^|__)qt_exec_(start|assign|send)$/;
 const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
 const SEARCH_COMMANDS = new Set(["grep", "rg", "find", "sed", "cat", "head", "tail", "awk"]);
 const GIT_SEARCH_SUBCOMMANDS = new Set(["diff", "show", "log", "grep"]);
+// 検収として通す git の操作。fetch は元から探しに数えない
+const GIT_ACCEPTANCE_SUBCOMMANDS = new Set(["diff", "show", "log"]);
+
+/** active な lease の検収に結びつく参照。報告のコミットと QT-BRANCH */
+export interface AcceptanceRefs {
+  commits: readonly string[];
+  branches: readonly string[];
+}
+
+const NO_ACCEPTANCE_REFS: AcceptanceRefs = { commits: [], branches: [] };
+
+/**
+ * lease の QT-BRANCH と報告から、検収として通す参照を取り出す純関数。
+ * コミットは成果物のコミット URL からだけ取る (要約中の16進は別の物を指しうる)。
+ * main のような基点のブランチ名は、リポジトリ全体の履歴読みと区別できないため除く
+ */
+export function acceptanceRefsFrom(
+  briefBranch: unknown,
+  report:
+    | {
+        branch?: string | null;
+        artifacts?: readonly { ref?: string | null }[] | null;
+      }
+    | undefined,
+): AcceptanceRefs {
+  const branches = new Set<string>();
+  for (const b of [briefBranch, report?.branch]) {
+    if (typeof b === "string" && b && b !== "main" && b !== "master") branches.add(b);
+  }
+  const commits = new Set<string>();
+  for (const a of report?.artifacts ?? []) {
+    const m = typeof a?.ref === "string" ? a.ref.match(/\/commit\/([0-9a-f]{7,40})\b/i) : null;
+    if (m?.[1]) commits.add(m[1].toLowerCase());
+  }
+  return { commits: [...commits], branches: [...branches] };
+}
 // 次の語を値として取る git の全体オプション
 const GIT_VALUE_OPTIONS = new Set([
   "-C",
@@ -31,6 +67,8 @@ function cleanPath(raw: string): string {
 /** scratchpad と claude-artifacts の下だけを指すパスかどうか */
 function isExemptPath(raw: string): boolean {
   const p = cleanPath(raw);
+  // セッションの scratchpad は置き場所が環境で変わるため、区切りの中の名前で見る
+  if (/(^|\/)scratchpad(\/|$)/.test(p)) return true;
   if (p === "/private/tmp/claude-501" || p.startsWith("/private/tmp/claude-501/")) return true;
   if (p === "/tmp/claude-501" || p.startsWith("/tmp/claude-501/")) return true;
   if (/^(~|\$HOME|\$\{HOME\})\/Documents\/claude-artifacts(\/|$)/.test(p)) return true;
@@ -79,7 +117,25 @@ interface Segment {
   cdExempt: boolean | null;
 }
 
-function parseSegment(raw: string, cdExemptBefore: boolean): Segment {
+/** git の引数 (範囲・コミット・ブランチ) が検収の参照に当たるかどうか */
+function isAcceptanceGitArgs(args: readonly string[], refs: AcceptanceRefs): boolean {
+  if (refs.commits.length === 0 && refs.branches.length === 0) return false;
+  for (const arg of args) {
+    if (arg === "--") break;
+    if (arg.startsWith("-")) continue;
+    for (const part of arg.split(/\.{2,3}/)) {
+      const rev = part.replace(/[~^].*$/, "");
+      if (refs.branches.some((b) => rev === b || rev.endsWith(`/${b}`))) return true;
+      for (const hex of rev.matchAll(/[0-9a-f]{7,40}/gi)) {
+        const h = hex[0].toLowerCase();
+        if (refs.commits.some((c) => c.startsWith(h) || h.startsWith(c))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function parseSegment(raw: string, cdExemptBefore: boolean, refs: AcceptanceRefs): Segment {
   const tokens = tokenize(raw);
   let i = 0;
   // 環境変数の代入と command などの前置きは頭に数えない
@@ -100,6 +156,7 @@ function parseSegment(raw: string, cdExemptBefore: boolean): Segment {
     return { search: false, exempt: false, cdExempt: dest ? isExemptPath(dest) : false };
   }
   let rest: string[] | null = null;
+  let gitSub = "";
   const extraPaths: string[] = [];
   if (SEARCH_COMMANDS.has(head)) {
     rest = args;
@@ -116,9 +173,14 @@ function parseSegment(raw: string, cdExemptBefore: boolean): Segment {
         break;
       }
     }
-    if (GIT_SEARCH_SUBCOMMANDS.has(args[j] ?? "")) rest = args.slice(j + 1);
+    gitSub = args[j] ?? "";
+    if (GIT_SEARCH_SUBCOMMANDS.has(gitSub)) rest = args.slice(j + 1);
   }
   if (rest === null) return { search: false, exempt: false, cdExempt: null };
+  // 報告のコミットか QT-BRANCH を引数に取る log・show・diff は検収で、探しの数に足さない
+  if (GIT_ACCEPTANCE_SUBCOMMANDS.has(gitSub) && isAcceptanceGitArgs(rest, refs)) {
+    return { search: true, exempt: true, cdExempt: null };
+  }
   // パスらしい引数を集める。grep・sed・awk の最初の非オプションは型や台本なので除く
   const candidates = [...extraPaths];
   let skippedPattern = false;
@@ -210,16 +272,30 @@ function firstPipeStages(command: string): string[] {
   return stages;
 }
 
-/** Bash のうち、パイプの最初のコマンドが探しで、免除先だけを指していないものが探しかどうか */
-function isSearchBash(command: string): boolean {
+/**
+ * Bash のうち、パイプの最初のコマンドが探しで、免除先だけを指していないものが探しかどうか。
+ * 検収の参照 (refs) を渡す純関数で、状態には触らない
+ */
+export function isSearchBash(command: string, refs: AcceptanceRefs = NO_ACCEPTANCE_REFS): boolean {
   let cdExempt = false;
   let found = false;
   for (const raw of firstPipeStages(command)) {
-    const seg = parseSegment(raw, cdExempt);
+    const seg = parseSegment(raw, cdExempt, refs);
     if (seg.cdExempt !== null) cdExempt = seg.cdExempt;
     if (seg.search && !seg.exempt) found = true;
   }
   return found;
+}
+
+/** active な lease ぶんの検収の参照を1つにまとめる */
+function currentAcceptanceRefs(): AcceptanceRefs {
+  const commits: string[] = [];
+  const branches: string[] = [];
+  for (const refs of Object.values(state.acceptanceRefs)) {
+    commits.push(...refs.commits);
+    branches.push(...refs.branches);
+  }
+  return { commits, branches };
 }
 
 /**
@@ -236,7 +312,9 @@ export function checkSearchGuard(
   }
   if (tool.startsWith("mcp__")) return null;
   const search =
-    tool === "Bash" ? isSearchBash(stringArg(input, "command")) : isSearchToolCall(tool, input);
+    tool === "Bash"
+      ? isSearchBash(stringArg(input, "command"), currentAcceptanceRefs())
+      : isSearchToolCall(tool, input);
   if (!search) return null;
   state.searchCalls += 1;
   if (state.searchCalls <= SEARCH_FREE_CALLS) return null;
