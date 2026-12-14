@@ -171,6 +171,16 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 ## Conductor を起動し直す
 
 起動し直しても、起動スクリプトが同じセッションにつなぎ直します (R-37)。
+Conductor が自分を起動し直すときは、ターンの途中で自分のジョブを kickstart しません。次の順に行います。
+
+1. 下の「起動し直す前の確かめ」を済ませる。
+2. `qt_conductor_restart_request` で予約する（`reason` に理由を書く）。予約の時点では何も止まりません。
+3. ターンを終える。
+4. 見張り（quartetto-conductor-watch）が毎分の見回りで、予約の後にターンが終わったことを見て、1分以内に起動し直します。
+
+予約はもう一度呼ぶと上書きされ、`cancel: true` で取り消せます。予約から24時間たつと期限切れになり、見張りは起動し直さずに予約を消して知らせます。必要なら予約し直します。
+
+次の kickstart は人間の手・救済用です。Conductor は自分のターンの中で実行しません（G-16 が止めます）。
 
 ```sh
 launchctl kickstart -k gui/501/org.nixos.quartetto-conductor
@@ -184,7 +194,7 @@ Conductor の子として `darwin-rebuild switch` を流すと、当てる途中
 2. `sudo darwin-rebuild switch` で当てる。
 3. 最後に、Conductor のエージェントが読み込まれていなければ読み込む。
 
-Conductor は当てる途中で起動し直すので、先に下の「起動し直す前の確かめ」を済ませます。
+Conductor は当てる途中で起動し直すので、先に下の「起動し直す前の確かめ」を済ませ、`scripts/apply-nix-config.sh` の起動をそのターンの最後の手にしてターンを終えます。起動した後に作業を続けると、当ての途中でターンが殺されます。
 
 claude を新しいパスから初めて動かす当て（Conductor や Worker の起動先を変えるもの）は、人間がその Mac の前に居る時間にだけ行います。新しいパスの claude が初めて書類フォルダに触れると、画面に許可の確認が出て、押されるまで Conductor の本体が立ちません。止まっているかは `/usr/bin/log show --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AUTHREQ_PROMPTING"'` で確かめられます。
 
@@ -208,7 +218,7 @@ claude を新しいパスから初めて動かす当て（Conductor や Worker �
 - どちらも nix-config を当てている最中（`io.quartetto.qt-apply-nix` が動いている間）は何もしません。結果は Console の返事に出ます。中継の口を直接叩くときは `POST /v1/relay/<host>/revive`・`/stop` です。
 - 終了の後に Conductor が動き出したら（人間が手で起こしたときなど）、終了の 2 分より後の heartbeat で終了中の印は外れます。
 
-Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、ラベルを変数で渡す下ろし、下ろす中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。終了は人間が Console のボタンで行います。
+Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、本体への kickstart、ラベルを変数で渡す下ろし・kickstart、その中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。終了は人間が Console のボタンで行います。
 
 ## Conductor の文脈を縮める
 

@@ -43,18 +43,38 @@ const REBUILD_ACTIONS = ["switch", "activate"];
 const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
 const G16_REASON =
   "Conductor の子として darwin-rebuild switch・activate や quartetto のエージェント（Conductor・見張り・中継エージェント）を下ろす launchctl を走らせると、Conductor が見張りごと下りたまま戻らず、人間が ssh して起こし直す羽目になります。ラベルを変数で渡す下ろしや、下ろす中身を持つスクリプトを書いて別の仕事として流すのも同じです。mod を当てるなら docs/operations.md の「起動し直す前の確かめ」を済ませてから scripts/apply-nix-config.sh <flake の target> で当て、止めろと言われたら指された手出しだけを止めること (G-16)";
+const G16_KICKSTART_REASON =
+  "Conductor のターンの中で自分のジョブ (org.nixos.quartetto-conductor) を launchctl kickstart すると、ターンが途中で殺されて止まったままになります。ssh 越し、ラベルを変数で渡す形、その中身を持つスクリプトを書いて流す形も同じです。起動し直すときは qt_conductor_restart_request で予約し、ターンを終えること。見張りがターンの終わりの後に起動し直します (G-16)";
 
-/** launchctl の下ろしが quartetto のエージェントか、どれを下ろすか読めない (変数の) ものか */
-function unloadsQuartettoAgent(line: string): boolean {
-  const words = line.split(/\s+/);
+/** ssh 越しや引用符の中でも launchctl を見つけられるよう、語の前後の引用符などを外す */
+function bareWord(word: string): string {
+  return word.replace(/^['"`(]+/, "").replace(/['"`);]+$/, "");
+}
+
+function launchctlAction(line: string, actions: string[]): string | null {
+  const words = line.split(/\s+/).map(bareWord);
   const at = words.findIndex((w) => w.split("/").pop() === "launchctl");
-  if (at < 0 || !UNLOAD_ACTIONS.includes(words[at + 1] ?? "")) return false;
+  if (at < 0 || !actions.includes(words[at + 1] ?? "")) return null;
   // gui/$(id -u) や $UID のような利用者の番号は変数でもよい。読めないのはラベルの変数だけ
-  const targets = words
+  return words
     .slice(at + 2)
     .join(" ")
     .replace(/\$\(id -u\)|\$\{?(uid|UID)\}?/g, "");
+}
+
+/** launchctl の下ろしが quartetto のエージェントか、どれを下ろすか読めない (変数の) ものか */
+function unloadsQuartettoAgent(line: string): boolean {
+  const targets = launchctlAction(line, UNLOAD_ACTIONS);
+  if (targets === null) return false;
   return targets.includes("quartetto") || targets.includes("$");
+}
+
+/** kickstart が Conductor 本体を指すか、ラベルが変数で読めないものか。別のラベルは通す */
+function kickstartsConductor(line: string): boolean {
+  const targets = launchctlAction(line, ["kickstart"]);
+  if (targets === null) return false;
+  // -watch のような別のラベルまで止めないよう、本体のラベルの直後で区切る
+  return /org\.nixos\.quartetto-conductor(?![-\w])/.test(targets) || targets.includes("$");
 }
 
 function writtenText(call: ToolCallLike): string {
@@ -72,9 +92,12 @@ export function checkG16(call: ToolCallLike): GuardDecision | null {
     const rebuild = words.findIndex((w) => w.split("/").pop() === "darwin-rebuild");
     const rebuilds =
       rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
+    if (kickstartsConductor(segment)) return deny(G16_KICKSTART_REASON);
     if (rebuilds || unloadsQuartettoAgent(segment)) return deny(G16_REASON);
   }
-  if (writtenText(call).split("\n").some(unloadsQuartettoAgent)) return deny(G16_REASON);
+  const written = writtenText(call).split("\n");
+  if (written.some(kickstartsConductor)) return deny(G16_KICKSTART_REASON);
+  if (written.some(unloadsQuartettoAgent)) return deny(G16_REASON);
   return null;
 }
 

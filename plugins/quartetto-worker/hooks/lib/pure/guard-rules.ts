@@ -95,9 +95,10 @@ export const GUARD_RULES: Record<GuardId, Rule> = {
   "G-16": {
     title: "常駐プロセスの停止",
     scope: "Conductor からの起動・スクリプト作成",
-    condition: "自身を停止する設定の適用やエージェントの停止を行う。",
-    reason: "設定の適用中に子プロセスも停止するため。",
-    alternative: "起動前の確認を済ませ、scripts/apply-nix-config.sh を使う。",
+    condition: "自身を停止する設定の適用、エージェントの停止、自分のジョブの kickstart を行う。",
+    reason: "設定の適用中に子プロセスも停止し、kickstart はターンの途中で自身を殺すため。",
+    alternative:
+      "起動前の確認を済ませ、scripts/apply-nix-config.sh を使う。自分を起動し直すときは qt_conductor_restart_request で予約し、ターンを終える。",
     action: "deny",
   },
   "G-17": {
