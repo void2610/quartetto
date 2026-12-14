@@ -81,6 +81,7 @@ function fakeCapsWithPolicy(
   local?: { stdout: string },
   prArtifacts: { data: Record<string, unknown> }[] = [],
   agent?: Record<string, unknown>,
+  taskData?: Record<string, unknown>,
 ): {
   caps: Caps;
   patches: { url: string; body: Record<string, unknown> }[];
@@ -97,6 +98,8 @@ function fakeCapsWithPolicy(
       patches.push({ url, body });
       return jsonResponse(200, { id: "lse_bbbbbbbbbbbbbbbb", ...body });
     }
+    if (method === "POST" && url.endsWith("/v1/organizer/tokens"))
+      return jsonResponse(201, { id: "tok_1", token: "qto_secret_value" });
     if (method === "POST" && url.endsWith("/v1/leases"))
       return jsonResponse(201, {
         id: "lse_bbbbbbbbbbbbbbbb",
@@ -151,7 +154,11 @@ function fakeCapsWithPolicy(
     if (url.includes("/v1/projects/"))
       return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
     if (url.includes("/v1/tasks/"))
-      return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
+      return jsonResponse(200, {
+        id: "tsk_aaaaaaaaaaaaaaaa",
+        title: "タスク",
+        ...(taskData ? { data: taskData } : {}),
+      });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
   const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
@@ -1447,5 +1454,77 @@ describe("取り消されたタスクの lease (docs/design/task-state.md 7節)"
     expect(out.error?.code).toBe("task_cancelled");
     expect(out.error?.message).toContain("2026-12-04T08:12:00Z");
     expect(log).toEqual([]);
+  });
+});
+
+describe("整理役の lease の開始と報告", () => {
+  it("pr 方針のプロジェクトでも QT-BRANCH は base、QT-PR は none で、コード作業の制約を入れない", async () => {
+    const stdout =
+      "QT_WORKDIR=/home/user/.local/share/quartetto/workdirs/demo-lse_bbbbbbbbbbbbbbbb\nQT_TOKEN_PLACED\n";
+    const { caps, patches } = fakeCapsWithPolicy(
+      PROJECT_CONFIG,
+      { stdout },
+      [],
+      {
+        id: "ex1",
+        kind: "codex",
+        capabilities: [],
+        config: { ...AGENT_CONFIG.codex, platform: "darwin" },
+      },
+      { organizer: true },
+    );
+    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      project_id: "demo",
+      agent_id: "ex1",
+      host_id: "mac-a",
+      task_id: "tsk_aaaaaaaaaaaaaaaa",
+      goal: "# 記憶の整理役",
+      acceptance: ["organizer_run の記録が Hub に残る"],
+      constraints: ["コミット・push・PR をしない"],
+      work_kind: "docs",
+    })) as {
+      external_ref?: Record<string, unknown>;
+      error?: string;
+    };
+    expect(out.error).toBeUndefined();
+    expect(out.external_ref).toMatchObject({
+      organizer: true,
+      brief_branch: "main",
+      brief_pr: "none",
+      organizer_token_id: "tok_1",
+    });
+    // 開始の途中で印を残し、最後に控えをまとめて残す
+    expect(patches[0]?.body).toEqual({ external_ref_patch: { organizer: true } });
+  });
+
+  it("コミットも PR も無い整理役の報告は、ブランチ base のままで検証を通る", async () => {
+    const ctx: LeaseWithContext = {
+      lease: {
+        id: "lse_bbbbbbbbbbbbbbbb",
+        agent_id: "ex1",
+        host_id: "mac-a",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        external_ref: { organizer: true, brief_branch: "main", brief_pr: "none" },
+      },
+      worker: { id: "ex1", kind: "codex", capabilities: [], config: {} },
+      project: { id: "demo", repo: "https://github.com/sample-team/demo", config: PROJECT_CONFIG },
+      task: { id: "tsk_aaaaaaaaaaaaaaaa", title: "記憶の整理役", data: { organizer: true } },
+    };
+    const text = [
+      "```qt-report",
+      JSON.stringify({
+        lease_id: "lse_bbbbbbbbbbbbbbbb",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        status: "done",
+        summary: "整理しました",
+        pr: null,
+        branch: "main",
+        questions: [],
+        artifacts: [],
+      }),
+      "```",
+    ].join("\n");
+    const status = await verifyFinished(async () => ({ result: [] }), ctx, text);
+    expect(status.state).toBe("finished");
   });
 });

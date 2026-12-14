@@ -1,6 +1,7 @@
 import { readDeployed } from "./brief.js";
 import { deployWaitingText, syncDeployments } from "./deploy-gate.js";
 import { hubGet } from "./hub-client.js";
+import { isOrganizerTask } from "./organizer-lease.js";
 import { checkPrimaryWaits } from "./primary-wait.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
 import { type WakeContext, runMonitors } from "./wake-context.js";
@@ -26,6 +27,7 @@ export interface OpenTaskLike {
   status?: string;
   updated_at: string;
   data?: {
+    organizer?: boolean;
     waiting_on?: string | null;
     condition?: string | null;
     after_task?: string | null;
@@ -42,6 +44,7 @@ export function unstartedTasks(
 ): OpenTaskLike[] {
   return tasks
     .filter((task) => {
+      if (isOrganizerTask(task)) return false;
       if (task.status !== undefined && task.status !== "open") return false;
       if (waitsOutsideConductor(task)) return false;
       const waitingOn = task.data?.waiting_on;
@@ -78,7 +81,7 @@ export async function monitorTasks(ctx: WakeContext): Promise<void> {
     items?: (Omit<OpenTaskLike, "updated_at"> & { updated_at?: string })[];
   };
   for (const task of (interruptedOut.items ?? []).filter(
-    (t) => !waiting.has(t.id) && !waitsOutsideConductor(t),
+    (t) => !isOrganizerTask(t) && !waiting.has(t.id) && !waitsOutsideConductor(t),
   )) {
     add({
       kind: "task",

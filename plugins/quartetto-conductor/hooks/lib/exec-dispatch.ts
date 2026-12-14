@@ -14,6 +14,7 @@ import { HubRequestError, hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { humanOriginRefusal } from "./human-origin.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { type PrepareNote, runBrief, runCleanup, runPrepare } from "./lifecycle.js";
+import { isOrganizerLease } from "./organizer-lease.js";
 
 /** 調べ物の閉じの確かめ (research-follow-up) が読めるよう、lease に作業の種類を残す */
 function workKindOf(input: Record<string, unknown>): string {
@@ -74,14 +75,14 @@ async function dispatchBrief(
   },
 ) {
   const lease = ctx.lease;
-  const { branch, pr } = await briefBranchFor(
-    caps,
-    hubUrl,
-    ctx.project,
-    input,
-    taskId,
-    String(lease.id),
-  );
+  const organizer = isOrganizerLease(ctx);
+  // 整理役はコミットも PR も無いので、ブランチは base のまま、QT-PR は none にする
+  const { branch, pr } = organizer
+    ? {
+        branch: requireBranchPolicy(ctx.project.config, ctx.project.id).base,
+        pr: "none" as const,
+      }
+    : await briefBranchFor(caps, hubUrl, ctx.project, input, taskId, String(lease.id));
   const briefed = await runBrief(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
   const notes = [...prepared.notes, ...briefed.notes];
   const prepareOut = notes.length > 0 ? { prepare: notes } : {};
@@ -92,7 +93,11 @@ async function dispatchBrief(
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: briefConstraintsFor(input),
+    constraints: organizer
+      ? ((input.constraints as string[] | undefined) ?? [])
+      : briefConstraintsFor(input),
+    replaceDefaultConstraints: organizer,
+    deliverableOptional: organizer,
     extra:
       [input.extra as string | undefined, ...prepared.brief, ...briefed.brief]
         .filter(Boolean)
@@ -101,7 +106,12 @@ async function dispatchBrief(
   return {
     brief,
     prepareOut,
-    ref: { brief_branch: branch, brief_pr: pr, work_kind: workKindOf(input) },
+    ref: {
+      brief_branch: branch,
+      brief_pr: pr,
+      work_kind: workKindOf(input),
+      ...(organizer ? { organizer: true } : {}),
+    },
   };
 }
 
@@ -154,6 +164,16 @@ export async function execStart(caps: Caps, hubUrl: string, input: Obj): Promise
   } catch (err) {
     await releaseFailure(fetch, hubUrl, lease, "start_failed", String(err));
     throw err;
+  }
+  if (isOrganizerLease(ctx)) {
+    // 開始の途中でも Console と Conductor の起こしに出ないよう、先に印を Hub に残す
+    try {
+      await saveRef(fetch, hubUrl, lease, { organizer: true });
+      ctx.lease.external_ref = { ...(ctx.lease.external_ref ?? {}), organizer: true };
+    } catch (err) {
+      await releaseFailure(fetch, hubUrl, lease, "start_failed", String(err));
+      throw err;
+    }
   }
   const prepared = await runPrepare(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
   const refusal = prepared.refusal;

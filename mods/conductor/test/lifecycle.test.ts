@@ -233,3 +233,92 @@ it("同じ Claude エージェントでもコンテナでは台の作業フォ�
   ctx.host.config.platform = "linux";
   expect(names()).not.toContain("workload-budget");
 });
+
+describe("整理役の lease の段", () => {
+  function organizerLease(kind: string): LeaseWithContext {
+    const base = lease(kind) as unknown as Record<string, unknown>;
+    return {
+      ...base,
+      lease: {
+        id: "lse_0123456789abcdef",
+        task_id: "tsk_org",
+        external_ref: { organizer: true },
+      },
+      project: {
+        id: "demo",
+        repo: "https://example.invalid/demo.git",
+        config: { ...PROJECT_CONFIG },
+      },
+      task: { id: "tsk_org", title: "記憶の整理役", data: { organizer: true } },
+    } as unknown as LeaseWithContext;
+  }
+
+  it("コード作業向けの段を外し、整理役の段だけを当てる", () => {
+    const names = (kind: string) =>
+      LIFECYCLE_STEPS.filter((s) => s.appliesTo(organizerLease(kind))).map((s) => s.name);
+    expect(names("claude-api")).toEqual(["workload-budget", "organizer", "worker-plugin"]);
+    expect(names("codex")).toEqual(["workload-budget", "organizer"]);
+  });
+
+  it("別の clone を用意し、トークンは標準入力で権限600のファイルに置き、片付けで取り消して消す", async () => {
+    const scripts: { argv: string[]; stdin?: string }[] = [];
+    const posts: { url: string; body: Record<string, unknown> }[] = [];
+    const fakeCaps = {
+      fetch: async (url: string, init?: { method?: string; body?: string }) => {
+        const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        posts.push({ url, body });
+        const out = url.endsWith("/v1/organizer/tokens")
+          ? { id: "tok_1", token: "qto_secret_value" }
+          : { ok: true };
+        return { ok: true, status: 200, headers: {}, text: JSON.stringify(out) };
+      },
+      processRun: async (argv: string[], init?: { stdin?: string }) => {
+        scripts.push({ argv, stdin: init?.stdin });
+        const script = argv.at(-1) ?? "";
+        const stdout = script.includes("QT_WORKDIR=")
+          ? "QT_WORKDIR=/home/user/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef\n"
+          : script.includes("QT_TOKEN_PLACED")
+            ? "QT_TOKEN_PLACED\n"
+            : script.includes("QT_ORGANIZER_CLEANED")
+              ? "QT_ORGANIZER_CLEANED\n"
+              : "";
+        return { exitCode: 0, stdout, stderr: "" };
+      },
+    } as unknown as Caps;
+    const ctx = organizerLease("claude-api");
+    const step = LIFECYCLE_STEPS.find((s) => s.name === "organizer");
+    const prepared = await step?.prepare?.(fakeCaps, ctx, { hubUrl: "https://hub.example" });
+    expect(prepared).toMatchObject({
+      external_ref: {
+        organizer: true,
+        prepared_workdir: "/home/user/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef",
+        organizer_token_id: "tok_1",
+      },
+    });
+    expect(posts[0]).toEqual({
+      url: "https://hub.example/v1/organizer/tokens",
+      body: { lease_id: "lse_0123456789abcdef", delivery: "direct" },
+    });
+    const cloneScript = scripts[0]?.argv.at(-1) ?? "";
+    expect(cloneScript).toContain("git clone");
+    expect(cloneScript).toContain("workdirs/demo-lse_0123456789abcdef");
+    expect(cloneScript).not.toContain("qto_secret_value");
+    const tokenScript = scripts[1]?.argv.at(-1) ?? "";
+    expect(tokenScript).toContain("chmod 600");
+    expect(tokenScript).toContain("organizer-token-tsk_org");
+    expect(tokenScript).not.toContain("qto_secret_value");
+    expect(scripts[1]?.stdin).toBe("qto_secret_value");
+
+    ctx.lease.external_ref = {
+      organizer: true,
+      prepared_workdir: "/home/user/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef",
+      organizer_token_id: "tok_1",
+    };
+    await step?.cleanup?.(fakeCaps, ctx, "closed", { hubUrl: "https://hub.example" });
+    expect(posts.some((p) => p.url.endsWith("/v1/organizer/tokens/tok_1/revoke"))).toBe(true);
+    const cleanupScript = scripts.at(-1)?.argv.at(-1) ?? "";
+    expect(cleanupScript).toContain("organizer-token-tsk_org");
+    expect(cleanupScript).toContain("rm -rf");
+    expect(cleanupScript).toContain("workdirs/demo-lse_0123456789abcdef");
+  });
+});

@@ -630,6 +630,13 @@ describe("起床ループ (7.7)", () => {
         updated_at: "2026-11-29T00:00:00Z",
         data: { waiting_on: "hold", condition: "人間が着手を言うまで" },
       },
+      // 整理役のタスクは Conductor の起こしに出さない
+      {
+        id: "t11",
+        status: "open",
+        updated_at: "2026-11-28T00:00:00Z",
+        data: { organizer: true },
+      },
     ];
     expect(unstartedTasks(tasks, now).map((t) => t.id)).toEqual(["t6", "t7", "t1", "t9", "t3"]);
   });

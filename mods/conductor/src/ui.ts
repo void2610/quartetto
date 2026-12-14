@@ -27,18 +27,22 @@ export function buildPaneModel(summary: SummaryShape): PaneModel {
     title: "Quartetto",
     questions: (summary.agenda?.due ?? []).map((d) => d.content),
     prs: (summary.prs_needing_attention ?? []).map((p) => ({ ref: p.ref, state: p.state })),
-    leases: (summary.active_leases ?? []).map((l) => ({
-      id: l.id,
-      agent_id: l.agent_id,
-      project_id: l.project_id,
-    })),
+    leases: (summary.active_leases ?? [])
+      .filter((l) => l.external_ref?.organizer !== true)
+      .map((l) => ({
+        id: l.id,
+        agent_id: l.agent_id,
+        project_id: l.project_id,
+      })),
     open_tasks: openTasks,
   };
 }
 
 /** UI-03: ステータスライン */
 export function statusLineText(summary: SummaryShape): string {
-  const running = summary.active_leases?.length ?? 0;
+  const running = (summary.active_leases ?? []).filter(
+    (l) => l.external_ref?.organizer !== true,
+  ).length;
   const attention =
     (summary.prs_needing_attention?.length ?? 0) + (summary.agenda?.open_questions ?? 0);
   return `qt: 稼働 ${running} · 要対応 ${attention}`;
