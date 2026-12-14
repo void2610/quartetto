@@ -109,6 +109,7 @@ beforeAll(async () => {
     await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
     await readFile(join(migrationsDir, "0014_muse_keys.sql"), "utf8"),
     await readFile(join(migrationsDir, "0041_relay_agent_status.sql"), "utf8"),
+    await readFile(join(migrationsDir, "0053_organizer_tokens.sql"), "utf8"),
   ].join("\n");
   const statements: string[] = [];
   let current = "";

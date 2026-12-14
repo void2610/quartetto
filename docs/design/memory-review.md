@@ -79,6 +79,30 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT は、組が `GET /v1/candidates` の候補の組（エージェント・提供先・台）として出るかを確かめてから書く。候補に出ない組は 422 で断り、表は変えない。3つとも null の PUT は既定に戻すもので、候補の検査はしない。読みは HUB_TOKEN で通り、書き込みはプライマリの設定と同じく台のトークンでは通さず、HUB_TOKEN でだけ書ける。
 
+### 整理役のトークン
+
+クラウド以外の Worker で整理役を回すときは、HUB_TOKEN を渡さず、整理役の口だけに効く短い命のトークンを渡す。Hub の `organizer_tokens` は `id`・トークンの SHA-256（`token_hash`、引換前は null）・`lease_id`・期限（`expires_at`）・取り消し時刻（`revoked_at`）・引換コードの SHA-256（`redeem_code_hash`、null 可）・引換時刻（`redeemed_at`、null 可）・作成時刻（`created_at`）を持ち、平文は保存しない。寿命は発行から2時間で、引換しても延びない。期限切れ・取り消し済みのトークンは認証で 401 になり、通す口の一覧に無い口は 403 になる。
+
+発行と取り消しは HUB_TOKEN でだけできる。`POST /v1/organizer/tokens` は `{ lease_id, delivery }` を受ける。`delivery` が `direct` なら `{ id, token, expires_at }` を返し、平文はその1回だけ見える。`redeem` ならトークンをまだ作らず `{ id, redeem_code, expires_at }` を返す。Muse は指示書の引換コードを自分の鍵で `POST /v1/organizer/token` に `{ code }` として送り、`{ token, expires_at }` を受け取る。この口だけが Muse の鍵に足されている。引換コードは1回で失効し、2回目・期限切れ・取り消し済みは 401 になる。`POST /v1/organizer/tokens/:id/revoke` は取り消し時刻を書き、何度呼んでも同じ結果を返す。
+
+トークンで通るのは、整理役の指示書が実際に叩く次の口だけにする。agenda と Console の発言は読むだけ通る。`PUT /v1/artifacts` は本文の `kind` が `organizer_run` のときだけ通る。
+
+| メソッドとパス | すること |
+|---|---|
+| `GET /v1/artifacts` | 前回の `organizer_run` と dreaming の候補を読む |
+| `GET /v1/memories` | 記憶を読む |
+| `GET /v1/memory-reviews` | 見直しの項目を読む |
+| `GET /v1/utterances` | 人間の発言を読む |
+| `GET /v1/console/messages` | Console の発言を読む |
+| `GET /v1/agenda` | 訂正・苦情を読む |
+| `GET /v1/journal/:date` | その日の出来事を読む |
+| `POST /v1/memories` | 記憶を足す |
+| `POST /v1/memories/:id/supersede` | 記憶を置き換える |
+| `PATCH /v1/memories/:id` | 記憶を置き換え済み・消したにする |
+| `POST /v1/memory-reviews` | 見直しの項目を作る |
+| `POST /v1/memory-reviews/:id/applied` | 見直しの直しを済みにする |
+| `PUT /v1/artifacts`（`kind` は `organizer_run` だけ） | その回の記録を残す |
+
 ### 起こし方
 
 mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回に `organizerTick` で決める。
@@ -147,6 +171,9 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 | `GET /v1/dreaming/latest` | mod の整理役の見回り | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
 | `GET /v1/organizer/settings` | mod の整理役の見回り | 整理役の設定 `{ agent_id, provider_id, host_id }`。未設定・既定のときは3つとも null |
 | `PUT /v1/organizer/settings` | Console | `{ agent_id, provider_id, host_id }` で整理役の設定を書く。候補に出ない組は 422、3つとも null は既定に戻す。HUB_TOKEN でだけ書ける |
+| `POST /v1/organizer/tokens` | mod | `{ lease_id, delivery }` で整理役のトークンか引換コードを発行する。期限は発行から2時間。HUB_TOKEN でだけできる |
+| `POST /v1/organizer/token` | Muse | `{ code }` で引換コードをトークンに替える。1回だけ使える。Muse の鍵でだけできる |
+| `POST /v1/organizer/tokens/:id/revoke` | mod | 整理役のトークンを取り消す。何度呼んでも同じ結果。HUB_TOKEN でだけできる |
 | `PUT /v1/artifacts` | 整理役 | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }` |
 | `GET /v1/artifacts?kind=organizer_run&order=created&limit=1` | 整理役 | 最新の記録（前回の時刻）。`order=created` は作った順で、索引 `artifacts(kind, created_at)` で1行だけ読む |
 

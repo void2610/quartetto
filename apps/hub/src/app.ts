@@ -6,6 +6,11 @@ import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
+import {
+  d1OrganizerTokenLookup,
+  organizerTokenAllows,
+  organizerTokenRoutes,
+} from "./organizer-tokens.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
 import { consoleRoutes } from "./routes/console.js";
 import { deploymentRoutes } from "./routes/deployments.js";
@@ -72,12 +77,28 @@ export function createApp(): HubApp {
       c.req.header("Authorization"),
       c.env,
       d1MuseKeyLookup(c.env.DB),
+      d1OrganizerTokenLookup(c.env.DB),
     );
     if (principal.kind === "muse_key") {
-      // Muse の鍵は証明書・中継・ホスト鍵・道具の取得だけに限る
+      // Muse の鍵は証明書・中継・ホスト鍵・道具の取得・引換だけに限る
       const path = new URL(c.req.url).pathname;
       if (!museKeyAllows(c.req.method, path, principal.hosts)) {
         throw new ApiError("forbidden", "この鍵では使えない API です");
+      }
+    }
+    if (principal.kind === "organizer_token") {
+      const path = new URL(c.req.url).pathname;
+      let allowed = organizerTokenAllows(c.req.method, path);
+      if (allowed && c.req.method === "PUT" && path === "/v1/artifacts") {
+        // 記録は整理役の回のものだけに限るため、本文の kind まで確かめる
+        const body = (await c.req.raw
+          .clone()
+          .json()
+          .catch(() => null)) as { kind?: unknown } | null;
+        allowed = body?.kind === "organizer_run";
+      }
+      if (!allowed) {
+        throw new ApiError("forbidden", "このトークンでは使えない API です");
       }
     }
     c.set("principal", principal);
@@ -87,8 +108,13 @@ export function createApp(): HubApp {
         path: new URL(c.req.url).pathname,
       });
     }
+    // 平文を返す口は、冪等の保存に応答を残さないため除く
+    const secretPath = ["/v1/organizer/tokens", "/v1/organizer/token"].includes(
+      new URL(c.req.url).pathname,
+    );
     // H-06: POST の冪等キー
-    const idempotencyKey = c.req.method === "POST" ? c.req.header("Idempotency-Key") : undefined;
+    const idempotencyKey =
+      c.req.method === "POST" && !secretPath ? c.req.header("Idempotency-Key") : undefined;
     if (idempotencyKey) {
       const stored = await findStoredResponse(c.env.DB, idempotencyKey);
       if (stored) {
@@ -124,6 +150,7 @@ export function createApp(): HubApp {
   v1.route("/", deploymentRoutes());
   v1.route("/", memoryReviewRoutes());
   v1.route("/", dreamingRoutes());
+  v1.route("/", organizerTokenRoutes());
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
