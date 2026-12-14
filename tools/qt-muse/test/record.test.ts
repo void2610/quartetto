@@ -150,11 +150,11 @@ describe("files のパス整形とツリー", () => {
   });
 
   const rows: FileRow[] = [
-    { index: 0, name: "workspace", is_dir: true, depth: 0 },
-    { index: 1, name: "goals", is_dir: true, depth: 1 },
-    { index: 2, name: "a.md", is_dir: false, depth: 2 },
-    { index: 3, name: "b.md", is_dir: false, depth: 1 },
-    { index: 4, name: "MEMORY.md", is_dir: false, depth: 0 },
+    { index: 0, name: "workspace", is_dir: true, depth: 0, loading: false },
+    { index: 1, name: "goals", is_dir: true, depth: 1, loading: false },
+    { index: 2, name: "a.md", is_dir: false, depth: 2, loading: false },
+    { index: 3, name: "b.md", is_dir: false, depth: 1, loading: false },
+    { index: 4, name: "MEMORY.md", is_dir: false, depth: 0, loading: false },
   ];
 
   it("子は深さで範囲を切り、同名でも深さで区別する", () => {
