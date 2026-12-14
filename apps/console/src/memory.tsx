@@ -24,7 +24,7 @@ export interface MemoryViewProps {
   onAnswer: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onInstruction: (memoryId: string, text: string) => Promise<void>;
   onAdd: (input: ConsoleMemoryCreate) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string, keepalive?: boolean) => Promise<void>;
   /** 「今すぐ整理」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
   onDreamingRun: () => Promise<void>;
 }
@@ -133,6 +133,7 @@ export function MemoryView({
         });
       },
       commit: () => onDelete(id),
+      commitOnLeave: () => void onDelete(id, true).catch(() => undefined),
       onFailure: () => reload(),
     });
   };

@@ -356,7 +356,12 @@ export async function handleConsoleRequest(
   } catch (err) {
     // RPC 側の検証エラーなどは 400 として返す
     return Response.json(
-      { error: { code: "validation_failed", message: String(err) } },
+      {
+        error: {
+          code: "validation_failed",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      },
       { status: 400 },
     );
   }

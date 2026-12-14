@@ -5521,6 +5521,98 @@ describe("プロジェクト画面でタスクを消す", () => {
       vi.useRealTimers();
     }
   });
+
+  it("戻せる知らせの間にページを離れたら、6秒を待たず keepalive で送る", async () => {
+    vi.useFakeTimers();
+    try {
+      const onCancelTask = vi.fn(async () => undefined);
+      const { container } = render(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+      fireEvent.contextMenu(row);
+      await pickCtx(container, "タスクを消す");
+      expect(onCancelTask).not.toHaveBeenCalled();
+      await act(async () => {
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      expect(onCancelTask).toHaveBeenCalledTimes(1);
+      expect(onCancelTask).toHaveBeenCalledWith("tsk_0123456789abcdef", true);
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(onCancelTask).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("戻せる知らせの間にタブが隠れたら、その場で送る", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      const onCancelTask = vi.fn(async () => undefined);
+      const { container } = render(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+      fireEvent.contextMenu(row);
+      await pickCtx(container, "タスクを消す");
+      expect(onCancelTask).not.toHaveBeenCalled();
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(onCancelTask).toHaveBeenCalledTimes(1);
+      expect(onCancelTask).toHaveBeenCalledWith("tsk_0123456789abcdef");
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("Hub に断られたら理由を画面に出し、行を戻す", async () => {
+    vi.useFakeTimers();
+    try {
+      const reason = "開いた PR (owner/repo#9) があるため消せません";
+      const onCancelTask = vi.fn(async () => {
+        throw new Error(reason);
+      });
+      const { container } = render(
+        <AppView
+          snapshot={snapshot}
+          now={now}
+          route="#/projects/demo"
+          onCancelTask={onCancelTask}
+        />,
+      );
+      const row = container.querySelector('[data-task-row="tsk_0123456789abcdef"]') as HTMLElement;
+      fireEvent.contextMenu(row);
+      await pickCtx(container, "タスクを消す");
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+        await Promise.resolve();
+      });
+      expect(screen.getByText(`消せませんでした（${reason}）`)).toBeTruthy();
+      expect(container.querySelector('[data-task-row="tsk_0123456789abcdef"]')).not.toBeNull();
+      // 理由は通常の知らせ (1.6秒) より長く出す
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByText(`消せませんでした（${reason}）`)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("判断待ちカードの「…」と画面遷移のアニメーション", () => {

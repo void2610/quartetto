@@ -427,6 +427,31 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(cancelled.status).toBe(200);
     expect(rpcCalls.slice(before)).toEqual([{ cancel: "tsk_a" }]);
   });
+  it("Hub がタスクの取り消しを断ったら、理由をそのまま返す", async () => {
+    const token = await sign(validPayload);
+    const reason = "開いた PR (owner/repo#9) があるため消せません";
+    const e = {
+      ...env,
+      ACCESS_JWKS_JSON: JSON.stringify(jwks),
+      HUB: {
+        ...env.HUB,
+        cancelTask: async () => {
+          throw new Error(reason);
+        },
+      } as ConsoleEnv["HUB"],
+    };
+    const res = await handleConsoleRequest(
+      new Request("https://console.example/api/tasks/tsk_a/cancel", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      e,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toBe(reason);
+  });
   it("起動・終了は conductorPower の RPC へ届き、頼めなければ 503 で理由を返す", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
