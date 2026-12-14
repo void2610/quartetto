@@ -237,7 +237,7 @@ describe("Console の記憶の整理役の項目 (memoryData)", () => {
       .run();
     rec.reset();
     const data = await createConsoleService(env.DB).memoryData();
-    expect(data.organizer).toEqual({
+    expect(data.organizer).toMatchObject({
       last_run_at: "2099-01-01T00:00:00.000Z",
       trigger: "now",
       changed: 1,

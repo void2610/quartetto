@@ -1,6 +1,7 @@
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
@@ -151,5 +152,112 @@ describe("整理役の設定 (organizer_settings)", () => {
     const res = await req("/v1/organizer/settings");
     expect(res.status).toBe(200);
     expect(res.body).toEqual(settings);
+  });
+
+  it("Console の記憶の画面へ、設定と起こせる組と前回の担当・失敗を返す", async () => {
+    const service = createConsoleService(env.DB);
+    const settings = { agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" };
+    const saved = await service.updateOrganizerSettings(settings);
+    expect(saved.ok).toBe(true);
+    if (saved.ok) expect(saved.settings.updated_at).toBeTruthy();
+
+    await env.DB.prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'organizer_run', ?, NULL, ?, ?, ?)",
+    )
+      .bind(
+        "art_organizer_run_a",
+        "organizer-run-a",
+        JSON.stringify({
+          trigger: "daily",
+          changed: [{}, {}, {}],
+          reviews: [{}],
+          agent: settings,
+        }),
+        "2026-12-03T07:00:00.000Z",
+        "2026-12-03T07:00:00.000Z",
+      )
+      .run();
+    const data = await service.memoryData();
+    expect(data.organizer?.settings).toMatchObject(settings);
+    expect(data.organizer?.choices).toContainEqual({
+      ...settings,
+      label: "provider-a × host-a",
+      available: true,
+    });
+    expect(data.organizer?.choices?.some((c) => c.label === "worker-a × host-a")).toBe(true);
+    expect(data.organizer?.waiting_reason).toBeNull();
+    expect(data.organizer?.run_agent).toBe("provider-a × host-a");
+    expect(data.organizer?.run_failed).toBe(false);
+    expect(data.organizer?.run_error).toBeNull();
+    expect(data.organizer?.changed).toBe(3);
+    expect(data.organizer?.reviews).toBe(1);
+  });
+
+  it("候補に出ない組の Console からの保存は 422 の結果で返し、表は変わらない", async () => {
+    const service = createConsoleService(env.DB);
+    const result = await service.updateOrganizerSettings({
+      agent_id: "missing",
+      provider_id: null,
+      host_id: null,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(422);
+      expect(result.error).toContain("候補にありません");
+    }
+    const data = await service.memoryData();
+    expect(data.organizer?.settings).toMatchObject({
+      agent_id: "claude-api",
+      provider_id: "provider-a",
+      host_id: "host-a",
+    });
+  });
+
+  it("選んだ組が起こせなくなると、選択を残して待機の理由を返す", async () => {
+    const service = createConsoleService(env.DB);
+    await env.DB.prepare("UPDATE providers SET enabled = 0 WHERE id = 'provider-a'").run();
+    try {
+      const data = await service.memoryData();
+      expect(data.organizer?.choices).toContainEqual({
+        agent_id: "claude-api",
+        provider_id: "provider-a",
+        host_id: "host-a",
+        label: "provider-a × host-a",
+        available: false,
+      });
+      expect(data.organizer?.waiting_reason).toBe("provider-a は使わない設定です");
+    } finally {
+      await env.DB.prepare("UPDATE providers SET enabled = 1 WHERE id = 'provider-a'").run();
+    }
+  });
+
+  it("前回の失敗と担当が data にあれば返し、無ければ出さない形にする", async () => {
+    const service = createConsoleService(env.DB);
+    const insertRun = async (id: string, at: string, data: Record<string, unknown>) => {
+      await env.DB.prepare(
+        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'organizer_run', ?, NULL, ?, ?, ?)",
+      )
+        .bind(id, id, JSON.stringify(data), at, at)
+        .run();
+    };
+    await insertRun("art_organizer_run_b", "2026-12-03T08:00:00.000Z", {
+      trigger: "now",
+      agent: "worker-a × host-a",
+      error: "HTTP 502 で止まりました",
+    });
+    const failed = await service.memoryData();
+    expect(failed.organizer?.run_agent).toBe("worker-a × host-a");
+    expect(failed.organizer?.run_failed).toBe(true);
+    expect(failed.organizer?.run_error).toBe("HTTP 502 で止まりました");
+
+    await insertRun("art_organizer_run_c", "2026-12-03T09:00:00.000Z", {
+      trigger: "now",
+      changed: [],
+      reviews: [],
+    });
+    const plain = await service.memoryData();
+    expect(plain.organizer?.run_agent).toBeNull();
+    expect(plain.organizer?.run_failed).toBe(false);
+    expect(plain.organizer?.run_error).toBeNull();
   });
 });

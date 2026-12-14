@@ -76,6 +76,7 @@ export function RouteContent({
           onAdd={props.onAddMemory ?? (async () => undefined)}
           onDelete={props.onDeleteMemory ?? (async () => undefined)}
           onDreamingRun={props.onDreamingRun ?? (async () => undefined)}
+          onOrganizerSettingsSave={props.onOrganizerSettingsSave}
         />
       );
     case "conductor":
