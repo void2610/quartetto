@@ -28,6 +28,7 @@ interface World {
   setBucket: (bucket: string) => void;
   setDreaming: (createdAt: number | null) => void;
   setDreamingRef: (ref: string) => void;
+  setSettingsStatus: (status: number | null) => void;
 }
 
 function world(): World {
@@ -37,9 +38,18 @@ function world(): World {
   let dreaming: number | null = null;
   let dreamingRef = "dreaming:x";
   let bucket = "SESSION_STATUS_BUCKET_WORKING";
+  let settingsStatus: number | null = null;
   let n = 0;
   const caps = {
     fetch: async (url: string) => {
+      if (url.includes("/v1/organizer/settings") && settingsStatus !== null) {
+        return {
+          ok: false,
+          status: settingsStatus,
+          headers: {},
+          text: JSON.stringify({ error: { code: "not_found", message: "ありません" } }),
+        };
+      }
       const body = url.includes("/v1/memory-reviews")
         ? { items: answered.map((t) => ({ answered_at: new Date(t).toISOString() })) }
         : url.includes("/v1/dreaming/latest")
@@ -93,6 +103,9 @@ function world(): World {
     setDreamingRef: (ref) => {
       dreamingRef = ref;
     },
+    setSettingsStatus: (status) => {
+      settingsStatus = status;
+    },
   };
 }
 
@@ -118,6 +131,23 @@ describe("記憶の整理役の起動", () => {
     expect(String(created(w)[0]?.input.prompt)).toContain("# 記憶の整理役");
     // CLAUDE.md と仕組みに照らすため、リポジトリを読めるようにして起こす
     expect(created(w)[0]?.input).toMatchObject({ source_url: ORGANIZER_REPO_URL });
+  });
+
+  it("設定の読み取りが404なら未設定としてクラウドで起こし、500なら起こさず待つ", async () => {
+    const w = world();
+    w.setSettingsStatus(404);
+    const r = await organizerTick(w.caps, HUB, T0);
+    expect(r.started?.sessionId).toBe("session_1");
+    expect(created(w)).toHaveLength(1);
+
+    resetOrganizer();
+    const w2 = world();
+    w2.setSettingsStatus(500);
+    const r2 = await organizerTick(w2.caps, HUB, T0);
+    expect(r2.started).toBeUndefined();
+    expect(r2.waiting).toContain("整理役の設定を読めませんでした");
+    expect(created(w2)).toHaveLength(0);
+    expect(organizerState().lastDailyDate).toBeNull();
   });
 
   it("同じ日のうちは、終わった後も毎日の分では起こし直さない", async () => {
@@ -392,6 +422,7 @@ describe("設定があるときの lease の整理役", () => {
     let status: Record<string, unknown> = { state: "working" };
     let runs: { created_at: string; data: Record<string, unknown> }[] = [];
     let startError: { error: string; code?: string } | null = null;
+    let closeErrors: Partial<Record<"close" | "cancel", string>> = {};
     const caps = {
       fetch: async (url: string, init?: { method?: string; body?: string }) => {
         const method = init?.method ?? "GET";
@@ -435,6 +466,8 @@ describe("設定があるときの lease の整理役", () => {
       leaseStatus: async () => status,
       closeLease: async (_caps: Caps, _hub: string, leaseId: string, mode: "close" | "cancel") => {
         closes.push({ leaseId, mode });
+        const message = closeErrors[mode];
+        if (message) throw new Error(message);
         return { ok: true };
       },
     };
@@ -455,6 +488,9 @@ describe("設定があるときの lease の整理役", () => {
       },
       setStartError: (e: typeof startError) => {
         startError = e;
+      },
+      setCloseErrors: (e: typeof closeErrors) => {
+        closeErrors = e;
       },
     };
   }
@@ -536,8 +572,12 @@ describe("設定があるときの lease の整理役", () => {
     expect(taskPatch?.body.data).toMatchObject({ organizer_failures: 1 });
     expect(organizerState().lastDailyDate).toBeNull();
     expect(organizerState().lastStartAt).toBe(0);
-    // 次の見回りで再試行し、連続失敗の回数を次のタスクへ引き継ぐ
-    const retry = await organizerTick(w.caps, HUB, T0 + 7 * MIN, w.deps);
+    // 失敗の直後は起こさず、30分空けてから再試行し、連続失敗の回数を次のタスクへ引き継ぐ
+    const early = await organizerTick(w.caps, HUB, T0 + 7 * MIN, w.deps);
+    expect(early.startedLease).toBeUndefined();
+    expect(early.waiting).toContain("30分");
+    expect(w.starts).toHaveLength(1);
+    const retry = await organizerTick(w.caps, HUB, T0 + 35 * MIN, w.deps);
     expect(retry.startedLease?.leaseId).toBe("lse_org");
     const taskPosts = w.posts.filter((p) => p.url.endsWith("/v1/tasks"));
     expect(taskPosts.at(-1)?.body.data).toMatchObject({ organizer_failures: 1 });
@@ -561,6 +601,65 @@ describe("設定があるときの lease の整理役", () => {
     expect(w.posts.some((p) => p.method === "PUT")).toBe(false);
     expect(organizerState().failures).toBeNull();
     expect(organizerState().lastDailyDate).toBeNull();
+  });
+
+  it("失敗した回の close が断られたら cancel で閉じ直す", async () => {
+    const w = leaseWorld();
+    await organizerTick(w.caps, HUB, T0, w.deps);
+    w.setCloseErrors({ close: "未 push の変更があります" });
+    w.setStatus({ state: "needs_input", questions: ["qt-report がありません"] });
+    const r = await organizerTick(w.caps, HUB, T0 + 5 * MIN, w.deps);
+    expect(r.failed?.error).toBe("qt-report がありません");
+    expect(w.closes).toEqual([
+      { leaseId: "lse_org", mode: "close" },
+      { leaseId: "lse_org", mode: "cancel" },
+    ]);
+  });
+
+  it("cancel も失敗したら、その理由を失敗の organizer_run に残す", async () => {
+    const w = leaseWorld();
+    await organizerTick(w.caps, HUB, T0, w.deps);
+    w.setCloseErrors({ close: "未 push の変更があります", cancel: "台に届きません" });
+    w.setStatus({ state: "needs_input", questions: ["qt-report がありません"] });
+    const r = await organizerTick(w.caps, HUB, T0 + 5 * MIN, w.deps);
+    expect(r.failed?.error).toContain("台に届きません");
+    const failedRun = w.posts.find((p) => p.method === "PUT" && p.url.endsWith("/v1/artifacts"));
+    expect((failedRun?.body.data as Record<string, unknown>)?.error).toContain("台に届きません");
+  });
+
+  it("完了した回の close が断られたら cancel で閉じ直し、日付は進める", async () => {
+    const w = leaseWorld();
+    await organizerTick(w.caps, HUB, T0, w.deps);
+    w.setCloseErrors({ close: "未 push の変更があります" });
+    w.setStatus({ state: "finished", report: { status: "done" } });
+    w.setRuns([
+      { created_at: new Date(T0 + 10 * MIN).toISOString(), data: { trigger: "daily", agent } },
+    ]);
+    const done = await organizerTick(w.caps, HUB, T0 + 11 * MIN, w.deps);
+    expect(done.completed).toBe("lse_org");
+    expect(done.error).toBeUndefined();
+    expect(w.closes).toEqual([
+      { leaseId: "lse_org", mode: "close" },
+      { leaseId: "lse_org", mode: "cancel" },
+    ]);
+    expect(organizerState().lastDailyDate).toBe("2026-12-04");
+  });
+
+  it("完了した回で cancel も失敗したら、理由を organizer_run に残し、日付は進める", async () => {
+    const w = leaseWorld();
+    await organizerTick(w.caps, HUB, T0, w.deps);
+    w.setCloseErrors({ close: "未 push の変更があります", cancel: "台に届きません" });
+    w.setStatus({ state: "finished", report: { status: "done" } });
+    w.setRuns([
+      { created_at: new Date(T0 + 10 * MIN).toISOString(), data: { trigger: "daily", agent } },
+    ]);
+    const done = await organizerTick(w.caps, HUB, T0 + 11 * MIN, w.deps);
+    expect(done.completed).toBe("lse_org");
+    expect(done.error).toContain("台に届きません");
+    const failedRun = w.posts.find((p) => p.method === "PUT" && p.url.endsWith("/v1/artifacts"));
+    expect(failedRun?.body.data).toMatchObject({ status: "failed", trigger: "daily", agent });
+    expect((failedRun?.body.data as Record<string, unknown>)?.error).toContain("台に届きません");
+    expect(organizerState().lastDailyDate).toBe("2026-12-04");
   });
 
   it("指示書はトークンのファイルの読み方と担当の組を書き、値は書かず、前回は失敗を飛ばす", () => {
