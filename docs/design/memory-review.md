@@ -116,16 +116,16 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 
 契機が重なったときは、毎日・人間の指示・会話・dreaming の提案の順で1つを選ぶ。どの契機で起こしても、指示書とすることは同じ。
 
-- 設定が無いときは、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に、`source_url` を quartetto のリポジトリにして作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。
+- 設定が無いときは、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に、`source_url` を quartetto のリポジトリにして作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。設定の読み取りが 404（設定の口が無い古い Hub）のときも未設定としてこの経路に進み、それ以外の読み取りの失敗は起こさず次の見回りで再試行する。
 - 設定があるときは、まず設定の組が `GET /v1/candidates?requires=` の候補に出て今すぐ起こせるかを見る。候補に出ない・空きが無い・まだ lease で起こせない種類（互換 API と Codex 以外）の回は起こさず、日付も進めず、次の見回りで再試行する。クラウドへは落とさない。
 - lease で起こすときは、`data.organizer` の印を付けた整理役のタスクを作り、`qt_exec_start` と同じ `execStart` で、プロジェクト quartetto・設定の組で lease を取る。QT-BRANCH は base のまま、QT-PR は `none` で、コミットも PR も無い。コード作業向けの準備の段（ブランチ切り替え・未 push の確認・進み具合の Artifact・指示書の決まりの追記）は当てない。
 - 整理役の段（`organizer`）が、台に整理役用の別の clone（`~/.local/share/quartetto/workdirs/<リポジトリ>-<lease_id>`）を用意し、人間の clone のブランチは切り替えない。トークンは `POST /v1/organizer/tokens`（`delivery: "direct"`、lease_id 付き）で発行し、台の `~/.local/share/quartetto/organizer-token-<タスクの ID>` に権限 600 で置く。指示書には値ではなく、ファイルから読んで `Authorization` ヘッダーに使う手順だけを書く。閉じるときは段が必ずトークンを取り消し、ファイルと clone を消す。
 - 整理役のタスクと lease は、Console のタスク一覧・終わったタスク・検索・lease 一覧と、Conductor の起こしに出さない。タスクの `data.organizer` と lease の控えの印で判定する。
-- lease の回は、報告の検証が通り、その回の `organizer_run`（`data.trigger` と `data.agent` がその回と合うもの）があることを確かめてから、毎日の日付と最後に起こした時刻（起こした時刻まで）を進める。報告が検証を通らない回と、2 時間たっても `organizer_run` が無い回は、lease を閉じてトークンを取り消し、mod が `data` を `{ status: "failed", error, trigger, agent }` とした `organizer_run` を残す。日付は進めず、次の見回りで再試行し、同じ契機で続いた失敗の回数をタスクの `data.organizer_failures` に数えて次の回へ引き継ぐ。成功したら数え直す。
+- lease の回は、報告の検証が通り、その回の `organizer_run`（`data.trigger` と `data.agent` がその回と合うもの）があることを確かめてから、毎日の日付と最後に起こした時刻（起こした時刻まで）を進める。報告が検証を通らない回と、2 時間たっても `organizer_run` が無い回は、lease を閉じてトークンを取り消し、mod が `data` を `{ status: "failed", error, trigger, agent }` とした `organizer_run` を残す。日付は進めず、次の起こしまで30分空けて再試行し、同じ契機で続いた失敗の回数をタスクの `data.organizer_failures` に数えて次の回へ引き継ぐ。成功したら数え直す。lease の close が断られたら cancel で閉じ直し、どちらも失敗したらその理由も `organizer_run` の `error` に残す。
 - 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
 - 走っているクラウドのセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
 - 人間が dreaming を頼んだら、Conductor が `qt_dreaming_run` で Hub の `POST /v1/dreaming/run` を叩く。Hub はその日の cron の分（ref は `dreaming:<日付>`）が済んでいても洗い出しを回し、ref を `dreaming:<日付>T<時:分>`（日本時間）にして提案を作る。cron は `dreaming:<日付>` で同じ日の2回目を飛ばす。昇格の候補の agenda の ref は `promotion:` に提案の ref の `dreaming:` より後ろを付けたもの。
-- 走っているセッションか lease・最後に起こした時刻・毎日の分を済ませた日付・続いた失敗の回数・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
+- 走っているセッションか lease・最後に起こした時刻・毎日の分を済ませた日付・続いた失敗の回数・最後に失敗した時刻・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
 
 ### すること
 

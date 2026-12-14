@@ -1,5 +1,4 @@
-// 整理役を lease で回すときの準備と後片付け (docs/design/memory-review.md)。
-// 人間の clone を切り替えず、整理役用の別の clone と、整理役の口だけに効くトークンのファイルを台に置く
+// 整理役の lease の準備と後片付け。人間の clone を切り替えないため、別の clone とトークンのファイルを台に置く (docs/design/memory-review.md)
 import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
 import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
