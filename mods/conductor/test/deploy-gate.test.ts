@@ -241,12 +241,20 @@ describe("デプロイの記録の同期", () => {
     waiting: unknown[];
     ancestors: Record<string, boolean>;
     paths?: string[];
+    artifacts?: unknown[];
   }) {
     const posts: { url: string; body: Record<string, unknown> }[] = [];
     const puts: Record<string, unknown>[] = [];
     let waiting = opts.waiting;
     const caps = {
       fetch: async (url: string, init: { method: string; body?: string }) => {
+        if (init.method === "GET" && String(url).includes("/v1/artifacts")) {
+          return {
+            ok: true,
+            status: 200,
+            text: JSON.stringify({ items: opts.artifacts ?? [] }),
+          };
+        }
         if (init.method === "GET") {
           return {
             ok: true,
@@ -378,6 +386,117 @@ describe("デプロイの記録の同期", () => {
         body: { surface: "console", sha: HEAD, includes: [SHA] },
       },
     ]);
+  });
+
+  it("main に無い前のコミットは、後から登録された main 入りでデプロイ済みのコミットで superseded になり待ちから抜ける", async () => {
+    const oldSha = "c".repeat(40);
+    const mainSha = "a".repeat(40);
+    const refOf = (sha: string) => `https://github.com/sample-team/quartetto/commit/${sha}`;
+    const artifact = (sha: string, createdAt: string, leaseId: string) => ({
+      kind: "commit",
+      ref: refOf(sha),
+      lease_id: leaseId,
+      state: null,
+      created_at: createdAt,
+      data: { deploy: { sha, surfaces: ["hub"] } },
+    });
+    const { caps, puts } = syncCaps({
+      deployed: { hub: { sha: HEAD, at: "2026-12-14T00:00:00.000Z" } },
+      waiting: [
+        {
+          task_id: "tsk_0123456789abcdef",
+          title: "整理役の設定",
+          surfaces: ["hub"],
+          commits: [
+            { sha: oldSha, surfaces: ["hub"] },
+            { sha: mainSha, surfaces: [] },
+          ],
+        },
+      ],
+      ancestors: {
+        [`${mainSha}..origin/main`]: true,
+        [`${mainSha}..${HEAD}`]: true,
+      },
+      artifacts: [
+        artifact(mainSha, "2026-12-14T01:00:00.000Z", "lse_0123456789abcdef"),
+        artifact(oldSha, "2026-12-14T00:00:00.000Z", "lse_fedcba9876543210"),
+      ],
+    });
+    const waiting = await syncDeployments(caps, "https://hub.example", "/repo", { hub: HEAD });
+    expect(puts).toEqual([
+      {
+        kind: "commit",
+        ref: refOf(oldSha),
+        task_id: "tsk_0123456789abcdef",
+        lease_id: "lse_fedcba9876543210",
+        state: "superseded",
+      },
+    ]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("前のコミットしかないタスクは、まだ main に入っていなくても superseded にしない", async () => {
+    const oldSha = "c".repeat(40);
+    const { caps, puts } = syncCaps({
+      deployed: {},
+      waiting: [
+        {
+          task_id: "tsk_0123456789abcdef",
+          title: "整理役の設定",
+          surfaces: ["hub"],
+          commits: [{ sha: oldSha, surfaces: ["hub"] }],
+        },
+      ],
+      ancestors: {},
+      artifacts: [
+        {
+          kind: "commit",
+          ref: `https://github.com/sample-team/quartetto/commit/${oldSha}`,
+          lease_id: "lse_0123456789abcdef",
+          state: null,
+          created_at: "2026-12-14T00:00:00.000Z",
+          data: { deploy: { sha: oldSha, surfaces: ["hub"] } },
+        },
+      ],
+    });
+    const waiting = await syncDeployments(caps, "https://hub.example", "/repo", {});
+    expect(puts).toEqual([]);
+    expect(waiting).toHaveLength(1);
+  });
+
+  it("main 入りのコミットが前のコミットより先に登録されていたら superseded にしない", async () => {
+    const oldSha = "c".repeat(40);
+    const mainSha = "a".repeat(40);
+    const refOf = (sha: string) => `https://github.com/sample-team/quartetto/commit/${sha}`;
+    const artifact = (sha: string, createdAt: string) => ({
+      kind: "commit",
+      ref: refOf(sha),
+      lease_id: "lse_0123456789abcdef",
+      state: null,
+      created_at: createdAt,
+      data: { deploy: { sha, surfaces: ["hub"] } },
+    });
+    const { caps, puts } = syncCaps({
+      deployed: {},
+      waiting: [
+        {
+          task_id: "tsk_0123456789abcdef",
+          title: "整理役の設定",
+          surfaces: ["hub"],
+          commits: [
+            { sha: oldSha, surfaces: ["hub"] },
+            { sha: mainSha, surfaces: [] },
+          ],
+        },
+      ],
+      ancestors: { [`${mainSha}..origin/main`]: true },
+      artifacts: [
+        artifact(oldSha, "2026-12-14T01:00:00.000Z"),
+        artifact(mainSha, "2026-12-14T00:00:00.000Z"),
+      ],
+    });
+    await syncDeployments(caps, "https://hub.example", "/repo", {});
+    expect(puts).toEqual([]);
   });
 
   it("待ちの1行は題と面で出す", () => {

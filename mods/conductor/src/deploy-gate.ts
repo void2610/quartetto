@@ -85,6 +85,14 @@ async function isAncestorState(
     await git(processRun, root, ["fetch", "-q", "origin", "main"]);
     r = await git(processRun, root, ["merge-base", "--is-ancestor", sha, target]);
   }
+  if (r && r.exitCode > 1) {
+    // 載せ直し前のコミットは main の取得では来ないため、sha そのものを取って判定できるようにする
+    for (const ref of [sha, target]) {
+      if (/^[0-9a-f]{7,40}$/i.test(ref))
+        await git(processRun, root, ["fetch", "-q", "origin", ref]);
+    }
+    r = await git(processRun, root, ["merge-base", "--is-ancestor", sha, target]);
+  }
   if (!r || r.exitCode > 1) return null;
   return r.exitCode === 0;
 }
@@ -158,6 +166,66 @@ export interface LeaseCommitArtifact {
   lease_id?: string | null;
   state?: string | null;
   data?: Record<string, unknown> | null;
+  created_at?: string | null;
+}
+
+function commitShaOf(item: LeaseCommitArtifact): string | null {
+  const deploy = item.data?.deploy as Record<string, unknown> | undefined;
+  if (typeof deploy?.sha === "string" && deploy.sha) return deploy.sha.toLowerCase();
+  const parsed = parseCommitUrl(item.ref);
+  return parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === QUARTETTO_REPO
+    ? parsed.sha
+    : null;
+}
+
+/** main に入ったコミットが後から登録されたら、main に無い前のコミットは置き換わったものとして外す */
+async function supersedeCommitsReplacedOnMain(
+  processRun: ProcessRun,
+  root: string,
+  hub: { fetch: HubFetch; url: string },
+  taskId: string,
+  items: readonly LeaseCommitArtifact[],
+  keepShas: readonly string[] = [],
+): Promise<boolean> {
+  const commits = items.flatMap((item) => {
+    if (item.kind !== "commit" || item.state === "superseded" || !item.created_at) return [];
+    const sha = commitShaOf(item);
+    return sha ? [{ item, sha, createdAt: item.created_at }] : [];
+  });
+  const hasLaterPair = commits.some((old) =>
+    commits.some((later) => later.sha !== old.sha && later.createdAt > old.createdAt),
+  );
+  if (!hasLaterPair) return false;
+  // 手元の origin/main が古いと main 入りを祖先でないと誤るため、判定の前に取り直す
+  await git(processRun, root, ["fetch", "-q", "origin", "main"]);
+  const onMain = new Map<string, boolean | null>();
+  for (const commit of commits) {
+    if (!onMain.has(commit.sha)) {
+      onMain.set(commit.sha, await isAncestorState(processRun, root, commit.sha, "origin/main"));
+    }
+  }
+  let superseded = false;
+  for (const old of commits) {
+    if (keepShas.some((keep) => old.sha.startsWith(keep) || keep.startsWith(old.sha))) continue;
+    if (onMain.get(old.sha) !== false) continue;
+    const replacedOnMain = commits.some(
+      (later) =>
+        later.sha !== old.sha && later.createdAt > old.createdAt && onMain.get(later.sha) === true,
+    );
+    if (!replacedOnMain) continue;
+    const ok = await hubPut(hub.fetch, hub.url, "/v1/artifacts", {
+      kind: "commit",
+      ref: old.item.ref,
+      task_id: taskId,
+      ...(old.item.lease_id ? { lease_id: old.item.lease_id } : {}),
+      state: "superseded",
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (ok) superseded = true;
+  }
+  return superseded;
 }
 
 /** 載せ直しで置き換わった前のコミットは main に入らないので、祖先でないものだけ superseded にする */
@@ -188,16 +256,10 @@ export async function supersedeReplacedCommits(
       }).catch(() => null)) as { items?: LeaseCommitArtifact[] } | null
     )?.items ??
     [];
+  const handledShas: string[] = [...newShas];
   for (const item of items) {
     if (item.kind !== "commit" || item.lease_id !== leaseId) continue;
-    const deploy = item.data?.deploy as Record<string, unknown> | undefined;
-    const parsed = parseCommitUrl(item.ref);
-    const sha =
-      typeof deploy?.sha === "string"
-        ? deploy.sha.toLowerCase()
-        : parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === QUARTETTO_REPO
-          ? parsed.sha
-          : null;
+    const sha = commitShaOf(item);
     if (!sha) continue;
     if (item.state === "superseded") {
       // 報告がそのコミット自体を持ってきたら、いまの版として待ちに戻す
@@ -222,6 +284,7 @@ export async function supersedeReplacedCommits(
       }
     }
     if (!replaced) continue;
+    handledShas.push(sha);
     await hubPut(hub.fetch, hub.url, "/v1/artifacts", {
       kind: "commit",
       ref: item.ref,
@@ -230,6 +293,7 @@ export async function supersedeReplacedCommits(
       state: "superseded",
     }).catch(() => undefined);
   }
+  await supersedeCommitsReplacedOnMain(processRun, root, hub, taskId, items, handledShas);
 }
 
 export interface DeployWaitingCommit {
@@ -301,6 +365,31 @@ export async function syncDeployments(
     }
   }
   if (reclassified) waiting = await fetchDeployWaiting(caps, hubUrl);
+
+  // 登録の時点で拾い損ねた置き換わりも、待ちの見直しで外せるようにする
+  let superseded = false;
+  for (const task of waiting) {
+    if (!task.commits.some((commit) => commit.surfaces.length > 0)) continue;
+    const items = (
+      (await hubGet(caps.fetch, hubUrl, "/v1/artifacts", {
+        task_id: task.task_id,
+        limit: "200",
+      }).catch(() => null)) as { items?: LeaseCommitArtifact[] } | null
+    )?.items;
+    if (!items) continue;
+    if (
+      await supersedeCommitsReplacedOnMain(
+        caps.processRun,
+        root,
+        { fetch: caps.fetch, url: hubUrl },
+        task.task_id,
+        items,
+      )
+    ) {
+      superseded = true;
+    }
+  }
+  if (superseded) waiting = await fetchDeployWaiting(caps, hubUrl);
 
   let posted = false;
   for (const surface of DEPLOY_SURFACES) {
