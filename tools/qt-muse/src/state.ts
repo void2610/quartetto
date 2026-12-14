@@ -1,7 +1,7 @@
 // qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した部分。
 // サイドチャット走査の控え (前回の表示と走査結果) の読み書きもここに置く。
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { autoPermissionApproval } from "@quartetto/core/pure/permission-approval";
@@ -535,28 +535,31 @@ function sideChatScanPath(key: string, dir: string): string {
   return join(dir, `${safe}.json`);
 }
 
+function parseSideChatScanRecord(raw: Partial<SideChatScanRecord>): SideChatScanRecord | null {
+  if (typeof raw.fingerprint !== "string" || typeof raw.unchanged_since !== "string") {
+    return null;
+  }
+  const found =
+    raw.found && typeof raw.found.title === "string" && typeof raw.found.text === "string"
+      ? { title: raw.found.title, text: raw.found.text }
+      : null;
+  return {
+    fingerprint: raw.fingerprint,
+    unchanged_since: raw.unchanged_since,
+    ...(typeof raw.last_scan_at === "string" ? { last_scan_at: raw.last_scan_at } : {}),
+    found,
+  };
+}
+
 /** lease ごとの走査の控えを読む。無ければ・読めなければ null */
 export function readSideChatScanRecord(
   key: string,
   dir: string = SIDE_CHAT_SCAN_DIR,
 ): SideChatScanRecord | null {
   try {
-    const raw = JSON.parse(
-      readFileSync(sideChatScanPath(key, dir), "utf8"),
-    ) as Partial<SideChatScanRecord>;
-    if (typeof raw.fingerprint !== "string" || typeof raw.unchanged_since !== "string") {
-      return null;
-    }
-    const found =
-      raw.found && typeof raw.found.title === "string" && typeof raw.found.text === "string"
-        ? { title: raw.found.title, text: raw.found.text }
-        : null;
-    return {
-      fingerprint: raw.fingerprint,
-      unchanged_since: raw.unchanged_since,
-      ...(typeof raw.last_scan_at === "string" ? { last_scan_at: raw.last_scan_at } : {}),
-      found,
-    };
+    return parseSideChatScanRecord(
+      JSON.parse(readFileSync(sideChatScanPath(key, dir), "utf8")) as Partial<SideChatScanRecord>,
+    );
   } catch {
     return null;
   }
@@ -574,6 +577,77 @@ export function writeSideChatScanRecord(
   } catch {
     // 控えは走査を絞るためのものにすぎない
   }
+}
+
+/** 見つけた求めと走査時刻だけを消す。指紋と変わっていない始まりは、次の status ですぐ走査し直せるよう残す */
+export function clearedSideChatScanRecord(record: SideChatScanRecord): SideChatScanRecord {
+  return { fingerprint: record.fingerprint, unchanged_since: record.unchanged_since, found: null };
+}
+
+/** カードの本文が同じ求めか。読み取り方で空白と双方向記号だけが違う形を同じとみなす */
+export function samePermissionCardText(a: string, b: string): boolean {
+  const normalize = (text: string) => stripBidiMarks(text).replace(/\s+/g, " ").trim();
+  return normalize(a) === normalize(b);
+}
+
+/** lease の控えの found と last_scan_at を消す。控えが無ければ何もしない */
+export function clearSideChatScanFound(key: string, dir: string = SIDE_CHAT_SCAN_DIR): boolean {
+  const record = readSideChatScanRecord(key, dir);
+  if (!record || (!record.found && !record.last_scan_at)) return false;
+  writeSideChatScanRecord(key, clearedSideChatScanRecord(record), dir);
+  return true;
+}
+
+/** 押したカードと同じ本文の found を控え全体から消す。approve は lease を受け取らないことがあるため */
+export function clearSideChatScanFoundByText(
+  text: string,
+  dir: string = SIDE_CHAT_SCAN_DIR,
+): number {
+  let cleared = 0;
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".json")) continue;
+      const path = join(dir, name);
+      try {
+        const record = parseSideChatScanRecord(
+          JSON.parse(readFileSync(path, "utf8")) as Partial<SideChatScanRecord>,
+        );
+        if (!record?.found || !samePermissionCardText(record.found.text, text)) continue;
+        writeFileSync(path, JSON.stringify(clearedSideChatScanRecord(record)));
+        cleared++;
+      } catch {
+        // 読めない控えは、その lease の次の status で上書きされる
+      }
+    }
+  } catch {
+    // 控えの置き場が無ければ消すものも無い
+  }
+  return cleared;
+}
+
+/** 控えの求めを確かめ直した結果。found はボタン付きで持ち主の合うカードがそのチャットにあったときだけ */
+export type CachedPermissionRecheck =
+  | { kind: "found"; title: string; text: string }
+  | { kind: "missing" }
+  | { kind: "timeout" };
+
+export type CachedPermissionResolution =
+  | { kind: "keep"; found: SideChatScanFound }
+  | { kind: "replace"; found: SideChatScanFound }
+  | { kind: "rescan" }
+  | { kind: "drop" };
+
+/** 確かめ直しの結果で、控えを返す・新しい本文に替える・走査し直す・返さないを決める */
+export function resolveCachedPermissionRecheck(
+  cached: SideChatScanFound,
+  rechecked: CachedPermissionRecheck,
+): CachedPermissionResolution {
+  if (rechecked.kind === "timeout") return { kind: "drop" };
+  if (rechecked.kind === "missing") return { kind: "rescan" };
+  const found = { title: rechecked.title, text: rechecked.text };
+  return samePermissionCardText(cached.text, rechecked.text)
+    ? { kind: "keep", found: cached }
+    : { kind: "replace", found };
 }
 
 /** 照合できた未完了項目から、このスレッドが作業中と読めるか。

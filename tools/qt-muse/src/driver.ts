@@ -41,7 +41,12 @@ import {
   textHasForeignTask,
   threadIdFromUrl,
 } from "./panel.js";
-import { type ThreadRowRef, scanOtherThreads } from "./permission-scan.js";
+import {
+  type ThreadRecheck,
+  type ThreadRowRef,
+  recheckThreadByTitle,
+  scanOtherThreads,
+} from "./permission-scan.js";
 import { recordQueuedReply, settleQueuedReplies } from "./queued-reply.js";
 import {
   PAGE_SCREENS,
@@ -76,6 +81,8 @@ import {
   buildPermissionNameSets,
   buttonLabelMatches,
   classifyApprovalSurfaces,
+  clearSideChatScanFound,
+  clearSideChatScanFoundByText,
   decidePermissionPress,
   decideSideChatScan,
   detectMuseError,
@@ -86,6 +93,7 @@ import {
   permissionOtherThreadMessage,
   pickPermissionCardText,
   readSideChatScanRecord,
+  resolveCachedPermissionRecheck,
   shouldScanSideChats,
   sideChatScanFingerprint,
   stripBidiMarks,
@@ -1184,10 +1192,22 @@ export class MuseDriver {
         previous: readSideChatScanRecord(scanKey),
         now: scanNow,
       });
-      if (scanDecision.cached && permissionCardBelongsToNames(scanDecision.cached.text, names)) {
-        sideChatPermission = { ...scanDecision.cached, approvalButtonPresent: true };
-        writeSideChatScanRecord(scanKey, scanDecision.record);
-      } else if (scanDecision.scan) {
+      // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
+      const checkSideChatCard = async (): Promise<string | null> =>
+        pollUntilFound(
+          async () => {
+            const text = await this.permissionCardText(page);
+            if (!text) return null;
+            // 持ち主がほかのスレッドと分かるカードは、この lease の承認待ちにしない
+            if (!permissionCardBelongsToNames(text, names)) return null;
+            // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
+            if (!(await this.approveButtonPresent(page))) return null;
+            return text;
+          },
+          3,
+          (ms) => page.waitForTimeout(ms),
+        );
+      const runSideChatScan = async (timeoutMs: number): Promise<void> => {
         // 走査の途中で落ちても10分は走査し直さないよう、先に控える
         writeSideChatScanRecord(scanKey, {
           ...scanDecision.record,
@@ -1197,23 +1217,8 @@ export class MuseDriver {
         const found = await this.scanOtherThreads(
           page,
           taskUrl,
-          async () => {
-            // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
-            return pollUntilFound(
-              async () => {
-                const text = await this.permissionCardText(page);
-                if (!text) return null;
-                // 持ち主がほかのスレッドと分かるカードは、この lease の承認待ちにしない
-                if (!permissionCardBelongsToNames(text, names)) return null;
-                // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
-                if (!(await this.approveButtonPresent(page))) return null;
-                return text;
-              },
-              3,
-              (ms) => page.waitForTimeout(ms),
-            );
-          },
-          SIDE_CHAT_SCAN_TIMEOUT_MS,
+          checkSideChatCard,
+          timeoutMs,
         ).catch(() => null);
         writeSideChatScanRecord(scanKey, {
           ...scanDecision.record,
@@ -1227,6 +1232,38 @@ export class MuseDriver {
             approvalButtonPresent: true,
           };
         }
+      };
+      if (scanDecision.cached) {
+        // 指紋にサイドチャットの中身が入らないため、控えの本文とボタンをそのチャットだけで確かめ直す
+        const deadline = Date.now() + SIDE_CHAT_SCAN_TIMEOUT_MS;
+        const rechecked = await this.recheckCachedThread(
+          page,
+          taskUrl,
+          scanDecision.cached.title,
+          checkSideChatCard,
+          deadline - Date.now(),
+        ).catch(() => ({ kind: "missing" as const }));
+        const resolution = resolveCachedPermissionRecheck(
+          scanDecision.cached,
+          rechecked.kind === "found"
+            ? { kind: "found", title: rechecked.title, text: rechecked.value }
+            : rechecked,
+        );
+        if (resolution.kind === "keep" || resolution.kind === "replace") {
+          sideChatPermission = { ...resolution.found, approvalButtonPresent: true };
+          writeSideChatScanRecord(scanKey, { ...scanDecision.record, found: resolution.found });
+        } else if (resolution.kind === "rescan" && deadline - Date.now() > 0) {
+          await runSideChatScan(deadline - Date.now());
+        } else {
+          // 確かめ切れない控えは返さず、走査時刻を残して次の status で走査を繰り返さない
+          writeSideChatScanRecord(scanKey, {
+            ...scanDecision.record,
+            last_scan_at: scanNow.toISOString(),
+            found: null,
+          });
+        }
+      } else if (scanDecision.scan) {
+        await runSideChatScan(SIDE_CHAT_SCAN_TIMEOUT_MS);
       } else {
         writeSideChatScanRecord(scanKey, scanDecision.record);
       }
@@ -1677,6 +1714,29 @@ export class MuseDriver {
     );
   }
 
+  /** 控えの見出しのサイドチャットだけを開いて check し、終わったら元の表示に戻す */
+  private async recheckCachedThread(
+    page: Page,
+    originalUrl: string,
+    title: string,
+    check: (title: string) => Promise<string | null>,
+    timeoutMs: number,
+  ): Promise<ThreadRecheck<string>> {
+    return recheckThreadByTitle(
+      {
+        rows: () => this.threadRows(page),
+        open: (row) => this.openThreadRow(page, row.title),
+        check: (row) => check(row.title),
+        restore: async () => {
+          await page.goto(originalUrl, { waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(1_000);
+        },
+      },
+      title,
+      timeoutMs,
+    );
+  }
+
   /** 入力欄の上の承認カード (hatch-inline-approval-card)。見えていなければ null */
   private async approvalCard(page: Page): Promise<Locator | null> {
     const card = page.locator(SELECTORS.approvalCardCss).first();
@@ -1915,6 +1975,8 @@ export class MuseDriver {
     candidatesForCard?: (cardText: string | null) => readonly ApproveButtonCandidate[],
     // 許可のときだけ押した内容を返すのは、断った記録と混ぜないため
     recordPressed = false,
+    // 許可が通ったら走査の控えを消す lease。渡されなければ押した本文で控えを探す
+    leaseId?: string,
   ): Promise<ApproveResult> {
     const page = await this.open();
     try {
@@ -1955,6 +2017,15 @@ export class MuseDriver {
         return null;
       };
       let pressedInfo: PressedPermissionApproval | undefined;
+      let pressedCardText: string | null = null;
+      // 押したカードの本文が控えに残ると次の起こしに古い本文が載るため、許可が通ったら消す
+      const clearScanCacheAfterApprove = (): void => {
+        if (!recordPressed || !pressedCardText) return;
+        if (leaseId) clearSideChatScanFound(leaseId);
+        const threadId = threadIdFromUrl(taskUrl);
+        if (threadId) clearSideChatScanFound(threadId);
+        clearSideChatScanFoundByText(pressedCardText);
+      };
       const press = async (): Promise<void> => {
         // 探した後にカードが入れ替わっていたら押さないよう、押す直前に持ち主を照らし直す
         const outcome = await this.permissionPressTarget(page, names, candidatesFor);
@@ -2014,10 +2085,12 @@ export class MuseDriver {
             diagnostics,
           );
         }
+        pressedCardText = cardBefore;
       };
       // ほかの qt-muse と同時に開くと描画が遅れ、カードが 2 秒の後に出るので、自分のボタンが出るまで探し直す
       if (await findTarget(PERMISSION_CARD_APPEAR_ATTEMPTS)) {
         await press();
+        clearScanCacheAfterApprove();
         return { ok: true, ...pressedInfo };
       }
       // 見つからなかった理由を分けるため、パネルの表示を控える
@@ -2051,6 +2124,7 @@ export class MuseDriver {
           diagnostics,
         );
       }
+      clearScanCacheAfterApprove();
       return { ok: true, chat_title: pressed.title, ...pressedInfo };
     } finally {
       await this.close();
@@ -2058,7 +2132,7 @@ export class MuseDriver {
   }
 
   /** 手動の approve でも表を引くため、候補は押す直前のカード本文で決める */
-  async approve(taskUrl: string): Promise<ApproveResult> {
+  async approve(taskUrl: string, leaseId?: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       SELECTORS.approvalNameParts,
@@ -2068,11 +2142,12 @@ export class MuseDriver {
       approveBlockedReason,
       manualApproveCandidates,
       true,
+      leaseId,
     );
   }
 
   /** 指定のドメインの情報共有のカードで「このサイトで常に許可」を押す。動画を 1 本取るたびにカードが出て一度だけの許可では進まないため */
-  async approveSite(taskUrl: string, domain: string): Promise<ApproveResult> {
+  async approveSite(taskUrl: string, domain: string, leaseId?: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       [],
@@ -2082,6 +2157,7 @@ export class MuseDriver {
       (cardText) => approveSiteBlockedReason(cardText, domain),
       undefined,
       true,
+      leaseId,
     );
   }
 
@@ -2091,7 +2167,7 @@ export class MuseDriver {
    * (Cloudflare の execute など) では「一度だけ許可」も押さずに失敗する。
    * 押せなかったら呼び出し側 (mod) がいまどおり Conductor を起こす
    */
-  async approveAuto(taskUrl: string): Promise<ApproveResult> {
+  async approveAuto(taskUrl: string, leaseId?: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       [],
@@ -2101,6 +2177,7 @@ export class MuseDriver {
       autoApproveBlockedReason,
       undefined,
       true,
+      leaseId,
     );
   }
 

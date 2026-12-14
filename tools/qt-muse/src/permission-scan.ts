@@ -43,6 +43,45 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TI
   }
 }
 
+export type ThreadRecheck<T> =
+  | { kind: "found"; title: string; value: T }
+  | { kind: "missing" }
+  | { kind: "timeout" };
+
+/** 見出しの合う行だけを開いて check し、終わったら元の表示に戻す。控えの本文が古くないか確かめるため */
+export async function recheckThreadByTitle<T>(
+  probe: OtherThreadProbe<T>,
+  title: string,
+  timeoutMs: number = Number.POSITIVE_INFINITY,
+): Promise<ThreadRecheck<T>> {
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => deadline - Date.now();
+  let opened = false;
+  try {
+    const rowsResult = await within(probe.rows(), remaining());
+    if (rowsResult === TIMED_OUT) return { kind: "timeout" };
+    const row =
+      rowsResult.find((r) => r.title === title && !r.current) ??
+      rowsResult.find((r) => r.title === title);
+    if (!row) return { kind: "missing" };
+    if (!row.current) {
+      opened = true;
+      if ((await within(probe.open(row), remaining())) === TIMED_OUT) return { kind: "timeout" };
+    }
+    const value = await within(probe.check(row), remaining());
+    if (value === TIMED_OUT) return { kind: "timeout" };
+    return value === null ? { kind: "missing" } : { kind: "found", title: row.title, value };
+  } finally {
+    // 開いていないときは元の表示のままなので戻さない
+    if (opened) {
+      await within(
+        probe.restore().catch(() => {}),
+        Number.isFinite(timeoutMs) ? RESTORE_TIMEOUT_MS : Number.POSITIVE_INFINITY,
+      ).catch(() => {});
+    }
+  }
+}
+
 /**
  * 開いているスレッド以外の行を順に開いて check し、終わったら元の表示に戻す。
  * timeoutMs を付けると、その時間を超えたらそこまでの結果 (見つかっていなければ

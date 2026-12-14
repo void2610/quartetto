@@ -170,6 +170,27 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     ).toEqual({ ok: true, site: "googlevideo.com" });
   });
 
+  it("approve の --lease-id は、走査の控えを消すためドライバへ渡す", async () => {
+    const seen: (string | undefined)[] = [];
+    const driver: DriverLike = {
+      ...fakeDriver,
+      approve: async (_taskUrl, leaseId) => {
+        seen.push(leaseId);
+        return { ok: true as const };
+      },
+      approveAuto: async (_taskUrl, leaseId) => {
+        seen.push(leaseId);
+        return { ok: true as const };
+      },
+    };
+    await runCommand(driver, parseArgs(["approve", "--task", "u", "--lease-id", "lse_example"]));
+    await runCommand(
+      driver,
+      parseArgs(["approve", "--task", "u", "--auto-approve", "true", "--lease-id", "lse_auto"]),
+    );
+    expect(seen).toEqual(["lse_example", "lse_auto"]);
+  });
+
   it("approve に --auto-approve true があれば、自動承認へ渡し押したカードとボタンを返す", async () => {
     expect(
       await runCommand(fakeDriver, parseArgs(["approve", "--task", "u", "--auto-approve", "true"])),
