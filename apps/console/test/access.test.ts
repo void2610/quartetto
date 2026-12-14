@@ -126,6 +126,23 @@ describe("Console Worker の 403 (CN-02)", () => {
           already: false,
         } as never;
       },
+      updateOrganizerSettings: async (input: {
+        agent_id: string | null;
+        provider_id: string | null;
+        host_id: string | null;
+      }) => {
+        rpcCalls.push({ organizerSettings: input });
+        return input.agent_id === "missing"
+          ? ({
+              ok: false,
+              status: 422,
+              error: "整理役の設定の組が候補にありません",
+            } as never)
+          : ({
+              ok: true,
+              settings: { ...input, updated_at: "2026-12-03T16:40:00.000Z" },
+            } as never);
+      },
       answerMemoryReview: async (id: string, input: unknown) => {
         rpcCalls.push({ answer: id, input });
         return { ok: true } as never;
@@ -372,6 +389,46 @@ describe("Console Worker の 403 (CN-02)", () => {
       already: false,
     });
     expect(rpcCalls.slice(before)).toEqual([{ dreaming: true }]);
+  });
+  it("整理役の担当の保存は updateOrganizerSettings へ届き、422 は理由つきで返る", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
+    const before = rpcCalls.length;
+    const saved = await handleConsoleRequest(
+      new Request("https://console.example/api/organizer/settings", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ agent_id: "muse", provider_id: null, host_id: null }),
+      }),
+      e,
+    );
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({
+      ok: true,
+      settings: {
+        agent_id: "muse",
+        provider_id: null,
+        host_id: null,
+        updated_at: "2026-12-03T16:40:00.000Z",
+      },
+    });
+    const refused = await handleConsoleRequest(
+      new Request("https://console.example/api/organizer/settings", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ agent_id: "missing", provider_id: null, host_id: null }),
+      }),
+      e,
+    );
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({
+      error: { code: "not_a_candidate", message: "整理役の設定の組が候補にありません" },
+    });
+    expect(rpcCalls.slice(before)).toEqual([
+      { organizerSettings: { agent_id: "muse", provider_id: null, host_id: null } },
+      { organizerSettings: { agent_id: "missing", provider_id: null, host_id: null } },
+    ]);
   });
   it("記憶を足す・消すはそれぞれ addMemory・deleteMemory の RPC へ届く", async () => {
     const token = await sign(validPayload);

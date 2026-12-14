@@ -273,6 +273,43 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && url.pathname === "/api/memory") {
       return Response.json(await env.HUB.memoryData());
     }
+    // 整理役の担当の保存: 候補に出ない組は Hub の 422 と理由をそのまま返す
+    if (request.method === "POST" && url.pathname === "/api/organizer/settings") {
+      const input = (await request.json().catch(() => null)) as {
+        agent_id?: unknown;
+        provider_id?: unknown;
+        host_id?: unknown;
+      } | null;
+      const fields = [input?.agent_id, input?.provider_id, input?.host_id];
+      if (!input || fields.some((v) => v !== null && typeof v !== "string")) {
+        return Response.json(
+          {
+            error: {
+              code: "validation_failed",
+              message: "agent_id・provider_id・host_id が要ります (null か文字列)",
+            },
+          },
+          { status: 400 },
+        );
+      }
+      const triple = {
+        agent_id: input.agent_id as string | null,
+        provider_id: input.provider_id as string | null,
+        host_id: input.host_id as string | null,
+      };
+      const result = await env.HUB.updateOrganizerSettings(triple);
+      return result.ok
+        ? Response.json(result)
+        : Response.json(
+            {
+              error: {
+                code: result.status === 422 ? "not_a_candidate" : "validation_failed",
+                message: result.error,
+              },
+            },
+            { status: result.status },
+          );
+    }
     // 「いま整理する」: Hub の POST /v1/dreaming/run と同じ。失敗は 502 で返す
     if (request.method === "POST" && url.pathname === "/api/dreaming/run") {
       try {

@@ -12,6 +12,7 @@ import type {
   ConsoleMemoryCreate,
   ConsoleMemoryData,
   ConsoleMemoryReviewAnswer,
+  ConsoleOrganizerSettingsResult,
   ConsoleRoute,
   ConsoleSnapshot,
   ConsoleTaskDetail,
@@ -59,6 +60,11 @@ export interface AppProps {
   onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
   onDeleteMemory?: (id: string, keepalive?: boolean) => Promise<void>;
   onDreamingRun?: () => Promise<void>;
+  onOrganizerSettingsSave?: (input: {
+    agent_id: string | null;
+    provider_id: string | null;
+    host_id: string | null;
+  }) => Promise<ConsoleOrganizerSettingsResult>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
   onCancelTask?: (id: string, keepalive?: boolean) => Promise<void>;
   /** 起動・終了を押してから結果が出るまでの印 (client.tsx が持つ) */

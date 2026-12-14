@@ -2,6 +2,7 @@ import type {
   ConsoleMemoryCreate,
   ConsoleMemoryData,
   ConsoleMemoryReviewAnswer,
+  ConsoleOrganizerSettingsResult,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
 import { Menu } from "lucide-react";
@@ -27,6 +28,12 @@ export interface MemoryViewProps {
   onDelete: (id: string, keepalive?: boolean) => Promise<void>;
   /** 「今すぐ整理」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
   onDreamingRun: () => Promise<void>;
+  /** 整理役の担当の保存。無ければプルダウンは出すだけ */
+  onOrganizerSettingsSave?: (input: {
+    agent_id: string | null;
+    provider_id: string | null;
+    host_id: string | null;
+  }) => Promise<ConsoleOrganizerSettingsResult>;
 }
 
 // 手本の split は 1440px の形。右の列 (420px) と左の一覧が並びきらない幅では、手本の tabs の形にする
@@ -41,6 +48,7 @@ export function MemoryView({
   onAdd,
   onDelete,
   onDreamingRun,
+  onOrganizerSettingsSave,
 }: MemoryViewProps) {
   const [data, setData] = React.useState<ConsoleMemoryData | null>(null);
   const [tab, setTab] = React.useState<MemoryTab>("review");
@@ -221,6 +229,7 @@ export function MemoryView({
               {data ? (
                 <OrganizerCard
                   organizer={data.organizer ?? null}
+                  onSaveSettings={onOrganizerSettingsSave}
                   onRun={async () => {
                     await onDreamingRun();
                     await reload();
