@@ -178,6 +178,15 @@ function commitShaOf(item: LeaseCommitArtifact): string | null {
     : null;
 }
 
+/** 置き換わりの見直しが決められなかった・登録できなかった分。黙って捨てず起こしに出す */
+export interface SupersedeFailure {
+  task_id: string;
+  sha: string;
+  reason: string;
+}
+
+export type SupersedeFailureReporter = (failure: SupersedeFailure) => void;
+
 /** main に入ったコミットが後から登録されたら、main に無い前のコミットは置き換わったものとして外す */
 async function supersedeCommitsReplacedOnMain(
   processRun: ProcessRun,
@@ -186,6 +195,7 @@ async function supersedeCommitsReplacedOnMain(
   taskId: string,
   items: readonly LeaseCommitArtifact[],
   keepShas: readonly string[] = [],
+  reportFailure?: SupersedeFailureReporter,
 ): Promise<boolean> {
   const commits = items.flatMap((item) => {
     if (item.kind !== "commit" || item.state === "superseded" || !item.created_at) return [];
@@ -207,23 +217,51 @@ async function supersedeCommitsReplacedOnMain(
   let superseded = false;
   for (const old of commits) {
     if (keepShas.some((keep) => old.sha.startsWith(keep) || keep.startsWith(old.sha))) continue;
-    if (onMain.get(old.sha) !== false) continue;
-    const replacedOnMain = commits.some(
-      (later) =>
-        later.sha !== old.sha && later.createdAt > old.createdAt && onMain.get(later.sha) === true,
+    const later = commits.filter(
+      (commit) => commit.sha !== old.sha && commit.createdAt > old.createdAt,
     );
-    if (!replacedOnMain) continue;
-    const ok = await hubPut(hub.fetch, hub.url, "/v1/artifacts", {
-      kind: "commit",
-      ref: old.item.ref,
-      task_id: taskId,
-      ...(old.item.lease_id ? { lease_id: old.item.lease_id } : {}),
-      state: "superseded",
-    }).then(
-      () => true,
-      () => false,
-    );
-    if (ok) superseded = true;
+    if (later.length === 0) continue;
+    const oldOnMain = onMain.get(old.sha);
+    // main に入っている前のコミットは置き換わりでないので触らない
+    if (oldOnMain === true) continue;
+    if (oldOnMain === null) {
+      // 置き換わりの相手が居るか決められないときだけ、黙って残さず知らせる
+      if (later.some((commit) => onMain.get(commit.sha) !== false)) {
+        reportFailure?.({
+          task_id: taskId,
+          sha: old.sha,
+          reason: `コミット ${old.sha} が origin/main に含まれるか判定できませんでした`,
+        });
+      }
+      continue;
+    }
+    if (!later.some((commit) => onMain.get(commit.sha) === true)) {
+      const undecided = later.find((commit) => onMain.get(commit.sha) === null);
+      if (undecided) {
+        reportFailure?.({
+          task_id: taskId,
+          sha: old.sha,
+          reason: `後から登録されたコミット ${undecided.sha} が origin/main に含まれるか判定できませんでした`,
+        });
+      }
+      continue;
+    }
+    try {
+      await hubPut(hub.fetch, hub.url, "/v1/artifacts", {
+        kind: "commit",
+        ref: old.item.ref,
+        task_id: taskId,
+        ...(old.item.lease_id ? { lease_id: old.item.lease_id } : {}),
+        state: "superseded",
+      });
+      superseded = true;
+    } catch (err) {
+      reportFailure?.({
+        task_id: taskId,
+        sha: old.sha,
+        reason: `superseded の登録に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   }
   return superseded;
 }
@@ -335,6 +373,7 @@ export async function syncDeployments(
   hubUrl: string,
   root: string,
   deployedLocal: Record<string, string>,
+  reportFailure?: SupersedeFailureReporter,
 ): Promise<DeployWaitingTask[]> {
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/deploys").catch(
     () => null,
@@ -384,6 +423,8 @@ export async function syncDeployments(
         { fetch: caps.fetch, url: hubUrl },
         task.task_id,
         items,
+        [],
+        reportFailure,
       )
     ) {
       superseded = true;
