@@ -7,6 +7,7 @@
 import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
+import { isOrganizerLease, organizerTokenDir } from "../organizer-lease.js";
 import {
   type CliEvents,
   type HeadlessCliSpec,
@@ -51,6 +52,10 @@ export const codexSpec: HeadlessCliSpec = {
   async extraRunArgs(caps, lease, host, resumeSessionId) {
     // 続きは最初の実行の書き込める範囲を引き継ぐので、確かめもしない
     if (resumeSessionId) return "";
+    // 整理役のトークンは作業フォルダの外のタスクごとのフォルダにあるので、そのフォルダだけを足す
+    const tokenArg = isOrganizerLease(lease)
+      ? `--add-dir "${organizerTokenDir(lease.lease.task_id)}"`
+      : "";
     // sandbox は .git を読み取り専用にするので、git dir と共通の git dir を --add-dir で足す
     const script = [
       `cd ${workDirShell(lease)} || exit 1`,
@@ -62,17 +67,19 @@ export const codexSpec: HeadlessCliSpec = {
     try {
       ({ result } = await runShellOnHost(caps, host, script, { timeoutMs: 30_000 }));
     } catch {
-      return "";
+      return tokenArg;
     }
-    // git のリポジトリでない作業フォルダでは足さず、従来どおり起こす
-    if (result.exitCode !== 0) return "";
+    // git のリポジトリでない作業フォルダでは git dir を足さず、従来どおり起こす
+    if (result.exitCode !== 0) return tokenArg;
     const [gitDir, commonDir] = result.stdout
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
-    if (!gitDir) return "";
+    if (!gitDir) return tokenArg;
     const dirs = commonDir && commonDir !== gitDir ? [gitDir, commonDir] : [gitDir];
-    return dirs.map((dir) => `--add-dir ${shellQuote(dir)}`).join(" ");
+    return [...dirs.map((dir) => `--add-dir ${shellQuote(dir)}`), tokenArg]
+      .filter(Boolean)
+      .join(" ");
   },
   runCommand(_lease, opts) {
     // モデルはエージェントの行の config.model。null なら既定 (ChatGPT の枠で使えるもの)。

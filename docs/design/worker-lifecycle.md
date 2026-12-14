@@ -61,7 +61,7 @@ interface LifecycleStep {
 |---|---|---|---|
 | `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `@quartetto/core/pure/workloads` の基準で判定し、予算不足なら lease を返す。台を読めなければ通す。Console は lease の `external_ref.workload_check` から当時の判定と根拠を表示する |
 | `served-folder` | 台のフォルダで動くもの（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
-| `organizer` | 整理役の lease（タスクの `data.organizer` か lease の控えの印） | prepare・cleanup | 台に整理役用の別の clone を用意し、整理役のトークンを発行して `~/.local/share/quartetto/organizer-token-<タスクの ID>` に権限 600 で置く。片付けで必ずトークンを取り消し、ファイルと clone を消す（docs/design/memory-review.md） |
+| `organizer` | 整理役の lease（タスクの `data.organizer` か lease の控えの印） | prepare・cleanup | 台に整理役用の別の clone を用意し、整理役のトークンを発行して状態フォルダに権限 600 のファイルで置く（互換 API は `~/.local/share/quartetto/organizer-token-<タスクの ID>`、Codex は権限 700 の `~/.local/share/quartetto/organizer-tokens/<タスクの ID>/` の中の `token`）。片付けで必ずトークンを取り消し、ファイルと clone を消す（docs/design/memory-review.md） |
 | `leftover-work` | 台のフォルダで動くもの | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local・claude-api | prepare | ホストに `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |

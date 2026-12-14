@@ -1,5 +1,9 @@
 // 整理役の lease の準備と後片付け。人間の clone を切り替えないため、別の clone とトークンのファイルを台に置く (docs/design/memory-review.md)
-import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
+import {
+  type LeaseWithContext,
+  adapterKindOf,
+  requireBranchPolicy,
+} from "@quartetto/core/pure/worker";
 import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { shellQuote } from "./host-shell.js";
@@ -7,13 +11,29 @@ import { hubPost } from "./hub-client.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
 import { SERVED_WORKDIRS_DIR, preparedWorkdirOf } from "./served-folder.js";
 
-/** 台の状態フォルダに置くトークンのファイル。指示書にはこの場所と読み方だけを書き、値は書かない */
-export function organizerTokenFile(taskId: string | null | undefined): string {
-  const suffix = taskId && /^[A-Za-z0-9_-]+$/.test(taskId) ? `-${taskId}` : "";
-  return `$HOME/.local/share/quartetto/organizer-token${suffix}`;
+function organizerTaskName(taskId: string | null | undefined): string | null {
+  return taskId && /^[A-Za-z0-9_-]+$/.test(taskId) ? taskId : null;
 }
-export function organizerTokenFileBrief(taskId: string | null | undefined): string {
-  return organizerTokenFile(taskId).replace("$HOME", "~");
+
+// Codex の sandbox に状態フォルダ全体を渡さず、このフォルダだけを --add-dir で足すため
+export function organizerTokenDir(taskId: string | null | undefined): string {
+  return `$HOME/.local/share/quartetto/organizer-tokens/${organizerTaskName(taskId) ?? "default"}`;
+}
+
+/** 台の状態フォルダに置くトークンのファイル。指示書にはこの場所と読み方だけを書き、値は書かない */
+export function organizerTokenFile(
+  taskId: string | null | undefined,
+  kind?: string | null,
+): string {
+  if (kind === "codex") return `${organizerTokenDir(taskId)}/token`;
+  const name = organizerTaskName(taskId);
+  return `$HOME/.local/share/quartetto/organizer-token${name ? `-${name}` : ""}`;
+}
+export function organizerTokenFileBrief(
+  taskId: string | null | undefined,
+  kind?: string | null,
+): string {
+  return organizerTokenFile(taskId, kind).replace("$HOME", "~");
 }
 
 // 消してよい clone は、別の clone の置き場の直下だけにする
@@ -68,16 +88,27 @@ export function organizerCloneScript(
 }
 
 /** トークンを標準入力から受けて権限 600 のファイルに置く。値は引数にも出力にも出さない */
-export function organizerTokenPlaceScript(taskId: string | null | undefined): string {
-  const file = organizerTokenFile(taskId);
+export function organizerTokenPlaceScript(
+  taskId: string | null | undefined,
+  kind?: string | null,
+): string {
+  const file = organizerTokenFile(taskId, kind);
+  const dir = kind === "codex" ? organizerTokenDir(taskId) : "$HOME/.local/share/quartetto";
   return [
     "set -e",
     "umask 077",
-    'mkdir -p "$HOME/.local/share/quartetto"',
+    `mkdir -p "${dir}"`,
+    ...(kind === "codex" ? [`chmod 700 "${dir}"`] : []),
     `cat > "${file}"`,
     `chmod 600 "${file}"`,
     `mode=$(stat -c %a "${file}" 2>/dev/null || stat -f %Lp "${file}")`,
     'if [ "$mode" != 600 ]; then echo "トークンのファイルの権限が 600 ではありません: $mode" >&2; exit 5; fi',
+    ...(kind === "codex"
+      ? [
+          `dirmode=$(stat -c %a "${dir}" 2>/dev/null || stat -f %Lp "${dir}")`,
+          'if [ "$dirmode" != 700 ]; then echo "トークンのフォルダの権限が 700 ではありません: $dirmode" >&2; exit 5; fi',
+        ]
+      : []),
     "echo QT_TOKEN_PLACED",
   ].join("\n");
 }
@@ -87,7 +118,12 @@ async function removeOrganizerHostFiles(
   lease: LeaseWithContext,
   workdir: string | null,
 ): Promise<void> {
-  const lines = [`rm -f "${organizerTokenFile(lease.lease.task_id)}"`];
+  const kind = adapterKindOf(lease);
+  const lines = [
+    kind === "codex"
+      ? `rm -rf "${organizerTokenDir(lease.lease.task_id)}"`
+      : `rm -f "${organizerTokenFile(lease.lease.task_id, kind)}"`,
+  ];
   if (workdir) {
     if (!WORKDIR_RE.test(workdir)) {
       throw new Error(`作業フォルダの置き場の外なので消しません: ${workdir}`);
@@ -109,6 +145,7 @@ export async function prepareOrganizerLease(
   env: StepEnv,
 ): Promise<PrepareResult> {
   if (!env.hubUrl) throw new Error("整理役のトークンの発行には Hub の URL が要ります");
+  const kind = adapterKindOf(lease);
   const src = projectWorkDirShell(lease);
   const name = src.split("/").pop() ?? "";
   if (!/^[A-Za-z0-9._-]+$/.test(name)) {
@@ -138,7 +175,7 @@ export async function prepareOrganizerLease(
     const placed = await runOnLeaseHost(
       caps,
       lease,
-      organizerTokenPlaceScript(lease.lease.task_id),
+      organizerTokenPlaceScript(lease.lease.task_id, kind),
       {
         timeoutMs: 60_000,
         stdin: issued.token,
@@ -158,7 +195,7 @@ export async function prepareOrganizerLease(
       organizer: true,
       prepared_workdir: workdir,
       organizer_token_id: tokenId,
-      organizer_token_file: organizerTokenFileBrief(lease.lease.task_id),
+      organizer_token_file: organizerTokenFileBrief(lease.lease.task_id, kind),
     },
     note: "整理役用の clone とトークンのファイルを用意しました",
   };
