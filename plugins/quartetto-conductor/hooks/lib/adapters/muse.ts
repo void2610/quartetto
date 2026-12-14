@@ -261,6 +261,27 @@ export function withMuseSection(
   return `${brief.slice(0, at)}${section}\n${brief.slice(at)}`;
 }
 
+/** トークンの値を指示書に書かないため、引換コードと Muse の鍵での受け取り方だけを載せる */
+export function museOrganizerRedeemBrief(hubUrl: string, redeemCode: string): string {
+  const hub = hubUrl.replace(/\/+$/, "");
+  return [
+    "# 整理役のトークンの引換",
+    "",
+    "- Hub の認証のトークンはまだ渡されていません。ほかの作業の前に、下の1回限りの引換コードを Muse の鍵で Hub に出して、整理役のトークンを受け取ります。引換コードは1回だけ使えるので、受け取り直しはしません。",
+    "- Muse の鍵は環境変数 `QT_MUSE_KEY` にあります。無ければ `~/.config/quartetto/muse-key` を読みます。鍵・引換コード・トークンの値は表示・記録・報告に出しません。",
+    "- 次を1つのシェルで続けて実行し、受け取ったトークンを `QT_ORGANIZER_TOKEN` に入れます:",
+    "",
+    "```sh",
+    "QT_MUSE_KEY=${QT_MUSE_KEY:-$(cat ~/.config/quartetto/muse-key)}",
+    `QT_ORGANIZER_TOKEN=$(curl -fsS -X POST -H "Authorization: Bearer $QT_MUSE_KEY" -H 'content-type: application/json' -d '{"code":"${redeemCode}"}' ${hub}/v1/organizer/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')`,
+    "```",
+    "",
+    '- 以後の Hub への curl には、すべて `-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"` を付けます。シェルを変えたら変数が消えるので、同じシェルで続けます。',
+    "- 引換に失敗したら、引換コードを出し直さず、値を含めない生の出力を添えて status: needs_input で止まります。",
+    "",
+  ].join("\n");
+}
+
 /** 送った文がスレッドの最後の自分の発言として載っているか (空白の違いは見ない) */
 export function sentInHistory(
   messages: readonly { role: string; text: string }[],

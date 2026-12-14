@@ -571,13 +571,15 @@ async function candidateCheck(
       (c.host_id ?? null) === agent.host_id,
   );
   if (!candidate) return { waiting: "選んだ整理役の組が候補に出ていません", kind: null };
-  if (candidate.kind !== "claude-api" && candidate.kind !== "codex") {
+  if (candidate.kind !== "claude-api" && candidate.kind !== "codex" && candidate.kind !== "muse") {
     return {
       waiting: `選んだ整理役の種類 (${String(candidate.kind ?? "不明")}) はまだ lease で起こせません`,
       kind: null,
     };
   }
-  if (!agent.host_id) return { waiting: "選んだ整理役の組に台がありません", kind: null };
+  // Muse は台なしで動く。台のフォルダで動く種類だけ台が要る
+  if (candidate.kind !== "muse" && !agent.host_id)
+    return { waiting: "選んだ整理役の組に台がありません", kind: null };
   if (candidate.available !== true) {
     return {
       waiting: `選んだ整理役の組はいま起こせません (${String(candidate.reason ?? "空きがありません")})`,
@@ -603,6 +605,7 @@ async function startLeaseRun(
     result.waiting = waiting;
     return;
   }
+  const muse = kind === "muse";
   const runTrigger = organizerRunTrigger(trigger, dreamingRef);
   const carried = org.failures?.trigger === trigger ? org.failures.count : 0;
   const acceptance = [
@@ -629,11 +632,14 @@ async function startLeaseRun(
     result.waiting = `整理役のタスクを作れませんでした: ${err instanceof Error ? err.message : String(err)}`;
     return;
   }
-  const goal = organizerBrief(hubUrl, jst.date, runTrigger, {
-    agent,
-    tokenFile: true,
-    tokenFilePath: organizerTokenFileBrief(taskId, kind),
-  });
+  const goal = organizerBrief(
+    hubUrl,
+    jst.date,
+    runTrigger,
+    muse
+      ? { agent, tokenRedeem: true }
+      : { agent, tokenFile: true, tokenFilePath: organizerTokenFileBrief(taskId, kind) },
+  );
   await hubPatch(caps.fetch, hubUrl, `/v1/tasks/${taskId}`, { data: { goal } }).catch(
     () => undefined,
   );
@@ -662,7 +668,7 @@ async function startLeaseRun(
       acceptance,
       constraints: [
         "コミット・push・PR をしない。リポジトリは読むだけ",
-        "トークンの値を表示・記録・報告に出さない",
+        "引換コード・鍵・トークンの値を表示・記録・報告に出さない",
         "判断に迷ったら status: needs_input で質問を書いて止まる",
         "途中の発言と報告 (qt-report の summary・questions) は日本語で書く",
       ],
@@ -820,20 +826,31 @@ export function organizerBrief(
   hubUrl: string,
   today: string,
   runTrigger: "daily" | "now" = "now",
-  opts: { agent?: OrganizerAgent | null; tokenFile?: boolean; tokenFilePath?: string } = {},
+  opts: {
+    agent?: OrganizerAgent | null;
+    tokenFile?: boolean;
+    tokenFilePath?: string;
+    tokenRedeem?: boolean;
+  } = {},
 ): string {
   const hub = hubUrl.replace(/\/+$/, "");
-  const hubUsage = opts.tokenFile
+  const hubUsage = opts.tokenRedeem
     ? [
-        `- Hub は ${hub} の HTTP API です。curl で叩きます。認証のトークンは台のファイル \`${opts.tokenFilePath ?? organizerTokenFileBrief(null)}\` に入っています。最初に \`QT_ORGANIZER_TOKEN=$(cat ${opts.tokenFilePath ?? organizerTokenFileBrief(null)})\` で変数に入れ、すべての curl に \`-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"\` を付けます。トークンの値は表示・記録・報告に出しません。`,
+        `- Hub は ${hub} の HTTP API です。curl で叩きます。認証のトークンは、指示書の末尾の「整理役のトークンの引換」の手順で、1回限りの引換コードを Muse の鍵で \`POST /v1/organizer/token\` に出して最初に受け取り、\`QT_ORGANIZER_TOKEN\` に入れます。すべての curl に \`-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"\` を付けます。引換コード・鍵・トークンの値は表示・記録・報告に出しません。`,
         "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
         `- 例: \`curl -sS -H "Authorization: Bearer $QT_ORGANIZER_TOKEN" '${hub}/v1/memories?status=active&touch=false'\``,
       ].join("\n")
-    : [
-        `- Hub は ${hub} の HTTP API です。curl で叩きます。認証の Authorization ヘッダーは、この環境のネットワークの設定で自動で付くので、自分で付けません。`,
-        "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
-        `- 例: \`curl -sS '${hub}/v1/memories?status=active&touch=false'\``,
-      ].join("\n");
+    : opts.tokenFile
+      ? [
+          `- Hub は ${hub} の HTTP API です。curl で叩きます。認証のトークンは台のファイル \`${opts.tokenFilePath ?? organizerTokenFileBrief(null)}\` に入っています。最初に \`QT_ORGANIZER_TOKEN=$(cat ${opts.tokenFilePath ?? organizerTokenFileBrief(null)})\` で変数に入れ、すべての curl に \`-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"\` を付けます。トークンの値は表示・記録・報告に出しません。`,
+          "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
+          `- 例: \`curl -sS -H "Authorization: Bearer $QT_ORGANIZER_TOKEN" '${hub}/v1/memories?status=active&touch=false'\``,
+        ].join("\n")
+      : [
+          `- Hub は ${hub} の HTTP API です。curl で叩きます。認証の Authorization ヘッダーは、この環境のネットワークの設定で自動で付くので、自分で付けません。`,
+          "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
+          `- 例: \`curl -sS '${hub}/v1/memories?status=active&touch=false'\``,
+        ].join("\n");
   const agentData = opts.agent ? `, "agent": ${JSON.stringify(opts.agent)}` : "";
   return `# 記憶の整理役
 

@@ -413,6 +413,7 @@ describe("設定があるときの lease の整理役", () => {
     const posts: { url: string; method: string; body: Record<string, unknown> }[] = [];
     const starts: Record<string, unknown>[] = [];
     const closes: { leaseId: string; mode: string }[] = [];
+    let settingsAgent: Record<string, unknown> = agent;
     let candidate: Record<string, unknown> = {
       ...agent,
       kind: "claude-api",
@@ -429,7 +430,7 @@ describe("設定があるときの lease の整理役", () => {
         const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
         if (method !== "GET") posts.push({ url, method, body });
         const out = url.includes("/v1/organizer/settings")
-          ? agent
+          ? settingsAgent
           : url.includes("/v1/candidates")
             ? { candidates: [candidate] }
             : url.includes("/v1/artifacts") && method === "GET"
@@ -477,6 +478,9 @@ describe("設定があるときの lease の整理役", () => {
       posts,
       starts,
       closes,
+      setSettingsAgent: (a: Record<string, unknown>) => {
+        settingsAgent = a;
+      },
       setCandidate: (c: Record<string, unknown>) => {
         candidate = c;
       },
@@ -557,11 +561,33 @@ describe("設定があるときの lease の整理役", () => {
 
   it("まだ lease で起こせない種類は、クラウドへ落とさず待つ", async () => {
     const w = leaseWorld();
-    w.setCandidate({ ...agent, kind: "muse", available: true, reason: null });
+    w.setCandidate({ ...agent, kind: "antigravity", available: true, reason: null });
     const r = await organizerTick(w.caps, HUB, T0, w.deps);
     expect(r.waiting).toContain("まだ lease で起こせません");
     expect(w.starts).toHaveLength(0);
     expect(organizerState().lastDailyDate).toBeNull();
+  });
+
+  it("Muse の組は台なしで lease を起こし、指示書は引換の形でトークンの値を持たない", async () => {
+    const w = leaseWorld();
+    const museAgent = { agent_id: "muse-a", provider_id: null, host_id: null };
+    w.setSettingsAgent(museAgent);
+    w.setCandidate({ ...museAgent, kind: "muse", available: true, reason: null });
+    const r = await organizerTick(w.caps, HUB, T0, w.deps);
+    expect(r.startedLease).toEqual({ leaseId: "lse_org", taskId: "tsk_org", trigger: "daily" });
+    expect(w.starts[0]).toMatchObject({ agent_id: "muse-a", requires: [] });
+    expect(w.starts[0]).not.toHaveProperty("provider_id");
+    expect(w.starts[0]).not.toHaveProperty("host_id");
+    const goal = String(w.starts[0]?.goal);
+    expect(goal).toContain("整理役のトークンの引換");
+    expect(goal).toContain("POST /v1/organizer/token");
+    expect(goal).toContain("QT_ORGANIZER_TOKEN");
+    expect(goal).not.toContain("organizer-token-tsk_org");
+    expect(goal).not.toContain("qto_");
+    expect(goal).not.toContain("qtr_");
+    expect(w.starts[0]?.constraints).toContain(
+      "引換コード・鍵・トークンの値を表示・記録・報告に出さない",
+    );
   });
 
   it("報告が検証を通らない回は、lease を閉じてトークンを取り消し、失敗を記録して数える", async () => {
@@ -688,5 +714,11 @@ describe("設定があるときの lease の整理役", () => {
     const cloud = organizerBrief(HUB, "2026-12-04", "daily");
     expect(cloud).not.toContain("organizer-token");
     expect(cloud).toContain("自動で付くので、自分で付けません");
+    const redeem = organizerBrief(HUB, "2026-12-04", "daily", { agent, tokenRedeem: true });
+    expect(redeem).toContain("POST /v1/organizer/token");
+    expect(redeem).toContain("Authorization: Bearer $QT_ORGANIZER_TOKEN");
+    expect(redeem).not.toContain("organizer-token");
+    expect(redeem).not.toContain("qto_");
+    expect(redeem).not.toContain("qtr_");
   });
 });
