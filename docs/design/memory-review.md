@@ -73,6 +73,12 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 ## 4. 整理役の動き
 
+### 整理役の設定
+
+整理役をどの Worker で回すかは、Hub の `organizer_settings` の1行で持つ。列は `agent_id`・`provider_id`・`host_id`（どれも null 可）と `updated_at`。3つとも null のときと、行が無いときは、いまのクラウドのセッション（既定）を表す。
+
+読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT は、組が `GET /v1/candidates` の候補の組（エージェント・提供先・台）として出るかを確かめてから書く。候補に出ない組は 422 で断り、表は変えない。3つとも null の PUT は既定に戻すもので、候補の検査はしない。読みは HUB_TOKEN で通り、書き込みはプライマリの設定と同じく台のトークンでは通さず、HUB_TOKEN でだけ書ける。
+
 ### 起こし方
 
 mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回に `organizerTick` で決める。
@@ -139,6 +145,8 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 | `POST /v1/memories/:id/instruction` | Console | `{ text }` で記憶への指示を出す（`instruction` の項目を作る） |
 | `POST /v1/dreaming/run` | Conductor（`qt_dreaming_run`） | dreaming をその場で1回回す。`{ ref, proposals, merged, already }` を返す。同じ分の2回目は `already` |
 | `GET /v1/dreaming/latest` | mod の整理役の見回り | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
+| `GET /v1/organizer/settings` | mod の整理役の見回り | 整理役の設定 `{ agent_id, provider_id, host_id }`。未設定・既定のときは3つとも null |
+| `PUT /v1/organizer/settings` | Console | `{ agent_id, provider_id, host_id }` で整理役の設定を書く。候補に出ない組は 422、3つとも null は既定に戻す。HUB_TOKEN でだけ書ける |
 | `PUT /v1/artifacts` | 整理役 | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }` |
 | `GET /v1/artifacts?kind=organizer_run&order=created&limit=1` | 整理役 | 最新の記録（前回の時刻）。`order=created` は作った順で、索引 `artifacts(kind, created_at)` で1行だけ読む |
 
