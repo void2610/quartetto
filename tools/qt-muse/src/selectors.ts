@@ -82,6 +82,8 @@ export const SELECTORS = {
   fileRowCss: "div[role='button']",
   /** ファイル行の名前の要素 (この要素の表示位置でツリーの深さが分かる) */
   fileNameCss: "div.min-w-0",
+  /** フォルダの中身を読み込み中の行の印 (アイコンがこの svg に替わる) */
+  fileLoadingCss: 'svg[data-visualcompletion="loading-state"], svg[class*="animate-spin"]',
   /** ファイル表示ダイアログの「その他のアクション」ボタン */
   fileActionsLabel: "その他のアクション",
   /** 動画・画像の表示 (ライトボックス) の「その他のオプション」ボタン */
