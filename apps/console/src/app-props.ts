@@ -57,10 +57,10 @@ export interface AppProps {
   onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
   onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
   onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
-  onDeleteMemory?: (id: string) => Promise<void>;
+  onDeleteMemory?: (id: string, keepalive?: boolean) => Promise<void>;
   onDreamingRun?: () => Promise<void>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
-  onCancelTask?: (id: string) => Promise<void>;
+  onCancelTask?: (id: string, keepalive?: boolean) => Promise<void>;
   /** 起動・終了を押してから結果が出るまでの印 (client.tsx が持つ) */
   powerPending?: ConductorPowerPending | null;
   /** 起動・終了を頼めなかった理由の 1 行。次に押すまで出す */

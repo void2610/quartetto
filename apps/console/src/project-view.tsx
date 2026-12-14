@@ -253,6 +253,9 @@ export function ProjectView({
           if (!onCancelTask) throw new Error("タスクを消す先がありません");
           await onCancelTask(task.id);
         },
+        commitOnLeave: () => {
+          if (onCancelTask) void onCancelTask(task.id, true).catch(() => undefined);
+        },
       });
     },
     [undoable, onCancelTask],

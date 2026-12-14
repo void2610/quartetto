@@ -59,6 +59,8 @@ export interface UndoableDeleteRequest {
   restore: () => void;
   /** 6秒たった (または次の削除が来た) ときに Hub へ送る */
   commit: () => Promise<void>;
+  /** ページを離れるときに送る。戻せる知らせの残り時間を待たず、keepalive で送り切る */
+  commitOnLeave?: () => void;
   /** 送れなかったときに読み直す */
   onFailure?: () => void | Promise<void>;
 }
@@ -174,7 +176,7 @@ export function CtxTarget({
 /** 開いているメニューと「コピーしました」の知らせを描く (AppView の内側に置く) */
 export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
-  const [toast, setToast] = React.useState<string | null>(null);
+  const [toast, setToast] = React.useState<{ text: string; ms: number } | null>(null);
   const [pendingDelete, setPendingDelete] = React.useState<UndoableDeleteRequest | null>(null);
   const [undoToast, setUndoToast] = React.useState<{ message: string; undo: () => void } | null>(
     null,
@@ -187,7 +189,8 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
       await req.commit();
     } catch (err) {
       req.restore();
-      setToast(`消せませんでした（${undoableErrorText(err)}）`);
+      // 断られた理由は読めるよう、通常の知らせより長く出す
+      setToast({ text: `消せませんでした（${undoableErrorText(err)}）`, ms: 6000 });
       await req.onFailure?.();
     }
   }, []);
@@ -221,13 +224,33 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     setPendingDelete(null);
     prev.req.restore();
   }, []);
-  React.useEffect(
-    () => () => {
-      if (pendingRef.current) window.clearTimeout(pendingRef.current.timer);
+  // 戻せる知らせの6秒の間に画面を離れたら、その場で送る。タイマーだけ消すと
+  // Hub へ何も届かず、消したはずのものが戻ってくる
+  const flushPending = React.useCallback(
+    (leave: boolean) => {
+      const prev = pendingRef.current;
+      if (!prev) return;
+      window.clearTimeout(prev.timer);
       pendingRef.current = null;
+      setPendingDelete(null);
+      if (leave && prev.req.commitOnLeave) prev.req.commitOnLeave();
+      else void commitDelete(prev.req);
     },
-    [],
+    [commitDelete],
   );
+  React.useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) flushPending(false);
+    };
+    const onPageHide = () => flushPending(true);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      flushPending(false);
+    };
+  }, [flushPending]);
   const api = React.useMemo(
     () => ({
       open: (state: CtxMenuState) => {
@@ -238,13 +261,13 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     [],
   );
   React.useEffect(() => {
-    const onToast = (e: Event) => setToast((e as CustomEvent<string>).detail);
+    const onToast = (e: Event) => setToast({ text: (e as CustomEvent<string>).detail, ms: 1600 });
     window.addEventListener("qt-toast", onToast);
     return () => window.removeEventListener("qt-toast", onToast);
   }, []);
   React.useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 1600);
+    const t = window.setTimeout(() => setToast(null), toast.ms);
     return () => window.clearTimeout(t);
   }, [toast]);
   React.useEffect(() => {
@@ -409,7 +432,7 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
       ) : toast ? (
         <output className="ctx-toast">
           <Check size={16} />
-          {toast}
+          {toast.text}
         </output>
       ) : null}
     </CtxMenuApi.Provider>
