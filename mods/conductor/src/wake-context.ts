@@ -18,7 +18,7 @@ export interface ActiveLease {
   task_id: string | null;
   acquired_at?: string;
   host_id?: string | null;
-  external_ref?: { work_kind?: string } | null;
+  external_ref?: { work_kind?: string; organizer?: boolean } | null;
 }
 
 export interface WakeDeps {

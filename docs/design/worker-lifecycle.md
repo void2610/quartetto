@@ -61,6 +61,7 @@ interface LifecycleStep {
 |---|---|---|---|
 | `workload-budget` | Mac の作業フォルダまたは CLI | prepare | `@quartetto/core/pure/workloads` の基準で判定し、予算不足なら lease を返す。台を読めなければ通す。Console は lease の `external_ref.workload_check` から当時の判定と根拠を表示する |
 | `served-folder` | 台のフォルダで動くもの（片付けは別の clone を用意した lease だけ） | prepare・cleanup | プロジェクトのフォルダを Remote Control（Claude アプリ・端末の `claude remote-control`）が使っていれば、`~/.local/share/quartetto/workdirs/<repo>-<lease の ID>` に別の clone を用意し、`prepared_workdir` としてアダプターへ渡す（6節）。片付けで消す。書きかけか未 push のコミットがあれば消さずに `ok: false` |
+| `organizer` | 整理役の lease（タスクの `data.organizer` か lease の控えの印） | prepare・cleanup | 台に整理役用の別の clone を用意し、整理役のトークンを発行して `~/.local/share/quartetto/organizer-token-<タスクの ID>` に権限 600 で置く。片付けで必ずトークンを取り消し、ファイルと clone を消す（docs/design/memory-review.md） |
 | `leftover-work` | 台のフォルダで動くもの | prepare | 作業フォルダ（`served-folder` が用意した clone ならそれ）に未コミットの変更があるとき、同じタスクの前の lease が残したものだけをパッチに写して作業フォルダを戻す（7節）。それ以外は触らずに断る（`needs_input`） |
 | `worker-plugin` | claude-local・claude-api | prepare | ホストに `quartetto-worker` の置き場を用意し（無ければ置く）、`--plugin-dir` でその Worker の claude だけに読み込ませる。user スコープには入れない。失敗しても断らない（8節） |
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
@@ -74,6 +75,8 @@ interface LifecycleStep {
 | `progress-artifact` | Artifact を出せるもの（claude-local・claude-cloud・claude-api） | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 | `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 でホストに置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<ホストの絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画をホストから Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |
 | `brief-rules` | プロジェクトの行に `config.brief_rules` があるもの | brief | Hub のプロジェクトの行の `config.brief_rules`（文の並び。プロジェクトごとの決まりと軽い確かめの置き場所はこの鍵1つ）を、指示書の末尾の「プロジェクトの決まり」の節に1回だけ載せる。行に無ければ何も足さない。具体のプロジェクト名や決まりの文はコードに書かず、行の中身だけが決める。`brief_rules` を読むのはこの段だけである |
+
+整理役の lease には、コード作業向けの段（`served-folder`・`leftover-work`・`symptom-acceptance`・`research-follow-up`・`unpushed-work`・`companion-processes` と、指示書に足す段）を当てない。残るのは `workload-budget`・`organizer` と、種類に応じた `worker-plugin`・セッションの片付けだけである。
 
 段を増やすときは、`LifecycleStep` を1件書いて `LIFECYCLE_STEPS` に並べる。エージェントのアダプターや `exec-tools.ts` に具体の処理を直接書かない。Hub を引く段は、片付けの4つ目の引数（`StepEnv` の `hubUrl`）を使う。
 

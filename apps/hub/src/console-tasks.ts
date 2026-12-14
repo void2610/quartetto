@@ -54,6 +54,12 @@ interface LeaseRow {
 
 const taskOut = (r: TaskRow): ConsoleTaskItem => ({ ...r, data: parseJson(r.data, {}) });
 
+// 整理役のタスクと lease は Console の一覧に出さない (整理役のカードが持つ)
+const NOT_ORGANIZER_TASK =
+  "(CASE WHEN json_valid(data) THEN json_extract(data, '$.organizer') END IS NOT 1)";
+const NOT_ORGANIZER_LEASE =
+  "(CASE WHEN json_valid(external_ref) THEN json_extract(external_ref, '$.organizer') END IS NOT 1)";
+
 /** 人間向けの成果物の kind (定数なので SQL に直に書く) */
 const HUMAN_KINDS_SQL = HUMAN_ARTIFACT_KINDS.map((k) => `'${k}'`).join(", ");
 
@@ -91,7 +97,7 @@ export function taskQueries(db: D1Database) {
     // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
     const { results } = await db
       .prepare(
-        `SELECT * FROM tasks WHERE ${UNFINISHED_TASK_STATUS} OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL) ORDER BY +updated_at DESC`,
+        `SELECT * FROM tasks WHERE (${UNFINISHED_TASK_STATUS} OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL)) AND ${NOT_ORGANIZER_TASK} ORDER BY +updated_at DESC`,
       )
       .all<TaskRow>();
     return results.map(taskOut);
@@ -109,10 +115,11 @@ export function taskQueries(db: D1Database) {
       ? Math.max(0, Math.min(Math.floor(limit), 100))
       : FINISHED_TASKS_PAGE_SIZE;
     const pageOffset = Math.max(0, Math.floor(offset) || 0);
-    const where =
+    const where = `${
       projectId === null
         ? "project_id IS NULL AND status IN ('done', 'cancelled')"
-        : "project_id = ? AND status IN ('done', 'cancelled')";
+        : "project_id = ? AND status IN ('done', 'cancelled')"
+    } AND ${NOT_ORGANIZER_TASK}`;
     const binds = projectId === null ? [] : [projectId];
     const [countRow, { results }] = await Promise.all([
       db
@@ -139,7 +146,9 @@ export function taskQueries(db: D1Database) {
     const query = q.trim();
     if (!query) return [];
     const { results } = await db
-      .prepare("SELECT * FROM tasks WHERE title LIKE ? ORDER BY updated_at DESC LIMIT 20")
+      .prepare(
+        `SELECT * FROM tasks WHERE title LIKE ? AND ${NOT_ORGANIZER_TASK} ORDER BY updated_at DESC LIMIT 20`,
+      )
       .bind(`%${query}%`)
       .all<TaskRow>();
     return results.map(taskOut);
@@ -227,7 +236,9 @@ export function taskQueries(db: D1Database) {
 
   const leases = async (): Promise<ConsoleLeaseItem[]> => {
     const { results } = await db
-      .prepare("SELECT * FROM leases WHERE status = 'active' ORDER BY acquired_at")
+      .prepare(
+        `SELECT * FROM leases WHERE status = 'active' AND ${NOT_ORGANIZER_LEASE} ORDER BY acquired_at`,
+      )
       .all<LeaseRow>();
     const taskIds = [...new Set(results.flatMap((r) => (r.task_id ? [r.task_id] : [])))];
     const [items, briefs] = await Promise.all([leasesOut(results), artifactBriefsByTask(taskIds)]);

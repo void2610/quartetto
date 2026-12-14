@@ -13,6 +13,7 @@ interface ActiveLease {
   id: string;
   agent_id: string;
   task_id: string | null;
+  external_ref?: Record<string, unknown> | null;
 }
 
 /** コマンドに含まれるデプロイの対象 (hub / console) */
@@ -182,7 +183,9 @@ export async function briefItems(
     | (SummaryShape & { active_leases?: ActiveLease[] })
     | null;
   if (summary) {
-    for (const lease of summary.active_leases ?? []) {
+    for (const lease of (summary.active_leases ?? []).filter(
+      (l) => l.external_ref?.organizer !== true,
+    )) {
       let title = state.briefTitles[lease.task_id ?? ""] ?? "";
       if (!title && lease.task_id) {
         const task = (await hubGet(caps.fetch, hubUrl, `/v1/tasks/${lease.task_id}`).catch(

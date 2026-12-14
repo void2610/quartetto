@@ -64,6 +64,28 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(parseBriefHeaders("QT-LEASE: lse_x\n本文").pr).toBeNull();
   });
 
+  it("コード作業でない指示書は、既定の制約と成果物の URL の求めを外せる", () => {
+    const brief = buildBrief({
+      lease_id: "lse_0123456789abcdef",
+      task_id: "tsk_0123456789abcdef",
+      branch: "main",
+      pr: "none",
+      goal: "目的",
+      acceptance: ["条件"],
+      constraints: ["コミット・push・PR をしない"],
+      replaceDefaultConstraints: true,
+      deliverableOptional: true,
+    });
+    expect(brief).toContain("QT-BRANCH: main");
+    expect(brief).toContain("QT-PR: none");
+    expect(brief).toContain("- コミット・push・PR をしない");
+    expect(brief).not.toContain("ほかのブランチには push しない");
+    expect(brief).not.toContain("pre-commit");
+    expect(brief).toContain('"pr": null');
+    expect(brief).toContain("artifacts は空でよい");
+    expect(brief).not.toContain("成果物の URL を artifacts に必ず入れる");
+  });
+
   it("send_message で <cross-session-message> に包まれ字下げされた指示書も読む", () => {
     const base = {
       lease_id: "lse_0123456789abcdef",
