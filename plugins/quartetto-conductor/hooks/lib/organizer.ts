@@ -547,19 +547,22 @@ async function readOrganizerSettings(caps: Caps, hubUrl: string): Promise<Organi
   return { agent: { agent_id: agentId, provider_id: providerId, host_id: hostId } };
 }
 
-/** 設定の組が候補に出て今すぐ起こせるか。出なければ理由を返す */
-async function candidateWaitingReason(
+/** 設定の組が候補に出て今すぐ起こせるか。出なければ理由を、起こせるなら種類も返す */
+async function candidateCheck(
   caps: Caps,
   hubUrl: string,
   agent: OrganizerAgent,
-): Promise<string | null> {
+): Promise<{ waiting: string | null; kind: string | null }> {
   let out: { candidates?: Record<string, unknown>[] };
   try {
     out = (await hubGet(caps.fetch, hubUrl, "/v1/candidates", { requires: "" })) as {
       candidates?: Record<string, unknown>[];
     };
   } catch (err) {
-    return `整理役の候補を読めませんでした: ${err instanceof Error ? err.message : String(err)}`;
+    return {
+      waiting: `整理役の候補を読めませんでした: ${err instanceof Error ? err.message : String(err)}`,
+      kind: null,
+    };
   }
   const candidate = (out.candidates ?? []).find(
     (c) =>
@@ -567,15 +570,21 @@ async function candidateWaitingReason(
       (c.provider_id ?? null) === agent.provider_id &&
       (c.host_id ?? null) === agent.host_id,
   );
-  if (!candidate) return "選んだ整理役の組が候補に出ていません";
+  if (!candidate) return { waiting: "選んだ整理役の組が候補に出ていません", kind: null };
   if (candidate.kind !== "claude-api" && candidate.kind !== "codex") {
-    return `選んだ整理役の種類 (${String(candidate.kind ?? "不明")}) はまだ lease で起こせません`;
+    return {
+      waiting: `選んだ整理役の種類 (${String(candidate.kind ?? "不明")}) はまだ lease で起こせません`,
+      kind: null,
+    };
   }
-  if (!agent.host_id) return "選んだ整理役の組に台がありません";
+  if (!agent.host_id) return { waiting: "選んだ整理役の組に台がありません", kind: null };
   if (candidate.available !== true) {
-    return `選んだ整理役の組はいま起こせません (${String(candidate.reason ?? "空きがありません")})`;
+    return {
+      waiting: `選んだ整理役の組はいま起こせません (${String(candidate.reason ?? "空きがありません")})`,
+      kind: null,
+    };
   }
-  return null;
+  return { waiting: null, kind: String(candidate.kind) };
 }
 
 async function startLeaseRun(
@@ -589,7 +598,7 @@ async function startLeaseRun(
   result: OrganizerTickResult,
   deps: Required<OrganizerDeps>,
 ): Promise<void> {
-  const waiting = await candidateWaitingReason(caps, hubUrl, agent);
+  const { waiting, kind } = await candidateCheck(caps, hubUrl, agent);
   if (waiting) {
     result.waiting = waiting;
     return;
@@ -623,7 +632,7 @@ async function startLeaseRun(
   const goal = organizerBrief(hubUrl, jst.date, runTrigger, {
     agent,
     tokenFile: true,
-    tokenFilePath: organizerTokenFileBrief(taskId),
+    tokenFilePath: organizerTokenFileBrief(taskId, kind),
   });
   await hubPatch(caps.fetch, hubUrl, `/v1/tasks/${taskId}`, { data: { goal } }).catch(
     () => undefined,

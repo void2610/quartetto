@@ -529,6 +529,19 @@ describe("設定があるときの lease の整理役", () => {
     expect(organizerState().running).toBeNull();
   });
 
+  it("Codex の組では指示書のトークンの場所がタスクごとのフォルダになり、値は書かない", async () => {
+    const w = leaseWorld();
+    w.setCandidate({ ...agent, kind: "codex", available: true, reason: null });
+    const r = await organizerTick(w.caps, HUB, T0, w.deps);
+    expect(r.startedLease?.leaseId).toBe("lse_org");
+    const goal = String(w.starts[0]?.goal);
+    expect(goal).toContain("~/.local/share/quartetto/organizer-tokens/tsk_org/token");
+    expect(goal).toContain("QT_ORGANIZER_TOKEN");
+    expect(goal).toContain("Authorization: Bearer $QT_ORGANIZER_TOKEN");
+    expect(goal).not.toContain("organizer-token-tsk_org");
+    expect(goal).not.toContain("qto_secret_value");
+  });
+
   it("候補に出ない回は起こさず日付を進めず、次の見回りで再試行する", async () => {
     const w = leaseWorld();
     w.setCandidate({ ...agent, kind: "claude-api", available: false, reason: "capacity_exceeded" });
