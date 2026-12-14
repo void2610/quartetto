@@ -22,6 +22,8 @@ export const ORGANIZER_DAILY_AFTER_JST_MIN = 30;
 export const ORGANIZER_MAX_RUN_MS = 2 * 60 * 60_000;
 /** 人間の発言がこれだけ止んだら、会話から記憶を取り出す (Letta の sleep-time と同じく会話の切れ目で回す) */
 export const ORGANIZER_QUIET_MS = 60 * 60_000;
+/** 失敗した回の後、次の起こしまで空ける時間 (2分おきの見回りで失敗を積まないため) */
+export const ORGANIZER_FAILURE_INTERVAL_MS = 30 * 60_000;
 export const ORGANIZER_FILE = ".local/share/quartetto/organizer.json";
 
 /** 整理役が受け持つ agenda (見直しへの指示と dreaming の提案)。Conductor の起こしには出さない */
@@ -62,6 +64,8 @@ export interface OrganizerState {
   running: OrganizerRunning | null;
   /** 同じ契機で続いた失敗。成功したら消す */
   failures: { trigger: OrganizerTrigger; count: number } | null;
+  /** 最後に失敗した時刻。次の起こしはここから30分空ける */
+  lastFailureAt: number;
   /** 毎日の起こしをした日本時間の日付 */
   lastDailyDate: string | null;
   lastStartAt: number;
@@ -74,6 +78,7 @@ export interface OrganizerState {
 const initialState = (): OrganizerState => ({
   running: null,
   failures: null,
+  lastFailureAt: 0,
   lastDailyDate: null,
   lastStartAt: 0,
   lastHumanAt: 0,
@@ -310,21 +315,58 @@ async function leaseTokenId(
   return typeof id === "string" ? id : null;
 }
 
+/** lease を閉じる。close が断られたら cancel で閉じ直し、どちらも失敗したら理由を返す */
+async function closeLeaseWithFallback(
+  caps: Caps,
+  hubUrl: string,
+  running: LeaseRunning,
+  mode: "close" | "cancel",
+  deps: Required<OrganizerDeps>,
+): Promise<string | null> {
+  try {
+    await deps.closeLease(caps, hubUrl, running.leaseId, mode);
+    return null;
+  } catch (err) {
+    if (mode === "cancel") return err instanceof Error ? err.message : String(err);
+    try {
+      await deps.closeLease(caps, hubUrl, running.leaseId, "cancel");
+      return null;
+    } catch (cancelErr) {
+      return cancelErr instanceof Error ? cancelErr.message : String(cancelErr);
+    }
+  }
+}
+
 async function finishLeaseRun(
   caps: Caps,
   hubUrl: string,
+  now: number,
   running: LeaseRunning,
   result: OrganizerTickResult,
   deps: Required<OrganizerDeps>,
 ): Promise<void> {
-  await deps.closeLease(caps, hubUrl, running.leaseId, "close").catch(async (err: unknown) => {
-    result.error = `整理役の lease を閉じられませんでした: ${err instanceof Error ? err.message : String(err)}`;
+  const closeError = await closeLeaseWithFallback(caps, hubUrl, running, "close", deps);
+  if (closeError) {
+    result.error = `整理役の lease を閉じられませんでした: ${closeError}`;
     await revokeToken(caps, hubUrl, await leaseTokenId(caps, hubUrl, running));
-  });
+    await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
+      kind: "organizer_run",
+      ref: jstRef(now),
+      task_id: running.taskId,
+      lease_id: running.leaseId,
+      data: {
+        status: "failed",
+        error: oneLine(result.error),
+        trigger: running.runTrigger,
+        agent: running.agent,
+      },
+    }).catch(() => undefined);
+  }
   // 完了を確かめてから、毎日の日付と最後に起こした時刻を進める
   org.lastStartAt = running.startedAt;
   if (running.dailyDate) org.lastDailyDate = running.dailyDate;
   org.failures = null;
+  org.lastFailureAt = 0;
   org.running = null;
   result.completed = running.leaseId;
   await cancelOrganizerTask(caps, hubUrl, running.taskId);
@@ -341,14 +383,16 @@ async function failLeaseRun(
   result: OrganizerTickResult,
   deps: Required<OrganizerDeps>,
 ): Promise<void> {
-  if (mode !== "released") {
-    await deps.closeLease(caps, hubUrl, running.leaseId, mode).catch(() => undefined);
-  }
+  const closeError =
+    mode === "released" ? null : await closeLeaseWithFallback(caps, hubUrl, running, mode, deps);
   await revokeToken(caps, hubUrl, await leaseTokenId(caps, hubUrl, running));
   const count = running.failures + 1;
   org.failures = { trigger: running.trigger, count };
+  org.lastFailureAt = now;
   org.running = null;
-  const reason = oneLine(error);
+  const reason = oneLine(
+    closeError ? `${error} (lease を閉じられませんでした: ${closeError})` : error,
+  );
   await hubPut(caps.fetch, hubUrl, "/v1/artifacts", {
     kind: "organizer_run",
     ref: jstRef(now),
@@ -392,7 +436,7 @@ async function checkRunningLease(
       return true;
     }
     if (await organizerRunExists(caps, hubUrl, running)) {
-      await finishLeaseRun(caps, hubUrl, running, result, deps);
+      await finishLeaseRun(caps, hubUrl, now, running, result, deps);
       return true;
     }
     if (!running.finishedAt) running.finishedAt = now;
@@ -444,7 +488,7 @@ async function checkRunningLease(
     )) as { status?: string } | null;
     if (lease?.status === "released") {
       if (await organizerRunExists(caps, hubUrl, running)) {
-        await finishLeaseRun(caps, hubUrl, running, result, deps);
+        await finishLeaseRun(caps, hubUrl, now, running, result, deps);
       } else {
         await failLeaseRun(
           caps,
@@ -487,6 +531,8 @@ async function readOrganizerSettings(caps: Caps, hubUrl: string): Promise<Organi
   try {
     out = (await hubGet(caps.fetch, hubUrl, "/v1/organizer/settings")) as Record<string, unknown>;
   } catch (err) {
+    // 設定の口が無い古い Hub では未設定として扱い、従来のクラウドの経路を止めない
+    if (err instanceof HubRequestError && err.status === 404) return { agent: null };
     return {
       agent: null,
       waiting: `整理役の設定を読めませんでした: ${err instanceof Error ? err.message : String(err)}`,
@@ -709,6 +755,10 @@ export async function organizerTick(
         ? "conversation"
         : "dreaming";
 
+  if (org.lastFailureAt && now < org.lastFailureAt + ORGANIZER_FAILURE_INTERVAL_MS) {
+    result.waiting = "整理役が失敗した直後なので、次の起こしまで30分空けます";
+    return result;
+  }
   const settings = await readOrganizerSettings(caps, hubUrl);
   if (settings.waiting) {
     result.waiting = settings.waiting;
