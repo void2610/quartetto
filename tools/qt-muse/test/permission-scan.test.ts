@@ -2,11 +2,18 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type ThreadRowRef, scanOtherThreads } from "../src/permission-scan.js";
+import {
+  type ThreadRowRef,
+  recheckThreadByTitle,
+  scanOtherThreads,
+} from "../src/permission-scan.js";
 import {
   SIDE_CHAT_SCAN_TIMEOUT_MS,
+  clearSideChatScanFound,
+  clearSideChatScanFoundByText,
   decideSideChatScan,
   readSideChatScanRecord,
+  resolveCachedPermissionRecheck,
   shouldScanSideChats,
   sideChatScanFingerprint,
   toMuseStatus,
@@ -255,5 +262,159 @@ describe("サイドチャットの許可の求めの走査", () => {
     expect(found).toBeNull();
     expect(Date.now() - started).toBeLessThan(200);
     expect(restored).toBe(1);
+  });
+});
+
+const CARD_A = "Muse にコマンド A の実行を許可しますか？\n許可する\n許可しない";
+const CARD_B = "Muse にコマンド B の実行を許可しますか？\n許可する\n許可しない";
+const CACHED = { title: "許可待ちのサイドチャット", text: CARD_A };
+
+function recheckFixture(cardText: string | null) {
+  const rows: ThreadRowRef[] = [
+    { title: "作業中のサイドチャット", current: true },
+    { title: "別のサイドチャット", current: false },
+    { title: CACHED.title, current: false },
+  ];
+  const opened: string[] = [];
+  let restored = 0;
+  let openTitle = "作業中のサイドチャット";
+  return {
+    opened,
+    get restored() {
+      return restored;
+    },
+    probe: {
+      rows: async () => rows,
+      open: async (row: ThreadRowRef) => {
+        opened.push(row.title);
+        openTitle = row.title;
+      },
+      check: async () => (openTitle === CACHED.title ? cardText : null),
+      restore: async () => {
+        restored++;
+        openTitle = "作業中のサイドチャット";
+      },
+    },
+  };
+}
+
+describe("押し終えた許可カードの控え", () => {
+  it("approve で A を押したら控えの A は消え、次の判定は cached が null で走査できる", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-scan-"));
+    const t0 = new Date("2026-12-12T10:00:00+09:00");
+    const fingerprint = sideChatScanFingerprint({
+      messages: ["作業中です"],
+      panelStatus: "作業中",
+      stopVisible: true,
+    });
+    writeSideChatScanRecord(
+      "lse_example",
+      {
+        fingerprint,
+        unchanged_since: t0.toISOString(),
+        last_scan_at: new Date(t0.getTime() + 9 * 60_000).toISOString(),
+        found: CACHED,
+      },
+      dir,
+    );
+    writeSideChatScanRecord(
+      "lse_other",
+      {
+        fingerprint,
+        unchanged_since: t0.toISOString(),
+        last_scan_at: new Date(t0.getTime() + 9 * 60_000).toISOString(),
+        found: { title: "別のサイドチャット", text: CARD_B },
+      },
+      dir,
+    );
+    expect(clearSideChatScanFoundByText(CARD_A, dir)).toBe(1);
+    const cleared = readSideChatScanRecord("lse_example", dir);
+    expect(cleared).toEqual({
+      fingerprint,
+      unchanged_since: t0.toISOString(),
+      found: null,
+    });
+    const decision = decideSideChatScan({
+      candidate: true,
+      fingerprint,
+      previous: cleared,
+      now: new Date(t0.getTime() + 10 * 60_000),
+    });
+    expect(decision.cached).toBeNull();
+    expect(decision.scan).toBe(true);
+    // 押した本文と違う控えは消さない
+    expect(readSideChatScanRecord("lse_other", dir)?.found?.text).toBe(CARD_B);
+  });
+
+  it("lease が分かれば、本文が替わっていてもその lease の控えを消す", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-scan-"));
+    writeSideChatScanRecord(
+      "lse_example",
+      {
+        fingerprint: "abc",
+        unchanged_since: "2026-12-12T10:00:00.000Z",
+        last_scan_at: "2026-12-12T10:09:00.000Z",
+        found: CACHED,
+      },
+      dir,
+    );
+    expect(clearSideChatScanFound("lse_example", dir)).toBe(true);
+    expect(readSideChatScanRecord("lse_example", dir)).toEqual({
+      fingerprint: "abc",
+      unchanged_since: "2026-12-12T10:00:00.000Z",
+      found: null,
+    });
+    expect(clearSideChatScanFound("lse_missing", dir)).toBe(false);
+  });
+
+  it("控えの A を確かめ直して B だったら、返す本文は B で開くのはそのチャットだけ", async () => {
+    const fx = recheckFixture(CARD_B);
+    const rechecked = await recheckThreadByTitle(fx.probe, CACHED.title, SIDE_CHAT_SCAN_TIMEOUT_MS);
+    expect(fx.opened).toEqual([CACHED.title]);
+    expect(fx.restored).toBe(1);
+    expect(rechecked).toEqual({ kind: "found", title: CACHED.title, value: CARD_B });
+    const resolution = resolveCachedPermissionRecheck(
+      CACHED,
+      rechecked.kind === "found"
+        ? { kind: "found", title: rechecked.title, text: rechecked.value }
+        : rechecked,
+    );
+    expect(resolution).toEqual({
+      kind: "replace",
+      found: { title: CACHED.title, text: CARD_B },
+    });
+  });
+
+  it("控えの A を確かめ直しても A のままなら、A を返して走査し直さない", async () => {
+    const fx = recheckFixture(CARD_A);
+    const rechecked = await recheckThreadByTitle(fx.probe, CACHED.title, SIDE_CHAT_SCAN_TIMEOUT_MS);
+    expect(fx.opened).toEqual([CACHED.title]);
+    expect(fx.restored).toBe(1);
+    const resolution = resolveCachedPermissionRecheck(
+      CACHED,
+      rechecked.kind === "found"
+        ? { kind: "found", title: rechecked.title, text: rechecked.value }
+        : rechecked,
+    );
+    expect(resolution).toEqual({ kind: "keep", found: CACHED });
+  });
+
+  it("控えのチャットにカードが無ければ走査し直し、確かめ切れなければ控えを返さない", async () => {
+    const gone = recheckFixture(null);
+    const missing = await recheckThreadByTitle(gone.probe, CACHED.title, SIDE_CHAT_SCAN_TIMEOUT_MS);
+    expect(missing).toEqual({ kind: "missing" });
+    expect(resolveCachedPermissionRecheck(CACHED, { kind: "missing" })).toEqual({
+      kind: "rescan",
+    });
+
+    const slow = {
+      ...recheckFixture(CARD_A).probe,
+      open: () => new Promise<void>((resolve) => setTimeout(resolve, 200)),
+    };
+    const timedOut = await recheckThreadByTitle(slow, CACHED.title, 30);
+    expect(timedOut).toEqual({ kind: "timeout" });
+    expect(resolveCachedPermissionRecheck(CACHED, { kind: "timeout" })).toEqual({
+      kind: "drop",
+    });
   });
 });
