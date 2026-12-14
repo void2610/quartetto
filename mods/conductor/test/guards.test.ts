@@ -486,13 +486,52 @@ describe("G-16", () => {
       checkG16({ tool: "Write", input: { file_path: "/r/docs/operations.md", content: script } }),
     ).toBeNull();
   });
-  it("作るだけの darwin-rebuild、kickstart -k、別のエージェント、当てる道具は通す", () => {
+  it("Conductor 本体への kickstart は、変数のラベル・ssh 越しでも拒否し、予約の道具を案内する", () => {
+    for (const command of [
+      "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
+      "launchctl kickstart -k gui/$UID/org.nixos.quartetto-conductor",
+      "launchctl kickstart -k gui/$(id -u)/org.nixos.quartetto-conductor",
+      'launchctl kickstart -k "gui/$uid/$label"',
+      "ssh somehost 'launchctl kickstart -k gui/501/org.nixos.quartetto-conductor'",
+      'ssh somehost "launchctl kickstart -k gui/$UID/$label"',
+    ]) {
+      const decision = checkG16(bash(command));
+      expect(decision?.action, command).toBe("deny");
+      if (decision?.action === "deny") {
+        expect(decision.reason, command).toContain("qt_conductor_restart_request");
+      }
+    }
+  });
+  it("Conductor 本体を kickstart する中身のスクリプトは、書くのも拒否", () => {
+    const script = "#!/bin/sh\nlaunchctl kickstart -k gui/501/org.nixos.quartetto-conductor\n";
+    expect(
+      checkG16({ tool: "Write", input: { file_path: "/r/scripts/restart.sh", content: script } })
+        ?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({
+        tool: "Edit",
+        input: { file_path: "/r/scripts/x.sh", old_string: "a", new_string: script },
+      })?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({
+        tool: "Bash",
+        input: { command: `cat > /tmp/restart.sh <<'EOF'\n${script}EOF` },
+      })?.action,
+    ).toBe("deny");
+    expect(
+      checkG16({ tool: "Write", input: { file_path: "/r/docs/operations.md", content: script } }),
+    ).toBeNull();
+  });
+  it("作るだけの darwin-rebuild、別のラベルへの kickstart、別のエージェント、当てる道具は通す", () => {
     for (const command of [
       "darwin-rebuild build --flake .#server",
-      "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
+      "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor-watch",
+      "launchctl kickstart -k gui/$UID/org.nixos.quartetto-relay-agent",
+      "launchctl kickstart -k gui/$(id -u)/com.example.app",
       "launchctl bootout gui/501/io.quartetto.qt-host-lse_x",
       "launchctl bootout gui/$(id -u)/io.quartetto.qt-host-lse_x",
-      "launchctl kickstart -k gui/$UID/org.nixos.quartetto-conductor",
       "scripts/apply-nix-config.sh server",
       "grep -n darwin-rebuild docs/operations.md",
     ]) {

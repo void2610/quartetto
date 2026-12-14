@@ -48,6 +48,14 @@ import { DEFAULT_HUB_URL, resolveHubUrl } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
 import { fetchMergeGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
+import {
+  RESTART_TOOLS,
+  isRestartToolName,
+  noteSessionStarted,
+  noteTurnEnded,
+  noteTurnStarted,
+  runRestartTool,
+} from "./lib/restart-request.js";
 import { resetSearchCount } from "./lib/search-guard.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
@@ -302,7 +310,13 @@ async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void>
   state.projectPolicies = policies;
 }
 
-const OWN_TOOL_SPECS = [...hubToolSpecs(), ...EXEC_TOOLS, ...ACCEPT_TOOLS, ...VIDEO_TOOLS];
+const OWN_TOOL_SPECS = [
+  ...hubToolSpecs(),
+  ...EXEC_TOOLS,
+  ...ACCEPT_TOOLS,
+  ...VIDEO_TOOLS,
+  ...RESTART_TOOLS,
+];
 const OWN_TOOL_NAMES = ownToolNames(
   PLUGIN_NAME,
   OWN_TOOL_SPECS.map((spec) => spec.name),
@@ -369,6 +383,8 @@ export const register: Register = (on, _options) => {
   // セッション開始時: Hub ツールを登録する (7.4)
   on("session.start", async ($, e, next) => {
     await activateSession($, e.cwd);
+    // 起動し直しの直後に古い running の印が残らないよう、待機中の印を書く
+    if (reg.active) await noteSessionStarted(makeCaps($), reg.hubUrl);
     return next(e);
   });
 
@@ -438,9 +454,12 @@ export const register: Register = (on, _options) => {
       state.conductorWorking = true;
       state.turnStartedAt = new Date().toISOString();
     }
-    if (reg.active && reg.hubUrl && !e.agentId) {
+    if (reg.active && !e.agentId) {
       const caps = makeCaps($);
-      void recordTurnStart(caps.fetch, reg.hubUrl, { agentId: e.agentId }).catch(() => undefined);
+      void noteTurnStarted(caps, reg.hubUrl, e.turnId);
+      if (reg.hubUrl) {
+        void recordTurnStart(caps.fetch, reg.hubUrl, { agentId: e.agentId }).catch(() => undefined);
+      }
     }
     return next(e);
   });
@@ -490,6 +509,10 @@ export const register: Register = (on, _options) => {
         // ターンの途中で控えた要対応・お知らせは、ターンが終わったここで送る
         .then(() => (e.agentId ? undefined : flushWake(caps, hubUrl)))
         .then(() => armFlush(caps, hubUrl))
+        // 連鎖の最後にだけ終わりの印を書く。差し戻しで次のターンが始まっていたら書かない
+        .then(() =>
+          e.agentId ? undefined : noteTurnEnded(caps, hubUrl, e.turnId, state.conductorWorking),
+        )
         .catch(() => undefined);
     }
     return next(e);
@@ -642,6 +665,9 @@ export const register: Register = (on, _options) => {
     }
     if (isVideoToolName(name)) {
       return { result: toToolResultText(await runVideoFramesTool(caps, reg.hubUrl, input)) };
+    }
+    if (isRestartToolName(name)) {
+      return { result: toToolResultText(await runRestartTool(caps, input)) };
     }
     return { deny: `未知のツールです: ${e.tool}` };
   });
