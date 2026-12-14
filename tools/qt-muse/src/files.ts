@@ -27,6 +27,8 @@ export interface FileRow {
   is_dir: boolean;
   /** 名前の表示位置から求めた深さ (ルートが 0) */
   depth: number;
+  /** 中身を読み込み中で、行のアイコンが読み込み中の印になっているか */
+  loading: boolean;
 }
 
 export interface FileEntry {
@@ -68,6 +70,89 @@ export function childRange(rows: FileRow[], folder: FileRow): { start: number; e
 export function isExpanded(rows: FileRow[], folder: FileRow): boolean {
   const { start, end } = childRange(rows, folder);
   return end > start && rows[start]?.depth === folder.depth + 1;
+}
+
+/** パスの節をたどって行を探す (展開はしない)。途中の節が無ければ null */
+export function findRowBySegments(rows: FileRow[], segments: string[]): FileRow | null {
+  let start = 0;
+  let end = rows.length;
+  let current: FileRow | null = null;
+  for (let depth = 0; depth < segments.length; depth++) {
+    current = findChildRow(rows, segments[depth] as string, depth, start, end);
+    if (!current) return null;
+    const range = childRange(rows, current);
+    start = range.start;
+    end = range.end;
+  }
+  return current;
+}
+
+/** 親フォルダの直下の子の範囲。親が一覧に無ければ null */
+export function childScope(
+  rows: FileRow[],
+  parentSegments: string[],
+): { parent: FileRow; start: number; end: number } | null {
+  const parent = findRowBySegments(rows, parentSegments);
+  if (!parent) return null;
+  return { parent, ...childRange(rows, parent) };
+}
+
+/** 1階層ぶんの待ち直しの上限。読み込みが終わる前に「見つからない」と決めないため */
+export const FILE_LOCATE_TIMEOUT_MS = 15_000;
+
+export type FileRowWaitDecision = "found" | "wait" | "missing";
+
+/**
+ * 名前を探す待ち直しの判定。読み込み中の印が出ている間と、印がまだ出ていない間は待ち、
+ * 印が消えた後か時間切れになって初めて「見つからない」と決める。
+ */
+export function decideFileRowWait(input: {
+  found: boolean;
+  loading: boolean;
+  sawLoading: boolean;
+  elapsedMs: number;
+  timeoutMs: number;
+}): FileRowWaitDecision {
+  if (input.found) return "found";
+  if (input.elapsedMs >= input.timeoutMs) return "missing";
+  if (input.loading) return "wait";
+  return input.sawLoading ? "missing" : "wait";
+}
+
+/**
+ * 行の一覧を読み直しながら、目的の行が出るか読み込み中の印が消えるまで待つ。
+ * 時間切れまで出なければ row は null で、最後に読んだ一覧を返す。
+ */
+export async function waitForFileRow(args: {
+  readRows: () => Promise<FileRow[]>;
+  sleep: (ms: number) => Promise<void>;
+  now?: () => number;
+  find: (rows: FileRow[]) => FileRow | null;
+  isLoading: (rows: FileRow[]) => boolean;
+  timeoutMs?: number;
+  pollMs?: number;
+}): Promise<{ rows: FileRow[]; row: FileRow | null }> {
+  const now = args.now ?? Date.now;
+  const timeoutMs = args.timeoutMs ?? FILE_LOCATE_TIMEOUT_MS;
+  const pollMs = args.pollMs ?? 250;
+  const startedAt = now();
+  let sawLoading = false;
+  for (;;) {
+    const rows = await args.readRows();
+    const row = args.find(rows);
+    const loading = args.isLoading(rows);
+    if (loading) sawLoading = true;
+    const decision = decideFileRowWait({
+      found: row !== null,
+      loading,
+      sawLoading,
+      elapsedMs: now() - startedAt,
+      timeoutMs,
+    });
+    if (decision === "found") return { rows, row };
+    if (decision === "missing") return { rows, row: null };
+    await args.sleep(pollMs);
+  }
 }
 
 const EXPORT_NOTE_MARKER = "This note is not part of the file.";

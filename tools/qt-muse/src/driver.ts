@@ -17,11 +17,14 @@ import {
   type FileEntry,
   type FileRow,
   childRange,
+  childScope,
   findChildRow,
+  findRowBySegments,
   isExpanded,
   normalizeFilePath,
   pathSegments,
   stripExportNote,
+  waitForFileRow,
 } from "./files.js";
 import { acquireLock } from "./lock.js";
 import {
@@ -2390,40 +2393,110 @@ export class MuseDriver {
 
   /** システムファイルのツリーの行を読む。名前の表示位置 (20px ごと) から深さを求める */
   private async readFileRows(page: Page): Promise<FileRow[]> {
-    return page.evaluate((rowCss) => {
-      const els = [...document.querySelectorAll(rowCss)];
-      const raw = els.map((el, index) => {
-        const nameEl = el.querySelector("div.min-w-0") as HTMLElement | null;
-        const name = (nameEl?.innerText ?? "").trim();
-        const text = (el as HTMLElement).innerText ?? "";
-        return {
-          index,
-          name,
-          is_dir: text.replace(/\s+/g, " ").trim().endsWith("フォルダー"),
-          nameX: nameEl ? nameEl.getBoundingClientRect().x : 0,
-        };
-      });
-      const named = raw.filter((r) => r.name);
-      const baseX = named.length > 0 ? Math.min(...named.map((r) => r.nameX)) : 0;
-      return named.map((r) => ({
-        index: r.index,
-        name: r.name,
-        is_dir: r.is_dir,
-        depth: Math.max(0, Math.round((r.nameX - baseX) / 20)),
-      }));
-    }, SELECTORS.fileRowCss) as Promise<FileRow[]>;
+    return page.evaluate(
+      ({ rowCss, loadingCss }) => {
+        const els = [...document.querySelectorAll(rowCss)];
+        const raw = els.map((el, index) => {
+          const nameEl = el.querySelector("div.min-w-0") as HTMLElement | null;
+          const name = (nameEl?.innerText ?? "").trim();
+          const text = (el as HTMLElement).innerText ?? "";
+          return {
+            index,
+            name,
+            is_dir: text.replace(/\s+/g, " ").trim().endsWith("フォルダー"),
+            loading: el.querySelector(loadingCss) !== null,
+            nameX: nameEl ? nameEl.getBoundingClientRect().x : 0,
+          };
+        });
+        const named = raw.filter((r) => r.name);
+        const baseX = named.length > 0 ? Math.min(...named.map((r) => r.nameX)) : 0;
+        return named.map((r) => ({
+          index: r.index,
+          name: r.name,
+          is_dir: r.is_dir,
+          loading: r.loading,
+          depth: Math.max(0, Math.round((r.nameX - baseX) / 20)),
+        }));
+      },
+      { rowCss: SELECTORS.fileRowCss, loadingCss: SELECTORS.fileLoadingCss },
+    ) as Promise<FileRow[]>;
+  }
+
+  /**
+   * 親フォルダの直下で名前の行が出るまで待ち直す (親が空なら親の節は空)。
+   * 読み込み中の印が消えるか時間切れになるまでは「見つからない」と決めない。
+   */
+  private async waitForChildRow(
+    page: Page,
+    parentSegments: string[],
+    name: string,
+  ): Promise<{ rows: FileRow[]; row: FileRow | null; parent: FileRow | null }> {
+    const depth = parentSegments.length;
+    const scopeOf = (rows: FileRow[]) =>
+      depth === 0 ? { parent: null, start: 0, end: rows.length } : childScope(rows, parentSegments);
+    const { rows, row } = await waitForFileRow({
+      readRows: () => this.readFileRows(page),
+      sleep: (ms) => page.waitForTimeout(ms),
+      find: (rs) => {
+        const scope = scopeOf(rs);
+        return scope ? findChildRow(rs, name, depth, scope.start, scope.end) : null;
+      },
+      isLoading: (rs) => {
+        const scope = scopeOf(rs);
+        // 親の行が消えている間は一覧が描き替わっている途中として待つ
+        if (!scope) return true;
+        return (
+          (scope.parent?.loading ?? false) ||
+          rs.slice(scope.start, scope.end).some((r) => r.loading)
+        );
+      },
+    });
+    return { rows, row, parent: scopeOf(rows)?.parent ?? null };
+  }
+
+  /** フォルダを展開し、直下の子が出るか読み込み中の印が消えるまで待ち直す */
+  private async expandFolderRow(
+    page: Page,
+    segments: string[],
+    folder: FileRow,
+  ): Promise<FileRow[]> {
+    const rows = await this.readFileRows(page);
+    const target = findRowBySegments(rows, segments) ?? folder;
+    if (isExpanded(rows, target)) return rows;
+    await page.locator(SELECTORS.fileRowCss).nth(target.index).click({ timeout: 5_000 });
+    const depth = segments.length;
+    const waited = await waitForFileRow({
+      readRows: () => this.readFileRows(page),
+      sleep: (ms) => page.waitForTimeout(ms),
+      find: (rs) => {
+        const scope = childScope(rs, segments);
+        if (!scope) return null;
+        return rs.slice(scope.start, scope.end).find((r) => r.depth === depth) ?? null;
+      },
+      isLoading: (rs) => {
+        const scope = childScope(rs, segments);
+        if (!scope) return true;
+        return scope.parent.loading || rs.slice(scope.start, scope.end).some((r) => r.loading);
+      },
+    });
+    return waited.rows;
   }
 
   /** パスの節ごとにフォルダを展開し、目的の行を返す。見つからなければ DriverError */
   private async locateFileRow(page: Page, segments: string[]): Promise<FileRow> {
-    let rows = await this.readFileRows(page);
-    let start = 0;
-    let end = rows.length;
     let current: FileRow | null = null;
     for (let depth = 0; depth < segments.length; depth++) {
       const name = segments[depth] as string;
-      current = findChildRow(rows, name, depth, start, end);
+      const waited = await this.waitForChildRow(page, segments.slice(0, depth), name);
+      current = waited.row;
       if (!current) {
+        // 展開した親の行そのものが消えた場合は、子の不在とは分けて返す
+        if (depth > 0 && !waited.parent) {
+          throw new DriverError(
+            `展開後に行が見つかりません: /${segments.slice(0, depth).join("/")}`,
+            await saveDiagnostics(page, "files-locate"),
+          );
+        }
         throw new DriverError(
           `ファイルが見つかりません: /${segments.slice(0, depth + 1).join("/")}`,
           await saveDiagnostics(page, "files-locate"),
@@ -2437,22 +2510,9 @@ export class MuseDriver {
             await saveDiagnostics(page, "files-locate"),
           );
         }
-        if (!isExpanded(rows, current)) {
+        if (!isExpanded(waited.rows, current)) {
           await page.locator(SELECTORS.fileRowCss).nth(current.index).click({ timeout: 5_000 });
-          await page.waitForTimeout(2_000);
-          rows = await this.readFileRows(page);
-          // 展開で通し番号が変わるため、同じパスで探し直す
-          current = findChildRow(rows, name, depth, start, end);
-          if (!current) {
-            throw new DriverError(
-              `展開後に行が見つかりません: /${segments.slice(0, depth + 1).join("/")}`,
-              await saveDiagnostics(page, "files-locate"),
-            );
-          }
         }
-        const range = childRange(rows, current);
-        start = range.start;
-        end = range.end;
       }
     }
     if (!current) throw new DriverError("ファイルが見つかりません", undefined);
@@ -2554,14 +2614,8 @@ export class MuseDriver {
           } else {
             const folder = await this.locateFileRow(page, segments);
             if (!folder.is_dir) throw new DriverError(`フォルダではありません: ${normalized}`);
-            let rows = await this.readFileRows(page);
-            let target = findChildRow(rows, folder.name, folder.depth, 0, rows.length) ?? folder;
-            if (!isExpanded(rows, target)) {
-              await page.locator(SELECTORS.fileRowCss).nth(target.index).click({ timeout: 5_000 });
-              await page.waitForTimeout(2_000);
-              rows = await this.readFileRows(page);
-              target = findChildRow(rows, folder.name, folder.depth, 0, rows.length) ?? target;
-            }
+            const rows = await this.expandFolderRow(page, segments, folder);
+            const target = findRowBySegments(rows, segments) ?? folder;
             const { start, end } = childRange(rows, target);
             entries = rows
               .slice(start, end)
@@ -2594,10 +2648,7 @@ export class MuseDriver {
           const parentSegments = segments.slice(0, -1);
           if (parentSegments.length > 0) {
             const parent = await this.locateFileRow(page, parentSegments);
-            if (!isExpanded(await this.readFileRows(page), parent)) {
-              await page.locator(SELECTORS.fileRowCss).nth(parent.index).click({ timeout: 5_000 });
-              await page.waitForTimeout(1_500);
-            }
+            await this.expandFolderRow(page, parentSegments, parent);
           }
           const tmp = join(DIAGNOSTICS_DIR, "..", "files-tmp");
           mkdirSync(tmp, { recursive: true });
