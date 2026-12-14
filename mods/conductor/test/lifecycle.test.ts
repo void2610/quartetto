@@ -258,6 +258,49 @@ describe("整理役の lease の段", () => {
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(organizerLease(kind))).map((s) => s.name);
     expect(names("claude-api")).toEqual(["workload-budget", "organizer", "worker-plugin"]);
     expect(names("codex")).toEqual(["workload-budget", "organizer"]);
+    expect(names("muse")).toEqual(["organizer", "muse-thread", "muse-unity"]);
+  });
+
+  it("Muse は clone とファイルを作らず、引換コードと受け取り方を指示書に載せ、片付けは取り消しだけ", async () => {
+    const posts: { url: string; body: Record<string, unknown> }[] = [];
+    const fakeCaps = {
+      fetch: async (url: string, init?: { method?: string; body?: string }) => {
+        const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        posts.push({ url, body });
+        const out = url.endsWith("/v1/organizer/tokens")
+          ? { id: "tok_1", redeem_code: "qtr_test_code" }
+          : { ok: true };
+        return { ok: true, status: 200, headers: {}, text: JSON.stringify(out) };
+      },
+      processRun: async () => {
+        throw new Error("Muse の整理役では台のコマンドを走らせない");
+      },
+    } as unknown as Caps;
+    const ctx = organizerLease("muse");
+    const step = LIFECYCLE_STEPS.find((s) => s.name === "organizer");
+    const prepared = (await step?.prepare?.(fakeCaps, ctx, {
+      hubUrl: "https://hub.example",
+    })) as { external_ref?: Record<string, unknown>; brief?: string; note?: string };
+    expect(posts[0]).toEqual({
+      url: "https://hub.example/v1/organizer/tokens",
+      body: { lease_id: "lse_0123456789abcdef", delivery: "redeem" },
+    });
+    expect(prepared.external_ref).toEqual({ organizer: true, organizer_token_id: "tok_1" });
+    expect(JSON.stringify(prepared.external_ref)).not.toContain("qtr_test_code");
+    expect(prepared.brief).toContain("qtr_test_code");
+    expect(prepared.brief).toContain("POST");
+    expect(prepared.brief).toContain("https://hub.example/v1/organizer/token");
+    expect(prepared.brief).toContain("Authorization: Bearer $QT_MUSE_KEY");
+    expect(prepared.brief).toContain("QT_ORGANIZER_TOKEN");
+    expect(prepared.brief).not.toContain("qto_");
+    expect(prepared.note).not.toContain("qtr_test_code");
+
+    ctx.lease.external_ref = { organizer: true, organizer_token_id: "tok_1" };
+    const cleaned = await step?.cleanup?.(fakeCaps, ctx, "closed", {
+      hubUrl: "https://hub.example",
+    });
+    expect(cleaned).toContain("取り消しました");
+    expect(posts.some((p) => p.url.endsWith("/v1/organizer/tokens/tok_1/revoke"))).toBe(true);
   });
 
   it("別の clone を用意し、トークンは標準入力で権限600のファイルに置き、片付けで取り消して消す", async () => {

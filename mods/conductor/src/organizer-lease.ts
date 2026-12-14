@@ -4,6 +4,7 @@ import {
   adapterKindOf,
   requireBranchPolicy,
 } from "@quartetto/core/pure/worker";
+import { museOrganizerRedeemBrief } from "./adapters/muse.js";
 import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { shellQuote } from "./host-shell.js";
@@ -138,6 +139,37 @@ async function revokeOrganizerToken(caps: Caps, hubUrl: string, tokenId: string)
   await hubPost(caps.fetch, hubUrl, `/v1/organizer/tokens/${tokenId}/revoke`, {});
 }
 
+/** Muse 向けの準備: 引換コードを発行し、受け取り方と一緒に指示書の末尾へ載せる。トークンの値は載せない */
+async function prepareMuseOrganizerLease(
+  caps: Caps,
+  lease: LeaseWithContext,
+  hubUrl: string,
+): Promise<PrepareResult> {
+  const issued = (await hubPost(caps.fetch, hubUrl, "/v1/organizer/tokens", {
+    lease_id: lease.lease.id,
+    delivery: "redeem",
+  })) as { id?: unknown; redeem_code?: unknown; token?: unknown };
+  if (
+    typeof issued.id !== "string" ||
+    typeof issued.redeem_code !== "string" ||
+    !issued.redeem_code ||
+    issued.token !== undefined
+  ) {
+    if (typeof issued.id === "string") {
+      await revokeOrganizerToken(caps, hubUrl, issued.id).catch(() => undefined);
+    }
+    throw new Error("整理役の引換コードの発行の応答が読めませんでした");
+  }
+  return {
+    external_ref: {
+      organizer: true,
+      organizer_token_id: issued.id,
+    },
+    brief: museOrganizerRedeemBrief(hubUrl, issued.redeem_code),
+    note: "整理役の引換コードを指示書に載せました",
+  };
+}
+
 /** 整理役の lease の準備: 別の clone を用意し、トークンを発行して台のファイルに置く */
 export async function prepareOrganizerLease(
   caps: Caps,
@@ -146,6 +178,8 @@ export async function prepareOrganizerLease(
 ): Promise<PrepareResult> {
   if (!env.hubUrl) throw new Error("整理役のトークンの発行には Hub の URL が要ります");
   const kind = adapterKindOf(lease);
+  // Muse は台のフォルダを持たないので、clone とファイルではなく引換コードで渡す
+  if (kind === "muse") return prepareMuseOrganizerLease(caps, lease, env.hubUrl);
   const src = projectWorkDirShell(lease);
   const name = src.split("/").pop() ?? "";
   if (!/^[A-Za-z0-9._-]+$/.test(name)) {
@@ -220,11 +254,17 @@ export async function cleanupOrganizerLease(
       });
     }
   }
-  await removeOrganizerHostFiles(caps, lease, preparedWorkdirOf(lease)).catch((err: unknown) => {
-    problems.push(
-      `整理役のファイルと clone を消せませんでした: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  });
+  // Muse は台にファイルも clone も置いていないので、取り消しだけで終わる
+  const museOnly = adapterKindOf(lease) === "muse" && preparedWorkdirOf(lease) === null;
+  if (!museOnly) {
+    await removeOrganizerHostFiles(caps, lease, preparedWorkdirOf(lease)).catch((err: unknown) => {
+      problems.push(
+        `整理役のファイルと clone を消せませんでした: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
   if (problems.length > 0) throw new Error(problems.join(" / "));
-  return "整理役のトークンを取り消し、ファイルと clone を消しました";
+  return museOnly
+    ? "整理役のトークンを取り消しました"
+    : "整理役のトークンを取り消し、ファイルと clone を消しました";
 }
