@@ -20,6 +20,8 @@ export interface WakeRecheck {
   state?: string;
   /** 期待する報告の見分け。finished の起こしが前の段の報告でないことを確かめる */
   reportKey?: string;
+  /** 期待する承認カードの見分け。替わったカードの古い本文を届けないため */
+  approvalKey?: string;
 }
 
 export interface WakeEvent {

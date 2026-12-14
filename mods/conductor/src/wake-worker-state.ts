@@ -62,17 +62,30 @@ export function workerStateDetail(
   return "";
 }
 
+/** カード本文を既読の鍵に残さず、替わりだけを見分けるため */
+function approvalKeyHash(approvalKey: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < approvalKey.length; i++) {
+    hash ^= approvalKey.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export function enqueueWorkerState(
   lease: string,
   label: string,
   st: string,
   detail: string,
   now: number,
-  options: { reportKey?: string; action?: string } = {},
+  options: { reportKey?: string; approvalKey?: string; action?: string } = {},
 ): void {
-  const seen = options.reportKey
-    ? `wstate:${lease}:${st}:${options.reportKey}`
-    : `wstate:${lease}:${st}`;
+  const suffix = [
+    ...(options.reportKey ? [options.reportKey] : []),
+    ...(options.approvalKey !== undefined ? [approvalKeyHash(options.approvalKey)] : []),
+  ];
+  const seen =
+    suffix.length > 0 ? `wstate:${lease}:${st}:${suffix.join(":")}` : `wstate:${lease}:${st}`;
   if (hasSeen(seen)) return;
   forgetSeen(`wstate:${lease}:`);
   enqueue(
@@ -89,6 +102,7 @@ export function enqueueWorkerState(
         refs: [lease],
         state: st,
         ...(options.reportKey ? { reportKey: options.reportKey } : {}),
+        ...(options.approvalKey !== undefined ? { approvalKey: options.approvalKey } : {}),
       },
     },
     now,
@@ -270,6 +284,7 @@ export async function recordWorkerStatus(
     t,
     {
       reportKey: status.state === "finished" ? reportKey : undefined,
+      approvalKey,
       ...(status.approval_waiting
         ? { action: "approval_waiting" }
         : status.deliverable_waiting

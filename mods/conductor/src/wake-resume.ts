@@ -193,6 +193,10 @@ export async function wakeOnSessionStart(
             Date.now(),
             {
               reportKey: status.state === "finished" ? reportKeyOf(status.report) : undefined,
+              // 起動直後の同じカードを見回りでもう一度起こさないため、見回りと同じ鍵を渡す
+              approvalKey: status.approval_waiting
+                ? `${status.permission_chat_title ?? ""}\n${status.permission_request ?? ""}`
+                : undefined,
             },
           );
         } else {

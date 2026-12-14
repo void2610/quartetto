@@ -30,6 +30,8 @@ export interface MotionStatus {
   last_message_head?: string | null;
   thread_open_items?: number | null;
   panel_active_last?: string | null;
+  permission_request?: string;
+  permission_chat_title?: string;
 }
 
 /** パネル由来の note は他のスレッドの項目の文が混ざるので数えず、"Muse のスレッド: …" の note だけを中身にする */
@@ -48,14 +50,19 @@ export function runningCommand(content: string): string | null {
   return (quoted ?? hit).trim().slice(0, 120) || null;
 }
 
-/** Worker 側の動きの見分け。状態・最後の動きの時刻・スレッドの最後の発言・報告のどれかが変われば動いた */
+/** Worker 側の動きの見分け。状態・最後の動きの時刻・スレッドの最後の発言・報告・承認カードのどれかが変われば動いた */
 export function motionKey(status: MotionStatus): string {
   const report = status.report
     ? `${status.report.status ?? ""}:${(status.report.summary ?? "").slice(0, 200)}`
     : "";
-  return [status.state, status.last_activity_at ?? "", threadContent(status.note), report].join(
-    "\u0001",
-  );
+  return [
+    status.state,
+    status.last_activity_at ?? "",
+    threadContent(status.note),
+    report,
+    status.permission_chat_title ?? "",
+    status.permission_request ?? "",
+  ].join("\u0001");
 }
 
 /** 引いた status を残す。停滞は見張りが実際に観測した時刻から数える */

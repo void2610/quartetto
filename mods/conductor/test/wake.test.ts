@@ -1280,6 +1280,101 @@ describe("起床ループ (7.7)", () => {
       expect(state.execStatusCache[lease.id]?.approvalWaiting).toBe(true);
     });
 
+    describe("承認カードの替わり", () => {
+      const cardA = "甲の操作を許可しますか";
+      const cardB = "乙の操作を許可しますか";
+      const cardStatus = (card: string) => ({
+        state: "needs_input",
+        approval_waiting: true,
+        permission_request: card,
+        permission_chat_title: "許可待ちのサイドチャット",
+        questions: [card],
+      });
+
+      it("working を見ずにカードが替わったら、新しいカードの本文で2回目を起こす", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let current: { state: string } = { state: "working" };
+        const deps = { getExecStatus: async () => current };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        current = cardStatus(cardA);
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(submitted).toHaveLength(1);
+        expect(submitted[0]).toContain(cardA);
+        current = cardStatus(cardB);
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 8 * min));
+        expect(submitted).toHaveLength(2);
+        expect(submitted[1]).toContain(cardB);
+        expect(submitted[1]).not.toContain(cardA);
+      });
+
+      it("まだ届いていない控えのカードは、新しいカードの本文に置き換わる", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let current: { state: string } = { state: "working" };
+        const deps = { getExecStatus: async () => current };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        current = cardStatus(cardA);
+        await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        expect(submitted).toHaveLength(0);
+        expect(state.wakeQueue.items.find((e) => e.action === "approval_waiting")?.text).toContain(
+          cardA,
+        );
+        current = cardStatus(cardB);
+        await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+        expect(submitted).toHaveLength(1);
+        expect(submitted[0]).toContain(cardB);
+        expect(submitted[0]).not.toContain(cardA);
+      });
+
+      it("同じカードを2回続けて見たら、起こしは1回だけ", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let current: { state: string } = { state: "working" };
+        const deps = { getExecStatus: async () => current };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        current = cardStatus(cardA);
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 8 * min));
+        expect(submitted).toHaveLength(1);
+        expect(submitted[0]).toContain(cardA);
+      });
+
+      it("いまのカードと違う控えは、送り出しの確かめでお知らせへ落とす", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let current: { state: string } = { state: "working" };
+        const deps = { getExecStatus: async () => current };
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        current = cardStatus(cardA);
+        await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 2 * min));
+        state.execStatusCache = {
+          ...state.execStatusCache,
+          [lease.id]: {
+            ...state.execStatusCache[lease.id],
+            approvalRequest: `許可待ちのサイドチャット\n${cardB}`,
+          },
+        };
+        await flushWake(caps, "https://hub.example", { now: base + 3 * min });
+        expect(submitted).toHaveLength(0);
+        expect(state.wakeQueue.items.find((e) => e.action === "approval_waiting")?.category).toBe(
+          "info",
+        );
+      });
+
+      it("カードが替われば停滞を数え直し、同じカードのまま11分では止まりを起こす", async () => {
+        const { caps, submitted } = fakeCaps(routes);
+        let current = cardStatus(cardA);
+        const deps = { getExecStatus: async () => current };
+        const stillWakes = () => submitted.filter((t) => t.includes("分動いていません"));
+        await wakeTick(caps, "https://hub.example", deps, new Date(base));
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 11 * min));
+        expect(stillWakes()).toHaveLength(1);
+        expect(stillWakes()[0]).toContain("11 分動いていません");
+        current = cardStatus(cardB);
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 12 * min));
+        await wakeTick(caps, "https://hub.example", deps, new Date(base + 21 * min));
+        expect(stillWakes()).toHaveLength(1);
+        expect(submitted.at(-1)).toContain(cardB);
+      });
+    });
+
     describe("自動で押してよい承認 (github への SSH)", () => {
       const githubCard =
         "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
