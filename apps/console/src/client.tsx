@@ -154,8 +154,8 @@ async function addMemory(input: ConsoleMemoryCreate): Promise<void> {
   await postJson("/api/memories", input);
 }
 
-async function deleteMemory(id: string): Promise<void> {
-  await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {});
+async function deleteMemory(id: string, keepalive?: boolean): Promise<void> {
+  await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {}, { keepalive });
 }
 
 /** 「いま整理する」。失敗したら HTTP の状態だけを文言にした Error を投げる (カードが1行で出す) */
@@ -164,9 +164,10 @@ async function runDreaming(): Promise<void> {
   if (!res.ok) throw new Error(`${res.status}`);
 }
 
-async function cancelTask(id: string): Promise<void> {
-  await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {});
-  refreshAll();
+async function cancelTask(id: string, keepalive?: boolean): Promise<void> {
+  await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {}, { keepalive });
+  // ページを離れる途中の送信では読み直さない
+  if (!keepalive) refreshAll();
 }
 
 /** 起動・終了を Hub に頼む。結果の到着 (または打ち切り) は renderApp の settleConductorPower で見る */

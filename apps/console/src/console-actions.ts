@@ -31,11 +31,16 @@ export function readAction(data: unknown): ConsoleAction | null {
   return { action: known, ref, text: known === "answer" ? (text ?? "") : text };
 }
 
-export async function postJson(path: string, body: unknown): Promise<Response> {
+export async function postJson(
+  path: string,
+  body: unknown,
+  options?: { keepalive?: boolean },
+): Promise<Response> {
   const res = await apiFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    keepalive: options?.keepalive ?? false,
   });
   if (!res.ok) {
     const parsed = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;

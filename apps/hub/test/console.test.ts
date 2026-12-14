@@ -1661,6 +1661,64 @@ describe("タスクを消す (cancelTask)", () => {
     // 無いタスクは 404
     await expect(svc.cancelTask("tsk_no_such_task")).rejects.toThrow();
   });
+
+  it("waiting_on: hold と condition を持ち、取り消し済みの子がいる open のタスクも消せる", async () => {
+    const svc = createConsoleService(env.DB);
+    const ts = "2026-01-07T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('cancel-hold', 'cancel-hold', NULL, '{}', 'active', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_cancel_hold', 'cancel-hold', NULL, '止めた作業', 'open', '', ?, ?, ?)",
+    )
+      .bind(JSON.stringify({ waiting_on: "hold", condition: "人間が着手を言うまで" }), ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_cancel_hold_child', 'cancel-hold', 'tsk_cancel_hold', '子の作業', 'cancelled', '', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    expect(await svc.cancelTask("tsk_cancel_hold")).toEqual({ ok: true });
+    const row = await env.DB.prepare(
+      "SELECT status FROM tasks WHERE id = 'tsk_cancel_hold'",
+    ).first<{ status: string }>();
+    expect(row?.status).toBe("cancelled");
+    const events = await env.DB.prepare(
+      "SELECT type FROM events WHERE task_id = 'tsk_cancel_hold' AND type = 'task.cancelled'",
+    ).all();
+    expect(events.results).toHaveLength(1);
+  });
+
+  it("開いた PR のあるタスクは断り、理由に PR を出し、状態も出来事も変えない", async () => {
+    const svc = createConsoleService(env.DB);
+    const ts = "2026-01-07T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('cancel-hold', 'cancel-hold', NULL, '{}', 'active', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_cancel_pr', 'cancel-hold', NULL, 'PR のある作業', 'open', '', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES ('art_cancel_pr', 'tsk_cancel_pr', NULL, 'pr', 'owner/repo#9', 'open', '{}', ?, ?)",
+    )
+      .bind(ts, ts)
+      .run();
+    await expect(svc.cancelTask("tsk_cancel_pr")).rejects.toThrow("owner/repo#9");
+    const row = await env.DB.prepare("SELECT status FROM tasks WHERE id = 'tsk_cancel_pr'").first<{
+      status: string;
+    }>();
+    expect(row?.status).toBe("open");
+    const events = await env.DB.prepare(
+      "SELECT type FROM events WHERE task_id = 'tsk_cancel_pr' AND type = 'task.cancelled'",
+    ).all();
+    expect(events.results).toHaveLength(0);
+  });
 });
 
 describe("プロジェクトの並び替え (FIX-66)", () => {

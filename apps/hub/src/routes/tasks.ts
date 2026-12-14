@@ -154,7 +154,7 @@ export function reopenWhenWaiting<T extends { status?: string; data?: Record<str
   return waiting === "condition" || waiting === "hold" ? { ...input, status: "open" } : input;
 }
 
-async function openPrRefs(db: D1Database, taskId: string): Promise<string[]> {
+export async function openPrRefs(db: D1Database, taskId: string): Promise<string[]> {
   const { results } = await db
     .prepare(
       "SELECT ref FROM artifacts WHERE task_id = ? AND kind = 'pr' AND (state IS NULL OR state NOT IN ('merged', 'closed'))",

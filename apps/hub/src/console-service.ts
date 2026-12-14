@@ -26,8 +26,9 @@ import { resourceQueries } from "./console-resources.js";
 import { settingsActions } from "./console-settings.js";
 import { taskQueries } from "./console-tasks.js";
 import { addEvent } from "./db/helpers.js";
+import { ApiError } from "./errors.js";
 import { buildSummary } from "./routes/system.js";
-import { getTask } from "./routes/tasks.js";
+import { getTask, openPrRefs } from "./routes/tasks.js";
 import { syncHumanWait } from "./task-state.js";
 export {
   attachmentMetasFor,
@@ -160,10 +161,19 @@ export function createConsoleService(
     return waitInbox(clamped);
   };
 
-  // PATCH /v1/tasks/:id の取り消しと同じ直し。出来事を残し、状態は状態機械で決め直す
+  // PATCH /v1/tasks/:id の取り消しと同じ直し。出来事を残し、状態は状態機械で決め直す。
+  // 開いた PR があるときは PATCH と同じく断り、理由を Console の画面へ返す
   const cancelTask = async (id: string): Promise<{ ok: boolean }> => {
     const task = await getTask(db, id);
     if (task.status !== "cancelled") {
+      const openPrs = await openPrRefs(db, task.id);
+      if (openPrs.length > 0) {
+        throw new ApiError(
+          "validation_failed",
+          `開いた PR (${openPrs.join("、")}) があるため消せません。PR を閉じるか残すか決めてから取り消してください`,
+          { issues: ["pr_action: 開いた PR のあるタスクの取り消しに要る"], open_prs: openPrs },
+        );
+      }
       await addEvent(db, { taskId: task.id }, "task.cancelled", {});
       await syncHumanWait({ DB: db }, task.id);
     }
