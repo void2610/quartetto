@@ -180,7 +180,8 @@ export async function monitorWorkers(ctx: WakeContext): Promise<void> {
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
     const watch = makeWatch(ctx);
-    for (const lease of leasesOut.items ?? [])
+    // 整理役の lease は整理役の見回りが持ち、Conductor の起こしには出さない
+    for (const lease of (leasesOut.items ?? []).filter((l) => l.external_ref?.organizer !== true))
       await pollWorker(ctx, lease, kindById.get(lease.agent_id), deps.getExecStatus, watch);
   }
 }

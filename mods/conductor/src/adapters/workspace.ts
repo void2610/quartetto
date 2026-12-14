@@ -98,7 +98,7 @@ export async function runOnLeaseHost(
   caps: Caps,
   lease: LeaseWithContext,
   script: string,
-  init?: { timeoutMs?: number },
+  init?: { timeoutMs?: number; stdin?: string },
 ): Promise<string> {
   const host = sshHost(lease);
   const { result, local } = await runShellOnHost(caps, host, script, init);

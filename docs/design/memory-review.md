@@ -19,7 +19,7 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 | 整理役 | 会話から記憶を取り出す。記憶を洗い出し、決められる直しは自分で入れ、決められないものだけを見直しの項目にする。「自分で書く」や記憶への指示を読んで、記憶を直す。その回にしたことを記録に残す |
 | Hub | 見直しの項目と整理役の記録を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
 
-整理役は、Conductor とは別に起こすクラウドのセッション（Claude Code のクラウド、環境は Default）で、1回ずつ走る。Conductor の会話も文脈も引き継がず、入力は Hub の記録だけにする。ただし記憶を `CLAUDE.md` と仕組み（ガード・フック・Hub の検証）に照らすため、quartetto のリポジトリを作業フォルダとして読ませる（読むだけで、変えない）。Conductor は整理せず、整理役が書いた記憶を、次の起こしの記憶の索引として読むだけにする。整理を本体の文脈の外に出すのは、各社の仕組み（Anthropic の Dreams、Letta の sleep-time、OpenAI Agents SDK の memory など）と同じ形で、`conductor-memory.md` の「Conductor 本人には整理させない」に合わせるため。
+整理役は、Conductor とは別に1回ずつ起こす。設定が無ければクラウドのセッション（Claude Code のクラウド、環境は Default）、設定があれば選んだ Worker の lease で走る。Conductor の会話も文脈も引き継がず、入力は Hub の記録だけにする。ただし記憶を `CLAUDE.md` と仕組み（ガード・フック・Hub の検証）に照らすため、quartetto のリポジトリを作業フォルダとして読ませる（読むだけで、変えない）。Conductor は整理せず、整理役が書いた記憶を、次の起こしの記憶の索引として読むだけにする。整理を本体の文脈の外に出すのは、各社の仕組み（Anthropic の Dreams、Letta の sleep-time、OpenAI Agents SDK の memory など）と同じ形で、`conductor-memory.md` の「Conductor 本人には整理させない」に合わせるため。
 
 整理役の直しは、人間に見せずにそのまま入れる。置き換え（`supersede`）で残し、古い行の `change_reason` に変えた理由を1行残すので、前の形と理由は記憶の画面の「置き換え済み」で見られる。人間に聞くのは、整理役が決められないときだけにする。
 
@@ -116,15 +116,20 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 
 契機が重なったときは、毎日・人間の指示・会話・dreaming の提案の順で1つを選ぶ。どの契機で起こしても、指示書とすることは同じ。
 
-- セッションは claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に、`source_url` を quartetto のリポジトリにして作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。
+- 設定が無いときは、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に、`source_url` を quartetto のリポジトリにして作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。
+- 設定があるときは、まず設定の組が `GET /v1/candidates?requires=` の候補に出て今すぐ起こせるかを見る。候補に出ない・空きが無い・まだ lease で起こせない種類（互換 API と Codex 以外）の回は起こさず、日付も進めず、次の見回りで再試行する。クラウドへは落とさない。
+- lease で起こすときは、`data.organizer` の印を付けた整理役のタスクを作り、`qt_exec_start` と同じ `execStart` で、プロジェクト quartetto・設定の組で lease を取る。QT-BRANCH は base のまま、QT-PR は `none` で、コミットも PR も無い。コード作業向けの準備の段（ブランチ切り替え・未 push の確認・進み具合の Artifact・指示書の決まりの追記）は当てない。
+- 整理役の段（`organizer`）が、台に整理役用の別の clone（`~/.local/share/quartetto/workdirs/<リポジトリ>-<lease_id>`）を用意し、人間の clone のブランチは切り替えない。トークンは `POST /v1/organizer/tokens`（`delivery: "direct"`、lease_id 付き）で発行し、台の `~/.local/share/quartetto/organizer-token-<タスクの ID>` に権限 600 で置く。指示書には値ではなく、ファイルから読んで `Authorization` ヘッダーに使う手順だけを書く。閉じるときは段が必ずトークンを取り消し、ファイルと clone を消す。
+- 整理役のタスクと lease は、Console のタスク一覧・終わったタスク・検索・lease 一覧と、Conductor の起こしに出さない。タスクの `data.organizer` と lease の控えの印で判定する。
+- lease の回は、報告の検証が通り、その回の `organizer_run`（`data.trigger` と `data.agent` がその回と合うもの）があることを確かめてから、毎日の日付と最後に起こした時刻（起こした時刻まで）を進める。報告が検証を通らない回と、2 時間たっても `organizer_run` が無い回は、lease を閉じてトークンを取り消し、mod が `data` を `{ status: "failed", error, trigger, agent }` とした `organizer_run` を残す。日付は進めず、次の見回りで再試行し、同じ契機で続いた失敗の回数をタスクの `data.organizer_failures` に数えて次の回へ引き継ぐ。成功したら数え直す。
 - 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
-- 走っているセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
+- 走っているクラウドのセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
 - 人間が dreaming を頼んだら、Conductor が `qt_dreaming_run` で Hub の `POST /v1/dreaming/run` を叩く。Hub はその日の cron の分（ref は `dreaming:<日付>`）が済んでいても洗い出しを回し、ref を `dreaming:<日付>T<時:分>`（日本時間）にして提案を作る。cron は `dreaming:<日付>` で同じ日の2回目を飛ばす。昇格の候補の agenda の ref は `promotion:` に提案の ref の `dreaming:` より後ろを付けたもの。
-- 走っているセッション・最後に起こした時刻・毎日の分を済ませた日付・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
+- 走っているセッションか lease・最後に起こした時刻・毎日の分を済ませた日付・続いた失敗の回数・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
 
 ### すること
 
-整理役は Hub を curl で叩く。Hub の鍵は環境のネットワークの秘密で Hub への要求に自動で付く。最初に最新の `organizer_run`（`GET /v1/artifacts?kind=organizer_run&order=created&limit=1`）を読み、その時刻を「前回」とする。無ければ直近24時間を前回より後とする。
+整理役は Hub を curl で叩く。クラウドでは Hub の鍵が環境のネットワークの秘密で自動で付き、lease では台のトークンのファイルから読んで `Authorization` ヘッダーに付ける。最初に `organizer_run`（`GET /v1/artifacts?kind=organizer_run&order=created&limit=10`）を読み、`data.status` が `failed` でない一番新しい記録の時刻を「前回」とする。失敗の記録は前回に数えない。無ければ直近24時間を前回より後とする。
 
 1. **指示の直し**: `answered` の見直しを読み、人間の言葉どおりに記憶を直す。書き直しは `POST /v1/memories/:id/supersede`（出所は `memory-review:<項目の ID>`、`source_kind` は `human`）、新規は `POST /v1/memories`、消すのは人間が消すと答えたときだけ `PATCH /v1/memories/:id`（`deleted`）。直したら `POST /v1/memory-reviews/:id/applied` で済みにする。意味が取れない指示は直さずに残す。
 2. **会話からの取り出し**: 前回より後の人間の発言（`utterances`・Console の発言）・訂正・苦情（agenda の `rule_candidate`、済みも含めて読むだけ）・journal から、記憶に入っていない人間の決め・訂正・好み・事実を `POST /v1/memories` で足す。出所は `organizer:extract`、`source_kind` は `human`、`quote` に人間の発言、分かれば `utterance_id`。同じ中身の記憶があれば足さない。同じ種類の訂正が2回以上あれば教訓1件にまとめ、`quote` に両方の発言を入れる。Conductor への指示や作業の依頼そのものは記憶にしない。人間の言葉を足したり狭めたりしない。
@@ -150,7 +155,7 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
    | 中身の分からない記録 | 置き換え済み | 出さない |
 
    文に置き換えた記憶の出所は、直しの種類に合わせて `organizer:conflict`・`organizer:merge`・`organizer:stale` にする。どの直しにも `reason` を1行付け、古い行の `change_reason` に残す。消す（`deleted`）のは人間が答えたときだけ。人間が見直しで `keep` と答えた組は直さず、出し直さない。同じ組で同じ種類の項目が open・answered にあれば出さない。
-6. **記録**: その回に足した・直した・見直しに出したものを、`PUT /v1/artifacts` で `organizer_run` を1件残す（5節）。何もしなかった回も空で残す。
+6. **記録**: その回に足した・直した・見直しに出したものを、`PUT /v1/artifacts` で `organizer_run` を1件残す（5節）。`data.trigger` と、lease の回は `data.agent`（担当の組）を、指示書で渡された値のまま書く。何もしなかった回も空で残す。
 
 記憶を読むときは `GET /v1/memories?touch=false` を使い、引かれていない記憶の見分け（`last_used_at`）を動かさない。書くのは記憶・見直し・`organizer_run` の記録だけで、agenda と Console は読むだけにする（タスク・lease・判断のカード・Console の発言の pick や返事には触らない）。
 
@@ -174,7 +179,7 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 | `POST /v1/organizer/tokens` | mod | `{ lease_id, delivery }` で整理役のトークンか引換コードを発行する。期限は発行から2時間。HUB_TOKEN でだけできる |
 | `POST /v1/organizer/token` | Muse | `{ code }` で引換コードをトークンに替える。1回だけ使える。Muse の鍵でだけできる |
 | `POST /v1/organizer/tokens/:id/revoke` | mod | 整理役のトークンを取り消す。何度呼んでも同じ結果。HUB_TOKEN でだけできる |
-| `PUT /v1/artifacts` | 整理役 | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }` |
-| `GET /v1/artifacts?kind=organizer_run&order=created&limit=1` | 整理役 | 最新の記録（前回の時刻）。`order=created` は作った順で、索引 `artifacts(kind, created_at)` で1行だけ読む |
+| `PUT /v1/artifacts` | 整理役・mod | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ trigger, agent?, extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }`。失敗した回は mod が `{ status: "failed", error, trigger, agent }` で残す |
+| `GET /v1/artifacts?kind=organizer_run&order=created&limit=10` | 整理役・mod | 直近の記録。前回は `data.status` が `failed` でない一番新しい1件。`order=created` は作った順 |
 
 Console は自分の `/api/` を通して呼ぶ（Access の内側から Hub の鍵で呼ぶ、既存の道と同じ）。

@@ -4,12 +4,11 @@ import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
 import { type LeaseWithContext, WORK_KINDS } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
 import { acceptanceBranchLines, execSetBranch } from "./exec-branches.js";
+import { execCancelLease, execCloseLease } from "./exec-close.js";
 import { type Obj, adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
 import { execAssign, execStart } from "./exec-dispatch.js";
-import { isReleased, observeWorker, reportedFinished } from "./exec-status.js";
+import { isReleased, observeWorker } from "./exec-status.js";
 import { HubRequestError, hubPost } from "./hub-client.js";
-import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
-import { runCleanup, runCloseChecks } from "./lifecycle.js";
 import { waitForPrimary } from "./primary-wait.js";
 import { toToolResult } from "./tools.js";
 
@@ -297,36 +296,10 @@ export async function runExecTool(
         await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
         return { ok: true };
       }
-      case "qt_exec_cancel": {
-        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        // 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity などを開き直しうる
-        await adapterFor(caps, ctx).cancel(ctx);
-        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled", { hubUrl });
-        const lease = (await hubPost(
-          fetch,
-          hubUrl,
-          `/v1/leases/${String(input.lease_id)}/release`,
-          { reason: "cancelled" },
-        )) as Obj;
-        return { ok: true, lease, cleanup };
-      }
-      case "qt_exec_close": {
-        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
-        const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
-        if (refusal) throw new HubRequestError(409, refusal.code, refusal.reason);
-        // 済んだ報告の無いまま閉じたら、タスクを完了にせず中断にする (docs/design/task-state.md)
-        const reason = (await reportedFinished(caps, ctx)) ? "closed" : "stopped";
-        // 作業フォルダを base に戻す (adapter.close) 前に Unity などを閉じ、開いたままのエディターに切り替えを読ませない
-        const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "closed", { hubUrl });
-        await adapterFor(caps, ctx).close(ctx);
-        const lease = (await hubPost(
-          fetch,
-          hubUrl,
-          `/v1/leases/${String(input.lease_id)}/release`,
-          { reason },
-        )) as Obj;
-        return { ok: true, lease, cleanup, reason };
-      }
+      case "qt_exec_cancel":
+        return await execCancelLease(caps, hubUrl, String(input.lease_id));
+      case "qt_exec_close":
+        return await execCloseLease(caps, hubUrl, String(input.lease_id));
       default:
         throw new HubRequestError(0, "unknown_tool", `unknown exec tool ${def.name}`);
     }
