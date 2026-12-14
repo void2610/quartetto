@@ -13,6 +13,10 @@ export interface BriefInput {
   constraints?: string[];
   /** 指示書の末尾に足す任意の追記 (qt_exec_start の brief_extra) */
   extra?: string;
+  /** コード作業向けの既定の制約を足さず、constraints だけにする */
+  replaceDefaultConstraints?: boolean;
+  /** done の報告に成果物の URL を求めない */
+  deliverableOptional?: boolean;
 }
 
 export const DEFAULT_BRIEF_CONSTRAINTS = [
@@ -26,7 +30,9 @@ export const DEFAULT_BRIEF_CONSTRAINTS = [
 
 /** 9.1 のテンプレートで指示書を組み立てる */
 export function buildBrief(input: BriefInput): string {
-  const constraints = [...DEFAULT_BRIEF_CONSTRAINTS, ...(input.constraints ?? [])];
+  const constraints = input.replaceDefaultConstraints
+    ? [...(input.constraints ?? [])]
+    : [...DEFAULT_BRIEF_CONSTRAINTS, ...(input.constraints ?? [])];
   const lines = [
     `QT-LEASE: ${input.lease_id}`,
     `QT-TASK: ${input.task_id}`,
@@ -46,14 +52,16 @@ export function buildBrief(input: BriefInput): string {
     `  "task_id": "${input.task_id}",`,
     '  "status": "done",',
     '  "summary": "やったことの要約",',
-    '  "pr": "owner/repo#123",',
+    input.deliverableOptional ? '  "pr": null,' : '  "pr": "owner/repo#123",',
     `  "branch": "${input.branch}",`,
     '  "questions": [],',
     '  "artifacts": []',
     "}",
     "```",
     "status は done / blocked / needs_input のいずれか。blocked と needs_input のときは questions に理由と質問を書く。pr が無いときは pr と branch を省く。報告が無いと未完了として扱われ、最大2回まで報告のやり直しを求められる。",
-    "status: done の報告には、成果物の URL を artifacts に必ず入れる（コードは PR かコミットの URL、調べ物は Artifact などのリンク）",
+    input.deliverableOptional
+      ? "status: done の報告の artifacts は空でよい。branch は QT-BRANCH のまま書き、pr は null にする。"
+      : "status: done の報告には、成果物の URL を artifacts に必ず入れる（コードは PR かコミットの URL、調べ物は Artifact などのリンク）",
     // FIX-30 (9.1): Worker から Conductor への send_message は使えない (信頼済みの端末の証明が要る)
     "返事は send_message で送らず、最後の応答に書く。Conductor はセッションのログを読む。",
   ];

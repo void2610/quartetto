@@ -1,4 +1,5 @@
 import { hubGet, hubPost } from "./hub-client.js";
+import { isOrganizerTask } from "./organizer-lease.js";
 import { state } from "./state.js";
 import type { ActiveLease, HubEvent, WakeContext } from "./wake-context.js";
 import { enqueueWorkerState } from "./wake-worker-state.js";
@@ -7,6 +8,31 @@ export const PR_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved
 
 /** PR-05: 差し戻しがこの回数を超えたら人間に判断を仰ぐ */
 export const REWORK_LIMIT = 3;
+
+/** 整理役のタスクか。整理役の出来事は Conductor の起こしに出さない */
+async function isOrganizerTaskId(
+  fetch: WakeContext["fetch"],
+  hubUrl: string,
+  taskId: string | null | undefined,
+): Promise<boolean> {
+  if (!taskId) return false;
+  const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`).catch(() => null)) as {
+    data?: Record<string, unknown> | null;
+  } | null;
+  return isOrganizerTask(task);
+}
+
+async function isOrganizerLeaseId(
+  fetch: WakeContext["fetch"],
+  hubUrl: string,
+  leaseId: string | null | undefined,
+): Promise<boolean> {
+  if (!leaseId) return false;
+  const lease = (await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`).catch(() => null)) as {
+    external_ref?: Record<string, unknown> | null;
+  } | null;
+  return lease?.external_ref?.organizer === true;
+}
 
 export async function readHubEvents(ctx: WakeContext): Promise<void> {
   const { hubUrl, t, fetch, appendLines, add, info, leaseOpen } = ctx;
@@ -22,6 +48,7 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
     if (ev.type === "worker.status") {
       // mod が status の見回りから書いた分は、見回りの側で控えに入れ済み (同じ変化を2つの出どころから拾わない)
       if (ev.payload.source === "mod") continue;
+      if (await isOrganizerLeaseId(fetch, hubUrl, ev.lease_id)) continue;
       const st = String(ev.payload.state ?? "");
       const lease = ev.lease_id ?? "";
       appendLines.push(`Worker の状態が変わりました: ${lease} → ${st}`);
@@ -71,12 +98,15 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
         replaceRef: true,
       });
     } else if (ev.type === "task.cancelled" && ev.task_id) {
+      if (await isOrganizerTaskId(fetch, hubUrl, ev.task_id)) continue;
       // Console で人間がタスクを消しても Worker は動き続けるので、閉じるのは Conductor に任せる
       const attached = (await hubGet(fetch, hubUrl, "/v1/leases", {
         status: "active",
         task_id: ev.task_id,
       }).catch(() => ({ items: [] }))) as { items?: ActiveLease[] };
-      for (const lease of attached.items ?? []) {
+      for (const lease of (attached.items ?? []).filter(
+        (l) => l.external_ref?.organizer !== true,
+      )) {
         add({
           kind: "worker",
           ref: lease.id,
@@ -93,6 +123,7 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
       ev.payload.to === "interrupted" &&
       ev.task_id
     ) {
+      if (await isOrganizerTaskId(fetch, hubUrl, ev.task_id)) continue;
       add({
         kind: "task",
         ref: ev.task_id,
