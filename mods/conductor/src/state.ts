@@ -217,6 +217,8 @@ export interface ConductorState {
   unansweredConsole: { items: { id: string; head: string }[]; callsSince: number };
   /** Worker へ渡すまでに Conductor が自分でした探しの呼び出しの数 (search-guard.ts) */
   searchCalls: number;
+  /** lease ごとの検収の参照 (報告のコミットと QT-BRANCH)。active な lease の分だけ持ち、閉じたら消す (search-guard.ts) */
+  acceptanceRefs: Record<string, { commits: readonly string[]; branches: readonly string[] }>;
   /** 動いている Worker も「あなた待ち」も無い止まりを差し戻し済みか (idle-stop.ts)。人間の発言か、どれか1つでも出たら戻す */
   idleStopBounced: boolean;
   /** FIX-68: ブリーフに出すタスクの題名 (task_id → 題名) */
@@ -308,6 +310,7 @@ export const state: ConductorState = {
   lastToolCallAt: null,
   unansweredConsole: { items: [], callsSince: 0 },
   searchCalls: 0,
+  acceptanceRefs: {},
   idleStopBounced: false,
   briefTitles: {},
   consoleContextCache: null,
