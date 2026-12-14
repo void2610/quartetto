@@ -396,6 +396,30 @@ export interface ConsoleMemoryItem {
   created_at: string;
 }
 
+/** 整理役の担当の組 (organizer_settings の3列)。3つとも null は既定のクラウド */
+export interface ConsoleOrganizerSettings {
+  agent_id: string | null;
+  provider_id: string | null;
+  host_id: string | null;
+  /** 設定を変えた時刻。まだ一度も変えていなければ null */
+  updated_at: string | null;
+}
+
+/** 整理役のプルダウンの1件。label は「agent × ホスト」(ホストが無ければ agent 名だけ) */
+export interface ConsoleOrganizerChoice {
+  agent_id: string;
+  provider_id: string | null;
+  host_id: string | null;
+  label: string;
+  /** いま起こせるか。選んでいる組だけは起こせなくても並べ、そのとき false */
+  available: boolean;
+}
+
+/** 担当の保存の結果。候補に出ない組は 422 の理由をそのまま返し、選択を戻させる */
+export type ConsoleOrganizerSettingsResult =
+  | { ok: true; settings: ConsoleOrganizerSettings }
+  | { ok: false; status: number; error: string };
+
 /** 整理役のカードに出す、直近の整理の記録 (organizer_run) と、その後に足した記憶の数 */
 export interface ConsoleOrganizerInfo {
   /** 前回の整理の時刻 (organizer_run の created_at)。記録が無ければ null */
@@ -408,6 +432,18 @@ export interface ConsoleOrganizerInfo {
   reviews: number;
   /** 前回の整理より後に足した記憶の件数 */
   added_since: number;
+  /** 選んでいる担当。古い Hub では届かない */
+  settings?: ConsoleOrganizerSettings;
+  /** いま起こせる組と、選んでいる組。古い Hub では届かない */
+  choices?: ConsoleOrganizerChoice[];
+  /** 選んでいる組が起こせない理由の1行。起こせるときと既定のときは null */
+  waiting_reason?: string | null;
+  /** 前回を回した担当の表示名。organizer_run の data に無ければ null */
+  run_agent?: string | null;
+  /** 前回が失敗したか。data に失敗の記録が無ければ false */
+  run_failed?: boolean;
+  /** 前回の失敗の理由の1行。data に無ければ null */
+  run_error?: string | null;
 }
 
 /** Console の起動・終了ボタン。結果は中継エージェントの返事として会話に出るので、頼めたかだけを返す */
@@ -588,6 +624,12 @@ export interface ConsoleApiShape {
   memoryData(): Promise<ConsoleMemoryData>;
   /** 「いま整理する」: 日次を待たずに dreaming をその場で回す (POST /v1/dreaming/run と同じ) */
   runDreaming(): Promise<ConsoleDreamingRunResult>;
+  /** 整理役の担当の保存。候補に出ない組は 422 の結果で返し、表は変えない */
+  updateOrganizerSettings(input: {
+    agent_id: string | null;
+    provider_id: string | null;
+    host_id: string | null;
+  }): Promise<ConsoleOrganizerSettingsResult>;
   /** 見直しに答える。選択肢で決まる直しは Hub がその場で行う */
   answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
   /** 記憶を開いて整理役に指示を出す */

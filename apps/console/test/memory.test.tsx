@@ -1,10 +1,12 @@
 import type {
   ConsoleMemoryData,
   ConsoleMemoryItem,
+  ConsoleOrganizerSettingsResult,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { organizerChangedText, organizerChoiceKey } from "../src/memory-review.js";
 import {
   buildReviewAnswer,
   groupMemories,
@@ -12,7 +14,6 @@ import {
   nextDailyText,
   nextReviewBundle,
   nextReviewId,
-  organizerFacts,
   organizerRunSummary,
   reviewOptions,
   reviewProgress,
@@ -55,6 +56,28 @@ const data: ConsoleMemoryData = {
     changed: 3,
     reviews: 1,
     added_since: 7,
+    settings: { agent_id: null, provider_id: null, host_id: null, updated_at: null },
+    choices: [
+      { agent_id: "muse", provider_id: null, host_id: null, label: "muse", available: true },
+      {
+        agent_id: "claude-api",
+        provider_id: "provider-a",
+        host_id: "host-a",
+        label: "provider-a × host-a",
+        available: true,
+      },
+      {
+        agent_id: "worker-a",
+        provider_id: null,
+        host_id: "host-b",
+        label: "worker-a × host-b",
+        available: true,
+      },
+    ],
+    waiting_reason: null,
+    run_agent: "既定（クラウド）",
+    run_failed: false,
+    run_error: null,
   },
   memories: [
     mem("mem_old", "判断待ちにしてよいのは好みや方針", {
@@ -118,6 +141,14 @@ const data: ConsoleMemoryData = {
 async function renderMemory(
   load: () => Promise<ConsoleMemoryData> = async () => data,
   dreamingRun: () => Promise<void> = async () => undefined,
+  saveSettings: (input: {
+    agent_id: string | null;
+    provider_id: string | null;
+    host_id: string | null;
+  }) => Promise<ConsoleOrganizerSettingsResult> = async (input) => ({
+    ok: true,
+    settings: { ...input, updated_at: "2026-12-03T16:40:00.000Z" },
+  }),
 ) {
   const onLoad = vi.fn(load);
   const onAnswer = vi.fn(async () => undefined);
@@ -125,6 +156,7 @@ async function renderMemory(
   const onAdd = vi.fn(async () => undefined);
   const onDelete = vi.fn(async () => undefined);
   const onDreamingRun = vi.fn(dreamingRun);
+  const onOrganizerSettingsSave = vi.fn(saveSettings);
   const view = (reviewCount: number) => (
     <CtxMenuHost>
       <MemoryView
@@ -136,6 +168,7 @@ async function renderMemory(
         onAdd={onAdd}
         onDelete={onDelete}
         onDreamingRun={onDreamingRun}
+        onOrganizerSettingsSave={onOrganizerSettingsSave}
       />
     </CtxMenuHost>
   );
@@ -150,6 +183,7 @@ async function renderMemory(
     onAdd,
     onDelete,
     onDreamingRun,
+    onOrganizerSettingsSave,
     rerender: async (reviewCount: number) => {
       rerender(view(reviewCount));
       await act(async () => {
@@ -376,83 +410,173 @@ describe("記憶の画面 (Memory.dc.html)", () => {
   });
 });
 
-describe("整理役のカード (Memory.dc.html の dreaming)", () => {
-  it("項目の判定: 処理結果は0を出さず両方0なら変更なし、足した記憶は0件で消え、チップは trigger で決まる", () => {
+describe("整理役のカード (OrganizerCard.dc.html)", () => {
+  it("文言の判定: 処理結果は0を出さず両方0なら変更なし、変更の時刻は日本時間", () => {
     expect(organizerRunSummary(3, 1)).toBe("更新 3 件・見直し 1 件");
     expect(organizerRunSummary(2, 0)).toBe("更新 2 件");
     expect(organizerRunSummary(0, 1)).toBe("見直し 1 件");
     expect(organizerRunSummary(0, 0)).toBe("変更なし");
-    const now = new Date("2026-12-04T01:00:00.000Z");
-    const facts = organizerFacts(
-      {
-        last_run_at: "2026-12-03T07:00:00.000Z",
-        trigger: "daily",
-        changed: 3,
-        reviews: 1,
-        added_since: 7,
-      },
-      now,
-    );
-    expect(facts.map((f) => [f.label, f.value, f.chip])).toEqual([
-      ["前回の整理", "18時間前", "日次"],
-      ["処理結果", "更新 3 件・見直し 1 件", null],
-      ["前回以降の追加", "7 件", null],
-      ["次回の自動整理", "0時台・14時間後", null],
-    ]);
-    const none = organizerFacts(
-      {
-        last_run_at: "2026-12-04T00:59:30.000Z",
-        trigger: "now",
-        changed: 0,
-        reviews: 0,
-        added_since: 0,
-      },
-      now,
-    );
-    expect(none.map((f) => [f.label, f.value, f.chip])).toEqual([
-      ["前回の整理", "たった今", "手動"],
-      ["処理結果", "変更なし", null],
-      ["次回の自動整理", "0時台・14時間後", null],
-    ]);
-    expect(
-      organizerFacts(
-        {
-          last_run_at: "2026-12-03T07:00:00.000Z",
-          trigger: null,
-          changed: 1,
-          reviews: 0,
-          added_since: 0,
-        },
-        now,
-      )[0]?.chip,
-    ).toBeNull();
     // 日本時間 18:00 なら次の 0 時台まで 6 時間、10:00 なら 14 時間
     expect(nextDailyText(new Date("2026-12-03T09:00:00.000Z"))).toBe("0時台・6時間後");
     expect(nextDailyText(new Date("2026-12-04T01:00:00.000Z"))).toBe("0時台・14時間後");
+    expect(organizerChangedText("2026-12-03T16:40:00.000Z")).toBe("変更 01:40");
   });
 
-  it("見直しの列の頭に4項目とチップとボタンを出し、押すと読み直して新しい項目になる", async () => {
+  it("見出しと担当の並びと前回の行を出し、札と変更の時刻は出さない", async () => {
+    await renderMemory();
+    const card = document.querySelector("[data-organizer-card]") as HTMLElement;
+    expect(within(card).getByRole("heading", { name: "整理役" })).toBeTruthy();
+    expect(card.querySelector("[data-organizer-badge]")).toBeNull();
+    const select = within(card).getByLabelText("担当") as unknown as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      "既定（クラウド）",
+      "muse",
+      "provider-a × host-a",
+      "worker-a × host-b",
+    ]);
+    expect(select.value).toBe(
+      organizerChoiceKey({ agent_id: null, provider_id: null, host_id: null }),
+    );
+    expect(card.querySelector("[data-organizer-changed]")).toBeNull();
+    expect(within(card).getByText("前回")).toBeTruthy();
+    expect(within(card).getByText("18時間前")).toBeTruthy();
+    expect(within(card).getByText("日次")).toBeTruthy();
+    expect(within(card).getByText("既定（クラウド）", { selector: "span" })).toBeTruthy();
+    expect(within(card).getByText("更新 3 件・見直し 1 件")).toBeTruthy();
+    expect(within(card).getByText("済み")).toBeTruthy();
+    expect(card.textContent).toContain("前回以降の追加 7 件 · 次回の自動整理");
+  });
+
+  it("担当を選ぶとその場で保存し、変更の時刻を出す", async () => {
+    const { onOrganizerSettingsSave } = await renderMemory();
+    const select = screen.getByLabelText("担当") as unknown as HTMLSelectElement;
+    await act(async () => {
+      fireEvent.change(select, {
+        target: {
+          value: organizerChoiceKey({
+            agent_id: "claude-api",
+            provider_id: "provider-a",
+            host_id: "host-a",
+          }),
+        },
+      });
+    });
+    expect(onOrganizerSettingsSave).toHaveBeenCalledWith({
+      agent_id: "claude-api",
+      provider_id: "provider-a",
+      host_id: "host-a",
+    });
+    expect(select.value).toBe(
+      organizerChoiceKey({ agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" }),
+    );
+    expect(screen.getByText("変更 01:40")).toBeTruthy();
+    expect(document.querySelector("[data-organizer-save-error]")).toBeNull();
+  });
+
+  it("422 で断られたら理由を1行出し、選択を保存前に戻す", async () => {
+    const { onOrganizerSettingsSave } = await renderMemory(
+      async () => data,
+      async () => undefined,
+      async () => ({
+        ok: false,
+        status: 422,
+        error: "整理役の設定の組が候補にありません: agent_id=muse, provider_id=null, host_id=null",
+      }),
+    );
+    const select = screen.getByLabelText("担当") as unknown as HTMLSelectElement;
+    await act(async () => {
+      fireEvent.change(select, {
+        target: {
+          value: organizerChoiceKey({ agent_id: "muse", provider_id: null, host_id: null }),
+        },
+      });
+    });
+    expect(onOrganizerSettingsSave).toHaveBeenCalledTimes(1);
+    expect(select.value).toBe(
+      organizerChoiceKey({ agent_id: null, provider_id: null, host_id: null }),
+    );
+    expect(document.querySelector("[data-organizer-save-error]")?.textContent).toContain(
+      "候補にありません",
+    );
+    expect(document.querySelector("[data-organizer-changed]")).toBeNull();
+  });
+
+  it("選んでいる組が起こせないときだけ待機中の札と理由を出す", async () => {
+    const waiting: ConsoleMemoryData = {
+      ...data,
+      organizer: {
+        ...(data.organizer as NonNullable<ConsoleMemoryData["organizer"]>),
+        settings: {
+          agent_id: "claude-api",
+          provider_id: "provider-a",
+          host_id: "host-a",
+          updated_at: "2026-12-03T16:40:00.000Z",
+        },
+        choices: [
+          ...(data.organizer?.choices ?? []).filter((c) => c.agent_id !== "claude-api"),
+          {
+            agent_id: "claude-api",
+            provider_id: "provider-a",
+            host_id: "host-a",
+            label: "provider-a × host-a",
+            available: false,
+          },
+        ],
+        waiting_reason: "provider-a が利用上限",
+      },
+    };
+    await renderMemory(async () => waiting);
+    const card = document.querySelector("[data-organizer-card]") as HTMLElement;
+    expect(card.querySelector('[data-organizer-badge="waiting"]')?.textContent).toContain("待機中");
+    expect(card.querySelector("[data-organizer-waiting]")?.textContent).toBe(
+      "provider-a が利用上限",
+    );
+    expect(within(card).getByText("変更 01:40")).toBeTruthy();
+    const select = within(card).getByLabelText("担当") as unknown as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe("provider-a × host-a");
+  });
+
+  it("前回失敗は赤の札と失敗の理由を出し、回した担当が無ければその部分を出さない", async () => {
+    const failedRun: ConsoleMemoryData = {
+      ...data,
+      organizer: {
+        ...(data.organizer as NonNullable<ConsoleMemoryData["organizer"]>),
+        trigger: "now",
+        changed: 0,
+        reviews: 0,
+        run_agent: null,
+        run_failed: true,
+        run_error: "HTTP 502 で止まりました",
+      },
+    };
+    await renderMemory(async () => failedRun);
+    const card = document.querySelector("[data-organizer-card]") as HTMLElement;
+    expect(card.querySelector('[data-organizer-badge="failed"]')?.textContent).toContain(
+      "前回失敗",
+    );
+    expect(within(card).getByText("手動")).toBeTruthy();
+    expect(within(card).getByText("失敗（HTTP 502 で止まりました）")).toBeTruthy();
+    expect(within(card).queryByText("済み")).toBeNull();
+    expect(within(card).queryByText("変更なし")).toBeNull();
+    expect(within(card).queryByText("既定（クラウド）", { selector: "span" })).toBeNull();
+  });
+
+  it("今すぐ整理を押すと読み直して前回の行が新しくなる", async () => {
     let calls = 0;
     const after: ConsoleMemoryData = {
       ...data,
       organizer: {
+        ...(data.organizer as NonNullable<ConsoleMemoryData["organizer"]>),
         last_run_at: new Date().toISOString(),
         trigger: "now",
         changed: 2,
         reviews: 1,
         added_since: 0,
+        run_agent: "muse",
       },
     };
     const { onDreamingRun } = await renderMemory(async () => (calls++ === 0 ? data : after));
     const card = document.querySelector("[data-organizer-card]") as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(within(card).getByText("前回の整理")).toBeTruthy();
-    expect(within(card).getByText("18時間前")).toBeTruthy();
-    expect(within(card).getByText("日次")).toBeTruthy();
-    expect(within(card).getByText("更新 3 件・見直し 1 件")).toBeTruthy();
-    expect(within(card).getByText("前回以降の追加")).toBeTruthy();
-    expect(within(card).getByText("7 件")).toBeTruthy();
-    expect(within(card).getByText("次回の自動整理")).toBeTruthy();
     await act(async () => {
       fireEvent.click(within(card).getByRole("button", { name: /今すぐ整理/ }));
     });
@@ -460,12 +584,14 @@ describe("整理役のカード (Memory.dc.html の dreaming)", () => {
     const updated = document.querySelector("[data-organizer-card]") as HTMLElement;
     expect(within(updated).getByText("たった今")).toBeTruthy();
     expect(within(updated).getByText("手動")).toBeTruthy();
+    expect(within(updated).getByText("muse", { selector: "span" })).toBeTruthy();
     expect(within(updated).getByText("更新 2 件・見直し 1 件")).toBeTruthy();
-    expect(within(updated).queryByText("前回以降の追加")).toBeNull();
+    expect(updated.textContent).not.toContain("前回以降の追加");
+    expect(updated.textContent).toContain("次回の自動整理");
     expect(document.querySelector("[data-organizer-failed]")).toBeNull();
   });
 
-  it("押している間は「洗い出しています」で押せなくなる", async () => {
+  it("押している間は実行中の札と「洗い出しています」で押せなくなる", async () => {
     let release: (() => void) | null = null;
     await renderMemory(
       async () => data,
@@ -482,10 +608,14 @@ describe("整理役のカード (Memory.dc.html の dreaming)", () => {
     expect(
       (screen.getByRole("button", { name: /洗い出しています/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
+    expect(document.querySelector('[data-organizer-badge="running"]')?.textContent).toContain(
+      "実行中",
+    );
     await act(async () => {
       release?.();
     });
     expect(screen.getByRole("button", { name: /今すぐ整理/ })).toBeTruthy();
+    expect(document.querySelector("[data-organizer-badge]")).toBeNull();
   });
 
   it("失敗したら赤の1行を出して押せる形に戻る", async () => {

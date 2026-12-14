@@ -3,19 +3,11 @@ import type {
   ConsoleMemoryItem,
   ConsoleMemoryReviewAnswer,
   ConsoleMemoryReviewItem,
-  ConsoleOrganizerInfo,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
 import { formatJst, projectDisplayName, relativeText } from "./view.js";
 
 export type MemoryTab = "review" | "all" | "replaced";
-
-export interface OrganizerFact {
-  label: string;
-  value: string;
-  /** 見直しのカードの scope と同じ形のチップ。「日次」か「その場」 */
-  chip: string | null;
-}
 
 /** 相対の時刻。1分未満は「たった今」 */
 export function organizerRelative(iso: string, now: Date): string {
@@ -42,31 +34,6 @@ export function nextDailyText(now: Date): string {
   const diffMin = Math.max(1, Math.ceil((nextMidnightJst - jst.getTime()) / 60_000));
   const rel = diffMin >= 60 ? `${Math.round(diffMin / 60)}時間後` : `${diffMin}分後`;
   return `0時台・${rel}`;
-}
-
-/** 整理役のカードの項目 (手本の4項目)。記録が無ければ「次回の自動整理」だけ */
-export function organizerFacts(
-  organizer: ConsoleOrganizerInfo | null | undefined,
-  now: Date,
-): OrganizerFact[] {
-  const facts: OrganizerFact[] = [];
-  if (organizer?.last_run_at) {
-    facts.push({
-      label: "前回の整理",
-      value: organizerRelative(organizer.last_run_at, now),
-      chip: organizer.trigger === "daily" ? "日次" : organizer.trigger === "now" ? "手動" : null,
-    });
-    facts.push({
-      label: "処理結果",
-      value: organizerRunSummary(organizer.changed, organizer.reviews),
-      chip: null,
-    });
-    if (organizer.added_since > 0) {
-      facts.push({ label: "前回以降の追加", value: `${organizer.added_since} 件`, chip: null });
-    }
-  }
-  facts.push({ label: "次回の自動整理", value: nextDailyText(now), chip: null });
-  return facts;
 }
 
 const KIND_LABELS: Record<string, string> = {

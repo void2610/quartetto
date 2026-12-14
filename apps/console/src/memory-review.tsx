@@ -2,10 +2,21 @@ import type {
   ConsoleMemoryItem,
   ConsoleMemoryReviewAnswer,
   ConsoleMemoryReviewItem,
+  ConsoleOrganizerChoice,
   ConsoleOrganizerInfo,
+  ConsoleOrganizerSettings,
+  ConsoleOrganizerSettingsResult,
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
-import { ArrowRight, Check, LoaderCircle, PenLine, Quote, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  LoaderCircle,
+  PenLine,
+  Quote,
+  Sparkles,
+} from "lucide-react";
 import * as React from "react";
 import { showToast } from "./context-menu.js";
 import { errorText } from "./memory-hooks.js";
@@ -16,24 +27,74 @@ import {
   memoryDate,
   memoryKindLabel,
   memoryScopeLabel,
+  nextDailyText,
   nextReviewId,
-  organizerFacts,
+  organizerRelative,
+  organizerRunSummary,
   reviewOptions,
   reviewQuestion,
   reviewWhy,
 } from "./memory-view.js";
 
-/** 見直しの列の頭の整理役のカード (Memory.dc.html)。項目と「今すぐ整理」だけを置く */
+type OrganizerTriple = Pick<ConsoleOrganizerSettings, "agent_id" | "provider_id" | "host_id">;
+
+const DEFAULT_SETTINGS: ConsoleOrganizerSettings = {
+  agent_id: null,
+  provider_id: null,
+  host_id: null,
+  updated_at: null,
+};
+
+/** プルダウンの値。組をそのまま文字列にして、選んだ組を保存へ渡す */
+export function organizerChoiceKey(triple: OrganizerTriple): string {
+  return JSON.stringify([triple.agent_id, triple.provider_id, triple.host_id]);
+}
+
+/** 「変更 HH:MM」の時刻 (日本時間) */
+export function organizerChangedText(iso: string): string {
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+  return `変更 ${time}`;
+}
+
+/** 見直しの列の頭の整理役のカード (OrganizerCard.dc.html)。担当の選択と前回の行と「今すぐ整理」だけを置く */
 export function OrganizerCard({
   organizer,
   onRun,
+  onSaveSettings,
 }: {
   organizer: ConsoleOrganizerInfo | null;
   onRun: () => Promise<void>;
+  onSaveSettings?: (input: OrganizerTriple) => Promise<ConsoleOrganizerSettingsResult>;
 }) {
   const [running, setRunning] = React.useState(false);
   const [failed, setFailed] = React.useState<string | null>(null);
-  const facts = organizerFacts(organizer, new Date());
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const propSettings = organizer?.settings ?? DEFAULT_SETTINGS;
+  const [settings, setSettings] = React.useState<ConsoleOrganizerSettings>(propSettings);
+  const propKey = JSON.stringify(propSettings);
+  // 読み直した設定が届いたら、カードの選択もそれに合わせる
+  React.useEffect(() => {
+    setSettings(JSON.parse(propKey) as ConsoleOrganizerSettings);
+  }, [propKey]);
+  const choices: ConsoleOrganizerChoice[] = organizer?.choices ?? [];
+  const selectedKey = organizerChoiceKey(settings);
+  const selectedChoice = choices.find((c) => organizerChoiceKey(c) === selectedKey);
+  const waiting = selectedChoice !== undefined && !selectedChoice.available;
+  const runFailed = organizer?.run_failed === true;
+  const badge = running
+    ? { kind: "running", label: "実行中" }
+    : waiting
+      ? { kind: "waiting", label: "待機中" }
+      : runFailed
+        ? { kind: "failed", label: "前回失敗" }
+        : null;
+  const now = new Date();
   const run = async () => {
     if (running) return;
     setRunning(true);
@@ -47,19 +108,114 @@ export function OrganizerCard({
       setRunning(false);
     }
   };
+  const save = async (key: string) => {
+    const [agent_id, provider_id, host_id] = JSON.parse(key) as [
+      string | null,
+      string | null,
+      string | null,
+    ];
+    const next: OrganizerTriple = { agent_id, provider_id, host_id };
+    if (organizerChoiceKey(next) === selectedKey || saving) return;
+    const before = settings;
+    setSettings({ ...next, updated_at: before.updated_at });
+    setSaveError(null);
+    if (!onSaveSettings) return;
+    setSaving(true);
+    try {
+      const result = await onSaveSettings(next);
+      if (result.ok) {
+        setSettings(result.settings);
+      } else {
+        setSettings(before);
+        setSaveError(result.error);
+      }
+    } catch (err) {
+      setSettings(before);
+      setSaveError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const chip =
+    organizer?.trigger === "daily" ? "日次" : organizer?.trigger === "now" ? "手動" : null;
+  const showSummary =
+    organizer !== null && (!runFailed || organizer.changed + organizer.reviews > 0);
   return (
     <section className="mem-card mem-organizer" aria-label="記憶の整理" data-organizer-card>
-      <dl className="mem-organizer-facts" aria-live="polite">
-        {facts.map((f) => (
-          <div key={f.label} className="mem-organizer-fact">
-            <dt>{f.label}</dt>
-            <dd>
-              <span>{f.value}</span>
-              {f.chip ? <span className="mem-chip">{f.chip}</span> : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mem-organizer-head">
+        <h2>整理役</h2>
+        <span className="mem-spacer" />
+        {badge ? (
+          <span
+            className={`mem-organizer-badge is-${badge.kind}`}
+            data-organizer-badge={badge.kind}
+          >
+            <span aria-hidden="true" />
+            {badge.label}
+          </span>
+        ) : null}
+      </div>
+      <div className="mem-organizer-choice">
+        <label htmlFor="organizer-worker">担当</label>
+        <span className="mem-organizer-select">
+          <select
+            id="organizer-worker"
+            data-organizer-select
+            value={selectedKey}
+            disabled={saving}
+            onChange={(e) => void save(e.target.value)}
+          >
+            <option value={organizerChoiceKey(DEFAULT_SETTINGS)}>既定（クラウド）</option>
+            {choices.map((c) => (
+              <option key={organizerChoiceKey(c)} value={organizerChoiceKey(c)}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        {settings.updated_at ? (
+          <span className="mem-organizer-changed" data-organizer-changed>
+            {organizerChangedText(settings.updated_at)}
+          </span>
+        ) : null}
+      </div>
+      {saveError ? (
+        <output className="mem-organizer-failed" aria-live="polite" data-organizer-save-error>
+          {saveError}
+        </output>
+      ) : null}
+      <div className="mem-organizer-last" aria-live="polite">
+        {organizer?.last_run_at ? (
+          <p className="mem-organizer-last-line">
+            <span className="mem-organizer-last-label">前回</span>
+            <span>{organizerRelative(organizer.last_run_at, now)}</span>
+            {chip ? <span className="mem-chip">{chip}</span> : null}
+            {organizer.run_agent ? <span>{organizer.run_agent}</span> : null}
+            {showSummary ? (
+              <span>{organizerRunSummary(organizer.changed, organizer.reviews)}</span>
+            ) : null}
+            {runFailed ? (
+              <span className="mem-organizer-run-failed" data-organizer-run-failed>
+                {organizer.run_error ? `失敗（${organizer.run_error}）` : "失敗"}
+              </span>
+            ) : (
+              <span>済み</span>
+            )}
+          </p>
+        ) : null}
+        <p className="mem-organizer-sub">
+          {organizer?.last_run_at && organizer.added_since > 0
+            ? `前回以降の追加 ${organizer.added_since} 件 · `
+            : ""}
+          次回の自動整理 {nextDailyText(now)}
+        </p>
+      </div>
+      {waiting && organizer?.waiting_reason ? (
+        <p className="mem-organizer-waiting" data-organizer-waiting>
+          {organizer.waiting_reason}
+        </p>
+      ) : null}
       {failed ? (
         <output className="mem-organizer-failed" aria-live="polite" data-organizer-failed>
           <span>洗い出せませんでした（{failed}）。</span>

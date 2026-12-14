@@ -2168,7 +2168,7 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
       .bind("2026-12-04T01:00:00.000Z", (before.body as { id: string }).id)
       .run();
     const data = await svc.memoryData();
-    expect(data.organizer).toEqual({
+    expect(data.organizer).toMatchObject({
       last_run_at: runAt,
       trigger: "daily",
       changed: 2,

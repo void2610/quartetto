@@ -214,6 +214,15 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     return this.service().runDreaming();
   }
 
+  /** 整理役の担当の保存 (PUT /v1/organizer/settings と同じ判定) */
+  async updateOrganizerSettings(input: {
+    agent_id: string | null;
+    provider_id: string | null;
+    host_id: string | null;
+  }) {
+    return this.service().updateOrganizerSettings(input);
+  }
+
   /** 見直しに答える (POST /v1/memory-reviews/:id/answer と同じ直し) */
   async answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer) {
     return this.service().answerMemoryReview(id, input);
