@@ -107,6 +107,15 @@ registerRecheck("worker-state", async (items, ctx) => {
       out.set(key, "info");
       return false;
     }
+    // 替わったカードの古い本文を要対応で届けないため、報告と同じくお知らせへ落とす
+    if (
+      recheck.approvalKey !== undefined &&
+      cached?.approvalRequest !== undefined &&
+      cached.approvalRequest !== recheck.approvalKey
+    ) {
+      out.set(key, "info");
+      return false;
+    }
     if (!cur || !recheck.state || cur === recheck.state) return true;
     out.set(key, "info");
     return false;
