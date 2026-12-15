@@ -4,11 +4,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { configPath, writePrivate } from "./profile.js";
 
-export const SERVICES = ["relay", "runner", "conductor"] as const;
+export const SERVICES = ["relay", "runner", "monitor", "conductor"] as const;
 export type Service = (typeof SERVICES)[number];
 export const NIX_JOBS = {
   relay: "org.nixos.quartetto-relay-agent",
   runner: "org.nixos.quartetto-runner",
+  monitor: "org.nixos.quartetto-monitor",
   conductor: "org.nixos.quartetto-conductor",
 } satisfies Record<Service, string>;
 

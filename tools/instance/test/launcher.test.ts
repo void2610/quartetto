@@ -22,6 +22,9 @@ it("チェックアウトの外から空白のある相対パスと端末 CLI �
     expect(execFileSync(join(root, "tools/instance/bin/qt-runner"), ["--help"], options)).toContain(
       "--once",
     );
+    expect(
+      execFileSync(join(root, "tools/instance/bin/qt-monitor"), ["--help"], options),
+    ).toContain("--once");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

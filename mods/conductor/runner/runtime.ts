@@ -61,17 +61,23 @@ const execute: ProcessRun = async ([command, ...args], opts = {}) => {
 function unavailable(): never {
   throw new Error("Runner には対話セッションがありません");
 }
-export function localCaps(fetch: HubFetch, host: string, tokenFile?: string): Caps {
+export function localCaps(
+  fetch: HubFetch,
+  host: string,
+  tokenFile?: string,
+  runtime: "runner" | "monitor" = "runner",
+): Caps {
   return {
+    runtime,
     fetch,
     hubTokenFile: () => tokenFile ?? null,
     selfHost: async () => ({ relayHost: host, hostname: hostname() }),
     processRun: (argv, opts) => {
-      if (basename(argv[0] ?? "") === "ssh")
+      if (runtime === "runner" && basename(argv[0] ?? "") === "ssh")
         throw new Error("Runner は自ホスト上の操作だけを実行できます");
       return execute(argv, opts);
     },
-    museControl: museControl(host, execute),
+    museControl: runtime === "runner" ? museControl(host, execute) : undefined,
     fsRead: (path) => readFile(path, "utf8"),
     fsWrite: async (path, text) => {
       await mkdir(dirname(path), { recursive: true });

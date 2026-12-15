@@ -75,6 +75,12 @@ async function pollWorker(
   }
   if ((status.note ?? "").includes("状態を読めませんでした")) return;
   observeMotion(lease.id, status, now);
+  // Runner は自身で報告を登録するため、ここでは重複する検収や権限操作を行わない。
+  if (lease.external_ref?.runner_request_id) {
+    if (!status.runner_control && status.runner_status === "running" && !lease.instruction_pending)
+      await watchStill(lease, label, kind, status.state, status.note ?? "");
+    return;
+  }
   // 自動で押してよい表に合う承認 (いまは SSH 経由で github・ポート 22 の1行) は、
   // 表に無い求めや押せなかった求めは起こしに出し、失敗は 10 分後に再び試す
   const approvalKey = status.approval_waiting
@@ -180,9 +186,11 @@ export async function monitorWorkers(ctx: WakeContext): Promise<void> {
       for (const e of execOut.items ?? []) if (e.kind) kindById.set(e.id, e.kind);
     }
     const watch = makeWatch(ctx);
+    const capsForRunner = ctx.caps.runtime === "monitor";
     // 整理役の lease は整理役の見回りが持ち、Conductor の起こしには出さない
     for (const lease of (leasesOut.items ?? []).filter(
-      (l) => l.external_ref?.organizer !== true && !l.external_ref?.runner_request_id,
+      (l) =>
+        l.external_ref?.organizer !== true && (capsForRunner || !l.external_ref?.runner_request_id),
     ))
       await pollWorker(ctx, lease, kindById.get(lease.agent_id), deps.getExecStatus, watch);
   }

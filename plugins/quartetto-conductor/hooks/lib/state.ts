@@ -1,3 +1,5 @@
+import type { PrimaryWait, Receipt, WakeRecheck } from "./pure/conductor-inbox.js";
+export type { WakeRecheck } from "./pure/conductor-inbox.js";
 import type { ConsoleConversationItem } from "./pure/console.js";
 // セッション内の状態 (旧 CM-03 の PluginState)。
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
@@ -13,19 +15,9 @@ export interface ContextCache {
 /** 人間: すぐ起こす。要対応: 集めてから起こす。お知らせ: 起こさず次の起こしに添える */
 export type WakeCategory = "human" | "attention" | "info";
 
-export interface WakeRecheck {
-  check: string;
-  /** 確かめる相手 (lease・task・PR の ref、host:pid)。どれか1つでも成り立てば残す */
-  refs: string[];
-  /** 期待するいまの状態 */
-  state?: string;
-  /** 期待する報告の見分け。finished の起こしが前の段の報告でないことを確かめる */
-  reportKey?: string;
-  /** 期待する承認カードの見分け。替わったカードの古い本文を届けないため */
-  approvalKey?: string;
-}
-
 export interface WakeEvent {
+  receipts?: number[];
+  replaceRef?: boolean;
   /** kind:ref:action。同じ鍵は1件にまとめて数だけ増やす */
   key: string;
   kind: string;
@@ -59,8 +51,9 @@ export interface WakeInflight {
 }
 
 export interface WakeQueueState {
+  pendingReceipts?: Receipt[];
   pendingUsageNotice?: { until: string; attempt: number } | null;
-  primaryWaits?: Record<string, { projectId: string; requires?: string; since: number }>;
+  primaryWaits?: Record<string, PrimaryWait>;
   items: WakeEvent[];
   /** 起こす文の連番。目印 [qt-wake] #連番 に使う */
   seq: number;

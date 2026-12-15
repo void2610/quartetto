@@ -10,6 +10,7 @@ import { controlRunner, workerLease } from "./runner-client.js";
 interface ActiveLeaseRow {
   id: string;
   agent_id: string;
+  acquired_at?: string;
   external_ref?: Record<string, unknown>;
 }
 
@@ -52,15 +53,20 @@ async function interruptLease(
 }
 
 /** stop の発言を受け、そのタスクの active な lease の Worker をすべて止めて、結果を Console に返事として出す */
-export async function stopTaskWorkers(
+export async function interruptTaskWorkers(
   caps: Caps,
   hubUrl: string,
-  msg: { id: string; ref: string },
+  msg: { id: string; ref: string; created_at?: string },
 ): Promise<StopOutcome> {
   const listed = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
     status: "active",
     task_id: msg.ref,
   }).catch(() => null)) as { items?: ActiveLeaseRow[] } | null;
+  // 遅れて届いた停止操作を、同じタスクで交代した別の担当に送らない。
+  if (listed?.items && msg.created_at)
+    listed.items = listed.items.filter(
+      (row) => !row.acquired_at || Date.parse(row.acquired_at) <= Date.parse(msg.created_at ?? ""),
+    );
   let reply: string;
   let wakeNote: string;
   if (!listed) {
@@ -84,11 +90,19 @@ export async function stopTaskWorkers(
       ? `Runner が一時停止を確認中です。${lines.join(" / ")}`
       : `mod が Worker を止めました（lease は active のまま）：${lines.join(" / ")}`;
   }
-  // qt_console_reply と同じ口で、押した発言への返事として出す
+  return { reply, wakeNote };
+}
+
+export async function stopTaskWorkers(
+  caps: Caps,
+  hubUrl: string,
+  msg: { id: string; ref: string },
+) {
+  const result = await interruptTaskWorkers(caps, hubUrl, msg);
   await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
-    text: reply,
+    text: result.reply,
     in_reply_to: msg.id,
     finalized: true,
   }).catch(() => undefined);
-  return { reply, wakeNote };
+  return result;
 }

@@ -1,0 +1,86 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { getConsoleMessage, messageActions } from "../src/console-conversation.js";
+import { call, env, fakeMuse, input, withRunner } from "./runner-fixture.js";
+
+const reader = { owner: "conversation" };
+const receive = async () =>
+  (await call("conductor/inbox/receive", reader)).body.items as {
+    seq: number;
+    notice?: { ref: string; action: string };
+    message?: { id: string };
+    note?: string;
+  }[];
+
+it("会話も外部 CLI もない見回りが現状確認に返信し、再起動中のイベントを一度だけ通知する", async () => {
+  await withRunner(input, async ({ monitor }) => {
+    const task = (await call("tasks", { project_id: "quartetto", title: "調査" })).body;
+    const post = messageActions(env.DB).postMessage;
+    const first = await post({ action: "note", text: "進み具合を確認してください" });
+    const check = await post({ action: "check", ref: task.id });
+    await monitor();
+    expect((await getConsoleMessage(env.DB, first.id))?.delivered_at).toBeNull();
+    expect((await getConsoleMessage(env.DB, check.id))?.delivered_at).toBeTruthy();
+    expect(
+      await env.DB.prepare("SELECT text FROM console_replies WHERE in_reply_to=?")
+        .bind(check.id)
+        .first("text"),
+    ).toContain("稼働中の Worker はいません");
+    const pending = await receive();
+    const seq = pending.find((item) => item.message?.id === first.id)?.seq;
+    expect(seq).toBeTruthy();
+    await env.DB.prepare("INSERT INTO events(type,payload,created_at) VALUES('worker.status',?,?)")
+      .bind(JSON.stringify({ source: "runner", state: "finished" }), new Date().toISOString())
+      .run();
+    await monitor();
+    const notified = await receive();
+    expect(notified.find((item) => item.message?.id === first.id)?.seq).toBe(seq);
+    expect(notified.some((item) => item.notice?.action === "finished")).toBe(true);
+    const versions = notified.map((item) => ({ seq: item.seq, outcome: "delivered" }));
+    expect((await call("conductor/inbox/ack", { ...reader, receipts: versions })).status).toBe(200);
+    await monitor();
+    expect(
+      (await receive()).filter((item) => item.message || item.notice?.action === "finished"),
+    ).toEqual([]);
+    expect(await env.DB.prepare("SELECT COUNT(*) FROM conductor_state").first("COUNT(*)")).toBe(0);
+  });
+}, 30000);
+
+it("Conductor 終了中の Console 操作を監視から Runner に渡し、停止結果と会話を保持する", async () => {
+  await withRunner(input, async ({ home, monitor, poll, conductor, faults }) => {
+    await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+    faults.muse = true;
+    const start = await conductor("start", {
+      project_id: "quartetto",
+      agent_id: "muse",
+      goal: "調査",
+      acceptance: ["確認"],
+    });
+    await poll();
+    const post = messageActions(env.DB).postMessage;
+    const check = await post({ action: "check", ref: start.lease.task_id });
+    const stop = await post({ action: "stop", ref: start.lease.task_id });
+    await monitor();
+    const reply = (id: string) =>
+      env.DB.prepare("SELECT text FROM console_replies WHERE in_reply_to=?").bind(id).first("text");
+    expect(await reply(check.id)).toContain("作業中");
+    expect(await reply(stop.id)).toContain("一時停止を依頼");
+    expect((await call(`starts/${start.request_id}`)).body.control).toBe("interrupt");
+    await poll();
+    await writeFile(join(home, "stopped"), "");
+    await poll();
+    await monitor();
+    expect((await call(`starts/${start.request_id}`)).body.result.interrupted).toBe(true);
+    expect((await getConsoleMessage(env.DB, stop.id))?.delivered_at).toBeNull();
+    expect((await receive()).filter((row) => row.message?.id === stop.id)).toHaveLength(1);
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) AS n FROM console_replies WHERE in_reply_to=?")
+        .bind(stop.id)
+        .first("n"),
+    ).toBe(1);
+    expect((await call(`leases/${start.lease.id}`)).body.status).toBe("active");
+    await conductor("cancel", { lease_id: start.lease.id });
+    await poll();
+  });
+}, 30000);

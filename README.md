@@ -43,7 +43,7 @@ Hub はローカルの D1 を準備し、既定では `http://127.0.0.1:8787` �
 
 ```sh
 ./quartetto setup
-./quartetto start relay runner
+./quartetto start relay runner monitor
 ./quartetto doctor
 ./quartetto dev console
 ```
@@ -125,7 +125,7 @@ Mod は `turn.complete` で `POST /v1/console/replies` に返答を記録し、�
 | `packages/core` | Hub、Console、Mod、Runner が共有する型、検証、Worker の定義。`src/pure/` は外部依存を持たない |
 | `apps/hub` | Cloudflare Worker `quartetto-hub` と D1。スキーマの変更は `migrations/` に追加する |
 | `apps/console` | Cloudflare Worker `quartetto-console` と [Web 画面](docs/design/console/README.md) |
-| `mods/conductor`、`mods/worker` | Claude Code の Mod。`mods/conductor/runner` は Claude Code のセッションを使わずに実行できる |
+| `mods/conductor`、`mods/worker` | Claude Code の Mod。`mods/conductor/runner` と `mods/conductor/monitor` は Claude Code のセッションを使わずに実行できる |
 | `plugins/` | `pnpm build:mods` で生成する配布用ファイル |
 | `tools/instance` | 初期設定、配信、常駐、診断を行う `./quartetto` の実装 |
 | `tools/` | `qt-connection`、`qt-relay`、`qt-muse`、`qt-gui-run` などの CLI |

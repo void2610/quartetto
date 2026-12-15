@@ -104,7 +104,8 @@ Hub と Console を別々に配信した場合も、Conductor は同じ環境の
 ```
 
 - `start` は端末鍵がある役割を選び、Conductor は Hub の割り当てと Git の origin も照合する。`start relay runner` のように個別に指定できる。
-- `status` は Relay と Runner が接続できたか、Conductor の端末が開いているかを示す。Claude の認証や初回の信頼確認は `attach` で行う。`Ctrl+b` の後に `d` で会話を残して端末から離れる。
+- `start monitor` は [監視プロセス](conductor-inbox.md)だけを起動する。`start conductor` は監視も一緒に起動する。`stop conductor` は会話を閉じ、監視と Runner を残す。
+- `status` は Relay、Runner、監視プロセスが接続できたか、Conductor の端末が開いているかを示す。Claude の認証や初回の信頼確認は `attach` で行う。`Ctrl+b` の後に `d` で会話を残して端末から離れる。
 - `./quartetto conductor` は手元の端末で直接 Conductor を開く。常駐させる場合だけ tmux が必要。どちらも [Claude Code の --plugin-dir](https://code.claude.com/docs/en/cli-reference) で作業コピーのプラグインを指定する。
 - `./quartetto stop [役割]` は該当する常駐ジョブを停止して自動起動を解除する。Hub の登録や鍵は残る。別の接続設定のジョブと Nix のジョブは操作しない。
 - Mac のログは `connection.json` と同じディレクトリの `logs/` にある。Linux では `journalctl --user -u 'io.quartetto.*'` で確認できる。
