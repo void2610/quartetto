@@ -9,7 +9,13 @@ import {
 } from "@quartetto/core/pure/relay";
 import { describe, expect, it } from "vitest";
 import { RelayAgent } from "../src/agent.js";
-import { CONDUCTOR_LABEL, type ReviveDeps, reviveConductor, stopConductor } from "../src/power.js";
+import {
+  CONDUCTOR_LABEL,
+  type ReviveDeps,
+  defaultReviveDeps,
+  reviveConductor,
+  stopConductor,
+} from "../src/power.js";
 
 const DIR = "/Users/u/Library/LaunchAgents";
 const WATCH = `${CONDUCTOR_LABEL}-watch`;
@@ -210,5 +216,42 @@ describe("RelayAgent の終了の頼み", () => {
     const frame = decodeRelayFrame(sent[0] ?? new Uint8Array());
     expect(frame?.type).toBe(RELAY_FRAME_STOP_RESULT);
     expect(frame?.streamId).toBe("d".repeat(32));
+  });
+});
+
+describe("接続設定ごとの常駐ジョブ", () => {
+  const env = { HOME: "/Users/test", QT_SERVICE_MANAGER: "profile" };
+  const label = defaultReviveDeps(env).managedLabel ?? "";
+  it("既定の Nix 版と、別の設定ファイルのジョブを区別する", () => {
+    expect(defaultReviveDeps({ HOME: env.HOME }).managedLabel).toBeUndefined();
+    expect(label).toMatch(/^io\.quartetto\.[\da-f]{16}\.conductor$/);
+    expect(
+      defaultReviveDeps({ HOME: env.HOME, QT_CONNECTION_FILE: "/tmp/demo.json" }).managedLabel,
+    ).not.toBe(label);
+  });
+  it("macOS は同じ接続設定の Conductor だけを扱う", async () => {
+    const deps = fakeDeps({ loaded: [CONDUCTOR_LABEL, WATCH], plists: [CONDUCTOR_LABEL, label] });
+    deps.managedLabel = label;
+    expect((await reviveConductor(deps)).ok).toBe(true);
+    expect((await stopConductor(deps)).ok).toBe(true);
+    expect(deps.calls).toContainEqual(["bootstrap", "gui/501", `${DIR}/${label}.plist`]);
+    expect(deps.calls).toContainEqual(["bootout", `gui/501/${label}`]);
+    expect(JSON.stringify(deps.calls)).not.toContain("nixos");
+  });
+  it("Linux は登録済みのユーザーユニットだけを扱う", async () => {
+    const deps = fakeDeps({ loaded: [], platform: "linux" });
+    deps.managedLabel = label;
+    deps.systemctl = async (args) => {
+      deps.calls.push(args);
+      return { code: 0 };
+    };
+    expect((await reviveConductor(deps)).ok).toBe(false);
+    deps.fileExists = (path) => path === `${DIR}/${label}.service`;
+    expect((await reviveConductor(deps)).ok).toBe(true);
+    expect((await stopConductor(deps)).ok).toBe(true);
+    expect(deps.calls).toEqual([
+      ["--user", "restart", `${label}.service`],
+      ["--user", "stop", `${label}.service`],
+    ]);
   });
 });
