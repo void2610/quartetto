@@ -118,14 +118,22 @@ export function profileEnvironment(env: Env) {
     throw new Error("環境変数に既存の接続鍵があります。端末の設定と混在させずに実行してください");
 }
 
+export async function managementHub(env: Env, config: Instance) {
+  assertProvisioned(config);
+  profileEnvironment(env);
+  const admin = readAdmin(env);
+  const hub = hubClient(config.hub_url, admin);
+  const self = await hub.self();
+  if (self?.admin !== true) throw new Error("初期登録には管理鍵が必要です");
+  return { admin, hub, self };
+}
+
 export async function setup(env: Env, args: string[]) {
   const { values } = parseArgs({
     args,
     options: { agents: { type: "string", default: "claude" }, project: { type: "string" } },
   });
   const config = readInstance(env);
-  assertProvisioned(config);
-  profileEnvironment(env);
   const profile = requireProfile(env);
   const plan = registrationPlan(
     config,
@@ -133,10 +141,7 @@ export async function setup(env: Env, args: string[]) {
     values.agents.split(",").map((item) => item.trim()),
     values.project,
   );
-  const admin = readAdmin(env);
-  const hub = hubClient(config.hub_url, admin);
-  const self = await hub.self();
-  if (self?.admin !== true) throw new Error("初期登録には管理鍵が必要です");
+  const { admin, hub, self } = await managementHub(env, config);
   const roles: ConnectionRole[] =
     self.runner_host === config.host ? [...CONNECTION_ROLES] : ["hub", "relay"];
   const needed: ConnectionRole[] = [];

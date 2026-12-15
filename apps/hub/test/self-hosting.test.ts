@@ -99,6 +99,25 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
     expect(snapshot.candidates).toContainEqual(
       expect.objectContaining({ agent_id: "codex", host_id: "desk", available: true }),
     );
+    const provider = [
+      "provider",
+      "add",
+      "example-api",
+      "--base-url",
+      "https://example.org/api",
+      "--auth-env",
+      "ANTHROPIC_AUTH_TOKEN",
+      "--model",
+      "sample",
+    ];
+    expect(await run(...provider)).toContain("新規登録 2 件");
+    expect(await run(...provider)).toContain("新規登録 0 件");
+    await expect(run(...provider.slice(0, -1), "another")).rejects.toThrow("別の設定");
+    expect(
+      await db
+        .prepare("SELECT api_key_file,model,auth_env FROM providers WHERE id='example-api'")
+        .first(),
+    ).toEqual({ api_key_file: "example-api", model: "sample", auth_env: "ANTHROPIC_AUTH_TOKEN" });
     const ticket = join(home, "desk.invite");
     await run("connection", "invite", "request", "second", ticket);
     const id = JSON.parse(await readFile(ticket, "utf8")).id;

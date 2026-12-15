@@ -36,6 +36,22 @@
 
 登録は不足分だけ行い、登録済みの優先順位や無効化は維持する。`--agents` の指定から外しても削除しない。`hub` と `relay` の端末鍵を発行し、Hub の `START_RUNNER_HOST` とホスト ID が一致する場合は `runner` と `request` も発行する。管理鍵は初期登録のみに使い、通常の起動では端末鍵を使う。登録後に CLI を追加した場合は Relay がホスト情報を報告した時点で割り当て候補に反映する。
 
+## Claude 互換 API の登録
+
+管理端末では提供先とモデルを登録する。Anthropic 本体の場合は `--base-url` を省略できる。同じ ID の接続先・認証方式・モデルが異なる場合は書き換えない。表示名・並び順・同時実行数はコンソールで調整できる。
+
+```sh
+./quartetto provider add example-api --name "Example" \
+  --base-url https://api.example.org/anthropic --model example-model \
+  --auth-env ANTHROPIC_AUTH_TOKEN
+```
+
+実行する端末では同じ ID を指定し、ファイルまたはシークレット管理ツールの出力を標準入力から渡す。値は `connection.json` の隣の `providers/<ID>` に権限 `0600` で保存する。更新時だけ `--replace` を指定する。コマンドの引数や Hub に API キーは渡さない。
+
+```sh
+./quartetto provider put example-api < /path/to/key
+```
+
 ## 端末側のコマンド
 
 `./quartetto connection --help` で端末鍵の移行・発行・失効を、`./quartetto request` で Runner への起動依頼を扱う。ファイル名の相対パスは呼び出したディレクトリを基準にする。`tools/instance/bin` を PATH に含めれば、同じチェックアウトで `qt-connection`、`qt-request`、`qt-relay`、`qt-gui-run` などを直接呼べる。
