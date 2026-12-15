@@ -5,10 +5,11 @@ import { type LeaseWithContext, WORK_KINDS } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
 import { acceptanceBranchLines, execSetBranch } from "./exec-branches.js";
 import { execCancelLease, execCloseLease } from "./exec-close.js";
-import { type Obj, adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
+import { type Obj, adapterFor, fetchLeaseContext } from "./exec-context.js";
 import { execAssign, execStart } from "./exec-dispatch.js";
 import { isReleased, observeWorker } from "./exec-status.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
+import { noteSentAndPostWorking } from "./lease-motion.js";
 import { waitForPrimary } from "./primary-wait.js";
 import { toToolResult } from "./tools.js";
 import {
@@ -339,7 +340,15 @@ export async function runExecTool(
         }
         if (supportsInstructions(ctx.lease))
           return instructionResult(
-            await submitInstruction(caps, hubUrl, ctx, adapter, input.text, requestId),
+            await submitInstruction(
+              caps,
+              hubUrl,
+              ctx,
+              adapter,
+              input.text,
+              requestId,
+              noteSentAndPostWorking,
+            ),
           );
         await adapter.send(ctx, input.text);
         await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);

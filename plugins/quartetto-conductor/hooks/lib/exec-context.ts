@@ -5,9 +5,7 @@ import {
 } from "./pure/worker.js";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps, HubFetch } from "./caps.js";
-import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
-import { noteSent } from "./lease-motion.js";
-import { state } from "./state.js";
+import { HubRequestError, hubGet } from "./hub-client.js";
 
 export type Obj = Record<string, unknown>;
 
@@ -100,22 +98,4 @@ export function adapterFor(caps: Caps, ctx: LeaseWithContext): AgentAdapter {
   const adapter = createAdapter(caps, kind);
   if (!adapter) throw new HubRequestError(0, "no_adapter", `${kind} のアダプターがありません`);
   return adapter;
-}
-
-/** 送ったことを Hub の Worker 状態にも残し、済み・返事待ちのままにしない */
-export async function noteSentAndPostWorking(
-  fetch: HubFetch,
-  hubUrl: string,
-  lease: { id: string; task_id: string | null },
-): Promise<void> {
-  const wasWorking = state.execStatusCache[lease.id]?.state === "working";
-  noteSent(lease.id, new Date());
-  if (!wasWorking) {
-    await hubPost(fetch, hubUrl, "/v1/events", {
-      type: "worker.status",
-      lease_id: lease.id,
-      task_id: lease.task_id,
-      payload: { state: "working", source: "mod", epoch: state.leaseEpoch[lease.id] ?? 0 },
-    }).catch(() => undefined);
-  }
 }

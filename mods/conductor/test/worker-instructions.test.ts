@@ -11,6 +11,8 @@ import {
   submitInstruction,
 } from "../src/worker-instructions.js";
 
+import { observeRun } from "../src/worker-runtime.js";
+
 const hub = "https://hub.example.org";
 const task_id = "tsk_0000000000000001";
 const text = "追加の条件";
@@ -127,4 +129,32 @@ it("Runner が担当する作業は Conductor からの依頼と進捗確認だ�
     instructions: [{ request_id, state: "queued" }],
   });
   expect(calls.some((x) => x.path.endsWith("/claim"))).toBe(false);
+});
+
+it("Runner は動作中の入力に対応した会話にだけ、終了を待たずに渡す", async () => {
+  const live = setup("claude-api", true);
+  live.ctx.lease.external_ref = {
+    ...live.ctx.lease.external_ref,
+    run_dir: "/run",
+    live_input: true,
+  };
+  const run = await observeRun(live.caps, hub, live.ctx, live.adapter, { running: true });
+  expect(run?.instruction?.state).toBe("delivered");
+  expect(live.calls.map(({ data }) => data.runner_request_id)).toEqual(["from-dot", "from-dot"]);
+  expect(live.send).toHaveBeenCalledOnce();
+  const old = setup("claude-api", true);
+  old.ctx.lease.external_ref = { ...old.ctx.lease.external_ref, run_dir: "/run" };
+  await observeRun(old.caps, hub, old.ctx, old.adapter, { running: true });
+  old.status.mockResolvedValue({ state: "finished" });
+  await observeRun(old.caps, hub, old.ctx, old.adapter, { running: true });
+  expect(old.calls).toHaveLength(0);
+  await observeRun(old.caps, hub, old.ctx, old.adapter, { running: false });
+  expect(old.send).toHaveBeenCalledOnce();
+});
+
+it("古い見回りと取り消し処理からは、キューの指示を取得しない", async () => {
+  const { caps, ctx, adapter, calls } = setup("muse");
+  expect(await observeRun(caps, hub, ctx, adapter, { stale: () => true })).toBeNull();
+  await observeRun(caps, hub, ctx, adapter, { cancelled: true });
+  expect(calls).toHaveLength(0);
 });

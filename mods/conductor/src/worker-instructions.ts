@@ -9,7 +9,6 @@ import {
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { InstructionRejected } from "./adapters/instruction-error.js";
 import type { Caps, HubFetch } from "./caps.js";
-import { noteSentAndPostWorking } from "./exec-context.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
 
 type Lease = LeaseWithContext["lease"];
@@ -64,13 +63,15 @@ export function hasPending(lease: Lease) {
   );
 }
 
+export type OnDispatch = (fetch: HubFetch, hubUrl: string, lease: Lease) => Promise<void>;
+
 export async function deliverInstruction(
   caps: Caps,
   hubUrl: string,
   ctx: LeaseWithContext,
   adapter: AgentAdapter,
   status: Pick<ExecStatus, "state"> & { approval_waiting?: boolean },
-  specific?: string,
+  { specific, onDispatch }: { specific?: string; onDispatch?: OnDispatch } = {},
 ) {
   const lease = ctx.lease;
   if (
@@ -115,8 +116,7 @@ export async function deliverInstruction(
         ? error.message.slice(0, 300)
         : "送信結果を確認できません。会話の履歴を確認してください";
   }
-  if (state !== "failed" && !lease.external_ref?.runner_request_id)
-    await noteSentAndPostWorking(caps.fetch, hubUrl, lease);
+  if (state !== "failed") await onDispatch?.(caps.fetch, hubUrl, lease);
   // 通信断の再試行は受領結果だけに限り、アダプターへの送信は繰り返さない。
   const result = () =>
     hubPost(caps.fetch, hubUrl, `${base}/result`, {
@@ -159,13 +159,19 @@ export async function submitInstruction(
   adapter: AgentAdapter,
   text: string,
   requestId?: string,
+  onDispatch?: OnDispatch,
 ) {
   const item = await enqueueInstruction(caps.fetch, hubUrl, ctx.lease, text, requestId);
   if (item.state !== "queued" || ctx.lease.external_ref?.runner_request_id) return item;
   // 次の見回りでも拾えるので、照会できないときは Hub に残す。
   const status = await adapter.status(ctx).catch(() => null);
   if (!status) return item;
-  return (await deliverInstruction(caps, hubUrl, ctx, adapter, status, item.request_id)) ?? item;
+  return (
+    (await deliverInstruction(caps, hubUrl, ctx, adapter, status, {
+      specific: item.request_id,
+      onDispatch,
+    })) ?? item
+  );
 }
 
 export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {

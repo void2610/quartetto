@@ -1,3 +1,5 @@
+import type { HubFetch } from "./caps.js";
+import { hubPost } from "./hub-client.js";
 // 送っても Worker に届かず止まったままのことがあるので、送ったことは動きに数えない
 import { state } from "./state.js";
 
@@ -292,4 +294,22 @@ export function waitingByFollowup(agenda: FollowupLike[], ids: string[], now: Da
     const text = `${a.ref ?? ""} ${a.content ?? ""}`;
     return ids.some((id) => id !== "" && text.includes(id));
   });
+}
+
+/** 送ったことを Hub の Worker 状態にも残し、済み・返事待ちのままにしない */
+export async function noteSentAndPostWorking(
+  fetch: HubFetch,
+  hubUrl: string,
+  lease: { id: string; task_id: string | null },
+): Promise<void> {
+  const wasWorking = state.execStatusCache[lease.id]?.state === "working";
+  noteSent(lease.id, new Date());
+  if (!wasWorking) {
+    await hubPost(fetch, hubUrl, "/v1/events", {
+      type: "worker.status",
+      lease_id: lease.id,
+      task_id: lease.task_id,
+      payload: { state: "working", source: "mod", epoch: state.leaseEpoch[lease.id] ?? 0 },
+    }).catch(() => undefined);
+  }
 }
