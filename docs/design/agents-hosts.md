@@ -48,6 +48,8 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Harbor・OpenRouter・Z.AI のような API 提供元は providers の表に 1 行ずつ載せる。Console の担当名には lease の `provider_id` で引いた提供先の名前を使い、提供先が分からないときだけエージェントの名前を出す。登録名が「Claude API（OpenRouter）」のようにエージェント名と提供先名を併記している場合、タスクでは「OpenRouter」と表示する。アダプターは claude-api のものを共通で使い、Worker を起こすときに使うになっている提供先を優先の順に選ぶ。選んだ提供先は `leases.provider_id` に残す。
 
+提供先の選択にはエージェントの登録 ID を使わない。カタログの `profile.model` が `api` なら、Hub は提供先とその鍵があるホストを候補にし、Console は同じカードに契約の利用状況と提供先を並べる。対象は Claude API 互換のみで、Codex と agy は各 CLI の認証を使う。
+
 | 列 | 意味 |
 |---|---|
 | `pool_id` | 使用量の枠。Anthropic のクレジットと無料の提供元は別の財布なので、提供先ごとに持つ（`null` 可） |
