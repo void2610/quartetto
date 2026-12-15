@@ -742,6 +742,23 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     // activity を含まない PATCH では消えない
     const p2 = await patch(`/v1/leases/${lease.id}`, { external_ref_patch: { a: 1 } });
     expect((p2.body as { activity_text: string }).activity_text).toBe("テストを書いています");
+    await patch(`/v1/leases/${lease.id}`, {
+      activity_text: "テストを書いています",
+      last_activity_at: "2026-11-30T01:05:00.000Z",
+    });
+    await patch(`/v1/leases/${lease.id}`, { activity_text: "Authorization: Bearer hidden" });
+    const events = await env.DB.prepare(
+      "SELECT payload FROM events WHERE lease_id=? AND type='worker.activity' ORDER BY seq",
+    )
+      .bind(lease.id)
+      .all<{ payload: string }>();
+    expect(events.results.map((row) => JSON.parse(row.payload).text)).toEqual([
+      "テストを書いています",
+      "認証情報を含む操作",
+    ]);
+    expect(
+      (await patch(`/v1/leases/${lease.id}`, { activity_text: "💡".repeat(120) })).status,
+    ).toBe(200);
     // 120字超は拒む
     expect(
       (await patch(`/v1/leases/${lease.id}`, { activity_text: "あ".repeat(121) })).status,

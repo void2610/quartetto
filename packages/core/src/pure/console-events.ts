@@ -83,6 +83,15 @@ export function describeRecentEvent(
       : "タスク";
   const where = opts.withinTask ? null : agentName;
 
+  if (ev.type === "worker.activity") {
+    return {
+      ...base,
+      tone: "blue",
+      icon: "info",
+      title: opts.withinTask ? (agentName ?? "Worker") : (task?.title ?? "作業中"),
+      desc: payloadString(ev.payload, "text"),
+    };
+  }
   if (ev.type === "worker.status") {
     const state = shownWorkerState(
       payloadString(ev.payload, "state") ?? payloadString(ev.payload, "status") ?? "",

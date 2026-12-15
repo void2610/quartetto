@@ -1,4 +1,5 @@
-import { generateId } from "@quartetto/core";
+import { generateId, leasePatchSchema } from "@quartetto/core";
+import { activityLine } from "@quartetto/core/pure/console";
 import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -31,6 +32,10 @@ const report = z
     reason: z.string().min(1).max(2000).optional(),
     external_ref: z.record(z.unknown()).optional(),
     result: z.record(z.unknown()).optional(),
+    activity: leasePatchSchema
+      .pick({ activity_text: true, last_activity_at: true })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -43,13 +48,15 @@ interface Row {
   lease_id: string | null;
   host_id: string | null;
   external_ref: string | null;
+  activity_text: string | null;
+  last_activity_at: string | null;
   result: string | null;
   task_status: string;
   project_id: string;
   version: number;
 }
 
-const select = `SELECT s.*,t.status AS task_status,t.project_id,l.external_ref
+const select = `SELECT s.*,t.status AS task_status,t.project_id,l.external_ref,l.activity_text,l.last_activity_at
  FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN leases l ON s.lease_id=l.id`;
 const find = (db: D1Database, key: string) =>
   db.prepare(`${select} WHERE s.request_id=?`).bind(key).first<Row>();
@@ -210,11 +217,22 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
     SELECT ?,?,?,?,? WHERE ${condition}`)
       .bind(row.task_id, row.lease_id, type, JSON.stringify(payload), ts, ...params);
   const reason = update.reason ?? null;
+  const onlyActivity =
+    update.status === "running" &&
+    row.status === "running" &&
+    row.reason === reason &&
+    !!update.activity;
+  const activity = update.activity;
+  const text =
+    activity?.activity_text !== undefined
+      ? activityLine(activity.activity_text)
+      : row.activity_text;
+  const last = activity?.last_activity_at ?? row.last_activity_at;
   // 終了報告の再送や古い監視結果で lease を二度返さないよう、出来事も同じ版に対して書く。
   const results = await db.batch([
     db
       .prepare(
-        `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=? WHERE id=? AND ${condition}`,
+        `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,
       )
       .bind(
         ref,
@@ -222,19 +240,25 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
         terminal ? "released" : "active",
         terminal ? ts : null,
         terminal ? reason : null,
+        text,
+        last,
         row.lease_id,
         ...params,
       ),
-    event("worker.status", {
-      state:
-        update.status === "running"
-          ? "working"
-          : update.status === "held"
-            ? "needs_input"
-            : update.status,
-      reason,
-      report_status: update.result?.status,
-    }),
+    ...(onlyActivity
+      ? []
+      : [
+          event("worker.status", {
+            state:
+              update.status === "running"
+                ? "working"
+                : update.status === "held"
+                  ? "needs_input"
+                  : update.status,
+            reason,
+            report_status: update.result?.status,
+          }),
+        ]),
     ...(terminal ? [event("lease.released", { reason })] : []),
     db
       .prepare(
@@ -243,7 +267,7 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
       .bind(update.status, reason, JSON.stringify(update.result ?? null), ts, ...params),
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
-  await recomputeTaskState(env, row.task_id);
+  if (!onlyActivity) await recomputeTaskState(env, row.task_id);
   return view(await find(db, key));
 }
 
