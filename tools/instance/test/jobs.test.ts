@@ -2,14 +2,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { type Execute, controller, installed, job } from "../src/jobs.js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { type Execute, controller, installed, job, jobEnvironment } from "../src/jobs.js";
+
+import * as config from "../src/config.js";
 
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "qt サービス % $ & "));
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -36,6 +39,16 @@ function setup(platform: "darwin" | "linux") {
   };
   return { def, calls, api: controller(def, run) };
 }
+
+it("起動元のリポジトリを識別できるときだけ正規化した取得元を渡す", () => {
+  const origin = vi.spyOn(config, "origin").mockReturnValue("example-team/fork");
+  expect(jobEnvironment({ HOME: home }, "desk")).toMatchObject({
+    QT_WORKER_CHECKOUT: config.root,
+    QT_WORKER_ORIGIN: "https://github.com/example-team/fork.git",
+  });
+  origin.mockReturnValue(null);
+  expect(jobEnvironment({ HOME: home }, "desk")).not.toHaveProperty("QT_WORKER_CHECKOUT");
+});
 
 it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り返せる %s", (platform) => {
   const { def, calls, api } = setup(platform);
