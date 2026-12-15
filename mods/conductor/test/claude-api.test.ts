@@ -2,6 +2,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { workerConfigProblems } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { createClaudeApiAdapter, parseClaudeStreamEvents } from "../src/adapters/claude-api.js";
+import { parseHeadlessClaudeEvents } from "../src/adapters/claude-headless.js";
 import type { Caps } from "../src/caps.js";
 import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
@@ -340,4 +341,16 @@ describe("claude-api アダプター", () => {
     expect(run).toContain("--model 'opus'");
     expect(run).toContain("followup.txt");
   });
+});
+
+it("CLI の認証元が違うときは後から届く完了を成果に使わない", () => {
+  const text = [
+    ev({ type: "system", subtype: "init", session_id: "one", apiKeySource: "unexpected" }),
+    ev({ type: "result", subtype: "success", result: "done" }),
+  ].join("\n");
+  expect(
+    parseHeadlessClaudeEvents(text, (source) =>
+      source === "expected" ? null : "認証元が違います",
+    ),
+  ).toMatchObject({ sessionId: "one", finalText: null, errorText: "認証元が違います" });
 });
