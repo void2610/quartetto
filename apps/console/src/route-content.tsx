@@ -112,7 +112,13 @@ export function RouteContent({
       if (detailLoading && !props.taskDetail) return <TaskSkeleton />;
       const detail = props.taskDetail ?? taskFromSnapshot(snapshot, route.taskId);
       return detail ? (
-        <TaskDetailView detail={detail} snapshot={snapshot} now={now} />
+        <TaskDetailView
+          key={detail.task.id}
+          detail={detail}
+          snapshot={snapshot}
+          now={now}
+          onSubmitInstruction={props.onSubmitInstruction}
+        />
       ) : (
         <Missing name="タスク" />
       );

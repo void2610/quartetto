@@ -441,10 +441,12 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
 
 /** 一覧の項目の右端に出る「…」ボタン。押すと右クリックと同じメニューを開く (CN-27 (2)) */
 export function NavMoreButton({
+  buttonRef,
   items,
   label,
   above = false,
 }: {
+  buttonRef?: React.Ref<HTMLButtonElement>;
   items: CtxMenuItem[];
   label: string;
   /** 下端に近い行では、行の上に「…」の右端へそろえて開く (WorkPanel.dc.html) */
@@ -454,6 +456,7 @@ export function NavMoreButton({
   return (
     <button
       type="button"
+      ref={buttonRef}
       className="nav-more"
       aria-label="その他の操作"
       aria-haspopup="menu"

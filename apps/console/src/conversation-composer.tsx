@@ -1,5 +1,24 @@
-import { ArrowUp, ImagePlus, X } from "lucide-react";
+import { ArrowUp, ImagePlus, LoaderCircle, X } from "lucide-react";
 import * as React from "react";
+
+export function ComposerRow({
+  children,
+  busy,
+  ...button
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {
+  return (
+    <div className="composer-row">
+      {children}
+      <button className="send-button" {...button} aria-busy={busy}>
+        {busy ? (
+          <LoaderCircle size={18} className="spin" />
+        ) : (
+          <ArrowUp size={18} strokeWidth={2.2} />
+        )}
+      </button>
+    </div>
+  );
+}
 
 /** 入力欄 (手本の形)。空のとき送信ボタンは押せない。最大8行まで伸びる */
 export function Composer({ attachments = [] }: { attachments?: { url: string }[] }) {
@@ -44,7 +63,12 @@ export function Composer({ attachments = [] }: { attachments?: { url: string }[]
           ))}
         </div>
       ) : null}
-      <div className="composer-row">
+      <ComposerRow
+        type="button"
+        data-send-note
+        aria-label="送信"
+        disabled={text.trim().length === 0 && attachments.length === 0}
+      >
         <label className="attach-button" aria-label="画像を添付">
           <ImagePlus size={20} />
           <input type="file" accept="image/*" multiple hidden data-attach-input />
@@ -58,16 +82,7 @@ export function Composer({ attachments = [] }: { attachments?: { url: string }[]
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <button
-          type="button"
-          className="send-button"
-          data-send-note
-          aria-label="送信"
-          disabled={text.trim().length === 0 && attachments.length === 0}
-        >
-          <ArrowUp size={18} />
-        </button>
-      </div>
+      </ComposerRow>
     </div>
   );
 }

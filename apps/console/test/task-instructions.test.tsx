@@ -1,0 +1,266 @@
+import type {
+  ConsoleLeaseItem,
+  ConsoleSnapshot,
+  ConsoleTaskDetail,
+} from "@quartetto/core/pure/console";
+import type { InstructionInput, WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
+import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
+import { fireEvent, render, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { CtxMenuHost } from "../src/context-menu.js";
+import { TaskDetailView } from "../src/task-detail.js";
+
+const ts = "2026-01-01T00:00:00Z";
+const task = {
+  id: "tsk_task",
+  project_id: "project",
+  parent_id: null,
+  title: "設定画面の配色",
+  status: "in_progress",
+  notes: "",
+  data: {},
+  created_at: ts,
+  updated_at: ts,
+};
+const lease: ConsoleLeaseItem = {
+  id: "lease",
+  project_id: "project",
+  task_id: task.id,
+  agent_id: "codex",
+  host_id: "host",
+  status: "active",
+  acquired_at: ts,
+  updated_at: ts,
+  latest_worker_status: "working",
+  latest_worker_status_at: ts,
+  activity_text: "配色を確認しています",
+  last_activity_at: ts,
+  external_ref: {},
+  instruction_closed: false,
+};
+const detail: ConsoleTaskDetail = {
+  task,
+  leases: [lease],
+  artifacts: [],
+  events: [],
+  instructions: [],
+};
+const snapshot = {
+  projects: [],
+  tasks: [task],
+  leases: [lease],
+  agenda: [],
+  events: [],
+  prs: [],
+  agents: ["claude", "codex", "antigravity", "muse", "claude-api", "conductor"].map((kind) => ({
+    id: kind,
+    kind,
+    name: kind,
+  })),
+  providers: [{ id: "openrouter", name: "Claude API（OpenRouter）" }],
+  hosts: [
+    { id: "host", start: "relay" },
+    { id: "cloud", start: "container" },
+  ],
+} as unknown as ConsoleSnapshot;
+
+function result(input: InstructionInput): WorkerInstruction {
+  return {
+    ...input,
+    state: "queued",
+    timing: "after_turn",
+    created_at: ts,
+    updated_at: ts,
+    detail: null,
+  };
+}
+
+function setup(initial = detail) {
+  const submit = vi.fn(async (input: InstructionInput) => result(input));
+  const page = (value: ConsoleTaskDetail) => (
+    <CtxMenuHost>
+      <TaskDetailView
+        detail={value}
+        snapshot={snapshot}
+        now={new Date(ts)}
+        onSubmitInstruction={submit}
+      />
+    </CtxMenuHost>
+  );
+  const view = render(page(initial));
+  const trigger = () =>
+    view.getByRole("region", { name: "担当" }).querySelector<HTMLButtonElement>("button.nav-more");
+  function open(name = "codex") {
+    fireEvent.click(trigger() as HTMLButtonElement);
+    const item =
+      view.queryByRole("menuitem", { name: "直接指示を送る" }) ??
+      view.getByRole("menuitem", { name: `${name} に直接指示` });
+    fireEvent.click(item);
+    return view.getByRole("textbox", { name: `${name} への指示を書く` }) as HTMLTextAreaElement;
+  }
+  return {
+    ...view,
+    submit,
+    trigger,
+    open,
+    update: (value: ConsoleTaskDetail) => view.rerender(page(value)),
+  };
+}
+
+it.each(Object.entries(WORKER_PROFILES))(
+  "%s の今の作業と受け渡すタイミングを同じ操作で確認できる",
+  (kind, profile) => {
+    const agent_id = kind.startsWith("claude-") && kind !== "claude-api" ? "claude" : kind;
+    const v = setup({
+      ...detail,
+      leases: [{ ...lease, agent_id, host_id: kind === "claude-cloud" ? "cloud" : "host" }],
+    });
+    expect(v.getByText(lease.activity_text ?? "")).toBeTruthy();
+    expect(v.queryByRole("textbox")).toBeNull();
+    expect(v.queryByRole("button", { name: /直接指示/ })).toBeNull();
+    const field = v.open(agent_id);
+    expect(document.activeElement).toBe(field);
+    expect(
+      v.getByText(profile.send === "midway" ? /作業中の会話に送ります/ : /今の応答が終わったら/),
+    ).toBeTruthy();
+    expect((v.getByRole("button", { name: "追加指示を送る" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  },
+);
+
+it("変換中は送らず、通信に失敗しても下書きと ID を保持する。再取得で履歴は重複しない", async () => {
+  const v = setup();
+  const field = v.open();
+  const text = "スマホの表示も確認してください";
+  fireEvent.change(field, { target: { value: `  ${text}  ` } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true, isComposing: true });
+  fireEvent.keyDown(field, { key: "Enter", metaKey: true, keyCode: 229 });
+  fireEvent.keyDown(field, { key: "Enter", metaKey: true, shiftKey: true });
+  expect(v.submit).not.toHaveBeenCalled();
+  v.submit.mockRejectedValueOnce(new Error("通信エラー"));
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await v.findByText("通信エラー");
+  const sent = v.submit.mock.calls[0]?.[0] as InstructionInput;
+  expect(sent).toEqual({
+    request_id: expect.any(String),
+    task_id: task.id,
+    lease_id: lease.id,
+    text,
+  });
+  expect(field.value.trim()).toBe(text);
+  const retry = v.getByRole("button", { name: "追加指示を送る" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  await v.findByText("次のターン待ち");
+  expect(v.submit.mock.calls).toEqual([[sent], [sent]]);
+  v.update({ ...detail, instructions: [{ ...result(sent), state: "delivered" }] });
+  expect(v.queryByText("次のターン待ち")).toBeNull();
+  expect(v.getAllByText("引き渡し済み")).toHaveLength(1);
+  expect(v.open().value).toBe("");
+  v.update({
+    ...detail,
+    instructions: [result({ ...sent, request_id: "another", text: "別の指示" })],
+  });
+  expect(v.queryByText(text)).toBeNull();
+});
+
+it("同じ提供先の担当を区別し、対象に選んだ作業へだけ送る", async () => {
+  const v = setup({ ...detail, leases: [lease, { ...lease, id: "second" }] });
+  const input = v.open("codex（2）");
+  fireEvent.change(input, { target: { value: "確認" } });
+  fireEvent.click(v.getByRole("button", { name: "追加指示を送る" }));
+  await v.findByText("次のターン待ち");
+  expect(v.getByText("codex（2） へ")).toBeTruthy();
+  expect(v.submit).toHaveBeenCalledWith(expect.objectContaining({ lease_id: "second" }));
+});
+
+it("応答がなくても同じ指示が履歴に届いたら再送させない", async () => {
+  const v = setup();
+  const field = v.open();
+  fireEvent.change(field, { target: { value: "追加の指示" } });
+  v.submit.mockRejectedValueOnce(new Error("接続が切れました"));
+  fireEvent.click(v.getByRole("button", { name: "追加指示を送る" }));
+  await v.findByRole("alert");
+  const sent = v.submit.mock.calls[0]?.[0] as InstructionInput;
+  v.update({ ...detail, instructions: [result(sent)] });
+  await waitFor(() => expect(v.queryByRole("textbox")).toBeNull());
+  expect(v.open().value).toBe("");
+  expect(v.submit).toHaveBeenCalledTimes(1);
+});
+
+it("同じタスクで複数の担当がいても、選んだ提供先だけに送り、交代した担当に下書きを渡さない", async () => {
+  const api = { ...lease, id: "second", agent_id: "claude-api", provider_id: "openrouter" };
+  const v = setup({
+    ...detail,
+    leases: [lease, api, { ...lease, id: "other", task_id: "other", agent_id: "muse" }],
+  });
+  fireEvent.click(v.trigger() as HTMLButtonElement);
+  expect(v.queryByRole("menuitem", { name: /muse/ })).toBeNull();
+  fireEvent.click(v.getByRole("menuitem", { name: "codex に直接指示" }));
+  fireEvent.change(v.getByRole("textbox"), { target: { value: "元の担当だけの指示" } });
+  const other = v.open("Claude API（OpenRouter）");
+  expect(v.getAllByRole("textbox")).toHaveLength(1);
+  expect(other.value).toBe("");
+  expect(other.closest(".composer")?.querySelector(".send-button")).toBeTruthy();
+  fireEvent.change(other, { target: { value: "文字サイズも確認" } });
+  fireEvent.keyDown(other, { key: "Enter", metaKey: true });
+  await v.findByText("次のターン待ち");
+  expect(v.submit).toHaveBeenCalledWith(
+    expect.objectContaining({ lease_id: api.id, text: "文字サイズも確認" }),
+  );
+  v.update({ ...detail, leases: [{ ...lease, id: "replacement" }] });
+  expect(v.open().value).toBe("");
+});
+
+it("旧 CLI では次のターンに渡し、Esc で閉じたとき先ほどの担当と下書きを保つ", () => {
+  const v = setup({
+    ...detail,
+    leases: [{ ...lease, agent_id: "claude-api", external_ref: { run_dir: "/work" } }],
+  });
+  const field = v.open("claude-api");
+  expect(v.getByText(/今の応答が終わったら/)).toBeTruthy();
+  fireEvent.change(field, { target: { value: "元の指示" } });
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(document.activeElement).toBe(v.trigger());
+  expect(v.queryByRole("textbox")).toBeNull();
+  expect(v.open("claude-api").value).toBe("元の指示");
+  fireEvent.click(v.getByRole("button", { name: "入力欄を閉じる" }));
+  expect(v.submit).not.toHaveBeenCalled();
+  expect(v.queryByRole("textbox")).toBeNull();
+});
+
+it("終了後の履歴は読める。受領が不明な場合は引き渡し済みと表示しない", () => {
+  const item = result({ task_id: task.id, lease_id: lease.id, text: "追加", request_id: "A" });
+  const v = setup({
+    ...detail,
+    task: { ...task, status: "done" },
+    leases: [{ ...lease, status: "released" }],
+    instructions: [
+      { ...item, state: "unknown" },
+      { ...item, request_id: "B", text: "過去の指示", state: "failed" },
+    ],
+  });
+  expect(v.trigger()).toBeNull();
+  expect(v.getByText("受け渡し未確認")).toBeTruthy();
+  fireEvent.click(v.getByRole("button", { name: /以前の指示を表示/ }));
+  expect(v.getByText("送信失敗")).toBeTruthy();
+  expect(v.queryByText("引き渡し済み")).toBeNull();
+});
+
+it("古い Hub、終了処理中、整理役、別タスクの成果物の担当に送れない", () => {
+  const v = setup({ ...detail, instructions: undefined });
+  for (const patch of [
+    undefined,
+    { instruction_closed: true },
+    { external_ref: { organizer: true } },
+    { task_id: "other" },
+    { agent_id: "conductor" },
+    { project_id: "other" },
+  ]) {
+    if (patch) v.update({ ...detail, leases: [{ ...lease, ...patch }] });
+    expect(v.trigger()).toBeNull();
+  }
+});
