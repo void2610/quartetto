@@ -349,11 +349,15 @@ async function runPass(
             : status.state;
     return report(row, "failed", { ...details, reason: reason || `exit ${exit}` });
   }
-  const { owned, queued } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`, { kinds })) as {
+  const { owned, queued, all_assigned } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`, {
+    kinds,
+    assigned: "all",
+  })) as {
     owned: Start[];
     queued: string[];
+    all_assigned?: boolean;
   };
-  outbox.reconcile(owned);
+  if (all_assigned) outbox.reconcile(owned);
   for (const row of owned) {
     if (signal?.aborted) return;
     try {
@@ -364,7 +368,15 @@ async function runPass(
           reason: row.task_status === "cancelled" ? "task_cancelled" : "cancelled",
         });
       else if (pending) await report(row, pending.status, pending.details);
-      else await reconcile(row);
+      else {
+        const kind = row.kind ?? DEFAULT_RUNNER_KIND;
+        if (!isRunnerKind(kind) || !bindings.has(kind))
+          await report(row, "held", {
+            reason: `Runner（${host}）で ${kind} の設定を確認してください`,
+            result: row.result ?? undefined,
+          });
+        else await reconcile(row);
+      }
     } catch (err) {
       if (outbox.has(row.lease_id)) {
         console.error(`${row.lease_id} の結果を再送します。 ${String(err)}`);
@@ -382,7 +394,7 @@ async function runPass(
       const { start: row } = (await hubPost(
         caps.fetch,
         hubUrl,
-        `${path}/${key}/claim?kinds=${encodeURIComponent(kinds)}`,
+        `${path}/${key}/claim?kinds=${encodeURIComponent(kinds)}&assigned=all`,
         {},
       )) as {
         start: Start | null;
