@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
@@ -109,6 +110,20 @@ it("同時に引き換えても一度だけ発行し、平文を一覧・認証�
     expect.objectContaining({ id: ticket.id, device: "laptop", role: "request" }),
   );
   expect(JSON.stringify(list.body)).not.toContain("_hash");
+  const keys = await createConsoleService(env.DB).connectionKeys();
+  expect(keys).toEqual(list.body.items);
+  const item = keys.find((key) => key.id === ticket.id);
+  expect(Object.keys(item ?? {}).sort()).toEqual([
+    "created_at",
+    "device",
+    "id",
+    "invitation_expires_at",
+    "redeemed_at",
+    "revoked_at",
+    "role",
+  ]);
+  expect(JSON.stringify(keys)).not.toContain(ticket.invitation);
+  expect(JSON.stringify(keys)).not.toContain(token);
   const rows = await env.DB.prepare("SELECT * FROM connection_keys").all();
   const cached = await env.DB.prepare("SELECT * FROM idempotency").all();
   for (const value of [rows, cached, list.body, await self(token)]) {

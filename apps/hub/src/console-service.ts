@@ -13,6 +13,7 @@ import {
 import { GUARD_EVENT } from "@quartetto/core/pure/guard-rules";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { getConsoleAttachment } from "./attachments.js";
+import { listDevices } from "./connection-keys.js";
 import { agendaQueries } from "./console-agenda.js";
 import {
   getConductorState,
@@ -247,6 +248,7 @@ export function createConsoleService(
     pools,
     agents,
     hosts,
+    connectionKeys: () => listDevices(db),
     providers,
     task,
     async submitWorkerInstruction(input) {

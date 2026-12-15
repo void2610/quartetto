@@ -94,6 +94,10 @@ describe("Console Worker の 403 (CN-02)", () => {
     ACCESS_AUD: AUD,
     ACCESS_JWKS_JSON: "",
     HUB: {
+      connectionKeys: async () => {
+        rpcCalls.push("keys");
+        return [];
+      },
       snapshot: async () =>
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
@@ -179,6 +183,26 @@ describe("Console Worker の 403 (CN-02)", () => {
       },
     } as unknown as ConsoleEnv["HUB"],
   };
+
+  it("接続用の鍵はログイン後の一覧だけを許し、キャッシュしない", async () => {
+    const token = await sign(validPayload);
+    const request = (auth: string, method = "GET") =>
+      handleConsoleRequest(
+        new Request("https://console.example/api/connections", {
+          method,
+          headers: { "Cf-Access-Jwt-Assertion": auth },
+        }),
+        { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) },
+      );
+    const before = rpcCalls.length;
+    expect((await request("")).status).toBe(403);
+    expect((await request(token, "POST")).status).toBe(404);
+    expect(rpcCalls).toHaveLength(before);
+    const res = await request(token);
+    expect(await res.json()).toEqual([]);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(rpcCalls.pop()).toBe("keys");
+  });
 
   it("追加指示はログイン済みの Console から JSON で受け付ける", async () => {
     const input = { request_id: "req", lease_id: "lease", task_id: "task", text: "条件" };
