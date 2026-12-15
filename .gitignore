@@ -15,3 +15,6 @@ apps/*/wrangler.instance.*.toml
 .dev.vars*
 .env*
 !.env.example
+
+# 個々の環境で使う Conductor の指示は配布物に含めない。
+/CLAUDE.local.md
