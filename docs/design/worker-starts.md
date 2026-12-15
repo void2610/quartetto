@@ -25,7 +25,7 @@ JSON
 pnpm -s qt:request status readme-review-01
 ```
 
-## MAC02 Mac での実行と復旧
+## Mac での実行と復旧
 
 Mac の Runner に `QT_HUB_URL`、`QT_RELAY_HOST`（Hub の `START_RUNNER_HOST` と同じ値）、`QT_RUNNER_TOKEN_FILE`（そのホストの relay トークンのファイル）を設定する。Codex が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
