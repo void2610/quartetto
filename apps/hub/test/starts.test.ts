@@ -360,6 +360,7 @@ it("発行元と起動直後の Runner を終了しても、同じ Codex を引�
       await writeFile(
         join(home, ".local/bin/qt-test-codex"),
         `#!/bin/sh
+if [ "$1" = "--help" ]; then echo exec; exit 0; fi
 echo '{"type":"thread.started","thread_id":"same-session"}'
 if [ "$2" = resume ]; then
   [ "$3" = same-session ] || exit 82

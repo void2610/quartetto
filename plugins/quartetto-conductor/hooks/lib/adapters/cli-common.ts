@@ -23,6 +23,7 @@ import {
   channelInput,
   sendOnChannel,
 } from "./cli-channel.js";
+import { RPC_CLIENT } from "./cli-rpc.js";
 import { hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { InstructionRejected } from "./instruction-error.js";
 import { verifyFinished } from "./verify.js";
@@ -62,7 +63,13 @@ export function parseCliEvents(
     } catch {
       continue;
     }
-    apply(out, event);
+    if (event.type === "qt.session" && typeof event.id === "string") out.sessionId = event.id;
+    else if (event.type === "qt.progress" && typeof event.note === "string") out.note = event.note;
+    else if (event.type === "qt.result") {
+      out.finalText = str(event.text);
+      out.errorText = str(event.error);
+      out.waiting = event.waiting === true;
+    } else apply(out, event);
   }
   return out;
 }
@@ -242,7 +249,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const extraArgs = spec.extraRunArgs
       ? await spec.extraRunArgs(caps, lease, hostOf(lease), resumeSessionId)
       : "";
-    const command = spec.runCommand(lease, {
+    const opts: CliRunOptions = {
       binary: binaryOf(lease),
       binaryShell: identity
         ? `python3 -I -u ${shellQuote(`${dir}/input.py`)} ${shellQuote(identity)} "$qt_bin"`
@@ -251,7 +258,18 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       dir,
       resumeSessionId,
       extraArgs,
-    });
+    };
+    const rpc = identity && spec.input?.rpc;
+    const command = rpc
+      ? [
+          opts.binaryShell,
+          extraArgs,
+          "<",
+          shellQuote(`${dir}/${resumeSessionId ? "followup" : "brief"}.txt.json`),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : spec.runCommand(lease, opts);
     const fixedPath = spec.macFixedPath && onMacGui(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
     return [
       "#!/bin/sh",
@@ -275,10 +293,11 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     resumeSessionId: string | null,
     model: string | null,
     beforeLaunch?: (ref: Record<string, unknown>) => Promise<void>,
+    input = spec.input?.rpc && lease.lease.external_ref?.live_input !== true ? null : spec.input,
   ) => {
     const host = hostOf(lease);
     // 同じ会話を再開しても、前の実行に向けた入力は受け付けない。
-    const identity = spec.input
+    const identity = input
       ? `${lease.lease.id}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
       : null;
     const script = [
@@ -290,11 +309,17 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         ? [`mv ${shellQuote(`${dir}/exit_code`)} ${shellQuote(`${dir}/previous_exit`)} || exit 75`]
         : []),
       writeFileB64(`${dir}/${promptFile}`, prompt),
-      ...(spec.input && identity
+      ...(input && identity
         ? [
             `chmod 700 ${shellQuote(dir)}`,
-            writeFileB64(`${dir}/${promptFile}.json`, channelInput(spec.input, prompt)),
-            writeFileB64(`${dir}/input.py`, CHANNEL_PROGRAM),
+            writeFileB64(
+              `${dir}/${promptFile}.json`,
+              channelInput(input, prompt, model, resumeSessionId),
+            ),
+            writeFileB64(
+              `${dir}/input.py`,
+              input.rpc ? `${RPC_CLIENT}${input.rpc.program}\n${CHANNEL_PROGRAM}` : CHANNEL_PROGRAM,
+            ),
             writeFileB64(`${dir}/input.id`, identity),
           ]
         : []),
@@ -382,10 +407,23 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
 
     async start(lease, brief, options) {
       const host = hostOf(lease);
-      const { result } = await runShellOnHost(caps, host, 'printf %s "$HOME"', {
-        timeoutMs: 30_000,
-      });
-      const home = result.stdout.trim();
+      const rpc = spec.input?.rpc;
+      const probe = rpc
+        ? [
+            ...binaryResolve(lease),
+            `if command -v python3 >/dev/null && "$qt_bin" --help </dev/null 2>&1 | grep -Eq ${shellQuote(`^[[:space:]]*${rpc.command}[[:space:]]`)}; then echo QT_RPC; fi`,
+          ]
+        : [];
+      const { result } = await runShellOnHost(
+        caps,
+        host,
+        [...probe, 'printf %s "$HOME"'].join("\n"),
+        {
+          timeoutMs: 30_000,
+        },
+      );
+      const home = result.stdout.trim().split("\n").at(-1);
+      const input = rpc && !/^QT_RPC$/m.test(result.stdout) ? null : spec.input;
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
       const model = (acceptsModel ? options?.model : null) || modelOf(lease);
@@ -393,10 +431,11 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         lease,
         dir,
         "brief.txt",
-        withCliSection(brief, spec),
+        withCliSection(brief, input ? spec : { ...spec, input: undefined }),
         null,
         model,
         options?.beforeLaunch,
+        input,
       );
       return { external_ref };
     },
@@ -453,6 +492,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
           timeoutMs: 25_000,
         });
         if (result.exitCode === 0) return;
+        if (result.exitCode === 77)
+          throw new InstructionRejected("CLI がこの会話への追加指示を拒否しました");
         // 受け付ける前に閉じた場合だけ、同じ実行の終了を確認してから再開する。
         if (result.exitCode !== 75) throw new Error("実行中の CLI から受領確認がありません");
         run = await readRun(lease, true);
