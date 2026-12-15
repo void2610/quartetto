@@ -12,6 +12,7 @@
     "vitest": "^3.2.0"
   },
   "dependencies": {
+    "@quartetto/connection": "workspace:*",
     "@quartetto/core": "workspace:*"
   }
 }

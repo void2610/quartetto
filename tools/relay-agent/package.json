@@ -1,6 +1,10 @@
 {
   "bin": { "relay-agent": "./dist/cli.js" },
-  "dependencies": { "@quartetto/core": "workspace:*", "ws": "^8.18.0" },
+  "dependencies": {
+    "@quartetto/connection": "workspace:*",
+    "@quartetto/core": "workspace:*",
+    "ws": "^8.18.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/ws": "^8.5.0",

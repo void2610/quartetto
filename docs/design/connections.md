@@ -38,3 +38,16 @@ pnpm -s qt:connection export > connection.json
 ## 優先順位
 
 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_HUB_TOKEN_FILE`、`QT_RELAY_TOKEN_FILE`、`QT_RUNNER_TOKEN_FILE`、`QT_REQUEST_TOKEN_FILE` の明示指定を優先する。別の接続先やホストを指定した場合は、設定ファイルの鍵を流用しない。明示した設定ファイルや鍵を読み取れなければエラーにする。
+
+## 接続するツール
+
+| 用途 | 利用箇所 | 鍵を読み直すタイミング |
+| --- | --- | --- |
+| `hub` | ローカルの Claude Conductor、`qt-relay` | Hub リクエスト、接続開始時 |
+| `relay` | `quartetto-relay-agent` | WebSocket への再接続時 |
+| `runner` | `qt-runner` | Hub リクエストごと |
+| `request` | `qt-request` | 依頼の登録・照会時 |
+
+ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。既存の relay 用トークンを Runner に使う場合は両方のパスに同じファイルを明示する。共通設定がないクラウドの Conductor は既定 URL とプロキシからの認証を使う。
+
+Nix の flake は `qt-connection`、`qt-relay`、`relay-agent`、`qt-request`、`qt-runner` を配布する。`nix build --no-link .#qt-connection .#qt-relay .#relay-agent .#qt-request .#qt-runner` でまとめてビルドできる。リポジトリのルートでは `pnpm -s qt:connection` のように呼べる。

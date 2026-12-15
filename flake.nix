@@ -1,5 +1,5 @@
 # quartetto の配布用 flake (RL-10)。
-# 中継エージェントと qt-gui-run (FIX-27) と qt-relay (FIX-32) を出す。nix-config
+# 中継と接続設定、Worker の登録・実行に使う CLI を出す。nix-config
 # (sample-team/nix-config) が input として取り込み、launchd の
 # ProgramArguments や利用ユーザーの ~/.local/bin に使う。
 {
@@ -31,6 +31,36 @@
             url = "https://registry.npmjs.org/ws/-/ws-8.21.0.tgz";
             hash = "sha256-0ItyazquOg/tUhig2aSyrI111K1FOpJx21X+OOlOtM8=";
           };
+          connectionDeps = ''
+            mkdir -p node_modules/@quartetto
+            cp -r packages/core node_modules/@quartetto/core
+            cp -r tools/connection node_modules/@quartetto/connection
+          '';
+          nodeTool = name: entry: description: pkgs.stdenv.mkDerivation {
+            pname = "quartetto-${name}";
+            version = "0.1.0";
+            src = self;
+            nativeBuildInputs = [ pkgs.esbuild ];
+            buildPhase = ''
+              runHook preBuild
+              ${connectionDeps}
+              esbuild ${entry} --bundle --platform=node --format=esm --outfile=${name}.mjs
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              mkdir -p $out/bin $out/libexec
+              cp ${name}.mjs $out/libexec/
+              cat > $out/bin/${name} <<'EOF'
+              #!/bin/sh
+              exec ${pkgs.nodejs_24}/bin/node @out@/libexec/${name}.mjs "$@"
+              EOF
+              substituteInPlace $out/bin/${name} --replace-fail @out@ $out
+              chmod +x $out/bin/${name}
+              runHook postInstall
+            '';
+            meta.description = description;
+          };
         in
         rec {
           # relay-agent を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル (RL-10)
@@ -43,9 +73,8 @@
 
             buildPhase = ''
               runHook preBuild
-              # ワークスペースの解決を再現する: @quartetto/core と ws を node_modules に置く
-              mkdir -p node_modules/@quartetto node_modules/ws
-              cp -r packages/core node_modules/@quartetto/core
+              ${connectionDeps}
+              mkdir -p node_modules/ws
               tar -xzf ${wsSrc} -C node_modules/ws --strip-components=1
               # ws も含めて1ファイルに束ねる (配布先に node_modules を持ち込まないため)。
               # ws が内部で require を動的に使うため、banner で createRequire を用意する
@@ -108,38 +137,10 @@
             meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)";
           };
 
-          # Conductor (R-37) がもう1台の Mac への ssh の ProxyCommand に使う (FIX-32)
-          qt-relay = pkgs.stdenv.mkDerivation {
-            pname = "quartetto-qt-relay";
-            version = "0.1.0";
-            src = self;
-
-            nativeBuildInputs = [ pkgs.esbuild ];
-
-            buildPhase = ''
-              runHook preBuild
-              esbuild tools/qt-relay/src/cli.ts --bundle --platform=node \
-                --format=esm --outfile=qt-relay.mjs
-              runHook postBuild
-            '';
-
-            installPhase = ''
-              runHook preInstall
-              mkdir -p $out/bin $out/libexec
-              cp qt-relay.mjs $out/libexec/qt-relay.mjs
-              cat > $out/bin/qt-relay <<'EOF'
-              #!/bin/sh
-              exec @node@/bin/node @out@/libexec/qt-relay.mjs "$@"
-              EOF
-              substituteInPlace $out/bin/qt-relay \
-                --replace-fail @node@ ${pkgs.nodejs_24} \
-                --replace-fail @out@ $out
-              chmod +x $out/bin/qt-relay
-              runHook postInstall
-            '';
-
-            meta.description = "SSH 中継のクライアント (6.13)。ssh の ProxyCommand として使う";
-          };
+          qt-relay = nodeTool "qt-relay" "tools/qt-relay/src/cli.ts" "SSH 中継のクライアント (6.13)。ssh の ProxyCommand として使う";
+          qt-connection = nodeTool "qt-connection" "tools/connection/src/cli.ts" "接続先と鍵の管理";
+          qt-request = nodeTool "qt-request" "mods/conductor/runner/request.ts" "Worker 起動依頼の登録と照会";
+          qt-runner = nodeTool "qt-runner" "mods/conductor/runner/main.ts" "Mac の Worker 起動と監視";
 
           default = relay-agent;
         }

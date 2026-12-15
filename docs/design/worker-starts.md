@@ -14,7 +14,7 @@
 
 Hub の D1 には `0054_worker_starts.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID、シークレット `START_REQUEST_TOKEN` には依頼用の鍵を設定する。Runner の指定がない Hub は新規の起動依頼を受け付けない。
 
-呼び出し元には `QT_HUB_URL` と `QT_REQUEST_TOKEN_FILE` を設定する。後者は依頼用の鍵だけを書いた、本人だけが読めるファイルのパス。鍵が使える範囲は依頼の登録と ID を指定した照会に限る。プロジェクトの設定変更やホストの操作には使えない。
+呼び出し元には [共通設定](connections.md) で `hub_url` と `token_files.request` を設定する。環境変数 `QT_HUB_URL` と `QT_REQUEST_TOKEN_FILE` も使える。鍵が使える範囲は依頼の登録と ID を指定した照会に限る。プロジェクトの設定変更やホストの操作には使えない。
 
 リポジトリのルートで Node.js 24 と pnpm を使う。同じ依頼の再送には同じ ID と同じ本文を使う。登録が返った時点で CLI と依頼元のセッションを終了できる。
 
@@ -27,7 +27,7 @@ pnpm -s qt:request status readme-review-01
 
 ## Mac での実行と復旧
 
-Mac の Runner に `QT_HUB_URL`、`QT_RELAY_HOST`（Hub の `START_RUNNER_HOST` と同じ値）、`QT_RUNNER_TOKEN_FILE`（そのホストの relay トークンのファイル）を設定する。Codex が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
+Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。Codex が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
 - 対象は自ホストの Codex だけ。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
 - 起動直前に `~/.local/share/quartetto/codex/<lease ID>/owner.json` に依頼、タスク、lease、起動先を保存する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。

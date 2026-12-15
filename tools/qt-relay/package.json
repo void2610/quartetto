@@ -1,6 +1,6 @@
 {
   "bin": { "qt-relay": "./dist/cli.js" },
-  "dependencies": { "@quartetto/core": "workspace:*" },
+  "dependencies": { "@quartetto/connection": "workspace:*", "@quartetto/core": "workspace:*" },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",

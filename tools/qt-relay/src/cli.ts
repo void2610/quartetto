@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
 // qt-relay (6.13, RL-03)。Conductor のコンテナで ssh の ProxyCommand として使う。
 // 使い方: qt-relay connect <host>
-// 環境変数: QT_HUB_URL (必須)、QT_HUB_TOKEN_FILE (FIX-32)、QT_HUB_TOKEN (無ければ HUB_TOKEN)
+// 共通設定と QT_HUB_TOKEN_FILE (FIX-32)、QT_HUB_TOKEN、HUB_TOKEN を扱う。
 // 標準出力は SSH のバイト列そのものなので、診断は全て標準エラーへ書く。
-import { readFileSync, realpathSync } from "node:fs";
+import { type TokenReader, connection, readText } from "@quartetto/connection";
 import { runRelaySession } from "./session.js";
 
 export const EXIT = { ok: 0, failure: 1, usage: 2 } as const;
@@ -18,32 +19,16 @@ export function parseArgs(argv: string[]): { host: string } {
   return { host };
 }
 
-/** ローカルの Conductor にはプロキシの注入がないため、sops が置いたトークンのファイルを読む (FIX-32) */
-function readTokenFile(path: string, readFile: (path: string) => string): string {
-  let text: string;
-  try {
-    text = readFile(path);
-  } catch (err) {
-    throw new UsageError(`QT_HUB_TOKEN_FILE (${path}) を読めませんでした: ${String(err)}`);
-  }
-  const token = text.trim();
-  if (!/^[!-~]+$/.test(token)) {
-    throw new UsageError(`QT_HUB_TOKEN_FILE (${path}) に有効なトークンがありません`);
-  }
-  return token;
-}
-
 export function resolveConfig(
   env: NodeJS.ProcessEnv,
-  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+  readFile: TokenReader = readText,
 ): { hubUrl: string; token: string } {
-  const hubUrl = env.QT_HUB_URL;
-  if (!hubUrl) throw new UsageError("QT_HUB_URL が設定されていません");
-  const tokenFile = env.QT_HUB_TOKEN_FILE?.trim();
-  if (tokenFile) return { hubUrl, token: readTokenFile(tokenFile, readFile) };
-  const token = env.QT_HUB_TOKEN ?? env.HUB_TOKEN;
-  if (!token) throw new UsageError("QT_HUB_TOKEN (または HUB_TOKEN) が設定されていません");
-  return { hubUrl, token };
+  try {
+    const config = connection("hub", env, readFile);
+    return { hubUrl: config.hubUrl, token: config.token() };
+  } catch (err) {
+    throw new UsageError(err instanceof Error ? err.message : "接続設定が不正です");
+  }
 }
 
 /** FIX-29: 終了シグナル。ssh はセッション終了時に ProxyCommand をこれらで終わらせる */

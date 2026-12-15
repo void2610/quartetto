@@ -1,11 +1,11 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
+import { type Socket, connect as netConnect } from "node:net";
 // relay-agent (6.13, RL-01, RL-02)。Conductor の稼働ホスト / もう1台の Mac で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
-// 環境変数: QT_HUB_URL (必須)、QT_RELAY_HOST (必須)、
-// QT_RELAY_TOKEN_FILE (sops-nix が置いたトークンのファイル。FIX-15、キーチェーンは使わない)
-import { readFileSync, realpathSync } from "node:fs";
-import { type Socket, connect as netConnect } from "node:net";
+// 共通設定か sops-nix が置く QT_RELAY_TOKEN_FILE を使う (FIX-15)。
+import { type TokenReader, connection, readText, requireHost } from "@quartetto/connection";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
 import { defaultProbeDeps, probeHost, sendHostReport } from "./host-report.js";
@@ -31,44 +31,20 @@ export interface AgentConfig {
   sshPort: number;
 }
 
+function agentConnection(env: NodeJS.ProcessEnv, read: TokenReader) {
+  const { hubUrl, host, tokenFile, token } = connection("relay", env, read);
+  const sshPort = Number(env.QT_RELAY_SSH_PORT ?? "22");
+  if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535)
+    throw new Error("QT_RELAY_SSH_PORT が不正です");
+  return { config: { hubUrl, host: requireHost(host), sshPort }, tokenFile, token };
+}
 export function resolveAgentConfig(
   env: NodeJS.ProcessEnv,
-  readTokenFile: (path: string) => string | undefined = defaultReadTokenFile,
+  read: TokenReader = readText,
 ): AgentConfig {
-  const hubUrl = env.QT_HUB_URL;
-  if (!hubUrl) throw new Error("QT_HUB_URL が設定されていません");
-  const host = env.QT_RELAY_HOST;
-  if (!host) throw new Error("QT_RELAY_HOST が設定されていません");
-  // トークンは sops-nix が置いたファイルから読む (FIX-15)。RELAY_AGENT_TOKEN は開発用
-  let token: string | undefined;
-  if (env.QT_RELAY_TOKEN_FILE) {
-    token = readTokenFile(env.QT_RELAY_TOKEN_FILE);
-    if (!token) {
-      throw new Error(
-        `QT_RELAY_TOKEN_FILE (${env.QT_RELAY_TOKEN_FILE}) からトークンを読めませんでした`,
-      );
-    }
-  } else {
-    token = env.RELAY_AGENT_TOKEN;
-  }
-  if (!token) throw new Error("QT_RELAY_TOKEN_FILE が設定されていません");
-  const sshPort = Number(env.QT_RELAY_SSH_PORT ?? "22");
-  if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
-    throw new Error("QT_RELAY_SSH_PORT が不正です");
-  }
-  return { hubUrl, host, token, sshPort };
+  const { config, token } = agentConnection(env, read);
+  return { ...config, token: token() };
 }
-
-function defaultReadTokenFile(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8").trim() || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// --- FIX-28: 再起動の直後は sops-nix がまだトークンのファイルを置いて
-// いないことがある。終了せず、間隔を広げながら最大10分待って読み直す ---
 
 export const TOKEN_WAIT_MAX_MS = 10 * 60 * 1000;
 export const TOKEN_WAIT_INITIAL_MS = 1000;
@@ -108,25 +84,24 @@ export async function resolveAgentConfigAsync(
     now: () => number;
     log: (message: string) => void;
   },
-  readTokenFile: (path: string) => string | undefined = defaultReadTokenFile,
+  readTokenFile: TokenReader = readText,
 ): Promise<AgentConfig> {
-  const hubUrl = env.QT_HUB_URL;
-  if (!hubUrl) throw new Error("QT_HUB_URL が設定されていません");
-  const host = env.QT_RELAY_HOST;
-  if (!host) throw new Error("QT_RELAY_HOST が設定されていません");
-  const sshPort = Number(env.QT_RELAY_SSH_PORT ?? "22");
-  if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) {
-    throw new Error("QT_RELAY_SSH_PORT が不正です");
-  }
-  let token: string | undefined;
-  if (env.QT_RELAY_TOKEN_FILE) {
-    const path = env.QT_RELAY_TOKEN_FILE;
-    token = await waitForToken({ ...deps, read: () => readTokenFile(path) }, path);
-  } else {
-    token = env.RELAY_AGENT_TOKEN?.trim() || undefined;
-  }
-  if (!token) throw new Error("QT_RELAY_TOKEN_FILE が設定されていません");
-  return { hubUrl, host, token, sshPort };
+  const { config, tokenFile, token } = agentConnection(env, readTokenFile);
+  if (!tokenFile) return { ...config, token: token() };
+  const value = await waitForToken(
+    {
+      ...deps,
+      read: () => {
+        try {
+          return token();
+        } catch {
+          return undefined;
+        }
+      },
+    },
+    tokenFile,
+  );
+  return { ...config, token: value };
 }
 
 /** sshd への接続。宛先は 127.0.0.1 に固定 (RL-02, KEY-03)。ポートだけ検証用に変えられる */
@@ -222,14 +197,15 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
 
 export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const startedAt = Date.now();
-  const config = await resolveAgentConfigAsync(env, {
-    sleep,
-    now: () => Date.now(),
-    log: (message) => console.error(message),
-  });
   let attempt = 0;
   let firstOpen = true;
   for (;;) {
+    // 接続を張り直すたびに、起動後に差し替えられたファイルを読み直す。
+    const config = await resolveAgentConfigAsync(env, {
+      sleep,
+      now: () => Date.now(),
+      log: (message) => console.error(message),
+    });
     await connectOnce(config, () => {
       attempt = 0;
       if (firstOpen) {

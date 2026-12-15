@@ -43,8 +43,8 @@ import { checkForbiddenHumanWords } from "./forbidden-words.js";
 import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./guards.js";
 import { type SelfHost, detectSelfHost } from "./host-shell.js";
 import { createCurlHubFetch, hubGet } from "./hub-client.js";
-import { readHubToken, resolveHubTokenFile } from "./hub-token.js";
-import { DEFAULT_HUB_URL, resolveHubUrl } from "./hub-url.js";
+import { readHubToken } from "./hub-token.js";
+import { DEFAULT_HUB_URL, readSessionConnection } from "./hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./idle-stop.js";
 import { fetchMergeGrant } from "./merge-grant.js";
 import { closeLeftoverRelayStreams } from "./relay-cleanup.js";
@@ -90,6 +90,7 @@ function makeCaps($: EngineInterface): Caps {
       (argv, init) => $.process.run(argv, init),
       () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
     ),
+    hubTokenFile: () => reg.hubTokenFile,
     hubToken: () => readHubToken(reg.hubTokenFile, (path) => $.fs.read(path) as Promise<string>),
     processRun: (argv, init) => $.process.run(argv, init),
     // FIX-32 (5): 環境変数と hostname はプロセスの間変わらないため、1回だけ調べる
@@ -189,20 +190,17 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
   reg.active = await detectQuartettoSession($, cwd);
   if (!reg.active) return;
   const caps = makeCaps($);
-  // FIX-25: QT_HUB_URL があれば既定値を上書きする
   try {
-    const envRun = await caps.processRun(["printenv", "QT_HUB_URL"]);
-    if (envRun.exitCode === 0) reg.hubUrl = resolveHubUrl(envRun.stdout);
-  } catch {
-    // 読めなければ既定値のまま
-  }
-  // FIX-32: ローカルの Conductor は QT_HUB_TOKEN_FILE のトークンを付ける
-  reg.hubTokenFile = null;
-  try {
-    const envRun = await caps.processRun(["printenv", "QT_HUB_TOKEN_FILE"]);
-    if (envRun.exitCode === 0) reg.hubTokenFile = resolveHubTokenFile(envRun.stdout);
-  } catch {
-    // 読めなければプロキシの注入に任せる
+    const target = await readSessionConnection(caps);
+    reg.hubUrl = target.hubUrl;
+    reg.hubTokenFile = target.tokenFile;
+    reg.selfHost = detectSelfHost(caps.processRun).then((self) => ({
+      ...self,
+      relayHost: target.host ?? self.relayHost,
+    }));
+  } catch (error) {
+    reg.active = false;
+    throw error;
   }
   const hubUrl = reg.hubUrl;
   await registerTools($);
@@ -377,7 +375,7 @@ function ensureWake($: EngineInterface): void {
 
 export const register: Register = (on, _options) => {
   // FIX-25 / CM-02: Hub の URL は既定値を持ち、userConfig は使わない。
-  // 環境変数 QT_HUB_URL の上書きは session.start で読む
+  // ローカルの設定は対象セッションでだけ読む。
   reg.hubUrl = DEFAULT_HUB_URL;
 
   // セッション開始時: Hub ツールを登録する (7.4)
