@@ -42,3 +42,7 @@ pnpm verify
 ```
 
 Node.js 24 と pnpm を使う。`pnpm verify` は型検査、静的解析、テスト、生成物の照合、非公開語の検査を行う。非公開語の検査には `QT_PRIVATE_WORDS` または `~/.config/quartetto/private-words` が必要。デプロイと Cloudflare の設定は Conductor が担当する。[運用手順](docs/operations.md)にマイグレーションと公開後の動作確認をまとめている。
+
+## ライセンス
+
+[MIT License](LICENSE) © 2026 sample-team
