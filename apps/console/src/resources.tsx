@@ -1,4 +1,4 @@
-import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
+import { agentDefinition, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import {
   type ConsoleAgentItem,
   type ConsoleHostItem,
@@ -181,7 +181,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             )}
           </div>
         </div>
-        {agent.kind === "claude-api" ? providers.map(providerRow) : null}
+        {usesApiProvider(agent.kind) ? providers.map(providerRow) : null}
       </div>
     );
   };
