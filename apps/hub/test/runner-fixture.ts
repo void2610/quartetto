@@ -146,6 +146,9 @@ interface RunnerTest {
   home: string;
   monitor: () => Promise<string>;
   bridge: (source: string) => Promise<string>;
+  guard: (
+    operation: unknown,
+  ) => Promise<{ code: number | null; action: string; rule?: string; reason?: string }>;
   conductor: (
     name: string,
     args: Record<string, unknown>,
@@ -325,7 +328,33 @@ export async function withRunner(
       await writeFile(join(home, "hub"), key.body.token, { mode: 0o600 });
       return exec(["mods/conductor/monitor/main.ts", "--once"], false, true);
     };
-    await run({ home, submit, status, poll, faults, conductor, monitor, bridge });
+    const guard = async (operation: unknown) => {
+      await writeFile(join(home, "guard-hub"), "hub", { mode: 0o600 });
+      const child = spawn(resolve("../../quartetto"), ["guard"], {
+        cwd: join(home, "src/quartetto"),
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          QT_REPOSITORY: "sample-team/quartetto",
+          QT_RELAY_HOST: "mac-a",
+          QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
+          QT_HUB_TOKEN_FILE: join(home, "guard-hub"),
+        },
+      });
+      let output = "";
+      let err = "";
+      child.stdout.on("data", (chunk) => {
+        output += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        err += chunk;
+      });
+      child.stdin.end(JSON.stringify(operation));
+      const [code] = await once(child, "close");
+      if (!output) throw new Error(err);
+      return { code, ...JSON.parse(output) };
+    };
+    await run({ home, submit, status, poll, faults, conductor, monitor, bridge, guard });
   } finally {
     server.close();
     await writeFile(join(home, "done"), "");

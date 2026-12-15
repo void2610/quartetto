@@ -56,6 +56,21 @@ describe("runCiVerify", () => {
   }
   const pushes = (calls: string[][]) => calls.filter((c) => c[1] === "push");
 
+  it.each(["pending", "failed", "passed", "unknown"])(
+    "照会専用なら %s でも一時ブランチを作成・削除しない",
+    async (status) => {
+      const { run, calls } = fakeRun();
+      const result = await runCiVerify({
+        run,
+        fetch: fetchStatus({ status }),
+        hubUrl: HUB,
+        lookupOnly: true,
+      });
+      expect(result.ok).toBe(status === "passed");
+      expect(calls).toEqual([["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]]);
+    },
+  );
+
   it("渡されたコミットの sha を引き、そのコミットを一時ブランチへ送る", async () => {
     const { run, calls } = fakeRun();
     const r = await runCiVerify({ run, fetch: fetchStatus({}), hubUrl: HUB, rev: "7c8e0f6" });

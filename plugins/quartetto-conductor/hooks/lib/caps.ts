@@ -77,7 +77,7 @@ export interface SessionCompactOutcome {
 
 /** 機能ファイルが受け取る能力の束。register.ts が $ から組み立てる */
 export interface Caps {
-  runtime?: "monitor" | "session" | "runner";
+  runtime?: "monitor" | "session" | "runner" | "guard";
   /** FIX-32 (5): この Conductor が動いている Mac。無ければ自ホストは無いものとして ssh を使う */
   selfHost?: () => Promise<SelfHost>;
   fetch: HubFetch;

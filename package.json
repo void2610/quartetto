@@ -18,6 +18,7 @@
     "qt:request": "tsx mods/conductor/runner/request.ts",
     "qt:runner": "tsx mods/conductor/runner/main.ts",
     "qt:monitor": "tsx mods/conductor/monitor/main.ts",
+    "qt:guard": "tsx mods/conductor/guard/main.ts",
     "build:mods": "tsx scripts/build-mods.ts",
     "check:generated": "tsx scripts/check-generated.ts",
     "check:private": "tsx scripts/check-private-words.ts",

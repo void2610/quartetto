@@ -25,6 +25,7 @@ it("チェックアウトの外から空白のある相対パスと端末 CLI �
     expect(
       execFileSync(join(root, "tools/instance/bin/qt-monitor"), ["--help"], options),
     ).toContain("--once");
+    expect(execFileSync(cli, ["guard", "--help"], options)).toContain("merge_pr");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

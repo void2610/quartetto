@@ -16,8 +16,9 @@ export interface GuardContext {
   ) => Promise<{ ok: boolean; stage: string; tail: string; refusal?: string }>;
   /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
-  /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
-  projectPolicies?: Record<string, "pr" | "direct">;
+  /** PR 作成時に対象のプロジェクトが特定できない場合も、Hub への照会失敗とは区別する。 */
+  projectPolicies?: Record<string, "pr" | "direct"> | null;
+  repositories?: ReadonlyMap<string, string>;
   /** G-09・G-11: remote が運用対象でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
   nonQuartettoDirs?: ReadonlySet<string>;
   /** G-15: Claude の契約枠の使用量の水準と、その数字 */

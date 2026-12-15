@@ -47,8 +47,17 @@ export function isPrCreateSegment(segment: string): boolean {
   return prCreateRepoOf(segment) !== null;
 }
 
+export function isPrCreateCall(call: ToolCallLike) {
+  return (
+    call.tool === "mcp__github__create_pull_request" ||
+    segmentsWithDir(bashCommand(call)).some(({ segment }) => isPrCreateSegment(segment))
+  );
+}
+
 export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
   const policies = ctx.projectPolicies;
+  if (policies === null && isPrCreateCall(call))
+    return deny("Hub からプロジェクトのブランチ方針を取得できません (G-06)");
   const denied = (repo: string) =>
     deny(
       `direct のプロジェクト (${repo}) では PR を作りません。既定ブランチへ直接 push すること (G-06, R-35)`,
@@ -62,8 +71,11 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   for (const { segment, dir } of segmentsWithDir(command)) {
     const written = prCreateRepoOf(segment);
     if (written === null) continue;
-    // repo の指定が無ければ cd 先の remote で決め、quartetto でないと分かったフォルダだけ通す (GraphQL も同じ扱い)
-    const repo = written || (isOutsideQuartetto(dir, ctx) ? "" : (ctx.operationRepository ?? ""));
+    // 明示の対象が無いときは cd 先の remote、次に現在の作業場所の順に照合する。
+    const repo =
+      written ||
+      (dir && ctx.repositories?.get(dir)) ||
+      (isOutsideQuartetto(dir, ctx) ? "" : (ctx.operationRepository ?? ""));
     if (repo && policies?.[repo] === "direct") return denied(repo);
   }
   return null;
@@ -143,6 +155,7 @@ function mergeTargetOfSegment(
   if (url?.repo) return { repo: url.repo, number: url.number, written: segment };
   const number = arg && /^#?\d+$/.test(arg) ? Number(arg.replace("#", "")) : null;
   // repo の指定が無ければ cd 先で決め、quartetto でないと分かったフォルダと決められないフォルダは repo 不明にする
+  if (!repo && !unknownDir && dir) repo = ctx.repositories?.get(dir) ?? null;
   if (!repo && !unknownDir && !isOutsideQuartetto(dir, ctx)) repo = ctx.operationRepository ?? null;
   return { repo, number, written: segment };
 }
@@ -355,7 +368,7 @@ export function segmentsWithDir(
   });
 }
 
-/** push・デプロイ・PR の作成とマージの対象フォルダ (綴りのまま)。register.ts が remote を調べる */
+/** push・デプロイ・PR の作成とマージの対象フォルダ (綴りのまま)。実行環境で remote を調べる */
 export function pushDeployDirs(command: string): string[] {
   const dirs = segmentsWithDir(command)
     .filter(
