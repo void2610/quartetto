@@ -9,11 +9,11 @@ import {
   taskSummary,
   taskWhyHuman,
 } from "@quartetto/core/pure/console";
-import { ChevronDown, ChevronUp, CircleHelp, LoaderCircle, UserRound } from "lucide-react";
-import * as React from "react";
+import { CircleHelp, LoaderCircle, UserRound } from "lucide-react";
 import { taskMenuItems } from "./action-menus.js";
 import { CtxTarget, NavMoreButton } from "./context-menu.js";
 import { type DecisionSession, DecisionStack } from "./decisions.js";
+import { FoldedNotes } from "./full-text.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
 import { WaitingTaskActions } from "./task-actions.js";
@@ -66,7 +66,6 @@ function WaitingTaskItem({
   task,
   now,
 }: { snapshot: ConsoleSnapshot; task: ConsoleTaskItem; now: Date }) {
-  const [expanded, setExpanded] = React.useState(false);
   const ask = taskHumanAction(task.data) ?? taskSummary(task.data);
   const why = taskWhyHuman(task.data);
   const where = taskHumanWhereLabel(task.data, ask ?? task.title);
@@ -119,36 +118,7 @@ function WaitingTaskItem({
               <Markdown>{ex.text ?? ""}</Markdown>
             </div>
           ))}
-          {task.notes ? (
-            <>
-              {expanded ? (
-                // CN-28: 全文は高さ (grid-template-rows 0fr→1fr) で開く
-                <div className="notes-fold">
-                  <div className="notes-fold-inner">
-                    <Markdown>{task.notes}</Markdown>
-                  </div>
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="show-full-btn"
-                data-show-notes={task.id}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? (
-                  <>
-                    閉じる
-                    <ChevronUp size={14} />
-                  </>
-                ) : (
-                  <>
-                    全文を見る
-                    <ChevronDown size={14} />
-                  </>
-                )}
-              </button>
-            </>
-          ) : null}
+          {task.notes ? <FoldedNotes taskId={task.id} notes={task.notes} /> : null}
           <WaitingTaskActions
             key={task.id}
             task={task}
