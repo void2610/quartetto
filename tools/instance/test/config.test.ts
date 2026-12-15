@@ -73,6 +73,26 @@ it("Access を後から関連付け、別アカウントへの切り替えを拒
   expect(readInstance(env)).toEqual(cfg);
 });
 
+it("初期化の途中だけ管理鍵を発行し直し、完了後は紛失した鍵を作り直さない", () => {
+  const env = home();
+  const config = init(env, repo);
+  const { admin, instance } = paths(env);
+  const pending = JSON.stringify({ ...config, initializing: true });
+  writeFileSync(instance, pending);
+  const original = readAdmin(env);
+  expect(() => readInstance(env)).toThrow("途中");
+  init(env, repo);
+  expect(readAdmin(env)).toBe(original);
+  writeFileSync(instance, pending);
+  rmSync(admin);
+  init(env, repo);
+  expect(readAdmin(env)).not.toBe(original);
+  expect(readInstance(env)).toEqual(config);
+  rmSync(admin);
+  init(env, repo);
+  expect(() => readAdmin(env)).toThrow("管理鍵");
+});
+
 it("壊れた設定や認証情報をエラーに出さない", () => {
   const env = home();
   init(env, repo);

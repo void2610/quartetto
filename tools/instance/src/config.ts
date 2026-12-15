@@ -40,6 +40,7 @@ const schema = z
     host: z.string().refine(isSlug),
     repo_root: z.string().refine((dir) => isAbsolute(dir) && !/[\0\r\n]/.test(dir)),
     cloudflare: cloud.optional(),
+    initializing: z.literal(true).optional(),
   })
   .strict();
 
@@ -93,6 +94,8 @@ function load(file: string) {
 
 export function readInstance(env: Env) {
   const config = load(paths(env).instance);
+  if (config.initializing)
+    throw new Error("初期設定が途中です。quartetto init をもう一度実行してください");
   const profile = requireProfile(env);
   if (profile.hub_url !== config.hub_url || profile.host !== config.host)
     throw new Error("connection.json と instance.json の接続先またはホストが一致しません");
@@ -241,10 +244,17 @@ export function init(env: Env, args: string[]) {
       operations: profile?.operations ?? { repository },
     }),
   );
-  if (!old && mode !== "existing" && (env.QT_ADMIN_TOKEN_FILE || existsSync(dest.admin)))
+  const initializing = mode !== "existing" && (!old || old.initializing);
+  if (initializing && (env.QT_ADMIN_TOKEN_FILE || (!old && existsSync(dest.admin))))
     throw new Error("既存の管理鍵があります。フォルダを分けるか --existing を指定してください");
-  if (!old || JSON.stringify(old) !== JSON.stringify(config)) saveInstance(env, config, !!old);
+  // 初期化の中断と、運用中に紛失した管理鍵を区別する。
+  if (initializing) {
+    if (!old) saveInstance(env, { ...config, initializing: true });
+    if (!existsSync(dest.admin)) writePrivate(dest.admin, `${randomBytes(32).toString("hex")}\n`);
+    readAdmin(env);
+  }
   if (!profile || !profile.host || !profile.operations) storeProfile(env, next, !!profile);
-  if (!old && mode !== "existing") writePrivate(dest.admin, `${randomBytes(32).toString("hex")}\n`);
+  if (!old || JSON.stringify(old) !== JSON.stringify(config))
+    saveInstance(env, config, !!old || !!initializing);
   return config;
 }
