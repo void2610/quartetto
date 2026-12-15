@@ -18,6 +18,7 @@ import type {
   ConsoleTaskDetail,
   ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
+import type { InstructionInput, WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
 import type { ConductorPowerAction, ConductorPowerPending, LocalSendState } from "./view.js";
 
 export interface AppProps {
@@ -26,6 +27,7 @@ export interface AppProps {
   local?: LocalSendState;
   route?: ConsoleRoute | string;
   taskDetail?: ConsoleTaskDetail | null;
+  onSubmitInstruction?: (input: InstructionInput) => Promise<WorkerInstruction>;
   agentDetail?: ConsoleAgentDetail | null;
   hostDetail?: ConsoleHostDetail | null;
   /** 詳細を読み直している間は、その画面の形のスケルトンを出す (Loading.dc.html) */

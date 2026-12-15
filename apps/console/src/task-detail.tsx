@@ -3,6 +3,7 @@ import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
   filterConsoleEvents,
+  leaseOwner,
   routeHash,
   taskNowLine,
   taskSummary,
@@ -11,22 +12,14 @@ import {
 import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, Inbox } from "lucide-react";
 import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
-import { AgentAvatar } from "./agent-logo.js";
+import type { AppProps } from "./app-props.js";
 import { NavMoreButton } from "./context-menu.js";
-import { LeaseActivity, leaseChip } from "./lease-activity.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
-import { TaskWorkerButtons } from "./task-actions.js";
+import { TaskOwners } from "./task-owners.js";
 import { StatusChipLg } from "./task-status.js";
 import { ArtifactRow, TimelineList } from "./timeline.js";
-import {
-  canInterruptLease,
-  formatHm,
-  formatJst,
-  projectDisplayName,
-  relativeText,
-  titleNumber,
-} from "./view.js";
+import { formatHm, formatJst, projectDisplayName, relativeText, titleNumber } from "./view.js";
 import { WorkloadHistory } from "./workload.js";
 
 /** タスク詳細の読み込み中の形 (Loading.dc.html) */
@@ -81,7 +74,13 @@ export function TaskDetailView({
   detail,
   snapshot,
   now,
-}: { detail: ConsoleTaskDetail; snapshot: ConsoleSnapshot; now: Date }) {
+  onSubmitInstruction,
+}: {
+  detail: ConsoleTaskDetail;
+  snapshot: ConsoleSnapshot;
+  now: Date;
+  onSubmitInstruction?: AppProps["onSubmitInstruction"];
+}) {
   const { task } = detail;
   // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
   const [notesOpen, setNotesOpen] = React.useState(false);
@@ -90,16 +89,15 @@ export function TaskDetailView({
   // 番号は題名の先頭から取る (tsk_ の ID は出さない)。無ければチップ自体を出さない
   const number = titleNumber(task.title);
   const crumbTail = number ?? task.title.slice(0, 20);
-  const activeLease = detail.leases.find((l) => l.status === "active") ?? null;
+  const activeLeases = detail.leases.filter((l) => l.status === "active" && l.task_id === task.id);
+  const activeLease = activeLeases[0] ?? null;
   const primaryLease =
     activeLease ??
     [...detail.leases].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at))[0] ??
     null;
-  const owner = primaryLease
-    ? ((snapshot.agents ?? []).find((e) => e.id === primaryLease.agent_id) ?? null)
-    : null;
+  const owner = primaryLease ? leaseOwner(snapshot, primaryLease) : null;
   const museUrl =
-    activeLease && agentDefinition(owner?.kind ?? "")?.profile?.session === "muse"
+    activeLease && agentDefinition(owner?.agent?.kind ?? "")?.profile?.session === "muse"
       ? activeLease.external_ref?.task_url
       : undefined;
   // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
@@ -171,7 +169,7 @@ export function TaskDetailView({
               <span className="task-now-label">いま</span>
               {taskNowLine(
                 task,
-                detail.leases,
+                activeLeases,
                 detail.artifacts,
                 activeLease ? (owner?.name ?? null) : null,
               )}
@@ -239,63 +237,14 @@ export function TaskDetailView({
             </section>
           </div>
           <div className="detail-right">
-            <section className="section-card surface tight" aria-label="担当">
-              <h2 className="section-title">担当</h2>
-              {primaryLease && owner ? (
-                <>
-                  <div className="owner-row">
-                    <AgentAvatar
-                      kind={owner.kind}
-                      name={owner.name}
-                      className="owner-avatar"
-                      size={20}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="owner-name">{owner.name}</div>
-                      <div className="owner-sub">
-                        {(() => {
-                          const host = (snapshot.hosts ?? []).find(
-                            (h) => h.id === primaryLease.host_id,
-                          );
-                          const sshHost =
-                            typeof host?.config?.ssh_host === "string"
-                              ? host.config.ssh_host
-                              : null;
-                          return sshHost ? `${sshHost} から操作 · ` : "";
-                        })()}
-                        {relativeText(primaryLease.acquired_at, now)}に開始
-                        {primaryLease.status === "active"
-                          ? ""
-                          : ` · ${relativeText(primaryLease.updated_at, now)}に閉じた`}
-                      </div>
-                    </div>
-                    {(() => {
-                      const chip = leaseChip(primaryLease);
-                      return (
-                        <span className={`chip ${chip.tone}`}>
-                          {chip.icon}
-                          {chip.label}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <LeaseActivity lease={primaryLease} now={now} />
-                  {activeLease ? (
-                    <TaskWorkerButtons
-                      key={task.id}
-                      taskId={task.id}
-                      canStop={canInterruptLease(activeLease, snapshot.agents)}
-                      conversation={snapshot.conversation}
-                    />
-                  ) : null}
-                </>
-              ) : (
-                <div className="empty-state">
-                  <Inbox size={24} />
-                  <span>担当はまだいません</span>
-                </div>
-              )}
-            </section>
+            <TaskOwners
+              key={task.id}
+              detail={detail}
+              snapshot={snapshot}
+              leases={activeLeases.length ? activeLeases : primaryLease ? [primaryLease] : []}
+              onSubmitInstruction={onSubmitInstruction}
+              now={now}
+            />
             <section className="section-card bordered tight" aria-label="成果物">
               <h2 className="section-title">成果物</h2>
               {detail.artifacts.length === 0 ? (

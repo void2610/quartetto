@@ -24,6 +24,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   parseRoute,
 } from "@quartetto/core/pure/console";
+import type { InstructionInput, WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { createActionSender, postJson, readAction } from "./console-actions.js";
@@ -225,6 +226,23 @@ async function requestConductorPower(action: ConductorPowerAction): Promise<void
   renderApp();
 }
 
+async function submitInstruction(input: InstructionInput): Promise<WorkerInstruction> {
+  try {
+    const response = await postJson("/api/worker-instructions", input);
+    const item = (await response.json()) as WorkerInstruction;
+    if (
+      item.request_id !== input.request_id ||
+      item.task_id !== input.task_id ||
+      item.lease_id !== input.lease_id
+    )
+      throw new Error("追加指示の受付を確認できませんでした");
+    return item;
+  } finally {
+    // 応答が途切れた場合も Hub に残る受付結果を確認する。
+    void loadDetail();
+  }
+}
+
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
   if (powerPending) {
@@ -275,6 +293,7 @@ function renderApp(): void {
       onDreamingRun={runDreaming}
       onOrganizerSettingsSave={saveOrganizerSettings}
       onCancelTask={cancelTask}
+      onSubmitInstruction={submitInstruction}
       powerPending={powerPending}
       powerFailure={powerFailure}
       onConductorPower={(action) => void requestConductorPower(action)}
