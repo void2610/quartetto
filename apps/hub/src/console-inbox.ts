@@ -82,22 +82,29 @@ export interface ConsoleInboxClient {
   socket(): Promise<Response>;
 }
 
-export function consoleInboxStub(env: Pick<Env, "CONSOLE_INBOX">): DurableObjectStub {
+type Channel = "conductor" | "notifications";
+export function consoleInboxStub(
+  env: Pick<Env, "CONSOLE_INBOX">,
+  channel: Channel = "conductor",
+): DurableObjectStub {
   if (!env.CONSOLE_INBOX) throw new Error("CONSOLE_INBOX is not configured");
-  return env.CONSOLE_INBOX.getByName("conductor");
+  return env.CONSOLE_INBOX.getByName(channel);
 }
 
-export function consoleInboxClient(env: Pick<Env, "CONSOLE_INBOX">): ConsoleInboxClient {
+export function consoleInboxClient(
+  env: Pick<Env, "CONSOLE_INBOX">,
+  channel: Channel = "conductor",
+): ConsoleInboxClient {
   return {
     async notify() {
-      const res = await consoleInboxStub(env).fetch(
+      const res = await consoleInboxStub(env, channel).fetch(
         new Request("https://console-inbox/notify", { method: "POST" }),
       );
       if (!res.ok) throw new Error(`ConsoleInbox notify failed: ${res.status}`);
     },
     async wait(timeoutMs: number, audience?: "view") {
       if (timeoutMs <= 0) return false;
-      const res = await consoleInboxStub(env).fetch(
+      const res = await consoleInboxStub(env, channel).fetch(
         new Request(
           audience === "view"
             ? "https://console-inbox/socket?view"
@@ -111,7 +118,7 @@ export function consoleInboxClient(env: Pick<Env, "CONSOLE_INBOX">): ConsoleInbo
       return waitOnSocket(ws, timeoutMs);
     },
     async socket() {
-      return consoleInboxStub(env).fetch(
+      return consoleInboxStub(env, channel).fetch(
         new Request("https://console-inbox/socket", { headers: { Upgrade: "websocket" } }),
       );
     },

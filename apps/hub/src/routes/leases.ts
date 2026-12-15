@@ -22,6 +22,7 @@ import {
 } from "@quartetto/core/pure/worker-profile";
 import { runnerProfile } from "@quartetto/core/pure/worker-target";
 import { type Context, Hono } from "hono";
+import { rememberWait } from "../conductor-monitor.js";
 import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";
@@ -632,12 +633,15 @@ export function leaseRoutes() {
       input.project_id,
       input.start ? hosts : undefined,
     );
-    const busy = (id: string) =>
-      new ApiError(
+    const busy = async (id: string) => {
+      if (input.start && input.task_id)
+        await rememberWait(db, input.task_id, input.project_id, input.requires);
+      return new ApiError(
         "primary_busy",
         "プライマリが使用中です。空きができたら同じタスクで再試行してください",
         { agent_id: id, task_id: input.task_id ?? null },
       );
+    };
     let targets: Candidate[];
     if (agentId || providerId) {
       const query = agentId
@@ -688,7 +692,7 @@ export function leaseRoutes() {
       }
     } else {
       const plan = delegation(candidates, input);
-      if (plan.waitFor) throw busy(plan.waitFor);
+      if (plan.waitFor) throw await busy(plan.waitFor);
       targets = plan.targets;
     }
 
@@ -709,7 +713,7 @@ export function leaseRoutes() {
         failures[key] = err.code;
       }
     }
-    if (waitingFor) throw busy(waitingFor);
+    if (waitingFor) throw await busy(waitingFor);
     throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });
