@@ -138,4 +138,4 @@ Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・
 
 標準の `~/.config/quartetto/connection.json` では、実行記録を `~/.local/share/quartetto` に保存する。
 別の環境を使うときは専用のディレクトリを作り、その中の `connection.json` を `QT_CONNECTION_FILE` に指定する。
-その環境の実行記録は設定ファイルと同じディレクトリの `runtime/` に置く。
+Conductor の通知待ち、通知のログ、記憶整理の進捗、会話の添付ファイル、デプロイ済みの版は、設定ファイルと同じディレクトリの `runtime/` に置く。

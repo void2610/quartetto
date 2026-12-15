@@ -622,6 +622,25 @@ describe("出来事のまとめ方", () => {
     expect(r.text).not.toContain("古い");
   });
 
+  it("別の Hub のキューを復元せず、通知の履歴も別の場所に書く", async () => {
+    const w = world();
+    const old = state.runtimeDir;
+    try {
+      state.runtimeDir = "/home/t/new profile/runtime";
+      workerFinished("lse_a", T0);
+      await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
+      await persistWakeQueue(w.caps);
+      expect(w.files["/home/t/new profile/runtime/wake-queue.json"]).toContain("lse_a");
+      expect(w.runs.find((r) => r[0] === "sh" && (r[2] ?? "").includes("wake.log"))?.[5]).toBe(
+        state.runtimeDir,
+      );
+      state.wakeQueue = emptyWakeQueue();
+      state.runtimeDir = "/home/t/other/runtime";
+      expect(await restoreWakeQueue(w.caps)).toBe(0);
+    } finally {
+      state.runtimeDir = old;
+    }
+  });
   it("鍵は控えと一緒に残り、起動し直しても同じ出来事で二度起こさない", async () => {
     const w = world();
     expect(
@@ -639,7 +658,7 @@ describe("出来事のまとめ方", () => {
     ).toBe(true);
     const r = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
     expect(r.sent).toBe(true);
-    expect(w.files[`/home/t/${WAKE_QUEUE_FILE}`]).toContain("rule:agd_1");
+    expect(w.files[`/home/t/.local/share/quartetto/${WAKE_QUEUE_FILE}`]).toContain("rule:agd_1");
     // 起動し直し: メモリは空になり、ファイルから読み戻す。送りかけは控えへ戻る
     state.wakeQueue = emptyWakeQueue();
     expect(await restoreWakeQueue(w.caps)).toBe(1);
@@ -676,7 +695,7 @@ describe("控えの復元で同じ起こしを重ねない", () => {
 
   it("送りかけ・控え・現在の控えに同じ key があっても1件に統合し、二度読んでも増えない", async () => {
     const w = world();
-    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+    w.files[`/home/t/.local/share/quartetto/${WAKE_QUEUE_FILE}`] = JSON.stringify({
       items: [ev("saved", T0 + 1)],
       inflight: { seq: 3, events: [ev("inflight", T0 + 2)], attempts: 1, sentAt: T0 },
       seq: 3,
@@ -690,7 +709,7 @@ describe("控えの復元で同じ起こしを重ねない", () => {
 
   it("目印が会話に出た送りかけは戻さない", async () => {
     const w = world();
-    w.files[`/home/t/${WAKE_QUEUE_FILE}`] = JSON.stringify({
+    w.files[`/home/t/.local/share/quartetto/${WAKE_QUEUE_FILE}`] = JSON.stringify({
       items: [],
       inflight: { seq: 3, events: [ev("inflight", T0)], attempts: 1, sentAt: T0 },
       seq: 3,

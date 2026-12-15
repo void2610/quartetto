@@ -9,7 +9,7 @@ import { stopTaskWorkers } from "./console-stop.js";
 import { hubGet, hubPost, hubRequest } from "./hub-client.js";
 import { resetIdleStopBounce } from "./idle-stop.js";
 import { noteConversation } from "./organizer.js";
-import { state } from "./state.js";
+import { runtimeFile, state } from "./state.js";
 import { consoleUtterance, recordUtteranceAsync } from "./utterances.js";
 import { armFlush, confirmWake, enqueue, persistWakeQueue } from "./wake-queue.js";
 
@@ -43,8 +43,8 @@ export function humanEventText(msg: ConsoleWaitMessage, attachmentPaths: string[
   return `${base}\n  添付画像:\n${attachmentPaths.map((p) => `  - ${p}`).join("\n")}`;
 }
 
-/** CN-26: 添付の保存先 (ホームの下) */
-export const ATTACHMENTS_DIR = ".local/share/quartetto/attachments";
+/** CN-26: 添付の保存先 */
+export const ATTACHMENTS_DIR = "attachments";
 
 const ATTACHMENT_EXT: Record<string, string> = {
   "image/webp": "webp",
@@ -71,7 +71,7 @@ export async function saveConsoleAttachment(
   const homeResult = await caps.processRun(["printenv", "HOME"]);
   const home = homeResult.exitCode === 0 ? homeResult.stdout.trim() : "";
   if (!home) throw new Error("HOME が分かりません");
-  const dir = `${home}/${ATTACHMENTS_DIR}`;
+  const dir = runtimeFile(home, ATTACHMENTS_DIR);
   await caps.processRun(["mkdir", "-p", dir]);
   const ext = ATTACHMENT_EXT[data.mime ?? att.mime] ?? "bin";
   const path = `${dir}/${att.id}.${ext}`;

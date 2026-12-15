@@ -30,9 +30,7 @@ export const TOKENS_PER_WAKE = 420_000;
 
 export const SEEN_LIMIT = 500;
 
-export const WAKE_QUEUE_FILE = ".local/share/quartetto/wake-queue.json";
-
-export const WAKE_LOG_FILE = ".local/share/quartetto/wake.log";
+export const WAKE_QUEUE_FILE = "wake-queue.json";
 
 export function wq(): WakeQueueState {
   return state.wakeQueue;

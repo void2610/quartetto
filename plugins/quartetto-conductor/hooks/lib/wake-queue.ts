@@ -34,7 +34,6 @@ export {
   MID_TURN_WINDOW_MS,
   TOKENS_PER_WAKE,
   WAKE_QUEUE_FILE,
-  WAKE_LOG_FILE,
   wakeMarker,
   isMidTurn,
   isUsageLimited,

@@ -1,5 +1,5 @@
 import type { Caps } from "./caps.js";
-import type { WakeEvent, WakeQueueState } from "./state.js";
+import { type WakeEvent, type WakeQueueState, runtimeFile } from "./state.js";
 import {
   SEEN_LIMIT,
   WAKE_CHECK_MESSAGES,
@@ -43,7 +43,7 @@ export async function persistWakeQueue(caps: Caps): Promise<void> {
     if (version <= persistedVersion) return;
     const home = await homeDir(caps);
     if (!home) return;
-    await caps.fsWrite?.(`${home}/${WAKE_QUEUE_FILE}`, snapshot).catch(() => undefined);
+    await caps.fsWrite?.(runtimeFile(home, WAKE_QUEUE_FILE), snapshot).catch(() => undefined);
     persistedVersion = version;
   });
   persistChain = write.catch(() => undefined);
@@ -80,7 +80,7 @@ export async function restoreWakeQueue(caps: Caps): Promise<number> {
   if (!home) return 0;
   try {
     const saved = JSON.parse(
-      await caps.fsRead(`${home}/${WAKE_QUEUE_FILE}`),
+      await caps.fsRead(runtimeFile(home, WAKE_QUEUE_FILE)),
     ) as Partial<WakeQueueState>;
     const q = wq();
     let back = saved.inflight?.events ?? [];
