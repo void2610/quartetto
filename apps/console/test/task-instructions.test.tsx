@@ -163,6 +163,29 @@ it("変換中は送らず、通信に失敗しても下書きと ID を保持す
   expect(v.queryByText(text)).toBeNull();
 });
 
+it("送信後に閉じる途中では本文を保ち、次に開くときは空にする", async () => {
+  const motion = document.createElement("style");
+  motion.textContent = `.instruction-dialog[data-state="open"] { animation-name: qt-sheet-up }
+    .instruction-dialog[data-state="closed"] { animation-name: qt-sheet-down }`;
+  document.head.appendChild(motion);
+  try {
+    const v = setup();
+    const field = v.open();
+    const dialog = v.getByRole("dialog");
+    const text = "長い指示でも、閉じる途中で入力欄の高さを変えない";
+    fireEvent.change(field, { target: { value: text } });
+    fireEvent.click(v.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(dialog.dataset.state).toBe("closed"));
+    expect(document.body.contains(field)).toBe(true);
+    expect(field.value).toBe(text);
+    fireEvent(dialog, Object.assign(new Event("animationend"), { animationName: "qt-sheet-down" }));
+    await waitFor(() => expect(document.body.contains(field)).toBe(false));
+    expect(v.open().value).toBe("");
+  } finally {
+    motion.remove();
+  }
+});
+
 it("指示と作業を経過に並べ、長文を開いたまま送信状態を更新できる", () => {
   const text = "確認事項\n1行目\n2行目\n最後の行";
   const item = result({ request_id: "1", lease_id: lease.id, task_id: task.id, text });

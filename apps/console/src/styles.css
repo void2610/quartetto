@@ -5672,8 +5672,11 @@ button.decision-rest-title::after {
 .project-label-dialog {
   animation: qt-palette-in var(--dur-200) var(--ease-out);
 }
-.instruction-scrim[data-state="open"] {
-  animation: qt-fade-in var(--dur-200) var(--ease-out);
+/* タッチ用のタスクメニューは既に同じ背景を敷いている。 */
+@media (pointer: fine) {
+  .instruction-scrim[data-state="open"] {
+    animation: qt-fade-in var(--dur-200) var(--ease-out);
+  }
 }
 .instruction-scrim[data-state="closed"],
 .instruction-dialog[data-state="closed"] {
@@ -5685,6 +5688,9 @@ button.decision-rest-title::after {
   }
   .instruction-dialog[data-state="closed"] {
     animation: qt-sheet-down var(--dur-200) var(--ease-in);
+  }
+  .instruction-scrim[data-state="closed"] {
+    animation-duration: var(--dur-200);
   }
 }
 .drop-overlay {
@@ -5924,9 +5930,12 @@ button.decision-rest-title::after {
   .pl-cancel:not(:disabled):active {
     scale: none;
   }
-  .instruction-dialog[data-state="open"],
-  .instruction-scrim[data-state="open"] {
+  .instruction-dialog[data-state="open"] {
     animation: qt-fade-in var(--dur-100) linear;
+  }
+  .instruction-scrim[data-state="open"] {
+    animation-duration: var(--dur-100);
+    animation-timing-function: linear;
   }
   .instruction-dialog[data-state="closed"],
   .instruction-scrim[data-state="closed"],
