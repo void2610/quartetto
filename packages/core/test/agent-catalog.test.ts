@@ -3,6 +3,7 @@ import {
   AGENT_EXECUTABLES,
   AGENT_KINDS,
   agentDefinition,
+  agentKindLabel,
   limitHandoffOf,
   localAgentDefaults,
   usesApiProvider,
@@ -37,6 +38,14 @@ it("すべての働き方から台ごとの操作・旧形式の設定・表示�
     }
   }
   expect(adapters).toEqual(new Set(Object.keys(WORKER_PROFILES)));
+});
+
+it("起動方式ごとに表示名と登録元を同じ宣言から引く", () => {
+  expect(resolveAdapterKind("", "claude", "container")).toBe("claude-cloud");
+  expect(resolveAdapterKind("", "claude", "relay")).toBe("claude-local");
+  expect(agentKindLabel("claude-cli")).toBe("Claude（CLI）");
+  expect(resolveAdapterKind("", "claude-cloud", "relay")).toBe("claude-cloud");
+  expect(agentDefinition("constructor")).toBeUndefined();
 });
 
 it("提供先の鍵とモデルを使う種類はプロファイルが決める", () => {

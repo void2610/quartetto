@@ -61,6 +61,7 @@ interface Definition {
   usage?: { poolId: string; measureEveryMs: number; measuredBy: string };
   profile?: WorkerProfile;
   runner?: string;
+  byHost?: { relay: string; container: string };
 }
 
 const cli = { cli_path: "string", model: "string|null" } as const;
@@ -82,6 +83,7 @@ export const AGENT_CATALOG = {
     command: "claude",
     executable: "claude",
     runner: "claude-cli",
+    byHost: { relay: "claude-local", container: "claude-cloud" },
     config: {},
     legacy: platformHost(["darwin", "linux"]),
     usage: {
@@ -167,11 +169,6 @@ export type MeteredAdapter = (typeof AGENT_CATALOG)[MeteredKind]["usage"]["measu
 export const METERED_KINDS = AGENT_KINDS.filter(
   (kind): kind is MeteredKind => "usage" in AGENT_CATALOG[kind],
 );
-export type WorkerKind =
-  | Exclude<AgentKind, "conductor" | "claude">
-  | "claude-cli"
-  | "claude-local"
-  | "claude-cloud";
 const definitions: Record<AgentKind, Definition> = AGENT_CATALOG;
 
 export const AGENT_EXECUTABLES = [
@@ -195,9 +192,14 @@ export function localAgentDefaults(kind: string) {
 }
 
 export function agentDefinition(kind: string): Definition | undefined {
-  const agent =
-    kind === "claude-local" || kind === "claude-cloud" || kind === "claude-cli" ? "claude" : kind;
+  const agent = variantOf(kind)?.agent ?? kind;
   return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
+}
+
+export function hostAdapter(kind: string, start?: string): string {
+  if (!Object.hasOwn(definitions, kind)) return kind;
+  const mapping = definitions[kind as AgentKind].byHost;
+  return mapping ? mapping[start === "container" ? "container" : "relay"] : kind;
 }
 
 export function usesApiProvider(kind: string) {
@@ -209,10 +211,7 @@ export function agentPoolId(agent: { kind?: string; pool_id?: string | null }): 
 }
 
 export function agentKindLabel(kind: string): string {
-  if (kind === "claude-cli") return "Claude（CLI）";
-  if (kind === "claude-local") return "Claude（ローカル）";
-  if (kind === "claude-cloud") return "Claude（クラウド）";
-  return agentDefinition(kind)?.agentKindLabel ?? kind;
+  return variantOf(kind)?.label ?? agentDefinition(kind)?.agentKindLabel ?? kind;
 }
 
 export function limitHandoffOf(kind: string): AgentKind | null {
@@ -220,17 +219,38 @@ export function limitHandoffOf(kind: string): AgentKind | null {
   return handoff && Object.hasOwn(definitions, handoff) ? (handoff as AgentKind) : null;
 }
 
-// Claude の起動先は台によって決まる。台とエージェントを別々に持たない旧形式の設定もここから導出する。
+// 一つの担当に複数の起動方式がある場合は、方式ごとに実行と旧形式の設定を定義する
 const { claude, conductor, ...others } = AGENT_CATALOG;
-const adapters = {
-  ...others,
-  "claude-local": claude,
+const variants = {
+  "claude-local": {
+    agent: "claude",
+    label: "Claude（ローカル）",
+    legacy: claude.legacy,
+    profile: claude.profile,
+  },
   "claude-cli": {
+    agent: "claude",
+    label: "Claude（CLI）",
     legacy: claude.legacy,
     profile: { ...headless, model: "work_kind", hostFolder: true, workerPlugin: true },
   },
-  "claude-cloud": { legacy: { environment_id: "string" }, profile: claudeSession },
-} as const;
+  "claude-cloud": {
+    agent: "claude",
+    label: "Claude（クラウド）",
+    legacy: { environment_id: "string" },
+    profile: claudeSession,
+  },
+} as const satisfies Record<
+  string,
+  { agent: AgentKind; label: string; legacy: RequiredKeys; profile: WorkerProfile }
+>;
+
+function variantOf(kind: string) {
+  return Object.hasOwn(variants, kind) ? variants[kind as keyof typeof variants] : undefined;
+}
+
+const adapters = { ...others, ...variants };
+export type WorkerKind = keyof typeof adapters;
 export type ThreadKind = {
   [K in keyof typeof adapters]: (typeof adapters)[K]["profile"] extends { session: "browser" }
     ? K
