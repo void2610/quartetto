@@ -84,6 +84,10 @@ export async function diagnose(env: Env, offline = false) {
       "macOS が常駐ジョブの読み取りを制限する場合があります。~/src と ~/.config の利用を推奨します",
     );
   const roles = CONNECTION_ROLES.filter((role) => profile.token_files?.[role]);
+  if (roles.includes("runner") && !profile.operations)
+    fail(
+      "Runner の運用リポジトリがありません。quartetto init --repo owner/name を実行してください",
+    );
   if (!roles.length)
     fail("端末鍵がありません。quartetto setup または quartetto connection join を実行してください");
   let client: ReturnType<typeof hubClient> | undefined;

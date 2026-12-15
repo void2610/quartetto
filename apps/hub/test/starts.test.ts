@@ -370,6 +370,7 @@ async function withRunner(
           HOME: home,
           QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
           QT_RELAY_HOST: "mac-a",
+          QT_REPOSITORY: "sample-team/quartetto",
           ...(faults.muse ? { QT_MUSE_CONTROL_HOST: "mac-a" } : {}),
           QT_REQUEST_TOKEN_FILE: join(home, "request"),
           QT_RUNNER_TOKEN_FILE: join(home, "runner"),
@@ -394,8 +395,13 @@ async function withRunner(
       });
       child.stdin.end(args.includes("submit") ? JSON.stringify(request) : undefined);
       const [code, signal] = await once(child, "close");
-      if (kill) expect(signal, stderr).toBe("SIGKILL");
-      else expect(code, stderr).toBe(0);
+      if (kill) {
+        const failure =
+          signal === "SIGKILL"
+            ? null
+            : (await call(`starts/${request.request_id}`, undefined, "dot")).body;
+        expect(signal, failure?.reason ?? stderr).toBe("SIGKILL");
+      } else expect(code, stderr).toBe(0);
       return stdout;
     };
     const command = "mods/conductor/runner/request.ts";

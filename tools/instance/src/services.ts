@@ -40,6 +40,10 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
   const services = requested.length
     ? requested
     : SERVICES.filter((service) => profile.token_files?.[roles[service]]);
+  if (services.includes("runner") && !profile.operations)
+    throw new Error(
+      "Runner の運用リポジトリがありません。quartetto init --repo owner/name を実行してください",
+    );
   if (!services.length)
     throw new Error(
       "端末鍵がありません。quartetto setup または quartetto connection join を実行してください",

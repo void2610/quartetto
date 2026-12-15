@@ -19,7 +19,7 @@
 
 ## 運用するリポジトリ
 
-Conductor と Runner は `connection.json` の `operations` を参照する。リポジトリは GitHub の `owner/name` で指定する。`runner_owners` は自己ホスト型の GitHub Actions ランナーを監視する組織や個人、`organizer_environment_id` はクラウドで記憶の整理をする場合の環境 ID。どちらも省略できる。
+Conductor と Runner は `connection.json` の `operations` を参照する。移行先で Runner を使う場合は起動前に `./quartetto init --repo owner/name` で運用リポジトリを指定する。リポジトリは GitHub の `owner/name` で指定する。`runner_owners` は自己ホスト型の GitHub Actions ランナーを監視する組織や個人、`organizer_environment_id` はクラウドで記憶の整理をする場合の環境 ID。どちらも省略できる。
 
 ```json
 {
