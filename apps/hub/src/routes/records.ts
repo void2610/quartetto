@@ -887,6 +887,11 @@ export function recordRoutes() {
     const needsAttention = url.searchParams.get("needs_attention") === "1";
     const conditions = ["a.kind = 'pr'"];
     const binds: unknown[] = [];
+    const ref = url.searchParams.get("ref");
+    if (ref) {
+      conditions.push("a.ref = ?");
+      binds.push(ref);
+    }
     if (state) {
       conditions.push("a.state = ?");
       binds.push(state);

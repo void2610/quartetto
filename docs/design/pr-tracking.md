@@ -43,7 +43,7 @@ Hub は projects に status: active で登録されたリポジトリの webhook
 
 ## Conductor の役割
 
-Conductor は Worker の報告を確かめるとき、PR の artifact がタスクに結ばれているかを見る。結ばれていなければ (ブランチ名が上の形でない、など) artifact (kind: "pr") に task_id と lease_id を足す。報告の PR が Hub に無いままなら GitHub App の設定漏れを疑い、question_to_human を登録する。
+Conductor は Worker の報告を確かめるとき、PR の artifact がタスクに結ばれているかを見る。結ばれていなければ (ブランチ名が上の形でない、など) artifact (kind: "pr") に task_id と lease_id を足す。報告の URL を指定して `GET /v1/prs?ref=…` の照会に成功し、該当する PR がない場合だけ、GitHub App の連携についてタスクに確認事項を登録する。Worker の同じ報告を見直しても確認事項が重複しないように、lease と PR の URL で冪等キーを決める。
 
 実装: apps/hub/src/routes/github.ts (`resolveBranchLink`、`upsertPrArtifact`)、テスト: apps/hub/test/github.test.ts。
 

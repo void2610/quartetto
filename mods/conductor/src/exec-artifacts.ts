@@ -17,16 +17,22 @@ export async function linkReportedPr(
   if (status.state !== "finished" || !status.report?.pr) return;
   const fetch = caps.fetch;
   const ref = status.report.pr;
-  const prs = (await hubGet(fetch, hubUrl, "/v1/prs", { limit: "500" }).catch(() => ({
-    items: [] as { ref: string }[],
-  }))) as { items?: { ref: string }[] };
-  const found = (prs.items ?? []).some((p) => p.ref === ref);
-  if (!found) {
-    await hubPost(fetch, hubUrl, "/v1/agenda", {
-      kind: "question_to_human",
-      content: `PR ${ref} が Hub に記録されていません。GitHub App の設定 (webhook の配信先と対象リポジトリ) を確認してください`,
-      ref,
-    }).catch(() => undefined);
+  const prs = (await hubGet(fetch, hubUrl, "/v1/prs", { ref }).catch(() => null)) as {
+    items?: { ref: string }[];
+  } | null;
+  if (prs?.items && !prs.items.some((p) => p.ref === ref)) {
+    await hubPost(
+      fetch,
+      hubUrl,
+      "/v1/agenda",
+      {
+        kind: "question_to_human",
+        content: `PR ${ref} が Hub に記録されていません。GitHub App の設定 (webhook の配信先と対象リポジトリ) を確認してください`,
+        ref: ctx.lease.task_id ?? ref,
+        options: ["GitHub App の設定を確認しました", "この PR は連携の対象外です"],
+      },
+      `missing-pr:${ctx.lease.id}:${reportKeyOf({ pr: ref })}`,
+    ).catch(() => undefined);
   }
   await hubPut(fetch, hubUrl, "/v1/artifacts", {
     kind: "pr",

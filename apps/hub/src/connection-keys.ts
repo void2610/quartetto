@@ -122,7 +122,7 @@ async function runnerAllows(env: Env, device: string, req: Request) {
     if (
       path === `/v1/hosts/${device}` ||
       path === "/v1/deploys" ||
-      path === "/v1/prs" ||
+      (path === "/v1/prs" && !!searchParams.get("ref")) ||
       path === "/v1/ci/verify" ||
       path === "/v1/projects" ||
       (path === "/v1/leases" && searchParams.get("status") === "active")
@@ -146,6 +146,18 @@ async function runnerAllows(env: Env, device: string, req: Request) {
       .first());
   }
   if (req.method === "POST" && path === "/v1/media") return owns(searchParams.get("task_id"));
+  if (req.method === "POST" && path === "/v1/agenda") {
+    const body = await req
+      .clone()
+      .json<{ kind?: unknown; ref?: unknown; attachments?: unknown }>()
+      .catch(() => null);
+    return (
+      body?.kind === "question_to_human" &&
+      typeof body.ref === "string" &&
+      !body.attachments &&
+      (await owns(body.ref))
+    );
+  }
   if (req.method === "PUT" && path === "/v1/artifacts") {
     const body = await req
       .clone()
