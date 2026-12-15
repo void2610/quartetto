@@ -81,6 +81,7 @@ export interface PlistSpec {
   stderrPath: string;
   env?: Record<string, string>;
   runAtLoad: boolean;
+  restartOnFailure?: boolean;
 }
 
 /** LaunchAgent の plist を作る。1つのテンプレートリテラルで組み立てる */
@@ -105,7 +106,7 @@ ${args}
   </array>${workdirBlock}${envBlock}
   <key>StandardOutPath</key><string>${escapeXml(spec.stdoutPath)}</string>
   <key>StandardErrorPath</key><string>${escapeXml(spec.stderrPath)}</string>
-  <key>RunAtLoad</key><${spec.runAtLoad ? "true" : "false"}/>
+  <key>RunAtLoad</key><${spec.runAtLoad ? "true" : "false"}/>${spec.restartOnFailure ? "\n  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>" : ""}
 </dict>
 </plist>`;
 }

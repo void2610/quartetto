@@ -200,6 +200,9 @@ importers:
       '@quartetto/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@quartetto/qt-gui-run':
+        specifier: workspace:*
+        version: link:../qt-gui-run
       zod:
         specifier: ^3.25.0
         version: 3.25.76

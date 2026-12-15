@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@quartetto/core": "workspace:*",
+    "@quartetto/qt-gui-run": "workspace:*",
     "@quartetto/connection": "workspace:*",
     "zod": "^3.25.0"
   },
