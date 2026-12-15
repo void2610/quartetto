@@ -10,6 +10,7 @@ import type {
   ConsoleOrganizerSettings,
   ConsoleOrganizerSettingsResult,
 } from "@quartetto/core/pure/console";
+import { organizerUnavailable } from "@quartetto/core/pure/worker-profile";
 import { parseJson } from "./db/helpers.js";
 import { runDreamingOnDemand } from "./dreaming.js";
 import type { Env } from "./env.js";
@@ -187,10 +188,8 @@ export function memoryActions(db: D1Database, notifyInbox?: () => Promise<void>)
       computeCandidates(db, [], ""),
       nameMaps(),
     ]);
-    // プルダウンは「いま起こせる組」だけ。Conductor は Worker ではないので並べない
-    const workers = candidates.filter((c) => c.kind !== "conductor");
-    const choices: ConsoleOrganizerChoice[] = workers
-      .filter((c) => c.available)
+    const choices: ConsoleOrganizerChoice[] = candidates
+      .filter((c) => c.available && !organizerUnavailable(c.kind, c.host_id))
       .map((c) => ({
         agent_id: c.agent_id,
         provider_id: c.provider_id,
@@ -201,7 +200,7 @@ export function memoryActions(db: D1Database, notifyInbox?: () => Promise<void>)
     let waiting_reason: string | null = null;
     if (!isDefault(settings) && !choices.some((c) => sameTriple(c, settings))) {
       // 選んでいる組が起こせない間も、選択と待機の理由が見えるよう末尾に残す
-      const found = workers.find((c) => sameTriple(c, settings));
+      const found = candidates.find((c) => sameTriple(c, settings));
       const label = tripleLabel(settings, found?.name ?? null, names);
       choices.push({
         agent_id: settings.agent_id as string,
@@ -211,7 +210,8 @@ export function memoryActions(db: D1Database, notifyInbox?: () => Promise<void>)
         available: false,
       });
       waiting_reason = found
-        ? waitingReason(found.reason, settings, label, names)
+        ? (organizerUnavailable(found.kind, found.host_id) ??
+          waitingReason(found.reason, settings, label, names))
         : "選んだ担当がいま候補に出ていません";
     }
     const organizer: ConsoleOrganizerInfo = {
