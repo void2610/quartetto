@@ -79,6 +79,8 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT は、組が `GET /v1/candidates` の候補の組（エージェント・提供先・台）として出るかを確かめてから書く。候補に出ない組は 422 で断り、表は変えない。3つとも null の PUT は既定に戻すもので、候補の検査はしない。読みは HUB_TOKEN で通り、書き込みはプライマリの設定と同じく台のトークンでは通さず、HUB_TOKEN でだけ書ける。
 
+整理役の候補は Worker のプロファイル `organizerToken` で決まる。Claude API 互換はホストのファイル、Codex はタスク専用のディレクトリ内のファイルで認証する。Muse は一度だけ有効なコードを引き換えるため、作業用のホストを必要としない。この指定がない Worker は整理役の候補に含めない。既定のクラウドセッションは Worker の選択とは別に指定できる。
+
 ### 整理役のトークン
 
 クラウド以外の Worker で整理役を回すときは、HUB_TOKEN を渡さず、整理役の口だけに効く短い命のトークンを渡す。Hub の `organizer_tokens` は `id`・トークンの SHA-256（`token_hash`、引換前は null）・`lease_id`・期限（`expires_at`）・取り消し時刻（`revoked_at`）・引換コードの SHA-256（`redeem_code_hash`、null 可）・引換時刻（`redeemed_at`、null 可）・作成時刻（`created_at`）を持ち、平文は保存しない。寿命は発行から2時間で、引換しても延びない。期限切れ・取り消し済みのトークンは認証で 401 になり、通す口の一覧に無い口は 403 になる。
