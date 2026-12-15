@@ -12,6 +12,7 @@
   "packageManager": "pnpm@10.33.2",
   "private": true,
   "scripts": {
+    "qt:connection": "tsx tools/connection/src/cli.ts",
     "qt:request": "tsx mods/conductor/runner/request.ts",
     "qt:runner": "tsx mods/conductor/runner/main.ts",
     "build:mods": "tsx scripts/build-mods.ts",
