@@ -62,17 +62,18 @@ function waitingReason(
     case "provider_disabled":
       return `${who} は使わない設定です`;
     case "capacity_exceeded":
+      return `${label} は同時実行数の上限に達しています`;
     case "project_busy":
-      return `${label} の枠が満杯です`;
+      return "同じプロジェクトでほかの作業が進行中です";
     case "pool_paused":
       return `${who} は一時停止中です`;
     case "host_disabled":
     case "not_found":
       return host ? `${host} が使えません` : `${label} が使えません`;
     case "requirements_unmet":
-      return `${who} を起こせる台がありません`;
+      return `${who} を実行できるホストがありません`;
     default:
-      return "選んだ担当がいま起こせません";
+      return "現在、この担当では記憶を整理できません";
   }
 }
 
@@ -212,7 +213,7 @@ export function memoryActions(db: D1Database, notifyInbox?: () => Promise<void>)
       waiting_reason = found
         ? (organizerUnavailable(found.kind, found.host_id) ??
           waitingReason(found.reason, settings, label, names))
-        : "選んだ担当がいま候補に出ていません";
+        : "選択中の担当を利用できません";
     }
     const organizer: ConsoleOrganizerInfo = {
       last_run_at: null,

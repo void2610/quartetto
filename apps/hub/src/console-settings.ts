@@ -136,9 +136,12 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     const missing = [...known].filter((id) => !unique.includes(id));
     const unknown = unique.filter((id) => !known.has(id));
     if (unique.length !== ids.length || missing.length > 0 || unknown.length > 0) {
-      throw new Error(
-        `並びの指定が不正です (すべての${label}を1回ずつ並べる。抜け: ${missing.join(", ") || "なし"}、知らない: ${unknown.join(", ") || "なし"})`,
-      );
+      const issues = [
+        missing.length ? `一覧に含まれていない ID（${missing.join("、")}）があります。` : "",
+        unknown.length ? `未登録の ID（${unknown.join("、")}）があります。` : "",
+        unique.length !== ids.length ? "同じ ID が複数回指定されています。" : "",
+      ];
+      throw new Error(`${label}の並び順を保存できません。${issues.join("")}`);
     }
     const statements = unique.map((id, i) =>
       db.prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ?`).bind((i + 1) * 10, id),
@@ -150,7 +153,8 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
 
   const reorderAgents = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("agents", "エージェント", ids);
-  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> => reorderRows("hosts", "台", ids);
+  const reorderHosts = (ids: string[]): Promise<{ ok: boolean }> =>
+    reorderRows("hosts", "ホスト", ids);
   const reorderProviders = (ids: string[]): Promise<{ ok: boolean }> =>
     reorderRows("providers", "提供先", ids);
 
