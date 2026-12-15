@@ -197,7 +197,11 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
     runner_request_id: key,
   });
   const ts = now();
-  const guard = "request_id=? AND version=? AND lease_id=? AND host_id=?";
+  const guard = `request_id=? AND version=? AND lease_id=? AND host_id=?${
+    update.status === "finished"
+      ? " AND EXISTS (SELECT 1 FROM leases AS owner WHERE owner.id=worker_starts.lease_id AND owner.instruction_pending=0)"
+      : ""
+  }`;
   const params = [key, row.version, update.lease_id, host];
   const condition = `EXISTS (SELECT 1 FROM worker_starts WHERE ${guard})`;
   const event = (type: string, payload: unknown) =>

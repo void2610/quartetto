@@ -1,0 +1,164 @@
+import {
+  type ClaimedInstruction,
+  DELIVERY_TIMEOUT_MS,
+  INSTRUCTION_MAX_CHARS,
+  type InstructionInput,
+  type WorkerInstruction,
+  instructionTiming,
+} from "@quartetto/core/pure/worker-instruction";
+import { z } from "zod";
+import { now } from "./db/helpers.js";
+import { ApiError, notFound } from "./errors.js";
+
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+export const instructionBody = z
+  .object({
+    request_id: id,
+    task_id: id,
+    text: z.string().trim().min(1).max(INSTRUCTION_MAX_CHARS),
+  })
+  .strict();
+export const receiver = z.object({ task_id: id, runner_request_id: id.optional() }).strict();
+export const claimBody = receiver.extend({
+  turn_ended: z.boolean(),
+  request_id: id.optional(),
+  revision: z.number().int().nonnegative().optional(),
+});
+export const resultBody = receiver.extend({
+  delivery_id: z.string().uuid(),
+  state: z.enum(["delivered", "failed", "unknown"]),
+  detail: z.string().max(300).optional(),
+});
+export const sealBody = receiver.extend({
+  revision: z.number().int().nonnegative(),
+  cancel: z.boolean().optional(),
+});
+const fields = "request_id,task_id,lease_id,text,timing,state,detail,created_at,updated_at";
+const open = `l.status='active' AND l.instruction_closed=0 AND t.project_id=l.project_id AND t.status NOT IN ('done','cancelled')
+  AND json_extract(l.external_ref,'$.organizer') IS NOT 1 AND json_extract(t.data,'$.organizer') IS NOT 1`;
+const mismatch = () => new ApiError("stale_base", "指示の宛先か作業の状態が変わっています");
+
+export async function instructionsFor(
+  db: D1Database,
+  filter: { task_id: string } | { lease_id: string },
+) {
+  const task = "task_id" in filter;
+  const { results } = await db
+    .prepare(
+      `SELECT ${fields} FROM worker_instructions WHERE ${task ? "task_id" : "lease_id"}=? ORDER BY seq DESC LIMIT 50`,
+    )
+    .bind(task ? filter.task_id : filter.lease_id)
+    .all<WorkerInstruction>();
+  return results;
+}
+
+export async function enqueueInstruction(db: D1Database, input: InstructionInput) {
+  const { lease_id, ...body } = input;
+  const { request_id, task_id, text } = instructionBody.parse(body);
+  const existing = async () => {
+    const row = await db
+      .prepare(`SELECT ${fields} FROM worker_instructions WHERE request_id=?`)
+      .bind(request_id)
+      .first<WorkerInstruction>();
+    if (row && (row.task_id !== task_id || row.lease_id !== lease_id || row.text !== text))
+      throw new ApiError("already_exists", "同じ指示 ID で別の作業や本文を指定できません");
+    return row;
+  };
+  const prior = await existing();
+  if (prior) return prior;
+  const agent = await db
+    .prepare(
+      "SELECT a.kind,h.start FROM leases l JOIN agents a ON a.id=l.agent_id LEFT JOIN hosts h ON h.id=l.host_id WHERE l.id=? AND l.task_id=?",
+    )
+    .bind(lease_id, task_id)
+    .first<{ kind: string; start: string | null }>();
+  if (!agent) throw notFound("lease");
+  const timing = instructionTiming(agent.kind, agent.start ?? undefined);
+  if (!timing) throw new ApiError("validation_failed", "追加指示に対応するアダプターがありません");
+  const ts = now();
+  const row = await db
+    .prepare(`INSERT INTO worker_instructions(request_id,task_id,lease_id,text,timing,state,created_at,updated_at)
+    SELECT ?,t.id,l.id,?,?,'queued',?,? FROM leases l JOIN tasks t ON l.task_id=t.id
+    WHERE l.id=? AND t.id=? AND ${open}
+    ON CONFLICT(request_id) DO NOTHING RETURNING ${fields}`)
+    .bind(request_id, text, timing, ts, ts, lease_id, task_id)
+    .first<WorkerInstruction>();
+  const stored = row ?? (await existing());
+  if (!stored) throw mismatch();
+  return stored;
+}
+
+export async function claimInstruction(
+  db: D1Database,
+  leaseId: string,
+  input: z.infer<typeof claimBody>,
+) {
+  const ts = now();
+  const cutoff = new Date(Date.parse(ts) - DELIVERY_TIMEOUT_MS).toISOString();
+  const delivery = crypto.randomUUID();
+  // 送信後の切断は再試行すると二重に適用される。期限を超えたら未確認にして次の指示に進む。
+  const [, claimed] = await db.batch([
+    db
+      .prepare(`UPDATE worker_instructions SET state='unknown',detail='送信結果を確認できませんでした',updated_at=?
+      WHERE lease_id=? AND task_id=? AND state='sending' AND updated_at<=?`)
+      .bind(ts, leaseId, input.task_id, cutoff),
+    db
+      .prepare(`UPDATE worker_instructions SET state='sending',delivery_id=?,updated_at=?
+      WHERE seq=(SELECT seq FROM worker_instructions WHERE lease_id=? AND state IN ('queued','sending') ORDER BY seq LIMIT 1)
+      AND state='queued' AND task_id=? AND (timing='midway' OR ?=1) AND (? IS NULL OR request_id=?)
+      AND EXISTS (SELECT 1 FROM leases l JOIN tasks t ON l.task_id=t.id WHERE l.id=? AND t.id=?
+        AND (? IS NULL OR l.instruction_revision=?) AND ${open}) RETURNING ${fields},delivery_id`)
+      .bind(
+        delivery,
+        ts,
+        leaseId,
+        input.task_id,
+        input.turn_ended ? 1 : 0,
+        input.request_id ?? null,
+        input.request_id ?? null,
+        leaseId,
+        input.task_id,
+        input.revision ?? null,
+        input.revision ?? null,
+      ),
+  ]);
+  return (claimed?.results[0] as unknown as ClaimedInstruction | undefined) ?? null;
+}
+
+export async function recordDelivery(
+  db: D1Database,
+  leaseId: string,
+  input: z.infer<typeof resultBody>,
+) {
+  const keys = [leaseId, input.task_id, input.delivery_id];
+  const row = await db
+    .prepare(`UPDATE worker_instructions SET state=?,detail=?,updated_at=?
+    WHERE lease_id=? AND task_id=? AND delivery_id=? AND state='sending' RETURNING ${fields}`)
+    .bind(input.state, input.detail ?? null, now(), ...keys)
+    .first<WorkerInstruction>();
+  if (row) return row;
+  const prior = await db
+    .prepare(
+      `SELECT ${fields} FROM worker_instructions WHERE lease_id=? AND task_id=? AND delivery_id=?`,
+    )
+    .bind(...keys)
+    .first<WorkerInstruction>();
+  if (prior?.state !== input.state) throw mismatch();
+  return prior;
+}
+
+export async function sealInstructions(
+  db: D1Database,
+  leaseId: string,
+  input: z.infer<typeof sealBody>,
+) {
+  // 終了の照会と後片付けの間に受けた指示を取りこぼさない。
+  const result = await db
+    .prepare(`UPDATE leases SET instruction_closed=1,updated_at=? WHERE id=? AND task_id=? AND status='active'
+    AND ((instruction_revision=? AND instruction_pending=0) OR ?=1)`)
+    .bind(now(), leaseId, input.task_id, input.revision, input.cancel ? 1 : 0)
+    .run();
+  if (!result.meta.changes)
+    throw new ApiError("stale_base", "追加指示が届いています。Worker の状態を確認してください");
+  return { ok: true };
+}

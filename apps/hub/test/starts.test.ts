@@ -116,6 +116,44 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await call("leases?status=active", undefined, key)).body.items).toEqual([
     { id: lease_id, project_id: "quartetto" },
   ]);
+  const route = `leases/${lease_id}/instructions`;
+  const owner = { task_id: a.body.task_id, runner_request_id: "example" };
+  const extra = {
+    task_id: a.body.task_id,
+    request_id: "acceptance",
+    text: "テストを足してください",
+  };
+  expect((await call(route, extra, key)).status).toBe(403);
+  expect((await call(route, extra)).body.state).toBe("queued");
+  expect((await call(`${route}/claim`, { task_id: a.body.task_id, turn_ended: true })).status).toBe(
+    409,
+  );
+  expect((await call(`${route}/claim`, { ...owner, turn_ended: true }, "other")).status).toBe(403);
+  expect(
+    (
+      await call(
+        `${runner}example/report`,
+        {
+          lease_id,
+          version,
+          status: "finished",
+          result: { lease_id, task_id: a.body.task_id, status: "done" },
+        },
+        key,
+      )
+    ).status,
+  ).toBe(409);
+  const delivery = await call(`${route}/claim`, { ...owner, turn_ended: true }, key);
+  expect(delivery.body.item.text).toBe(extra.text);
+  expect(
+    (
+      await call(
+        `${route}/result`,
+        { ...owner, delivery_id: delivery.body.item.delivery_id, state: "delivered" },
+        key,
+      )
+    ).status,
+  ).toBe(200);
   const question = {
     kind: "question_to_human",
     content: "GitHub App の設定を確認してください",

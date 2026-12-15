@@ -242,6 +242,7 @@ export const leasePatchSchema = z.object({
 });
 
 export const leaseReleaseSchema = z.object({
+  cancel_pending: z.boolean().optional(),
   reason: z.string().optional(),
 });
 
