@@ -6,11 +6,10 @@ import { leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 
-import { archiveMuseThread } from "./adapters/muse.js";
+import { adapterSteps } from "./adapters/registry.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
-import { closeMuseUnity } from "./muse-unity.js";
 import {
   cleanupOrganizerLease,
   isOrganizerLease,
@@ -18,7 +17,6 @@ import {
 } from "./organizer-lease.js";
 import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
-import { archiveLeaseSession } from "./session-archive.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 import { checkWorkloadBudget } from "./workload-budget.js";
 
@@ -125,25 +123,6 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
   },
 };
 
-// 閉じた・取り消した・起動に失敗した Worker のセッションを残さない。人間が開いたセッションは lease に結びつかないので触れない
-export const CLAUDE_SESSION_STEP: LifecycleStep = {
-  name: "claude-session",
-  appliesTo: (lease) => profileOf(lease)?.session === "claude",
-  cleanup: archiveLeaseSession,
-};
-
-export const MUSE_THREAD_STEP: LifecycleStep = {
-  name: "muse-thread",
-  appliesTo: (lease) => profileOf(lease)?.session === "browser",
-  cleanup: archiveMuseThread,
-};
-
-export const MUSE_UNITY_STEP: LifecycleStep = {
-  name: "muse-unity",
-  appliesTo: (lease) => profileOf(lease)?.session === "browser",
-  cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
-};
-
 // Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。エージェントの種類によらない
 export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
   name: "muse-thread-words",
@@ -203,10 +182,8 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   SYMPTOM_ACCEPTANCE_STEP,
   RESEARCH_FOLLOW_UP_STEP,
   UNPUSHED_WORK_STEP,
-  CLAUDE_SESSION_STEP,
+  ...adapterSteps(),
   COMPANION_PROCESSES_STEP,
-  MUSE_THREAD_STEP,
-  MUSE_UNITY_STEP,
   MUSE_THREAD_WORDS_STEP,
   PROGRESS_ARTIFACT_STEP,
   RECORDING_STEP,

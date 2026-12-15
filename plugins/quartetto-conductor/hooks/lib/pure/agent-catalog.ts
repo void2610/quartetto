@@ -9,7 +9,7 @@ export interface ThreadTarget {
 // Hub・Conductor・Console が共有する宣言。実行に必要な関数は各アダプターで実装する。
 export type WorkerProfile = (
   | { session: "browser"; thread: ThreadTarget }
-  | { session: "claude" | "cli"; thread?: never }
+  | { session: "remote" | "cli"; thread?: never }
 ) & {
   hostFolder: boolean;
   workerPlugin?: boolean;
@@ -23,7 +23,7 @@ export type WorkerProfile = (
 };
 
 const claudeSession = {
-  session: "claude",
+  session: "remote",
   hostFolder: false,
   model: "work_kind",
   reuse: true,
