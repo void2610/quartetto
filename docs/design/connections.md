@@ -64,3 +64,23 @@ Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用�
 | `hub` | Conductor の通常操作と中継の利用。接続用の鍵や Muse の鍵の管理、Runner の取得・報告は不可 |
 
 `GET /v1/connections/self` は接続した鍵の用途を返す。招待の発行、鍵の一覧と失効は管理用の `HUB_TOKEN` に限る。`POST /v1/connections/redeem` は招待を Bearer で受け、15 分以内に一度だけ端末鍵を返す。応答をキャッシュしない。失効時は招待と鍵のハッシュを消し、Relay の接続には鍵 ID をタグとして付けて対象の接続だけを閉じる。旧方式の環境変数で渡した共通の鍵はそれぞれの管理先で失効させる。
+
+## 管理端末から招待する
+
+管理端末の `hub` 用の鍵には `HUB_TOKEN` を指定する。新端末に渡すのは招待ファイル 1 つだけでよい。接続先を含むファイルなので、発行元を確認できる経路で本人だけに渡す。招待の有効期限は 15 分で、引き換えは 1 回限り。招待中の鍵も `revoke` で取り消せる。
+
+```sh
+qt-connection invite request laptop ./request.invite
+qt-connection list
+```
+
+新端末では次のコマンドを実行する。`join` は接続先が未設定なら招待から設定し、`runner` と `relay` ではホスト ID も設定する。一致しない接続先、ホスト、既存の外部管理の鍵がある場合は引き換える前に止まる。招待ファイルと保存した鍵の権限は `0600`。引き換えた後の招待ファイルは破棄できる。
+
+```sh
+qt-connection join ./request.invite
+qt-connection check request
+```
+
+更新時は管理端末で同じ用途の招待をもう一度発行する。新しい招待を `qt-connection join ./next.invite --replace` で登録し、`check` が返す鍵 ID を確かめてから管理端末で `qt-connection revoke <旧鍵ID>` を実行する。`list` は鍵 ID、端末名、用途、状態、発行時刻を表示する。引き換え中の通信断などで鍵の保存を確認できなければ、管理端末からその ID を失効させて招待を作り直す。
+
+`check` は Hub が認証した用途とホスト設定を照合する。CLI のインストール状態や接続先の Worker の稼働状況は検査しない。`export` は招待の情報も含めない。Nix でビルドした実行ファイルを使わない場合は `qt-connection` を `pnpm -s qt:connection` に読み替える。
