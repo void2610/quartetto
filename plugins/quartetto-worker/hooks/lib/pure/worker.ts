@@ -7,7 +7,9 @@ import type { DeliveryResult } from "./worker-instruction.js";
 import {
   WORKER_PROFILES,
   type WorkerKind,
+  isRunnerKind,
   resolveAdapterKind,
+  runnerAdapterKind,
   workerProfile,
 } from "./worker-profile.js";
 
@@ -236,6 +238,8 @@ const PROVIDER_KEYS = new Set(["api_key_file", "base_url", "auth_env"]);
 
 /** アダプターを選ぶ種類。エージェントの種類で選び、Claude は台の起こし方で手元か入れ物かを分ける */
 export function adapterKindOf(ctx: LeaseWithContext): string {
+  if (ctx.lease.external_ref?.runner_request_id && ctx.agent && isRunnerKind(ctx.agent.kind))
+    return runnerAdapterKind(ctx.agent.kind);
   return resolveAdapterKind(ctx.worker.kind, ctx.agent?.kind, ctx.host?.start);
 }
 

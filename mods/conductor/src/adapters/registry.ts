@@ -5,6 +5,7 @@ import type { Caps } from "../caps.js";
 import { readAgyUsage } from "./antigravity-usage.js";
 import { createAntigravityAdapter } from "./antigravity.js";
 import { createClaudeApiAdapter } from "./claude-api.js";
+import { createClaudeCliAdapter } from "./claude-cli.js";
 import { createClaudeCloudAdapter } from "./claude-cloud.js";
 import { createClaudeLocalAdapter } from "./claude-local.js";
 import { readClaudeUsage } from "./claude-usage.js";
@@ -22,6 +23,7 @@ type Registration<K extends WorkerKind> = { create: Factory } & (K extends
   : { measure?: never });
 
 const adapters: { [K in WorkerKind]: Registration<K> } = {
+  "claude-cli": { create: createClaudeCliAdapter },
   "claude-cloud": { create: createClaudeCloudAdapter },
   "claude-local": { create: createClaudeLocalAdapter, measure: readClaudeUsage },
   "claude-api": { create: createClaudeApiAdapter },

@@ -7,9 +7,11 @@ import {
 } from "../src/pure/agent-catalog.js";
 import {
   WORKER_PROFILES,
+  isRunnerKind,
   organizerTokenMode,
   organizerUnavailable,
   resolveAdapterKind,
+  runnerAdapterKind,
   workerOperations,
 } from "../src/pure/worker-profile.js";
 import { WORKER_CONFIG_KEYS } from "../src/pure/worker.js";
@@ -19,6 +21,11 @@ it("すべての働き方から台ごとの操作・旧形式の設定・表示�
   for (const kind of AGENT_KINDS) {
     expect(agentDefinition(kind)?.label).toBeTruthy();
     if (kind === "conductor") continue;
+    if (isRunnerKind(kind)) {
+      const runner = runnerAdapterKind(kind);
+      adapters.add(runner);
+      expect(agentDefinition(runner)).toBe(agentDefinition(kind));
+    }
     for (const start of ["container", "ssh"]) {
       const adapter = resolveAdapterKind("", kind, start);
       adapters.add(adapter);
@@ -43,7 +50,7 @@ it("追加のプラグインと整理役の認証方式は実際の起動方法�
       .filter(([, profile]) => profile.workerPlugin)
       .map(([kind]) => kind)
       .sort(),
-  ).toEqual(["claude-api", "claude-local"]);
+  ).toEqual(["claude-api", "claude-cli", "claude-local"]);
   expect(organizerTokenMode("claude-api")).toBe("file");
   expect(organizerTokenMode("codex")).toBe("directory");
   expect(organizerTokenMode("muse")).toBe("redeem");

@@ -94,12 +94,13 @@ export function claudeInvocation(
   lease: LeaseWithContext,
   opts: CliRunOptions,
   model: string | null,
+  permissions: "acceptEdits" | "bypassPermissions" = "bypassPermissions",
 ) {
   const promptFile = opts.resumeSessionId ? "followup.txt" : "brief.txt";
   return [
     opts.binaryShell,
     "-p --output-format stream-json --verbose --input-format stream-json --replay-user-messages",
-    "--permission-mode bypassPermissions",
+    `--permission-mode ${permissions}`,
     `--settings "${localPaths(lease).settings}"`,
     // user スコープに入れず、この Worker の claude だけに quartetto-worker を読み込ませる
     workerPluginDirArg(lease),

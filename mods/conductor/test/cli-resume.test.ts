@@ -7,6 +7,7 @@ import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { expect, it, vi } from "vitest";
 import { antigravitySpec } from "../src/adapters/antigravity.js";
 import { claudeApiSpec } from "../src/adapters/claude-api.js";
+import { claudeCliSpec } from "../src/adapters/claude-cli.js";
 import { createHeadlessCliAdapter } from "../src/adapters/cli-common.js";
 import { codexSpec } from "../src/adapters/codex.js";
 import type { Caps } from "../src/caps.js";
@@ -26,12 +27,12 @@ const scenarios = [
     option: "--conversation",
     event: { event: "step_update", step_update: { step_type: "tool", tool_name: "作業中" } },
   },
-  {
-    spec: claudeApiSpec,
+  ...[claudeApiSpec, claudeCliSpec].map((spec) => ({
+    spec,
     init: { type: "system", subtype: "init", session_id: "thread-01" },
     option: "--resume",
     event: { type: "assistant", message: { content: [{ type: "text", text: "作業中" }] } },
-  },
+  })),
 ];
 
 it.each(scenarios)("$spec.kind の途中送信の宣言と入力方式が一致する", ({ spec }) => {
@@ -74,7 +75,7 @@ it.each(scenarios)(
       },
       project: { id: "test", repo: "example/test", config: PROJECT_CONFIG },
     };
-    const adapter = createHeadlessCliAdapter(caps, spec);
+    const adapter = createHeadlessCliAdapter(caps, { ...spec, binary: path("cli") });
     try {
       write("key", "placeholder");
       write(
@@ -95,6 +96,7 @@ it.each(scenarios)(
       write(
         "cli",
         `#!/bin/sh
+if [ "$1" = auth ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'; exit 0; fi
 printf '%s\\n' "$@" > "$HOME/args"
 if [ "$1" = "-p" ] && [ "$2" = "--output-format" ]; then IFS= read -r message; printf %s "$message" > "$HOME/message"; elif [ "$1" = "-p" ]; then printf %s "$2" > "$HOME/message"; else cat > "$HOME/message"; fi
 exit 12

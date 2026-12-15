@@ -35,7 +35,9 @@ pnpm -s qt:request status readme-review-01
 
 ### Worker の指定
 
-`kind` は `codex`（省略時）、`antigravity`（agy）、`claude-api` から選ぶ。`claude-api` に限り `provider_id` で登録済みの提供先を指定できる。省略時は空き、ホストにある鍵と設定した優先順で選ぶ。鍵や接続先の URL は依頼に含めない。接続した Runner が申告する `kinds` と Worker のプロファイルの両方に合う依頼だけが対象になる。種類の申告がない Runner には Codex だけを割り当てる。
+`kind` は `codex`（省略時）、`antigravity`（agy）、`claude`（契約）、`claude-api` から選ぶ。`claude-api` に限り `provider_id` で登録済みの提供先を指定できる。省略時は空き、ホストにある鍵と設定した優先順で選ぶ。鍵や接続先の URL は依頼に含めない。接続した Runner が申告する `kinds` と Worker のプロファイルの両方に合う依頼だけが対象になる。種類の申告がない Runner には Codex だけを割り当てる。
+
+`claude` は実行ホストで Claude Code にログインした契約を使う。Runner は開始と再開の前に認証方式を確認し、API の鍵や別の接続先へ切り替えない。契約の利用量は通常の Claude と同じ枠で扱う。Mod が直接管理する Claude のローカル・クラウドセッションは従来の操作方法を使う。
 
 ## Mac での実行と復旧
 
