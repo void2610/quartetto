@@ -1,5 +1,6 @@
 import { Check, CircleAlert, MoreHorizontal, Undo2 } from "lucide-react";
 import * as React from "react";
+import { createPortal } from "react-dom";
 
 // ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
 export interface CtxMenuItem {
@@ -182,9 +183,22 @@ export function CtxTarget({
   );
 }
 
+// Radix は開いているシートの外を読み上げとキーボード操作の対象から外す。
+const MenuLayer = React.createContext<React.RefCallback<HTMLDivElement> | null>(null);
+
+export function SheetMenuLayer() {
+  return <div ref={React.useContext(MenuLayer)} style={{ display: "contents" }} />;
+}
+
 /** 開いているメニューと「コピーしました」の知らせを描く (AppView の内側に置く) */
 export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
+  const [layer, setLayer] = React.useState<HTMLDivElement | null>(null);
+  const placeLayer = React.useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    setLayer(node);
+    return () => setLayer((current) => (current === node ? null : current));
+  }, []);
   const [toast, setToast] = React.useState<Toast | null>(null);
   const [pendingDelete, setPendingDelete] = React.useState<UndoableDeleteRequest | null>(null);
   const [undoToast, setUndoToast] = React.useState<{ message: string; undo: () => void } | null>(
@@ -263,7 +277,7 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   const api = React.useMemo(
     () => ({
       open: (state: CtxMenuState) => {
-        returnFocusRef.current = document.activeElement;
+        returnFocusRef.current = state.anchor ?? document.activeElement;
         setMenu(state);
       },
     }),
@@ -301,7 +315,7 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!menu) return;
     const items = menuRef.current?.querySelectorAll<HTMLButtonElement>("[data-ctx-item]");
-    items?.[0]?.focus();
+    items?.[0]?.focus({ preventScroll: true });
     const close = () => setMenu(null);
     const onPointerDown = (e: PointerEvent) => {
       // 下から出るメニューの幕は click で閉じる。押した瞬間に消すと、指を離した click が下の行へ抜ける
@@ -357,9 +371,8 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
         </button>
       </React.Fragment>
     ));
-  return (
-    <CtxMenuApi.Provider value={api}>
-      <UndoableDeleteApi.Provider value={undoApi}>{children}</UndoableDeleteApi.Provider>
+  const overlays = (
+    <>
       {menu ? (
         menu.sheet ? (
           <>
@@ -444,6 +457,14 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
           {toast.text}
         </output>
       ) : null}
+    </>
+  );
+  return (
+    <CtxMenuApi.Provider value={api}>
+      <MenuLayer.Provider value={placeLayer}>
+        <UndoableDeleteApi.Provider value={undoApi}>{children}</UndoableDeleteApi.Provider>
+      </MenuLayer.Provider>
+      {layer ? createPortal(overlays, layer) : overlays}
     </CtxMenuApi.Provider>
   );
 }

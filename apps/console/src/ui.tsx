@@ -12,7 +12,7 @@ import type { AppProps } from "./app-props.js";
 import { ImageViewerHost } from "./attachments.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { ConductorChip, ConductorPowerButton, powerStatusDot } from "./conductor-power.js";
-import { CtxMenuHost, keepSheetForCtxMenu } from "./context-menu.js";
+import { CtxMenuHost, SheetMenuLayer, keepSheetForCtxMenu } from "./context-menu.js";
 import { useDecisionSession } from "./decisions.js";
 import { ProjectLabelDialog } from "./project-label.js";
 import { RouteContent } from "./route-content.js";
@@ -206,10 +206,12 @@ export function AppView(props: AppProps) {
               side="left"
               className="sidebar-sheet overflow-y-auto"
               onInteractOutside={keepSheetForCtxMenu}
+              onEscapeKeyDown={keepSheetForCtxMenu}
             >
               {/* FIX-61 (6): 見出しの行はブランド行と重複するので画面には出さない */}
               <SheetTitle className="sr-only">メニュー</SheetTitle>
               <SidebarContent vm={vm} snapshot={snapshot} now={now} route={route} />
+              <SheetMenuLayer />
             </SheetContent>
           </Sheet>
           <main className="center" data-drop-zone key={routeKey}>
@@ -275,6 +277,7 @@ export function AppView(props: AppProps) {
               side="right"
               className="panel-sheet overflow-y-auto"
               onInteractOutside={keepSheetForCtxMenu}
+              onEscapeKeyDown={keepSheetForCtxMenu}
             >
               <SheetTitle className="sr-only">作業パネル</SheetTitle>
               <RightPanelContent
@@ -286,6 +289,7 @@ export function AppView(props: AppProps) {
                 tab={panelTab}
                 onTabChange={setPanelTab}
               />
+              <SheetMenuLayer />
             </SheetContent>
           </Sheet>
           <SearchPalette
