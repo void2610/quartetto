@@ -173,6 +173,16 @@ afterAll(async () => {
   await mf.dispose();
 });
 
+const working = async (task: string, lease: string) => {
+  const res = await post("/v1/events", {
+    type: "worker.status",
+    task_id: task,
+    lease_id: lease,
+    payload: { state: "working" },
+  });
+  expect(res.status).toBe(201);
+};
+
 describe("health と認証 (H-03)", () => {
   it("health は認証なしで 200", async () => {
     const res = await req("/v1/health", {}, false);
@@ -366,16 +376,6 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   const statusOf = async (id: string) =>
     ((await req(`/v1/tasks/${id}`)).body as { status: string }).status;
-  const working = async (task: string, lease: string) => {
-    const res = await post("/v1/events", {
-      type: "worker.status",
-      task_id: task,
-      lease_id: lease,
-      payload: { state: "working" },
-    });
-    expect(res.status).toBe(201);
-  };
-
   it("working の後にコミットの成果物が付いてから lease を閉じたら (stopped)、完了になる", async () => {
     await makeAgent("ex-stop-artifact", { capabilities: ["coding"] });
     const task = await workerTask("成果物を付けて閉じた");
@@ -708,12 +708,21 @@ describe("Lease の取得 (6.5, 6.6)", () => {
       activity_text: "元の依頼の進捗",
       last_activity_at: new Date().toISOString(),
     });
+    await working(first, id);
     const changed = await patch(url, { task_id: next });
     expect(changed.body).toMatchObject({
       task_id: next,
       activity_text: null,
       last_activity_at: null,
     });
+    const late = await post("/v1/events", {
+      type: "worker.status",
+      task_id: first,
+      lease_id: id,
+      payload: { state: "finished", report_status: "done" },
+    });
+    expect(late.status).toBe(409);
+    await working(next, id);
     expect((await req(`/v1/tasks/${first}`)).body).toMatchObject({ status: "interrupted" });
     expect((await req(`/v1/tasks/${next}`)).body).toMatchObject({ status: "in_progress" });
     await patch(url, { task_id: next, activity_text: "次の作業" });

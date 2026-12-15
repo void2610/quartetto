@@ -651,12 +651,19 @@ export function recordRoutes() {
   // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
   app.post("/events", async (c) => {
     const input = eventCreateSchema.parse(await c.req.json());
-    const seq = await addEvent(
-      c.env.DB,
-      { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null },
-      input.type,
-      input.payload ?? {},
-    );
+    const ref = { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null };
+    const payload = input.payload ?? {};
+    // 付け替えと前の監視結果の到着が重なるため、担当の照合と書き込みを分けない。
+    const seq =
+      input.type === "worker.status" && ref.leaseId
+        ? await c.env.DB.prepare(
+            `INSERT INTO events (task_id,lease_id,type,payload,created_at)
+             SELECT task_id,id,?,?,? FROM leases WHERE id=? AND task_id IS ? RETURNING seq`,
+          )
+            .bind(input.type, stringifyJson(payload), now(), ref.leaseId, ref.taskId)
+            .first<number>("seq")
+        : await addEvent(c.env.DB, ref, input.type, payload);
+    if (!seq) throw new ApiError("stale_base", "Worker の担当タスクが変わっています");
     // Worker が報告して終えたら、lease を閉じる前でもタスクを済み (かレビュー待ち) にする
     if (input.type === "worker.status" && input.task_id) {
       await recomputeTaskState(c.env, input.task_id);
