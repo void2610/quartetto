@@ -32,6 +32,9 @@ export interface LeaseRow {
   updated_at: string;
   released_at: string | null;
   release_reason: string | null;
+  instruction_revision?: number;
+  instruction_pending?: number;
+  instruction_closed?: number;
   activity_text?: string | null;
   last_activity_at?: string | null;
   agent_id?: string | null;
@@ -49,6 +52,9 @@ export const leaseOut = (r: LeaseRow) => ({
   updated_at: r.updated_at,
   released_at: r.released_at,
   release_reason: r.release_reason,
+  instruction_revision: r.instruction_revision ?? 0,
+  instruction_pending: r.instruction_pending ?? 0,
+  instruction_closed: r.instruction_closed === 1,
   activity_text: r.activity_text ?? null,
   last_activity_at: r.last_activity_at ?? null,
   agent_id: r.agent_id ?? null,
@@ -664,15 +670,29 @@ export function leaseRoutes() {
     const input = leasePatchSchema.parse(await c.req.json());
     if (input.external_ref_patch && "runner_request_id" in input.external_ref_patch)
       throw new ApiError("forbidden", "Runner の所有者は変更できません");
-    if (input.task_id) await getTask(db, input.task_id);
+    if (input.task_id) {
+      const task = await getTask(db, input.task_id);
+      if (
+        input.task_id !== lease.task_id &&
+        (task.project_id !== lease.project_id ||
+          (await db
+            .prepare(
+              "SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held')",
+            )
+            .bind(input.task_id)
+            .first()))
+      )
+        throw new ApiError("stale_base", "担当できるタスクが変わっています");
+    }
     const mergedRef = {
       ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
       ...(input.external_ref_patch ?? {}),
     };
     // activity_text / last_activity_at は指定されたときだけ更新する (1文・値2つだけなので D1 の上限に影響しない)
-    await db
+    const changedTask = input.task_id !== undefined && input.task_id !== lease.task_id;
+    const patch = await db
       .prepare(
-        "UPDATE leases SET external_ref = ?, task_id = ?, activity_text = ?, last_activity_at = ?, updated_at = ? WHERE id = ?",
+        `UPDATE leases SET external_ref = ?, task_id = ?, activity_text = ?, last_activity_at = ?, updated_at = ? WHERE id = ? AND status='active' AND task_id IS ? AND (?=0 OR (instruction_pending=0 AND instruction_closed=0))`,
       )
       .bind(
         stringifyJson(mergedRef),
@@ -683,8 +703,12 @@ export function leaseRoutes() {
           : (lease.last_activity_at ?? null),
         now(),
         lease.id,
+        lease.task_id,
+        changedTask ? 1 : 0,
       )
       .run();
+    if (!patch.meta.changes)
+      throw new ApiError("stale_base", "作業中のタスクか追加指示を確認してください");
     return c.json(leaseOut(await getLease(db, lease.id)));
   });
 
@@ -696,12 +720,23 @@ export function leaseRoutes() {
     if (lease.status === "released") return c.json(leaseOut(lease));
     assertModLease(lease);
     const ts = now();
-    await db
+    const released = await db
       .prepare(
-        "UPDATE leases SET status = 'released', released_at = ?, release_reason = ?, updated_at = ? WHERE id = ?",
+        "UPDATE leases SET status = 'released', released_at = ?, release_reason = ?, updated_at = ? WHERE id = ? AND status='active' AND (instruction_pending=0 OR instruction_closed=1 OR ?=1)",
       )
-      .bind(ts, input.reason ?? null, ts, lease.id)
+      .bind(
+        ts,
+        input.reason ?? null,
+        ts,
+        lease.id,
+        input.reason === "cancelled" || input.cancel_pending ? 1 : 0,
+      )
       .run();
+    if (!released.meta.changes) {
+      const latest = await getLease(db, lease.id);
+      if (latest.status === "released") return c.json(leaseOut(latest));
+      throw new ApiError("stale_base", "まだ渡していない追加指示があります");
+    }
     await addEvent(db, { taskId: lease.task_id, leaseId: lease.id }, "lease.released", {
       reason: input.reason ?? null,
     });

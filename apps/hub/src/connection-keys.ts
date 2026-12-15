@@ -145,6 +145,11 @@ async function runnerAllows(env: Env, device: string, req: Request) {
       .bind(value, device)
       .first());
   }
+  if (
+    req.method === "POST" &&
+    /^\/v1\/leases\/lse_[0-9a-f]+\/instructions\/(claim|result|seal)$/.test(path)
+  )
+    return true;
   if (req.method === "POST" && path === "/v1/media") return owns(searchParams.get("task_id"));
   if (req.method === "POST" && path === "/v1/agenda") {
     const body = await req

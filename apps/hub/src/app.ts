@@ -35,6 +35,7 @@ import { sshRoutes } from "./routes/ssh.js";
 import { startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
+import { instructionRoutes } from "./routes/worker-instructions.js";
 
 export const HUB_VERSION = "0.1.0";
 
@@ -147,7 +148,11 @@ export function createApp(): HubApp {
       ["/v1/organizer/tokens", "/v1/organizer/token", "/v1/muse-keys"].includes(path);
     // H-06: POST の冪等キー
     const headerKey =
-      c.req.method === "POST" && !secretPath && !requestRoute && !path.startsWith("/v1/runner/")
+      c.req.method === "POST" &&
+      !secretPath &&
+      !requestRoute &&
+      !path.startsWith("/v1/runner/") &&
+      !path.includes("/instructions")
         ? c.req.header("Idempotency-Key")
         : undefined;
     // 別の認証元や別の作業への同名の要求で、前の応答を返さない。
@@ -192,6 +197,7 @@ export function createApp(): HubApp {
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
   v1.route("/", startRoutes());
+  v1.route("/", instructionRoutes());
   v1.route("/", connectionRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", deploymentRoutes());
