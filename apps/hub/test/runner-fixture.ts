@@ -144,6 +144,8 @@ export const input = {
 export const runner = "runner/mac-a/";
 interface RunnerTest {
   home: string;
+  monitor: () => Promise<string>;
+  bridge: (source: string) => Promise<string>;
   conductor: (
     name: string,
     args: Record<string, unknown>,
@@ -236,18 +238,22 @@ export async function withRunner(
       expect(key.status).toBe(200);
       await writeFile(join(home, role), key.body.token);
     }
-    const exec = async (args: string[], kill = false) => {
+    const exec = async (args: string[], kill = false, isolated = false) => {
       const child = spawn(process.execPath, ["--import", "tsx", ...args], {
         cwd: resolve("../.."),
         env: {
-          PATH: process.env.PATH,
+          PATH: isolated ? join(home, "isolated") : process.env.PATH,
           HOME: home,
           QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
           QT_RELAY_HOST: "mac-a",
           QT_REPOSITORY: "sample-team/quartetto",
           ...(faults.muse ? { QT_MUSE_CONTROL_HOST: "mac-a" } : {}),
-          QT_REQUEST_TOKEN_FILE: join(home, "request"),
-          QT_RUNNER_TOKEN_FILE: join(home, "runner"),
+          ...(isolated
+            ? { QT_HUB_TOKEN_FILE: join(home, "hub") }
+            : {
+                QT_REQUEST_TOKEN_FILE: join(home, "request"),
+                QT_RUNNER_TOKEN_FILE: join(home, "runner"),
+              }),
           ...(request.kind === "claude"
             ? {
                 ANTHROPIC_API_KEY: "other",
@@ -298,7 +304,16 @@ export async function withRunner(
         console.log(JSON.stringify(result));`,
         ]),
       );
-    await run({ home, submit, status, poll, faults, conductor });
+    const bridge = async (source: string) =>
+      exec(["--input-type=module", "-e", source], false, true);
+    const monitor = async () => {
+      const invite = await call("connections/invite", { role: "hub", device: "mac-a" });
+      const key = await call("connections/redeem", {}, invite.body.invitation);
+      expect(key.status).toBe(200);
+      await writeFile(join(home, "hub"), key.body.token, { mode: 0o600 });
+      return exec(["mods/conductor/monitor/main.ts", "--once"], false, true);
+    };
+    await run({ home, submit, status, poll, faults, conductor, monitor, bridge });
   } finally {
     server.close();
     await writeFile(join(home, "done"), "");

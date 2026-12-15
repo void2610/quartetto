@@ -11,10 +11,11 @@ import type { WakeContext } from "./wake-context.js";
 export async function syncConductor(ctx: WakeContext): Promise<void> {
   const { caps, hubUrl, now, fetch, result } = ctx;
   // CN-15: 起床ループの各回に Conductor の様子 (heartbeat) を更新する
-  await updateConductorState(fetch, hubUrl, {
-    state: state.conductorWorking ? "working" : "idle",
-    now,
-  }).catch(() => undefined);
+  if (caps.runtime !== "monitor")
+    await updateConductorState(fetch, hubUrl, {
+      state: state.conductorWorking ? "working" : "idle",
+      now,
+    }).catch(() => undefined);
 
   // 人間の手の作業・判断のカードは、端末へ知らせる (夜中も止めない)
   await notifyHumanWaits(caps, hubUrl).catch(() => undefined);
@@ -50,7 +51,7 @@ export async function syncConductor(ctx: WakeContext): Promise<void> {
   }
 
   // conductor-memory: 起こしのついでに文脈のキャッシュを取り直す (セッション途中で増えた memory を反映する)
-  await refreshContextCache(fetch, hubUrl).catch(() => undefined);
+  if (caps.runtime !== "monitor") await refreshContextCache(fetch, hubUrl).catch(() => undefined);
 
   // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
   await maybeSetupSsh(caps, hubUrl).catch(() => undefined);

@@ -26,6 +26,8 @@ export interface WakeDeps {
   /** WK-03: アダプターの status 取得 (もう1台の Mac で差し込む)。未設定なら Hub イベントだけで回す */
   getExecStatus?: (lease: ActiveLease) => Promise<{
     state: string;
+    runner_status?: string;
+    runner_control?: string;
     questions?: string[];
     note?: string;
     reason?: string;

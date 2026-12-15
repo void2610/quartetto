@@ -141,7 +141,7 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.category).toBe("info");
     expect(items[0]?.text).toContain(
-      `人間が ${TASK} の「現状確認」を押し、mod が返事をしました：${LEASE} 作業中`,
+      `人間が ${TASK} の「現状確認」を押し、現状を返信しました：${LEASE} 作業中`,
     );
     // お知らせだけでは起こさない
     expect(nextFlushAt(Date.now())).toBeNull();

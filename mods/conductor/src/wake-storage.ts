@@ -24,7 +24,7 @@ let persistedVersion = 0;
 
 /** 控えを書く。呼び出し順に直列化し、古い snapshot が新しい控えを上書きしない */
 export async function persistWakeQueue(caps: Caps): Promise<void> {
-  if (typeof caps.fsWrite !== "function") return;
+  if (caps.runtime === "monitor" || typeof caps.fsWrite !== "function") return;
   const { items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped } = wq();
   const snapshot = JSON.stringify({
     primaryWaits: wq().primaryWaits,

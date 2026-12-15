@@ -2,7 +2,7 @@ import { connection } from "@quartetto/connection";
 import { connectionUrl } from "@quartetto/core/pure/connection";
 import type { HubFetch } from "../src/caps.js";
 
-export function connect(role: "request" | "runner", env: NodeJS.ProcessEnv = process.env) {
+export function connect(role: "request" | "runner" | "hub", env: NodeJS.ProcessEnv = process.env) {
   const { token, tokenFile, host, hubUrl, operations } = connection(role, env);
   const url = connectionUrl(hubUrl);
   const request: HubFetch = async (target, init) => {
@@ -16,5 +16,5 @@ export function connect(role: "request" | "runner", env: NodeJS.ProcessEnv = pro
     });
     return { status: response.status, ok: response.ok, text: await response.text() };
   };
-  return { url, request, host, tokenFile, operations };
+  return { url, request, host, tokenFile, operations, token };
 }

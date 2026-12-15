@@ -83,7 +83,7 @@ export interface CheckOutcome {
 }
 
 /** check の発言を受け、そのタスクの active な lease の現状を、押した発言への返事として Console に出す */
-export async function checkTaskWorkers(
+export async function describeTaskWorkers(
   caps: Caps,
   hubUrl: string,
   msg: { id: string; ref: string },
@@ -122,14 +122,23 @@ export async function checkTaskWorkers(
     }
     reply = `現状確認\n\n${sections.join("\n\n")}`;
   }
-  await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
-    text: reply,
-    in_reply_to: msg.id,
-    finalized: true,
-  }).catch(() => undefined);
   const summary = states.length > 0 ? states.join("、") : reply.split("\n")[0];
   return {
     reply,
-    infoLine: `人間が ${msg.ref} の「現状確認」を押し、mod が返事をしました：${summary}`,
+    infoLine: `人間が ${msg.ref} の「現状確認」を押し、現状を返信しました：${summary}`,
   };
+}
+
+export async function checkTaskWorkers(
+  caps: Caps,
+  hubUrl: string,
+  msg: { id: string; ref: string },
+) {
+  const result = await describeTaskWorkers(caps, hubUrl, msg);
+  await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
+    text: result.reply,
+    in_reply_to: msg.id,
+    finalized: true,
+  }).catch(() => undefined);
+  return result;
 }

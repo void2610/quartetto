@@ -55,6 +55,10 @@ export async function publishUsageLimit(
     queue.pendingUsageNotice = null;
     await persistWakeQueue(caps);
   }
+  if (caps.runtime === "monitor") {
+    state.conductorUsageLimitUntil = until;
+    return deliverUsageNotice(caps, hubUrl, now);
+  }
   const status =
     state.conductorUsageLimitUntil !== until || (!until && previous)
       ? updateConductorState(caps.fetch, hubUrl, {

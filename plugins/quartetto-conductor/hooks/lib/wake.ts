@@ -111,7 +111,7 @@ const monitors: readonly WakeMonitor[] = [
   { run: monitorRunners, interval: { key: "runnersCheckedAt", ms: RUNNER_CHECK_EVERY_MS } },
   { run: monitorTasks },
   { run: monitorWorkers, enabled: ({ deps }) => !!deps.getExecStatus },
-  { run: pickConversations },
+  { run: pickConversations, enabled: ({ caps }) => caps.runtime !== "monitor" },
   { run: monitorInstructions },
   { run: monitorAgenda },
   { run: sweepHosts },
@@ -165,6 +165,7 @@ export async function wakeTick(
   // 記憶の整理役は Conductor の会話の外で走らせる。起こしには何も出さない
   await organizerTick(caps, hubUrl, t).catch(() => undefined);
 
+  if (caps.runtime === "monitor") return result;
   await persistWakeQueue(caps);
   const flushed = await flushWake(caps, hubUrl, { now: t }).catch(() => null);
   result.woke = flushed?.sent ?? false;
@@ -186,8 +187,8 @@ export function skipWhileRunning(run: () => Promise<unknown>): () => void {
   };
 }
 
-async function monitorUsage(caps: Caps, hubUrl: string) {
-  await usageTicks(caps, hubUrl, new Date(), {}, async (wake) => {
+export async function monitorUsage(caps: Caps, hubUrl: string, now = new Date()) {
+  await usageTicks(caps, hubUrl, now, {}, async (wake) => {
     const added = enqueue({
       kind: "usage",
       ref: wake.poolId,
@@ -197,7 +198,7 @@ async function monitorUsage(caps: Caps, hubUrl: string) {
       dedupe: wake.key,
       replaceRef: true,
     });
-    if (!added) return;
+    if (!added || caps.runtime === "monitor") return;
     await persistWakeQueue(caps);
     armFlush(caps, hubUrl);
   });

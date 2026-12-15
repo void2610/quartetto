@@ -52,6 +52,22 @@ it("他のホストに割り当てた Conductor は起動しない", async () =>
   expect(() => conductorCommand(env, false)).toThrow("origin");
 });
 
+it("見回りだけを起動でき、既定では Conductor と同じ場所で実行する", async () => {
+  const { env, profile } = sample();
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const role = new Headers(init.headers).get("Authorization")?.slice(7);
+    if (url.includes("/agents"))
+      return Response.json({
+        items: [
+          { id: "conductor", kind: "conductor", enabled: true, config: { relay_host: "desk" } },
+        ],
+      });
+    return Response.json({ role, device: "desk", id: "dev_0123456789abcdef" });
+  });
+  expect(await configured(env, profile, ["monitor"])).toEqual(["monitor"]);
+  expect(await configured(env, profile, [])).toEqual(["relay", "monitor", "conductor"]);
+});
+
 it("別の鍵やホストが環境にあれば Hub に送らない", async () => {
   const { env, profile } = sample();
   const fetch = vi.fn();

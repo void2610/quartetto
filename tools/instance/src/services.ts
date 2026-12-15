@@ -10,15 +10,17 @@ import { controller, job } from "./jobs.js";
 import { type Row, hubClient } from "./registry.js";
 import { profileEnvironment } from "./setup.js";
 
-const roles = { relay: "relay", runner: "runner", conductor: "hub" } satisfies Record<
-  Service,
-  ConnectionRole
->;
+const roles = {
+  relay: "relay",
+  runner: "runner",
+  monitor: "hub",
+  conductor: "hub",
+} satisfies Record<Service, ConnectionRole>;
 
 export function selected(args: string[]) {
   return [...new Set(args)].map((value) => {
     const service = SERVICES.find((s) => s === value);
-    if (!service) throw new Error("relay / runner / conductor を指定してください");
+    if (!service) throw new Error(`${SERVICES.join(" / ")} を指定してください`);
     return service;
   });
 }
@@ -49,8 +51,7 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
       "端末鍵がありません。quartetto setup または quartetto connection join を実行してください",
     );
   await Promise.all(
-    services.map(async (service) => {
-      const role = roles[service];
+    [...new Set(services.map((service) => roles[service]))].map(async (role) => {
       if (!profile.token_files?.[role]) throw new Error(`${role} の端末鍵がありません`);
       await check(env, role, true);
     }),
@@ -59,9 +60,9 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
   const hub = connection("hub", env);
   const agents = await hubClient(hub.hubUrl, hub.token()).rows("agents");
   if (assignedHere(agents.values(), host)) return services;
-  if (requested.length || services.length === 1)
+  if (requested.length || !services.some((s) => roles[s] !== "hub"))
     throw new Error("このホストには有効な Conductor が割り当てられていません");
-  return services.filter((s) => s !== "conductor");
+  return services.filter((s) => roles[s] !== "hub");
 }
 
 export async function services(
@@ -70,6 +71,8 @@ export async function services(
   args: string[],
 ) {
   const list = selected(args);
+  if (action === "start" && list.includes("conductor") && !list.includes("monitor"))
+    list.unshift("monitor");
   const start = action === "start" || action === "conductor";
   const profile = start ? requireProfile(env) : null;
   const targets = profile

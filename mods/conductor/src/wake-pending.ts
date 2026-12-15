@@ -73,6 +73,7 @@ export interface EnqueueInput {
   refresh?: WakeEvent["refresh"];
   /** 同じ kind・ref の別の action を消して新しい方だけ残す (Worker・PR の状態) */
   replaceRef?: boolean;
+  receipt?: number;
 }
 
 /** 出来事がまとめている発言の id すべて */
@@ -101,6 +102,8 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
         ? {
             ...e,
             count: e.count + 1,
+            ...(input.receipt ? { receipts: [...(e.receipts ?? []), input.receipt] } : {}),
+            ...(input.replaceRef ? { replaceRef: true } : {}),
             lastAt: now,
             text: input.text,
             category: rankMax(e.category, input.category),
@@ -126,6 +129,8 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
         category: input.category,
         text: input.text,
         count: 1,
+        ...(input.receipt ? { receipts: [input.receipt] } : {}),
+        ...(input.replaceRef ? { replaceRef: true } : {}),
         firstAt: now,
         lastAt: now,
         ...(input.messageId ? { messageId: input.messageId } : {}),
