@@ -1,13 +1,29 @@
 // 台とエージェントのラベルは配置条件、ここは操作を実装するアダプターの契約
-import { WORKER_PROFILES, type WorkerKind, type WorkerProfile } from "./agent-catalog.js";
+import {
+  AGENT_CATALOG,
+  AGENT_KINDS,
+  type AgentKind,
+  WORKER_PROFILES,
+  type WorkerKind,
+  type WorkerProfile,
+} from "./agent-catalog.js";
 export { WORKER_PROFILES, type WorkerKind } from "./agent-catalog.js";
 
-// 依頼専用 Runner は実行フォルダとプロセスの所有を照合できる種類に限る。
-export const DEFAULT_RUNNER_KIND = "codex" satisfies WorkerKind;
-export function isRunnerKind(kind: string): kind is WorkerKind {
-  return workerProfile(kind)?.session === "cli";
+// 起動依頼に受け付けるのは登録済みの種類名だけ。内部のアダプター名を依頼元に選ばせない。
+export type RunnerKind = {
+  [K in AgentKind]: (typeof AGENT_CATALOG)[K] extends { runner: WorkerKind } ? K : never;
+}[AgentKind];
+export const DEFAULT_RUNNER_KIND = "codex" satisfies RunnerKind;
+export function isRunnerKind(kind: string): kind is RunnerKind {
+  if (!Object.hasOwn(AGENT_CATALOG, kind)) return false;
+  const entry = AGENT_CATALOG[kind as AgentKind];
+  return "runner" in entry && isWorkerKind(entry.runner);
 }
-export const RUNNER_KINDS = Object.keys(WORKER_PROFILES).filter(isRunnerKind);
+export const RUNNER_KINDS = AGENT_KINDS.filter(isRunnerKind);
+
+export function runnerAdapterKind(kind: RunnerKind): WorkerKind {
+  return AGENT_CATALOG[kind].runner;
+}
 
 export function isWorkerKind(kind: string): kind is WorkerKind {
   return Object.hasOwn(WORKER_PROFILES, kind);

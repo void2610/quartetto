@@ -88,6 +88,7 @@ export interface CliRunOptions {
 
 export interface HeadlessCliSpec {
   kind: WorkerKind;
+  binary?: string;
   /** 文面に出す名前 */
   label: string;
   /** 前置きの節に足す CLI 固有の決まり */
@@ -122,14 +123,6 @@ function str(value: unknown): string | null {
 function hostOf(lease: LeaseWithContext): string {
   const agentHost = leaseConfigString(lease, "ssh_host");
   return projectLocalOf(lease.project.config, agentHost)?.host ?? agentHost;
-}
-
-function binaryOf(lease: LeaseWithContext): string {
-  return leaseConfigString(lease, "cli_path");
-}
-
-function modelOf(lease: LeaseWithContext): string | null {
-  return leaseConfigNullable(lease, "model");
 }
 
 /** 前置きの節 (対話できない CLI への決まり)。指示書の「# 報告」の前に差し込む */
@@ -177,6 +170,11 @@ function section(text: string, begin: string, end: string): string {
 }
 
 export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): AgentAdapter {
+  const policy = WORKER_PROFILES[spec.kind].model;
+  const acceptsModel = policy === "api" || policy === "work_kind";
+  const binaryOf = (lease: LeaseWithContext) => spec.binary ?? leaseConfigString(lease, "cli_path");
+  const modelOf = (lease: LeaseWithContext) =>
+    policy === "work_kind" ? null : leaseConfigNullable(lease, "model");
   const refOf = (lease: LeaseWithContext) => {
     const dir = str(lease.lease.external_ref?.run_dir);
     if (!dir) throw new Error(`lease に run_dir がありません (${spec.kind})`);
@@ -234,7 +232,6 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     return `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(path)}`;
   };
 
-  const acceptsModel = WORKER_PROFILES[spec.kind].model === "api";
   /** start と同じく、Claude の別名を受け付ける CLI だけが lease に控えた model を使う */
   const leaseModel = (lease: LeaseWithContext): string | null =>
     (acceptsModel ? str(lease.lease.external_ref?.model) : null) ?? modelOf(lease);

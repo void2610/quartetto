@@ -84,6 +84,7 @@ beforeAll(async () => {
   for (const [kind, tool] of [
     ["antigravity", "agy"],
     ["claude-api", "claude"],
+    ["claude", "claude"],
   ] as const) {
     await put(`agents/${kind}`, {
       kind,
@@ -92,10 +93,13 @@ beforeAll(async () => {
       needs: [`tool:${tool}`],
       abilities: ["coding"],
       max_concurrency: null,
-      config: {
-        cli_path: `~/.local/bin/qt-test-${tool}`,
-        ...(kind === "antigravity" ? { model: null } : {}),
-      },
+      config:
+        kind === "claude"
+          ? {}
+          : {
+              cli_path: `~/.local/bin/qt-test-${tool}`,
+              ...(kind === "antigravity" ? { model: null } : {}),
+            },
       enabled: true,
       sort_order: 2,
     });
@@ -130,7 +134,14 @@ it("登録用の鍵と他ホストには起動権を渡さない", async () => {
   expect((await call("runner/other/poll")).status).toBe(403);
   expect((await call("starts", { ...input, project_id: "game" }, "dot")).status).toBe(400);
   expect((await call("starts", { ...input, agent_id: "claude" }, "dot")).status).toBe(400);
-  for (const kind of ["muse", "claude-local", "../codex", "constructor"])
+  for (const kind of [
+    "muse",
+    "claude-cli",
+    "claude-cloud",
+    "claude-local",
+    "../codex",
+    "constructor",
+  ])
     expect((await call("starts", { ...input, kind }, "dot")).status).toBe(400);
   expect(
     (await call("starts", { ...input, kind: "codex", provider_id: "provider-a" }, "dot")).status,
@@ -353,6 +364,14 @@ async function withRunner(
           QT_RELAY_HOST: "mac-a",
           QT_REQUEST_TOKEN_FILE: join(home, "request"),
           QT_RUNNER_TOKEN_FILE: join(home, "runner"),
+          ...(request.kind === "claude"
+            ? {
+                ANTHROPIC_API_KEY: "other",
+                ANTHROPIC_BASE_URL: "https://example.invalid",
+                ANTHROPIC_AUTH_TOKEN: "other",
+                CLAUDE_CODE_OAUTH_TOKEN: "other",
+              }
+            : {}),
         },
       });
       if (kill) interrupt = child;
@@ -489,7 +508,7 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
   );
 }, 30000);
 
-it.each(["claude-api", "antigravity"])(
+it.each(["claude-api", "antigravity", "claude"])(
   "%s を扱える Runner にだけ割り当て、選んだ提供先だけを照会できる",
   async (kind) => {
     const request_id = `run-${kind}`;
@@ -499,7 +518,7 @@ it.each(["claude-api", "antigravity"])(
     const ticket = await call("connections/invite", { role: "runner", device: "mac-a" });
     const token = (await call("connections/redeem", {}, ticket.body.invitation)).body.token;
     const path = `${runner}${request_id}`;
-    const kinds = "?kinds=codex,antigravity,claude-api";
+    const kinds = "?kinds=codex,antigravity,claude-api,claude";
     expect((await call(`${runner}poll`, undefined, token)).body.queued).not.toContain(request_id);
     expect((await call(`${path}/claim`, {}, token)).body.start).toBeNull();
     expect((await call(`${runner}poll${kinds}`, undefined, token)).body.queued).toContain(
@@ -535,38 +554,51 @@ it.each(["claude-api", "antigravity"])(
   },
 );
 
-it("Claude API 互換の起動直後に Runner が停止しても同じプロセスを照合し、途中で指示を一度だけ送る", async () => {
-  await withRunner(
-    { ...input, request_id: "live-api", kind: "claude-api", provider_id: "provider-b" },
-    async ({ home, submit, status, poll, faults }) => {
-      const repo = join(home, "src/quartetto");
-      const git = (...args: string[]) =>
-        execFileSync("git", args, {
-          cwd: repo,
-          env: { PATH: process.env.PATH, HOME: home },
-          encoding: "utf8",
-        }).trim();
-      git("init", "-q", "-b", "main");
-      git(
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.org",
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "init",
-      );
-      await mkdir(join(home, ".config/quartetto/keys"), { recursive: true });
-      await writeFile(join(home, ".config/quartetto/keys/provider-b"), "test-only");
-      await writeFile(
-        join(home, ".local/bin/qt-test-claude"),
-        String.raw`#!/usr/bin/env python3
+it.each(["claude-api", "claude"])(
+  "%s の起動直後に Runner が停止しても同じプロセスを照合し、途中で指示を一度だけ送る",
+  async (kind) => {
+    const api = kind === "claude-api";
+    await withRunner(
+      { ...input, request_id: `live-${kind}`, kind, provider_id: api ? "provider-b" : undefined },
+      async ({ home, submit, status, poll, faults }) => {
+        const repo = join(home, "src/quartetto");
+        const git = (...args: string[]) =>
+          execFileSync("git", args, {
+            cwd: repo,
+            env: { PATH: process.env.PATH, HOME: home },
+            encoding: "utf8",
+          }).trim();
+        git("init", "-q", "-b", "main");
+        git(
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.org",
+          "commit",
+          "--allow-empty",
+          "-qm",
+          "init",
+        );
+        await mkdir(join(home, ".config/quartetto/keys"), { recursive: true });
+        await writeFile(join(home, ".config/quartetto/keys/provider-b"), "test-only");
+        const cliDir = join(home, api ? ".local/bin" : ".local/libexec/claude-code");
+        await mkdir(cliDir, { recursive: true });
+        await writeFile(
+          join(cliDir, api ? "qt-test-claude" : "claude"),
+          String.raw`#!/usr/bin/env python3
 import json, os, sys, signal
 signal.alarm(30)
-assert os.environ.get("ANTHROPIC_AUTH_TOKEN") == "test-only"
-assert os.environ.get("ANTHROPIC_BASE_URL") == "https://example.org/api"
-assert os.environ.get("ANTHROPIC_MODEL") == "model/test"
+if sys.argv[0].endswith("qt-test-claude"):
+    assert os.environ.get("ANTHROPIC_AUTH_TOKEN") == "test-only"
+    assert os.environ.get("ANTHROPIC_BASE_URL") == "https://example.org/api"
+    assert os.environ.get("ANTHROPIC_MODEL") == "model/test"
+else:
+    assert not any(k in os.environ for k in ("ANTHROPIC_API_KEY","ANTHROPIC_BASE_URL","ANTHROPIC_AUTH_TOKEN","CLAUDE_CODE_OAUTH_TOKEN"))
+    if sys.argv[1:]==["auth","status","--json"]:
+        print(json.dumps(dict(loggedIn=True,authMethod="claude.ai",apiProvider="firstParty")))
+        sys.exit(0)
+    assert "acceptEdits" in sys.argv
+    assert "--model" in sys.argv
 def emit(**event):
     print(json.dumps(dict(event, session_id="one")), flush=True)
 brief = json.loads(sys.stdin.readline())["message"]["content"].splitlines()
@@ -580,34 +612,36 @@ with open(os.path.expanduser("~/received"),"a") as f:
 report = {"lease_id":brief[0].split()[1],"task_id":brief[1].split()[1],"status":"done","summary":text,"questions":[],"artifacts":[]}
 emit(type="result",subtype="success",result="qt-report\n"+json.dumps(report)+"\n")
 `,
-        { mode: 0o700 },
-      );
-      const { task_id } = await submit();
-      await poll(true);
-      const started = await status();
-      expect(started.status, started.reason ?? "").toBe("starting");
-      await poll();
-      const recovered = await status();
-      expect(recovered, recovered.reason ?? "").toMatchObject({
-        status: "running",
-        provider_id: "provider-b",
-        external_ref: { live_input: true, branch_created: true },
-      });
-      const route = `leases/${started.lease_id}/instructions`;
-      const msg = { task_id, request_id: "one", text: "受け取った条件" };
-      expect((await call(route, msg)).body).toMatchObject({ timing: "midway", state: "queued" });
-      await poll();
-      expect((await call(route, msg)).body.state).toBe("delivered");
-      expect(faults.loseDelivery).toBe(false);
-      await poll();
-      const done = await status();
-      expect(done, done.reason ?? "").toMatchObject({
-        status: "finished",
-        result: { summary: msg.text },
-      });
-      expect(JSON.stringify(done)).not.toContain("test-only");
-      expect(await readFile(join(home, "received"), "utf8")).toBe(`${msg.text}\n`);
-      expect(git("branch", "--show-current")).toBe("main");
-    },
-  );
-}, 30000);
+          { mode: 0o700 },
+        );
+        const { task_id } = await submit();
+        await poll(true);
+        const started = await status();
+        expect(started.status, started.reason ?? "").toBe("starting");
+        await poll();
+        const recovered = await status();
+        expect(recovered, recovered.reason ?? "").toMatchObject({
+          status: "running",
+          provider_id: api ? "provider-b" : null,
+          external_ref: { live_input: true, branch_created: true },
+        });
+        const route = `leases/${started.lease_id}/instructions`;
+        const msg = { task_id, request_id: `one-${kind}`, text: "受け取った条件" };
+        expect((await call(route, msg)).body).toMatchObject({ timing: "midway", state: "queued" });
+        await poll();
+        expect((await call(route, msg)).body.state).toBe("delivered");
+        expect(faults.loseDelivery).toBe(false);
+        await poll();
+        const done = await status();
+        expect(done, done.reason ?? "").toMatchObject({
+          status: "finished",
+          result: { summary: msg.text },
+        });
+        expect(JSON.stringify(done)).not.toContain("test-only");
+        expect(await readFile(join(home, "received"), "utf8")).toBe(`${msg.text}\n`);
+        expect(git("branch", "--show-current")).toBe("main");
+      },
+    );
+  },
+  30000,
+);

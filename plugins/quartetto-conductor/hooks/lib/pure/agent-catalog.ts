@@ -50,6 +50,7 @@ interface Definition {
   handoff?: string;
   usage?: { poolId: string; measureEveryMs: number };
   profile?: WorkerProfile;
+  runner?: string;
 }
 
 const cli = { cli_path: "string", model: "string|null" } as const;
@@ -69,6 +70,7 @@ export const AGENT_CATALOG = {
     label: "Claude",
     logo: "claude",
     command: "claude",
+    runner: "claude-cli",
     config: {},
     legacy: platformHost(["darwin", "linux"]),
     usage: { poolId: "claude-subscription", measureEveryMs: 5 * 60_000 },
@@ -79,6 +81,7 @@ export const AGENT_CATALOG = {
     agentKindLabel: "Claude（API）",
     logo: "claude",
     command: "claude -p",
+    runner: "claude-api",
     config: { cli_path: "string" },
     legacy: {
       ...platformHost(["darwin"]),
@@ -119,6 +122,7 @@ export const AGENT_CATALOG = {
     ...commandLine,
     profile: { ...headless, hostFolder: true },
     label: "Antigravity",
+    runner: "antigravity",
     logo: "antigravity",
     usage: { poolId: "google-pro", measureEveryMs: 5 * 60_000 },
     handoff: "muse",
@@ -126,6 +130,7 @@ export const AGENT_CATALOG = {
   codex: {
     ...commandLine,
     label: "Codex",
+    runner: "codex",
     logo: "codex",
     usage: { poolId: "chatgpt-subscription", measureEveryMs: 5 * 60_000 },
     profile: { ...headless, hostFolder: true, organizerToken: "directory" },
@@ -142,12 +147,14 @@ export const METERED_KINDS = AGENT_KINDS.filter(
 );
 export type WorkerKind =
   | Exclude<AgentKind, "conductor" | "claude">
+  | "claude-cli"
   | "claude-local"
   | "claude-cloud";
 const definitions: Record<AgentKind, Definition> = AGENT_CATALOG;
 
 export function agentDefinition(kind: string): Definition | undefined {
-  const agent = kind === "claude-local" || kind === "claude-cloud" ? "claude" : kind;
+  const agent =
+    kind === "claude-local" || kind === "claude-cloud" || kind === "claude-cli" ? "claude" : kind;
   return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
 }
 
@@ -160,6 +167,7 @@ export function agentPoolId(agent: { kind?: string; pool_id?: string | null }): 
 }
 
 export function agentKindLabel(kind: string): string {
+  if (kind === "claude-cli") return "Claude（CLI）";
   if (kind === "claude-local") return "Claude（ローカル）";
   if (kind === "claude-cloud") return "Claude（クラウド）";
   return agentDefinition(kind)?.agentKindLabel ?? kind;
@@ -175,6 +183,10 @@ const { claude, conductor, ...others } = AGENT_CATALOG;
 const adapters = {
   ...others,
   "claude-local": claude,
+  "claude-cli": {
+    legacy: claude.legacy,
+    profile: { ...headless, model: "work_kind", hostFolder: true, workerPlugin: true },
+  },
   "claude-cloud": { legacy: { environment_id: "string" }, profile: claudeSession },
 } as const;
 export const WORKER_PROFILES = Object.fromEntries(

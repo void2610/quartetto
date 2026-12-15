@@ -20,6 +20,12 @@ export const AGENT_CONFIG = {
     platform: "darwin",
     repo_root: "~/Documents/GitHub",
   },
+  "claude-cli": {
+    one_lease_per_project: false,
+    ssh_host: "mac-a",
+    platform: "darwin",
+    repo_root: "~/Documents/GitHub",
+  },
   "claude-cloud": { one_lease_per_project: false, environment_id: "env_test" },
   muse: {
     one_lease_per_project: false,
