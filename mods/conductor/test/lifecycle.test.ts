@@ -210,6 +210,7 @@ describe("組み込みの段", () => {
       "companion-processes",
       "recording",
     ]);
+    expect(names("antigravity")).not.toContain("worker-plugin");
     expect(names("claude-cloud")).toEqual([
       "symptom-acceptance",
       "claude-session",
