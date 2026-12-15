@@ -46,6 +46,7 @@ API キーや接続鍵は指示に書かず、端末の鍵ファイルに置く�
 
 `apps/` 内の `wrangler.toml` はローカル用。`./quartetto wrangler hub …` と `./quartetto wrangler console …` は、配信設定を実行ごとに作り、終了時に消す。D1 の ID と Worker 名は `instance.json` から決める。Console のサービスバインディングは同じインスタンスの Hub だけを指す。Console の配信には Access のチームドメインと AUD が必要。スモークテストはローカルの Console から設定済みの Hub に接続する。
 
+Access の設定があれば `./quartetto deploy console --dry-run` は Hub の配信前にも実行できる。
 `./quartetto deploy --dry-run` はバンドルとバインディングを確かめる。D1 の作成、マイグレーション、秘密の送信、配信の記録は行わない。`./quartetto deploy` は Hub と、Access の設定がある場合は Console を配信する。`deploy hub` または `deploy console` で片方だけ配信できる。
 
 新しい環境では同名の Worker や D1 があれば停止する。D1 の ID を記録してからマイグレーションを実行し、初回の Hub 配信にだけ管理鍵と Runner のホスト名を含める。既存の環境と再配信時には Cloudflare の秘密を維持する。配信に使うのは [Wrangler の JSON 形式の秘密ファイル](https://developers.cloudflare.com/workers/configuration/secrets/) で、処理を終えたら削除する。公開先を確認できるまで新しい Hub に管理鍵を使って接続しない。

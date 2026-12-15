@@ -109,6 +109,14 @@ it("再配信時は管理鍵を読み込まず、Access の設定を足しても
   ]);
 });
 
+it("Hub の配信前でも Console のみのドライランでバインディングを検証できる", () => {
+  const { env } = fresh();
+  const config = init(env, ["--access-team", "team", "--access-aud", "d".repeat(64)]);
+  expect(deployTargets(config, "console", true)).toEqual(["console"]);
+  expect(() => deployTargets(config, "console")).toThrow("Hub");
+  expect(readInstance(env).cloudflare?.deployed).toBeUndefined();
+});
+
 it("Console のビルドが失敗したら配信前に止まり、成功時だけ Wrangler へ進む", async () => {
   const { env, config } = fresh();
   if (!config.cloudflare) throw new Error("配信先が必要です");
