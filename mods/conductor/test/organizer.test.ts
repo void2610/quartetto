@@ -260,7 +260,7 @@ describe("記憶の整理役の起動", () => {
   it("起動し直しても、走っているセッションと毎日の分を覚えている", async () => {
     const w = world();
     await organizerTick(w.caps, HUB, T0);
-    expect(w.files[`/home/t/${ORGANIZER_FILE}`]).toContain("session_1");
+    expect(w.files[`/home/t/.local/share/quartetto/${ORGANIZER_FILE}`]).toContain("session_1");
     resetOrganizer();
     const r = await organizerTick(w.caps, HUB, T0 + MIN);
     expect(r.running).toBe("session_1");

@@ -9,7 +9,7 @@ import { execStart } from "./exec-dispatch.js";
 import { observeWorker } from "./exec-status.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { organizerTokenFileBrief } from "./organizer-lease.js";
-import { state } from "./state.js";
+import { runtimeFile, state } from "./state.js";
 import { homeDir } from "./wake-queue.js";
 
 /** 指示が来てから起こすまで待つ時間。間に次の指示が来たら、その時刻から数え直す */
@@ -22,7 +22,7 @@ export const ORGANIZER_MAX_RUN_MS = 2 * 60 * 60_000;
 export const ORGANIZER_QUIET_MS = 60 * 60_000;
 /** 失敗した回の後、次の起こしまで空ける時間 (2分おきの見回りで失敗を積まないため) */
 export const ORGANIZER_FAILURE_INTERVAL_MS = 30 * 60_000;
-export const ORGANIZER_FILE = ".local/share/quartetto/organizer.json";
+export const ORGANIZER_FILE = "organizer.json";
 
 /** 整理役が受け持つ agenda (見直しへの指示と dreaming の提案)。Conductor の起こしには出さない */
 export function isOrganizerAgenda(a: { ref?: string | null }): boolean {
@@ -201,7 +201,7 @@ async function load(caps: Caps): Promise<void> {
   if (!home) return;
   try {
     const saved = JSON.parse(
-      await caps.fsRead(`${home}/${ORGANIZER_FILE}`),
+      await caps.fsRead(runtimeFile(home, ORGANIZER_FILE)),
     ) as Partial<OrganizerState>;
     // 読み込む前に控えた時刻を、残っていた古い時刻で戻さない
     org = {
@@ -221,7 +221,7 @@ async function persist(caps: Caps): Promise<void> {
   if (typeof caps.fsWrite !== "function") return;
   const home = await homeDir(caps);
   if (!home) return;
-  await caps.fsWrite(`${home}/${ORGANIZER_FILE}`, JSON.stringify(org)).catch(() => undefined);
+  await caps.fsWrite(runtimeFile(home, ORGANIZER_FILE), JSON.stringify(org)).catch(() => undefined);
 }
 
 /** 整理役を待っている見直しのうち、最後に起こした後に答えられた一番新しい時刻 (ms)。無ければ null */

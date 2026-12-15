@@ -42,9 +42,10 @@ export async function recordWake(
       .processRun([
         "sh",
         "-c",
-        'd="$HOME/.local/share/quartetto"; mkdir -p "$d" && printf "%s\\n" "$1" >> "$d/wake.log"',
+        'd="${2:-$HOME/.local/share/quartetto}"; umask 077; mkdir -p "$d" && printf "%s\\n" "$1" >> "$d/wake.log"',
         "sh",
         line,
+        state.runtimeDir ?? "",
       ])
       .catch(() => undefined);
   }
