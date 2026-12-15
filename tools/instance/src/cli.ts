@@ -1,15 +1,17 @@
 import { existsSync } from "node:fs";
 import { connectionCommand } from "@quartetto/connection/commands";
 import { attach } from "./conductor.js";
-import { type Env, adminFile, init, paths, readAdmin, readInstance } from "./config.js";
+import { type Env, adminFile, init, paths, readAdmin, readInstance, root } from "./config.js";
 import { deploy } from "./deploy.js";
 import { doctor } from "./doctor.js";
 import { provider } from "./provider.js";
+import { audit, auditReport } from "./release-audit.js";
 import { services } from "./services.js";
 import { assertProvisioned, setup } from "./setup.js";
 import { localHub, withWorker, workerConfig } from "./wrangler.js";
 
 const usage = `Quartetto
+  ./quartetto audit [--history]  HEAD または手元の全履歴を検査
   ./quartetto init [--host desk] [--repo owner/name] [--repo-root ディレクトリ]
     ローカルで試す場合は http://127.0.0.1:8787 を使います。
     新しい Workers には --account ID --subdomain 名前 を指定します。
@@ -43,6 +45,12 @@ function connectionEnvironment(env: Env, operation?: string) {
 async function run([action, ...args]: string[]) {
   const env = process.env;
   if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
+  if (action === "audit" && (!args.length || (args.length === 1 && args[0] === "--history"))) {
+    const result = audit(root, args.length === 1);
+    console.log(auditReport(result));
+    if (result.findings.length) process.exitCode = 1;
+    return;
+  }
   if (action === "provider") return provider(env, args);
   if (action === "connection")
     return console.log(await connectionCommand(args, connectionEnvironment(env, args[0])));
