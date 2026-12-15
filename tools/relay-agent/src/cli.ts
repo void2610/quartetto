@@ -10,7 +10,7 @@ import { type TokenReader, connection, readText, requireHost } from "@quartetto/
 import { signalReady } from "@quartetto/connection/service";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
-import { defaultProbeDeps, probeHost, sendHostReport } from "./host-report.js";
+import { defaultProbeDeps, hostReporter, sendHostReport } from "./host-report.js";
 import { defaultReviveDeps, reviveConductor, stopConductor } from "./power.js";
 
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
@@ -131,17 +131,17 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** つなぐたびに台の OS と入っている物を Hub へ送る。送れなくても中継は続ける */
-async function reportHost(config: AgentConfig): Promise<void> {
-  try {
-    const report = await probeHost(defaultProbeDeps());
+function hostUpdates(config: AgentConfig) {
+  const update = hostReporter(defaultProbeDeps(), async (report) => {
     await sendHostReport(config.hubUrl, config.host, config.token, report);
     console.error(`relay-agent: ホスト情報の報告 ${report.labels.join(" ")}`);
-  } catch (err) {
-    console.error(
-      `relay-agent: ホスト情報の送信に失敗: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  });
+  return () =>
+    update().catch((err: unknown) => {
+      console.error(
+        `relay-agent: ホスト情報の送信に失敗: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
 }
 
 /** 1回分の接続。WebSocket が閉じたら解決する */
@@ -170,8 +170,12 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
         return result;
       },
     });
+    const reportHost = hostUpdates(config);
     const ping = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) ws.ping();
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.ping();
+        void reportHost();
+      }
     }, PING_INTERVAL_MS);
     let settled = false;
     const finish = () => {
@@ -184,7 +188,7 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
     ws.on("open", () => {
       onOpen();
       console.error(`relay-agent: connected for host ${config.host}`);
-      void reportHost(config);
+      void reportHost();
     });
     ws.on("message", (data: Buffer) => {
       agent.handleFrame(new Uint8Array(data));

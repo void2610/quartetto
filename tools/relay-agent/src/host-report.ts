@@ -90,12 +90,17 @@ function hasAnthropicKey(deps: HostProbeDeps): boolean {
   }
 }
 
-function keyLabels(deps: HostProbeDeps): string[] {
+function providerLabels(deps: HostProbeDeps): string[] {
   const base = dirname(resolve(configPath({ ...deps.env, HOME: deps.home })));
   const names = ["providers", "keys"].flatMap((dir) =>
     deps.listFiles(join(base, dir)).filter(providerKeyName),
   );
-  const labels = [...new Set(names)].sort().map((name) => `key:${name}`);
+  return [...new Set(names)].sort().map((name) => `key:${name}`);
+}
+
+function keyLabels(deps: HostProbeDeps, files: string[]) {
+  const base = dirname(resolve(configPath({ ...deps.env, HOME: deps.home })));
+  const labels = [...files];
   if (
     base === join(deps.home, ".config/quartetto") &&
     hasAnthropicKey(deps) &&
@@ -111,7 +116,28 @@ function isWsl(deps: HostProbeDeps): boolean {
   return /microsoft/i.test(deps.readText("/proc/version") ?? "");
 }
 
-export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
+export function hostReporter(deps: HostProbeDeps, send: (report: HostReport) => Promise<void>) {
+  let reported: string | undefined;
+  let busy = false;
+  return async () => {
+    if (busy) return;
+    const files = providerLabels(deps);
+    const names = files.join("\n");
+    if (names === reported) return;
+    busy = true;
+    try {
+      await send(await probeHost(deps, files));
+      reported = names;
+    } finally {
+      busy = false;
+    }
+  };
+}
+
+export async function probeHost(
+  deps: HostProbeDeps,
+  files = providerLabels(deps),
+): Promise<HostReport> {
   const labels: string[] = [];
   const tools: Record<string, string[]> = {};
   if (deps.platform === "darwin") {
@@ -136,7 +162,7 @@ export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
     if (found) tools[cli] = [found];
   }
   for (const tool of Object.keys(tools).sort()) labels.push(`tool:${tool}`);
-  labels.push(...keyLabels(deps));
+  labels.push(...keyLabels(deps, files));
   // 中継のエージェントが動いていれば、外のエージェントは中継の ssh でこの台に入れる
   labels.push("reach:ssh");
   return { labels, tools };
@@ -212,6 +238,8 @@ export async function sendHostReport(
   const url = `${hubUrl.replace(/\/+$/, "")}/v1/relay/${encodeURIComponent(host)}/report`;
   const res = await fetchImpl(url, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(report),
   });
