@@ -1,5 +1,5 @@
 {
-  "bin": { "relay-agent": "./dist/cli.js" },
+  "bin": { "relay-agent": "./bin/relay-agent" },
   "dependencies": {
     "@quartetto/connection": "workspace:*",
     "@quartetto/core": "workspace:*",

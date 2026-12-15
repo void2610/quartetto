@@ -1,6 +1,6 @@
 {
   "exports": { "./plist": "./src/run.ts" },
-  "bin": { "qt-gui-run": "./dist/cli.js" },
+  "bin": { "qt-gui-run": "./bin/qt-gui-run" },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",

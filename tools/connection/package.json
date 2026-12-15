@@ -1,6 +1,6 @@
 {
   "bin": {
-    "qt-connection": "./dist/cli.js"
+    "qt-connection": "./bin/qt-connection"
   },
   "dependencies": {
     "@quartetto/core": "workspace:*"

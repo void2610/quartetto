@@ -1,5 +1,5 @@
 {
-  "bin": { "qt-relay": "./dist/cli.js" },
+  "bin": { "qt-relay": "./bin/qt-relay" },
   "dependencies": { "@quartetto/connection": "workspace:*", "@quartetto/core": "workspace:*" },
   "devDependencies": {
     "@types/node": "^24.0.0",
