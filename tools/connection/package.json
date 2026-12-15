@@ -24,6 +24,7 @@
     ".": "./src/files.ts",
     "./devices": "./src/devices.ts",
     "./profile": "./src/profile.ts",
+    "./service": "./src/service.ts",
     "./executable": "./src/executable.ts"
   }
 }
