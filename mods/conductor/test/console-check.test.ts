@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { CHECK_TEXT_MAX, formatJstMinute, withoutQtReport } from "../src/console-check.js";
 import { checkUnansweredConsole } from "../src/console-reply-guard.js";
-import { pickConsoleMessages } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wake-queue.js";
 import { askedByHuman, resourceBody } from "./fixtures.js";
+import { deliverFromMonitor } from "./inbox-fixture.js";
 
 let currentStatus: ExecStatus = { state: "working" };
 vi.mock("../src/adapters/registry.js", async (original) => ({
@@ -47,8 +47,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
   const fetch = async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
     calls.push({ method, url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
-    if (url.includes("/pick") || url.includes("/delivered")) return json({ ok: true });
-    if (url.includes("/v1/console/replies")) return json({ id: "con_reply" });
+    if (url.includes("/monitor/messages/")) return json({ accepted: true });
     if (method === "GET" && url.includes("/v1/leases?")) return json({ items: leases ?? [lease] });
     if (url.includes(`/v1/leases/${LEASE}`)) return json(lease);
     if (/\/(agents|hosts|providers)\//.test(url))
@@ -62,7 +61,7 @@ function fakeCaps(leases: unknown[] | null = null): { caps: Caps; calls: Call[] 
 
 const checkMsg = { id: MSG, action: "check", ref: TASK, text: null };
 const replyText = (calls: Call[]) =>
-  String(calls.find((c) => c.url.includes("/v1/console/replies"))?.body.text ?? "");
+  String(calls.find((c) => c.url.includes("/monitor/messages/") && c.body.reply)?.body.reply ?? "");
 
 beforeEach(() => {
   state.wakeQueue = emptyWakeQueue();
@@ -71,7 +70,7 @@ beforeEach(() => {
   currentStatus = { state: "working" };
 });
 
-describe("Console の「現状確認」を mod がその場で返す", () => {
+describe("Console の「現状確認」を監視プロセスがその場で返す", () => {
   it("status を引き、lease・エージェント・状態・最後に動いた時刻 (日本時間)・最新の発言を、押した発言への返事として出す", async () => {
     currentStatus = {
       state: "working",
@@ -79,10 +78,10 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
       last_activity_at: "2026-12-05T05:10:00.000Z",
     };
     const { caps, calls } = fakeCaps();
-    await pickConsoleMessages(caps, "https://hub.example", [checkMsg]);
-    const reply = calls.find((c) => c.url.includes("/v1/console/replies"));
-    expect(reply?.body.in_reply_to).toBe(MSG);
-    expect(reply?.body.finalized).toBe(true);
+    await deliverFromMonitor(caps, "https://hub.example", [checkMsg]);
+    const reply = calls.find((c) => c.url.includes("/monitor/messages/") && c.body.reply);
+    expect(reply?.url).toContain(`/monitor/messages/${MSG}`);
+    expect(reply?.body.owner).toBe("test-monitor");
     const text = replyText(calls);
     expect(text).toContain(`${LEASE}（mac-a-muse）`);
     expect(text).toContain("状態：作業中");
@@ -107,7 +106,7 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
       },
     };
     let fake = fakeCaps();
-    await pickConsoleMessages(fake.caps, "https://hub.example", [checkMsg]);
+    await deliverFromMonitor(fake.caps, "https://hub.example", [checkMsg]);
     expect(replyText(fake.calls)).toContain("状態：完了");
     expect(replyText(fake.calls)).toContain("直しを入れて push しました");
     // 時刻は status に無ければ lease の最後の動き
@@ -115,26 +114,26 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
 
     currentStatus = { state: "needs_input", questions: ["どちらの枝に入れますか"] };
     fake = fakeCaps();
-    await pickConsoleMessages(fake.caps, "https://hub.example", [checkMsg]);
+    await deliverFromMonitor(fake.caps, "https://hub.example", [checkMsg]);
     expect(replyText(fake.calls)).toContain("状態：判断待ち");
     expect(replyText(fake.calls)).toContain("どちらの枝に入れますか");
 
     currentStatus = { state: "working", note: "あ".repeat(CHECK_TEXT_MAX + 500) };
     fake = fakeCaps();
-    await pickConsoleMessages(fake.caps, "https://hub.example", [checkMsg]);
+    await deliverFromMonitor(fake.caps, "https://hub.example", [checkMsg]);
     expect(replyText(fake.calls)).toContain(`${"あ".repeat(CHECK_TEXT_MAX)}…`);
     expect(replyText(fake.calls)).not.toContain("あ".repeat(CHECK_TEXT_MAX + 1));
   });
 
   it("稼働中の Worker が居なければ、居ないと返す", async () => {
     const { caps, calls } = fakeCaps([]);
-    await pickConsoleMessages(caps, "https://hub.example", [checkMsg]);
+    await deliverFromMonitor(caps, "https://hub.example", [checkMsg]);
     expect(replyText(calls)).toBe("このタスクに稼働中の Worker はいません");
   });
 
   it("Conductor を要対応で起こさず、お知らせに1行だけ載せ、返事のガードで Conductor を止めない", async () => {
     const { caps, calls } = fakeCaps();
-    await pickConsoleMessages(caps, "https://hub.example", [checkMsg]);
+    await deliverFromMonitor(caps, "https://hub.example", [checkMsg]);
     // 人間の節には入れず、お知らせ (info) の1行だけ
     const items = state.wakeQueue.items;
     expect(items.filter((e) => e.category === "human")).toHaveLength(0);
@@ -145,8 +144,7 @@ describe("Console の「現状確認」を mod がその場で返す", () => {
     );
     // お知らせだけでは起こさない
     expect(nextFlushAt(Date.now())).toBeNull();
-    // mod が返事を済ませたので、届いたことにし、Conductor の返事の宛先にもしない
-    expect(calls.some((c) => c.url.endsWith(`/v1/console/messages/${MSG}/delivered`))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith(`/monitor/messages/${MSG}`) && c.body.note)).toBe(true);
     expect(state.pendingConsoleReplyTo).toBeNull();
     // ターンの途中に載せる人間の発言が無いので、返事のガードは何回呼んでも止めない
     expect(await carryHumanForToolContext(caps, "https://hub.example")).toBeNull();

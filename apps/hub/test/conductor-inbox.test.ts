@@ -1,9 +1,34 @@
+import { Miniflare } from "miniflare";
 import { beforeEach, expect, it } from "vitest";
+import { readCheckpoint } from "../src/conductor-monitor.js";
 import { rememberWait } from "../src/conductor-monitor.js";
 import { getConsoleMessage, messageActions } from "../src/console-conversation.js";
+import { applyMigrations } from "./read-cost.js";
 import { call, env } from "./runner-fixture.js";
 
 const monitor = { owner: "monitor-a" };
+it("既存の Hub は導入時点の最新イベントから監視し、再取得で未処理の分を飛ばさない", async () => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {}",
+    d1Databases: { DB: "upgrade" },
+  });
+  try {
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db, (name) => name < "0060");
+    const add = () =>
+      db
+        .prepare("INSERT INTO events(type,created_at) VALUES('test','2026-01-01') RETURNING seq")
+        .first<number>("seq");
+    const cursor = await add();
+    await applyMigrations(db, (name) => name.startsWith("0060_"));
+    expect((await readCheckpoint(db, monitor.owner)).cursor).toBe(cursor);
+    await add();
+    expect((await readCheckpoint(db, monitor.owner)).cursor).toBe(cursor);
+  } finally {
+    await mf.dispose();
+  }
+});
 const reader = { owner: "session-a" };
 const receive = async () => (await call("conductor/inbox/receive", reader)).body;
 const ack = (seq: number, outcome = "delivered") =>

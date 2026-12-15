@@ -1,9 +1,9 @@
 import type { InboxItem } from "./pure/conductor-inbox.js";
 import type { Caps } from "./caps.js";
-import { humanEventText, saveConsoleAttachment } from "./console-wait.js";
 import { hubPost } from "./hub-client.js";
 import { resetIdleStopBounce } from "./idle-stop.js";
 import { sendReceipts } from "./inbox-receipts.js";
+import { humanEventText, saveConsoleAttachment } from "./session-message.js";
 import { state } from "./state.js";
 import { consoleUtterance, recordUtteranceAsync } from "./utterances.js";
 import { enqueue, wq } from "./wake-pending.js";

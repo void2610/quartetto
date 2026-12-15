@@ -3,7 +3,7 @@ import { type ExecStatus, type LeaseWithContext, adapterKindOf } from "@quartett
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
-import { hubGet, hubPost } from "./hub-client.js";
+import { hubGet } from "./hub-client.js";
 import { runnerStatus } from "./worker-instructions.js";
 
 /** 最新の発言の長さの上限 (Console の会話で読める長さ) */
@@ -127,18 +127,4 @@ export async function describeTaskWorkers(
     reply,
     infoLine: `人間が ${msg.ref} の「現状確認」を押し、現状を返信しました：${summary}`,
   };
-}
-
-export async function checkTaskWorkers(
-  caps: Caps,
-  hubUrl: string,
-  msg: { id: string; ref: string },
-) {
-  const result = await describeTaskWorkers(caps, hubUrl, msg);
-  await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
-    text: result.reply,
-    in_reply_to: msg.id,
-    finalized: true,
-  }).catch(() => undefined);
-  return result;
 }
