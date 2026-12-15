@@ -3,6 +3,7 @@ import {
   type LeaseWithContext,
   adapterKindOf,
 } from "./pure/worker.js";
+import { runnerProfile, threadOwner } from "./pure/worker-target.js";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { HubRequestError, hubGet } from "./hub-client.js";
@@ -58,7 +59,7 @@ export async function fetchLeaseContext(
       refreshConfig,
     })) as LeaseWithContext["agent"];
     const control = ctx.agent?.config?.control_host;
-    // Runner に別ホストの設定を渡さず、専用の接続で qt-muse だけを操作する。
+    // Runner には他のホストの設定を渡さず、アダプターの専用接続で操作する。
     if (typeof control === "string" && (typeof reader !== "string" || control === ctx.host?.id)) {
       ctx.controlHost =
         control === ctx.host?.id
@@ -76,12 +77,14 @@ export async function fetchLeaseContext(
     )) as LeaseWithContext["provider"];
   }
   if (typeof reader === "object") {
+    const profile = runnerProfile(ctx.agent?.kind ?? "");
     if (
-      ctx.agent?.kind !== "muse" ||
+      !profile?.approval ||
+      !profile.thread ||
       !ctx.controlHost ||
-      ctx.controlHost.id !== ctx.lease.external_ref?.muse_control_host
+      ctx.controlHost.id !== threadOwner(profile.thread, ctx.lease.external_ref)
     )
-      throw new HubRequestError(409, "lease_owner", "Muse の操作ホストが変わっています");
+      throw new HubRequestError(409, "lease_owner", "承認先の操作ホストが変わっています");
     ctx.runnerPermissionDigest = reader.digest;
   }
   ctx.worker = {

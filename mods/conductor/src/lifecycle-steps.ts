@@ -134,13 +134,13 @@ export const CLAUDE_SESSION_STEP: LifecycleStep = {
 
 export const MUSE_THREAD_STEP: LifecycleStep = {
   name: "muse-thread",
-  appliesTo: (lease) => profileOf(lease)?.session === "muse",
+  appliesTo: (lease) => profileOf(lease)?.session === "browser",
   cleanup: archiveMuseThread,
 };
 
 export const MUSE_UNITY_STEP: LifecycleStep = {
   name: "muse-unity",
-  appliesTo: (lease) => profileOf(lease)?.session === "muse",
+  appliesTo: (lease) => profileOf(lease)?.session === "browser",
   cleanup: (caps, lease, _reason, env) => closeMuseUnity(caps, lease, env),
 };
 

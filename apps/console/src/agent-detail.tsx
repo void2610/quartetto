@@ -52,7 +52,7 @@ export function AgentDetailView({
     snapshot.conductor !== undefined &&
     !snapshot.conductor.stopped_by_human_at &&
     !isConductorStale(snapshot.conductor, now);
-  const usesBrowser = agentDefinition(agent.kind)?.profile?.session === "muse";
+  const usesBrowser = agentDefinition(agent.kind)?.profile?.session === "browser";
   const controlHostId = usesBrowser
     ? typeof agent.config?.control_host === "string"
       ? agent.config.control_host
