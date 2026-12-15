@@ -8,7 +8,8 @@ import {
   profilePath,
   resolveConnection,
 } from "@quartetto/core/pure/connection";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { check, enroll } from "../src/devices.js";
 import { connection, readProfile } from "../src/files.js";
 import { installKey, storeProfile } from "../src/profile.js";
 const homes: string[] = [];
@@ -31,6 +32,7 @@ function home() {
   return { HOME: dir };
 }
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const dir of homes.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const hub_url = "https://hub.example.org";
@@ -178,4 +180,39 @@ it("移行では外部ファイルを上書きせず、指定した用途の参�
   writeFileSync(join(env.HOME, ".config/quartetto/keys/relay"), "other");
   expect(() => installKey(env, "relay", "device", "migrate")).toThrow("設定済み");
   expect(connection("relay", env).token()).toBe("legacy");
+});
+
+it("管理端末の登録は招待をファイルに残さず、失敗した鍵を失効させる", async () => {
+  const env = home();
+  storeProfile(env, { hub_url: "https://hub.example", host: "desk" });
+  const item = { role: "runner", device: "desk", id: "dev_0123456789abcdef" };
+  const invitation = `qti_${"a".repeat(64)}`;
+  const token = `qtd_${"b".repeat(64)}`;
+  let fail = true;
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, opts: RequestInit) => {
+    const action = url.split("/").at(-1);
+    const value = new Headers(opts.headers).get("Authorization");
+    expect(value).toBe(
+      `Bearer ${action === "redeem" ? invitation : action === "self" ? token : "admin"}`,
+    );
+    calls.push(String(action));
+    if (action === "invite")
+      return Response.json({
+        ...item,
+        invitation,
+        invitation_expires_at: new Date(Date.now() + 60000).toISOString(),
+      });
+    if (action === "redeem") return Response.json({ ...item, token }, { status: fail ? 400 : 200 });
+    if (action === "self") return Response.json({ ...item, runner_host: "desk" });
+    return Response.json({});
+  });
+  await expect(enroll(env, "runner", "admin")).rejects.toThrow();
+  expect(calls).toEqual(["invite", "redeem", "revoke"]);
+  fail = false;
+  await enroll(env, "runner", "admin");
+  expect(connection("runner", env).token()).toBe(token);
+  await check(env, "runner", true);
+  await expect(enroll(env, "runner", "admin")).rejects.toThrow("設定済み");
+  expect(calls).toEqual(["invite", "redeem", "revoke", "invite", "redeem", "self"]);
 });

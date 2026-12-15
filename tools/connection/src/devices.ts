@@ -12,6 +12,7 @@ import {
   configPath,
   installKey,
   keyDestination,
+  requireProfile,
   roleOf,
   storeProfile,
   writePrivate,
@@ -108,6 +109,28 @@ export async function joinDevice(env: Env, file: string, mode: InstallMode) {
   } catch {
     throw new Error("招待ファイルを読み取れません");
   }
+  return redeem(env, value, mode);
+}
+
+export async function enroll(env: Env, role: ConnectionRole, adminToken: string) {
+  const profile = requireProfile(env);
+  const device = requireHost(profile.host);
+  keyDestination(env, profile, role, "create");
+  const hub = profile.hub_url;
+  const item = ticket(await api(hub, adminToken, "invite", { role, device }));
+  try {
+    if (item.role !== role || item.device !== device) invalid();
+    return await redeem(env, { ...item, hub_url: hub }, "create");
+  } catch (error) {
+    // 引き換えや保存に失敗した端末から、権限だけを持つ鍵を取り残さない。
+    await api(hub, adminToken, `keys/${item.id}/revoke`, {}).catch(() => {
+      throw new Error(`登録に失敗しました。管理端末で ${item.id} の失効を確認してください`);
+    });
+    throw error;
+  }
+}
+
+async function redeem(env: Env, value: Json, mode: InstallMode) {
   const { device, role, id, invitation, invitation_expires_at } = ticket(value);
   if (typeof value.hub_url !== "string") invalid();
   const hub_url = connectionUrl(value.hub_url);
@@ -150,9 +173,11 @@ export async function joinDevice(env: Env, file: string, mode: InstallMode) {
   return `${device} の ${role} 用の鍵を登録しました (${id})`;
 }
 
-export async function check(env: Env, role: ConnectionRole) {
+export async function check(env: Env, role: ConnectionRole, deviceOnly = false) {
   const conf = connection(role, env);
   const self = await api(conf.hubUrl, conf.token(), "self");
+  if (deviceOnly && (self.role !== role || !self.id || self.admin || self.legacy))
+    throw new Error("用途に合う端末鍵が必要です");
   const legacy = self.role === "relay" && self.legacy === true;
   if (role === "runner") {
     if (requireHost(conf.host) !== self.runner_host)
