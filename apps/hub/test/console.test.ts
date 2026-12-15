@@ -1837,14 +1837,14 @@ describe("エージェントの設定の変更", () => {
     await expect(svc.reorderAgents([])).rejects.toThrow("並びの指定が不正");
     // 抜け・知らない id・重なりは、前の順を残さずに断る
     await expect(svc.reorderAgents(["exset-c", "exset-a", ...others])).rejects.toThrow(
-      "抜け: exset-b",
+      "一覧に含まれていない ID（exset-b）",
     );
     await expect(
       svc.reorderAgents(["exset-c", "exset-a", "exset-b", "exset-x", ...others]),
-    ).rejects.toThrow("知らない: exset-x");
+    ).rejects.toThrow("未登録の ID（exset-x）");
     await expect(
       svc.reorderAgents(["exset-c", "exset-a", "exset-b", "exset-b", ...others]),
-    ).rejects.toThrow("並びの指定が不正");
+    ).rejects.toThrow("同じ ID が複数回");
   });
   it("使う／使わないと同時に動かせる数を変えられ、指定の無い・不正な値は断る", async () => {
     const svc = createConsoleService(env.DB);
@@ -2117,7 +2117,9 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
       "mac-a",
     );
     await expect(svc.reorderAgents([])).rejects.toThrow("並びの指定が不正");
-    await expect(svc.reorderHosts(["mac-a"])).rejects.toThrow("抜け:");
+    await expect(svc.reorderHosts(["mac-a"])).rejects.toThrow(
+      "ホストの並び順を保存できません。一覧に含まれていない ID",
+    );
   });
   it("agent(id)・host(id) は本体・active な lease・経過 (新しい順、上限50件) を返し、索引で引く", async () => {
     const db = env.DB;
