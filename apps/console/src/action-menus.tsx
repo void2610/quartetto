@@ -147,23 +147,24 @@ export function taskMenuItems(
   snapshot: ConsoleSnapshot,
   task: ConsoleTaskItem,
   waiting: boolean,
-  opts?: { onDelete?: () => void },
+  opts?: { onDelete?: () => void; withinTask?: boolean; instructions?: CtxMenuItem[] },
 ): CtxMenuItem[] {
   const href = routeHash({ kind: "task", taskId: task.id });
-  const items: CtxMenuItem[] = [
-    {
+  const items: CtxMenuItem[] = [];
+  if (!opts?.withinTask) {
+    items.push({
       label: "開く",
       icon: <ArrowRight size={18} />,
       onSelect: () => {
         window.location.hash = href;
       },
-    },
-    {
-      label: "題名をコピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(task.title),
-    },
-  ];
+    });
+  }
+  items.push({
+    label: "題名をコピー",
+    icon: <Copy size={18} />,
+    onSelect: () => copyWithToast(task.title),
+  });
   const lease = activeLeaseForTask(task, snapshot.leases);
   const taskUrl =
     typeof lease?.external_ref?.task_url === "string" ? lease.external_ref.task_url : null;
@@ -187,6 +188,7 @@ export function taskMenuItems(
       },
     });
   }
+  if (opts?.instructions) items.push(...opts.instructions);
   // 止め方 (アダプターの interrupt) の無いエージェントの lease には出さない
   if (lease && !waiting && canInterruptLease(lease, snapshot.agents)) {
     items.push({

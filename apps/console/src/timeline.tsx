@@ -9,7 +9,9 @@ import {
   type ConsoleSnapshot,
   type RecentEventIcon,
   describeRecentEvent,
+  leaseOwner,
 } from "@quartetto/core/pure/console";
+import type { WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
 import {
   Activity,
   ChevronDown,
@@ -61,6 +63,91 @@ function artifactProjectId(
   return task?.project_id ?? null;
 }
 
+interface TaskEvent extends ConsoleEventItem {
+  instruction?: WorkerInstruction;
+  recipient?: string;
+}
+
+export function taskTimeline(
+  events: ConsoleEventItem[],
+  instructions: WorkerInstruction[],
+  owners: { lease: ConsoleLeaseItem; name: string }[],
+): ConsoleEventItem[] {
+  // Hub の経過と受け渡しの状態は別々に届く。同じ指示は状態が変わっても一行だけ出す。
+  if (!instructions.length) return events;
+  const rows: TaskEvent[] = [...events];
+  let seq = -2;
+  for (const item of instructions) {
+    rows.push({
+      seq: seq--,
+      type: "worker.instruction",
+      task_id: item.task_id,
+      lease_id: item.lease_id,
+      created_at: item.created_at,
+      payload: {},
+      instruction: item,
+      recipient: owners.find((o) => o.lease.id === item.lease_id)?.name,
+    });
+  }
+  return rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+function instructionRow(item: WorkerInstruction, name: string): TimelineRow {
+  switch (item.state) {
+    case "delivered":
+      return {
+        icon: <Send size={16} />,
+        tone: "violet",
+        title: `${name} に指示を送信`,
+      };
+    case "queued":
+      return {
+        icon: <MessageCircle size={16} />,
+        tone: "gray",
+        title: item.timing === "after_turn" ? `${name} の次のターン待ち` : `${name} への送信待ち`,
+      };
+    case "sending":
+      return { icon: <Send size={16} />, tone: "blue", title: `${name} に送信中` };
+    case "failed":
+      return {
+        icon: <CircleX size={16} />,
+        tone: "red",
+        title: `${name} に指示を送れませんでした`,
+      };
+    case "unknown":
+      return {
+        icon: <TriangleAlert size={16} />,
+        tone: "amber",
+        title: `${name} の受領を確認できません`,
+      };
+  }
+}
+
+function InstructionText({ item }: { item: WorkerInstruction }) {
+  const [expanded, setExpanded] = React.useState(false);
+  const preview = Array.from(item.text.split("\n", 4).slice(0, 3).join("\n"))
+    .slice(0, 140)
+    .join("");
+  return (
+    <>
+      <p className="tl-desc tl-instruction">
+        {expanded || preview === item.text ? item.text : `${preview}…`}
+      </p>
+      {preview !== item.text ? (
+        <button
+          type="button"
+          className="show-full-btn"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "閉じる" : "全文を見る"}
+        </button>
+      ) : null}
+      {item.detail ? <p className="tl-desc">{item.detail}</p> : null}
+    </>
+  );
+}
+
 interface TimelineRow {
   icon: React.ReactNode;
   tone: string;
@@ -100,11 +187,16 @@ export function recentEventIconNode(icon: RecentEventIcon, size = 18): React.Rea
 
 /** 経過の1行 (Task.dc.html)。文・アイコン・色は「最近」と同じ describeRecentEvent で作る */
 function timelineRow(
-  ev: ConsoleEventItem,
+  ev: TaskEvent,
   leases: ConsoleLeaseItem[],
   snapshot: ConsoleSnapshot,
   withinTask: boolean,
 ): TimelineRow {
+  if (ev.instruction) {
+    const lease = leases.find((l) => l.id === ev.lease_id);
+    const name = ev.recipient ?? (lease && leaseOwner(snapshot, lease).name) ?? "担当";
+    return instructionRow(ev.instruction, name);
+  }
   // 詳細側のリース (解放済みなど) も引けるよう、スナップショットへ足してから引く
   const merged: ConsoleSnapshot = {
     ...snapshot,
@@ -142,10 +234,13 @@ export function TimelineList({
   const [openRuns, setOpenRuns] = React.useState<ReadonlySet<number>>(new Set());
   const groups = groupTimelineEvents(events);
   let cursor = 0;
-  const renderRow = (ev: ConsoleEventItem, i: number) => {
+  const renderRow = (ev: TaskEvent, i: number) => {
     const row = timelineRow(ev, leases, snapshot, withinTask);
     return (
-      <li key={ev.seq}>
+      <li
+        key={ev.instruction ? `instruction-${ev.instruction.request_id}` : ev.seq}
+        data-instruction={ev.instruction?.state}
+      >
         <div className="tl-rail">
           <span className={`tl-icon tone-${row.tone}`}>{row.icon}</span>
           {i < events.length - 1 ? <span className="tl-line" /> : null}
@@ -159,7 +254,11 @@ export function TimelineList({
             )}
             <span className="tl-time">{formatHm(ev.created_at)}</span>
           </div>
-          {row.desc ? <p className="tl-desc">{row.desc}</p> : null}
+          {ev.instruction ? (
+            <InstructionText item={ev.instruction} />
+          ) : row.desc ? (
+            <p className="tl-desc">{row.desc}</p>
+          ) : null}
           {artifacts && i === finishedIdx
             ? artifacts.map((a) => (
                 <div className="commit-row" key={a.id}>

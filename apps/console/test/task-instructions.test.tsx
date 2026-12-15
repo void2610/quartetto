@@ -89,11 +89,11 @@ function setup(initial = detail) {
   );
   const view = render(page(initial));
   const trigger = () =>
-    view.getByRole("region", { name: "担当" }).querySelector<HTMLButtonElement>("button.nav-more");
+    view.container.querySelector<HTMLButtonElement>(".task-title-actions .nav-more");
   function open(name = "codex") {
     fireEvent.click(trigger() as HTMLButtonElement);
     const item =
-      view.queryByRole("menuitem", { name: "直接指示を送る" }) ??
+      view.queryByRole("menuitem", { name: "担当に直接指示" }) ??
       view.getByRole("menuitem", { name: `${name} に直接指示` });
     fireEvent.click(item);
     return view.getByRole("textbox", { name: `${name} への指示を書く` }) as HTMLTextAreaElement;
@@ -123,9 +123,7 @@ it.each(Object.entries(WORKER_PROFILES))(
     expect(
       v.getByText(profile.send === "midway" ? /作業中の会話に送ります/ : /今の応答が終わったら/),
     ).toBeTruthy();
-    expect((v.getByRole("button", { name: "追加指示を送る" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect((v.getByRole("button", { name: "送信" }) as HTMLButtonElement).disabled).toBe(true);
   },
 );
 
@@ -149,14 +147,14 @@ it("変換中は送らず、通信に失敗しても下書きと ID を保持す
     text,
   });
   expect(field.value.trim()).toBe(text);
-  const retry = v.getByRole("button", { name: "追加指示を送る" });
+  const retry = v.getByRole("button", { name: "送信" });
   fireEvent.click(retry);
   fireEvent.click(retry);
-  await v.findByText("次のターン待ち");
+  await v.findByText(/の次のターン待ち/);
   expect(v.submit.mock.calls).toEqual([[sent], [sent]]);
   v.update({ ...detail, instructions: [{ ...result(sent), state: "delivered" }] });
-  expect(v.queryByText("次のターン待ち")).toBeNull();
-  expect(v.getAllByText("引き渡し済み")).toHaveLength(1);
+  expect(v.queryByText(/の次のターン待ち/)).toBeNull();
+  expect(v.getAllByText("codex に指示を送信")).toHaveLength(1);
   expect(v.open().value).toBe("");
   v.update({
     ...detail,
@@ -165,13 +163,38 @@ it("変換中は送らず、通信に失敗しても下書きと ID を保持す
   expect(v.queryByText(text)).toBeNull();
 });
 
+it("指示と作業を経過に並べ、長文を開いたまま送信状態を更新できる", () => {
+  const text = "確認事項\n1行目\n2行目\n最後の行";
+  const item = result({ request_id: "1", lease_id: lease.id, task_id: task.id, text });
+  const activity = {
+    type: "worker.activity",
+    lease_id: lease.id,
+    task_id: task.id,
+    seq: 1,
+    payload: { text: lease.activity_text },
+    created_at: "2026-01-01T00:01:00Z",
+  };
+  const current = { ...detail, events: [activity], instructions: [item] };
+  const v = setup(current);
+  const history = v.getByRole("region", { name: "経過" });
+  expect(v.getAllByText(lease.activity_text ?? "")).toHaveLength(1);
+  expect(history.querySelector("li")?.textContent).toContain(lease.activity_text);
+  expect(history.querySelectorAll("li[data-instruction]")).toHaveLength(1);
+  expect(history.textContent).not.toContain("最後の行");
+  fireEvent.click(v.getByRole("button", { name: "全文を見る" }));
+  v.update({ ...current, instructions: [{ ...item, state: "delivered" }] });
+  expect(history.querySelectorAll("li[data-instruction]")).toHaveLength(1);
+  expect(history.textContent).toContain("最後の行");
+  expect(v.getByRole("region", { name: "担当" }).textContent).not.toContain("指示");
+});
+
 it("同じ提供先の担当を区別し、対象に選んだ作業へだけ送る", async () => {
   const v = setup({ ...detail, leases: [lease, { ...lease, id: "second" }] });
   const input = v.open("codex（2）");
   fireEvent.change(input, { target: { value: "確認" } });
-  fireEvent.click(v.getByRole("button", { name: "追加指示を送る" }));
-  await v.findByText("次のターン待ち");
-  expect(v.getByText("codex（2） へ")).toBeTruthy();
+  fireEvent.click(v.getByRole("button", { name: "送信" }));
+  await v.findByText(/の次のターン待ち/);
+  expect(v.getByText("codex（2） の次のターン待ち")).toBeTruthy();
   expect(v.submit).toHaveBeenCalledWith(expect.objectContaining({ lease_id: "second" }));
 });
 
@@ -180,7 +203,7 @@ it("応答がなくても同じ指示が履歴に届いたら再送させない"
   const field = v.open();
   fireEvent.change(field, { target: { value: "追加の指示" } });
   v.submit.mockRejectedValueOnce(new Error("接続が切れました"));
-  fireEvent.click(v.getByRole("button", { name: "追加指示を送る" }));
+  fireEvent.click(v.getByRole("button", { name: "送信" }));
   await v.findByRole("alert");
   const sent = v.submit.mock.calls[0]?.[0] as InstructionInput;
   v.update({ ...detail, instructions: [result(sent)] });
@@ -199,13 +222,14 @@ it("同じタスクで複数の担当がいても、選んだ提供先だけに�
   expect(v.queryByRole("menuitem", { name: /muse/ })).toBeNull();
   fireEvent.click(v.getByRole("menuitem", { name: "codex に直接指示" }));
   fireEvent.change(v.getByRole("textbox"), { target: { value: "元の担当だけの指示" } });
+  fireEvent.click(v.getByRole("button", { name: "やめる" }));
   const other = v.open("Claude API（OpenRouter）");
   expect(v.getAllByRole("textbox")).toHaveLength(1);
   expect(other.value).toBe("");
-  expect(other.closest(".composer")?.querySelector(".send-button")).toBeTruthy();
+  expect(other.closest("form")?.querySelector(".pl-actions .pl-save")).toBeTruthy();
   fireEvent.change(other, { target: { value: "文字サイズも確認" } });
   fireEvent.keyDown(other, { key: "Enter", metaKey: true });
-  await v.findByText("次のターン待ち");
+  await v.findByText(/の次のターン待ち/);
   expect(v.submit).toHaveBeenCalledWith(
     expect.objectContaining({ lease_id: api.id, text: "文字サイズも確認" }),
   );
@@ -213,7 +237,7 @@ it("同じタスクで複数の担当がいても、選んだ提供先だけに�
   expect(v.open().value).toBe("");
 });
 
-it("旧 CLI では次のターンに渡し、Esc で閉じたとき先ほどの担当と下書きを保つ", () => {
+it("旧 CLI では次のターンに渡し、Esc で閉じたとき先ほどの担当と下書きを保つ", async () => {
   const v = setup({
     ...detail,
     leases: [{ ...lease, agent_id: "claude-api", external_ref: { run_dir: "/work" } }],
@@ -224,10 +248,10 @@ it("旧 CLI では次のターンに渡し、Esc で閉じたとき先ほどの�
   fireEvent.keyDown(field, { key: "Escape", isComposing: true });
   expect(document.activeElement).toBe(field);
   fireEvent.keyDown(field, { key: "Escape" });
-  expect(document.activeElement).toBe(v.trigger());
+  await waitFor(() => expect(document.activeElement).toBe(v.trigger()));
   expect(v.queryByRole("textbox")).toBeNull();
   expect(v.open("claude-api").value).toBe("元の指示");
-  fireEvent.click(v.getByRole("button", { name: "入力欄を閉じる" }));
+  fireEvent.click(v.getByRole("button", { name: "やめる" }));
   expect(v.submit).not.toHaveBeenCalled();
   expect(v.queryByRole("textbox")).toBeNull();
 });
@@ -243,11 +267,13 @@ it("終了後の履歴は読める。受領が不明な場合は引き渡し済�
       { ...item, request_id: "B", text: "過去の指示", state: "failed" },
     ],
   });
-  expect(v.trigger()).toBeNull();
-  expect(v.getByText("受け渡し未確認")).toBeTruthy();
-  fireEvent.click(v.getByRole("button", { name: /以前の指示を表示/ }));
-  expect(v.getByText("送信失敗")).toBeTruthy();
-  expect(v.queryByText("引き渡し済み")).toBeNull();
+  fireEvent.click(v.trigger() as HTMLButtonElement);
+  expect(v.queryByRole("menuitem", { name: /直接指示/ })).toBeNull();
+  fireEvent.keyDown(v.getByRole("menu"), { key: "Escape" });
+  const history = v.getByRole("region", { name: "経過" });
+  expect(history.textContent).toContain("受領を確認できません");
+  expect(history.textContent).toContain("指示を送れませんでした");
+  expect(history.textContent).not.toContain("に指示を送信");
 });
 
 it("古い Hub、終了処理中、整理役、別タスクの成果物の担当に送れない", () => {
@@ -261,6 +287,8 @@ it("古い Hub、終了処理中、整理役、別タスクの成果物の担当
     { project_id: "other" },
   ]) {
     if (patch) v.update({ ...detail, leases: [{ ...lease, ...patch }] });
-    expect(v.trigger()).toBeNull();
+    fireEvent.click(v.trigger() as HTMLButtonElement);
+    expect(v.queryByRole("menuitem", { name: /直接指示/ })).toBeNull();
+    fireEvent.keyDown(v.getByRole("menu"), { key: "Escape" });
   }
 });
