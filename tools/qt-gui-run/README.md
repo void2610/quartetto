@@ -30,5 +30,5 @@ qt-gui-run -- xcodebuild -version
 
 ## 配布
 
-quartetto の flake (`packages.aarch64-darwin.qt-gui-run`) で出し、
-nix-config が Conductor の台 / もう1台の Mac の `~/.local/bin/qt-gui-run` に置く。
+作業コピーでは `pnpm install --frozen-lockfile` を実行した後、`tools/instance/bin/qt-gui-run` を使う。
+Nix を使う場合は `packages.aarch64-darwin.qt-gui-run` を実行先の Mac にインストールする。
