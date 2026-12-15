@@ -1,4 +1,5 @@
 import type { ArtifactGroup } from "./artifact-view.js";
+import type { ConnectionKeyInfo } from "./connection.js";
 import type {
   ConductorState,
   ConsoleAttachmentData,
@@ -587,6 +588,7 @@ export interface ConsoleApiShape {
   agents(): Promise<ConsoleAgentItem[]>;
   providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
+  connectionKeys(): Promise<ConnectionKeyInfo[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
   submitWorkerInstruction(input: InstructionInput): Promise<WorkerInstruction>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */

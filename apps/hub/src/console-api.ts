@@ -77,6 +77,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   async hosts() {
     return this.service().hosts();
   }
+  async connectionKeys() {
+    return this.service().connectionKeys();
+  }
   async providers() {
     return this.service().providers();
   }

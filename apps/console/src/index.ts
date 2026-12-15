@@ -60,6 +60,11 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && url.pathname === "/api/snapshot") {
       return Response.json(await env.HUB.snapshot());
     }
+    if (request.method === "GET" && url.pathname === "/api/connections") {
+      return Response.json(await env.HUB.connectionKeys(), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     // CN-23: タスクの詳細は task(id) の RPC で引く
     const taskMatch = /^\/api\/tasks\/(.+)$/.exec(url.pathname);
     if (request.method === "GET" && taskMatch) {
