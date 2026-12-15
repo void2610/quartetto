@@ -1,7 +1,17 @@
+import { isMuseThread } from "./muse-run.js";
+
+export interface ThreadTarget {
+  urlKey: string;
+  ownerKey: string;
+  validUrl: (url: unknown) => url is string;
+}
+
 // Hub・Conductor・Console が共有する宣言。実行に必要な関数は各アダプターで実装する。
-export interface WorkerProfile {
+export type WorkerProfile = (
+  | { session: "browser"; thread: ThreadTarget }
+  | { session: "claude" | "cli"; thread?: never }
+) & {
   recovery: "passive" | "thread";
-  session: "claude" | "muse" | "cli";
   hostFolder: boolean;
   workerPlugin?: boolean;
   organizerToken?: "file" | "directory" | "redeem";
@@ -11,7 +21,7 @@ export interface WorkerProfile {
   send: "midway" | "after_turn";
   approval: boolean;
   publish: boolean;
-}
+};
 
 const claudeSession = {
   recovery: "passive",
@@ -45,6 +55,8 @@ interface Definition {
   logo?: "claude" | "muse" | "antigravity" | "codex";
   command?: string;
   executable?: string;
+  tone?: "violet" | "blue";
+  video?: boolean;
   config: Record<string, ConfigKey>;
   legacy: RequiredKeys;
   agentKindLabel?: string;
@@ -109,6 +121,8 @@ export const AGENT_CATALOG = {
     runner: "muse",
     agentKindLabel: "Web",
     logo: "muse",
+    tone: "violet",
+    video: false,
     // Muse は計測のたびにブラウザを開くため間隔を空ける。
     usage: { measuredBy: "muse", poolId: "muse-subscription", measureEveryMs: 15 * 60_000 },
     config: { control_host: "string" },
@@ -116,7 +130,8 @@ export const AGENT_CATALOG = {
     profile: {
       recovery: "thread",
       organizerToken: "redeem",
-      session: "muse",
+      session: "browser",
+      thread: { urlKey: "task_url", ownerKey: "muse_control_host", validUrl: isMuseThread },
       hostFolder: false,
       model: "none",
       reuse: false,

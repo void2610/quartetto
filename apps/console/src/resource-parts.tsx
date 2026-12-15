@@ -285,7 +285,7 @@ function resourceEventLine(
     return {
       title: `${name} が作業を始めました`,
       icon: <Play size={16} />,
-      tone: agentDefinition(agent?.kind ?? "")?.logo === "muse" ? "violet" : "blue",
+      tone: agentDefinition(agent?.kind ?? "")?.tone ?? "blue",
     };
   if (ev.type === "lease.released") {
     const reason =

@@ -62,3 +62,7 @@ macOS ではログインユーザーの LaunchAgent で `qt-runner` を実行す
 Runner は所有を確認したプロセスから直近の進捗を読み、変化があるときに Hub に送る。依頼の照会でも `activity_text` と `last_activity_at` を取得できる。`held` のときは同じ lease を保持する。Console では Worker の返答待ち（`needs_input`）、利用上限（`usage_limited`）、所有権や終了条件の確認が必要な保留（`held`）を区別する。実行環境の診断文は起動依頼の照会で確認し、イベントには状態と報告の種別だけを残す。
 
 [追加指示](worker-instructions.md)は Conductor が `qt_exec_send` で登録する。Console のタスク詳細からも登録できる。依頼専用 CLI の権限は起動依頼の登録と照会に限る。Runner は実行中の入力が開いていれば同じプロセスに指示を送り、閉じていればターンの終了を確認してから同じ会話で再開する。指示を受け取った場合は前の報告を完了として扱わない。終了処理に入る前に指示の受付を閉じる。受付に失敗した場合は後片付けを始めず、次の照会で確認する。
+
+## 起動先の照合
+
+`AGENT_CATALOG` の `runner` が実行するアダプターを決める。プロセス型は作業ごとの `run_dir` を持つ。ブラウザ型は `profile.thread` に URL のフィールド、操作ホストのフィールド、URL の検証関数を持つ。Hub の起動報告、Runner の復旧、承認の宛先確認には `worker-target.ts` の同じ照合を使う。操作ホストか会話のどちらかが変わっていれば承認を引き継がない。Console も検証を通った URL だけをリンクにする。

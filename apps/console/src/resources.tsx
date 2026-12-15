@@ -32,10 +32,10 @@ function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
     return ["タスクの割り当てと進捗管理", agent.abilities.includes("see:image") ? "画像対応" : null]
       .filter((p) => p !== null)
       .join(" · ");
-  if (def?.profile?.session === "muse") {
+  if (def?.profile?.session === "browser") {
     const control = hosts.find((h) => h.id === agent.config?.control_host);
     const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
-    return `${where} · 動画非対応 · ${send}`;
+    return [where, def.video === false ? "動画非対応" : null, send].filter(Boolean).join(" · ");
   }
 
   const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;

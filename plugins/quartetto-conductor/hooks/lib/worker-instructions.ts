@@ -1,4 +1,3 @@
-import { isMuseThread } from "./pure/muse-run.js";
 import type { AgentAdapter, ExecStatus, LeaseWithContext } from "./pure/worker.js";
 import {
   type ClaimedInstruction,
@@ -8,6 +7,7 @@ import {
   sessionInstructionTiming,
 } from "./pure/worker-instruction.js";
 import { WORKER_PROFILES } from "./pure/worker-profile.js";
+import { runnerProfile, sameThread } from "./pure/worker-target.js";
 import { InstructionRejected } from "./adapters/instruction-error.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
@@ -226,7 +226,7 @@ type Start = Awaited<ReturnType<typeof runnerStart>>;
 function permission(start: Start) {
   const result = start.result;
   if (
-    start.kind !== "muse" ||
+    !runnerProfile(start.kind)?.approval ||
     start.status !== "held" ||
     result?.state !== "needs_input" ||
     result.approval_waiting !== true ||
@@ -247,15 +247,15 @@ function permission(start: Start) {
 export async function runnerPermission(fetch: HubFetch, hubUrl: string, lease: Lease, id: unknown) {
   const start = await runnerStart(fetch, hubUrl, lease);
   const card = permission(start);
+  const thread = runnerProfile(start.kind)?.thread;
   const ref = lease.external_ref;
   if (
     !card ||
     card.id !== id ||
     lease.status !== "active" ||
     typeof ref?.runner_request_id !== "string" ||
-    !isMuseThread(ref.task_url) ||
-    start.external_ref?.task_url !== ref.task_url ||
-    start.external_ref?.muse_control_host !== ref.muse_control_host
+    !thread ||
+    !sameThread(thread, start.external_ref, ref)
   )
     throw new HubRequestError(
       409,

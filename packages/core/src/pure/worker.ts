@@ -269,7 +269,7 @@ function configOwnerOf(
   }
   if (isAgentConfigKey(agent.kind, key) || key === "mac_access")
     return { label: `agent ${agent.id}`, config: agent.config ?? {}, tool: "qt_agent_put" };
-  const host = profileOf(ctx)?.session === "muse" ? ctx.controlHost : ctx.host;
+  const host = profileOf(ctx)?.session === "browser" ? ctx.controlHost : ctx.host;
   if (!host) return { label: `agent ${agent.id} のホスト`, config: {}, tool: "qt_host_put" };
   return { label: `host ${host.id}`, config: host.config ?? {}, tool: "qt_host_put" };
 }
