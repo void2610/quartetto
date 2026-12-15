@@ -33,6 +33,7 @@
   "private": true,
   "scripts": {
     "build": "vite build",
+    "dev": "../../quartetto dev console",
     "deploy": "pnpm run deploy:console",
     "deploy:console": "../../quartetto deploy console",
     "test": "vitest run",

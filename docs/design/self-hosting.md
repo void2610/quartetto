@@ -29,6 +29,9 @@ API キーや接続鍵は指示に書かず、端末の鍵ファイルに置く�
 
 ## ローカル開発
 
+`pnpm hub:dev` と `pnpm console:dev` はそれぞれ `./quartetto dev` と `./quartetto dev console` を実行する。
+`pnpm hub:migrate:local` も同じ接続設定のローカル D1 を使う。
+
 `./quartetto dev` は設定ディレクトリの `dev-state/` に D1 を用意し、マイグレーションを適用してループバックアドレスだけで待ち受ける。`--migrate-only` は D1 の準備だけを行う。ローカルのサービス名は `connection.json` のパスから決まる。別の環境を並行して起動する場合は、プロファイルの保存先と待ち受けポートを両方分ける。開発用の Hub に管理鍵を渡すファイルはプロセスが終了した時点で消す。
 
 `./quartetto dev` を実行中に別のターミナルで `./quartetto setup` を済ませ、`./quartetto dev console` を起動する。
