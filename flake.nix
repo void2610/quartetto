@@ -1,7 +1,5 @@
 # quartetto の配布用 flake (RL-10)。
-# 中継と接続設定、Worker の登録・実行に使う CLI を出す。nix-config
-# (sample-team/nix-config) が input として取り込み、launchd の
-# ProgramArguments や利用ユーザーの ~/.local/bin に使う。
+# nix-darwin や NixOS の設定から中継と Worker の CLI を直接参照できるようにする。
 {
   description = "quartetto — 中継エージェントの配布 (RL-10)";
 

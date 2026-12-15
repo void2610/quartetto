@@ -376,67 +376,26 @@ G-11 は push・デプロイの前に `pnpm verify` を通すことを確かめ�
 - **コミットの前**: `.githooks/pre-commit`（`pnpm install` の prepare が core.hooksPath に設定する）が、コミットするファイルの lint と check:private を流し、落ちればコミットを止める。速い段の落ちで verify を一往復待ち直さないため。
 - **結果が来ないときと停止**: 走行中は push し直さずに deny する。始めてから20分たっても決まらなければ、次に試したときに一時ブランチを消して push し直す。Hub や Actions が止まっていて結果が読めない間は通さない（fail-closed）。結果が決まったら一時ブランチは消す。
 
-## Unity の同時実行とメモリ
+## 負荷の高い作業を実行するとき
 
-Unity のエディターは 1 つで数GB を使い、膨らむと数十GB になる。Conductor の稼働ホスト (メモリ 16GB) で Unity が重なると、メモリが尽きて Mac ごと落ちる。
+対象の Mac で Worker を起動する準備中に、タスクの設定と作業フォルダから必要なメモリを見積もる。
+コンソールのリソースからホストを開くと判定基準を確認できる。
+各回の見積もり、利用中のメモリ、判定理由はタスク詳細に表示する。
 
-### 根拠
+判定は [作業の定義](../packages/core/src/pure/workloads.ts) を参照する。
+タスクに `workload` があればその種類を使い、指定がなければ作業フォルダの目印を定義順に探す。
+Unity のプロジェクトでは README の編集だけでも Unity の見積もりを使う。
+`memory_mb` に正の整数を指定すれば、その値を優先する。
 
-- Conductor の稼働ホストの JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の稼働ホストにあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の稼働ホストの Actions ランナー (`<Mac の名前>server`〜`<Mac の名前>server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
-- 同じ 12/2 の 17:19 に、Runner の Mac (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-journal を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
-- つまり落ちる原因は「エディターの数」より「1 つが際限なく膨らむこと」と「膨らんだ分が ps に出ないこと」にある。数の枠は、膨らむ前の通常の使い方を守る上限、膨張の検知は、膨らんだ後の見張りとして別に持つ。
+総メモリからシステム用に 6 GiB を確保し、すでに動いている対象プロセスごとに所定の見積もりと RSS の大きい方を差し引く。
+残量が次の作業の見積もりに届かなければ、起動を保留して lease を返す。
+対象プロセスがまだなく、個別のメモリ指定もない場合は、`allowFirst` のある種類に限り最初の起動を許可する。
+ホストの情報が取得できない場合は起動を許可し、総メモリだけが不明な場合は 16 GiB と仮定する。
 
-### 枠
-
-`unitySlotsFor` (`unity-budget.ts`) が Mac のメモリ (`sysctl hw.memsize`) から決める。
-
-- 枠 = floor((メモリ − 6GB) ÷ 4GB)、最低 1。6GB は OS・常駐・Worker の claude などの分、4GB は PlayMode のテストを回すエディター 1 つの見積り。
-- **Conductor の稼働ホスト (16GB) は 2**。Runner の Mac (32GB) は 6。メモリが読めなければ 2。
-- 数えるのはエディター本体だけで、子の AssetImportWorker (`-adb2`) は数えない。Actions ランナーの Unity も `ps` から同じように数える。
-
-### 始める前の確認 (`qt_exec_start`)
-
-Mac のローカル Worker と CLI は、開始前に作業フォルダとプロセスを調べる。Unity は ProjectSettings/ProjectVersion.txt、Unreal Editor は直下の *.uproject で検出する。タスクの data.workload でも unity、unreal、xcodebuild を指定できる。独自の重い作業は data.memory_mb に正の整数を指定する。明示した値は既定の見積もりに優先する。通常のタスクと接続できない台は止めない。
-
-Console の「リソース」から Mac を開くと「メモリの判定基準」で検出条件、見積もり、警告値、優先順位と例外を確認できる。タスク詳細の「起動時のメモリ判定」は、そのタスクに対する新規起動ごとの記録を使う。見積もりには依頼文を使わず、同じプロジェクトの README 編集も同じ扱いにする。再利用は起動を伴わないため再判定しない。
-
-OS 等に 6 GiB を残し、起動中の各対象プロセスには見積もりと RSS の大きい方を充てる。新しい作業の分が残らなければ lease を返す。Unity は unity_slots_full、それ以外は workload_memory_full。これは開始時の観測による判定で、並行起動のための予約ではない。作業を増やすときは packages/core/src/pure/workloads.ts の WORKLOADS に実行ファイル、見積もり、通知しきい値、必要ならフォルダや子プロセスの判定を書く。
-
-| 作業 | 見積もり | 通知しきい値 |
-|---|---:|---:|
-| Unity | 4 GiB | 8 GiB |
-| Unreal Editor | 8 GiB | 16 GiB |
-| Xcode ビルド | 4 GiB | 8 GiB |
-
-Unreal Editor と Xcode ビルドの値は仮の初期値。実機の計測に応じて調整する。
-
-### 膨張の知らせ
-
-mod は 5 分おきに、有効な中継の Mac で対象プロセスごとに `footprint` を測る。**作業ごとの通知しきい値を超えたら**、その `pid` 1 つにつき 1 回、お知らせ (`unity:<host>:<pid>:memory`、起こさず次の起こしに添える) を立てる。文には Mac・pid・量・`-projectPath` が入る。しきい値は `UNITY_BIG_MB`。
-
-知らせを受けたら、そのエディターがいま作業に使われているかで決める (誰が開いたかでは決めない)。知らせの文が「作業中」(人間の最後の操作が30分以内、または Worker の lease がそのフォルダで動いている) なら閉じない・閉じさせない。
-
-### lease を閉じる・止めるときの後片付け
-
-`qt_exec_close` と `qt_exec_cancel` は、準備と後片付けの段 (docs/design/worker-lifecycle.md) を走らせ、したことを結果の `cleanup` に `{step, ok, note}` で返す。
-
-- **claude-local:** close の前に未 push の変更を確かめ、あれば何もせず `needs_input` を返す。続けて、その lease の作業フォルダを `-projectPath` に持ち `-launchedByUloop` で開いた Unity と、開発用サーバー・iOS シミュレーターを TERM で閉じ、猶予 (Unity は 30 秒) で閉じなければ KILL する (子の AssetImportWorker も同じ)。`-launchedByUloop` の無い (人間が開いた) Unity とほかのフォルダの Unity は閉じない。確認や閉じるのに失敗しても close は続け、失敗は `cleanup` に `ok: false` で残る。cancel でも同じものを閉じる。
-- **muse:** close でも cancel でも、lease のサブチャットを `qt-muse archive` でアーカイブして一覧から外す。消しはしないので、URL からは開ける。
-
-### Actions ランナーの数
-
-設定は `~/nix-config/nix-darwin/modules/github-runner-server.nix` の `runnerNames` (17〜20 行目。`<Mac の名前>server`、`<Mac の名前>server-2`、`<Mac の名前>server-3`、`<Mac の名前>server-4` の 4 つ)。Conductor の稼働ホストの枠 2 に合わせるなら 2 つにする。
-
-```diff
-   runnerNames = [
-     "<Mac の名前>server"
-     "<Mac の名前>server-2"
--    "<Mac の名前>server-3"
--    "<Mac の名前>server-4"
-   ];
-```
-
-2 つの CI が同時に Unity を使うと枠が埋まり、Worker の Unity のプロジェクトは CI が終わるまで始められない (Conductor は理由を見て待つ)。Worker の Unity を優先したいなら 1 つにする。ランナーの設定はこの作業では変えていない。
+起動後の監視は 5 分おきに行う。
+対象プロセスの RSS と、取得できればメモリフットプリントを比較し、大きい方がその種類のしきい値を超えたら知らせる。
+通知を受けたら、現在の操作と有効な lease を確認してから対処する。
+Worker の終了時の処理は[準備と後片付け](design/worker-lifecycle.md)を参照する。
 
 ## Conductor の長期記憶と dreaming
 

@@ -39,7 +39,7 @@ Hub が結んだ task_id は `data.auto_linked_task` に残す。後で Conducto
 
 ## 登録の無いリポジトリの PR
 
-Hub は projects に status: active で登録されたリポジトリの webhook だけを扱う (GH-02)。ただし共通のパッケージ (color-lab など) のように登録の無いリポジトリでも、タスクに結んだ PR (artifact がすでにあるもの) は、pull_request と pull_request_review の知らせで状態を追う。そうした PR の artifact を新しく作ることはせず、project_id も付けない。
+Hub は projects に status: active で登録されたリポジトリの webhook だけを扱う (GH-02)。ただし共通のパッケージ (shared-palette など) のように登録の無いリポジトリでも、タスクに結んだ PR (artifact がすでにあるもの) は、pull_request と pull_request_review の知らせで状態を追う。そうした PR の artifact を新しく作ることはせず、project_id も付けない。
 
 ## Conductor の役割
 

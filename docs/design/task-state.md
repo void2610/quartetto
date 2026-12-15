@@ -2,12 +2,6 @@
 
 タスクの状態は、Conductor が手で付けない。そのタスクに起きた出来事を古い順にたどり、Hub が決める。状態とその裏付け（Worker・PR・頼み）が食い違わないようにするためである。
 
-人間の言葉:
-
-- 「お前が状態を決めるのはおかしいだろ。各タスクの状態はステートマシンであって条件で記述できるよね」
-- 「「最期の状態が取り消し」だろ？？？」
-- 「レビュー状態なのに成果物がないのもおかしいしさ。何をレビューしろってんだよ」
-
 ## 1. 状態
 
 | 値 | 表示 | 意味 |
@@ -67,7 +61,7 @@
 
 ## 2.2 人間の言った症状
 
-人間の言葉: 「何度も同じこと言わせるな。museに言ったから終わりじゃねぇって。仕事しないmuseを監督することがお前の仕事だ。お前が忘れてて検証してなかったからまだ直ってないんだろ？」
+Conductor は Worker に指示を渡した後も、進捗と成果を確認してからタスクを閉じる。
 
 - 人間が言った症状は、タスクの notes の文とは別に、表 `task_symptoms` に1件ずつ持つ。受け取りのときに1件ずつ見るためである。
 - `POST /v1/tasks/:id/symptoms` で写す。Console の発言は `message_id`（`con_…`）を渡し、Hub が発言の原文と言われた時刻（`said_at`）をそのまま写す。Conductor の言い換えは入らない。Console 以外の出どころ（Muse のスレッドの人間の発言など）は `words` と `source` を渡す。場面（例：ADS の傾け）は Conductor の読みとして `scene` に書く。
@@ -128,7 +122,7 @@ Conductor が自分で進める作業（Quartetto の中核など）も、Worker
 
 ## 7. 取り消されたタスクの Worker
 
-人間の言葉: 「森の庭なんか誰がいつやれって言った？？？」（取り消したタスクの Muse の lease が開いたまま残り、Conductor が指示を送り続けた）
+取り消されたタスクでは、実行中の Worker を停止して lease を閉じる。
 
 - 取り消しの入口は2つ（Conductor の `qt_task_update`、Console での人間の操作）。どちらから来ても、mod の見回り（`cancelled-leases.ts` の `closeCancelledTaskLeases`。10分おき）が、active な lease の一覧と `cancelled` のタスクの一覧（新しい順の200件）を1回ずつ引いて突き合わせ、取り消されたタスクの lease を、段の片付け（`cancelled`）→ アダプターの `close` → lease の返却（`release_reason: task_cancelled`）で閉じる。閉じたことは起こしの「お知らせ」に1行出る。取り消されていないタスクの lease には触れない。
 - `qt_exec_send` は、lease のタスクが `cancelled` なら、アダプターへ送らず `task_cancelled` のエラー（取り消された時刻つき）を返す。再開は人間の判断。
