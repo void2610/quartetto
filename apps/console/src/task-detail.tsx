@@ -16,9 +16,10 @@ import type { AppProps } from "./app-props.js";
 import { NavMoreButton } from "./context-menu.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
-import { TaskOwners } from "./task-owners.js";
+import { useTaskInstructions } from "./task-instructions.js";
+import { TaskOwners, taskOwners } from "./task-owners.js";
 import { StatusChipLg } from "./task-status.js";
-import { ArtifactRow, TimelineList } from "./timeline.js";
+import { ArtifactRow, TimelineList, taskTimeline } from "./timeline.js";
 import { formatHm, formatJst, projectDisplayName, relativeText, titleNumber } from "./view.js";
 import { WorkloadHistory } from "./workload.js";
 
@@ -100,8 +101,16 @@ export function TaskDetailView({
     activeLease && agentDefinition(owner?.agent?.kind ?? "")?.profile?.session === "muse"
       ? activeLease.external_ref?.task_url
       : undefined;
-  // 経過は新しい順 (Hub が seq DESC で返す並びをそのまま使う)
-  const events = withCurrentStatusRow(task, filterConsoleEvents(detail.events));
+  const owners = taskOwners(
+    detail,
+    snapshot,
+    activeLeases.length ? activeLeases : primaryLease ? [primaryLease] : [],
+  );
+  const instructions = useTaskInstructions(detail, owners, onSubmitInstruction);
+  const events = withCurrentStatusRow(
+    task,
+    taskTimeline(filterConsoleEvents(detail.events), instructions.history, owners),
+  );
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
   const jstDay = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
@@ -153,7 +162,11 @@ export function TaskDetailView({
                 ) : null}
                 <NavMoreButton
                   label="タスクのメニュー"
-                  items={taskMenuItems(snapshot, task, false)}
+                  buttonRef={instructions.trigger}
+                  items={taskMenuItems(snapshot, task, false, {
+                    withinTask: true,
+                    instructions: instructions.items,
+                  })}
                 />
               </div>
             </div>
@@ -237,14 +250,8 @@ export function TaskDetailView({
             </section>
           </div>
           <div className="detail-right">
-            <TaskOwners
-              key={task.id}
-              detail={detail}
-              snapshot={snapshot}
-              leases={activeLeases.length ? activeLeases : primaryLease ? [primaryLease] : []}
-              onSubmitInstruction={onSubmitInstruction}
-              now={now}
-            />
+            <TaskOwners owners={owners} snapshot={snapshot} taskId={task.id} now={now} />
+            {instructions.dialogs}
             <section className="section-card bordered tight" aria-label="成果物">
               <h2 className="section-title">成果物</h2>
               {detail.artifacts.length === 0 ? (

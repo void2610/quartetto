@@ -46,7 +46,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 ### providers
 
-Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Harbor・OpenRouter・Z.AI のような API 提供元は providers の表に 1 行ずつ載せる。Console の担当名には lease の `provider_id` で引いた提供先の名前を使い、提供先が分からないときだけエージェントの名前を出す。アダプターは claude-api のものを共通で使い、Worker を起こすときに使うになっている提供先を優先の順に選ぶ。選んだ提供先は `leases.provider_id` に残す。
+Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Harbor・OpenRouter・Z.AI のような API 提供元は providers の表に 1 行ずつ載せる。Console の担当名には lease の `provider_id` で引いた提供先の名前を使い、提供先が分からないときだけエージェントの名前を出す。登録名が「Claude API（OpenRouter）」のようにエージェント名と提供先名を併記している場合、タスクでは「OpenRouter」と表示する。アダプターは claude-api のものを共通で使い、Worker を起こすときに使うになっている提供先を優先の順に選ぶ。選んだ提供先は `leases.provider_id` に残す。
 
 | 列 | 意味 |
 |---|---|

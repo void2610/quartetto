@@ -1,6 +1,7 @@
 import type { ConsoleProjectItem } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { showToast } from "./context-menu.js";
+import { EditorActions, EditorHeading } from "./editor-controls.js";
 import { ProjectTileMark } from "./project-mark.js";
 
 /** FIX-58: 目印の絵文字の候補 (24個、手本 Project.dc.html の値) */
@@ -86,17 +87,13 @@ export function ProjectLabelDialog({
           }
         }}
       >
-        <div className="ctx-grab pl-grab" aria-hidden="true" />
-        <div className="pl-head">
-          <ProjectTileMark projectId={project.id} emoji={emoji} />
-          <div className="pl-head-main">
-            <div className="pl-title">名前と目印</div>
-            <div className="pl-sub">
-              id {project.id}
-              {project.repo ? ` · リポジトリ ${project.repo}` : ""}（どちらも変わりません）
-            </div>
+        <EditorHeading icon={<ProjectTileMark projectId={project.id} emoji={emoji} />}>
+          <div className="pl-title">名前と目印</div>
+          <div className="pl-sub">
+            id {project.id}
+            {project.repo ? ` · リポジトリ ${project.repo}` : ""}（どちらも変わりません）
           </div>
-        </div>
+        </EditorHeading>
         <label className="pl-field">
           <span className="pl-label">表示名</span>
           <input
@@ -159,23 +156,17 @@ export function ProjectLabelDialog({
             </button>
           </div>
         </div>
-        <div className="pl-actions">
-          <span className="spacer" />
-          <button type="button" className="pl-cancel" onClick={onClose}>
-            やめる
-          </button>
-          <button
-            ref={saveRef}
-            type="button"
-            className="pl-save"
-            data-project-label-save={project.id}
-            data-emoji={emoji}
-            data-name={name}
-            onClick={doSave}
-          >
-            保存
-          </button>
-        </div>
+        <EditorActions
+          onCancel={onClose}
+          ref={saveRef}
+          type="button"
+          data-project-label-save={project.id}
+          data-emoji={emoji}
+          data-name={name}
+          onClick={doSave}
+        >
+          保存
+        </EditorActions>
       </div>
     </div>
   );

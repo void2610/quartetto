@@ -839,6 +839,15 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     };
     const progress = ev("worker.activity", { text: "動作を確認" });
     expect(describeRecentEvent(progress, api, { withinTask: true }).title).toBe("Sample");
+    const label = (name: string) =>
+      describeRecentEvent(
+        progress,
+        { ...api, providers: api.providers.map((p) => ({ ...p, name })) },
+        { withinTask: true },
+      ).title;
+    expect(label("mac-a の Claude（Sample）")).toBe("Sample");
+    expect(label("mac-a の Claude (Sample)")).toBe("Sample");
+    expect(label("別の名前（Sample）")).toBe("別の名前（Sample）");
     expect(
       describeRecentEvent(progress, { ...api, providers: [] }, { withinTask: true }).title,
     ).toBe("mac-a の Claude");

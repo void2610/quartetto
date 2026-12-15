@@ -11,7 +11,14 @@ export function leaseOwner(
 ) {
   const agent = snapshot.agents?.find((a) => a.id === lease.agent_id);
   const provider = lease.provider_id && snapshot.providers?.find((p) => p.id === lease.provider_id);
-  return { agent, name: provider ? provider.name : agent?.name };
+  if (!provider) return { agent, name: agent?.name };
+  // 提供先の登録名が「エージェント名（提供先）」なら、経過の各行には提供先だけで足りる。
+  const suffix =
+    agent && provider.name.startsWith(agent.name)
+      ? provider.name.slice(agent.name.length).trim()
+      : "";
+  const short = suffix.match(/^(?:（(.+)）|\((.+)\))$/u);
+  return { agent, name: short?.[1] ?? short?.[2] ?? provider.name };
 }
 
 /** CN-19: 最後の変化から30分以上変化が無いものを「停止中」とする */
