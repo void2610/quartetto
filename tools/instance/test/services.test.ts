@@ -64,3 +64,10 @@ it("別の鍵やホストが環境にあれば Hub に送らない", async () =>
   );
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("Runner は管理するリポジトリのない端末で依頼を受け取らない", async () => {
+  const { env, profile } = sample();
+  await expect(configured(env, { ...profile, operations: undefined }, ["runner"])).rejects.toThrow(
+    "--repo",
+  );
+});

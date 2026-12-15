@@ -35,6 +35,7 @@ it.each(["照会中", "待機中"])(
         QT_RELAY_HOST: "mac-a",
         QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
         QT_RUNNER_TOKEN_FILE: token,
+        QT_REPOSITORY: "sample-team/quartetto",
       },
     });
     let errors = "";
@@ -57,3 +58,26 @@ it.each(["照会中", "待機中"])(
   },
   10000,
 );
+
+it("運用リポジトリがない場合は依頼を引き受ける前に終了する", async () => {
+  const home = mkdtempSync(join(tmpdir(), "qt-runner-config-"));
+  try {
+    const child = spawn(process.execPath, ["--import", "tsx", main, "--once"], {
+      env: {
+        HOME: home,
+        PATH: process.env.PATH,
+        QT_RELAY_HOST: "desk",
+        QT_HUB_URL: "http://127.0.0.1:1",
+        QT_RUNNER_TOKEN_FILE: join(home, "key"),
+      },
+    });
+    let error = "";
+    child.stderr.on("data", (s) => {
+      error += s;
+    });
+    expect((await once(child, "close"))[0]).toBe(1);
+    expect(error).toContain("operations.repository");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

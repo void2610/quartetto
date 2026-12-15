@@ -13,6 +13,10 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--once")) {
 }
 const { request, url, host: configured, tokenFile, operations } = connect("runner");
 const host = requireHost(configured);
+if (!operations)
+  throw new Error(
+    "Runner には connection.json の operations.repository または QT_REPOSITORY が必要です",
+  );
 state.operations = operations;
 const poll = createRunner(localCaps(request, host, tokenFile), url, host);
 const stop = new AbortController();
