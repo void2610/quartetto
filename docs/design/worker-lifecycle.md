@@ -150,7 +150,7 @@ interface LifecycleStep {
 
 ## 起動と再利用の共通処理
 
-`exec-dispatch.ts` で依頼元の確認、タスク作成、lease の取得、指示書の組み立て、記録の保存と失敗時の返却を共有する。作業ブランチの扱いは `exec-branches.ts`、エージェントとホストの解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
+`exec-dispatch.ts` が Mod の依頼元を確認し、タスクと lease を用意する。`worker-start.ts` は取得済みの lease を受け取り、準備、指示書の組み立て、アダプターの起動、失敗時の片付けを行う。起動元が参照の保存と lease の返却を受け持つ。CLI の起動直前に実行場所を記録する場合、そこから先の通信エラーではプロセスが生きている可能性があるため、起動元に照合を任せる。作業ブランチの扱いは `exec-branches.ts`、エージェントとホストの解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
 
 ## ホストでの作業環境
 

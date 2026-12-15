@@ -256,6 +256,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     prompt: string,
     resumeSessionId: string | null,
     model: string | null,
+    beforeLaunch?: (dir: string) => Promise<void>,
   ): Promise<void> => {
     const host = hostOf(lease);
     const script = [
@@ -270,6 +271,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       `echo $! > ${shellQuote(`${dir}/pid`)}`,
       `cat ${shellQuote(`${dir}/pid`)}`,
     ].join("\n");
+    await beforeLaunch?.(dir);
     const { result } = await runShellOnHost(caps, host, script, { timeoutMs: 60_000 });
     if (result.exitCode !== 0) {
       throw new Error(
@@ -329,7 +331,15 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
       const model = (acceptsModel ? options?.model : null) || modelOf(lease);
-      await launch(lease, dir, "brief.txt", withCliSection(brief, spec), null, model);
+      await launch(
+        lease,
+        dir,
+        "brief.txt",
+        withCliSection(brief, spec),
+        null,
+        model,
+        options?.beforeLaunch,
+      );
       return { external_ref: { run_dir: dir, ...(model ? { model } : {}) } };
     },
 
