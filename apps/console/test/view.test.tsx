@@ -5725,6 +5725,21 @@ describe("判断待ちのカードの「完了にする」", () => {
 });
 
 describe("タスクがいま何を待っているか", () => {
+  it("担当が決まる前も起動待ちの理由を見出しの下で確認できる", () => {
+    const task = { ...(snapshot.tasks[0] as ConsoleSnapshot["tasks"][number]), status: "open" };
+    const detail = {
+      task,
+      leases: [],
+      artifacts: [],
+      events: [],
+      start: { status: "queued" as const, kind: "codex", reason: "project_busy" },
+    };
+    const { container } = render(<TaskDetailView detail={detail} snapshot={snapshot} now={now} />);
+    expect(container.querySelector("[data-task-now]")?.textContent).toBe(
+      "いま同じプロジェクトの作業が終わるのを待っています",
+    );
+  });
+
   it("レビューのタスクは、PR の番号と Worker の作業が済んだことを見出しの下に出す", () => {
     const task = { ...(snapshot.tasks[0] as ConsoleSnapshot["tasks"][number]), status: "review" };
     const detail = {

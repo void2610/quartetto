@@ -155,11 +155,18 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await claim()).body.start).toBeNull();
   const read = async () => (await call("starts/example", undefined, "dot")).body;
   expect((await read()).reason).toBe("project_busy");
+  const detail = () => taskQueries(env.DB).task(a.body.task_id);
+  expect((await detail()).start).toEqual({
+    status: "queued",
+    kind: "codex",
+    reason: "project_busy",
+  });
   await call(`leases/${busy.body.id}/release`, {});
   const claims = await Promise.all([claim(), claim()]);
   expect(claims.filter((r) => r.body.start)).toHaveLength(1);
   const { lease_id, version } = await read();
   expect(lease_id).toBeTruthy();
+  expect((await detail()).start).toEqual({ status: "starting", kind: "codex", reason: null });
   const ticket = await call("connections/invite", { role: "runner", device: "mac-a" });
   const key = (await call("connections/redeem", {}, ticket.body.invitation)).body.token;
   expect((await call("leases?status=active", undefined, key)).body.items).toEqual([
@@ -232,8 +239,8 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
       })
     ).status,
   ).toBe(400);
-  const detail = () => taskQueries(env.DB).task(a.body.task_id);
   expect((await report("held")).status).toBe(200);
+  expect((await detail()).start).toBeUndefined();
   expect((await detail()).leases[0]?.latest_worker_status).toBe("held");
   for (const [i, state] of ["usage_limited", "needs_input"].entries()) {
     const res = await call(`${runner}example/report`, {
@@ -253,6 +260,7 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
   expect((await report("failed", version + 3)).status).toBe(200);
   expect((await detail()).task.status).toBe("waiting");
+  expect((await detail()).start).toEqual({ status: "failed", kind: "codex", reason: null });
   expect((await detail()).events.find((e) => e.type === "lease.released")?.payload).toEqual({
     reason: "failed",
   });

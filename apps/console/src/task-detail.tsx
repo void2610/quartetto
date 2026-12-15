@@ -184,6 +184,7 @@ export function TaskDetailView({
                 activeLeases,
                 detail.artifacts,
                 activeLease ? (owner?.name ?? null) : null,
+                detail.start,
               )}
             </p>
           </div>

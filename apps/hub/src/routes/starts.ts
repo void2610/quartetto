@@ -157,12 +157,13 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
   const { input, kind } = view(row);
   if (!isRunnerKind(kind) || !kinds.includes(kind)) return null;
   const wait = async (reason: string) => {
-    await db
+    const updated = await db
       .prepare(
         "UPDATE worker_starts SET reason=?,updated_at=? WHERE request_id=? AND status='queued'",
       )
       .bind(reason, now(), key)
       .run();
+    if (updated.meta.changes && row.reason !== reason) await notifyConsoleView(env);
     return null;
   };
   if (row.task_status === "cancelled") {

@@ -19,9 +19,11 @@ import {
   type ConsoleLeaseItem,
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
+  type ConsoleTaskStart,
   FINISHED_TASKS_PAGE_SIZE,
   shownWorkerState,
 } from "@quartetto/core/pure/console";
+import { DEFAULT_RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { type EventRow, eventOut } from "./console-events.js";
 import { UNFINISHED_TASK_STATUS, parseJson } from "./db/helpers.js";
 import { notFound } from "./errors.js";
@@ -358,8 +360,23 @@ export function taskQueries(db: D1Database) {
   };
 
   const task = async (id: string): Promise<ConsoleTaskDetail> => {
-    const row = await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first<TaskRow>();
-    if (!row) throw notFound("task");
+    const record = await db
+      .prepare(`SELECT t.*, s.status AS start_status, s.lease_id AS start_lease,
+      json_extract(s.input,'$.kind') AS start_kind,
+      CASE WHEN s.status='queued' THEN s.reason END AS wait_reason
+      FROM tasks t LEFT JOIN worker_starts s ON s.task_id=t.id AND s.status IN ('queued','starting','failed')
+      WHERE t.id=?`)
+      .bind(id)
+      .first<
+        TaskRow & {
+          start_status: ConsoleTaskStart["status"] | null;
+          start_lease: string | null;
+          start_kind: string | null;
+          wait_reason: string | null;
+        }
+      >();
+    if (!record) throw notFound("task");
+    const { start_status, start_lease, start_kind, wait_reason, ...row } = record;
     // FIX-60: 本体が引けたら、残りは並べて引く
     const [instructions, taskLeases, { results: artifactRows }, { results: eventRows }] =
       await Promise.all([
@@ -393,8 +410,19 @@ export function taskQueries(db: D1Database) {
       ...r,
       data: parseJson(r.data, {}),
     }));
+    // 同じタスクの再実行後に、前の起動失敗を現在の状態として表示しない。
+    const latest = taskLeases.filter((lease) => lease.task_id === id).at(-1);
+    const start =
+      start_status && (start_status !== "failed" || latest?.id === start_lease)
+        ? {
+            status: start_status,
+            kind: start_kind ?? DEFAULT_RUNNER_KIND,
+            reason: wait_reason?.startsWith("no_") ? "requirements_unmet" : wait_reason,
+          }
+        : undefined;
     return {
       task: taskOut(row),
+      ...(start ? { start } : {}),
       instructions,
       leases: taskLeases,
       artifacts,
