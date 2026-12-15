@@ -1,3 +1,4 @@
+import { organizerUnavailable } from "@quartetto/core/pure/worker-profile";
 import { now } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
 import { computeCandidates } from "./routes/leases.js";
@@ -49,13 +50,16 @@ export async function putOrganizerSettings(
   if (!isDefault) {
     // 整理役はプロジェクトに属さないため、条件なしの候補で組だけを確かめる
     const candidates = await computeCandidates(db, [], "");
-    const found = candidates.some(
+    const found = candidates.find(
       (c) =>
         c.agent_id === settings.agent_id &&
         c.provider_id === settings.provider_id &&
         c.host_id === settings.host_id,
     );
-    if (!found) {
+    if (found) {
+      const reason = organizerUnavailable(found.kind, found.host_id);
+      if (reason) throw new ApiError("not_a_candidate", reason);
+    } else {
       throw new ApiError(
         "not_a_candidate",
         `整理役の設定の組が候補にありません: agent_id=${settings.agent_id}, provider_id=${settings.provider_id}, host_id=${settings.host_id}`,

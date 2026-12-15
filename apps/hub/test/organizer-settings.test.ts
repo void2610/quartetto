@@ -184,7 +184,7 @@ describe("整理役の設定 (organizer_settings)", () => {
       label: "provider-a × host-a",
       available: true,
     });
-    expect(data.organizer?.choices?.some((c) => c.label === "worker-a × host-a")).toBe(true);
+    expect(data.organizer?.choices?.some((c) => c.label === "worker-a × host-a")).toBe(false);
     expect(data.organizer?.waiting_reason).toBeNull();
     expect(data.organizer?.run_agent).toBe("provider-a × host-a");
     expect(data.organizer?.run_failed).toBe(false);
@@ -211,6 +211,31 @@ describe("整理役の設定 (organizer_settings)", () => {
       provider_id: "provider-a",
       host_id: "host-a",
     });
+  });
+
+  it("通常の作業には使えても整理役には対応しない担当は選べず、保存済みなら理由を表示する", async () => {
+    const service = createConsoleService(env.DB);
+    const settings = { agent_id: "worker-a", provider_id: null, host_id: "host-a" };
+    const before = await req("/v1/organizer/settings");
+    const saved = await put("/v1/organizer/settings", settings);
+    expect(saved.status).toBe(422);
+    expect(saved.body.error.code).toBe("not_a_candidate");
+    expect(saved.body.error.message).toContain("記憶の整理に対応していません");
+    expect((await req("/v1/organizer/settings")).body).toEqual(before.body);
+    await env.DB.prepare(
+      "UPDATE organizer_settings SET agent_id='worker-a',provider_id=NULL,host_id='host-a'",
+    ).run();
+    try {
+      const data = await service.memoryData();
+      expect(data.organizer?.choices).toContainEqual({
+        ...settings,
+        label: "worker-a × host-a",
+        available: false,
+      });
+      expect(data.organizer?.waiting_reason).toBe(saved.body.error.message);
+    } finally {
+      await put("/v1/organizer/settings", before.body);
+    }
   });
 
   it("選んだ組が起こせなくなると、選択を残して待機の理由を返す", async () => {
