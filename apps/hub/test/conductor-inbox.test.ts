@@ -110,6 +110,40 @@ it("監視と会話の所有者を分け、期限切れの担当は通知を変�
   expect((await call("conductor/inbox/receive", reader, "relay")).status).not.toBe(200);
 });
 
+it("空の受信箱でも残り時間を返し、短時間に繰り返し受信するときは担当を更新しない", async () => {
+  expect(await receive()).toMatchObject({ items: [], more: false, remaining_seconds: 90 });
+  const change = async (seconds: number) =>
+    env.DB.prepare("UPDATE conductor_owners SET expires_at=unixepoch()+? WHERE role='reader'")
+      .bind(seconds)
+      .run();
+  await change(75);
+  const current = await receive();
+  expect(current.remaining_seconds).toBeGreaterThan(60);
+  expect(current.remaining_seconds).toBeLessThan(80);
+  await change(45);
+  expect((await receive()).remaining_seconds).toBe(90);
+});
+
+it("通知が 50 件を超えても連番で最後まで読め、読んだだけでは消えない", async () => {
+  const notices = Array.from({ length: 101 }, (_, i) => ({ ...sample, ref: `lease-${i}` }));
+  expect((await publish({ notices })).status).toBe(200);
+  let after = 0;
+  const seqs = new Set<number>();
+  for (const size of [50, 50, 1]) {
+    const page = (await call("conductor/inbox/receive", { ...reader, after: after || undefined }))
+      .body;
+    expect(page.items).toHaveLength(size);
+    expect(page.more).toBe(size === 50);
+    for (const item of page.items) {
+      expect(item.seq).toBeGreaterThan(after);
+      seqs.add(item.seq);
+      after = item.seq;
+    }
+  }
+  expect(seqs.size).toBe(101);
+  expect((await receive()).items[0].seq).toBe([...seqs][0]);
+});
+
 it("カーソルを通知と一括で保存し、古い版や差し替え前の受領では消さない", async () => {
   const event = await env.DB.prepare(
     "INSERT INTO events(type,created_at) VALUES('test','2026-01-01')",

@@ -94,9 +94,9 @@ async function read(caps: Caps, hubUrl: string) {
       const result = (await hubPost(caps.fetch, hubUrl, "/v1/conductor/inbox/receive", {
         owner,
         after: after || undefined,
-      })) as { items: InboxItem[]; more: boolean };
+      })) as { items: InboxItem[]; more: boolean; remaining_seconds?: number };
       if (owner !== state.sessionId) return picked;
-      until = started + 80000;
+      until = started + Math.max(0, (result.remaining_seconds ?? 90) - 10) * 1000;
       items.push(...result.items);
       after = result.items.at(-1)?.seq ?? after;
       if (!result.more || !result.items.length) break;

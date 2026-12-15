@@ -10,6 +10,7 @@ import {
   receiveSchema,
 } from "../conductor-inbox.js";
 import {
+  OWNER_TTL_SECONDS,
   checkpointSchema,
   ownerSchema,
   readCheckpoint,
@@ -51,9 +52,9 @@ export function conductorRoutes() {
   app.post("/monitor/renew", async (c) => {
     const { owner } = ownerSchema.parse(await c.req.json());
     const result = await c.env.DB.prepare(
-      "UPDATE conductor_owners SET expires_at=unixepoch()+90 WHERE role='monitor' AND owner=? AND expires_at>unixepoch()",
+      "UPDATE conductor_owners SET expires_at=unixepoch()+? WHERE role='monitor' AND owner=? AND expires_at>unixepoch()",
     )
-      .bind(owner)
+      .bind(OWNER_TTL_SECONDS, owner)
       .run();
     if (!result.meta.changes) throw staleOwner();
     return c.json({ ok: true });

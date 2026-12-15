@@ -34,30 +34,37 @@ export const checkpointSchema = ownerSchema.extend({
   resolved: z.array(z.object({ task_id: z.string(), since: seq }).strict()),
 });
 
+export const OWNER_TTL_SECONDS = 90;
+
+// 同じバッチの途中で期限をまたいでも、通知とカーソルは同じ時点の担当で確定する。
+export function ownerAt(owner: string) {
+  return [owner, Math.floor(Date.now() / 1000)] as const;
+}
 export const isMonitor =
-  "EXISTS(SELECT 1 FROM conductor_owners WHERE role='monitor' AND owner=? AND expires_at>unixepoch())";
+  "EXISTS(SELECT 1 FROM conductor_owners WHERE role='monitor' AND owner=? AND expires_at>?)";
 export const isReader =
-  "EXISTS(SELECT 1 FROM conductor_owners WHERE role='reader' AND owner=? AND expires_at>unixepoch())";
+  "EXISTS(SELECT 1 FROM conductor_owners WHERE role='reader' AND owner=? AND expires_at>?)";
 export function staleOwner() {
   return new ApiError("stale_base", "処理の担当または保存済みの版が変わりました");
 }
 
 type Role = "monitor" | "reader";
-export function acquireOwner(db: D1Database, role: Role, owner: string) {
+export function acquireOwner(db: D1Database, role: Role, owner: string, at: number) {
   return db
-    .prepare(`INSERT INTO conductor_owners(role,owner,expires_at) VALUES (?,?,unixepoch()+90)
+    .prepare(`INSERT INTO conductor_owners(role,owner,expires_at) VALUES (?,?,?)
     ON CONFLICT(role) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
-    WHERE expires_at<=unixepoch() OR owner=excluded.owner`)
-    .bind(role, owner);
+    WHERE expires_at<=? OR (owner=excluded.owner AND (role='monitor' OR expires_at<=excluded.expires_at-30))`)
+    .bind(role, owner, at + OWNER_TTL_SECONDS, at);
 }
 
 export async function readCheckpoint(db: D1Database, owner: string): Promise<MonitorCheckpoint> {
+  const params = ownerAt(owner);
   const [claim, checkpoint, waits] = await db.batch<Record<string, unknown>>([
-    acquireOwner(db, "monitor", owner),
+    acquireOwner(db, "monitor", ...params),
     db
       .prepare(`SELECT version,cursor,snapshot FROM conductor_monitor WHERE id=1 AND ${isMonitor}`)
-      .bind(owner),
-    db.prepare(`SELECT * FROM conductor_primary_waits WHERE ${isMonitor}`).bind(owner),
+      .bind(...params),
+    db.prepare(`SELECT * FROM conductor_primary_waits WHERE ${isMonitor}`).bind(...params),
   ]);
   const row = checkpoint?.results[0];
   if (!claim?.meta.changes || !row) throw staleOwner();
@@ -94,7 +101,7 @@ export async function rememberWait(
 export async function saveCheckpoint(db: D1Database, input: z.infer<typeof checkpointSchema>) {
   const { version, cursor, owner, notices, snapshot, resolved } = input;
   const guard = `id=1 AND version=? AND cursor<=? AND ?<=MAX(cursor,COALESCE((SELECT MAX(seq) FROM events),0)) AND ${isMonitor}`;
-  const params = [version, cursor, cursor, owner];
+  const params = [version, cursor, cursor, ...ownerAt(owner)];
   const current = `EXISTS(SELECT 1 FROM conductor_monitor WHERE ${guard})`;
   const statements: D1PreparedStatement[] = [];
   if (notices.length) {
