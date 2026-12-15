@@ -122,6 +122,16 @@ export function profilePath(env: ConnectionEnv): string | null {
   return base ? `${expand(base, env.HOME)}/quartetto/connection.json` : null;
 }
 
+export function runtimeDirectory(env: ConnectionEnv): string | null {
+  const file = profilePath(env);
+  if (!file) return null;
+  // 標準の接続では既存の通知とデプロイ記録を引き継ぐ。
+  if (env.HOME && file === profilePath({ HOME: env.HOME }))
+    return `${env.HOME}/.local/share/quartetto`;
+  const slash = file.lastIndexOf("/");
+  return slash === -1 ? "runtime" : `${file.slice(0, slash)}/runtime`;
+}
+
 /** 環境変数が指す別の接続先に、設定ファイルに紐づく鍵を送らない。 */
 export function resolveConnection(
   role: ConnectionRole,
