@@ -44,12 +44,13 @@ function parseSettings(input: unknown): OrganizerSettings {
 export async function putOrganizerSettings(
   db: D1Database,
   input: unknown,
+  runners: string[],
 ): Promise<OrganizerSettings> {
   const settings = parseSettings(input);
   const isDefault = FIELDS.every((field) => settings[field] === null);
   if (!isDefault) {
     // 整理役はプロジェクトに属さないため、条件なしの候補で組だけを確かめる
-    const candidates = await computeCandidates(db, [], "");
+    const candidates = await computeCandidates(db, [], "", runners);
     const found = candidates.find(
       (c) =>
         c.agent_id === settings.agent_id &&

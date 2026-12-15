@@ -63,6 +63,7 @@ export {
 export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
 interface ConsoleOptions {
+  runners?: string[];
   notifyInbox?: () => Promise<void>;
   waitInbox?: (timeoutMs: number) => Promise<boolean>;
   conductorPower?: ConductorPowerFn;
@@ -72,6 +73,7 @@ interface ConsoleOptions {
 export function createConsoleService(
   db: D1Database,
   {
+    runners = [],
     notifyInbox,
     waitInbox,
     conductorPower = async () => ({
@@ -109,7 +111,7 @@ export function createConsoleService(
     memoryInstruction,
     addMemory,
     deleteMemory,
-  } = memoryActions(db, notifyInbox);
+  } = memoryActions(db, runners, notifyInbox);
   const prs = async (): Promise<ConsolePrItem[]> => {
     // COALESCE(state, 'open') NOT IN ('merged', 'closed') と同じ意味を、artifacts_kind_state の範囲の OR で書く
     const { results } = await db
