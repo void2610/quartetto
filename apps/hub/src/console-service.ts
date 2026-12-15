@@ -62,15 +62,23 @@ export {
 /** 起動・終了ボタンの頼み。中継の口が無い環境では渡さない */
 export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
+interface ConsoleOptions {
+  notifyInbox?: () => Promise<void>;
+  waitInbox?: (timeoutMs: number) => Promise<boolean>;
+  conductorPower?: ConductorPowerFn;
+}
+
+// 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
 export function createConsoleService(
   db: D1Database,
-  notifyInbox?: () => Promise<void>,
-  waitInbox?: (timeoutMs: number) => Promise<boolean>,
-  conductorPower: ConductorPowerFn = async () => ({
-    ok: false,
-    error: "中継の口 (RELAY_HUB) がありません",
-  }),
-  // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
+  {
+    notifyInbox,
+    waitInbox,
+    conductorPower = async () => ({
+      ok: false as const,
+      error: "中継の口 (RELAY_HUB) がありません",
+    }),
+  }: ConsoleOptions = {},
 ): Omit<ConsoleApiShape, "media"> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 

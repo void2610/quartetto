@@ -212,7 +212,7 @@ it("Console の担当には選んだ提供先の ID を渡し、鍵や接続先�
     ).bind(ts, ts),
     env.DB.prepare("UPDATE leases SET provider_id='sample' WHERE id=?").bind(a.lease),
   ]);
-  const service = createConsoleService(env.DB, async () => {});
+  const service = createConsoleService(env.DB, { notifyInbox: async () => {} });
   const detail = await service.task(a.task_id);
   expect(detail.leases[0]?.provider_id).toBe("sample");
   expect(JSON.stringify(detail)).not.toMatch(/example\.invalid|sample-key/);
@@ -222,8 +222,10 @@ it("Console の指示は同じ送信履歴に残り、宛先・状態を偽装�
   const a = await worker(81);
   const b = await worker(82);
   let calls = 0;
-  const service = createConsoleService(env.DB, async () => {
-    calls++;
+  const service = createConsoleService(env.DB, {
+    notifyInbox: async () => {
+      calls++;
+    },
   });
   const input = { ...a.input, lease_id: a.lease };
   const submit = service.submitWorkerInstruction;
