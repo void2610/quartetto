@@ -4,6 +4,7 @@ import {
   type DeliveryResult,
   type WorkerInstruction,
   canDeliverInstruction,
+  sessionInstructionTiming,
 } from "./pure/worker-instruction.js";
 import { WORKER_PROFILES } from "./pure/worker-profile.js";
 import { InstructionRejected } from "./adapters/instruction-error.js";
@@ -81,7 +82,10 @@ export async function deliverInstruction(
     return null;
   if (
     status.approval_waiting ||
-    !canDeliverInstruction(WORKER_PROFILES[adapter.kind].send, status.state)
+    !canDeliverInstruction(
+      sessionInstructionTiming(WORKER_PROFILES[adapter.kind], lease.external_ref),
+      status.state,
+    )
   )
     return null;
   const base = path(lease);

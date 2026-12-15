@@ -366,6 +366,7 @@ describe("エージェントと台の登録と lease", () => {
       "tool:claude",
       "tool:unity",
       "reach:ssh",
+      "send:midway",
     ]);
   });
 
@@ -419,11 +420,11 @@ describe("エージェントと台の登録と lease", () => {
     await env.DB.prepare("UPDATE hosts SET labels = ? WHERE id = 'mac-a'")
       .bind(JSON.stringify(["os:macos", "tool:claude", "tool:unity", "reach:ssh", "key:sample"]))
       .run();
-    const res = await req("/v1/candidates?project_id=game&requires=sample:api");
+    const res = await req("/v1/candidates?project_id=game&requires=sample:api,send:midway");
     expect(res.body.candidates[0].provider_id).toBe("sample");
     expect(res.body.candidates[0].operations).toEqual({
       adapter: "claude-api",
-      send: "after_turn",
+      send: "midway",
       reuse: true,
       interrupt: false,
       approval: false,

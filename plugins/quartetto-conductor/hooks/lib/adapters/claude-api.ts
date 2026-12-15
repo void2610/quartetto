@@ -70,12 +70,22 @@ function toolNote(block: { name?: unknown; input?: unknown }): string | null {
   return (detail ? `${block.name}: ${detail}` : block.name).slice(0, 120);
 }
 
-export function parseClaudeStreamEvents(text: string): CliEvents {
+export function parseClaudeStreamEvents(text: string, lease?: LeaseWithContext): CliEvents {
+  // Bearer 認証の互換 API は鍵を渡していても Claude Code が apiKeySource を none と報告する。
+  const bearer =
+    !!lease &&
+    !!baseUrlOf(lease) &&
+    leaseConfigOptional(lease, "auth_env") === "ANTHROPIC_AUTH_TOKEN";
   return parseCliEvents(text, (out, ev) => {
     if (typeof ev.session_id === "string" && ev.session_id) out.sessionId = ev.session_id;
     if (ev.type === "system" && ev.subtype === "init") {
       // 契約のログインで動いたら API の枠を使っていないので、続けさせず失敗として出す
-      if (typeof ev.apiKeySource === "string" && !API_KEY_SOURCES.has(ev.apiKeySource)) {
+      out.finalText = null;
+      if (
+        typeof ev.apiKeySource === "string" &&
+        !API_KEY_SOURCES.has(ev.apiKeySource) &&
+        !(bearer && ev.apiKeySource === "none")
+      ) {
         out.errorText = `API キーでなく ${ev.apiKeySource} で動きました`;
       }
     } else if (ev.type === "assistant") {
@@ -100,6 +110,23 @@ export function parseClaudeStreamEvents(text: string): CliEvents {
 
 export const claudeApiSpec: HeadlessCliSpec = {
   kind: "claude-api",
+  input: {
+    message: (content) => ({
+      type: "user",
+      session_id: "",
+      parent_tool_use_id: null,
+      message: { role: "user", content },
+    }),
+    idField: "uuid",
+    acknowledgements: [
+      {
+        match: { type: "command_lifecycle", state: ["queued", "started", "completed"] },
+        idField: "command_uuid",
+      },
+      { match: { type: "user", isReplay: true }, idField: "uuid" },
+    ],
+    complete: { type: "result" },
+  },
   label: "Claude（API）",
   extraRules: [
     "- 権限は事前に全て許可済み。確認を求める文を出しても返事は来ないので、そのまま進める",
@@ -135,8 +162,8 @@ export const claudeApiSpec: HeadlessCliSpec = {
     const model = providerModel ?? opts.model;
     const claude = [
       ...env,
-      hostPath(opts.binary),
-      "-p --output-format stream-json --verbose",
+      opts.binaryShell,
+      "-p --output-format stream-json --verbose --input-format stream-json --replay-user-messages",
       "--permission-mode bypassPermissions",
       `--settings "${localPaths(lease).settings}"`,
       // user スコープに入れず、この Worker の claude だけに quartetto-worker を読み込ませる

@@ -89,6 +89,23 @@ async function worker(n: number, kind = "codex") {
   return { path, lease, task_id, input, base, submit, claim, result, seal, current, list };
 }
 
+it.each([true, false])(
+  "互換 API の指示は起動した CLI の入力方法に従う (live_input=%s)",
+  async (live) => {
+    const a = await worker(live ? 101 : 102, "claude-api");
+    const ref = { run_dir: "/work", ...(live ? { live_input: true } : {}) };
+    await env.DB.prepare("UPDATE leases SET external_ref=? WHERE id=?")
+      .bind(JSON.stringify(ref), a.lease)
+      .run();
+    expect((await a.submit()).body.timing).toBe(live ? "midway" : "after_turn");
+    const during = (await a.claim(false)).body.item;
+    if (!live) expect(during).toBeNull();
+    expect(live ? during : (await a.claim(true)).body.item).toMatchObject({
+      request_id: a.input.request_id,
+    });
+  },
+);
+
 it("同じ ID の同時送信・取得・受領報告は一度だけ通り、次のターンまでは待機する", async () => {
   const a = await worker(1);
   const b = await worker(2, "claude");

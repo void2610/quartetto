@@ -17,6 +17,12 @@ import { WORKER_PROFILES, type WorkerKind } from "../pure/worker-profile.js";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
+import {
+  CHANNEL_PROGRAM,
+  type CliInputProtocol,
+  channelInput,
+  sendOnChannel,
+} from "./cli-channel.js";
 import { hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { InstructionRejected } from "./instruction-error.js";
 import { verifyFinished } from "./verify.js";
@@ -92,7 +98,8 @@ export interface HeadlessCliSpec {
   macGuiSession?: boolean;
   /** Mac の台で優先する、版の番号を含まない本体の写し ($HOME から)。書類フォルダの許可は実行パスに付くため */
   macFixedPath?: string;
-  parseEvents(text: string): CliEvents;
+  input?: CliInputProtocol;
+  parseEvents(text: string, lease?: LeaseWithContext): CliEvents;
 }
 
 /** 写しの起動を試す回数 (0.5 秒ごと、計 10 秒) */
@@ -122,7 +129,9 @@ function modelOf(lease: LeaseWithContext): string | null {
 export function cliBriefSection(spec: HeadlessCliSpec): string {
   return [
     `# CLI エージェントへの決まり (${spec.label})`,
-    "- 対話はできない。承認も質問も返ってこないので、質問せず自分の判断で最後まで進める。判断しかねた点は報告に書く",
+    spec.input
+      ? "- 作業中に Conductor から追加指示が届いたら同じ作業に反映する。指示待ちで止まらず、判断しかねた点は報告に書く"
+      : "- 対話はできない。承認も質問も返ってこないので、質問せず自分の判断で最後まで進める。判断しかねた点は報告に書く",
     "- 定期報告 (cron、watchdog、リマインド類) を作らない",
     "- 詰まったら、試したコマンドとその生の出力を報告に残す",
     "- 済んだかどうかは生の出力 (コマンド、終了コード、件数、コミットのハッシュ) で示す",
@@ -139,6 +148,7 @@ export function withCliSection(brief: string, spec: HeadlessCliSpec): string {
 }
 
 interface RunSnapshot {
+  inputIdentity: string | null;
   alive: boolean;
   exitCode: number | null;
   mtimeMs: number | null;
@@ -227,13 +237,16 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     dir: string,
     resumeSessionId: string | null,
     model: string | null,
+    identity: string | null,
   ): Promise<string> => {
     const extraArgs = spec.extraRunArgs
       ? await spec.extraRunArgs(caps, lease, hostOf(lease), resumeSessionId)
       : "";
     const command = spec.runCommand(lease, {
       binary: binaryOf(lease),
-      binaryShell: '"$qt_bin"',
+      binaryShell: identity
+        ? `python3 -I -u ${shellQuote(`${dir}/input.py`)} ${shellQuote(identity)} "$qt_bin"`
+        : '"$qt_bin"',
       model,
       dir,
       resumeSessionId,
@@ -262,6 +275,10 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     beforeLaunch?: (dir: string) => Promise<void>,
   ): Promise<void> => {
     const host = hostOf(lease);
+    // 同じ会話を再開しても、前の実行に向けた入力は受け付けない。
+    const identity = spec.input
+      ? `${lease.lease.id}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+      : null;
     const script = [
       "set -e",
       "umask 077",
@@ -270,8 +287,15 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       ...(resumeSessionId
         ? [`mv ${shellQuote(`${dir}/exit_code`)} ${shellQuote(`${dir}/previous_exit`)} || exit 75`]
         : []),
-      writeFileB64(`${dir}/${promptFile}`, prompt),
-      writeFileB64(`${dir}/run.sh`, await runScript(lease, dir, resumeSessionId, model)),
+      writeFileB64(`${dir}/${promptFile}`, spec.input ? channelInput(spec.input, prompt) : prompt),
+      ...(spec.input && identity
+        ? [
+            `chmod 700 ${shellQuote(dir)}`,
+            writeFileB64(`${dir}/input.py`, CHANNEL_PROGRAM),
+            writeFileB64(`${dir}/input.id`, identity),
+          ]
+        : []),
+      writeFileB64(`${dir}/run.sh`, await runScript(lease, dir, resumeSessionId, model, identity)),
       // 続きの実行は events.jsonl を上書きするので、続きが失敗しても会話を見失わないよう控える
       ...(resumeSessionId ? [writeFileB64(`${dir}/session_id`, resumeSessionId)] : []),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
@@ -292,7 +316,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     }
   };
 
-  const readRun = async (lease: LeaseWithContext, includeStart = false): Promise<RunSnapshot> => {
+  const readRun = async (lease: LeaseWithContext, sending = false): Promise<RunSnapshot> => {
     const dir = refOf(lease);
     const script = [
       `DIR=${shellQuote(dir)}`,
@@ -302,11 +326,12 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       // GNU の stat は -f をファイルシステムの表示と取り、数でない行を出すので、GNU の書き方を先に試す
       `MT=$(stat -c %Y "$DIR/events.jsonl" 2>/dev/null || stat -f %m "$DIR/events.jsonl" 2>/dev/null || echo 0)`,
       `echo "QT_MTIME:$MT"`,
+      ...(spec.input && sending ? [`echo "QT_INPUT:$(cat "$DIR/input.id" 2>/dev/null)"`] : []),
       // 長いログでは末尾だけを読んでも会話 ID が含まれない。
-      ...(includeStart
+      ...(sending || spec.input
         ? [
             "echo QT_HEAD_BEGIN",
-            `head -c 65536 "$DIR/events.jsonl" 2>/dev/null`,
+            `${sending ? "" : '[ -f "$DIR/exit_code" ] && '}head -c 65536 "$DIR/events.jsonl" 2>/dev/null`,
             "echo QT_HEAD_END",
           ]
         : []),
@@ -331,6 +356,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     return {
       // 終了記録があれば、回収待ちの PID や再利用された PID を監視し続ける必要はない。
       alive: /^QT_ALIVE$/m.test(out) && !exitMatch,
+      inputIdentity: out.match(/^QT_INPUT:([a-zA-Z0-9_:-]+)$/m)?.[1] ?? null,
       exitCode: exitMatch ? Number(exitMatch[1]) : null,
       mtimeMs: mtimeSec > 0 ? mtimeSec * 1000 : null,
       eventsText: section(out, "QT_EVENTS_BEGIN", "QT_EVENTS_END"),
@@ -362,12 +388,18 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         model,
         options?.beforeLaunch,
       );
-      return { external_ref: { run_dir: dir, ...(model ? { model } : {}) } };
+      return {
+        external_ref: {
+          run_dir: dir,
+          ...(model ? { model } : {}),
+          ...(spec.input ? { live_input: true } : {}),
+        },
+      };
     },
 
     async status(lease) {
       const run = await readRun(lease);
-      const events = spec.parseEvents(run.eventsText);
+      const events = spec.parseEvents(run.eventsText, lease);
       if (run.alive) {
         return {
           state: "working",
@@ -375,6 +407,9 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
           ...(run.mtimeMs ? { last_activity_at: new Date(run.mtimeMs).toISOString() } : {}),
         };
       }
+      // 認証元など起動時だけの情報は、長いログの末尾には残らない。
+      if (run.firstEvents && !run.eventsText.startsWith(run.firstEvents))
+        events.errorText ??= spec.parseEvents(run.firstEvents, lease).errorText;
       if (events.errorText) {
         if (USAGE_LIMIT_RE.test(events.errorText)) return { state: "usage_limited" };
         return {
@@ -404,7 +439,22 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     },
 
     async send(lease, text) {
-      const run = await readRun(lease, true);
+      let run = await readRun(lease, true);
+      if (run.alive && spec.input && run.inputIdentity) {
+        const identity = run.inputIdentity;
+        if (!identity.startsWith(`${lease.lease.id}:`))
+          throw new InstructionRejected("実行中の入力先がこの作業と一致しません");
+        const { result } = await runShellOnHost(caps, hostOf(lease), sendOnChannel(refOf(lease)), {
+          stdin: JSON.stringify({ identity, message: spec.input.message(text) }),
+          timeoutMs: 25_000,
+        });
+        if (result.exitCode === 0) return;
+        // 受け付ける前に閉じた場合だけ、同じ実行の終了を確認してから再開する。
+        if (result.exitCode !== 75) throw new Error("実行中の CLI から受領確認がありません");
+        run = await readRun(lease, true);
+        if (run.inputIdentity !== identity || run.alive)
+          throw new InstructionRejected("作業の終了処理中か、別の実行に切り替わっています");
+      }
       if (run.alive) {
         throw new InstructionRejected(
           `${spec.label} の実行中は送れません (終わってから送ってください)`,
@@ -413,8 +463,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       if (run.exitCode === null)
         throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
       const sessionId =
-        spec.parseEvents(run.eventsText).sessionId ||
-        spec.parseEvents(run.firstEvents).sessionId ||
+        spec.parseEvents(run.eventsText, lease).sessionId ||
+        spec.parseEvents(run.firstEvents, lease).sessionId ||
         run.savedSessionId;
       if (!sessionId) {
         throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);

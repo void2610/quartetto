@@ -130,6 +130,31 @@ describe("claude-api のイベント解釈", () => {
     expect(out.finalText).toBeNull();
   });
 
+  it("互換 API の Bearer 認証に限り apiKeySource が none でも最終応答を読める", () => {
+    const init = ev({
+      type: "system",
+      subtype: "init",
+      apiKeySource: "none",
+      session_id: "thread",
+    });
+    const result = (text: string) =>
+      ev({ type: "result", subtype: "success", is_error: false, result: text });
+    const events = [init, result("最初"), init, result("指示を処理")].join("\n");
+    const bearer = providerCtx("ANTHROPIC_AUTH_TOKEN");
+    expect(parseClaudeStreamEvents(events, bearer)).toMatchObject({
+      finalText: "指示を処理",
+      errorText: null,
+    });
+    expect(parseClaudeStreamEvents(events, providerCtx("ANTHROPIC_API_KEY")).finalText).toBeNull();
+    expect(parseClaudeStreamEvents(events, ctx()).finalText).toBeNull();
+    expect(
+      parseClaudeStreamEvents(events.replaceAll("none", "oauth"), bearer).finalText,
+    ).toBeNull();
+    expect(
+      parseClaudeStreamEvents([init, result("最初"), init].join("\n"), bearer).finalText,
+    ).toBeNull();
+  });
+
   it("is_error の result は失敗の文として取る", () => {
     const out = parseClaudeStreamEvents(
       ev({
@@ -173,6 +198,8 @@ describe("claude-api アダプター", () => {
     );
     expect(run).toContain('env -u CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY="$KEY"');
     expect(run).toContain("-p --output-format stream-json --verbose");
+    expect(run).toContain("--input-format stream-json --replay-user-messages");
+    expect(out.external_ref.live_input).toBe(true);
     expect(run).toContain("--permission-mode bypassPermissions");
     expect(run).toContain("--model 'sonnet'");
     expect(run).toContain("# CLI エージェントへの決まり (Claude（API）)");

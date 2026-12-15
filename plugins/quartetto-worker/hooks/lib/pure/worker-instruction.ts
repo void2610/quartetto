@@ -2,6 +2,7 @@ import type { WorkerProfile } from "./agent-catalog.js";
 import { resolveAdapterKind, workerProfile } from "./worker-profile.js";
 
 export const INSTRUCTION_MAX_CHARS = 8000;
+export const INSTRUCTION_HISTORY_LIMIT = 50;
 export const DELIVERY_TIMEOUT_MS = 5 * 60_000;
 export type InstructionTiming = WorkerProfile["send"];
 export type DeliveryResult = "delivered" | "failed" | "unknown";
@@ -22,8 +23,17 @@ export interface ClaimedInstruction extends WorkerInstruction {
   delivery_id: string;
 }
 
-export function instructionTiming(agentKind: string, hostStart?: string) {
-  return workerProfile(resolveAdapterKind(agentKind, agentKind, hostStart))?.send ?? null;
+type SessionRef = Record<string, unknown> | null;
+
+export function sessionInstructionTiming(profile: WorkerProfile, ref?: SessionRef) {
+  // 起動時に入力を閉じた CLI は、設定を更新しても実行中に入力を受け取れない。
+  if (profile.session === "cli" && ref?.run_dir && ref.live_input !== true) return "after_turn";
+  return profile.send;
+}
+
+export function instructionTiming(agentKind: string, hostStart?: string, ref?: SessionRef) {
+  const profile = workerProfile(resolveAdapterKind(agentKind, agentKind, hostStart));
+  return profile && sessionInstructionTiming(profile, ref);
 }
 
 export function canDeliverInstruction(timing: InstructionTiming, state: string) {

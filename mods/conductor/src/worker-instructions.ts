@@ -4,6 +4,7 @@ import {
   type DeliveryResult,
   type WorkerInstruction,
   canDeliverInstruction,
+  sessionInstructionTiming,
 } from "@quartetto/core/pure/worker-instruction";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { InstructionRejected } from "./adapters/instruction-error.js";
@@ -81,7 +82,10 @@ export async function deliverInstruction(
     return null;
   if (
     status.approval_waiting ||
-    !canDeliverInstruction(WORKER_PROFILES[adapter.kind].send, status.state)
+    !canDeliverInstruction(
+      sessionInstructionTiming(WORKER_PROFILES[adapter.kind], lease.external_ref),
+      status.state,
+    )
   )
     return null;
   const base = path(lease);
