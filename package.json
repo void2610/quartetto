@@ -12,6 +12,7 @@
   "packageManager": "pnpm@10.33.2",
   "private": true,
   "scripts": {
+    "qt:request": "tsx mods/conductor/runner/request.ts",
     "build:mods": "tsx scripts/build-mods.ts",
     "check:generated": "tsx scripts/check-generated.ts",
     "check:private": "tsx scripts/check-private-words.ts",
