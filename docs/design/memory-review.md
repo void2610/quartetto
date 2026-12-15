@@ -70,7 +70,7 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT は `GET /v1/candidates` の候補と整理役の認証方法を照合する。対象外の組み合わせは 422 で断り、設定を変えない。保存済みの担当が使えない場合は、Console に選択中の担当と理由を表示する。3つとも null の PUT は既定に戻すもので、候補の検査はしない。読みは HUB_TOKEN で通り、書き込みはプライマリの設定と同じく台のトークンでは通さず、HUB_TOKEN でだけ書ける。
 
-整理役の候補は Worker のプロファイル `organizerToken` で決まる。Claude API 互換はホストのファイル、Codex はタスク専用のディレクトリ内のファイルで認証する。Muse は一度だけ有効なコードを引き換えるため、作業用のホストを必要としない。この指定がない Worker は整理役の候補に含めない。既定のクラウドセッションは Worker の選択とは別に指定できる。
+Console、設定 API、監視プロセスは、Hub に登録済みの Runner で実行できる担当だけを候補にする。設定済みの担当を利用できない間は、選択を保持して理由を表示する。整理役の候補は Worker のプロファイル `organizerToken` で決まる。Claude API 互換はホストのファイル、Codex はタスク専用のディレクトリ内のファイルで認証する。Muse は一度だけ有効なコードを引き換えるため、作業用のホストを必要としない。この指定がない Worker は整理役の候補に含めない。既定のクラウドセッションは Worker の選択とは別に指定できる。
 
 ### 整理役のトークン
 

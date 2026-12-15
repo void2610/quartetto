@@ -38,6 +38,7 @@ describe("整理役の設定 (organizer_settings)", () => {
     env = {
       DB: db,
       HUB_TOKEN: TOKEN,
+      START_RUNNER_HOST: "host-a",
       RELAY_AGENT_TOKENS: JSON.stringify({ "host-a": RELAY_TOKEN }),
     } as Env;
     expect(
@@ -134,7 +135,30 @@ describe("整理役の設定 (organizer_settings)", () => {
     });
   });
 
-  it("台のトークンでは書けない", async () => {
+  it("Runner の登録が外れた担当は選択を保持し、API と Console で新規の割り当てを断る", async () => {
+    const current = { agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" };
+    expect((await put("/v1/organizer/settings", current)).status).toBe(200);
+    const previous = env.START_RUNNER_HOST;
+    try {
+      env.START_RUNNER_HOST = "host-b";
+      const service = createConsoleService(env.DB, { runners: ["host-b"] });
+      const { organizer } = await service.memoryData();
+      expect(organizer?.settings).toMatchObject(current);
+      expect(organizer?.choices).toContainEqual(
+        expect.objectContaining({ ...current, available: false }),
+      );
+      expect(organizer?.waiting_reason).toBeTruthy();
+      expect((await put("/v1/organizer/settings", current)).status).toBe(422);
+      expect(await service.updateOrganizerSettings(current)).toMatchObject({
+        ok: false,
+        status: 422,
+      });
+    } finally {
+      env.START_RUNNER_HOST = previous;
+    }
+  });
+
+  it("Relay の鍵では書けない", async () => {
     const res = await put(
       "/v1/organizer/settings",
       { agent_id: null, provider_id: null, host_id: null },
@@ -155,7 +179,7 @@ describe("整理役の設定 (organizer_settings)", () => {
   });
 
   it("Console の記憶の画面へ、設定と起こせる組と前回の担当・失敗を返す", async () => {
-    const service = createConsoleService(env.DB);
+    const service = createConsoleService(env.DB, { runners: ["host-a"] });
     const settings = { agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" };
     const saved = await service.updateOrganizerSettings(settings);
     expect(saved.ok).toBe(true);
@@ -194,7 +218,7 @@ describe("整理役の設定 (organizer_settings)", () => {
   });
 
   it("候補に出ない組の Console からの保存は 422 の結果で返し、表は変わらない", async () => {
-    const service = createConsoleService(env.DB);
+    const service = createConsoleService(env.DB, { runners: ["host-a"] });
     const result = await service.updateOrganizerSettings({
       agent_id: "missing",
       provider_id: null,
@@ -214,7 +238,7 @@ describe("整理役の設定 (organizer_settings)", () => {
   });
 
   it("通常の作業には使えても整理役には対応しない担当は選べず、保存済みなら理由を表示する", async () => {
-    const service = createConsoleService(env.DB);
+    const service = createConsoleService(env.DB, { runners: ["host-a"] });
     const settings = { agent_id: "worker-a", provider_id: null, host_id: "host-a" };
     const before = await req("/v1/organizer/settings");
     const saved = await put("/v1/organizer/settings", settings);
@@ -239,7 +263,7 @@ describe("整理役の設定 (organizer_settings)", () => {
   });
 
   it("選んだ組が起こせなくなると、選択を残して待機の理由を返す", async () => {
-    const service = createConsoleService(env.DB);
+    const service = createConsoleService(env.DB, { runners: ["host-a"] });
     await env.DB.prepare("UPDATE providers SET enabled = 0 WHERE id = 'provider-a'").run();
     try {
       const data = await service.memoryData();
@@ -257,7 +281,7 @@ describe("整理役の設定 (organizer_settings)", () => {
   });
 
   it("前回の失敗と担当が data にあれば返し、無ければ出さない形にする", async () => {
-    const service = createConsoleService(env.DB);
+    const service = createConsoleService(env.DB, { runners: ["host-a"] });
     const insertRun = async (id: string, at: string, data: Record<string, unknown>) => {
       await env.DB.prepare(
         "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, NULL, NULL, 'organizer_run', ?, NULL, ?, ?, ?)",
