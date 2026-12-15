@@ -309,7 +309,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const mtimeMatch = out.match(/^QT_MTIME:(\d+)$/m);
     const mtimeSec = mtimeMatch ? Number(mtimeMatch[1]) : 0;
     return {
-      alive: /^QT_ALIVE$/m.test(out),
+      // 終了記録があれば、回収待ちの PID や再利用された PID を Runner が監視し続ける必要はない。
+      alive: /^QT_ALIVE$/m.test(out) && !(lease.lease.external_ref?.runner_request_id && exitMatch),
       exitCode: exitMatch ? Number(exitMatch[1]) : null,
       mtimeMs: mtimeSec > 0 ? mtimeSec * 1000 : null,
       eventsText: section(out, "QT_EVENTS_BEGIN", "QT_EVENTS_END"),

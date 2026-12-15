@@ -1,0 +1,76 @@
+import { execFile } from "node:child_process";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
+import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Caps, HubFetch, ProcessRun } from "../src/caps.js";
+
+const run: ProcessRun = async ([command, ...args], opts = {}) => {
+  if (!command || command === "ssh") throw new Error("Runner は自ホスト上の操作だけを実行できます");
+  const env = { ...process.env, ...opts.env };
+  for (const name of [
+    "QT_REQUEST_TOKEN_FILE",
+    "QT_RUNNER_TOKEN_FILE",
+    "HUB_TOKEN",
+    "QT_HUB_TOKEN",
+    "START_REQUEST_TOKEN",
+  ])
+    delete env[name];
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      command,
+      args,
+      {
+        env,
+        cwd: opts.cwd,
+        timeout: opts.timeoutMs ?? 30000,
+        maxBuffer: 4194304,
+        encoding: "utf8",
+      },
+      (err, stdout, stderr) => {
+        if (err && typeof err.code !== "number")
+          return reject(new Error(`${command} を実行できません (${err.code ?? err.signal})`));
+        resolve({
+          exitCode: Number(err?.code ?? 0),
+          stdout,
+          stderr,
+          isStdoutTruncated: false,
+          isStderrTruncated: false,
+        });
+      },
+    );
+    child.stdin?.on("error", reject);
+    child.stdin?.end(opts.stdin);
+  });
+};
+function unavailable(): never {
+  throw new Error("Runner には対話セッションがありません");
+}
+export function localCaps(fetch: HubFetch, host: string): Caps {
+  return {
+    fetch,
+    selfHost: async () => ({ relayHost: host, hostname: hostname() }),
+    processRun: run,
+    fsRead: (path) => readFile(path, "utf8"),
+    fsWrite: async (path, text) => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text);
+    },
+    fsExists: (path) =>
+      access(path).then(
+        () => true,
+        () => false,
+      ),
+    toolCall: async () => ({ deny: "MCP なし" }),
+    clockSleep: async (ms) => {
+      await sleep(ms);
+    },
+    uiLog: unavailable,
+    uiStatus: unavailable,
+    uiToast: unavailable,
+    vcsDetect: unavailable,
+    clockEvery: unavailable,
+    promptSubmit: unavailable,
+    modelComplete: unavailable,
+  };
+}
