@@ -12,7 +12,7 @@ export const CONDUCTOR_AGENT_LABELS: readonly string[] = [
   `${CONDUCTOR_LABEL}-claude-watch`,
 ];
 /** scripts/apply-nix-config.sh の仕事。当てている間はエージェントの下ろしと読み込みが進行中 */
-const APPLY_NIX_LABEL = "io.quartetto.qt-apply-nix";
+const APPLY_NIX_LABEL = "io.quartetto.apply-nix";
 
 export interface ReviveDeps {
   platform: NodeJS.Platform;

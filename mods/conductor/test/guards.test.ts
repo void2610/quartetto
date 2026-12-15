@@ -471,6 +471,8 @@ describe("G-16", () => {
   it("Conductor のエージェントを下ろす launchctl は拒否", () => {
     for (const command of [
       "launchctl bootout gui/501/org.nixos.quartetto-conductor",
+      "launchctl bootout gui/501/io.quartetto.1234.conductor",
+      "launchctl bootout gui/501/io.quartetto.host-lse_x gui/501/org.nixos.quartetto-conductor",
       "launchctl unload ~/Library/LaunchAgents/org.nixos.quartetto-conductor.plist",
       "launchctl remove org.nixos.quartetto-conductor",
       "launchctl bootout gui/501/org.nixos.quartetto-conductor-watch",
@@ -505,6 +507,7 @@ describe("G-16", () => {
   it("Conductor 本体への kickstart は、変数のラベル・ssh 越しでも拒否し、予約の道具を案内する", () => {
     for (const command of [
       "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor",
+      "launchctl kickstart -k gui/501/io.quartetto.1234.conductor",
       "launchctl kickstart -k gui/$UID/org.nixos.quartetto-conductor",
       "launchctl kickstart -k gui/$(id -u)/org.nixos.quartetto-conductor",
       'launchctl kickstart -k "gui/$uid/$label"',
@@ -546,8 +549,8 @@ describe("G-16", () => {
       "launchctl kickstart -k gui/501/org.nixos.quartetto-conductor-watch",
       "launchctl kickstart -k gui/$UID/org.nixos.quartetto-relay-agent",
       "launchctl kickstart -k gui/$(id -u)/com.example.app",
-      "launchctl bootout gui/501/io.quartetto.qt-host-lse_x",
-      "launchctl bootout gui/$(id -u)/io.quartetto.qt-host-lse_x",
+      "launchctl bootout gui/501/io.quartetto.host-lse_x",
+      "launchctl bootout gui/$(id -u)/io.quartetto.host-lse_x",
       "scripts/apply-nix-config.sh server",
       "grep -n darwin-rebuild docs/operations.md",
     ]) {

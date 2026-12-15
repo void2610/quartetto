@@ -80,7 +80,7 @@ describe("qt-gui-run (FIX-27)", () => {
     expect(plist).toContain("<key>StandardOutPath</key><string>/tmp/out.log</string>");
     expect(plist).toContain("<key>RunAtLoad</key><true/>");
     expect(defaultLabel(["/usr/bin/xcodebuild", "-version"], "abc123")).toBe(
-      "io.quartetto.qt-gui-run-xcodebuild-abc123",
+      "io.quartetto.gui-run-xcodebuild-abc123",
     );
   });
 

@@ -8,7 +8,7 @@
 // 起動の細部は V-06 の残りとして 2026-11-28 に もう1台の Mac で実測して決めた:
 // - claude CLI の認証は GUI セッションのキーチェーンにあり、SSH セッションでは
 //   `claude auth status` が loggedIn: false になる。spawn を SSH から直接は実行できないため、
-//   GUI セッションの LaunchAgent (lease ごとに io.quartetto.qt-host-<lease>) の本体として
+//   GUI セッションの LaunchAgent (lease ごとに io.quartetto.host-<lease>) の本体として
 //   `claude remote-control --spawn session` を起動する。launchd が本体を保持するので、
 //   起動したセッションは SSH 側の都合で落ちない。
 // - セッション ID は起動ログに出る https://claude.ai/code/session_<id> の URL から得る。

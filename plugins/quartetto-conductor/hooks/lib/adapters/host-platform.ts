@@ -1,4 +1,5 @@
 // claude-local の Worker を常駐させる仕組みの OS ごとの違い。Mac は launchd の GUI セッション、Linux (Windows の台の WSL) は systemd --user
+export const HOST_JOB_PREFIX = "io.quartetto.host-";
 export type HostPlatform = "darwin" | "linux";
 
 /** agent の config.platform (claude-local の登録で必須)。無い・知らない値は補わずに投げる */
