@@ -1,4 +1,8 @@
-import type { MeteredKind } from "@quartetto/core/pure/agent-catalog";
+import {
+  AGENT_CATALOG,
+  type MeteredAdapter,
+  type MeteredKind,
+} from "@quartetto/core/pure/agent-catalog";
 import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import { type WorkerKind, isWorkerKind } from "@quartetto/core/pure/worker-profile";
 import type { Caps } from "../caps.js";
@@ -16,9 +20,7 @@ import { createMuseAdapter } from "./muse.js";
 import type { UsageReader } from "./usage-common.js";
 
 type Factory = (caps: Caps) => AgentAdapter;
-type Registration<K extends WorkerKind> = { create: Factory } & (K extends
-  | MeteredKind
-  | "claude-local"
+type Registration<K extends WorkerKind> = { create: Factory } & (K extends MeteredAdapter
   ? { measure: UsageReader }
   : { measure?: never });
 
@@ -38,5 +40,5 @@ export function createAdapter(caps: Caps, kind: string): AgentAdapter | null {
 
 export function usageReader(kind: MeteredKind): UsageReader {
   // ローカルとクラウドが共有する Claude の契約は Conductor 側で一度だけ測る。
-  return adapters[kind === "claude" ? "claude-local" : kind].measure;
+  return adapters[AGENT_CATALOG[kind].usage.measuredBy].measure;
 }
