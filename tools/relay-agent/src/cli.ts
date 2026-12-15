@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
+import { pathToFileURL } from "node:url";
 // relay-agent (6.13, RL-01, RL-02)。Conductor の稼働ホスト / もう1台の Mac で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
@@ -222,7 +223,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   }
 }
 
-const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+const entryUrl = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
 if (import.meta.url === entryUrl) {
   run().catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : String(err));

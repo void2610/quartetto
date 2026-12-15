@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 // qt-gui-run: Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)。
 // 使い方:
 //   qt-gui-run [--label <label>] [--workdir <dir>] [--stdout <path>]
@@ -6,10 +10,7 @@
 //              [--keep] -- <コマンド...>
 // 終了コードはコマンドのものをそのまま返す。使い方の誤りは 2、
 // 二重起動や bootstrap の失敗は 1。
-import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { type GuiRunDeps, GuiRunError, type GuiRunOptions, runGuiCommand } from "./run.js";
 
 export interface ParsedArgs {
@@ -139,6 +140,6 @@ async function main(): Promise<number> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().then((code) => process.exit(code));
 }
