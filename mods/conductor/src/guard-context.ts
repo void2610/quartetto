@@ -75,3 +75,28 @@ export function joinDir(base: string | null, dir: string): string {
   if (!base || dir.startsWith("/") || dir.startsWith("~")) return dir;
   return `${base.replace(/\/$/, "")}/${dir}`;
 }
+
+const PNPM_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir"]);
+
+/** npx・pnpm・npm (--filter などのフラグと exec・dlx を含む) の前置きを外した、実際に動くコマンドの語 */
+export function deploymentArgs(segment: string): string[] {
+  const words = commandWords(segment);
+  let i = 0;
+  if (words[0] === "npx") i = 1;
+  else if (words[0] === "pnpm" || words[0] === "npm") {
+    i = 1;
+    while (i < words.length && words[i]?.startsWith("-")) {
+      i += PNPM_VALUE_FLAGS.has(words[i] ?? "") ? 2 : 1;
+    }
+    if (words[i] === "exec" || words[i] === "dlx") i += 1;
+  }
+  if (words[i] === "run") i++;
+  if (/^(?:.*\/)?quartetto$/.test(words[i] ?? "")) {
+    i++;
+    if (words[i] === "wrangler" && ["hub", "console"].includes(words[i + 1] ?? ""))
+      return ["wrangler", ...words.slice(i + 2)];
+    if (words[i] === "deploy" && ["hub", "console"].includes(words[i + 1] ?? ""))
+      return [`deploy:${words[i + 1]}`, ...words.slice(i + 2)];
+  }
+  return words.slice(i);
+}

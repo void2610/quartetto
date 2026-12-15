@@ -184,6 +184,11 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
       "console",
     ]);
     expect(deployTargetsOf("pnpm verify")).toEqual([]);
+    expect(
+      deployTargetsOf("./quartetto deploy hub && ./quartetto deploy console --dry-run"),
+    ).toEqual(["hub"]);
+    expect(deployTargetsOf("pnpm deploy:hub --dry-run")).toEqual([]);
+    expect(deployTargetsOf("echo deploy:console")).toEqual([]);
     const { caps, written } = fakeCaps({}, {});
     await recordDeployed(caps, "/repo", ["console"]);
     expect(JSON.parse(written["/home/t/.local/share/quartetto/deployed.json"] ?? "{}")).toEqual({

@@ -4,6 +4,7 @@ import {
   bashCommand,
   commandWords,
   deny,
+  deploymentArgs,
   inputString,
   splitCommandSegments,
 } from "./guard-context.js";
@@ -27,13 +28,14 @@ export function checkG10(call: ToolCallLike): GuardDecision | null {
 export function checkG12(call: ToolCallLike): GuardDecision | null {
   const command = bashCommand(call);
   if (!command) return null;
-  const words = commandWords(command);
-  if (
-    words[0] === "wrangler" &&
-    words[1] === "secret" &&
-    ["put", "delete", "bulk"].includes(words[2] ?? "")
-  ) {
-    return deny("wrangler secret は人間の手で設定すること (G-12)");
+  for (const segment of splitCommandSegments(command)) {
+    const words = deploymentArgs(segment);
+    if (words[0] !== "wrangler") continue;
+    if (
+      (words[1] === "secret" && ["put", "delete", "bulk"].includes(words[2] ?? "")) ||
+      words.some((w) => w === "--secrets-file" || w.startsWith("--secrets-file="))
+    )
+      return deny("wrangler secret は人間の手で設定すること (G-12)");
   }
   return null;
 }
