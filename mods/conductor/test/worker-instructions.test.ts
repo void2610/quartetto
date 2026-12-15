@@ -164,3 +164,98 @@ it("古い見回りと取り消し処理からは、キューの指示を取得�
   await observeRun(caps, hub, ctx, adapter, { cancelled: true });
   expect(calls).toHaveLength(0);
 });
+
+it.each(["approve", "deny"])(
+  "Conductor は確認した Muse の項目だけに %s を返せる",
+  async (choice) => {
+    const id = "lse_1111111111111111";
+    const ref = {
+      runner_request_id: "from-dot",
+      task_url: "https://muse.ai/thread/one",
+      muse_control_host: "control",
+    };
+    const lease = {
+      id,
+      task_id,
+      status: "active",
+      external_ref: ref,
+      project_id: "demo",
+      host_id: "host",
+      agent_id: "muse",
+      instruction_revision: 1,
+    };
+    const result = {
+      state: "needs_input",
+      approval_waiting: true,
+      permission_request: "確認内容",
+      permission_digest: "a".repeat(64),
+    };
+    const start = {
+      kind: "muse",
+      status: "held",
+      version: 2,
+      lease_id: id,
+      task_id,
+      result,
+      external_ref: ref,
+    };
+    let control = "control";
+    const fetch: HubFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith(`/${id}`)) return json(lease);
+      if (path.endsWith("/from-dot")) return json(start);
+      if (path.endsWith("/instructions")) return json({ items: [] });
+      if (path.includes("/hosts/"))
+        return json({ id: path.split("/").at(-1), config: { ssh_host: "control" } });
+      if (path.endsWith("/agents/muse"))
+        return json({ id: "muse", kind: "muse", config: { control_host: control } });
+      if (path.endsWith(`/${task_id}`)) return json({ id: task_id, status: "in_progress" });
+      if (path.endsWith("/projects/demo")) return json({ id: "demo", repo: null, config: {} });
+      if (path.endsWith("/events")) return json({});
+      throw new Error(path);
+    };
+    const processRun = vi
+      .fn()
+      .mockResolvedValue({ exitCode: 0, stdout: '{"ok":true}', stderr: "" });
+    const caps = {
+      fetch,
+      processRun,
+      selfHost: async () => ({ relayHost: "control", hostname: "control" }),
+    } as unknown as Caps;
+    const send = (permission_id?: string) =>
+      runExecTool(caps, hub, "qt_exec_send", {
+        lease_id: id,
+        [choice]: true,
+        ...(permission_id ? { permission_id } : {}),
+      });
+    const read = await runExecTool(caps, hub, "qt_exec_status", { lease_id: id });
+    expect(read).toMatchObject({
+      approval_waiting: true,
+      permission_request: "確認内容",
+      permission_id: `${id}-2`,
+    });
+    expect(JSON.stringify(read)).not.toContain(result.permission_digest);
+    expect(await send()).toMatchObject({ error: { code: "stale_base" } });
+    expect(await send(`${id}-1`)).toMatchObject({ error: { code: "stale_base" } });
+    control = "other";
+    expect(await send(`${id}-2`)).toMatchObject({ error: { code: "lease_owner" } });
+    expect(processRun).not.toHaveBeenCalled();
+    control = "control";
+    expect(await send(`${id}-2`)).toMatchObject({ ok: true });
+    expect(processRun).toHaveBeenCalledOnce();
+    expect(processRun.mock.calls[0]?.[0]).toEqual([
+      "qt-muse",
+      "decision",
+      "--choice",
+      choice,
+      "--task",
+      ref.task_url,
+      "--card",
+      result.permission_digest,
+      "--lease-id",
+      id,
+      "--task-id",
+      task_id,
+    ]);
+  },
+);

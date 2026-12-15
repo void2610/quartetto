@@ -96,6 +96,7 @@ export class HubRequestError extends Error {
 }
 
 export interface HubRequestOptions {
+  refreshConfig?: boolean;
   body?: unknown;
   /** POST の冪等キー (TL-02)。tool_use の ID から作る */
   idempotencyKey?: string;
@@ -187,7 +188,7 @@ export async function hubRequest(
   if (ttlMs !== null) {
     const key = configCacheKey(baseUrl, path, options.query);
     const hit = configCache.get(key);
-    if (hit && hit.expiresAt > Date.now()) return cloneJson(hit.value);
+    if (!options.refreshConfig && hit && hit.expiresAt > Date.now()) return cloneJson(hit.value);
     // 失敗は控えず、次の読みで取り直す
     const generation = configWriteGeneration;
     const value = await hubRequestOnce(fetch, baseUrl, method, path, options);
@@ -273,7 +274,7 @@ export function hubGet(
   baseUrl: string,
   path: string,
   query?: Record<string, string | undefined>,
-  options: Pick<HubRequestOptions, "maxTimeSeconds" | "timeoutMs"> = {},
+  options: Pick<HubRequestOptions, "maxTimeSeconds" | "timeoutMs" | "refreshConfig"> = {},
 ) {
   return hubRequest(fetch, baseUrl, "GET", path, { query, ...options });
 }

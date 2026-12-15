@@ -19,6 +19,8 @@ import { waitsOutsideConductor } from "../task-waiting.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
+  permission_digest?: string;
+  ok?: boolean;
   state?: string;
   task_url?: string;
   last_messages?: string[];
@@ -299,6 +301,27 @@ export async function runQtMuse(
   lease: LeaseWithContext,
   args: string[],
 ): Promise<QtMuseOutput> {
+  if (
+    lease.runnerPermissionDigest &&
+    !caps.museControl &&
+    (args[0] === "approve" || args[0] === "deny")
+  ) {
+    const out = await runQtMuseOnHost(caps, sshHost(lease), [
+      "decision",
+      "--choice",
+      args[0],
+      "--task",
+      taskUrl(lease),
+      "--card",
+      lease.runnerPermissionDigest,
+      "--lease-id",
+      lease.lease.id,
+      "--task-id",
+      String(lease.lease.task_id),
+    ]);
+    if (!out.ok) throw new Error(out.error ?? "Muse の許可操作を確認できません");
+    return out;
+  }
   if (lease.lease.external_ref?.runner_request_id) {
     const control = caps.museControl;
     const task_id = lease.lease.task_id;
@@ -475,6 +498,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           return {
             state: "needs_input",
             approval_waiting: true,
+            ...(out.permission_digest ? { permission_digest: out.permission_digest } : {}),
             ...((out.permission_request ?? out.approval_request)
               ? { permission_request: out.permission_request ?? out.approval_request }
               : {}),

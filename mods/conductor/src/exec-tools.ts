@@ -16,6 +16,7 @@ import {
   enqueueInstruction,
   instructionHistory,
   instructionResult,
+  runnerPermission,
   runnerStatus,
   submitInstruction,
   supportsInstructions,
@@ -89,13 +90,14 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_send",
     description:
-      "Worker に追加指示を送る。実行中でも受け付け、operations.send が after_turn なら同じ会話の次のターンまで Hub に保存する。再試行には同じ request_id を使う。instruction.state は送信状況であり、指示が反映されたかは結果で確認する。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (operations.approval が true の場合のみ)",
+      "Worker に追加指示を送る。実行中でも受け付け、operations.send が after_turn なら同じ会話の次のターンまで Hub に保存する。再試行には同じ request_id を使う。instruction.state は送信状況であり、指示が反映されたかは結果で確認する。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (operations.approval が true の場合のみ)。Runner 担当時の承認・拒否には qt_exec_status が返す permission_id も渡す",
     inputSchema: {
       type: "object",
       properties: {
         lease_id: { type: "string" },
         text: { type: "string" },
         request_id: { type: "string" },
+        permission_id: { type: "string" },
         approve: { type: "boolean" },
         deny: { type: "boolean" },
       },
@@ -270,7 +272,9 @@ export async function runExecTool(
           fetch,
           hubUrl,
           String(input.lease_id),
-          undefined,
+          lease.external_ref?.runner_request_id && (input.approve === true || input.deny === true)
+            ? await runnerPermission(fetch, hubUrl, lease, input.permission_id)
+            : undefined,
           lease,
         );
         if (isReleased(ctx)) {

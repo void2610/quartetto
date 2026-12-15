@@ -43,6 +43,7 @@ export type ExecStatus =
       state: "needs_input";
       questions: string[];
       approval_waiting?: boolean;
+      permission_digest?: string;
       /** 承認カードの求めの文そのもの (自動で押してよい表と照らすのに使う) */
       permission_request?: string;
       /** 承認の求めが出ているサイドチャットの見出し (開いている会話に無いときだけ) */
@@ -177,6 +178,7 @@ export function workerConfigNullable(
 
 /** lease + agent + project + task (あれば) をまとめた、アダプターへ渡す文脈 */
 export interface LeaseWithContext {
+  runnerPermissionDigest?: string;
   lease: {
     id: string;
     agent_id?: string | null;
