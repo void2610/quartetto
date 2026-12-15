@@ -31,5 +31,6 @@ Mac の Runner に `QT_HUB_URL`、`QT_RELAY_HOST`（Hub の `START_RUNNER_HOST` 
 
 - 対象は自ホストの Codex だけ。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
 - 起動直前に `~/.local/share/quartetto/codex/<lease ID>/owner.json` に依頼、タスク、lease、起動先を保存する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
+- 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
 - 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。起動記録そのものが失われた場合は人による確認が必要。
 - `apps/hub/test/starts.test.ts` は隔離した Hub とテスト用 CLI で二重登録、競合、起動直後の強制終了、PID の不一致、引き継ぎ、実行ファイルがない場合の回収を確かめる。
