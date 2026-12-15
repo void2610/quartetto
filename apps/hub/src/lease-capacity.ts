@@ -1,7 +1,7 @@
 import { DEFAULT_RUNNER_KIND, RUNNER_KINDS } from "@quartetto/core/pure/worker-profile";
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
-import { agentPoolSql } from "./pool-sql.js";
+import { agentPoolSql, usesProviderSql } from "./pool-sql.js";
 
 export type Placement = { agentId: string; providerId: string | null; hostId: string | null };
 export interface Capacity {
@@ -85,7 +85,7 @@ const CAPACITY = `WITH requested AS (
  WHEN agent_enabled<>1 THEN 'agent_disabled'
  WHEN agent_active>=agent_max THEN 'agent_full'
  WHEN provider_id IS NOT NULL AND provider_enabled IS NOT 1 THEN 'provider_disabled'
- WHEN (agent_kind='claude-api') <> (provider_id IS NOT NULL) THEN 'requirements_unmet'
+ WHEN (${usesProviderSql("agent_kind")}) <> (provider_id IS NOT NULL) THEN 'requirements_unmet'
  WHEN host_id IS NULL OR agent_kind='conductor' THEN NULL
  WHEN found_host IS NULL THEN 'host_missing'
  WHEN host_enabled<>1 THEN 'host_disabled'
