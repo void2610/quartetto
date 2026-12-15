@@ -4,6 +4,7 @@ import {
   AGENT_KINDS,
   agentDefinition,
   agentKindLabel,
+  initialAgent,
   localAgentDefaults,
   usesApiProvider,
 } from "../src/pure/agent-catalog.js";
@@ -94,4 +95,17 @@ it("ホストで検出する CLI とローカル登録の依存条件が一致�
   expect(localAgentDefaults("codex")?.config).toEqual({ cli_path: "codex", model: null });
   expect(localAgentDefaults("claude-api")?.config).toEqual({ cli_path: "claude" });
   expect(localAgentDefaults("constructor")).toBeNull();
+});
+
+it("初期登録は実行に使う CLI とブラウザの操作先を区別する", () => {
+  for (const kind of AGENT_KINDS) {
+    const def = agentDefinition(kind);
+    const agent = initialAgent(kind, "desk");
+    if (!def?.profile) expect(agent).toBeNull();
+    else if (def.profile.session === "browser") {
+      expect(agent?.needs).toEqual(["reach:ssh"]);
+      expect(agent?.config).toEqual({ control_host: "desk" });
+    } else expect(agent).toEqual(localAgentDefaults(kind));
+  }
+  expect(initialAgent("constructor", "desk")).toBeNull();
 });
