@@ -1,11 +1,12 @@
 import { ghStatusShell, parseGhShellState } from "./adapters/gh-rate-limit.js";
 import {
   type HostPlatform,
+  HOST_JOB_PREFIX as LABEL_PREFIX,
   hostPlatformOf,
   residentListShell,
   residentStopShell,
 } from "./adapters/host-platform.js";
-// 閉じた lease の Worker の常駐 (io.quartetto.qt-host-<lease>) が Mac に残っていれば片付ける。
+// 閉じた lease の Worker の常駐 (io.quartetto.host-<lease>) が Mac に残っていれば片付ける。
 // 取り消しや起動の失敗の途中で落ちると残り、閉じた後も remote-control が動き続けるため
 import type { Caps } from "./caps.js";
 import { NO_SELF_HOST, isSelfHost, runShellOnHost, shellQuote } from "./host-shell.js";
@@ -14,13 +15,14 @@ import { type SessionSweepResult, sweepStaleSessions } from "./session-archive.j
 import { state } from "./state.js";
 
 export const HOST_SWEEP_EVERY_MS = 30 * 60_000;
-const LABEL_PREFIX = "io.quartetto.qt-host-";
 
 /** 常駐の plist の名前の一覧から、動いている lease に無いものの lease id を返す */
 export function staleLeaseIds(listing: string, activeIds: ReadonlySet<string>): string[] {
   const ids = new Set<string>();
   for (const line of listing.split("\n")) {
-    const m = line.trim().match(/io\.quartetto\.qt-host-(lse_[0-9a-f]{16})\.(?:plist|service)$/);
+    const file = line.trim();
+    if (!file.startsWith(LABEL_PREFIX)) continue;
+    const m = file.slice(LABEL_PREFIX.length).match(/^(lse_[0-9a-f]{16})\.(?:plist|service)$/);
     if (m?.[1] && !activeIds.has(m[1])) ids.add(m[1]);
   }
   return [...ids];

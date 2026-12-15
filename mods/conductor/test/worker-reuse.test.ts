@@ -202,7 +202,7 @@ describe("claude-local の assign", () => {
         workdir: "/Users/user/Documents/GitHub/demo",
         branch: "work/old",
         branch_created: true,
-        host_label: "io.quartetto.qt-host-lse_1111111111111111",
+        host_label: "io.quartetto.host-lse_1111111111111111",
       },
     },
     worker: {

@@ -1,6 +1,7 @@
 import { type LeaseWithContext, leaseConfigString } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost } from "../host-shell.js";
+import { HOST_JOB_PREFIX } from "./host-platform.js";
 
 export function sshHost(lease: LeaseWithContext): string {
   return leaseConfigString(lease, "ssh_host");
@@ -85,7 +86,7 @@ export function localPaths(lease: LeaseWithContext) {
     repo,
     /** R-38: Worker は人間が普段使うこのフォルダでそのまま作業する */
     repoDir,
-    label: `io.quartetto.qt-host-${leaseId}`,
+    label: `${HOST_JOB_PREFIX}${leaseId}`,
     stateDir: "$HOME/.local/share/quartetto",
     log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
     /** FIX-30: lease ごとの settings (リポジトリの外に置く) */

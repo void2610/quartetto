@@ -69,7 +69,7 @@ function sanitizeLabelPart(value: string): string {
 
 export function defaultLabel(command: string[], randomSuffix: string): string {
   const head = sanitizeLabelPart(command[0]?.split("/").pop() ?? "cmd");
-  return `io.quartetto.qt-gui-run-${head}-${randomSuffix}`;
+  return `io.quartetto.gui-run-${head}-${randomSuffix}`;
 }
 
 export interface PlistSpec {

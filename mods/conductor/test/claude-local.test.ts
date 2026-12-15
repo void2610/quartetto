@@ -42,7 +42,7 @@ const ctx: LeaseWithContext = {
       workdir: "/Users/user/Documents/GitHub/demo",
       branch: "qt/tsk_0123456789abcdef-fix-the-thing",
       branch_created: true,
-      host_label: "io.quartetto.qt-host-lse_0123456789abcdef",
+      host_label: "io.quartetto.host-lse_0123456789abcdef",
     },
   },
   worker: {
@@ -166,7 +166,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     // R-38: worktree を作らず、普段のフォルダで作業する
     expect(paths.repoDir).toBe("$HOME/Documents/GitHub/demo");
     expect(Object.keys(paths)).not.toContain("worktree");
-    expect(paths.label).toBe("io.quartetto.qt-host-lse_0123456789abcdef");
+    expect(paths.label).toBe("io.quartetto.host-lse_0123456789abcdef");
   });
 
   it("Claude Code の記録の置き場の名前は英数字以外を - にする (mac-a の実物と同じ)", () => {
@@ -224,7 +224,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     // FIX-27: 起動は qt-gui-run --keep に寄せる (plist の生成と bootstrap は Mac 側の共通部品)
     expect(startScript).toContain("qt-gui-run");
     expect(startScript).toContain("--keep");
-    expect(startScript).toContain('--label "io.quartetto.qt-host-lse_0123456789abcdef"');
+    expect(startScript).toContain('--label "io.quartetto.host-lse_0123456789abcdef"');
     expect(startScript).toContain('--workdir "/Users/user/Documents/GitHub/demo"');
     expect(startScript).toContain("remote-control");
     // FIX-30: bypassPermissions と lease ごとの settings (deny 入り) で spawn する
@@ -355,7 +355,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain("This folder is already served");
     const rollback = scripts.find((s) => s.includes("tail -n 5") && s.includes("branch -d")) ?? "";
-    expect(rollback).toContain('bootout "gui/$(id -u)/io.quartetto.qt-host-lse_0123456789abcdef"');
+    expect(rollback).toContain('bootout "gui/$(id -u)/io.quartetto.host-lse_0123456789abcdef"');
     expect(rollback).toContain("settings-lse_0123456789abcdef.json");
     expect(rollback).toContain('git -C "$HOME/Documents/GitHub/demo" switch "$base"');
     expect(rollback).toContain('branch -d "work/x"');
@@ -378,7 +378,7 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
       expect(out).toEqual(expected);
       const r = retries(scripts);
       expect(r).toHaveLength(2);
-      expect(r[0]).toContain('bootout "gui/$(id -u)/io.quartetto.qt-host-lse_0123456789abcdef"');
+      expect(r[0]).toContain('bootout "gui/$(id -u)/io.quartetto.host-lse_0123456789abcdef"');
       expect(r[0]).toContain("qt-gui-run");
       expect(
         scripts.some(
@@ -478,10 +478,8 @@ describe("claude-local アダプター (9.3, FIX-10)", () => {
     const { caps, scripts } = fakeCaps();
     await createClaudeLocalAdapter(caps).cancel(ctx);
     const script = scripts.find((s) => s.includes("echo QT_CANCELLED")) ?? "";
-    expect(script).toContain(
-      `launchctl bootout "gui/$(id -u)/io.quartetto.qt-host-${ctx.lease.id}"`,
-    );
-    expect(script).toContain(`Library/LaunchAgents/io.quartetto.qt-host-${ctx.lease.id}.plist`);
+    expect(script).toContain(`launchctl bootout "gui/$(id -u)/io.quartetto.host-${ctx.lease.id}"`);
+    expect(script).toContain(`Library/LaunchAgents/io.quartetto.host-${ctx.lease.id}.plist`);
     expect(script).toContain(`settings-${ctx.lease.id}.json`);
     expect(script).not.toContain("switch");
     expect(script).not.toContain("reset");
@@ -1348,7 +1346,7 @@ describe("Linux のエージェント (win-a の WSL)", () => {
     const start = scripts.find((s) => s.includes("echo QT_STARTED")) ?? "";
     expect(start).toContain('git -C "/mnt/c/Users/user/Documents/GitHub/demo"');
     expect(start).toContain(
-      'systemd-run --user --quiet --collect --unit="io.quartetto.qt-host-lse_0123456789abcdef"',
+      'systemd-run --user --quiet --collect --unit="io.quartetto.host-lse_0123456789abcdef"',
     );
     expect(start).toContain('--working-directory="/mnt/c/Users/user/Documents/GitHub/demo"');
     expect(start).toContain("exec claude remote-control --spawn session");
@@ -1367,9 +1365,7 @@ describe("Linux のエージェント (win-a の WSL)", () => {
     const cancel = scripts.find((s) => s.includes("echo QT_CANCELLED")) ?? "";
     const close = scripts.find((s) => s.includes("echo QT_CLOSED")) ?? "";
     for (const s of [cancel, close]) {
-      expect(s).toContain(
-        'systemctl --user stop "io.quartetto.qt-host-lse_0123456789abcdef.service"',
-      );
+      expect(s).toContain('systemctl --user stop "io.quartetto.host-lse_0123456789abcdef.service"');
       expect(s).not.toContain("launchctl");
     }
   });

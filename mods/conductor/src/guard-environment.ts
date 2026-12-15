@@ -68,7 +68,11 @@ function launchctlAction(line: string, actions: string[]): string | null {
 function unloadsQuartettoAgent(line: string): boolean {
   const targets = launchctlAction(line, UNLOAD_ACTIONS);
   if (targets === null) return false;
-  return targets.includes("quartetto") || targets.includes("$");
+  // 各作業の終了処理で、リースに紐づくジョブだけを下ろす必要がある
+  return (
+    targets.replace(/\bio\.quartetto\.host-[\w-]+(?=\s|$)/g, "").includes("quartetto") ||
+    targets.includes("$")
+  );
 }
 
 /** kickstart が Conductor 本体を指すか、ラベルが変数で読めないものか。別のラベルは通す */
@@ -76,7 +80,10 @@ function kickstartsConductor(line: string): boolean {
   const targets = launchctlAction(line, ["kickstart"]);
   if (targets === null) return false;
   // -watch のような別のラベルまで止めないよう、本体のラベルの直後で区切る
-  return /org\.nixos\.quartetto-conductor(?![-\w])/.test(targets) || targets.includes("$");
+  return (
+    /(?:org\.nixos\.quartetto-|io\.quartetto\.[\w-]+\.)conductor(?![-\w])/.test(targets) ||
+    targets.includes("$")
+  );
 }
 
 function writtenText(call: ToolCallLike): string {

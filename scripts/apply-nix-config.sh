@@ -2,7 +2,7 @@
 # nix-config を launchd の別の仕事として当てる (G-16)。Conductor の子で当てると、Conductor のエージェントを下ろした時点で当てる途中ごと殺される
 set -eu
 
-label=io.quartetto.qt-apply-nix
+label=io.quartetto.apply-nix
 conductor=org.nixos.quartetto-conductor
 uid=$(id -u)
 log="$HOME/Library/Logs/qt-apply-nix.log"

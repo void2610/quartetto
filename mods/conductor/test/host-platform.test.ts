@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { FIXED_CLAUDE, residentStartShell } from "../src/adapters/host-platform.js";
 
 const start = residentStartShell("darwin", {
-  label: "io.quartetto.qt-host-lse_0123456789abcdef",
+  label: "io.quartetto.host-lse_0123456789abcdef",
   workdir: "/w",
   stdout: "/o",
   stderr: "/e",

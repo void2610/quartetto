@@ -88,8 +88,8 @@ describe("reviveConductor", () => {
 
   it("nix-config を当てている間は何もしない", async () => {
     const deps = fakeDeps({
-      loaded: ["io.quartetto.qt-apply-nix"],
-      running: ["io.quartetto.qt-apply-nix"],
+      loaded: ["io.quartetto.apply-nix"],
+      running: ["io.quartetto.apply-nix"],
     });
     const result = await reviveConductor(deps);
     expect(result.ok).toBe(false);
@@ -98,7 +98,7 @@ describe("reviveConductor", () => {
 
   it("当て終わって読み込まれたまま残った当ての仕事は、当て中とみなさない", async () => {
     const deps = fakeDeps({
-      loaded: ["io.quartetto.qt-apply-nix", CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH],
+      loaded: ["io.quartetto.apply-nix", CONDUCTOR_LABEL, WATCH, CLAUDE_WATCH],
     });
     const result = await reviveConductor(deps);
     expect(result).toEqual({ ok: true, lines: ["Conductor の本体を起動し直しました"] });
@@ -187,8 +187,8 @@ describe("stopConductor", () => {
 
   it("nix-config を当てている間は下ろさない", async () => {
     const deps = fakeDeps({
-      loaded: ["io.quartetto.qt-apply-nix", CONDUCTOR_LABEL],
-      running: ["io.quartetto.qt-apply-nix"],
+      loaded: ["io.quartetto.apply-nix", CONDUCTOR_LABEL],
+      running: ["io.quartetto.apply-nix"],
     });
     expect((await stopConductor(deps)).ok).toBe(false);
     expect(deps.calls.some((c) => c[0] === "bootout")).toBe(false);
