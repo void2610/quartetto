@@ -378,7 +378,8 @@ describe("antigravity アダプター", () => {
     const adapter = createAntigravityAdapter(caps);
     const ref = await adapter.start(lease, "# 目的\nやる\n# 報告\nx\n");
     const launch = scripts.find((s) => s.includes("nohup")) ?? "";
-    expect(launch).toContain('nohup "$HOME/.local/bin/qt-gui-run"');
+    expect(launch).toContain('nohup "$(command -v qt-gui-run');
+    expect(launch).toContain('--env "PATH=$PATH:');
     expect(launch).toContain("--label 'org.quartetto.antigravity-lse_0123456789abcdef'");
     expect(launch).toContain("-- /bin/sh '/Users/test/.local/share/quartetto/antigravity/");
     const runSh = decodedScripts(launch);

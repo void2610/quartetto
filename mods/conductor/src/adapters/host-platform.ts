@@ -14,6 +14,9 @@ export function hostPlatformOf(config: Record<string, unknown> | null | undefine
 /** nix-config の claude-code-fixed-path.nix が Homebrew の claude を写す先 ($HOME から) */
 export const FIXED_CLAUDE = ".local/libexec/claude-code/claude";
 
+export const GUI_RUN = `"$(command -v qt-gui-run || echo "$HOME/.local/bin/qt-gui-run")"`;
+export const GUI_PATH = `--env "PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"`;
+
 export interface ResidentStart {
   label: string;
   workdir: string;
@@ -38,14 +41,14 @@ export function residentStartShell(platform: HostPlatform, o: ResidentStart): st
   }
   // FIX-27: 常駐ホストは起動した側 (アダプターの close) が終了まで責任を持つため --keep で登録と起動だけを行う
   // 書類フォルダの許可は実行パスに付くので、nix-config が版の番号を含まない場所へ写した claude を優先する
-  const claude = `"$([ -x "$HOME/${FIXED_CLAUDE}" ] && echo "$HOME/${FIXED_CLAUDE}" || echo /opt/homebrew/bin/claude)"`;
+  const claude = `"$([ -x "$HOME/${FIXED_CLAUDE}" ] && echo "$HOME/${FIXED_CLAUDE}" || command -v claude || echo /opt/homebrew/bin/claude)"`;
   return [
-    `"$HOME/.local/bin/qt-gui-run" --keep`,
+    `${GUI_RUN} --keep`,
     `--label "${o.label}"`,
     `--workdir "${o.workdir}"`,
     `--stdout "${o.stdout}"`,
     `--stderr "${o.stderr}"`,
-    `--env "PATH=/opt/homebrew/bin:${o.home}/.local/node24/bin:/usr/bin:/bin"`,
+    GUI_PATH,
     `-- ${claude} ${o.claudeArgs}`,
   ].join(" ");
 }
