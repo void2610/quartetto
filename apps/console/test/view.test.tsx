@@ -4518,6 +4518,25 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     expect(container.querySelector(".ctx-toast")?.textContent).toContain("保存しました");
   });
 
+  it("サイドバーの中でメニューにフォーカスし、Esc はメニューだけを閉じる", async () => {
+    const onSidebarOpenChange = vi.fn();
+    render(
+      <AppView snapshot={snap58} now={now} sidebarOpen onSidebarOpenChange={onSidebarOpenChange} />,
+    );
+    const sheet = document.querySelector(".sidebar-sheet") as HTMLElement;
+    const trigger = sheet.querySelector(
+      '[data-project-row="proj-a"] .nav-more',
+    ) as HTMLButtonElement;
+    fireEvent.click(trigger);
+    const item = await screen.findByRole("menuitem", { name: "名前と目印を変える" });
+    expect(sheet.contains(item)).toBe(true);
+    expect(document.activeElement).toBe(item);
+    fireEvent.keyDown(item, { key: "Escape" });
+    expect(onSidebarOpenChange).not.toHaveBeenCalled();
+    expect(sheet.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("右クリックのメニューの先頭からも変える画面が開く", () => {
     const { container } = render(<AppView snapshot={snap58} now={now} />);
     fireEvent.contextMenu(container.querySelector('[data-nav="project"]') as HTMLElement);
