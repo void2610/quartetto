@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { storeProfile, writePrivate } from "@quartetto/connection/profile";
 import { afterEach, expect, it, vi } from "vitest";
 import { paths } from "../src/config.js";
-import { diagnose } from "../src/doctor.js";
+import { claudeLogin, diagnose } from "../src/doctor.js";
 
 const secret = "private-value";
 const dirs: string[] = [];
@@ -72,4 +72,37 @@ it("Hub のホストと担当は GET だけで調べる", async () => {
   const findings = await diagnose(env);
   expect(methods).toEqual(["GET", "GET", "GET"]);
   expect(findings.some((f) => f.level === "error")).toBe(false);
+});
+
+it("Mac の SSH からだけ常駐先で Claude のログインを再確認する", async () => {
+  const env = { ...profile(), SSH_CONNECTION: "ssh", QT_HUB_TOKEN: secret };
+  const gui = vi.fn(async () => JSON.stringify({ loggedIn: true }));
+  expect(await claudeLogin("/usr/bin/false", env, "darwin", gui)).toBe("gui");
+  expect(gui).toHaveBeenCalledWith(
+    expect.objectContaining({
+      command: ["/usr/bin/false", "auth", "status", "--json"],
+      workdir: env.HOME,
+      timeoutMs: 10000,
+    }),
+  );
+  expect(JSON.stringify(gui.mock.calls)).not.toContain(secret);
+  expect(await claudeLogin("/usr/bin/false", env, "linux", gui)).toBeNull();
+  expect(await claudeLogin("/usr/bin/false", profile(), "darwin", gui)).toBeNull();
+  const cli = join(env.HOME, "claude");
+  writePrivate(cli, `#!/bin/sh\necho '{"loggedIn":true}'\n`);
+  chmodSync(cli, 0o700);
+  expect(await claudeLogin(cli, env, "darwin", gui)).toBe("shell");
+  expect(gui).toHaveBeenCalledTimes(1);
+});
+it("常駐先の応答が失敗、不正、未ログインなら認証済みにしない", async () => {
+  const env = { ...profile(), SSH_CLIENT: "ssh" };
+  for (const probe of [
+    async () => {
+      throw new Error(secret);
+    },
+    async () => secret,
+    async () => '{"loggedIn":false}',
+  ]) {
+    expect(await claudeLogin("/usr/bin/false", env, "darwin", probe)).toBeNull();
+  }
 });
