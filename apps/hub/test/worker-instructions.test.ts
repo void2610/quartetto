@@ -231,3 +231,31 @@ it("Console の指示は同じ送信履歴に残り、宛先・状態を偽装�
   await expect(submit({ ...input, request_id: "after-finish" })).rejects.toThrow();
   expect((await submit(input)).state).toBe("delivered");
 });
+
+it("応答が長い会話は受領待ちのまま次の指示を送れ、配送 ID は所有者だけが照会する", async () => {
+  const a = await worker(120);
+  const b = await worker(121);
+  const claim = (task_id = a.task_id, mode = "1") =>
+    api(`${a.base}/claim?receipts=${mode}`, { task_id, turn_ended: true });
+  await a.submit();
+  const first = (await claim()).body.item;
+  const key = first.delivery_id;
+  expect((await a.result(key, "sending")).body.state).toBe("sending");
+  expect((await a.result(key, "sending")).body.state).toBe("sending");
+  await env.DB.prepare("UPDATE worker_instructions SET updated_at=? WHERE delivery_id=?")
+    .bind(ts, key)
+    .run();
+  await a.submit({ ...a.input, request_id: "new-condition", text: "次の条件" });
+  expect((await claim(b.task_id)).status).toBe(409);
+  expect((await claim(a.task_id, "only")).body).toEqual({ item: null, receipts: [key] });
+  const next = (await claim()).body.item;
+  expect(next.request_id).toBe("new-condition");
+  expect((await a.result(next.delivery_id)).status).toBe(200);
+  expect((await a.current()).instruction_pending).toBe(1);
+  expect((await a.seal((await a.current()).instruction_revision)).status).toBe(409);
+  expect((await claim()).body).toEqual({ item: null, receipts: [key] });
+  expect(JSON.stringify(await a.list())).not.toContain(key);
+  expect((await a.result(key)).body.state).toBe("delivered");
+  expect((await claim()).body).toEqual({ item: null, receipts: [] });
+  expect((await a.current()).instruction_pending).toBe(0);
+});
