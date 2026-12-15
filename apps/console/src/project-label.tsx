@@ -1,4 +1,4 @@
-import type { ConsoleProjectItem } from "@quartetto/core/pure/console";
+import type { ConsoleApiShape, ConsoleProjectItem } from "@quartetto/core/pure/console";
 import * as React from "react";
 import { showToast } from "./context-menu.js";
 import { EditorActions, EditorHeading } from "./editor-controls.js";
@@ -47,25 +47,45 @@ export function firstGrapheme(text: string): string {
 /** FIX-58: プロジェクトの名前と目印を変える画面。保存の送信は client が data-* から行う */
 export function ProjectLabelDialog({
   project,
+  onSave,
   onClose,
 }: {
   project: ConsoleProjectItem;
+  onSave?: ConsoleApiShape["updateProjectLabel"];
   onClose: () => void;
 }) {
   const [name, setName] = React.useState(project.display_name ?? "");
   const [emoji, setEmoji] = React.useState(project.emoji ?? "");
   const [custom, setCustom] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
   const nameRef = React.useRef<HTMLInputElement>(null);
   const saveRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     nameRef.current?.focus();
     nameRef.current?.select();
   }, []);
-  const doSave = () => {
-    showToast("保存しました");
-    onClose();
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const doSave = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (!onSave) throw new Error("保存先に接続できません");
+      const result = await onSave(project.id, { emoji: emoji || null, display_name: name || null });
+      if (!result.ok) throw new Error("プロジェクトが見つかりません");
+      showToast("保存しました");
+      onClose();
+    } catch (err) {
+      setError(`保存できませんでした（${err instanceof Error ? err.message : String(err)}）`);
+    } finally {
+      setBusy(false);
+    }
   };
   const onEnter = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") {
       e.preventDefault();
       saveRef.current?.click();
@@ -73,7 +93,7 @@ export function ProjectLabelDialog({
   };
   return (
     <div className="project-label-wrap">
-      <button type="button" className="ctx-backdrop" aria-label="閉じる" onClick={onClose} />
+      <button type="button" className="ctx-backdrop" aria-label="閉じる" onClick={close} />
       <div
         className="project-label-dialog"
         // biome-ignore lint/a11y/useSemanticElements: ダイアログは div で組み、Esc はここで受ける
@@ -81,9 +101,10 @@ export function ProjectLabelDialog({
         aria-modal="true"
         aria-label="名前と目印"
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Escape") {
             e.preventDefault();
-            onClose();
+            close();
           }
         }}
       >
@@ -98,6 +119,7 @@ export function ProjectLabelDialog({
           <span className="pl-label">表示名</span>
           <input
             ref={nameRef}
+            readOnly={busy}
             className="pl-input"
             data-project-label-name
             value={name}
@@ -117,6 +139,7 @@ export function ProjectLabelDialog({
               <button
                 type="button"
                 key={candidate}
+                disabled={busy}
                 // biome-ignore lint/a11y/useSemanticElements: 絵文字の候補は button で組む
                 role="radio"
                 aria-checked={emoji === candidate}
@@ -135,6 +158,7 @@ export function ProjectLabelDialog({
             <input
               className="pl-input pl-custom"
               data-project-label-custom
+              readOnly={busy}
               placeholder="絵文字を1つ入れる"
               value={custom}
               onChange={(e) => {
@@ -147,6 +171,7 @@ export function ProjectLabelDialog({
             <button
               type="button"
               className="pl-clear"
+              disabled={busy}
               onClick={() => {
                 setEmoji("");
                 setCustom("");
@@ -156,16 +181,20 @@ export function ProjectLabelDialog({
             </button>
           </div>
         </div>
+        {error ? (
+          <span role="alert" className="task-note-sent is-failed">
+            {error}
+          </span>
+        ) : null}
         <EditorActions
-          onCancel={onClose}
+          busy={busy}
+          onCancel={close}
           ref={saveRef}
           type="button"
           data-project-label-save={project.id}
-          data-emoji={emoji}
-          data-name={name}
-          onClick={doSave}
+          onClick={() => void doSave()}
         >
-          保存
+          {busy ? "保存中" : "保存"}
         </EditorActions>
       </div>
     </div>

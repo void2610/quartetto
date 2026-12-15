@@ -297,6 +297,7 @@ export function AppView(props: AppProps) {
         <ProjectLabelDialog
           key={labelProject.id}
           project={labelProject}
+          onSave={props.onSaveProjectLabel}
           onClose={() => setLabelProjectId(null)}
         />
       ) : null}
