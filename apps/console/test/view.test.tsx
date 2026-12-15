@@ -1497,7 +1497,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ["win-a", false],
       ["クラウド", false],
     ]);
-    expect(agent("claude-api")?.textContent).toContain("claude -p で起動 · 実行中の追加指示は不可");
+    expect(agent("claude-api")?.textContent).toContain("claude -p で起動 · 実行中も指示可能");
     expect(agent("claude-api")?.textContent).toContain("0 / 1");
     expect(tags("claude-api")).toEqual([
       ["mac-a", false],

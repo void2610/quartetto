@@ -1,4 +1,4 @@
-import { taskStatusLabel, workerStatusLabel } from "./console-tasks.js";
+import { leaseOwner, taskStatusLabel, workerStatusLabel } from "./console-tasks.js";
 import type { ConsoleEventItem, ConsoleSnapshot, ConsoleTaskItem } from "./console-types.js";
 
 /** 「最近」タブの1件の見た目。アイコンと色の組は ui 側の部品に対応する */
@@ -71,11 +71,11 @@ export function describeRecentEvent(
   const task = ev.task_id ? (snapshot.tasks.find((t) => t.id === ev.task_id) ?? null) : null;
   const lease = ev.lease_id ? (snapshot.leases.find((l) => l.id === ev.lease_id) ?? null) : null;
   const agentId = lease?.agent_id ?? payloadString(ev.payload, "agent_id");
-  const agent = agentId ? ((snapshot.agents ?? []).find((e) => e.id === agentId) ?? null) : null;
   const projectId =
     task?.project_id ?? lease?.project_id ?? payloadString(ev.payload, "project_id");
   const base = { taskId: task?.id ?? null, projectId, href: null as string | null };
-  const agentName = agent ? agent.name : null;
+  const agentName =
+    leaseOwner(snapshot, { agent_id: agentId, provider_id: lease?.provider_id }).name ?? null;
   const taskName = opts.withinTask
     ? `${agentName ?? "Worker"} が`
     : task

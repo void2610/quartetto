@@ -98,6 +98,7 @@ export interface ConsoleLeaseItem {
   external_ref: Record<string, unknown>;
   acquired_at: string;
   updated_at: string;
+  provider_id?: string | null;
   instruction_closed?: boolean;
   latest_worker_status: string | null;
   /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */

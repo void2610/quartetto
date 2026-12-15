@@ -817,6 +817,31 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       created_at: now.toISOString(),
       ...over,
     });
+    const api = {
+      ...s,
+      leases: s.leases.map((l) => ({ ...l, provider_id: "sample" })),
+      providers: [
+        {
+          id: "sample",
+          name: "Sample",
+          pool_id: null,
+          enabled: true,
+          sort_order: 1,
+          max_concurrency: null,
+          model: null,
+          active: 1,
+          key_host_count: 1,
+          last_used_at: null,
+          created_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        },
+      ],
+    };
+    const progress = ev("worker.activity", { text: "動作を確認" });
+    expect(describeRecentEvent(progress, api, { withinTask: true }).title).toBe("Sample");
+    expect(
+      describeRecentEvent(progress, { ...api, providers: [] }, { withinTask: true }).title,
+    ).toBe("mac-a の Claude");
     // worker.status は payload.state を読み、タスク名とエージェントを付ける
     expect(describeRecentEvent(ev("worker.status", { state: "finished" }), s)).toMatchObject({
       tone: "green",
