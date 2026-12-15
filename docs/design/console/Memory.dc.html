@@ -558,7 +558,7 @@ class Component extends DCLogic {
       toggle: function () { self.setState({ add: !addOn }); },
       style: 'flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: ' + t.accent + '; color: ' + t.onAccent + '; font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer',
       kinds: ['決定', '事実', '教訓', '好み'].map(function (l, i) { return { label: l, on: i === 0 ? 'true' : 'false', seg: seg(i === 0) }; }),
-      places: pickChips(['全体', '色の日記', '森の庭', 'InputLab', 'quartetto', '森の庭'])
+      places: pickChips(['全体', '色の日記', '星あつめ', 'PadSample', 'quartetto', '森の庭'])
     };
     // 「自分で書く」で送った答えと、記憶を開いて送った指示。整理役が applied にすると消える
     var waiting = [
@@ -639,8 +639,8 @@ class Component extends DCLogic {
       },
       projects: [
         { name: '色の日記', color: '#C2410C', count: 3 },
-        { name: '森の庭', color: '#1A7F45', count: 3 },
-        { name: 'InputLab', color: '#0F766E', count: 4 },
+        { name: '星あつめ', color: '#1A7F45', count: 3 },
+        { name: 'PadSample', color: '#0F766E', count: 4 },
         { name: 'quartetto', color: '#0064D4', count: 12 },
         { name: '森の庭', color: '#7C3AED', count: 1 }
       ],

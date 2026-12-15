@@ -225,7 +225,7 @@ describe("閉じてよいかは、いま作業に使われているかで決め�
   it("lease はプロジェクトのフォルダ名で突き合わせる", () => {
     const leases = [{ id: "lse_a", dir: "color-journal" }];
     expect(leaseUsing(leases, "/Users/user/Documents/GitHub/color-journal/")).toBe("lse_a");
-    expect(leaseUsing(leases, "/Users/user/Documents/GitHub/particle-lab")).toBeNull();
+    expect(leaseUsing(leases, "/Users/user/Documents/GitHub/particle-garden")).toBeNull();
     expect(leaseUsing(leases, null)).toBeNull();
   });
 

@@ -271,7 +271,12 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
   it("開いた PR のあるタスクは、PR の扱い (pr_action) を決めないと取り消せない", async () => {
     const id = await makeTask({ title: "PR の残る取り消し" });
     await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#1", task_id: id, state: "open" });
-    await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#2", task_id: id, state: "merged" });
+    await put("/v1/artifacts", {
+      kind: "pr",
+      ref: "sample-team/x#2",
+      task_id: id,
+      state: "merged",
+    });
     const refused = await patch(`/v1/tasks/${id}`, { status: "cancelled" });
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toContain("sample-team/x#1");

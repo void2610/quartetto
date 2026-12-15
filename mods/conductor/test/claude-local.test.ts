@@ -30,7 +30,7 @@ import { HubRequestError } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
-const SESSION_ID = "session_example";
+const SESSION_ID = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const ctx: LeaseWithContext = {
   lease: {

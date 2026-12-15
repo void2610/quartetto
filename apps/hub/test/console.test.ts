@@ -1199,9 +1199,9 @@ describe("作業パネルのレビュー待ちに渡す PR", () => {
       ci: "pending",
     });
     expect(open && "body" in open).toBe(false);
-    expect(prs.some((p) => p.ref === "sample-team/review#2" || p.ref === "sample-team/review#3")).toBe(
-      false,
-    );
+    expect(
+      prs.some((p) => p.ref === "sample-team/review#2" || p.ref === "sample-team/review#3"),
+    ).toBe(false);
   });
 });
 
