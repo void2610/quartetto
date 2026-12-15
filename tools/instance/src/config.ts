@@ -130,7 +130,7 @@ export function readAdmin(env: Env) {
   return token;
 }
 
-function origin() {
+export function origin() {
   try {
     return githubRepository(
       execFileSync("git", ["config", "--get", "remote.origin.url"], {

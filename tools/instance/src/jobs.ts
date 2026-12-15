@@ -4,7 +4,14 @@ import { lstatSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { executableDirectories } from "@quartetto/connection/executable";
 import { writePrivate } from "@quartetto/connection/profile";
-import { NIX_JOBS, type Service, serviceDir, serviceName } from "@quartetto/connection/service";
+import {
+  NIX_JOBS,
+  type Service,
+  readinessFile,
+  readyPid,
+  serviceDir,
+  serviceName,
+} from "@quartetto/connection/service";
 import { buildPlist } from "@quartetto/qt-gui-run/plist";
 import { type Env, paths, root } from "./config.js";
 
@@ -60,7 +67,7 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
   const file = join(folder, label + (mac ? ".plist" : ".service"));
   const logDir = join(paths(env).dir, "logs");
   const log = join(logDir, `${service}.log`);
-  const variables = jobEnvironment(env, host);
+  const variables = { ...jobEnvironment(env, host), QT_SERVICE_NAME: service };
   const args = [process.execPath, "--import", "tsx", join(root, entry[service])];
   if ([...Object.values(variables), ...args, log, file].some((value) => /[\0\r\n]/.test(value)))
     throw new Error("常駐設定のパスに改行を含められません");
@@ -83,7 +90,17 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
     mac && env.HOME && paths(env).file === join(env.HOME, ".config/quartetto/connection.json")
       ? join(folder, `${NIX_JOBS[service]}.plist`)
       : null;
-  return { service, label, mac, file, logDir, log, text, nix };
+  return {
+    service,
+    label,
+    mac,
+    file,
+    logDir,
+    log,
+    text,
+    nix,
+    readyFile: readinessFile(env, service),
+  };
 }
 
 export type Job = ReturnType<typeof job>;
@@ -121,15 +138,22 @@ export function controller(j: Job, run: Execute = execute) {
       );
   };
   const state = () => {
-    const r = j.mac ? call("print", target) : call("is-active", name);
-    return { loaded: r.ok, active: r.ok && (!j.mac || /^\s*pid = \d+/m.test(r.output)) };
+    const r = j.mac ? call("print", target) : call("show", "--property=MainPID", "--value", name);
+    const pid = Number(j.mac ? r.output.match(/^\s*pid = (\d+)/m)?.[1] : r.output.trim());
+    const active = r.ok && Number.isSafeInteger(pid) && pid > 0;
+    return {
+      loaded: j.mac ? r.ok : active,
+      active,
+      ready: active && readyPid(j.readyFile) === pid,
+    };
   };
   function inspect() {
     const registered = installed(j);
-    const { loaded, active } = state();
+    const { loaded, active, ready } = state();
     if (!registered && loaded) throw new Error(`同名のジョブ ${j.label} が別の設定で動いています`);
     return {
       registered,
+      ready,
       loaded,
       active,
       external: !!(j.nix && lstatSync(j.nix, { throwIfNoEntry: false })),
