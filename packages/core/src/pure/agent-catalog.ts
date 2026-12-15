@@ -11,7 +11,6 @@ export type WorkerProfile = (
   | { session: "browser"; thread: ThreadTarget }
   | { session: "claude" | "cli"; thread?: never }
 ) & {
-  recovery: "passive" | "thread";
   hostFolder: boolean;
   workerPlugin?: boolean;
   organizerToken?: "file" | "directory" | "redeem";
@@ -24,7 +23,6 @@ export type WorkerProfile = (
 };
 
 const claudeSession = {
-  recovery: "passive",
   session: "claude",
   hostFolder: false,
   model: "work_kind",
@@ -36,7 +34,6 @@ const claudeSession = {
 } as const;
 
 const headless = {
-  recovery: "passive",
   session: "cli",
   hostFolder: false,
   model: "config",
@@ -128,7 +125,6 @@ export const AGENT_CATALOG = {
     config: { control_host: "string" },
     legacy: { ...host, mac_access: "string|null" },
     profile: {
-      recovery: "thread",
       organizerToken: "redeem",
       session: "browser",
       thread: { urlKey: "task_url", ownerKey: "muse_control_host", validUrl: isMuseThread },
