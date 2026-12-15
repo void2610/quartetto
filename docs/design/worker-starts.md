@@ -35,15 +35,21 @@ pnpm -s qt:request status readme-review-01
 
 ### Worker の指定
 
-`kind` は `codex`（省略時）、`antigravity`（agy）、`claude`（契約）、`claude-api` から選ぶ。`claude-api` に限り `provider_id` で登録済みの提供先を指定できる。省略時は空き、ホストにある鍵と設定した優先順で選ぶ。鍵や接続先の URL は依頼に含めない。接続した Runner が申告する `kinds` と Worker のプロファイルの両方に合う依頼だけが対象になる。種類の申告がない Runner には Codex だけを割り当てる。
+`kind` は `codex`（省略時）、`antigravity`（agy）、`claude`（契約）、`muse`、`claude-api` から選ぶ。`claude-api` に限り `provider_id` で登録済みの提供先を指定できる。省略時は空き、ホストにある鍵と設定した優先順で選ぶ。鍵や接続先の URL は依頼に含めない。接続した Runner が申告する `kinds` と Worker のプロファイルの両方に合う依頼だけが対象になる。種類の申告がない Runner には Codex だけを割り当てる。
 
 `claude` は実行ホストで Claude Code にログインした契約を使う。Runner は開始と再開の前に認証方式を確認し、API の鍵や別の接続先へ切り替えない。契約の利用量は通常の Claude と同じ枠で扱う。Mod が直接管理する Claude のローカル・クラウドセッションは従来の操作方法を使う。
+
+### Muse の操作先
+
+`QT_MUSE_CONTROL_HOST` にエージェントの `control_host` と同じホスト ID を指定した Runner で扱う。操作先が別の Mac なら `QT_MUSE_SSH_HOST` に SSH 設定のホスト名を指定する。ログイン情報は操作する Mac だけで管理する。接続先と実行するコマンドは Runner 側で固定し、指示書は標準入力に渡す。設定がない Runner は Muse の作業を取得しない。
+
+Runner は送信前に所有者と操作ホストを記録する。操作ホストは [qt-muse](../../tools/qt-muse/README.md) の記録で担当と URL を照合する。Hub への起動報告が途切れた場合は `lookup` で同じスレッドを取得する。操作に失敗したときは保留し、作業の取り消し時は停止を確かめてからスレッドを閉じる。権限の確認中は追加指示を保留する。
 
 ## Mac での実行と復旧
 
 Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
-- 自ホストで実行できる CLI を対象にする。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
+- CLI は自ホストで実行する。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
 - 起動直前に `~/.local/share/quartetto/<kind>/<lease ID>/owner.json` に依頼、タスク、lease、種類、提供先、起動先を保存する。Mac の GUI セッションでは起動を仲介したコマンドと Worker の PID が異なるため、実行中のシェルが記録した PID を照合する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
 - 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
 - 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。起動記録そのものが失われた場合は人による確認が必要。

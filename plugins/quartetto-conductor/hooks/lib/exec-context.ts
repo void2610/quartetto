@@ -55,7 +55,8 @@ export async function fetchLeaseContext(
       `/v1/agents/${lease.agent_id}`,
     )) as LeaseWithContext["agent"];
     const control = ctx.agent?.config?.control_host;
-    if (typeof control === "string") {
+    // Runner に別ホストの設定を渡さず、専用の接続で qt-muse だけを操作する。
+    if (typeof control === "string" && (!runnerRequestId || control === ctx.host?.id)) {
       ctx.controlHost =
         control === ctx.host?.id
           ? ctx.host

@@ -25,7 +25,8 @@ function directory(id: Identity) {
 
 export async function checkpoint(id: Identity, ref: Obj) {
   const dir = directory(id);
-  if (dir !== ref.run_dir) throw new Error("実行先が自ホストと異なります");
+  if (id.kind === "muse" ? !ref.muse_control_host : dir !== ref.run_dir)
+    throw new Error("実行先が自ホストと異なります");
   await mkdir(dirname(dir), { recursive: true });
   await mkdir(dir, { mode: 0o700 });
   await writeFile(
@@ -42,7 +43,11 @@ export async function checkpoint(id: Identity, ref: Obj) {
   );
 }
 
-export async function inspect(id: Identity, run: ProcessRun) {
+type Execution =
+  | { source: "thread"; ref: Obj }
+  | { source: "process"; ref: Obj; exit: number | null };
+
+export async function inspect(id: Identity, run: ProcessRun): Promise<Execution> {
   const dir = directory(id);
   const read = (name: string) => readFile(join(dir, name), "utf8");
   const owner = JSON.parse(await read("owner.json"));
@@ -52,9 +57,10 @@ export async function inspect(id: Identity, run: ProcessRun) {
     owner.task_id !== id.task_id ||
     (owner.kind ?? DEFAULT_RUNNER_KIND) !== (id.kind ?? DEFAULT_RUNNER_KIND) ||
     (owner.provider_id ?? null) !== (id.provider_id ?? null) ||
-    owner.ref.run_dir !== dir
+    (id.kind === "muse" ? !owner.ref.muse_control_host : owner.ref.run_dir !== dir)
   )
     throw new Error("起動記録が一致しません");
+  if (id.kind === "muse") return { source: "thread", ref: owner.ref as Obj };
   const brief = await read("brief.txt");
   if (!brief.startsWith(`QT-LEASE: ${id.lease_id}\nQT-TASK: ${id.task_id}\n`))
     throw new Error("Worker の指示書が一致しません");
@@ -66,8 +72,8 @@ export async function inspect(id: Identity, run: ProcessRun) {
     command.exitCode === 0 &&
     [`sh ${dir}/run.sh`, `/bin/sh ${dir}/run.sh`].includes(command.stdout.trim())
   )
-    return { ref, exit: null };
+    return { source: "process", ref, exit: null };
   const exit = (await read("exit_code")).trim();
   if (!/^\d{1,3}$/.test(exit)) throw new Error("終了記録が不明です");
-  return { ref, exit: Number(exit) };
+  return { source: "process", ref, exit: Number(exit) };
 }

@@ -1,9 +1,11 @@
+import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import {
   DEFAULT_RUNNER_KIND,
   RUNNER_KINDS,
   isRunnerKind,
 } from "@quartetto/core/pure/worker-profile";
 import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
+import { runQtMuse } from "../src/adapters/muse.js";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "../src/exec-context.js";
@@ -55,7 +57,7 @@ async function runPass(
   outbox: ReturnType<typeof openOutbox>,
 ) {
   const path = `/v1/runner/${host}`;
-  const kinds = RUNNER_KINDS.join(",");
+  const kinds = RUNNER_KINDS.filter((kind) => kind !== "muse" || caps.museControl).join(",");
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
     const activity = details.activity as Obj | undefined;
@@ -66,7 +68,10 @@ async function runPass(
       (!activity ||
         (activity.activity_text === row.activity_text &&
           activity.last_activity_at === row.last_activity_at)) &&
-      (!ref || ref.pid === row.external_ref?.pid)
+      (!ref ||
+        (ref.pid === row.external_ref?.pid &&
+          ref.task_url === row.external_ref?.task_url &&
+          ref.cancel_requested === row.external_ref?.cancel_requested))
     )
       return {};
     const terminal = status === "finished" || status === "failed";
@@ -89,6 +94,8 @@ async function runPass(
     if (
       !ctx.agent ||
       !isRunnerKind(ctx.agent.kind) ||
+      (ctx.agent.kind === "muse" &&
+        (!caps.museControl || caps.museControl.host !== ctx.agent.config?.control_host)) ||
       ctx.agent.kind !== (row.kind ?? DEFAULT_RUNNER_KIND) ||
       ctx.agent.kind !== (row.input.kind ?? DEFAULT_RUNNER_KIND) ||
       (ctx.provider?.id ?? null) !== (row.provider_id ?? null) ||
@@ -130,7 +137,10 @@ async function runPass(
     }
   }
   async function reconcile(row: Start) {
-    const { ref, exit } = await inspect(row, caps.processRun);
+    const execution = await inspect(row, caps.processRun);
+    const { ref } = execution;
+    const thread = execution.source === "thread";
+    const exit = thread ? undefined : execution.exit;
     const cancelled = row.task_status === "cancelled";
     if (exit === null && cancelled) {
       // run.sh は終了記録を書くため残し、確認した親の子プロセスだけに停止を頼む。
@@ -138,13 +148,36 @@ async function runPass(
       return;
     }
     const ctx = await context(row);
+    if (thread) {
+      if (
+        ref.muse_control_host !== caps.museControl?.host ||
+        (row.external_ref?.muse_control_host &&
+          row.external_ref.muse_control_host !== ref.muse_control_host)
+      )
+        throw new Error("Muse の操作ホストが起動時と異なります");
+      // 起動の報告が Hub に届いていなくても、操作ホストが保存した URL で同じ会話に戻れる。
+      const url = row.external_ref?.task_url ?? (await runQtMuse(caps, ctx, ["lookup"])).task_url;
+      if (!isMuseThread(url)) throw new Error("Muse の起動先を確認できません");
+      ref.task_url = url;
+      if (row.external_ref?.cancel_requested === true) ref.cancel_requested = true;
+    }
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
     const adapter = adapterFor(caps, ctx);
     const run = await observeRun(caps, hubUrl, ctx, adapter, { running: exit === null, cancelled });
     if (!run) return;
     const { status, instruction } = run;
+    if (thread && cancelled && status.state !== "finished") {
+      // Muse の停止ボタンを押せても、実際に動きが止まるまでは作業場所を解放しない。
+      if (!row.external_ref?.cancel_requested) {
+        await adapter.cancel(ctx);
+        ref.cancel_requested = true;
+        return report(row, "held", { external_ref: ref, reason: "Muse の停止を確認しています" });
+      }
+      if (status.state !== "working" || status.stop_visible !== false || status.busy !== false)
+        return report(row, "held", { external_ref: ref, reason: "Muse の停止を確認しています" });
+    }
     if (instruction?.state === "delivered" || instruction?.state === "sending") {
-      const resumed = await inspect(row, caps.processRun);
+      const resumed = thread ? { ref } : await inspect(row, caps.processRun);
       return report(row, "running", {
         external_ref: resumed.ref,
         activity: {
@@ -161,7 +194,7 @@ async function runPass(
         result: { instruction: instruction.state },
       });
     if (!cancelled && row.result?.instruction && row.external_ref?.pid === ref.pid) return;
-    if (exit === null) {
+    if (exit === null || (thread && !cancelled && status.state === "working")) {
       const activity = leaseActivityFor(
         status,
         {
@@ -172,7 +205,9 @@ async function runPass(
       );
       return report(row, "running", { external_ref: ref, activity });
     }
-    if (run.waiting) return;
+    if (thread && !cancelled && status.state === "failed")
+      return report(row, "held", { external_ref: ref, reason: status.reason, result: status });
+    if (run.waiting && !(status.state === "needs_input" && status.approval_waiting)) return;
     if (!cancelled && status.state === "working")
       return report(row, "running", {
         external_ref: ref,
@@ -186,7 +221,8 @@ async function runPass(
       return report(row, "held", { external_ref: ref, reason, result: status });
     }
     const result = status.state === "finished" ? status.report : status;
-    if (!cancelled && exit === 0 && status.state === "finished") {
+    const success = !cancelled && (thread || exit === 0) && status.state === "finished";
+    if (success) {
       await recordWorkerOutputs(caps, hubUrl, ctx, status);
       const refusal = await checkWorkerClose(caps, hubUrl, ctx);
       if (refusal)
@@ -199,9 +235,11 @@ async function runPass(
       adapter,
       cancelled ? "cancelled" : "close",
     );
-    const details = { external_ref: ref, result: { ...result, exit_code: exit, cleanup } };
-    if (!cancelled && exit === 0 && status.state === "finished")
-      return report(row, "finished", details);
+    const details = {
+      external_ref: ref,
+      result: { ...result, ...(thread ? {} : { exit_code: exit }), cleanup },
+    };
+    if (success) return report(row, "finished", details);
     const reason = cancelled
       ? "task_cancelled"
       : status.state === "finished"

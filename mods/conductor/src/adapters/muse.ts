@@ -299,6 +299,20 @@ export async function runQtMuse(
   lease: LeaseWithContext,
   args: string[],
 ): Promise<QtMuseOutput> {
+  if (lease.lease.external_ref?.runner_request_id) {
+    const control = caps.museControl;
+    const task_id = lease.lease.task_id;
+    if (!control || control.host !== lease.agent?.config?.control_host || !task_id)
+      throw new Error("Muse の操作ホストまたは担当タスクが一致しません");
+    const result = await control.run(
+      { lease_id: lease.lease.id, task_id, args },
+      QT_MUSE_TIMEOUT_MS,
+    );
+    const out = parseMuseOutput(result);
+    if (result.exitCode !== 0 && !(args[0] === "status" && out.state === "busy"))
+      throw new Error(out.error ?? "Muse の操作を確認できません");
+    return out;
+  }
   return runQtMuseOnHost(caps, sshHost(lease), args);
 }
 
@@ -310,6 +324,9 @@ export async function runQtMuseOnHost(
 ): Promise<QtMuseOutput> {
   // qt-muse はページを開いて操作の結果 (カードが消えた・返信が入った) まで待つので、既定の30秒では切れる
   const { result } = await runArgvOnHost(caps, host, ["qt-muse", ...args], timeoutMs);
+  return parseMuseOutput(result);
+}
+function parseMuseOutput(result: { stdout: string; stderr: string }): QtMuseOutput {
   const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
     return JSON.parse(line) as QtMuseOutput;
@@ -397,7 +414,11 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
   return {
     kind: "muse",
 
-    async start(lease, brief) {
+    async start(lease, brief, options) {
+      const owner = options?.beforeLaunch
+        ? { muse_control_host: lease.agent?.config?.control_host }
+        : {};
+      await options?.beforeLaunch?.(owner);
       // MU-03 の submit は --goal-file が正。ファイルが要らない --goal で指示書を渡す
       const out = await qtMuse(lease, [
         "submit",
@@ -406,7 +427,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       ]);
       if (!out.task_url)
         throw new Error(`qt-muse submit が task_url を返しませんでした: ${out.error ?? ""}`);
-      return { external_ref: { task_url: out.task_url } };
+      return { external_ref: { ...owner, task_url: out.task_url } };
     },
 
     async status(lease): Promise<ExecStatus> {

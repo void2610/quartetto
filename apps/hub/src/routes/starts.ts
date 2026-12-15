@@ -1,6 +1,7 @@
 import { generateId, leasePatchSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
+import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -213,6 +214,7 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
   const db = env.DB;
   const row = await find(db, key);
   if (!row) throw notFound("start");
+  const previous = view(row);
   const terminal = update.status === "failed" || update.status === "finished";
   if (
     row.lease_id !== update.lease_id ||
@@ -227,11 +229,20 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
       (update.result?.lease_id !== row.lease_id ||
         update.result?.task_id !== row.task_id ||
         !["done", "blocked", "needs_input"].includes(String(update.result?.status)))) ||
-    (update.status === "running" && !update.external_ref?.run_dir)
+    (update.status === "running" &&
+      (previous.kind === "muse"
+        ? !isMuseThread(update.external_ref?.task_url) ||
+          typeof update.external_ref?.muse_control_host !== "string"
+        : !update.external_ref?.run_dir)) ||
+    (previous.kind === "muse" &&
+      !!previous.external_ref?.task_url &&
+      !!update.external_ref &&
+      (update.external_ref.task_url !== previous.external_ref.task_url ||
+        update.external_ref.muse_control_host !== previous.external_ref.muse_control_host))
   )
     throw new ApiError("validation_failed", "状態に対応する理由、結果または起動先が必要です");
   const ref = JSON.stringify({
-    ...view(row).external_ref,
+    ...previous.external_ref,
     ...update.external_ref,
     runner_request_id: key,
   });
