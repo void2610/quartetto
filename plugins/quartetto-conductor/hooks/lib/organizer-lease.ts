@@ -4,6 +4,7 @@ import {
   adapterKindOf,
   requireBranchPolicy,
 } from "./pure/worker.js";
+import { organizerTokenMode, organizerUnavailable } from "./pure/worker-profile.js";
 import { museOrganizerRedeemBrief } from "./adapters/muse.js";
 import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
@@ -26,7 +27,7 @@ export function organizerTokenFile(
   taskId: string | null | undefined,
   kind?: string | null,
 ): string {
-  if (kind === "codex") return `${organizerTokenDir(taskId)}/token`;
+  if (organizerTokenMode(kind) === "directory") return `${organizerTokenDir(taskId)}/token`;
   const name = organizerTaskName(taskId);
   return `$HOME/.local/share/quartetto/organizer-token${name ? `-${name}` : ""}`;
 }
@@ -94,17 +95,18 @@ export function organizerTokenPlaceScript(
   kind?: string | null,
 ): string {
   const file = organizerTokenFile(taskId, kind);
-  const dir = kind === "codex" ? organizerTokenDir(taskId) : "$HOME/.local/share/quartetto";
+  const dedicated = organizerTokenMode(kind) === "directory";
+  const dir = dedicated ? organizerTokenDir(taskId) : "$HOME/.local/share/quartetto";
   return [
     "set -e",
     "umask 077",
     `mkdir -p "${dir}"`,
-    ...(kind === "codex" ? [`chmod 700 "${dir}"`] : []),
+    ...(dedicated ? [`chmod 700 "${dir}"`] : []),
     `cat > "${file}"`,
     `chmod 600 "${file}"`,
     `mode=$(stat -c %a "${file}" 2>/dev/null || stat -f %Lp "${file}")`,
     'if [ "$mode" != 600 ]; then echo "トークンのファイルの権限が 600 ではありません: $mode" >&2; exit 5; fi',
-    ...(kind === "codex"
+    ...(dedicated
       ? [
           `dirmode=$(stat -c %a "${dir}" 2>/dev/null || stat -f %Lp "${dir}")`,
           'if [ "$dirmode" != 700 ]; then echo "トークンのフォルダの権限が 700 ではありません: $dirmode" >&2; exit 5; fi',
@@ -121,7 +123,7 @@ async function removeOrganizerHostFiles(
 ): Promise<void> {
   const kind = adapterKindOf(lease);
   const lines = [
-    kind === "codex"
+    organizerTokenMode(kind) === "directory"
       ? `rm -rf "${organizerTokenDir(lease.lease.task_id)}"`
       : `rm -f "${organizerTokenFile(lease.lease.task_id, kind)}"`,
   ];
@@ -179,7 +181,10 @@ export async function prepareOrganizerLease(
   if (!env.hubUrl) throw new Error("整理役のトークンの発行には Hub の URL が要ります");
   const kind = adapterKindOf(lease);
   // Muse は台のフォルダを持たないので、clone とファイルではなく引換コードで渡す
-  if (kind === "muse") return prepareMuseOrganizerLease(caps, lease, env.hubUrl);
+  const reason = organizerUnavailable(kind, lease.host?.id ?? null);
+  if (reason) throw new Error(reason);
+  if (organizerTokenMode(kind) === "redeem")
+    return prepareMuseOrganizerLease(caps, lease, env.hubUrl);
   const src = projectWorkDirShell(lease);
   const name = src.split("/").pop() ?? "";
   if (!/^[A-Za-z0-9._-]+$/.test(name)) {
@@ -255,8 +260,9 @@ export async function cleanupOrganizerLease(
     }
   }
   // Muse は台にファイルも clone も置いていないので、取り消しだけで終わる
-  const museOnly = adapterKindOf(lease) === "muse" && preparedWorkdirOf(lease) === null;
-  if (!museOnly) {
+  const mode = organizerTokenMode(adapterKindOf(lease));
+  const noFiles = (!mode || mode === "redeem") && preparedWorkdirOf(lease) === null;
+  if (!noFiles) {
     await removeOrganizerHostFiles(caps, lease, preparedWorkdirOf(lease)).catch((err: unknown) => {
       problems.push(
         `整理役のファイルと clone を消せませんでした: ${err instanceof Error ? err.message : String(err)}`,
@@ -264,7 +270,7 @@ export async function cleanupOrganizerLease(
     });
   }
   if (problems.length > 0) throw new Error(problems.join(" / "));
-  return museOnly
+  return noFiles
     ? "整理役のトークンを取り消しました"
     : "整理役のトークンを取り消し、ファイルと clone を消しました";
 }

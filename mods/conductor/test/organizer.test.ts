@@ -559,14 +559,17 @@ describe("設定があるときの lease の整理役", () => {
     expect(retry.startedLease?.leaseId).toBe("lse_org");
   });
 
-  it("まだ lease で起こせない種類は、クラウドへ落とさず待つ", async () => {
-    const w = leaseWorld();
-    w.setCandidate({ ...agent, kind: "antigravity", available: true, reason: null });
-    const r = await organizerTick(w.caps, HUB, T0, w.deps);
-    expect(r.waiting).toContain("まだ lease で起こせません");
-    expect(w.starts).toHaveLength(0);
-    expect(organizerState().lastDailyDate).toBeNull();
-  });
+  it.each(["antigravity", "claude", "unknown"])(
+    "整理役に対応しない %s はクラウドに切り替えず待つ",
+    async (kind) => {
+      const w = leaseWorld();
+      w.setCandidate({ ...agent, kind, available: true, reason: null });
+      const r = await organizerTick(w.caps, HUB, T0, w.deps);
+      expect(r.waiting).toContain("記憶の整理に対応していません");
+      expect(w.starts).toHaveLength(0);
+      expect(organizerState().lastDailyDate).toBeNull();
+    },
+  );
 
   it("Muse の組は台なしで lease を起こし、指示書は引換の形でトークンの値を持たない", async () => {
     const w = leaseWorld();
