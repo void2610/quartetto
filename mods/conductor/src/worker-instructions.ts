@@ -1,3 +1,4 @@
+import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import type { AgentAdapter, ExecStatus, LeaseWithContext } from "@quartetto/core/pure/worker";
 import {
   type ClaimedInstruction,
@@ -201,7 +202,7 @@ export async function submitInstruction(
   );
 }
 
-export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {
+async function runnerStart(fetch: HubFetch, hubUrl: string, lease: Lease) {
   const start = (await hubGet(
     fetch,
     hubUrl,
@@ -211,10 +212,62 @@ export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease
     task_id: string;
     status: string;
     reason: string | null;
-    result: unknown;
+    version: number;
+    kind: string;
+    external_ref?: Record<string, unknown>;
+    result: Record<string, unknown> | null;
   };
   if (start.lease_id !== lease.id || start.task_id !== lease.task_id)
     throw new HubRequestError(409, "stale_base", "起動依頼と作業が一致しません");
+  return start;
+}
+
+type Start = Awaited<ReturnType<typeof runnerStart>>;
+function permission(start: Start) {
+  const result = start.result;
+  if (
+    start.kind !== "muse" ||
+    start.status !== "held" ||
+    result?.state !== "needs_input" ||
+    result.approval_waiting !== true ||
+    typeof result.permission_digest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.permission_digest) ||
+    typeof result.permission_request !== "string" ||
+    !result.permission_request
+  )
+    return null;
+  return {
+    id: `${start.lease_id}-${start.version}`,
+    digest: result.permission_digest,
+    text: result.permission_request,
+    title: result.permission_chat_title,
+  };
+}
+
+export async function runnerPermission(fetch: HubFetch, hubUrl: string, lease: Lease, id: unknown) {
+  const start = await runnerStart(fetch, hubUrl, lease);
+  const card = permission(start);
+  const ref = lease.external_ref;
+  if (
+    !card ||
+    card.id !== id ||
+    lease.status !== "active" ||
+    typeof ref?.runner_request_id !== "string" ||
+    !isMuseThread(ref.task_url) ||
+    start.external_ref?.task_url !== ref.task_url ||
+    start.external_ref?.muse_control_host !== ref.muse_control_host
+  )
+    throw new HubRequestError(
+      409,
+      "stale_base",
+      "qt_exec_status で現在の承認内容を確認し、permission_id を指定してください",
+    );
+  return { requestId: ref.runner_request_id, digest: card.digest };
+}
+
+export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {
+  const start = await runnerStart(fetch, hubUrl, lease);
+  const card = permission(start);
   const summary =
     start.status === "finished"
       ? { state: "finished", report: start.result }
@@ -230,6 +283,14 @@ export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease
   return {
     ...summary,
     runner_status: start.status,
+    ...(card
+      ? {
+          approval_waiting: true,
+          permission_id: card.id,
+          permission_request: card.text,
+          ...(typeof card.title === "string" ? { permission_chat_title: card.title } : {}),
+        }
+      : {}),
     ...(lease.status === "released"
       ? {
           lease_released: true,

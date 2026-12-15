@@ -43,7 +43,7 @@ pnpm -s qt:request status readme-review-01
 
 `QT_MUSE_CONTROL_HOST` にエージェントの `control_host` と同じホスト ID を指定した Runner で扱う。操作先が別の Mac なら `QT_MUSE_SSH_HOST` に SSH 設定のホスト名を指定する。ログイン情報は操作する Mac だけで管理する。接続先と実行するコマンドは Runner 側で固定し、指示書は標準入力に渡す。設定がない Runner は Muse の作業を取得しない。
 
-Runner は送信前に所有者と操作ホストを記録する。操作ホストは [qt-muse](../../tools/qt-muse/README.md) の記録で担当と URL を照合する。Hub への起動報告が途切れた場合は `lookup` で同じスレッドを取得する。操作に失敗したときは保留し、作業の取り消し時は停止を確かめてからスレッドを閉じる。権限の確認中は追加指示を保留する。
+Runner は送信前に所有者と操作ホストを記録する。操作ホストは [qt-muse](../../tools/qt-muse/README.md) の記録で担当と URL を照合する。Hub への起動報告が途切れた場合は `lookup` で同じスレッドを取得する。操作に失敗したときは保留し、作業の取り消し時は停止を確かめてからスレッドを閉じる。権限の確認中は追加指示を保留する。Conductor は `qt_exec_status` で確認内容を読み、`qt_exec_send` にその `permission_id` と `approve: true` または `deny: true` を渡す。確認内容や担当が変わっていれば操作しない。Runner 自身には許可を決める操作を渡さない。
 
 ## Mac での実行と復旧
 

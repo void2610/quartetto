@@ -64,6 +64,7 @@ async function runPass(
     const ref = details.external_ref as Obj | undefined;
     if (
       status === row.status &&
+      (details.result as Obj | undefined)?.permission_digest === row.result?.permission_digest &&
       (reason ?? null) === row.reason &&
       (!activity ||
         (activity.activity_text === row.activity_text &&

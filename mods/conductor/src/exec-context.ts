@@ -13,12 +13,13 @@ export async function fetchLeaseContext(
   fetch: HubFetch,
   hubUrl: string,
   leaseId: string,
-  runnerRequestId?: string,
+  reader?: string | { requestId: string; digest: string },
   knownLease?: Obj,
 ): Promise<LeaseWithContext> {
   const lease = knownLease ?? ((await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj);
   if (knownLease && knownLease.id !== leaseId)
     throw new HubRequestError(409, "stale_base", "照会した作業が一致しません");
+  const runnerRequestId = typeof reader === "string" ? reader : reader?.requestId;
   const owner = (lease.external_ref as Obj | undefined)?.runner_request_id;
   if (owner !== runnerRequestId)
     throw new HubRequestError(409, "lease_owner", "この lease は別の起動元が管理しています");
@@ -41,30 +42,30 @@ export async function fetchLeaseContext(
       `/v1/tasks/${lease.task_id}`,
     )) as LeaseWithContext["task"];
   }
+  // 起動時と許可操作の直前は、キャッシュの期限内でも変更済みの操作先を使わない。
+  const refreshConfig =
+    typeof reader === "object" ||
+    (!!runnerRequestId &&
+      !(lease.external_ref as Obj)?.run_dir &&
+      !(lease.external_ref as Obj)?.task_url);
   if (typeof lease.host_id === "string") {
-    ctx.host = (await hubGet(
-      fetch,
-      hubUrl,
-      `/v1/hosts/${lease.host_id}`,
-    )) as LeaseWithContext["host"];
+    ctx.host = (await hubGet(fetch, hubUrl, `/v1/hosts/${lease.host_id}`, undefined, {
+      refreshConfig,
+    })) as LeaseWithContext["host"];
   }
   if (typeof lease.agent_id === "string") {
-    ctx.agent = (await hubGet(
-      fetch,
-      hubUrl,
-      `/v1/agents/${lease.agent_id}`,
-    )) as LeaseWithContext["agent"];
+    ctx.agent = (await hubGet(fetch, hubUrl, `/v1/agents/${lease.agent_id}`, undefined, {
+      refreshConfig,
+    })) as LeaseWithContext["agent"];
     const control = ctx.agent?.config?.control_host;
     // Runner に別ホストの設定を渡さず、専用の接続で qt-muse だけを操作する。
-    if (typeof control === "string" && (!runnerRequestId || control === ctx.host?.id)) {
+    if (typeof control === "string" && (typeof reader !== "string" || control === ctx.host?.id)) {
       ctx.controlHost =
         control === ctx.host?.id
           ? ctx.host
-          : ((await hubGet(
-              fetch,
-              hubUrl,
-              `/v1/hosts/${control}`,
-            )) as LeaseWithContext["controlHost"]);
+          : ((await hubGet(fetch, hubUrl, `/v1/hosts/${control}`, undefined, {
+              refreshConfig,
+            })) as LeaseWithContext["controlHost"]);
     }
   }
   if (typeof lease.provider_id === "string") {
@@ -73,6 +74,15 @@ export async function fetchLeaseContext(
       hubUrl,
       `/v1/providers/${lease.provider_id}`,
     )) as LeaseWithContext["provider"];
+  }
+  if (typeof reader === "object") {
+    if (
+      ctx.agent?.kind !== "muse" ||
+      !ctx.controlHost ||
+      ctx.controlHost.id !== ctx.lease.external_ref?.muse_control_host
+    )
+      throw new HubRequestError(409, "lease_owner", "Muse の操作ホストが変わっています");
+    ctx.runnerPermissionDigest = reader.digest;
   }
   ctx.worker = {
     id: ctx.agent?.id ?? String(lease.agent_id),
