@@ -6,13 +6,12 @@ import {
   type InstructionTiming,
   type WorkerInstruction,
 } from "@quartetto/core/pure/worker-instruction";
-import * as Dialog from "@radix-ui/react-dialog";
 import { MessageSquarePlus } from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import type { AppProps } from "./app-props.js";
 import type { CtxMenuItem } from "./context-menu.js";
-import { EditorActions, EditorHeading } from "./editor-controls.js";
+import { EditorActions, EditorDialog } from "./editor-controls.js";
 import type { taskOwners } from "./task-owners.js";
 import { enterKeyAction } from "./view.js";
 
@@ -151,76 +150,55 @@ function InstructionDialog({
   }
 
   return (
-    <Dialog.Root
+    <EditorDialog
+      className="instruction-dialog"
       open={open}
-      onOpenChange={(next) => {
-        if (!next && !busy) close();
-      }}
+      busy={busy}
+      input={input}
+      trigger={trigger}
+      onClose={close}
+      title={`${name} に指示`}
+      description={
+        timing === "midway" ? "作業中の会話に送ります" : "今の応答が終わったら同じ会話に送ります"
+      }
+      icon={<AgentAvatar kind={kind} name={name} className="owner-avatar" size={20} />}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="instruction-scrim" />
-        <Dialog.Content
-          className="project-label-dialog instruction-dialog"
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            input.current?.focus();
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          className="pl-input"
+          ref={input}
+          rows={4}
+          maxLength={INSTRUCTION_MAX_CHARS}
+          value={draft}
+          readOnly={busy || !open}
+          aria-label={`${name} への指示を書く`}
+          placeholder="指示を入力"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError("");
           }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            trigger.current?.focus({ preventScroll: true });
-          }}
-          onEscapeKeyDown={(e) => {
-            if (e.isComposing || e.keyCode === 229) e.preventDefault();
-          }}
-        >
-          <EditorHeading
-            icon={<AgentAvatar kind={kind} name={name} className="owner-avatar" size={20} />}
-          >
-            <Dialog.Title className="pl-title">{name} に指示</Dialog.Title>
-            <Dialog.Description className="pl-sub">
-              {timing === "midway"
-                ? "作業中の会話に送ります"
-                : "今の応答が終わったら同じ会話に送ります"}
-            </Dialog.Description>
-          </EditorHeading>
-          <form
-            onSubmit={(e) => {
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if ((e.metaKey || e.ctrlKey) && enterKeyAction(e.nativeEvent, true) === "send") {
               e.preventDefault();
               void send();
-            }}
-          >
-            <textarea
-              className="pl-input"
-              ref={input}
-              rows={4}
-              maxLength={INSTRUCTION_MAX_CHARS}
-              value={draft}
-              readOnly={busy || !open}
-              aria-label={`${name} への指示を書く`}
-              placeholder="指示を入力"
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setError("");
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if ((e.metaKey || e.ctrlKey) && enterKeyAction(e.nativeEvent, true) === "send") {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            {error ? (
-              <span role="alert" className="task-note-sent is-failed">
-                {error}
-              </span>
-            ) : null}
-            <EditorActions type="submit" onCancel={close} busy={busy} disabled={!text}>
-              {busy ? "送信中" : "送信"}
-            </EditorActions>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            }
+          }}
+        />
+        {error ? (
+          <span role="alert" className="task-note-sent is-failed">
+            {error}
+          </span>
+        ) : null}
+        <EditorActions type="submit" onCancel={close} busy={busy} disabled={!text}>
+          {busy ? "送信中" : "送信"}
+        </EditorActions>
+      </form>
+    </EditorDialog>
   );
 }
