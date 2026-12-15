@@ -59,6 +59,18 @@ const PLIST_PATH = "/Users/test/.local/share/qt-gui-run/io.quartetto.test/job.pl
 const AGENT_PLIST_PATH = "/Users/test/Library/LaunchAgents/io.quartetto.test.plist";
 
 describe("qt-gui-run (FIX-27)", () => {
+  it("常駐ジョブだけは異常終了したときに再起動できる", () => {
+    const plist = buildPlist({
+      label: "io.quartetto.test",
+      programArguments: ["/bin/test"],
+      stdoutPath: "/tmp/out",
+      stderrPath: "/tmp/err",
+      runAtLoad: true,
+      restartOnFailure: true,
+    });
+    expect(plist).toContain("<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>");
+  });
+
   it("plist の生成: ラベル・引数・終了コードのラッパー・出力先が入る", () => {
     const plist = buildPlist({
       label: "io.quartetto.test",
@@ -79,6 +91,7 @@ describe("qt-gui-run (FIX-27)", () => {
     expect(plist).toContain("<key>PATH</key><string>/usr/bin:/bin</string>");
     expect(plist).toContain("<key>StandardOutPath</key><string>/tmp/out.log</string>");
     expect(plist).toContain("<key>RunAtLoad</key><true/>");
+    expect(plist).not.toContain("KeepAlive");
     expect(defaultLabel(["/usr/bin/xcodebuild", "-version"], "abc123")).toBe(
       "io.quartetto.gui-run-xcodebuild-abc123",
     );
