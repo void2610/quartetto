@@ -1,26 +1,13 @@
 import type { Caps } from "./caps.js";
 import { HubRequestError, hubGet } from "./hub-client.js";
 
-import { SELF_STARTABLE_PROJECTS } from "./pure/human-origin.js";
-export { SELF_STARTABLE_PROJECTS };
-
-const MESSAGE_ID = /\bcon_[0-9a-f]{16}\b/g;
-
-interface OriginTaskView {
-  notes?: string | null;
-  data?: { human_message_id?: unknown } | null;
-  symptoms?: { message_id?: string | null }[];
-}
-
-/** タスクが書いている人間の発言の id (notes の con_…・data.human_message_id・症状の出どころ) */
-export function humanMessageIdsOf(task: OriginTaskView): string[] {
-  const ids = new Set<string>();
-  for (const m of (task.notes ?? "").matchAll(MESSAGE_ID)) ids.add(m[0]);
-  const fromData = task.data?.human_message_id;
-  if (typeof fromData === "string" && /^con_[0-9a-f]{16}$/.test(fromData)) ids.add(fromData);
-  for (const s of task.symptoms ?? []) if (s.message_id) ids.add(s.message_id);
-  return [...ids];
-}
+import {
+  type OriginTaskView,
+  SELF_STARTABLE_PROJECTS,
+  humanMessageIdsOf,
+  originMessage,
+} from "./pure/human-origin.js";
+export { SELF_STARTABLE_PROJECTS, humanMessageIdsOf };
 
 /**
  * quartetto 以外のプロジェクトで Worker を付けるとき、タスクが Hub にある人間の発言に結びつくかを確かめる。
@@ -32,10 +19,27 @@ export async function humanOriginRefusal(
   projectId: string,
   taskId: string | null,
 ): Promise<string | null> {
-  if (SELF_STARTABLE_PROJECTS.includes(projectId)) return null;
-  const refusal = `${projectId} は quartetto の改善ではないので、人間が頼んだ作業にしか Worker を付けません。頼んだ人間の Console の発言の id（con_…）をタスクの notes か data.human_message_id に書いてから付けてください。人間が頼んでいない作業なら、始めずに判断のカードで聞いてください`;
-  if (!taskId) return refusal;
-  const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`)) as OriginTaskView;
+  const autonomous = SELF_STARTABLE_PROJECTS.includes(projectId);
+  const refusal = originMessage(projectId);
+  if (!taskId) return autonomous ? null : refusal;
+  const task = (await hubGet(fetch, hubUrl, `/v1/tasks/${taskId}`)) as OriginTaskView & {
+    worker_start?: { allowed: boolean; code?: string; message?: string };
+    project_id?: string | null;
+  };
+  if (task.worker_start) {
+    if (task.project_id !== projectId)
+      throw new HubRequestError(409, "stale_base", "対象のタスクは別のプロジェクトです");
+    if (task.worker_start.allowed) return null;
+    if (task.worker_start.code === "stale_base")
+      throw new HubRequestError(
+        409,
+        "stale_base",
+        task.worker_start.message ?? "タスクを割り当てられません",
+      );
+    return task.worker_start.message ?? refusal;
+  }
+  if (autonomous) return null;
+  // 旧 Hub と段階的に切り替えられるよう、判定のない応答だけ個別に確かめる。
   for (const id of humanMessageIdsOf(task)) {
     try {
       await hubGet(fetch, hubUrl, `/v1/console/messages/${id}`);

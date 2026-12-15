@@ -66,3 +66,19 @@ describe("人間が頼んだ作業にだけ Worker を付ける (human-origin)",
     ).toEqual([ASKED, "con_00000000000000bb"]);
   });
 });
+
+it("Hub が返す起動判定を使い、終了済みや別プロジェクトは再割り当ての前に止める", async () => {
+  const ok = hubWith({ project_id: "game", worker_start: { allowed: true } }, []);
+  expect(await humanOriginRefusal(ok, HUB, "game", TASK)).toBeNull();
+  await expect(humanOriginRefusal(ok, HUB, "other", TASK)).rejects.toMatchObject({
+    code: "stale_base",
+  });
+  const ended = hubWith(
+    {
+      project_id: "quartetto",
+      worker_start: { allowed: false, code: "stale_base", message: "終了済み" },
+    },
+    [],
+  );
+  await expect(humanOriginRefusal(ended, HUB, "quartetto", TASK)).rejects.toThrow("終了済み");
+});

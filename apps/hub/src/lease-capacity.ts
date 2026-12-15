@@ -180,7 +180,8 @@ export async function tryAcquire(
        AND p.id=decisions.project_id AND p.status!='archived'
        AND COALESCE(json_extract(s.input,'$.kind'),?)=decisions.agent_kind
        AND (json_extract(s.input,'$.provider_id') IS NULL OR json_extract(s.input,'$.provider_id')=decisions.provider_id))`
-    : "AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))";
+    : `AND (? IS NULL OR EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=decisions.project_id AND status NOT IN ('done','cancelled')))
+       AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))`;
   const insert = db
     .prepare(
       `${CAPACITY}
@@ -196,7 +197,7 @@ export async function tryAcquire(
       JSON.stringify({ runner_request_id: requestId }),
       ...(requestId
         ? [JSON.stringify(RUNNER_KINDS), requestId, taskId, DEFAULT_RUNNER_KIND]
-        : [taskId]),
+        : [taskId, taskId, taskId]),
     );
   const result = requestId
     ? (

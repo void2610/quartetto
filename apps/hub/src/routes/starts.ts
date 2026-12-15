@@ -1,6 +1,5 @@
 import { generateId, leasePatchSchema } from "@quartetto/core";
 import { activityLine } from "@quartetto/core/pure/console";
-import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
 import {
   DEFAULT_RUNNER_KIND,
   isRunnerKind,
@@ -15,6 +14,7 @@ import { ApiError, notFound } from "../errors.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
+import { hasHumanOrigin } from "../worker-admission.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -114,14 +114,7 @@ async function register(env: Env, input: z.infer<typeof request>) {
   if (project.status === "archived")
     throw new ApiError("project_archived", "保管済みのプロジェクトです");
   projectDefaultRequires(input.project_id, project.config);
-  if (
-    !SELF_STARTABLE_PROJECTS.includes(input.project_id) &&
-    (!input.human_message_id ||
-      !(await db
-        .prepare("SELECT 1 FROM console_messages WHERE id=? AND source IN ('console','chat')")
-        .bind(input.human_message_id)
-        .first()))
-  )
+  if (!(await hasHumanOrigin(db, input.project_id, { data: input })))
     throw new ApiError(
       "validation_failed",
       "依頼元の人間の発言を human_message_id に指定してください",

@@ -34,6 +34,7 @@ const patch = (path: string, body: unknown) =>
   req(path, { method: "PATCH", body: JSON.stringify(body) });
 
 let taskId = "";
+let requestMessage = "";
 
 async function makeAgent(id: string, opts: Record<string, unknown> = {}): Promise<void> {
   const { kind, ...rest } = opts;
@@ -104,6 +105,10 @@ async function makeTask(opts: Record<string, unknown> = {}): Promise<string> {
   return (res.body as { id: string }).id;
 }
 
+async function workerTask(title: string) {
+  return makeTask({ project_id: "demo", title, data: { human_message_id: requestMessage } });
+}
+
 async function makeLease(
   opts: Record<string, unknown>,
 ): Promise<{ status: number; body: unknown }> {
@@ -148,8 +153,15 @@ beforeAll(async () => {
     paused_until: null,
     description: "subscription",
   });
+  const asked = await post("/v1/console/messages", {
+    source: "chat",
+    text: "テストをお願いします",
+  });
+  requestMessage = (asked.body as { id: string }).id;
+  await post(`/v1/console/messages/${requestMessage}/delivered`, {});
   const task = await post("/v1/tasks", {
     project_id: "demo",
+    data: { human_message_id: requestMessage },
     title: "最初のタスク",
     requires: ["unity"],
   });
@@ -185,7 +197,7 @@ describe("health と認証 (H-03)", () => {
 describe("Task の作成 (6.4, T-01)", () => {
   it("プロジェクトなしでも作れ、作ったときは未着手。状態を直接決めて作ることはできない", async () => {
     await makeProject("demo");
-    taskId = await makeTask({ project_id: "demo" });
+    taskId = await workerTask("テストタスク");
     const res = await post("/v1/tasks", { title: "未着手" });
     expect(res.status).toBe(201);
     expect((res.body as { status: string }).status).toBe("open");
@@ -290,7 +302,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("Worker が済みで外れたら、開いた PR があればレビュー、無ければ完了。済まずに外れたら中断", async () => {
     await makeAgent("ex-state", { capabilities: ["coding"] });
-    const withPr = await makeTask({ project_id: "demo", title: "PR あり" });
+    const withPr = await workerTask("PR あり");
     const l1 = (await makeLease({ project_id: "demo", task_id: withPr, agent_id: "ex-state" }))
       .body as { id: string };
     expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe(
@@ -302,7 +314,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     await put("/v1/artifacts", { kind: "pr", ref: "o/r#901", state: "merged" });
     expect(((await req(`/v1/tasks/${withPr}`)).body as { status: string }).status).toBe("done");
 
-    const failed = await makeTask({ project_id: "demo", title: "起動の失敗" });
+    const failed = await workerTask("起動の失敗");
     const l2 = (await makeLease({ project_id: "demo", task_id: failed, agent_id: "ex-state" }))
       .body as { id: string };
     await post(`/v1/leases/${l2.id}/release`, { reason: "start_failed: x" });
@@ -313,7 +325,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("中断のタスクに待つ条件を書いたら、開き直して待つ印を効かせる", async () => {
     await makeAgent("ex-wait", { capabilities: ["coding"] });
-    const task = await makeTask({ project_id: "demo", title: "後で続ける" });
+    const task = await workerTask("後で続ける");
     const lease = (await makeLease({ project_id: "demo", task_id: task, agent_id: "ex-wait" }))
       .body as { id: string };
     await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
@@ -326,7 +338,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     expect(res.status).toBe(200);
     expect((res.body as { status: string }).status).toBe("open");
 
-    const other = await makeTask({ project_id: "demo", title: "メモだけ書く" });
+    const other = await workerTask("メモだけ書く");
     const l2 = (await makeLease({ project_id: "demo", task_id: other, agent_id: "ex-wait" }))
       .body as { id: string };
     await post(`/v1/leases/${l2.id}/release`, { reason: "stopped" });
@@ -336,7 +348,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("済んだ報告の無いまま止めて閉じた (stopped) ら、PR が無ければ中断、開いた PR があればレビュー", async () => {
     await makeAgent("ex-stop", { capabilities: ["coding"] });
-    const plain = await makeTask({ project_id: "demo", title: "途中で止めた" });
+    const plain = await workerTask("途中で止めた");
     const l1 = (await makeLease({ project_id: "demo", task_id: plain, agent_id: "ex-stop" }))
       .body as { id: string };
     await post(`/v1/leases/${l1.id}/release`, { reason: "stopped" });
@@ -344,7 +356,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
       "interrupted",
     );
 
-    const withPr = await makeTask({ project_id: "demo", title: "PR を出して止めた" });
+    const withPr = await workerTask("PR を出して止めた");
     const l2 = (await makeLease({ project_id: "demo", task_id: withPr, agent_id: "ex-stop" }))
       .body as { id: string };
     await put("/v1/artifacts", { kind: "pr", ref: "o/r#902", state: "open", task_id: withPr });
@@ -366,7 +378,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("working の後にコミットの成果物が付いてから lease を閉じたら (stopped)、完了になる", async () => {
     await makeAgent("ex-stop-artifact", { capabilities: ["coding"] });
-    const task = await makeTask({ project_id: "demo", title: "成果物を付けて閉じた" });
+    const task = await workerTask("成果物を付けて閉じた");
     const lease = (
       await makeLease({ project_id: "demo", task_id: task, agent_id: "ex-stop-artifact" })
     ).body as { id: string };
@@ -383,7 +395,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("working の後に成果物が無いまま lease を閉じたら (stopped)、中断のまま", async () => {
     await makeAgent("ex-stop-no-artifact", { capabilities: ["coding"] });
-    const task = await makeTask({ project_id: "demo", title: "成果物なしで閉じた" });
+    const task = await workerTask("成果物なしで閉じた");
     const lease = (
       await makeLease({ project_id: "demo", task_id: task, agent_id: "ex-stop-no-artifact" })
     ).body as { id: string };
@@ -394,7 +406,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
 
   it("working の後に開いた PR の成果物が付いてから lease を閉じたら (stopped)、レビューになる", async () => {
     await makeAgent("ex-stop-pr", { capabilities: ["coding"] });
-    const task = await makeTask({ project_id: "demo", title: "PR を付けて閉じた" });
+    const task = await workerTask("PR を付けて閉じた");
     const lease = (await makeLease({ project_id: "demo", task_id: task, agent_id: "ex-stop-pr" }))
       .body as { id: string };
     await working(task, lease.id);
@@ -685,6 +697,29 @@ describe("人間の発言の followup の閉じ方", () => {
 });
 
 describe("Lease の取得 (6.5, 6.6)", () => {
+  it("起動元によらず人間の依頼・プロジェクト・終了状態を割り当て時と付け替え時に照合する", async () => {
+    await makeAgent("origin-worker", { capabilities: ["coding"] });
+    const acquire = (task_id?: string) =>
+      makeLease({ project_id: "demo", task_id, agent_id: "origin-worker" });
+    const unasked = await makeTask({ project_id: "demo", notes: "con_0000000000000000" });
+    expect((await acquire(unasked)).body).toMatchObject({ error: { code: "not_asked_by_human" } });
+    expect((await req(`/v1/tasks/${unasked}`)).body).toMatchObject({
+      worker_start: { allowed: false, code: "not_asked_by_human" },
+    });
+    const cancelled = await workerTask("取り消し済み");
+    await patch(`/v1/tasks/${cancelled}`, { status: "cancelled" });
+    const unclassified = await makeTask({ notes: requestMessage });
+    const other = await acquire();
+    const id = (other.body as { id: string }).id;
+    for (const task_id of [cancelled, unclassified, unasked]) {
+      expect((await acquire(task_id)).status).toBe(409);
+      expect((await patch(`/v1/leases/${id}`, { task_id })).status).toBe(409);
+    }
+    const linked = await makeTask({ project_id: "demo", notes: `人間の依頼（${requestMessage}）` });
+    expect((await patch(`/v1/leases/${id}`, { task_id: linked })).status).toBe(200);
+    expect((await post(`/v1/leases/${id}/release`, {})).status).toBe(200);
+  });
+
   it("agent を指定して取得でき、lease.acquired イベントが付く", async () => {
     await makeAgent("ex-a", { capabilities: ["coding"] });
     const res = await makeLease({ project_id: "demo", task_id: taskId, agent_id: "ex-a" });
@@ -709,7 +744,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
 
   it("未着手のタスクに Worker が付くと、タスクは進行中になり、その変化が経過に残る", async () => {
     await makeAgent("ex-start", { capabilities: ["coding"] });
-    const id = await makeTask({ title: "着手の確かめ" });
+    const id = await workerTask("着手の確かめ");
     expect(((await req(`/v1/tasks/${id}`)).body as { status: string }).status).toBe("open");
     const res = await makeLease({ project_id: "demo", task_id: id, agent_id: "ex-start" });
     expect(res.status).toBe(201);
@@ -999,12 +1034,12 @@ describe("候補選び (6.7)", () => {
 });
 
 describe("候補の並び (M-03: 今すぐ取れる → エージェントの順 → 台の順 → id)", () => {
-  it("塞がったものは後ろへ回る、塞がったものは後ろへ回る", async () => {
+  it("上限に達した候補だけを後ろへ回す", async () => {
     // エージェントの優先の順で並ぶ
     await makeAgent("ord-z", { capabilities: ["ord"], sort_order: 30 });
     await makeAgent("ord-a", { capabilities: ["ord"], sort_order: 10 });
     await makeAgent("ord-full", { capabilities: ["ord"], max_concurrency: 1, sort_order: 20 });
-    const task = await makeTask();
+    const task = await workerTask("上限に達した候補");
     const lease = await post("/v1/leases", {
       agent_id: "ord-full",
       project_id: "demo",
@@ -1012,7 +1047,7 @@ describe("候補の並び (M-03: 今すぐ取れる → エージェントの順
     });
     expect(lease.status).toBe(201);
     // ord-z に1件積んでも順は変わらない (稼働数の少ない順はやめた)
-    const task2 = await makeTask();
+    const task2 = await workerTask("空きのある候補");
     expect(
       (await post("/v1/leases", { agent_id: "ord-z", project_id: "demo", task_id: task2 })).status,
     ).toBe(201);
