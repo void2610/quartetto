@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { init, readAdmin, readInstance, saveInstance } from "../src/config.js";
-import { checkVacant, deployTargets, provisionDatabase, uploadHub } from "../src/deploy.js";
+import { checkVacant, deploy, deployTargets, provisionDatabase, uploadHub } from "../src/deploy.js";
+import * as wrangler from "../src/wrangler.js";
 import type { Command } from "../src/wrangler.js";
 
 const homes: string[] = [];
@@ -21,6 +22,7 @@ function fresh() {
   return { env, config };
 }
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of homes.splice(0)) rmSync(dir, { force: true, recursive: true });
 });
 const response = (stdout = "", code = 0, stderr = "") => ({ stdout, code, stderr });
@@ -87,4 +89,32 @@ it("再配信時は管理鍵を読み込まず、Access の設定を足しても
     ["d1", "migrations", "apply", "DB", "--remote", "--force"],
     ["deploy"],
   ]);
+});
+
+it("Console のビルドが失敗したら配信前に止まり、成功時だけ Wrangler へ進む", async () => {
+  const { env, config } = fresh();
+  if (!config.cloudflare) throw new Error("配信先が必要です");
+  config.cloudflare.database_id = db.uuid;
+  config.cloudflare.deployed = ["hub"];
+  saveInstance(env, config, true);
+  init(env, ["--access-team", "team", "--access-aud", "d".repeat(64)]);
+  const build = vi
+    .fn<Command>()
+    .mockRejectedValueOnce(new Error("build error"))
+    .mockResolvedValue(response());
+  const command = vi.spyOn(wrangler, "command").mockReturnValue(build);
+  const run = vi.fn<Command>().mockResolvedValue(response());
+  vi.spyOn(wrangler, "withWorker").mockImplementation((_env, _cfg, _target, action) => action(run));
+  const args = ["console", "--dry-run"];
+  await expect(deploy(env, args)).rejects.toThrow("build error");
+  expect(run).not.toHaveBeenCalled();
+  await deploy({ ...env, CLOUDFLARE_API_TOKEN: "secret" }, args);
+  expect(command).toHaveBeenLastCalledWith(
+    wrangler.appDir("console"),
+    expect.objectContaining({ CLOUDFLARE_API_TOKEN: undefined }),
+    "vite",
+  );
+  expect(build).toHaveBeenCalledWith(["build"]);
+  expect(run).toHaveBeenCalledWith(["deploy", "--dry-run"]);
+  expect(build.mock.invocationCallOrder[1]).toBeLessThan(run.mock.invocationCallOrder[0] ?? 0);
 });
