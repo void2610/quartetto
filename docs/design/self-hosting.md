@@ -110,6 +110,12 @@ Hub と Console を別々に配信した場合も、Conductor は同じ環境の
 - `./quartetto stop [役割]` は該当する常駐ジョブを停止して自動起動を解除する。Hub の登録や鍵は残る。別の接続設定のジョブと Nix のジョブは操作しない。
 - Mac のログは `connection.json` と同じディレクトリの `logs/` にある。Linux では `journalctl --user -u 'io.quartetto.*'` で確認できる。
 
+### Nix で監視を常駐させる
+
+`nix build .#qt-monitor` で、Node.js を含む監視用のコマンドを作れる。`result/bin/qt-monitor` は作業コピーや `node_modules` を開かない。macOS の書類フォルダに作業コピーがあっても、常駐ジョブの作業ディレクトリはホームディレクトリにしておく。
+
+Conductor を割り当てたホストで、ログインユーザーの `HOME` と `QT_CONNECTION_FILE` を設定する。接続設定にはホスト ID と `hub` の端末鍵が必要になる。継続して監視する場合は引数を付けずに起動する。動作確認だけなら `--once` で一度だけ見回る。`./quartetto start monitor` と併用しない。
+
 ## 診断
 
 `./quartetto doctor` は接続設定、端末鍵の権限、Hub で認証した用途とホスト、Conductor の割り当て、実行ファイル、常駐状態を調べる。診断は Hub の設定を書き換えない。`--offline` を指定すると Hub と Claude の認証状態への問い合わせを省く。Mac に SSH 接続しているときに Claude Code のログインを確認できなければ、同じユーザーの macOS ログインセッションで `claude auth status --json` を一度実行する。診断後はその出力を削除する。

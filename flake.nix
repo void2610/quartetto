@@ -139,8 +139,23 @@
           qt-connection = nodeTool "qt-connection" "tools/connection/src/cli.ts" "接続先と鍵の管理";
           qt-request = nodeTool "qt-request" "mods/conductor/runner/request.ts" "Worker 起動依頼の登録と照会";
           qt-runner = nodeTool "qt-runner" "mods/conductor/runner/main.ts" "Mac の Worker 起動と監視";
+          qt-monitor = nodeTool "qt-monitor" "mods/conductor/monitor/main.ts" "Hub の定期監視と Console の発言の受け付け";
 
           default = relay-agent;
+        }
+      );
+
+      # ログイン時の監視は、作業コピーや Claude のセッションが開けないときにも起動できる必要がある。
+      checks = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          monitor = self.packages.${system}.qt-monitor;
+        in
+        {
+          qt-monitor = pkgs.runCommand "qt-monitor-standalone" { } ''
+            ${monitor}/bin/qt-monitor --help | grep -F 'qt-monitor [--once]' > "$out"
+          '';
         }
       );
     };
