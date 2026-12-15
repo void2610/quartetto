@@ -10,7 +10,7 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 | 整理役 | 会話から記憶を取り出す。記憶を洗い出し、決められる直しは自分で入れ、決められないものだけを見直しの項目にする。「自分で書く」や記憶への指示を読んで、記憶を直す。その回にしたことを記録に残す |
 | Hub | 見直しの項目と整理役の記録を持つ。選択肢で決まる直しは、答えを受けたその場で行う |
 
-整理役は、Conductor とは別に1回ずつ起こす。設定が無ければクラウドのセッション（Claude Code のクラウド、環境は Default）、設定があれば選んだ Worker の lease で走る。Conductor の会話も文脈も引き継がず、入力は Hub の記録だけにする。ただし記憶を `CLAUDE.md` と仕組み（ガード・フック・Hub の検証）に照らすため、quartetto のリポジトリを作業フォルダとして読ませる（読むだけで、変えない）。Conductor は整理せず、整理役が書いた記憶を、次の起こしの記憶の索引として読むだけにする。整理を本体の文脈の外に出すのは、各社の仕組み（Anthropic の Dreams、Letta の sleep-time、OpenAI Agents SDK の memory など）と同じ形で、`conductor-memory.md` の「Conductor 本人には整理させない」に合わせるため。
+整理役は監視プロセスが Runner に依頼する。Console の「記憶」で担当を選ぶと、その Worker が整理を実行する。担当が未設定の間は自動整理を保留する。
 
 整理役の直しは、人間に見せずにそのまま入れる。置き換え（`supersede`）で残し、古い行の `change_reason` に変えた理由を1行残すので、前の形と理由は記憶の画面の「置き換え済み」で見られる。人間に聞くのは、整理役が決められないときだけにする。
 
@@ -66,17 +66,17 @@ Conductor の記憶（Hub の `memories`）の食い違い・重なり・中身�
 
 ### 整理役の設定
 
-整理役をどの Worker で回すかは、Hub の `organizer_settings` の1行で持つ。列は `agent_id`・`provider_id`・`host_id`（どれも null 可）と `updated_at`。3つとも null のときと、行が無いときは、いまのクラウドのセッション（既定）を表す。
+整理役をどの Worker で回すかは、Hub の `organizer_settings` の1行で持つ。列は `agent_id`・`provider_id`・`host_id`（どれも null 可）と `updated_at`。3つとも null のときと、行がないときは担当未設定を表す。
 
-読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT は `GET /v1/candidates` の候補と整理役の認証方法を照合する。対象外の組み合わせは 422 で断り、設定を変えない。保存済みの担当が使えない場合は、Console に選択中の担当と理由を表示する。3つとも null の PUT は既定に戻すもので、候補の検査はしない。読みは HUB_TOKEN で通り、書き込みはプライマリの設定と同じく台のトークンでは通さず、HUB_TOKEN でだけ書ける。
+読み書きは `GET /v1/organizer/settings` と `PUT /v1/organizer/settings` で、どちらも `{ agent_id, provider_id, host_id }` を返す。PUT には管理鍵を使う。`GET /v1/candidates?runner=true` の候補と整理役の認証方法を照合し、対象外の組み合わせは 422 で拒否する。3 つとも null を指定すると担当を解除する。
 
-Console、設定 API、監視プロセスは、Hub に登録済みの Runner で実行できる担当だけを候補にする。設定済みの担当を利用できない間は、選択を保持して理由を表示する。整理役の候補は Worker のプロファイル `organizerToken` で決まる。Claude API 互換はホストのファイル、Codex はタスク専用のディレクトリ内のファイルで認証する。Muse は一度だけ有効なコードを引き換えるため、作業用のホストを必要としない。この指定がない Worker は整理役の候補に含めない。既定のクラウドセッションは Worker の選択とは別に指定できる。
+Console、設定 API、監視プロセスは、Hub に登録済みの Runner で実行できる担当だけを候補にする。設定済みの担当を利用できない間は、選択を保持して理由を表示する。整理役の候補は Worker のプロファイル `organizerToken` で決まる。Claude API 互換はホストのファイル、Codex はタスク専用のディレクトリ内のファイルで認証する。Muse は一度だけ有効なコードを引き換えるため、作業用のホストを必要としない。この指定がない Worker は整理役の候補に含めない。
 
 ### 整理役のトークン
 
-クラウド以外の Worker で整理役を回すときは、HUB_TOKEN を渡さず、整理役の口だけに効く短い命のトークンを渡す。Hub の `organizer_tokens` は `id`・トークンの SHA-256（`token_hash`、引換前は null）・`lease_id`・期限（`expires_at`）・取り消し時刻（`revoked_at`）・引換コードの SHA-256（`redeem_code_hash`、null 可）・引換時刻（`redeemed_at`、null 可）・作成時刻（`created_at`）を持ち、平文は保存しない。寿命は発行から2時間で、引換しても延びない。期限切れ・取り消し済みのトークンは認証で 401 になり、通す口の一覧に無い口は 403 になる。
+整理役には記憶の整理に必要な API だけを許可した有効期限付きのトークンを渡す。Hub の `organizer_tokens` は `id`・トークンの SHA-256（`token_hash`、引換前は null）・`lease_id`・期限（`expires_at`）・取り消し時刻（`revoked_at`）・引換コードの SHA-256（`redeem_code_hash`、null 可）・引換時刻（`redeemed_at`、null 可）・作成時刻（`created_at`）を持ち、平文は保存しない。寿命は発行から2時間で、引換しても延びない。期限切れ・取り消し済みのトークンは認証で 401 になり、通す口の一覧に無い口は 403 になる。
 
-発行と取り消しは HUB_TOKEN でだけできる。`POST /v1/organizer/tokens` は `{ lease_id, delivery }` を受ける。`delivery` が `direct` なら `{ id, token, expires_at }` を返し、平文はその1回だけ見える。`redeem` ならトークンをまだ作らず `{ id, redeem_code, expires_at }` を返す。Muse は指示書の引換コードを自分の鍵で `POST /v1/organizer/token` に `{ code }` として送り、`{ token, expires_at }` を受け取る。この口だけが Muse の鍵に足されている。引換コードは1回で失効し、2回目・期限切れ・取り消し済みは 401 になる。`POST /v1/organizer/tokens/:id/revoke` は取り消し時刻を書き、何度呼んでも同じ結果を返す。
+管理鍵のほか、担当の Runner は指定された受け渡し方法で起動時に一度だけ発行できる。取り消しも自分の担当に限る。`POST /v1/organizer/tokens` は `{ lease_id, delivery }` を受ける。`delivery` が `direct` なら `{ id, token, expires_at }` を返し、平文はその1回だけ見える。`redeem` ならトークンをまだ作らず `{ id, redeem_code, expires_at }` を返す。Muse は指示書の引換コードを自分の鍵で `POST /v1/organizer/token` に `{ code }` として送り、`{ token, expires_at }` を受け取る。この口だけが Muse の鍵に足されている。引換コードは1回で失効し、2回目・期限切れ・取り消し済みは 401 になる。`POST /v1/organizer/tokens/:id/revoke` は取り消し時刻を書き、何度呼んでも同じ結果を返す。
 
 トークンで通るのは、整理役の指示書が実際に叩く次の口だけにする。agenda と Console の発言は読むだけ通る。`PUT /v1/artifacts` は本文の `kind` が `organizer_run` のときだけ通る。
 
@@ -98,7 +98,7 @@ Console、設定 API、監視プロセスは、Hub に登録済みの Runner で
 
 ### 起こし方
 
-mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回に `organizerTick` で決める。
+監視プロセスが `mods/conductor/src/organizer.ts` の `organizerTick` で開始時期を判断する。
 
 | 契機 | 起こす時 |
 |---|---|
@@ -109,20 +109,20 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 
 契機が重なったときは、毎日・人間の指示・会話・dreaming の提案の順で1つを選ぶ。どの契機で起こしても、指示書とすることは同じ。
 
-- 担当の指定が無く、接続設定に `operations.organizer_environment_id` がある場合は、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、その環境に、`source_url` を `operations.repository` の GitHub URL にして作る。どちらも無い場合は起動しない。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。設定の読み取りが 404（設定の口が無い古い Hub）のときも未設定としてこの経路に進み、それ以外の読み取りの失敗は起こさず次の見回りで再試行する。
-- 設定があるときは、まず設定の組が `GET /v1/candidates?requires=` の候補に出て今すぐ起こせるかを見る。候補に出ない・空きが無い・まだ lease で起こせない種類（互換 API と Codex 以外）の回は起こさず、日付も進めず、次の見回りで再試行する。クラウドへは落とさない。
-- lease で起こすときは、`data.organizer` の印を付けた整理役のタスクを作り、`qt_exec_start` と同じ `execStart` でプロジェクト quartetto の lease を予約する。管理権限で予約した整理役の鍵は、指定の Runner が起動時に一度だけ取得できる。Hub は lease の終了時に鍵を失効させる。QT-BRANCH は base のまま、QT-PR は `none` で、コミットも PR も無い。コード作業向けの準備の段（ブランチ切り替え・未 push の確認・進み具合の Artifact・指示書の決まりの追記）は当てない。
-- 整理役の段（`organizer`）が、台に整理役用の別の clone（`~/.local/share/quartetto/workdirs/<リポジトリ>-<lease_id>`）を用意し、人間の clone のブランチは切り替えない。トークンは `POST /v1/organizer/tokens`（`delivery: "direct"`、lease_id 付き）で発行し、台の状態フォルダに権限 600 のファイルで置く。置き場所は互換 API が `~/.local/share/quartetto/organizer-token-<タスクの ID>`、Codex が `~/.local/share/quartetto/organizer-tokens/<タスクの ID>/token`（フォルダは権限 700）で、Codex のアダプターはそのフォルダだけを `--add-dir` で sandbox の読める・書ける範囲に足す（状態フォルダ全体は足さない）。指示書には値ではなく、ファイルから読んで `Authorization` ヘッダーに使う手順だけを書く。閉じるときは段が必ずトークンを取り消し、ファイル（Codex はフォルダごと）と clone を消す。
+- 担当の指定がない場合や、設定を読み取れない場合は実行しない。`operations.organizer_environment_id` だけでは担当を特定しない。記憶の送信先と利用する契約を、本人の設定に従って決めるため。
+- 設定があるときは、まず設定の組が `GET /v1/candidates?requires=&runner=true` の候補に出て今すぐ起こせるかを見る。候補に出ない・空きが無い・まだ lease で起こせない種類（互換 API と Codex 以外）の回は起こさず、日付も進めず、次の見回りで再試行する。
+- 監視プロセスは`data.organizer` の印を付けた整理役のタスクを作り、`qt_exec_start` と同じ `execStart` でプロジェクト quartetto の lease を予約する。Hub は端末鍵からの依頼に対し、監視担当の有効期限と設定済みの担当を予約時に照合する。整理役の鍵は、指定の Runner が起動時に一度だけ取得できる。Hub は lease の終了時に鍵を失効させる。QT-BRANCH は base のまま、QT-PR は `none` で、コミットも PR も無い。コード作業向けの準備の段（ブランチ切り替え・未 push の確認・進み具合の Artifact・指示書の決まりの追記）は当てない。
+- 整理役の段（`organizer`）が、実行ホストに整理役用の別の clone（`~/.local/share/quartetto/workdirs/<リポジトリ>-<lease_id>`）を用意し、人間の clone のブランチは切り替えない。トークンは `POST /v1/organizer/tokens`（`delivery: "direct"`、lease_id 付き）で発行し、実行ホストの状態フォルダに権限 600 のファイルで置く。置き場所は互換 API が `~/.local/share/quartetto/organizer-token-<タスクの ID>`、Codex が `~/.local/share/quartetto/organizer-tokens/<タスクの ID>/token`（フォルダは権限 700）で、Codex のアダプターはそのフォルダだけを `--add-dir` で sandbox の読める・書ける範囲に足す（状態フォルダ全体は足さない）。指示書には値ではなく、ファイルから読んで `Authorization` ヘッダーに使う手順だけを書く。閉じるときは段が必ずトークンを取り消し、ファイル（Codex はフォルダごと）と clone を消す。
 - 整理役のタスクと lease は、Console のタスク一覧・終わったタスク・検索・lease 一覧と、Conductor の起こしに出さない。タスクの `data.organizer` と lease の控えの印で判定する。
-- lease の回は、報告の検証が通り、その回の `organizer_run`（`data.trigger` と `data.agent` がその回と合うもの）があることを確かめてから、毎日の日付と最後に起こした時刻（起こした時刻まで）を進める。報告が検証を通らない回と、2 時間たっても `organizer_run` が無い回は、lease を閉じてトークンを取り消し、mod が `data` を `{ status: "failed", error, trigger, agent }` とした `organizer_run` を残す。日付は進めず、次の起こしまで30分空けて再試行し、同じ契機で続いた失敗の回数をタスクの `data.organizer_failures` に数えて次の回へ引き継ぐ。成功したら数え直す。lease の close が断られたら cancel で閉じ直し、どちらも失敗したらその理由も `organizer_run` の `error` に残す。
+- lease の回は、報告の検証が通り、その回の `organizer_run`（`data.trigger` と `data.agent` がその回と合うもの）があることを確かめてから、毎日の日付と最後に起こした時刻（起こした時刻まで）を進める。報告が検証を通らない回と、2 時間たっても `organizer_run` が無い回は、lease を閉じてトークンを取り消し、監視プロセスが `data` を `{ status: "failed", error, trigger, agent }` とした `organizer_run` を残す。日付は進めず、次の起こしまで30分空けて再試行し、同じ契機で続いた失敗の回数をタスクの `data.organizer_failures` に数えて次の回へ引き継ぐ。成功したら数え直す。lease の close が断られたら cancel で閉じ直し、どちらも失敗したらその理由も `organizer_run` の `error` に残す。
 - 同時に2つ起こさない。走っている間に来た指示は、終わった後の次の1回で扱う。
-- 走っているクラウドのセッションは `get_session` で見て、`working` でなくなったら `archive_session` で片付ける。2 時間たっても `working` なら止まったとみなし、`interrupt_session` してから片付ける。
+- 実行中の作業は `qt_exec_status` と同じ Runner の記録で追跡する。制限時間を超えた場合は Runner に取り消しを依頼する。
 - 人間が dreaming を頼んだら、Conductor が `qt_dreaming_run` で Hub の `POST /v1/dreaming/run` を叩く。Hub はその日の cron の分（ref は `dreaming:<日付>`）が済んでいても洗い出しを回し、ref を `dreaming:<日付>T<時:分>`（日本時間）にして提案を作る。cron は `dreaming:<日付>` で同じ日の2回目を飛ばす。昇格の候補の agenda の ref は `promotion:` に提案の ref の `dreaming:` より後ろを付けたもの。
-- 走っているセッションか lease・最後に起こした時刻・毎日の分を済ませた日付・続いた失敗の回数・最後に失敗した時刻・人間の最後の発言の時刻・最後に見た訂正・苦情の時刻は `~/.local/share/quartetto/organizer.json` に残し、mod を起動し直しても二重に起こさず、60分を数え直さない。
+- [Hub の監視状態](conductor-inbox.md)には、処理中の lease、最終起動時刻、日次の完了日、失敗の回数と時刻、人間の最終発言と訂正の時刻を保存する。ホスト内の `organizer.json` は Hub に保存済みの状態がないときに読み込む。
 
 ### すること
 
-整理役は Hub を curl で叩く。クラウドでは Hub の鍵が環境のネットワークの秘密で自動で付き、lease では台のトークンのファイルから読んで `Authorization` ヘッダーに付ける。最初に `organizer_run`（`GET /v1/artifacts?kind=organizer_run&order=created&limit=10`）を読み、`data.status` が `failed` でない一番新しい記録の時刻を「前回」とする。失敗の記録は前回に数えない。無ければ直近24時間を前回より後とする。
+整理役は Hub を curl で叩く。専用ファイルまたは一度限りの引き換えでトークンを受け取り、 `Authorization` ヘッダーに付ける。最初に `organizer_run`（`GET /v1/artifacts?kind=organizer_run&order=created&limit=10`）を読み、`data.status` が `failed` でない一番新しい記録の時刻を「前回」とする。失敗の記録は前回に数えない。無ければ直近24時間を前回より後とする。
 
 1. **指示の直し**: `answered` の見直しを読み、人間の言葉どおりに記憶を直す。書き直しは `POST /v1/memories/:id/supersede`（出所は `memory-review:<項目の ID>`、`source_kind` は `human`）、新規は `POST /v1/memories`、消すのは人間が消すと答えたときだけ `PATCH /v1/memories/:id`（`deleted`）。直したら `POST /v1/memory-reviews/:id/applied` で済みにする。意味が取れない指示は直さずに残す。
 2. **会話からの取り出し**: 前回より後の人間の発言（`utterances`・Console の発言）・訂正・苦情（agenda の `rule_candidate`、済みも含めて読むだけ）・journal から、記憶に入っていない人間の決め・訂正・好み・事実を `POST /v1/memories` で足す。出所は `organizer:extract`、`source_kind` は `human`、`quote` に人間の発言、分かれば `utterance_id`。同じ中身の記憶があれば足さない。同じ種類の訂正が2回以上あれば教訓1件にまとめ、`quote` に両方の発言を入れる。Conductor への指示や作業の依頼そのものは記憶にしない。人間の言葉を足したり狭めたりしない。
@@ -166,13 +166,13 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 | `POST /v1/memory-reviews/:id/applied` | 整理役 | 自由記述の直しが済んだ |
 | `POST /v1/memories/:id/instruction` | Console | `{ text }` で記憶への指示を出す（`instruction` の項目を作る） |
 | `POST /v1/dreaming/run` | Conductor（`qt_dreaming_run`） | dreaming をその場で1回回す。`{ ref, proposals, merged, already }` を返す。同じ分の2回目は `already` |
-| `GET /v1/dreaming/latest` | mod の整理役の見回り | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
-| `GET /v1/organizer/settings` | mod の整理役の見回り | 整理役の設定 `{ agent_id, provider_id, host_id }`。未設定・既定のときは3つとも null |
+| `GET /v1/dreaming/latest` | 監視プロセス | 最新の `dreaming_proposal` の `{ ref, created_at }`。索引 `artifacts(kind, created_at)` で1行だけ読む |
+| `GET /v1/organizer/settings` | 監視プロセス | 整理役の設定 `{ agent_id, provider_id, host_id }`。未設定のときは3つとも null |
 | `PUT /v1/organizer/settings` | Console | `{ agent_id, provider_id, host_id }` で整理役の設定を書く。候補に出ない組は 422、3つとも null は既定に戻す。HUB_TOKEN でだけ書ける |
-| `POST /v1/organizer/tokens` | mod | `{ lease_id, delivery }` で整理役のトークンか引換コードを発行する。期限は発行から2時間。HUB_TOKEN でだけできる |
+| `POST /v1/organizer/tokens` | 担当の Runner・管理者 | `{ lease_id, delivery }` で整理役のトークンか引換コードを発行する。期限は発行から2時間 |
 | `POST /v1/organizer/token` | Muse | `{ code }` で引換コードをトークンに替える。1回だけ使える。Muse の鍵でだけできる |
-| `POST /v1/organizer/tokens/:id/revoke` | mod | 整理役のトークンを取り消す。何度呼んでも同じ結果。HUB_TOKEN でだけできる |
-| `PUT /v1/artifacts` | 整理役・mod | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ trigger, agent?, extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }`。失敗した回は mod が `{ status: "failed", error, trigger, agent }` で残す |
-| `GET /v1/artifacts?kind=organizer_run&order=created&limit=10` | 整理役・mod | 直近の記録。前回は `data.status` が `failed` でない一番新しい1件。`order=created` は作った順 |
+| `POST /v1/organizer/tokens/:id/revoke` | 担当の Runner・管理者 | 整理役のトークンを取り消す。何度呼んでも同じ結果 |
+| `PUT /v1/artifacts` | 整理役・監視プロセス | その回の記録を残す。kind は `organizer_run`、ref は `organizer:<日付>T<時:分>`（日本時間）、data は `{ trigger, agent?, extracted: [{ memory_id, reason }], changed: [{ action, old_ids, new_id, reason }], reviews: [{ id, kind }] }`。失敗した回は監視プロセスが `{ status: "failed", error, trigger, agent }` で残す |
+| `GET /v1/artifacts?kind=organizer_run&order=created&limit=10` | 整理役・監視プロセス | 直近の記録。前回は `data.status` が `failed` でない一番新しい1件。`order=created` は作った順 |
 
 Console は自分の `/api/` を通して呼ぶ（Access の内側から Hub の鍵で呼ぶ、既存の道と同じ）。

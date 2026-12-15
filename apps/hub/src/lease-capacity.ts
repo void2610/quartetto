@@ -1,4 +1,5 @@
 import { DEFAULT_RUNNER_KIND, RUNNER_KINDS } from "@quartetto/core/pure/worker-profile";
+import { isMonitor, ownerAt } from "./conductor-monitor.js";
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 import { agentPoolSql, usesProviderSql } from "./pool-sql.js";
@@ -166,6 +167,7 @@ export async function capacities(db: D1Database, project: string, placements: Pl
 type RunnerStart = {
   requestId: string;
   host: string;
+  monitorOwner?: string;
   input?: { kind: string; from_lease_id?: string; organizer_delivery?: string };
 };
 
@@ -203,11 +205,19 @@ export async function tryAcquire(
       AND NOT EXISTS (SELECT 1 FROM worker_starts r WHERE r.previous_lease_id=l.id)
     ))`
     : "";
+  const organizerGuard = reservation?.organizer_delivery
+    ? `AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE status IN ('queued','starting','running','held')
+      AND json_extract(input,'$.organizer_delivery') IS NOT NULL)
+      AND (? IS NULL OR (
+        ${isMonitor}
+        AND EXISTS (SELECT 1 FROM organizer_settings WHERE singleton=1 AND agent_id=decisions.agent_id
+          AND provider_id IS decisions.provider_id AND host_id IS decisions.host_id)))`
+    : "";
   const insert = db
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard}`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard}`,
     )
     .bind(
       projectId,
@@ -224,6 +234,9 @@ export async function tryAcquire(
         : [taskId, taskId, taskId]),
       ...(reservation
         ? [reservation.kind, taskId, previous ?? null, previous ?? null, taskId, start.host]
+        : []),
+      ...(organizerGuard
+        ? [start?.monitorOwner ?? null, ...ownerAt(start?.monitorOwner ?? "")]
         : []),
     );
   const result = start
