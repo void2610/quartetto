@@ -1,13 +1,14 @@
 import { parseArgs } from "node:util";
 import { check, enroll } from "@quartetto/connection/devices";
 import { keyDestination, requireProfile } from "@quartetto/connection/profile";
-import { AGENT_CATALOG, AGENT_KINDS, localAgentDefaults } from "@quartetto/core/pure/agent-catalog";
+import { AGENT_CATALOG, AGENT_KINDS, initialAgent } from "@quartetto/core/pure/agent-catalog";
 import {
   CONNECTION_ROLES,
   type ConnectionProfile,
   type ConnectionRole,
   tokenVariable,
 } from "@quartetto/core/pure/connection";
+import { isSlug } from "@quartetto/core/pure/ids";
 import { repositoryName } from "@quartetto/core/pure/operations";
 import { type Env, type Instance, readAdmin, readInstance, root } from "./config.js";
 import { type Registration, hubClient } from "./registry.js";
@@ -17,6 +18,7 @@ export function registrationPlan(
   profile: ConnectionProfile,
   agents: string[],
   project?: string,
+  controlHost?: string,
 ): Registration[] {
   const operations = profile.operations;
   if (!operations) throw new Error("quartetto init でリポジトリを指定してください");
@@ -28,15 +30,22 @@ export function registrationPlan(
   const common = { enabled: true, max_concurrency: null };
   const conductor = AGENT_CATALOG.claude.usage.poolId;
   pools.set(conductor, AGENT_CATALOG.claude.label);
-  const localAgents = [...new Set(agents)].map((kind) => {
-    const agent = localAgentDefaults(kind);
+  const workers = [...new Set(agents)].map((kind) => {
+    const agent = initialAgent(kind, controlHost ?? host);
     if (!agent)
       throw new Error(
-        `--agents は ${AGENT_KINDS.filter(localAgentDefaults).join(", ")} から選んでください`,
+        `--agents は ${AGENT_KINDS.filter((id) => initialAgent(id, host)).join(", ")} から選んでください`,
       );
     if (agent.pool_id) pools.set(agent.pool_id, agent.name);
     return agent;
   });
+  if (
+    controlHost !== undefined &&
+    (!isSlug(controlHost) || !workers.some((agent) => "control_host" in agent.config))
+  )
+    throw new Error(
+      "--control-host にはブラウザを操作するホストの ID を指定し、--agents にブラウザ型の AI を含めてください",
+    );
   for (const [id, description] of pools)
     plan.push({ resource: "pools", id, data: { description, capacity: null, paused_until: null } });
   plan.push({
@@ -67,7 +76,7 @@ export function registrationPlan(
       sort_order: 0,
     },
   });
-  for (const [i, agent] of localAgents.entries())
+  for (const [i, agent] of workers.entries())
     plan.push({
       resource: "agents",
       id: agent.kind,
@@ -131,7 +140,11 @@ export async function managementHub(env: Env, config: Instance) {
 export async function setup(env: Env, args: string[]) {
   const { values } = parseArgs({
     args,
-    options: { agents: { type: "string", default: "claude" }, project: { type: "string" } },
+    options: {
+      agents: { type: "string", default: "claude" },
+      project: { type: "string" },
+      "control-host": { type: "string" },
+    },
   });
   const config = readInstance(env);
   const profile = requireProfile(env);
@@ -140,8 +153,12 @@ export async function setup(env: Env, args: string[]) {
     profile,
     values.agents.split(",").map((item) => item.trim()),
     values.project,
+    values["control-host"],
   );
   const { admin, hub, self } = await managementHub(env, config);
+  const control = values["control-host"];
+  if (control && control !== config.host && !(await hub.rows("hosts")).get(control)?.enabled)
+    throw new Error("操作ホストを先に Hub に登録し、有効にしてください");
   const roles: ConnectionRole[] =
     self.runner_host === config.host ? [...CONNECTION_ROLES] : ["hub", "relay"];
   const needed: ConnectionRole[] = [];

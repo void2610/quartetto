@@ -63,6 +63,9 @@ export function hubClient(url: string, token: string) {
         if (!isSlug(id)) throw new Error(`${resource} の ID が不正です`);
         const item = existing.get(resource)?.get(id);
         if (!item) return true;
+        const control = (data.config as Row | undefined)?.control_host;
+        if (control !== undefined && control !== (item.config as Row | undefined)?.control_host)
+          throw new Error(`${resource}/${id} には別の操作ホストが登録されています`);
         if (
           ["kind", "start", "repo", "base_url", "auth_env", "api_key_file", "model"].some(
             (key) => data[key] !== undefined && data[key] !== item[key],
