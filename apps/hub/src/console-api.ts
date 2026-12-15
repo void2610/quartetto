@@ -35,7 +35,11 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     const power = send
       ? (action: PowerAction) => requestConductorPower(this.env.DB, action, send)
       : undefined;
-    return createConsoleService(this.env.DB, notify, wait, power);
+    return createConsoleService(this.env.DB, {
+      notifyInbox: notify,
+      waitInbox: wait,
+      conductorPower: power,
+    });
   }
   async summary() {
     return this.service().summary();

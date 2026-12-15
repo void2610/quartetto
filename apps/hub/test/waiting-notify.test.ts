@@ -127,8 +127,10 @@ describe("判断のカードと ConsoleInbox への知らせ", () => {
     const taskId = await humanTask("Console の答え");
     const card = await addCard(taskId);
     let notified = 0;
-    const svc = createConsoleService(env.DB, async () => {
-      notified += 1;
+    const svc = createConsoleService(env.DB, {
+      notifyInbox: async () => {
+        notified += 1;
+      },
     });
 
     await svc.postMessage({ action: "answer", ref: card, text: "A" });

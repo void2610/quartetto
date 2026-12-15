@@ -294,8 +294,10 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
 
   it("確認事項を再通知・延期・解除・削除し、古い画面からの変更や判断カードへの操作は拒否する", async () => {
     let notified = 0;
-    const svc = createConsoleService(env.DB, async () => {
-      notified++;
+    const svc = createConsoleService(env.DB, {
+      notifyInbox: async () => {
+        notified++;
+      },
     });
     const id = "agd_aglist_manage";
     const createdAt = new Date().toISOString();
@@ -838,8 +840,10 @@ describe("待ち受け (CN-12)", () => {
     for (const item of (pendingBefore.body as { items: { id: string }[] }).items) {
       await post(`/v1/console/messages/${item.id}/pick`, {});
     }
-    const svc = createConsoleService(env.DB, async () => {
-      await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+    const svc = createConsoleService(env.DB, {
+      notifyInbox: async () => {
+        await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+      },
     });
     const waiting = req("/v1/console/messages/wait?timeout_s=5");
     // 待ちが張られてから投稿する
@@ -916,8 +920,10 @@ describe("待ち受け (CN-12)", () => {
     expect(unauthorized.status).toBe(401);
     expect(fakeInbox.sockets).toHaveLength(before + 1);
     // 伝言の投稿で notify が保った接続に届き、接続は閉じない
-    const svc = createConsoleService(env.DB, async () => {
-      await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+    const svc = createConsoleService(env.DB, {
+      notifyInbox: async () => {
+        await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
+      },
     });
     const msg = await svc.postMessage({ action: "note", text: "長命の接続へ" });
     expect(kept.sent).toContain("notify");
@@ -1500,13 +1506,15 @@ describe("返事をすぐ出す (CN-25)", () => {
     const noInbox = createConsoleService(env.DB);
     await expect(noInbox.waitForChange(25_000)).resolves.toBe(false);
     let seen = 0;
-    const withInbox = createConsoleService(env.DB, undefined, async (ms) => {
-      seen = ms;
-      return true;
+    const withInbox = createConsoleService(env.DB, {
+      waitInbox: async (ms) => {
+        seen = ms;
+        return true;
+      },
     });
     await expect(withInbox.waitForChange(60_000)).resolves.toBe(true);
     expect(seen).toBe(25_000);
-    const timeout = createConsoleService(env.DB, undefined, async () => false);
+    const timeout = createConsoleService(env.DB, { waitInbox: async () => false });
     await expect(timeout.waitForChange(25_000)).resolves.toBe(false);
   });
   it("ConsoleInbox の待ちは notify で解け、解けた接続は閉じる", async () => {
