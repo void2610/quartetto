@@ -1,6 +1,7 @@
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { createConsoleService } from "../src/console-service.js";
 import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
@@ -163,4 +164,36 @@ it("終了確定と追加指示が競合しても片方だけを受ける", asyn
   expect(pair.map((x) => x.status).sort()).toEqual([200, 409]);
   const row = await w.current();
   expect(row.instruction_closed).toBe(row.instruction_pending === 0);
+});
+
+it("Console の指示は同じ送信履歴に残り、宛先・状態を偽装できない", async () => {
+  const a = await worker(81);
+  const b = await worker(82);
+  let calls = 0;
+  const service = createConsoleService(env.DB, async () => {
+    calls++;
+  });
+  const input = { ...a.input, lease_id: a.lease };
+  const submit = service.submitWorkerInstruction;
+  await expect(submit({ ...input, task_id: b.task_id })).rejects.toThrow();
+  await expect(submit({ ...input, lease_id: null } as never)).rejects.toThrow();
+  await expect(submit({ ...input, state: "delivered" } as never)).rejects.toThrow();
+  expect(calls).toBe(0);
+  const item = await submit(input);
+  expect(calls).toBe(1);
+  expect((await a.submit()).body).toEqual(item);
+  expect((await service.task(b.task_id)).instructions).toEqual([]);
+  const claimed = (await a.claim()).body.item;
+  const sending = await service.task(a.task_id);
+  expect(sending.instructions).toMatchObject([{ ...input, state: "sending" }]);
+  expect(sending.instructions?.[0]).not.toHaveProperty("delivery_id");
+  expect(sending.leases[0]?.instruction_closed).toBe(false);
+  await a.result(claimed.delivery_id);
+  await a.seal(3);
+  expect(await service.task(a.task_id)).toMatchObject({
+    instructions: [{ ...input, state: "delivered" }],
+    leases: [{ instruction_closed: true }],
+  });
+  await expect(submit({ ...input, request_id: "after-finish" })).rejects.toThrow();
+  expect((await submit(input)).state).toBe("delivered");
 });

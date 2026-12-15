@@ -20,6 +20,7 @@ import {
 import { Hono } from "hono";
 import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
+import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
@@ -659,6 +660,7 @@ export function recordRoutes() {
     // Worker が報告して終えたら、lease を閉じる前でもタスクを済み (かレビュー待ち) にする
     if (input.type === "worker.status" && input.task_id) {
       await recomputeTaskState(c.env, input.task_id);
+      await notifyConsoleView(c.env);
     }
     return c.json({ seq, id: `evt_${seq}` }, 201);
   });

@@ -98,6 +98,10 @@ describe("Console Worker の 403 (CN-02)", () => {
         ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
       agent: async (id: string) => ({ agent: { id } }) as never,
+      submitWorkerInstruction: async (input: unknown) => {
+        rpcCalls.push({ instruction: input });
+        return { ...(input as object), state: "queued" };
+      },
       postMessage: async (input: unknown) => {
         rpcCalls.push(input);
         return { id: "con_0123456789abcdef", ...(input as object) } as never;
@@ -175,6 +179,29 @@ describe("Console Worker の 403 (CN-02)", () => {
       },
     } as unknown as ConsoleEnv["HUB"],
   };
+
+  it("追加指示はログイン済みの Console から JSON で受け付ける", async () => {
+    const input = { request_id: "req", lease_id: "lease", task_id: "task", text: "条件" };
+    const token = await sign(validPayload);
+    const post = (auth: string, origin = "https://console.example", type = "application/json") =>
+      handleConsoleRequest(
+        new Request("https://console.example/api/worker-instructions", {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": auth, Origin: origin, "Content-Type": type },
+          body: JSON.stringify(input),
+        }),
+        { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) },
+      );
+    const before = rpcCalls.length;
+    expect((await post("")).status).toBe(403);
+    expect((await post(token, "https://elsewhere.example")).status).toBe(403);
+    expect((await post(token, undefined, "text/plain")).status).toBe(403);
+    expect(rpcCalls).toHaveLength(before);
+    const response = await post(token);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ ...input, state: "queued" });
+    expect(rpcCalls.pop()).toEqual({ instruction: input });
+  });
 
   it("JWT が無ければ /api/snapshot は 403", async () => {
     const res = await handleConsoleRequest(new Request("https://console.example/api/snapshot"), {

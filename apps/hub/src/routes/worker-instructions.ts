@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AuthPrincipal } from "../auth.js";
-import { consoleInboxClient } from "../console-inbox.js";
+import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import {
@@ -62,19 +62,25 @@ export function instructionRoutes() {
     const input = claimBody.parse(await c.req.json().catch(() => null));
     const lease = c.req.param("id");
     await authorizeReceiver(c.env, c.get("principal"), lease, input);
-    return c.json({ item: await claimInstruction(c.env.DB, lease, input) });
+    const item = await claimInstruction(c.env.DB, lease, input);
+    if (item) await notifyConsoleView(c.env);
+    return c.json({ item });
   });
   app.post("/leases/:id/instructions/result", async (c) => {
     const input = resultBody.parse(await c.req.json().catch(() => null));
     const lease = c.req.param("id");
     await authorizeReceiver(c.env, c.get("principal"), lease, input);
-    return c.json(await recordDelivery(c.env.DB, lease, input));
+    const item = await recordDelivery(c.env.DB, lease, input);
+    await notifyConsoleView(c.env);
+    return c.json(item);
   });
   app.post("/leases/:id/instructions/seal", async (c) => {
     const input = sealBody.parse(await c.req.json().catch(() => null));
     const lease = c.req.param("id");
     await authorizeReceiver(c.env, c.get("principal"), lease, input);
-    return c.json(await sealInstructions(c.env.DB, lease, input));
+    const sealed = await sealInstructions(c.env.DB, lease, input);
+    await notifyConsoleView(c.env);
+    return c.json(sealed);
   });
   return app;
 }

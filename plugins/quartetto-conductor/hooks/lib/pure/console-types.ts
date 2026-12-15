@@ -12,6 +12,7 @@ import type {
 import type { GuardId } from "./guard-rules.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
+import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
 
 /** agenda の1件 (CN-05)。options は question_to_human の選択肢 (CN-07) */
 export interface ConsoleAgendaItem {
@@ -97,6 +98,7 @@ export interface ConsoleLeaseItem {
   external_ref: Record<string, unknown>;
   acquired_at: string;
   updated_at: string;
+  instruction_closed?: boolean;
   latest_worker_status: string | null;
   /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */
   latest_worker_status_at: string | null;
@@ -301,6 +303,7 @@ export interface ConsoleArtifactItem {
 
 /** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
 export interface ConsoleTaskDetail {
+  instructions?: WorkerInstruction[];
   task: ConsoleTaskItem;
   leases: ConsoleLeaseItem[];
   artifacts: ConsoleArtifactItem[];
@@ -577,6 +580,7 @@ export interface ConsoleApiShape {
   providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
   task(id: string): Promise<ConsoleTaskDetail>;
+  submitWorkerInstruction(input: InstructionInput): Promise<WorkerInstruction>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */
   agent(id: string): Promise<ConsoleAgentDetail>;
   /** ホストの詳細: 本体・active な lease・経過 (新しい順、上限50件) */

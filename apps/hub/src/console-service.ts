@@ -29,6 +29,7 @@ import { addEvent } from "./db/helpers.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
 import { syncHumanWait } from "./task-state.js";
+import { enqueueInstruction } from "./worker-instructions.js";
 export {
   attachmentMetasFor,
   base64ToBytes,
@@ -248,6 +249,11 @@ export function createConsoleService(
     hosts,
     providers,
     task,
+    async submitWorkerInstruction(input) {
+      const item = await enqueueInstruction(db, input);
+      if (notifyInbox) await notifyInbox().catch(() => undefined);
+      return item;
+    },
     agent,
     host,
     searchTasks,

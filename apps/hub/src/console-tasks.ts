@@ -25,6 +25,7 @@ import {
 import { type EventRow, eventOut } from "./console-events.js";
 import { UNFINISHED_TASK_STATUS, parseJson } from "./db/helpers.js";
 import { notFound } from "./errors.js";
+import { instructionsFor } from "./worker-instructions.js";
 
 interface TaskRow {
   id: string;
@@ -48,6 +49,7 @@ interface LeaseRow {
   external_ref: string;
   acquired_at: string;
   updated_at: string;
+  instruction_closed: number;
   activity_text?: string | null;
   last_activity_at?: string | null;
 }
@@ -168,6 +170,7 @@ export function taskQueries(db: D1Database) {
       external_ref: parseJson(r.external_ref, {}),
       acquired_at: r.acquired_at,
       updated_at: r.updated_at,
+      instruction_closed: r.instruction_closed !== 0,
       latest_worker_status:
         typeof payload.state === "string"
           ? shownWorkerState(
@@ -355,38 +358,46 @@ export function taskQueries(db: D1Database) {
   const task = async (id: string): Promise<ConsoleTaskDetail> => {
     const row = await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first<TaskRow>();
     if (!row) throw notFound("task");
-    // FIX-60: 本体が引けたら、残り3つは並べて引く
-    const [taskLeases, { results: artifactRows }, { results: eventRows }] = await Promise.all([
-      // 別のタスクの lease の続きで作った PR も、成果物の lease_id でこのタスクの担当に数える
-      leasesFor(
-        "task_id = ? OR id IN (SELECT lease_id FROM artifacts WHERE task_id = ? AND lease_id IS NOT NULL)",
-        id,
-        id,
-      ),
-      db
-        .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
-        .bind(id)
-        .all<{
-          id: string;
-          task_id: string | null;
-          lease_id: string | null;
-          kind: string;
-          ref: string;
-          state: string | null;
-          data: string;
-          created_at: string;
-          updated_at: string;
-        }>(),
-      db
-        .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
-        .bind(id)
-        .all<EventRow>(),
-    ]);
+    // FIX-60: 本体が引けたら、残りは並べて引く
+    const [instructions, taskLeases, { results: artifactRows }, { results: eventRows }] =
+      await Promise.all([
+        instructionsFor(db, { task_id: id }),
+        // 別のタスクの lease の続きで作った PR も、成果物の lease_id でこのタスクの担当に数える
+        leasesFor(
+          "task_id = ? OR id IN (SELECT lease_id FROM artifacts WHERE task_id = ? AND lease_id IS NOT NULL)",
+          id,
+          id,
+        ),
+        db
+          .prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY updated_at DESC")
+          .bind(id)
+          .all<{
+            id: string;
+            task_id: string | null;
+            lease_id: string | null;
+            kind: string;
+            ref: string;
+            state: string | null;
+            data: string;
+            created_at: string;
+            updated_at: string;
+          }>(),
+        db
+          .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
+          .bind(id)
+          .all<EventRow>(),
+      ]);
     const artifacts: ConsoleArtifactItem[] = artifactRows.map((r) => ({
       ...r,
       data: parseJson(r.data, {}),
     }));
-    return { task: taskOut(row), leases: taskLeases, artifacts, events: eventRows.map(eventOut) };
+    return {
+      task: taskOut(row),
+      instructions,
+      leases: taskLeases,
+      artifacts,
+      events: eventRows.map(eventOut),
+    };
   };
 
   return { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task };

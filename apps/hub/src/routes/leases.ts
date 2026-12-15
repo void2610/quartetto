@@ -14,6 +14,7 @@ import {
 import { activityLine } from "@quartetto/core/pure/console";
 import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
+import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";
 import type { Env, HubVariables } from "../env.js";
@@ -712,7 +713,14 @@ export function leaseRoutes() {
       .run();
     if (!patch.meta.changes)
       throw new ApiError("stale_base", "作業中のタスクか追加指示を確認してください");
-    return c.json(leaseOut(await getLease(db, lease.id)));
+    const updated = await getLease(db, lease.id);
+    if (
+      updated.activity_text !== lease.activity_text ||
+      updated.last_activity_at !== lease.last_activity_at ||
+      changedTask
+    )
+      await notifyConsoleView(c.env);
+    return c.json(leaseOut(updated));
   });
 
   // lease の返却 (L-04)。すでに返していれば何もせず 200
@@ -744,6 +752,7 @@ export function leaseRoutes() {
       reason: input.reason ?? null,
     });
     await recomputeTaskState(c.env, lease.task_id);
+    await notifyConsoleView(c.env);
     return c.json(leaseOut(await getLease(db, lease.id)));
   });
 
