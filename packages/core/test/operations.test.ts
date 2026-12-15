@@ -43,6 +43,7 @@ it("不正な設定と余分な秘密を拒否する", () => {
     { repository: "a/.." },
     { repository: "a/b", runner_owners: ["../"] },
     { repository: "a/b", token: "secret" },
+    { repository: "a/b", github_auth_hosts: ["-oProxyCommand=x"] },
     { repository: "a/b", organizer_environment_id: "xxx" },
   ]) {
     expect(() =>
