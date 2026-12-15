@@ -315,7 +315,7 @@ export function workerModelFor(workKind?: string | null, model?: string | null):
 
 /** start に渡す起動の選択 */
 export interface StartOptions {
-  beforeLaunch?: (runDir: string) => Promise<void>;
+  beforeLaunch?: (ref: Record<string, unknown>) => Promise<void>;
   /** Claude Code が受け付けるモデルの別名 (sonnet / opus) か ID */
   model?: string;
 }

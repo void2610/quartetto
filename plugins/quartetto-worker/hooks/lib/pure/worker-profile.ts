@@ -3,7 +3,11 @@ import { WORKER_PROFILES, type WorkerKind, type WorkerProfile } from "./agent-ca
 export { WORKER_PROFILES, type WorkerKind } from "./agent-catalog.js";
 
 // 依頼専用 Runner は実行フォルダとプロセスの所有を照合できる種類に限る。
-export const RUNNER_KIND = "codex" satisfies WorkerKind;
+export const DEFAULT_RUNNER_KIND = "codex" satisfies WorkerKind;
+export function isRunnerKind(kind: string): kind is WorkerKind {
+  return workerProfile(kind)?.session === "cli";
+}
+export const RUNNER_KINDS = Object.keys(WORKER_PROFILES).filter(isRunnerKind);
 
 export function isWorkerKind(kind: string): kind is WorkerKind {
   return Object.hasOwn(WORKER_PROFILES, kind);

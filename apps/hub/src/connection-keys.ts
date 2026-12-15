@@ -129,7 +129,7 @@ async function runnerAllows(env: Env, device: string, req: Request) {
     )
       return true;
     if (path === "/v1/artifacts") return owns(searchParams.get("task_id"));
-    const match = path.match(/^\/v1\/(tasks|leases|projects|agents)\/([a-z0-9_-]+)$/);
+    const match = path.match(/^\/v1\/(tasks|leases|projects|agents|providers)\/([a-z0-9_-]+)$/);
     if (!match) return false;
     const [, type, value] = match;
     const column =
@@ -139,7 +139,9 @@ async function runnerAllows(env: Env, device: string, req: Request) {
           ? "id"
           : type === "projects"
             ? "project_id"
-            : "agent_id";
+            : type === "providers"
+              ? "provider_id"
+              : "agent_id";
     return !!(await env.DB.prepare(`SELECT 1 FROM leases l JOIN worker_starts s ON s.lease_id=l.id
       WHERE l.${column}=? AND l.host_id=? AND l.status='active'`)
       .bind(value, device)

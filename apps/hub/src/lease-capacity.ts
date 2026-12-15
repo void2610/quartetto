@@ -1,3 +1,4 @@
+import { DEFAULT_RUNNER_KIND, RUNNER_KINDS } from "@quartetto/core/pure/worker-profile";
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 import { agentPoolSql } from "./pool-sql.js";
@@ -173,10 +174,12 @@ export async function tryAcquire(
 ) {
   const ts = now();
   const guard = requestId
-    ? `AND agent_kind='codex' AND EXISTS (
+    ? `AND agent_kind IN (SELECT value FROM json_each(?)) AND EXISTS (
        SELECT 1 FROM worker_starts s JOIN tasks t ON t.id=s.task_id JOIN projects p ON p.id=t.project_id
        WHERE s.request_id=? AND s.task_id=? AND s.status='queued' AND t.status='open'
-       AND p.id=decisions.project_id AND p.status!='archived')`
+       AND p.id=decisions.project_id AND p.status!='archived'
+       AND COALESCE(json_extract(s.input,'$.kind'),?)=decisions.agent_kind
+       AND (json_extract(s.input,'$.provider_id') IS NULL OR json_extract(s.input,'$.provider_id')=decisions.provider_id))`
     : "AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))";
   const insert = db
     .prepare(
@@ -191,7 +194,9 @@ export async function tryAcquire(
       leaseId,
       taskId,
       JSON.stringify({ runner_request_id: requestId }),
-      ...(requestId ? [requestId, taskId] : [taskId]),
+      ...(requestId
+        ? [JSON.stringify(RUNNER_KINDS), requestId, taskId, DEFAULT_RUNNER_KIND]
+        : [taskId]),
     );
   const result = requestId
     ? (

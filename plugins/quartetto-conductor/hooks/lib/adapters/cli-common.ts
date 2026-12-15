@@ -255,6 +255,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const fixedPath = spec.macFixedPath && onMacGui(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
     return [
       "#!/bin/sh",
+      // GUI 経由では呼び出し元の PID と実行中のシェルの PID が異なる。
+      ...(onMacGui(lease) ? [`echo "$$" > ${shellQuote(`${dir}/run.pid`)}`] : []),
       `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
       ...binaryResolve(lease),
       ...(fixedPath ? fixedPathProbe(fixedPath) : []),
@@ -272,8 +274,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     prompt: string,
     resumeSessionId: string | null,
     model: string | null,
-    beforeLaunch?: (dir: string) => Promise<void>,
-  ): Promise<void> => {
+    beforeLaunch?: (ref: Record<string, unknown>) => Promise<void>,
+  ) => {
     const host = hostOf(lease);
     // 同じ会話を再開しても、前の実行に向けた入力は受け付けない。
     const identity = spec.input
@@ -287,10 +289,11 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       ...(resumeSessionId
         ? [`mv ${shellQuote(`${dir}/exit_code`)} ${shellQuote(`${dir}/previous_exit`)} || exit 75`]
         : []),
-      writeFileB64(`${dir}/${promptFile}`, spec.input ? channelInput(spec.input, prompt) : prompt),
+      writeFileB64(`${dir}/${promptFile}`, prompt),
       ...(spec.input && identity
         ? [
             `chmod 700 ${shellQuote(dir)}`,
+            writeFileB64(`${dir}/${promptFile}.json`, channelInput(spec.input, prompt)),
             writeFileB64(`${dir}/input.py`, CHANNEL_PROGRAM),
             writeFileB64(`${dir}/input.id`, identity),
           ]
@@ -300,12 +303,18 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       ...(resumeSessionId ? [writeFileB64(`${dir}/session_id`, resumeSessionId)] : []),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
       // 再開時に古い報告やエラーを次のターンの結果として読ませない。
-      `rm -f ${["exit_code", "last.txt", "events.jsonl", "stderr.log"].map((name) => shellQuote(`${dir}/${name}`)).join(" ")}`,
+      `rm -f ${["exit_code", "last.txt", "events.jsonl", "stderr.log", "run.pid"].map((name) => shellQuote(`${dir}/${name}`)).join(" ")}`,
       startLine(lease, dir),
       `echo $! > ${shellQuote(`${dir}/pid`)}`,
       `cat ${shellQuote(`${dir}/pid`)}`,
     ].join("\n");
-    await beforeLaunch?.(dir);
+    const ref = {
+      run_dir: dir,
+      ...(model ? { model } : {}),
+      ...(identity ? { live_input: true } : {}),
+      ...(onMacGui(lease) ? { gui_session: true } : {}),
+    };
+    await beforeLaunch?.(ref);
     const { result } = await runShellOnHost(caps, host, script, { timeoutMs: 60_000 });
     if (result.exitCode === 75 && resumeSessionId)
       throw new InstructionRejected("別の送信元がこのターンを再開しています");
@@ -314,6 +323,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         `${spec.label} を起動できませんでした: ${result.stderr.trim().slice(0, 300)}`,
       );
     }
+    return ref;
   };
 
   const readRun = async (lease: LeaseWithContext, sending = false): Promise<RunSnapshot> => {
@@ -379,7 +389,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
       const model = (acceptsModel ? options?.model : null) || modelOf(lease);
-      await launch(
+      const external_ref = await launch(
         lease,
         dir,
         "brief.txt",
@@ -388,13 +398,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         model,
         options?.beforeLaunch,
       );
-      return {
-        external_ref: {
-          run_dir: dir,
-          ...(model ? { model } : {}),
-          ...(spec.input ? { live_input: true } : {}),
-        },
-      };
+      return { external_ref };
     },
 
     async status(lease) {

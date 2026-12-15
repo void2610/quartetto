@@ -1,18 +1,22 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
+import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import type { ProcessRun } from "../src/caps.js";
 import type { Obj } from "../src/exec-context.js";
 
 interface Identity {
+  kind?: string;
+  provider_id?: string | null;
   request_id: string;
   task_id: string;
   lease_id: string;
 }
 function directory(id: Identity) {
   if (!/^lse_[a-f0-9]+$/.test(id.lease_id)) throw new Error("lease ID が不正です");
-  return join(homedir(), ".local/share/quartetto", RUNNER_KIND, id.lease_id);
+  const kind = id.kind ?? DEFAULT_RUNNER_KIND;
+  if (!isRunnerKind(kind)) throw new Error("Runner の実行先が不正です");
+  return join(homedir(), ".local/share/quartetto", kind, id.lease_id);
 }
 
 export async function checkpoint(id: Identity, ref: Obj) {
@@ -22,7 +26,14 @@ export async function checkpoint(id: Identity, ref: Obj) {
   await mkdir(dir, { mode: 0o700 });
   await writeFile(
     join(dir, "owner.json"),
-    JSON.stringify({ request_id: id.request_id, task_id: id.task_id, lease_id: id.lease_id, ref }),
+    JSON.stringify({
+      request_id: id.request_id,
+      task_id: id.task_id,
+      lease_id: id.lease_id,
+      kind: id.kind,
+      provider_id: id.provider_id,
+      ref,
+    }),
     { flag: "wx", mode: 0o600, flush: true },
   );
 }
@@ -35,13 +46,15 @@ export async function inspect(id: Identity, run: ProcessRun) {
     owner.request_id !== id.request_id ||
     owner.lease_id !== id.lease_id ||
     owner.task_id !== id.task_id ||
+    (owner.kind ?? DEFAULT_RUNNER_KIND) !== (id.kind ?? DEFAULT_RUNNER_KIND) ||
+    (owner.provider_id ?? null) !== (id.provider_id ?? null) ||
     owner.ref.run_dir !== dir
   )
     throw new Error("起動記録が一致しません");
   const brief = await read("brief.txt");
   if (!brief.startsWith(`QT-LEASE: ${id.lease_id}\nQT-TASK: ${id.task_id}\n`))
     throw new Error("Worker の指示書が一致しません");
-  const pid = (await read("pid")).trim();
+  const pid = (await read(owner.ref.gui_session ? "run.pid" : "pid")).trim();
   if (!/^[1-9]\d*$/.test(pid)) throw new Error("PID が不明です");
   const command = await run(["ps", "-ww", "-p", pid, "-o", "command="]);
   const ref: Obj = { ...owner.ref, pid: Number(pid) };
