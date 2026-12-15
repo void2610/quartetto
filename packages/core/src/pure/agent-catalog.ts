@@ -119,7 +119,7 @@ export const AGENT_CATALOG = {
     label: "Codex",
     logo: "codex",
     usage: { poolId: "chatgpt-subscription", measureEveryMs: 5 * 60_000 },
-    profile: { ...headless, hostFolder: true },
+    profile: { ...headless, hostFolder: true, send: "midway" },
   },
 } as const satisfies Record<string, Definition>;
 

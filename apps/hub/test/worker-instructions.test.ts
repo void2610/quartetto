@@ -108,6 +108,9 @@ it.each([true, false])(
 
 it("同じ ID の同時送信・取得・受領報告は一度だけ通り、次のターンまでは待機する", async () => {
   const a = await worker(1);
+  await env.DB.prepare("UPDATE leases SET external_ref=? WHERE id=?")
+    .bind(JSON.stringify({ run_dir: "/old" }), a.lease)
+    .run();
   const b = await worker(2, "claude");
   const sent = await Promise.all([a.submit(), a.submit()]);
   expect(sent[0]?.body).toMatchObject({ ...a.input, timing: "after_turn", state: "queued" });

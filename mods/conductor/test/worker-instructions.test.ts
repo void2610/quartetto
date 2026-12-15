@@ -21,7 +21,7 @@ const json = (value: unknown) => ({ ok: true, status: 200, text: JSON.stringify(
 
 function setup(kind: WorkerKind, runner = false) {
   const id = `lse_${kind}`;
-  const external_ref = runner ? { runner_request_id: "from-dot" } : {};
+  const external_ref = runner ? { runner_request_id: "from-dot", run_dir: "/old" } : {};
   const ctx: LeaseWithContext = {
     lease: { id, task_id, external_ref, instruction_pending: 1, instruction_revision: 1 },
     worker: { kind, id: "agent", config: {}, capabilities: [] },
@@ -30,7 +30,13 @@ function setup(kind: WorkerKind, runner = false) {
   const send = vi.fn().mockResolvedValue(undefined);
   const status = vi.fn().mockResolvedValue({ state: "working" });
   const adapter = { kind, send, status } as unknown as AgentAdapter;
-  const input = { task_id, lease_id: id, text, request_id, timing: WORKER_PROFILES[kind].send };
+  const input = {
+    task_id,
+    lease_id: id,
+    text,
+    request_id,
+    timing: runner ? "after_turn" : WORKER_PROFILES[kind].send,
+  };
   let state = "queued";
   const calls: { path: string; data: Record<string, unknown> }[] = [];
   let failResult = false;
