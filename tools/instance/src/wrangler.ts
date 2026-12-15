@@ -8,6 +8,16 @@ import { type Env, type Instance, paths, readAdmin, readInstance, root } from ".
 export type Surface = "hub" | "console";
 export const appDir = (app: Surface) => join(root, "apps", app);
 
+export function templateFor(target: Surface) {
+  let template = readFileSync(join(appDir(target), "wrangler.toml"), "utf8");
+  function set(key: string, value: string) {
+    const re = new RegExp(`^${key} = "[^"]*"`, "gm");
+    if (template.match(re)?.length !== 1) throw new Error(`Wrangler の設定に ${key} が必要です`);
+    template = template.replace(re, () => `${key} = ${JSON.stringify(value)}`);
+  }
+  return { set, render: () => template };
+}
+
 export function workerConfig(
   config: Instance,
   target: Surface,
@@ -16,12 +26,7 @@ export function workerConfig(
   const cf = config.cloudflare;
   if (!cf)
     throw new Error("配信先がありません。quartetto init で Cloudflare の設定を指定してください");
-  let template = readFileSync(join(appDir(target), "wrangler.toml"), "utf8");
-  function set(key: string, value: string) {
-    const re = new RegExp(`^${key} = "[^"]*"`, "gm");
-    if (template.match(re)?.length !== 1) throw new Error(`Wrangler の設定に ${key} が必要です`);
-    template = template.replace(re, () => `${key} = ${JSON.stringify(value)}`);
-  }
+  const { set, render } = templateFor(target);
   set("name", `${config.name}-${target}${opts.preview ? "-e2e" : ""}`);
   if (target === "hub") {
     if (!cf.database_id && !opts.dry)
@@ -32,12 +37,15 @@ export function workerConfig(
     if (!cf.access && !opts.preview)
       throw new Error("Console の Cloudflare Access には --access-team と --access-aud が必要です");
     set("service", `${config.name}-hub`);
-    if (opts.preview) template = template.replace("[[services]]", "[[services]]\nremote = true");
-    else if (cf.access) {
+    if (!opts.preview && cf.access) {
       set("ACCESS_TEAM_DOMAIN", cf.access.team_domain);
       set("ACCESS_AUD", cf.access.aud);
     }
   }
+  const template =
+    opts.preview && target === "console"
+      ? render().replace("[[services]]", "[[services]]\nremote = true")
+      : render();
   return `account_id = "${cf.account_id}"\n${template}`;
 }
 

@@ -4,6 +4,7 @@ import { attach } from "./conductor.js";
 import { type Env, adminFile, init, paths, readAdmin, readInstance, root } from "./config.js";
 import { deploy } from "./deploy.js";
 import { doctor } from "./doctor.js";
+import { localConsole } from "./local-console.js";
 import { provider } from "./provider.js";
 import { audit, auditReport, packageSource } from "./release-audit.js";
 import { services } from "./services.js";
@@ -29,6 +30,7 @@ const usage = `Quartetto
   ./quartetto connection --help  端末鍵の管理
   ./quartetto request submit|status  起動依頼の登録と照会
   ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信
+  ./quartetto dev console [--port 8788]  ローカルのコンソールを開くためのログインファイルを発行
   ./quartetto dev [--migrate-only]  ローカルの D1 と Hub
   ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行
   設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
@@ -72,6 +74,7 @@ async function run([action, ...args]: string[]) {
   }
   if (action === "dev" && (!args.length || (args.length === 1 && args[0] === "--migrate-only")))
     return localHub(env, args.length === 1);
+  if (action === "dev" && args[0] === "console") return localConsole(env, args.slice(1));
   if (action === "attach" && !args.length) return attach(env);
   if (
     action === "start" ||
