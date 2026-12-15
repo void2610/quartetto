@@ -105,6 +105,7 @@ function InstructionDialog({
     [leaseId, setTarget],
   );
   const attempt = React.useRef<InstructionInput | null>(null);
+  const clearOnOpen = React.useRef(false);
   const [draft, setDraft] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -112,14 +113,21 @@ function InstructionDialog({
   const received =
     attempt.current?.text === text &&
     instructions.some((i) => i.request_id === attempt.current?.request_id);
+  const finish = React.useCallback(() => {
+    attempt.current = null;
+    clearOnOpen.current = true;
+    close();
+  }, [close]);
   React.useEffect(() => {
-    if (!busy && received) {
-      attempt.current = null;
-      setDraft("");
-      setError("");
-      close();
-    }
-  }, [received, busy, close]);
+    if (!busy && received) finish();
+  }, [received, busy, finish]);
+  React.useLayoutEffect(() => {
+    // 退場中に本文を消すと、長文に合わせた入力欄が途中で縮む。
+    if (!open || !clearOnOpen.current) return;
+    clearOnOpen.current = false;
+    setDraft("");
+    setError("");
+  }, [open]);
 
   async function send() {
     if (!open || !text || busy || received) return;
@@ -134,9 +142,7 @@ function InstructionDialog({
     try {
       const item = await submit(request);
       onAccepted(item);
-      attempt.current = null;
-      setDraft("");
-      close();
+      finish();
     } catch (err) {
       setError(err instanceof Error ? err.message : "指示を送れませんでした");
     } finally {
@@ -189,7 +195,7 @@ function InstructionDialog({
               rows={4}
               maxLength={INSTRUCTION_MAX_CHARS}
               value={draft}
-              readOnly={busy}
+              readOnly={busy || !open}
               aria-label={`${name} への指示を書く`}
               placeholder="指示を入力"
               onChange={(e) => {
