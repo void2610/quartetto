@@ -3,6 +3,7 @@ import {
   type ConsoleTaskItem,
   activeLeaseForTask,
   askAboutText,
+  leaseThreadLink,
   routeHash,
   taskHumanAction,
   taskSummary,
@@ -166,14 +167,13 @@ export function taskMenuItems(
     onSelect: () => copyWithToast(task.title),
   });
   const lease = activeLeaseForTask(task, snapshot.leases);
-  const taskUrl =
-    typeof lease?.external_ref?.task_url === "string" ? lease.external_ref.task_url : null;
-  if (taskUrl) {
+  const thread = leaseThreadLink(snapshot, lease);
+  if (thread) {
     items.push({
-      label: "Muse で開く",
+      label: thread.label,
       icon: <Bot size={18} />,
       onSelect: () => {
-        window.location.href = taskUrl;
+        window.location.href = thread.url;
       },
     });
   }

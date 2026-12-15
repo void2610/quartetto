@@ -1,15 +1,14 @@
-import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
   filterConsoleEvents,
   leaseOwner,
+  leaseThreadLink,
   routeHash,
   taskNowLine,
   taskSummary,
   withCurrentStatusRow,
 } from "@quartetto/core/pure/console";
-import { threadUrl } from "@quartetto/core/pure/worker-target";
 import { ChevronRight, ExternalLink, Inbox } from "lucide-react";
 import { taskMenuItems } from "./action-menus.js";
 import type { AppProps } from "./app-props.js";
@@ -97,9 +96,7 @@ export function TaskDetailView({
     [...detail.leases].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at))[0] ??
     null;
   const owner = primaryLease ? leaseOwner(snapshot, primaryLease) : null;
-  const definition = agentDefinition(owner?.agent?.kind ?? "");
-  const thread = definition?.profile?.thread;
-  const link = thread ? threadUrl(thread, activeLease?.external_ref) : null;
+  const link = leaseThreadLink(snapshot, activeLease);
   const owners = taskOwners(
     detail,
     snapshot,
@@ -154,9 +151,9 @@ export function TaskDetailView({
               <h1 className="task-title">{task.title}</h1>
               <div className="task-title-actions">
                 {link ? (
-                  <a className="btn-pill-surface" href={link}>
+                  <a className="btn-pill-surface" href={link.url}>
                     <ExternalLink size={16} />
-                    {definition?.label} で開く
+                    {link.label}
                   </a>
                 ) : null}
                 <NavMoreButton
