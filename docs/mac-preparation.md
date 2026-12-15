@@ -1,25 +1,25 @@
-# Mac (Conductor の台 / もう1台の Mac) の準備手順
-
-quartetto の SSH 中継 (6.13) を各 Mac で使うための、人間が行う準備の手順です。
-設定そのものは nix-config の `nix-darwin/modules/quartetto-relay.nix` が宣言的に
-管理します (RL-08)。ここに書くのは、そのモジュールだけでは賄えない人間の作業です。
+# Mac で SSH 中継と Runner を使う準備
 
 ## 1. モジュールを有効にする
 
-nix-config で `darwin-rebuild switch --flake .#server` (Conductor の台) または `.#game` (もう1台の Mac)
-を実行します。モジュールは次を行います。
+nix-config で `darwin-rebuild switch --flake .#server` (Conductor の Mac) または `.#game` (Runner の Mac) を実行します。`nix-darwin/modules/quartetto-relay.nix` が SSH 中継を設定します。
 
-- リモートログイン (sshd) を launchctl で有効にし、22番ポートが開いたことを確かめる
-- CA の公開鍵 `/etc/ssh/quartetto_ca.pub` と sshd のドロップイン
-  `/etc/ssh/sshd_config.d/200-quartetto.conf` (TrustedUserCAKeys) を置く
-- sops のトークンを `/run/secrets/quartetto_relay_token_<ホスト>` に置く
-- 中継エージェントを launchd のユーザーエージェントとして常駐させる
+- リモートログイン (sshd) を有効にし、22 番ポートの接続を確かめる
+- CA の公開鍵 `/etc/ssh/quartetto_ca.pub` と sshd の設定 `/etc/ssh/sshd_config.d/200-quartetto.conf` (TrustedUserCAKeys) を置く
+- 中継エージェントをログインユーザーの LaunchAgent として常駐させる
 
-## 2. sops にトークンを追加する
+## 2. 接続先と用途別の鍵を登録する
 
-`secrets/common.yaml` に `quartetto_relay_token_<Mac の名前>`（Conductor の台ともう1台の Mac の分）
-を追加します。値は Hub のシークレット RELAY_AGENT_TOKENS に登録した JSON の
-Mac ごとの値と一致させます。追加したら darwin-rebuild switch をもう一度実行します。
+[接続先と鍵](design/connections.md) の手順でホストごとに招待を発行し、該当する Mac で引き換えます。中継には `relay`、Conductor や `qt-relay` には `hub` を使います。
+
+```sh
+qt-connection join ./relay.invite
+qt-connection join ./hub.invite
+qt-connection check relay
+qt-connection check hub
+```
+
+Runner の Mac は同じ手順で `runner` の招待を引き換え、`qt-connection check runner` で確認します。`qt-request` を使う端末には別途 `request` を発行します。共通設定が外部の鍵を参照している場合は `join <招待ファイル> --migrate` を使います。接続を確認したら、招待ファイルを削除します。
 
 ## 3. CA の公開鍵を差し替える
 
@@ -42,7 +42,7 @@ GUI の設定が要るため、darwin-rebuild では自動化できません。�
 
 ## 5. 確認
 
-- `ssh <Mac の名前>`（Conductor の台・もう1台の Mac のどちらも）が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
+- `ssh <Mac の名前>`（Conductor と Runner の各 Mac）が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
 - 中継エージェントのログ `~/Library/Logs/quartetto-relay-agent.log` に接続の記録があること
 
 ## 6. claude-local (M7) の前提

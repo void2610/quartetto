@@ -7,7 +7,7 @@
   "hub_url": "https://hub.example.org",
   "host": "mac-a",
   "token_files": {
-    "hub": "/run/secrets/quartetto",
+    "hub": "keys/hub",
     "relay": "keys/relay",
     "runner": "keys/runner",
     "request": "keys/request"
@@ -48,13 +48,13 @@ pnpm -s qt:connection export > connection.json
 | `runner` | `qt-runner` | Hub リクエストごと |
 | `request` | `qt-request` | 依頼の登録・照会時 |
 
-ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。既存の relay 用トークンを Runner に使う場合は両方のパスに同じファイルを明示する。共通設定がないクラウドの Conductor は既定 URL とプロキシからの認証を使う。
+ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。端末鍵は用途の異なるツールで共有しない。共通設定がないクラウドの Conductor は既定 URL とプロキシからの認証を使う。
 
 Nix の flake は `qt-connection`、`qt-relay`、`relay-agent`、`qt-request`、`qt-runner` を配布する。`nix build --no-link .#qt-connection .#qt-relay .#relay-agent .#qt-request .#qt-runner` でまとめてビルドできる。リポジトリのルートでは `pnpm -s qt:connection` のように呼べる。
 
 ## 端末ごとの権限
 
-Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用途、鍵 ID、招待と鍵のハッシュ、各操作の時刻を保存する。端末名だけでは認証しない。1 台の端末にも用途別に発行する。鍵を更新する間は同じ用途の新旧の鍵を並行して使える。
+Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用途、鍵 ID、招待と鍵のハッシュ、各操作の時刻を保存する。端末名だけでは認証しない。同じ端末でも用途別に発行する。鍵を更新する間は同じ用途の新旧の鍵を並行して使える。
 
 | 用途 | 端末鍵で使える範囲 |
 | --- | --- |
