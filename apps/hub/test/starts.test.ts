@@ -1,3 +1,9 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -127,3 +133,124 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await call("starts", input, "dot")).body.status).toBe("failed");
   expect((await claim()).body.start).toBeNull();
 });
+
+it("発行元と起動直後の Runner を終了しても、同じ Codex を引き継いで一度だけ結果を残す", async () => {
+  const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
+  let interrupt: ChildProcess | undefined;
+  const server = createServer(async (req, res) => {
+    let data = "";
+    for await (const chunk of req) data += chunk;
+    if (interrupt && req.url?.endsWith("/report") && JSON.parse(data).status === "running") {
+      interrupt.kill("SIGKILL");
+      interrupt = undefined;
+      res.destroy();
+      return;
+    }
+    const response = await app.request(
+      req.url ?? "/",
+      {
+        method: req.method,
+        headers: {
+          Authorization: req.headers.authorization ?? "",
+          "Content-Type": "application/json",
+        },
+        body: data || undefined,
+      },
+      env,
+    );
+    res.writeHead(response.status);
+    res.end(await response.text());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("テスト用のポートがありません");
+    await mkdir(join(home, "src/quartetto"), { recursive: true });
+    await mkdir(join(home, ".local/bin"), { recursive: true });
+    await writeFile(join(home, "runner"), "relay");
+    await writeFile(join(home, "request"), "dot");
+    await writeFile(
+      join(home, ".local/bin/qt-test-codex"),
+      `#!/bin/sh
+echo start >> "$HOME/starts"
+cat > "$HOME/brief"
+i=0
+while [ ! -e "$HOME/done" ] && [ "$i" -lt 300 ]; do i=$((i+1)); sleep 0.1; done
+lease=$(sed -n '1s/^QT-LEASE: //p' "$HOME/brief")
+task=$(sed -n '2s/^QT-TASK: //p' "$HOME/brief")
+while [ "$1" != "-o" ] && [ "$#" -gt 0 ]; do shift; done
+printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"確認完了","questions":[],"artifacts":[]}\\n' "$lease" "$task" > "$2"
+`,
+      { mode: 0o700 },
+    );
+    const exec = async (args: string[], kill = false) => {
+      const child = spawn(process.execPath, ["--import", "tsx", ...args], {
+        cwd: resolve("../.."),
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
+          QT_RELAY_HOST: "mac02",
+          QT_REQUEST_TOKEN_FILE: join(home, "request"),
+          QT_RUNNER_TOKEN_FILE: join(home, "runner"),
+        },
+      });
+      if (kill) interrupt = child;
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (b) => {
+        stdout += b;
+      });
+      child.stderr.on("data", (b) => {
+        stderr += b;
+      });
+      child.stdin.end(
+        args.includes("submit") ? JSON.stringify({ ...input, request_id: "cli" }) : undefined,
+      );
+      const [code, signal] = await once(child, "close");
+      if (kill) expect(signal, stderr).toBe("SIGKILL");
+      else expect(code, stderr).toBe(0);
+      return stdout;
+    };
+    const command = "mods/conductor/runner/request.ts";
+    const submit = async () => JSON.parse(await exec([command, "submit"]));
+    const status = async () => JSON.parse(await exec([command, "status", "cli"]));
+    const poll = (kill = false) => exec(["mods/conductor/runner/main.ts", "--once"], kill);
+    expect((await submit()).task_id).toBe((await submit()).task_id);
+    await poll(true);
+    const claimed = await status();
+    expect(claimed.status).toBe("starting");
+    const pidFile = join(home, ".local/share/quartetto/codex", claimed.lease_id, "pid");
+    const pid = await readFile(pidFile, "utf8");
+    await writeFile(pidFile, String(process.pid));
+    await poll();
+    expect((await status()).status).toBe("held");
+    expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("active");
+    await writeFile(pidFile, pid);
+    await poll();
+    expect(await status()).toMatchObject({
+      status: "running",
+      external_ref: { runner_request_id: "cli" },
+    });
+    await writeFile(join(home, "done"), "");
+    await poll();
+    expect(await status()).toMatchObject({ status: "finished", result: { summary: "確認完了" } });
+    expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
+    expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("released");
+    await rm(join(home, ".local/bin/qt-test-codex"));
+    await call("starts", { ...input, request_id: "missing" }, "dot");
+    await poll();
+    await poll();
+    const failed = (await call("starts/missing", undefined, "dot")).body;
+    expect(failed).toMatchObject({
+      status: "failed",
+      result: { exit_code: 127, cleanup: expect.any(Array) },
+    });
+    expect((await call(`leases/${failed.lease_id}`)).body.status).toBe("released");
+  } finally {
+    server.close();
+    await writeFile(join(home, "done"), "");
+    await rm(home, { recursive: true, force: true });
+  }
+}, 30000);

@@ -1,0 +1,55 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import type { ProcessRun } from "../src/caps.js";
+import type { Obj } from "../src/exec-context.js";
+
+interface Identity {
+  request_id: string;
+  task_id: string;
+  lease_id: string;
+}
+function directory(id: Identity) {
+  if (!/^lse_[a-f0-9]+$/.test(id.lease_id)) throw new Error("lease ID が不正です");
+  return join(homedir(), ".local/share/quartetto/codex", id.lease_id);
+}
+
+export async function checkpoint(id: Identity, ref: Obj) {
+  const dir = directory(id);
+  if (dir !== ref.run_dir) throw new Error("実行先が自ホストと異なります");
+  await mkdir(dirname(dir), { recursive: true });
+  await mkdir(dir, { mode: 0o700 });
+  await writeFile(
+    join(dir, "owner.json"),
+    JSON.stringify({ request_id: id.request_id, task_id: id.task_id, lease_id: id.lease_id, ref }),
+    { flag: "wx", mode: 0o600, flush: true },
+  );
+}
+
+export async function inspect(id: Identity, run: ProcessRun) {
+  const dir = directory(id);
+  const read = (name: string) => readFile(join(dir, name), "utf8");
+  const owner = JSON.parse(await read("owner.json"));
+  if (
+    owner.request_id !== id.request_id ||
+    owner.lease_id !== id.lease_id ||
+    owner.task_id !== id.task_id ||
+    owner.ref.run_dir !== dir
+  )
+    throw new Error("起動記録が一致しません");
+  const brief = await read("brief.txt");
+  if (!brief.startsWith(`QT-LEASE: ${id.lease_id}\nQT-TASK: ${id.task_id}\n`))
+    throw new Error("Worker の指示書が一致しません");
+  const pid = (await read("pid")).trim();
+  if (!/^[1-9]\d*$/.test(pid)) throw new Error("PID が不明です");
+  const command = await run(["ps", "-ww", "-p", pid, "-o", "command="]);
+  const ref: Obj = { ...owner.ref, pid: Number(pid) };
+  if (
+    command.exitCode === 0 &&
+    [`sh ${dir}/run.sh`, `/bin/sh ${dir}/run.sh`].includes(command.stdout.trim())
+  )
+    return { ref, exit: null };
+  const exit = (await read("exit_code")).trim();
+  if (!/^\d{1,3}$/.test(exit)) throw new Error("終了記録が不明です");
+  return { ref, exit: Number(exit) };
+}
