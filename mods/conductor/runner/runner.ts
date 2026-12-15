@@ -8,6 +8,7 @@ import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup, runCloseChecks } from "../src/lifecycle.js";
 import { gateFinishedReport } from "../src/report-ci.js";
 import { startLeasedWorker } from "../src/worker-start.js";
+import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
 
 interface Start {
@@ -24,17 +25,37 @@ interface Start {
 
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
+  return async function poll() {
+    const outbox = openOutbox(hubUrl, host);
+    try {
+      await runPass(caps, hubUrl, host, outbox);
+    } finally {
+      outbox.close();
+    }
+  };
+}
+
+async function runPass(
+  caps: Caps,
+  hubUrl: string,
+  host: string,
+  outbox: ReturnType<typeof openOutbox>,
+) {
   const path = `/v1/runner/${host}`;
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
     if (status === row.status && reason === row.reason) return {};
-    return (await hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
+    const terminal = status === "finished" || status === "failed";
+    if (terminal) outbox.save(row, { status, details });
+    const updated = (await hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
       lease_id: row.lease_id,
       version: row.version,
       status,
       ...details,
       reason,
     })) as Obj;
+    if (terminal) outbox.acknowledge(row.lease_id);
+    return updated;
   }
   async function context(row: Start) {
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.lease_id, row.request_id);
@@ -126,29 +147,34 @@ export function createRunner(caps: Caps, hubUrl: string, host: string) {
             : status.state;
     return report(row, "failed", { ...details, reason: reason || `exit ${exit}` });
   }
-  return async function poll() {
-    const { owned, queued } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`)) as {
-      owned: Start[];
-      queued: string[];
-    };
-    for (const row of owned) {
-      try {
-        await reconcile(row);
-      } catch (err) {
-        await report(row, "held", { reason: `Worker を照合できません。 ${String(err)}` }).catch(
-          console.error,
-        );
-      }
-    }
-    for (const key of queued) {
-      try {
-        const { start: row } = (await hubPost(caps.fetch, hubUrl, `${path}/${key}/claim`, {})) as {
-          start: Start | null;
-        };
-        if (row) await start(row);
-      } catch (err) {
-        console.error(String(err));
-      }
-    }
+  const { owned, queued } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`)) as {
+    owned: Start[];
+    queued: string[];
   };
+  outbox.reconcile(owned);
+  for (const row of owned) {
+    try {
+      const pending = outbox.pending(row);
+      if (pending) await report(row, pending.status, pending.details);
+      else await reconcile(row);
+    } catch (err) {
+      if (outbox.has(row.lease_id)) {
+        console.error(`${row.lease_id} の結果を再送します。 ${String(err)}`);
+        continue;
+      }
+      await report(row, "held", { reason: `Worker を照合できません。 ${String(err)}` }).catch(
+        console.error,
+      );
+    }
+  }
+  for (const key of queued) {
+    try {
+      const { start: row } = (await hubPost(caps.fetch, hubUrl, `${path}/${key}/claim`, {})) as {
+        start: Start | null;
+      };
+      if (row) await start(row);
+    } catch (err) {
+      console.error(String(err));
+    }
+  }
 }

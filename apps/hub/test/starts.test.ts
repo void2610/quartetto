@@ -137,10 +137,18 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
 it("発行元と起動直後の Runner を終了しても、同じ Codex を引き継いで一度だけ結果を残す", async () => {
   const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
   let interrupt: ChildProcess | undefined;
+  let interruptAt = "running";
+  let failContext = false;
   const server = createServer(async (req, res) => {
     let data = "";
     for await (const chunk of req) data += chunk;
-    if (interrupt && req.url?.endsWith("/report") && JSON.parse(data).status === "running") {
+    if (failContext && req.url?.startsWith("/v1/leases/")) {
+      failContext = false;
+      res.writeHead(503);
+      res.end(JSON.stringify({ error: { code: "test_offline", message: "起動前の照会を中断" } }));
+      return;
+    }
+    if (interrupt && req.url?.endsWith("/report") && JSON.parse(data).status === interruptAt) {
       interrupt.kill("SIGKILL");
       interrupt = undefined;
       res.destroy();
@@ -234,10 +242,27 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"�
       external_ref: { runner_request_id: "cli" },
     });
     await writeFile(join(home, "done"), "");
+    interruptAt = "finished";
+    await poll(true);
+    expect((await status()).status).toBe("running");
+    await rm(join(home, ".local/share/quartetto/codex", claimed.lease_id), { recursive: true });
     await poll();
     expect(await status()).toMatchObject({ status: "finished", result: { summary: "確認完了" } });
     expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
     expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("released");
+    await call("starts", { ...input, request_id: "before-start" }, "dot");
+    interruptAt = "failed";
+    failContext = true;
+    await poll(true);
+    expect((await call("starts/before-start", undefined, "dot")).body.status).toBe("starting");
+    await poll();
+    const before = (await call("starts/before-start", undefined, "dot")).body;
+    expect(before).toMatchObject({
+      status: "failed",
+      reason: expect.stringContaining("起動前の照会を中断"),
+    });
+    expect((await call(`leases/${before.lease_id}`)).body.status).toBe("released");
+    expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
     await rm(join(home, ".local/bin/qt-test-codex"));
     await call("starts", { ...input, request_id: "missing" }, "dot");
     await poll();
