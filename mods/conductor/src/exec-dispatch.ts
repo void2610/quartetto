@@ -85,6 +85,7 @@ export async function execStart(
     projectId,
     taskId,
     {
+      ...(caps.runtime === "monitor" ? { monitor_owner: caps.monitorOwner } : {}),
       ...(typeof input.agent_id === "string" && input.agent_id ? { agent_id: input.agent_id } : {}),
       ...(!input.agent_id && !input.provider_id && input.parallel === true
         ? { parallel: true }

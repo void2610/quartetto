@@ -1,7 +1,6 @@
 import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
-// 記憶の整理役 (docs/design/memory-review.md)。設定が無ければクラウドのセッション、あれば lease で1回ずつ走らせる
+// 記憶の送信先は Console で選んだ担当に限る。未設定時に別の契約へ切り替えない。
 import { organizerTokenMode, organizerUnavailable } from "@quartetto/core/pure/worker-profile";
-import { asRecord, callRemoteTool, normalizeBucket } from "./adapters/claude-cloud.js";
 import type { Caps } from "./caps.js";
 import { execCancelLease, execCloseLease } from "./exec-close.js";
 import type { Obj } from "./exec-context.js";
@@ -10,7 +9,7 @@ import { observeWorker } from "./exec-status.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { organizerTokenFileBrief } from "./organizer-lease.js";
 import { workerLease } from "./runner-client.js";
-import { runtimeFile, state } from "./state.js";
+import { runtimeFile } from "./state.js";
 import { homeDir } from "./wake-queue.js";
 import { runnerStatus } from "./worker-instructions.js";
 
@@ -41,24 +40,22 @@ export interface OrganizerAgent {
   host_id: string | null;
 }
 
-export type OrganizerRunning =
-  | { kind: "cloud"; sessionId: string; startedAt: number; trigger: OrganizerTrigger }
-  | {
-      kind: "lease";
-      leaseId: string;
-      taskId: string;
-      startedAt: number;
-      trigger: OrganizerTrigger;
-      runTrigger: "daily" | "now";
-      agent: OrganizerAgent;
-      /** 完了したら進める毎日の日付。進めない回は null */
-      dailyDate: string | null;
-      /** この回までに同じ契機で続いた失敗の回数 */
-      failures: number;
-      tokenId?: string | null;
-      /** done の報告を見た時刻。organizer_run が見えるまでの猶予を数える */
-      finishedAt?: number;
-    };
+export interface OrganizerRunning {
+  kind: "lease";
+  leaseId: string;
+  taskId: string;
+  startedAt: number;
+  trigger: OrganizerTrigger;
+  runTrigger: "daily" | "now";
+  agent: OrganizerAgent;
+  /** 完了したら進める毎日の日付。進めない回は null */
+  dailyDate: string | null;
+  /** この回までに同じ契機で続いた失敗の回数 */
+  failures: number;
+  tokenId?: string | null;
+  /** done の報告を見た時刻。organizer_run が見えるまでの猶予を数える */
+  finishedAt?: number;
+}
 
 export interface OrganizerState {
   running: OrganizerRunning | null;
@@ -114,14 +111,16 @@ function jstParts(now: number): { date: string; minutes: number } {
   };
 }
 
-/** 残っていた状態の running を読む。kind の無い古い形はクラウドのセッション */
-function normalizeRunning(running: OrganizerState["running"] | undefined): OrganizerRunning | null {
-  if (!running) return null;
-  if (running.kind === "lease" || running.kind === "cloud") return running;
-  const old = running as { sessionId?: string; startedAt: number; trigger: OrganizerTrigger };
-  return old.sessionId
-    ? { kind: "cloud", sessionId: old.sessionId, startedAt: old.startedAt, trigger: old.trigger }
-    : null;
+export function restoreOrganizer(saved: Partial<OrganizerState>) {
+  org = {
+    ...initialState(),
+    ...saved,
+    running: saved.running?.kind === "lease" ? saved.running : null,
+    // 監視開始直後に Console から受け取った発言を古い時刻で上書きしない。
+    lastHumanAt: Math.max(org.lastHumanAt, saved.lastHumanAt ?? 0),
+    lastRuleAt: Math.max(org.lastRuleAt, saved.lastRuleAt ?? 0),
+  };
+  loaded = true;
 }
 
 /** lease の起こし・状態・閉じ。テストでは代役を渡す */
@@ -208,14 +207,7 @@ async function load(caps: Caps): Promise<void> {
     const saved = JSON.parse(
       await caps.fsRead(runtimeFile(home, ORGANIZER_FILE)),
     ) as Partial<OrganizerState>;
-    // 読み込む前に控えた時刻を、残っていた古い時刻で戻さない
-    org = {
-      ...org,
-      ...saved,
-      running: normalizeRunning(saved.running),
-      lastHumanAt: Math.max(org.lastHumanAt, saved.lastHumanAt ?? 0),
-      lastRuleAt: Math.max(org.lastRuleAt, saved.lastRuleAt ?? 0),
-    };
+    restoreOrganizer(saved);
   } catch {
     // 初めての起動
   }
@@ -265,9 +257,7 @@ export function organizerRunTrigger(
 }
 
 export interface OrganizerTickResult {
-  started?: { sessionId: string; trigger: OrganizerTrigger };
   startedLease?: { leaseId: string; taskId: string; trigger: OrganizerTrigger };
-  archived?: string;
   running?: string;
   /** 候補に出ないなどで起こさなかった理由。次の見回りで再試行する */
   waiting?: string;
@@ -276,13 +266,11 @@ export interface OrganizerTickResult {
   error?: string;
 }
 
-type LeaseRunning = Extract<OrganizerRunning, { kind: "lease" }>;
-
 /** その回の organizer_run が Hub にあるか。失敗の記録は数えない */
 async function organizerRunExists(
   caps: Caps,
   hubUrl: string,
-  running: LeaseRunning,
+  running: OrganizerRunning,
 ): Promise<boolean> {
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/artifacts", {
     kind: "organizer_run",
@@ -308,7 +296,7 @@ async function organizerRunExists(
 async function leaseTokenId(
   caps: Caps,
   hubUrl: string,
-  running: LeaseRunning,
+  running: OrganizerRunning,
 ): Promise<string | null> {
   if (running.tokenId) return running.tokenId;
   const lease = (await hubGet(caps.fetch, hubUrl, `/v1/leases/${running.leaseId}`).catch(
@@ -322,7 +310,7 @@ async function leaseTokenId(
 async function closeLeaseWithFallback(
   caps: Caps,
   hubUrl: string,
-  running: LeaseRunning,
+  running: OrganizerRunning,
   mode: "close" | "cancel",
   deps: Required<OrganizerDeps>,
 ): Promise<string | null> {
@@ -344,7 +332,7 @@ async function finishLeaseRun(
   caps: Caps,
   hubUrl: string,
   now: number,
-  running: LeaseRunning,
+  running: OrganizerRunning,
   result: OrganizerTickResult,
   deps: Required<OrganizerDeps>,
 ): Promise<void> {
@@ -380,7 +368,7 @@ async function failLeaseRun(
   caps: Caps,
   hubUrl: string,
   now: number,
-  running: LeaseRunning,
+  running: OrganizerRunning,
   error: string,
   mode: "close" | "cancel" | "released",
   result: OrganizerTickResult,
@@ -403,9 +391,12 @@ async function failLeaseRun(
     lease_id: running.leaseId,
     data: { status: "failed", error: reason, trigger: running.runTrigger, agent: running.agent },
   }).catch(() => undefined);
-  await hubPatch(caps.fetch, hubUrl, `/v1/tasks/${running.taskId}`, {
-    data: { organizer_failures: count, organizer_last_error: reason },
-  }).catch(() => undefined);
+  const path = `/v1/tasks/${running.taskId}`;
+  const task = (await hubGet(caps.fetch, hubUrl, path).catch(() => null)) as { data?: Obj } | null;
+  if (task)
+    await hubPatch(caps.fetch, hubUrl, path, {
+      data: { ...task.data, organizer_failures: count, organizer_last_error: reason },
+    }).catch(() => undefined);
   await cancelOrganizerTask(caps, hubUrl, running.taskId);
   result.failed = { leaseId: running.leaseId, error: reason };
   await persist(caps);
@@ -416,7 +407,7 @@ async function checkRunningLease(
   caps: Caps,
   hubUrl: string,
   now: number,
-  running: LeaseRunning,
+  running: OrganizerRunning,
   result: OrganizerTickResult,
   deps: Required<OrganizerDeps>,
 ): Promise<boolean> {
@@ -534,8 +525,6 @@ async function readOrganizerSettings(caps: Caps, hubUrl: string): Promise<Organi
   try {
     out = (await hubGet(caps.fetch, hubUrl, "/v1/organizer/settings")) as Record<string, unknown>;
   } catch (err) {
-    // 設定の口が無い古い Hub では未設定として扱い、従来のクラウドの経路を止めない
-    if (err instanceof HubRequestError && err.status === 404) return { agent: null };
     return {
       agent: null,
       waiting: `整理役の設定を読めませんでした: ${err instanceof Error ? err.message : String(err)}`,
@@ -612,19 +601,20 @@ async function startLeaseRun(
     "記憶の整理が指示書の6手順どおりに行われる",
     "コミット・push・PR をしない",
   ];
+  const data = {
+    organizer: true,
+    trigger,
+    run_trigger: runTrigger,
+    agent,
+    organizer_failures: carried,
+    acceptance,
+  };
   let taskId: string;
   try {
     const task = (await hubPost(caps.fetch, hubUrl, "/v1/tasks", {
       project_id: "quartetto",
       title: "記憶の整理役",
-      data: {
-        organizer: true,
-        trigger,
-        run_trigger: runTrigger,
-        agent,
-        organizer_failures: carried,
-        acceptance,
-      },
+      data,
     })) as Obj;
     taskId = String(task.id);
   } catch (err) {
@@ -637,14 +627,15 @@ async function startLeaseRun(
     runTrigger,
     redeem
       ? { agent, tokenRedeem: true }
-      : { agent, tokenFile: true, tokenFilePath: organizerTokenFileBrief(taskId, kind) },
+      : { agent, tokenFilePath: organizerTokenFileBrief(taskId, kind) },
   );
-  await hubPatch(caps.fetch, hubUrl, `/v1/tasks/${taskId}`, { data: { goal } }).catch(
+  // タスクの data は全体を置き換えるため、専用トークンの発行に使う担当も一緒に保存する。
+  await hubPatch(caps.fetch, hubUrl, `/v1/tasks/${taskId}`, { data: { ...data, goal } }).catch(
     () => undefined,
   );
   const dailyDate =
     jst.minutes >= ORGANIZER_DAILY_AFTER_JST_MIN || trigger === "dreaming" ? jst.date : null;
-  const running: LeaseRunning = {
+  const running: OrganizerRunning = {
     kind: "lease",
     leaseId: "",
     taskId,
@@ -721,30 +712,9 @@ export async function organizerTick(
   const run = { ...defaultDeps, ...deps };
   await load(caps);
   const result: OrganizerTickResult = {};
-  if (org.running?.kind === "lease") {
+  if (org.running) {
     await checkRunningLease(caps, hubUrl, now, org.running, result, run);
     return result;
-  }
-  if (org.running) {
-    const { sessionId, startedAt } = org.running;
-    const session = await callRemoteTool(caps, "get_session", { session_id: sessionId }).catch(
-      () => null,
-    );
-    const rec = asRecord(session);
-    const bucket = session ? normalizeBucket(rec.status_bucket ?? rec.status) : "working";
-    if (bucket === "working" && now - startedAt < ORGANIZER_MAX_RUN_MS) {
-      result.running = sessionId;
-      return result;
-    }
-    if (bucket === "working") {
-      await callRemoteTool(caps, "interrupt_session", { session_id: sessionId }).catch(
-        () => undefined,
-      );
-    }
-    await callRemoteTool(caps, "archive_session", { session_id: sessionId }).catch(() => undefined);
-    org.running = null;
-    result.archived = sessionId;
-    await persist(caps);
   }
 
   const jst = jstParts(now);
@@ -778,47 +748,12 @@ export async function organizerTick(
     result.waiting = settings.waiting;
     return result;
   }
-  if (settings.agent) {
-    await startLeaseRun(
-      caps,
-      hubUrl,
-      now,
-      jst,
-      trigger,
-      dreaming?.ref,
-      settings.agent,
-      result,
-      run,
-    );
+  if (!settings.agent) {
+    result.waiting = "Console の「記憶」で整理役の担当を選んでください";
+    if (noted) await persist(caps);
     return result;
   }
-
-  const operations = state.operations;
-  if (!operations?.organizer_environment_id) return result;
-  try {
-    const created = asRecord(
-      await callRemoteTool(caps, "create_session", {
-        environment_id: operations.organizer_environment_id,
-        source_url: `https://github.com/${operations.repository}`,
-        prompt: organizerBrief(hubUrl, jst.date, organizerRunTrigger(trigger, dreaming?.ref)),
-        title: "[qt] 記憶の整理役",
-        tags: ["quartetto", "memory-organizer"],
-      }),
-    );
-    const id = created.session_id ?? created.id;
-    if (typeof id !== "string" || !id)
-      throw new Error("create_session が session_id を返しませんでした");
-    org.running = { kind: "cloud", sessionId: id, startedAt: now, trigger };
-    org.lastStartAt = now;
-    // 整理役は1回で指示の直しも洗い出しもするので、どちらで起こしても毎日の分を済ませたことにする
-    // 0:30 前に cron の提案で起きた分も、その日の提案を扱ったので毎日の分に数える
-    if (jst.minutes >= ORGANIZER_DAILY_AFTER_JST_MIN || trigger === "dreaming")
-      org.lastDailyDate = jst.date;
-    result.started = { sessionId: id, trigger };
-  } catch (err) {
-    result.error = err instanceof Error ? err.message : String(err);
-  }
-  await persist(caps);
+  await startLeaseRun(caps, hubUrl, now, jst, trigger, dreaming?.ref, settings.agent, result, run);
   return result;
 }
 
@@ -829,7 +764,6 @@ export function organizerBrief(
   runTrigger: "daily" | "now" = "now",
   opts: {
     agent?: OrganizerAgent | null;
-    tokenFile?: boolean;
     tokenFilePath?: string;
     tokenRedeem?: boolean;
   } = {},
@@ -841,17 +775,11 @@ export function organizerBrief(
         "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
         `- 例: \`curl -sS -H "Authorization: Bearer $QT_ORGANIZER_TOKEN" '${hub}/v1/memories?status=active&touch=false'\``,
       ].join("\n")
-    : opts.tokenFile
-      ? [
-          `- Hub は ${hub} の HTTP API です。curl で叩きます。認証のトークンは台のファイル \`${opts.tokenFilePath ?? organizerTokenFileBrief(null)}\` に入っています。最初に \`QT_ORGANIZER_TOKEN=$(cat ${opts.tokenFilePath ?? organizerTokenFileBrief(null)})\` で変数に入れ、すべての curl に \`-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"\` を付けます。トークンの値は表示・記録・報告に出しません。`,
-          "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
-          `- 例: \`curl -sS -H "Authorization: Bearer $QT_ORGANIZER_TOKEN" '${hub}/v1/memories?status=active&touch=false'\``,
-        ].join("\n")
-      : [
-          `- Hub は ${hub} の HTTP API です。curl で叩きます。認証の Authorization ヘッダーは、この環境のネットワークの設定で自動で付くので、自分で付けません。`,
-          "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
-          `- 例: \`curl -sS '${hub}/v1/memories?status=active&touch=false'\``,
-        ].join("\n");
+    : [
+        `- Hub は ${hub} の HTTP API です。curl で叩きます。認証のトークンは実行ホストのファイル \`${opts.tokenFilePath ?? organizerTokenFileBrief(null)}\` に入っています。最初に \`QT_ORGANIZER_TOKEN=$(cat ${opts.tokenFilePath ?? organizerTokenFileBrief(null)})\` で変数に入れ、すべての curl に \`-H "Authorization: Bearer $QT_ORGANIZER_TOKEN"\` を付けます。トークンの値は表示・記録・報告に出しません。`,
+        "- 書くときは `-H 'content-type: application/json'` を付けて JSON を送ります。",
+        `- 例: \`curl -sS -H "Authorization: Bearer $QT_ORGANIZER_TOKEN" '${hub}/v1/memories?status=active&touch=false'\``,
+      ].join("\n");
   const agentData = opts.agent ? `, "agent": ${JSON.stringify(opts.agent)}` : "";
   return `# 記憶の整理役
 

@@ -33,7 +33,7 @@ Conductor と Runner は `connection.json` の `operations` を参照する。�
 
 GitHub CLI のログインは各ホストで行う。`operations.github_auth_hosts` を指定した場合だけ、配列にある SSH ホスト名同士で認証切れを検知すると、有効な端末からトークンを渡してログインする。受信側の `hosts.yml` にトークンが平文で残るため、同じ人が管理する信頼済みホストに限定する。Hub の登録情報から許可は推測しない。
 
-クラウド上では `QT_REPOSITORY` と必要に応じて `QT_ORGANIZER_ENVIRONMENT_ID` を使う。別のリポジトリを指定したときは元の環境 ID や監視先を引き継がない。`qt-connection export` に運用設定は含めない。
+クラウド上では `QT_REPOSITORY` を使う。記憶の整理役の担当は [Console で指定する](memory-review.md)。別のリポジトリを指定したときは元の環境 ID や監視先を引き継がない。`qt-connection export` に運用設定は含めない。
 
 ## 手元で設定する
 

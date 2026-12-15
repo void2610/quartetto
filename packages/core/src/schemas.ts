@@ -271,6 +271,7 @@ export const leaseCreateSchema = z.object({
 export const workerDispatchSchema = leaseCreateSchema
   .extend({
     task_id: leaseCreateSchema.shape.task_id.unwrap().unwrap(),
+    monitor_owner: z.string().trim().min(1).max(200).optional(),
     start: workerBriefSchema,
   })
   .strict();

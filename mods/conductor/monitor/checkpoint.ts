@@ -1,4 +1,5 @@
 import type { MonitorCheckpoint, MonitorNotice } from "@quartetto/core/pure/conductor-inbox";
+import { type OrganizerState, organizerState, restoreOrganizer } from "../src/organizer.js";
 import { type ConductorState, type WakeEvent, emptyWakeQueue, state } from "../src/state.js";
 
 const fields = [
@@ -53,6 +54,8 @@ function notice(e: WakeEvent): MonitorNotice {
 export function restore(checkpoint: MonitorCheckpoint) {
   const { cursor, snapshot, waits } = checkpoint;
   state.eventCursor = String(cursor);
+  if (snapshot.organizer && typeof snapshot.organizer === "object")
+    restoreOrganizer(structuredClone(snapshot.organizer) as Partial<OrganizerState>);
   state.wakeQueue = emptyWakeQueue();
   state.wakeQueue.primaryWaits = structuredClone(waits);
   if (Array.isArray(snapshot.seen)) state.wakeQueue.seen = snapshot.seen;
@@ -74,6 +77,7 @@ export function checkpointBody(owner: string, base: MonitorCheckpoint) {
     queue.primaryWaits?.[task_id] ? [] : [{ task_id, since: wait.since }],
   );
   const snapshot: Record<string, unknown> = {
+    organizer: structuredClone(organizerState()),
     seen: queue.seen,
     pendingUsageNotice: queue.pendingUsageNotice,
   };

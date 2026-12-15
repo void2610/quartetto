@@ -108,6 +108,8 @@ Cloudflare のリソースや AI の利用には契約に応じて費用が発�
 - **Relay** はホストから Hub に接続して、利用できる CLI や API キーの名前を報告します。
 - **Runner** は Conductor または `./quartetto request` からの[起動依頼](docs/design/worker-starts.md)を受け取り、Worker の起動、追加指示、停止、終了報告を担当します。依頼元のセッションを閉じても実行を続けられます。タスクを登録しただけでは起動しません。
 
+[記憶の整理役](docs/design/memory-review.md)を自動で動かすには、Console の「記憶」で担当を選びます。未設定の間は自動整理を保留します。
+
 ## Conductor との通信
 
 [監視プロセス](docs/design/conductor-inbox.md)が Console の発言を受け取り、Hub に通知を保存します。「現状確認」と「一時停止」は Conductor の会話が閉じている間も操作できます。通常の発言は、`/v1/conductor/inbox` を通じて会話に届きます。

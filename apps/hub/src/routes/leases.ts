@@ -533,7 +533,7 @@ export function leaseRoutes() {
       throw new ApiError("validation_failed", "起動依頼は /v1/starts/dispatch に登録してください");
     const input = dispatch
       ? workerDispatchSchema.parse(body)
-      : { ...leaseCreateSchema.parse(body), start: undefined };
+      : { ...leaseCreateSchema.parse(body), start: undefined, monitor_owner: undefined };
     if (input.start) checkBrief(input.start.acceptance);
     const db = c.env.DB;
     const project = await db
@@ -549,12 +549,15 @@ export function leaseRoutes() {
     if (input.task_id) {
       const task = await getTask(db, input.task_id);
       organizer = taskOut(task).data.organizer === true;
+      const principal = c.get("principal");
+      const monitor =
+        principal.kind === "connection_key" && principal.role === "hub" && input.monitor_owner;
       if (
         input.start &&
         organizer &&
-        (c.get("principal").kind !== "hub_token" || input.project_id !== "quartetto")
+        ((principal.kind !== "hub_token" && !monitor) || input.project_id !== "quartetto")
       )
-        throw new ApiError("forbidden", "整理役の起動は管理者に限ります");
+        throw new ApiError("forbidden", "整理役の起動は管理者か監視の担当に限ります");
       await assertWorkerAdmission(
         db,
         input.project_id,
@@ -594,6 +597,7 @@ export function leaseRoutes() {
           ? {
               requestId: `start_${leaseId}`,
               host,
+              monitorOwner: organizer ? input.monitor_owner : undefined,
               input: {
                 ...input.start,
                 origin: "conductor",
@@ -622,6 +626,8 @@ export function leaseRoutes() {
       );
       if (!ok && input.start?.from_lease_id)
         throw new ApiError("stale_base", "引き継ぎ元か担当の空き状況が変わっています");
+      if (!ok && reserved?.monitorOwner)
+        throw new ApiError("stale_base", "監視の担当、整理役の設定、または空き状況が変わりました");
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する
       if (!reserved)

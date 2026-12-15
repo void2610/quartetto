@@ -36,7 +36,8 @@ async function readSession(caps: Caps, hubUrl: string, now: Date) {
   }
 }
 
-export function createMonitor(caps: Caps, hubUrl: string, owner: string) {
+export function createMonitor(runtime: Caps, hubUrl: string, owner: string) {
+  const caps = { ...runtime, monitorOwner: owner };
   if (caps.runtime !== "monitor") throw new Error("監視用の実行環境が必要です");
   const post = (path: string, body: unknown = { owner }) =>
     hubPost(caps.fetch, hubUrl, `/v1/monitor/${path}`, body);
