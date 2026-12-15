@@ -235,6 +235,11 @@ const adapters = {
   },
   "claude-cloud": { legacy: { environment_id: "string" }, profile: claudeSession },
 } as const;
+export type ThreadKind = {
+  [K in keyof typeof adapters]: (typeof adapters)[K]["profile"] extends { session: "browser" }
+    ? K
+    : never;
+}[keyof typeof adapters];
 export const WORKER_PROFILES = Object.fromEntries(
   Object.entries(adapters).map(([k, v]) => [k, v.profile]),
 ) as Readonly<Record<WorkerKind, WorkerProfile>>;

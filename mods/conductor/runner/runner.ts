@@ -1,11 +1,10 @@
-import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import {
   DEFAULT_RUNNER_KIND,
   RUNNER_KINDS,
   isRunnerKind,
 } from "@quartetto/core/pure/worker-profile";
 import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
-import { runQtMuse } from "../src/adapters/muse.js";
+import { runnerProfile, threadUrl } from "@quartetto/core/pure/worker-target";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "../src/exec-context.js";
@@ -20,6 +19,7 @@ import {
 import { startLeasedWorker } from "../src/worker-start.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
+import { restoreThread, runnerBinding } from "./thread.js";
 
 interface Start {
   kind?: string;
@@ -59,11 +59,18 @@ async function runPass(
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
-  const kinds = RUNNER_KINDS.filter((kind) => kind !== "muse" || caps.museControl).join(",");
+  const bindings = new Map(
+    RUNNER_KINDS.flatMap((kind) => {
+      const binding = runnerBinding(caps, kind);
+      return binding ? [[kind, binding] as const] : [];
+    }),
+  );
+  const kinds = [...bindings.keys()].join(",");
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
     const activity = details.activity as Obj | undefined;
     const ref = details.external_ref as Obj | undefined;
+    const thread = runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.thread;
     if (
       status === row.status &&
       (details.result as Obj | undefined)?.permission_digest === row.result?.permission_digest &&
@@ -73,7 +80,7 @@ async function runPass(
           activity.last_activity_at === row.last_activity_at)) &&
       (!ref ||
         (ref.pid === row.external_ref?.pid &&
-          ref.task_url === row.external_ref?.task_url &&
+          (!thread || threadUrl(thread, ref) === threadUrl(thread, row.external_ref)) &&
           ref.cancel_requested === row.external_ref?.cancel_requested))
     )
       return {};
@@ -94,11 +101,12 @@ async function runPass(
     const self = await caps.selfHost?.();
     const ssh = String(ctx.worker.config.ssh_host);
     const local = projectLocalOf(ctx.project.config, ssh);
+    const binding = ctx.agent && isRunnerKind(ctx.agent.kind) ? bindings.get(ctx.agent.kind) : null;
     if (
       !ctx.agent ||
       !isRunnerKind(ctx.agent.kind) ||
-      (ctx.agent.kind === "muse" &&
-        (!caps.museControl || caps.museControl.host !== ctx.agent.config?.control_host)) ||
+      !binding ||
+      (binding.thread && binding.thread.control.host !== ctx.agent.config?.control_host) ||
       ctx.agent.kind !== (row.kind ?? DEFAULT_RUNNER_KIND) ||
       ctx.agent.kind !== (row.input.kind ?? DEFAULT_RUNNER_KIND) ||
       (ctx.provider?.id ?? null) !== (row.provider_id ?? null) ||
@@ -111,13 +119,13 @@ async function runPass(
       (local && !isSelfHost(local.host, self))
     )
       throw new Error("割り当てられた Worker、作業場所またはプロジェクトが一致しません");
-    return ctx;
+    return { ctx, thread: binding.thread };
   }
   async function start(row: Start) {
     let launched = false;
     let reported = false;
     try {
-      const ctx = await context(row);
+      const { ctx } = await context(row);
       if (row.task_status === "cancelled" || (ctx.task as Obj)?.status === "cancelled")
         throw new Error("依頼が取り消されています");
       await startLeasedWorker(caps, hubUrl, ctx, row.input, row.task_id, {
@@ -142,42 +150,34 @@ async function runPass(
   async function reconcile(row: Start) {
     const execution = await inspect(row, caps.processRun);
     const { ref } = execution;
-    const thread = execution.source === "thread";
-    const exit = thread ? undefined : execution.exit;
+    const exit = execution.source === "thread" ? undefined : execution.exit;
     const cancelled = row.task_status === "cancelled";
     if (exit === null && cancelled) {
       // run.sh は終了記録を書くため残し、確認した親の子プロセスだけに停止を頼む。
       await caps.processRun(["pkill", "-TERM", "-P", String(ref.pid)]);
       return;
     }
-    const ctx = await context(row);
-    if (thread) {
-      if (
-        ref.muse_control_host !== caps.museControl?.host ||
-        (row.external_ref?.muse_control_host &&
-          row.external_ref.muse_control_host !== ref.muse_control_host)
-      )
-        throw new Error("Muse の操作ホストが起動時と異なります");
-      // 起動の報告が Hub に届いていなくても、操作ホストが保存した URL で同じ会話に戻れる。
-      const url = row.external_ref?.task_url ?? (await runQtMuse(caps, ctx, ["lookup"])).task_url;
-      if (!isMuseThread(url)) throw new Error("Muse の起動先を確認できません");
-      ref.task_url = url;
-      if (row.external_ref?.cancel_requested === true) ref.cancel_requested = true;
-    }
+    const { ctx, thread } = await context(row);
+    if (thread) await restoreThread(thread, ctx, ref, row.external_ref);
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
     const adapter = adapterFor(caps, ctx);
     const run = await observeRun(caps, hubUrl, ctx, adapter, { running: exit === null, cancelled });
     if (!run) return;
     const { status, instruction } = run;
     if (thread && cancelled && status.state !== "finished") {
-      // Muse の停止ボタンを押せても、実際に動きが止まるまでは作業場所を解放しない。
       if (!row.external_ref?.cancel_requested) {
         await adapter.cancel(ctx);
         ref.cancel_requested = true;
-        return report(row, "held", { external_ref: ref, reason: "Muse の停止を確認しています" });
+        return report(row, "held", {
+          external_ref: ref,
+          reason: `${thread.label} の停止を確認しています`,
+        });
       }
-      if (status.state !== "working" || status.stop_visible !== false || status.busy !== false)
-        return report(row, "held", { external_ref: ref, reason: "Muse の停止を確認しています" });
+      if (!thread.control.stopped(status))
+        return report(row, "held", {
+          external_ref: ref,
+          reason: `${thread.label} の停止を確認しています`,
+        });
     }
     if (instruction?.state === "delivered" || instruction?.state === "sending") {
       const resumed = thread ? { ref } : await inspect(row, caps.processRun);

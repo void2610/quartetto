@@ -16,6 +16,7 @@ import { resolveHubUrl } from "../hub-url.js";
 import { NUDGE_STILL_MS } from "../lease-motion.js";
 import { state } from "../state.js";
 import { waitsOutsideConductor } from "../task-waiting.js";
+import type { ThreadControl } from "./registry.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
@@ -431,6 +432,17 @@ function forgetDoneNoReport(leaseId: string): void {
   if (!(leaseId in state.museDoneNoReport)) return;
   const { [leaseId]: _, ...rest } = state.museDoneNoReport;
   state.museDoneNoReport = rest;
+}
+
+export function museThreadControl(caps: Caps): ThreadControl | null {
+  if (!caps.museControl) return null;
+  return {
+    host: caps.museControl.host,
+    lookup: async (lease) => (await runQtMuse(caps, lease, ["lookup"])).task_url,
+    // 停止ボタンを押せても、パネル上の作業中表示が消えるまで作業場所は解放しない
+    stopped: (status) =>
+      status.state === "working" && status.stop_visible === false && status.busy === false,
+  };
 }
 
 export function createMuseAdapter(caps: Caps, now: () => number = Date.now): AgentAdapter {
