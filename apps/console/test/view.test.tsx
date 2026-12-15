@@ -2670,9 +2670,12 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     expect(fit?.textContent).toContain("対応ホストはありません");
     const bundle = fit?.querySelector(".rd-bundle-btn") as HTMLButtonElement;
     expect(bundle.textContent).toContain("要件を満たさないホスト 4");
+    const panel = document.getElementById(bundle.getAttribute("aria-controls") ?? "");
     expect(bundle.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hasAttribute("inert")).toBe(true);
     fireEvent.click(bundle);
     expect(bundle.getAttribute("aria-expanded")).toBe("true");
+    expect(panel?.hasAttribute("inert")).toBe(false);
     const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
     expect(rows[0]).toContain("mac-a");
     expect(rows[0]).toContain("key:anthropic-api");
