@@ -71,6 +71,15 @@ Console の「リソース」で「接続用の鍵」を開くと、端末別の
 
 Hub の運用者は、管理用トークンを配布せずに端末を登録できる。`CONNECTION_INVITES` はデプロイ時に限り設定するシークレットで、Hub の配信元、発行時刻と最大 12 件の招待のハッシュ・鍵 ID・端末名・用途を含む。招待の平文や端末の鍵は含めない。発行から 15 分だけ同じ Hub の `/v1/connections/redeem` へ引き換えを申請できる。用途や登録ホストの照合と引き換えは通常の招待と共通で、使用済み・失効済みの ID は再利用できない。
 
+`qt-connection prepare` は新しい非公開フォルダに `端末名-用途.invite` と `hashes.json` を分けて保存する。管理者は配信先の Worker を確認し、`apps/hub` で以下のように設定する。
+
+```sh
+qt-connection prepare https://hub.example.org ~/quartetto-invites mac-a/relay mac-a/hub mac-b/runner
+pnpm exec wrangler secret put CONNECTION_INVITES < ~/quartetto-invites/hashes.json
+```
+
+端末には対応する `.invite` だけを安全な経路で渡して `qt-connection join` と `check` を行う。引き換えが終わったら `pnpm exec wrangler secret delete CONNECTION_INVITES` で取り下げ、招待を保存したフォルダを破棄する。配信用のファイルや招待はソース管理に入れない。
+
 一覧には引き換え時に登録される。未使用の招待はシークレットを削除すると無効になる。発行済みの端末鍵の失効は管理 API で行う。
 
 ## 管理端末から招待する
