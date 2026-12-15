@@ -88,6 +88,9 @@ Hub と Console を別々に配信した場合も、Conductor は同じ環境の
 
 ## 常駐と対話
 
+起動元のリポジトリが運用設定と一致する場合は、ローカルの既定ブランチに含まれる Worker プラグインを使う。
+プラグインの更新は、そのブランチにコミットを取り込んでから起動する Worker に反映する。
+
 `./quartetto start` はログインユーザーの [launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) または [systemd](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) にジョブを登録する。OS の管理者権限や Nix は使わない。Mac では GUI にログインし、たとえば `~/src/quartetto` のように常駐ジョブから読める場所に clone する。Linux では systemd のユーザーセッションが必要。起動時に使った Node.js、PATH、チェックアウトの場所を変更する場合は一度 `stop` して再登録する。
 
 ```sh

@@ -13,7 +13,7 @@ import {
   serviceName,
 } from "@quartetto/connection/service";
 import { buildPlist } from "@quartetto/qt-gui-run/plist";
-import { type Env, paths, root } from "./config.js";
+import { type Env, origin, paths, root } from "./config.js";
 
 const entry = {
   relay: "tools/relay-agent/src/cli.ts",
@@ -22,12 +22,19 @@ const entry = {
 } satisfies Record<Service, string>;
 
 export function jobEnvironment(env: Env, host: string) {
+  const repo = origin();
+  const checkout: Record<string, string> = {};
+  if (repo) {
+    checkout.QT_WORKER_CHECKOUT = root;
+    checkout.QT_WORKER_ORIGIN = `https://github.com/${repo}.git`;
+  }
   const path = [
     join(root, "tools/instance/bin"),
     dirname(process.execPath),
     ...executableDirectories(env),
   ];
   return {
+    ...checkout,
     PATH: [...new Set(path)].join(delimiter),
     QT_CONNECTION_FILE: paths(env).file,
     QT_RELAY_HOST: host,
