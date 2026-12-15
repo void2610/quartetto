@@ -1,4 +1,4 @@
-import { API_AUTH_ENVS } from "@quartetto/core/pure/agents-hosts";
+import { API_AUTH_ENVS, validProviderKeyFile } from "@quartetto/core/pure/agents-hosts";
 // Conductor と同じ契約枠を使わないよう API キーで claude -p を裏に走らせる。config.base_url のある行は Anthropic 互換の提供元につなぐ
 import {
   type AgentAdapter,
@@ -73,8 +73,9 @@ export const claudeApiSpec: HeadlessCliSpec = {
   ],
   runCommand(lease, opts) {
     const keyName = leaseConfigString(lease, "api_key_file");
-    // 提供先の行は鍵のファイルの名前だけを持つ。パスで書かれた古い行はそのまま読む
-    const keyFileRaw = keyName.includes("/") ? keyName : `~/.config/quartetto/keys/${keyName}`;
+    if (!validProviderKeyFile(keyName)) throw new Error("config.api_key_file が不正です");
+    const explicit = keyName.includes("/");
+    const keyFileRaw = explicit ? keyName : `~/.config/quartetto/providers/${keyName}`;
     const keyFile = hostPath(keyFileRaw);
     const baseUrl = baseUrlOf(lease);
     const authEnv = leaseConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
@@ -96,12 +97,16 @@ export const claudeApiSpec: HeadlessCliSpec = {
     // env コマンドの引数には鍵を載せず、シェルの代入で子プロセスに渡す。
     const claude = [...env, claudeInvocation(lease, opts, providerModel ?? opts.model)].join(" ");
     // 鍵は台のファイルから実行のたびに読む。claude-sdk-chat の設定は plutil、それ以外は中身そのもの (空白は tr で落とす)
+    const raw = (file: string) => `tr -d '[:space:]' < ${file} 2>/dev/null`;
+    // 専用の置き場にファイルが無い場合だけ、旧設定の鍵を使う。
     const readKey = isSdkChatConfig(keyFileRaw)
       ? `plutil -extract apiKey raw -o - ${keyFile} 2>/dev/null`
-      : `tr -d '[:space:]' < ${keyFile} 2>/dev/null`;
+      : explicit
+        ? raw(keyFile)
+        : `if [ -e ${keyFile} ]; then ${raw(keyFile)}; else ${raw(hostPath(`~/.config/quartetto/keys/${keyName}`))}; fi`;
     return [
       `{ ${clearClaudeEnvironment}; KEY=$(${readKey})`,
-      `if [ -z "$KEY" ]; then echo "API キーを ${keyFile.replace(/"/g, "")} から読めません" >&2; (exit 96)`,
+      `if [ -z "$KEY" ]; then echo "API キーを読めません" >&2; (exit 96)`,
       `else ${claude}`,
       "fi; }",
     ].join("; ");

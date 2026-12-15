@@ -211,6 +211,16 @@ describe("claude-api アダプター", () => {
     expect(run).not.toContain("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
   });
 
+  it("既存の提供先の設定でも端末用の鍵は選べない", async () => {
+    const { caps } = fakeCaps();
+    const lease = providerCtx("ANTHROPIC_AUTH_TOKEN");
+    if (!lease.provider) throw new Error("設定がありません");
+    const provider = { ...lease.provider, api_key_file: "~/.config/quartetto/keys/hub" };
+    await expect(
+      createClaudeApiAdapter(caps).start({ ...lease, provider }, "test", { model: "sonnet" }),
+    ).rejects.toThrow("api_key_file");
+  });
+
   it("base_url のある行は提供元へつなぎ、鍵・モデル・余分な通信の止めを渡して Anthropic の鍵を残さない", async () => {
     const { caps, scripts } = fakeCaps();
     const out = await createClaudeApiAdapter(caps).start(
@@ -221,6 +231,7 @@ describe("claude-api アダプター", () => {
     const run = decodedLaunch(scripts);
     // 鍵はファイルの中身そのもの (claude-sdk-chat の設定ではないので plutil を使わない)
     expect(run).toContain("tr -d '[:space:]' < \"$HOME\"/'.config/quartetto/keys/provider-a'");
+    expect(run).toContain(".config/quartetto/providers/provider-a");
     expect(run).not.toContain("plutil");
     expect(run).toContain(
       "unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL",

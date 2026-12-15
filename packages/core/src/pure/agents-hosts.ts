@@ -1,3 +1,4 @@
+import { CONNECTION_ROLES } from "./connection.js";
 import { satisfies, satisfiesAll } from "./labels.js";
 // エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
 import { instructionTiming } from "./worker-instruction.js";
@@ -52,10 +53,30 @@ export interface ProviderShape {
   model: string | null;
 }
 
+// 端末用の鍵と API キーが同じディレクトリにある環境でも、端末の権限を外部に渡さない。
+const reservedKeys = new Set<string>([
+  ...CONNECTION_ROLES,
+  "admin",
+  "connection.json",
+  "instance.json",
+]);
+
+export function providerKeyName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]*$/.test(name) && !reservedKeys.has(name);
+}
+
+export function validProviderKeyFile(file: string): boolean {
+  if (!file.includes("/")) return providerKeyName(file);
+  if (!(file.startsWith("/") || file.startsWith("~/")) || /[\0\r\n]/.test(file)) return false;
+  const parts = file.split("/");
+  return !parts.includes("..") && providerKeyName(parts.at(-1) ?? "");
+}
+
 /** 提供先の行の欠けを鍵の名前で返す */
 export function providerConfigProblems(provider: ProviderShape): string[] {
   const problems: string[] = [];
-  if (!provider.api_key_file) problems.push("api_key_file");
+  if (!provider.api_key_file || !validProviderKeyFile(provider.api_key_file))
+    problems.push("api_key_file");
   if (!(PROVIDER_AUTH_ENVS as readonly string[]).includes(provider.auth_env)) {
     problems.push("auth_env");
   }
