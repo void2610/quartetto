@@ -1,4 +1,8 @@
-import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
+import {
+  DEFAULT_RUNNER_KIND,
+  RUNNER_KINDS,
+  isRunnerKind,
+} from "@quartetto/core/pure/worker-profile";
 import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
@@ -16,6 +20,8 @@ import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
 
 interface Start {
+  kind?: string;
+  provider_id?: string | null;
   request_id: string;
   task_id: string;
   lease_id: string;
@@ -49,6 +55,7 @@ async function runPass(
   outbox: ReturnType<typeof openOutbox>,
 ) {
   const path = `/v1/runner/${host}`;
+  const kinds = RUNNER_KINDS.join(",");
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
     const activity = details.activity as Obj | undefined;
@@ -80,7 +87,12 @@ async function runPass(
     const ssh = String(ctx.worker.config.ssh_host);
     const local = projectLocalOf(ctx.project.config, ssh);
     if (
-      ctx.agent?.kind !== RUNNER_KIND ||
+      !ctx.agent ||
+      !isRunnerKind(ctx.agent.kind) ||
+      ctx.agent.kind !== (row.kind ?? DEFAULT_RUNNER_KIND) ||
+      ctx.agent.kind !== (row.input.kind ?? DEFAULT_RUNNER_KIND) ||
+      (ctx.provider?.id ?? null) !== (row.provider_id ?? null) ||
+      (row.input.provider_id && ctx.provider?.id !== row.input.provider_id) ||
       ctx.host?.id !== host ||
       ctx.lease.task_id !== row.task_id ||
       ctx.project.id !== row.input.project_id ||
@@ -200,7 +212,7 @@ async function runPass(
             : status.state;
     return report(row, "failed", { ...details, reason: reason || `exit ${exit}` });
   }
-  const { owned, queued } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`)) as {
+  const { owned, queued } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`, { kinds })) as {
     owned: Start[];
     queued: string[];
   };
@@ -222,7 +234,12 @@ async function runPass(
   }
   for (const key of queued) {
     try {
-      const { start: row } = (await hubPost(caps.fetch, hubUrl, `${path}/${key}/claim`, {})) as {
+      const { start: row } = (await hubPost(
+        caps.fetch,
+        hubUrl,
+        `${path}/${key}/claim?kinds=${encodeURIComponent(kinds)}`,
+        {},
+      )) as {
         start: Start | null;
       };
       if (row) await start(row);

@@ -31,12 +31,16 @@ JSON
 pnpm -s qt:request status readme-review-01
 ```
 
+### Worker の指定
+
+`kind` は `codex`（省略時）、`antigravity`（agy）、`claude-api` から選ぶ。`claude-api` に限り `provider_id` で登録済みの提供先を指定できる。省略時は空き、ホストにある鍵と設定した優先順で選ぶ。鍵や接続先の URL は依頼に含めない。接続した Runner が申告する `kinds` と Worker のプロファイルの両方に合う依頼だけが対象になる。種類の申告がない Runner には Codex だけを割り当てる。
+
 ## Mac での実行と復旧
 
-Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。Codex が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
+Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
-- 対象は自ホストの Codex だけ。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
-- 起動直前に `~/.local/share/quartetto/codex/<lease ID>/owner.json` に依頼、タスク、lease、起動先を保存する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
+- 自ホストで実行できる CLI を対象にする。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
+- 起動直前に `~/.local/share/quartetto/<kind>/<lease ID>/owner.json` に依頼、タスク、lease、種類、提供先、起動先を保存する。Mac の GUI セッションでは起動を仲介したコマンドと Worker の PID が異なるため、実行中のシェルが記録した PID を照合する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
 - 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
 - 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。起動記録そのものが失われた場合は人による確認が必要。
 - `apps/hub/test/starts.test.ts` は隔離した Hub とテスト用 CLI で二重登録、競合、起動直後の強制終了、PID の不一致、引き継ぎ、実行ファイルがない場合の回収を確かめる。

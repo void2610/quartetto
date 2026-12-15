@@ -1,7 +1,11 @@
 import { generateId, leasePatchSchema } from "@quartetto/core";
 import { activityLine } from "@quartetto/core/pure/console";
 import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
-import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
+import {
+  DEFAULT_RUNNER_KIND,
+  isRunnerKind,
+  workerProfile,
+} from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { z } from "zod";
 import { notifyConsoleView } from "../console-inbox.js";
@@ -18,6 +22,8 @@ const request = z
   .object({
     request_id: id,
     project_id: id,
+    kind: z.string().refine(isRunnerKind, "Runner が扱えない種類です").optional(),
+    provider_id: id.optional(),
     goal: z.string().trim().min(1).max(8000),
     acceptance: z.array(z.string().trim().min(1).max(1000)).min(1).max(20),
     human_message_id: z
@@ -25,7 +31,19 @@ const request = z
       .regex(/^con_[0-9a-f]{16}$/)
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.provider_id || workerProfile(v.kind ?? DEFAULT_RUNNER_KIND)?.model === "api", {
+    message: "提供先は API を使う種類でだけ指定できます",
+    path: ["provider_id"],
+  });
+
+// 種類を通知しない Runner は Codex の作業だけを引き継げる。
+function supported(kinds?: string) {
+  return kinds === undefined ? [DEFAULT_RUNNER_KIND] : kinds.split(",").filter(isRunnerKind);
+}
+const supportedSql =
+  "COALESCE(json_extract(s.input,'$.kind'),?) IN (SELECT value FROM json_each(?))";
+
 const report = z
   .object({
     lease_id: id,
@@ -49,6 +67,7 @@ interface Row {
   reason: string | null;
   lease_id: string | null;
   host_id: string | null;
+  provider_id: string | null;
   external_ref: string | null;
   activity_text: string | null;
   last_activity_at: string | null;
@@ -58,15 +77,17 @@ interface Row {
   version: number;
 }
 
-const select = `SELECT s.*,t.status AS task_status,t.project_id,l.external_ref,l.activity_text,l.last_activity_at
+const select = `SELECT s.*,t.status AS task_status,t.project_id,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
  FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN leases l ON s.lease_id=l.id`;
 const find = (db: D1Database, key: string) =>
   db.prepare(`${select} WHERE s.request_id=?`).bind(key).first<Row>();
 function view(row: Row | null) {
   if (!row) throw notFound("start");
+  const input = JSON.parse(row.input) as z.infer<typeof request>;
   return {
     ...row,
-    input: JSON.parse(row.input),
+    kind: input.kind ?? DEFAULT_RUNNER_KIND,
+    input,
     external_ref: row.external_ref ? JSON.parse(row.external_ref) : null,
     result: row.result ? JSON.parse(row.result) : null,
   };
@@ -135,11 +156,13 @@ async function register(env: Env, input: z.infer<typeof request>) {
   return view(await find(db, key));
 }
 
-async function claim(env: Env, host: string, key: string) {
+async function claim(env: Env, host: string, key: string, kinds: readonly string[]) {
   const db = env.DB;
   const row = await find(db, key);
   if (!row) throw notFound("start");
   if (row.status !== "queued") return null;
+  const { input, kind } = view(row);
+  if (!isRunnerKind(kind) || !kinds.includes(kind)) return null;
   const wait = async (reason: string) => {
     await db
       .prepare(
@@ -158,7 +181,7 @@ async function claim(env: Env, host: string, key: string) {
       .run();
     return null;
   }
-  if (row.task_status !== "open" || row.project_id !== JSON.parse(row.input).project_id)
+  if (row.task_status !== "open" || row.project_id !== input.project_id)
     return wait("task_changed");
   const project = await db
     .prepare("SELECT config,status FROM projects WHERE id=?")
@@ -167,12 +190,19 @@ async function claim(env: Env, host: string, key: string) {
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
   const candidates = (await computeCandidates(db, requires, row.project_id)).filter(
-    (c) => c.kind === RUNNER_KIND && c.host_id === host,
+    (c) =>
+      c.kind === kind &&
+      c.host_id === host &&
+      (!input.provider_id || c.provider_id === input.provider_id),
   );
   const candidate = candidates.find((c) => c.available);
-  if (!candidate) return wait(candidates[0]?.reason ?? `no_${RUNNER_KIND}_candidate`);
+  if (!candidate) return wait(candidates[0]?.reason ?? `no_${kind}_candidate`);
   const leaseId = generateId("lease");
-  const placement = { agentId: candidate.agent_id, providerId: null, hostId: host };
+  const placement = {
+    agentId: candidate.agent_id,
+    providerId: candidate.provider_id,
+    hostId: host,
+  };
   const acquired = await tryAcquire(db, leaseId, placement, row.project_id, row.task_id, key);
   if (!acquired) return wait("project_busy");
   await recomputeTaskState(env, row.task_id);
@@ -300,14 +330,18 @@ export function startRoutes() {
   });
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
+    const kinds = JSON.stringify(supported(c.req.query("kinds")));
     const owned = await db
-      .prepare(`${select} WHERE s.host_id=? AND s.status IN ('starting','running','held')`)
-      .bind(c.req.param("host"))
+      .prepare(
+        `${select} WHERE s.host_id=? AND s.status IN ('starting','running','held') AND ${supportedSql}`,
+      )
+      .bind(c.req.param("host"), DEFAULT_RUNNER_KIND, kinds)
       .all<Row>();
     const queued = await db
       .prepare(
-        "SELECT request_id FROM worker_starts WHERE status='queued' ORDER BY updated_at,request_id LIMIT 8",
+        `SELECT request_id FROM worker_starts s WHERE status='queued' AND ${supportedSql} ORDER BY updated_at,request_id LIMIT 8`,
       )
+      .bind(DEFAULT_RUNNER_KIND, kinds)
       .all<{ request_id: string }>();
     return c.json({
       owned: owned.results.map(view),
@@ -315,7 +349,14 @@ export function startRoutes() {
     });
   });
   app.post("/runner/:host/:key/claim", async (c) =>
-    c.json({ start: await claim(c.env, c.req.param("host"), c.req.param("key")) }),
+    c.json({
+      start: await claim(
+        c.env,
+        c.req.param("host"),
+        c.req.param("key"),
+        supported(c.req.query("kinds")),
+      ),
+    }),
   );
   app.post("/runner/:host/:key/report", async (c) =>
     c.json(

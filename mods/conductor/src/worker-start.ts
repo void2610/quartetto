@@ -123,8 +123,8 @@ export async function startLeasedWorker(
       model,
       ...(beforeLaunch
         ? {
-            beforeLaunch: async (dir: string) => {
-              await beforeLaunch({ ...ctx.lease.external_ref, ...ref, run_dir: dir });
+            beforeLaunch: async (launch: Obj) => {
+              await beforeLaunch({ ...ctx.lease.external_ref, ...ref, ...launch });
               mayBeRunning = true;
             },
           }

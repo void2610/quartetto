@@ -171,7 +171,7 @@ export const claudeApiSpec: HeadlessCliSpec = {
       workerPluginDirArg(lease),
       model ? `--model ${shellQuote(model)}` : "",
       opts.resumeSessionId ? `--resume ${shellQuote(opts.resumeSessionId)}` : "",
-      `< ${shellQuote(`${opts.dir}/${promptFile}`)}`,
+      `< ${shellQuote(`${opts.dir}/${promptFile}.json`)}`,
     ]
       .filter(Boolean)
       .join(" ");
@@ -239,16 +239,15 @@ export function createClaudeApiAdapter(caps: Caps): AgentAdapter {
           `${paths.repoDir} に未コミットの変更が ${dirty[1]} 件あるため起動しませんでした。変更を片付けてから始め直してください`,
         );
       }
-      const started = await base.start(lease, brief, { ...options, model: model || undefined });
       const workdir = out.match(/QT_WORKDIR=(.*)/)?.[1]?.trim();
-      return {
-        external_ref: {
-          ...started.external_ref,
-          ...(workdir ? { workdir } : {}),
-          branch,
-          branch_created: makeBranch,
-        },
-      };
+      const checkout = { ...(workdir ? { workdir } : {}), branch, branch_created: makeBranch };
+      const beforeLaunch = options?.beforeLaunch;
+      const started = await base.start(lease, brief, {
+        ...options,
+        model: model || undefined,
+        ...(beforeLaunch ? { beforeLaunch: (ref) => beforeLaunch({ ...ref, ...checkout }) } : {}),
+      });
+      return { external_ref: { ...started.external_ref, ...checkout } };
     },
 
     async cancel(lease) {
