@@ -12,6 +12,7 @@ import {
 import { instructionTiming } from "@quartetto/core/pure/worker-instruction";
 import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react";
 import { AgentAvatar } from "./agent-logo.js";
+import { ConnectionKeys } from "./connection-keys.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
 import {
   PrimaryBadge,
@@ -417,6 +418,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             ) : null}
           </>
         )}
+        <ConnectionKeys now={now} />
       </div>
     </div>
   );

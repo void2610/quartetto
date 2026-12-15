@@ -4314,6 +4314,52 @@ a.rd-row-name:hover {
 .rd-bundle-label {
   flex: 1;
 }
+.rd-keys {
+  padding: 0;
+  overflow: hidden;
+}
+.rd-keys .rd-bundle-btn {
+  padding: 14px;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-20);
+  color: var(--text);
+}
+.rd-keys .rd-bundle-btn:hover,
+.rd-key .icon-button:hover {
+  background: var(--surface-strong);
+}
+.rd-keys .rd-bundle-rows {
+  padding-inline: 14px;
+}
+.rd-keys .rd-empty,
+.rd-key:first-child {
+  border-top: 1px solid var(--line);
+}
+.rd-keys .rd-empty {
+  padding-block: 14px;
+}
+.rd-key-info {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1;
+}
+.rd-key .icon-button,
+.rd-key-meta {
+  color: var(--muted);
+}
+.rd-key-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-8);
+  font-size: var(--fs-12);
+  line-height: var(--lh-16);
+  font-variant-numeric: tabular-nums;
+}
+.rd-key-meta time {
+  white-space: nowrap;
+}
 .rd-reveal {
   display: grid;
   grid-template-rows: 1fr;
