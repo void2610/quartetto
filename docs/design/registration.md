@@ -37,7 +37,7 @@ Worker のもとはエージェントと台の2つで、組の行は持たない
 
 ## pools
 
-`PUT /v1/pools/:id`（`qt_pool_put`）は、新しく作る pool では `capacity`（上限なしは `null`）・`paused_until`（止めていなければ `null`）・`description` が必須。既にある pool では渡した項目だけを変える。使用量の報告（mod の見回り）が `usage` と `paused_until` だけを書き、容量の設定を上書きしないため。`usage` は測った値で、作るときに無ければ未計測（`null`）。道具の `qt_pool_put` では `capacity`・`paused_until`・`description` を毎回渡す。
+`PUT /v1/pools/:id`（`qt_pool_put`）は、新しく作る pool では `capacity`（上限なしは `null`）・`paused_until`（止めていなければ `null`）・`description` が必須。既にある pool では渡した項目だけを変える。使用量の報告（監視プロセス）が `usage` と `paused_until` だけを書き、容量の設定を上書きしないため。`usage` は測った値で、作るときに無ければ未計測（`null`）。道具の `qt_pool_put` では `capacity`・`paused_until`・`description` を毎回渡す。
 
 ## memories
 

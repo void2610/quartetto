@@ -159,7 +159,7 @@ Access は試験用の鍵で通し、撮り終えると一時の設定と鍵を�
 tools/console-shot/run.sh <画像を置くフォルダ>
 ```
 
-- Console の伝言の配達: mod が Conductor の会話に入ったと確かめた時刻を Hub の `console_messages.delivered_at`（migration 0011、POST `/v1/console/messages/:id/delivered`）に記録し、渡し直しを諦めたら `delivery_failed_at` に記録する。Console の吹き出しは「送信済み → 受け取り（Hub）→ Conductor に届いた 時刻」を出し、3分たっても届かなければ「まだ Conductor に届いていません」、失敗が記録されていれば「届けられませんでした」を赤で出す。
+- [Console の発言](design/conductor-inbox.md)は監視プロセスが Hub に保存する。会話側から `POST /v1/conductor/inbox/ack` で配信結果を受け取ると、Hub が `console_messages.delivered_at` または `delivery_failed_at` に記録する。Console の吹き出しは「送信済み → 受け取り（Hub）→ Conductor に届いた 時刻」を出し、3分たっても届かなければ「まだ Conductor に届いていません」、失敗が記録されていれば「届けられませんでした」を赤で出す。
 
 ## Console のログインがすぐ切れるとき
 
@@ -257,7 +257,7 @@ Hub の道具も、返す量を必要な分に絞ります。`qt_lease_list` は
 
 - タスクを人間待ちにする（`data.waiting_on: "human"`）ときは、人間にしてほしいことを `data.human_action` に1行で書く。無ければ mod の `qt_task_create` / `qt_task_update` が止める。Console の判断待ちは題名でなく `human_action` を主に出す。
 - マージを待つだけのタスク（PR が開いているだけ）は人間待ちにしない。マージは人間が行うが、それは Console の PR の欄で知らせる。
-- 新しい人間待ち（`waiting_on: human` のタスク・open な `question_to_human`）は、mod の見回りが人間の端末（スマホ）へ知らせる。Mac の `~/.claude/notify.sh Notification` を `$.process.run` で呼び、標準入力の `{"message": ...}` に「人の手の作業 N件・判断 N件：先頭の1件の頭 ほか」を渡す。同じ見回りの分は1通に束ね、id ごとに1回だけ（セッション内で覚える）。夜中も止めない。スクリプトが無いホストでは何もせず、知らせたら Hub の events に `human.notified` を残す。topic（通知先）はリポジトリに書かない。
+- 新しい人間待ち（`waiting_on: human` のタスク・open な `question_to_human`）は、監視プロセスが人間の端末（スマホ）へ知らせる。Mac の `~/.claude/notify.sh Notification` を `$.process.run` で呼び、標準入力の `{"message": ...}` に「人の手の作業 N件・判断 N件：先頭の1件の頭 ほか」を渡す。同じ見回りの分は1通に束ね、id ごとに1回だけ（セッション内で覚える）。夜中も止めない。スクリプトが無いホストでは何もせず、知らせたら Hub の events に `human.notified` を残す。topic（通知先）はリポジトリに書かない。
 - 人間が Console でそのタスクに返信（note、ref がタスク）するか「完了にする」（go）を送ると、Hub がその場で `waiting_on` を `conductor` にして `human_action` を消し、判断待ちから外す。「詳しく聞く」の伝言では外さない。
 
 ## 人間の発言への返事を先にさせるガード
@@ -280,22 +280,22 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Claude の使用量
 
-- mod が見回りで5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
+- 監視プロセスが5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
 - 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude のエージェントへの `qt_exec_start` を止め、新しい作業は自動割り当てに任せる。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `usage_paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
 - G-17 は Claude の共有枠への明示指定に `claude_reason` を求める。理由は lease の `external_ref.claude_reason` に残る。通常の自動割り当てではこの共有枠を除く。
 - 使用量の水準にかかわらず、G-18 が Conductor の裏のエージェント（Agent）を、会話をまるごと引き継ぐ fork と、model に sonnet・haiku を書かない呼び出しで止める。fork は呼び出しのたびに Conductor の大きな会話を読み直し、model を省くと Conductor と同じ重いモデルで走るため。
 - 水準が変わったときだけ Conductor を起こす。前回の水準は Hub の `usage.level` に残るので、起動し直しても二度起こさない。Console はリソースの画面の「Claude の契約枠」のカードに出す。
-- 窓 (5時間・1週間) が 100% になったら、まず使用量と自動停止の期限を保存する。通知の失敗は起床キューに残し、期限内の見回りで通知だけを再送する。mod が Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
+- 窓 (5時間・1週間) が 100% になったら、まず使用量と自動停止の期限を保存する。失敗した通知は Hub の監視状態に残し、期限内の見回りで通知だけを再送する。監視プロセスが Console の会話に「Conductor は Claude の使用量の上限で HH:MM まで返事ができません。発言は受け取っていて、HH:MM に順に返事をします」を1回だけ出し (同じ上限では出し直さない)、Conductor の様子 (`usage_limit_until`) にも上限と戻る時刻を載せて Console が「上限で止まっている（HH:MM まで）」と出す。窓が戻ったら様子の上限は消える。
 
 ## Muse の使用量
 
 週間分を100%使っても追加トークンが残っていれば Muse に割り当てる。使用量の判定は週間分の消費中は週間分、追加分の消費中は追加分を基準にする。追加分も使い切った場合は、週間分のリセットまで別の候補に回す。
 
-Conductor は15分ごとに Muse の `control_host` に対応するホストで `qt-muse usage` を実行する。接続先はそのホストの `config.ssh_host` から取得する。ホストを特定できなければ前回の使用量を保つ。追加の枠に残量の表示があれば、Hub はその文を `remaining` に保存し、Console はリセット時刻の位置に表示する。
+監視プロセスは15分ごとに Muse の `control_host` に対応するホストで `qt-muse usage` を実行する。接続先はそのホストの `config.ssh_host` から取得する。ホストを特定できなければ前回の使用量を保つ。追加の枠に残量の表示があれば、Hub はその文を `remaining` に保存し、Console はリセット時刻の位置に表示する。
 
 ## agy の使用量
 
-- mod が見回りで5分ごとに、Conductor の稼働ホストで `agy usage --json` を流し、Hub の pool `google-pro`（agy のエージェントの pool）の `usage` に書く。枠はアカウントごとなので、どのホストで測っても同じ値になる。
+- 監視プロセスが5分ごとに、監視ホストで `agy usage --json` を流し、Hub の pool `google-pro`（agy のエージェントの pool）の `usage` に書く。枠はアカウントごとなので、どのホストで測っても同じ値になる。
 - agy の枠はモデルの組（Gemini と、Claude・GPT）ごとに 5時間・1週間の窓を持つ。エージェントの `config.model` が Claude か GPT ならその組を、無ければ既定のモデルが使う Gemini の組を、`five_hour`・`seven_day` の窓として書く。Console はリソースの画面の pool のカードと、agy のエージェントの詳しい画面に出す。
 - pool を止めることも、水準の変化で Conductor を起こすこともしない。
 

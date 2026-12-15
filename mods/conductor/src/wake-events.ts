@@ -46,7 +46,7 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
   for (const ev of eventsOut.items ?? []) {
     maxSeq = Math.max(maxSeq, ev.seq);
     if (ev.type === "worker.status") {
-      // mod が status の見回りから書いた分は、見回りの側で控えに入れ済み (同じ変化を2つの出どころから拾わない)
+      // 現地で確認した状態は同じ変化をイベントから重ねて通知しない。
       if (ev.payload.source === "mod") continue;
       if (await isOrganizerLeaseId(fetch, hubUrl, ev.lease_id)) continue;
       const runner = ev.payload.source === "runner";

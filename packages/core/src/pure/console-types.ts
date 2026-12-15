@@ -104,9 +104,9 @@ export interface ConsoleLeaseItem {
   latest_worker_status: string | null;
   /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */
   latest_worker_status_at: string | null;
-  /** mod の見回りが送った「いまの作業の1行」(120字まで)。まだ送られていなければ null */
+  /** Runner が報告した作業の要約(120字まで)。まだ送られていなければ null */
   activity_text: string | null;
-  /** Worker が最後に動いた時刻 (mod の見回りが送る)。まだ送られていなければ null */
+  /** Worker が最後に動いた時刻。まだ送られていなければ null */
   last_activity_at: string | null;
   /** タスクの人間向けの成果物の新しい順の先頭 (作業カードに出す)。snapshot の lease だけに付く */
   artifacts?: ConsoleArtifactBrief[];

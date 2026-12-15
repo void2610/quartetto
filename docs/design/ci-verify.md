@@ -23,12 +23,12 @@ G-11 は main への push とデプロイの前に `pnpm verify`（型検査・b
 
 ## 報告の受け取りの関門
 
-Worker が済みの報告でコミットを出したら、mod は `finished` で返す前にそのコミットの CI verify を見る（`mods/conductor/src/report-ci.ts` の `gateFinishedReport`。`qt_exec_status` と見回りの status の両方が通る）。対象は、CI verify を使うプロジェクト（push の関門が `verify/<sha>` を流すのと同じ条件）で、報告にそのリポジトリのコミットがある済みの報告だけである。返却済みの lease は受け取りが済んでいるため対象にしない。
+Worker が済みの報告でコミットを出したら、Runner は `finished` で返す前にそのコミットの CI verify を見る（`mods/conductor/src/report-ci.ts` の `gateFinishedReport`。`qt_exec_status` と見回りの status の両方が通る）。対象は、CI verify を使うプロジェクト（push の関門が `verify/<sha>` を流すのと同じ条件）で、報告にそのリポジトリのコミットがある済みの報告だけである。返却済みの lease は受け取りが済んでいるため対象にしない。
 
 - CI を見るコミットは、報告のブランチの先頭が報告のコミットを含むならその先頭、含まない・読めないときは報告のコミット（複数あれば最後のもの）である。先頭のオブジェクトを手元に取るため Conductor の作業コピーで `git fetch` してから、push の関門と同じ `runCiVerify`（`mods/conductor/src/verify-ci.ts`）を呼んで `verify/<sha>` で始め、Hub の `GET /v1/ci/verify` の結果を見る。新しい CI の口は作らない。
 - pending のあいだは報告を `finished` にせず、`working` のまま note に「報告のコミット <sha> の CI を待っています」と出す。
 - passed なら今までどおり `finished` で報告を返す。
-- failed なら `needs_input` にし、questions に落ちた job の名前と、その job の出力の末尾（Conductor の台の `gh run view <run> --log-failed` から job ごとに30行まで。run は `gh run list --branch verify/<sha> --commit <sha>` で引く）を入れる。gh で読めなければ Hub の記録の段と末尾を入れる。差し戻しは Conductor が行い、mod は Worker に自動で送らない（落ちた原因が報告の前のコミットにあることがあるため）。
+- failed なら `needs_input` にし、questions に落ちた job の名前と、その job の出力の末尾（Conductor の台の `gh run view <run> --log-failed` から job ごとに30行まで。run は `gh run list --branch verify/<sha> --commit <sha>` で引く）を入れる。gh で読めなければ Hub の記録の段と末尾を入れる。差し戻しは Conductor が行い、Runner は Worker に自動で送らない（落ちた原因が報告の前のコミットにあることがあるため）。
 - 同じ sha の CI は1回だけ始める。結果は sha ごとに覚え、status を呼ぶたびに始め直さない（結果が来ないまま20分過ぎたときの走らせ直しは、push の関門と同じ `runCiVerify` の仕組みに従う）。
 - CI を始められない・結果を読めないときは受け取りを止めず、`finished` で返して note に「CI を確かめられなかった：理由」を添える。
 
