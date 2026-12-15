@@ -5,12 +5,13 @@ import { type Env, adminFile, init, paths, readAdmin, readInstance, root } from 
 import { deploy } from "./deploy.js";
 import { doctor } from "./doctor.js";
 import { provider } from "./provider.js";
-import { audit, auditReport } from "./release-audit.js";
+import { audit, auditReport, packageSource } from "./release-audit.js";
 import { services } from "./services.js";
 import { assertProvisioned, setup } from "./setup.js";
 import { localHub, withWorker, workerConfig } from "./wrangler.js";
 
 const usage = `Quartetto
+  ./quartetto package 保存先.tar.gz  検査したソースを履歴なしで保存
   ./quartetto audit [--history]  HEAD または手元の全履歴を検査
   ./quartetto init [--host desk] [--repo owner/name] [--repo-root ディレクトリ]
     ローカルで試す場合は http://127.0.0.1:8787 を使います。
@@ -45,6 +46,12 @@ function connectionEnvironment(env: Env, operation?: string) {
 async function run([action, ...args]: string[]) {
   const env = process.env;
   if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
+  if (action === "package" && args.length === 1 && args[0]) {
+    const result = packageSource(root, args[0]);
+    console.log(auditReport(result));
+    console.log(`ツリー ${result.tree} のソースを保存しました`);
+    return;
+  }
   if (action === "audit" && (!args.length || (args.length === 1 && args[0] === "--history"))) {
     const result = audit(root, args.length === 1);
     console.log(auditReport(result));

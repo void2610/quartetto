@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { audit, auditReport } from "../src/release-audit.js";
+import { audit, auditReport, packageSource } from "../src/release-audit.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -87,4 +87,25 @@ it("実データと Git の接続先や公開鍵の形式を区別する", () =>
     ]),
   );
   expect(auditReport(result)).not.toContain("private");
+});
+
+it("検査に通ったツリーだけを履歴、未追跡ファイル、作業中の編集を含めずに保存する", () => {
+  const { dir, save } = fixture();
+  const file = join(dir, "README.md");
+  const tar = join(dir, "source.tar.gz");
+  writeFileSync(file, "public");
+  save("public");
+  writeFileSync(file, "local");
+  writeFileSync(join(dir, "local.invite"), "hidden");
+  expect(() => packageSource(dir, tar, ["public"])).toThrow("指定語");
+  expect(existsSync(tar)).toBe(false);
+  packageSource(dir, tar, []);
+  expect(execFileSync("tar", ["-tzf", tar], { encoding: "utf8" }).trim().split("\n")).toEqual([
+    "quartetto/",
+    "quartetto/README.md",
+  ]);
+  expect(execFileSync("tar", ["-xOzf", tar, "quartetto/README.md"], { encoding: "utf8" })).toBe(
+    "public",
+  );
+  expect(() => packageSource(dir, tar, [])).toThrow("保存");
 });

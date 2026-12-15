@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { loadWords } from "../../../scripts/private-words.js";
 
 const checks: Record<string, RegExp> = {
   秘密鍵: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s+[A-Za-z0-9+/=]{32,}/,
-  接続鍵: /\bqt[di]_[a-f0-9]{64}\b/,
+  接続鍵: /\bqt[dim]_[a-f0-9]{64}\b/,
   アクセストークン:
     /(?:\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{45,}|\bsk-(?:ant-|or-|proj-)?[\w-]{25,}|\bAKIA[A-Z0-9]{16}\b|\beyJ[\w-]{20,}\.[\w-]{10,}\.[\w-]{16,})/,
   認証情報:
@@ -156,4 +157,20 @@ export function auditReport(result: ReturnType<typeof audit>) {
   }
   lines.push(`要確認 ${result.findings.length} 件`);
   return lines.join("\n");
+}
+
+export function packageSource(cwd: string, destination: string, words = loadWords()) {
+  if (!destination.endsWith(".tar.gz")) throw new Error("保存先を .tar.gz で指定してください");
+  const result = audit(cwd, false, words);
+  if (result.findings.length) throw new Error(auditReport(result));
+  // 検査したツリーを直接指定すると、直後にブランチが動いても内容やコミット情報が混ざらない。
+  const data = readGit(cwd, ["archive", "--format=tar.gz", "--prefix=quartetto/", result.tree]);
+  try {
+    writeFileSync(destination, data, { mode: 0o600, flag: "wx", flush: true });
+  } catch {
+    throw new Error(
+      "アーカイブを保存できません。空いているファイル名と書き込み権限を確認してください",
+    );
+  }
+  return result;
 }
