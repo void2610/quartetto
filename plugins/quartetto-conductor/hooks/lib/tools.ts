@@ -1,3 +1,4 @@
+import { sessionPaths } from "./pure/conductor-inbox.js";
 // Hub ツールの定義と実行 (7.4)。登録と呼び出しの受け付けは register.ts が行い、
 // ここは定義表と、名前を受けて Hub を叩く実行だけを持つ。
 // 入力スキーマは @quartetto/core の pure/json-schemas.ts と同じにし、応答は Hub の JSON をそのまま返す。
@@ -520,7 +521,7 @@ export const HUB_TOOLS: ToolSpec[] = [
               ...(typeof symptomScene === "string" ? { scene: symptomScene } : {}),
             })
           : undefined;
-      const out = (await hubPost(fetch, hub, "/v1/console/replies", body, toolUseId)) as Record<
+      const out = (await hubPost(fetch, hub, sessionPaths.output, body, toolUseId)) as Record<
         string,
         unknown
       >;

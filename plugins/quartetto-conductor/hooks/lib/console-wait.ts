@@ -1,3 +1,4 @@
+import { sessionPaths } from "./pure/conductor-inbox.js";
 // Console の人間の発言の待ち受け (CN-12)。ConsoleInbox への長命の WebSocket 1 本を保ち、
 // 知らせが届いた時点で未読を取り、控えに入れて送り出しを予約する。
 // 55 秒ごとの長い待ち受けを張り直すと、そのたびに Durable Object が起こされるため張り直さない。
@@ -52,7 +53,7 @@ export async function saveConsoleAttachment(
   hubUrl: string,
   att: ConsoleAttachmentMeta,
 ): Promise<string> {
-  const data = (await hubGet(caps.fetch, hubUrl, `/v1/console/attachments/${att.id}`)) as {
+  const data = (await hubGet(caps.fetch, hubUrl, `${sessionPaths.attachments}/${att.id}`)) as {
     data_base64?: string;
     mime?: string;
   } | null;
@@ -202,11 +203,4 @@ export async function consoleWaitLoop(
       armFlush(caps, hubUrl);
     },
   });
-}
-
-/** session.start から待ち受けを始める。二重には始めない */
-export function startConsoleWaitLoop(caps: Caps, hubUrl: string): void {
-  if (state.consoleWaitStarted) return;
-  state.consoleWaitStarted = true;
-  void consoleWaitLoop(caps, hubUrl).catch(() => undefined);
 }

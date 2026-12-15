@@ -48,7 +48,7 @@ describe("人間に出す文の禁じ語", () => {
       text: "host-b で確かめます",
     });
     expect(passed).toEqual({ id: "cor_0123456789abcdef" });
-    expect(calls).toEqual(["https://hub.example/v1/console/replies"]);
+    expect(calls).toEqual(["https://hub.example/v1/conductor/session/output"]);
   });
 
   it("判断を文で求める言い回しをすべて見つける", () => {
@@ -96,7 +96,7 @@ describe("人間に出す文の禁じ語", () => {
       text: "期限切れの2件は再開する案で進めます。こう決めました",
     });
     expect(passed).toEqual({ id: "cor_0123456789abcdef" });
-    expect(calls).toEqual(["https://hub.example/v1/console/replies"]);
+    expect(calls).toEqual(["https://hub.example/v1/conductor/session/output"]);
   });
 
   it("ターンの文で判断を文で求めると差し戻し、判断のカードへ案内する", () => {

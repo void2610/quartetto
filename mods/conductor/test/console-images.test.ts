@@ -99,7 +99,7 @@ describe("道具からの画像", () => {
       "tu_reply",
       tinyPngProcessRun,
     );
-    expect(calls[0]?.url).toContain("/v1/console/replies");
+    expect(calls[0]?.url).toContain("/v1/conductor/session/output");
     expect(calls[0]?.body).toMatchObject({
       text: "画面はこれです",
       finalized: true,
@@ -155,7 +155,7 @@ describe("返事の印の同期", () => {
     );
     expect(done).toBe(true);
     const replyCall = calls.find(
-      (c) => c.url.includes("/v1/console/replies") && !c.url.includes("finalize"),
+      (c) => c.url.includes("/v1/conductor/session/output") && !c.url.includes("finalize"),
     );
     expect(replyCall?.body.text).toBe("画面はこれです");
     expect(replyCall?.body.attachments).toEqual([{ mime: "image/png", data_base64: "AQIDBAU=" }]);
@@ -164,7 +164,9 @@ describe("返事の印の同期", () => {
 
 describe("Conductor が開いた画像を返事に付ける", () => {
   const replyPosts = (calls: { url: string; body: Record<string, unknown> }[]) =>
-    calls.filter((c) => c.url.includes("/v1/console/replies") && !c.url.includes("finalize"));
+    calls.filter(
+      (c) => c.url.includes("/v1/conductor/session/output") && !c.url.includes("finalize"),
+    );
   const loadedPaths: string[] = [];
   const recordingRun = (async (argv: readonly string[]) => {
     loadedPaths.push(String(argv[3]));

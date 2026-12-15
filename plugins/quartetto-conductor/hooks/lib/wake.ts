@@ -203,16 +203,3 @@ export async function monitorUsage(caps: Caps, hubUrl: string, now = new Date())
     armFlush(caps, hubUrl);
   });
 }
-
-/** WK-01: 起床ループを始める */
-export function startWakeLoop(caps: Caps, hubUrl: string, deps: WakeDeps = {}): void {
-  void initEventCursor(caps, hubUrl).catch(() => undefined);
-  // 2分単位の見回りで5分の測定周期が6分に延びないよう、契約ごとの時刻は毎分確認する。
-  caps.clockEvery(60_000, () => {
-    void monitorUsage(caps, hubUrl).catch(() => undefined);
-  });
-  caps.clockEvery(
-    WAKE_INTERVAL_MS,
-    skipWhileRunning(() => wakeTick(caps, hubUrl, deps)),
-  );
-}

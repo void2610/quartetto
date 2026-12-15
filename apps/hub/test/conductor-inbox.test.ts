@@ -8,6 +8,32 @@ const reader = { owner: "session-a" };
 const receive = async () => (await call("conductor/inbox/receive", reader)).body;
 const ack = (seq: number, outcome = "delivered") =>
   call("conductor/inbox/ack", { ...reader, receipts: [{ seq, outcome }] });
+
+it("セッションの共通 API から投稿した会話と稼働状態を Console でも取得できる", async () => {
+  const input = await call("conductor/session/input", {
+    source: "chat",
+    text: "作業を続けてください",
+  });
+  expect(input.status).toBe(201);
+  const turn_id = "turn-1";
+  const output = await call("conductor/session/output", {
+    in_reply_to: input.body.id,
+    turn_id,
+    text: "続けます",
+  });
+  expect(output.status).toBe(201);
+  expect((await call("conductor/session/output/finalize", { turn_id })).body).toEqual({
+    finalized: true,
+  });
+  const state = { state: "idle", session_id: "test-session" };
+  expect((await call("conductor/session/state", state, "hub", "PUT")).body).toMatchObject(state);
+  const history = (await call("conductor/session/history")).body;
+  expect(history).toEqual((await call("console/conversation")).body);
+  expect(history.conductor).toMatchObject(state);
+  expect(JSON.stringify(history.items)).toContain(output.body.id);
+  expect(JSON.stringify(history.items)).toContain(input.body.id);
+  expect((await receive()).items).toEqual([]);
+});
 const sample = {
   kind: "worker",
   ref: "lease-1",

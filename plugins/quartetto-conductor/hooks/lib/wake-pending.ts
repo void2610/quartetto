@@ -74,6 +74,8 @@ export interface EnqueueInput {
   /** 同じ kind・ref の別の action を消して新しい方だけ残す (Worker・PR の状態) */
   replaceRef?: boolean;
   receipt?: number;
+  count?: number;
+  firstAt?: number;
 }
 
 /** 出来事がまとめている発言の id すべて */
@@ -101,7 +103,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
       e.key === key
         ? {
             ...e,
-            count: e.count + 1,
+            count: e.count + (input.count ?? 1),
             ...(input.receipt ? { receipts: [...(e.receipts ?? []), input.receipt] } : {}),
             ...(input.replaceRef ? { replaceRef: true } : {}),
             lastAt: now,
@@ -112,6 +114,7 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
             ...(input.messageId
               ? {
                   messageId: input.messageId,
+                  carriedSeqs: undefined,
                   messageIds: [...new Set([...messageIdsOf(e), input.messageId])],
                 }
               : {}),
@@ -128,10 +131,10 @@ export function enqueue(input: EnqueueInput, now: number = Date.now()): boolean 
         action: input.action,
         category: input.category,
         text: input.text,
-        count: 1,
+        count: input.count ?? 1,
         ...(input.receipt ? { receipts: [input.receipt] } : {}),
         ...(input.replaceRef ? { replaceRef: true } : {}),
-        firstAt: now,
+        firstAt: input.firstAt ?? now,
         lastAt: now,
         ...(input.messageId ? { messageId: input.messageId } : {}),
         ...(input.recheck ? { recheck: input.recheck } : {}),

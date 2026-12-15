@@ -54,7 +54,6 @@ function resetState(): void {
   state.turnStartedAt = null;
   state.turnCompletedAt = null;
   state.conductorWorking = false;
-  state.consoleWaitStarted = false;
   state.consoleContextCache = null;
   state.consoleContextInjected = false;
   state.lastToolCallAt = null;
@@ -148,7 +147,7 @@ describe("待ち受け (CN-12)", () => {
     const { fetch } = fakeFetch((call) => {
       if (call.url.includes("pending=1")) return { items: [withImage] };
       if (call.url.includes("/pick")) return { id: msg.id, picked_at: "2026-11-29T03:00:00.000Z" };
-      if (call.url.includes("/v1/console/attachments/att_0123456789abcdef"))
+      if (call.url.includes("/v1/conductor/session/attachments/att_0123456789abcdef"))
         return { id: "att_0123456789abcdef", mime: "image/webp", size: 5, data_base64: "AQIDBAU=" };
       return {};
     });
@@ -375,7 +374,9 @@ describe("待ち受け (CN-12)", () => {
 
 describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
   const creates = (calls: Call[]) =>
-    calls.filter((c) => c.url.includes("/v1/console/replies") && !c.url.includes("/finalize"));
+    calls.filter(
+      (c) => c.url.includes("/v1/conductor/session/output") && !c.url.includes("/finalize"),
+    );
   it("CN-25: turn.step の文がその都度記録され、同じ turn は Hub で追記される形で送る", async () => {
     state.pendingConsoleReplyTo = "con_0123456789abcdef";
     const { fetch, calls } = fakeFetch(() => ({}));
@@ -433,7 +434,7 @@ describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
     expect(calls.filter((c) => c.url.includes("/finalize"))).toHaveLength(1);
     expect(creates(calls)).toHaveLength(0);
     expect(state.pendingConsoleReplyTo).toBeNull();
-    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    const puts = calls.filter((c) => c.url.includes("/v1/conductor/session/state"));
     expect(puts.at(-1)?.body.state).toBe("idle");
     expect(puts.at(-1)?.body.turn_completed_at).toBe("2026-11-29T03:00:00.000Z");
     expect(puts.at(-1)?.body.session_id).toBe("session-new");
@@ -458,7 +459,7 @@ describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
       finalized: true,
     });
     expect(state.pendingConsoleReplyTo).toBeNull();
-    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    const puts = calls.filter((c) => c.url.includes("/v1/conductor/session/state"));
     expect(puts.at(-1)?.body.state).toBe("idle");
   });
   it("Console の伝言でないターンの返事は in_reply_to が null", async () => {
@@ -480,7 +481,7 @@ describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
     expect(await recordTurnComplete(fetch, "https://hub.example", { answer: "" })).toBe(false);
     expect(await recordTurnComplete(fetch, "https://hub.example", { answer: "  \n" })).toBe(false);
     expect(await recordTurnComplete(fetch, "https://hub.example", {})).toBe(false);
-    expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
+    expect(calls.filter((c) => c.url.includes("/v1/conductor/session/output"))).toHaveLength(0);
   });
   it("turn.start で様子が working になり、サブエージェントではならない (CN-15)", async () => {
     const { fetch, calls } = fakeFetch(() => ({}));
@@ -490,7 +491,7 @@ describe("返事の記録 (CN-13, CN-25) と様子 (CN-15)", () => {
         now: new Date("2026-11-29T03:00:00.000Z"),
       }),
     ).toBe(true);
-    const puts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    const puts = calls.filter((c) => c.url.includes("/v1/conductor/session/state"));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body.state).toBe("working");
     expect(puts[0]?.body.turn_started_at).toBe("2026-11-29T03:00:00.000Z");
@@ -502,7 +503,7 @@ describe("chat の発言の記録 (CN-16)", () => {
   it("source: chat で POST する", async () => {
     const { fetch, calls } = fakeFetch(() => ({}));
     expect(await recordChatMessage(fetch, "https://hub.example", "アプリからの指示")).toBe(true);
-    const posts = calls.filter((c) => c.url.includes("/v1/console/messages"));
+    const posts = calls.filter((c) => c.url.includes("/v1/conductor/session/input"));
     expect(posts).toHaveLength(1);
     expect(posts[0]?.body).toEqual({ source: "chat", text: "アプリからの指示" });
   });

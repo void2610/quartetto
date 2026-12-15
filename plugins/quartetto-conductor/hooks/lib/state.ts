@@ -185,6 +185,8 @@ export interface ConductorState {
   projectPolicies: Record<string, "pr" | "direct">;
   /** CN-15: このセッションの ID ($.session.id()) */
   sessionId: string | null;
+  inboxUntil: number;
+  inboxAfter: number;
   /** CN-15: Conductor の様子。turn.start で working、turn.complete で idle */
   conductorWorking: boolean;
   /** 文脈を縮めている最中。そのあいだは起こす文を送らない */
@@ -203,8 +205,6 @@ export interface ConductorState {
   turnCompletedAt: string | null;
   /** CN-13: 直近にこのセッションを起こした Console の発言の id (con_)。返事の in_reply_to に使う */
   pendingConsoleReplyTo: string | null;
-  /** CN-12: 待ち受けループを始めたかどうか */
-  consoleWaitStarted: boolean;
   /** 「まだ届いていない」を Console に出した発言の id */
   staleNoticed: string[];
   /** メインのループで最後にツールを呼び始めた時刻 (ms)。ターンの途中かの判定に使う */
@@ -292,6 +292,8 @@ export const state: ConductorState = {
   pendingHubWrites: [],
   projectPolicies: {},
   sessionId: null,
+  inboxUntil: 0,
+  inboxAfter: 0,
   conductorWorking: false,
   compacting: false,
   compactPromptSentAt: null,
@@ -301,7 +303,6 @@ export const state: ConductorState = {
   turnStartedAt: null,
   turnCompletedAt: null,
   pendingConsoleReplyTo: null,
-  consoleWaitStarted: false,
   staleNoticed: [],
   lastToolCallAt: null,
   unansweredConsole: { items: [], callsSince: 0 },

@@ -2,16 +2,9 @@
 import { briefLines, briefRecord } from "./brief.js";
 import type { Caps } from "./caps.js";
 import { state } from "./state.js";
-import { confirmWake, recordDelivered, recordWake } from "./wake-delivery.js";
+import { confirmWake, finishDelivery, recordWake } from "./wake-delivery.js";
 import { composeWakeText, currentBrief } from "./wake-message.js";
-import {
-  isMidTurn,
-  isUsageLimited,
-  markHandled,
-  messageIdsOf,
-  nextFlushAt,
-  wq,
-} from "./wake-pending.js";
+import { isMidTurn, isUsageLimited, markHandled, nextFlushAt, wq } from "./wake-pending.js";
 import { applyRecheck, recheckVerdicts } from "./wake-recheck.js";
 import { persistWakeQueue } from "./wake-storage.js";
 export type {
@@ -80,6 +73,8 @@ export async function flushWake(
   hubUrl: string,
   options: FlushOptions = {},
 ): Promise<FlushResult> {
+  if (caps.runtime === "session" && state.inboxUntil <= Date.now())
+    return { sent: false, reason: "reader_expired" };
   if (flushing) return { sent: false, reason: "flushing" };
   flushing = true;
   try {
@@ -118,9 +113,15 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   );
   // 確かめの間に控えへ入った項目を失わないよう、判定は確かめ終えた時点の控えに当てる
   const verdicts = await recheckVerdicts(q.items, { caps, hubUrl, brief });
-  const events = applyRecheck(q.items, verdicts);
+  const snapshot = q.items;
+  const events = applyRecheck(snapshot, verdicts);
+  const kept = new Set(events.map((e) => e.key));
+  const dismissed = snapshot.filter((e) => !kept.has(e.key));
+  q.items = events;
+  await finishDelivery(caps, hubUrl, dismissed, "dismissed");
+  // 送信を待つ間に届いた通知を次の配信に残す。
+  const remaining = () => q.items.filter((e) => !events.includes(e));
   if (!events.some((e) => e.category !== "info") && !q.heldByLimit) {
-    q.items = events;
     await persistWakeQueue(caps);
     return { sent: false, reason: "only_info" };
   }
@@ -152,7 +153,6 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   if (drop && /stopped/i.test(drop)) {
     if (!hasHuman || !caps.promptSubmitAsUser) {
       q.stopped = true;
-      q.items = events;
       await persistWakeQueue(caps);
       return { sent: false, reason: "stopped" };
     }
@@ -160,12 +160,11 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
     drop = dropOf(await caps.promptSubmitAsUser(text).catch((e: unknown) => ({ drop: String(e) })));
   }
   if (drop) {
-    q.items = events;
     await persistWakeQueue(caps);
     return { sent: false, reason: `drop: ${drop}` };
   }
   q.seq = seq;
-  q.items = [];
+  q.items = remaining();
   markHandled(events, now);
   q.lastWakeAt = now;
   q.heldByLimit = false;
@@ -176,10 +175,7 @@ async function flushOnce(caps: Caps, hubUrl: string, options: FlushOptions): Pro
   q.inflight = caps.recentMessages
     ? { seq, text, events, attempts: 1, lastAt: now, ...(asUser ? { asUser } : {}) }
     : null;
-  if (!q.inflight) {
-    for (const e of events)
-      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
-  }
+  if (!q.inflight) await finishDelivery(caps, hubUrl, events);
   await persistWakeQueue(caps);
   await recordWake(caps, hubUrl, {
     at: now,
@@ -202,6 +198,7 @@ export function resetFlushTimer(): void {
 
 /** 次に送るべき時刻に送り出しを予約する。clock.sleep が無い環境では見回りの flush に任せる */
 export function armFlush(caps: Caps, hubUrl: string, now: number = Date.now()): void {
+  if (caps.runtime === "session" && state.inboxUntil <= Date.now()) return;
   const due = nextFlushAt(now);
   if (due === null || !caps.clockSleep) return;
   if (armedAt !== null && armedAt <= due) return;

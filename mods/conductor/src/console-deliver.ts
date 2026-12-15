@@ -2,6 +2,8 @@
 import type { Caps } from "./caps.js";
 import { type ConsoleWaitMessage, pickConsoleMessages } from "./console-wait.js";
 import { hubGet } from "./hub-client.js";
+import { receiveInbox } from "./session-inbox.js";
+import { state } from "./state.js";
 import { carryHumanForToolContext } from "./wake-queue.js";
 
 export interface ConsoleDeliverResult {
@@ -17,6 +19,12 @@ export async function deliverPendingConsoleMessages(
   hubUrl: string,
   now: number = Date.now(),
 ): Promise<ConsoleDeliverResult> {
+  if (caps.runtime === "session") {
+    const picked = await receiveInbox(caps, hubUrl).catch(() => []);
+    if (state.inboxUntil <= Date.now()) return { picked, appended: [] };
+    const text = await carryHumanForToolContext(caps, hubUrl, now);
+    return { picked, appended: text ? [text] : [] };
+  }
   const out = (await hubGet(caps.fetch, hubUrl, "/v1/console/messages", {
     pending: "1",
   }).catch(() => ({ items: [] as ConsoleWaitMessage[] }))) as {

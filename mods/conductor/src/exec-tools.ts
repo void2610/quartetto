@@ -369,6 +369,7 @@ export async function runExecTool(
     }
   } catch (err) {
     if (
+      caps.runtime !== "session" &&
       def.name === "qt_exec_start" &&
       err instanceof HubRequestError &&
       err.code === "primary_busy" &&

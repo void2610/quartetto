@@ -5,6 +5,7 @@ import { deliverPendingConsoleMessages, withToolContext } from "../src/console-d
 import { checkUnansweredConsole, clearUnanswered } from "../src/console-reply-guard.js";
 import { STALE_NOTICE_MS, noticeStaleHumans } from "../src/console-stale.js";
 import { consoleWaitOnce } from "../src/console-wait.js";
+import { receiveInbox } from "../src/session-inbox.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -14,7 +15,9 @@ import {
   WAKE_MIN_INTERVAL_MS,
   WAKE_QUEUE_FILE,
   WAKE_REDELIVER_MS,
+  carryHumanForToolContext,
   confirmByReply,
+  confirmWake,
   emptyWakeQueue,
   enqueue,
   flushWake,
@@ -148,6 +151,50 @@ beforeEach(() => {
   resetBriefCache();
   resetFlushTimer();
   registerRestartRefresher(null);
+});
+
+it("受信担当の期限切れ後は全ページと照合し、他の端末で確認済みの通知を外す", async () => {
+  const { caps } = world();
+  const previous = {
+    sessionId: state.sessionId,
+    inboxAfter: state.inboxAfter,
+    inboxUntil: state.inboxUntil,
+  };
+  const calls: number[] = [];
+  try {
+    state.sessionId = "session";
+    state.inboxAfter = 3;
+    state.inboxUntil = 0;
+    const event = {
+      kind: "worker",
+      action: "done",
+      text: "報告",
+      category: "attention" as const,
+      firstAt: 1,
+      lastAt: 2,
+      count: 4,
+    };
+    enqueue({ ...event, ref: "old", receipt: 1 });
+    enqueue({ ...event, ref: "new", receipt: 3 });
+    const fetch: HubFetch = async (_url, init) => {
+      const { after } = JSON.parse(String(init?.body));
+      calls.push(after ?? 0);
+      const items = after
+        ? [{ seq: 3, notice: { ...event, ref: "new" } }]
+        : [{ seq: 2, notice: { ...event, ref: "other" } }];
+      return { ok: true, status: 200, text: JSON.stringify({ items, more: !after }) };
+    };
+    await receiveInbox({ ...caps, fetch }, HUB);
+    expect(calls).toEqual([0, 2]);
+    expect(state.wakeQueue.items.map((e) => e.ref).sort()).toEqual(["new", "other"]);
+    expect(state.wakeQueue.items.find((e) => e.ref === "other")).toMatchObject({
+      count: 4,
+      firstAt: 1,
+      lastAt: 2,
+    });
+  } finally {
+    Object.assign(state, previous);
+  }
 });
 
 describe("間隔の内に見つけた理由を捨てない", () => {
@@ -363,7 +410,7 @@ describe("ターンが長引いても人間の発言を届ける", () => {
     state.lastToolCallAt = T0;
     w.pending.push({ id: "con_1", action: "note", ref: null, text: "x" });
     await consoleWaitOnce(w.caps, HUB);
-    const replies = () => w.posted.filter((p) => p.url.endsWith("/v1/console/replies"));
+    const replies = () => w.posted.filter((p) => p.url.endsWith("/v1/conductor/session/output"));
     expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS - 1000)).toBe(false);
     expect(replies()).toHaveLength(0);
     expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS + 1000)).toBe(true);
@@ -814,4 +861,87 @@ describe("いまの状態のまとめ (差分)", () => {
     ]);
     expect(briefLines(prev, items, true)).toHaveLength(2);
   });
+});
+
+it("送信中に届いた発言を次の配信に残し、先の受領確認で消さない", async () => {
+  const w = world();
+  const human = (id: string, receipt: number) =>
+    enqueue(
+      {
+        kind: "human",
+        ref: id,
+        action: "note",
+        category: "human",
+        messageId: id,
+        text: id,
+        receipt,
+      },
+      T0,
+    );
+  human("first", 41);
+  const submit = w.caps.promptSubmit;
+  w.caps.promptSubmit = async (text) => {
+    human("second", 42);
+    return submit(text);
+  };
+  const first = await flushWake(w.caps, HUB, { now: T0 + HUMAN_GATHER_MS });
+  expect(first.sent).toBe(true);
+  expect(first.text).not.toContain("second");
+  expect(state.wakeQueue.items.map((e) => e.receipts)).toEqual([[42]]);
+  expect(state.wakeQueue.inflight?.events[0]?.receipts).toEqual([41]);
+  seeMarker(w, first.text ?? "");
+  await confirmWake(w.caps, HUB);
+  expect(state.wakeQueue.items.map((e) => e.receipts)).toEqual([[42]]);
+});
+
+it("同じボタンの再操作を前回の表示の目印で既読にしない", async () => {
+  const w = world();
+  const go = (seq: number) =>
+    enqueue(
+      {
+        kind: "human",
+        ref: "task",
+        action: "go",
+        category: "human",
+        messageId: `msg${seq}`,
+        receipt: seq,
+        text: "go",
+      },
+      T0,
+    );
+  go(1);
+  const first = await carryHumanForToolContext(w.caps, HUB, T0);
+  go(2);
+  seeMarker(w, first ?? "");
+  await confirmWake(w.caps, HUB);
+  expect(state.wakeQueue.items[0]?.receipts).toEqual([1, 2]);
+});
+
+it("再確認で期限の変わった通知を取り下げて会話を起こさない", async () => {
+  const w = world({ openLeases: [] });
+  const prev = state.sessionId;
+  state.sessionId = "reader";
+  try {
+    enqueue(
+      {
+        kind: "worker",
+        ref: "closed",
+        action: "needs_input",
+        category: "attention",
+        receipt: 99,
+        text: "確認",
+        recheck: { check: "lease-open", refs: ["closed"] },
+      },
+      T0,
+    );
+    const result = await flushWake(w.caps, HUB, { now: T0 + ATTENTION_GATHER_MS });
+    expect(result.sent).toBe(false);
+    expect(w.posted.find((p) => p.url.endsWith("/inbox/ack"))?.body).toEqual({
+      owner: "reader",
+      receipts: [{ seq: 99, outcome: "dismissed" }],
+    });
+    expect(state.wakeQueue.items).toHaveLength(0);
+  } finally {
+    state.sessionId = prev;
+  }
 });
