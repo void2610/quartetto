@@ -1558,7 +1558,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ],
       agents: [
         ...(resourcesSnapshot.agents ?? []).map((a) =>
-          a.kind === "claude-api" ? { ...a, pool_id: null } : a,
+          a.kind === "claude-api" ? { ...a, id: "api-worker", pool_id: null } : a,
         ),
         {
           id: "codex",
@@ -1625,7 +1625,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     const { container } = render(
       <AppView snapshot={withProviders} now={now} route="#/resources" />,
     );
-    const apiCard = container.querySelector('[data-agent="claude-api"]')?.closest(".res-pool");
+    const apiCard = container.querySelector('[data-agent="api-worker"]')?.closest(".res-pool");
     expect(apiCard?.querySelector(".res-pool-name")?.textContent).toBe("API の枠");
     expect(apiCard?.querySelectorAll("[data-provider]")).toHaveLength(3);
     expect(apiCard?.querySelectorAll("[data-agent]")).toHaveLength(1);

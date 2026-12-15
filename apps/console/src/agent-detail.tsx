@@ -1,4 +1,4 @@
-import { agentDefinition } from "@quartetto/core/pure/agent-catalog";
+import { agentDefinition, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import {
   type ConsoleAgentDetail,
   type ConsoleAgentItem,
@@ -65,13 +65,12 @@ export function AgentDetailView({
     resolveAdapterKind(agent.kind, agent.kind),
     agent.config ?? {},
   );
-  const providerModels =
-    agent.kind === "claude-api"
-      ? (snapshot.providers ?? [])
-          .filter((p) => p.enabled)
-          .map((p) => `${p.name}: ${p.model ?? "タスク種別に応じて選択"}`)
-          .join(" / ")
-      : "";
+  const providerModels = usesApiProvider(agent.kind)
+    ? (snapshot.providers ?? [])
+        .filter((p) => p.enabled)
+        .map((p) => `${p.name}: ${p.model ?? "タスク種別に応じて選択"}`)
+        .join(" / ")
+    : "";
   const model =
     providerModels ||
     operations?.model ||

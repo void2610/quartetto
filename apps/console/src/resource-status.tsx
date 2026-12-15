@@ -1,4 +1,4 @@
-import { agentPoolId } from "@quartetto/core/pure/agent-catalog";
+import { agentPoolId, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import type {
   ConsoleAgentItem,
   ConsoleHostItem,
@@ -26,7 +26,7 @@ export function resourceCards(
   pools: Pool[],
 ) {
   // API の枠は提供先が持つため、同じ枠を使う提供先が複数あっても見出しと行は一度だけ出す
-  const api = agents.find((a) => a.kind === "claude-api");
+  const api = agents.find((a) => usesApiProvider(a.kind));
   const apiIds = new Set(api ? [api.pool_id, ...providers.map((p) => p.pool_id)] : []);
   const primary = pools.find((pool) => apiIds.has(pool.id))?.id;
   const groupId = (id: string) => (primary && apiIds.has(id) ? primary : id);
