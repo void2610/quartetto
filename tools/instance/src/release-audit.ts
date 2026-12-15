@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { loadWords } from "../../../scripts/private-words.js";
+import { loadWords, privateWordMatcher } from "../../../scripts/private-words.js";
 
 const checks: Record<string, RegExp> = {
   秘密鍵: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s+[A-Za-z0-9+/=]{32,}/,
@@ -66,7 +66,7 @@ export function audit(cwd: string, history: boolean, words = loadWords()) {
         throw new Error("Git のオブジェクト情報が不正です");
       return { id, type, size };
     });
-  const privateWords = words.map((word) => word.toLowerCase());
+  const containsPrivateWord = privateWordMatcher(words);
   const findings: Finding[] = [];
   const record = ({ id, type }: ObjectEntry, rule: string) => findings.push({ id, type, rule });
   const inspect = (obj: ObjectEntry, bytes: Buffer) => {
@@ -90,10 +90,7 @@ export function audit(cwd: string, history: boolean, words = loadWords()) {
       text = bytes.toString("utf8");
     }
     for (const [rule, pattern] of Object.entries(checks)) if (pattern.test(text)) record(obj, rule);
-    if (privateWords.length) {
-      const lower = text.toLowerCase();
-      if (privateWords.some((word) => lower.includes(word))) record(obj, "指定語");
-    }
+    if (containsPrivateWord(text)) record(obj, "指定語");
   };
   let batch: ObjectEntry[] = [];
   let size = 0;
