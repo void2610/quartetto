@@ -215,6 +215,23 @@ export const taskAcceptanceSchema = z
   .strict();
 
 // --- Lease (6.5, 6.6) ---
+export const workerBriefSchema = z
+  .object({
+    goal: z.string().trim().min(1).max(8000),
+    acceptance: z.array(z.string().trim().min(1).max(1000)).max(20),
+    constraints: z.array(z.string().max(4000)).max(100).optional(),
+    extra: z.string().max(64000).optional(),
+    branch: z.string().min(1).max(1024).optional(),
+    work_kind: z.enum(["code", "research", "docs"]).optional(),
+    model: z.string().max(200).optional(),
+    claude_reason: z.string().max(2000).optional(),
+    from_lease_id: z
+      .string()
+      .regex(/^lse_[0-9a-f]{16}$/)
+      .optional(),
+  })
+  .strict();
+
 export const leaseCreateSchema = z.object({
   project_id: slugSchema,
   task_id: z
@@ -232,6 +249,13 @@ export const leaseCreateSchema = z.object({
   /** 台の決まっていないエージェント (Muse) がどの台で動くか。agent_id と一緒に渡す */
   host_id: slugSchema.optional(),
 });
+
+export const workerDispatchSchema = leaseCreateSchema
+  .extend({
+    task_id: leaseCreateSchema.shape.task_id.unwrap().unwrap(),
+    start: workerBriefSchema,
+  })
+  .strict();
 
 export const leasePatchSchema = z.object({
   external_ref_patch: jsonObjectSchema.optional(),

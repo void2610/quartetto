@@ -1,8 +1,8 @@
-import { generateId, leasePatchSchema } from "@quartetto/core";
+import { generateId, leasePatchSchema, workerBriefSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
-import { validRunnerTarget } from "@quartetto/core/pure/worker-target";
+import { runnerProfile, validRunnerTarget } from "@quartetto/core/pure/worker-target";
 import { Hono } from "hono";
 import { z } from "zod";
 import { notifyConsoleView } from "../console-inbox.js";
@@ -10,6 +10,7 @@ import { now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { tryAcquire } from "../lease-capacity.js";
+import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
@@ -17,14 +18,14 @@ import { retimeInstructions } from "../worker-instructions.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
-const request = z
-  .object({
+const request = workerBriefSchema
+  .pick({ goal: true, acceptance: true })
+  .extend({
     request_id: id,
     project_id: id,
     kind: z.string().refine(isRunnerKind, "Runner が扱えない種類です").optional(),
     provider_id: id.optional(),
-    goal: z.string().trim().min(1).max(8000),
-    acceptance: z.array(z.string().trim().min(1).max(1000)).min(1).max(20),
+    acceptance: workerBriefSchema.shape.acceptance.min(1),
     human_message_id: z
       .string()
       .regex(/^con_[0-9a-f]{16}$/)
@@ -72,19 +73,27 @@ interface Row {
   last_activity_at: string | null;
   result: string | null;
   task_status: string;
+  project_status: string | null;
   project_id: string;
   version: number;
+  control: "close" | "cancel" | "interrupt" | null;
+  previous_lease_id: string | null;
+  branch_override: string | null;
 }
 
-const select = `SELECT s.*,t.status AS task_status,t.project_id,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
- FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN leases l ON s.lease_id=l.id`;
+const select = `SELECT s.*,t.status AS task_status,t.project_id,p.status AS project_status,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
+ FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN projects p ON p.id=t.project_id LEFT JOIN leases l ON s.lease_id=l.id`;
 const find = (db: D1Database, key: string) =>
   db.prepare(`${select} WHERE s.request_id=?`).bind(key).first<Row>();
 function view(row: Row | null) {
   if (!row) throw notFound("start");
-  const input = JSON.parse(row.input) as z.infer<typeof request>;
+  const input = JSON.parse(row.input) as z.infer<typeof request> & {
+    origin?: "conductor";
+    organizer_delivery?: "direct" | "redeem";
+  };
   return {
     ...row,
+    branch_override: row.branch_override ? JSON.parse(row.branch_override) : undefined,
     kind: input.kind ?? DEFAULT_RUNNER_KIND,
     input,
     external_ref: row.external_ref ? JSON.parse(row.external_ref) : null,
@@ -103,7 +112,7 @@ async function register(env: Env, input: z.infer<typeof request>) {
   };
   const prior = await find(db, key);
   if (prior) return existing(prior);
-  if (!env.START_RUNNER_HOST)
+  if (!runnerHosts(env).length)
     throw new ApiError("agent_offline", "Runner のホストが設定されていません");
   const project = await db
     .prepare("SELECT status,config FROM projects WHERE id=?")
@@ -154,6 +163,40 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
   if (!row) throw notFound("start");
   if (row.status !== "queued") return null;
   const { input, kind } = view(row);
+  if (row.lease_id) {
+    if (row.host_id !== host || !isRunnerKind(kind) || !kinds.includes(kind)) return null;
+    const blocked =
+      row.task_status === "cancelled"
+        ? "task_cancelled"
+        : row.task_status === "done" || row.project_id !== input.project_id
+          ? "task_changed"
+          : row.project_status === "archived"
+            ? "project_archived"
+            : null;
+    if (blocked) {
+      await abortQueued(env, row, blocked);
+      return null;
+    }
+    // 予約した lease はすでに容量に数えている。起動権だけを一度渡す。
+    const taken = await db
+      .prepare(`UPDATE worker_starts SET status='starting',reason=NULL,updated_at=?
+      WHERE request_id=? AND host_id=? AND lease_id=? AND status='queued' AND version=?
+      AND EXISTS(SELECT 1 FROM leases l JOIN tasks t ON l.task_id=t.id JOIN projects p ON t.project_id=p.id
+        WHERE l.id=worker_starts.lease_id AND l.status='active' AND t.id=worker_starts.task_id
+        AND t.status NOT IN ('done','cancelled') AND p.status!='archived' AND p.id=l.project_id)`)
+      .bind(now(), key, host, row.lease_id, row.version)
+      .run();
+    if (!taken.meta.changes) return null;
+    const start = view(await find(db, key));
+    if (!row.previous_lease_id) return start;
+    const previous = await db
+      .prepare(
+        "SELECT request_id,task_id,lease_id FROM worker_starts WHERE lease_id=? AND host_id=? AND status='finished'",
+      )
+      .bind(row.previous_lease_id, host)
+      .first();
+    return { ...start, previous };
+  }
   if (!isRunnerKind(kind) || !kinds.includes(kind)) return null;
   const wait = async (reason: string) => {
     const updated = await db
@@ -182,10 +225,11 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
     .first<{ config: string; status: string }>();
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
-  const candidates = (await computeCandidates(db, requires, row.project_id)).filter(
+  const hosts = runnerHosts(env);
+  const candidates = (await computeCandidates(db, requires, row.project_id, hosts)).filter(
     (c) =>
       c.kind === kind &&
-      c.host_id === host &&
+      runnerHostFor(hosts, c) === host &&
       (!input.provider_id || c.provider_id === input.provider_id),
   );
   const candidate = candidates.find((c) => c.available);
@@ -194,9 +238,12 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
   const placement = {
     agentId: candidate.agent_id,
     providerId: candidate.provider_id,
-    hostId: host,
+    hostId: candidate.host_id,
   };
-  const acquired = await tryAcquire(db, leaseId, placement, row.project_id, row.task_id, key);
+  const acquired = await tryAcquire(db, leaseId, placement, row.project_id, row.task_id, {
+    requestId: key,
+    host,
+  });
   if (!acquired) return wait("project_busy");
   await recomputeTaskState(env, row.task_id);
   return view(await find(db, key));
@@ -210,17 +257,41 @@ function workerState(update: z.infer<typeof report>) {
   return state === "usage_limited" || state === "needs_input" ? state : "held";
 }
 
-async function record(env: Env, host: string, key: string, update: z.infer<typeof report>) {
+async function abortQueued(env: Env, row: Row, reason: string) {
+  if (!row.host_id || !row.lease_id) throw new ApiError("stale_base", "予約先がありません");
+  return record(
+    env,
+    row.host_id,
+    row.request_id,
+    {
+      lease_id: row.lease_id,
+      version: row.version,
+      status: "failed",
+      reason,
+    },
+    true,
+  );
+}
+
+async function record(
+  env: Env,
+  host: string,
+  key: string,
+  update: z.infer<typeof report>,
+  abort = false,
+) {
   const db = env.DB;
   const row = await find(db, key);
   if (!row) throw notFound("start");
   const previous = view(row);
+  if ((row.control === "cancel" || row.task_status === "cancelled") && update.status === "finished")
+    throw new ApiError("stale_base", "取り消した作業には停止確認が必要です");
   const terminal = update.status === "failed" || update.status === "finished";
   if (
     row.lease_id !== update.lease_id ||
     row.host_id !== host ||
     row.version !== update.version ||
-    !["starting", "running", "held"].includes(row.status)
+    (abort ? row.status !== "queued" : !["starting", "running", "held"].includes(row.status))
   )
     throw new ApiError("stale_base", "起動依頼の所有者か状態が変わっています");
   if (
@@ -240,15 +311,16 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
   const ref = JSON.stringify({
     ...previous.external_ref,
     ...update.external_ref,
+    ...previous.branch_override,
     runner_request_id: key,
   });
   const ts = now();
-  const guard = `request_id=? AND version=? AND lease_id=? AND host_id=?${
+  const guard = `request_id=? AND version=? AND lease_id=? AND host_id=? AND status=?${
     update.status === "finished"
       ? " AND EXISTS (SELECT 1 FROM leases AS owner WHERE owner.id=worker_starts.lease_id AND owner.instruction_pending=0)"
       : ""
   }`;
-  const params = [key, row.version, update.lease_id, host];
+  const params = [key, row.version, update.lease_id, host, row.status];
   const condition = `EXISTS (SELECT 1 FROM worker_starts WHERE ${guard})`;
   const event = (type: string, payload: unknown) =>
     db
@@ -289,11 +361,22 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
         ...params,
       ),
     ...schedule,
+    ...(terminal && previous.input.organizer_delivery
+      ? [
+          db
+            .prepare(
+              `UPDATE organizer_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE lease_id=? AND ${condition}`,
+            )
+            .bind(ts, row.lease_id, ...params),
+        ]
+      : []),
     ...(onlyActivity
       ? []
       : [
           event("worker.status", {
             state,
+            source: "runner",
+            request_id: key,
             report_status: update.status === "finished" ? update.result?.status : undefined,
           }),
         ]),
@@ -303,17 +386,28 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
             reason:
               update.status === "finished"
                 ? null
-                : reason === "task_cancelled"
+                : reason === "task_cancelled" || reason === "cancelled"
                   ? "cancelled"
-                  : "failed",
+                  : reason === "stopped" && row.control === "close"
+                    ? "stopped"
+                    : "failed",
           }),
         ]
       : []),
     db
       .prepare(
-        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+1,updated_at=? WHERE ${guard}`,
+        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+1,updated_at=?,
+        control=CASE WHEN control='interrupt' AND ?='running' THEN NULL ELSE control END,
+        previous_lease_id=CASE WHEN status='queued' THEN NULL ELSE previous_lease_id END WHERE ${guard}`,
       )
-      .bind(update.status, reason, JSON.stringify(update.result ?? null), ts, ...params),
+      .bind(
+        update.status,
+        reason,
+        JSON.stringify(update.result ?? null),
+        ts,
+        update.status,
+        ...params,
+      ),
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
@@ -327,18 +421,101 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
   return view(await find(db, key));
 }
 
+const command = z.discriminatedUnion("action", [
+  z.object({ lease_id: id, action: z.literal("cancel") }).strict(),
+  z.object({ lease_id: id, action: z.literal("close") }).strict(),
+  z.object({ lease_id: id, action: z.literal("interrupt") }).strict(),
+  z
+    .object({
+      lease_id: id,
+      action: z.literal("set_branch"),
+      brief_branch: z.string().trim().min(1).max(1024),
+      brief_pr: z.enum(["open", "none"]).optional(),
+    })
+    .strict(),
+]);
+
+async function control(env: Env, key: string, input: z.infer<typeof command>) {
+  const db = env.DB;
+  const row = await find(db, key);
+  if (!row) throw notFound("start");
+  if (row.lease_id !== input.lease_id)
+    throw new ApiError("stale_base", "起動依頼と lease が一致しません");
+  if (row.status === "failed" || row.status === "finished") {
+    if (input.action !== "set_branch") return view(row);
+    throw new ApiError("stale_base", "終了した作業のブランチは変更できません");
+  }
+  if (input.action === "cancel" && row.status === "queued")
+    return abortQueued(env, row, "cancelled");
+  if (
+    input.action === "interrupt" &&
+    (!runnerProfile(view(row).kind)?.interrupt || !["running", "held"].includes(row.status))
+  )
+    throw new ApiError("validation_failed", "この Worker は現在の処理だけを止められません");
+  if (row.control === input.action) return view(row);
+  if (row.control === "cancel") throw new ApiError("stale_base", "停止を確認しています");
+  const ts = now();
+  const guard = "request_id=? AND lease_id=? AND version=? AND status=?";
+  const params = [key, input.lease_id, row.version, row.status];
+  const updates: D1PreparedStatement[] = [];
+  if (input.action === "set_branch") {
+    const patch = JSON.stringify({ brief_branch: input.brief_branch, brief_pr: input.brief_pr });
+    updates.push(
+      db
+        .prepare(`UPDATE leases SET external_ref=json_patch(external_ref,?),updated_at=?
+      WHERE id=? AND status='active' AND EXISTS(SELECT 1 FROM worker_starts WHERE ${guard})`)
+        .bind(patch, ts, input.lease_id, ...params),
+      db
+        .prepare(`UPDATE worker_starts SET branch_override=?,
+      version=version+1,updated_at=? WHERE ${guard}`)
+        .bind(patch, ts, ...params),
+    );
+  } else {
+    if (input.action === "cancel")
+      updates.push(
+        db
+          .prepare(`UPDATE leases SET instruction_closed=1,updated_at=?
+        WHERE id=? AND status='active' AND EXISTS(SELECT 1 FROM worker_starts WHERE ${guard})`)
+          .bind(ts, input.lease_id, ...params),
+      );
+    updates.push(
+      db
+        .prepare(`UPDATE worker_starts SET control=?,version=version+1,updated_at=? WHERE ${guard}`)
+        .bind(input.action, ts, ...params),
+    );
+  }
+  const results = await db.batch(updates);
+  if (!results.at(-1)?.meta.changes)
+    throw new ApiError("stale_base", "Runner の状態が変わりました。再度確認してください");
+  await notifyConsoleView(env);
+  return view(await find(db, key));
+}
+
 export function startRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
   app.post("/starts", async (c) =>
     c.json(await register(c.env, request.parse(await c.req.json()))),
   );
-  app.get("/starts/:key", async (c) => c.json(view(await find(c.env.DB, c.req.param("key")))));
+  app.get("/starts/:key", async (c) => {
+    const start = view(await find(c.env.DB, c.req.param("key")));
+    const principal = c.get("principal");
+    if (
+      start.input.origin === "conductor" &&
+      (principal.kind === "request_token" ||
+        (principal.kind === "connection_key" && principal.role === "request"))
+    )
+      throw notFound("start");
+    return c.json(start);
+  });
+  app.post("/starts/:key/control", async (c) =>
+    c.json(await control(c.env, c.req.param("key"), command.parse(await c.req.json()))),
+  );
   app.use("/runner/:host/*", async (c, next) => {
     const principal = c.get("principal");
     const host = c.req.param("host");
     if (
       !host ||
-      host !== c.env.START_RUNNER_HOST ||
+      !runnerHosts(c.env).includes(host) ||
       !(
         principal.kind === "hub_token" ||
         (principal.kind === "connection_key" &&
@@ -361,9 +538,9 @@ export function startRoutes() {
       .all<Row>();
     const queued = await db
       .prepare(
-        `SELECT request_id FROM worker_starts s WHERE status='queued' AND ${supportedSql} ORDER BY updated_at,request_id LIMIT 8`,
+        `SELECT request_id FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?) AND ${supportedSql} ORDER BY updated_at,request_id LIMIT 8`,
       )
-      .bind(DEFAULT_RUNNER_KIND, kinds)
+      .bind(c.req.param("host"), DEFAULT_RUNNER_KIND, kinds)
       .all<{ request_id: string }>();
     return c.json({
       owned: owned.results.map(view),

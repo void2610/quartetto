@@ -22,87 +22,42 @@ const jsonResponse = (status: number, body: unknown) => ({
 const OLD_LEASE = "lse_1111111111111111";
 const NEW_LEASE = "lse_2222222222222222";
 
-/** lease を状態として持つ偽 Hub。claude-cloud のセッションへ送れるようにする */
-function fakeHub(opts: { failSend?: boolean } = {}) {
-  const leases = new Map<string, Record<string, unknown>>([
-    [
-      OLD_LEASE,
-      {
-        id: OLD_LEASE,
-        agent_id: "ex1",
-        host_id: "mac-a",
-        project_id: "demo",
-        task_id: "tsk_0000000000000001",
-        external_ref: { session_id: "sess-1", workdir: "/tmp/demo", model: "opus" },
-      },
-    ],
-  ]);
+function fakeHub(opts: { active?: boolean; legacy?: boolean; kind?: string } = {}) {
   const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
-  const sent: Record<string, unknown>[] = [];
-  const fetch = async (url: string, init?: { method?: string; body?: string }) => {
-    const method = init?.method ?? "GET";
-    const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
-    if (method !== "GET") calls.push({ method, url, body });
-    if (method === "POST" && url.endsWith("/v1/tasks"))
-      return jsonResponse(201, { id: "tsk_0000000000000002", ...body });
-    if (method === "POST" && url.endsWith("/v1/leases")) {
-      const lease = {
-        id: NEW_LEASE,
-        agent_id: body.agent_id,
-        project_id: body.project_id,
-        task_id: body.task_id,
-        external_ref: {},
-      };
-      leases.set(NEW_LEASE, lease);
-      return jsonResponse(201, lease);
-    }
-    const leaseMatch = /\/v1\/leases\/([^/]+)(\/release)?$/.exec(url);
-    if (leaseMatch) {
-      const lease = leases.get(leaseMatch[1] ?? "");
-      if (!lease) return jsonResponse(404, { error: { code: "not_found", message: url } });
-      if (method === "PATCH") {
-        lease.external_ref = {
-          ...(lease.external_ref as Record<string, unknown>),
-          ...(body.external_ref_patch as Record<string, unknown>),
-        };
-        return jsonResponse(200, lease);
-      }
-      if (method === "POST" && leaseMatch[2]) {
-        lease.status = "released";
-        lease.release_reason = body.reason;
-        return jsonResponse(200, lease);
-      }
-      return jsonResponse(200, lease);
-    }
-    if (/\/(agents|hosts|providers)\//.test(url))
-      return jsonResponse(
-        200,
-        resourceBody(url, {
-          id: "ex1",
-          kind: "claude-cloud",
-          capabilities: [],
-          config: { ...AGENT_CONFIG["claude-cloud"], environment_id: "env-1" },
-        }),
-      );
-    if (url.includes("/v1/projects/"))
+  const old = {
+    id: OLD_LEASE,
+    agent_id: "ex1",
+    host_id: "mac-a",
+    project_id: "demo",
+    task_id: "tsk_0000000000000001",
+    status: opts.active ? "active" : "released",
+    external_ref: opts.legacy ? { session_id: "sess-1" } : { runner_request_id: "previous" },
+  };
+  const fetch = async (
+    url: string,
+    init: { method: string; body?: string } = { method: "GET" },
+  ) => {
+    const body = JSON.parse(init.body ?? "{}");
+    calls.push({ method: init.method, url, body });
+    if (url.endsWith(`/v1/leases/${OLD_LEASE}`)) return jsonResponse(200, old);
+    if (url.endsWith("/v1/starts/previous"))
       return jsonResponse(200, {
-        id: "demo",
-        repo: "https://github.com/sample-team/demo",
-        config: { ...PROJECT_CONFIG },
+        lease_id: OLD_LEASE,
+        task_id: old.task_id,
+        kind: opts.kind ?? "claude",
+        status: opts.active ? "running" : "finished",
       });
     if (url.includes("/v1/tasks/"))
       return jsonResponse(200, { id: "tsk_0000000000000002", title: "次のタスク" });
+    if (init.method === "POST" && url.endsWith("/v1/starts/dispatch"))
+      return jsonResponse(201, {
+        id: NEW_LEASE,
+        ...body,
+        external_ref: { runner_request_id: "next" },
+      });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
-  const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
-    if (input.tool.endsWith("send_message")) {
-      if (opts.failSend) throw new Error("セッションへ送れませんでした");
-      sent.push(input);
-    }
-    return { result: [{ type: "text", text: JSON.stringify({ ccr: {} }) }] };
-  };
-  const caps = { fetch: askedByHuman(fetch), toolCall } as unknown as Caps;
-  return { caps, calls, sent, leases };
+  return { caps: { fetch: askedByHuman(fetch) } as unknown as Caps, calls };
 }
 
 describe("qt_exec_assign (worker-reuse)", () => {
@@ -111,46 +66,38 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(def?.inputSchema.required).toContain("from_lease_id");
   });
 
-  it("旧 lease を reassigned で返し、新しい lease に担当とセッションを引き継いで同じセッションへ指示書を送る", async () => {
-    const { caps, calls, sent, leases } = fakeHub();
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_assign", {
+  it("前の会話と担当を指定して新しい Runner の依頼を登録する", async () => {
+    const { caps, calls } = fakeHub();
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_assign", {
       from_lease_id: OLD_LEASE,
       task_id: "tsk_0000000000000002",
       goal: "次の目的",
       acceptance: ["次の条件"],
       branch: "work/next",
-    })) as { lease?: { id?: string }; external_ref?: Record<string, unknown> };
-
-    // 旧 lease の返却が、新しい lease の取得より先 (同じフォルダに Worker は1つ)
-    const releaseAt = calls.findIndex(
-      (c) => c.url.endsWith(`/v1/leases/${OLD_LEASE}/release`) && c.body.reason === "reassigned",
-    );
-    const createAt = calls.findIndex((c) => c.method === "POST" && c.url.endsWith("/v1/leases"));
-    expect(releaseAt).toBeGreaterThanOrEqual(0);
-    expect(createAt).toBeGreaterThan(releaseAt);
-    expect(calls[createAt]?.body).toMatchObject({
-      project_id: "demo",
-      agent_id: "ex1",
-      host_id: "mac-a",
-      task_id: "tsk_0000000000000002",
     });
-
-    // 新しい lease に担当 (agent) とセッションと引き継ぎ元が残る
-    expect(out.lease?.id).toBe(NEW_LEASE);
-    expect(out.external_ref).toMatchObject({
-      session_id: "sess-1",
+    expect(out).toMatchObject({
+      lease: { id: NEW_LEASE },
+      runner_status: "queued",
       assigned_from_lease_id: OLD_LEASE,
-      model: "opus",
-      brief_branch: "work/next",
     });
-    expect(leases.get(NEW_LEASE)?.external_ref).toMatchObject({ session_id: "sess-1" });
-
-    // 同じセッションへ、新しい QT-LEASE / QT-TASK の指示書が送られる
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.session_id).toBe("sess-1");
-    expect(String(sent[0]?.message)).toContain(`QT-LEASE: ${NEW_LEASE}`);
-    expect(String(sent[0]?.message)).toContain("QT-TASK: tsk_0000000000000002");
-    expect(String(sent[0]?.message)).toContain("QT-BRANCH: work/next");
+    expect(calls.filter((c) => c.method !== "GET")).toMatchObject([
+      {
+        method: "POST",
+        url: "https://hub.example/v1/starts/dispatch",
+        body: {
+          project_id: "demo",
+          agent_id: "ex1",
+          host_id: "mac-a",
+          task_id: "tsk_0000000000000002",
+          start: {
+            from_lease_id: OLD_LEASE,
+            goal: "次の目的",
+            acceptance: ["次の条件"],
+            branch: "work/next",
+          },
+        },
+      },
+    ]);
   });
 
   it("quartetto 以外で task_id が無ければ、タスクを作らず旧 lease も返さずに断る", async () => {
@@ -177,17 +124,20 @@ describe("qt_exec_assign (worker-reuse)", () => {
     expect(calls.some((c) => c.url.includes("/release"))).toBe(false);
   });
 
-  it("セッションへ送れなければ、新しい lease を assign_failed で返却する", async () => {
-    const { caps, calls } = fakeHub({ failSend: true });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_assign", {
+  it.each([
+    [{ active: true }, "stale_base"],
+    [{ legacy: true }, "lease_owner"],
+    [{ kind: "muse" }, "validation_failed"],
+  ] as const)("引き継げない作業 %j は新しい依頼を作らず断る", async (opts, code) => {
+    const { caps, calls } = fakeHub(opts);
+    const out = await runExecTool(caps, "https://hub.example", "qt_exec_assign", {
       from_lease_id: OLD_LEASE,
       task_id: "tsk_0000000000000002",
       goal: "目的",
       acceptance: ["条件"],
-    })) as { error?: string };
-    expect(out.error).toContain("セッションへ送れませんでした");
-    const release = calls.find((c) => c.url.endsWith(`/v1/leases/${NEW_LEASE}/release`));
-    expect(String(release?.body.reason)).toMatch(/^assign_failed: /);
+    });
+    expect(out).toMatchObject({ error: { code } });
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
   });
 });
 

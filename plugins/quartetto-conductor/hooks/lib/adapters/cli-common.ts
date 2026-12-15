@@ -308,15 +308,19 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       "umask 077",
       `mkdir -p ${shellQuote(dir)}`,
       // 同じターンの終了記録を消費できる送信元は一つだけ。
-      ...(resumeSessionId
+      ...(resumeSessionId && promptFile === "followup.txt"
         ? [`mv ${shellQuote(`${dir}/exit_code`)} ${shellQuote(`${dir}/previous_exit`)} || exit 75`]
         : []),
       writeFileB64(`${dir}/${promptFile}`, prompt),
+      // 次のタスクの照合には brief.txt を残し、会話の再開には followup.txt を使う。
+      ...(resumeSessionId && promptFile === "brief.txt"
+        ? [writeFileB64(`${dir}/followup.txt`, prompt)]
+        : []),
       ...(input && identity
         ? [
             `chmod 700 ${shellQuote(dir)}`,
             writeFileB64(
-              `${dir}/${promptFile}.json`,
+              `${dir}/${resumeSessionId ? "followup.txt" : promptFile}.json`,
               channelInput(input, prompt, model, resumeSessionId),
             ),
             writeFileB64(
@@ -405,6 +409,17 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     };
   };
 
+  const sessionFor = (run: RunSnapshot, lease: LeaseWithContext) => {
+    if (run.alive || run.exitCode === null)
+      throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
+    const sessionId =
+      spec.parseEvents(run.eventsText, lease).sessionId ||
+      spec.parseEvents(run.firstEvents, lease).sessionId ||
+      run.savedSessionId;
+    if (!sessionId)
+      throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);
+    return sessionId;
+  };
   const send = async (
     lease: LeaseWithContext,
     text: string,
@@ -438,15 +453,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
         `${spec.label} の実行中は送れません (終わってから送ってください)`,
       );
     }
-    if (run.exitCode === null)
-      throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
-    const sessionId =
-      spec.parseEvents(run.eventsText, lease).sessionId ||
-      spec.parseEvents(run.firstEvents, lease).sessionId ||
-      run.savedSessionId;
-    if (!sessionId) {
-      throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);
-    }
+    const sessionId = sessionFor(run, lease);
     await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
     return "delivered";
   };
@@ -494,12 +501,17 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       if (!home) throw new Error(`${spec.label}: ホスト ${host} の $HOME が分かりません`);
       const dir = `${home}/.local/share/quartetto/${spec.kind}/${lease.lease.id}`;
       const model = (acceptsModel ? options?.model : null) || modelOf(lease);
+      const previous = options?.previousRun && {
+        ...lease,
+        lease: { ...lease.lease, external_ref: options.previousRun },
+      };
+      const resume = previous ? sessionFor(await readRun(previous, true), previous) : null;
       const external_ref = await launch(
         lease,
         dir,
         "brief.txt",
         withCliSection(brief, input ? spec : { ...spec, input: undefined }),
-        null,
+        resume,
         model,
         options?.beforeLaunch,
         input,

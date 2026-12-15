@@ -2533,6 +2533,40 @@ describe("起床ループ (7.7)", () => {
       project_id: "demo",
       task_id: null,
     };
+    it.each(["finished", "failed"])(
+      "Runner が lease を返却しても %s を一度だけ通知する",
+      async (status) => {
+        const { caps, submitted } = fakeCaps([
+          {
+            match: (u, m) => u.includes("/v1/events") && m === "GET",
+            respond: () => ({
+              items: [
+                {
+                  seq: 1,
+                  type: "worker.status",
+                  task_id: null,
+                  lease_id: lease.id,
+                  payload: { source: "runner", state: status },
+                },
+              ],
+            }),
+          },
+          ...emptyRoutes.slice(1),
+          {
+            match: (u, m) => u.includes("/v1/leases") && m === "GET",
+            respond: () => ({ items: [] }),
+          },
+        ]);
+        const base = Date.parse("2026-12-01T00:00:00.000Z");
+        await rawWakeTick(caps, "https://hub.example", {}, new Date(base));
+        await rawWakeTick(caps, "https://hub.example", {}, new Date(base + 10_000));
+        expect(state.wakeQueue.items).toMatchObject([{ action: status, category: "attention" }]);
+        await flushWake(caps, "https://hub.example", { now: base + 10 * 60_000 });
+        expect(submitted).toHaveLength(1);
+        expect(JSON.stringify(submitted)).toContain(lease.id);
+      },
+    );
+
     it("mod が書いた worker.status (source: mod) は読み飛ばし、status の見回りの1件だけになる", async () => {
       const written: Record<string, unknown>[] = [];
       let seq = 0;

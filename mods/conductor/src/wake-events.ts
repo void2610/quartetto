@@ -49,10 +49,14 @@ export async function readHubEvents(ctx: WakeContext): Promise<void> {
       // mod が status の見回りから書いた分は、見回りの側で控えに入れ済み (同じ変化を2つの出どころから拾わない)
       if (ev.payload.source === "mod") continue;
       if (await isOrganizerLeaseId(fetch, hubUrl, ev.lease_id)) continue;
-      const st = String(ev.payload.state ?? "");
+      const runner = ev.payload.source === "runner";
+      const st =
+        runner && ev.payload.state === "held" ? "needs_input" : String(ev.payload.state ?? "");
       const lease = ev.lease_id ?? "";
       appendLines.push(`Worker の状態が変わりました: ${lease} → ${st}`);
-      enqueueWorkerState(lease, lease, st, "", t);
+      enqueueWorkerState(lease, lease, st, runner ? "（qt_exec_status で詳細を確認）" : "", t, {
+        runner,
+      });
     } else if (ev.type === "artifact" && ev.payload.kind === "pr") {
       const to = String(ev.payload.to ?? "");
       const ref = String(ev.payload.ref ?? "");

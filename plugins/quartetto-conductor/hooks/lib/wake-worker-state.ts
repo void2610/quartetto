@@ -81,7 +81,7 @@ export function enqueueWorkerState(
   st: string,
   detail: string,
   now: number,
-  options: { reportKey?: string; approvalKey?: string; action?: string } = {},
+  options: { reportKey?: string; approvalKey?: string; action?: string; runner?: boolean } = {},
 ): void {
   const suffix = [
     ...(options.reportKey ? [options.reportKey] : []),
@@ -100,13 +100,18 @@ export function enqueueWorkerState(
       text: `${label} ${st}${detail}`,
       dedupe: seen,
       replaceRef: true,
-      recheck: {
-        check: "worker-state",
-        refs: [lease],
-        state: st,
-        ...(options.reportKey ? { reportKey: options.reportKey } : {}),
-        ...(options.approvalKey !== undefined ? { approvalKey: options.approvalKey } : {}),
-      },
+      // Runner の終了報告と lease の返却は同時なので、返却済みでも終了通知を届ける。
+      recheck: options.runner
+        ? st === "finished" || st === "failed"
+          ? undefined
+          : { check: "lease-open", refs: [lease] }
+        : {
+            check: "worker-state",
+            refs: [lease],
+            state: st,
+            ...(options.reportKey ? { reportKey: options.reportKey } : {}),
+            ...(options.approvalKey !== undefined ? { approvalKey: options.approvalKey } : {}),
+          },
     },
     now,
   );

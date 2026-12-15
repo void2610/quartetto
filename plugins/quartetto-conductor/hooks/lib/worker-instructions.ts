@@ -1,3 +1,4 @@
+import { validateQtReport } from "./pure/report.js";
 import type { AgentAdapter, ExecStatus, LeaseWithContext } from "./pure/worker.js";
 import {
   type ClaimedInstruction,
@@ -202,7 +203,7 @@ export async function submitInstruction(
   );
 }
 
-async function runnerStart(fetch: HubFetch, hubUrl: string, lease: Lease) {
+export async function runnerStart(fetch: HubFetch, hubUrl: string, lease: Lease) {
   const start = (await hubGet(
     fetch,
     hubUrl,
@@ -212,6 +213,7 @@ async function runnerStart(fetch: HubFetch, hubUrl: string, lease: Lease) {
     task_id: string;
     status: string;
     reason: string | null;
+    control?: "cancel" | "close" | "interrupt" | null;
     version: number;
     kind: string;
     external_ref?: Record<string, unknown>;
@@ -228,6 +230,8 @@ function permission(start: Start) {
   if (
     !runnerProfile(start.kind)?.approval ||
     start.status !== "held" ||
+    start.control === "cancel" ||
+    start.control === "interrupt" ||
     result?.state !== "needs_input" ||
     result.approval_waiting !== true ||
     typeof result.permission_digest !== "string" ||
@@ -265,24 +269,44 @@ export async function runnerPermission(fetch: HubFetch, hubUrl: string, lease: L
   return { requestId: ref.runner_request_id, digest: card.digest };
 }
 
+function runnerState(start: Start, lease: Lease): ExecStatus {
+  if (start.status === "finished") {
+    const report = validateQtReport(start.result);
+    if (!report || report.lease_id !== lease.id || report.task_id !== lease.task_id)
+      return { state: "needs_input", questions: ["Runner の終了報告を確認できませんでした"] };
+    return { state: "finished", report: { ...start.result, ...report } };
+  }
+  if (start.status === "failed")
+    return { state: "failed", reason: start.reason ?? "Worker が終了しました" };
+  if (start.control === "cancel") return { state: "working", note: "停止を確認しています" };
+  if (start.status === "held") {
+    if (start.result?.state === "usage_limited")
+      return {
+        state: "usage_limited",
+        ...(typeof start.result.resets_at === "string"
+          ? { resets_at: start.result.resets_at }
+          : {}),
+      };
+    return { state: "needs_input", questions: [start.reason ?? "Runner の確認待ちです"] };
+  }
+  if (start.status === "queued")
+    return { state: "working", note: start.reason ?? "Runner の起動待ちです" };
+  return {
+    state: "working",
+    note: typeof lease.activity_text === "string" ? lease.activity_text : undefined,
+    last_activity_at:
+      typeof lease.last_activity_at === "string" ? lease.last_activity_at : undefined,
+  };
+}
+
 export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {
   const start = await runnerStart(fetch, hubUrl, lease);
   const card = permission(start);
-  const summary =
-    start.status === "finished"
-      ? { state: "finished", report: start.result }
-      : start.status === "failed"
-        ? { state: "failed", reason: start.reason }
-        : start.status === "held"
-          ? { state: "needs_input", questions: [start.reason ?? "Runner の確認待ちです"] }
-          : {
-              state: "working",
-              note: lease.activity_text ?? undefined,
-              last_activity_at: lease.last_activity_at ?? undefined,
-            };
+  const summary = runnerState(start, lease);
   return {
     ...summary,
     runner_status: start.status,
+    ...(start.control ? { runner_control: start.control } : {}),
     ...(card
       ? {
           approval_waiting: true,

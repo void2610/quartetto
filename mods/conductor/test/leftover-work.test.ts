@@ -1,10 +1,10 @@
 // 落ちた Worker が作業フォルダに残した変更をパッチへ退かす段 (docs/design/worker-lifecycle.md の7節)
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
-import { runExecTool } from "../src/exec-tools.js";
 import { leftoverSalvageScript } from "../src/leftover-work.js";
 import { state } from "../src/state.js";
 import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { startFixtureWorker } from "./worker-start-fixture.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -114,7 +114,7 @@ function fakeCaps(opts: Opts = {}) {
 }
 
 const start = (caps: Caps) =>
-  runExecTool(caps, HUB, "qt_exec_start", {
+  startFixtureWorker(caps, HUB, {
     project_id: "demo",
     agent_id: "ex1",
     host_id: "mac-a",

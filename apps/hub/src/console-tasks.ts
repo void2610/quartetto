@@ -364,7 +364,9 @@ export function taskQueries(db: D1Database) {
       .prepare(`SELECT t.*, s.status AS start_status, s.lease_id AS start_lease,
       json_extract(s.input,'$.kind') AS start_kind,
       CASE WHEN s.status='queued' THEN s.reason END AS wait_reason
-      FROM tasks t LEFT JOIN worker_starts s ON s.task_id=t.id AND s.status IN ('queued','starting','failed')
+      FROM tasks t LEFT JOIN worker_starts s ON s.rowid=(
+        SELECT rowid FROM worker_starts WHERE task_id=t.id ORDER BY created_at DESC,rowid DESC LIMIT 1
+      ) AND s.status IN ('queued','starting','failed')
       WHERE t.id=?`)
       .bind(id)
       .first<

@@ -4,23 +4,29 @@
 
 Console はタスク見出しの「いま」に起動待ちの理由、起動中の担当、入力待ちや失敗を表示する。別の Worker が担当した後は、以前の起動失敗を表示しない。
 
+## Conductor からの依頼
+
+`qt_candidates` は `GET /v1/candidates?runner=true` で Runner が担当できる候補と操作を表示する。`qt_exec_start` と [`qt_exec_assign`](worker-reuse.md) はタスクを決め、`POST /v1/starts/dispatch` に `task_id`、割り当て条件、指示書の入力 `start` を渡す。Hub はプライマリの優先順、並列実行の指定、提供先、ホストの容量と排他を確認し、lease、起動依頼、取得イベントを一括で登録する。応答の `runner_status: queued` は予約を示す。起動や終了は `qt_exec_status` で確認する。依頼元の会話を閉じても Runner が処理を続ける。
+
+`POST /v1/starts/:id/control` は対象 lease と版を照合する。`cancel` は予約中なら即時に返却し、実行中なら追加指示を締め切って停止を待つ。`interrupt` は対応する担当だけを一時停止し、停止を確認してから同じ会話に次の指示を渡す。`close` は終了条件を確認し、`set_branch` は依頼の原文を保って検収先を更新する。制御要求の `pending` が真なら完了を確認するまで lease を返さない。
+
 ## Hub の責務
 
 - `POST /v1/starts` は `request_id` と入力を保存し、同じトランザクションでタスクを作る。同じ内容を再送すると既存の状態を返す。ID が同じで内容が違う場合は 409 を返す。Quartetto 自身の改善を除き、人間の発言を示す `human_message_id` が必要。
 - `GET /v1/starts/:id` は起動状態、タスクの状態、待機・失敗の理由、Worker の参照、終了結果を返す。`finished` は報告を受け取った状態。タスクの完了は [タスクの状態遷移](task-state.md) に従い、成果物や検収が必要な場合がある。
 - `GET /v1/runner/:host/poll` で自ホストが所有する実行とキューの先頭を調べる。起動権は `POST /v1/runner/:host/:id/claim` が返した `start` に限る。候補、要求能力、容量、プロジェクト排他は通常の lease と同じ判定を使う。Runner は同じ作業場所の二重使用を避けるため同一ホスト・同一プロジェクトを専有する。待機中は理由を保存し、別の依頼にも順番を回す。
-- 取得時に `queued` から `starting` への遷移、lease の発行、取得イベントをまとめて確定する。取得応答を再生すると二重起動につながるため、一般の HTTP 冪等キーのキャッシュからは除外する。
+- 予約済みなら `queued` から `starting` への遷移だけを競合なく確定する。未予約の CLI 依頼では取得時に lease の発行と取得イベントもまとめて確定する。取得応答を再生すると二重起動につながるため、一般の HTTP 冪等キーのキャッシュからは除外する。
 - `POST /v1/runner/:host/:id/report` はホスト・lease・版が一致したときだけ状態、参照、イベントを一緒に更新する。`running` と `held` では lease を保持し、`finished` と `failed` で返す。通常の Mod は所有者の異なる lease を操作しない。
 
 ## 実行中の監視と終了
 
-Mod と Runner は `observeRun` で同じ状態を読み、[追加指示](worker-instructions.md)を受け取れる時点で 1 件ずつ送る。実行中の入力に対応した会話は終了を待たない。終了を示す出力だけが先に届くことがあるため、Runner は起動したプロセスの終了まで再開と片付けを待つ。Mod は送信前後の世代を照合し、古い報告を検収に使わない。
+Runner は `observeRun` で状態を読み、[追加指示](worker-instructions.md)を受け取れる時点で 1 件ずつ送る。実行中の入力に対応した会話は終了を待たない。終了を示す出力だけが先に届くことがあるため、Runner は起動したプロセスの終了まで再開と片付けを待つ。Conductor と Console は Hub の状態と結果を読む。
 
-成果物の登録、閉じる条件、指示の締め切りと後片付けを共有する。Mod は明示的な終了操作で lease を返す。Runner は終了記録を照合して結果を Hub に返し、Hub が結果と lease を一緒に確定する。
+Runner が成果物の登録、終了条件の確認、指示の締め切りと後片付けを行う。Runner は終了記録を照合して結果を Hub に返し、Hub が結果と lease を一緒に確定する。
 
 ## Dot や Codex から依頼する
 
-Hub の D1 には `0058_instruction_receipts.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID を指定する。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。
+Hub の D1 には `0059_runner_dispatch.sql` 以降、配信する版の最新まで適用する。Hub の `START_RUNNER_HOST` には Runner が動く登録済みホスト ID をカンマで区切って指定する。作業ホストのないブラウザ操作は先頭の Runner が扱う。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。
 
 呼び出し元には [共通設定](connections.md) で `hub_url` と `token_files.request` を設定する。環境変数 `QT_HUB_URL` と `QT_REQUEST_TOKEN_FILE` も使える。鍵が使える範囲は依頼の登録と ID を指定した照会に限る。プロジェクトの設定変更やホストの操作には使えない。
 
@@ -41,7 +47,7 @@ pnpm -s qt:request status readme-review-01
 
 ### Muse の操作先
 
-`QT_MUSE_CONTROL_HOST` にエージェントの `control_host` と同じホスト ID を指定した Runner で扱う。操作先が別の Mac なら `QT_MUSE_SSH_HOST` に SSH 設定のホスト名を指定する。ログイン情報は操作する Mac だけで管理する。接続先と実行するコマンドは Runner 側で固定し、指示書は標準入力に渡す。設定がない Runner は Muse の作業を取得しない。
+`QT_MUSE_CONTROL_HOST` にエージェントの `control_host` と同じホスト ID を指定した Runner で扱う。操作先が別の Mac なら `QT_MUSE_SSH_HOST` に SSH 設定のホスト名を指定する。ログイン情報は操作する Mac だけで管理する。接続先と実行するコマンドは Runner 側で固定し、指示書は標準入力に渡す。設定がない Runner は Muse の作業を取得しない。`./quartetto start runner` で登録する場合も、この二つの環境変数から操作先を設定できる。予約後に設定不足が分かった場合は、設定を直して Runner を起動するか、`qt_exec_cancel` で予約を取り消す。
 
 Runner は送信前に所有者と操作ホストを記録する。操作ホストは [qt-muse](../../tools/qt-muse/README.md) の記録で担当と URL を照合する。Hub への起動報告が途切れた場合は `lookup` で同じスレッドを取得する。操作に失敗したときは保留し、作業の取り消し時は停止を確かめてからスレッドを閉じる。権限の確認中は追加指示を保留する。Conductor は `qt_exec_status` で確認内容を読み、`qt_exec_send` にその `permission_id` と `approve: true` または `deny: true` を渡す。確認内容や担当が変わっていれば操作しない。Runner 自身には許可を決める操作を渡さない。
 
@@ -51,7 +57,7 @@ Runner は子プロセスに接続設定の絶対パスを渡す。
 Claude 互換 API の鍵は、その設定に対応する `providers` から起動時に読む。
 管理鍵や Runner の鍵を指す環境変数、Cloudflare の API トークンは渡さない。
 
-Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
+Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` のいずれか）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
 macOS ではログインユーザーの LaunchAgent で `qt-runner` を実行する。`RunAtLoad` と `KeepAlive` でログイン時と異常終了時に起動し、`AbandonProcessGroup` で Runner の再起動時も Worker を生かす。`SIGTERM` または `SIGINT` を受けると、新しい依頼の引き受けを止め、処理中の依頼の記録を終えてから終了する。ログには初回接続と再接続の成功を出す。確認には `qt-connection check runner` を使い、常駐中に別の Runner を起動しない。
 

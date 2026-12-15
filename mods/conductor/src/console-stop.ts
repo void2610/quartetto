@@ -1,17 +1,16 @@
-// Console の「止める」(action: stop、ref はタスクの id)。Conductor のモデルのターンを待たず、
-// mod が発言を拾った場でそのタスクの Worker の今の動きを止め (アダプターの interrupt)、結果を Console の会話に出す。
-// lease は閉じない (閉じるのは qt_exec_cancel / qt_exec_close)。人間が何が違うかを書き、Conductor が Worker に伝えて続けさせる。
-// lease の準備・後片付けの段 (worker-lifecycle.md) ではない: lease の状態は変えず、動いている Worker への操作だけを行う
 import { adapterKindOf } from "@quartetto/core/pure/worker";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
 import { hubGet, hubPost } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
+// 一時停止は会話と lease を残し、Conductor からの続きの指示を待つ。
+import { controlRunner, workerLease } from "./runner-client.js";
 
 interface ActiveLeaseRow {
   id: string;
   agent_id: string;
+  external_ref?: Record<string, unknown>;
 }
 
 export interface StopOutcome {
@@ -26,9 +25,15 @@ async function interruptLease(
   caps: Caps,
   hubUrl: string,
   row: ActiveLeaseRow,
-): Promise<{ ok: boolean; line: string }> {
+): Promise<{ ok: boolean; pending?: boolean; line: string }> {
   const label = `${row.id}（${row.agent_id}）`;
   try {
+    if (row.external_ref?.runner_request_id) {
+      const lease = await workerLease(caps.fetch, hubUrl, row.id);
+      const result = await controlRunner(caps.fetch, hubUrl, lease, { action: "interrupt" });
+      if (!result.pending) return { ok: false, line: `${label}：すでに作業が終了しています` };
+      return { ok: true, pending: true, line: `${label}：一時停止を依頼しました` };
+    }
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
     const adapter = createAdapter(caps, adapterKindOf(ctx));
     if (!adapter?.interrupt) {
@@ -69,10 +74,15 @@ export async function stopTaskWorkers(
     for (const row of listed.items ?? []) results.push(await interruptLease(caps, hubUrl, row));
     const lines = results.map((r) => r.line);
     const anyOk = results.some((r) => r.ok);
-    reply = anyOk
-      ? `Worker の今の動きを止めました（作業は閉じていません）。\n${lines.join("\n")}\n何が違うかを書いてください。Conductor が Worker に伝えて続けさせます`
-      : `Worker を止められませんでした。\n${lines.join("\n")}`;
-    wakeNote = `mod が Worker を止めました（lease は active のまま）：${lines.join(" / ")}`;
+    const pending = results.some((r) => r.pending);
+    reply = pending
+      ? `Runner に一時停止を依頼しました。停止を確認してから同じ会話で続けられます。\n${lines.join("\n")}`
+      : anyOk
+        ? `Worker の今の動きを止めました（作業は閉じていません）。\n${lines.join("\n")}\n何が違うかを書いてください。Conductor が Worker に伝えて続けさせます`
+        : `Worker を止められませんでした。\n${lines.join("\n")}`;
+    wakeNote = pending
+      ? `Runner が一時停止を確認中です。${lines.join(" / ")}`
+      : `mod が Worker を止めました（lease は active のまま）：${lines.join(" / ")}`;
   }
   // qt_console_reply と同じ口で、押した発言への返事として出す
   await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {

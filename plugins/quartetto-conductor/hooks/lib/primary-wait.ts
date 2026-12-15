@@ -48,7 +48,9 @@ export async function checkPrimaryWaits({
       const key = JSON.stringify(query);
       let plan = plans.get(key);
       if (!plan) {
-        plan = hubGet(fetch, hubUrl, "/v1/candidates", query).catch(() => null);
+        plan = hubGet(fetch, hubUrl, "/v1/candidates", { ...query, runner: "true" }).catch(
+          () => null,
+        );
         plans.set(key, plan);
       }
       const result = (await plan) as { recommended_agent_id?: string | null } | null;

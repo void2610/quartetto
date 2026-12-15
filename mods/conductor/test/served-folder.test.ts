@@ -10,6 +10,7 @@ import { REMOTE_CONTROL_PIDS_SHELL } from "../src/host-shell.js";
 import { servedFolderCleanupScript, servedFolderPrepareScript } from "../src/served-folder.js";
 import { state } from "../src/state.js";
 import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { startFixtureWorker } from "./worker-start-fixture.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
@@ -114,7 +115,7 @@ function fakeCaps(opts: Opts = {}) {
 }
 
 const start = (caps: Caps) =>
-  runExecTool(caps, HUB, "qt_exec_start", {
+  startFixtureWorker(caps, HUB, {
     project_id: "demo",
     agent_id: "ex1",
     host_id: "mac-a",

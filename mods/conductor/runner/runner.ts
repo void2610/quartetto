@@ -36,6 +36,9 @@ interface Start {
   activity_text: string | null;
   last_activity_at: string | null;
   result: Obj | null;
+  control?: "close" | "cancel" | "interrupt" | null;
+  branch_override?: { brief_branch: string; brief_pr?: string };
+  previous?: { request_id: string; task_id: string; lease_id: string } | null;
 }
 
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
@@ -102,6 +105,7 @@ async function runPass(
     const ssh = String(ctx.worker.config.ssh_host);
     const local = projectLocalOf(ctx.project.config, ssh);
     const binding = ctx.agent && isRunnerKind(ctx.agent.kind) ? bindings.get(ctx.agent.kind) : null;
+    const hostless = !!binding?.thread && !ctx.host && ctx.lease.host_id === null;
     if (
       !ctx.agent ||
       !isRunnerKind(ctx.agent.kind) ||
@@ -111,12 +115,11 @@ async function runPass(
       ctx.agent.kind !== (row.input.kind ?? DEFAULT_RUNNER_KIND) ||
       (ctx.provider?.id ?? null) !== (row.provider_id ?? null) ||
       (row.input.provider_id && ctx.provider?.id !== row.input.provider_id) ||
-      ctx.host?.id !== host ||
+      (!hostless && ctx.host?.id !== host) ||
       ctx.lease.task_id !== row.task_id ||
       ctx.project.id !== row.input.project_id ||
       !self ||
-      !isSelfHost(ssh, self) ||
-      (local && !isSelfHost(local.host, self))
+      (!hostless && (!isSelfHost(ssh, self) || (local && !isSelfHost(local.host, self))))
     )
       throw new Error("割り当てられた Worker、作業場所またはプロジェクトが一致しません");
     return { ctx, thread: binding.thread };
@@ -126,9 +129,37 @@ async function runPass(
     let reported = false;
     try {
       const { ctx } = await context(row);
-      if (row.task_status === "cancelled" || (ctx.task as Obj)?.status === "cancelled")
-        throw new Error("依頼が取り消されています");
-      await startLeasedWorker(caps, hubUrl, ctx, row.input, row.task_id, {
+      if (
+        row.control === "cancel" ||
+        row.task_status === "cancelled" ||
+        (ctx.task as Obj)?.status === "cancelled"
+      ) {
+        reported = true;
+        return await report(row, "failed", {
+          reason: row.control === "cancel" ? "cancelled" : "task_cancelled",
+        });
+      }
+      let previousRun: Obj | undefined;
+      if (row.input.from_lease_id) {
+        if (
+          !row.previous ||
+          row.previous.lease_id !== row.input.from_lease_id ||
+          !runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.reuse
+        )
+          throw new Error("引き継ぎ元の依頼が一致しません");
+        const previous = await inspect(
+          { ...row.previous, kind: row.kind, provider_id: row.provider_id },
+          caps.processRun,
+        );
+        if (previous.source !== "process" || previous.exit !== 0)
+          throw new Error("引き継ぎ元の終了を確認できません");
+        previousRun = previous.ref;
+      }
+      const input = row.branch_override
+        ? { ...row.input, branch: row.branch_override.brief_branch }
+        : row.input;
+      await startLeasedWorker(caps, hubUrl, ctx, input, row.task_id, {
+        previousRun,
         async beforeLaunch(ref) {
           await checkpoint(row, ref);
           launched = true;
@@ -151,7 +182,7 @@ async function runPass(
     const execution = await inspect(row, caps.processRun);
     const { ref } = execution;
     const exit = execution.source === "thread" ? undefined : execution.exit;
-    const cancelled = row.task_status === "cancelled";
+    const cancelled = row.task_status === "cancelled" || row.control === "cancel";
     if (exit === null && cancelled) {
       // run.sh は終了記録を書くため残し、確認した親の子プロセスだけに停止を頼む。
       await caps.processRun(["pkill", "-TERM", "-P", String(ref.pid)]);
@@ -159,11 +190,35 @@ async function runPass(
     }
     const { ctx, thread } = await context(row);
     if (thread) await restoreThread(thread, ctx, ref, row.external_ref);
+    // 指示書の作成後に Conductor が変更した検収先を起動時の記録で戻さない。
+    if (row.branch_override) Object.assign(ref, row.branch_override);
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
     const adapter = adapterFor(caps, ctx);
-    const run = await observeRun(caps, hubUrl, ctx, adapter, { running: exit === null, cancelled });
+    const interrupt = row.control === "interrupt" && !cancelled;
+    const stopping = interrupt && row.result?.interrupted !== true;
+    const run = await observeRun(caps, hubUrl, ctx, adapter, {
+      running: exit === null,
+      cancelled: cancelled || stopping,
+    });
     if (!run) return;
     const { status, instruction } = run;
+    if (stopping && status.state !== "finished") {
+      if (!thread || !adapter.interrupt)
+        throw new Error("この担当は処理の一時停止に対応していません");
+      if (thread.control.stopped(status))
+        return report(row, "held", {
+          external_ref: ref,
+          reason: "停止しました。続きの指示を待っています",
+          result: { state: "needs_input", interrupted: true },
+        });
+      if (!row.result?.interrupt_requested) await adapter.interrupt(ctx);
+      return report(row, "held", {
+        external_ref: ref,
+        reason: "一時停止を確認しています",
+        result: { interrupt_requested: true },
+      });
+    }
+    if (interrupt && !stopping && !instruction && status.state !== "finished") return;
     if (thread && cancelled && status.state !== "finished") {
       if (!row.external_ref?.cancel_requested) {
         await adapter.cancel(ctx);
@@ -196,7 +251,8 @@ async function runPass(
         reason: instruction.detail ?? "追加指示を確認してください",
         result: { instruction: instruction.state },
       });
-    if (!cancelled && row.result?.instruction && row.external_ref?.pid === ref.pid) return;
+    if (!cancelled && !row.control && row.result?.instruction && row.external_ref?.pid === ref.pid)
+      return;
     if (exit === null || (thread && !cancelled && status.state === "working")) {
       const activity = leaseActivityFor(
         status,
@@ -216,7 +272,17 @@ async function runPass(
         external_ref: ref,
         activity: leaseActivityFor(status, undefined, new Date()),
       });
-    if (!cancelled && (status.state === "needs_input" || status.state === "usage_limited")) {
+    // 終了記録のある CLI だけは、入力を待たずに閉じても実行中の処理を失わない。
+    const stopped =
+      row.control === "close" &&
+      !cancelled &&
+      typeof exit === "number" &&
+      (status.state === "needs_input" || status.state === "usage_limited");
+    if (
+      !cancelled &&
+      !stopped &&
+      (status.state === "needs_input" || status.state === "usage_limited")
+    ) {
       const reason =
         status.state === "needs_input"
           ? status.questions.join("\n") || "入力を待っています"
@@ -225,8 +291,8 @@ async function runPass(
     }
     const result = status.state === "finished" ? status.report : status;
     const success = !cancelled && (thread || exit === 0) && status.state === "finished";
-    if (success) {
-      await recordWorkerOutputs(caps, hubUrl, ctx, status);
+    if (success) await recordWorkerOutputs(caps, hubUrl, ctx, status);
+    if (success || stopped) {
       const refusal = await checkWorkerClose(caps, hubUrl, ctx);
       if (refusal)
         return report(row, "held", { external_ref: ref, reason: refusal.reason, result });
@@ -243,8 +309,11 @@ async function runPass(
       result: { ...result, ...(thread ? {} : { exit_code: exit }), cleanup },
     };
     if (success) return report(row, "finished", details);
+    if (stopped) return report(row, "failed", { ...details, reason: "stopped" });
     const reason = cancelled
-      ? "task_cancelled"
+      ? row.task_status === "cancelled"
+        ? "task_cancelled"
+        : "cancelled"
       : status.state === "finished"
         ? `exit ${exit}`
         : status.state === "failed"
@@ -263,7 +332,12 @@ async function runPass(
     if (signal?.aborted) return;
     try {
       const pending = outbox.pending(row);
-      if (pending) await report(row, pending.status, pending.details);
+      if (pending && (row.control === "cancel" || row.task_status === "cancelled"))
+        await report(row, "failed", {
+          ...pending.details,
+          reason: row.task_status === "cancelled" ? "task_cancelled" : "cancelled",
+        });
+      else if (pending) await report(row, pending.status, pending.details);
       else await reconcile(row);
     } catch (err) {
       if (outbox.has(row.lease_id)) {

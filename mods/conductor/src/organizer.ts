@@ -9,8 +9,10 @@ import { execStart } from "./exec-dispatch.js";
 import { observeWorker } from "./exec-status.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { organizerTokenFileBrief } from "./organizer-lease.js";
+import { workerLease } from "./runner-client.js";
 import { runtimeFile, state } from "./state.js";
 import { homeDir } from "./wake-queue.js";
+import { runnerStatus } from "./worker-instructions.js";
 
 /** 指示が来てから起こすまで待つ時間。間に次の指示が来たら、その時刻から数え直す */
 export const ORGANIZER_GATHER_MS = 5 * 60_000;
@@ -136,8 +138,11 @@ export interface OrganizerDeps {
 
 const defaultDeps: Required<OrganizerDeps> = {
   startLease: execStart,
-  leaseStatus: async (caps, hubUrl, leaseId) =>
-    (await observeWorker(caps, hubUrl, leaseId, "poll"))?.status ?? null,
+  leaseStatus: async (caps, hubUrl, leaseId) => {
+    const lease = await workerLease(caps.fetch, hubUrl, leaseId);
+    if (lease.external_ref?.runner_request_id) return runnerStatus(caps.fetch, hubUrl, lease);
+    return (await observeWorker(caps, hubUrl, leaseId, "poll", lease))?.status ?? null;
+  },
   closeLease: (caps, hubUrl, leaseId, mode) =>
     mode === "cancel"
       ? execCancelLease(caps, hubUrl, leaseId)
@@ -553,7 +558,10 @@ async function candidateCheck(
 ): Promise<{ waiting: string | null; kind: string | null }> {
   let out: { candidates?: Record<string, unknown>[] };
   try {
-    out = (await hubGet(caps.fetch, hubUrl, "/v1/candidates", { requires: "" })) as {
+    out = (await hubGet(caps.fetch, hubUrl, "/v1/candidates", {
+      requires: "",
+      runner: "true",
+    })) as {
       candidates?: Record<string, unknown>[];
     };
   } catch (err) {

@@ -198,7 +198,7 @@ export function initialAgent(kind: string, controlHost: string) {
     name: def.label,
     needs: ["reach:ssh"],
     pool_id: def.usage?.poolId ?? null,
-    config: { control_host: controlHost },
+    config: { control_host: controlHost, mac_access: null },
   };
 }
 

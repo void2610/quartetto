@@ -323,6 +323,8 @@ export function workerModelFor(workKind?: string | null, model?: string | null):
 /** start に渡す起動の選択 */
 export interface StartOptions {
   hubUrl?: string;
+  /** Runner が所有者と終了を確認した前回の実行先。 */
+  previousRun?: Record<string, unknown>;
   beforeLaunch?: (ref: Record<string, unknown>) => Promise<void>;
   /** Claude Code が受け付けるモデルの別名 (sonnet / opus) か ID */
   model?: string;

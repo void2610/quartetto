@@ -74,7 +74,16 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
   const file = join(folder, label + (mac ? ".plist" : ".service"));
   const logDir = join(paths(env).dir, "logs");
   const log = join(logDir, `${service}.log`);
-  const variables = { ...jobEnvironment(env, host), QT_SERVICE_NAME: service };
+  const variables = {
+    ...jobEnvironment(env, host),
+    QT_SERVICE_NAME: service,
+    ...(service === "runner" && env.QT_MUSE_CONTROL_HOST
+      ? { QT_MUSE_CONTROL_HOST: env.QT_MUSE_CONTROL_HOST }
+      : {}),
+    ...(service === "runner" && env.QT_MUSE_SSH_HOST
+      ? { QT_MUSE_SSH_HOST: env.QT_MUSE_SSH_HOST }
+      : {}),
+  };
   const args = [process.execPath, "--import", "tsx", join(root, entry[service])];
   if ([...Object.values(variables), ...args, log, file].some((value) => /[\0\r\n]/.test(value)))
     throw new Error("常駐設定のパスに改行を含められません");

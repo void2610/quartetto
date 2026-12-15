@@ -47,7 +47,7 @@ CLI の実行ディレクトリがあり `live_input` が立っていない作�
 
 `qt_exec_send` は `text` と `lease_id` を受け、`instruction.state` と `instruction.timing` を返す。明示した `request_id` か呼び出し元の `tool_use_id` を再送の識別に使う。`qt_exec_status` の `instructions` で依頼ごとの結果を確認できる。承認と拒否の操作は指示の本文から推測しない。
 
-Mod が管理する Worker は送信時と見回り時に指示を取り出す。Runner の担当分では Conductor は登録と照会だけを行う。Hub の更新前の環境では Conductor は従来どおりアダプターに直接送る。
+Runner の担当分では Conductor が追加指示を登録し、実行を所有する Runner が取り出す。`interrupt` の確認中は配送を待ち、`cancel` の受け付け後は新しい指示を断る。実行中の操作可否は Runner 用のプロファイルで判定する。
 
 ## CLI の入力と受領確認
 

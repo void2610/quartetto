@@ -5,6 +5,7 @@ import { z } from "zod";
 import { inviteDevice, listDevices, redeemDevice, revokeDevice } from "../connection-keys.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
+import { runnerHosts } from "../runner-hosts.js";
 
 const invitation = z
   .object({ role: z.enum(CONNECTION_ROLES), device: z.string().regex(SLUG_RE) })
@@ -31,23 +32,30 @@ export function connectionRoutes() {
   });
   app.get("/connections/self", (c) => {
     const user = c.get("principal");
-    const host = c.env.START_RUNNER_HOST;
+    const hosts = runnerHosts(c.env);
     if (user.kind === "connection_key")
       return c.json({
         role: user.role,
         id: user.id,
         device: user.device,
-        runner_host: user.role === "runner" && user.device === host ? host : undefined,
+        runner_host:
+          user.role === "runner" && hosts.includes(user.device) ? user.device : undefined,
       });
     if (user.kind === "relay_token")
       return c.json({
         role: "relay",
         device: user.host,
         legacy: true,
-        runner_host: user.host === host ? host : undefined,
+        runner_host: hosts.includes(user.host) ? user.host : undefined,
       });
     if (user.kind === "request_token") return c.json({ role: "request", legacy: true });
-    if (user.kind === "hub_token") return c.json({ role: "hub", admin: true, runner_host: host });
+    if (user.kind === "hub_token")
+      return c.json({
+        role: "hub",
+        admin: true,
+        runner_host: hosts[0],
+        ...(hosts.length > 1 ? { runner_hosts: hosts } : {}),
+      });
     throw new ApiError("forbidden", "接続用の鍵ではありません");
   });
   app.get("/connections/keys", async (c) => c.json({ items: await listDevices(c.env.DB) }));

@@ -1074,6 +1074,11 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ).toEqual([true, true, true, false, false]);
       expect(canInterruptLease({ agent_id: "zz" }, agents)).toBe(false);
       expect(canInterruptLease(null, agents)).toBe(false);
+      const managed = { external_ref: { runner_request_id: "start" } };
+      const claude = [{ id: "f", kind: "claude" }];
+      expect(canInterruptLease({ agent_id: "f" }, claude)).toBe(true);
+      expect(canInterruptLease({ ...managed, agent_id: "f" }, claude)).toBe(false);
+      expect(canInterruptLease({ ...managed, agent_id: "c" }, agents)).toBe(true);
     });
 
     it("active な lease の担当の欄に「現状確認」と「止める」が並び、メニューにも「現状確認」が出る", () => {

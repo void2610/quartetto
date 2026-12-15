@@ -11,6 +11,7 @@ import { sha256Hex } from "./auth.js";
 import { now } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
+import { runnerHosts } from "./runner-hosts.js";
 
 export interface ConnectionKey {
   kind: "connection_key";
@@ -30,7 +31,7 @@ function secret(prefix: string) {
 }
 async function validateDevice(env: Env, role: ConnectionRole, device: string) {
   const db = env.DB;
-  if (role === "runner" && device !== env.START_RUNNER_HOST)
+  if (role === "runner" && !runnerHosts(env).includes(device))
     throw new ApiError("validation_failed", "Runner の登録先とホスト ID が一致しません");
   if (
     (role === "relay" || role === "runner") &&
@@ -166,7 +167,7 @@ export function isStartRequest(method: string, path: string) {
 }
 
 async function runnerAllows(env: Env, device: string, req: Request) {
-  if (device !== env.START_RUNNER_HOST) return false;
+  if (!runnerHosts(env).includes(device)) return false;
   const { pathname: path, searchParams } = new URL(req.url);
   if (path.startsWith(`/v1/runner/${device}/`)) return true;
   const owns = async (taskId: string | null, leaseId?: string) => {
@@ -201,13 +202,19 @@ async function runnerAllows(env: Env, device: string, req: Request) {
               ? "provider_id"
               : "agent_id";
     return !!(await env.DB.prepare(`SELECT 1 FROM leases l JOIN worker_starts s ON s.lease_id=l.id
-      WHERE l.${column}=? AND l.host_id=? AND l.status='active'`)
+      WHERE l.${column}=? AND s.host_id=? AND s.status IN ('starting','running','held') AND l.status='active'`)
       .bind(value, device)
       .first());
   }
   if (
     req.method === "POST" &&
     /^\/v1\/leases\/lse_[0-9a-f]+\/instructions\/(claim|result|seal)$/.test(path)
+  )
+    return true;
+  if (
+    req.method === "POST" &&
+    (path === "/v1/organizer/tokens" ||
+      /^\/v1\/organizer\/tokens\/org_[0-9a-f]{16}\/revoke$/.test(path))
   )
     return true;
   if (req.method === "POST" && path === "/v1/media") return owns(searchParams.get("task_id"));
