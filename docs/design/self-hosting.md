@@ -35,3 +35,7 @@
 管理端末の `./quartetto setup` は初期状態でホスト、Claude の契約、Conductor、Claude、Quartetto プロジェクトを登録する。自己運用リポジトリに対する作業は既定で PR を作る。`--agents claude,codex,antigravity` のようにローカルで使う種類を選べる。`--project owner/name` を指定すると、そのプロジェクトを登録する。作業コピーは `repo_root` の直下にリポジトリ名で置く。
 
 登録は不足分だけ行い、登録済みの優先順位や無効化は維持する。`--agents` の指定から外しても削除しない。`hub` と `relay` の端末鍵を発行し、Hub の `START_RUNNER_HOST` とホスト ID が一致する場合は `runner` と `request` も発行する。管理鍵は初期登録のみに使い、通常の起動では端末鍵を使う。登録後に CLI を追加した場合は Relay がホスト情報を報告した時点で割り当て候補に反映する。
+
+## 端末側のコマンド
+
+`./quartetto connection --help` で端末鍵の移行・発行・失効を、`./quartetto request` で Runner への起動依頼を扱う。ファイル名の相対パスは呼び出したディレクトリを基準にする。`tools/instance/bin` を PATH に含めれば、同じチェックアウトで `qt-connection`、`qt-request`、`qt-relay`、`qt-gui-run` などを直接呼べる。
