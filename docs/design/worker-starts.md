@@ -12,7 +12,7 @@
 
 ## Dot や Codex から依頼する
 
-Hub の D1 には `0055_connection_keys.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID を指定する。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。
+Hub の D1 には `0057_worker_activity.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID を指定する。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。
 
 呼び出し元には [共通設定](connections.md) で `hub_url` と `token_files.request` を設定する。環境変数 `QT_HUB_URL` と `QT_REQUEST_TOKEN_FILE` も使える。鍵が使える範囲は依頼の登録と ID を指定した照会に限る。プロジェクトの設定変更やホストの操作には使えない。
 
@@ -34,3 +34,9 @@ Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub �
 - 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
 - 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。起動記録そのものが失われた場合は人による確認が必要。
 - `apps/hub/test/starts.test.ts` は隔離した Hub とテスト用 CLI で二重登録、競合、起動直後の強制終了、PID の不一致、引き継ぎ、実行ファイルがない場合の回収を確かめる。
+
+## 実行中の進捗と追加指示
+
+Runner は所有を確認したプロセスから直近の進捗を読み、変化があるときに Hub に送る。依頼の照会でも `activity_text` と `last_activity_at` を取得できる。入力が必要な場合は `held` と理由を返し、同じ lease を保持する。
+
+[追加指示](worker-instructions.md)は Console または Conductor から登録する。依頼専用 CLI の権限は登録と照会に限る。実行中に届いた指示は、現在のターンの終了を確認してから同じ会話で再開する。指示を受け取った場合は前の報告を完了として扱わない。終了処理に入る前に指示の受付を閉じる。受付に失敗した場合は後片付けを始めず、次の照会で確認する。

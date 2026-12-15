@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import type { ProcessRun } from "../src/caps.js";
 import type { Obj } from "../src/exec-context.js";
 
@@ -11,7 +12,7 @@ interface Identity {
 }
 function directory(id: Identity) {
   if (!/^lse_[a-f0-9]+$/.test(id.lease_id)) throw new Error("lease ID が不正です");
-  return join(homedir(), ".local/share/quartetto/codex", id.lease_id);
+  return join(homedir(), ".local/share/quartetto", RUNNER_KIND, id.lease_id);
 }
 
 export async function checkpoint(id: Identity, ref: Obj) {

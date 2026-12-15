@@ -1,3 +1,5 @@
+import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
+import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { linkReportedArtifacts, linkReportedPr } from "../src/exec-artifacts.js";
@@ -7,6 +9,7 @@ import { hubGet, hubPost } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup, runCloseChecks } from "../src/lifecycle.js";
 import { gateFinishedReport } from "../src/report-ci.js";
+import { deliverInstruction, hasPending, sealInstructions } from "../src/worker-instructions.js";
 import { startLeasedWorker } from "../src/worker-start.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
@@ -21,6 +24,9 @@ interface Start {
   status: string;
   reason: string | null;
   external_ref: Obj;
+  activity_text: string | null;
+  last_activity_at: string | null;
+  result: Obj | null;
 }
 
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
@@ -44,7 +50,17 @@ async function runPass(
   const path = `/v1/runner/${host}`;
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
-    if (status === row.status && reason === row.reason) return {};
+    const activity = details.activity as Obj | undefined;
+    const ref = details.external_ref as Obj | undefined;
+    if (
+      status === row.status &&
+      (reason ?? null) === row.reason &&
+      (!activity ||
+        (activity.activity_text === row.activity_text &&
+          activity.last_activity_at === row.last_activity_at)) &&
+      (!ref || ref.pid === row.external_ref?.pid)
+    )
+      return {};
     const terminal = status === "finished" || status === "failed";
     if (terminal) outbox.save(row, { status, details });
     const updated = (await hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
@@ -63,7 +79,7 @@ async function runPass(
     const ssh = String(ctx.worker.config.ssh_host);
     const local = projectLocalOf(ctx.project.config, ssh);
     if (
-      ctx.agent?.kind !== "codex" ||
+      ctx.agent?.kind !== RUNNER_KIND ||
       ctx.host?.id !== host ||
       ctx.lease.task_id !== row.task_id ||
       ctx.project.id !== row.input.project_id ||
@@ -103,11 +119,7 @@ async function runPass(
   async function reconcile(row: Start) {
     const { ref, exit } = await inspect(row, caps.processRun);
     const cancelled = row.task_status === "cancelled";
-    if (exit === null && !cancelled) {
-      if (row.status !== "running") await report(row, "running", { external_ref: ref });
-      return;
-    }
-    if (exit === null) {
+    if (exit === null && cancelled) {
       // run.sh は終了記録を書くため残し、確認した親の子プロセスだけに停止を頼む。
       await caps.processRun(["pkill", "-TERM", "-P", String(ref.pid)]);
       return;
@@ -115,8 +127,51 @@ async function runPass(
     const ctx = await context(row);
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
     const adapter = adapterFor(caps, ctx);
-    const status = await gateFinishedReport(caps, hubUrl, ctx, await adapter.status(ctx));
-    if (!cancelled && status.state === "working") return;
+    const raw = await adapter.status(ctx);
+    const activity = leaseActivityFor(
+      raw,
+      {
+        activityText: row.activity_text ?? undefined,
+        lastActivityAt: row.last_activity_at ?? undefined,
+      },
+      new Date(),
+    );
+    // 起動直後や再開直後はファイルの更新より先にプロセスが見える。
+    if (exit === null) return report(row, "running", { external_ref: ref, activity });
+    if (!cancelled && hasPending(ctx.lease)) {
+      const item = await deliverInstruction(caps, hubUrl, ctx, adapter, raw);
+      if (item?.state === "delivered") {
+        const resumed = await inspect(row, caps.processRun);
+        return report(row, "running", {
+          external_ref: resumed.ref,
+          activity: {
+            activity_text: "追加指示を渡しました",
+            last_activity_at: new Date().toISOString(),
+          },
+        });
+      }
+      if (item)
+        return report(row, "held", {
+          external_ref: ref,
+          reason: item.detail ?? "追加指示を確認してください",
+          result: { instruction: item.state },
+        });
+      if (raw.state !== "usage_limited") return;
+    }
+    if (!cancelled && row.result?.instruction && row.external_ref?.pid === ref.pid) return;
+    const status = await gateFinishedReport(caps, hubUrl, ctx, raw);
+    if (!cancelled && status.state === "working")
+      return report(row, "running", {
+        external_ref: ref,
+        activity: leaseActivityFor(status, undefined, new Date()),
+      });
+    if (!cancelled && (status.state === "needs_input" || status.state === "usage_limited")) {
+      const reason =
+        status.state === "needs_input"
+          ? status.questions.join("\n") || "入力を待っています"
+          : "利用上限に達しています";
+      return report(row, "held", { external_ref: ref, reason, result: status });
+    }
     const result = status.state === "finished" ? status.report : status;
     if (!cancelled && exit === 0 && status.state === "finished") {
       await linkReportedPr(caps, hubUrl, ctx, status);
@@ -125,6 +180,7 @@ async function runPass(
       if (refusal)
         return report(row, "held", { external_ref: ref, reason: refusal.reason, result });
     }
+    await sealInstructions(caps.fetch, hubUrl, ctx.lease, cancelled);
     const cleanup = await runCleanup(
       LIFECYCLE_STEPS,
       caps,
