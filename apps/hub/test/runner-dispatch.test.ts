@@ -40,6 +40,9 @@ it("操作先の設定を失った Runner は未起動の予約を返し、実�
     expect(await readFile(join(home, "operations"), "utf8")).toBe("submit\nstatus\n");
     await conductor("cancel", { lease_id: start.lease.id });
     await poll();
+    await writeFile(join(home, "stopped"), "");
+    await poll();
+    expect((await call(`leases/${start.lease.id}`)).body.status).toBe("released");
   });
 }, 30000);
 
