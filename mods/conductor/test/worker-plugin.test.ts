@@ -59,9 +59,15 @@ describe("worker-plugin のスクリプト", () => {
     return { bin };
   }
 
-  function run(env: { bin: string }, repoUrl: string = origin) {
+  function run(env: { bin: string }, repoUrl: string = origin, source?: string) {
     const out = execFileSync("/bin/sh", ["-c", workerPluginScript(repoUrl)], {
-      env: { ...process.env, PATH: `${env.bin}:${process.env.PATH}`, HOME: home },
+      env: {
+        ...process.env,
+        QT_WORKER_CHECKOUT: source,
+        QT_WORKER_ORIGIN: repoUrl,
+        PATH: `${env.bin}:${process.env.PATH}`,
+        HOME: home,
+      },
     }).toString();
     let calls = "";
     try {
@@ -122,6 +128,34 @@ describe("worker-plugin のスクリプト", () => {
     expect(existsSync(join(first.outcome.dir, ".claude-plugin/plugin.json"))).toBe(true);
   });
 
+  it("起動元を使えるときは通信せず、作業中のブランチも未コミットの編集も含めない", () => {
+    const env = setup();
+    const file = "plugins/quartetto-worker/.claude-plugin/plugin.json";
+    execFileSync("git", ["-C", origin, "switch", "-q", "-c", "work"]);
+    writeFileSync(join(origin, file), "work");
+    execFileSync("git", [
+      "-C",
+      origin,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-qam",
+      "work",
+    ]);
+    writeFileSync(join(origin, file), "local");
+    const { outcome } = run(env, join(dir, "not-a-remote"), origin);
+    expect(outcome).toMatchObject({ kind: "ready", sha: head });
+    expect(
+      JSON.parse(
+        readFileSync(join(home, ".local/share/quartetto/worker-plugin", head, file), "utf8"),
+      ).name,
+    ).toBe("quartetto-worker");
+    expect(readFileSync(join(origin, file), "utf8")).toBe("local");
+    expect(existsSync(join(home, ".local/share/quartetto/worker-plugin/repo"))).toBe(false);
+  });
+
   it("取得元の違う作業コピーを再利用しない", () => {
     const env = setup();
     expect(run(env).outcome.kind).toBe("ready");
@@ -163,7 +197,7 @@ describe("worker-plugin のスクリプト", () => {
 describe("worker-plugin の段 (qt_exec_start)", () => {
   const HUB = "https://hub.example";
   const TASK = "tsk_2dda2fe4a9904da4";
-  const SESSION = "session_example";
+  const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
   const json = (status: number, body: unknown) => ({
     ok: status >= 200 && status < 300,
     status,

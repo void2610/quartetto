@@ -27,6 +27,8 @@ export function workerPluginScript(
     'export PATH="$PATH:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin:/opt/homebrew/bin:$HOME/.local/bin"',
     'root="$HOME/.local/share/quartetto/worker-plugin"',
     'repo="$root/repo"',
+    'local_source=""',
+    `if [ -n "$QT_WORKER_CHECKOUT" ] && [ "$QT_WORKER_ORIGIN" = ${shellQuote(repoUrl)} ]; then local_source="$QT_WORKER_CHECKOUT"; fi`,
     'wp_fail() { echo "QT_WP_FAIL=$1"; exit 0; }',
     'if ! command -v git >/dev/null 2>&1; then wp_fail "git が見つからない"; fi',
     // --plugin-dir の無い claude に渡すと Worker 自体が起動しないので、先に確かめて置き場だけ渡さない形にする
@@ -34,7 +36,7 @@ export function workerPluginScript(
     'mkdir -p "$root" || wp_fail "プラグインの置き場 ($root) を作れない"',
     // 更新に失敗したときの控え: 前に置いた版があればそれを渡す (古くてもガードは効く)
     'existing=""; existing_sha=""',
-    'if [ -d "$repo/.git" ]; then',
+    'if [ -z "$local_source" ] && [ -d "$repo/.git" ]; then',
     `  [ "$(git -C "$repo" config --get remote.origin.url)" = ${shellQuote(repoUrl)} ] || wp_fail "プラグインの取得元が運用設定と異なります"`,
     '  cur=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)',
     '  if [ -n "$cur" ] && [ -f "$root/$cur/plugins/quartetto-worker/.claude-plugin/plugin.json" ]; then',
@@ -47,7 +49,13 @@ export function workerPluginScript(
     "  fi",
     '  wp_fail "$1"',
     "}",
-    'if [ -d "$repo/.git" ]; then',
+    "ref=HEAD",
+    // 起動元の作業コピーでは fetch や reset をせず、作業中のブランチも読まない。
+    'if [ -n "$local_source" ]; then',
+    '  repo="$local_source"',
+    '  main=$(git -C "$repo" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)',
+    '  ref="refs/heads/${main#origin/}"',
+    'elif [ -d "$repo/.git" ]; then',
     '  if ! out=$(git -C "$repo" fetch --depth 1 origin main 2>&1); then',
     `    wp_stale_or_fail "プラグインの置き場を最新にできない (fetch 失敗): $(printf '%s' "$out" | tail -1)"`,
     "  fi",
@@ -64,7 +72,7 @@ export function workerPluginScript(
     // 同じ台で同時に起こした Worker が先に置いていたら、そちらを使う
     '  if [ -d "$repo/.git" ]; then rm -rf "${tmp:?}"; else mv "$tmp" "$repo" || wp_fail "プラグインの置き場を置けない (mv 失敗)"; fi',
     "fi",
-    'sha=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)',
+    'sha=$(git -C "$repo" rev-parse --verify "$ref^{commit}" 2>/dev/null || true)',
     'if [ -z "$sha" ]; then wp_stale_or_fail "プラグインの置き場の版を読めない"; fi',
     'dest="$root/$sha"',
     'dir="$dest/plugins/quartetto-worker"',
