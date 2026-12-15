@@ -84,3 +84,5 @@ qt-connection check request
 更新時は管理端末で同じ用途の招待をもう一度発行する。新しい招待を `qt-connection join ./next.invite --replace` で登録し、`check` が返す鍵 ID を確かめてから管理端末で `qt-connection revoke <旧鍵ID>` を実行する。`list` は鍵 ID、端末名、用途、状態、発行時刻を表示する。引き換え中の通信断などで鍵の保存を確認できなければ、管理端末からその ID を失効させて招待を作り直す。
 
 `check` は Hub が認証した用途とホスト設定を照合する。CLI のインストール状態や接続先の Worker の稼働状況は検査しない。`export` は招待の情報も含めない。Nix でビルドした実行ファイルを使わない場合は `qt-connection` を `pnpm -s qt:connection` に読み替える。
+
+Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・鍵 ID（共通の Relay トークンはホスト）・リクエストのパスごとに分ける。同じキーで再試行できる範囲は同じ認証元と同じ操作に限る。鍵の平文を返す API はこのキャッシュを使わない。

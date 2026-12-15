@@ -1085,6 +1085,17 @@ describe("Artifact の data の上書き", () => {
 });
 
 describe("冪等キー (H-06)", () => {
+  it("別の経路に同じキーを付けても先の応答を返さない", async () => {
+    const headers = { "Idempotency-Key": "different-actions" };
+    const agenda = await post("/v1/agenda", { kind: "followup", content: "経路の確認" }, headers);
+    expect(agenda.status).toBe(201);
+    const input = { project_id: "demo", title: "別の作業" };
+    const task = await post("/v1/tasks", input, headers);
+    expect(task.body).toMatchObject(input);
+    expect(
+      (await post("/v1/agenda", { kind: "followup", content: "経路の確認" }, headers)).body,
+    ).toEqual(agenda.body);
+  });
   it("同じキーの再送は最初の応答を返し、Task は増えない", async () => {
     const before = await req("/v1/tasks");
     const countBefore = (before.body as { items: unknown[] }).items.length;
