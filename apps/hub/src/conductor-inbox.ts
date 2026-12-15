@@ -1,5 +1,7 @@
 import { generateId } from "@quartetto/core";
 import type { InboxItem } from "@quartetto/core/pure/conductor-inbox";
+import { DEFAULT_RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
+import { canInterruptRunner } from "@quartetto/core/pure/worker-target";
 import { z } from "zod";
 import {
   acquireOwner,
@@ -26,6 +28,14 @@ export const receiptSchema = ownerSchema.extend({
 export const acceptSchema = ownerSchema.extend({
   reply: z.string().trim().min(1).max(50000).optional(),
   note: z.string().trim().min(1).max(10000).optional(),
+  interrupt: z
+    .object({
+      request_id: z.string().min(1).max(96),
+      lease_id: z.string().min(1).max(96),
+      version: z.number().int().nonnegative().safe(),
+    })
+    .strict()
+    .optional(),
 });
 
 export async function acceptMessage(
@@ -41,9 +51,33 @@ export async function acceptMessage(
   if (automated !== !!input.reply || automated !== !!input.note)
     throw new ApiError("validation_failed", "現状確認と一時停止には応答と確認結果が必要です");
   const ts = now();
-  const pending = `id=? AND picked_at IS NULL AND source='console' AND ${isMonitor}`;
+  let pending = `id=? AND picked_at IS NULL AND source='console' AND ${isMonitor}`;
   const identity = ownerAt(input.owner);
   const params = [id, ...identity];
+  const interrupt = input.interrupt;
+  if (interrupt) {
+    if (message.action !== "stop" || !message.ref)
+      throw new ApiError("validation_failed", "一時停止の発言が必要です");
+    const target = await db
+      .prepare(`SELECT COALESCE(json_extract(s.input,'$.kind'),?) AS kind,s.status,s.control
+      FROM worker_starts s JOIN leases l ON l.id=s.lease_id
+      WHERE s.request_id=? AND s.lease_id=? AND s.task_id=? AND s.version=?
+      AND l.status='active' AND l.acquired_at<=?`)
+      .bind(
+        DEFAULT_RUNNER_KIND,
+        interrupt.request_id,
+        interrupt.lease_id,
+        message.ref,
+        interrupt.version,
+        message.created_at,
+      )
+      .first<{ kind: string; status: string; control: string | null }>();
+    if (!target || !canInterruptRunner(target)) return { accepted: false };
+    pending += ` AND EXISTS(SELECT 1 FROM worker_starts s JOIN leases l ON l.id=s.lease_id
+      WHERE s.request_id=? AND s.version=? AND l.status='active')`;
+    params.push(interrupt.request_id, interrupt.version);
+  }
+  const replyId = generateId("reply");
   const body = JSON.stringify({ message, note: input.note });
   const batch = [
     db
@@ -56,7 +90,7 @@ export async function acceptMessage(
       db
         .prepare(`INSERT INTO console_replies(id,text,in_reply_to,created_at,finalized_at)
     SELECT ?,?,id,?,? FROM console_messages WHERE ${pending}`)
-        .bind(generateId("reply"), input.reply, ts, ts, ...params),
+        .bind(replyId, input.reply, ts, ts, ...params),
     );
   batch.push(
     db
@@ -64,6 +98,15 @@ export async function acceptMessage(
     WHERE ${pending}`)
       .bind(ts, ts, ...params),
   );
+  // 同じ発言を再取得しても、今回の返信が確定したときだけ Runner に停止を依頼する。
+  if (interrupt)
+    batch.push(
+      db
+        .prepare(`UPDATE worker_starts SET control='interrupt',version=version+1,updated_at=?
+        WHERE request_id=? AND version=? AND EXISTS(
+          SELECT 1 FROM console_replies WHERE id=? AND in_reply_to=?)`)
+        .bind(ts, interrupt.request_id, interrupt.version, replyId, id),
+    );
   const result = await db.batch(batch);
   if (
     !result.at(-1)?.meta.changes &&

@@ -8,6 +8,18 @@ export function runnerProfile(kind: string) {
   return isRunnerKind(kind) ? workerProfile(runnerAdapterKind(kind)) : null;
 }
 
+export function canInterruptRunner(start: {
+  kind: string;
+  status: string;
+  control: string | null;
+}) {
+  return (
+    !!runnerProfile(start.kind)?.interrupt &&
+    (start.status === "running" || start.status === "held") &&
+    (start.control === null || start.control === "interrupt")
+  );
+}
+
 export function threadOwner(thread: ThreadTarget, ref: Ref) {
   const owner = ref?.[thread.ownerKey];
   return typeof owner === "string" && isSlug(owner) ? owner : null;

@@ -3,7 +3,7 @@ import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
-import { runnerProfile, validRunnerTarget } from "@quartetto/core/pure/worker-target";
+import { canInterruptRunner, validRunnerTarget } from "@quartetto/core/pure/worker-target";
 import { Hono } from "hono";
 import { z } from "zod";
 import { notifyConsoleView } from "../console-inbox.js";
@@ -484,10 +484,7 @@ async function control(env: Env, key: string, input: z.infer<typeof command>) {
   }
   if (input.action === "cancel" && row.status === "queued")
     return abortQueued(env, row, "cancelled");
-  if (
-    input.action === "interrupt" &&
-    (!runnerProfile(view(row).kind)?.interrupt || !["running", "held"].includes(row.status))
-  )
+  if (input.action === "interrupt" && !canInterruptRunner(view(row)))
     throw new ApiError("validation_failed", "この Worker は現在の処理だけを止められません");
   if (row.control === input.action) return view(row);
   if (row.control === "cancel") throw new ApiError("stale_base", "停止を確認しています");
