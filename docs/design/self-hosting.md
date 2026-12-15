@@ -55,3 +55,7 @@
 - `./quartetto conductor` は手元の端末で直接 Conductor を開く。常駐させる場合だけ tmux が必要。どちらも [Claude Code の --plugin-dir](https://code.claude.com/docs/en/cli-reference) で作業コピーのプラグインを指定する。
 - `./quartetto stop [役割]` は該当する常駐ジョブを停止して自動起動を解除する。Hub の登録や鍵は残る。別の接続設定のジョブと Nix のジョブは操作しない。
 - Mac のログは `connection.json` と同じディレクトリの `logs/` にある。Linux では `journalctl --user -u 'io.quartetto.*'` で確認できる。
+
+## 診断
+
+`./quartetto doctor` は接続設定、端末鍵の権限、Hub で認証した用途とホスト、Conductor の割り当て、実行ファイル、常駐状態を調べる。診断は Hub の設定を書き換えない。`--offline` を指定すると Hub と Claude の認証状態への問い合わせを省く。複数ホストでは全端末に同じ CLI を置く必要はない。不足した任意の CLI は注意として示し、鍵や必須設定に問題がある場合は終了コード 1 を返す。
