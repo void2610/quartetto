@@ -9,4 +9,7 @@ if [ ! -x node_modules/.bin/tsx ] || ! command -v pnpm >/dev/null 2>&1; then
   echo 'pnpm 10 を用意し、リポジトリのルートで pnpm install --frozen-lockfile を実行してください。' >&2
   exit 1
 fi
+case "${1:-}" in
+  deploy|wrangler) exec sh tools/with-cf-token/run.sh ./node_modules/.bin/tsx tools/instance/src/cli.ts "$@" ;;
+esac
 exec ./node_modules/.bin/tsx tools/instance/src/cli.ts "$@"

@@ -29,6 +29,7 @@ const cloud = z
     account_id: z.string().regex(/^[0-9a-f]{32}$/i),
     database_id: z.string().uuid().optional(),
     access: access.optional(),
+    deployed: z.array(z.enum(["hub", "console"])).optional(),
   })
   .strict();
 const schema = z
@@ -203,7 +204,12 @@ export function init(env: Env, args: string[]) {
     host,
     repo_root: v["repo-root"] ? resolve(v["repo-root"]) : (old?.repo_root ?? dirname(root)),
     cloudflare: account_id
-      ? { account_id, database_id, access: team_domain ? { team_domain, aud } : prior?.access }
+      ? {
+          account_id,
+          database_id,
+          deployed: prior?.deployed,
+          access: team_domain ? { team_domain, aud } : prior?.access,
+        }
       : undefined,
   });
   const repository = repositoryName(v.repo ?? profile?.operations?.repository ?? origin() ?? "");
