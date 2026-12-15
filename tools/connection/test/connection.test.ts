@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { check, enroll } from "../src/devices.js";
 import { connection, readProfile } from "../src/files.js";
 import { installKey, storeProfile } from "../src/profile.js";
+import { readinessFile, readyPid, signalReady } from "../src/service.js";
 const homes: string[] = [];
 it("招待期限は引き換えるまでだけ有効で、失効は引き換え済みの鍵にも優先する", () => {
   const time = "2026-12-01T00:00:00Z";
@@ -215,4 +216,19 @@ it("管理端末の登録は招待をファイルに残さず、失敗した鍵�
   await check(env, "runner", true);
   await expect(enroll(env, "runner", "admin")).rejects.toThrow("設定済み");
   expect(calls).toEqual(["invite", "redeem", "revoke", "invite", "redeem", "self"]);
+});
+
+it("同じ接続先の常駐ジョブだけが接続状態を更新する", () => {
+  const HOME = mkdtempSync(join(tmpdir(), "qt-ready-"));
+  homes.push(HOME);
+  const env = { HOME, QT_SERVICE_MANAGER: "profile", QT_SERVICE_NAME: "relay" };
+  const file = readinessFile(env, "relay");
+  signalReady({ HOME }, "relay", true);
+  expect(readyPid(file)).toBeNull();
+  signalReady(env, "relay", true);
+  expect(readyPid(file)).toBe(process.pid);
+  signalReady(env, "runner", true);
+  expect(readyPid(readinessFile(env, "runner"))).toBeNull();
+  signalReady(env, "relay", false);
+  expect(readyPid(file)).toBeNull();
 });
