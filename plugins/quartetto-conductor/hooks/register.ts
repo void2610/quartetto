@@ -44,7 +44,7 @@ import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./lib/
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
 import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken } from "./lib/hub-token.js";
-import { DEFAULT_HUB_URL, readSessionConnection } from "./lib/hub-url.js";
+import { readSessionConnection } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
 import { fetchMergeGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
@@ -374,9 +374,7 @@ function ensureWake($: EngineInterface): void {
 }
 
 export const register: Register = (on, _options) => {
-  // FIX-25 / CM-02: Hub の URL は既定値を持ち、userConfig は使わない。
-  // ローカルの設定は対象セッションでだけ読む。
-  reg.hubUrl = DEFAULT_HUB_URL;
+  reg.hubUrl = "";
 
   // セッション開始時: Hub ツールを登録する (7.4)
   on("session.start", async ($, e, next) => {

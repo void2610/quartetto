@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { connect } from "../runner/connection.js";
-import { DEFAULT_HUB_URL, readSessionConnection } from "../src/hub-url.js";
+import { readSessionConnection } from "../src/hub-url.js";
 
 const hub = "https://hub.example.org";
 const profile = {
@@ -12,7 +12,7 @@ const profile = {
   token_files: { hub: "keys/hub", runner: "keys/runner", request: "keys/request" },
 };
 
-it("Conductor が共通設定を読み、クラウドのセッションは既定の Hub を使う", async () => {
+it("Conductor が共通設定を読み、クラウドのセッションは明示された Hub を使う", async () => {
   const vars: Record<string, string> = { HOME: "/home/test" };
   let present = true;
   const caps = {
@@ -42,8 +42,10 @@ it("Conductor が共通設定を読み、クラウドのセッションは既定
   expect((await readSessionConnection(caps)).tokenFile).toBe(vars.QT_HUB_TOKEN_FILE);
   present = false;
   vars.QT_HUB_TOKEN_FILE = "";
+  await expect(readSessionConnection(caps)).rejects.toThrow("QT_HUB_URL");
+  vars.QT_HUB_URL = "https://cloud.example";
   expect(await readSessionConnection(caps)).toMatchObject({
-    hubUrl: DEFAULT_HUB_URL,
+    hubUrl: "https://cloud.example",
     tokenFile: null,
   });
   vars.QT_CONNECTION_FILE = "/home/test/.config/quartetto/connection.json";

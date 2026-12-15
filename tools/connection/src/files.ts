@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   type ConnectionProfile,
   type ConnectionRole,
+  connectionUrl,
   parseHubTokenText,
   parseProfile,
   profilePath,
@@ -68,7 +69,7 @@ export function connection(
       );
     return value;
   }
-  return { hubUrl, host, tokenFile, token };
+  return { hubUrl: connectionUrl(hubUrl), host, tokenFile, token };
 }
 
 export function requireHost(host: string | undefined) {

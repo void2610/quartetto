@@ -15,7 +15,7 @@ import {
   resetOrganizer,
 } from "../src/organizer.js";
 
-const HUB = "https://quartetto-hub.example.workers.dev";
+const HUB = "https://hub.example.org";
 // 日本時間 12/4 10:00
 const T0 = Date.parse("2026-12-04T01:00:00Z");
 const MIN = 60_000;

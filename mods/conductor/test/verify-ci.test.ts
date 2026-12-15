@@ -37,7 +37,7 @@ describe("verifyBranchForSha / resultFromRecord", () => {
 });
 
 describe("runCiVerify", () => {
-  // 本番の Hub の URL と同じく /v1 を含まない形 (DEFAULT_HUB_URL)
+  // 接続設定の URL は /v1 を含まない
   const HUB = "https://hub.example";
   function fakeRun(pushOk = true) {
     const calls: string[][] = [];
