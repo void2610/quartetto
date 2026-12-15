@@ -1,17 +1,32 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseProfile } from "@quartetto/core/pure/connection";
+import { check, invite, joinDevice, list, revoke } from "./devices.js";
 import { installKey, requireProfile, roleOf, setKeyFile, storeProfile } from "./profile.js";
 
 const usage = `qt-connection init <Hub URL> [ホストID]
 qt-connection export
 qt-connection import [ホストID] < connection.json
 qt-connection link <用途> <鍵ファイル>
-qt-connection put <用途> [--replace] < 鍵ファイル`;
+qt-connection put <用途> [--replace] < 鍵ファイル
+qt-connection invite <用途> <端末名> <招待ファイル>
+qt-connection join <招待ファイル> [--replace]
+qt-connection check <用途>
+qt-connection list
+qt-connection revoke <鍵ID>
+
+用途には hub / relay / runner / request を指定します。`;
 async function main(args: string[], env: NodeJS.ProcessEnv) {
   const [op, one, two, ...extra] = args;
   if (!op || op === "--help") return usage;
+  if (op === "invite" && two && extra.length === 1 && extra[0])
+    return invite(env, roleOf(one), two, extra[0]);
   if (extra.length) throw new Error(usage);
+  if (op === "join" && one && (!two || two === "--replace"))
+    return joinDevice(env, one, two === "--replace");
+  if (op === "check" && !two) return check(env, roleOf(one));
+  if (op === "list" && !one) return list(env);
+  if (op === "revoke" && one && !two) return revoke(env, one);
   if (op === "init" && one) storeProfile(env, { hub_url: one, host: two });
   else if (op === "export" && !one) return JSON.stringify({ hub_url: requireProfile(env).hub_url });
   else if (op === "import" && !two) {

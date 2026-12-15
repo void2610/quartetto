@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CONNECTION_ROLES,
@@ -56,6 +56,21 @@ export function setKeyFile(env: NodeJS.ProcessEnv, role: ConnectionRole, path: s
   storeProfile(env, { ...profile, token_files: { ...profile.token_files, [role]: path } }, true);
 }
 
+export function keyDestination(
+  env: NodeJS.ProcessEnv,
+  profile: ConnectionProfile,
+  role: ConnectionRole,
+  replace: boolean,
+) {
+  const ref = `keys/${role}`;
+  const current = profile.token_files?.[role];
+  if (current && current !== ref) throw new Error("外部管理の鍵は元の管理先で更新してください");
+  const path = join(dirname(configPath(env)), ref);
+  if (!replace && (current || lstatSync(path, { throwIfNoEntry: false })))
+    throw new Error("この用途の鍵は設定済みです。更新する場合は --replace を指定してください");
+  return { ref, path };
+}
+
 export function installKey(
   env: NodeJS.ProcessEnv,
   role: ConnectionRole,
@@ -65,9 +80,7 @@ export function installKey(
   const profile = requireProfile(env);
   const token = parseHubTokenText(text);
   if (!token) throw new Error("標準入力に有効な鍵がありません");
-  const ref = `keys/${role}`;
-  if (profile.token_files?.[role] && (!replace || profile.token_files[role] !== ref))
-    throw new Error("この用途の鍵は設定済みです。外部管理の鍵は元の管理先で更新してください");
-  writePrivate(join(dirname(configPath(env)), ref), `${token}\n`, replace);
+  const { ref, path } = keyDestination(env, profile, role, replace);
+  writePrivate(path, `${token}\n`, replace);
   if (!profile.token_files?.[role]) setKeyFile(env, role, ref);
 }

@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -190,4 +196,96 @@ it("Relay の接続には鍵 ID だけを渡し、旧鍵の接続だけを切断
   expect(await forwarded.at(-1)?.text()).toBe(old.id);
   expect((await connect(old.token)).status).toBe(401);
   expect((await connect(next.token)).status).toBe(200);
+});
+
+it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、失効まで行う", async () => {
+  const root = await mkdtemp(join(tmpdir(), "qt-join-"));
+  const server = createServer(async (req, res) => {
+    let data = "";
+    for await (const chunk of req) data += chunk;
+    const result = await app.request(
+      req.url ?? "/",
+      {
+        method: req.method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: req.headers.authorization ?? "",
+        },
+        body: data || undefined,
+      },
+      env,
+    );
+    res.writeHead(result.status);
+    res.end(await result.text());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("テスト用ポートを取得できません");
+    const hub = `http://127.0.0.1:${address.port}`;
+    const admin = { HOME: join(root, "admin"), QT_HUB_URL: hub, QT_HUB_TOKEN: "admin" };
+    const other = { HOME: join(root, "other") };
+    const user = { HOME: join(root, "user") };
+    const cli = async (environment: Record<string, string>, args: string[], success = true) => {
+      const child = spawn(
+        process.execPath,
+        ["--import", "tsx", "tools/connection/src/cli.ts", ...args],
+        {
+          cwd: resolve("../.."),
+          env: { ...environment, PATH: process.env.PATH },
+        },
+      );
+      let output = "";
+      for (const stream of [child.stdout, child.stderr])
+        stream.on("data", (chunk) => {
+          output += chunk;
+        });
+      child.stdin.end();
+      const [code] = await once(child, "close");
+      expect(output).not.toMatch(/qti_|qtd_|\badmin\b/);
+      expect(code, output).toBe(success ? 0 : 1);
+      return output;
+    };
+    const first = join(root, "ticket");
+    const second = join(root, "new");
+    const output = await cli(admin, ["invite", "request", "laptop", first]);
+    const { id } = JSON.parse(await readFile(first, "utf8"));
+    expect(output).toContain(id);
+    expect((await stat(first)).mode & 0o777).toBe(0o600);
+    await cli({ ...user, QT_HUB_URL: "https://other.example.org" }, ["join", first], false);
+    await cli(user, ["join", first]);
+    const file = join(user.HOME, ".config/quartetto/keys/request");
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await cli(user, ["export"]))).toEqual({ hub_url: hub });
+    expect(await cli(user, ["check", "request"])).toContain(id);
+    expect(await cli(other, ["join", first], false)).toContain("使用済み");
+    const previous = await readFile(file, "utf8");
+    const backup = join(root, "old");
+    await writeFile(backup, previous);
+    await cli(admin, ["invite", "request", "laptop", second]);
+    expect(await cli(user, ["join", second], false)).toContain("--replace");
+    await cli(user, ["join", second, "--replace"]);
+    expect((await readFile(file, "utf8")) === previous).toBe(false);
+    const old = { ...other, QT_HUB_URL: hub, QT_REQUEST_TOKEN_FILE: backup };
+    expect(await cli(old, ["check", "request"])).toContain(id);
+    await cli(admin, ["revoke", id]);
+    expect(await cli(old, ["check", "request"], false)).toContain("失効");
+    expect(await cli(user, ["check", "request"])).toContain("確認");
+    expect(await cli(admin, ["list"])).toContain(`${id}\tlaptop\trequest\t失効`);
+    const runner = join(root, "runner");
+    await cli(admin, ["invite", "runner", "mac-a", runner]);
+    expect(await cli({ ...user, QT_RELAY_HOST: "mac-b" }, ["join", runner], false)).toContain(
+      "ホスト",
+    );
+    await cli(user, ["join", runner]);
+    expect(await cli(user, ["check", "runner"])).toContain("確認");
+    expect(await cli(user, ["check", "request"])).toContain("確認");
+    expect(await cli({ ...user, QT_RELAY_TOKEN_FILE: file }, ["check", "relay"], false)).toContain(
+      "権限",
+    );
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
