@@ -15,7 +15,7 @@ import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worke
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";
-import type { Env } from "../env.js";
+import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
@@ -450,8 +450,8 @@ function assertModLease(lease: LeaseRow) {
     throw new ApiError("forbidden", "Runner が管理中の lease です");
 }
 
-export function leaseRoutes(): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>();
+export function leaseRoutes() {
+  const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
   // 候補 (6.7)
   app.get("/candidates", async (c) => {
@@ -613,6 +613,16 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
 
   app.get("/leases", async (c) => {
     const url = new URL(c.req.url);
+    const principal = c.get("principal");
+    if (principal?.kind === "connection_key" && principal.role === "runner") {
+      // メモリ使用量の照合に要る同じホストの作業場所だけを返す。
+      const { results } = await c.env.DB.prepare(
+        "SELECT id,project_id FROM leases WHERE host_id=? AND status='active'",
+      )
+        .bind(principal.device)
+        .all();
+      return c.json({ items: results, next_cursor: null });
+    }
     const conditions: string[] = [];
     const binds: unknown[] = [];
     for (const key of [

@@ -32,8 +32,8 @@ const ALARM_RETRY_MS = 30_000;
 export interface RelayHubState {
   /** DO の名前 = 中継名。休止から起きたとき (core が無いとき) の台の特定に使う */
   id?: { name?: string };
-  acceptWebSocket: (ws: WebSocket) => void;
-  getWebSockets: () => WebSocket[];
+  acceptWebSocket: (ws: WebSocket, tags?: string[]) => void;
+  getWebSockets: (tag?: string) => WebSocket[];
   storage: {
     getAlarm: () => Promise<number | null>;
     setAlarm: (time: number) => Promise<void>;
@@ -118,6 +118,15 @@ export class RelayHub {
     const host = parts[1] ?? "";
     const core = this.ensureCore(host);
     try {
+      if (parts.length === 3 && parts[2] === "disconnect-device" && request.method === "POST") {
+        const id = await request.text();
+        if (!/^dev_[a-f0-9]{16}$/.test(id)) return new Response(null, { status: 400 });
+        for (const socket of this.ctx.getWebSockets(id)) {
+          socket.close(4003, "revoked");
+          await this.agentGone(socket);
+        }
+        return Response.json({ ok: true });
+      }
       // GET /relay/:host/agent: エージェントの WebSocket (認証は index.ts で済ませてから渡される)
       if (parts[2] === "agent" && request.method === "GET") {
         return await this.acceptAgent(request, core);
@@ -181,6 +190,17 @@ export class RelayHub {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
+    const id = request.headers.get("X-Quartetto-Device");
+    // 認証後に失効し、切断の通知だけが先に届いた接続も受け付けない。
+    if (
+      id &&
+      !(await this.env.DB.prepare(
+        "SELECT 1 FROM connection_keys WHERE id=? AND device=? AND role='relay' AND revoked_at IS NULL AND redeemed_at IS NOT NULL",
+      )
+        .bind(id, core.host)
+        .first())
+    )
+      return new Response(null, { status: 401 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     // 既存のエージェント接続は置き換える (RL-04: WebSocket は1本)
@@ -192,7 +212,7 @@ export class RelayHub {
         // 閉じ損ねは無視する
       }
     }
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, id ? [id] : []);
     this.agentSocket = server;
     core.setAgentConnected(true);
     await this.writeStatus(true);
