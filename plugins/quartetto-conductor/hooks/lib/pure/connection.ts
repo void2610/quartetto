@@ -2,6 +2,26 @@ import { isSlug } from "./ids.js";
 
 export const CONNECTION_ROLES = ["hub", "relay", "runner", "request"] as const;
 export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
+
+export interface ConnectionKeyInfo {
+  id: string;
+  device: string;
+  role: ConnectionRole;
+  created_at: string;
+  redeemed_at: string | null;
+  revoked_at: string | null;
+  invitation_expires_at: string;
+}
+
+export function connectionKeyState(
+  key: { revoked_at?: unknown; redeemed_at?: unknown; invitation_expires_at?: unknown },
+  now = Date.now(),
+) {
+  if (key.revoked_at) return "失効";
+  if (key.redeemed_at) return "有効";
+  return Date.parse(String(key.invitation_expires_at)) > now ? "招待中" : "期限切れ";
+}
+
 export interface ConnectionProfile {
   hub_url: string;
   host?: string;
