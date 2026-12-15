@@ -74,7 +74,12 @@ afterAll(async () => {
 });
 
 async function makeTask(title: string): Promise<string> {
-  const res = await post("/v1/tasks", { title, project_id: "demo" });
+  const asked = await post("/v1/console/messages", { source: "chat", text: title });
+  const res = await post("/v1/tasks", {
+    title,
+    project_id: "demo",
+    data: { human_message_id: asked.body.id },
+  });
   expect(res.status).toBe(201);
   return res.body.id as string;
 }

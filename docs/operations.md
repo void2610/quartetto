@@ -302,7 +302,9 @@ Conductor は15分ごとに Muse の `control_host` に対応するホストで 
 
 ## 人間が頼んだ作業にだけ Worker を付ける
 
-Conductor が人間の許可なく始めてよいのは quartetto の改善だけ。quartetto 以外のプロジェクトでは、`qt_exec_start`・`qt_exec_assign` の前に mod（`mods/conductor/src/human-origin.ts`）がタスクを読み、notes の `con_…`・`data.human_message_id`・症状の出どころのどれかが Hub にある人間の発言（`GET /v1/console/messages/:id`）でなければ、タスクも lease も作らずに `not_asked_by_human` で断る。task_id を省いた開始も断る。人間が頼んでいない作業は、始めずに判断のカードで聞く。
+Quartetto 自身の改善だけは自律的に始められる。他のプロジェクトではタスクのメモ、`data.human_message_id`、取り下げていない症状のいずれかに、人間の Console またはチャットの発言 ID（`con_…`）が必要。発言の裏付けがなければ Hub は `not_asked_by_human` を返す。依頼がない場合は「確認事項」で判断を仰ぐ。
+
+`GET /v1/tasks/:id` の `worker_start` で割り当ての可否と理由を確認できる。`qt_exec_assign` は元の作業を閉じる前にこの判定を読む。起動依頼、タスクを指定した lease 取得、作業の付け替えでも Hub が発言を照合する。別プロジェクトや終了済みのタスクには割り当てられない。
 
 ## Worker のモデル
 

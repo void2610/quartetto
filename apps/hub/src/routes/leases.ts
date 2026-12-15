@@ -21,8 +21,9 @@ import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
+import { assertWorkerAdmission } from "../worker-admission.js";
 import type { ProviderRow } from "./agents-hosts.js";
-import { getTask } from "./tasks.js";
+import { getTask, openSymptoms, taskOut } from "./tasks.js";
 
 export interface LeaseRow {
   id: string;
@@ -507,7 +508,15 @@ export function leaseRoutes() {
     if (project.status === "archived") {
       throw new ApiError("project_archived", "project is archived");
     }
-    if (input.task_id) await getTask(db, input.task_id);
+    if (input.task_id) {
+      const task = await getTask(db, input.task_id);
+      await assertWorkerAdmission(
+        db,
+        input.project_id,
+        taskOut(task),
+        await openSymptoms(db, task.id),
+      );
+    }
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
     let agentId: string | null = input.agent_id ?? null;
@@ -672,17 +681,21 @@ export function leaseRoutes() {
     const input = leasePatchSchema.parse(await c.req.json());
     if (input.external_ref_patch && "runner_request_id" in input.external_ref_patch)
       throw new ApiError("forbidden", "Runner の所有者は変更できません");
-    if (input.task_id) {
+    if (input.task_id && input.task_id !== lease.task_id) {
       const task = await getTask(db, input.task_id);
+      await assertWorkerAdmission(
+        db,
+        lease.project_id,
+        taskOut(task),
+        await openSymptoms(db, task.id),
+      );
       if (
-        input.task_id !== lease.task_id &&
-        (task.project_id !== lease.project_id ||
-          (await db
-            .prepare(
-              "SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held')",
-            )
-            .bind(input.task_id)
-            .first()))
+        await db
+          .prepare(
+            "SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held')",
+          )
+          .bind(input.task_id)
+          .first()
       )
         throw new ApiError("stale_base", "担当できるタスクが変わっています");
     }

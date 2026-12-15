@@ -17,6 +17,7 @@ import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, seedTaskStates, syncHumanWait } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { writeWaiting } from "../waiting-write.js";
+import { workerAdmission } from "../worker-admission.js";
 
 /** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
 const DIRECT_STATUS_ERROR =
@@ -97,7 +98,7 @@ export const taskOut = (r: TaskRow) => ({
   title: r.title,
   status: r.status,
   notes: r.notes,
-  data: parseJson(r.data, {}),
+  data: parseJson<Record<string, unknown>>(r.data, {}),
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
@@ -251,8 +252,10 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
       .bind(task.id)
       .all();
     const symptoms = await openSymptoms(db, task.id);
+    const row = taskOut(task);
     return c.json({
-      ...taskOut(task),
+      ...row,
+      worker_start: await workerAdmission(db, task.project_id, row, symptoms),
       symptoms,
       leases: leases.results.map((l) => ({
         ...l,
