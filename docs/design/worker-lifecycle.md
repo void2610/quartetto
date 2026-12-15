@@ -125,7 +125,8 @@ interface LifecycleStep {
 
 `quartetto-worker` は user スコープに入れない。人間も Claude を使う台では、人間のセッションにもガードが効いてしまうためである。代わりに、起こす前にホストへ置き場を用意し、Worker の claude の起動に `--plugin-dir` で渡す。
 
-- **置き場はコミットごとに分ける。** `~/.local/share/quartetto/worker-plugin/repo` に quartetto の main を clone し（あれば fetch して最新にし）、`~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker` へそのコミットのプラグインだけを写す。段は置き場を lease の `external_ref.worker_plugin_dir`（と `worker_plugin_sha`）に控え、アダプターの `start` が読む。コミットごとに分けるので、同じホストでほかの Worker が動いていても、その Worker が読んでいる置き場を書き換えずに新しい版を置ける。古いコミットの置き場は残す（1つ約250KB）。
+- 起動元の作業コピーがあり、その GitHub の取得元と `operations.repository` が一致するときは、ローカルの既定ブランチからプラグインを取り出す。取得元での `fetch`、`reset`、ブランチの切り替えは行わない。
+- **置き場はコミットごとに分ける。** 起動元を使わないホストでは、 `~/.local/share/quartetto/worker-plugin/repo` に quartetto の main を clone し（あれば fetch して最新にし）、`~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker` へそのコミットのプラグインだけを写す。段は置き場を lease の `external_ref.worker_plugin_dir`（と `worker_plugin_sha`）に控え、アダプターの `start` が読む。コミットごとに分けるので、同じホストでほかの Worker が動いていても、その Worker が読んでいる置き場を書き換えずに新しい版を置ける。古いコミットの置き場は残す（1つ約250KB）。
 - **渡し方。** claude-api は `claude -p` の引数に `--plugin-dir <置き場>` を足す。claude-local は `claude --plugin-dir <置き場> remote-control --spawn session …` と、claude 本体の引数として `remote-control` の前に置く（`remote-control` 自身の引数には無い）。使い回し（`qt_exec_assign`）では起動し直さないので、最初に読み込んだ版のままである。
 - **二重に読み込ませない。** 置き場を渡すときは、lease ごとの settings の `enabledPlugins` で `quartetto-worker@quartetto` と `quartetto-worker@synced` を止める。user スコープや同期で入っている台でも、読み込むのは `--plugin-dir` の写しだけになる。置き場を用意できなかったときは止めない（入っている台ではそちらでガードが効く）。
 - **失敗しても Worker は起こす。** clone・fetch・写しの失敗、`claude` に `--plugin-dir` が無いときは、`prepare` に理由を出し、起こしに `worker-plugin` の `attention` を入れる。前に置いた版があれば、最新にできなくてもそれを渡し、その旨を出す。置き場が何も無ければ「Worker のガードが効きません」と出す。user スコープへ入れることはしない。
