@@ -23,6 +23,7 @@
   "exports": {
     ".": "./src/files.ts",
     "./devices": "./src/devices.ts",
-    "./profile": "./src/profile.ts"
+    "./profile": "./src/profile.ts",
+    "./executable": "./src/executable.ts"
   }
 }
