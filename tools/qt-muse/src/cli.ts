@@ -16,6 +16,7 @@ import {
 } from "./driver.js";
 import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
 import type { PanelSnapshot } from "./panel.js";
+import { runMuseRequest } from "./runner.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
@@ -262,11 +263,14 @@ export async function main(
 ): Promise<number> {
   let lock: LockHandle | null = null;
   try {
-    const parsed = parseArgs(argv);
+    const parsed = argv.length === 1 && argv[0] === "runner" ? null : parseArgs(argv);
+    const stdin = parsed ? "" : readFileSync(0, "utf8");
     // FIX-24: プロファイルを使う前にロックを取る (使用中なら最大120秒待つ)。
     // record は画面ごとにロックを取って放すので、ここでは取らない
-    if (lockPath && parsed.command !== "record") lock = await acquireLock(lockPath);
-    const out = await runCommand(driver, parsed, lockPath);
+    if (lockPath && parsed?.command !== "record") lock = await acquireLock(lockPath);
+    const out = parsed
+      ? await runCommand(driver, parsed, lockPath)
+      : await runMuseRequest(driver, stdin, join(dirname(PROFILE_DIR), "runner"));
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return EXIT.ok;
   } catch (err) {
