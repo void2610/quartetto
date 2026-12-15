@@ -1454,7 +1454,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       <AppView snapshot={resourcesSnapshot} now={now} route="#/resources" />,
     );
     const text = container.textContent ?? "";
-    expect(text).toContain("3 台が接続中");
+    expect(text).toContain("接続中のホスト 3");
     expect(text).toContain("2 件が作業中");
     const labels = [...container.querySelectorAll(".res-label")].map((el) =>
       el.textContent?.replace(/\s+/g, ""),
@@ -1638,7 +1638,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     ]);
     expect(rows.map((el) => el.querySelector(".res-prio")?.textContent)).toEqual(["1", "2", "3"]);
     expect(rows[0]?.textContent).toContain("使う");
-    expect(rows[0]?.textContent).toContain("鍵のあるホスト 2 台");
+    expect(rows[0]?.textContent).toContain("API キー設定済みのホスト 2");
     expect(rows[0]?.textContent).toContain("最後に使った 2時間前");
     expect(rows[2]?.textContent).toContain("無効");
     expect(rows[2]?.classList.contains("res-dim")).toBe(true);

@@ -205,7 +205,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           無効
         </span>
       )}
-      <span className="res-prov-meta">鍵のあるホスト {provider.key_host_count} 台</span>
+      <span className="res-prov-meta">API キー設定済みのホスト {provider.key_host_count}</span>
       {provider.last_used_at ? (
         <span className="res-prov-meta">
           最後に使った {relativeText(provider.last_used_at, now)}
@@ -369,7 +369,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           {connected > 0 ? (
             <span className="chip chip-lg chip-green">
               <span className="dot" />
-              {connected} 台が接続中
+              接続中のホスト {connected}
             </span>
           ) : null}
           {working > 0 ? (
