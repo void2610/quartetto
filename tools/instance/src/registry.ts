@@ -64,7 +64,7 @@ export function hubClient(url: string, token: string) {
         const item = existing.get(resource)?.get(id);
         if (!item) return true;
         if (
-          ["kind", "start", "repo"].some(
+          ["kind", "start", "repo", "base_url", "auth_env", "api_key_file", "model"].some(
             (key) => data[key] !== undefined && data[key] !== item[key],
           )
         )
