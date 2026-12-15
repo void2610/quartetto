@@ -181,7 +181,9 @@ export async function monitorWorkers(ctx: WakeContext): Promise<void> {
     }
     const watch = makeWatch(ctx);
     // 整理役の lease は整理役の見回りが持ち、Conductor の起こしには出さない
-    for (const lease of (leasesOut.items ?? []).filter((l) => l.external_ref?.organizer !== true))
+    for (const lease of (leasesOut.items ?? []).filter(
+      (l) => l.external_ref?.organizer !== true && !l.external_ref?.runner_request_id,
+    ))
       await pollWorker(ctx, lease, kindById.get(lease.agent_id), deps.getExecStatus, watch);
   }
 }

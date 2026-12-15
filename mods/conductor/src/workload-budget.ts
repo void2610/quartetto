@@ -188,7 +188,9 @@ export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext, h
   const reason = scan && refusalMessage(String(host), scan, decision);
   if (!reason || !decision.code) return { external_ref };
   // 拒否すると起動成功時の保存を通らない。記録が失敗しても予算の判定は変えない。
-  if (hubUrl)
+  if (lease.lease.external_ref?.runner_request_id)
+    Object.assign(lease.lease.external_ref, external_ref);
+  else if (hubUrl)
     await hubPatch(caps.fetch, hubUrl, `/v1/leases/${lease.lease.id}`, {
       external_ref_patch: external_ref,
     }).catch(() => null);

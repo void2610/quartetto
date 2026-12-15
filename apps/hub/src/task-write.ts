@@ -12,6 +12,7 @@ export type TaskWriteEnv = Pick<Env, "DB" | "CONSOLE_INBOX">;
 export type TaskRowWrite =
   | {
       kind: "insert";
+      together?: D1PreparedStatement;
       id: string;
       projectId: string | null;
       parentId: string | null;
@@ -54,23 +55,24 @@ export async function writeTask<T>(
   let changed = false;
   const writeRow: TaskRowWriter = async (write) => {
     switch (write.kind) {
-      case "insert":
-        await env.DB.prepare(
+      case "insert": {
+        const statement = env.DB.prepare(
           "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-          .bind(
-            write.id,
-            write.projectId,
-            write.parentId,
-            write.title,
-            write.status,
-            write.notes,
-            write.data,
-            write.createdAt,
-            write.updatedAt,
-          )
-          .run();
+        ).bind(
+          write.id,
+          write.projectId,
+          write.parentId,
+          write.title,
+          write.status,
+          write.notes,
+          write.data,
+          write.createdAt,
+          write.updatedAt,
+        );
+        if (write.together) await env.DB.batch([statement, write.together]);
+        else await statement.run();
         break;
+      }
       case "update":
         await env.DB.prepare(
           "UPDATE tasks SET title = ?, status = ?, notes = ?, data = ?, parent_id = ?, project_id = ?, updated_at = ? WHERE id = ?",

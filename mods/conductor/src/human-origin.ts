@@ -1,8 +1,8 @@
 import type { Caps } from "./caps.js";
 import { HubRequestError, hubGet } from "./hub-client.js";
 
-// 人間の許可なく Conductor が始めてよいのは quartetto の改善だけ
-export const SELF_STARTABLE_PROJECTS: readonly string[] = ["quartetto"];
+import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
+export { SELF_STARTABLE_PROJECTS };
 
 const MESSAGE_ID = /\bcon_[0-9a-f]{16}\b/g;
 
