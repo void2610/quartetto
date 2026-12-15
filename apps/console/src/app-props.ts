@@ -3,6 +3,7 @@ import type {
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
   ConsoleAgentDetail,
+  ConsoleApiShape,
   ConsoleArtifactPage,
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
@@ -27,6 +28,7 @@ export interface AppProps {
   local?: LocalSendState;
   route?: ConsoleRoute | string;
   taskDetail?: ConsoleTaskDetail | null;
+  onSaveProjectLabel?: ConsoleApiShape["updateProjectLabel"];
   onSubmitInstruction?: (input: InstructionInput) => Promise<WorkerInstruction>;
   agentDetail?: ConsoleAgentDetail | null;
   hostDetail?: ConsoleHostDetail | null;

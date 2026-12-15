@@ -6,6 +6,7 @@ import type {
   ConsoleAgendaListPage,
   ConsoleAgendaListQuery,
   ConsoleAgentDetail,
+  ConsoleApiShape,
   ConsoleArtifactPage,
   ConsoleArtifactQuery,
   ConsoleConversationCursor,
@@ -226,6 +227,13 @@ async function requestConductorPower(action: ConductorPowerAction): Promise<void
   renderApp();
 }
 
+const saveProjectLabel: ConsoleApiShape["updateProjectLabel"] = async (id, input) => {
+  const response = await postJson(`/api/projects/${encodeURIComponent(id)}/label`, input);
+  const result = (await response.json()) as { ok: boolean };
+  if (result.ok) refreshAll();
+  return result;
+};
+
 async function submitInstruction(input: InstructionInput): Promise<WorkerInstruction> {
   try {
     const response = await postJson("/api/worker-instructions", input);
@@ -293,6 +301,7 @@ function renderApp(): void {
       onDreamingRun={runDreaming}
       onOrganizerSettingsSave={saveOrganizerSettings}
       onCancelTask={cancelTask}
+      onSaveProjectLabel={saveProjectLabel}
       onSubmitInstruction={submitInstruction}
       powerPending={powerPending}
       powerFailure={powerFailure}
@@ -540,24 +549,6 @@ document.addEventListener("click", (event) => {
       void sendNote(input.value);
       input.value = "";
     }
-    return;
-  }
-  const labelSave = target.closest("[data-project-label-save]") as HTMLElement | null;
-  if (labelSave) {
-    // FIX-58: プロジェクトの目印と表示名を保存する。値は保存ボタン自身の data-* から読む
-    // (React の onClick でダイアログが閉じたあとでは入力欄がもう無いため)
-    const id = labelSave.dataset.projectLabelSave ?? "";
-    void postJson(`/api/projects/${encodeURIComponent(id)}/label`, {
-      emoji: labelSave.dataset.emoji || null,
-      display_name: labelSave.dataset.name || null,
-    })
-      .then(refreshAll)
-      .catch((err) =>
-        showToast(
-          `保存できませんでした（${err instanceof Error ? err.message : String(err)}）`,
-          "error",
-        ),
-      );
     return;
   }
   const button = target.closest("button[data-action]") as HTMLElement | null;

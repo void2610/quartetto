@@ -4467,21 +4467,50 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     ).toContain("selected");
   });
 
-  it("ダイアログで変えて保存すると、送信の data が揃い、閉じて「保存しました」が出る", () => {
-    const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-a" />);
+  it("保存の成功を待って閉じ、失敗時は名前と目印を残して再送する", async () => {
+    let fail!: () => void;
+    const onSave = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () => reject(new Error("通信エラー"));
+          }),
+      )
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true });
+    const { container } = render(
+      <AppView snapshot={snap58} now={now} route="#/projects/proj-a" onSaveProjectLabel={onSave} />,
+    );
     fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
-    const dialog = () => container.querySelector(".project-label-dialog") as HTMLElement;
+    const dialog = () => document.querySelector(".project-label-dialog") as HTMLElement;
     const nameInput = dialog().querySelector("[data-project-label-name]") as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: "新しい名前" } });
     fireEvent.click(dialog().querySelector('[data-emoji-option="🌱"]') as HTMLElement);
-    const save = dialog().querySelector("[data-project-label-save]") as HTMLElement;
-    expect(save.dataset.projectLabelSave).toBe("proj-a");
-    expect(save.dataset.emoji).toBe("🌱");
-    // 送信は client がボタンの data-* から読む (閉じたあとでは入力欄が無いため)
-    expect(save.dataset.name).toBe("新しい名前");
-    expect(nameInput.value).toBe("新しい名前");
+    const save = dialog().querySelector("[data-project-label-save]") as HTMLButtonElement;
+    fireEvent.keyDown(nameInput, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(nameInput, { key: "Escape", keyCode: 229 });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(dialog()).toBeTruthy();
     fireEvent.click(save);
-    expect(container.querySelector(".project-label-dialog")).toBeNull();
+    fireEvent.click(save);
+    expect(save.disabled).toBe(true);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith("proj-a", { display_name: "新しい名前", emoji: "🌱" });
+    expect(container.querySelector(".ctx-toast")).toBeNull();
+    await act(async () => fail());
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("通信エラー");
+    expect(nameInput.value).toBe("新しい名前");
+    expect(dialog().querySelector('[aria-checked="true"]')?.textContent).toBe("🌱");
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    expect(dialog().textContent).toContain("プロジェクトが見つかりません");
+    await act(async () => {
+      fireEvent.keyDown(nameInput, { key: "Enter" });
+    });
+    expect(onSave).toHaveBeenCalledTimes(3);
+    expect(dialog()).toBeNull();
     expect(container.querySelector(".ctx-toast")?.textContent).toContain("保存しました");
   });
 
@@ -4503,13 +4532,13 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     const custom = dialog().querySelector("[data-project-label-custom]") as HTMLInputElement;
     fireEvent.change(custom, { target: { value: "🦊🦊" } });
     expect(custom.value).toBe("🦊");
-    const save = dialog().querySelector("[data-project-label-save]") as HTMLElement;
-    expect(save.dataset.emoji).toBe("🦊");
+    expect(dialog().querySelector(".pl-head")?.textContent).toContain("🦊");
     const clear = [...dialog().querySelectorAll("button")].find((el) =>
       el.textContent.includes("目印を外す"),
     ) as HTMLElement;
     fireEvent.click(clear);
-    expect(save.dataset.emoji).toBe("");
+    expect(dialog().querySelector(".pl-head")?.textContent).not.toContain("🦊");
+    expect(custom.value).toBe("");
   });
 });
 
