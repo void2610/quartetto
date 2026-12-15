@@ -84,7 +84,7 @@ export const AGENT_CATALOG = {
       api_key_file: api.api_key_file,
       model: cli.model,
     },
-    profile: { ...headless, hostFolder: true, model: "api" },
+    profile: { ...headless, hostFolder: true, model: "api", send: "midway" },
   },
   muse: {
     label: "Muse",

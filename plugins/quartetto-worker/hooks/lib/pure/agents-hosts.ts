@@ -1,5 +1,6 @@
-// エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
 import { satisfies, satisfiesAll } from "./labels.js";
+// エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
+import { instructionTiming } from "./worker-instruction.js";
 
 import { AGENT_CATALOG, type AgentKind, type ConfigKey } from "./agent-catalog.js";
 export { AGENT_KINDS, type AgentKind, API_AUTH_ENVS, limitHandoffOf } from "./agent-catalog.js";
@@ -107,10 +108,14 @@ export function agentMissingLabels(
 
 /** Worker が出すもの。作業の条件 (requires) は、エージェントができることと台が出すものの両方に照らす */
 export function workerLabels(
-  agent: { abilities: string[] },
-  host: { labels: string[] } | null,
+  agent: { abilities: string[]; kind?: string },
+  host: { labels: string[]; start?: string } | null,
 ): string[] {
-  return [...new Set([...agent.abilities, ...(host?.labels ?? [])])];
+  const labels = new Set([...agent.abilities, ...(host?.labels ?? [])]);
+  const timing = agent.kind && instructionTiming(agent.kind, host?.start);
+  if (timing === "midway") labels.add("send:midway");
+  if (timing === "after_turn") labels.delete("send:midway");
+  return [...labels];
 }
 
 /** 台の config から中継名を引く (ssh://ユーザー@ホスト:ポート の形も解く) */

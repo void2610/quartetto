@@ -1,13 +1,14 @@
 import {
   type ClaimedInstruction,
   DELIVERY_TIMEOUT_MS,
+  INSTRUCTION_HISTORY_LIMIT,
   INSTRUCTION_MAX_CHARS,
   type InstructionInput,
   type WorkerInstruction,
   instructionTiming,
 } from "@quartetto/core/pure/worker-instruction";
 import { z } from "zod";
-import { now } from "./db/helpers.js";
+import { now, parseJson } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -46,7 +47,7 @@ export async function instructionsFor(
   const task = "task_id" in filter;
   const { results } = await db
     .prepare(
-      `SELECT ${fields} FROM worker_instructions WHERE ${task ? "task_id" : "lease_id"}=? ORDER BY seq DESC LIMIT 50`,
+      `SELECT ${fields} FROM worker_instructions WHERE ${task ? "task_id" : "lease_id"}=? ORDER BY seq DESC LIMIT ${INSTRUCTION_HISTORY_LIMIT}`,
     )
     .bind(task ? filter.task_id : filter.lease_id)
     .all<WorkerInstruction>();
@@ -71,12 +72,16 @@ export async function enqueueInstruction(db: D1Database, input: InstructionInput
   if (prior) return prior;
   const agent = await db
     .prepare(
-      "SELECT a.kind,h.start FROM leases l JOIN agents a ON a.id=l.agent_id LEFT JOIN hosts h ON h.id=l.host_id WHERE l.id=? AND l.task_id=?",
+      "SELECT a.kind,h.start,l.external_ref FROM leases l JOIN agents a ON a.id=l.agent_id LEFT JOIN hosts h ON h.id=l.host_id WHERE l.id=? AND l.task_id=?",
     )
     .bind(lease_id, task_id)
-    .first<{ kind: string; start: string | null }>();
+    .first<{ kind: string; start: string | null; external_ref: string | null }>();
   if (!agent) throw notFound("lease");
-  const timing = instructionTiming(agent.kind, agent.start ?? undefined);
+  const timing = instructionTiming(
+    agent.kind,
+    agent.start ?? undefined,
+    parseJson(agent.external_ref, null),
+  );
   if (!timing) throw new ApiError("validation_failed", "追加指示に対応するアダプターがありません");
   const ts = now();
   const row = await db

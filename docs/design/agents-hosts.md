@@ -17,7 +17,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 | `kind` | 働き方。`conductor`・`claude`・`claude-api`・`muse`・`antigravity`・`codex`。アダプターは種類ごとに 1 つ |
 | `pool_id` | 使用量の枠。Conductor と Claude は Claude の契約枠を分け合う |
 | `needs` | ホストに必要な機能（ラベル）。`claude` は `tool:claude`、`claude-api` は `tool:claude` と `os:macos`（鍵の条件は提供先が持つ）、Muse は `reach:ssh`、`codex` は `tool:codex`（ホスト情報の報告が CLI の有無で付ける） |
-| `abilities` | できること（ラベル）。`see:image`（画像を見る）・`send:midway`（作業の途中で指示を受け取る）・`out:artifact`（Artifact を出す）など |
+| `abilities` | できること（ラベル）。`see:image`（画像を見る）・`out:artifact`（Artifact を出す）など |
 | `max_concurrency` | エージェントが同時に持てる Worker の数。上限なしは `null` |
 | `config` | 働き方ごとの設定（下の表）。秘密は値でなくありかで持つ |
 
@@ -70,7 +70,7 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 
 ### 候補に表示する操作
 
-`qt_candidates` の各候補には `operations` がある。実行中にも指示を送るなら `send: midway`、作業が終わってから同じ Worker に次を渡すなら `reuse: true`、Artifact を直接出すなら `publish: true` を選ぶ。`model_source` は作業種別による選択（`work_kind`）、提供先の行の設定（`config`）、指定なし（`none`）のいずれか。提供先の行がモデルを指定していればその名前も返す。対応するアダプターがない候補では `operations` は null になる。候補の順序と配置条件には使わない。
+`qt_candidates` の各候補には `operations` がある。実行中にも指示を送るなら `send: midway`、作業が終わってから同じ Worker に次を渡すなら `reuse: true`、Artifact を直接出すなら `publish: true` を選ぶ。`model_source` は作業種別による選択（`work_kind`）、提供先の行の設定（`config`）、指定なし（`none`）のいずれか。提供先の行がモデルを指定していればその名前も返す。対応するアダプターがない候補では `operations` は null になる。候補の順序には使わない。配置条件の `send:midway` は `operations.send` と同じ定義から決まり、エージェントやホストのラベルに手入力する必要はない。
 
 ## Worker のモデル
 

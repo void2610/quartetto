@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import { expect, it, vi } from "vitest";
 import { antigravitySpec } from "../src/adapters/antigravity.js";
 import { claudeApiSpec } from "../src/adapters/claude-api.js";
@@ -32,6 +33,10 @@ const scenarios = [
     event: { type: "assistant", message: { content: [{ type: "text", text: "作業中" }] } },
   },
 ];
+
+it.each(scenarios)("$spec.kind の途中送信の宣言と入力方式が一致する", ({ spec }) => {
+  expect(Boolean(spec.input)).toBe(WORKER_PROFILES[spec.kind].send === "midway");
+});
 
 it.each(scenarios)(
   "$spec.kind はログ先頭の会話を再開し前のターンの報告を破棄する",
@@ -91,7 +96,7 @@ it.each(scenarios)(
         "cli",
         `#!/bin/sh
 printf '%s\\n' "$@" > "$HOME/args"
-if [ "$1" = "-p" ] && [ "$2" != "--output-format" ]; then printf %s "$2" > "$HOME/message"; else cat > "$HOME/message"; fi
+if [ "$1" = "-p" ] && [ "$2" = "--output-format" ]; then IFS= read -r message; printf %s "$message" > "$HOME/message"; elif [ "$1" = "-p" ]; then printf %s "$2" > "$HOME/message"; else cat > "$HOME/message"; fi
 exit 12
 `,
       );
@@ -99,7 +104,9 @@ exit 12
       await vi.waitFor(() => expect(existsSync(path("exit_code"))).toBe(true), { timeout: 5000 });
       expect(read("exit_code").trim()).toBe("12");
       expect(read("args")).toContain(`${option}\nthread-01`);
-      expect(read("message")).toBe(prompt);
+      expect(spec.input ? JSON.parse(read("message")).message.content : read("message")).toBe(
+        prompt,
+      );
       expect(read("session_id")).toBe("thread-01");
       expect(existsSync(path("last.txt"))).toBe(false);
       expect((await adapter.status(ctx)).state).toBe("failed");
