@@ -49,6 +49,8 @@ Runner は送信前に所有者と操作ホストを記録する。操作ホス�
 
 Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
+macOS ではログインユーザーの LaunchAgent で `qt-runner` を実行する。`RunAtLoad` と `KeepAlive` でログイン時と異常終了時に起動し、`AbandonProcessGroup` で Runner の再起動時も Worker を生かす。`SIGTERM` または `SIGINT` を受けると、新しい依頼の引き受けを止め、処理中の依頼の記録を終えてから終了する。ログには初回接続と再接続の成功を出す。確認には `qt-connection check runner` を使い、常駐中に別の Runner を起動しない。
+
 - CLI は自ホストで実行する。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。Claude Code の登録処理や会話のターンは使わない。
 - 起動直前に `~/.local/share/quartetto/<kind>/<lease ID>/owner.json` に依頼、タスク、lease、種類、提供先、起動先を保存する。Mac の GUI セッションでは起動を仲介したコマンドと Worker の PID が異なるため、実行中のシェルが記録した PID を照合する。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
 - 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
