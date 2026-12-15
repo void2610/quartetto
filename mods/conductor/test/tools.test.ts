@@ -444,7 +444,7 @@ describe("症状を写す道具 (docs/design/task-state.md 2.2)", () => {
     })) as { symptom?: { id: string } };
     expect(calls.map((c) => c.url)).toEqual([
       `https://hub.example/v1/tasks/${TASK}/symptoms`,
-      "https://hub.example/v1/console/replies",
+      "https://hub.example/v1/conductor/session/output",
     ]);
     expect(calls[0]?.body).toEqual({ message_id: MSG, scene: "ADS の傾け" });
     expect(calls[1]?.body).not.toHaveProperty("symptom_task_id");

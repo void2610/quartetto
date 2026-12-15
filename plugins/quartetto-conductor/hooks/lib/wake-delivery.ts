@@ -1,6 +1,7 @@
 import type { Caps } from "./caps.js";
 import { markUnanswered } from "./console-reply-guard.js";
 import { hubPost } from "./hub-client.js";
+import { rememberReceipts, sendReceipts } from "./inbox-receipts.js";
 import { type WakeCategory, type WakeEvent, state } from "./state.js";
 import { composeWakeText } from "./wake-message.js";
 import {
@@ -56,10 +57,29 @@ export async function recordWake(
   }
 }
 
-export async function recordDelivered(caps: Caps, hubUrl: string, id: string): Promise<void> {
-  await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivered`, {}).catch(
-    () => undefined,
-  );
+export async function finishDelivery(
+  caps: Caps,
+  hubUrl: string,
+  events: readonly WakeEvent[],
+  outcome: "delivered" | "failed" | "dismissed" = "delivered",
+) {
+  if (!events.length) return;
+  rememberReceipts(events, outcome);
+  await persistWakeQueue(caps);
+  await sendReceipts(caps, hubUrl).catch(() => undefined);
+  if (outcome === "dismissed") return;
+  // Hub に連番を持たない発言も、保存済みの配信履歴から確認できる。
+  for (const event of events) {
+    if (event.receipts?.length) continue;
+    for (const id of messageIdsOf(event)) {
+      await hubPost(
+        caps.fetch,
+        hubUrl,
+        `/v1/console/messages/${id}/${outcome === "failed" ? "delivery-failed" : "delivered"}`,
+        {},
+      ).catch(() => undefined);
+    }
+  }
 }
 
 function markerSeen(recent: readonly { role: string; text: string }[], seq: number): boolean {
@@ -88,25 +108,20 @@ export async function confirmWake(
     if (carried.length > 0) {
       const done = new Set(carried.map((e) => e.key));
       q.items = q.items.filter((e) => !done.has(e.key));
-      for (const e of carried)
-        for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
-      await persistWakeQueue(caps);
+      await finishDelivery(caps, hubUrl, carried);
     }
   }
   const inflight = q.inflight;
   if (!inflight) return out;
   if (!caps.recentMessages) {
     q.inflight = null;
-    await persistWakeQueue(caps);
+    await finishDelivery(caps, hubUrl, inflight.events);
     return out;
   }
   if (recent && markerSeen(recent, inflight.seq)) {
     q.inflight = null;
     markHandled(inflight.events, now);
-    for (const e of inflight.events) {
-      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
-    }
-    await persistWakeQueue(caps);
+    await finishDelivery(caps, hubUrl, inflight.events);
     out.confirmed = true;
     return out;
   }
@@ -116,13 +131,7 @@ export async function confirmWake(
   if (inflight.attempts >= WAKE_MAX_ATTEMPTS) {
     q.inflight = null;
     out.gaveUp = true;
-    for (const e of inflight.events) {
-      for (const id of messageIdsOf(e)) {
-        await hubPost(caps.fetch, hubUrl, `/v1/console/messages/${id}/delivery-failed`, {})
-          .then(() => undefined)
-          .catch(() => undefined);
-      }
-    }
+    await finishDelivery(caps, hubUrl, inflight.events, "failed");
     await hubPost(caps.fetch, hubUrl, "/v1/events", {
       type: "console.delivery_failed",
       payload: {
@@ -156,15 +165,14 @@ export async function confirmByReply(
   if (hit.length > 0) {
     const keys = new Set(hit.map((e) => e.key));
     q.items = q.items.filter((e) => !keys.has(e.key));
-    for (const e of hit) for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
+    await finishDelivery(caps, hubUrl, hit);
     confirmed += hit.length;
   }
   if (q.inflight?.events.some((e) => messageIdsOf(e).some((id) => want.has(id)))) {
-    for (const e of q.inflight.events) {
-      for (const id of messageIdsOf(e)) await recordDelivered(caps, hubUrl, id);
-    }
-    confirmed += q.inflight.events.filter((e) => e.messageId).length;
+    const events = q.inflight.events;
+    confirmed += events.filter((e) => e.messageId).length;
     q.inflight = null;
+    await finishDelivery(caps, hubUrl, events);
   }
   if (confirmed > 0) await persistWakeQueue(caps);
   return confirmed;

@@ -1,3 +1,4 @@
+import { sessionPaths } from "./pure/conductor-inbox.js";
 // 発言が Conductor に長く届かないとき、Console にそのことを出す
 import type { Caps } from "./caps.js";
 import { hubPost } from "./hub-client.js";
@@ -24,7 +25,7 @@ export async function noticeStaleHumans(
       !state.staleNoticed.includes(e.messageId),
   );
   if (waiting.length === 0) return false;
-  const posted = await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
+  const posted = await hubPost(caps.fetch, hubUrl, sessionPaths.output, {
     text: STALE_NOTICE_TEXT,
     finalized: true,
   }).catch(() => null);

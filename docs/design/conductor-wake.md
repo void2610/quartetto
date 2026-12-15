@@ -1,24 +1,14 @@
-# Conductor の起こし方
+# Conductor の通知と起動
 
-Conductor は起こされるたびに約42万トークンの文脈を読み直す。起こす回数を減らしつつ、Console の人間の発言は秒で届ける。
+Console の発言は数秒で届ける。定期監視の報告はまとめ、判断が必要なときに会話を起こす。Conductor が停止中も監視と Console への自動応答は続く。
 
-## 1. いまの起こし方
+## 1. 常駐処理と会話の境界
 
-コード (mods/conductor/src) を読んで洗い出した事実。
+- `quartetto-monitor` が Hub のイベント、Worker、PR、使用量と Console の未処理の発言を確認する。定期監視は 120 秒ごと、使用量の測定時刻は毎分確認する。Console は WebSocket の通知と定期確認を併用する。
+- Hub は [監視と通知の保存](conductor-inbox.md) を受け持つ。監視の進み具合と各通知を同時に確定する。Worker の起動と状態更新は [Runner](worker-starts.md) が担う。
+- セッションは Hub の未配信通知を受信する。会話の状況から配信時刻を決め、会話への到達を確認して受領を知らせる。セッションが動いているときだけ会話の稼働状態を更新する。
 
-| # | 経路 | 契機 | 文の形 | 間隔 | 重複の防ぎ方 |
-|---|---|---|---|---|---|
-| A | `wakeOnSessionStart` (wake.ts) | セッションの開始 (最初の prompt.submit か session.start) | `[qt-wake] 起動し直しました…` + 起動後にやること + lease 一覧 + 期限の agenda + ブリーフ | セッションに1回 | `reg.wakeStarted` |
-| B | `wakeTick` (wake.ts) | 120 秒ごとの見回り。B12 の使用量測定は別のタイマーで毎分判定 | `[qt-wake] 確認してください:` + 理由の箇条書き + ブリーフ | 最短 5 分 (使用量の変化は例外) | `state.wakeLog` の鍵 (直近 200 件・メモリのみ) |
-| C | `consoleWaitLoop` (console-wait.ts) | ConsoleInbox への長命の WebSocket に知らせが届き、未読を取り込んだ | `[qt-wake] 人間（Console・id）から：…` + 添付 + ブリーフ | 発言1件ごとに1回。間隔なし | Hub の pick。ターンの途中は見送り |
-| D | `wakeTick` 内の未読 (CN-08) | 見回りで未読の発言を見つけた | C と同じ | 発言1件ごとに1回 | Hub の pick |
-| E | `confirmAndRedeliver` (console-wait.ts) | 渡した発言の目印が 60 秒たっても会話に無い | C と同じ文を再送 (止めたセッションは asUser) | 60 秒ごと、最大 5 回 | 会話の直近 40 件の目印 |
-| F | `deliverPendingConsoleMessages` (console-deliver.ts) | Conductor のツールの呼び出しが終わるたび | ツールの結果の context に `Console で人間が発言しました（id）：…` + ブリーフ | ツールの呼び出しごと。未確認の分は後続の結果ごとに載せ直す | Hub の pick + 目印 |
-| G | `checkUnansweredConsole` (console-reply-guard.ts) | 未返事の発言があるのにほかのツールを呼んだ | 拒否の理由に発言の本文 | ツールの呼び出しごと | 返事で消える |
-| H | `smokeAfterDeploy` (deploy-smoke.ts) | デプロイのコマンドが通った後のスモークが落ちた | `[qt-wake] デプロイ後のスモークが落ちました…` + ブリーフ | デプロイごと | なし |
-| I | `prompt.context` (register.ts) | 毎ターン | `quartetto-context` のブロック (最初のターンは Console の直近 20 件も) | 毎ターン | なし (起こしはしないが毎回載る) |
-
-B の理由 (wake.ts の `reasons`):
+### 監視する出来事
 
 | # | 理由 | 鍵 |
 |---|---|---|
@@ -39,46 +29,17 @@ B の理由 (wake.ts の `reasons`):
 | B13 | Worker の付いていない未着手 (open) のタスクが、何も待たずに2時間 (人間の答えから作ったものは30分) 放っておかれた (30分おきに洗い、1件にまとめて出す)。Conductor が空いているエージェントとホストの組へ配るか取り消す | `tasks-unstarted:ids` |
 | B4 | アダプターの status が注意の状態へ変わった (needs_input・failed は 2 回続けて確認)。1行には needs_input の問いと failed の理由を添える。claude-local・claude-cloud は、済みのセッションの get_session がホストに届かないこと (`last_init_error.error_kind: computer_unreachable`、claude-local は `connection_status: disconnected` も) を示し、最後の応答に qt-report が無ければ、本文が読めない (needs_input) ではなく failed にし、理由に「ホスト <host> に届かず Worker が消えた。マシン・WSL の起動を確かめ、作業フォルダの変更を引き継いで付け直す」を入れる。Worker には催促しない | `worker:lease:state:poll:n` |
 | B5 | status の取得が 2 回続けて失敗 (同じ失敗は 30 分黙る) | `status-fail:lease:時刻` |
-| B6 | Muse の応答エラーが 3 回続いた (2 回までは mod が続きを頼む) | `worker:lease:museerror` |
+| B6 | Muse の応答エラーが 3 回続いた (2 回までは Runner が続きを頼む) | `worker:lease:museerror` |
 | B7 | 報告の無いまま、やり直しの上限 2 回に達した | `worker:lease:noreport` |
 | B9 | 人間の訂正・苦情 (rule_candidate) | `rule:id` |
 | B10 | agenda の期限 / pool の停止明け | `agenda:id` / `pool:id:until` |
 | B11 | gh の認証が切れて自動で直せない (API の上限は含めない。下の「GitHub の API の上限」) | `gh-auth:host:日付` |
 | B12 | 使用量の水準が変わった (最短間隔の例外)。各枠を並行して測り、同じ枠の実行中はその枠だけを見送る。結果ごとに通知キューに登録する | `usage:pool:level:窓` |
 
-ブリーフ (brief.ts `stateBrief`) は、起こす文と F の文の1件ごとに作り直して全部を添える。中身は Worker ごとの状態と経過・最後の動き、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。作るたびに Hub の summary・task・`gh pr checks`・`git fetch` を呼ぶ。
+## 2. 配信
 
-### 問題
+### 2.1 分類
 
-テストの道具 (mods/conductor/test の偽の Hub) で `wakeTick`・`consoleWaitOnce` を動かして確かめたもの:
-
-- **間隔で落ちた理由が消える**: 前の起こしから 5 分以内に見つけた理由は起こさずに捨てる。イベントの cursor と status のキャッシュは先へ進むので、次の見回りでは出てこない。2 つの Worker が 2 分違いで finished になると、2 つ目はその後 30 分見回っても起こされなかった。
-- **同じ変化が2つの出どころから来る**: B4 で見つけた変化を mod が Hub へ `worker.status` として書き、次の見回りでそれを B1 として別の鍵で読む (Hub の `GET /v1/events` は書き手で絞らない)。いまは 2 分後の見回りが 5 分の間隔の内で捨てるので二重には起こさないが、間隔の扱いを変えると二重になる。
-- **発言の連打がそのまま起こしの数になる**: C・D は1件ごとに起こす。待ち受けに 3 件届くと `prompt.submit` が 3 回、ブリーフも 3 回添えられた。
-- **起こしがたまる**: B・E・H は待機中かどうかを見ずに `prompt.submit` する。Conductor がツールを呼んだ直後 (ターンの途中) でも、見回りは Worker の finished で `prompt.submit` した。ターンの途中に渡した文はターンが終わるまで届かない (console-wait.ts の `isMidTurn` の注記) ので、ターンの後に古い文がまとめて届く。
-- **ブリーフの繰り返し**: 起こす文1件ごとに全項目を作り直して添える (上の 3 件では 3 回とも同じ「いまの状態」)。F では同じターンの中で何度も添える。
-- **数えていない**: `state.wakeLog` はメモリだけで、起こした回数を後から数えられない。
-
-## 2. 新しい設計
-
-### 2.1 全体
-
-```
- 待ち受け(C) ─┐
- 見回り(B)  ──┼─▶ 出来事の受け口 enqueue() ─▶ 控え (wake-queue.json)
- ツール後(F) ─┤        ・鍵でまとめる              │
- デプロイ(H) ─┘        ・種類を決める              ▼
-                                     送り出し flush()  ← 契機: 人間の発言 / 集め時間の終わり / turn.complete / 上限明け
-                                        │ Conductor の様子で経路を選ぶ
-                          ┌─────────────┼──────────────┐
-                    ターンの途中       待機中         使用量の上限
-                  人間だけツールの    prompt.submit    送らず控える
-                  結果の context      を1回
-```
-
-起こす文は `flush()` だけが作る。出来事を見つけた側は `enqueue()` するだけで、`prompt.submit` もブリーフも呼ばない。
-
-### 2.2 出来事の種類 (要件 1)
 
 | 種類 | 出来事 | 扱い |
 |---|---|---|
@@ -92,19 +53,17 @@ Conductor のターンの文と qt_console_reply が人間に判断を求める�
 
 repo_changed と pool の停止明けは、Conductor がその場ですることが無い (未デプロイはいまの状態に出る、止まった Worker は status で起こす) ので、お知らせにする。
 
-### 2.3 経路を一つにする (要件 2)
+### 2.2 Console からの操作
 
-- 出来事は鍵 `kind:ref:action` で控えに入れる。同じ鍵が既にあれば数と時刻だけ更新する。
-- Worker の状態の変化は status の見回り (B4) だけを出どころにし、Hub のイベント `worker.status` は mod が書いた分を読まない (イベントに `source: "mod"` を付けて除く)。
-- 見回りは2分おきなので、その間に始まって終わる Worker の作業は working を見ないまま finished に戻る。finished のまま報告 (qt-report の状態と要約の先頭) が変わったら、新しい作業があったとみなし、`worker.status` の working と finished を続けて書いて、finished を起こしに積み直す。Hub の状態機械はこれで報告の後に開き直したタスクも決め直せる。
-- Console の発言は待ち受け・見回り・ツールの後のどれが先に見つけても Hub の pick で1回だけ控えに入る。控えから出すのは `flush()` だけ。
-- **「止める」（action: stop、ref はタスクの id）は mod がその場で処理する。** pick した場で、そのタスクの active な lease の Worker をアダプターの `interrupt` で止め（lease は閉じない）、止めた・止められなかった・止め方が無い・Worker が居ないを、押した発言への返事（`POST /v1/console/replies`、`in_reply_to` は発言の id、qt_console_reply と同じ口）として Console の会話に出す。Conductor のモデルのターンは待たない。そのうえで発言は「人間」として控えに入れ、文に「人間が「止める」を押しました。」と mod の結果を添えて Conductor に知らせる（人間が何が違うかを書いたら、Conductor が Worker に伝えて続けさせる）。止めた lease は次の見回りで status を引き直す（`console-stop.ts`）。
-- **「現状確認」（action: check、ref はタスクの id）も mod がその場で処理する。** pick した場で、そのタスクの active な lease ごとにアダプターの `status` を引き、lease とエージェント・状態（作業中・判断待ち・完了・失敗・使用量の上限で待機）・最後に動いた時刻（日本時間。status に無ければ lease の `last_activity_at`）・最新の発言（qt-report の塊を外す。finished は報告の要約、needs_input は問い。2000字で切る）を、押した発言への返事として出す（`console-check.ts`）。情報を引くだけなので Conductor は起こさない。発言は人間の節に入れず（返事のガードの未返事にも載らない）、mod が返事をした時点で delivered にし、起こしの「お知らせ」に1行だけ載せる。
-- 鍵は控え (`~/.local/share/quartetto/wake-queue.json`) と一緒に残し、起動し直しても二度起こさない。復元は送りかけ・控え・現在の控えを key で統合し、目印が会話に出た送りかけは戻さず、復元後の控えを書き直す。控えの書き込みは直列化し、古い snapshot で上書きしない。
+「現状確認」は監視プロセスが Runner の状態を読み、対象の発言に返信する。会話にはお知らせとして載せる。「止める」は対象の Worker を中断し、結果を発言への返信と会話の両方に載せる。中断中も担当は維持し、追加指示で続行できる。
+
+### 2.3 セッションの役割
+
+`session-bridge.ts` は WebSocket を受け、切断中も 30 秒ごとに Hub に問い合わせる。会話の起動時と配信担当の期限切れ後は未配信の全ページをローカルの記録と照合する。他の端末で確認済みの通知を再送しないため、照合前は起こさない。通知の連番は Hub が発行する。会話に送る 1 本の文に複数の連番を含められる。
 
 ### 2.4 まとめて1回で渡す (要件 3)
 
-- 人間の発言が来たら 5 秒待ってから送る (最初の発言から数える。伸ばさない)。その間の発言と、控えにある要対応・お知らせをすべて同じ1回に入れる。
+- 人間の発言が来たら 5 秒待ってから送る (最初の発言から数える。伸ばさない)。その間の発言と、キューにある要対応・お知らせをすべて同じ1回に入れる。
 - 要対応だけのときは、最初の出来事から 30 秒集めてから送る。前の起こしから 5 分たっていなければ、5 分になるまで集め続ける (捨てない)。
 - 人間の発言も、ref のある note 以外 (go・answer・stop・retry) は同じ ref・同じ action を1件にし、すべての発言の id を delivered にする。`(3回)` のように数だけ出す。同じ ref で action が変わったら新しい方だけを残す (needs_input の後に finished なら finished だけ)。
 
@@ -132,7 +91,7 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 ### 2.6 いまの状態のまとめ (要件 5)
 
-- 前に送ったまとめを控えに残し、変わった項目だけを `前 → 後` で出す。何も変わらなければ節ごと出さない。
+- 前に送ったまとめをキューに残し、変わった項目だけを `前 → 後` で出す。何も変わらなければ節ごと出さない。
 - 項目: Worker ごとの状態 (経過時間は状態が変わったときだけ)、判断待ちの数、要対応の PR、未デプロイ、mod の古さ。
 - 「最後の動き n 分前」は動かない lease の出来事 (B9) にだけ書き、まとめには載せない。
 - 全部を出すのは、起動し直しの起こしと、文脈の圧縮の後の最初の起こしだけ。
@@ -142,24 +101,24 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 
 | 様子 | 人間の発言 | 要対応・お知らせ |
 |---|---|---|
-| ターンの途中 (`conductorWorking` で、ターンの開始から30分以内) | 次のツールの結果の context に載せる (秒で届く)。目印が会話に出たら控えから消す | 控えに残す。`turn.complete` で `flush()` する |
+| ターンの途中 (`conductorWorking` で、ターンの開始から30分以内) | 次のツールの結果の context に載せる (秒で届く)。目印が会話に出たらキューから消す | キューに残す。`turn.complete` で `flush()` する |
 | 待機中 | 5 秒集めて `prompt.submit` を1回 | 集め時間と最短間隔を守って `prompt.submit` を1回 |
-| 使用量の上限 | 送らない (Console は上限の知らせを出し済み)。控えに残す | 控えに残す |
-| 上限が明けた | 控えの全部を1回で送る (見出しに「上限の間にたまった分」) | 同じ |
+| 使用量の上限 | 送らない (Console は上限の知らせを出し済み)。キューに残す | キューに残す |
+| 上限が明けた | キューの全部を1回で送る (見出しに「上限の間にたまった分」) | 同じ |
 | 人間がアプリで止めた | `asUser` で送る (FIX-69 と同じ) | 送らず、次の人間の発言に添える |
 
 ### 2.8 古い起こしをためない (要件 7)
 
-- **送りかけは1つだけ**: 送った起こしの目印 (`[qt-wake] #連番`) が会話に出るまで、次の `prompt.submit` をしない。その間の出来事は控えに入り、次の1回にまとまる。目印が 60 秒出なければ同じ連番で送り直す (最大 5 回、超えたら Hub に失敗を記録)。
-- **送る前に確かめ直す**: `flush()` の直前に、控えの要対応・お知らせがまだ成り立つかを見る。出来事は見つけたときに確かめの種類と相手 (`recheck: { check, refs, state }`) を持ち、確かめは種類ごとに登録した関数が、同じ種類の項目をまとめて1回で見る。判定は「そのまま出す」「お知らせへ落とす」「出さない」の3つ。
+- **送りかけは1つだけ**: 送った起こしの目印 (`[qt-wake] #連番`) が会話に出るまで、次の `prompt.submit` をしない。その間の出来事はキューに入り、次の1回にまとまる。目印が 60 秒出なければ同じ連番で送り直す (最大 5 回、超えたら Hub に失敗を記録)。
+- **送る前に確かめ直す**: `flush()` の直前に、キューの要対応・お知らせがまだ成り立つかを見る。出来事は見つけたときに確かめの種類と相手 (`recheck: { check, refs, state }`) を持ち、確かめは種類ごとに登録した関数が、同じ種類の項目をまとめて1回で見る。判定は「そのまま出す」「お知らせへ落とす」「出さない」の3つ。
 
   | 種類 | 項目 | 確かめ | 成り立たないとき |
   |---|---|---|---|
   | `worker-state` | Worker の状態の変化 | 見回りのキャッシュの状態がまだそれか | お知らせへ落とす |
   | `pr-state` | task の付いた PR の状態 | いまの状態のまとめの「対応の要る PR」にまだあるか | お知らせへ落とす |
   | `task-status` | 中断のタスク・未着手のタスク | Hub の `GET /v1/tasks?status=…` (状態ごとに1回) にまだあるか。未着手はまとめた中の1件でも残っていれば残す | 出さない |
-  | `lease-still` | 動かない lease (B9) | 見回りが残した動きの起点が、控えに入れたときのままか。変わっていなければ `lease-open` と同じく開いているか | 出さない |
-  | `lease-open` | lease に結びつく項目 (Muse の応答エラー・報告なし、status の取得失敗、mod が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
+  | `lease-still` | 動かない lease (B9) | 見回りが残した動きの起点が、キューに入れたときのままか。変わっていなければ `lease-open` と同じく開いているか | 出さない |
+  | `lease-open` | lease に結びつく項目 (Muse の応答エラー・報告なし、status の取得失敗、Runner が急かした・続きを頼んだ・報告のやり直しを求めた) | Hub の `GET /v1/leases?status=active` (1回) にまだあるか | 出さない |
   | `agenda-open` | 期限の来た agenda・agenda に結びつく未処理の依頼 | Hub の `GET /v1/agenda?status=open` (1回) にまだあるか | 出さない |
   | `process` | Unity の膨らみ | その Mac で `ps -o pid= -p …` (Mac ごとに1回) にまだあるか | 出さない |
 
@@ -172,29 +131,12 @@ repo_changed と pool の停止明けは、Conductor がその場ですること
 - 同じ内容を Hub のイベント `conductor.wake` にも書き、Console の統計に1日の起こした回数と、回数 × 42 万の推定トークンを出す。
 - 減ったかは、この記録を先に入れて今の起こし方で 3 日分の基準を取り、新しい送り出しへ替えた後の 3 日と比べる。比べるのは 1 日の起こした回数と、人間の発言から Conductor の返事までの秒数 (中央値)。
 
-### 2.10 細部の決め
-
-上の節で決めきれていなかった所と、書いた形から変えた所。
-
-- **節を2つ足す**: Worker・PR に入らない要対応 (訂正・苦情、agenda の期限、デプロイ後のスモーク、gh の認証、使用量の上限) は「要対応」の節に、起動し直しは先頭の「起動し直し」の節に出す。動かない lease・Muse の応答エラー・報告なし・status の取得失敗は lease の出来事なので「Worker」に入れる。見出しの数も同じ名前で出す (`[qt-wake] #12 人間 2・Worker 1・要対応 1`)。
-- **目印は文の連番**: 見出しの `[qt-wake] #連番` を目印にする。人間の発言の行は `(id) action ref 本文` で、添付は下に字下げして並べる。ターンの途中にツールの結果へ載せる文も同じ形で連番を振り、載せ直しのたびに新しい連番にする (どれが会話に残っても確かめられる)。返事 (qt_console_reply) を書いたら、その発言は目印を待たずに届いたとみなす (confirmByReply)。
-- **起動し直しは集めない**: 起動し直しの出来事は集め時間も最短間隔も掛けずにすぐ送る。起動前に約束した確かめを、起動直後に拾わせるため。一覧の文は Worker の状態を引き終えてから作り、送り出しが遅れたら送る直前に作り直す。Worker へ送ったら状態の控えは作業中として無効化し、古い状態をブリーフと送り直しの確かめの正にしない。
-- **二度起こさない鍵**: Worker の状態は `wstate:lease:状態` を鍵にし、別の状態へ変わったら同じ lease の鍵を忘れる (working → needs_input → working → needs_input は2回起こす)。起動し直した直後の最初の観測は、鍵が残っていれば起こさない。finished は報告の全文から作る見分けを鍵に含め、起こしの文に報告の状態と要約を載せ、送り直しの確かめも見分けで見る。新しい指示を送ると lease の段が進み、前の段の報告と、送る前に始めた古い観測は新しい報告として記録しない。送信・承認・拒否の時点で Hub にも working を記録し、済み・返事待ちのままにしない。成果物の URL が無い済み報告は、報告を done のまま `deliverable_missing` 付きで記録し、起こしとブリーフでは成果物待ちとして返事待ちと分ける。
-- **目印を読めない環境**: 会話を読めない (`$.session.messages` が無い) ときは送りかけを持たず、送った時点で人間の発言を delivered にする。持つと次の起こしが止まったままになるため。
-- **確かめ直し**: 種類は 2.8 節の表。まとめが作れない環境 (作業コピーが無い) では PR は確かめ直さない。起動し直す前に控えへ残した古い形 (`{ lease, state }`・`{ pr, state }`) は `worker-state`・`pr-state` として読む。
-- **数え方**: 載せ直しは数えない (Conductor が文脈を読み直すのはターンの初めの1回)。Console の「今日の起こし」は `conductor.wake` のうち `route: "submit"` だけを、日本時間の 0 時から数える。`conductor.wake` は Console のイベントの一覧には出さない。
-- **基準の取り方**: いまの起こし方には記録を先に入れず、会話の記録 (`~/.claude/projects` の Conductor のセッション) に入った `[qt-wake]` の数で前後を比べる。新旧どちらも Conductor の会話には `[qt-wake]` で始まる文として残るので、同じ数え方で比べられる (手順は docs/operations.md)。
-- **毎回同じ説明**: 「確認してください」や訂正・苦情の扱い方は文から外し、CLAUDE.md の判断指針に置いた。
-- **見回りを重ねない**: 前の見回りが終わるまで次の見回りを始めない (`skipWhileRunning`)。qt-muse は1回70〜80秒かかり1本ずつしか動けないので、重ねると status が順番待ちで積み上がり、Conductor の呼び出しが後ろで時間切れになる。
-- **休んでいる Muse は送った後だけ引く**: 記録した状態が finished・needs_input の Muse の lease は、見回りが status を引かず、記録した動きで B9 を見る (resting-poll.ts)。Conductor か mod が送ったら、Worker が動いたのを見るまで毎回引く (送っても届かないことがあるので、1回引いて変わらなければやめる形にはしない)。Muse 以外のエージェントは休みから自分で動き出すことがあるので毎回引く。
-
 ## 3. 実装の置き場所
 
-- `mods/conductor/src/wake-queue.ts`: 受け口 `enqueue`、送り出し `flushWake`、送りかけの確かめ `confirmWake`、ターンの途中の載せ `carryHumanForToolContext`、予約 `armFlush`。控えは `~/.local/share/quartetto/wake-queue.json`、記録は `wake.log` と Hub の `conductor.wake`。
-- 出来事を見つける側: `wake.ts` (見回りと起動し直し)、`console-wait.ts` (待ち受けと pick)、`console-deliver.ts` (ツールの後)、`deploy-smoke.ts`。
-- 送り出しの契機: 人間の発言の 5 秒後と要対応の集め時間の終わり (`armFlush`)、見回りの各回、`turn.complete`。文脈の圧縮 (`session.compact`) の後は、次の起こしでまとめを全部出す。
-- まとめ: `brief.ts` の `briefItems` (項目) と `briefLines` (差分)。
-- 送り出しの前の確かめ直し: `mods/conductor/src/wake-recheck.ts`。種類ごとの確かめを `registerRecheck(check, fn)` で登録し、`flushWake` が `recheckVerdicts` → `applyRecheck` で通す。新しい種類の項目は、ここに確かめを1件登録し、見つける側で `recheck` を付ける。
+- `mods/conductor/monitor` が監視と Console の受付を実行する。常駐処理は会話を起動する機能を持たない。
+- `apps/hub/src/conductor-monitor.ts` と `conductor-inbox.ts` が監視の進み具合、通知、配信担当を D1 で管理する。
+- `mods/conductor/src/session-inbox.ts` が配信を準備し、`inbox-receipts.ts` が未送信の受領確認を再送する。`wake-storage.ts` は会話の連番、送信中の文、確認待ちの通知を実行環境にも記録する。
+- `wake-recheck.ts` が配信時に状態を再確認し、`wake-queue.ts` が送信を調整する。
 
 ## GitHub の API の上限
 
@@ -223,4 +165,4 @@ Worker の観測は wake-workers、停滞は wake-stall、成果物の検収は 
 
 ### 確認事項の再通知
 
-Console からのリマインドは対象の `due_at` を更新する。Conductor は定期確認で期限に達した項目を取得し、ID と期限の組み合わせごとに通知する。配信前に未完了かつ期限が同じことを確認し、削除・延期・解除した項目の古い通知を破棄する。期限による通知と、未処理の依頼やルール候補の通常の確認は独立している。
+Console からのリマインドは対象の `due_at` を更新する。監視プロセスは定期確認で期限に達した項目を取得し、ID と期限の組み合わせごとに通知する。配信前に未完了かつ期限が同じことを確認し、削除・延期・解除した項目の古い通知を破棄する。期限による通知と、未処理の依頼やルール候補の通常の確認は独立している。

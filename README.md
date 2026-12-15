@@ -110,13 +110,9 @@ Cloudflare のリソースや AI の利用には契約に応じて費用が発�
 
 ## Conductor との通信
 
-Cloudflare の Durable Object `ConsoleInbox` が新しいメッセージの到着を通知します。
-Mod は `session.start` から待ち受け、未読の確認には `GET /v1/console/messages?pending=1` を使います。
-メッセージを受け取れるのは一度だけで、`[qt-wake]` を通じてユーザーの発言が Conductor に届きます。
+[監視プロセス](docs/design/conductor-inbox.md)が Console の発言を受け取り、Hub に通知を保存します。「現状確認」と「一時停止」は Conductor の会話が閉じている間も操作できます。通常の発言は、`/v1/conductor/inbox` を通じて会話に届きます。
 
-Mod は `turn.complete` で `POST /v1/console/replies` に返答を記録し、元の伝言があれば `in_reply_to` で関連付けます。
-アプリや端末からの発言は `source` が `chat` のメッセージとして記録します。
-`PUT /v1/console/conductor` で稼働状況を更新します。
+会話側は `/v1/conductor/session` に入力、返答、ターンの確定、稼働状態を送ります。Hub は `in_reply_to` で元の発言に返答を関連付け、添付を含めて Console に表示します。
 
 ## 構成
 

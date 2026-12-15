@@ -1,3 +1,4 @@
+import { sessionPaths } from "./pure/conductor-inbox.js";
 // Console との会話の同期 (FIX-39, CN-13, CN-15, CN-16, CN-17)。
 // 返事の記録・様子の更新・chat 発言の記録・最初のターンへの会話の差し込み。
 import type { ConsoleConversationItem } from "./pure/console.js";
@@ -33,7 +34,7 @@ export async function updateConductorState(
   state.conductorWorking = input.state === "working";
   if (input.turnCompletedAt) state.turnCompletedAt = input.turnCompletedAt;
   if (input.usageLimitUntil !== undefined) state.conductorUsageLimitUntil = input.usageLimitUntil;
-  await hubPut(fetch, hubUrl, "/v1/console/conductor", {
+  await hubPut(fetch, hubUrl, sessionPaths.state, {
     state: input.state,
     session_id: state.sessionId,
     turn_started_at: input.turnStartedAt ?? state.turnStartedAt,
@@ -102,7 +103,7 @@ export async function recordTurnStepReply(
   if (!input.text || input.text.trim().length === 0) return false;
   const prepared = await prepareReplyText(input.text, processRun, { withViewed: true });
   if (prepared.text.trim().length === 0 && prepared.attachments.length === 0) return false;
-  await hubPost(fetch, hubUrl, "/v1/console/replies", {
+  await hubPost(fetch, hubUrl, sessionPaths.output, {
     text: prepared.text || input.text,
     in_reply_to: state.pendingConsoleReplyTo,
     turn_id: input.turnId,
@@ -133,7 +134,7 @@ export async function recordTurnComplete(
   if (!input.agentId) state.turnCompletedAt = now.toISOString();
   let recorded = false;
   if (turnId) {
-    const fin = (await hubPost(fetch, hubUrl, "/v1/console/replies/finalize", {
+    const fin = (await hubPost(fetch, hubUrl, sessionPaths.finalize, {
       turn_id: turnId,
     }).catch(() => null)) as { finalized?: boolean } | null;
     recorded = fin?.finalized === true;
@@ -142,7 +143,7 @@ export async function recordTurnComplete(
     const prepared = await prepareReplyText(input.answer as string, processRun, {
       viewed: leftover,
     });
-    await hubPost(fetch, hubUrl, "/v1/console/replies", {
+    await hubPost(fetch, hubUrl, sessionPaths.output, {
       text: prepared.text || (input.answer as string),
       in_reply_to: state.pendingConsoleReplyTo,
       turn_id: turnId,
@@ -167,14 +168,14 @@ export async function recordChatMessage(
   text: string,
 ): Promise<boolean> {
   if (!text) return false;
-  await hubPost(fetch, hubUrl, "/v1/console/messages", { source: "chat", text });
+  await hubPost(fetch, hubUrl, sessionPaths.input, { source: "chat", text });
   return true;
 }
 
 /** CN-17: セッション開始時に会話の直近と前のセッションを引いて控える */
 export async function refreshConsoleContextCache(fetch: HubFetch, hubUrl: string): Promise<void> {
   try {
-    const out = (await hubGet(fetch, hubUrl, "/v1/console/conversation")) as {
+    const out = (await hubGet(fetch, hubUrl, sessionPaths.history)) as {
       items?: ConsoleConversationItem[];
       conductor?: { session_id?: string | null } | null;
     };

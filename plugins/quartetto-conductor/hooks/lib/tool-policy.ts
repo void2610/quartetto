@@ -6,9 +6,7 @@ import { guardStats } from "./guard-stats.js";
 import { type GuardContext, type ToolCallLike, checkToolCall } from "./guards.js";
 import { hubPost } from "./hub-client.js";
 import { checkSearchGuard } from "./search-guard.js";
-import { state } from "./state.js";
 import { videoGuardRefusal } from "./video-frames.js";
-import { confirmByReply } from "./wake-queue.js";
 
 export async function toolRefusal(
   caps: Caps,
@@ -38,16 +36,14 @@ export async function toolRefusal(
   }
   const { input } = call;
   if (isConsoleReplyTool(call.tool) && hubUrl) {
-    const replyTo = typeof input.in_reply_to === "string" ? [input.in_reply_to] : [];
-    const shown = state.unansweredConsole.items.map((m) => m.id);
     if (Array.isArray(input.image_paths)) {
       forgetViewedImagesForConsole(
         input.image_paths.filter((p): p is string => typeof p === "string"),
       );
     }
-    await confirmByReply(caps, hubUrl, [...shown, ...replyTo]).catch(() => 0);
   }
-  const unanswered = checkUnansweredConsole(call.tool);
+  const unanswered =
+    isConsoleReplyTool(call.tool) && hubUrl ? null : checkUnansweredConsole(call.tool);
   if (unanswered) {
     record("console");
     return unanswered.deny;

@@ -88,7 +88,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // CN-16: Conductor が chat からの人間の発言を source: "chat" で足す
-  app.post("/console/messages", async (c) => {
+  app.on("POST", ["/console/messages", "/conductor/session/input"], async (c) => {
     const body = (await c.req.json().catch(() => null)) as Parameters<
       typeof addConsoleChatMessage
     >[1];
@@ -142,14 +142,14 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // CN-26: 添付の実体を返す (mod が pick のあとに取りに来る)
-  app.get("/console/attachments/:id", async (c) => {
+  app.on("GET", ["/console/attachments/:id", "/conductor/session/attachments/:id"], async (c) => {
     const found = await getConsoleAttachment(c.env.DB, c.req.param("id"));
     if (!found) throw notFound("console attachment");
     return c.json(found);
   });
 
   // CN-13 / CN-25: Conductor の返事を足す (同じ turn_id なら追記)。Console の待ち受けを解く
-  app.post("/console/replies", async (c) => {
+  app.on("POST", ["/console/replies", "/conductor/session/output"], async (c) => {
     const body = (await c.req.json().catch(() => null)) as Parameters<typeof addConsoleReply>[1];
     const reply = await addConsoleReply(c.env.DB, body);
     if (c.env.CONSOLE_INBOX) {
@@ -161,7 +161,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // CN-25: turn.complete で返事を確定する
-  app.post("/console/replies/finalize", async (c) => {
+  app.on("POST", ["/console/replies/finalize", "/conductor/session/output/finalize"], async (c) => {
     const body = (await c.req.json().catch(() => null)) as { turn_id?: string } | null;
     if (!body?.turn_id) {
       throw new ApiError("validation_failed", "turn_id が要る", {});
@@ -170,7 +170,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // CN-15: Conductor の様子を更新する。CN-25: 変化を Console の待ち受けへ知らせる
-  app.put("/console/conductor", async (c) => {
+  app.on("PUT", ["/console/conductor", "/conductor/session/state"], async (c) => {
     const body = (await c.req.json().catch(() => null)) as Parameters<typeof putConductorState>[1];
     const updated = await putConductorState(c.env.DB, body);
     if (c.env.CONSOLE_INBOX) {
@@ -182,7 +182,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
   });
 
   // CN-17: 新しいセッションの最初のターンに差し込む会話と前のセッション
-  app.get("/console/conversation", async (c) => {
+  app.on("GET", ["/console/conversation", "/conductor/session/history"], async (c) => {
     return c.json({
       items: await getConversation(c.env.DB, 20),
       conductor: await getConductorState(c.env.DB),

@@ -339,21 +339,22 @@ describe("Claude の契約枠の使用量", () => {
     const replies = calls.filter((c) => c.url.includes("/v1/console/replies"));
     expect(replies).toHaveLength(1);
     expect(replies[0]?.body.text).toBe(usageLimitMessage(FIVE));
-    const conductorPuts = calls.filter((c) => c.url.includes("/v1/console/conductor"));
+    const conductorPuts = calls.filter((c) => c.url.includes("/v1/conductor/session/state"));
     expect(conductorPuts.at(-1)?.body.usage_limit_until).toBe(FIVE);
     // 次の回も 100% のままなら出し直さず、様子も書き直さない
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
     const again = await tick(caps, now, async () => windows(100, 89));
     expect(again.limitNotified).toBeFalsy();
     expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(1);
-    expect(calls.filter((c) => c.url.includes("/v1/console/conductor"))).toHaveLength(
+    expect(calls.filter((c) => c.url.includes("/v1/conductor/session/state"))).toHaveLength(
       conductorPuts.length,
     );
     // 窓が戻ったら様子の上限を消し、次の上限ではまた知らせる
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
     await tick(caps, now, async () => windows(3, 88));
     expect(
-      calls.filter((c) => c.url.includes("/v1/console/conductor")).at(-1)?.body.usage_limit_until,
+      calls.filter((c) => c.url.includes("/v1/conductor/session/state")).at(-1)?.body
+        .usage_limit_until,
     ).toBeNull();
     now = new Date(now.getTime() + USAGE_MEASURE_EVERY_MS);
     const next = await tick(caps, now, async () => windows(100, 88));
@@ -375,7 +376,8 @@ describe("Claude の契約枠の使用量", () => {
     expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
     // 様子には上限を載せる
     expect(
-      calls.filter((c) => c.url.includes("/v1/console/conductor")).at(-1)?.body.usage_limit_until,
+      calls.filter((c) => c.url.includes("/v1/conductor/session/state")).at(-1)?.body
+        .usage_limit_until,
     ).toBe(FIVE);
   });
 
@@ -383,7 +385,7 @@ describe("Claude の契約枠の使用量", () => {
     const { caps, calls } = fakeCaps();
     await tick(caps, new Date("2026-11-30T01:00:00.000Z"), async () => windows(99, 99));
     expect(calls.filter((c) => c.url.includes("/v1/console/replies"))).toHaveLength(0);
-    expect(calls.filter((c) => c.url.includes("/v1/console/conductor"))).toHaveLength(0);
+    expect(calls.filter((c) => c.url.includes("/v1/conductor/session/state"))).toHaveLength(0);
   });
 
   it("連続して測れなければ最初の失敗時刻だけを書き、停止中の水準を保つ", async () => {

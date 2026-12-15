@@ -20,6 +20,20 @@ export async function syncConductor(ctx: WakeContext): Promise<void> {
   // 人間の手の作業・判断のカードは、端末へ知らせる (夜中も止めない)
   await notifyHumanWaits(caps, hubUrl).catch(() => undefined);
 
+  await retrySessionWrites(fetch, hubUrl, result);
+
+  // conductor-memory: 起こしのついでに文脈のキャッシュを取り直す (セッション途中で増えた memory を反映する)
+  if (caps.runtime !== "monitor") await refreshContextCache(fetch, hubUrl).catch(() => undefined);
+
+  // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
+  await maybeSetupSsh(caps, hubUrl).catch(() => undefined);
+}
+
+export async function retrySessionWrites(
+  fetch: WakeContext["fetch"],
+  hubUrl: string,
+  result: { resent: number },
+) {
   // UT-02: 積んでいた発言を再送する
   const pending = state.pendingUtterances;
   if (pending.length > 0) {
@@ -49,12 +63,6 @@ export async function syncConductor(ctx: WakeContext): Promise<void> {
     }
     state.pendingHubWrites = remainingWrites;
   }
-
-  // conductor-memory: 起こしのついでに文脈のキャッシュを取り直す (セッション途中で増えた memory を反映する)
-  if (caps.runtime !== "monitor") await refreshContextCache(fetch, hubUrl).catch(() => undefined);
-
-  // RL-07: SSH 証明書の取り直し (前回から50分以上空いているときだけ動く)
-  await maybeSetupSsh(caps, hubUrl).catch(() => undefined);
 }
 
 export async function pickConversations(ctx: WakeContext): Promise<void> {

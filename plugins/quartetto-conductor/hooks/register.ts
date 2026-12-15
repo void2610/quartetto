@@ -1,5 +1,4 @@
 import { runtimeDirectory } from "./lib/pure/connection.js";
-import type { AutoPermissionApproval } from "./lib/pure/permission-approval.js";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
@@ -17,7 +16,6 @@ import type { Caps } from "./lib/caps.js";
 import { maybeCompact, onSessionCompacted, recordStepUsage } from "./lib/compact.js";
 import { deliverPendingConsoleMessages, withToolContext } from "./lib/console-deliver.js";
 import { noteViewedImageForConsole } from "./lib/console-images.js";
-import { clearUnanswered } from "./lib/console-reply-guard.js";
 import {
   CONSOLE_CONTEXT_SECTION_NAME,
   recordChatMessage,
@@ -28,18 +26,9 @@ import {
   takeFirstTurnConsoleContext,
   updateConductorState,
 } from "./lib/console-sync.js";
-import { startConsoleWaitLoop } from "./lib/console-wait.js";
 import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from "./lib/context.js";
 import { smokeAfterDeploy } from "./lib/deploy-smoke.js";
-import {
-  EXEC_TOOLS,
-  execApproveAutoForLease,
-  execNudgeForLease,
-  execSendForLease,
-  execStatusForLease,
-  isExecToolName,
-  runExecTool,
-} from "./lib/exec-tools.js";
+import { EXEC_TOOLS, isExecToolName, runExecTool } from "./lib/exec-tools.js";
 import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
 import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./lib/guards.js";
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
@@ -58,7 +47,9 @@ import {
   runRestartTool,
 } from "./lib/restart-request.js";
 import { resetSearchCount } from "./lib/search-guard.js";
+import { startSessionBridge } from "./lib/session-bridge.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
+import { confirmReplies, shownMessages } from "./lib/session-reply.js";
 import { maybeSetupSsh } from "./lib/ssh-setup.js";
 import { state } from "./lib/state.js";
 import { checkTextAsk } from "./lib/text-ask.js";
@@ -78,7 +69,6 @@ import {
   runVideoFramesTool,
 } from "./lib/video-frames.js";
 import { armFlush, flushWake, restoreWakeQueue } from "./lib/wake-queue.js";
-import { type ActiveLease, startWakeLoop, wakeOnSessionStart } from "./lib/wake.js";
 
 const PLUGIN_NAME = "quartetto-conductor";
 const OWN_TOOL_RE = /^mcp__quartetto-conductor__qt_/;
@@ -86,6 +76,7 @@ const OWN_TOOL_RE = /^mcp__quartetto-conductor__qt_/;
 /** $ から機能ファイル用の能力の束を組み立てる。このファイルの最上位関数だけが $ を受け取る */
 function makeCaps($: EngineInterface): Caps {
   return {
+    runtime: "session",
     // Hub への通信は curl の子プロセスで運ぶ (CM-02, FIX-13)
     fetch: createCurlHubFetch(
       (argv, init) => $.process.run(argv, init),
@@ -215,7 +206,9 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
   await registerTools($);
   if (hubUrl) {
     // CN-15 / CN-17: セッションの ID を控え、様子と会話の控えを更新する
-    state.sessionId = caps.sessionId ? await caps.sessionId().catch(() => null) : null;
+    state.sessionId = (await caps.sessionId?.().catch(() => null)) || `session-${Date.now()}`;
+    state.inboxAfter = 0;
+    state.inboxUntil = 0;
     state.consoleContextInjected = false;
     state.consoleContextCache = null;
     void refreshConsoleContextCache(caps.fetch, hubUrl);
@@ -236,8 +229,10 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
     // 前の mod が送り切れなかった出来事の控えと、二度起こさない鍵を読み戻す
     await Promise.all([restoreWakeQueue(caps).catch(() => 0), restoringUsage]);
     void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
-    // WK-01: 起床ループを始める
-    ensureWake($);
+    if (!reg.wakeStarted) {
+      reg.wakeStarted = true;
+      startSessionBridge(caps, hubUrl);
+    }
     // RL-07: SSH の準備 (一時鍵・証明書・~/.ssh/quartetto/config)
     void maybeSetupSsh(caps, hubUrl).catch(() => undefined);
     // FIX-30 (4): 前のセッションで閉じ損ねた中継ストリームを片付ける
@@ -348,26 +343,6 @@ function restoreToolsIfMissing($: EngineInterface, listedNames: string[]): void 
     });
 }
 
-function ensureWake($: EngineInterface): void {
-  if (reg.wakeStarted || !reg.hubUrl) return;
-  reg.wakeStarted = true;
-  const caps = makeCaps($);
-  // WK-09: 前のセッションから続く lease や agenda があれば、開始時に1回だけ起こす
-  // WK-03: アダプターの status を起床ループへ差し込む
-  const deps = {
-    getExecStatus: (lease: ActiveLease) => execStatusForLease(caps, reg.hubUrl, lease),
-    sendExec: (lease: ActiveLease, text: string) => execSendForLease(caps, reg.hubUrl, lease, text),
-    nudgeExec: (lease: ActiveLease, text: string) =>
-      execNudgeForLease(caps, reg.hubUrl, lease, text),
-    approveAutoExec: (lease: ActiveLease, approval: AutoPermissionApproval) =>
-      execApproveAutoForLease(caps, reg.hubUrl, lease, approval),
-  };
-  void wakeOnSessionStart(caps, reg.hubUrl, deps).catch(() => undefined);
-  startWakeLoop(caps, reg.hubUrl, deps);
-  // CN-12: Console の発言の待ち受けを session.start から途切れなく続ける
-  startConsoleWaitLoop(caps, reg.hubUrl);
-}
-
 export const register: Register = (on, _options) => {
   reg.hubUrl = "";
 
@@ -410,7 +385,6 @@ export const register: Register = (on, _options) => {
       reg.active = false;
       return next(e);
     }
-    ensureWake($);
     // FIX-33: tool.list が呼ばれないまま外れていた場合に備え、ターンの初めにも確かめる
     void $.tool
       .list()
@@ -457,8 +431,7 @@ export const register: Register = (on, _options) => {
 
   // CN-13: turn.complete で返事を記録し、様子を待機中にする (メインのループだけ)
   on("turn.complete", ($, e, next) => {
-    // ターンの終わりの文は返事として記録されるので、次のターンへ未返事を持ち越さない
-    if (!e.agentId) clearUnanswered();
+    const shown = shownMessages();
     if (!e.agentId) resetSearchCount();
     // Hub への記録を待つ間に送り出しが「ターンの途中」と見誤らないよう、先に待機中にする
     if (!e.agentId) {
@@ -479,6 +452,7 @@ export const register: Register = (on, _options) => {
         },
         caps.processRun,
       )
+        .then((recorded) => (recorded ? confirmReplies(caps, hubUrl, shown) : undefined))
         .catch(() => undefined)
         // ターンの文に人間に出す文の禁じ語 (判断を文で求める言い回しを含む) があれば、1回だけ差し戻す。
         // 差し戻したターンは、同じ文を text-ask でも起こさない (2回目は禁じ語を通すので、そちらで拾う)
@@ -634,19 +608,27 @@ export const register: Register = (on, _options) => {
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const toolUseId = (e as { tool_use_id?: string }).tool_use_id;
     if (isHubToolName(name)) {
-      return {
-        result: toToolResultText(
-          await runHubTool(
-            caps.fetch,
-            reg.hubUrl,
-            name,
-            input,
-            toolUseId,
-            caps.processRun,
-            caps.sessionRoot,
-          ),
-        ),
-      };
+      const shown = shownMessages();
+      const result = await runHubTool(
+        caps.fetch,
+        reg.hubUrl,
+        name,
+        input,
+        toolUseId,
+        caps.processRun,
+        caps.sessionRoot,
+      );
+      if (
+        !e.agentId &&
+        name === "qt_console_reply" &&
+        result &&
+        typeof result === "object" &&
+        !("error" in result)
+      ) {
+        if (typeof input.in_reply_to === "string") shown.push(input.in_reply_to);
+        await confirmReplies(caps, reg.hubUrl, shown).catch(() => undefined);
+      }
+      return { result: toToolResultText(result) };
     }
     if (isExecToolName(name)) {
       return {

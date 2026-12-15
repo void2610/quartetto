@@ -84,3 +84,59 @@ it("Conductor 終了中の Console 操作を監視から Runner に渡し、停�
     await poll();
   });
 }, 30000);
+
+it("会話を閉じた後も受領確認だけを再送し、本文は同じツールに重ねない", async () => {
+  await withRunner(input, async ({ monitor, bridge }) => {
+    const message = await messageActions(env.DB).postMessage({
+      action: "note",
+      text: "続きを確認してください",
+    });
+    await monitor();
+    const setup = `
+      import {connect} from "./mods/conductor/runner/connection.ts";
+      import {localCaps} from "./mods/conductor/runner/runtime.ts";
+      import {state} from "./mods/conductor/src/state.ts";
+      import {receiveInbox} from "./mods/conductor/src/session-inbox.ts";
+      import {deliverPendingConsoleMessages} from "./mods/conductor/src/console-deliver.ts";
+      import {confirmReplies,shownMessages} from "./mods/conductor/src/session-reply.ts";
+      import {restoreWakeQueue} from "./mods/conductor/src/wake-storage.ts";
+      const {url,request}=connect("hub");
+      const caps={
+        ...localCaps(request,"mac-a"),
+        runtime:"session",
+        processRun:async()=>({exitCode:0,stdout:process.env.HOME,stderr:""}),
+        modelComplete:async()=>{throw new Error("分類は不要")},
+      };
+      state.sessionId="conversation";
+      state.conductorWorking=true;
+    `;
+    const first = JSON.parse(
+      await bridge(
+        `${setup}
+      caps.fetch=async(target,options)=>{
+        if(target.endsWith("/ack"))throw new Error("切断");
+        return request(target,options);
+      };
+      const result=await deliverPendingConsoleMessages(caps,url);
+      await confirmReplies(caps,url,shownMessages());
+      console.log(JSON.stringify({result,pending:state.wakeQueue.pendingReceipts}));
+    `,
+      ),
+    );
+    expect(first.result.appended.join("")).toContain(message.text);
+    expect(first.pending.some((r: { outcome: string }) => r.outcome === "delivered")).toBe(true);
+    expect((await getConsoleMessage(env.DB, message.id))?.delivered_at).toBeNull();
+    const second = JSON.parse(
+      await bridge(
+        `${setup}
+      await restoreWakeQueue(caps);
+      const result=await deliverPendingConsoleMessages(caps,url);
+      console.log(JSON.stringify({result,pending:state.wakeQueue.pendingReceipts}));
+    `,
+      ),
+    );
+    expect(second.result.appended).toEqual([]);
+    expect(second.pending).toEqual([]);
+    expect((await getConsoleMessage(env.DB, message.id))?.delivered_at).toBeTruthy();
+  });
+}, 30000);

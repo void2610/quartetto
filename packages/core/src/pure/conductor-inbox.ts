@@ -43,3 +43,12 @@ export interface MonitorCheckpoint {
   snapshot: Record<string, unknown>;
   waits: Record<string, PrimaryWait>;
 }
+
+export const sessionPaths = {
+  state: "/v1/conductor/session/state",
+  history: "/v1/conductor/session/history",
+  output: "/v1/conductor/session/output",
+  finalize: "/v1/conductor/session/output/finalize",
+  input: "/v1/conductor/session/input",
+  attachments: "/v1/conductor/session/attachments",
+} as const;

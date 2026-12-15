@@ -1,4 +1,5 @@
 import type { Caps } from "./caps.js";
+import { rememberReceipts } from "./inbox-receipts.js";
 import { type WakeEvent, type WakeQueueState, runtimeFile } from "./state.js";
 import {
   SEEN_LIMIT,
@@ -22,12 +23,13 @@ let persistVersion = 0;
 
 let persistedVersion = 0;
 
-/** 控えを書く。呼び出し順に直列化し、古い snapshot が新しい控えを上書きしない */
+// 通信と配信が並行しても古い状態で上書きしない。
 export async function persistWakeQueue(caps: Caps): Promise<void> {
   if (caps.runtime === "monitor" || typeof caps.fsWrite !== "function") return;
   const { items, seq, lastWakeAt, inflight, seen, lastBrief, heldByLimit, stopped } = wq();
   const snapshot = JSON.stringify({
     primaryWaits: wq().primaryWaits,
+    pendingReceipts: wq().pendingReceipts,
     pendingUsageNotice: wq().pendingUsageNotice,
     items,
     seq,
@@ -61,8 +63,10 @@ function mergeWakeEvents(events: WakeEvent[]): WakeEvent[] {
     }
     const newer = e.lastAt >= prev.lastAt ? e : prev;
     const ids = [...new Set([...messageIdsOf(prev), ...messageIdsOf(e)])];
+    const receipts = [...new Set([...(prev.receipts ?? []), ...(e.receipts ?? [])])];
     byKey.set(e.key, {
       ...newer,
+      ...(receipts.length ? { receipts } : {}),
       count: Math.max(prev.count, e.count),
       firstAt: Math.min(prev.firstAt, e.firstAt),
       lastAt: Math.max(prev.lastAt, e.lastAt),
@@ -73,7 +77,7 @@ function mergeWakeEvents(events: WakeEvent[]): WakeEvent[] {
   return [...byKey.values()];
 }
 
-/** 起動し直した後、控えと鍵を読み戻す。送りかけは控えへ戻して統合し、復元後の控えを書き直す */
+// 会話に届いた記録があれば、本文の再配信を避けて受領確認だけを再送する。
 export async function restoreWakeQueue(caps: Caps): Promise<number> {
   if (typeof caps.fsRead !== "function") return 0;
   const home = await homeDir(caps);
@@ -83,10 +87,18 @@ export async function restoreWakeQueue(caps: Caps): Promise<number> {
       await caps.fsRead(runtimeFile(home, WAKE_QUEUE_FILE)),
     ) as Partial<WakeQueueState>;
     const q = wq();
+    q.pendingReceipts = [...(saved.pendingReceipts ?? []), ...(q.pendingReceipts ?? [])];
     let back = saved.inflight?.events ?? [];
     if (back.length > 0 && saved.inflight && caps.recentMessages) {
       const recent = await caps.recentMessages(WAKE_CHECK_MESSAGES).catch(() => []);
-      if (recent.some((m) => m.text.includes(wakeMarker(saved.inflight?.seq ?? -1)))) back = [];
+      if (
+        recent.some(
+          (m) => m.role === "user" && m.text.includes(wakeMarker(saved.inflight?.seq ?? -1)),
+        )
+      ) {
+        rememberReceipts(back, "delivered");
+        back = [];
+      }
     }
     q.items = mergeWakeEvents([...back, ...(saved.items ?? []), ...q.items]);
     q.pendingUsageNotice ??= saved.pendingUsageNotice ?? null;
