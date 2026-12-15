@@ -3,6 +3,8 @@ export interface WorkerProfile {
   recovery: "passive" | "thread";
   session: "claude" | "muse" | "cli";
   hostFolder: boolean;
+  workerPlugin?: boolean;
+  organizerToken?: "file" | "directory" | "redeem";
   model: "work_kind" | "api" | "config" | "none";
   reuse: boolean;
   interrupt: boolean;
@@ -70,7 +72,7 @@ export const AGENT_CATALOG = {
     config: {},
     legacy: platformHost(["darwin", "linux"]),
     usage: { poolId: "claude-subscription", measureEveryMs: 5 * 60_000 },
-    profile: { ...claudeSession, hostFolder: true },
+    profile: { ...claudeSession, hostFolder: true, workerPlugin: true },
   },
   "claude-api": {
     label: "Claude API",
@@ -84,7 +86,13 @@ export const AGENT_CATALOG = {
       api_key_file: api.api_key_file,
       model: cli.model,
     },
-    profile: { ...headless, hostFolder: true, model: "api" },
+    profile: {
+      ...headless,
+      hostFolder: true,
+      model: "api",
+      workerPlugin: true,
+      organizerToken: "file",
+    },
   },
   muse: {
     label: "Muse",
@@ -96,6 +104,7 @@ export const AGENT_CATALOG = {
     legacy: { ...host, mac_access: "string|null" },
     profile: {
       recovery: "thread",
+      organizerToken: "redeem",
       session: "muse",
       hostFolder: false,
       model: "none",
@@ -119,7 +128,7 @@ export const AGENT_CATALOG = {
     label: "Codex",
     logo: "codex",
     usage: { poolId: "chatgpt-subscription", measureEveryMs: 5 * 60_000 },
-    profile: { ...headless, hostFolder: true },
+    profile: { ...headless, hostFolder: true, organizerToken: "directory" },
   },
 } as const satisfies Record<string, Definition>;
 
