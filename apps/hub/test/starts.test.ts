@@ -37,25 +37,25 @@ beforeAll(async () => {
     DB: db,
     HUB_TOKEN: "hub",
     START_REQUEST_TOKEN: "dot",
-    START_RUNNER_HOST: "mac02",
-    RELAY_AGENT_TOKENS: JSON.stringify({ mac02: "relay", other: "other" }),
+    START_RUNNER_HOST: "mac-a",
+    RELAY_AGENT_TOKENS: JSON.stringify({ "mac-a": "relay", other: "other" }),
   } as Env;
   const put = async (path: string, body: unknown) =>
     expect((await call(path, body, "hub", "PUT")).status).toBe(200);
   await put("projects/quartetto", projectBody("Quartetto", "example/quartetto"));
   await put("projects/game", projectBody("Game", null));
-  await put("hosts/mac02", {
-    name: "MAC02",
+  await put("hosts/mac-a", {
+    name: "Mac A",
     start: "relay",
     max_concurrency: null,
     one_lease_per_project: true,
     access_policy: null,
-    config: { ssh_host: "mac02", platform: "darwin", repo_root: "~/src" },
+    config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" },
     enabled: true,
     sort_order: 10,
   });
   await db
-    .prepare("UPDATE hosts SET labels=? WHERE id='mac02'")
+    .prepare("UPDATE hosts SET labels=? WHERE id='mac-a'")
     .bind(JSON.stringify(["tool:codex", "os:macos", "reach:ssh", "key:codex"]))
     .run();
   await put("agents/codex", {
@@ -78,7 +78,7 @@ const input = {
   goal: "確認",
   acceptance: ["結果を報告"],
 };
-const runner = "runner/mac02/";
+const runner = "runner/mac-a/";
 it("登録用の鍵と他ホストには起動権を渡さない", async () => {
   expect((await call("leases", undefined, "dot")).status).toBe(401);
   expect((await call(`${runner}poll`, undefined, "dot")).status).toBe(401);
@@ -98,7 +98,7 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   );
   expect((await call("starts", { ...input, goal: "別件" }, "dot")).status).toBe(409);
   expect((await call(`${runner}poll`, undefined, "relay")).body.queued).toEqual(["example"]);
-  const manual = { project_id: "quartetto", agent_id: "codex", host_id: "mac02" };
+  const manual = { project_id: "quartetto", agent_id: "codex", host_id: "mac-a" };
   expect((await call("leases", { ...manual, task_id: a.body.task_id })).status).toBe(409);
   const busy = await call("leases", { ...manual, task_id: ordinary.body.id });
   expect(busy.status).toBe(201);
@@ -191,7 +191,7 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"�
           PATH: process.env.PATH,
           HOME: home,
           QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
-          QT_RELAY_HOST: "mac02",
+          QT_RELAY_HOST: "mac-a",
           QT_REQUEST_TOKEN_FILE: join(home, "request"),
           QT_RUNNER_TOKEN_FILE: join(home, "runner"),
         },
