@@ -76,7 +76,7 @@ export async function uploadHub(run: Command, env: Env, config: Instance, initia
   });
 }
 
-export function deployTargets(config: Instance, selected?: string): Surface[] {
+export function deployTargets(config: Instance, selected?: string, dry = false): Surface[] {
   const cf = config.cloudflare;
   if (!cf || config.mode === "local") throw new Error("Cloudflare の配信先がありません");
   const targets: Surface[] =
@@ -88,7 +88,7 @@ export function deployTargets(config: Instance, selected?: string): Surface[] {
           ? ["hub", "console"]
           : ["hub"];
   if (!targets.length) throw new Error("配信対象は hub または console です");
-  if (selected === "console" && config.mode === "create" && !cf.deployed?.includes("hub"))
+  if (!dry && selected === "console" && config.mode === "create" && !cf.deployed?.includes("hub"))
     throw new Error("先に Hub を配信してください");
   for (const target of targets) workerConfig(config, target, { dry: true });
   return targets;
@@ -111,7 +111,7 @@ export async function deploy(env: Env, args: string[]) {
   const dry = args.includes("--dry-run");
   const names = args.filter((arg) => arg !== "--dry-run");
   if (names.length > 1) throw new Error("quartetto deploy [hub|console] [--dry-run]");
-  const targets = deployTargets(config, names[0]);
+  const targets = deployTargets(config, names[0], dry);
   const cloud = config.cloudflare;
   if (!cloud) throw new Error("配信設定がありません");
   const first = (target: Surface) => config.mode === "create" && !cloud.deployed?.includes(target);
