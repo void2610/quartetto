@@ -99,6 +99,7 @@ export const AGENT_CATALOG = {
   },
   muse: {
     label: "Muse",
+    runner: "muse",
     agentKindLabel: "Web",
     logo: "muse",
     // Muse は計測のたびにブラウザを開くため間隔を空ける。

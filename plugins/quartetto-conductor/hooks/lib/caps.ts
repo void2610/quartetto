@@ -1,5 +1,6 @@
 // $ の呼び出しは register.ts に閉じ、機能ファイルへはこの型の関数だけを渡す。
 // 検証器は $ を import 越しに追えないため (実物の mods の caps.ts と同じ作法)。
+import type { MuseRun } from "./pure/muse-run.js";
 import type { EngineInterface } from "claude-code";
 import type { SelfHost } from "./host-shell.js";
 
@@ -83,6 +84,10 @@ export interface Caps {
   hubToken?: () => Promise<string | null>;
   hubTokenFile?: () => string | null;
   processRun: ProcessRun;
+  museControl?: {
+    host: string;
+    run: (request: MuseRun, timeoutMs: number) => ReturnType<ProcessRun>;
+  };
   toolCall: ToolCall;
   modelComplete: ModelComplete;
   /** 発言の分類に使うモデル (セッションのモデル) */

@@ -104,6 +104,17 @@ beforeAll(async () => {
       sort_order: 2,
     });
   }
+  await put("agents/muse", {
+    kind: "muse",
+    name: "Muse",
+    pool_id: null,
+    needs: ["reach:ssh"],
+    abilities: ["coding"],
+    max_concurrency: null,
+    config: { control_host: "mac-a" },
+    enabled: true,
+    sort_order: 3,
+  });
   for (const id of ["provider-a", "provider-b"]) {
     await put(`providers/${id}`, {
       name: id,
@@ -134,14 +145,7 @@ it("登録用の鍵と他ホストには起動権を渡さない", async () => {
   expect((await call("runner/other/poll")).status).toBe(403);
   expect((await call("starts", { ...input, project_id: "game" }, "dot")).status).toBe(400);
   expect((await call("starts", { ...input, agent_id: "claude" }, "dot")).status).toBe(400);
-  for (const kind of [
-    "muse",
-    "claude-cli",
-    "claude-cloud",
-    "claude-local",
-    "../codex",
-    "constructor",
-  ])
+  for (const kind of ["claude-cli", "claude-cloud", "claude-local", "../codex", "constructor"])
     expect((await call("starts", { ...input, kind }, "dot")).status).toBe(400);
   expect(
     (await call("starts", { ...input, kind: "codex", provider_id: "provider-a" }, "dot")).status,
@@ -291,7 +295,7 @@ interface RunnerTest {
     reason: string | null;
   }>;
   poll: (kill?: boolean) => Promise<string>;
-  faults: { interruptAt: string; failContext: boolean; loseDelivery: boolean };
+  faults: { muse?: boolean; interruptAt: string; failContext: boolean; loseDelivery: boolean };
 }
 
 async function withRunner(
@@ -300,7 +304,11 @@ async function withRunner(
 ) {
   const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
   let interrupt: ChildProcess | undefined;
-  const faults = { interruptAt: "running", failContext: false, loseDelivery: true };
+  const faults: RunnerTest["faults"] = {
+    interruptAt: "running",
+    failContext: false,
+    loseDelivery: true,
+  };
   const server = createServer(async (req, res) => {
     let data = "";
     for await (const chunk of req) data += chunk;
@@ -362,6 +370,7 @@ async function withRunner(
           HOME: home,
           QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
           QT_RELAY_HOST: "mac-a",
+          ...(faults.muse ? { QT_MUSE_CONTROL_HOST: "mac-a" } : {}),
           QT_REQUEST_TOKEN_FILE: join(home, "request"),
           QT_RUNNER_TOKEN_FILE: join(home, "runner"),
           ...(request.kind === "claude"
@@ -645,3 +654,137 @@ emit(type="result",subtype="success",result="qt-report\n"+json.dumps(report)+"\n
   },
   30000,
 );
+
+const fakeMuse = String.raw`#!/usr/bin/env python3
+import json, sys, pathlib
+home=pathlib.Path.home()
+assert sys.argv[1:]==["runner"]
+request=json.load(sys.stdin)
+lease=request["lease_id"]
+task=request["task_id"]
+args=request["args"]
+name=args[0]
+url="https://muse.ai/thread/"+lease[4:]
+with (home/"operations").open("a") as log:
+    print(name,file=log)
+if name=="submit":
+    assert args[2].startswith("QT-LEASE: "+lease+"\nQT-TASK: "+task+"\n")
+    print(json.dumps(dict(task_url=url,state="running")))
+elif name=="lookup":
+    print(json.dumps(dict(task_url=url)))
+else:
+    assert args[2]==url
+    if name=="status":
+        if (home/"permission").exists():
+            print(json.dumps(dict(state="needs_approval",permission_request="確認が必要です")))
+        elif (home/"offline").exists():
+            print(json.dumps(dict(state="driver_error",error="一時停止")))
+            sys.exit(3)
+        elif (home/"stopped").exists():
+            print(json.dumps(dict(state="running",busy=False,stop_visible=False,last_messages=["停止済み"])))
+        elif (home/"received").exists():
+            report=dict(lease_id=lease,task_id=task,status="done",summary=(home/"received").read_text(),artifacts=[],questions=[])
+            print(json.dumps(dict(state="done",report=report)))
+        else:
+            print(json.dumps(dict(state="running",last_messages=["作業中"])))
+    elif name=="reply":
+        with (home/"received").open("x") as output:
+            output.write(args[4])
+        print('{"ok":true}')
+    elif name=="archive":
+        print('{"archived":true}')
+    elif name=="cancel":
+        print('{"ok":true}')
+    else:
+        raise ValueError(name)
+`;
+
+it("起動報告の前に Runner が止まっても Muse の会話を復旧し、許可を自動で押さずに追加指示と成果を渡す", async () => {
+  await withRunner(
+    { ...input, request_id: "muse-live", kind: "muse" },
+    async ({ home, submit, status, poll, faults }) => {
+      await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+      const { task_id } = await submit();
+      await poll();
+      expect((await status()).status).toBe("queued");
+      faults.muse = true;
+      await poll(true);
+      const started = await status();
+      expect(started.status, started.reason ?? "").toBe("starting");
+      await poll();
+      const recovered = await status();
+      const url = `https://muse.ai/thread/${started.lease_id.slice(4)}`;
+      expect(recovered, recovered.reason ?? "").toMatchObject({
+        status: "running",
+        external_ref: { task_url: url, muse_control_host: "mac-a" },
+      });
+      const report = `${runner}muse-live/report`;
+      for (const ref of [
+        { task_url: "https://muse.ai/", muse_control_host: "mac-a" },
+        { task_url: "https://muse.ai/thread/other", muse_control_host: "mac-a" },
+        { task_url: url, muse_control_host: "other" },
+      ]) {
+        expect(
+          (
+            await call(report, {
+              lease_id: started.lease_id,
+              version: recovered.version,
+              status: "running",
+              external_ref: ref,
+            })
+          ).status,
+        ).toBe(400);
+      }
+      await writeFile(join(home, "offline"), "");
+      await poll();
+      expect((await status()).status).toBe("held");
+      await rm(join(home, "offline"));
+      await writeFile(join(home, "permission"), "");
+      const route = `leases/${started.lease_id}/instructions`;
+      const msg = { task_id, request_id: "muse-condition", text: "受け取った条件" };
+      expect((await call(route, msg)).body).toMatchObject({ state: "queued", timing: "midway" });
+      await poll();
+      expect(await status()).toMatchObject({ status: "held", result: { approval_waiting: true } });
+      expect((await call(route, msg)).body.state).toBe("queued");
+      await rm(join(home, "permission"));
+      await poll();
+      expect((await call(route, msg)).body.state).toBe("delivered");
+      await poll();
+      const done = await status();
+      expect(done, done.reason ?? "").toMatchObject({
+        status: "finished",
+        result: { summary: msg.text },
+      });
+      expect(await readFile(join(home, "operations"), "utf8")).toBe(
+        "submit\nlookup\nstatus\nstatus\nstatus\nstatus\nreply\nstatus\narchive\n",
+      );
+    },
+  );
+}, 30000);
+
+it("取り消した Muse の停止が確認できるまで lease を保持する", async () => {
+  await withRunner(
+    { ...input, request_id: "cancel-muse", kind: "muse" },
+    async ({ home, submit, status, poll, faults }) => {
+      await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+      faults.muse = true;
+      const { task_id } = await submit();
+      await poll();
+      const { lease_id } = await status();
+      expect(
+        (await call(`tasks/${task_id}`, { status: "cancelled" }, "hub", "PATCH")).body,
+      ).toMatchObject({ status: "cancelled" });
+      await poll();
+      await poll();
+      expect((await status()).status).toBe("held");
+      expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
+      await writeFile(join(home, "stopped"), "");
+      await poll();
+      expect(await status()).toMatchObject({ status: "failed", reason: "task_cancelled" });
+      expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
+      expect(await readFile(join(home, "operations"), "utf8")).toBe(
+        "submit\nstatus\ncancel\nstatus\nstatus\narchive\n",
+      );
+    },
+  );
+}, 30000);

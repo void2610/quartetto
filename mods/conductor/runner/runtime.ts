@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Caps, HubFetch, ProcessRun } from "../src/caps.js";
+import { museControl } from "./muse.js";
 
-const run: ProcessRun = async ([command, ...args], opts = {}) => {
-  if (!command || command === "ssh") throw new Error("Runner は自ホスト上の操作だけを実行できます");
+const execute: ProcessRun = async ([command, ...args], opts = {}) => {
+  if (!command) throw new Error("実行するコマンドがありません");
   const env = { ...process.env, ...opts.env };
   for (const name of [
     "QT_CONNECTION_FILE",
@@ -16,6 +17,8 @@ const run: ProcessRun = async ([command, ...args], opts = {}) => {
     "RELAY_AGENT_TOKEN",
     "RELAY_AGENT_TOKENS",
     "QT_MUSE_KEY",
+    "QT_MUSE_CONTROL_HOST",
+    "QT_MUSE_SSH_HOST",
     "QT_RUNNER_TOKEN_FILE",
     "HUB_TOKEN",
     "QT_HUB_TOKEN",
@@ -57,7 +60,12 @@ export function localCaps(fetch: HubFetch, host: string, tokenFile?: string): Ca
     fetch,
     hubTokenFile: () => tokenFile ?? null,
     selfHost: async () => ({ relayHost: host, hostname: hostname() }),
-    processRun: run,
+    processRun: (argv, opts) => {
+      if (basename(argv[0] ?? "") === "ssh")
+        throw new Error("Runner は自ホスト上の操作だけを実行できます");
+      return execute(argv, opts);
+    },
+    museControl: museControl(host, execute),
     fsRead: (path) => readFile(path, "utf8"),
     fsWrite: async (path, text) => {
       await mkdir(dirname(path), { recursive: true });
