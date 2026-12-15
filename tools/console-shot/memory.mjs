@@ -77,7 +77,7 @@ const memories = [
     { quote: "作業待ちに上げるのをもっと難しくしろ。作業待ちは俺の時間と判断を奪う最も重い行為だ" },
   ),
   mem(
-    "mem_win01",
+    "mem_workflow",
     "12/3 12:32",
     "fact",
     "人間は日中、win-a の前にいないので触れない。win-a での人の手が要る作業は夜にまとめて頼む。",
@@ -226,7 +226,7 @@ const memoryData = {
       "stale",
       "win-a にだけ当てはめていた日中の決まり",
       "12/4 に「日中触れないのは他のマシンも同じ」と言われ、どのマシンにも当てはまる決まりが別にできました。この記憶は win-a だけに限った古い形です。",
-      ["mem_win01"],
+      ["mem_workflow"],
       null,
       13,
     ),
@@ -246,7 +246,7 @@ const memoryData = {
       kind: "instruction",
       title: "記憶への指示",
       instruction: "win-a の記憶は、夜にまとめて頼む作業の一覧と一緒に持っておいて",
-      memory_ids: ["mem_win01"],
+      memory_ids: ["mem_workflow"],
       answered_at: jst("12/3 17:20"),
     },
     {

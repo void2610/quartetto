@@ -733,7 +733,11 @@ describe("Muse の契約枠の使用量", () => {
 
   it("muse agent の config.ssh_host が無ければ、既定の測り方は mac-a を補わずに誤りにする", async () => {
     await expect(
-      museSource.measure({} as Caps, { id: "muse-browser", kind: "muse", config: {} }, "https://hub"),
+      museSource.measure(
+        {} as Caps,
+        { id: "muse-browser", kind: "muse", config: {} },
+        "https://hub",
+      ),
     ).rejects.toThrow("agent muse-browser の config.ssh_host がありません");
   });
 
