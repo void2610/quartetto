@@ -2,14 +2,15 @@ import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
-import { linkReportedArtifacts, linkReportedPr } from "../src/exec-artifacts.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "../src/exec-context.js";
 import { isSelfHost } from "../src/host-shell.js";
 import { hubGet, hubPost } from "../src/hub-client.js";
-import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
-import { runCleanup, runCloseChecks } from "../src/lifecycle.js";
-import { gateFinishedReport } from "../src/report-ci.js";
-import { deliverInstruction, hasPending, sealInstructions } from "../src/worker-instructions.js";
+import {
+  checkWorkerClose,
+  finishWorker,
+  observeRun,
+  recordWorkerOutputs,
+} from "../src/worker-runtime.js";
 import { startLeasedWorker } from "../src/worker-start.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
@@ -127,39 +128,38 @@ async function runPass(
     const ctx = await context(row);
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
     const adapter = adapterFor(caps, ctx);
-    const raw = await adapter.status(ctx);
-    const activity = leaseActivityFor(
-      raw,
-      {
-        activityText: row.activity_text ?? undefined,
-        lastActivityAt: row.last_activity_at ?? undefined,
-      },
-      new Date(),
-    );
-    // 起動直後や再開直後はファイルの更新より先にプロセスが見える。
-    if (exit === null) return report(row, "running", { external_ref: ref, activity });
-    if (!cancelled && hasPending(ctx.lease)) {
-      const item = await deliverInstruction(caps, hubUrl, ctx, adapter, raw);
-      if (item?.state === "delivered") {
-        const resumed = await inspect(row, caps.processRun);
-        return report(row, "running", {
-          external_ref: resumed.ref,
-          activity: {
-            activity_text: "追加指示を渡しました",
-            last_activity_at: new Date().toISOString(),
-          },
-        });
-      }
-      if (item)
-        return report(row, "held", {
-          external_ref: ref,
-          reason: item.detail ?? "追加指示を確認してください",
-          result: { instruction: item.state },
-        });
-      if (raw.state !== "usage_limited") return;
+    const run = await observeRun(caps, hubUrl, ctx, adapter, { running: exit === null, cancelled });
+    if (!run) return;
+    const { status, instruction } = run;
+    if (instruction?.state === "delivered") {
+      const resumed = await inspect(row, caps.processRun);
+      return report(row, "running", {
+        external_ref: resumed.ref,
+        activity: {
+          activity_text: "追加指示を渡しました",
+          last_activity_at: new Date().toISOString(),
+        },
+      });
     }
+    if (instruction)
+      return report(row, "held", {
+        external_ref: ref,
+        reason: instruction.detail ?? "追加指示を確認してください",
+        result: { instruction: instruction.state },
+      });
     if (!cancelled && row.result?.instruction && row.external_ref?.pid === ref.pid) return;
-    const status = await gateFinishedReport(caps, hubUrl, ctx, raw);
+    if (exit === null) {
+      const activity = leaseActivityFor(
+        status,
+        {
+          activityText: row.activity_text ?? undefined,
+          lastActivityAt: row.last_activity_at ?? undefined,
+        },
+        new Date(),
+      );
+      return report(row, "running", { external_ref: ref, activity });
+    }
+    if (run.waiting) return;
     if (!cancelled && status.state === "working")
       return report(row, "running", {
         external_ref: ref,
@@ -174,21 +174,18 @@ async function runPass(
     }
     const result = status.state === "finished" ? status.report : status;
     if (!cancelled && exit === 0 && status.state === "finished") {
-      await linkReportedPr(caps, hubUrl, ctx, status);
-      await linkReportedArtifacts(caps, hubUrl, ctx, status);
-      const refusal = await runCloseChecks(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
+      await recordWorkerOutputs(caps, hubUrl, ctx, status);
+      const refusal = await checkWorkerClose(caps, hubUrl, ctx);
       if (refusal)
         return report(row, "held", { external_ref: ref, reason: refusal.reason, result });
     }
-    await sealInstructions(caps.fetch, hubUrl, ctx.lease, cancelled);
-    const cleanup = await runCleanup(
-      LIFECYCLE_STEPS,
+    const cleanup = await finishWorker(
       caps,
+      hubUrl,
       ctx,
-      cancelled ? "cancelled" : "closed",
-      { hubUrl },
+      adapter,
+      cancelled ? "cancelled" : "close",
     );
-    await adapter.close(ctx);
     const details = { external_ref: ref, result: { ...result, exit_code: exit, cleanup } };
     if (!cancelled && exit === 0 && status.state === "finished")
       return report(row, "finished", details);

@@ -10,6 +10,12 @@
 - 取得時に `queued` から `starting` への遷移、lease の発行、取得イベントをまとめて確定する。取得応答を再生すると二重起動につながるため、一般の HTTP 冪等キーのキャッシュからは除外する。
 - `POST /v1/runner/:host/:id/report` はホスト・lease・版が一致したときだけ状態、参照、イベントを一緒に更新する。`running` と `held` では lease を保持し、`finished` と `failed` で返す。通常の Mod は所有者の異なる lease を操作しない。
 
+## 実行中の監視と終了
+
+Mod と Runner は `observeRun` で同じ状態を読み、[追加指示](worker-instructions.md)を受け取れる時点で 1 件ずつ送る。実行中の入力に対応した会話は終了を待たない。終了を示す出力だけが先に届くことがあるため、Runner は起動したプロセスの終了まで再開と片付けを待つ。Mod は送信前後の世代を照合し、古い報告を検収に使わない。
+
+成果物の登録、閉じる条件、指示の締め切りと後片付けを共有する。Mod は明示的な終了操作で lease を返す。Runner は終了記録を照合して結果を Hub に返し、Hub が結果と lease を一緒に確定する。
+
 ## Dot や Codex から依頼する
 
 Hub の D1 には `0057_worker_activity.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID を指定する。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。

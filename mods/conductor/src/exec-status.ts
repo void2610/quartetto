@@ -2,20 +2,14 @@ import type { AutoPermissionApproval } from "@quartetto/core/pure/permission-app
 import { type LeaseWithContext, adapterKindOf } from "@quartetto/core/pure/worker";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
-import { linkReportedArtifacts, linkReportedPr } from "./exec-artifacts.js";
 import { adoptReportedBranch } from "./exec-branches.js";
-import { adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
-import { noteSent } from "./lease-motion.js";
-import { gateFinishedReport } from "./report-ci.js";
+import { adapterFor, fetchLeaseContext } from "./exec-context.js";
+import { noteSent, noteSentAndPostWorking } from "./lease-motion.js";
 import { recordReportSeen, staleObservation } from "./report-seen.js";
 import { acceptanceRefsFrom } from "./search-guard.js";
 import { state } from "./state.js";
-import {
-  deliverInstruction,
-  hasPending,
-  submitInstruction,
-  supportsInstructions,
-} from "./worker-instructions.js";
+import { hasPending, submitInstruction, supportsInstructions } from "./worker-instructions.js";
+import { observeRun, recordWorkerOutputs } from "./worker-runtime.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
 export async function reportedFinished(caps: Caps, ctx: LeaseWithContext): Promise<boolean> {
@@ -62,24 +56,21 @@ export async function observeWorker(
     mode === "manual" ? adapterFor(caps, ctx) : createAdapter(caps, adapterKindOf(ctx));
   if (isReleased(ctx)) delete state.acceptanceRefs[id];
   if (!adapter || (mode === "poll" && isReleased(ctx))) return null;
-  const raw = await adapter.status(ctx);
-  const observation = { ...raw, observed_epoch, observed_at };
-  const stale = () => staleObservation(id, observation);
-  // 照会や CI を待つ間に次の指示が届くため、古い報告を登録する前に再確認する
-  if (stale()) return null;
-  if (hasPending(ctx.lease)) {
-    const sent = await deliverInstruction(caps, hubUrl, ctx, adapter, raw);
-    if (sent || (raw.state === "finished" && !isReleased(ctx))) {
-      if (mode === "poll") return null;
-      return {
-        ctx,
-        status: { state: "working" as const, note: "追加指示の送信状況を確認しています" },
-      };
-    }
+  const run = await observeRun(caps, hubUrl, ctx, adapter, {
+    // 照会や CI を待つ間に次の指示が届くため、古い報告を登録する前に再確認する
+    stale: (raw) => staleObservation(id, { ...raw, observed_epoch, observed_at }),
+    onDispatch: noteSentAndPostWorking,
+  });
+  if (!run) return null;
+  if (run.instruction || (run.waiting && run.status.state === "finished")) {
+    if (mode === "poll") return null;
+    return {
+      ctx,
+      status: { state: "working" as const, note: "追加指示の送信状況を確認しています" },
+    };
   }
-  const gated = isReleased(ctx) ? raw : await gateFinishedReport(caps, hubUrl, ctx, raw);
-  if (stale()) return null;
-  const status = { ...gated, observed_epoch, observed_at };
+  const { stale } = run;
+  const status = { ...run.status, observed_epoch, observed_at };
   // 検収の git 操作を探しに数えないため、active な lease の報告のコミットと QT-BRANCH を控える
   if (!isReleased(ctx)) {
     state.acceptanceRefs[id] = acceptanceRefsFrom(
@@ -90,10 +81,9 @@ export async function observeWorker(
   // 定期監視は起床側で記録し、手動の確認だけはここで見た時刻を確定する
   if (mode === "manual" && !isReleased(ctx))
     await recordReportSeen(caps.fetch, hubUrl, ctx.lease, status).catch(() => false);
-  for (const apply of [adoptReportedBranch, linkReportedPr, linkReportedArtifacts]) {
-    if (stale()) return null;
-    await apply(caps, hubUrl, ctx, status);
-  }
+  if (stale()) return null;
+  await adoptReportedBranch(caps, hubUrl, ctx, status);
+  await recordWorkerOutputs(caps, hubUrl, ctx, status, stale);
   return stale() ? null : { ctx, status };
 }
 
@@ -127,7 +117,7 @@ export async function execSendForLease(
   const adapter = adapterFor(caps, ctx);
   if (supportsInstructions(ctx.lease)) {
     if (hasPending(ctx.lease)) return;
-    await submitInstruction(caps, hubUrl, ctx, adapter, text);
+    await submitInstruction(caps, hubUrl, ctx, adapter, text, undefined, noteSentAndPostWorking);
     return;
   }
   await adapter.send(ctx, text);
